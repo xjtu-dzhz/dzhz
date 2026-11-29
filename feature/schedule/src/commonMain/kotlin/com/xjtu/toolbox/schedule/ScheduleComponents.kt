@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.glass.CouiGlassCard
 import com.xjtu.toolbox.ui.theme.CompactTypography
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -178,6 +179,7 @@ fun ScheduleGrid(
         return rowTops[i] + y * scale
     }
 
+    val timeLineColor = SemanticColors.current.danger.foreground
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     // 当前时间线位置计算（仅在当前周激活），每分钟及恢复前台时校准。
     val timeLineInfo = if (isCurrentWeek) {
@@ -418,7 +420,6 @@ fun ScheduleGrid(
                 val (todayDow, yFrac) = timeLineInfo
                 val leftColPx = with(density) { leftColWidth.toPx() }
                 val dayWidthPx = with(density) { dayWidth.toPx() }
-                val lineColor = Color(0xFFE53935)  // Material Red 600
                 val timelineY = yOf(yFrac)
                 val yPos = with(density) { timelineY.toPx() }
 
@@ -430,7 +431,7 @@ fun ScheduleGrid(
                         .drawBehind {
                             // 虚线横跨整行（淡色）
                             drawLine(
-                                color = lineColor.copy(alpha = 0.4f),
+                                color = timeLineColor.copy(alpha = 0.4f),
                                 start = Offset(leftColPx, yPos),
                                 end = Offset(size.width, yPos),
                                 strokeWidth = 1.dp.toPx(),
@@ -441,14 +442,14 @@ fun ScheduleGrid(
                             // 今日列：加粗实线
                             val dayLeft = leftColPx + dayWidthPx * (todayDow - 1)
                             drawLine(
-                                color = lineColor,
+                                color = timeLineColor,
                                 start = Offset(dayLeft, yPos),
                                 end = Offset(dayLeft + dayWidthPx, yPos),
                                 strokeWidth = 2.dp.toPx()
                             )
                             // 左侧圆点
                             drawCircle(
-                                color = lineColor,
+                                color = timeLineColor,
                                 radius = 4.dp.toPx(),
                                 center = Offset(dayLeft, yPos)
                             )

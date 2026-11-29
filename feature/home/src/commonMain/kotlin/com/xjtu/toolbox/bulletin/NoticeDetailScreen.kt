@@ -54,7 +54,7 @@ fun NoticeDetailScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
     val level = remember(notice.level) { BulletinLevel.parse(notice.level) }
-    val accent = bulletinAccent(level) ?: MiuixTheme.colorScheme.primary
+    val accent = bulletinAccent(level)
 
     Scaffold(
         topBar = {

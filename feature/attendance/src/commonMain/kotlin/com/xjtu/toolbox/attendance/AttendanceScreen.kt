@@ -6,7 +6,6 @@ import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.FullPageState
-import androidx.compose.ui.graphics.Color
 import com.xjtu.toolbox.ui.adaptive.fullLineItem
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.lazy.staggeredgrid.items
@@ -88,6 +87,7 @@ import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.SavedStateHandle
@@ -486,6 +486,7 @@ private fun StatList(
         topPadding = topPadding,
     ) {
         itemsIndexed(stats, key = { _, it -> it.subjectName + it.subjectCode }) { i, stat ->
+            val colors = SemanticColors.current
             Card(modifier = Modifier.enterOnce(i + 1), colors = CardDefaults.defaultColors(color = AppCardColor)) {
                 Column(Modifier.padding(16.dp)) {
                     Text(stat.subjectName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
@@ -498,9 +499,9 @@ private fun StatList(
                     Spacer(Modifier.height(10.dp))
                     com.xjtu.toolbox.ui.components.SegmentedBar(
                         parts = listOf(
-                            stat.normalCount.toFloat() to MiuixTheme.colorScheme.primary,
-                            stat.lateCount.toFloat() to Color(0xFFE39A1B),
-                            stat.absenceCount.toFloat() to MiuixTheme.colorScheme.error,
+                            stat.normalCount.toFloat() to colors.success.foreground,
+                            stat.lateCount.toFloat() to colors.warning.foreground,
+                            stat.absenceCount.toFloat() to colors.danger.foreground,
                             stat.leaveCount.toFloat() to MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
                         ),
                         trackColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.12f),
@@ -597,8 +598,8 @@ private fun LeaveList(
 
 @Composable
 private fun leaveStatusColor(code: String) = when (code.uppercase()) {
-    "APPROVED" -> MiuixTheme.colorScheme.primary
-    "REJECTED" -> MiuixTheme.colorScheme.error
+    "APPROVED" -> SemanticColors.current.success.foreground
+    "REJECTED" -> SemanticColors.current.danger.foreground
     else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
 }
 
