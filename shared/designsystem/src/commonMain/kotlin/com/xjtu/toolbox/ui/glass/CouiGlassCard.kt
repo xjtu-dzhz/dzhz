@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.pressScale
@@ -58,6 +59,7 @@ internal fun CouiGlassCardFallback(
                             interactionSource = interaction,
                             indication = null,
                             enabled = enabled,
+                            role = Role.Button,
                             onClick = onClick,
                         )
                         .pressScale(interaction, pressed = 0.96f)

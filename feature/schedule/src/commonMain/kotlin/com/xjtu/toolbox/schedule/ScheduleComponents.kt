@@ -9,9 +9,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.pager.HorizontalPager
@@ -33,20 +31,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.pressScale
+import com.xjtu.toolbox.ui.glass.CouiGlassCard
 import com.xjtu.toolbox.ui.theme.CompactTypography
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.SemanticColors
-import com.xjtu.toolbox.ui.theme.readableOn
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -561,28 +556,12 @@ fun CourseCell(
     badge: SlotMark? = null,
     onClick: () -> Unit = {}
 ) {
-    val isDark = LocalIsDarkTheme.current
-    val shape = RoundedCornerShape(12.dp)
-    val fillColor = color.copy(alpha = 0.85f)
-    val effectiveBg = fillColor.compositeOver(MiuixTheme.colorScheme.surface)
-    val textColor = readableOn(effectiveBg, preferred = Color.White)
-    val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
-    val interaction = remember { MutableInteractionSource() }
-    // 周课表一屏有几十个课格，背后也只是纯色底，不用逐格开 AGSL 离屏玻璃层；
-    // 用圆角色块 + 细描边 + 按压缩放保持层次与反馈。
-    Box(
-        Modifier
-            .fillMaxSize()
-            .pressScale(interaction, pressed = 0.96f)
-            .clip(shape)
-            .background(fillColor)
-            .border(0.5.dp, borderColor, shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+    val textColor = if (color.luminance() > 0.5f) Color.Black else Color.White
+    CouiGlassCard(
+        color = color,
+        modifier = Modifier.fillMaxSize(),
+        cornerRadius = 12.dp,
+        onClick = onClick,
     ) {
         Column(
             Modifier
