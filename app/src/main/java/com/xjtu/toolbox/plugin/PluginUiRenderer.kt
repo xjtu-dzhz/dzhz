@@ -40,6 +40,7 @@ import com.xjtu.toolbox.plugin.api.UiTextColor
 import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.plugin.api.UiSelectNode
+import com.xjtu.toolbox.plugin.api.UiIconButtonNode
 import com.xjtu.toolbox.plugin.api.UiIconNode
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -472,6 +473,38 @@ internal fun PluginUiTree(
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 },
             )
+        }
+
+        is UiIconButtonNode -> {
+            val known = HomeIcons.semantic(node.name)
+            Box(
+                modifier = modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .then(
+                        if (node.enabled) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = SinkFeedback(),
+                                onClick = { onAction(node.actionId, null) },
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = known ?: PluginIconFallback,
+                    contentDescription = node.description.ifBlank { null },
+                    modifier = Modifier.size(node.sizeDp.dp),
+                    tint = when {
+                        !node.enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        known == null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        else -> MiuixTheme.colorScheme.primary
+                    },
+                )
+            }
         }
 
         is UiSelectNode -> AppDropdownPreference(

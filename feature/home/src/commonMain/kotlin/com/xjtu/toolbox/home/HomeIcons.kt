@@ -60,6 +60,54 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.SignalCellularAlt
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Login
+import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Mail
+import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.TrendingUp
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.nav.AppRoute
 
@@ -146,6 +194,54 @@ object HomeIcons {
         "star" to Icons.Outlined.Star,
         "warning" to Icons.Outlined.Warning,
         "check" to Icons.Outlined.Check,
+        "refresh" to Icons.Outlined.Refresh,
+        "sync" to Icons.Outlined.Sync,
+        "search" to Icons.Outlined.Search,
+        "filter" to Icons.Outlined.FilterList,
+        "settings" to Icons.Outlined.Settings,
+        "info" to Icons.Outlined.Info,
+        "help" to Icons.Outlined.HelpOutline,
+        "add" to Icons.Outlined.Add,
+        "edit" to Icons.Outlined.Edit,
+        "delete" to Icons.Outlined.Delete,
+        "close" to Icons.Outlined.Close,
+        "more" to Icons.Outlined.MoreVert,
+        "share" to Icons.Outlined.Share,
+        "copy" to Icons.Outlined.ContentCopy,
+        "link" to Icons.Outlined.Link,
+        "open" to Icons.Outlined.OpenInNew,
+        "wifi" to Icons.Outlined.Wifi,
+        "signal" to Icons.Outlined.SignalCellularAlt,
+        "cloud" to Icons.Outlined.Cloud,
+        "lock" to Icons.Outlined.Lock,
+        "key" to Icons.Outlined.Key,
+        "login" to Icons.Outlined.Login,
+        "logout" to Icons.Outlined.Logout,
+        "file" to Icons.Outlined.InsertDriveFile,
+        "folder" to Icons.Outlined.Folder,
+        "save" to Icons.Outlined.Save,
+        "image" to Icons.Outlined.Image,
+        "camera" to Icons.Outlined.PhotoCamera,
+        "video" to Icons.Outlined.Videocam,
+        "music" to Icons.Outlined.MusicNote,
+        "timer" to Icons.Outlined.Timer,
+        "history" to Icons.Outlined.History,
+        "mail" to Icons.Outlined.Mail,
+        "chat" to Icons.Outlined.Chat,
+        "call" to Icons.Outlined.Call,
+        "group" to Icons.Outlined.Group,
+        "location" to Icons.Outlined.LocationOn,
+        "map" to Icons.Outlined.Map,
+        "money" to Icons.Outlined.AccountBalanceWallet,
+        "pay" to Icons.Outlined.Payments,
+        "chart" to Icons.Outlined.BarChart,
+        "trend" to Icons.Outlined.TrendingUp,
+        "error" to Icons.Outlined.ErrorOutline,
+        "success" to Icons.Outlined.CheckCircle,
+        "bug" to Icons.Outlined.BugReport,
+        "tool" to Icons.Outlined.Build,
+        "code" to Icons.Outlined.Code,
+        "lightbulb" to Icons.Outlined.Lightbulb,
     )
 
     /** 语义名 → 图标；不认识返回 null（不是错误，不报警）。 */

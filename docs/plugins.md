@@ -137,7 +137,8 @@ class TemplatePage(private val ctx: PluginContext) : PluginPage() {
 | `UiKeyValueNode(label, value, secondary)` | 左标签右值 |
 | `UiProgressNode(value, label)` | 进度条（数值带动画） |
 | `UiBadgeNode(text, tone)` | 徽章（Neutral / Accent / Warning） |
-| `UiIconNode(name, sizeDp)` | 图标，名字取自白名单 |
+| `UiIconNode(name, sizeDp)` | 图标，名字取自白名单（纯展示，点不了） |
+| `UiIconButtonNode(name, actionId, enabled, sizeDp, description)` | 图标按钮（圆形，带按压反馈），点了回传 `actionId`；`description` 是读屏说明 |
 | `UiImageNode(url, heightDp)` | 网络图片（Coil） |
 | `UiDividerNode()` / `UiSpacerNode(heightDp)` | 分隔线 / 留白 |
 | `UiLoadingNode(text)` / `UiEmptyNode(title, subtitle)` | 加载中 / 空状态 |
@@ -151,8 +152,33 @@ class TemplatePage(private val ctx: PluginContext) : PluginPage() {
 **图标白名单**（语义名，不是图标库类名；不在名单里的画灰色占位）：
 
 ```
-calendar  grade  book  card  bell  school  exam  task  classroom  seat
-canteen   bus    doc   download  upload  user  time  star  warning  check
+# 校园 / 学习
+calendar  grade  book    card      bell      school    exam     task
+classroom seat   canteen bus       doc       time      star     warning
+check
+
+# 通用操作
+refresh   sync   search  filter    settings  info      help     add
+edit      delete close   more      share     copy      link     open
+download  upload
+
+# 网络 / 账号
+wifi      signal cloud   lock      key       login     logout   user
+
+# 文件 / 媒体
+file      folder save    image     camera    video     music
+
+# 时间 / 记录
+timer     history
+
+# 交流 / 位置
+mail      chat   call    group     location  map
+
+# 数据 / 钱
+money     pay    chart   trend
+
+# 杂项
+error     success bug    tool      code      lightbulb
 ```
 
 ### 页面与侧栏目录
@@ -173,7 +199,7 @@ canteen   bus    doc   download  upload  user  time  star  warning  check
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `icon` | 按类型 | 图标名，从宿主白名单里挑：`calendar` `grade` `book` `card` `bell` `school` `exam` `task` `classroom` `seat` `canteen` `bus` `doc` `download` `upload` `user` `time` `star` `warning` `check`。dex 默认拼图、web 默认地球 |
+| `icon` | 按类型 | 图标名，从宿主白名单里挑（清单见上面「图标白名单」，常用的有 `calendar` `grade` `book` `bell` `school` `doc` `user` `refresh` `error`）。dex 默认拼图、web 默认地球 |
 | `iconColor` | 按类型 | `#RRGGBB`。dex 默认 `#F97316`（橙）、web 默认 `#3B82F6`（蓝），和列表里的类型徽章同一色 |
 | `shortcut` | `true` | 允不允许放到首页当快捷方式。`false` 时这一页不出现在添加面板、也没有「加到主页」按钮，只能从侧栏进——适合「关于」「设置」 |
 

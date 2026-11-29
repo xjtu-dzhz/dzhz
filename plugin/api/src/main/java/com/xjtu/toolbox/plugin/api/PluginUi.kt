@@ -233,6 +233,23 @@ class UiIconNode(
     val sizeDp: Int = 24,
 ) : UiNode()
 
+/**
+ * 图标按钮：一个只有图标的圆形按钮，点了回传 [actionId]。
+ *
+ * 做成新节点、而不是给 [UiIconNode] 加 `actionId`：给已发布的节点加参数会改掉
+ * Kotlin 默认参数的合成构造器签名，已经编译好的老插件会链接失败。
+ *
+ * [name] 从宿主图标白名单里挑（见 `HomeIcons.semantic`），认不出来就画一个灰色占位图标，
+ * 不报错；[enabled] 为 false 时变灰、不响应点击。[description] 是给读屏用的说明。
+ */
+class UiIconButtonNode @JvmOverloads constructor(
+    val name: String,
+    val actionId: String,
+    val enabled: Boolean = true,
+    val sizeDp: Int = 22,
+    val description: String = "",
+) : UiNode()
+
 /** 下拉里的一个选项。[key] 会原样回传给插件，别用下标——排序一变下标就错位了。 */
 class UiOption(val key: String, val label: String)
 
