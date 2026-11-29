@@ -9,7 +9,9 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.pager.HorizontalPager
@@ -31,17 +33,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.glass.CouiGlassCard
+import com.xjtu.toolbox.ui.components.pressScale
 import com.xjtu.toolbox.ui.theme.CompactTypography
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.SemanticColors
+import com.xjtu.toolbox.ui.theme.readableOn
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -562,96 +567,111 @@ fun CourseCell(
     badge: SlotMark? = null,
     onClick: () -> Unit = {}
 ) {
-    val textColor = if (color.luminance() > 0.5f) Color.Black else Color.White
-    // 颜色块走 COUI 有色玻璃：AGSL 材质、边缘光、内光晕、轮廓投影、按压弹簧（不带跟手形变）。
-    // 没有顶栏采样源（经典风格 / 非 Android）时自动退回半透明色块。
-    CouiGlassCard(
-        color = color,
-        modifier = Modifier.fillMaxSize(),
-        cornerRadius = 12.dp,
-        onClick = onClick,
+    val isDark = LocalIsDarkTheme.current
+    val shape = RoundedCornerShape(12.dp)
+    val fillColor = color.copy(alpha = 0.85f)
+    val effectiveBg = fillColor.compositeOver(MiuixTheme.colorScheme.surface)
+    val textColor = readableOn(effectiveBg, preferred = Color.White)
+    val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
+    val interaction = remember { MutableInteractionSource() }
+    // 周课表一屏有几十个课格，背后也只是纯色底，不用逐格开 AGSL 离屏玻璃层；
+    // 用圆角色块 + 细描边 + 按压缩放保持层次与反馈。
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pressScale(interaction, pressed = 0.96f)
+            .clip(shape)
+            .background(fillColor)
+            .border(0.5.dp, borderColor, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
     ) {
-        // 角标要 align 到右上角，单独补一层 Box。
-        Box(Modifier.fillMaxSize()) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                if (!tag.isNullOrBlank()) {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(textColor.copy(alpha = 0.2f))
-                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
-                    ) {
-                        Text(
-                            tag,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textColor,
-                            lineHeight = 10.sp,
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(Modifier.height(1.dp))
-                }
-                Text(
-                    name, fontSize = CompactTypography.fontSize, fontWeight = FontWeight.Bold,
-                    color = textColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = when {
-                        spanSections >= 4 -> 5
-                        spanSections >= 3 -> 4
-                        else -> 2
-                    },
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = CompactTypography.lineHeight
-                )
-                if (spanSections >= 2 && location.isNotEmpty()) {
-                    Spacer(Modifier.height(1.dp))
-                    Text(
-                        "@$location",
-                        fontSize = CompactTypography.fontSize,
-                        lineHeight = CompactTypography.lineHeight,
-                        color = textColor.copy(alpha = 0.85f),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (weekInfo.isNotEmpty() && spanSections >= 2) {
-                    Text(
-                        weekInfo,
-                        fontSize = CompactTypography.fontSize,
-                        lineHeight = CompactTypography.lineHeight,
-                        color = textColor.copy(alpha = 0.65f),
-                        textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            // 叠在最上层不占布局，格子已经很挤。描一圈免得跟课程色撞在一起。
-            badge?.let { mark ->
-                // 中性标记用课格自己的文字色：深浅底都看得见，又不抢眼。
-                val dot = mark.color ?: textColor.copy(alpha = 0.9f)
-                val ring = if (mark.color == null) {
-                    if (textColor == Color.White) Color.Black.copy(alpha = 0.35f)
-                    else Color.White.copy(alpha = 0.55f)
-                } else {
-                    textColor.copy(alpha = 0.55f)
-                }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (!tag.isNullOrBlank()) {
                 Box(
                     Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(3.dp)
-                        .size(if (mark.color == null) 6.dp else 7.dp)
-                        .background(ring, CircleShape)
-                        .padding(1.dp)
-                        .background(dot, CircleShape)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(textColor.copy(alpha = 0.2f))
+                        .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                ) {
+                    Text(
+                        tag,
+                        fontSize = CompactTypography.fontSize,
+                        lineHeight = CompactTypography.lineHeight,
+                        fontWeight = FontWeight.Bold,
+                        color = textColor,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.height(1.dp))
+            }
+            Text(
+                name,
+                fontSize = CompactTypography.fontSize,
+                lineHeight = CompactTypography.lineHeight,
+                fontWeight = FontWeight.Bold,
+                color = textColor,
+                textAlign = TextAlign.Center,
+                maxLines = when {
+                    spanSections >= 4 -> 5
+                    spanSections >= 3 -> 4
+                    else -> 2
+                },
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (spanSections >= 2 && location.isNotEmpty()) {
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    "@$location",
+                    fontSize = CompactTypography.fontSize,
+                    lineHeight = CompactTypography.lineHeight,
+                    color = textColor.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (weekInfo.isNotEmpty() && spanSections >= 2) {
+                Text(
+                    weekInfo,
+                    fontSize = CompactTypography.fontSize,
+                    lineHeight = CompactTypography.lineHeight,
+                    color = textColor.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        // 叠在最上层不占布局，格子已经很挤。描一圈免得跟课程色撞在一起。
+        badge?.let { mark ->
+            // 中性标记用课格自己的文字色：深浅底都看得见，又不抢眼。
+            val dot = mark.color ?: textColor.copy(alpha = 0.9f)
+            val ring = if (mark.color == null) {
+                if (textColor == Color.White) Color.Black.copy(alpha = 0.35f)
+                else Color.White.copy(alpha = 0.55f)
+            } else {
+                textColor.copy(alpha = 0.55f)
+            }
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .size(if (mark.color == null) 6.dp else 7.dp)
+                    .background(ring, CircleShape)
+                    .padding(1.dp)
+                    .background(dot, CircleShape)
+            )
         }
     }
 }
