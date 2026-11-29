@@ -51,3 +51,5 @@ object AccessToken {
         )
     }
 }
+
+// ci 验收：只动 server/，预期只跑 jvm job
