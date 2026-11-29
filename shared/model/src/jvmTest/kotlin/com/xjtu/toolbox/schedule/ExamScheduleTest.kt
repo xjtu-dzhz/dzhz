@@ -138,4 +138,20 @@ class ExamScheduleTest {
         assertFalse(ExamSchedule.hasExamInWeek(exams, termStart, examWeek - 1))
         assertFalse(ExamSchedule.hasExamInWeek(exams, null, examWeek))
     }
+
+    @Test
+    fun 去重区分不同课程号_且计算最大考试周() {
+        val sameTimeDifferentCode = listOf(
+            exam(name = "高等数学", code = "MATH101", date = "2027-01-13", time = "14:30-16:30"),
+            exam(name = "高等数学", code = "MATH102", date = "2027-01-13", time = "14:30-16:30"),
+            exam(name = "高等数学", code = "MATH101", date = "2027-01-13", time = "14:30-16:30"),
+        )
+        assertEquals(2, ExamSchedule.distinct(sameTimeDifferentCode).size)
+
+        val termStart = LocalDate(2026, 9, 7)
+        val expectedWeek = TermWeeks.weekOf(termStart, LocalDate(2027, 1, 13))
+        assertEquals(expectedWeek, ExamSchedule.maxWeekOf(sameTimeDifferentCode, termStart))
+        assertEquals(0, ExamSchedule.maxWeekOf(sameTimeDifferentCode, null))
+        assertEquals(0, ExamSchedule.maxWeekOf(emptyList(), termStart))
+    }
 }

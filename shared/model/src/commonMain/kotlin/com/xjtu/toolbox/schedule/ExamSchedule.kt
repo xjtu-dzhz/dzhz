@@ -81,7 +81,7 @@ object ExamSchedule {
 
     /** 去重：教务偶尔会给同一场考试返回两条完全一致的记录。 */
     fun distinct(exams: List<ExamItem>): List<ExamItem> =
-        exams.distinctBy { "${it.courseName.trim()}_${it.examDate.trim()}_${it.examTime.trim()}" }
+        exams.distinctBy { "${it.courseCode.trim()}_${it.courseName.trim()}_${it.examDate.trim()}_${it.examTime.trim()}" }
 
     /** 考场与座位号拼接：`主楼A-101 · 12座`。 */
     fun placeLabelOf(exam: ExamItem): String {
@@ -176,5 +176,14 @@ object ExamSchedule {
             val date = ExamCountdown.parseDate(exam.examDate) ?: return@any false
             TermWeeks.weekOf(startOfTerm, date) == week
         }
+    }
+
+    /** 算出全部考试所在周次的最大值（1 起）；无法推算或没有考试时返回 0。 */
+    fun maxWeekOf(exams: List<ExamItem>, startOfTerm: LocalDate?): Int {
+        if (startOfTerm == null || exams.isEmpty()) return 0
+        return distinct(exams).maxOfOrNull { exam ->
+            val date = ExamCountdown.parseDate(exam.examDate) ?: return@maxOfOrNull 0
+            TermWeeks.weekOf(startOfTerm, date).coerceAtLeast(0)
+        } ?: 0
     }
 }

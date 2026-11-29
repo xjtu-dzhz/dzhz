@@ -490,7 +490,10 @@ fun ScheduleScreen(
                         morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
                     ) {
                         val weeks = vm.totalWeeks.takeIf { it > 0 }
-                            ?: filteredMergedCourses.maxOfOrNull { it.weekBits.length }?.takeIf { it > 0 }
+                            ?: maxOf(
+                                filteredMergedCourses.maxOfOrNull { it.weekBits.length } ?: 0,
+                                ExamSchedule.maxWeekOf(vm.exams, vm.startOfTerm),
+                            ).takeIf { it > 0 }
                             ?: TermWeeks.DEFAULT_TOTAL_WEEKS
                         WeekPickerMenu(
                             totalWeeks = weeks,
@@ -1054,7 +1057,10 @@ private fun ScheduleTabContent(
     // 网格不再重复留；没有提示时，留白交给网格的纵向滚动，网格才能从顶栏下面滚过去。
     // 以前漏了这一条，提示整条被压在玻璃顶栏后面。
     val pageWeeks = totalWeeks.takeIf { it > 0 }
-        ?: courses.maxOfOrNull { it.weekBits.length }?.takeIf { it > 0 }
+        ?: maxOf(
+            courses.maxOfOrNull { it.weekBits.length } ?: 0,
+            ExamSchedule.maxWeekOf(exams, startOfTerm),
+        ).takeIf { it > 0 }
         ?: TermWeeks.DEFAULT_TOTAL_WEEKS
     val showWeekSwitcher = !showAllWeeks && (courses.isNotEmpty() || exams.isNotEmpty() || startOfTerm != null)
     // 好友叠加只在单周视图里画；周切换条 + 说明 + 学期提示占在网格上方
@@ -1109,12 +1115,7 @@ private fun ScheduleTabContent(
             )
             return@Column
         }
-        // 教务课表为空、只有自定义日程时 totalWeeks 是 0，翻页器得有页可翻。
-        val pageWeeks = totalWeeks.takeIf { it > 0 }
-            ?: courses.maxOfOrNull { it.weekBits.length }?.takeIf { it > 0 }
-            ?: TermWeeks.DEFAULT_TOTAL_WEEKS
-
-        // 主体：每周用 Pager 横滑切周；总览单页
+        // 主体：每周用 Pager 横滑切周；总览单页（复用上方含考试周回退的 pageWeeks）
         if (!showAllWeeks) {
             // realCurrentWeek 加载完后重建 Pager，让 initialPage 正确停在当前周
             key(realCurrentWeek) {
