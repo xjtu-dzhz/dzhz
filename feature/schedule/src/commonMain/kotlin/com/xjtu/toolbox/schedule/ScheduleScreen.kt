@@ -52,7 +52,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
@@ -186,6 +185,7 @@ fun ScheduleScreen(
     val viewingCurrentTerm = vm.selectedTermCode.isEmpty() || vm.selectedTermCode == vm.currentTermCode
     val firstTab = if (viewingCurrentTerm) 0 else 1
     LaunchedEffect(firstTab) { if (selectedTab < firstTab) selectedTab = firstTab }
+    val weekTabIndex = 1 - firstTab
     val currentContent = contentOf(selectedTab.coerceAtLeast(firstTab))
 
     // 教务课程 + 自定义日程，剔除命中法定节假日的周次
@@ -193,6 +193,9 @@ fun ScheduleScreen(
     val filteredMergedCourses = remember(mergedCourses, vm.startOfTerm, vm.holidayDates) {
         ScheduleCache.filterByHolidays(mergedCourses, vm.startOfTerm, vm.holidayDates)
     }
+    val pageWeeks = vm.totalWeeks.takeIf { it > 0 }
+        ?: filteredMergedCourses.maxOfOrNull { it.weekBits.length }?.takeIf { it > 0 }
+        ?: TermWeeks.DEFAULT_TOTAL_WEEKS
     val allCourseNames = remember(filteredMergedCourses) {
         filteredMergedCourses.map { it.courseName }.distinct().sorted()
     }
@@ -455,61 +458,70 @@ fun ScheduleScreen(
         Column {
             // 中间一格直接写看的是哪一周；已选中时再点弹出选周，不另占位置
             val weekLabel = if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周"
-            // 分段控件按等分排，「第 N 周」那一格就是选周菜单的锚点
-            BoxWithConstraints {
-                AppSegmentedTabs(
-                    // 今日 / 周 / 学期三格；非本学期去掉今日
-                    tabs = listOf("今日", if (selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
-                    selectedTabIndex = (selectedTab - firstTab).coerceAtLeast(0),
-                    // 原版分段控件不重复回调已选中项；选周要靠「第 N 周」二次点击，这里打开
-                    reselectable = true,
-                    onTabSelected = { index ->
-                        val tab = index + firstTab
-                        if (tab == selectedTab) {
-                            // 已经在这一格：再点才弹选周（其它格没有二次动作）
-                            if (tab == 1) showWeekPicker = true
-                            return@AppSegmentedTabs
-                        }
-                        selectedTab = tab
-                        // 学期栏第一次打开时才加载教材，别的栏用不上。
-                        if (tab == 2) vm.ensureTextbooks(requireApi = false)
-                    },
-                )
-                // 和控件同一套几何：外边 16dp + 控件内部 4dp 内边距，再等分；菜单居中挂在那一格下面
-                val segmentCount = 3 - firstTab
-                val weekIndex = (1 - firstTab).coerceIn(0, segmentCount - 1)
-                val trackInset = 16.dp + 4.dp
-                val segmentWidth = (maxWidth - trackInset * 2) / segmentCount
-                Box(
-                    Modifier
-                        .offset(x = trackInset + segmentWidth * weekIndex)
-                        .width(segmentWidth),
-                ) {
-                    com.xjtu.toolbox.ui.components.AppDropdownMenu(
-                        expanded = showWeekPicker,
-                        onDismissRequest = { showWeekPicker = false },
-                        morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
+            val showWeekArrows = currentContent == "week" && !vm.showAllWeeks &&
+                (filteredMergedCourses.isNotEmpty() || vm.startOfTerm != null)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (showWeekArrows) {
+                    WeekArrow(Icons.Default.ChevronLeft, "上一周", vm.currentWeek > 1) {
+                        if (vm.currentWeek > 1) vm.currentWeek--
+                    }
+                }
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    AppSegmentedTabs(
+                        // 今日 / 周 / 学期三格；非本学期去掉今日
+                        tabs = listOf("今日", if (selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
+                        selectedTabIndex = (selectedTab - firstTab).coerceAtLeast(0),
+                        // 原版分段控件不重复回调已选中项；选周要靠「第 N 周」二次点击，这里打开
+                        reselectable = true,
+                        onTabSelected = { index ->
+                            val tab = index + firstTab
+                            if (tab == selectedTab) {
+                                // 已经在这一格：再点才弹选周（其它格没有二次动作）
+                                if (tab == 1) showWeekPicker = true
+                                return@AppSegmentedTabs
+                            }
+                            selectedTab = tab
+                            // 学期栏第一次打开时才加载教材，别的栏用不上。
+                            if (tab == 2) vm.ensureTextbooks(requireApi = false)
+                        },
+                    )
+                    // 和控件同一套几何：外边 16dp + 控件内部 4dp 内边距，再等分；菜单居中挂在那一格下面
+                    val segmentCount = 3 - firstTab
+                    val trackInset = 16.dp + 4.dp
+                    val segmentWidth = (maxWidth - trackInset * 2) / segmentCount
+                    Box(
+                        Modifier
+                            .offset(x = trackInset + segmentWidth * weekTabIndex)
+                            .width(segmentWidth),
                     ) {
-                        val weeks = vm.totalWeeks.takeIf { it > 0 }
-                            ?: filteredMergedCourses.maxOfOrNull { it.weekBits.length }?.takeIf { it > 0 }
-                            ?: TermWeeks.DEFAULT_TOTAL_WEEKS
-                        WeekPickerMenu(
-                            totalWeeks = weeks,
-                            selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
-                            thisWeek = vm.realCurrentWeek.takeIf { viewingCurrentTerm && it > 0 },
-                            hasCourse = { week -> filteredMergedCourses.any { it.isInWeek(week) } },
-                            onPickWeek = { week ->
-                                haptics.tick()
-                                vm.showAllWeeks = false
-                                vm.currentWeek = week
-                                showWeekPicker = false
-                            },
-                            onOverview = {
-                                haptics.tick()
-                                vm.showAllWeeks = true
-                                showWeekPicker = false
-                            },
-                        )
+                        com.xjtu.toolbox.ui.components.AppDropdownMenu(
+                            expanded = showWeekPicker,
+                            onDismissRequest = { showWeekPicker = false },
+                            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
+                        ) {
+                            WeekPickerMenu(
+                                totalWeeks = pageWeeks,
+                                selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
+                                thisWeek = vm.realCurrentWeek.takeIf { viewingCurrentTerm && it in 1..pageWeeks },
+                                hasCourse = { week -> filteredMergedCourses.any { it.isInWeek(week) } },
+                                onPickWeek = { week ->
+                                    haptics.tick()
+                                    vm.showAllWeeks = false
+                                    vm.currentWeek = week
+                                    showWeekPicker = false
+                                },
+                                onOverview = {
+                                    haptics.tick()
+                                    vm.showAllWeeks = true
+                                    showWeekPicker = false
+                                },
+                            )
+                        }
+                    }
+                }
+                if (showWeekArrows) {
+                    WeekArrow(Icons.Default.ChevronRight, "下一周", vm.currentWeek < pageWeeks) {
+                        if (vm.currentWeek < pageWeeks) vm.currentWeek++
                     }
                 }
             }
@@ -666,9 +678,7 @@ fun ScheduleScreen(
                         onDismiss = { showExamSheet = false },
                     )
                 }
-                // 今日 / 日程 / 学期三栏左右滑动切换（和其他分段标签页一样用 AppTabPager）。
-                // 周视图里原来那个切周的翻页器因此关掉了手滑（见 ScheduleTabContent），
-                // 两个横向手势叠在一起会互相抢；切周点标签行的「第 N 周」。
+                // 周视图把横向手势留给切周，点击顶栏标签仍可切栏。
                 com.xjtu.toolbox.ui.components.AppTabPager(
                     pageCount = 3 - firstTab,
                     selectedTabIndex = (selectedTab - firstTab).coerceAtLeast(0),
@@ -679,6 +689,7 @@ fun ScheduleScreen(
                         if (tab == 2) vm.ensureTextbooks(requireApi = false)
                     },
                     modifier = Modifier.fillMaxSize(),
+                    swipeDisabledPage = weekTabIndex,
                 ) { page ->
                     when (contentOf(page + firstTab)) {
                         "week" -> {
@@ -696,6 +707,7 @@ fun ScheduleScreen(
                                     courses = filteredMergedCourses,
                                     currentWeek = vm.currentWeek,
                                     totalWeeks = vm.totalWeeks,
+                                    pageWeeks = pageWeeks,
                                     showAllWeeks = vm.showAllWeeks,
                                     weekNote = vm.weekNote,
                                     realCurrentWeek = vm.realCurrentWeek,
@@ -703,8 +715,6 @@ fun ScheduleScreen(
                                     startOfTerm = vm.startOfTerm,
                                     currentTermCode = vm.currentTermCode,
                                     onWeekChange = { vm.currentWeek = it },
-                                    onOpenWeekPicker = { showWeekPicker = true },
-                                    onToggleMode = { vm.showAllWeeks = !vm.showAllWeeks },
                                     holidayDates = vm.holidayDates,
                                     customCourses = vm.customCourses,
                                     friendName = overlayFriend?.name,
@@ -963,10 +973,10 @@ private fun ExamListSheet(
 private fun ScheduleTabContent(
     /** 宿主槽位：考勤角标那一档从它来（见 ScheduleCapability.ATTENDANCE）。 */
     host: ScheduleHost,
-    courses: List<CourseItem>, currentWeek: Int, totalWeeks: Int,
+    courses: List<CourseItem>, currentWeek: Int, totalWeeks: Int, pageWeeks: Int,
     showAllWeeks: Boolean, weekNote: String? = null,
     realCurrentWeek: Int = 0, selectedTermCode: String = "", startOfTerm: LocalDate? = null, currentTermCode: String = "",
-    onWeekChange: (Int) -> Unit, onOpenWeekPicker: () -> Unit = {}, onToggleMode: () -> Unit, onAddSchedule: () -> Unit = {},
+    onWeekChange: (Int) -> Unit,
     customCourses: List<CustomCourse> = emptyList(),
     holidayDates: Map<LocalDate, String> = emptyMap(),
     /** 叠加对比的好友：null = 不叠。[friendCourses] 已按学期和节假日筛过。 */
@@ -1044,28 +1054,11 @@ private fun ScheduleTabContent(
     // 顶栏是玻璃、盖在内容上时：有「学期已结束 / 距开学」这条提示，就由提示先让出顶栏高度，
     // 网格不再重复留；没有提示时，留白交给网格的纵向滚动，网格才能从顶栏下面滚过去。
     // 以前漏了这一条，提示整条被压在玻璃顶栏后面。
-    val pageWeeks = totalWeeks.takeIf { it > 0 }
-        ?: courses.maxOfOrNull { it.weekBits.length }?.takeIf { it > 0 }
-        ?: TermWeeks.DEFAULT_TOTAL_WEEKS
-    val showWeekSwitcher = !showAllWeeks && (courses.isNotEmpty() || startOfTerm != null)
-    // 好友叠加只在单周视图里画；周切换条 + 说明 + 学期提示占在网格上方
     val friendBar = friendName?.takeIf { !showAllWeeks }
-    val hasBanner = showWeekSwitcher || weekNote != null || friendBar != null
+    val hasBanner = weekNote != null || friendBar != null
     val gridTopPadding = if (hasBanner) 0.dp else topPadding
     Column(Modifier.fillMaxSize().overScrollVertical()) {
         if (hasBanner && topPadding > 0.dp) Spacer(Modifier.height(topPadding))
-        if (showWeekSwitcher) {
-            WeekQuickSwitcherBar(
-                currentWeek = currentWeek,
-                realCurrentWeek = realCurrentWeek,
-                viewingCurrentTerm = selectedTermCode == currentTermCode,
-                totalWeeks = pageWeeks,
-                onPrev = { if (currentWeek > 1) onWeekChange(currentWeek - 1) },
-                onNext = { if (currentWeek < pageWeeks) onWeekChange(currentWeek + 1) },
-                onJumpCurrent = { if (realCurrentWeek in 1..pageWeeks) onWeekChange(realCurrentWeek) },
-                onOpenPicker = onOpenWeekPicker,
-            )
-        }
         friendBar?.let { FriendOverlayBar(it, friendOtherTerm, onClearFriend) }
         // 学期状态提示（未开学/已结束）
         if (weekNote != null) {
@@ -1100,112 +1093,100 @@ private fun ScheduleTabContent(
             )
             return@Column
         }
-        // 教务课表为空、只有自定义日程时 totalWeeks 是 0，翻页器得有页可翻。
-        val pageWeeks = totalWeeks.takeIf { it > 0 }
-            ?: courses.maxOfOrNull { it.weekBits.length }?.takeIf { it > 0 }
-            ?: TermWeeks.DEFAULT_TOTAL_WEEKS
-
         // 主体：每周用 Pager 横滑切周；总览单页
         if (!showAllWeeks) {
-            // realCurrentWeek 加载完后重建 Pager，让 initialPage 正确停在当前周
-            key(realCurrentWeek) {
-            val pagerState = rememberPagerState(initialPage = (currentWeek - 1).coerceIn(0, pageWeeks - 1), pageCount = { pageWeeks })
-            // currentWeek -> pager（仅在用户没正在拖拽时同步）
-            LaunchedEffect(currentWeek) {
-                val target = (currentWeek - 1).coerceIn(0, pageWeeks - 1)
-                if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
-                    pagerState.scrollToPage(target)
-                }
-            }
-            // pager -> currentWeek（仅在用户拖拽稳定后触发，避免初始化 emit 覆盖）
-            LaunchedEffect(pagerState) {
-                snapshotFlow { pagerState.settledPage }
-                    .drop(1)
-                    .collect { page ->
-                        val w = page + 1
-                        if (w != currentWeek) {
+            key(selectedTermCode, realCurrentWeek) {
+                val targetPage = (currentWeek - 1).coerceIn(0, pageWeeks - 1)
+                val pagerState = rememberPagerState(initialPage = targetPage, pageCount = { pageWeeks })
+                val selectWeek by rememberUpdatedState(onWeekChange)
+                LaunchedEffect(pagerState, targetPage, pageWeeks) {
+                    // 箭头和选周菜单立即定位，随后只把已经停稳的手势翻页写回周次。
+                    if (pagerState.settledPage != targetPage || pagerState.isScrollInProgress) {
+                        pagerState.scrollToPage(targetPage)
+                    }
+                    snapshotFlow { pagerState.settledPage }
+                        .drop(1)
+                        .collect { page ->
                             haptics.tick()
-                            onWeekChange(w)
+                            selectWeek(page + 1)
                         }
+                }
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                    val weekN = page + 1
+                    val weekCourses = remember(courses, weekN) { courses.filter { it.isInWeek(weekN) } }
+                    val weekFriend = remember(friendCourses, weekN) { friendCourses.filter { it.isInWeek(weekN) } }
+                    val weekDates = remember(startOfTerm, weekN) {
+                        if (startOfTerm != null && weekN > 0) {
+                            // 第 1 周的周一是开学那一周的周一（与 TermWeeks.dateOf 同一个锚点），
+                            // kotlinx-datetime 没有 plusWeeks/plusDays，按距 1970 的天数走。
+                            val monday = civilFromEpochDay(startOfTerm.toEpochDays().toLong() + (weekN - 1) * 7L)
+                            (0..6).map { civilFromEpochDay(monday.toEpochDays().toLong() + it) }
+                        } else null
                     }
-            }
-            // userScrollEnabled = false：左右滑动交给外层的三栏切换，切周走周选择胶囊
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), userScrollEnabled = false) { page ->
-                val weekN = page + 1
-                val weekCourses = remember(courses, weekN) { courses.filter { it.isInWeek(weekN) } }
-                val weekFriend = remember(friendCourses, weekN) { friendCourses.filter { it.isInWeek(weekN) } }
-                val weekDates = remember(startOfTerm, weekN) {
-                    if (startOfTerm != null && weekN > 0) {
-                        // 第 1 周的周一是开学那一周的周一（与 TermWeeks.dateOf 同一个锚点），
-                        // kotlinx-datetime 没有 plusWeeks/plusDays，按距 1970 的天数走。
-                        val monday = civilFromEpochDay(startOfTerm.toEpochDays().toLong() + (weekN - 1) * 7L)
-                        (0..6).map { civilFromEpochDay(monday.toEpochDays().toLong() + it) }
-                    } else null
-                }
-                // 系统日历（#462）：按这一周去读，翻到哪周读哪周；日历库变了（calendarRevision 换了）也重读
-                val weekEvents by produceState(emptyList<SystemCalendarEvent>(), weekDates, calendarRevision) {
-                    val days = weekDates
-                    value = if (days == null) emptyList() else {
-                        val (from, to) = SystemCalendarRules.queryWindow(days.first(), 7)
-                        try {
-                            kotlinx.coroutines.withContext(host.io) { host.systemCalendarEvents(from, to) }
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                    }
-                }
-                val weekCal = remember(weekEvents, weekDates, weekN) {
-                    weekDates?.let { weekCalendar(it, weekN, weekEvents) } ?: WeekCalendar(emptyList(), emptyMap())
-                }
-                val weekSlots = remember(weekCourses, weekCal) { weekCourses + weekCal.slots }
-                if (weekSlots.isEmpty() && weekFriend.isEmpty() && weekCal.allDay.isEmpty()) {
-                    val emptyScroll = rememberScrollState()
-                    com.xjtu.toolbox.ui.glass.ReportScrollPosition(emptyScroll)
-                    EmptyState(
-                        title = "这周没课",
-                        subtitle = "第 $weekN 周，课表留白",
-                        // 同上：整周空着时页面没有滚动容器，PullToRefresh 收不到拖动量
-                        modifier = Modifier.fillMaxSize().verticalScroll(emptyScroll).padding(top = gridTopPadding, bottom = bottomPadding)
-                    )
-                } else {
-                    ScheduleGrid(
-                        weekSlots, allNames,
-                        isCurrentWeek = (weekN == realCurrentWeek && selectedTermCode == currentTermCode),
-                        weekDates = weekDates,
-                        holidayNames = holidayDates,
-                        allDayEvents = weekCal.allDay,
-                        bottomPadding = bottomPadding,
-                        topPadding = gridTopPadding,
-                        slotBadge = { badgeOf(it, weekN) },
-                        overlaySlots = weekFriend,
-                        onOverlayClick = { c ->
-                            showBriefMessage("$friendName：${c.courseName}" + c.location.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
-                        },
-                        onSlotClick = { item ->
-                            val course = item as? CourseItem ?: return@ScheduleGrid
-                            // 系统日历条目不是课：报一下时间地点就行，改要去日历 App
-                            if (course.courseCode.startsWith(SYSTEM_CALENDAR_CODE_PREFIX)) {
-                                val time = formatMinute(course.startMinuteOfDay) + "–" + formatMinute(course.endMinuteOfDay)
-                                showBriefMessage("${course.courseName} · $time" + course.location.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
-                                return@ScheduleGrid
-                            }
-                            val customEntity = customCourses.find { it.toCourseItem().courseCode == course.courseCode }
-                            if (customEntity != null) onEditCustomCourse(customEntity)
-                            else {
-                                // 周视图知道是第几周、哪一天，详情面板据此只给这一次的数据。
-                                selectCourse(
-                                    course,
-                                    weekDates?.getOrNull(course.dayOfWeek - 1)
-                                        ?.let { Occurrence(it, weekN) },
-                                )
+                    // 系统日历（#462）：按这一周去读，翻到哪周读哪周；日历库变了（calendarRevision 换了）也重读
+                    val weekEvents by produceState(emptyList<SystemCalendarEvent>(), weekDates, calendarRevision) {
+                        val days = weekDates
+                        value = if (days == null) emptyList() else {
+                            val (from, to) = SystemCalendarRules.queryWindow(days.first(), 7)
+                            try {
+                                kotlinx.coroutines.withContext(host.io) { host.systemCalendarEvents(from, to) }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                emptyList()
                             }
                         }
-                    )
+                    }
+                    val weekCal = remember(weekEvents, weekDates, weekN) {
+                        weekDates?.let { weekCalendar(it, weekN, weekEvents) } ?: WeekCalendar(emptyList(), emptyMap())
+                    }
+                    val weekSlots = remember(weekCourses, weekCal) { weekCourses + weekCal.slots }
+                    if (weekSlots.isEmpty() && weekFriend.isEmpty() && weekCal.allDay.isEmpty()) {
+                        val emptyScroll = rememberScrollState()
+                        com.xjtu.toolbox.ui.glass.ReportScrollPosition(emptyScroll)
+                        EmptyState(
+                            title = "这周没课",
+                            subtitle = "第 $weekN 周，课表留白",
+                            // 同上：整周空着时页面没有滚动容器，PullToRefresh 收不到拖动量
+                            modifier = Modifier.fillMaxSize().verticalScroll(emptyScroll).padding(top = gridTopPadding, bottom = bottomPadding)
+                        )
+                    } else {
+                        ScheduleGrid(
+                            weekSlots, allNames,
+                            isCurrentWeek = (weekN == realCurrentWeek && selectedTermCode == currentTermCode),
+                            weekDates = weekDates,
+                            holidayNames = holidayDates,
+                            allDayEvents = weekCal.allDay,
+                            bottomPadding = bottomPadding,
+                            topPadding = gridTopPadding,
+                            slotBadge = { badgeOf(it, weekN) },
+                            overlaySlots = weekFriend,
+                            onOverlayClick = { c ->
+                                showBriefMessage("$friendName：${c.courseName}" + c.location.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+                            },
+                            onSlotClick = { item ->
+                                val course = item as? CourseItem ?: return@ScheduleGrid
+                                // 系统日历条目不是课：报一下时间地点就行，改要去日历 App
+                                if (course.courseCode.startsWith(SYSTEM_CALENDAR_CODE_PREFIX)) {
+                                    val time = formatMinute(course.startMinuteOfDay) + "–" + formatMinute(course.endMinuteOfDay)
+                                    showBriefMessage("${course.courseName} · $time" + course.location.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+                                    return@ScheduleGrid
+                                }
+                                val customEntity = customCourses.find { it.toCourseItem().courseCode == course.courseCode }
+                                if (customEntity != null) onEditCustomCourse(customEntity)
+                                else {
+                                    // 周视图知道是第几周、哪一天，详情面板据此只给这一次的数据。
+                                    selectCourse(
+                                        course,
+                                        weekDates?.getOrNull(course.dayOfWeek - 1)
+                                            ?.let { Occurrence(it, weekN) },
+                                    )
+                                }
+                            }
+                        )
+                    }
                 }
             }
-            } // close key(realCurrentWeek)
         } else {
             ScheduleGrid(
                 courses, allNames,
@@ -1245,97 +1226,24 @@ private fun ScheduleTabContent(
     }
 }
 
-/** 周视图顶部的轻量周切换条：左右箭头一键翻上一周/下一周，点中间“第 N 周 ▾”一按直达选周面板。 */
 @Composable
-private fun WeekQuickSwitcherBar(
-    currentWeek: Int,
-    realCurrentWeek: Int,
-    viewingCurrentTerm: Boolean,
-    totalWeeks: Int,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onJumpCurrent: () -> Unit,
-    onOpenPicker: () -> Unit,
+private fun WeekArrow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
 ) {
-    val accent = MiuixTheme.colorScheme.primary
-    val onVariant = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val isThisWeek = viewingCurrentTerm && realCurrentWeek > 0 && currentWeek == realCurrentWeek
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            // 左边减去热区多出的 6dp，圆钮仍对齐 16dp 边距
-            .padding(start = 10.dp, end = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        modifier = Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        // 圆钮画 32dp，可点区域 44dp
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable(enabled = currentWeek > 1, onClick = onPrev),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(modifier = Modifier.size(32.dp), shape = CircleShape, color = com.xjtu.toolbox.ui.components.AppCardColor) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Default.ChevronLeft,
-                        contentDescription = "上一周",
-                        tint = if (currentWeek > 1) MiuixTheme.colorScheme.onSurface else onVariant.copy(alpha = 0.35f),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.width(2.dp))
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(com.xjtu.toolbox.ui.components.AppCardColor)
-                .clickable(onClick = onOpenPicker)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (isThisWeek) "第 $currentWeek 周 · 本周" else "第 $currentWeek 周",
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isThisWeek) accent else MiuixTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.width(2.dp))
-            Icon(
-                Icons.Default.KeyboardArrowDown,
-                contentDescription = "选择周次",
-                tint = if (isThisWeek) accent else onVariant,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        Spacer(Modifier.width(2.dp))
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable(enabled = currentWeek < totalWeeks, onClick = onNext),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(modifier = Modifier.size(32.dp), shape = CircleShape, color = com.xjtu.toolbox.ui.components.AppCardColor) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = "下一周",
-                        tint = if (currentWeek < totalWeeks) MiuixTheme.colorScheme.onSurface else onVariant.copy(alpha = 0.35f),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        if (viewingCurrentTerm && realCurrentWeek in 1..totalWeeks && currentWeek != realCurrentWeek) {
-            com.xjtu.toolbox.ui.components.TextLink(
-                text = "回本周",
-                onClick = onJumpCurrent,
-                color = accent,
-            )
-        }
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (enabled) MiuixTheme.colorScheme.onSurface
+                else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -1374,6 +1282,11 @@ private fun WeekPickerMenu(
     val overview = selectedWeek == null
     Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
         WeekPickerAction(Icons.Default.GridView, "全学期总览", overview, Modifier.fillMaxWidth(), onOverview)
+        if (thisWeek != null && thisWeek != selectedWeek) {
+            WeekPickerAction(Icons.Default.CalendarMonth, "回本周", false, Modifier.fillMaxWidth()) {
+                onPickWeek(thisWeek)
+            }
+        }
         Spacer(Modifier.height(8.dp))
         (1..totalWeeks).chunked(6).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
