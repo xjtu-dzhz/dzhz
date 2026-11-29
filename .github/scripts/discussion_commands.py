@@ -1691,14 +1691,22 @@ def self_test() -> None:
     assert source.content.startswith("复现步骤：切后台再切回。\n\n---\n\n### 原反馈内容\n\n")
     assert fb_body in source.content
 
-    # 用户反馈分类下即使没有工单标记也按反馈处理。
-    fb_cat_disc = Discussion("DF2", 43, "手动反馈长标题", "手动反馈正文", "fburl2", "user", "R", category="用户反馈")
-    source = pick_source(
-        make_comment("/toissue feature 2 s\n\n## 简短标题\n\n整理后的需求", disc=fb_cat_disc),
-        0,
-    )
-    assert source.key == "discussion-43" and source.raw_title == "简短标题"
-    assert source.content == "整理后的需求\n\n---\n\n### 原反馈内容\n\n手动反馈正文"
+    # 用户反馈分类下即使没有工单标记也按反馈处理（隔离 FEEDBACK_CATEGORY 环境变量）。
+    prev_feedback_category = os.environ.get("FEEDBACK_CATEGORY")
+    os.environ["FEEDBACK_CATEGORY"] = "用户反馈"
+    try:
+        fb_cat_disc = Discussion("DF2", 43, "手动反馈长标题", "手动反馈正文", "fburl2", "user", "R", category="用户反馈")
+        source = pick_source(
+            make_comment("/toissue feature 2 s\n\n## 简短标题\n\n整理后的需求", disc=fb_cat_disc),
+            0,
+        )
+        assert source.key == "discussion-43" and source.raw_title == "简短标题"
+        assert source.content == "整理后的需求\n\n---\n\n### 原反馈内容\n\n手动反馈正文"
+    finally:
+        if prev_feedback_category is None:
+            os.environ.pop("FEEDBACK_CATEGORY", None)
+        else:
+            os.environ["FEEDBACK_CATEGORY"] = prev_feedback_category
 
     # 反馈日报楼中楼：无 tail / 仅自定义标题 / 自定义标题+正文（尾随展开后的原反馈内容）。
     digest_parent = (
