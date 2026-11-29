@@ -10,10 +10,11 @@
 * assignee：@用户名，可省略；flags 位置以 @ 开头时跳过 flags。
 
 建出的 issue 正文注明来源链接和触发命令的操作者。触发位置决定默认来源：顶层回复 →
-讨论主帖；楼中楼 → 父评论（replyTo）。命令后空一行写 `## 标题`，再空一行写正文时，用
-这段内容作为 issue；没有标题则忽略后面文字，回退到默认来源。只有仓库 write / maintain /
-admin 权限的作者会触发，权限不足静默跳过。转出的 issue 正文带隐藏标记
-`<!-- toissue:source=... -->` 用于去重。
+讨论主帖；楼中楼 → 父评论（replyTo）。命令后空一行只写 `## 标题`（无正文）时，仅覆盖
+标题并保留默认来源的正文与去重标记；再空一行写正文时，普通讨论以本评论作为独立 issue，
+反馈来源则以自定义标题和正文为主并尾随原反馈内容（来源与去重仍归属原反馈）；没有合法
+`## 标题` 则忽略后面文字，回退到默认来源。只有仓库 triage 及以上权限的作者会触发，
+权限不足静默跳过。转出的 issue 正文带隐藏标记 `<!-- toissue:source=... -->` 用于去重。
 
     /attachcomment <issue_no>
 
@@ -121,7 +122,7 @@ TOISSUE_USAGE = """用法：
   - 未定义的字符会被忽略，并在回复末尾提示
 - `assignee`：`@用户名`，可省略；指定后状态标签用 `🔧 State:In Progress`（`t` 优先）
 - flags 位置以 `@` 开头时跳过 flags，直接按 assignee 解析
-- 命令下方空一行后可写 `## 标题`，标题与正文之间至少空一行（正文可留空）；没有 `## 标题` 时忽略后面的文字，回退到主帖/父评论
+- 命令下方空一行后可写 `## 标题`（可选再空一行写正文）：只写标题时仅覆盖标题、保留原正文；同时写标题和正文时两者均覆盖（反馈转化会尾随原反馈内容）；没有 `## 标题` 时忽略后面的文字，回退到主帖/父评论
 
 示例：`/toissue bug 1 m qt @someone`"""
 
@@ -643,49 +644,108 @@ def issue_title(kind: str, raw: str, fallback: str) -> str:
     return f"{TITLE_PREFIX[kind]} {text}"
 
 
-def pick_source(comment: Comment, command_line_index: int) -> Source:
-    """有 `## 标题` 用命令评论；否则顶层回退主帖，楼中楼回退父评论。"""
-    discussion = comment.discussion
-    tail = parse_tail(comment.body, command_line_index)
-    if tail is not None:
-        return Source(
-            key=f"discussioncomment-{comment.database_id}",
-            content=tail.body,
-            raw_title=tail.title,
-            link=f"[Discussion #{discussion.number} 的这条评论]({comment.url})",
-            where="本评论",
-            fallback_title=f"Discussion #{discussion.number} 的评论",
-        )
+def is_feedback_discussion(discussion: Discussion) -> bool:
+    """判断讨论主帖是否为反馈帖（带工单标记或位于用户反馈分类）。"""
+    if FEEDBACK_ITEM_RE.search(discussion.body):
+        return True
+    expected_cat = (os.environ.get("FEEDBACK_CATEGORY") or "用户反馈").strip()
+    return bool(expected_cat and discussion.category == expected_cat)
 
+
+def combine_feedback_content(custom_body: str, original_content: str) -> str:
+    """反馈转化同时指定自定义正文时，在自定义正文后尾随原反馈内容。"""
+    custom = custom_body.strip()
+    original = original_content.strip()
+    if not original:
+        return custom
+    return f"{custom}\n\n---\n\n### 原反馈内容\n\n{original}"
+
+
+def default_source(comment: Comment) -> tuple[Source, bool]:
+    """返回 (默认来源, 是否为反馈来源)。"""
+    discussion = comment.discussion
     if comment.reply_to_id is None:
-        return Source(
-            key=f"discussion-{discussion.number}",
-            content=discussion.body,
-            raw_title=discussion.title,
-            link=f"[Discussion #{discussion.number}]({discussion.url})",
-            where="本讨论",
-            fallback_title=f"Discussion #{discussion.number} 的回复",
+        return (
+            Source(
+                key=f"discussion-{discussion.number}",
+                content=discussion.body,
+                raw_title=discussion.title,
+                link=f"[Discussion #{discussion.number}]({discussion.url})",
+                where="本讨论",
+                fallback_title=f"Discussion #{discussion.number} 的回复",
+            ),
+            is_feedback_discussion(discussion),
         )
 
     feedback = feedback_item_view(comment.reply_to_body)
     if feedback is not None:
         title, content = feedback
-        return Source(
-            key=f"discussioncomment-{comment.reply_to_id}",
-            content=content,
-            raw_title=title,
-            link=f"[反馈日报 #{discussion.number} 的这条反馈]({comment.reply_to_url})",
-            where="父评论",
-            fallback_title=f"反馈日报 #{discussion.number} 的反馈",
+        return (
+            Source(
+                key=f"discussioncomment-{comment.reply_to_id}",
+                content=content,
+                raw_title=title,
+                link=f"[反馈日报 #{discussion.number} 的这条反馈]({comment.reply_to_url})",
+                where="父评论",
+                fallback_title=f"反馈日报 #{discussion.number} 的反馈",
+            ),
+            True,
         )
 
+    return (
+        Source(
+            key=f"discussioncomment-{comment.reply_to_id}",
+            content=comment.reply_to_body,
+            raw_title=first_content_line(comment.reply_to_body),
+            link=f"[Discussion #{discussion.number} 的父评论]({comment.reply_to_url})",
+            where="父评论",
+            fallback_title=f"Discussion #{discussion.number} 的父评论",
+        ),
+        False,
+    )
+
+
+def pick_source(comment: Comment, command_line_index: int) -> Source:
+    """挑选 /toissue 的来源与内容。
+
+    无合法 `## 标题` 时顶层回退主帖、楼中楼回退父评论；
+    只提供 `## 标题`（无正文）时仅覆盖标题，保留默认来源与原正文；
+    同时提供 `## 标题` 和正文时，反馈来源保留原来源与去重标记并尾随原反馈内容，
+    普通讨论则以本评论作为独立来源。
+    """
+    base, is_feedback = default_source(comment)
+    tail = parse_tail(comment.body, command_line_index)
+    if tail is None:
+        return base
+
+    if not tail.body:
+        return Source(
+            key=base.key,
+            content=base.content,
+            raw_title=tail.title,
+            link=base.link,
+            where=base.where,
+            fallback_title=base.fallback_title,
+        )
+
+    if is_feedback:
+        return Source(
+            key=base.key,
+            content=combine_feedback_content(tail.body, base.content),
+            raw_title=tail.title,
+            link=base.link,
+            where=base.where,
+            fallback_title=base.fallback_title,
+        )
+
+    discussion = comment.discussion
     return Source(
-        key=f"discussioncomment-{comment.reply_to_id}",
-        content=comment.reply_to_body,
-        raw_title=first_content_line(comment.reply_to_body),
-        link=f"[Discussion #{discussion.number} 的父评论]({comment.reply_to_url})",
-        where="父评论",
-        fallback_title=f"Discussion #{discussion.number} 的父评论",
+        key=f"discussioncomment-{comment.database_id}",
+        content=tail.body,
+        raw_title=tail.title,
+        link=f"[Discussion #{discussion.number} 的这条评论]({comment.url})",
+        where="本评论",
+        fallback_title=f"Discussion #{discussion.number} 的评论",
     )
 
 
@@ -1560,6 +1620,7 @@ def self_test() -> None:
             parent_url: str = "purl",
             author: str = "u",
             parent_author: str = "p作者",
+            disc: Optional[Discussion] = None,
     ) -> Comment:
         return Comment(
             "C",
@@ -1573,12 +1634,22 @@ def self_test() -> None:
             parent_body,
             parent_url,
             parent_author,
-            discussion,
+            disc or discussion,
         )
 
     source = pick_source(make_comment("/toissue bug 1 m\n\n## 自定义\n\n正文"), 0)
     assert source.key == "discussioncomment-2" and source.content == "正文"
     assert source.raw_title == "自定义" and source.where == "本评论"
+
+    # 普通讨论：只给自定义标题（无正文）时仅覆盖标题，保留原正文与去重来源。
+    source = pick_source(make_comment("/toissue bug 1 m\n\n## 自定义标题"), 0)
+    assert source.key == "discussion-7" and source.content == "主帖正文"
+    assert source.raw_title == "自定义标题" and source.where == "本讨论"
+    assert source.link == "[Discussion #7](durl)"
+
+    source = pick_source(make_comment("/toissue bug 1 m\n\n## 自定义标题", 9, "父评论正文"), 0)
+    assert source.key == "discussioncomment-9" and source.content == "父评论正文"
+    assert source.raw_title == "自定义标题" and source.where == "父评论"
 
     source = pick_source(make_comment("/toissue bug 1 m"), 0)
     assert source.key == "discussion-7" and source.content == "主帖正文"
@@ -1590,6 +1661,134 @@ def self_test() -> None:
 
     source = pick_source(make_comment("/toissue bug 1 m\n\n## 标题\n\n正文", 9, "父评论正文"), 0)
     assert source.key == "discussioncomment-2" and source.content == "正文"
+
+    # 反馈讨论帖（一反馈一帖）：无 tail / 仅自定义标题 / 自定义标题+正文（尾随原反馈内容）。
+    fb_body = (
+        "<!-- feedback-ticket:T987654321 -->\n"
+        "**类别**：有bug · **工单**：`T987654321`\n\n"
+        "> 整段很长的用户反馈描述，直接当 issue 标题太长了\n\n"
+        "<details><summary>诊断信息</summary>\n\n```\ndiag\n```\n\n</details>"
+    )
+    fb_disc = Discussion(
+        "DF", 42, "整段很长的用户反馈描述，直接当 issue 标题太长了", fb_body, "fburl", "bot", "R",
+        category="用户反馈",
+    )
+
+    source = pick_source(make_comment("/toissue bug 1 m", disc=fb_disc), 0)
+    assert source.key == "discussion-42" and source.content == fb_body
+    assert source.raw_title == fb_disc.title and source.link == "[Discussion #42](fburl)"
+
+    source = pick_source(make_comment("/toissue bug 1 m\n\n## 课表偶发白屏", disc=fb_disc), 0)
+    assert source.key == "discussion-42" and source.content == fb_body
+    assert source.raw_title == "课表偶发白屏" and source.link == "[Discussion #42](fburl)"
+
+    source = pick_source(
+        make_comment("/toissue bug 1 m\n\n## 课表偶发白屏\n\n复现步骤：切后台再切回。", disc=fb_disc),
+        0,
+    )
+    assert source.key == "discussion-42" and source.raw_title == "课表偶发白屏"
+    assert source.link == "[Discussion #42](fburl)" and source.where == "本讨论"
+    assert source.content.startswith("复现步骤：切后台再切回。\n\n---\n\n### 原反馈内容\n\n")
+    assert fb_body in source.content
+
+    # 用户反馈分类下即使没有工单标记也按反馈处理（隔离 FEEDBACK_CATEGORY 环境变量）。
+    prev_feedback_category = os.environ.get("FEEDBACK_CATEGORY")
+    os.environ["FEEDBACK_CATEGORY"] = "用户反馈"
+    try:
+        fb_cat_disc = Discussion("DF2", 43, "手动反馈长标题", "手动反馈正文", "fburl2", "user", "R", category="用户反馈")
+        source = pick_source(
+            make_comment("/toissue feature 2 s\n\n## 简短标题\n\n整理后的需求", disc=fb_cat_disc),
+            0,
+        )
+        assert source.key == "discussion-43" and source.raw_title == "简短标题"
+        assert source.content == "整理后的需求\n\n---\n\n### 原反馈内容\n\n手动反馈正文"
+    finally:
+        if prev_feedback_category is None:
+            os.environ.pop("FEEDBACK_CATEGORY", None)
+        else:
+            os.environ["FEEDBACK_CATEGORY"] = prev_feedback_category
+
+    # 反馈日报楼中楼：无 tail / 仅自定义标题 / 自定义标题+正文（尾随展开后的原反馈内容）。
+    digest_parent = (
+        "<!-- feedback-ticket:T111222333 -->\n"
+        "<details><summary>有bug · T111222333</summary>\n"
+        "> 反馈日报里很长的一段原文\n</details>"
+    )
+    source = pick_source(make_comment("/toissue bug 1 m", 9, digest_parent), 0)
+    assert source.key == "discussioncomment-9" and source.raw_title == "反馈日报里很长的一段原文"
+    assert "有bug · T111222333" in source.content and "> 反馈日报里很长的一段原文" in source.content
+
+    source = pick_source(make_comment("/toissue bug 1 m\n\n## 自定义日报标题", 9, digest_parent), 0)
+    assert source.key == "discussioncomment-9" and source.raw_title == "自定义日报标题"
+    assert source.link == "[反馈日报 #7 的这条反馈](purl)"
+    assert "有bug · T111222333" in source.content and "> 反馈日报里很长的一段原文" in source.content
+
+    source = pick_source(
+        make_comment("/toissue bug 1 m\n\n## 自定义日报标题\n\n整理后的问题描述", 9, digest_parent),
+        0,
+    )
+    assert source.key == "discussioncomment-9" and source.raw_title == "自定义日报标题"
+    assert source.link == "[反馈日报 #7 的这条反馈](purl)"
+    assert source.content.startswith("整理后的问题描述\n\n---\n\n### 原反馈内容\n\n")
+    assert "有bug · T111222333" in source.content and "> 反馈日报里很长的一段原文" in source.content
+
+    # 端到端验证 ToIssueHandler.execute 创建 issue 时的标题、正文与去重标记。
+    class FakeToIssueClient:
+        def __init__(self) -> None:
+            self.created: list[dict[str, Any]] = []
+
+        def graphql(self, query: str, variables: Optional[dict[str, Any]] = None, retries: int = 3) -> dict[str, Any]:
+            if "labels(" in query:
+                return {
+                    "repository": {
+                        "labels": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [
+                                {"id": f"L{i}", "name": name}
+                                for i, name in enumerate(sorted(MANAGED_LABELS))
+                            ],
+                        }
+                    }
+                }
+            if "search(" in query:
+                return {"search": {"nodes": []}}
+            if "createIssue(" in query:
+                issue_input = (variables or {})["input"]
+                self.created.append(issue_input)
+                return {
+                    "createIssue": {
+                        "issue": {
+                            "id": "I1",
+                            "number": 100 + len(self.created),
+                            "url": f"https://github.com/o/r/issues/{100 + len(self.created)}",
+                            "createdAt": "2026-11-29T00:00:00Z",
+                        }
+                    }
+                }
+            raise AssertionError(f"未预期的 GraphQL 查询：{query[:80]}")
+
+    fake_client = FakeToIssueClient()
+    toissue_handler = ToIssueHandler()
+
+    # 1) 反馈帖仅自定义标题
+    c_title_only = make_comment("/toissue bug 1 m\n\n## 课表偶发白屏", disc=fb_disc)
+    reply = toissue_handler.execute(Context(fake_client, "o", "r", c_title_only, 0), parse("bug 1 m"))  # type: ignore[arg-type]
+    assert "#101" in reply and len(fake_client.created) == 1
+    assert fake_client.created[0]["title"] == "[Bug] 课表偶发白屏"
+    assert "<!-- toissue:source=discussion-42 -->" in fake_client.created[0]["body"]
+    assert "来源：[Discussion #42](fburl)" in fake_client.created[0]["body"]
+    assert fb_body in fake_client.created[0]["body"]
+    assert "### 原反馈内容" not in fake_client.created[0]["body"]
+
+    # 2) 反馈帖自定义标题 + 正文（尾随原反馈内容）
+    c_both = make_comment("/toissue feature 2 s\n\n## 支持导出课表\n\n需要支持导出为 ICS。", disc=fb_disc)
+    reply = toissue_handler.execute(Context(fake_client, "o", "r", c_both, 0), parse("feature 2 s"))  # type: ignore[arg-type]
+    assert "#102" in reply and len(fake_client.created) == 2
+    assert fake_client.created[1]["title"] == "[功能] 支持导出课表"
+    assert "<!-- toissue:source=discussion-42 -->" in fake_client.created[1]["body"]
+    assert "来源：[Discussion #42](fburl)" in fake_client.created[1]["body"]
+    assert "需要支持导出为 ICS。\n\n---\n\n### 原反馈内容\n\n" in fake_client.created[1]["body"]
+    assert fb_body in fake_client.created[1]["body"]
 
     # 标题块不合法时忽略尾随文字，回退到默认来源。
     source = pick_source(make_comment("/toissue bug 1 m\n## 标题\n\n正文"), 0)

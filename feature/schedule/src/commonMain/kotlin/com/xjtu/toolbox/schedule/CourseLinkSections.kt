@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.ui.components.GapNote
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -139,14 +140,14 @@ fun CourseLinkSections(
     attendanceGap?.let { GapNote(it) }
     // 本次考勤：一行一句话。
     record?.let { r ->
+        val colors = SemanticColors.current
         LinkRow(
             icon = Icons.Default.FactCheck,
             tint = when (r.status) {
-                WaterType.ABSENCE -> Color(0xFFE5484D)
-                WaterType.LATE -> Color(0xFFF5A524)
-                WaterType.LEAVE -> Color(0xFF9BA1A6)
-                WaterType.NORMAL -> MiuixTheme.colorScheme.primary
-                WaterType.UNKNOWN -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                WaterType.ABSENCE -> colors.danger.foreground
+                WaterType.LATE -> colors.warning.foreground
+                WaterType.NORMAL -> colors.success.foreground
+                WaterType.LEAVE, WaterType.UNKNOWN -> MiuixTheme.colorScheme.onSurfaceVariantSummary
             },
             title = "本次考勤：${r.status.displayName}",
             subtitle = null,

@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +40,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.glass.CouiGlassCard
+import com.xjtu.toolbox.ui.theme.CompactTypography
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -49,7 +52,7 @@ private val SECTION_HEIGHT: Dp = 50.dp
 /** 一节课多少分钟：时段带放开时按「这么多分钟 = 一个节次行高」的比例。 */
 private const val SECTION_MINUTES = 50f
 /** 时段带里有条目的部分最多画多高，再长就按比例压。 */
-private val BAND_MAX_HEIGHT: Dp = SECTION_HEIGHT * 3
+private const val BAND_MAX_SECTIONS = 3
 private val LEFT_COL_WIDTH: Dp = 56.dp
 /** 跨作息那一周左轴要多标一行「冬14:00-14:50」，放宽一点才放得下。 */
 private val LEFT_COL_WIDTH_MIXED: Dp = 68.dp
@@ -117,7 +120,16 @@ fun ScheduleGrid(
     val rows = layout.rows
     val axisTimes = layout.times(axisSummer)
     val otherTimes = layout.times(!axisSummer)
-    val leftColWidth = if (mixedWeek) LEFT_COL_WIDTH_MIXED else LEFT_COL_WIDTH
+    val density = LocalDensity.current
+    val compactLineHeight = with(density) { CompactTypography.lineHeight.toDp() }
+    val sectionNumberLineHeight = 18.sp
+    val sectionNumberHeight = with(density) { sectionNumberLineHeight.toDp() }
+    // 节号和两行时间在大字号下仍要放进同一行高。
+    val sectionHeight = maxOf(SECTION_HEIGHT, sectionNumberHeight + compactLineHeight * 2 + 4.dp)
+    val restHeight = maxOf(REST_HEIGHT, compactLineHeight + 4.dp)
+    // 左轴随字号加宽，给手机上的七列课程留出空间。
+    val leftColWidth = (if (mixedWeek) LEFT_COL_WIDTH_MIXED else LEFT_COL_WIDTH) *
+        density.fontScale.coerceIn(1f, 1.4f)
     // 行高：节次行一律全高（没课的也不再压扁，左轴照常写节号和起止时间）。时段带里被条目占着的
     // 几段按时长画（一节 50 分钟 = 一行高），空着的几段合起来收成一条窄带；两节之间的无名空档
     // （午休 / 晚休）空着时高度为 0，等于没有这一行。
@@ -126,19 +138,19 @@ fun ScheduleGrid(
         val pieces = layout.pieces(i)
         val occupiedLength = pieces.filter { it.occupied }.sumOf { (it.to - it.from).toDouble() }.toFloat()
         val freeLength = 1f - occupiedLength
-        // 占着的部分按时长画，但一条带最多放开到 BAND_MAX_HEIGHT（屁岱能建 0:00 起的日程，早间带足有 8 小时）
-        val perRow = SECTION_HEIGHT * ((axisTimes[i].second - axisTimes[i].first) / SECTION_MINUTES)
-        val occupiedPerRow = minOf(perRow, BAND_MAX_HEIGHT / occupiedLength)
+        // 占着的部分按时长画，但一条带最多放开到三个节次行高（屁岱能建 0:00 起的日程，早间带足有 8 小时）
+        val perRow = sectionHeight * ((axisTimes[i].second - axisTimes[i].first) / SECTION_MINUTES)
+        val occupiedPerRow = minOf(perRow, sectionHeight * BAND_MAX_SECTIONS / occupiedLength)
         pieces.map { p ->
-            p to if (p.occupied) occupiedPerRow * (p.to - p.from) else REST_HEIGHT * ((p.to - p.from) / freeLength)
+            p to if (p.occupied) occupiedPerRow * (p.to - p.from) else restHeight * ((p.to - p.from) / freeLength)
         }
     }
     val targetHeights = rows.mapIndexed { i, row ->
         when {
-            row.section != null -> SECTION_HEIGHT
+            row.section != null -> sectionHeight
             // 无名的空档（午休 / 晚休）空着时不占高度；早间 / 夜间这类有名的带留一条窄带
             else -> bandPieces[i]?.fold(0.dp) { sum, (_, h) -> sum + h }
-                ?: if (row.label.isBlank()) 0.dp else REST_HEIGHT
+                ?: if (row.label.isBlank()) 0.dp else restHeight
         }
     }
     val rowHeights = rows.mapIndexed { i, row ->
@@ -167,6 +179,7 @@ fun ScheduleGrid(
         return rowTops[i] + y * scale
     }
 
+    val timeLineColor = SemanticColors.current.danger.foreground
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     // 当前时间线位置计算（仅在当前周激活），每分钟及恢复前台时校准。
     val timeLineInfo = if (isCurrentWeek) {
@@ -183,9 +196,7 @@ fun ScheduleGrid(
         if (topPadding > 0.dp) Spacer(Modifier.height(topPadding))
         // ── 星期头 ──
         Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
-            Box(Modifier.width(leftColWidth), contentAlignment = Alignment.Center) {
-                Text("", fontSize = 9.sp)
-            }
+            Spacer(Modifier.width(leftColWidth))
             DAY_HEADERS.forEachIndexed { idx, day ->
                 val todayDow = campusNow.date.dayOfWeek.ordinal + 1
                 val isToday = isCurrentWeek && (idx + 1) == todayDow
@@ -206,7 +217,9 @@ fun ScheduleGrid(
                     )
                     if (holidayName != null) {
                         Text(
-                            holidayName, fontSize = 8.sp,
+                            holidayName,
+                            fontSize = CompactTypography.fontSize,
+                            lineHeight = CompactTypography.lineHeight,
                             color = MiuixTheme.colorScheme.error,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -214,7 +227,8 @@ fun ScheduleGrid(
                     } else if (date != null) {
                         Text(
                             "${date.monthNumber}/${date.dayOfMonth}",
-                            fontSize = 8.sp,
+                            fontSize = CompactTypography.fontSize,
+                            lineHeight = CompactTypography.lineHeight,
                             color = if (isToday) MiuixTheme.colorScheme.primary
                             else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             maxLines = 1,
@@ -254,7 +268,7 @@ fun ScheduleGrid(
                                     Modifier.fillMaxWidth().height(rowHeights[i]),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(row.label, fontSize = 10.sp, color = axisTextColor)
+                                    Text(row.label, fontSize = CompactTypography.fontSize, lineHeight = CompactTypography.lineHeight, color = axisTextColor)
                                 }
                             }
                         } else {
@@ -264,10 +278,10 @@ fun ScheduleGrid(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 if (row.label.isNotBlank()) {
-                                    Text(row.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = axisTextColor)
+                                    Text(row.label, fontSize = CompactTypography.fontSize, lineHeight = CompactTypography.lineHeight, fontWeight = FontWeight.Bold, color = axisTextColor)
                                 }
-                                Text("$startText-$endText", fontSize = 8.sp, color = axisTextColor)
-                                if (otherText != null) Text(otherText, fontSize = 8.sp, color = axisTextColor.copy(alpha = 0.75f))
+                                ScheduleAxisTime("$startText-$endText", color = axisTextColor)
+                                if (otherText != null) ScheduleAxisTime(otherText, color = axisTextColor.copy(alpha = 0.75f))
                             }
                         }
                     } else {
@@ -277,24 +291,19 @@ fun ScheduleGrid(
                                 verticalArrangement = Arrangement.Center,
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
+                                Text(
+                                    "${row.section}",
+                                    fontSize = 15.sp,
+                                    lineHeight = sectionNumberLineHeight,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                )
                                 if (otherText != null) {
-                                    Text(
-                                        "${row.section}",
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MiuixTheme.colorScheme.onSurface,
-                                    )
-                                    Text("$startText-$endText", fontSize = 8.sp, color = axisTextColor)
-                                    Text(otherText, fontSize = 8.sp, color = axisTextColor.copy(alpha = 0.75f))
+                                    ScheduleAxisTime("$startText-$endText", color = axisTextColor)
+                                    ScheduleAxisTime(otherText, color = axisTextColor.copy(alpha = 0.75f))
                                 } else {
-                                    Text(
-                                        "${row.section}",
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MiuixTheme.colorScheme.onSurface,
-                                    )
-                                    Text(startText, fontSize = 9.sp, color = axisTextColor)
-                                    Text(endText, fontSize = 9.sp, color = axisTextColor)
+                                    ScheduleAxisTime(startText, color = axisTextColor)
+                                    ScheduleAxisTime(endText, color = axisTextColor)
                                 }
                             }
                         }
@@ -322,9 +331,21 @@ fun ScheduleGrid(
                         .clickable { onOverlayClick(course) }
                         .padding(4.dp),
                 ) {
-                    Text(course.courseName, fontSize = 10.sp, lineHeight = 12.sp, color = friendInk, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        course.courseName,
+                        fontSize = CompactTypography.fontSize,
+                        lineHeight = CompactTypography.lineHeight,
+                        color = friendInk,
+                        maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    )
                     if (course.location.isNotBlank()) {
-                        Text(course.location, fontSize = 8.sp, lineHeight = 10.sp, color = friendInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            course.location,
+                            fontSize = CompactTypography.fontSize,
+                            lineHeight = CompactTypography.lineHeight,
+                            color = friendInk,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -397,10 +418,8 @@ fun ScheduleGrid(
             // ── 当前时间线（横跨整行 + "现在"标签）──
             if (timeLineInfo != null) {
                 val (todayDow, yFrac) = timeLineInfo
-                val density = androidx.compose.ui.platform.LocalDensity.current
                 val leftColPx = with(density) { leftColWidth.toPx() }
                 val dayWidthPx = with(density) { dayWidth.toPx() }
-                val lineColor = Color(0xFFE53935)  // Material Red 600
                 val timelineY = yOf(yFrac)
                 val yPos = with(density) { timelineY.toPx() }
 
@@ -412,7 +431,7 @@ fun ScheduleGrid(
                         .drawBehind {
                             // 虚线横跨整行（淡色）
                             drawLine(
-                                color = lineColor.copy(alpha = 0.4f),
+                                color = timeLineColor.copy(alpha = 0.4f),
                                 start = Offset(leftColPx, yPos),
                                 end = Offset(size.width, yPos),
                                 strokeWidth = 1.dp.toPx(),
@@ -423,14 +442,14 @@ fun ScheduleGrid(
                             // 今日列：加粗实线
                             val dayLeft = leftColPx + dayWidthPx * (todayDow - 1)
                             drawLine(
-                                color = lineColor,
+                                color = timeLineColor,
                                 start = Offset(dayLeft, yPos),
                                 end = Offset(dayLeft + dayWidthPx, yPos),
                                 strokeWidth = 2.dp.toPx()
                             )
                             // 左侧圆点
                             drawCircle(
-                                color = lineColor,
+                                color = timeLineColor,
                                 radius = 4.dp.toPx(),
                                 center = Offset(dayLeft, yPos)
                             )
@@ -556,7 +575,7 @@ fun CourseCell(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    name, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    name, fontSize = CompactTypography.fontSize, fontWeight = FontWeight.Bold,
                     color = textColor,
                     textAlign = TextAlign.Center,
                     maxLines = when {
@@ -565,12 +584,14 @@ fun CourseCell(
                         else -> 2
                     },
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 12.sp
+                    lineHeight = CompactTypography.lineHeight
                 )
                 if (spanSections >= 2 && location.isNotEmpty()) {
                     Spacer(Modifier.height(1.dp))
                     Text(
-                        "@$location", fontSize = 8.sp,
+                        "@$location",
+                        fontSize = CompactTypography.fontSize,
+                        lineHeight = CompactTypography.lineHeight,
                         color = textColor.copy(alpha = 0.85f),
                         textAlign = TextAlign.Center,
                         maxLines = 2,
@@ -579,7 +600,9 @@ fun CourseCell(
                 }
                 if (weekInfo.isNotEmpty() && spanSections >= 2) {
                     Text(
-                        weekInfo, fontSize = 7.sp,
+                        weekInfo,
+                        fontSize = CompactTypography.fontSize,
+                        lineHeight = CompactTypography.lineHeight,
                         color = textColor.copy(alpha = 0.65f),
                         textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
@@ -632,6 +655,18 @@ internal fun allDayBars(weekDates: List<LocalDate>, events: Map<LocalDate, List<
     }
 }
 
+@Composable
+private fun ScheduleAxisTime(text: String, color: Color) {
+    Text(
+        text,
+        fontSize = CompactTypography.fontSize,
+        lineHeight = CompactTypography.lineHeight,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
 private const val ALL_DAY_MAX_LANES = 2
 private val ALL_DAY_BAR_HEIGHT = 18.dp
 
@@ -644,27 +679,33 @@ private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<
     val hidden = (0 until weekDates.size).associateWith { col -> bars.count { it.lane >= ALL_DAY_MAX_LANES && col in it.start..it.end } }
         .filterValues { it > 0 }
     val lanes = (shown.maxOf { it.lane } + 1) + (if (hidden.isNotEmpty()) 1 else 0)
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 4.dp).height(ALL_DAY_BAR_HEIGHT * lanes + 2.dp * (lanes - 1))) {
+    val barHeight = maxOf(ALL_DAY_BAR_HEIGHT, with(LocalDensity.current) { CompactTypography.lineHeight.toDp() } + 4.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 4.dp).height(barHeight * lanes + 2.dp * (lanes - 1))) {
         val dayWidth = (maxWidth - leftColWidth) / weekDates.size
         Text(
-            "全天", fontSize = 9.sp,
+            "全天",
+            fontSize = CompactTypography.fontSize,
+            lineHeight = CompactTypography.lineHeight,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             textAlign = TextAlign.Center,
-            modifier = Modifier.width(leftColWidth).height(ALL_DAY_BAR_HEIGHT).wrapContentHeight(),
+            modifier = Modifier.width(leftColWidth).height(barHeight).wrapContentHeight(),
         )
         for (bar in shown) {
             Box(
                 Modifier
-                    .offset(x = leftColWidth + dayWidth * bar.start, y = (ALL_DAY_BAR_HEIGHT + 2.dp) * bar.lane)
+                    .offset(x = leftColWidth + dayWidth * bar.start, y = (barHeight + 2.dp) * bar.lane)
                     .width(dayWidth * (bar.end - bar.start + 1))
-                    .height(ALL_DAY_BAR_HEIGHT)
+                    .height(barHeight)
                     .padding(horizontal = 1.5.dp)
                     .clip(RoundedCornerShape(5.dp))
                     .background(SystemCalendarAccent.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    bar.title, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    bar.title,
+                    fontSize = CompactTypography.fontSize,
+                    lineHeight = CompactTypography.lineHeight,
+                    fontWeight = FontWeight.Medium,
                     color = SystemCalendarAccent,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -673,12 +714,14 @@ private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<
         }
         for ((col, n) in hidden) {
             Text(
-                "+$n", fontSize = 9.sp,
+                "+$n",
+                fontSize = CompactTypography.fontSize,
+                lineHeight = CompactTypography.lineHeight,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .offset(x = leftColWidth + dayWidth * col, y = (ALL_DAY_BAR_HEIGHT + 2.dp) * ALL_DAY_MAX_LANES)
-                    .width(dayWidth).height(ALL_DAY_BAR_HEIGHT).wrapContentHeight(),
+                    .offset(x = leftColWidth + dayWidth * col, y = (barHeight + 2.dp) * ALL_DAY_MAX_LANES)
+                    .width(dayWidth).height(barHeight).wrapContentHeight(),
             )
         }
     }

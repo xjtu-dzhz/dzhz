@@ -89,7 +89,7 @@ fun NoticeDetailScreen(
 
     val current = resolved
     val level = remember(current?.level) { BulletinLevel.parse(current?.level ?: notice.level) }
-    val accent = bulletinAccent(level) ?: MiuixTheme.colorScheme.primary
+    val accent = bulletinAccent(level)
 
     Scaffold(
         topBar = {

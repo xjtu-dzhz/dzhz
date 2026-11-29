@@ -20,7 +20,6 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -37,6 +36,7 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import com.xjtu.toolbox.ui.theme.SemanticColors
 
 /**
  * 电子成绩单下载页面
@@ -367,6 +367,7 @@ private fun DownloadSuccessCard(
 ) {
     // 取成局部 val：`sink` 是函数参数，下面的 lambda（点击回调）里拿不到 smart cast
     val saver = sink
+    val fileColors = SemanticColors.current.info
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
@@ -381,10 +382,10 @@ private fun DownloadSuccessCard(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFFE53935).copy(alpha = 0.12f)),
+                        .background(fileColors.container),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFFE53935))
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = fileColors.foreground)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {

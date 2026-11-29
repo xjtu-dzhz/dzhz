@@ -44,6 +44,7 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -180,12 +181,14 @@ private fun OrderCard(
     canPay: Boolean,
     canCancel: Boolean,
 ) {
-    val statusColor = when (order.status) {
-        0 -> Color(0xFFE27818)
-        1 -> Color(0xFF2E8B57)
-        2 -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val colors = SemanticColors.current
+    val statusColors = when (order.status) {
+        0 -> colors.warning
+        1 -> colors.success
+        else -> null
     }
+    val statusColor = statusColors?.foreground ?: MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val statusContainer = statusColors?.container ?: statusColor.copy(alpha = 0.12f)
 
     Card(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onDetail),
@@ -214,7 +217,7 @@ private fun OrderCard(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(statusColor.copy(alpha = 0.12f))
+                        .background(statusContainer)
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                 )
             }
@@ -270,7 +273,7 @@ private fun OrderCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
                     val cs = MiuixTheme.colorScheme
-                    if (cancel) OrderAction("取消订单", cs.error.copy(alpha = 0.10f), cs.error, onCancel)
+                    if (cancel) OrderAction("取消订单", colors.danger.container, colors.danger.foreground, onCancel)
                     if (pay) OrderAction("去支付", cs.primary, cs.onPrimary, onPay)
                 }
             }

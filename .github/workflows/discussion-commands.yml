@@ -8,7 +8,8 @@ name: Handle discussion commands
 #     flags    q 加 Question；t 把 Awaiting Assignment 换成 Awaiting Triage
 #     assignee @用户名，可省略；指定后状态标签用 In Progress（t 优先）
 #     顶层回复默认转换讨论主帖，楼中楼默认转换父评论（replyTo）。
-#     命令后空一行写 `## 标题`，再空一行写正文时，用这段内容作为 issue；
+#     命令后空一行只写 `## 标题`（无正文）时，覆盖标题并保留默认来源的正文；
+#     再空一行写正文时，普通讨论以本评论作为独立 issue，反馈来源则尾随原反馈内容；
 #     没有 `## 标题` 时忽略后面的文字，回退到默认来源。
 #     已转换过的来源会在 issue 正文里留隐藏标记，重复命令只更新/回链，不会重复建 issue。
 #

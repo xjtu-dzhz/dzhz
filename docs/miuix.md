@@ -39,7 +39,7 @@ Scaffold(
             largeTitle = "设置",
             navigationIcon = { IconButton(onClick = onBack) { Icon(MiuixIcons.Back, null) } },
             scrollBehavior = scrollBehavior,
-            color = MiuixTheme.colorScheme.background,
+            color = MiuixTheme.colorScheme.surface,
         )
     },
 ) { padding ->
@@ -118,7 +118,7 @@ TextButton(
 Card(
     modifier = Modifier.fillMaxWidth(),
     cornerRadius = 16.dp,
-    colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surface),
+    colors = CardDefaults.defaultColors(color = AppCardColor),
 ) {
     Column(Modifier.padding(16.dp)) { }
 }
@@ -186,14 +186,20 @@ Prefer Miuix theme tokens over Material defaults:
 
 | Need | Token |
 | --- | --- |
-| Page background | `MiuixTheme.colorScheme.background` |
-| Card surface | `MiuixTheme.colorScheme.surface` |
-| Muted card | `MiuixTheme.colorScheme.surfaceVariant` |
+| Page background | `MiuixTheme.colorScheme.surface` |
+| Card surface | `AppCardColor` (`MiuixTheme.colorScheme.surfaceVariant`) |
+| Inset block within a card | `AppInsetColor` |
 | Primary action | `MiuixTheme.colorScheme.primary` |
 | Secondary chip/card | `MiuixTheme.colorScheme.secondaryContainer` |
 | Body text | `MiuixTheme.colorScheme.onSurface` |
 | Muted summary | `MiuixTheme.colorScheme.onSurfaceVariantSummary` |
 | Error | `MiuixTheme.colorScheme.error` |
+
+For status badges, use a matched foreground and container from
+`SemanticColors.current`. Its `success`, `warning`, `danger`, and `info` roles use
+separate light and dark colors. For service icons, use `serviceColor(route.id)`.
+It uses eight color groups and follows the active theme. Plugin icon colors in
+the manifest take precedence where the service supplies an override.
 
 Text styles used most in this app:
 
