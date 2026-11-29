@@ -66,3 +66,5 @@ class ShellLayout(
             ShellForm.CLASSIC_BAR, ShellForm.RAIL -> 0.dp
         }
 }
+
+// ci 验收：只动 core/，预期全量跑（同时给分叉耗时取一组真实数据）
