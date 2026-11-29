@@ -490,11 +490,11 @@ fun ScheduleScreen(
                         onDismissRequest = { showWeekPicker = false },
                         morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
                     ) {
-                        val weeks = vm.totalWeeks.takeIf { it > 0 }
-                            ?: maxOf(
-                                filteredMergedCourses.maxOfOrNull { it.weekBits.length } ?: 0,
-                                ExamSchedule.maxWeekOf(vm.exams, vm.startOfTerm),
-                            ).takeIf { it > 0 }
+                        val weeks = maxOf(
+                            vm.totalWeeks,
+                            filteredMergedCourses.maxOfOrNull { it.weekBits.length } ?: 0,
+                            ExamSchedule.maxWeekOf(vm.exams, vm.startOfTerm),
+                        ).takeIf { it > 0 }
                             ?: TermWeeks.DEFAULT_TOTAL_WEEKS
                         WeekPickerMenu(
                             totalWeeks = weeks,
@@ -1056,11 +1056,11 @@ private fun ScheduleTabContent(
     // 顶栏是玻璃、盖在内容上时：有「学期已结束 / 距开学」这条提示，就由提示先让出顶栏高度，
     // 网格不再重复留；没有提示时，留白交给网格的纵向滚动，网格才能从顶栏下面滚过去。
     // 以前漏了这一条，提示整条被压在玻璃顶栏后面。
-    val pageWeeks = totalWeeks.takeIf { it > 0 }
-        ?: maxOf(
-            courses.maxOfOrNull { it.weekBits.length } ?: 0,
-            ExamSchedule.maxWeekOf(exams, startOfTerm),
-        ).takeIf { it > 0 }
+    val pageWeeks = maxOf(
+        totalWeeks,
+        courses.maxOfOrNull { it.weekBits.length } ?: 0,
+        ExamSchedule.maxWeekOf(exams, startOfTerm),
+    ).takeIf { it > 0 }
         ?: TermWeeks.DEFAULT_TOTAL_WEEKS
     val showWeekSwitcher = !showAllWeeks && (courses.isNotEmpty() || exams.isNotEmpty() || startOfTerm != null)
     // 好友叠加只在单周视图里画；周切换条 + 说明 + 学期提示占在网格上方
