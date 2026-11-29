@@ -245,3 +245,5 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 | [`docs/plugins.md`](docs/plugins.md) | Android 插件：包格式、API、构建与安装、限制 |
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 首页卡片「一镜到底」转场 |
 | [`docs/miuix.md`](docs/miuix.md) | MIUIX 组件用法与本项目约定 |
+
+<!-- ci 验收：纯文档，预期三个 job 全跳过 -->
