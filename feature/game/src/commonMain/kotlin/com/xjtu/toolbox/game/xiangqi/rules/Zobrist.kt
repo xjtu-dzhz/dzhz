@@ -779,3 +779,5 @@ object Zobrist {
             0x4BED3658846DB60DuL, 0xA2AABE2DED518020uL, 0xEDE9C05C8179F062uL, 0x7E3E3C3949ED0D33uL
     )
 }
+
+// ci 验收：只动 feature/，预期 app + jvm、不跑 wasm
