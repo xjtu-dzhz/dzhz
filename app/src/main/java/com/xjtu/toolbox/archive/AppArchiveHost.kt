@@ -112,8 +112,13 @@ object AppArchiveHost {
     /** 把档案字节映射落盘到目录（目录即档案本体；每个条目一个文件，父目录按需建）。 */
     fun writeToDirectory(archive: Map<String, String>, root: File) {
         root.mkdirs()
+        val rootCanonical = root.canonicalFile
+        val rootPath = rootCanonical.toPath()
         archive.forEach { (rel, content) ->
-            val target = File(root, rel)
+            require(ArchivePaths.isSafeRelativePath(rel)) { "档案包含非法相对路径：$rel" }
+            val target = File(rootCanonical, rel).canonicalFile
+            val targetPath = target.toPath()
+            require(targetPath != rootPath && targetPath.startsWith(rootPath)) { "档案路径超出目标目录：$rel" }
             target.parentFile?.mkdirs()
             target.writeText(content)
         }

@@ -19,7 +19,10 @@ internal class JvmStoreBackend(private val root: File) : ArchiveStoreBackend {
             ?: emptyList()
 
     override fun readStore(rawName: String): StoreSnapshot? {
-        val file = File(root, "$rawName.properties")
+        if (!ArchivePaths.isSafeSegment(rawName)) return null
+        val rootCanonical = runCatching { root.canonicalFile }.getOrNull() ?: return null
+        val file = runCatching { File(rootCanonical, "$rawName.properties").canonicalFile }.getOrNull() ?: return null
+        if (!file.toPath().startsWith(rootCanonical.toPath()) || file.toPath() == rootCanonical.toPath()) return null
         if (!file.exists()) return null
         val props = Properties()
         runCatching { file.inputStream().use { props.load(it) } }

@@ -22,12 +22,16 @@ import java.util.UUID
 class AgentSessionStore(
     /** 数据根目录（**每次调用重新解析**，默认取本端的 `dataFilesDir()`）。 */
     private val rootDirOf: () -> File = { dataFilesDir() },
+    /** 额外的附件图片目录（桌面端附件图落在缓存目录，可在此追加，删除会话时仅允许删除这些图片目录内的文件）。 */
+    private val extraImageDirsOf: () -> List<File> = { emptyList() },
 ) : AgentSessionPersistence {
     /** 当前账号命名空间下的会话目录，每次调用动态解析以响应账号切换。 */
     private val dir: File
         get() = File(rootDirOf(), "agent_sessions" + AccountContext.safeSuffix()).apply { mkdirs() }
     private val indexFile: File
         get() = File(dir, "index.json")
+    private val allowedImageDirs: List<File>
+        get() = listOf(File(rootDirOf(), "agent_images" + AccountContext.safeSuffix())) + extraImageDirsOf()
 
     /** 全部会话，按最近更新降序。 */
     override fun list(): List<AgentSession> = synchronized(storeLock) { readIndex().sortedByDescending { it.updatedAt } }
@@ -53,20 +57,29 @@ class AgentSessionStore(
     }
 
     override fun delete(id: String): Unit = synchronized(storeLock) {
-        // 发给模型的照片跟着会话走，不然删了会话私人照片还留在本机
-        load(id)?.messages?.flatMap { it.images.orEmpty() }?.forEach { runCatching { File(it).delete() } }
+        // 发给模型的照片跟着会话走，但仅允许删除位于附件图片目录内的文件，防止恶意存档诱导删除任意路径
+        val imageDirs = allowedImageDirs
+        load(id)?.messages?.flatMap { it.images.orEmpty() }?.forEach { path ->
+            runCatching {
+                val file = File(path)
+                if (file.isFile && isWithinAllowedDirs(file, imageDirs)) {
+                    file.delete()
+                }
+            }
+        }
         writeIndex(readIndex().filterNot { it.id == id })
-        convoFile(id).delete()
+        convoFile(id)?.delete()
     }
 
     override fun load(id: String): StoredConversation? = synchronized(storeLock) {
-        val f = convoFile(id)
+        val f = convoFile(id) ?: return null
         if (!f.exists()) return null
         return runCatching { AppJson.decodeFromString<StoredConversation>(f.readText()) }.getOrNull()
     }
 
     /** 保存会话内容，并把 title/updatedAt 同步进 index（不存在则补登记）。保留已有 locked 标志。 */
     override fun save(id: String, convo: StoredConversation, title: String): Unit = synchronized(storeLock) {
+        require(isValidSessionId(id)) { "非法会话 id：$id" }
         writeConvo(id, convo)
         val now = System.currentTimeMillis()
         val idx = readIndex()
@@ -89,7 +102,23 @@ class AgentSessionStore(
 
     // ── 内部 ──────────────────────────────────────────────────────────────
 
-    private fun convoFile(id: String) = File(dir, "convo_$id.json")
+    private fun convoFile(id: String): File? {
+        if (!isValidSessionId(id)) return null
+        val baseDir = runCatching { dir.canonicalFile }.getOrNull() ?: return null
+        val target = runCatching { File(baseDir, "convo_$id.json").canonicalFile }.getOrNull() ?: return null
+        val basePath = baseDir.toPath()
+        val targetPath = target.toPath()
+        if (targetPath == basePath || !targetPath.startsWith(basePath)) return null
+        return target
+    }
+
+    private fun isWithinAllowedDirs(file: File, allowedDirs: List<File>): Boolean {
+        val targetPath = runCatching { file.canonicalFile.toPath() }.getOrNull() ?: return false
+        return allowedDirs.any { allowedDir ->
+            val rootPath = runCatching { allowedDir.canonicalFile.toPath() }.getOrNull() ?: return@any false
+            targetPath != rootPath && targetPath.startsWith(rootPath)
+        }
+    }
 
     private fun readIndex(): List<AgentSession> =
         if (!indexFile.exists()) emptyList()
@@ -100,7 +129,8 @@ class AgentSessionStore(
     }
 
     private fun writeConvo(id: String, convo: StoredConversation) {
-        runCatching { convoFile(id).writeAtomically(AppJson.encodeToString(convo)) }
+        val target = convoFile(id) ?: return
+        runCatching { target.writeAtomically(AppJson.encodeToString(convo)) }
     }
 
     /** 先写临时文件再原子替换，写到一半被打断也不会留下半截 JSON；替换失败时原文件不动，异常抛出后由 save 吞掉。 */
@@ -112,6 +142,12 @@ class AgentSessionStore(
 
     companion object {
         const val DEFAULT_TITLE = AGENT_SESSION_DEFAULT_TITLE
+
+        /** 合法会话 id 仅允许 ASCII 字母、数字、下划线与连字符（防路径穿越）。 */
+        private val VALID_ID_REGEX = Regex("^[A-Za-z0-9_-]+$")
+
+        /** 判断会话 id 是否合法。 */
+        fun isValidSessionId(id: String): Boolean = VALID_ID_REGEX.matches(id)
 
         /** 进程内所有实例共用：后台 Worker 和屁岱页各自 new 一个 store，写的是同一批文件。 */
         private val storeLock = Any()

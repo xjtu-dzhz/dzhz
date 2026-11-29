@@ -146,12 +146,13 @@ class AndroidArchiveFileWriter(
     override fun read(suffix: String, relPath: String): String? = when {
         relPath in ROOM_ROW_FAMILIES -> room.read(relPath)
         relPath.startsWith(AGENT_SESSIONS_PREFIX) -> {
-            val file = File(agentSessionsDir(suffix), relPath.removePrefix(AGENT_SESSIONS_PREFIX))
+            val dir = agentSessionsDir(suffix) ?: return null
+            val file = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX)) ?: return null
             if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         }
         relPath.startsWith(SCHEDULE_PREFIX) -> {
             val dir = scheduleDir(suffix) ?: return null
-            val file = File(dir, relPath.removePrefix(SCHEDULE_PREFIX))
+            val file = resolveWithin(dir, relPath.removePrefix(SCHEDULE_PREFIX)) ?: return null
             if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         }
         else -> null
@@ -160,10 +161,21 @@ class AndroidArchiveFileWriter(
     override fun write(suffix: String, relPath: String, content: String) {
         when {
             relPath in ROOM_ROW_FAMILIES -> room.write(relPath, content)
-            relPath.startsWith(AGENT_SESSIONS_PREFIX) ->
-                writeAtomically(File(agentSessionsDir(suffix), relPath.removePrefix(AGENT_SESSIONS_PREFIX)), content)
-            relPath.startsWith(SCHEDULE_PREFIX) ->
-                scheduleDir(suffix)?.let { writeAtomically(File(it, relPath.removePrefix(SCHEDULE_PREFIX)), content) }
+            relPath.startsWith(AGENT_SESSIONS_PREFIX) -> {
+                val dir = agentSessionsDir(suffix)
+                    ?: throw IllegalArgumentException("非法的会话目录后缀：$suffix")
+                val target = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX))
+                    ?: throw IllegalArgumentException("非法的会话文件路径：$relPath")
+                writeAtomically(target, content)
+            }
+            relPath.startsWith(SCHEDULE_PREFIX) -> {
+                if (cacheRoot == null) return
+                val dir = scheduleDir(suffix)
+                    ?: throw IllegalArgumentException("非法的缓存目录后缀：$suffix")
+                val target = resolveWithin(dir, relPath.removePrefix(SCHEDULE_PREFIX))
+                    ?: throw IllegalArgumentException("非法的缓存文件路径：$relPath")
+                writeAtomically(target, content)
+            }
         }
     }
 
@@ -174,19 +186,23 @@ class AndroidArchiveFileWriter(
      * 子目录一律不返回：少列一条只是少删一条，拿不准就不删。
      */
     override fun list(suffix: String, family: String): List<String> = when (family) {
-        AGENT_SESSIONS_FAMILY -> entriesOf(agentSessionsDir(suffix), AGENT_SESSIONS_PREFIX)
+        AGENT_SESSIONS_FAMILY -> agentSessionsDir(suffix)?.let { entriesOf(it, AGENT_SESSIONS_PREFIX) } ?: emptyList()
         SCHEDULE_FAMILY -> scheduleDir(suffix)?.let { entriesOf(it, SCHEDULE_PREFIX) } ?: emptyList()
         else -> emptyList()
     }
 
     override fun delete(suffix: String, relPath: String): Boolean = runCatching {
         when {
-            relPath.startsWith(AGENT_SESSIONS_PREFIX) ->
-                File(agentSessionsDir(suffix), relPath.removePrefix(AGENT_SESSIONS_PREFIX)).delete()
-            relPath.startsWith(SCHEDULE_PREFIX) ->
-                scheduleDir(suffix)
-                    ?.let { File(it, relPath.removePrefix(SCHEDULE_PREFIX)).delete() }
-                    ?: false
+            relPath.startsWith(AGENT_SESSIONS_PREFIX) -> {
+                val dir = agentSessionsDir(suffix) ?: return@runCatching false
+                val target = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX)) ?: return@runCatching false
+                target.delete()
+            }
+            relPath.startsWith(SCHEDULE_PREFIX) -> {
+                val dir = scheduleDir(suffix) ?: return@runCatching false
+                val target = resolveWithin(dir, relPath.removePrefix(SCHEDULE_PREFIX)) ?: return@runCatching false
+                target.delete()
+            }
             else -> false
         }
     }.getOrDefault(false)
@@ -198,9 +214,26 @@ class AndroidArchiveFileWriter(
             .map { prefix + it.name }
             .sorted()
 
-    private fun agentSessionsDir(suffix: String): File = File(filesRoot, "agent_sessions$suffix")
+    private fun agentSessionsDir(suffix: String): File? {
+        if (!ArchivePaths.isSafeSuffix(suffix)) return null
+        return resolveWithin(filesRoot, "agent_sessions$suffix")
+    }
 
-    private fun scheduleDir(suffix: String): File? = cacheRoot?.let { File(it, "data_cache$suffix") }
+    private fun scheduleDir(suffix: String): File? {
+        if (!ArchivePaths.isSafeSuffix(suffix)) return null
+        return cacheRoot?.let { resolveWithin(it, "data_cache$suffix") }
+    }
+
+    /** 校验目标文件经 canonicalFile 归一化后仍严格位于 [root] 目录之内，防止路径穿越与符号链接逃逸。 */
+    private fun resolveWithin(root: File, relative: String): File? {
+        if (!ArchivePaths.isSafeRelativePath(relative)) return null
+        val rootCanonical = runCatching { root.canonicalFile }.getOrNull() ?: return null
+        val targetCanonical = runCatching { File(rootCanonical, relative).canonicalFile }.getOrNull() ?: return null
+        val rootPath = rootCanonical.toPath()
+        val targetPath = targetCanonical.toPath()
+        if (targetPath == rootPath || !targetPath.startsWith(rootPath)) return null
+        return targetCanonical
+    }
 
     /** 先写 `<name>.tmp` 再原子换名：任一步失败都不留下半个文件。 */
     private fun writeAtomically(target: File, content: String) {

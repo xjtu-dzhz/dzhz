@@ -117,7 +117,10 @@ class DesktopArchiveImportTarget(
         if (landScheduleCache(suffix, relPath, content)) return
         val root = dataRoot ?: return
         if (!relPath.startsWith(AGENT_SESSIONS_PREFIX)) return
-        val target = File(File(root, "agent_sessions$suffix"), relPath.removePrefix(AGENT_SESSIONS_PREFIX))
+        val dir = agentSessionsDir(root, suffix)
+            ?: throw IllegalArgumentException("非法的会话目录后缀：$suffix")
+        val target = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX))
+            ?: throw IllegalArgumentException("非法的会话文件路径：$relPath")
         DesktopArchiveIo.writeFile(target, content.toByteArray(Charsets.UTF_8))
     }
 
@@ -144,7 +147,9 @@ class DesktopArchiveImportTarget(
         if (family != AGENT_SESSIONS_FAMILY) {
             emptyList()
         } else {
-            (File(dataRoot ?: return emptyList(), "agent_sessions$suffix").listFiles() ?: emptyArray())
+            val root = dataRoot ?: return emptyList()
+            val dir = agentSessionsDir(root, suffix) ?: return emptyList()
+            (dir.listFiles() ?: emptyArray())
                 .filter { it.isFile }
                 .map { AGENT_SESSIONS_PREFIX + it.name }
                 .sorted()
@@ -154,10 +159,27 @@ class DesktopArchiveImportTarget(
         if (!relPath.startsWith(AGENT_SESSIONS_PREFIX)) {
             false
         } else {
-            File(File(dataRoot ?: return false, "agent_sessions$suffix"), relPath.removePrefix(AGENT_SESSIONS_PREFIX))
-                .delete()
+            val root = dataRoot ?: return@runCatching false
+            val dir = agentSessionsDir(root, suffix) ?: return@runCatching false
+            val target = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX)) ?: return@runCatching false
+            target.delete()
         }
     }.getOrDefault(false)
+
+    private fun agentSessionsDir(root: File, suffix: String): File? {
+        if (!ArchivePaths.isSafeSuffix(suffix)) return null
+        return resolveWithin(root, "agent_sessions$suffix")
+    }
+
+    private fun resolveWithin(root: File, relative: String): File? {
+        if (!ArchivePaths.isSafeRelativePath(relative)) return null
+        val rootCanonical = runCatching { root.canonicalFile }.getOrNull() ?: return null
+        val targetCanonical = runCatching { File(rootCanonical, relative).canonicalFile }.getOrNull() ?: return null
+        val rootPath = rootCanonical.toPath()
+        val targetPath = targetCanonical.toPath()
+        if (targetPath == rootPath || !targetPath.startsWith(rootPath)) return null
+        return targetCanonical
+    }
 
     /** 本机当前账号（没登录 / 取不到 ⇒ null）。 */
     private fun activeAccountId(): String? =

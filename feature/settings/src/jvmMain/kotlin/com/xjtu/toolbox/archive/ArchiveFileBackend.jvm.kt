@@ -39,7 +39,7 @@ class JvmFileBackend(private val dataRoot: File) : ArchiveFileBackend {
     override fun list(suffix: String, prefix: String): List<String> = when (prefix) {
         // 只导出 .json：原子写盘残留的 .tmp 不进备份（与 dev 那条口径一致）
         AGENT_SESSIONS_DIR -> agentSessionsDir(suffix)
-            .listFiles { f -> f.isFile && f.name.endsWith(".json") }
+            ?.listFiles { f -> f.isFile && f.name.endsWith(".json") }
             ?.map { "$AGENT_SESSIONS_DIR/${it.name}" }
             ?.sorted()
             ?: emptyList()
@@ -55,7 +55,8 @@ class JvmFileBackend(private val dataRoot: File) : ArchiveFileBackend {
 
     override fun read(suffix: String, relPath: String): String? = when {
         relPath.startsWith("$AGENT_SESSIONS_DIR/") -> {
-            val file = File(agentSessionsDir(suffix), relPath.removePrefix("$AGENT_SESSIONS_DIR/"))
+            val dir = agentSessionsDir(suffix) ?: return null
+            val file = resolveWithin(dir, relPath.removePrefix("$AGENT_SESSIONS_DIR/")) ?: return null
             if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         }
         relPath.startsWith("$SCHEDULE_DIR/") ->
@@ -70,21 +71,37 @@ class JvmFileBackend(private val dataRoot: File) : ArchiveFileBackend {
         return scheduleProperties(suffix)?.getProperty(key + ArchiveCodec.WRITTEN_AT_SUFFIX)?.toLongOrNull()
     }
 
-    private fun agentSessionsDir(suffix: String): File = File(dataRoot, "agent_sessions$suffix")
+    private fun agentSessionsDir(suffix: String): File? {
+        if (!ArchivePaths.isSafeSuffix(suffix)) return null
+        return resolveWithin(dataRoot, "agent_sessions$suffix")
+    }
 
     /** `files/schedule/<key>.json` → `<key>`；不在这一族 / 名字不安全 ⇒ null。 */
     private fun scheduleKeyOf(relPath: String): String? =
         relPath.removePrefix("$SCHEDULE_DIR/")
             .takeIf { it != relPath && it.endsWith(".json") }
             ?.removeSuffix(".json")
-            ?.takeIf { it.isNotEmpty() && "/" !in it }
+            ?.takeIf { ArchivePaths.isSafeSegment(it) }
 
-    private fun scheduleProperties(suffix: String): Properties? = properties.getOrPut(suffix) {
-        val file = File(dataRoot, "$SCHEDULE_STORE_PREFIX$suffix.properties")
-        if (!file.isFile) return@getOrPut null
-        val props = Properties()
-        runCatching { file.inputStream().use { props.load(it) } }.getOrNull() ?: return@getOrPut null
-        props
+    private fun scheduleProperties(suffix: String): Properties? {
+        if (!ArchivePaths.isSafeSuffix(suffix)) return null
+        return properties.getOrPut(suffix) {
+            val file = resolveWithin(dataRoot, "$SCHEDULE_STORE_PREFIX$suffix.properties") ?: return@getOrPut null
+            if (!file.isFile) return@getOrPut null
+            val props = Properties()
+            runCatching { file.inputStream().use { props.load(it) } }.getOrNull() ?: return@getOrPut null
+            props
+        }
+    }
+
+    private fun resolveWithin(root: File, relative: String): File? {
+        if (!ArchivePaths.isSafeRelativePath(relative)) return null
+        val rootCanonical = runCatching { root.canonicalFile }.getOrNull() ?: return null
+        val targetCanonical = runCatching { File(rootCanonical, relative).canonicalFile }.getOrNull() ?: return null
+        val rootPath = rootCanonical.toPath()
+        val targetPath = targetCanonical.toPath()
+        if (targetPath == rootPath || !targetPath.startsWith(rootPath)) return null
+        return targetCanonical
     }
 
     private companion object {

@@ -7,6 +7,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -120,11 +121,11 @@ class AgentSessionStoreJvmTest {
     @Test
     fun `save 会给没登记过的会话补一条索引`() {
         val s = store()
-        s.save("手写的id", StoredConversation(), "补登记")
+        s.save("manual_id-1", StoredConversation(), "补登记")
 
-        assertEquals("手写的id", s.list().single().id)
+        assertEquals("manual_id-1", s.list().single().id)
         assertEquals("补登记", s.list().single().title)
-        assertEquals(StoredConversation(), s.load("手写的id"))
+        assertEquals(StoredConversation(), s.load("manual_id-1"))
     }
 
     @Test
@@ -146,9 +147,10 @@ class AgentSessionStoreJvmTest {
 
     @Test
     fun `读不到的会话返回 null 而不是抛`() {
-        assertNull(store().load("不存在"))
-        File(dir(), "convo_坏.json").writeText("{不是 JSON")
-        assertNull(store().load("坏"))
+        assertNull(store().load("missing_id"))
+        dir().mkdirs()
+        File(dir(), "convo_broken_id.json").writeText("{不是 JSON")
+        assertNull(store().load("broken_id"))
     }
 
     @Test
@@ -179,5 +181,74 @@ class AgentSessionStoreJvmTest {
         AccountContext.activeAccountId = null
         assertEquals(listOf(mine.id), s.list().map { it.id })
         assertFalse(File(root, "agent_sessions_2210000001/convo_${mine.id}.json").exists())
+    }
+
+    @Test
+    fun `非法会话 id 被拒绝，不能读写或删除目录外文件`() {
+        val s = store()
+        val outside = File(root, "victim.json").apply { writeText("keep") }
+        val badIds = listOf(
+            "",
+            ".",
+            "..",
+            "../victim",
+            "a/b",
+            "a\\b",
+            "id\u0000evil",
+            "中文id",
+        )
+        badIds.forEach { badId ->
+            assertFalse(AgentSessionStore.isValidSessionId(badId), "应判定为非法 id：$badId")
+            assertNull(s.load(badId), "非法 id 读取应返回 null：$badId")
+            assertFailsWith<IllegalArgumentException>("非法 id 保存应抛异常：$badId") {
+                s.save(badId, StoredConversation(), "坏会话")
+            }
+            s.delete(badId)
+        }
+        assertTrue(outside.exists())
+        assertEquals("keep", outside.readText())
+    }
+
+    @Test
+    fun `delete 只删除图片目录内的附件图，绝不删除图片目录外的文件`() {
+        val extraImgDir = File(root, "desktop_cache_images").apply { mkdirs() }
+        val s = AgentSessionStore(rootDirOf = { root }, extraImageDirsOf = { listOf(extraImgDir) })
+        val session = s.create()
+
+        val defaultImgDir = File(root, "agent_images" + AccountContext.safeSuffix()).apply { mkdirs() }
+        val validImg1 = File(defaultImgDir, "ok1.jpg").apply { writeText("img1") }
+        val validImg2 = File(extraImgDir, "ok2.png").apply { writeText("img2") }
+
+        val outsideFile = File(root, "secret.txt").apply { writeText("secret") }
+        val siblingPrefixDir = File(root, "agent_images" + AccountContext.safeSuffix() + "_other").apply { mkdirs() }
+        val siblingPrefixFile = File(siblingPrefixDir, "keep.jpg").apply { writeText("keep") }
+        val escapedViaDotDot = File(defaultImgDir, "../secret.txt")
+
+        s.save(
+            session.id,
+            StoredConversation(
+                messages = listOf(
+                    StoredMessage(
+                        role = "user",
+                        content = "带图消息",
+                        images = listOf(
+                            validImg1.absolutePath,
+                            validImg2.absolutePath,
+                            outsideFile.absolutePath,
+                            siblingPrefixFile.absolutePath,
+                            escapedViaDotDot.path,
+                        ),
+                    )
+                )
+            ),
+            "测试删图",
+        )
+
+        s.delete(session.id)
+
+        assertFalse(validImg1.exists(), "图片目录内的合法附件应被删除")
+        assertFalse(validImg2.exists(), "额外图片目录内的合法附件应被删除")
+        assertTrue(outsideFile.exists(), "图片目录外的任意文件绝不能被删除")
+        assertTrue(siblingPrefixFile.exists(), "同前缀兄弟目录里的文件绝不能被删除")
     }
 }

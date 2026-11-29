@@ -20,7 +20,7 @@ class AndroidFileBackend(
     override fun list(suffix: String, prefix: String): List<String> = when (prefix) {
         // 只导出 .json，原子写盘残留的 .tmp 不进备份
         "agent_sessions" -> agentSessionsDir(suffix)
-            .listFiles { f -> f.isFile && f.name.endsWith(".json") }
+            ?.listFiles { f -> f.isFile && f.name.endsWith(".json") }
             ?.map { "agent_sessions/${it.name}" }
             ?.sorted()
             ?: emptyList()
@@ -35,12 +35,13 @@ class AndroidFileBackend(
 
     override fun read(suffix: String, relPath: String): String? = when {
         relPath.startsWith("agent_sessions/") -> {
-            val file = File(agentSessionsDir(suffix), relPath.removePrefix("agent_sessions/"))
+            val dir = agentSessionsDir(suffix) ?: return null
+            val file = resolveWithin(dir, relPath.removePrefix("agent_sessions/")) ?: return null
             if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         }
         relPath.startsWith("schedule/") -> {
             val dir = scheduleDir(suffix) ?: return null
-            val file = File(dir, relPath.removePrefix("schedule/"))
+            val file = resolveWithin(dir, relPath.removePrefix("schedule/")) ?: return null
             if (file.isFile) runCatching { file.readText() }.getOrNull() else null
         }
         else -> null
@@ -49,18 +50,35 @@ class AndroidFileBackend(
     /** mtime → `at`：成绩缓存那一族的年龄就是文件 mtime（[ArchiveScoreReport]）。 */
     override fun mtimeMs(suffix: String, relPath: String): Long? = when {
         relPath.startsWith("agent_sessions/") -> {
-            val file = File(agentSessionsDir(suffix), relPath.removePrefix("agent_sessions/"))
+            val dir = agentSessionsDir(suffix) ?: return null
+            val file = resolveWithin(dir, relPath.removePrefix("agent_sessions/")) ?: return null
             if (file.isFile) file.lastModified().takeIf { it > 0L } else null
         }
         relPath.startsWith("schedule/") -> {
             val dir = scheduleDir(suffix) ?: return null
-            val file = File(dir, relPath.removePrefix("schedule/"))
+            val file = resolveWithin(dir, relPath.removePrefix("schedule/")) ?: return null
             if (file.isFile) file.lastModified().takeIf { it > 0L } else null
         }
         else -> null
     }
 
-    private fun agentSessionsDir(suffix: String): File = File(dataRoot, "agent_sessions$suffix")
+    private fun agentSessionsDir(suffix: String): File? {
+        if (!ArchivePaths.isSafeSuffix(suffix)) return null
+        return resolveWithin(dataRoot, "agent_sessions$suffix")
+    }
 
-    private fun scheduleDir(suffix: String): File? = cacheRoot?.let { File(it, "data_cache$suffix") }
+    private fun scheduleDir(suffix: String): File? {
+        if (!ArchivePaths.isSafeSuffix(suffix)) return null
+        return cacheRoot?.let { resolveWithin(it, "data_cache$suffix") }
+    }
+
+    private fun resolveWithin(root: File, relative: String): File? {
+        if (!ArchivePaths.isSafeRelativePath(relative)) return null
+        val rootCanonical = runCatching { root.canonicalFile }.getOrNull() ?: return null
+        val targetCanonical = runCatching { File(rootCanonical, relative).canonicalFile }.getOrNull() ?: return null
+        val rootPath = rootCanonical.toPath()
+        val targetPath = targetCanonical.toPath()
+        if (targetPath == rootPath || !targetPath.startsWith(rootPath)) return null
+        return targetCanonical
+    }
 }
