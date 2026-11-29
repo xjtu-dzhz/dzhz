@@ -171,18 +171,24 @@ def plan_jobs(
     )
 
 
+def parse_git_diff_z(raw: str) -> list[str]:
+    """解析 `git diff --name-only --no-renames -z` 的 NUL 分隔输出。"""
+    return [entry for entry in raw.split("\0") if entry]
+
+
 def git_changed_files(base_ref: str) -> list[str]:
     subprocess.run(
         ["git", "fetch", "--no-tags", "--quiet", "origin", f"+refs/heads/{base_ref}:refs/remotes/origin/{base_ref}"],
         check=True,
     )
     proc = subprocess.run(
-        ["git", "diff", "--name-only", f"origin/{base_ref}...HEAD"],
+        ["git", "diff", "--name-only", "--no-renames", "-z", f"origin/{base_ref}...HEAD"],
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
-    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    return parse_git_diff_z(proc.stdout)
 
 
 def bool_str(v: bool) -> str:
@@ -306,6 +312,20 @@ def self_test() -> None:
 
     p = plan_jobs([], known, event_name="workflow_dispatch")
     assert (p.app, p.jvm, p.wasm, p.jvm_tasks) == (True, True, True, FULL_JVM_TASKS), p
+
+    # 10. NUL 分隔与中文路径解析
+    parsed = parse_git_diff_z("feature/game/src/commonTest/kotlin/游戏测试.kt\0feature/schedule/src/Foo.kt\0")
+    assert parsed == [
+        "feature/game/src/commonTest/kotlin/游戏测试.kt",
+        "feature/schedule/src/Foo.kt",
+    ], parsed
+    p = plan_jobs(parsed, known)
+    assert (p.app, p.jvm, p.wasm, p.jvm_tasks) == (
+        True,
+        True,
+        False,
+        ":feature:game:jvmTest :feature:schedule:jvmTest",
+    ), p
 
     print(f"pr_gate_changes self-test ok ({len(known)} features)")
 
