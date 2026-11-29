@@ -20,13 +20,18 @@ on:
   push:
     branches:
       - dev
-    # 纯文档 / CI 模板的 dev 推送不必跑门禁（与 build.yml 同一套忽略清单）。
+    # 纯文档 / CI 模板 / 非构建类机器人 workflow 的 dev 推送不必跑门禁。
     paths-ignore:
       - '**.md'
       - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/DISCUSSION_TEMPLATE/**'
       - '.github/scripts/**'
+      - '!.github/scripts/pr_gate_changes.py'
+      - '.github/workflows/announce.yml'
+      - '.github/workflows/sync-announce.yml'
+      - '.github/workflows/discussion-commands.yml'
+      - '.github/workflows/vote-tally.yml'
   pull_request:
   workflow_dispatch:
     inputs:
@@ -57,12 +62,13 @@ jobs:
       app: ${{ steps.filter.outputs.app }}
       jvm: ${{ steps.filter.outputs.jvm }}
       wasm: ${{ steps.filter.outputs.wasm }}
+      jvm_tasks: ${{ steps.filter.outputs.jvm_tasks }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: 按改动路径决定要跑哪些 job
+      - name: 按改动路径决定要跑哪些 job 与 jvm 任务
         id: filter
         env:
           EVENT: ${{ github.event_name }}
@@ -70,54 +76,8 @@ jobs:
           FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci/full') }}
         run: |
           set -euo pipefail
-          all=false
-          changed=""
-          if [ "$EVENT" = "pull_request" ]; then
-            git fetch --no-tags --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
-            # 只算本 PR 带来的改动。文档类改动直接剔掉：纯文档 PR 会判成「都不用跑」。
-            changed=$(git diff --name-only "origin/$BASE_REF...HEAD" \
-              | grep -vE '(^|/)[^/]*\.md$|^docs/|^\.github/(ISSUE_TEMPLATE|DISCUSSION_TEMPLATE|scripts)/' || true)
-          else
-            # dev 推送 / 手动 dispatch：一律全量。
-            all=true
-          fi
-
-          if [ "$FORCE_FULL" = "true" ]; then
-            echo "带 ci/full 标签：全量"
-            all=true
-          fi
-
-          if [ "$all" != "true" ] && [ -n "$changed" ]; then
-            # 公共层（各模块都依赖）或没见过的顶层目录 → 全量，宁可多跑一遍。
-            public=$(printf '%s\n' "$changed" | grep -vE '^(app|feature|server|desktop|web)/' || true)
-            if [ -n "$public" ]; then
-              echo "改动落在公共层，全量跑："
-              printf '%s\n' "$public"
-              all=true
-            fi
-          fi
-
-          has() { printf '%s\n' "$changed" | grep -qE "$1"; }
-          app=false; jvm=false; wasm=false
-          if [ "$all" = "true" ]; then
-            app=true; jvm=true; wasm=true
-          else
-            has '^(app|feature)/' && app=true
-            # feature 模块的 commonTest 只有 jvmTest 会跑（android 上没开 host test），
-            # 所以动 feature 也要带上 jvm job。
-            has '^(server|desktop|feature)/' && jvm=true
-            # :web 只依赖 :core，外加 feature:settings 的 commonTest（ArchiveFixture）。
-            has '^web/' && wasm=true
-            has '^feature/settings/' && wasm=true
-          fi
-
-          echo "改动文件："; printf '%s\n' "${changed:-（无）}" | head -40
-          echo "结论：app=$app jvm=$jvm wasm=$wasm"
-          {
-            echo "app=$app"
-            echo "jvm=$jvm"
-            echo "wasm=$wasm"
-          } >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/pr_gate_changes.py --self-test
+          python3 .github/scripts/pr_gate_changes.py
 
   app:
     name: app
@@ -216,8 +176,16 @@ jobs:
           fc-list :lang=zh | grep -q . || { echo "::error::装完 fonts-noto-cjk 仍查不到中文字体"; exit 1; }
 
       # :server:test 是这里的长尾（单 fork ~215s），给它 3 个 fork。
+      # jvm_tasks 由 changes job 按改动模块收窄（仅改单个 feature/* 时只跑对应 :feature:<name>:jvmTest；
+      # 公共层改动、未知路径、ci/full 标签或非 PR 事件时退回全量 jvmTest :server:test :desktop:test）。
       - name: JVM 测试
-        run: ./gradlew --continue -PtestForks=3 jvmTest :server:test :desktop:test
+        env:
+          JVM_TASKS: ${{ needs.changes.outputs.jvm_tasks }}
+        run: |
+          set -euo pipefail
+          TASKS="${JVM_TASKS:-jvmTest :server:test :desktop:test}"
+          echo "gradle $TASKS"
+          ./gradlew --continue -PtestForks=3 $TASKS
 
       - name: 失败时保留测试报告
         if: failure()
