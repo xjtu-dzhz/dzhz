@@ -122,15 +122,36 @@ class DesktopArchiveSecurityJvmTest {
         assertFailsWith<IllegalArgumentException> {
             DesktopArchiveIo.unzip(traversalZip)
         }
+
+        // 正常空目录项跳过不影响同包文件
+        val withEmptyDir = buildMultiEntryZip(listOf("global/" to ByteArray(0), "manifest.json" to "{}".toByteArray()))
+        assertEquals(mapOf("manifest.json" to "{}"), DesktopArchiveIo.unzip(withEmptyDir))
+
+        // 空目录项也计入 maxEntries，超限拒绝
+        val manyDirs = buildMultiEntryZip((1..6).map { "dir$it/" to ByteArray(0) })
+        assertFailsWith<IllegalArgumentException> {
+            DesktopArchiveIo.unzip(manyDirs, maxEntries = 5)
+        }
+
+        // 携带超限压缩数据的恶意目录条目触发总字节上限
+        val dirBombZip = buildCompressedZip("payload/", ByteArray(512 * 1024))
+        assertFailsWith<IllegalArgumentException> {
+            DesktopArchiveIo.unzip(dirBombZip, maxTotalBytes = 64 * 1024)
+        }
     }
 
-    private fun buildCompressedZip(entryName: String, payload: ByteArray): ByteArray {
+    private fun buildCompressedZip(entryName: String, payload: ByteArray): ByteArray =
+        buildMultiEntryZip(listOf(entryName to payload))
+
+    private fun buildMultiEntryZip(entries: List<Pair<String, ByteArray>>): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zos ->
             zos.setLevel(Deflater.BEST_COMPRESSION)
-            zos.putNextEntry(ZipEntry(entryName))
-            zos.write(payload)
-            zos.closeEntry()
+            entries.forEach { (entryName, payload) ->
+                zos.putNextEntry(ZipEntry(entryName))
+                if (payload.isNotEmpty()) zos.write(payload)
+                zos.closeEntry()
+            }
         }
         return bos.toByteArray()
     }

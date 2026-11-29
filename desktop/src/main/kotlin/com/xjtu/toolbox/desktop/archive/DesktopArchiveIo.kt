@@ -64,18 +64,23 @@ object DesktopArchiveIo {
         ZipInputStream(bytes.inputStream()).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
-                if (!entry.isDirectory) {
-                    entryCount++
-                    require(entryCount <= maxEntries) { "压缩包条目数超过上限：$maxEntries" }
+                entryCount++
+                require(entryCount <= maxEntries) { "压缩包条目数超过上限：$maxEntries" }
+                val entryOut = if (entry.isDirectory) {
+                    null
+                } else {
                     require(ArchivePaths.isSafeRelativePath(entry.name)) { "压缩包包含非法路径：${entry.name}" }
-                    val entryOut = ByteArrayOutputStream()
-                    while (true) {
-                        val n = zis.read(buffer)
-                        if (n <= 0) break
-                        totalBytes += n
-                        require(totalBytes <= maxTotalBytes) { "压缩包解压总大小超过上限：$maxTotalBytes 字节" }
-                        entryOut.write(buffer, 0, n)
-                    }
+                    ByteArrayOutputStream()
+                }
+                // 所有条目（含目录条目）都在总字节预算内读取，防止恶意目录条目携带大体积压缩数据在 closeEntry() 绕过上限。
+                while (true) {
+                    val n = zis.read(buffer)
+                    if (n <= 0) break
+                    totalBytes += n
+                    require(totalBytes <= maxTotalBytes) { "压缩包解压总大小超过上限：$maxTotalBytes 字节" }
+                    entryOut?.write(buffer, 0, n)
+                }
+                if (entryOut != null) {
                     out[entry.name] = entryOut.toString(Charsets.UTF_8.name())
                 }
                 zis.closeEntry()
