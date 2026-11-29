@@ -63,6 +63,7 @@ import androidx.compose.runtime.remember
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -478,19 +479,16 @@ internal fun PluginUiTree(
         is UiIconButtonNode -> {
             val known = HomeIcons.semantic(node.name)
             Box(
+                // clickable 一直挂着、把 enabled 传进去：停用时不光点不动，读屏也能读出「不可用」。
                 modifier = modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(50))
-                    .then(
-                        if (node.enabled) {
-                            Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = SinkFeedback(),
-                                onClick = { onAction(node.actionId, null) },
-                            )
-                        } else {
-                            Modifier
-                        },
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = SinkFeedback(),
+                        enabled = node.enabled,
+                        role = Role.Button,
+                        onClick = { onAction(node.actionId, null) },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
