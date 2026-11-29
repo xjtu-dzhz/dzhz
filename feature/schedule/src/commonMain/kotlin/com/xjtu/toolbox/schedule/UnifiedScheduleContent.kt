@@ -140,19 +140,19 @@ fun TodayTimeline(
                 course = c,
             )
         }
-        val fromExams = exams
-            .filter { ExamCountdown.parseDate(it.examDate) == today }
-            .map { e ->
+        val fromExams = ExamSchedule.onDate(exams, today)
+            .map { entry ->
+                val e = entry.exam
+                val showRawTime = entry.startMinute == null && e.examTime.isNotBlank()
                 TimelineEntry(
                     identity = "exam:${e.courseCode.ifBlank { e.courseName }}:${e.examDate}:${e.examTime}",
-                    // 考试时间是 "14:30-16:30" 这类文本，解析不出就排到最后，
-                    // 不猜时间——排错位置比排在末尾更误导人。
-                    startMinute = parseExamStart(e.examTime) ?: 24 * 60,
-                    endMinute = 0,
-                    title = e.courseName,
+                    // 考试时间解析不出就排到最后，不猜时间——排错位置比排在末尾更误导人。
+                    startMinute = entry.startMinute ?: 24 * 60,
+                    endMinute = entry.endMinute ?: 0,
+                    title = e.courseName.ifBlank { "考试" },
                     place = e.location,
                     detail = listOfNotNull(
-                        e.examTime.takeIf { it.isNotBlank() },
+                        e.examTime.takeIf { showRawTime },
                         e.seatNumber.takeIf { it.isNotBlank() }?.let { "座位 $it" },
                     ).joinToString("  "),
                     kind = EntryKind.EXAM,
@@ -1098,12 +1098,6 @@ private fun SectionLabel(text: String) {
 private fun LocalTime.toMinuteOfDay() = hour * 60 + minute
 
 internal fun formatMinute(m: Int) = "${formatTwoDigits(m / 60)}:${formatTwoDigits(m % 60)}"
-
-/** 考试时间是 "14:30-16:30" / "14:30~16:30" 这类文本，取开头的时刻。 */
-private fun parseExamStart(raw: String): Int? =
-    Regex("""(\d{1,2})[:：](\d{2})""").find(raw)?.let { m ->
-        m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
-    }
 
 /** 宽屏「今日」栏右边要默认展开的那节课：正在上的，或者今天接下来最近的一节。 */
 internal data class FocusCourse(val course: CourseItem, val ongoing: Boolean)

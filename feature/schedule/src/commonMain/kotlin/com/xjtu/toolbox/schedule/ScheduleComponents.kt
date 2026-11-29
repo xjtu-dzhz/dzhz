@@ -348,6 +348,7 @@ fun ScheduleGrid(
                     if (group.slots.size == 1) {
                         val placed = group.slots[0]
                         val slot = placed.slot
+                        val isExam = (slot as? CourseItem)?.isExam == true
                         Box(
                             Modifier
                                 .fillMaxWidth()
@@ -359,7 +360,8 @@ fun ScheduleGrid(
                                 location = slot.slotLocation,
                                 weekInfo = formatWeekInfo(slot, showWeeks),
                                 spanSections = ceil(placed.end - placed.start).toInt().coerceAtLeast(1),
-                                color = courseColors.colorOf(slot.slotName),
+                                color = if (isExam) MiuixTheme.colorScheme.error else courseColors.colorOf(slot.slotName),
+                                tag = if (isExam) "考试" else null,
                                 badge = slotBadge(slot),
                                 onClick = { onSlotClick(slot) }
                             )
@@ -481,12 +483,14 @@ private fun FlippableCourseCell(
                         .height(yOf(placed.end) - yOf(placed.start))
                         .offset(y = yOf(placed.start) - groupY)
                 ) {
+                    val isExam = (slot as? CourseItem)?.isExam == true
                     CourseCell(
                         name = slot.slotName,
                         location = slot.slotLocation,
                         weekInfo = formatWeekInfo(slot, showWeeks),
                         spanSections = ceil(placed.end - placed.start).toInt().coerceAtLeast(1),
-                        color = courseColors.colorOf(slot.slotName),
+                        color = if (isExam) MiuixTheme.colorScheme.error else courseColors.colorOf(slot.slotName),
+                        tag = if (isExam) "考试" else null,
                         badge = slotBadge(slot),
                         onClick = { onSlotClick(slot) }
                     )
@@ -533,6 +537,8 @@ fun CourseCell(
     weekInfo: String = "",
     spanSections: Int,
     color: Color,
+    /** 顶部轻量角标文字（如「考试」），null = 不显示。 */
+    tag: String? = null,
     /** 右上角小圆点，null = 不画。见 [SlotMark]。 */
     badge: SlotMark? = null,
     onClick: () -> Unit = {}
@@ -555,6 +561,24 @@ fun CourseCell(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                if (!tag.isNullOrBlank()) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(textColor.copy(alpha = 0.2f))
+                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                    ) {
+                        Text(
+                            tag,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            lineHeight = 10.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.height(1.dp))
+                }
                 Text(
                     name, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                     color = textColor,
@@ -653,6 +677,11 @@ private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<
             modifier = Modifier.width(leftColWidth).height(ALL_DAY_BAR_HEIGHT).wrapContentHeight(),
         )
         for (bar in shown) {
+            val barAccent = if (bar.title.startsWith(ExamSchedule.ALL_DAY_EXAM_PREFIX)) {
+                MiuixTheme.colorScheme.error
+            } else {
+                SystemCalendarAccent
+            }
             Box(
                 Modifier
                     .offset(x = leftColWidth + dayWidth * bar.start, y = (ALL_DAY_BAR_HEIGHT + 2.dp) * bar.lane)
@@ -660,12 +689,12 @@ private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<
                     .height(ALL_DAY_BAR_HEIGHT)
                     .padding(horizontal = 1.5.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(SystemCalendarAccent.copy(alpha = 0.18f)),
+                    .background(barAccent.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
                     bar.title, fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                    color = SystemCalendarAccent,
+                    color = barAccent,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )

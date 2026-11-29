@@ -722,7 +722,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 val fresh = withContext(host.io) {
                     source.examSchedule(term).also { ScheduleCache.writeExams(cache, term, it) }
                 }
-                if (gen == loadGen && selectedTermCode == term) exams = fresh
+                if (gen == loadGen && selectedTermCode == term) {
+                    exams = fresh
+                    if (currentTermCode.isEmpty() || term == currentTermCode) host.onScheduleSynced()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

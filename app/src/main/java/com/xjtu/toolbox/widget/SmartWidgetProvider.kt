@@ -108,7 +108,7 @@ object SmartWidgetUpdater {
         val nowMs = System.currentTimeMillis()
         val nowMinute = now.hour * 60 + now.minute
         val today = now.toLocalDate().toString()
-        val courses = runCatching { ScheduleWidgetUpdater.todayCourses(context) }.getOrDefault(emptyList())
+        val courses = runCatching { ScheduleWidgetUpdater.todayCourses(context, includeExams = false) }.getOrDefault(emptyList())
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
         val swipe = runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
         val lastCheck = runCatching { AttendanceWidgetSync.lastCheckAt(context) }.getOrDefault(0L)

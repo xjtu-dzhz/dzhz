@@ -84,10 +84,13 @@ private class ScheduleWidgetCourseFactory(
             WidgetSize.LARGE -> R.layout.widget_schedule_course_accent_item
         }
         val views = RemoteViews(context.packageName, itemLayout)
-        val timeRange = "%02d:%02d-%02d:%02d".format(
-            course.startMinute / 60, course.startMinute % 60, course.endMinute / 60, course.endMinute % 60,
-        )
-        val place = course.location.ifBlank { "地点待定" }
+        val timeRange = course.timeText.ifBlank {
+            "%02d:%02d-%02d:%02d".format(
+                course.startMinute / 60, course.startMinute % 60, course.endMinute / 60, course.endMinute % 60,
+            )
+        }
+        val displayName = if (course.isExam) "[考试] ${course.name}" else course.name
+        val place = course.location.ifBlank { if (course.isExam) "考场待定" else "地点待定" }
         // 2x2 着整块浅底，4x2 着左侧色条
         val colorTarget = when (widgetSize) {
             WidgetSize.SMALL -> R.id.widget_course_tone
@@ -115,12 +118,12 @@ private class ScheduleWidgetCourseFactory(
         when (widgetSize) {
             // 2x2：一行放得下「课名 · 地点」，时间单独一行。
             WidgetSize.SMALL -> {
-                views.setTextViewText(R.id.widget_course_desc, title("${course.name} · $place"))
+                views.setTextViewText(R.id.widget_course_desc, title("$displayName · $place"))
                 views.setTextViewText(R.id.widget_course_time, timeRange)
             }
             // 4x2：每栏只有半个部件宽，课名独占一行，时间和地点合并到第二行。
             WidgetSize.LARGE -> {
-                views.setTextViewText(R.id.widget_course_desc, title(course.name))
+                views.setTextViewText(R.id.widget_course_desc, title(displayName))
                 views.setTextViewText(R.id.widget_course_time, "$timeRange $place")
             }
         }

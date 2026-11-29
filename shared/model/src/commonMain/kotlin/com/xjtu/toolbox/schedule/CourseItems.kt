@@ -10,6 +10,9 @@ const val MAX_SECTIONS = DAY_END_HOUR - DAY_START_HOUR
 /** 用户自己建的日程的课程号前缀。 */
 const val CUSTOM_COURSE_CODE_PREFIX = "custom_"
 
+/** 考试同步进日程时的课程号前缀。 */
+const val EXAM_COURSE_CODE_PREFIX = "exam:"
+
 // ── 通用课格接口 ─────────────────────────
 
 /** 网格能画的一条东西。 */
@@ -53,6 +56,9 @@ data class CourseItem(
 
     /** 用户自己建的日程（日程页手动添加、屁岱代加），不是教务排的课。 */
     val isUserCreated: Boolean get() = courseCode.startsWith(CUSTOM_COURSE_CODE_PREFIX)
+
+    /** 教务考试同步进日程的条目，不参与自定义日程编辑存储与考勤统计。 */
+    val isExam: Boolean get() = courseCode.startsWith(EXAM_COURSE_CODE_PREFIX)
 
     /** 这一条在某套作息下的真实起止（距 00:00 的分钟，结束不含）。 */
     fun clockMinutes(summer: Boolean): Pair<Int, Int> {
