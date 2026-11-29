@@ -123,6 +123,7 @@ import com.xjtu.toolbox.ui.components.LocalEnterAnimations
 import com.xjtu.toolbox.ui.components.rememberRevealProgress
 import com.xjtu.toolbox.ui.components.appCardShadow
 import com.xjtu.toolbox.ui.rememberCampusNow
+import com.xjtu.toolbox.ui.theme.CompactTypography
 import com.xjtu.toolbox.ui.theme.Editorial
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlin.math.roundToInt
@@ -680,7 +681,8 @@ private fun PaymentCodeOverlay(fetch: suspend () -> String?, radius: Dp) {
         Spacer(Modifier.height(4.dp))
         Text(
             "付款码 · 自动刷新",
-            fontSize = 10.sp,
+            fontSize = CompactTypography.fontSize,
+            lineHeight = CompactTypography.lineHeight,
             color = Color.Black.copy(alpha = 0.65f),
             maxLines = 1,
         )
@@ -1260,7 +1262,7 @@ internal fun HomeTileFaceBox(
                 ) {
                     val fontScale = LocalDensity.current.fontScale
                     val labelHeight = HomeTileType.line(13f, fontScale)
-                    val detailHeight = HomeTileType.line(12f, fontScale)
+                    val detailHeight = with(LocalDensity.current) { CompactTypography.lineHeight.toDp() }
                     val statText = face.stat?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text ?: face.heroText
                     val figureStyle = Editorial.figure.copy(fontSize = 19.sp, lineHeight = 23.sp)
                     // 大字是给「¥128.50」「12 周」这种短数据准备的：字号放大后长一点的状态一行放不下，
@@ -1288,7 +1290,7 @@ internal fun HomeTileFaceBox(
                             if (showLabel) {
                                 Text(
                                     face.labelText,
-                                    fontSize = 10.sp,
+                                    fontSize = CompactTypography.fontSize,
                                     lineHeight = 13.sp,
                                     color = muted,
                                     maxLines = 1,
@@ -1313,8 +1315,8 @@ internal fun HomeTileFaceBox(
                             if (showDetail) {
                                 Text(
                                     wideDetail,
-                                    fontSize = 9.5.sp,
-                                    lineHeight = 12.sp,
+                                    fontSize = CompactTypography.fontSize,
+                                    lineHeight = CompactTypography.lineHeight,
                                     color = muted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1547,7 +1549,7 @@ private fun TileLines(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     line.text,
-                    fontSize = if (compact) 10.sp else 11.5.sp,
+                    fontSize = if (compact) CompactTypography.fontSize else 11.5.sp,
                     lineHeight = if (compact) 13.sp else 15.sp,
                     color = ink,
                     maxLines = 1,
@@ -1559,7 +1561,7 @@ private fun TileLines(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         detail,
-                        fontSize = 10.sp,
+                        fontSize = CompactTypography.fontSize,
                         lineHeight = 13.sp,
                         color = muted,
                         maxLines = 1,
@@ -1876,7 +1878,7 @@ private fun HomeTileCentered(
             Spacer(Modifier.height(5.dp))
             Text(
                 face.subtitle,
-                fontSize = 10.sp,
+                fontSize = CompactTypography.fontSize,
                 lineHeight = 14.sp,
                 color = muted,
                 maxLines = 3,
@@ -1914,7 +1916,8 @@ private fun HomeTileEntry(face: HomeServiceRow, iconColor: Color, ink: Color, mu
             Spacer(Modifier.height(8.dp))
             Text(
                 "$count 条",
-                fontSize = 10.sp,
+                fontSize = CompactTypography.fontSize,
+                lineHeight = CompactTypography.lineHeight,
                 fontWeight = FontWeight.SemiBold,
                 color = iconColor,
                 modifier = Modifier
@@ -1924,7 +1927,7 @@ private fun HomeTileEntry(face: HomeServiceRow, iconColor: Color, ink: Color, mu
             )
         } else if (face.subtitle.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
-            Text(face.subtitle, fontSize = 10.sp, lineHeight = 13.sp, color = muted, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(face.subtitle, fontSize = CompactTypography.fontSize, lineHeight = 13.sp, color = muted, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
 }

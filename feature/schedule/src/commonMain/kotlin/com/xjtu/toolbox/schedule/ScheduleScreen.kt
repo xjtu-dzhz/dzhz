@@ -91,6 +91,7 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -1022,20 +1023,19 @@ private fun ScheduleTabContent(
             ),
         )
     }
-    val absenceColor = Color(0xFFE5484D)
-    val lateColor = Color(0xFFF5A524)
-    val leaveColor = Color(0xFF9BA1A6)
+    val attendanceColors = SemanticColors.current
+    val neutralAttendanceColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     fun badgeOf(slot: com.xjtu.toolbox.schedule.ScheduleSlot, week: Int): com.xjtu.toolbox.schedule.SlotMark? {
         val idx = attendanceMarks ?: return null
         return when (idx.statusOf(week, slot.slotDayOfWeek, slot.slotStartSection)) {
-            com.xjtu.toolbox.attendance.WaterType.ABSENCE -> com.xjtu.toolbox.schedule.SlotMark(absenceColor)
-            com.xjtu.toolbox.attendance.WaterType.LATE -> com.xjtu.toolbox.schedule.SlotMark(lateColor)
-            com.xjtu.toolbox.attendance.WaterType.LEAVE -> com.xjtu.toolbox.schedule.SlotMark(leaveColor)
+            com.xjtu.toolbox.attendance.WaterType.ABSENCE -> com.xjtu.toolbox.schedule.SlotMark(attendanceColors.danger.foreground)
+            com.xjtu.toolbox.attendance.WaterType.LATE -> com.xjtu.toolbox.schedule.SlotMark(attendanceColors.warning.foreground)
+            com.xjtu.toolbox.attendance.WaterType.LEAVE -> com.xjtu.toolbox.schedule.SlotMark(neutralAttendanceColor)
             // 正常出勤也标，用中性色。只标异常的话，全勤的人整学期一个点都看不到；
             // 而这个点本身有信息——这节课已经上过且记了考勤，没点的就是还没上。
             com.xjtu.toolbox.attendance.WaterType.NORMAL -> com.xjtu.toolbox.schedule.SlotMark()
             // 未识别状态：标出来但不判定好坏，用中性色提示"有记录但看不懂"。
-            com.xjtu.toolbox.attendance.WaterType.UNKNOWN -> com.xjtu.toolbox.schedule.SlotMark(leaveColor)
+            com.xjtu.toolbox.attendance.WaterType.UNKNOWN -> com.xjtu.toolbox.schedule.SlotMark(neutralAttendanceColor)
             // 查无此格（未来的课、或没有考勤的课）不标。
             null -> null
         }

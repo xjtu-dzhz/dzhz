@@ -30,9 +30,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -47,13 +47,17 @@ import com.xjtu.toolbox.nav.rememberExpandOriginSource
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.ChoiceList
 import com.xjtu.toolbox.ui.components.rememberChoiceState
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import kotlin.time.Clock
 
-internal fun bulletinAccent(level: BulletinLevel) = when (level) {
-    BulletinLevel.WARN -> Color(0xFFE65100)
-    BulletinLevel.CRITICAL, BulletinLevel.FORCE_UPDATE -> Color(0xFFC62828)
-    BulletinLevel.UPDATE -> Color(0xFF1565C0)
-    BulletinLevel.INFO -> null
+@Composable
+internal fun bulletinAccent(level: BulletinLevel): Color {
+    val colors = SemanticColors.current
+    return when (level) {
+        BulletinLevel.WARN -> colors.warning.foreground
+        BulletinLevel.CRITICAL, BulletinLevel.FORCE_UPDATE -> colors.danger.foreground
+        BulletinLevel.INFO, BulletinLevel.UPDATE -> colors.info.foreground
+    }
 }
 
 internal fun bulletinLevelLabel(level: BulletinLevel) = when (level) {
@@ -100,7 +104,7 @@ fun BulletinNoticePanel(
                         color = MiuixTheme.colorScheme.outline.copy(alpha = 0.18f),
                     )
                 }
-                val accent = bulletinAccent(bulletin.level) ?: MiuixTheme.colorScheme.primary
+                val accent = bulletinAccent(bulletin.level)
                 val expanded = expandedId == bulletin.id
                 // 返回转场的源元素快照：缩回时画在原位，和卡面同一套内容与底色。
                 val snapshot: @Composable (Modifier) -> Unit = { m -> NoticePanelSnapshot(bulletin, m) }
@@ -267,7 +271,7 @@ fun BulletinNoticePanel(
 
 @Composable
 private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) {
-    val accent = bulletinAccent(bulletin.level) ?: MiuixTheme.colorScheme.primary
+    val accent = bulletinAccent(bulletin.level)
     Card(
         modifier = modifier.fillMaxSize(),
         cornerRadius = NOTICE_PANEL_RADIUS,
