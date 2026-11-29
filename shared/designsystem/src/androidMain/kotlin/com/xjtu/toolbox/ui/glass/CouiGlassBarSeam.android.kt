@@ -2,6 +2,7 @@ package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -21,8 +22,10 @@ private class AndroidCouiBackdrop(val backdrop: CouiBackdrop) : CouiGlassBarBack
 }
 
 @Composable
-actual fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? =
-    AndroidCouiBackdrop(rememberCouiBackdrop())
+actual fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
+    val backdrop = rememberCouiBackdrop()
+    return remember(backdrop) { AndroidCouiBackdrop(backdrop) }
+}
 
 /** [CouiNavigationItem.icon] 不允许空；走了 [itemContent] 的格子不会读它，这里只是占位。 */
 private val PlaceholderIcon: ImageVector =
