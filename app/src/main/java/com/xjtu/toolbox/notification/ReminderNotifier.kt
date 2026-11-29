@@ -185,10 +185,8 @@ internal object ReminderNotifier {
         extras: Map<String, Long> = emptyMap(),
     ): Boolean {
         if (!canPost(context)) return false
-        val launch = Intent(context, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, route.id)
+        val launch = MainActivity.internalLaunchIntent(context, route.id).apply {
             extras.forEach { (k, v) -> putExtra(k, v) }
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pending = PendingIntent.getActivity(
             context,

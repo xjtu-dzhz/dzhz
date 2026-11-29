@@ -22,8 +22,8 @@ internal object LauncherShortcuts {
     private const val SELECTED = "selected_routes"
     private const val ICON_STYLE = "icon_style"
 
-    /** 图标画法变了就加一：已有的快捷方式下次同步时跟着换。 */
-    private const val ICON_STYLE_VERSION = 1
+    /** 图标或入口 Intent 变了就加一：已有的动态/固定快捷方式下次同步时跟着换。 */
+    private const val ICON_STYLE_VERSION = 2
     private const val MIUI_OP_INSTALL_SHORTCUT = 10017
     private val defaults = listOf("payment_code", "agent", "schedule", "campus_card")
 
@@ -95,6 +95,9 @@ internal object LauncherShortcuts {
         ShortcutInfo.Builder(context, shortcutId(service.route))
             .setShortLabel(service.title).setLongLabel(service.title)
             .setIcon(shortcutIcon(context, HomeIcons.of(service.route)))
-            .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
-                .putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, service.route.id))
+            .setIntent(
+                Intent(Intent.ACTION_VIEW)
+                    .setClassName(context, MainActivity.INTERNAL_LAUNCH_ALIAS)
+                    .putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, service.route.id),
+            )
 }

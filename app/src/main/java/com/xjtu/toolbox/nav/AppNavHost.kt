@@ -820,6 +820,15 @@ fun NavEntryBuilder.appPageEntries(
                 notice = route,
                 onBack = back,
                 onOpenUrl = { url -> router.open(AppRoute.Browser(url)) },
+                resolveBulletin = { noticeId ->
+                    val fetched = com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)
+                    if (fetched != null) {
+                        com.xjtu.toolbox.bulletin.BulletinStore().cachedJson = fetched.rawJson
+                        fetched.items.firstOrNull { it.id == noticeId }
+                    } else {
+                        null
+                    }
+                },
             )
         }
         page<AppRoute.Community>(transition = expand(AppRoute.Community::class)) {

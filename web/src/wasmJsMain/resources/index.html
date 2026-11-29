@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws: wss: data: blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
     <title>岱宗盒子</title>
     <!-- PWA：manifest、主题色与 iOS 主屏图标。 -->
     <link rel="manifest" href="manifest.webmanifest" />
@@ -18,37 +22,8 @@
     </div>
     <!-- Compose Multiplatform (wasmJs) 的挂载点：viewportContainerId 必须与 Main.kt 一致 -->
     <div id="composeApp"></div>
-    <script type="application/javascript">
-      (function () {
-        var loading = document.getElementById('appLoading');
-        var text = document.getElementById('appLoadingText');
-        var root = document.getElementById('composeApp');
-        function done() {
-          if (loading && loading.parentNode) loading.parentNode.removeChild(loading);
-        }
-        function fail(message) {
-          if (text) text.textContent = message;
-        }
-        new MutationObserver(function (_, observer) {
-          if (root.querySelector('canvas')) {
-            done();
-            observer.disconnect();
-          }
-        }).observe(root, { childList: true, subtree: true });
-        if (typeof WebAssembly !== 'object') {
-          fail('当前浏览器不支持 WebAssembly，请使用最新版 Chrome、Edge、Firefox 或 Safari。');
-        }
-        window.__xjtuToolboxLoadFailed = function () {
-          fail('加载失败，请检查网络后刷新页面。');
-        };
-        setTimeout(function () {
-          if (loading && loading.parentNode) {
-            fail('加载时间较长：网络较慢，或浏览器版本过旧（需要支持 WebAssembly GC 的最新版 Chrome、Edge、Firefox 或 Safari）。');
-          }
-        }, 20000);
-      })();
-    </script>
-    <script src="toolbox-web.js" type="application/javascript" onerror="window.__xjtuToolboxLoadFailed && window.__xjtuToolboxLoadFailed()"></script>
+    <script src="boot.js" type="application/javascript"></script>
+    <script src="toolbox-web.js" type="application/javascript"></script>
     <!-- canvas 与设备像素 1:1（分数 DPR 下 CMP 的 backing store 与真实视口差 1px ⇒ 永久微糊）。
          必须放在 toolbox-web.js **之后**：它要等 CMP 把 canvas 挂上去再钉尺寸。 -->
     <script src="canvas-crisp.js" type="application/javascript"></script>

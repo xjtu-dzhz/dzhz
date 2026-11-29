@@ -43,12 +43,12 @@ internal object NoticeNotifier {
         val inbox = NotificationCompat.InboxStyle().setSummaryText(text)
         shown.forEach { inbox.addLine("${it.source.displayName}  ${label(it)}") }
 
-        val launch = Intent(context, MainActivity::class.java).apply {
-            // 只有一条时直接打开正文（#138），多条才进通知列表
-            val single = shown.singleOrNull()?.link?.takeIf { it.startsWith("http") }
-            putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, single?.let { AppRoute.Browser(it).id } ?: AppRoute.Notification.id)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        // 只有一条时直接打开正文（#138），多条才进通知列表
+        val single = shown.singleOrNull()?.link?.takeIf { it.startsWith("http") }
+        val launch = MainActivity.internalLaunchIntent(
+            context,
+            single?.let { AppRoute.Browser(it).id } ?: AppRoute.Notification.id,
+        )
         val pending = PendingIntent.getActivity(
             context,
             RequestCodes.NOTICE_PUSH,

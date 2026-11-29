@@ -369,10 +369,7 @@ object SmartWidgetUpdater {
     }
 
     private fun contentIntent(context: Context, widgetId: Int, route: AppRoute, slot: Int = 0): PendingIntent {
-        val launch = Intent(context, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, route.id)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val launch = MainActivity.internalLaunchIntent(context, route.id)
         return PendingIntent.getActivity(
             context, requestCode(widgetId, slot), launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

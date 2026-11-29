@@ -55,7 +55,9 @@ class DynamicScheduleNotificationTest {
             assertTrue(notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
             assertFalse(notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
             assertTrue(notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("2 项课程 · 1 项日程"))
-            assertEquals(AppRoute.Schedule.id, shadowOf(notification.contentIntent).savedIntent.getStringExtra(MainActivity.EXTRA_LAUNCH_ROUTE))
+            val savedIntent = shadowOf(notification.contentIntent).savedIntent
+            assertEquals(MainActivity.INTERNAL_LAUNCH_ALIAS, savedIntent.component?.className)
+            assertEquals(AppRoute.Schedule.id, savedIntent.getStringExtra(MainActivity.EXTRA_LAUNCH_ROUTE))
         }
     }
 

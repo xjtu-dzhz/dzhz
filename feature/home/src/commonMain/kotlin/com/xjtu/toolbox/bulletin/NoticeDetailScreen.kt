@@ -16,7 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,10 +54,41 @@ fun NoticeDetailScreen(
     notice: AppRoute.NoticeDetail,
     onBack: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    resolveBulletin: (suspend (String) -> Bulletin?)? = null,
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
-    val level = remember(notice.level) { BulletinLevel.parse(notice.level) }
+    val hasInlineContent = notice.title.isNotBlank() || notice.body.isNotBlank()
+    val cached = remember(notice.noticeId, hasInlineContent) {
+        if (hasInlineContent) {
+            null
+        } else {
+            runCatching { BulletinStore().peekCached().firstOrNull { it.id == notice.noticeId } }.getOrNull()
+        }
+    }
+    var resolved by remember(notice) {
+        mutableStateOf(
+            when {
+                hasInlineContent -> notice
+                cached != null -> AppRoute.NoticeDetail.of(cached)
+                else -> null
+            },
+        )
+    }
+    var loading by remember(notice) {
+        mutableStateOf(resolved == null && resolveBulletin != null)
+    }
+
+    LaunchedEffect(notice.noticeId, hasInlineContent, resolveBulletin) {
+        if (resolved != null || resolveBulletin == null) return@LaunchedEffect
+        loading = true
+        val fetched = runCatching { resolveBulletin(notice.noticeId) }.getOrNull()
+        if (fetched != null) resolved = AppRoute.NoticeDetail.of(fetched)
+        loading = false
+    }
+
+    val current = resolved
+    val level = remember(current?.level) { BulletinLevel.parse(current?.level ?: notice.level) }
     val accent = bulletinAccent(level) ?: MiuixTheme.colorScheme.primary
 
     Scaffold(
@@ -76,6 +111,22 @@ fun NoticeDetailScreen(
         ) {
             Spacer(Modifier.height(padding.glassTop(glass)))
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+                if (current == null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                        colors = CardDefaults.defaultColors(color = AppCardColor),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text(
+                                if (loading) "正在加载公告…" else "未找到该公告，可能已过期或链接无效。",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                    return@Column
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
                     Spacer(Modifier.width(8.dp))
@@ -88,7 +139,7 @@ fun NoticeDetailScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    notice.title,
+                    current.title,
                     style = MiuixTheme.textStyles.title4,
                     fontWeight = FontWeight.Bold,
                 )
@@ -100,16 +151,16 @@ fun NoticeDetailScreen(
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GithubMarkdown(
-                            notice.body.ifBlank { "这条公告没有更多内容。" },
+                            current.body.ifBlank { "这条公告没有更多内容。" },
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             textStyle = MiuixTheme.textStyles.body2,
                         )
                     }
                 }
-                if (notice.url.isNotBlank()) {
+                if (current.url.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
                     Button(
-                        onClick = { onOpenUrl(notice.url) },
+                        onClick = { onOpenUrl(current.url) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColorsPrimary(),
                     ) { Text("在浏览器中打开", color = MiuixTheme.colorScheme.onPrimary) }

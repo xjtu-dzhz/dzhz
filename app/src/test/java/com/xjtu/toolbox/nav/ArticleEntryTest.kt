@@ -5,37 +5,47 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ArticleEntryTest {
-    @Test fun imagesOpenAndShareAsAttachments() {
+    @Test fun imagesOpenAndShareAsDraftAttachmentsOnly() {
         for (action in listOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
             val target = DeepLinkRouter.imageTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, action, "image/png",
                 listOf("content://photos/1", "content://photos/1", "content://photos/2"))!!
-            assertTrue(target.autoSend)
+            assertFalse(target.autoSend)
             assertEquals(AppRoute.Agent, target.route)
             assertEquals(listOf("content://photos/1", "content://photos/2"), target.imageUris)
             assertEquals(2, target.imageCount)
         }
     }
 
-    @Test fun imagesRespectTheExistingMessageLimit() {
+    @Test fun imagesRejectFileSchemeAndRespectMessageLimit() {
         val target = DeepLinkRouter.imageTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND_MULTIPLE,
             "image/jpeg", (1..6).map { "content://photos/$it" })!!
         assertEquals(4, target.imageUris.size)
         assertEquals(6, target.imageCount)
         assertNull(DeepLinkRouter.imageTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND, "text/plain", listOf("content://photos/1")))
         assertNull(DeepLinkRouter.imageTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW, "image/png", listOf("https://example.com/a.png")))
+        assertNull(DeepLinkRouter.imageTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW, "image/png", listOf("file:///data/user/0/com.xjtu.toolbox/files/secret.png")))
+        val mixed = DeepLinkRouter.imageTarget(
+            DeepLinkRouter.PIDAI_LINK_ALIAS,
+            Intent.ACTION_VIEW,
+            "image/png",
+            listOf("file:///private/a.png", "content://photos/1"),
+        )!!
+        assertEquals(listOf("content://photos/1"), mixed.imageUris)
+        assertFalse(mixed.autoSend)
     }
-    @Test fun browserEntryStartsANewReadingRequest() {
+
+    @Test fun browserEntryPreparesDraftReadingRequestWithoutAutoSend() {
         val target = DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW,
             "https://mp.weixin.qq.com/s?__biz=abc&sn=xyz")!!
         assertEquals(AppRoute.Agent, target.route)
-        assertTrue(target.autoSend)
+        assertFalse(target.autoSend)
         assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
     }
 
-    @Test fun sharedTextAndClipLinksUseTheSameReadingEntry() {
+    @Test fun sharedTextAndClipLinksUseTheSameDraftReadingEntry() {
         val target = DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND, null,
             listOf("分享一篇好文章", "https://example.com/article"))!!
-        assertTrue(target.autoSend)
+        assertFalse(target.autoSend)
         assertTrue(target.prompt!!.endsWith("https://example.com/article"))
     }
 

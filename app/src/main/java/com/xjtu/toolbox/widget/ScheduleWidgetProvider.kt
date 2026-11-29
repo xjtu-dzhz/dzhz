@@ -223,10 +223,8 @@ object ScheduleWidgetUpdater {
     }
 
     private fun buildLaunchPendingIntent(context: Context): PendingIntent {
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, AppRoute.Main.id)
+        val launchIntent = MainActivity.internalLaunchIntent(context, AppRoute.Main.id).apply {
             putExtra(MainActivity.EXTRA_LAUNCH_TAB, BottomTab.COURSES.name)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         return PendingIntent.getActivity(
             context,

@@ -47,10 +47,7 @@ internal object DynamicScheduleNotifier {
         val time = "${clock(item.startMinute)}–${clock(item.endMinute)}"
         val detail = walkHint ?: listOf(time, item.course.location.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
         val left = "今日剩余 ${plan.coursesLeft} 项课程 · ${plan.agendasLeft} 项日程"
-        val launch = Intent(context, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, AppRoute.Schedule.id)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val launch = MainActivity.internalLaunchIntent(context, AppRoute.Schedule.id)
         val pending = PendingIntent.getActivity(
             context, RequestCodes.DYNAMIC_SCHEDULE, launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

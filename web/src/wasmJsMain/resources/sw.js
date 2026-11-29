@@ -10,6 +10,7 @@ const SHELL = [
   './',
   'index.html',
   'styles.css',
+  'boot.js',
   'toolbox-web.js',
   'canvas-crisp.js',
   'manifest.webmanifest',

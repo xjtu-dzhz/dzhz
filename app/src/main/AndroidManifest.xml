@@ -137,10 +137,15 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
-                <data android:scheme="file" />
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity-alias>
+
+        <!-- 通知、桌面小组件、应用快捷方式专用的内部入口：不导出，防止第三方应用伪造 EXTRA_LAUNCH_ROUTE 等内部 extra。 -->
+        <activity-alias
+            android:name=".InternalLaunch"
+            android:targetActivity=".MainActivity"
+            android:exported="false" />
 
         <activity-alias
             android:name=".agent.AskPidaiFromNotice"
