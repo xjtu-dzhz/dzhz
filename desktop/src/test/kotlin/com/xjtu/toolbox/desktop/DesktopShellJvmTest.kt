@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.ShellTarget
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,11 +15,11 @@ class DesktopShellJvmTest {
     @Test
     fun `五格的顺序文字与底栏从左到右一致`() {
         assertEquals(
-            listOf("首页", "校历", "图书馆", "黄页", "游戏"),
+            listOf("首页", "日程", "小岱", "学辅", "我的"),
             desktopTabs().tabs.map { it.label },
         )
         assertEquals(
-            listOf("main", "school_calendar", "library", "yellow_page", "games"),
+            listOf("HOME", "COURSES", "PIDAI", "TOOLS", "PROFILE"),
             desktopTabs().ids,
         )
     }
@@ -32,17 +34,12 @@ class DesktopShellJvmTest {
     }
 
     @Test
-    fun `每一格都是共享路由表里的一屏，dock 里没有「全部」`() {
-        assertEquals(
-            listOf(
-                ShellTarget.App(AppRoute.Main),
-                ShellTarget.App(AppRoute.SchoolCalendar),
-                ShellTarget.App(AppRoute.Library),
-                ShellTarget.App(AppRoute.YellowPage),
-                ShellTarget.App(AppRoute.Games),
-            ),
-            desktopTabs().tabs.map { it.target },
+    fun `一级入口与默认启动页一致`() {
+        val startupKeys = listOf(
+            SettingsStore.TAB_KEY_HOME, SettingsStore.TAB_KEY_SCHEDULE, SettingsStore.TAB_KEY_AGENT,
+            SettingsStore.TAB_KEY_SERVICES, SettingsStore.TAB_KEY_PROFILE,
         )
+        assertEquals(startupKeys.map { desktopStartTarget(it).toShell() }, desktopTabs().tabs.map { it.target })
     }
 
     @Test
@@ -51,6 +48,7 @@ class DesktopShellJvmTest {
             DesktopTarget.App(AppRoute.Main),
             DesktopTarget.App(AppRoute.Fitness),
             DesktopTarget.App(AppRoute.Schedule),
+            DesktopTarget.Services,
         ).forEach { target ->
             assertEquals(target, target.toShell().toDesktop(), "$target 换算一圈变了")
         }
@@ -61,5 +59,12 @@ class DesktopShellJvmTest {
     fun `壳里有而这一端没有的那一档如实返回 null（全部页面、端自己的页）`() {
         assertNull(ShellTarget.AllPages.toDesktop())
         assertNull(ShellTarget.Custom("desktop_only").toDesktop())
+    }
+
+    @Test
+    fun `原侧栏服务仍可从学辅打开`() {
+        val routes = desktopServicesFor(AccountType.UNDERGRADUATE).map { it.route }.toSet()
+        assertTrue(routes.containsAll(listOf(AppRoute.SchoolCalendar, AppRoute.Library, AppRoute.YellowPage, AppRoute.Games)))
+        assertTrue(AppRoute.Zyxf !in routes)
     }
 }

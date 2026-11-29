@@ -117,7 +117,6 @@ import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
-import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.glassNavStyle
@@ -167,6 +166,7 @@ internal fun ToolboxDesktopApp(
     readOnlyReason: String? = null,
 ) {
     var target by remember { mutableStateOf(initialTarget) }
+    var backTarget: DesktopTarget by remember { mutableStateOf(DesktopTarget.App(AppRoute.Main)) }
     val scope = rememberCoroutineScope()
 
     // 小岱的宿主面：进程内一份（与 `:app` 把小岱挂在导航项上同位 —— 切页不丢会话）。
@@ -256,8 +256,10 @@ internal fun ToolboxDesktopApp(
             tabs = desktopTabs(),
             target = target.toShell(),
             onSelect = { tab ->
-                // 映射不出来（Custom：端自己的页，这一端没有）就不动
-                tab.target.toDesktop()?.let { target = it }
+                tab.target.toDesktop()?.let {
+                    backTarget = DesktopTarget.App(AppRoute.Main)
+                    target = it
+                }
             },
         )
         // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
@@ -266,7 +268,7 @@ internal fun ToolboxDesktopApp(
             CompositionLocalProvider(LocalIsWideLayout provides wideLayout, LocalAuthExpiry provides authExpiry) {
             AppShell(
                 nav = navState,
-                // 这一端的导航模型是**路由表**（43 条里 37 条不属于任何一格）⇒ 只画当前这一页，
+                // 这一端的导航模型是**路由表**⇒ 只画当前这一页，
                 // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
                 pageHost = ShellPageHost.CURRENT_ONLY,
                     // 真读设置里的界面风格（与 `:app` 同一个键）：不宽屏时是玻璃胶囊底栏，选「经典」就是今天这一套
@@ -274,17 +276,26 @@ internal fun ToolboxDesktopApp(
                 // 没有系统栏、没有刘海：窗口 chrome 全是 0（壳那边于是只剩底栏本体）
                 bottomInset = 0.dp,
                 contentWindowInsets = WindowInsets(0),
-                page = { opened, _ ->
-                    // 这一端的目标只有共享路由（`DesktopTarget.App`），壳不会递来「全部页面」或 Custom
-                    (opened.target as? ShellTarget.App)?.let { openedTarget ->
-                        DesktopPage(
+                page = { opened, insets ->
+                    when (val destination = opened.target.toDesktop()) {
+                        is DesktopTarget.App -> DesktopPage(
                             auth = auth,
-                            route = openedTarget.route,
+                            route = destination.route,
                             bulletins = bulletins,
                             agentHost = agent,
                             onAppearanceChanged = { appearanceTick++ },
+                            onBack = { target = backTarget },
                             onNavigate = { target = it },
                         )
+                        DesktopTarget.Services -> DesktopServicesScreen(
+                            accountType = AccountContext.activeAccountType,
+                            bottomPadding = insets.bottomBarReserve,
+                            onNavigate = {
+                                backTarget = DesktopTarget.Services
+                                target = DesktopTarget.App(it)
+                            },
+                        )
+                        null -> Unit
                     }
                 },
             )
@@ -445,9 +456,10 @@ private fun DesktopPage(
     agentHost: AgentHost,
     /** 外观设置改完之后戳一下外壳（设置屏通过 `DesktopSettingsHost` 回调过来，见 `ToolboxDesktopApp`）。 */
     onAppearanceChanged: () -> Unit,
+    onBack: () -> Unit,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
-    val back = { onNavigate(DesktopTarget.App(AppRoute.Main)) }
+    val back = onBack
     when (route) {
         AppRoute.Main -> DesktopHomeScreen(
             auth = auth,

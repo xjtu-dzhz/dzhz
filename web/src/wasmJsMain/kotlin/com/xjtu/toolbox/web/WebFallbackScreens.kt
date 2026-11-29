@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.web
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,11 +12,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.core.net.ApiMode
@@ -25,10 +33,46 @@ import com.xjtu.toolbox.ui.components.TextLink
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Web 这一端做不到的那几格的落点，以及「学辅」那一格自己的页。 */
+
+@Composable
+internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Box(
+        modifier = Modifier.fillMaxSize().background(colors.surface).padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 360.dp).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (!failed) CircularProgressIndicator(size = 32.dp)
+            Text(
+                if (failed) "连不上服务器" else "正在连接服务器…",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = colors.onSurface,
+                style = MiuixTheme.textStyles.title3,
+                textAlign = TextAlign.Center,
+            )
+            if (failed) {
+                Text(
+                    "请检查网络，或确认服务器已经启动。",
+                    color = colors.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body2,
+                    textAlign = TextAlign.Center,
+                )
+                Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
+                    Text("重试", color = colors.onPrimary)
+                }
+            }
+        }
+    }
+}
 
 /** 网页版打不开的那一屏：标题 + 一句说明 + 可选的动作。 */
 @Composable
