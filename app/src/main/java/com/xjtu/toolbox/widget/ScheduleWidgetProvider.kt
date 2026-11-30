@@ -667,8 +667,11 @@ object ScheduleWidgetUpdater {
             com.xjtu.toolbox.schedule.TermWeeks.weekOf(it.toKx(), nowDate.toKx())
         }
 
-        val maxWeek = ScheduleCache.totalWeeks(cache, termCode, allCourses)
-            .takeIf { it > 0 } ?: com.xjtu.toolbox.schedule.TermWeeks.DEFAULT_TOTAL_WEEKS
+        // 考试周常排在最后一个教学周之后：上限要算上考试周，不然当天会被截到前面某一周、考试看不到
+        val maxWeek = maxOf(
+            ScheduleCache.totalWeeks(cache, termCode, allCourses),
+            ExamSchedule.maxWeekOf(exams, startDate?.toKx()),
+        ).takeIf { it > 0 } ?: com.xjtu.toolbox.schedule.TermWeeks.DEFAULT_TOTAL_WEEKS
         val firstTeachWeek = allCourses
             .asSequence()
             .flatMap { course ->
