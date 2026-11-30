@@ -34,6 +34,7 @@ import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.desktop.archive.DesktopImportOutcome
 import com.xjtu.toolbox.desktop.archive.PendingArchivePlan
 import java.io.File
+import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.ScheduleSourceOption
@@ -42,9 +43,11 @@ import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.system.exitProcess
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -146,33 +149,59 @@ private fun DesktopAccountSection(onOpenAccounts: () -> Unit, onLogout: () -> Un
     }
 }
 
-/** 「更新」组：查 GitHub 发布页，有新版就打开发布页（桌面没有自动安装通道）。 */
+/** 「更新」组：装好的 Windows 版下载校验后直接升级，其余打开发布页。 */
 @Composable
 private fun DesktopUpdateSection() {
     val scope = rememberCoroutineScope()
-    var checking by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<DesktopUpdate.CheckResult?>(null) }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var downloadError by remember { mutableStateOf<String?>(null) }
+
+    fun install(release: DesktopUpdate.DesktopRelease) {
+        busy = true
+        downloadError = null
+        progress = 0f
+        scope.launch {
+            try {
+                val installer = withContext(Dispatchers.IO) { DesktopUpdate.download(release) { progress = it } }
+                DesktopUpdate.startInstaller(installer)
+                exitProcess(0)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                downloadError = FriendlyError.of(e, "下载更新")
+            } finally {
+                busy = false
+                progress = null
+            }
+        }
+    }
+
     SmallTitle("更新")
     SettingsCard {
-        val available = result as? DesktopUpdate.CheckResult.Available
+        val release = (result as? DesktopUpdate.CheckResult.Available)?.release
         ArrowPreference(
-            title = if (available != null) "下载新版 v${available.release.version}" else "检查更新",
+            title = if (release != null) "更新到 v${release.version}" else "检查更新",
             summary = when (val r = result) {
-                null -> if (checking) "正在检查…" else "当前 v${DesktopBuildConfig.VERSION_NAME}"
-                is DesktopUpdate.CheckResult.Available -> "在浏览器打开发布页下载安装包"
+                null -> if (busy) "正在检查…" else "当前 v${DesktopBuildConfig.VERSION_NAME}"
+                is DesktopUpdate.CheckResult.Available -> progress?.let { "正在下载 ${(it * 100).toInt()}%" }
+                    ?: downloadError
+                    ?: if (DesktopUpdate.canInstall(r.release)) "下载后自动安装并重新打开" else "在浏览器打开发布页下载安装包"
                 DesktopUpdate.CheckResult.UpToDate -> "已是最新版本（v${DesktopBuildConfig.VERSION_NAME}）"
                 is DesktopUpdate.CheckResult.Failed -> r.reason
             },
             onClick = {
                 when {
-                    available != null -> openInBrowser(available.release.releaseUrl)
-                    checking -> Unit
+                    busy -> Unit
+                    release != null && DesktopUpdate.canInstall(release) -> install(release)
+                    release != null -> openInBrowser(release.releaseUrl)
                     else -> {
-                        checking = true
+                        busy = true
                         result = null
                         scope.launch {
                             result = withContext(Dispatchers.IO) { DesktopUpdate.check() }
-                            checking = false
+                            busy = false
                         }
                     }
                 }

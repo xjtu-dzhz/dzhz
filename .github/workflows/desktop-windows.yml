@@ -1,6 +1,6 @@
 name: Desktop Windows Packaging
 
-# 出 .exe 安装包（jpackage 不能交叉构建，只能在 Windows 上打）。PR 上只在打包配置、图标、版本目录或
+# 出 .exe 安装程序（jpackage 不能交叉构建，只能在 Windows 上打）。PR 上只在打包配置、图标、版本目录或
 # JVM 平台存储代码变动时跑，并在真 Windows 上验文件存储与 DPAPI（Linux 上 DPAPI 测试会自行跳过）；
 # 正式发版时由 build.yml 在安卓 Release 发完后调用，把产物挂到同一个 Release（不走 OSS）。
 
@@ -9,6 +9,7 @@ on:
     paths:
       - 'desktop/build.gradle.kts'
       - 'desktop/icons/**'
+      - 'desktop/installer/**'
       - 'gradle/libs.versions.toml'
       - 'shared/model/src/jvmMain/kotlin/com/xjtu/toolbox/platform/**'
       - 'shared/model/src/jvmTest/kotlin/com/xjtu/toolbox/platform/**'
@@ -44,56 +45,29 @@ jobs:
         if: inputs.release_tag == ''
         run: .\gradlew.bat --continue :shared:model:jvmTest --tests "com.xjtu.toolbox.platform.*" :shared:data:jvmTest --tests "com.xjtu.toolbox.platform.*"
 
-      # JDK 21 的 jpackage 用 WiX v3；只认 ≥3.14（3.11 要 .NET 3.5，镜像不带），并用 WIX_PATH 阻止 Compose 去下旧版
-      - name: 准备 WiX
+      - name: 准备 Inno Setup
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          function Find-WixBin {
-            Get-ChildItem 'C:\Program Files (x86)\WiX Toolset*', 'C:\Program Files\WiX Toolset*' -Directory -ErrorAction SilentlyContinue |
-              ForEach-Object { Join-Path $_.FullName 'bin' } |
-              Where-Object { (Test-Path "$_\light.exe") -and ((Get-Item "$_\light.exe").VersionInfo.FileVersion -match '^3\.(1[4-9]|[2-9]\d)') } |
-              Sort-Object -Descending | Select-Object -First 1
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          # 脚本用到 x64compatible，要 6.3 以上
+          if (-not (Test-Path $iscc) -or [version](Get-Item $iscc).VersionInfo.ProductVersion.Trim() -lt [version]'6.3') {
+            choco upgrade innosetup --no-progress -y
           }
-          $bin = Find-WixBin
-          if (-not $bin) { choco install wixtoolset --no-progress -y; $bin = Find-WixBin }
-          if (-not $bin) { throw "找不到 ≥3.14 的 WiX" }
-          "WIX_PATH=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "WIX_PATH=$bin"
-          exit 0
+          if (-not (Test-Path $iscc)) { throw "找不到 Inno Setup 6" }
+          Write-Host "Inno Setup $((Get-Item $iscc).VersionInfo.ProductVersion)"
 
-      # light.exe 偶发无输出退出 311：排除 Defender 实时扫描并重试 3 次
-      - name: 打 .exe
-        shell: pwsh
-        env:
-          # jpackage 按自身 locale 选 MSI 的主 culture：zh_CN ⇒ 用 JDK 自带的中文 wxl（代码页 936），
-          # 中文应用名「岱宗盒子」才放得进 MSI；默认 en-us（代码页 1252）时 light.exe 报 LGHT0311（exit 311）
-          JAVA_TOOL_OPTIONS: -Duser.language=zh -Duser.country=CN
-        run: |
-          foreach ($p in @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP)) {
-            try { Add-MpPreference -ExclusionPath $p -ErrorAction Stop } catch { Write-Host "::warning::Defender 排除失败：$p" }
-          }
-          for ($i = 1; $i -le 3; $i++) {
-            .\gradlew.bat :desktop:packageExe --info --stacktrace
-            if ($LASTEXITCODE -eq 0) { exit 0 }
-            Write-Host "第 $i 次出包失败（exit=$LASTEXITCODE）"
-            if ($i -lt 3) { Start-Sleep -Seconds 20 }
-          }
-          throw "连续 3 次出包失败，看 desktop/build/compose/logs/ 下的 jpackage 日志"
+      - name: 打安装程序
+        run: .\gradlew.bat :desktop:packageInstaller --info --stacktrace
 
-      # 安装包按应用名「岱宗盒子-x.y.z.exe」产出；GitHub 会把资产名里的非 ASCII 字符换掉，上传前改回 ASCII
-      - name: 安装包改成 ASCII 文件名
+      # 真装一次再卸：文件、快捷方式、协议与卸载登记都要在，卸完不留目录
+      - name: 安装与卸载冒烟
         shell: pwsh
-        run: |
-          Get-ChildItem desktop\build\compose\binaries\main\exe\*.exe | ForEach-Object {
-            $version = $_.BaseName -replace '^.*-', ''
-            Rename-Item $_.FullName "xjtu-dzhz-$version.exe"
-          }
+        run: .\desktop\installer\smoke-test.ps1 (Get-Item desktop\build\installer\xjtu-dzhz-*.exe)
 
       - uses: actions/upload-artifact@v4
         with:
           name: xjtu-dzhz-windows
-          path: desktop/build/compose/binaries/main/exe/*.exe
+          path: desktop/build/installer/xjtu-dzhz-*.exe
           if-no-files-found: error
 
       - name: 挂到 Release
@@ -103,7 +77,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # @() 保证只有一个文件时也是数组，原样展开成各自一个参数
-          $files = @(Get-ChildItem desktop\build\compose\binaries\main\exe\*.exe | ForEach-Object FullName)
+          $files = @(Get-ChildItem desktop\build\installer\xjtu-dzhz-*.exe | ForEach-Object FullName)
           gh release upload "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --clobber $files
           if ($LASTEXITCODE -ne 0) { throw "上传 Release 失败" }
 

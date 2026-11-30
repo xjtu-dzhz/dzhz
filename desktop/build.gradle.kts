@@ -82,21 +82,15 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.xjtu.toolbox.desktop.MainKt"
-        // ⚠️ Windows 的包只能在 Windows 上打（jpackage 不能交叉构建，要 WiX）；见 `.github/workflows/desktop-windows.yml`。
+        // Windows 只让 jpackage 出免安装目录，安装程序由 `packageInstaller` 打（见 desktop/installer/）。
         nativeDistributions {
-            targetFormats(
-                TargetFormat.Deb,
-                TargetFormat.AppImage,
-                TargetFormat.Exe,
-            )
-            // 应用名 = 安装目录、启动器与快捷方式的名字。Windows 用中文：CI 以 zh_CN locale 跑 jpackage，
-            // MSI 才用 936 代码页（见 desktop-windows.yml 的 JAVA_TOOL_OPTIONS），否则 light.exe 报 LGHT0311；
-            // Linux 的 deb 包名与 /opt 目录只认 ASCII，用 xjtu-dzhz（desktop-linux.yml 的图标校验跟着它）。
+            targetFormats(TargetFormat.Deb, TargetFormat.AppImage)
+            // 应用名 = 启动器的名字。Linux 的 deb 包名与 /opt 目录只认 ASCII（desktop-linux.yml 的图标校验跟着它）。
             packageName = if (isWindowsHost) "岱宗盒子" else "xjtu-dzhz"
             // jpackage 只接受 x.y.z 形式的版本号。
             packageVersion = desktopPackageVersion
-            // ⚠️ 只能用 ASCII：MSI 的 Summary 信息不走本地化代码页，中文描述会让 light.exe 报 LGHT0311。
-            description = "Daizong Box"
+            // Windows 上是任务管理器与通知里显示的名字
+            description = if (isWindowsHost) "岱宗盒子" else "Daizong Box"
             vendor = "XJTU ToolBox"
             copyright = "Copyright © XJTU ToolBox contributors"
 
@@ -116,14 +110,7 @@ compose.desktop {
                 debMaintainer = "114236693+Triangle-GitHub@users.noreply.github.com"
             }
 
-            /** Windows 那一套 jpackage `--win-*` / WiX 参数。 */
             windows {
-                perUserInstall = true
-                // 同一个 upgradeUuid + 递增的版本号 ⇒ 新安装包原地升级旧版，不并排装第二份
-                upgradeUuid = "528a294e-23ee-4307-a37a-1a71bb591fa0"
-                shortcut = true
-                menu = true
-                menuGroup = "Education"
                 iconFile.set(project.file("icons/windows.ico"))
             }
         }
@@ -189,6 +176,68 @@ tasks.register<org.gradle.api.tasks.bundling.Tar>("packageTarGz") {
     archiveFileName.set("xjtu-dzhz-$desktopPackageVersion-linux-x64.tar.gz")
     destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/tar"))
     from(layout.buildDirectory.dir("compose/binaries/main/app"))
+}
+
+/**
+ * Windows 安装程序：卸载程序（不带安装内容的界面）→ Inno 静默引擎 → 把引擎嵌进界面，得到单个 exe。
+ */
+abstract class PackageInstaller : DefaultTask() {
+    @get:InputDirectory abstract val appImage: DirectoryProperty
+    @get:InputDirectory abstract val sources: DirectoryProperty
+    @get:InputDirectory abstract val icons: DirectoryProperty
+    @get:Input abstract val version: Property<String>
+    @get:OutputDirectory abstract val output: DirectoryProperty
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction
+    fun run() {
+        val dir = output.get().asFile
+        buildUi("uninstall", null)
+        exec.exec {
+            commandLine(
+                findIscc().path, "/Q", "/DAppVersion=${version.get()}", "/DSourceDir=${appImage.get().asFile.path}",
+                "/DUninstallerExe=${File(dir, "uninstall/uninstall.exe").path}", "/DOutputDir=${dir.path}",
+                File(sources.get().asFile, "engine.iss").path,
+            )
+        }
+        buildUi("setup", File(dir, "engine.exe"))
+        File(dir, "setup/setup.exe").copyTo(File(dir, "xjtu-dzhz-${version.get()}.exe"), overwrite = true)
+    }
+
+    private fun buildUi(name: String, payload: File?) {
+        exec.exec {
+            commandLine(
+                "dotnet", "build", File(sources.get().asFile, "ui/Installer.csproj").path, "-c", "Release", "-nologo",
+                "-v", "quiet", "--no-incremental", "-o", File(output.get().asFile, name).path,
+                "-p:AssemblyName=$name", "-p:Version=${version.get()}",
+            )
+            if (payload != null) {
+                val size = appImage.get().asFileTree.files.sumOf { it.length() }
+                args("-p:Payload=${payload.path}", "-p:InstalledSize=$size")
+            }
+        }
+    }
+
+    /** Inno Setup 6 的编译器：环境变量 `INNO_SETUP`（目录）优先，其次是两个默认安装位置。 */
+    private fun findIscc(): File = listOfNotNull(
+        System.getenv("INNO_SETUP"),
+        System.getenv("LOCALAPPDATA")?.let { "$it/Programs/Inno Setup 6" },
+        System.getenv("ProgramFiles(x86)")?.let { "$it/Inno Setup 6" },
+    ).map { File(it, "ISCC.exe") }.firstOrNull(File::isFile)
+        ?: error("找不到 Inno Setup 6，先装它：winget install JRSoftware.InnoSetup")
+}
+
+if (isWindowsHost) {
+    tasks.register<PackageInstaller>("packageInstaller") {
+        group = "distribution"
+        description = "打 Windows 安装程序（需要 Inno Setup 6 与 .NET SDK）"
+        dependsOn("createDistributable")
+        appImage.set(layout.buildDirectory.dir("compose/binaries/main/app/岱宗盒子"))
+        sources.set(layout.projectDirectory.dir("installer"))
+        icons.set(layout.projectDirectory.dir("icons"))
+        version.set(desktopPackageVersion)
+        output.set(layout.buildDirectory.dir("installer"))
+    }
 }
 
 tasks.named<Test>("test") {

@@ -1,0 +1,60 @@
+# 静默安装 → 覆盖安装 → 静默卸载，逐步核对结果。会真的改当前用户的安装状态，本机已装岱宗盒子时不要跑。
+param([Parameter(Mandatory)][string]$Setup)
+$ErrorActionPreference = 'Stop'
+
+$dir = Join-Path $env:TEMP 'DaizongBoxSmoke'
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DaizongBox_is1'
+$startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) '岱宗盒子.lnk'
+$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '岱宗盒子.lnk'
+
+function Assert([bool]$Condition, [string]$What) {
+    if (-not $Condition) { throw "不符合预期：$What" }
+    Write-Host "  ok  $What"
+}
+
+function Invoke-Setup([string]$Path, [string[]]$Arguments) {
+    $process = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
+    # 先取句柄，否则进程退出后读不到 ExitCode
+    $null = $process.Handle
+    if (-not $process.WaitForExit(300000)) { $process.Kill(); throw "$Path 超时" }
+    Assert ($process.ExitCode -eq 0) "$(Split-Path $Path -Leaf) 退出码 $($process.ExitCode)"
+}
+
+if (Test-Path $uninstallKey) { throw '当前用户已装岱宗盒子，不覆盖它' }
+
+Write-Host '安装'
+Invoke-Setup $Setup @('/S', "/D=$dir")
+Assert (Test-Path "$dir\岱宗盒子.exe") '启动器'
+Assert (Test-Path "$dir\runtime\bin\server\jvm.dll") '运行时'
+Assert (Test-Path "$dir\uninstall.exe") '卸载程序'
+Assert (Test-Path $startMenu) '开始菜单快捷方式'
+Assert (Test-Path $desktop) '桌面快捷方式'
+$entry = Get-ItemProperty $uninstallKey
+Assert ($entry.UninstallString -eq "`"$dir\uninstall.exe`"") '卸载登记指向自绘界面'
+Assert ($entry.DisplayName -eq '岱宗盒子') '应用名'
+Assert ((Get-ItemProperty 'HKCU:\Software\Classes\xjtu\shell\open\command').'(default)' -like "*$dir*") 'xjtu:// 协议'
+
+Write-Host '覆盖安装'
+Remove-Item $desktop
+Set-Content "$dir\app\stale-0000.jar" 'stale'
+Invoke-Setup $Setup @('/S')
+Assert (-not (Test-Path $desktop)) '删掉的桌面快捷方式不补回来'
+Assert (-not (Test-Path "$dir\app\stale-0000.jar")) '清掉旧 jar'
+Assert ((Get-ItemProperty $uninstallKey).InstallLocation.TrimEnd('\') -eq $dir) '沿用原目录'
+
+Write-Host '应用开着时覆盖安装'
+$null = Start-Process "$dir\岱宗盒子.exe" -PassThru
+Start-Sleep -Seconds 8
+Invoke-Setup $Setup @('/S')
+Assert (-not (Get-Process -Name '岱宗盒子' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" })) '先关掉了正在运行的应用'
+
+Write-Host '卸载'
+Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait
+$deadline = (Get-Date).AddSeconds(60)
+while ((Test-Path $uninstallKey) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
+Start-Sleep -Seconds 2
+Assert (-not (Test-Path $uninstallKey)) '卸载登记已删'
+Assert (-not (Test-Path $dir)) '安装目录已删'
+Assert (-not (Test-Path $startMenu)) '开始菜单快捷方式已删'
+Assert (-not (Test-Path 'HKCU:\Software\Classes\xjtu')) 'xjtu:// 协议已删'
+Write-Host '通过'
