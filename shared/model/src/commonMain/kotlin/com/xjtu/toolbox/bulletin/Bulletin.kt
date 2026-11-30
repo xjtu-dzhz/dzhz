@@ -327,11 +327,30 @@ object BulletinRules {
                 val cmp = n1.compareTo(n2)
                 if (cmp != 0) return cmp
             } else {
+                // 首段为常见预发布阶段时按语义顺序比较（dev < alpha < beta < rc），
+                // 避免 ASCII 字典序把 dev 排在 beta 后面。
+                if (i == 0) {
+                    val r1 = prereleaseStageRank(seg1)
+                    val r2 = prereleaseStageRank(seg2)
+                    if (r1 != null && r2 != null) {
+                        val cmp = r1.compareTo(r2)
+                        if (cmp != 0) return cmp
+                        continue
+                    }
+                }
                 val cmp = seg1.compareTo(seg2)
                 if (cmp != 0) return cmp
             }
         }
         return segs1.size.compareTo(segs2.size)
+    }
+
+    private fun prereleaseStageRank(seg: String): Int? = when (seg.lowercase()) {
+        "dev" -> 0
+        "alpha" -> 1
+        "beta" -> 2
+        "rc" -> 3
+        else -> null
     }
 
     /**
