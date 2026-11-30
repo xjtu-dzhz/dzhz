@@ -197,11 +197,12 @@ private fun CommunityForum(
             ForumPage.Home -> DiscussionsScreen(
                 state = state,
                 onBack = onBack,
-                onRefresh = { vm.load() },
+                onRefresh = { vm.load(); vm.loadCategories() },
                 onLoadMore = { vm.load(more = true) },
                 onCreate = { vm.setComposing(true) },
                 onOpen = { open = it },
                 onFilter = vm::selectFilter,
+                onRetryCategories = vm::loadCategories,
                 onState = vm::selectState,
                 onSort = vm::selectSort,
                 onAuthor = vm::selectAuthor,

@@ -144,8 +144,14 @@ class DiscussionsViewModel(
         categoriesJob = viewModelScope.launch {
             val result = repository.categories(owner, name)
             if (!isActive) return@launch
-            result.fold(onSuccess = { values -> mutable.update { it.copy(categories = values, categoriesError = false) } },
-                onFailure = { mutable.update { it.copy(categoriesError = true) } })
+            result.fold(onSuccess = { categories ->
+                val filter = mutable.value.filter
+                if (filter != null && categories.none { it.id == filter }) {
+                    refilter { it.copy(categories = categories, categoriesError = false, filter = null) }
+                } else {
+                    mutable.update { it.copy(categories = categories, categoriesError = false) }
+                }
+            }, onFailure = { mutable.update { it.copy(categoriesError = true) } })
         }
     }
 
@@ -168,9 +174,21 @@ class DiscussionsViewModel(
         createJob = viewModelScope.launch {
             val result = repository.create(repositoryId, category.id, current.title, current.body)
             if (!isActive) return@launch
-            result.fold(onSuccess = { created -> mutable.update { it.copy(submitting = false,
-                items = it.items.partition(GithubDiscussion::pinned).let { (pinned, rest) -> pinned + created + rest }, created = created,
-                title = "", body = "", categoryId = null, composing = false) }; saveDraft() },
+            result.fold(onSuccess = { created ->
+                mutable.update { state ->
+                    val items = if (state.filter == null || state.filter == created.category.id) {
+                        val (pinned, rest) = state.items.partition(GithubDiscussion::pinned)
+                        pinned + created + rest
+                    } else {
+                        state.items
+                    }
+                    state.copy(
+                        submitting = false, items = items, created = created,
+                        title = "", body = "", categoryId = null, composing = false,
+                    )
+                }
+                saveDraft()
+            },
                 onFailure = { error -> mutable.update { it.copy(submitting = false, submitError = true,
                     submitMessage = (error as? GithubDiscussionException)?.message) } })
         }

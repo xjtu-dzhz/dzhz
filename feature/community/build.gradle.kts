@@ -6,6 +6,9 @@ plugins {
 
 kotlin {
     sourceSets {
+        jvmTest.dependencies {
+            implementation(compose.desktop.currentOs)
+        }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
         }
