@@ -131,12 +131,16 @@ class ReminderChecks(
     suspend fun lms() {
         if (!state.isEnabled(ReminderKind.LMS)) return
         val account = host.account
+        // 只比账号 ID 抓不住 A→B→A：一次采集期间切走又切回来，ID 相同但中间那次请求走的是 B 的后端
+        val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.LMS) ?: return
         val api = LmsApi(site)
         val perCourse = LmsDueCollector.activities(api, api.getMyCourses())
-        val due = LmsDueCollector.collect(api, perCourse, account.orEmpty()) { AccountContext.activeAccountId == account }
-        // 请求期间切了账号 / 退出了登录：这批作业属于上一个账号，不弹也不记游标
-        if (host.account != account) return
+        val due = LmsDueCollector.collect(api, perCourse, account.orEmpty()) {
+            AccountContext.activeAccountId == account && AccountContext.switchEpoch == epoch
+        }
+        // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
+        if (host.account != account || AccountContext.switchEpoch != epoch) return
         val fresh = ReminderRules.lmsFresh(due, clock()) { state.hasSeen(ReminderKind.LMS, it) }
         if (fresh.isEmpty()) return
         val lines = fresh.map { it.second }
