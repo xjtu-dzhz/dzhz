@@ -64,6 +64,10 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          # 默认只有 main 写缓存，dev 会一直拿 PR Gate 里没有安卓 aar 的那份，缺的现下就撞中央仓库 429
+          cache-read-only: false
+          gradle-home-cache-excludes: caches/*/transforms
 
       - name: Grant execute permission
         run: chmod +x gradlew

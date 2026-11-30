@@ -103,6 +103,8 @@ jobs:
         with:
           cache-read-only: ${{ env.CACHE_READ_ONLY == 'true' }}
           cache-disabled: ${{ inputs.no_cache == true }}
+          # transforms 每次推送都存一份（约 300MB），很快顶满仓库 10GB 上限，把依赖挤掉；它本地重新生成也快
+          gradle-home-cache-excludes: caches/*/transforms
 
       # 与 build.yml 一致：compileSdk 37 不在镜像里
       - name: 装 Android SDK 37
@@ -161,6 +163,8 @@ jobs:
         with:
           cache-read-only: ${{ env.CACHE_READ_ONLY == 'true' }}
           cache-disabled: ${{ inputs.no_cache == true }}
+          # transforms 每次推送都存一份（约 300MB），很快顶满仓库 10GB 上限，把依赖挤掉；它本地重新生成也快
+          gradle-home-cache-excludes: caches/*/transforms
 
       # :core / :data 带 android 目标，配置阶段就得有 SDK。
       - name: 装 Android SDK 37
@@ -216,6 +220,8 @@ jobs:
         with:
           cache-read-only: ${{ env.CACHE_READ_ONLY == 'true' }}
           cache-disabled: ${{ inputs.no_cache == true }}
+          # transforms 每次推送都存一份（约 300MB），很快顶满仓库 10GB 上限，把依赖挤掉；它本地重新生成也快
+          gradle-home-cache-excludes: caches/*/transforms
 
       - name: 装 Android SDK 37
         run: |
