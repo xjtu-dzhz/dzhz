@@ -144,7 +144,7 @@ namespace DaizongBox.Installer
             switch (exitCode)
             {
                 case 4: return "写入文件失败，请检查磁盘空间或换一个位置。";
-                case 5: return "有文件正被占用，请关闭岱宗盒子后重试。";
+                case 5: return "有文件写不进去，没有装完。请关闭岱宗盒子、确认位置可写后重试。";
                 case 7: return "旧版本没能卸载干净，请先手动卸载后重试。";
                 default: return $"安装没有完成（代码 {exitCode}）。";
             }

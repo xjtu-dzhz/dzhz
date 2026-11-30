@@ -1,3 +1,4 @@
+#Requires -Version 7
 # 静默安装 → 覆盖安装 → 静默卸载，逐步核对结果。会真的改当前用户的安装状态，本机已装岱宗盒子时不要跑。
 param([Parameter(Mandatory)][string]$Setup)
 $ErrorActionPreference = 'Stop'
@@ -6,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 $root = (New-Item (Join-Path $env:TEMP "DaizongBoxSmoke-$([guid]::NewGuid().ToString('N'))") -ItemType Directory).FullName
 $dir = Join-Path (New-Object -ComObject Scripting.FileSystemObject).GetFolder($root).ShortPath 'app'
 Write-Host $dir
+if ($dir -eq (Join-Path $root 'app')) { Write-Warning '这个卷没有 8.3 短名，本次没覆盖短路径场景' }
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DaizongBox_is1'
 $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) '岱宗盒子.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '岱宗盒子.lnk'
