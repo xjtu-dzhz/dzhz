@@ -18,6 +18,34 @@ import kotlin.random.Random
 internal object Synth {
     private const val RATE = 44100
 
+    /** 合成结果的采样率（单声道）。 */
+    const val SAMPLE_RATE = RATE
+
+    /** 浮点样本 → 16 位小端 PCM，整体乘 [gain]。 */
+    fun pcm16(samples: FloatArray, gain: Float = 1f): ByteArray {
+        val data = ByteArray(samples.size * 2)
+        samples.forEachIndexed { i, s ->
+            val v = (s * gain).coerceIn(-1f, 1f).times(Short.MAX_VALUE).toInt()
+            data[2 * i] = v.toByte()
+            data[2 * i + 1] = (v shr 8).toByte()
+        }
+        return data
+    }
+
+    /** 浮点样本 → 44 字节头 + 16 位单声道 PCM 的 WAV 文件内容。 */
+    fun wav(samples: FloatArray): ByteArray {
+        val data = pcm16(samples)
+        val out = ByteArray(44 + data.size)
+        fun ascii(at: Int, s: String) = s.forEachIndexed { i, c -> out[at + i] = c.code.toByte() }
+        fun int(at: Int, v: Int) = repeat(4) { out[at + it] = (v shr (8 * it)).toByte() }
+        fun short(at: Int, v: Int) = repeat(2) { out[at + it] = (v shr (8 * it)).toByte() }
+        ascii(0, "RIFF"); int(4, 36 + data.size); ascii(8, "WAVE")
+        ascii(12, "fmt "); int(16, 16); short(20, 1); short(22, 1); int(24, RATE); int(28, RATE * 2); short(32, 2); short(34, 16)
+        ascii(36, "data"); int(40, data.size)
+        data.copyInto(out, 44)
+        return out
+    }
+
     /** 一个声部：自己累加相位，频率可以逐样本变。 */
     private class Osc {
         private var ph = 0.0

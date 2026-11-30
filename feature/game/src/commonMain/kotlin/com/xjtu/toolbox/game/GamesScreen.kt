@@ -80,6 +80,8 @@ fun GamesScreen(
     onNavigate: (AppRoute) -> Unit,
     /** 本端能不能联机（Android 有 BLE ⇒ true；Web 没有⇒ false）。 */
     supportsOnline: Boolean = true,
+    /** 这一端能不能打开某个游戏；打不开的卡不画。 */
+    canOpen: (AppRoute) -> Boolean = { true },
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     androidx.compose.runtime.LaunchedEffect(Unit) { GameSound.prepare() }
@@ -199,7 +201,7 @@ fun GamesScreen(
             ) {
                 Spacer(Modifier.height(glassTop + 8.dp))
                 // 休闲游戏两两并排做成大卡：分数就是它们的全部，所以最高分放大当主角
-                arcade.chunked(2).forEachIndexed { i, pair ->
+                arcade.filter { canOpen(it.route) }.chunked(2).forEachIndexed { i, pair ->
                     if (i > 0) Spacer(Modifier.height(12.dp))
                     Row(
                         Modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -232,7 +234,7 @@ fun GamesScreen(
                         .background(AppCardColor)
                         .padding(vertical = 6.dp),
                 ) {
-                    boards.forEach { entry -> BoardGameRow(entry, onClick = { onNavigate(entry.route) }) }
+                    boards.filter { canOpen(it.route) }.forEach { entry -> BoardGameRow(entry, onClick = { onNavigate(entry.route) }) }
                 }
                 Spacer(Modifier.height(24.dp))
             }

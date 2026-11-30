@@ -8,7 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
-import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
 
 private object AndroidGameAudio : GameAudio {
@@ -56,21 +55,8 @@ private object AndroidGameAudio : GameAudio {
     }
 
     private fun writeWav(file: File, samples: FloatArray) {
-        val data = ByteArray(samples.size * 2)
-        samples.forEachIndexed { i, s ->
-            val v = (s.coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt()
-            data[2 * i] = v.toByte()
-            data[2 * i + 1] = (v shr 8).toByte()
-        }
         val tmp = File(file.path + ".tmp")
-        RandomAccessFile(tmp, "rw").use { f ->
-            f.setLength(0)
-            fun int(v: Int) = f.write(byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte()))
-            fun short(v: Int) = f.write(byteArrayOf(v.toByte(), (v shr 8).toByte()))
-            f.write("RIFF".toByteArray()); int(36 + data.size); f.write("WAVE".toByteArray())
-            f.write("fmt ".toByteArray()); int(16); short(1); short(1); int(44100); int(44100 * 2); short(2); short(16)
-            f.write("data".toByteArray()); int(data.size); f.write(data)
-        }
+        tmp.writeBytes(Synth.wav(samples))
         tmp.renameTo(file)
     }
 }
