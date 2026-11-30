@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.agent
 
-internal object AgentDocumentPages {
+object AgentDocumentPages {
     fun select(raw: String?, total: Int, limit: Int, defaultCount: Int = 2): List<Int> {
         require(total > 0) { "文档没有页面" }
         if (raw.isNullOrBlank()) return (1..minOf(total, defaultCount, limit)).toList()

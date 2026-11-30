@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -185,6 +186,8 @@ internal fun ToolboxDesktopApp(
     LaunchedEffect(bulletins) { bulletins.check() }
 
     var appearanceTick by remember { mutableIntStateOf(0) }
+    // 小岱改了设置（深色、底栏……）：外壳照设置页同一条路重读
+    SideEffect { (agent as? DesktopAgentHost)?.onSettingsChanged = { appearanceTick++ } }
     val darkModeOverride = remember(appearanceTick) { desktopSettings.darkMode }
     val dynamicColor = remember(appearanceTick) { desktopSettings.dynamicColor }
     // 界面风格（`nav_bar_style`）：与深色模式同一条路 —— 设置页改完走 `onAppearanceChanged`（appearanceTick++）重读

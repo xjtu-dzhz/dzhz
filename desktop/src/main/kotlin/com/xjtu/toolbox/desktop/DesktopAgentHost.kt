@@ -11,18 +11,16 @@ import com.xjtu.toolbox.agent.AgentModelFetcher
 import com.xjtu.toolbox.agent.AgentSessionPersistence
 import com.xjtu.toolbox.agent.AgentSessionStore
 import com.xjtu.toolbox.agent.AgentTitleGen
+import com.xjtu.toolbox.agent.AgentToolRegistry
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.AgentTransport
 import com.xjtu.toolbox.agent.CompositeAgentTools
 import com.xjtu.toolbox.agent.DeepSeekWebTools
 import com.xjtu.toolbox.agent.SseAgentTransport
-import com.xjtu.toolbox.faculty.FacultyApi
 import com.xjtu.toolbox.platform.SecretProtector
 import com.xjtu.toolbox.platform.protectedSecureKeyValueStore
 import com.xjtu.toolbox.platform.secretProtectorForPlatform
 import com.xjtu.toolbox.platform.secureKeyValueStore
-import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.yellowpage.YellowPageApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -36,55 +34,63 @@ internal class DesktopAgentHost(
     private val protector: SecretProtector? = secretProtectorForPlatform(),
 ) : AgentHost {
 
-    /**
-     * 这一端真会照着办的那几档。
-     *
-     * 只有一档：**从文件对话框挑图**（[AgentCapability.IMAGE_INPUT]）—— 图片附件那一套（落盘、
-     * 缩略图、`data:` URI、删除）在这一端都接上了，见 [DesktopAgentImages]。
-     *
-     * 其余四档不列，理由都是"这一端没有那件事"，不是"还没轮到"：
-     * - `ALARM` / `APP_SETTINGS` / `SCHEDULE_EVENT_WRITE`：桌面上没有系统闹钟、没有那几项设置的白名单、
-     *   自建日程表也还没接（见 `DesktopScheduleHost` 的 honored 与 gapNotes）。
-     * - `FILE_SAVE`（存进下载）：屁岱能存的那两种文件来自学辅资料站与思源附件，这两路取数桌面都没有
-     *   ⇒ 列进来就是"col 里有、点了没反应"（同一句纪律见 `AgentCapability.FILE_SAVE`）。
-     */
-    override val honored: Set<AgentCapability> = setOf(AgentCapability.IMAGE_INPUT)
+    /** 桌面没有系统闹钟（`set_alarm`），其余档都接得上：挑图、改设置（见 [DESKTOP_SETTING_KEYS]）、写自建日程、存文件、活动报名、打开页面（只开桌面打得开的）、读当前页。 */
+    override val honored: Set<AgentCapability> = setOf(
+        AgentCapability.IMAGE_INPUT,
+        AgentCapability.APP_SETTINGS,
+        AgentCapability.SCHEDULE_EVENT_WRITE,
+        AgentCapability.FILE_SAVE,
+        AgentCapability.SS_ACTIVITY,
+        AgentCapability.OPEN_PAGE,
+        AgentCapability.PAGE_CONTEXT,
+    )
 
-    /**
-     * 桌面这一端的屁岱比手机朴素在哪（见 [AgentHost.gapNote]）。
-     *
-     * 两件事分开写清，因为它们都表现为"手机上有的东西这里没有"，但一个是工具面（能查/能办什么），
-     * 一个是形象面（长什么样、谁在说话）：
-     * - 工具：本端的工具表与 serve **同一档**（黄页、教师检索、偏好、功能引导、算一算、校历、课表、
-     *   考试、空教室；另加校园地图，配了联网搜索再添一份搜索）—— 成绩、一卡通、考勤、通知、图书馆、
-     *   教材、加餐券、思源学堂、全校课表、体测、学辅资料都还没有取数，设闹钟 / 改设置 / 写自建日程
-     *   同样没有宿主。课表与考试两件读的是本机缓存（`ScheduleCache`）而不是现拉：桌面没有教务取数
-     *   通路，缓存空时会直说“去日程页刷一次”。
-     * - 形象：`hero` / `appearanceSection` 都没交（见 [AgentScreen] 的槽位）⇒ 问候是纯文字的一句，
-     *   形象、角色、皮肤在手机上调过的那套不会同步过来。
-     */
-    override val gapNote: String = "桌面版能查的内容比手机少，部分问题会回答查不到。"
+    /** 没有缺项：工具表与手机同一份（设闹钟除外），不另说明。 */
+    override val gapNote: String? = null
+
+    /** 设置改完要通知外壳重读（外观、底栏）。外壳在组合里挂上。 */
+    var onSettingsChanged: () -> Unit = {}
 
     override val io: CoroutineDispatcher = Dispatchers.IO
 
     // ── 端装配 ────────────────────────────────────────────────────────────────
 
     override fun tools(config: AgentConfig): AgentTools = CompositeAgentTools(
-        primary = DesktopAgentTools(
-            honored = honored,
-            // 每次调用重建一份：`AgentMemory` 自己按当前账号后缀解析存储（切账号即切文件）。
+        primary = AgentToolRegistry(
+            // 每次调用重建一份：env 与 `AgentMemory` 都按当前账号解析存储（切账号即切文件）。
+            env = DesktopAgentToolEnv(auth),
             memory = agentMemory(),
-            yellowPage = YellowPageApi(yellowPageClient),
-            faculty = FacultyApi(),
-            // 课表族那三件读的缓存：与日程屏同一个账号命名空间（切账号即切文件）。
-            cache = DesktopScheduleHost(auth).cache(accountId),
+            host = this,
+            allowInteractiveLogin = false,
+            ocrKey = config.webSearchKey,
         ),
         extras = listOfNotNull(
+            com.xjtu.toolbox.inbox.SelfTodoAgentTools,
+            com.xjtu.toolbox.degree.DegreeAgentTools(
+                com.xjtu.toolbox.degree.AppDegreeSource(auth.sessionManager) {
+                    com.xjtu.toolbox.degree.degreeCurrentCourses(auth.sessionManager, desktopAccountCache(accountId))
+                },
+            ),
             com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
             com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.BusApi(yellowPageClient)),
             config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it) },
         ),
     )
+
+    // ── app_setting：只认桌面真有的那几项 ─────────────────────────────────────
+
+    override val appSettingKeys: List<String> = DESKTOP_SETTING_KEYS
+
+    private val appSettings = DesktopAppSettings(
+        store = desktopSettings,
+        tabIds = { desktopTabs(desktopSettings.bottomBar, AccountContext.activeAccountType).ids },
+        onChanged = { onSettingsChanged() },
+        onNetworkModeChanged = { auth.detectAccessMode() },
+    )
+
+    override fun readAppSettings(): String = appSettings.read()
+
+    override fun writeAppSetting(key: String, value: String): String = appSettings.write(key, value)
 
     override val supportsMcp = true
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =

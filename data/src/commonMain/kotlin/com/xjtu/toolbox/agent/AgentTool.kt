@@ -3,22 +3,20 @@ package com.xjtu.toolbox.agent
 import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.add
-import android.content.Context
 import kotlinx.serialization.json.JsonObject
-import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.AppCampusCardSource
-import com.xjtu.toolbox.card.appCampusCardStore
+
 import com.xjtu.toolbox.card.CampusCardApi
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.util.toKx
 import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
 import com.xjtu.toolbox.emptyroom.EmptyRoomApi
-import com.xjtu.toolbox.emptyroom.EmptyRoomCache
+
 import com.xjtu.toolbox.emptyroom.EmptyRoomDirectQuery
 import com.xjtu.toolbox.emptyroom.LIVE_CAMPUSES
 import com.xjtu.toolbox.emptyroom.LiveRoomApi
@@ -28,9 +26,10 @@ import com.xjtu.toolbox.fitness.yearValue
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.readAs
+import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.score.ScoreReportApi
-import com.xjtu.toolbox.data.CredentialStore
-import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.schedule.XjtuTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -66,17 +65,19 @@ import com.xjtu.toolbox.util.formatOnCampus
  * 但它画不画由宿主声明的能力决定 —— 没声明这一档的端一个字都不画、调了也回 not_found。
  */
 class AgentToolRegistry(
-    private val loginState: AppLoginState,
-    private val dataCache: DataCache,
-    private val context: Context,
+    private val env: AgentToolEnv,
     /** 记住的用户偏好（[AgentMemory]）：宿主可以换一份落盘实现，见那个类的 KDoc。 */
     private val memory: AgentMemory = AgentMemory(),
     /** 端上的能力槽位（见 `:core` 的 [AgentHost]）：闹钟、应用设置那几档由它接。 */
     private val host: AgentHost,
     private val allowInteractiveLogin: Boolean = false,
+    /** 教师检索（公开站点）；测试可换成夹具。 */
+    private val faculty: com.xjtu.toolbox.faculty.FacultyApi = com.xjtu.toolbox.faculty.FacultyApi(),
     /** DeepSeek Key（同联网搜索），给扫描页和老式 doc/ppt 做 OCR；空串则只在本机读。 */
     private val ocrKey: String = "",
 ) : AgentTools {
+    private val dataCache: ScheduleCacheStore get() = env.cache
+
     // [AgentTools] 是 `:core` 调度循环（[AgentRunner]）要的三件事：工具清单 / 限流分组键 / 执行一次调用。
     // `memoryBlock()` 不在其中：它是系统提示那一侧要的，调用方是 ViewModel。
 
@@ -142,31 +143,31 @@ class AgentToolRegistry(
      *   撞一次网络只会白等，所以由调用方控制节奏（见 AgentViewModel）。
      */
     override suspend fun userContext(allowNetwork: Boolean): String = withContext(Dispatchers.IO) {
-        val sid = loginState.activeUsername
-        var name = runCatching { com.xjtu.toolbox.data.CredentialStore(context).loadNickname() }
+        val sid = env.activeUsername
+        var name = runCatching { env.nickname() }
             .getOrNull()?.takeIf { it.isNotBlank() }
         var college: String? = null
-        runCatching { com.xjtu.toolbox.card.CampusCardCache.load(context)?.cardInfo }.getOrNull()?.let { ci ->
+        runCatching { env.cardInfo() }.getOrNull()?.let { ci ->
             if (name.isNullOrBlank()) name = ci.name.takeIf { it.isNotBlank() }
             college = ci.department.takeIf { it.isNotBlank() }
         }
         // 一网通办那一趟是这里唯一的网络开销，所以单独把结果记下来：姓名和学院是死数据，
         // 记住了就不必再为它联网。缓存目录本身按账号隔离，不会串到别的账号。
         if (name.isNullOrBlank() || college.isNullOrBlank()) {
-            dataCache.read<YwtbIdentity>(YWTB_IDENTITY_KEY, com.xjtu.toolbox.data.DataCache.TERM_TTL_MS)?.let { id ->
+            dataCache.readAs<YwtbIdentity>(YWTB_IDENTITY_KEY, ScheduleCache.TERM_TTL_MS)?.let { id ->
                 if (name.isNullOrBlank()) name = id.name.takeIf { it.isNotBlank() }
                 if (college.isNullOrBlank()) college = id.college.takeIf { it.isNotBlank() }
             }
         }
         if (allowNetwork && (name.isNullOrBlank() || college.isNullOrBlank())) {
             ensureSite(LoginType.YWTB)?.let { ywtbSite ->
-                runCatching { com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo() }.getOrNull()?.let { ui ->
-                    if (name.isNullOrBlank()) name = ui.userName.takeIf { it.isNotBlank() }
-                    if (college.isNullOrBlank()) college = ui.organizationName.takeIf { it.isNotBlank() }
+                runCatching { env.ywtbIdentity(ywtbSite) }.getOrNull()?.let { (userName, organization) ->
+                    if (name.isNullOrBlank()) name = userName.takeIf { it.isNotBlank() }
+                    if (college.isNullOrBlank()) college = organization.takeIf { it.isNotBlank() }
                     val fetchedName = name.orEmpty()
                     val fetchedCollege = college.orEmpty()
                     if (fetchedName.isNotBlank() || fetchedCollege.isNotBlank()) {
-                        runCatching { dataCache.write(YWTB_IDENTITY_KEY, YwtbIdentity(fetchedName, fetchedCollege)) }
+                        runCatching { dataCache.writeAs(YWTB_IDENTITY_KEY, YwtbIdentity(fetchedName, fetchedCollege)) }
                     }
                 }
             }
@@ -189,7 +190,7 @@ class AgentToolRegistry(
                 if (y != null && termStart != null && termNo != null && termStart >= y) {
                     val grade = termStart - y + 1
                     val postgrad = runCatching {
-                        com.xjtu.toolbox.data.CredentialStore(context).accountType == AccountType.POSTGRADUATE
+                        env.accountType == AccountType.POSTGRADUATE
                     }.getOrDefault(false)
                     val names = if (postgrad) listOf("研一", "研二", "研三") else listOf("大一", "大二", "大三", "大四", "大五")
                     val gradeName = names.getOrElse(grade - 1) { "入学第 $grade 年" }
@@ -205,29 +206,7 @@ class AgentToolRegistry(
         // **刻意不做成工具**：这些字段静态、在"我的"页面就摆着，让模型专门调一次工具去查
         // 纯属绕远。它们的价值在于当**上下文**——比如推荐空教室时默认按校区过滤，
         // 而不是把创新港的教室报给兴庆的用户。
-        runCatching { com.xjtu.toolbox.hello.HelloProfileStore.cached(context) }.getOrNull()
-            ?.takeIf { it.hasContent() }
-            ?.let { p ->
-                if (college.isNullOrBlank()) p.departmentName.takeIf { it.isNotBlank() }
-                    ?.let { lines.add("- 学院：$it") }
-                p.academyName.takeIf { it.isNotBlank() }?.let { lines.add("- 书院：$it") }
-                p.professionName.takeIf { it.isNotBlank() }?.let { lines.add("- 专业：$it") }
-                p.className.takeIf { it.isNotBlank() }?.let { lines.add("- 班级：$it") }
-                p.campusName.takeIf { it.isNotBlank() }?.let {
-                    lines.add("- 校区：$it")
-                }
-                if (p.grade > 0) lines.add("- 年级：${p.grade} 级")
-                // 请假、证明、心情不好时最该找的人；「我辅导员电话多少」黄页里查不到
-                if (p.counselorName.isNotBlank()) {
-                    val office = p.counselorOffice.takeIf { it.isNotBlank() }?.let { "辅导员办公室：$it" }
-                    lines.add("- 辅导员：" + listOfNotNull(p.counselorName, p.counselorPhone, office)
-                        .filter { it.isNotBlank() }.joinToString("｜"))
-                }
-                if (p.classTeacherName.isNotBlank()) {
-                    lines.add("- 班主任：" + listOf(p.classTeacherName, p.classTeacherPhone)
-                        .filter { it.isNotBlank() }.joinToString("｜"))
-                }
-            }
+        lines += runCatching { env.profileLines(collegeKnown = !college.isNullOrBlank()) }.getOrDefault(emptyList())
 
         if (lines.isEmpty()) return@withContext ""
         lines.joinToString("\n")
@@ -260,7 +239,7 @@ class AgentToolRegistry(
      */
     private suspend fun ensureSite(type: LoginType): SiteSession? = try {
         lastSiteError = null
-        loginState.sessionManager?.ensureSite(type, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)
+        env.sessionManager?.ensureSite(type, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)
     } catch (e: Throwable) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         lastSiteError = e
@@ -270,7 +249,7 @@ class AgentToolRegistry(
     /** 同 [ensureSite]，给不在 [LoginType] 里的站点（智慧教室等）用。 */
     private suspend fun ensureSiteKey(siteKey: String): SiteSession? = try {
         lastSiteError = null
-        loginState.sessionManager?.ensureSite(siteKey, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)
+        env.sessionManager?.ensureSite(siteKey, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)
     } catch (e: Throwable) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         lastSiteError = e
@@ -292,7 +271,7 @@ class AgentToolRegistry(
      * 卡片同样只放这两类——上课中的教室列出来也进不去。
      */
     private suspend fun liveRoomsReply(site: SiteSession, campus: String, building: String?): String? {
-        val snap = LiveRoomApi(site, EmptyRoomCache(context)).fetchCampus(campus)
+        val snap = LiveRoomApi(site, env.emptyRoomStore).fetchCampus(campus)
         val key = building?.trim().orEmpty()
         val wanted = when {
             key.isEmpty() -> null
@@ -351,7 +330,7 @@ class AgentToolRegistry(
 
     // OpenAI function calling 格式的工具描述：表本身在 `:core` 的 `AgentToolCatalog`
     // （纯数据 + 纯构造），这里只把端上声明的能力递过去 —— 没列进 `honored` 的档一个字都不画。
-    override val toolDefinitions: String = agentToolDefinitions(host.honored)
+    override val toolDefinitions: String = agentToolDefinitions(host.honored, host.appSettingKeys)
 
     /** 这一档这一端会不会照着办（见 [AgentCapability]）：不在清单里的工具名（纯逻辑与取数）一律放行，[AgentCapability] 里有名字的只有宿主声明了才放过去。 */
     private fun honors(name: String): Boolean =
@@ -485,30 +464,12 @@ class AgentToolRegistry(
     private suspend fun openPage(page: String?, service: String?): String {
         if (!allowInteractiveLogin) return ToolReply.failed("open_page", "not_in_chat")
         val (label, route) = when {
-            !service.isNullOrBlank() -> {
-                val hit = findSuperAppService(service.trim()) ?: return ToolReply.notFound("service", service)
-                val offCampus = loginState.sessionManager?.currentAccessMode?.value == com.xjtu.toolbox.auth.AccessMode.WEBVPN
-                val url = if (hit.campusOnly && offCampus) com.xjtu.toolbox.webvpn.WebVpnUtil.toVpnUrl(hit.url) else hit.url
-                "移动交大·${hit.name}" to com.xjtu.toolbox.nav.AppRoute.Browser(url, bare = true)
-            }
-            !page.isNullOrBlank() -> agentFindPage(page)?.let { it.title to it.route }
-                ?: return ToolReply.notFound("page", page, agentOpenablePages.map { it.title })
+            !service.isNullOrBlank() -> env.superAppRoute(service.trim()) ?: return ToolReply.notFound("service", service)
+            !page.isNullOrBlank() -> agentFindPage(page)?.takeIf { env.canOpen(it.route) }?.let { it.title to it.route }
+                ?: return ToolReply.notFound("page", page, agentOpenablePages.filter { env.canOpen(it.route) }.map { it.title })
             else -> return ToolReply.missing("page")
         }
         return if (AgentNavigator.open(route)) "ok: opened; page: $label" else ToolReply.failed("open_page", "chat_not_visible")
-    }
-
-    /** 先用服务页留下的缓存，没有再现拉一次；精确同名优先，其次点击量最高的模糊匹配。 */
-    private suspend fun findSuperAppService(query: String): com.xjtu.toolbox.superapp.SuperAppService? {
-        val api = com.xjtu.toolbox.superapp.SuperAppApi
-        val raw = dataCache.getStale(api.CACHE_KEY)
-            ?: ensureSiteKey(com.xjtu.toolbox.auth.YwtbSession.SITE_KEY)?.let { site ->
-                runCatching { com.xjtu.toolbox.superapp.SuperAppApi(site).fetchRaw() }.getOrNull()
-                    ?.also { if (api.parse(it).isNotEmpty()) dataCache.put(api.CACHE_KEY, it) }
-            }
-            ?: return null
-        val all = api.parse(raw).flatMap { c -> c.services.flatMap { listOf(it) + it.children } }.filter { !it.isZone && it.url.isNotBlank() }
-        return all.firstOrNull { it.name == query } ?: all.filter { it.matches(query) }.maxByOrNull { it.clicks }
     }
 
     /**
@@ -527,7 +488,7 @@ class AgentToolRegistry(
         if (name.isBlank()) return ToolReply.missing("name")
         val n = limit.coerceIn(1, 8)
         val all = try {
-            com.xjtu.toolbox.faculty.FacultyApi().searchAll(
+            faculty.searchAll(
                 query = com.xjtu.toolbox.faculty.FacultySearchQuery(name = name),
                 limit = 60,
             )
@@ -684,7 +645,7 @@ class AgentToolRegistry(
 
     private suspend fun searchYellowPage(query: String?, category: String?, limit: Int): String {
         return try {
-            val data = com.xjtu.toolbox.yellowpage.appYellowPageApi(context).getData()
+            val data = env.yellowPage().getData()
             val categoryId = category?.takeIf { it.isNotBlank() }?.let { name ->
                 data.categories.firstOrNull {
                     it.name == name || it.name.contains(name) || name.contains(it.name)
@@ -827,7 +788,7 @@ class AgentToolRegistry(
             ?: return ToolReply.noCache(ToolReply.loginFailed("教务系统", "unreachable"))
         return try {
             com.xjtu.toolbox.schedule.ScheduleSourceRouter.ensureCached(
-                dataCache, JwxtScheduleApi(site), loginState.sessionManager, term,
+                dataCache, JwxtScheduleApi(site), env.sessionManager, term,
             )
             null
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
@@ -850,8 +811,7 @@ class AgentToolRegistry(
             ?: return ToolReply.failed("get_schedule", "bad_cache")
         // 合并该学期用户手动添加的日程（历史学期同样按该学期读取）
         val customCourses = runCatching {
-            com.xjtu.toolbox.data.AppDatabase.getInstance(context)
-                .customCourseDao()
+            env.customCourses
                 .getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: "", termCode)
                 .map { it.toCourseItem() }
         }.getOrDefault(emptyList())
@@ -879,7 +839,7 @@ class AgentToolRegistry(
             cachedStartDate(termCode)
         }.getOrNull() ?: return ToolReply.failed("get_schedule", "no_term_start_date")
 
-        val holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(com.xjtu.toolbox.data.DataCache(context)) }
+        val holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(dataCache) }
             .getOrDefault(emptyMap())
             .mapKeys { it.key.toJavaTime() }
 
@@ -952,7 +912,7 @@ class AgentToolRegistry(
                     append("${e.courseName}｜${e.examDate} ${e.examTime}｜${e.location}｜座位 ${e.seatNumber.ifBlank { "待定" }}\n")
                 }
             }
-            dataCache.put("agent_exam", text)
+            dataCache.writeJson("agent_exam", text)
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
@@ -963,7 +923,7 @@ class AgentToolRegistry(
 
     private suspend fun getEmptyRooms(campus: String?, building: String?, section: Int?, date: String?, view: String = "auto", sections: List<Int> = emptyList(), minimum: Int = 1): String {
         return try {
-            val api = EmptyRoomApi(EmptyRoomCache(context))
+            val api = EmptyRoomApi(env.emptyRoomStore)
             val targetDate = parseToolDate(date)
             val dateStr = targetDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
 
@@ -971,8 +931,8 @@ class AgentToolRegistry(
             val buildings = CAMPUS_BUILDINGS[targetCampus]
                 ?: return ToolReply.notFound("campus", targetCampus, CAMPUS_BUILDINGS.keys)
 
-            val sourcePref = context.getSharedPreferences("empty_room", Context.MODE_PRIVATE)
-                .getString("empty_room_source", null)
+            val sourcePref = com.xjtu.toolbox.platform.keyValueStore("empty_room")
+                .getString("empty_room_source")
             val nowSection = currentPeriodIndex() + 1
             val asksNow = targetDate == LocalDate.now(CampusZoneId) && (section == null || section == nowSection)
             if (view !in setOf("auto", "slots", "status", "both")) return ToolReply.badValue("view", "auto/slots/status/both")
@@ -1010,7 +970,7 @@ class AgentToolRegistry(
                     targetCampus, targetBuildings.toSet(), dateStr, api, preferDirect = sourcePref == "direct",
                 ) {
                     val directClient = ensureSite(LoginType.JWXT)?.client ?: error("教务登录失败")
-                    EmptyRoomDirectQuery(directClient, EmptyRoomCache(context))
+                    EmptyRoomDirectQuery(directClient, env.emptyRoomStore)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1106,7 +1066,7 @@ class AgentToolRegistry(
                     append("\n")
                 }
             }
-            dataCache.put("agent_attendance", text)
+            dataCache.writeJson("agent_attendance", text)
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
@@ -1118,7 +1078,7 @@ class AgentToolRegistry(
     private suspend fun getGrades(term: String?): String {
         val site = ensureSite(LoginType.JWXT)
             ?: return loginHint(LoginType.JWXT)
-        val studentId = loginState.activeUsername
+        val studentId = env.activeUsername
         if (studentId.isBlank()) return ToolReply.failed("lookup", "no_student_id")
         return try {
             val all = ScoreReportApi(site).getReportedGrade(studentId)
@@ -1158,7 +1118,7 @@ class AgentToolRegistry(
                     append("\n")
                 }
             }
-            dataCache.put("agent_grades_${term ?: "all"}", text)
+            dataCache.writeJson("agent_grades_${term ?: "all"}", text)
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
@@ -1183,7 +1143,7 @@ class AgentToolRegistry(
                     val d = days.coerceIn(1, 180)   // 放宽：用户可能要看整月/整学期账单
                     runCatching {
                         // 与校园卡页同一条取数路径（同一个 ncard 接口、80 页上限、allowIncomplete=false）。
-                        AppCampusCardSource(site, appCampusCardStore(context)).allTransactions(
+                        AppCampusCardSource(site, env.cardStore).allTransactions(
                             // :core 那条分页编排收 kotlinx-datetime 的日期，这里从 java.time 转过去
                             //（本文件其余地方仍是 java.time，边界转换用 `:app` 的 toKx()，见 util/TimeBridge.kt）
                             startDate = LocalDate.now(CampusZoneId).minusDays(d.toLong()).toKx(),
@@ -1215,7 +1175,7 @@ class AgentToolRegistry(
                 spend = transactions.filter { it.amount < 0 }.sumOf { -it.amount },
                 income = transactions.filter { it.amount > 0 }.sumOf { it.amount },
             ))
-            dataCache.put("agent_card", text)
+            dataCache.writeJson("agent_card", text)
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
@@ -1234,15 +1194,15 @@ class AgentToolRegistry(
     private fun identityNoticeSources(): List<com.xjtu.toolbox.notification.NotificationSource> {
         val src = com.xjtu.toolbox.notification.NotificationSource
         val postgrad = runCatching {
-            com.xjtu.toolbox.data.CredentialStore(context).accountType == AccountType.POSTGRADUATE
+            env.accountType == AccountType.POSTGRADUATE
         }.getOrDefault(false)
-        val profile = runCatching { com.xjtu.toolbox.hello.HelloProfileStore.cached(context) }.getOrNull()
+        val (profileDept, profileAcademy) = runCatching { env.profileOrgs() }.getOrDefault(null to null)
         val college = listOfNotNull(
-            profile?.departmentName,
-            runCatching { com.xjtu.toolbox.card.CampusCardCache.load(context)?.cardInfo?.department }.getOrNull(),
-            dataCache.read<YwtbIdentity>(YWTB_IDENTITY_KEY, com.xjtu.toolbox.data.DataCache.TERM_TTL_MS)?.college,
+            profileDept,
+            runCatching { env.cardInfo()?.department }.getOrNull(),
+            dataCache.readAs<YwtbIdentity>(YWTB_IDENTITY_KEY, ScheduleCache.TERM_TTL_MS)?.college,
         ).firstNotNullOfOrNull { src.forOrg(it) }
-        val academy = if (postgrad) null else src.forOrg(profile?.academyName)
+        val academy = if (postgrad) null else src.forOrg(profileAcademy)
         val gs = com.xjtu.toolbox.notification.NotificationSource.GS
         val oa = com.xjtu.toolbox.notification.NotificationSource.OA
         val base = if (postgrad) listOf(gs, oa) else listOf(
@@ -1301,7 +1261,7 @@ class AgentToolRegistry(
                 }
                 append("\n" + ToolReply.EXTERNAL_DATA)
             }
-            dataCache.put("agent_notifications", text)
+            dataCache.writeJson("agent_notifications", text)
             text
         } catch (e: Exception) {
             agentStaleFallback(dataCache, "agent_notifications", ToolReply.failed("get_notifications", e.message))
@@ -1409,7 +1369,7 @@ class AgentToolRegistry(
 
     /** 读一份文档：转成文字或页面图（见 [AgentDocReader]），图先攒着等循环来取。 */
     private suspend fun readDoc(name: String, bytes: ByteArray, options: AgentDocReader.Options): String {
-        val doc = AgentDocReader.read(context, name, bytes, options, ocr)
+        val doc = AgentDocReader.read(env.docBackend, name, bytes, options, ocr)
         pendingImages += doc.images
         return doc.text
     }
@@ -1438,7 +1398,7 @@ class AgentToolRegistry(
             when (source) {
                 "zyxf" -> {
                     val id = fileId?.takeIf { it > 0 } ?: return@withContext ToolReply.missing("file_id")
-                    val saved = runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(com.xjtu.toolbox.zyxf.AndroidZyxfSaver(context), id)?.name }.getOrNull()
+                    val saved = runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(env.zyxfSaver, id)?.name }.getOrNull()
                     if (saved != null) "ok: saved; file: $saved; where: 我的 → 下载管理" else ToolReply.failed("save_file", "download")
                 }
                 "lms" -> {
@@ -1446,11 +1406,8 @@ class AgentToolRegistry(
                         is LmsFile.Ok -> r.name to r.bytes
                         is LmsFile.Error -> return@withContext r.reply
                     }
-                    val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(AgentDocReader.ext(name)).orEmpty()
-                    val uri = com.xjtu.toolbox.lms.LmsDownloadStore.saveBytes(
-                        context, name, mime, bytes, com.xjtu.toolbox.lms.LmsDownloadStore.CATEGORY_LMS,
-                    )
-                    if (uri != null) "ok: saved; file: $name; where: 我的 → 下载管理" else ToolReply.failed("save_file", "write")
+                    val saved = env.saveDownload(name, bytes)
+                    if (saved != null) "ok: saved; file: $name; where: 我的 → 下载管理" else ToolReply.failed("save_file", "write")
                 }
                 else -> ToolReply.badValue("source", "zyxf/lms")
             }
@@ -1539,7 +1496,7 @@ class AgentToolRegistry(
                 runCatching {
                     val layout = api.getSeatLayout(entry.value)
                     val imageName = com.xjtu.toolbox.library.LibraryPages.planImageNames(entry.value).getValue(null)
-                    val cached = com.xjtu.toolbox.library.PlanImageDiskCache.get(context, imageName) { api.getPlanImage(it) }
+                    val cached = env.planImage(imageName) { api.getPlanImage(it) }
                     if (layout.seats.isNotEmpty() && cached != null) {
                         pendingWidgets.add(
                             LibraryWidget(
@@ -1607,7 +1564,7 @@ class AgentToolRegistry(
             val api = JwxtScheduleApi(site)
             val termCode = requestedTerm ?: api.currentTerm()
             runCatching { com.xjtu.toolbox.schedule.ScheduleTermStore.merge(dataCache, api.termNames()) }
-            val studentId = loginState.activeUsername
+            val studentId = env.activeUsername
             if (studentId.isBlank()) return ToolReply.failed("lookup", "no_student_id")
             val books = api.textbooks(studentId, termCode)
             ScheduleCache.writeTextbooks(dataCache, termCode, books)
@@ -1727,7 +1684,7 @@ class AgentToolRegistry(
                     }
                 }
             }
-            dataCache.put("agent_coupons", text)
+            dataCache.writeJson("agent_coupons", text)
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
@@ -2011,7 +1968,7 @@ class AgentToolRegistry(
         val endSection = (kotlin.math.ceil(com.xjtu.toolbox.schedule.XjtuTime.sectionScaleOf(endMin)).toInt() - 1)
             .coerceIn(startSection, com.xjtu.toolbox.schedule.MAX_SECTIONS)
         val accountId = com.xjtu.toolbox.account.AccountContext.activeAccountId ?: ""
-        val entity = com.xjtu.toolbox.schedule.CustomCourseEntity(
+        val entity = com.xjtu.toolbox.schedule.CustomCourse(
             accountId = accountId,
             courseName = name,
             location = location?.trim().orEmpty(),
@@ -2025,7 +1982,7 @@ class AgentToolRegistry(
             note = com.xjtu.toolbox.schedule.encodeAgendaNote(note.orEmpty()),
         )
 
-        val dao = com.xjtu.toolbox.data.AppDatabase.getInstance(context).customCourseDao()
+        val dao = env.customCourses
         val conflicts = mutableListOf<String>()
         dao.getConflicts(accountId, termCode, entity.dayOfWeek, 1, com.xjtu.toolbox.schedule.MAX_SECTIONS)
             .filter { com.xjtu.toolbox.schedule.CustomCourseConflicts.conflicts(entity.toCourseItem(), it.toCourseItem(), sameTerm = entity.termCode == it.termCode) }
@@ -2051,9 +2008,8 @@ class AgentToolRegistry(
 
         return try {
             dao.insert(entity)
-            // 日程页经 Room 的 Flow 自动刷新；桌面小组件得单独叫一声
-            com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
-            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+            // 日程页经存储的 Flow 自动刷新；小组件之类依赖它的东西由端上刷新
+            env.onScheduleEventAdded()
             "ok: added; term: $termCode; title: $name; weekday: ${entity.dayOfWeek}; " +
                 "time: ${"%02d:%02d".format(startTime.hour, startTime.minute)}-${"%02d:%02d".format(endTime.hour, endTime.minute)}; " +
                 "weeks: ${com.xjtu.toolbox.schedule.CustomCourseConflicts.describeWeeks(weekList.sorted())}" +

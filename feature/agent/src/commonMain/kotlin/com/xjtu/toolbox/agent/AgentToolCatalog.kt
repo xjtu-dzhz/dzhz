@@ -14,7 +14,13 @@ private const val DOC_OFFSET_PROP = "单页文字太长时，按上次返回的 
 private val DOC_MODES = arrayOf("auto", "info", "search", "text", "images")
 
 /** 送给模型的工具清单（OpenAI function calling 的那一份 JSON 串）。 */
-fun agentToolDefinitions(honored: Set<AgentCapability>): String {
+/** `app_setting` 认的全部设置项（手机上的）；各端按自己真有的收窄。 */
+val AGENT_ALL_SETTING_KEYS = listOf(
+    "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
+    "default_tab", "network_mode", "account_type", "update_channel", "receive_preview_updates",
+)
+
+fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String> = AGENT_ALL_SETTING_KEYS): String {
     val arr = mutableListOf<JsonObject>()
     // 描述只写事实：返回什么、参数含义、前置条件与限制。不教模型何时调、怎么答，也不叮嘱。
     arr.add(agentTool("get_calendar",
@@ -210,8 +216,7 @@ fun agentToolDefinitions(honored: Set<AgentCapability>): String {
         arr.add(agentTool("app_setting",
             "本 App 的设置：不给 value 列出全部当前值和可选值；给 key 和 value 修改。",
             agentParams(
-                "key" to agentEnumProp("设置项。", "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
-                    "default_tab", "network_mode", "account_type", "update_channel", "receive_preview_updates"),
+                "key" to agentEnumProp("设置项。", *settingKeys.toTypedArray()),
                 "value" to agentStrProp("新值。"),
             )))
     }

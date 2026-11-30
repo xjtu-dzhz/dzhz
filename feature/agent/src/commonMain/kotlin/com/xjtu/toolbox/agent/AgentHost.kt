@@ -77,6 +77,9 @@ interface AgentHost {
     fun setAlarm(hour: Int?, minute: Int?, message: String?, days: String?): String =
         ToolReply.notFound("tool", AgentCapability.ALARM.tool ?: "")
 
+    /** `app_setting` 认哪几项（工具表里的枚举）。 */
+    val appSettingKeys: List<String> get() = AGENT_ALL_SETTING_KEYS
+
     /** `app_setting` 不给 value：列出全部设置项的当前值与可选值。 */
     fun readAppSettings(): String =
         ToolReply.notFound("tool", AgentCapability.APP_SETTINGS.tool ?: "")

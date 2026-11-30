@@ -14,6 +14,7 @@ import com.xjtu.toolbox.platform.wipeSecureStore
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.yellowpage.YellowPageApi
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -160,38 +161,82 @@ class DesktopAgentJvmTest {
     }
 
     @Test
-    fun `工具表与 serve 同档：十件都画，没接的一档都不画`() {
+    fun `工具表与手机同一份：查询与办事都画，只缺设闹钟，改设置只认桌面真有的几项`() {
         val host = newHost()
         val tools = host.tools(AgentConfig())
 
-        val names = (AppJson.parseToJsonElement(tools.toolDefinitions) as JsonArray)
-            .map { it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content }
-        // 末尾是各端共用的校园地图；没配搜索 Key 时不带联网搜索
-        assertEquals(DESKTOP_AGENT_TOOLS + "campus_map" + "get_campus_bus", names, "工具表与「这一端接得上的那几件」对不上")
-
-        // 没接的档一个字都不画（画了就得能用）——调过来只会回 not_found
-        for (missing in listOf(
-            "get_grades", "web_search", "web_fetch", "set_alarm", "app_setting", "add_schedule_event",
+        val definitions = (AppJson.parseToJsonElement(tools.toolDefinitions) as JsonArray).map { it.jsonObject.getValue("function").jsonObject }
+        val names = definitions.map { it.getValue("name").jsonPrimitive.content }
+        for (present in listOf(
+            "get_grades", "get_card_info", "get_attendance", "get_notifications", "get_library", "get_textbooks",
+            "get_coupons", "get_lms", "get_lms_activity", "search_school_courses", "get_fitness_score", "list_zyxf",
+            "read_zyxf_file", "save_file", "activity", "add_schedule_event", "app_setting", "open_page", "read_current_page",
         )) {
-            assertTrue(missing !in names, "没接的档画出来了：$missing")
+            assertTrue(present in names, "桌面该有的工具没画：$present（现有 $names）")
         }
+        assertTrue("set_alarm" !in names, "桌面没有系统闹钟")
+
+        val settingKeys = definitions.first { it.getValue("name").jsonPrimitive.content == "app_setting" }
+            .getValue("parameters").jsonObject.getValue("properties").jsonObject.getValue("key").jsonObject
+            .getValue("enum").let { (it as JsonArray).map { k -> k.jsonPrimitive.content } }
+        assertEquals(DESKTOP_SETTING_KEYS, settingKeys, "改设置的枚举只列桌面真有的几项")
+
         runBlocking {
-            assertEquals(
-                "error: not_found; tool: get_grades",
-                tools.execute("get_grades", "{}"),
-            )
-            // 课表族四件现在是真的：缓存空时直说“去日程页刷一次”，而不是说没有这个工具
-            assertEquals(
-                DesktopAgentTools.CACHE_MISS_SCHEDULE,
-                tools.execute("get_schedule", "{}"),
-            )
+            assertEquals("error: not_found; tool: set_alarm", tools.execute("set_alarm", "{}"))
+            // 没登录：取数的工具给的是登录提示，不是「没有这个工具」
+            assertTrue(!tools.execute("get_grades", "{}").contains("not_found; tool"), "成绩这一档应当真接上")
         }
 
         assertEquals(
-            setOf(com.xjtu.toolbox.agent.AgentCapability.IMAGE_INPUT),
+            setOf(
+                com.xjtu.toolbox.agent.AgentCapability.IMAGE_INPUT,
+                com.xjtu.toolbox.agent.AgentCapability.APP_SETTINGS,
+                com.xjtu.toolbox.agent.AgentCapability.SCHEDULE_EVENT_WRITE,
+                com.xjtu.toolbox.agent.AgentCapability.FILE_SAVE,
+                com.xjtu.toolbox.agent.AgentCapability.SS_ACTIVITY,
+                com.xjtu.toolbox.agent.AgentCapability.OPEN_PAGE,
+                com.xjtu.toolbox.agent.AgentCapability.PAGE_CONTEXT,
+            ),
             host.honored,
-            "桌面只声明它真接得上的那一档（挑图；见 DesktopAgentHost 的表）",
         )
+        assertEquals(null, host.gapNote, "没有缺项就不画缺口说明")
+    }
+
+    @Test
+    fun `改设置：写进桌面设置并通知外壳，认不得的项与值如实拒绝`() {
+        var changed = 0
+        var network = 0
+        val store = com.xjtu.toolbox.settings.SettingsStore(secureKeyValueStore("agent_settings_test"))
+        val settings = DesktopAppSettings(store, { listOf("HOME", "COURSES", "PIDAI", "PROFILE") }, { changed++ }, { network++ })
+
+        assertTrue(settings.write("dark_mode", "dark").contains("深色"))
+        assertEquals("dark", store.darkMode)
+        assertTrue(settings.write("network_mode", "vpn").contains("连接模式"))
+        assertEquals("vpn", store.networkMode)
+        assertEquals(2, changed)
+        assertEquals(1, network, "只有连接模式要重新判校内外")
+        assertTrue(settings.write("default_tab", "courses").contains("COURSES"))
+        assertEquals("COURSES", store.defaultTab)
+
+        assertTrue(settings.write("dark_mode", "紫色").startsWith("error: bad_value"))
+        assertTrue(settings.write("update_channel", "beta").startsWith("error: bad_value"), "手机上才有的项桌面不认")
+        assertEquals(3, changed, "被拒绝的不算改动")
+        assertTrue(settings.read().contains("network_mode（连接模式）：vpn"))
+    }
+
+    @Test
+    fun `读不了 PDF 时直说，图片缩成 JPEG`() {
+        val png = ByteArrayOutputStream().also {
+            javax.imageio.ImageIO.write(java.awt.image.BufferedImage(3200, 800, java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", it)
+        }.toByteArray()
+        val jpeg = DesktopDocBackend.scaledJpeg(png)
+        val decoded = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(jpeg!!))
+        assertEquals(1600, decoded.width)
+        assertEquals(400, decoded.height)
+        assertTrue(DesktopDocBackend.image("a.png", png).images.single().startsWith("data:image/jpeg;base64,"))
+        runBlocking {
+            assertTrue(DesktopDocBackend.pdf("a.pdf", ByteArray(0), com.xjtu.toolbox.agent.AgentDocReader.Options(null), null).text.contains("unsupported_type"))
+        }
     }
 
     @Test
@@ -223,13 +268,14 @@ class DesktopAgentJvmTest {
 
     @Test
     fun `两件免登录取数走夹具上游：黄页与教师检索`() {
-        val tools = DesktopAgentTools(
-            honored = emptySet(),
+        val env = object : com.xjtu.toolbox.agent.AgentToolEnv by DesktopAgentToolEnv(DesktopAuth()) {
+            override fun yellowPage() = YellowPageApi(mockYellowPageClient())
+        }
+        val tools = com.xjtu.toolbox.agent.AgentToolRegistry(
+            env = env,
             memory = AgentMemory(),
-            yellowPage = YellowPageApi(mockYellowPageClient()),
+            host = com.xjtu.toolbox.agent.AgentHost.None,
             faculty = FacultyApi(mockFacultyClient()),
-            // 这两件用不到缓存，给一格真存储就行（同一个账号命名空间）。
-            cache = KeyValueScheduleCacheStore(secureKeyValueStore("agent_tools_test_cache")),
         )
 
         runBlocking {

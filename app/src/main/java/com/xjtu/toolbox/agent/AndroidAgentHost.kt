@@ -58,10 +58,8 @@ internal class AndroidAgentHost(
         val wechat = WeChatSearchTools()
         return CompositeAgentTools(
             primary = AgentToolRegistry(
-                loginState = loginState,
-                // DataCache 构造时绑账号：换账号必须重建，否则工具读写的是旧账号缓存（见 AgentViewModel）。
-                dataCache = DataCache(context, AccountContext.activeAccountId),
-                context = context,
+                // 每次重建：env 里的 DataCache 绑的是创建时的账号（见 AgentViewModel）。
+                env = AndroidAgentToolEnv(context, loginState),
                 host = this,
                 allowInteractiveLogin = interactiveLogin,
                 ocrKey = config.webSearchKey,

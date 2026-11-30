@@ -109,7 +109,7 @@ internal object AgentPdfReader {
         try {
             bmp.eraseColor(Color.WHITE)
             p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            AgentDocReader.jpeg(bmp)
+            agentJpeg(bmp)
         } finally {
             bmp.recycle()
         }
@@ -198,4 +198,24 @@ internal object AgentPdfReader {
             prev = p
         }
     }.joinToString(",")
+}
+
+internal fun agentJpeg(bmp: android.graphics.Bitmap): ByteArray =
+    java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+
+/** 手机上的文档读法：PDF 用系统 PdfRenderer，图片按 1600px 长边缩放成 JPEG。 */
+internal class AndroidDocBackend(private val context: Context) : AgentDocBackend {
+
+    override suspend fun pdf(name: String, bytes: ByteArray, options: AgentDocReader.Options, ocr: DeepSeekOcr?) =
+        AgentPdfReader.read(context, name, bytes, options, ocr)
+
+    override fun image(name: String, bytes: ByteArray): AgentDocReader.Doc {
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: return AgentDocReader.imageDoc(name, null)
+        val scale = minOf(1f, 1600f / maxOf(bmp.width, bmp.height))
+        val scaled = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
+        } else bmp
+        return AgentDocReader.imageDoc(name, agentJpeg(scaled))
+    }
 }

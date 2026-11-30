@@ -3,7 +3,7 @@ package com.xjtu.toolbox.agent
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal class AgentDocumentCache(
+class AgentDocumentCache(
     private val maxBytes: Int = 24 * 1024 * 1024,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {

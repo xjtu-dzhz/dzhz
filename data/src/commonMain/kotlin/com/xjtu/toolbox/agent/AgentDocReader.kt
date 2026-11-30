@@ -1,14 +1,9 @@
 package com.xjtu.toolbox.agent
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.Base64
-import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 
 /** 文档在本机提取文字；PDF 见 [AgentPdfReader]，老式 doc/ppt 和扫描页交给 DeepSeek OCR（有 Key 时）。 */
-internal object AgentDocReader {
+object AgentDocReader {
 
     /** [text] 进工具结果；[images] 由调度循环随后作为一条 user 消息交给模型看。 */
     class Doc(val text: String, val images: List<String> = emptyList())
@@ -28,13 +23,13 @@ internal object AgentDocReader {
         it in TEXT_EXTS || it in IMAGE_EXTS || it in OCR_EXTS || it in setOf("pdf", "docx", "pptx", "xlsx")
     }
 
-    suspend fun read(context: Context, name: String, bytes: ByteArray, options: Options, ocr: DeepSeekOcr?): Doc = when (ext(name)) {
-        "pdf" -> AgentPdfReader.read(context, name, bytes, options, ocr)
+    suspend fun read(backend: AgentDocBackend, name: String, bytes: ByteArray, options: Options, ocr: DeepSeekOcr?): Doc = when (ext(name)) {
+        "pdf" -> backend.pdf(name, bytes, options, ocr)
         "docx" -> chunk(name, docxText(bytes), options.pages)
         "pptx" -> slides(name, pptxSlides(bytes), options.pages)
         "xlsx" -> chunk(name, xlsxText(bytes), options.pages)
         in OCR_EXTS -> legacyOffice(name, bytes, options.pages, ocr)
-        in IMAGE_EXTS -> imageDoc(name, bytes)
+        in IMAGE_EXTS -> backend.image(name, bytes)
         in TEXT_EXTS -> chunk(name, decodeText(bytes), options.pages)
         else -> Doc("result: unsupported_type; file: $name; supported: pdf, doc(x), ppt(x), xlsx, 图片, 纯文本")
     }
@@ -119,14 +114,18 @@ internal object AgentDocReader {
         return runCatching { String(bytes, charset("GBK")) }.getOrDefault(utf8)
     }
 
-    private fun imageDoc(name: String, bytes: ByteArray): Doc {
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return Doc(ToolReply.failed("read_image", "decode"))
-        val scale = minOf(1f, 1600f / maxOf(bmp.width, bmp.height))
-        val scaled = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-        return Doc("「$name」是图片，在下一条消息里", listOf(dataUrl(jpeg(scaled))))
-    }
+    /** 图片文档：[jpeg] 是已缩放压缩好的 JPEG 字节，失败传 null。 */
+    fun imageDoc(name: String, jpeg: ByteArray?): Doc =
+        if (jpeg == null) Doc(ToolReply.failed("read_image", "decode"))
+        else Doc("「$name」是图片，在下一条消息里", listOf(dataUrl(jpeg)))
 
-    fun jpeg(bmp: Bitmap): ByteArray = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+    fun dataUrl(jpeg: ByteArray) = "data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(jpeg)
+}
 
-    fun dataUrl(jpeg: ByteArray) = "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP)
+/** 文档里要各端自己读的两类：PDF 与图片（手机用系统 PdfRenderer / Bitmap，桌面没有 PDF 解析库）。 */
+interface AgentDocBackend {
+
+    suspend fun pdf(name: String, bytes: ByteArray, options: AgentDocReader.Options, ocr: DeepSeekOcr?): AgentDocReader.Doc
+
+    fun image(name: String, bytes: ByteArray): AgentDocReader.Doc
 }

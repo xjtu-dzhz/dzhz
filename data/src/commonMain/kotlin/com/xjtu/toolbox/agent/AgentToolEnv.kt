@@ -1,0 +1,77 @@
+package com.xjtu.toolbox.agent
+
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.SessionManager
+import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.card.CampusCardStore
+import com.xjtu.toolbox.card.CardInfo
+import com.xjtu.toolbox.emptyroom.EmptyRoomStore
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.CustomCourseStore
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.yellowpage.YellowPageSource
+import com.xjtu.toolbox.zyxf.ZyxfSaver
+
+/**
+ * 小岱工具层（[AgentToolRegistry]）要的「这一端有什么」：会话、缓存、存储与那几处只能各端自己做的事
+ * （读文档、存文件、系统分享以外的落盘、小组件刷新）。取数与格式化都在 [AgentToolRegistry]，两端共用。
+ */
+interface AgentToolEnv {
+
+    val sessionManager: SessionManager?
+
+    /** 当前登录的账号（学号 / 手机号）；没登录是空串。 */
+    val activeUsername: String
+
+    val accountType: AccountType
+
+    /** 课表族 JSON 缓存（也存各工具最近一次的成功结果，联网失败时兜底）。 */
+    val cache: ScheduleCacheStore
+
+    /** 自建日程的存储（写日程、读课表时合并用）。 */
+    val customCourses: CustomCourseStore
+
+    /** 校园卡页那份快照的存储；null = 这一端不缓存。 */
+    val cardStore: CampusCardStore?
+
+    /** 空教室的落盘缓存；null = 这一端不缓存。 */
+    val emptyRoomStore: EmptyRoomStore?
+
+    fun yellowPage(): YellowPageSource
+
+    /** 本机记着的昵称。 */
+    fun nickname(): String?
+
+    /** 校园卡快照里的持卡人信息（姓名、学院）。 */
+    fun cardInfo(): CardInfo?
+
+    /** 一网通办里的 (姓名, 学院)；这一端没有这条通路时 null。 */
+    suspend fun ywtbIdentity(site: SiteSession): Pair<String, String>?
+
+    /** 学籍档案（学院、书院、专业、班级、校区、辅导员……）写成画像里的行；这一端没有档案时空表。[collegeKnown] 为 true 就不再补学院。 */
+    fun profileLines(collegeKnown: Boolean): List<String>
+
+    /** 通知按身份挑来源用的学籍档案里的学院、书院；没有档案时 null。 */
+    fun profileOrgs(): Pair<String?, String?>
+
+    /** 文档里 PDF 与图片的读法（其余格式共用）。 */
+    val docBackend: AgentDocBackend
+
+    /** 学辅资料的落盘（下载目录）。 */
+    val zyxfSaver: ZyxfSaver
+
+    /** 把字节存进下载目录并登记，返回引用；失败 null。 */
+    fun saveDownload(name: String, bytes: ByteArray): String?
+
+    /** 图书馆平面图：这一端有磁盘缓存就走缓存，没有就直接取。 */
+    suspend fun planImage(name: String, download: suspend (String) -> ByteArray?): ByteArray? = download(name)
+
+    /** 这一端打不打得开这个页面（打不开的 open_page 当作没有）。 */
+    fun canOpen(route: AppRoute): Boolean = true
+
+    /** 移动交大里的服务 → (名称, 要打开的页面)；这一端没有移动交大时 null。 */
+    suspend fun superAppRoute(service: String): Pair<String, AppRoute>? = null
+
+    /** 写入自建日程后：刷新这一端依赖它的东西（小组件、系统提醒排程）。 */
+    fun onScheduleEventAdded() {}
+}

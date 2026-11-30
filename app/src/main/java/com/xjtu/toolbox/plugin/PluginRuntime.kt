@@ -93,9 +93,7 @@ internal class PluginRuntime(
         val account = AccountContext.activeAccountId
         cachedRegistry?.takeIf { cachedAccount == account }?.let { return it }
         val created = AgentToolRegistry(
-            loginState = loginState,
-            dataCache = DataCache(appContext, account),
-            context = appContext,
+            env = com.xjtu.toolbox.agent.AndroidAgentToolEnv(appContext, loginState, account),
             host = AgentHost.None,
             allowInteractiveLogin = true,
             ocrKey = "",

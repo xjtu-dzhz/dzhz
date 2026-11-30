@@ -1,0 +1,133 @@
+package com.xjtu.toolbox.agent
+
+import android.content.Context
+import android.webkit.MimeTypeMap
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.SessionManager
+import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.YwtbSession
+import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.card.CampusCardCache
+import com.xjtu.toolbox.card.CampusCardStore
+import com.xjtu.toolbox.card.CardInfo
+import com.xjtu.toolbox.card.appCampusCardStore
+import com.xjtu.toolbox.data.AppDatabase
+import com.xjtu.toolbox.data.CredentialStore
+import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.emptyroom.EmptyRoomCache
+import com.xjtu.toolbox.emptyroom.EmptyRoomStore
+import com.xjtu.toolbox.hello.HelloProfileStore
+import com.xjtu.toolbox.lms.LmsDownloadStore
+import com.xjtu.toolbox.library.PlanImageDiskCache
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.CustomCourseStore
+import com.xjtu.toolbox.schedule.RoomCustomCourseStore
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.superapp.SuperAppApi
+import com.xjtu.toolbox.superapp.SuperAppService
+import com.xjtu.toolbox.webvpn.WebVpnUtil
+import com.xjtu.toolbox.yellowpage.YellowPageSource
+import com.xjtu.toolbox.yellowpage.appYellowPageApi
+import com.xjtu.toolbox.ywtb.YwtbApi
+import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
+import com.xjtu.toolbox.zyxf.ZyxfSaver
+
+/** 小岱工具层在 Android 上的落点：DataCache、Room、学籍档案、公共 Downloads 与小组件。 */
+class AndroidAgentToolEnv(
+    context: Context,
+    private val loginState: AppLoginState,
+    account: String? = AccountContext.activeAccountId,
+) : AgentToolEnv {
+
+    private val context = context.applicationContext
+
+    override val sessionManager: SessionManager? get() = loginState.sessionManager
+
+    override val activeUsername: String get() = loginState.activeUsername
+
+    override val accountType: AccountType
+        get() = runCatching { CredentialStore(context).accountType }.getOrDefault(AccountType.UNDERGRADUATE)
+
+    // DataCache 构造时绑账号：换账号必须重建，否则工具读写的是旧账号缓存（见 AgentViewModel）。
+    override val cache: ScheduleCacheStore = DataCache(this.context, account)
+
+    override val customCourses: CustomCourseStore = RoomCustomCourseStore(AppDatabase.getInstance(this.context).customCourseDao())
+
+    override val cardStore: CampusCardStore get() = appCampusCardStore(context)
+
+    override val emptyRoomStore: EmptyRoomStore get() = EmptyRoomCache(context)
+
+    override fun yellowPage(): YellowPageSource = appYellowPageApi(context)
+
+    override fun nickname(): String? = CredentialStore(context).loadNickname()
+
+    override fun cardInfo(): CardInfo? = CampusCardCache.load(context)?.cardInfo
+
+    override suspend fun ywtbIdentity(site: SiteSession): Pair<String, String>? =
+        YwtbApi(site).getUserInfo()?.let { it.userName to it.organizationName }
+
+    override fun profileLines(collegeKnown: Boolean): List<String> {
+        val p = HelloProfileStore.cached(context)?.takeIf { it.hasContent() } ?: return emptyList()
+        return buildList {
+            if (!collegeKnown) p.departmentName.takeIf { it.isNotBlank() }?.let { add("- 学院：$it") }
+            p.academyName.takeIf { it.isNotBlank() }?.let { add("- 书院：$it") }
+            p.professionName.takeIf { it.isNotBlank() }?.let { add("- 专业：$it") }
+            p.className.takeIf { it.isNotBlank() }?.let { add("- 班级：$it") }
+            p.campusName.takeIf { it.isNotBlank() }?.let { add("- 校区：$it") }
+            if (p.grade > 0) add("- 年级：${p.grade} 级")
+            // 请假、证明、心情不好时最该找的人；「我辅导员电话多少」黄页里查不到
+            if (p.counselorName.isNotBlank()) {
+                val office = p.counselorOffice.takeIf { it.isNotBlank() }?.let { "辅导员办公室：$it" }
+                add("- 辅导员：" + listOfNotNull(p.counselorName, p.counselorPhone, office).filter { it.isNotBlank() }.joinToString("｜"))
+            }
+            if (p.classTeacherName.isNotBlank()) {
+                add("- 班主任：" + listOf(p.classTeacherName, p.classTeacherPhone).filter { it.isNotBlank() }.joinToString("｜"))
+            }
+        }
+    }
+
+    override fun profileOrgs(): Pair<String?, String?> {
+        val p = HelloProfileStore.cached(context)
+        return p?.departmentName to p?.academyName
+    }
+
+    override val docBackend: AgentDocBackend = AndroidDocBackend(this.context)
+
+    override val zyxfSaver: ZyxfSaver = AndroidZyxfSaver(this.context)
+
+    override fun saveDownload(name: String, bytes: ByteArray): String? {
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(AgentDocReader.ext(name)).orEmpty()
+        return LmsDownloadStore.saveBytes(context, name, mime, bytes, LmsDownloadStore.CATEGORY_LMS)
+    }
+
+    override suspend fun planImage(name: String, download: suspend (String) -> ByteArray?): ByteArray? =
+        PlanImageDiskCache.get(context, name, download)
+
+    /** 先用服务页留下的缓存，没有再现拉一次；精确同名优先，其次点击量最高的模糊匹配。 */
+    override suspend fun superAppRoute(service: String): Pair<String, AppRoute>? {
+        val hit = findSuperAppService(service) ?: return null
+        val offCampus = sessionManager?.currentAccessMode?.value == com.xjtu.toolbox.auth.AccessMode.WEBVPN
+        val url = if (hit.campusOnly && offCampus) WebVpnUtil.toVpnUrl(hit.url) else hit.url
+        return "移动交大·${hit.name}" to AppRoute.Browser(url, bare = true)
+    }
+
+    private suspend fun findSuperAppService(query: String): SuperAppService? {
+        val api = SuperAppApi
+        val raw = cache.readJsonStale(api.CACHE_KEY)
+            ?: runCatching { sessionManager?.ensureSite(YwtbSession.SITE_KEY, silent = false, userInitiated = true) }.getOrNull()?.let { site ->
+                runCatching { SuperAppApi(site).fetchRaw() }.getOrNull()
+                    ?.also { if (api.parse(it).isNotEmpty()) cache.writeJson(api.CACHE_KEY, it) }
+            }
+            ?: return null
+        val all = api.parse(raw).flatMap { c -> c.services.flatMap { listOf(it) + it.children } }.filter { !it.isZone && it.url.isNotBlank() }
+        return all.firstOrNull { it.name == query } ?: all.filter { it.matches(query) }.maxByOrNull { it.clicks }
+    }
+
+    override fun onScheduleEventAdded() {
+        // 日程页经 Room 的 Flow 自动刷新；桌面小组件得单独叫一声
+        com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
+        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+    }
+}
