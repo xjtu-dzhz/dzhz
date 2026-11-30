@@ -24,6 +24,7 @@ data class GrowthAttachment(val name: String, val url: String)
 /** 原站的 JSON 包装请求与 EMAP 普通表单请求必须区分；写操作从不自动重放。 */
 class GrowthApi(private val site: SiteSession, val service: GrowthService) {
     private var serverDate: String? = null
+    private var serverDateStale = false
 
     private suspend fun request(path: String, body: RequestBody, write: Boolean = false, onWriteStarted: () -> Unit = {}): JsonObject {
         val url = growthUrl(if (path.startsWith("/") || path.startsWith("https://")) path else "${service.base}/$path")
@@ -38,9 +39,15 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
                 val text = reply.body.string()
                 if (site.isAuthFailureResponse(reply, text.take(8192))) throw AuthExpiredException(service.title)
                 if (!reply.isSuccessful) throw IOException("${service.title}返回 HTTP ${reply.code}")
-                reply.header("Date")?.let { date -> serverDate = runCatching {
-                    ZonedDateTime.parse(date, DateTimeFormatter.RFC_1123_DATE_TIME).withZoneSameInstant(ZoneId.of("Asia/Shanghai")).toLocalDate().toString()
-                }.getOrNull() }
+                reply.header("Date")?.let { date ->
+                    val parsed = runCatching {
+                        ZonedDateTime.parse(date, DateTimeFormatter.RFC_1123_DATE_TIME).withZoneSameInstant(ZoneId.of("Asia/Shanghai")).toLocalDate().toString()
+                    }.getOrNull()
+                    if (parsed != null) {
+                        serverDate = parsed
+                        serverDateStale = false
+                    }
+                }
                 val root = runCatching { growthJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
                     ?: throw IOException("学校系统未返回有效数据，请刷新或重新登录")
                 if (root["loginURL"] != null) throw AuthExpiredException(service.title)
@@ -87,12 +94,24 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
     suspend fun history(page: Int): List<JsonObject> = growthRows(plain("modules/register/xsdjlsjlbg.do",
         mapOf("pageNumber" to page.toString(), "pageSize" to "20")))
 
+    private fun normalizeLoadedDates(fields: List<GrowthField>, values: MutableMap<String, String>) {
+        // 学校返回的可编辑日期可能带有时间部分（如 2026-11-30 00:00:00），统一裁成 yyyy-MM-dd，避免未改字段校验失败。
+        val datePrefix = Regex("^\\d{4}-\\d{2}-\\d{2}\\s+.*")
+        fields.filter { it.kind.startsWith("date") && !it.hidden && !it.readOnly }.forEach { field ->
+            val raw = values[field.name].orEmpty()
+            if (datePrefix.matches(raw)) values[field.name] = raw.take(10)
+        }
+    }
+
     suspend fun holidayDetail(wid: String): GrowthDocument {
         val result = wrapped("modules/apply/getCurStuApply.do", buildJsonObject { put("WID", wid) }) as? JsonObject
             ?: error("登记详情数据不完整")
         val data = result["DATA"] as? JsonObject ?: error("学校未返回该登记记录")
         val meta = plain("modules/register.do", mapOf("*json" to "1"))
-        return GrowthDocument(growthFields(meta, "xsdjjjrbddz"), data.mapValues { it.value.growthText() },
+        val fields = growthFields(meta, "xsdjjjrbddz")
+        val values = data.mapValues { it.value.growthText() }.toMutableMap()
+        normalizeLoadedDates(fields, values)
+        return GrowthDocument(fields, values,
             result["SZOBJ"] as? JsonObject ?: JsonObject(emptyMap()), false, "登记详情")
     }
 
@@ -100,9 +119,11 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
         val info = wrapped(service.probe) as? JsonObject ?: error("住宿申请首页数据不完整")
         val meta = plain("modules/xwzssq.do", mapOf("*json" to "1"))
         val row = growthRows(plain("modules/xwzssq/xssqbd.do", mapOf("WID" to info.text("WID")))).firstOrNull().orEmpty()
+        val fields = growthFields(meta, "xssqbd")
         val values = row.mapValues { it.value.growthText() }.toMutableMap()
         if (info.flag("canApply")) info.filterKeys { it != "WID" }.forEach { (key, value) -> values[key] = value.growthText() }
-        return GrowthDocument(growthFields(meta, "xssqbd"), values, info, info.flag("canApply"),
+        normalizeLoadedDates(fields, values)
+        return GrowthDocument(fields, values, info, info.flag("canApply"),
             if (info.flag("canApply")) "填写申请后可保存草稿，或核对后提交审核" else "当前申请暂不可修改，请查看审核状态")
     }
 
@@ -116,15 +137,18 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
     suspend fun submit(document: GrowthDocument, values: Map<String, String>, draft: Boolean, commitment: JsonObject? = null) {
         require(document.writable) { "当前记录不可修改" }
         val normalized = GrowthRules.normalized(service, values, document.settings)
-        document.fields.filter { it.kind.startsWith("date") && !normalized[it.name].isNullOrBlank() }.forEach {
+        // 仅校验用户可编辑的日期字段，隐藏或只读字段保留学校原值。
+        document.fields.filter { it.kind.startsWith("date") && !it.hidden && !it.readOnly && !normalized[it.name].isNullOrBlank() }.forEach {
             require(runCatching { LocalDate.parse(normalized.getValue(it.name)) }.isSuccess) { "${it.caption}应为有效日期（yyyy-MM-dd）" }
         }
         require(service != GrowthService.HOUSING || normalized["SJH"].isNullOrBlank() || normalized["SJH"] != normalized["BZ2"]) { "个人手机号和紧急联系人电话不能相同" }
         if (!draft) require(GrowthRules.errors(service, document.fields, normalized).isEmpty()) { "请完善必填信息后再提交" }
-        if (service == GrowthService.HOUSING && serverDate?.let { it < LocalDate.now(ZoneId.of("Asia/Shanghai")).toString() } == true) {
+        val today = LocalDate.now(ZoneId.of("Asia/Shanghai")).toString()
+        if (service == GrowthService.HOUSING && (serverDateStale || serverDate?.let { it < today } == true)) {
             serverDate = null
+            serverDateStale = true
             plain(service.probe, mapOf("data" to "{}"))
-            require(serverDate != null) { "学校未返回当前日期，请刷新住宿申请后重试" }
+            require(serverDate != null && !serverDateStale) { "学校未返回当前日期，请刷新住宿申请后重试" }
         }
         val payload = buildJsonObject {
             // 只发送该表单的字段，保留服务端提供的隐藏标识，不带 canApply 等页面状态。

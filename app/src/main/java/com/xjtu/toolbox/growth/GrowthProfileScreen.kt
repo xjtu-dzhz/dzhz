@@ -300,9 +300,10 @@ internal fun NativeRecordField(field: GrowthField, values: Map<String, String>, 
     val context = LocalContext.current
     when {
         field.kind == "cache-upload" -> Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val single = (field.parameters["limit"].growthText().toIntOrNull() ?: 1) == 1
             GrowthReadRow(title, if (value.isBlank()) "尚未上传附件" else "已有关联附件")
             if (value.isNotBlank()) TextButton(text = "查看学校附件", onClick = { onFiles(value) }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
-            if (enabled) TextButton(text = "选择并上传附件", onClick = onUpload, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+            if (enabled) TextButton(text = if (single && value.isNotBlank()) "重新上传并替换附件" else "选择并上传附件", onClick = onUpload, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
         }
         !enabled -> GrowthReadRow(title, profileText(display))
         field.kind in setOf("select", "select2", "tree", "radiolist", "multi-select", "checkboxlist") -> ArrowPreference(title = title, summary = display.ifBlank { "请选择" }, onClick = onOptions)

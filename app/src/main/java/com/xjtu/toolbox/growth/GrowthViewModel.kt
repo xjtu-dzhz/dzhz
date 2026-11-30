@@ -157,9 +157,13 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
         detailRequested = wid
         viewModelScope.launch {
             busy = true; error = null
-            try { historyDetail = withContext(Dispatchers.IO) { api.holidayDetail(wid) } }
-            catch (e: Exception) { error = failure(e) }
-            finally { busy = false }
+            try {
+                val loaded = withContext(Dispatchers.IO) { api.holidayDetail(wid) }
+                // 返回历史列表后丢弃已取消选择的旧请求，避免把用户重新拉回详情页。
+                if (historyOpen && detailRequested == wid) historyDetail = loaded
+            } catch (e: Exception) {
+                if (historyOpen && detailRequested == wid) error = failure(e)
+            } finally { busy = false }
         }
     }
 

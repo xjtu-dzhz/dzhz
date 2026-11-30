@@ -61,9 +61,11 @@ class GrowthFormIO(private val site: SiteSession, private val referer: String) {
         require(bytes.isNotEmpty() && bytes.size <= maxKiB * 1024) { "文件超过学校允许的大小" }
         require(name.substringAfterLast('.', "").lowercase() in types) { "不支持此文件格式" }
         require(token.isBlank() || token.matches(Regex("[A-Za-z0-9_-]+"))) { "附件标识无效" }
-        if (token.isNotBlank()) require(attachments(token).size < limit) { "最多上传 $limit 个附件" }
-        val scope = if (token.isBlank()) UUID.randomUUID().toString().replace("-", "") else token.dropLast(1)
-        val next = token.ifBlank { scope + "1" }
+        // 单文件字段（limit == 1）重新上传时生成新 token 替换原附件，避免因已有 1 个附件被上限卡死无法更正误选文件。
+        val replaceSingle = limit == 1 && token.isNotBlank()
+        if (!replaceSingle && token.isNotBlank()) require(attachments(token).size < limit) { "最多上传 $limit 个附件" }
+        val scope = if (token.isBlank() || replaceSingle) UUID.randomUUID().toString().replace("-", "") else token.dropLast(1)
+        val next = if (token.isBlank() || replaceSingle) scope + "1" else token
         val body = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("scope", scope)
             .addFormDataPart("fileToken", next).addFormDataPart("size", "$maxKiB").addFormDataPart("storeId", "file").addFormDataPart("isSingle", if (limit == 1) "1" else "0")
         types.forEach { body.addFormDataPart("type", it) }

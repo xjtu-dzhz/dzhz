@@ -100,9 +100,21 @@ internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item:
     fun submit() {
         if (busy || uncertain || complete || api.readOnly || !validate()) return
         viewModelScope.launch { busy = true
-            try { api.submit(checkNotNull(application), values, selections, consents); complete = true; dirty = false; notice = api.completedMessage }
-            catch (e: Exception) { uncertain = true; notice = "部分资料可能已保存，最终申请结果尚未确认。请返回学校记录核实，避免重复提交。${failure(e)}" }
-            finally { busy = false }
+            var writing = false
+            try {
+                val data = checkNotNull(application)
+                api.preflight(data, values, selections, consents)
+                writing = true
+                api.submit(data, values, selections, consents)
+                complete = true; dirty = false; notice = api.completedMessage
+            } catch (e: Exception) {
+                if (writing) {
+                    uncertain = true
+                    notice = "部分资料可能已保存，最终申请结果尚未确认。请返回学校记录核实，避免重复提交。${failure(e)}"
+                } else {
+                    notice = failure(e)
+                }
+            } finally { busy = false }
         }
     }
     fun openOptions(group: String, index: Int, field: GrowthField, path: List<Pair<String, String>> = emptyList()) {

@@ -47,6 +47,7 @@ internal class GrowthLearningViewModel(val api: GrowthLearningApi, private val c
     var attachments by mutableStateOf<List<GrowthAttachment>>(emptyList()); private set
     private var recording: Job? = null
     private var recorded = 0.0
+    private var pendingSeconds = 0.0
     init { load() }
     private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "学校课程服务暂不可用" }
     fun load() {
@@ -61,16 +62,32 @@ internal class GrowthLearningViewModel(val api: GrowthLearningApi, private val c
         if (busy || uncertain) return
         val current = course ?: return
         viewModelScope.launch { busy = true; error = null
-            try { video = api.chapter(current, id); recorded = checkNotNull(video).maximumWatchedSeconds }
+            try {
+                video = api.chapter(current, id)
+                recorded = checkNotNull(video).maximumWatchedSeconds
+                pendingSeconds = recorded
+            }
             catch (e: Exception) { error = failure(e) }
             finally { busy = false }
         }
     }
     fun progress(current: GrowthClassroomVideo, seconds: Double) {
-        if (busy || video != current || uncertain || !current.record || seconds <= recorded || recording?.isActive == true) return
+        if (busy || video != current || uncertain || !current.record || seconds <= maxOf(recorded, pendingSeconds)) return
+        // 保留当前视频的最大待提交进度，避免进行中的请求丢弃后台结算（ON_STOP）进度；同一时间只跑一个请求。
+        pendingSeconds = seconds
+        if (recording?.isActive == true) return
         recording = viewModelScope.launch {
-            try { api.record(current, seconds); if (video == current) recorded = seconds }
-            catch (e: Exception) { uncertain = true; notice = "学校尚未确认学习进度，已暂停播放。请返回课程刷新核实后继续。${failure(e)}" }
+            while (!uncertain && video == current && pendingSeconds > recorded) {
+                val target = pendingSeconds
+                try {
+                    api.record(current, target)
+                    if (video == current) recorded = maxOf(recorded, target)
+                } catch (e: Exception) {
+                    uncertain = true
+                    notice = "学校尚未确认学习进度，已暂停播放。请返回课程刷新核实后继续。${failure(e)}"
+                    break
+                }
+            }
         }
     }
     fun closeVideo(seconds: Double) {

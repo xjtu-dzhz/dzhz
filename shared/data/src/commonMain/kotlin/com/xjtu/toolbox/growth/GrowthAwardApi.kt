@@ -28,6 +28,10 @@ interface GrowthApplicationFormApi {
     fun normalize(group: GrowthAwardGroup, values: Map<String, String>): Map<String, String> = values
     suspend fun load(item: GrowthBusinessItem): GrowthAwardApplication
     fun validate(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>)
+    /** 真正写入前的远端只读前置校验（如字数下限、资格核验）；失败时表单仍保持可编辑。 */
+    suspend fun preflight(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+        validate(application, values, selections, consents)
+    }
     suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>)
     suspend fun signature(): GrowthSignatureRequest = error("此业务不支持通用学校签名")
     suspend fun signatureResult(request: GrowthSignatureRequest, group: GrowthAwardGroup): String? = error("此业务不支持通用学校签名")
@@ -201,7 +205,7 @@ class GrowthAwardApi(private val api: GrowthBusinessApi) : GrowthApplicationForm
         val synced = shared("ExtendApplyForm/syncSignature.do", mapOf("orgin" to data.text("token"), "FZYSB" to group.raw.text("FZYSB"), "FJZD" to group.fields.single().name), write = true) as? JsonObject ?: error("学校未确认签名同步")
         return synced.text("token").also { require(it.isNotBlank()) { "签名附件标识缺失" } }
     }
-    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+    override suspend fun preflight(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
         validate(application, values, selections, consents)
         require(api.ownStudent() == application.student) { "登录身份已变化，请重新打开申请" }; qualified(application.source)
         // 分组字数下限由学校配置，正式写入任何资料前先完成所有校验。
@@ -212,6 +216,9 @@ class GrowthAwardApi(private val api: GrowthBusinessApi) : GrowthApplicationForm
                 if (rule.text("ZDDM") in setOf("SQLY", "TJLY")) require(values[group.id]?.firstOrNull()?.get(rule.text("ZDDM")).orEmpty().length >= min) { "${group.title}至少填写 $min 字" }
             }
         }
+    }
+    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+        preflight(application, values, selections, consents)
         val final = application.business.filterKeys { it !in setOf("FJ", "WID") }.toMutableMap()
         for (group in application.groups.filter { !it.readOnly }) {
             val entries = values[group.id].orEmpty()
