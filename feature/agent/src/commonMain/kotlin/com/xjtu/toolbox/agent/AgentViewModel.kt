@@ -655,7 +655,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
 
                 val widgets = runner.shownWidgets.toList()
                 flushStream()
-                if (currentSessionId == turnSid) {   // 仍在本会话才写 UI
+                if (currentSessionId == turnSid && isLatestTurn()) {   // 仍在本会话、仍是最新一轮才写 UI
                     if (streamIdx >= 0) {
                         messages[streamIdx] = messages[streamIdx].copy(
                             content = reply, navSuggestions = navSuggestions, widgets = widgets
@@ -675,26 +675,29 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 }
                 throw e
             } catch (e: Exception) {
-                if (currentSessionId == turnSid) {
-                    toolBubbleIndices.forEach { settleToolAt(it, false, e.message ?: "调用已结束，请重试") }
-                    toolBubbleIndices.clear()
-                }
-                // 「登录态失效」是 `:core` 的标记接口（见 `error/SessionExpiredFailure`）——
-                // `catch` 抓不了接口，所以先抓 `Exception` 再判，与评教/成绩/校园卡/加餐券同一条缝。
-                if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    markInterrupted("[登录中断]")
-                    if (currentSessionId == turnSid)
-                        messages.add(ChatMessage("assistant", "登录未完成，请进入对应功能验证后重试。"))
-                } else {
-                    // 兜底文案：异常 message 可能为 null（如某些 IO/解析异常），避免直接显示「出错了：null」
-                    val detail = e.message?.takeIf { it.isNotBlank() }
-                        ?: e::class.simpleName?.let { "请求异常（$it）" }
-                        ?: "未知错误"
-                    flushStream()
-                    markInterrupted("[网络中断]")
+                // 被新一轮顶掉后才冒出来的普通异常：别给新一轮标中断、写 errorMessage
+                if (isLatestTurn()) {
                     if (currentSessionId == turnSid) {
-                        errorMessage = detail
-                        messages.add(ChatMessage("assistant", "出错了：$detail"))
+                        toolBubbleIndices.forEach { settleToolAt(it, false, e.message ?: "调用已结束，请重试") }
+                        toolBubbleIndices.clear()
+                    }
+                    // 「登录态失效」是 `:core` 的标记接口（见 `error/SessionExpiredFailure`）——
+                    // `catch` 抓不了接口，所以先抓 `Exception` 再判，与评教/成绩/校园卡/加餐券同一条缝。
+                    if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
+                        markInterrupted("[登录中断]")
+                        if (currentSessionId == turnSid)
+                            messages.add(ChatMessage("assistant", "登录未完成，请进入对应功能验证后重试。"))
+                    } else {
+                        // 兜底文案：异常 message 可能为 null（如某些 IO/解析异常），避免直接显示「出错了：null」
+                        val detail = e.message?.takeIf { it.isNotBlank() }
+                            ?: e::class.simpleName?.let { "请求异常（$it）" }
+                            ?: "未知错误"
+                        flushStream()
+                        markInterrupted("[网络中断]")
+                        if (currentSessionId == turnSid) {
+                            errorMessage = detail
+                            messages.add(ChatMessage("assistant", "出错了：$detail"))
+                        }
                     }
                 }
             } finally {

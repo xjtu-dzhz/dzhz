@@ -736,7 +736,9 @@ open class XJTULogin(
         chooseAccountBody = null
         // 选完身份的响应和首次登录一样要验：报错提示 / Safety Verify 二验 / 非 2xx 都不能当成功。
         // 原先这里不看响应直接 hasLogin = true，CAS 拒绝时会误报登录成功。
-        if (response.code != 401 && response.code !in 200..399) {
+        // 401 也在这里拦下：client 跟随重定向，最终 401 多半来自业务站而非 CAS 凭据校验，
+        // 交给 processLoginResponse 会被当成「用户名或密码错误」，进而触发全局密码失效。
+        if (response.code !in 200..299) {
             hasLogin = false
             return LoginResult(LoginState.FAIL, "选择身份失败（HTTP ${response.code}）")
         }
