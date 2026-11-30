@@ -62,10 +62,12 @@ internal class DesktopZyxfSaver(
         // 先独占占住目标文件名：两个同名下载可能同时开工，只靠「存在性检查」会挑中同一个名字，
         // 后完成的一次把先完成的覆盖掉
         val target = reserveUniqueFile(root, fileName)
-        // 先写临时文件再改名：下载中断不会留下一个残缺的同名文件。
-        // 临时名由 createTempFile 独占创建 —— 不能沿用 `<目标>.part`，那个名字可能已经是别人的下载
-        val part = File.createTempFile(".xjtu-download-", ".part", root)
+        // 占位文件也可能要在临时文件建不出来时清掉（空间 / inode 用尽时 createTempFile 会直接抛）
+        var part: File? = null
         try {
+            // 先写临时文件再改名：下载中断不会留下一个残缺的同名文件。
+            // 临时名由 createTempFile 独占创建 —— 不能沿用 `<目标>.part`，那个名字可能已经是别人的下载
+            part = File.createTempFile(".xjtu-download-", ".part", root)
             part.outputStream().use { write(it) }
             Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } catch (e: Exception) {
@@ -73,7 +75,7 @@ internal class DesktopZyxfSaver(
             target.delete()
             throw e
         } finally {
-            part.delete()
+            part?.delete()
         }
         target.absolutePath
     }.getOrNull()

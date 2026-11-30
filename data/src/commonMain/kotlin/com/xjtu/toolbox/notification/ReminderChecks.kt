@@ -130,11 +130,13 @@ class ReminderChecks(
     /** 思源学堂作业快截止。每份作业只提醒一次：第一次落进窗口时发，发出去了才记。 */
     suspend fun lms() {
         if (!state.isEnabled(ReminderKind.LMS)) return
-        val site = host.site(LoginType.LMS) ?: return
         val account = host.account
+        val site = host.site(LoginType.LMS) ?: return
         val api = LmsApi(site)
         val perCourse = LmsDueCollector.activities(api, api.getMyCourses())
         val due = LmsDueCollector.collect(api, perCourse, account.orEmpty()) { AccountContext.activeAccountId == account }
+        // 请求期间切了账号 / 退出了登录：这批作业属于上一个账号，不弹也不记游标
+        if (host.account != account) return
         val fresh = ReminderRules.lmsFresh(due, clock()) { state.hasSeen(ReminderKind.LMS, it) }
         if (fresh.isEmpty()) return
         val lines = fresh.map { it.second }
