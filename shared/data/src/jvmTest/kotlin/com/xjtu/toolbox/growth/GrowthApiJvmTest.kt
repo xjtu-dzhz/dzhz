@@ -45,7 +45,8 @@ class GrowthApiJvmTest {
             reply(chain, """{"code":"0","data":{}}""")
         }
         val field = GrowthField(buildJsonObject { put("name", "JJRQXLX") })
-        api.submit(GrowthDocument(listOf(field), emptyMap(), JsonObject(emptyMap()), true, ""), mapOf("JJRQXLX" to "2"), false)
+        api.submit(GrowthDocument(listOf(field), emptyMap(), JsonObject(emptyMap()), true, ""), mapOf("JJRQXLX" to "2"), false,
+            buildJsonObject { put("SFKQZXCN", "0") })
         assertEquals(1, count)
     }
 

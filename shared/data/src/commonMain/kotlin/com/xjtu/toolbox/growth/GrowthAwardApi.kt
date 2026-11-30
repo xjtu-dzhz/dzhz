@@ -213,8 +213,11 @@ class GrowthAwardApi(private val api: GrowthBusinessApi) : GrowthApplicationForm
                 if (rule.text("ZDDM") in setOf("SQLY", "TJLY")) require(values[group.id]?.firstOrNull()?.get(rule.text("ZDDM")).orEmpty().length >= min) { "${group.title}至少填写 $min 字" }
             }
         }
-        // 各组载荷在首个写请求前全部备好，标识或数量异常不会留下只写了一半的资料。
-        val prepared = application.groups.filter { !it.readOnly }.map { group ->
+        // 先构造全部分组及最终申请，任何本地校验异常都不能留下前一组的部分写入。
+        val writes = mutableListOf<suspend () -> Unit>()
+        val final = application.business.filterKeys { it !in setOf("FJ", "WID") }.toMutableMap()
+        for (group in application.groups.filter { !it.readOnly }) {
+            val entries = values[group.id].orEmpty()
             fun row(index: Int, value: Map<String, String>) = buildJsonObject {
                 val id = value["WID"].orEmpty()
                 val old = if (group.mode in setOf("multiple", "language")) {
@@ -230,36 +233,32 @@ class GrowthAwardApi(private val api: GrowthBusinessApi) : GrowthApplicationForm
                     if (languageType in setOf("1", "2")) put("YY", if (languageType == "1") "英语" else "日语")
                 }
             }
-            val clean = values[group.id].orEmpty().mapIndexed(::row)
-            require(group.mode != "form" || clean.size == 1) { "学校单表单记录数量异常" }
-            group to clean
-        }
-        onWriteStarted()
-        val final = application.business.filterKeys { it !in setOf("FJ", "WID") }.toMutableMap()
-        for ((group, clean) in prepared) {
+            val clean = entries.mapIndexed(::row)
             when (group.mode) {
                 "consent" -> final["SFGX"] = JsonPrimitive("1")
                 "selection" -> {
                     val key = when (group.raw.text("FZLX")) { "4" -> "HJJL"; "24" -> "ZZQK"; "25" -> "DKQK"; else -> null }
                     if (key != null) final[key] = JsonPrimitive(selections[group.id].orEmpty().joinToString(","))
                 }
-                "signature" -> group.fields.forEach { final[it.name] = JsonPrimitive(values[group.id]?.firstOrNull()?.get(it.name).orEmpty()) }
-                "language" -> shared("ExtendApplyForm/saveYyspForm.do", mapOf("MKDM" to module, "FZDM" to group.id, "LIST" to JsonArray(clean).toString()), write = true)
+                "signature" -> group.fields.forEach { final[it.name] = JsonPrimitive(entries.firstOrNull()?.get(it.name).orEmpty()) }
+                "language" -> writes += { shared("ExtendApplyForm/saveYyspForm.do", mapOf("MKDM" to module, "FZDM" to group.id, "LIST" to JsonArray(clean).toString()), write = true); Unit }
                 "multiple" -> {
                     // 多表单的新增、修改、删除也更新本人公共资料，统一核对页须明确列出。
                     val existing = clean.map { it.text("WID") }.filter { it.isNotBlank() }.toSet()
-                    for (old in group.rows.filter { it.text("WID").isNotBlank() && it.text("WID") !in existing }) shared("modules/applyForm/deleteFormXx.do", mapOf("WID" to old.text("WID"), "FZYSB" to group.raw.text("FZYSB"), "RZTYPE" to "3", "MKDM" to module), write = true)
-                    for (entry in clean) saveGroup(group, application, entry, if (entry.text("WID").isBlank()) "1" else "2")
+                    for (old in group.rows.filter { it.text("WID").isNotBlank() && it.text("WID") !in existing }) writes += { shared("modules/applyForm/deleteFormXx.do", mapOf("WID" to old.text("WID"), "FZYSB" to group.raw.text("FZYSB"), "RZTYPE" to "3", "MKDM" to module), write = true); Unit }
+                    for (entry in clean) writes += { saveGroup(group, application, entry, if (entry.text("WID").isBlank()) "1" else "2") }
                 }
                 "form" -> {
-                    val entry = clean.single()
+                    val entry = clean.singleOrNull() ?: error("学校单表单记录数量异常")
                     if (group.raw.text("FZLX") == "23") final["FJ"] = JsonPrimitive(entry.text("FJ"))
                     else if (group.raw.text("FZYSB") == model) final.putAll(entry)
-                    else saveGroup(group, application, entry, "2")
+                    else writes += { saveGroup(group, application, entry, "2") }
                 }
             }
         }
         if (module == "RYCH" && final["JEF"] != null) final["JE"] = final.getValue("JEF")
+        onWriteStarted()
+        writes.forEach { it() }
         val root = api.request("$prefix/executeModeInfo.do", mapOf("INDATA" to JsonObject(final).toString(), "MODE" to model, "ACTIONTYPE" to "ADD") + application.source.text("ZNBMDM").takeIf { it.isNotBlank() }?.let { mapOf("ZNBMDM" to it) }.orEmpty(), write = true)
         require(root.text("returnCode") == "#E000000000000" && (root["data"] as? JsonObject)?.text("flag") == "1") { (root["data"] as? JsonObject)?.text("message").orEmpty().ifBlank { "学校未确认申请结果，请返回记录核实" } }
     }

@@ -10,7 +10,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.serialization.json.*
 
-internal data class GrowthConfirmation(val draft: Boolean, val commitment: JsonObject?, val texts: List<String>, val seconds: Int)
+internal data class GrowthConfirmation(val draft: Boolean, val commitment: JsonObject?, val texts: List<String>, val seconds: Int, val values: Map<String, String>)
 
 internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : ViewModel() {
     val api = GrowthApi(site, service)
@@ -49,6 +49,7 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
 
     fun reload() {
         if (busy || loading) return
+        confirmation = null
         viewModelScope.launch {
             loading = true; error = null
             try {
@@ -71,6 +72,7 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
     fun edit() { if (document?.writable == true && !uncertain) editing = true }
     fun update(field: GrowthField, text: String, display: String? = null) {
         if (!editing || busy || uncertain) return
+        confirmation = null
         values[field.name] = text
         if (display != null) values["${field.name}_DISPLAY"] = display else values.remove("${field.name}_DISPLAY")
         val normalized = GrowthRules.normalized(service, values, document?.settings ?: JsonObject(emptyMap()))
@@ -88,6 +90,7 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
         val payload = GrowthRules.normalized(service, values, doc.settings)
         val errors = if (draft) emptyList() else GrowthRules.errors(service, doc.fields, payload)
         if (errors.isNotEmpty()) { notice = errors.joinToString("\n"); return }
+        confirmation = null
         viewModelScope.launch {
             busy = true
             try {
@@ -95,18 +98,13 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
                 val texts = mutableListOf<String>()
                 if (service == GrowthService.HOLIDAY && !draft) {
                     val fetched = withContext(Dispatchers.IO) { api.commitments() }
-                    val stay = payload["JJRQXLX"] == "2"
-                    val enabled = fetched[if (stay) "SFKQZXCN" else "SFKQLXCN"].growthText() == "1"
-                    if (enabled) {
-                        val content = fetched[if (stay) "ZXCN" else "LXCN"].growthText()
-                        require(content.isNotBlank()) { "学校承诺书内容为空，请到原系统核实" }
-                        texts += content; setting = fetched
-                    }
+                    setting = fetched
+                    api.commitmentText(fetched, payload)?.let { texts += it }
                 } else if (service == GrowthService.HOUSING && !draft) {
                     texts += "本人因个人原因申请校外住宿，现郑重承诺：\n1.遵守国家的法律法规和学校的规章制度；\n2.本人提供的各种证明材料真实有效；\n3.按时参加学校、学院、书院和班级组织的教学和集体活动；\n4.在校外住宿期间，注意人身和财产安全，如遇突发情况及时与辅导员、班主任和家长联系。"
                 }
                 confirmation = GrowthConfirmation(draft, setting, texts,
-                    if (setting != null) setting["READTIME"].growthText().toIntOrNull()?.coerceIn(0, 300) ?: 5 else 0)
+                    if (setting != null && texts.isNotEmpty()) setting["READTIME"].growthText().toIntOrNull()?.coerceIn(0, 300) ?: 5 else 0, payload.toMap())
             } catch (e: Exception) { notice = failure(e) }
             finally { busy = false }
         }
@@ -117,20 +115,23 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
         val ready = confirmation ?: return
         val doc = document ?: return
         if (busy || uncertain) return
-        val snapshot = values.toMap()
+        if (GrowthRules.normalized(service, values, doc.settings) != ready.values) {
+            confirmation = null; notice = "资料已变化，请重新核对后提交"; return
+        }
+        val snapshot = ready.values
         viewModelScope.launch {
             busy = true; confirmation = null
             var sent = false
+            var completed = false
             try {
-                withContext(Dispatchers.IO) { api.submit(doc, snapshot, ready.draft, ready.commitment) { sent = true } }
+                withContext(Dispatchers.IO) { api.submit(doc, snapshot, ready.draft, ready.commitment, onWriteStarted = { sent = true }) }
                 notice = if (ready.draft) "草稿已保存" else "提交成功"
-                editing = false
+                editing = false; completed = true
             } catch (e: Exception) {
                 uncertain = sent
                 notice = if (sent) "操作结果尚未确认，请先刷新核实学校记录。\n${failure(e)}" else failure(e)
             } finally { busy = false }
-            // 写入前失败时表单仍在编辑，重新加载会丢掉填写内容。
-            if (!editing) reload()
+            if (completed) reload()
         }
     }
 
