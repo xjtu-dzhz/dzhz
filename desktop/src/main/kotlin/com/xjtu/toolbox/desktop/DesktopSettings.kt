@@ -38,6 +38,10 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.notification.NoticeWatchState
+import com.xjtu.toolbox.notification.ReminderKind
+import com.xjtu.toolbox.notification.ReminderRules
+import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.ChangelogEntry
@@ -48,6 +52,7 @@ import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.components.SwitchPreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -97,8 +102,8 @@ internal class DesktopSettingsHost(
         SettingsRow.HOME_TIPS,
     )
 
-    /** 触感、内置浏览器深色和系统提醒这三类桌面没有载体，设置页里没有对应的行。 */
-    override val gapNote: String = "提醒、触感反馈和内置浏览器的设置请在手机上调整。"
+    /** 触感与内置浏览器深色这两类桌面没有载体，设置页里没有对应的行。 */
+    override val gapNote: String = "触感反馈和内置浏览器的设置请在手机上调整。"
 
     /** 数据源是 `:app` 的 AppChangelog.kt，随包带上后按同一格式解析（见 `ChangelogSource`）。 */
     override val changelog: List<ChangelogEntry> = bundledChangelog()
@@ -110,7 +115,7 @@ internal class DesktopSettingsHost(
 
     override val serviceIcon: (AppRoute) -> ImageVector = HomeIcons::of
 
-    override val noticeSection: (@Composable () -> Unit)? = null
+    override val noticeSection: (@Composable () -> Unit)? = { DesktopNoticeSection() }
 
     override val dataPrivacySection: (@Composable () -> Unit)? = { DesktopDataPrivacySection() }
 
@@ -158,6 +163,90 @@ private fun DesktopAccountSection(onOpenAccounts: () -> Unit, onLogout: () -> Un
             }
         }
     }
+}
+
+/**
+ * 「通知与提醒」组（桌面）：与 Android 同一个存储（`reminder_watch` / `notice_watch`），
+ * 开关的默认值也一样（学校的几项默认关、新成绩默认开）。
+ *
+ * 这一端没有系统级的后台服务：应用关掉就不再检查，文案里说清楚，别让用户以为和手机一样。
+ * 「图书馆签到/返座」仍只在手机上 —— 桌面没有那条排程，就不放一个按了也不会有反应的开关。
+ */
+@Composable
+private fun DesktopNoticeSection() {
+    val notice = remember { NoticeWatchState() }
+    val reminders = remember { ReminderState() }
+
+    var noticeEnabled by remember { mutableStateOf(notice.enabled) }
+    var schedule by remember { mutableStateOf(reminders.isEnabled(ReminderKind.SCHEDULE)) }
+    var lms by remember { mutableStateOf(reminders.isEnabled(ReminderKind.LMS)) }
+    var grade by remember { mutableStateOf(reminders.isEnabled(ReminderKind.GRADE)) }
+    var reply by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
+    var mention by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
+
+    SmallTitle("通知与提醒")
+    SettingsCard {
+        SwitchPreference(
+            title = "教务通知",
+            summary = "新公告推送：${notice.sourceSummary()}",
+            checked = noticeEnabled,
+            onCheckedChange = {
+                notice.enabled = it
+                noticeEnabled = it
+            },
+        )
+        SwitchPreference(
+            title = ReminderKind.SCHEDULE.title,
+            summary = "调课、停课、换教室，考试前 ${ReminderRules.EXAM_AHEAD_DAYS} 天",
+            checked = schedule,
+            onCheckedChange = {
+                reminders.setEnabled(ReminderKind.SCHEDULE, it)
+                schedule = it
+            },
+        )
+        SwitchPreference(
+            title = ReminderKind.LMS.title,
+            summary = "作业截止前 ${ReminderRules.LMS_AHEAD_HOURS} 小时",
+            checked = lms,
+            onCheckedChange = {
+                reminders.setEnabled(ReminderKind.LMS, it)
+                lms = it
+            },
+        )
+        SwitchPreference(
+            title = ReminderKind.GRADE.title,
+            summary = "出新成绩时提醒一次",
+            checked = grade,
+            onCheckedChange = {
+                reminders.setEnabled(ReminderKind.GRADE, it)
+                grade = it
+            },
+        )
+        SwitchPreference(
+            title = ReminderKind.COMMUNITY_REPLY.title,
+            summary = "帖子里有人回复（只进消息收纳）",
+            checked = reply,
+            onCheckedChange = {
+                reminders.setEnabled(ReminderKind.COMMUNITY_REPLY, it)
+                reply = it
+            },
+        )
+        SwitchPreference(
+            title = ReminderKind.COMMUNITY_MENTION.title,
+            summary = "帖子里有人 @ 你（只进消息收纳）",
+            checked = mention,
+            onCheckedChange = {
+                reminders.setEnabled(ReminderKind.COMMUNITY_MENTION, it)
+                mention = it
+            },
+        )
+    }
+    Text(
+        "提醒只在岱宗盒子运行时检查（关掉应用就不会提醒）；图书馆签到/返座提醒仍只在手机上。",
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 /** 「更新」组：装好的 Windows 版下载校验后直接升级，其余打开发布页。 */

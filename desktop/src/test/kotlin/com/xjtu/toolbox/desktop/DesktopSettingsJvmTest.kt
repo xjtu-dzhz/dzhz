@@ -11,7 +11,6 @@ import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 设置（`AppRoute.Settings`）在桌面端的装配验收。 */
@@ -74,7 +73,8 @@ class DesktopSettingsJvmTest {
             host.honoredRows,
             "只有触感反馈与内置浏览器深色在桌面没有载体",
         )
-        assertNull(host.noticeSection, "桌面没有系统通知权限与 WorkManager 排程 ⇒ 整组不画")
+        assertNotNull(host.noticeSection, "桌面有系统通知通道与进程内排程（DesktopNoticeSection），整组要画")
+        assertTrue("提醒" !in host.gapNote, "提醒已接上，不该再出现在「桌面缺哪些设置」里")
         assertNotNull(host.dataPrivacySection, "导出 / 导入数据存档两行")
         assertNotNull(host.updateSection, "桌面有自己的「检查更新」组（DesktopUpdateSection），不走 APK 安装")
         assertEquals(
