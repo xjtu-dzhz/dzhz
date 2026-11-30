@@ -145,7 +145,10 @@ class Jiaocai1LocalPdfAndDedupTest {
         assertEquals(listOf("local:abc123"), local.evicted)
         // 清页缓存不动原件，只有移出书架才删
         assertTrue(local.removed.isEmpty())
-        Jiaocai1ViewModel(onlineSource, FakeShelfStore()).removeFromShelf("local:abc123")
+        val shelf = FakeShelfStore()
+        shelf.upsert(Jiaocai1ShelfRecord("local:abc123", "讲义", "本地 PDF", "", 5, 0, 0, 0))
+        Jiaocai1ViewModel(onlineSource, shelf).removeFromShelf("local:abc123")
+        assertNull(shelf.get("local:abc123"))
         assertEquals(listOf("local:abc123"), local.removed)
         assertEquals(1, local.evicted.size)
     }
