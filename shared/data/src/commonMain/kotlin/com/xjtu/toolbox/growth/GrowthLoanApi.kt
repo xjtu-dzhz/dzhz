@@ -131,8 +131,9 @@ class GrowthLoanApi(private val api: GrowthBusinessApi) : GrowthApplicationFormA
         val prepared = application.groups.filter { it.mode != "consent" }.associate { group -> group.id to values[group.id].orEmpty().map { clean(group, it) } }
         val loan = application.business["DKXX"] as? JsonObject
         val draft = loan?.text("WID").orEmpty().ifBlank { "-1" }
+        var started = false
         suspend fun acknowledged(path: String, body: JsonObject, returnsCode: Boolean = false) {
-            onWriteStarted()
+            if (!started) { started = true; onWriteStarted() }
             val root = api.request(path, mapOf("data" to body.toString()), write = true)
             require(if (returnsCode) root.text("code") == "0" else root.text("returnCode") == "#E000000000000") { "学校未确认贷款资料保存" }
             val message = (root["data"] as? JsonObject)?.text("msg").orEmpty(); require(message.isBlank()) { message }

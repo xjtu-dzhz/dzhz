@@ -58,11 +58,11 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
         }
     }
 
-    private suspend fun plain(path: String, values: Map<String, String> = emptyMap(), write: Boolean = false): JsonObject =
-        request(path, FormBody.Builder().apply { values.forEach { (key, value) -> add(key, value) } }.build(), write)
+    private suspend fun plain(path: String, values: Map<String, String> = emptyMap(), write: Boolean = false, onWriteStarted: () -> Unit = {}): JsonObject =
+        request(path, FormBody.Builder().apply { values.forEach { (key, value) -> add(key, value) } }.build(), write, onWriteStarted)
 
-    private suspend fun wrapped(path: String, values: JsonObject = JsonObject(emptyMap()), write: Boolean = false): JsonElement? {
-        val root = plain(path, mapOf("data" to values.toString()), write)
+    private suspend fun wrapped(path: String, values: JsonObject = JsonObject(emptyMap()), write: Boolean = false, onWriteStarted: () -> Unit = {}): JsonElement? {
+        val root = plain(path, mapOf("data" to values.toString()), write, onWriteStarted)
         // code 缺失不能把写入当成功，也不能用空对象掩盖协议变化。
         if (root.text("code") != "0") throw IOException("学校系统返回了无法确认的结果，请刷新核实")
         return root["data"]
@@ -134,7 +134,8 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
 
     suspend fun commitments(): JsonObject = wrapped("modules/apply/getCommitmentSetting.do") as? JsonObject ?: JsonObject(emptyMap())
 
-    suspend fun submit(document: GrowthDocument, values: Map<String, String>, draft: Boolean, commitment: JsonObject? = null) {
+    /** [onWriteStarted] 在写请求发出前触发；此前的校验和学校日期查询失败不算结果未确认。 */
+    suspend fun submit(document: GrowthDocument, values: Map<String, String>, draft: Boolean, commitment: JsonObject? = null, onWriteStarted: () -> Unit = {}) {
         require(document.writable) { "当前记录不可修改" }
         val normalized = GrowthRules.normalized(service, values, document.settings)
         // 仅校验用户可编辑的日期字段，隐藏或只读字段保留学校原值。
@@ -162,8 +163,8 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
                 if (commitment != null) { put("SFYDCNS", "1"); put("YDSJ", commitment.text("CURTIME")) }
             }
         }
-        if (service == GrowthService.HOUSING) wrapped("xwzssq/submitData.do", payload, write = true)
-        else wrapped("modules/holiday/${if (document.isUpdate) "dzSaveRegister" else "SaveRegister"}.do", buildJsonObject { put("data", payload) }, write = true)
+        if (service == GrowthService.HOUSING) wrapped("xwzssq/submitData.do", payload, write = true, onWriteStarted)
+        else wrapped("modules/holiday/${if (document.isUpdate) "dzSaveRegister" else "SaveRegister"}.do", buildJsonObject { put("data", payload) }, write = true, onWriteStarted)
     }
 
     suspend fun attachments(token: String): List<GrowthAttachment> {

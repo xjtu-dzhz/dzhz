@@ -51,6 +51,7 @@ internal class GrowthProfileViewModel(val api: GrowthProfileApi) : ViewModel() {
     var loading by mutableStateOf(false); private set
     private val cache = GrowthProfileCache(api::load)
     private var loadVersion = 0
+    private var optionsVersion = 0
     private var loadJob: Job? = null
     private var prefetchJob: Job? = null
     init { reload(refresh = false) }
@@ -140,14 +141,15 @@ internal class GrowthProfileViewModel(val api: GrowthProfileApi) : ViewModel() {
     }
     fun openOptions(index: Int, field: GrowthField, path: List<Pair<String, String>> = emptyList()) {
         if (busy || uncertain) return
+        val version = ++optionsVersion
         viewModelScope.launch {
             busy = true
-            try { options = api.files.options(field, path.lastOrNull()?.first.orEmpty()); option = index to field; parents = path }
+            try { val result = api.files.options(field, path.lastOrNull()?.first.orEmpty()); if (version == optionsVersion) { options = result; option = index to field; parents = path } }
             catch (e: Exception) { notice = failure(e) }
             finally { busy = false }
         }
     }
-    fun closeOptions() { option = null; options = emptyList(); parents = emptyList() }
+    fun closeOptions() { optionsVersion++; option = null; options = emptyList(); parents = emptyList() }
     fun choose(value: GrowthOption) {
         val (index, field) = option ?: return
         if (value.parent) { openOptions(index, field, parents + (value.id to value.label)); return }

@@ -122,14 +122,15 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
             busy = true; confirmation = null
             var sent = false
             try {
-                withContext(Dispatchers.IO) { sent = true; api.submit(doc, snapshot, ready.draft, ready.commitment) }
+                withContext(Dispatchers.IO) { api.submit(doc, snapshot, ready.draft, ready.commitment) { sent = true } }
                 notice = if (ready.draft) "草稿已保存" else "提交成功"
                 editing = false
             } catch (e: Exception) {
                 uncertain = sent
                 notice = if (sent) "操作结果尚未确认，请先刷新核实学校记录。\n${failure(e)}" else failure(e)
             } finally { busy = false }
-            if (!uncertain) reload()
+            // 写入前失败时表单仍在编辑，重新加载会丢掉填写内容。
+            if (!editing) reload()
         }
     }
 

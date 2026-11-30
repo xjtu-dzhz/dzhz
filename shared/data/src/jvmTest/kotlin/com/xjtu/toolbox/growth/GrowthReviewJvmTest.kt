@@ -115,6 +115,48 @@ class GrowthReviewJvmTest {
         assertEquals(listOf("saveLoanLinkPeople.do"), calls)
     }
 
+    @Test fun 贷款多次写入只触发一次写入回调且前置失败不触发() = runBlocking<Unit> {
+        var open = true; var started = 0
+        val calls = mutableListOf<String>()
+        val loan = GrowthLoanApi(api(GrowthBusinessType.LOAN) { request -> student(request) ?: when {
+            request.url.encodedPath.endsWith("getStuApplyInfo.do") -> """{"code":"0","data":{"SHOWXYDDK":$open}}"""
+            else -> { assertEquals(1, started); calls += request.url.pathSegments.last(); """{"returnCode":"#E000000000000","data":{}}""" }
+        } })
+        val contact = GrowthAwardGroup(obj("FZDM" to "LOAN_CONTACTS", "ZXXS" to "2"), listOf(field("NAME")), listOf(obj("WID" to "old", "NAME" to "联系人")))
+        val student = GrowthAwardGroup(obj("FZDM" to "LOAN_STUDENT", "ZXXS" to "1"), listOf(field("DKXN")), listOf(obj("DKXN" to "2026")))
+        val application = GrowthAwardApplication("贷款", "own-student", obj("_loanKind" to "CAMPUS"), obj(), listOf(contact, student))
+        val values = mapOf(contact.id to listOf(mapOf("WID" to "old", "NAME" to "联系人")), student.id to listOf(mapOf("DKXN" to "2026")))
+        loan.submit(application, values, emptyMap(), emptySet()) { started++ }
+        assertEquals(listOf("saveLoanLinkPeople.do", "submitLoanApply.do"), calls); assertEquals(1, started)
+        open = false; started = 0
+        assertFails { loan.submit(application, values, emptyMap(), emptySet()) { started++ } }
+        assertEquals(0, started); assertEquals(2, calls.size)
+    }
+
+    @Test fun 后续分组标识异常时不先写入前一组申请资料() = runBlocking<Unit> {
+        var writes = 0; var started = 0
+        val award = GrowthAwardApi(api(GrowthBusinessType.SCHOLARSHIP) { request -> student(request) ?: when {
+            request.url.encodedPath.endsWith("checkSubmitApply.do") -> """{"returnCode":"#E000000000000","data":{"flag":"1"}}"""
+            else -> { writes++; error("Must not write") }
+        } })
+        val groups = listOf("first", "second").map { GrowthAwardGroup(obj("FZDM" to it, "ZXXS" to "2", "FZYSB" to "T_OTHER"), listOf(field("NAME")), listOf(obj("WID" to "$it-old", "NAME" to "旧"))) }
+        assertFails {
+            award.submit(GrowthAwardApplication("奖学金", "own-student", obj("JXJDM" to "project"), obj(), groups),
+                mapOf("first" to listOf(mapOf("WID" to "first-old", "NAME" to "新")), "second" to listOf(mapOf("WID" to "gone", "NAME" to "新"))), emptyMap(), emptySet()) { started++ }
+        }
+        assertEquals(0, writes); assertEquals(0, started)
+    }
+
+    @Test fun 住宿提交前置失败不触发写入回调() = runBlocking<Unit> {
+        var started = 0
+        val api = GrowthApi(site(Interceptor { chain -> Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body("""{"code":"0"}""".toResponseBody()).build() }), GrowthService.HOUSING)
+        val document = GrowthDocument(listOf(field("KSRQ", "xtype" to "date-local")), emptyMap(), obj(), true, "")
+        assertFailsWith<IllegalArgumentException> { api.submit(document, mapOf("KSRQ" to "无效日期"), true) { started++ } }
+        assertEquals(0, started)
+        api.submit(document, mapOf("KSRQ" to "2026-12-01"), true) { started++ }
+        assertEquals(1, started)
+    }
+
     @Test fun 鉴权失败探测返回失效而普通网络失败继续抛出() = runBlocking<Unit> {
         val expired = GrowthBusinessApi(site(Interceptor { chain -> Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(401).message("Unauthorized").body("".toResponseBody()).build() }), GrowthBusinessType.FUNDS)
         assertFalse(expired.probe())

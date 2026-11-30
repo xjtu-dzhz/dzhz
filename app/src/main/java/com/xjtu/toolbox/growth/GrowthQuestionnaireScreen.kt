@@ -41,6 +41,7 @@ internal class GrowthSurveyViewModel(val api: GrowthSurveySource, item: GrowthBu
     var optionQuestion by mutableStateOf<GrowthSurveyQuestion?>(null); private set
     var optionParents by mutableStateOf<List<Pair<String, String>>>(emptyList()); private set
     var shownFiles by mutableStateOf<List<GrowthAttachment>?>(null); private set
+    private var optionsVersion = 0
     init { viewModelScope.launch {
         try { survey = api.load(item); values = checkNotNull(survey).restored }
         catch (e: Exception) { error = failure(e) }
@@ -61,14 +62,15 @@ internal class GrowthSurveyViewModel(val api: GrowthSurveySource, item: GrowthBu
     fun openOptions(q: GrowthSurveyQuestion, parents: List<Pair<String, String>> = emptyList()) {
         if (busy || uncertain || completed || survey?.readOnly == true) return
         val field = q.field ?: return
+        val version = ++optionsVersion
         viewModelScope.launch {
             busy = true
-            try { options = api.files.options(field, parents.lastOrNull()?.first.orEmpty()); optionQuestion = q; optionParents = parents }
+            try { val result = api.files.options(field, parents.lastOrNull()?.first.orEmpty()); if (version == optionsVersion) { options = result; optionQuestion = q; optionParents = parents } }
             catch (e: Exception) { notice = failure(e) }
             finally { busy = false }
         }
     }
-    fun closeOptions() { optionQuestion = null; options = emptyList(); optionParents = emptyList() }
+    fun closeOptions() { optionsVersion++; optionQuestion = null; options = emptyList(); optionParents = emptyList() }
     fun choose(option: GrowthOption) {
         val q = optionQuestion ?: return
         if (option.parent) openOptions(q, optionParents + (option.id to option.label))

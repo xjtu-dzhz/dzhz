@@ -131,8 +131,9 @@ internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item:
         if (field.kind in setOf("multi-select", "checkboxlist")) {
             val row = values[id].orEmpty()[index]; val ids = row[field.name].orEmpty().split(',').filter { it.isNotBlank() }.toMutableList()
             val labels = row["${field.name}_DISPLAY"].orEmpty().split(',').filter { it.isNotBlank() }.toMutableList(); val found = ids.indexOf(value.id)
-            if (found >= 0) { ids.removeAt(found); if (found in labels.indices) labels.removeAt(found) } else { ids.add(value.id); labels.add(value.label) }
-            set(group, index, field, ids.joinToString(","), labels.joinToString(","))
+            val aligned = labels.size == ids.size
+            if (found >= 0) { ids.removeAt(found); if (aligned) labels.removeAt(found) } else { ids.add(value.id); if (aligned) labels.add(value.label) }
+            set(group, index, field, ids.joinToString(","), if (aligned) labels.joinToString(",") else "")
         } else { set(group, index, field, value.id, value.label); closeOptions() }
     }
     fun showFiles(token: String) {
