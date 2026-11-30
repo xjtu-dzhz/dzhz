@@ -26,6 +26,7 @@ internal object ReminderNotifier {
     private const val ID_LMS = 3204
     private const val ID_EXAM_CHANGE = 3205
     private const val ID_GRADE = 3206
+    private const val ID_CAMPUS_CARD = 3207
 
     fun canPost(context: Context): Boolean = NoticeNotifier.canPost(context)
 
@@ -169,6 +170,18 @@ internal object ReminderNotifier {
         title = "出新成绩了",
         text = summary,
         route = AppRoute.JwappScore,
+    )
+
+    /** 校园卡余额低于提醒线（#606）。点开跳校园卡页。 */
+    fun notifyCampusCardLow(context: Context, title: String, detail: String): Boolean = post(
+        context = context,
+        id = ID_CAMPUS_CARD,
+        requestCode = RequestCodes.REMINDER_CAMPUS_CARD,
+        channel = AppNotificationChannels.CHANNEL_APP,
+        icon = R.drawable.ic_notification_app,
+        title = title,
+        text = detail,
+        route = AppRoute.CampusCard,
     )
 
     private fun post(

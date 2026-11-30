@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EditCalendar
@@ -623,6 +624,7 @@ private fun categoryIcon(category: String): ImageVector = when (category) {
     InboxCategories.ATTENDANCE -> Icons.Default.Warning
     InboxCategories.NOTICE -> Icons.Outlined.Newspaper
     InboxCategories.BULLETIN -> Icons.Default.Campaign
+    InboxCategories.CAMPUS_CARD -> Icons.Default.CreditCard
     InboxCategories.PIDAI -> Icons.Default.AutoAwesome
     else -> Icons.Default.School
 }

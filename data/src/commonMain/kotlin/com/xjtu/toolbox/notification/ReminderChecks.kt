@@ -4,6 +4,10 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.card.CampusCardApi
+import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.card.dailySpendRate
+import com.xjtu.toolbox.card.runwayDays
 import com.xjtu.toolbox.community.CommunityActivityKind
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.SecureGithubSession
@@ -28,6 +32,8 @@ import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.ScheduleSourceRouter
 import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.util.todayOnCampus
+import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
@@ -47,6 +53,7 @@ data class ReminderMessage(
         const val EXAM_CHANGE = "exam_change"
         const val LMS = "lms"
         const val GRADE = "grade"
+        const val CAMPUS_CARD = "campus_card"
         const val NOTICE = "notice"
         const val TODO = "todo"
     }
@@ -107,6 +114,55 @@ object ReminderRules {
         exam.location.takeIf { it.isNotBlank() },
         exam.seatNumber.takeIf { it.isNotBlank() }?.let { "座位 $it" },
     ).joinToString(" · ")
+
+    /** 校园卡低余额检查的去重键（按账号隔离，充过值回到安全线以上后清除）。 */
+    fun campusCardLowKey(account: String?): String = "low:${account.orEmpty()}"
+
+    /** 与首页 Hero Card 保持一致的低余额口径：预计可用天数 ≤ 3 天，或样本不足时余额 ≤ 30 元。 */
+    const val CAMPUS_CARD_LOW_RUNWAY_DAYS = 3
+    const val CAMPUS_CARD_FALLBACK_THRESHOLD = 30.0
+
+    /** 校园卡低余额判定：处于低余额且未提醒过 → 发通知；回到安全线以上且之前提醒过 → 重置状态。 */
+    enum class CampusCardDecision { NOTIFY, RESET, NONE }
+
+    fun campusCardLow(balance: Double, runwayDays: Int?): Boolean {
+        if (!balance.isFinite() || balance < 0.0) return false
+        return if (runwayDays != null) runwayDays <= CAMPUS_CARD_LOW_RUNWAY_DAYS else balance <= CAMPUS_CARD_FALLBACK_THRESHOLD
+    }
+
+    fun campusCardDecision(balance: Double, runwayDays: Int?, alreadyNotified: Boolean): CampusCardDecision {
+        if (!balance.isFinite() || balance < 0.0) return CampusCardDecision.NONE
+        val isLow = campusCardLow(balance, runwayDays)
+        return when {
+            isLow && !alreadyNotified -> CampusCardDecision.NOTIFY
+            !isLow && alreadyNotified -> CampusCardDecision.RESET
+            else -> CampusCardDecision.NONE
+        }
+    }
+
+    /** 校园卡低余额通知正文（跨平台纯 Kotlin 两位小数格式化）。 */
+    fun campusCardLowBody(balance: Double, runwayDays: Int?, pendingAmount: Double = 0.0): String {
+        val reason = when {
+            runwayDays == null -> "已不足 ¥${formatYuan(CAMPUS_CARD_FALLBACK_THRESHOLD)}"
+            runwayDays <= 2 -> "照现在的消费撑不过 3 天"
+            else -> "照现在的消费约够 $runwayDays 天"
+        }
+        val base = "当前余额 ¥${formatYuan(balance)}，$reason，记得及时充值"
+        return if (pendingAmount.isFinite() && pendingAmount >= 0.01) {
+            "$base（另有待结算 ¥${formatYuan(pendingAmount)}）"
+        } else {
+            base
+        }
+    }
+
+    private fun formatYuan(amount: Double): String {
+        val cents = (amount * 100.0).roundToLong()
+        val sign = if (cents < 0) "-" else ""
+        val absCents = abs(cents)
+        val yuan = absCents / 100
+        val frac = (absCents % 100).toString().padStart(2, '0')
+        return "$sign$yuan.$frac"
+    }
 }
 
 /** 两项社区提醒各对应一个 [ReminderKind]，开关和去重游标都存在 [ReminderState]。 */
@@ -228,6 +284,51 @@ class ReminderChecks(
         // 只写课名和门数，不写分数：通知在锁屏上也看得见
         val delivered = host.deliver(ReminderMessage(ReminderMessage.GRADE, "出新成绩了", NewGradeCursor.summary(fresh), AppRoute.JwappScore))
         if (!delivered) GradeCursorStore.setPending(GradeCursorStore.pending(account) + fresh.size, account)
+    }
+
+    /** 校园卡余额低提醒（#606，与首页 Hero Card 同口径）。充回安全线以上后自动重置，下次跌破再提醒。 */
+    suspend fun campusCard() {
+        if (!state.isEnabled(ReminderKind.CAMPUS_CARD)) return
+        val account = host.account
+        val epoch = AccountContext.switchEpoch
+        val site = host.site(LoginType.CAMPUS_CARD) ?: return
+        val api = CampusCardApi(site)
+        val info = api.getCardInfo()
+        val recentTx = runCatching { api.getTransactions(page = 1, pageSize = 50).second }.getOrDefault(emptyList())
+        if (host.account != account || AccountContext.switchEpoch != epoch) return
+        checkCampusCardBalance(info.balance, info.pendingAmount, recentTx, account)
+    }
+
+    /** 给定已知余额与近期流水执行一次低余额判定（后台检查与前台缓存刷新共用，避免重复请求）。 */
+    fun checkCampusCardBalance(
+        balance: Double,
+        pendingAmount: Double = 0.0,
+        recentTransactions: List<Transaction> = emptyList(),
+        account: String? = host.account,
+    ) {
+        if (!state.isEnabled(ReminderKind.CAMPUS_CARD)) return
+        val dailyRate = dailySpendRate(recentTransactions)
+        val runway = runwayDays(balance, dailyRate)
+        val key = ReminderRules.campusCardLowKey(account)
+        when (ReminderRules.campusCardDecision(balance, runway, state.hasSeen(ReminderKind.CAMPUS_CARD, key))) {
+            ReminderRules.CampusCardDecision.NOTIFY -> {
+                val body = ReminderRules.campusCardLowBody(balance, runway, pendingAmount)
+                InboxStore.post(OwnInbox.campusCardLow(body), account)
+                val delivered = host.deliver(
+                    ReminderMessage(
+                        tag = ReminderMessage.CAMPUS_CARD,
+                        title = "校园卡余额不足",
+                        text = body,
+                        route = AppRoute.CampusCard,
+                    )
+                )
+                if (delivered) state.markSeen(ReminderKind.CAMPUS_CARD, listOf(key))
+            }
+            ReminderRules.CampusCardDecision.RESET -> {
+                state.forget(ReminderKind.CAMPUS_CARD, listOf(key))
+            }
+            ReminderRules.CampusCardDecision.NONE -> {}
+        }
     }
 
     /** 社区回复 / @：一次 GraphQL，只进收纳不弹通知。没登录、没网、被限流都静默跳过，不建基线。 */

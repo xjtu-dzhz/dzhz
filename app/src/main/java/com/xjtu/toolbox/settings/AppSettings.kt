@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Forum
@@ -58,6 +59,7 @@ import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.archive.AppArchiveUx
 import com.xjtu.toolbox.data.CredentialStore
+import com.xjtu.toolbox.notification.CampusCardWatchScheduler
 import com.xjtu.toolbox.notification.CommunityWatchScheduler
 import com.xjtu.toolbox.notification.GradeWatchScheduler
 import com.xjtu.toolbox.notification.LibraryReminderScheduler
@@ -194,6 +196,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.SCHEDULE)) }
     var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS)) }
     var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.GRADE)) }
+    var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.CAMPUS_CARD)) }
     var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_REPLY)) }
     var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_MENTION)) }
 
@@ -219,6 +222,10 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             ReminderKind.GRADE -> {
                 reminderGrade = enabled
                 GradeWatchScheduler.apply(context)
+            }
+            ReminderKind.CAMPUS_CARD -> {
+                reminderCampusCard = enabled
+                CampusCardWatchScheduler.apply(context)
             }
             ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION -> {
                 if (kind == ReminderKind.COMMUNITY_REPLY) reminderReply = enabled else reminderMention = enabled
@@ -325,6 +332,13 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             checked = reminderGrade,
             startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Purple) },
             onCheckedChange = { on -> applyReminder(ReminderKind.GRADE, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.CAMPUS_CARD.title,
+            summary = "预计可用不足 3 天（或低于 30 元）时提醒充值",
+            checked = reminderCampusCard,
+            startAction = { SettingsIcon(Icons.Default.CreditCard, SettingsColors.Orange) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.CAMPUS_CARD, on) }
         )
         ArrowPreference(
             title = "提醒不准时？",

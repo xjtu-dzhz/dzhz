@@ -160,6 +160,8 @@ object InboxCategories {
     const val NOTICE = "msg.notice"
     const val BULLETIN = "msg.bulletin"
     const val COMMUNITY = "msg.community"
+    /** 校园卡余额低于阈值。 */
+    const val CAMPUS_CARD = "msg.campus_card"
     /** 小岱的主动简报与定时任务结果。 */
     const val PIDAI = "msg.pidai"
     private const val SCHOOL_PREFIX = "school:"
@@ -180,6 +182,7 @@ object InboxCategories {
         InboxCategory(NOTICE, "教务新通知"),
         InboxCategory(BULLETIN, "工具箱公告"),
         InboxCategory(COMMUNITY, "社区回复 / @我"),
+        InboxCategory(CAMPUS_CARD, "校园卡余额不足"),
         InboxCategory(PIDAI, "小岱简报"),
     )
 
@@ -206,6 +209,7 @@ object InboxCategories {
         NOTICE -> 0xFF10B981
         BULLETIN -> 0xFF0EA5E9
         COMMUNITY -> 0xFFF59E0B
+        CAMPUS_CARD -> 0xFFEA580C
         PIDAI -> 0xFFA855F7
         else -> 0xFF64748B
     }.toInt()
