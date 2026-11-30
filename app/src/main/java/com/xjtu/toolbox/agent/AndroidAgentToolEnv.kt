@@ -125,6 +125,15 @@ class AndroidAgentToolEnv(
         return all.firstOrNull { it.name == query } ?: all.filter { it.matches(query) }.maxByOrNull { it.clicks }
     }
 
+    override suspend fun systemCalendar(from: kotlin.time.Instant, to: kotlin.time.Instant) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (com.xjtu.toolbox.calendar.SystemCalendar.shareWithAgent(context)) {
+                com.xjtu.toolbox.calendar.SystemCalendar.events(context, from, to)
+            } else {
+                emptyList()
+            }
+        }
+
     override fun onScheduleEventAdded() {
         // 日程页经 Room 的 Flow 自动刷新；桌面小组件得单独叫一声
         com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)

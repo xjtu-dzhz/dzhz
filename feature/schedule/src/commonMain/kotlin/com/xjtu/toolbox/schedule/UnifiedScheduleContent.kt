@@ -69,11 +69,9 @@ import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.atStartOfDayIn
@@ -115,6 +113,7 @@ fun TodayTimeline(
     onNavigate: (AppRoute) -> Unit = {},
     /** 系统日历里的日程（设置里打开才有）：落在今天的那段插进时间轴，以后的在 [buildUpcoming] 里。 */
     calendarEvents: List<SystemCalendarEvent> = emptyList(),
+    onCalendarClick: (SystemCalendarEvent) -> Unit = {},
     /** 当前真实教学周（> 0 时用于查今日已上课的考勤记录）。 */
     currentWeek: Int = 0,
     /** 考勤索引（null 表示未开启或未就绪）。 */
@@ -200,6 +199,7 @@ fun TodayTimeline(
                 kind = EntryKind.CALENDAR,
                 course = null,
                 allDay = slice.allDay,
+                event = e,
             )
         }
         val fromTodos = timedTodos.map { (t, minute) ->
@@ -316,7 +316,7 @@ fun TodayTimeline(
         if (allDayEntries.isNotEmpty()) {
             item(key = "all_day_label") { Box(Modifier.enterOnce(todoBase)) { SectionLabel("全天") } }
             itemsIndexed(allDayEntries, key = { index, _ -> allDayKeys[index] }) { i, e ->
-                Box(Modifier.enterOnce(todoBase + 1 + i)) { AllDayRow(e) }
+                Box(Modifier.enterOnce(todoBase + 1 + i)) { AllDayRow(e) { e.event?.let(onCalendarClick) } }
             }
         }
         val timedBase = todoBase + if (allDayEntries.isEmpty()) 0 else allDayEntries.size + 1
@@ -345,6 +345,7 @@ fun TodayTimeline(
                     TimelineRow(
                         e, past, courseColors, onCourseClick, progress, onNavigate,
                         onTodoClick = { openedTodo = it },
+                        onCalendarClick = onCalendarClick,
                         onTodoCheck = completeTodo,
                         attendanceStatus = attendanceStatus,
                     )
@@ -355,7 +356,7 @@ fun TodayTimeline(
             val base = (timedBase + timedEntries.size).coerceAtLeast(1)
             item(key = "upcoming_label") { Box(Modifier.enterOnce(base)) { SectionLabel("接下来") } }
             itemsIndexed(upcoming, key = { index, _ -> upcomingKeys[index] }) { i, item ->
-                Box(Modifier.enterOnce(base + 1 + i)) { UpcomingRow(item, onNavigate) }
+                Box(Modifier.enterOnce(base + 1 + i)) { UpcomingRow(item, onNavigate, onCalendarClick) }
             }
         }
         dueHomeworkGap?.let { gap -> item(key = "homework_gap") { GapNote(gap) } }
@@ -411,13 +412,14 @@ private data class TimelineEntry(
     val allDay: Boolean = false,
     /** 有具体时刻的自建待办：点开看详情，圆圈直接勾掉。 */
     val todo: SelfTodo? = null,
+    val event: SystemCalendarEvent? = null,
 )
 
 /** 今日顶上「全天」那一组的一行：系统日历的全天日程（含把今天整个盖住的跨天日程），不画钟点。 */
 @Composable
-private fun AllDayRow(e: TimelineEntry) {
+private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         cornerRadius = 12.dp,
         colors = CardDefaults.defaultColors(color = SystemCalendarAccent.copy(alpha = 0.12f)),
     ) {
@@ -488,6 +490,7 @@ private fun TimelineRow(
     onNavigate: (AppRoute) -> Unit,
     onTodoClick: (SelfTodo) -> Unit = {},
     onTodoCheck: (SelfTodo) -> Unit = {},
+    onCalendarClick: (SystemCalendarEvent) -> Unit = {},
     attendanceStatus: WaterType? = null,
 ) {
     val accent = when (e.kind) {
@@ -537,6 +540,7 @@ private fun TimelineRow(
                 when {
                     e.course != null -> onCourseClick(e.course)
                     e.todo != null -> onTodoClick(e.todo)
+                    e.event != null -> onCalendarClick(e.event)
                     else -> e.route?.let(onNavigate)
                 }
             },
@@ -730,6 +734,8 @@ data class UpcomingItem(
     val route: AppRoute? = null,
     /** 系统日历的全天日程：行首带「全天」标，不写钟点。 */
     val allDay: Boolean = false,
+    /** 系统日历的那一条，点开看详情。 */
+    val event: SystemCalendarEvent? = null,
 )
 
 /**
@@ -804,121 +810,29 @@ fun buildUpcoming(
                 subtitle = listOfNotNull(whenText, e.location.takeIf { it.isNotBlank() }).joinToString(" · "),
                 at = if (slice.allDay) dayStart else dayStart + slice.startMinute.minutes,
                 allDay = slice.allDay,
+                event = e,
             )
         }
-    }.filter { it.at <= horizon }
+    }
     return (examItems + homeworkItems + calendarItems).sortedWith(compareBy<UpcomingItem> { it.at }.thenBy { !it.allDay })
-}
-
-/** 系统日历日程落在某一天的那一段。跨天的日程每天各占一段：开始那天到 24:00，中间整天，结束那天从 0:00 起。 */
-internal data class CalendarDaySlice(
-    val event: SystemCalendarEvent,
-    val startMinute: Int,
-    /** 0 = 不画结束时刻（全天的）。 */
-    val endMinute: Int,
-    val allDay: Boolean,
-    /** 跨几天的日程里这是第几天（从 1 起）/ 一共几天；不跨天时都是 1。 */
-    val dayIndex: Int = 1,
-    val dayCount: Int = 1,
-) {
-    /** 「第 2/3 天」；不跨天时 null。 */
-    fun spanLabel(): String? = if (dayCount > 1) "第 $dayIndex/$dayCount 天" else null
 }
 
 /** 「接下来」里系统日历看几天（明天起）。 */
 private const val UPCOMING_CALENDAR_DAYS = 7
 
-/**
- * [events] 里和 [day] 这一天（[zone] 的 0 点到次日 0 点）有交集的那些，换成这一天里的分钟段。
- * 零时长的（只有一个时刻）开始时刻落在这一天才算。全天的、以及把这一天整个盖住的定时日程都记成全天。
- *
- * 纯函数，方便单测。
- */
-internal fun calendarSlicesOn(
-    day: LocalDate,
-    events: List<SystemCalendarEvent>,
-    zone: TimeZone = CampusTimeZone,
-): List<CalendarDaySlice> {
-    val dayStart = LocalDateTime(day.year, day.monthNumber, day.dayOfMonth, 0, 0).toInstant(zone)
-    val dayEnd = dayStart + 1.days
-    fun minuteOf(t: Instant) = t.toLocalDateTime(zone).let { it.hour * 60 + it.minute }
-    return events.mapNotNull { e ->
-        val overlaps = if (e.end > e.begin) e.begin < dayEnd && e.end > dayStart else e.begin >= dayStart && e.begin < dayEnd
-        if (!overlaps) return@mapNotNull null
-        // 跨几天：开始那天到最后一天（结束是开区间，正好 0 点结束的不算进那天）
-        val firstDay = e.begin.toLocalDateTime(zone).date
-        val lastDay = if (e.end > e.begin) (e.end - 1.milliseconds).toLocalDateTime(zone).date else firstDay
-        val dayCount = (lastDay.toEpochDays() - firstDay.toEpochDays()).toInt() + 1
-        val dayIndex = (day.toEpochDays() - firstDay.toEpochDays()).toInt() + 1
-        val wholeDay = e.allDay || (e.begin <= dayStart && e.end >= dayEnd)
-        if (wholeDay) return@mapNotNull CalendarDaySlice(e, 0, 0, allDay = true, dayIndex = dayIndex, dayCount = dayCount)
-        val start = if (e.begin <= dayStart) 0 else minuteOf(e.begin)
-        val end = when {
-            e.end <= e.begin -> 0
-            e.end >= dayEnd -> 24 * 60
-            else -> minuteOf(e.end)
-        }
-        CalendarDaySlice(e, start, end, allDay = false, dayIndex = dayIndex, dayCount = dayCount)
-    }
-}
-
-/** 周视图里系统日历条目的课程号前缀：点开时据此区分，不当成课去查详情。 */
-internal const val SYSTEM_CALENDAR_CODE_PREFIX = "syscal:"
-
-/** 周视图里一周的系统日历：定时的画成格子（[slots]），全天的标在列头（[allDay]：日期 → 标题）。 */
-internal data class WeekCalendar(val slots: List<CourseItem>, val allDay: Map<LocalDate, List<String>>)
-
-/**
- * 把 [events] 落到第 [week] 周的 [weekDates]（周一到周日）上，供周视图叠在课表上画。
- * 定时的按当天的钟点画成格子（跨天的按天切开）；全天的、以及把一整天盖住的，只标在列头。
- */
-internal fun weekCalendar(
-    weekDates: List<LocalDate>,
-    week: Int,
-    events: List<SystemCalendarEvent>,
-    zone: TimeZone = CampusTimeZone,
-): WeekCalendar {
-    if (week <= 0) return WeekCalendar(emptyList(), emptyMap())
-    val bits = "0".repeat(week - 1) + "1"
-    val allDay = linkedMapOf<LocalDate, MutableList<String>>()
-    val slots = weekDates.flatMapIndexed { i, day ->
-        calendarSlicesOn(day, events, zone).mapNotNull { slice ->
-            if (slice.allDay) {
-                allDay.getOrPut(day) { mutableListOf() } += slice.event.title
-                return@mapNotNull null
-            }
-            // 只有一个时刻的（提醒类）给半小时，格子才画得出来
-            val end = if (slice.endMinute > slice.startMinute) slice.endMinute else (slice.startMinute + 30).coerceAtMost(24 * 60)
-            fun section(minute: Int) = (minute / 60 - DAY_START_HOUR + 1).coerceIn(1, MAX_SECTIONS)
-            CourseItem(
-                courseName = slice.event.title,
-                location = slice.event.location,
-                weekBits = bits,
-                dayOfWeek = i + 1,
-                startSection = section(slice.startMinute),
-                endSection = section(end - 1),
-                courseCode = "$SYSTEM_CALENDAR_CODE_PREFIX${day}:${slice.startMinute}:${slice.event.title}",
-                courseType = "系统日历",
-                startMinuteOfDay = slice.startMinute,
-                endMinuteOfDay = end,
-            )
-        }
-    }
-    return WeekCalendar(slots, allDay)
-}
-
 /** 系统日历日程的强调色：和课（按课名配色）、考试（红）、作业（主色）都分得开。 */
-internal val SystemCalendarAccent = Color(0xFF26A69A)
+internal val SystemCalendarAccent = Color(SYSTEM_CALENDAR_COLOR)
 
 @Composable
-private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit) {
+private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCalendarClick: (SystemCalendarEvent) -> Unit) {
+    val onClick = item.event?.let { { onCalendarClick(it) } } ?: item.route?.let { { onNavigate(it) } }
     val accent = when (item.kind) {
         UpcomingKind.EXAM -> MiuixTheme.colorScheme.error
         UpcomingKind.HOMEWORK -> MiuixTheme.colorScheme.primary
         UpcomingKind.CALENDAR -> SystemCalendarAccent
     }
     Card(
-        modifier = Modifier.fillMaxWidth().then(item.route?.let { route -> Modifier.clickable { onNavigate(route) } } ?: Modifier),
+        modifier = Modifier.fillMaxWidth().then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier),
         cornerRadius = 12.dp,
         colors = CardDefaults.defaultColors(color = accent.copy(alpha = 0.10f)),
     ) {

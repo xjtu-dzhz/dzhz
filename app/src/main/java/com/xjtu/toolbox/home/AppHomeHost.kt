@@ -32,6 +32,11 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.sharedview.seamlessOpener
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.SystemCalendarRules
+import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.schedule.toCustomCourse
+import com.xjtu.toolbox.schedule.weekCalendar
+import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.notification.freeGapHint
@@ -122,11 +127,12 @@ internal fun rememberAppHome(
                     ?: return@withContext Triple(null, 0, true)
                 val termCode = schedule.code
                 val apiCourses = schedule.courses
-                val customCourses = try {
+                val savedCourses = try {
                     com.xjtu.toolbox.data.AppDatabase.getInstance(context)
                         .customCourseDao().getByTerm(AccountContext.activeAccountId ?: "", termCode)
-                        .map { it.toCourseItem() }
+                        .map { it.toCustomCourse() }
                 } catch (_: Exception) { emptyList() }
+                val customCourses = savedCourses.map { it.toCourseItem() }
                 val allSchedules = apiCourses + customCourses
                 val startDate = schedule.start
                 val today = com.xjtu.toolbox.util.todayOnCampus()
@@ -136,8 +142,16 @@ internal fun rememberAppHome(
                 }
                 // 只读缓存：首页不该为了节假日去发网络请求，日程页会负责拉取
                 val holidayDates = HolidayApi.peekCached(dataCache).keys
+                // 系统日历（设置里打开才有）只参与「下一项」，空堂建议仍按课表算
+                val (calendarFrom, calendarTo) = SystemCalendarRules.queryWindow(today, 14)
+                val calendarEvents = com.xjtu.toolbox.calendar.SystemCalendar.events(context, calendarFrom, calendarTo)
+                    .withoutSaved(savedCourses, startDate)
+                val thisWeek = TermWeeks.weekOf(startDate, today)
+                val calendar = if (calendarEvents.isEmpty()) emptyList() else (thisWeek..thisWeek + 2).flatMap { week ->
+                    weekCalendar((1..7).map { TermWeeks.dateOf(startDate, week, it) }, week, calendarEvents).slots
+                }
                 val nextUp = HomeHero.find(
-                    courses = allSchedules,
+                    courses = allSchedules + calendar,
                     startOfTerm = startDate,
                     holidayDates = holidayDates,
                     route = AppRoute.Schedule,

@@ -72,6 +72,9 @@ interface AgentToolEnv {
     /** 移动交大里的服务 → (名称, 要打开的页面)；这一端没有移动交大时 null。 */
     suspend fun superAppRoute(service: String): Pair<String, AppRoute>? = null
 
+    /** 系统日历里 [from]..[to] 的日程；用户没允许小岱读、或这一端没有系统日历时空表。 */
+    suspend fun systemCalendar(from: kotlin.time.Instant, to: kotlin.time.Instant): List<com.xjtu.toolbox.schedule.SystemCalendarEvent> = emptyList()
+
     /** 写入自建日程后：刷新这一端依赖它的东西（小组件、系统提醒排程）。 */
     fun onScheduleEventAdded() {}
 }

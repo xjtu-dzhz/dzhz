@@ -110,6 +110,12 @@ interface ScheduleHost {
      */
     fun systemCalendarChanges(): kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow()
 
+    /** 在系统日历里打开这一条；打不开（或这一端没有系统日历）返回 false。 */
+    fun openSystemCalendar(event: SystemCalendarEvent): Boolean = false
+
+    /** 日历库有变化、日程页已重读：宿主据此刷新同样显示系统日历的小组件。 */
+    fun onSystemCalendarChanged() {}
+
     /** 课程详情里的下钻（思源学堂、本次考勤）。`null` = 这一端没接。 */
     val courseLinks: CourseLinkAccess?
 

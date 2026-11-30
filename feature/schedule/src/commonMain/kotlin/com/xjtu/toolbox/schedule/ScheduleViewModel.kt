@@ -66,12 +66,14 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     var homeworkDue by mutableStateOf<List<LmsDue>>(emptyList()); private set
     /** 系统日历里今天起 [SYSTEM_CALENDAR_DAYS] 天的日程（用户在设置里打开才有，见 [ScheduleHost.systemCalendarEvents]）。 */
     var systemCalendarEvents by mutableStateOf<List<SystemCalendarEvent>>(emptyList()); private set
+    /** 每重读一次加一。近几天的事件没变时 [systemCalendarEvents] 也不变，周视图要靠它知道别的周可能变了。 */
+    var calendarRevision by mutableIntStateOf(0); private set
     private val systemCalendar = SystemCalendarRefresher(
         scope = viewModelScope,
         days = SYSTEM_CALENDAR_DAYS,
         today = { nowOnCampus().date },
         load = { from, to -> withContext(host.io) { host.systemCalendarEvents(from, to) } },
-        onLoaded = { systemCalendarEvents = it },
+        onLoaded = { systemCalendarEvents = it; calendarRevision++ },
         onError = { Log.w(TAG, "system calendar read failed: ${it.message}") },
     )
     var textbooks by mutableStateOf<List<TextbookItem>>(emptyList()); private set
@@ -330,7 +332,70 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun refreshSystemCalendar(today: LocalDate) = systemCalendar.refresh(today)
 
     /** 日程页在前台时调用：监听系统日历库变化，防抖后重读；调用方取消（退到后台）即注销监听。 */
-    suspend fun watchSystemCalendar() = systemCalendar.watch(host.systemCalendarChanges())
+    suspend fun watchSystemCalendar() = systemCalendar.watch(host.systemCalendarChanges(), host::onSystemCalendarChanged)
+
+    /** 把系统日历的一条填进新建日程的草稿；全天的、不在本学期的填不了，返回 false。 */
+    fun draftFromCalendar(event: SystemCalendarEvent): Boolean {
+        val start = startOfTerm ?: return false
+        val course = event.toCustomCourse("", selectedTermCode, start, editableWeeks()) ?: return false
+        addScheduleDraft = CustomCourseDraft(
+            courseName = course.courseName,
+            location = course.location,
+            dayOfWeek = course.dayOfWeek,
+            startHour = course.startMinuteOfDay / 60,
+            startMinute = course.startMinuteOfDay % 60,
+            endHour = course.endMinuteOfDay / 60,
+            endMinute = course.endMinuteOfDay % 60,
+            selectedWeeks = course.toCourseItem().getWeeks().toSet(),
+        )
+        return true
+    }
+
+    /** 待确认导入的 ICS：可导入的自建日程，以及跳过的条数（全天、跨天、学期外、已有）。 */
+    class IcsPreview(val courses: List<CustomCourse>, val skipped: Int)
+
+    var icsPreview by mutableStateOf<IcsPreview?>(null)
+
+    fun previewIcs(text: String) {
+        viewModelScope.launch {
+            val start = startOfTerm
+            val term = selectedTermCode
+            if (start == null || term.isEmpty()) {
+                eventChannel.send(ScheduleEvent.Message("还没拿到学期信息，下拉刷新后再导入"))
+                return@launch
+            }
+            val weeks = editableWeeks()
+            val account = AccountContext.activeAccountId ?: ""
+            val events = withContext(Dispatchers.Default) {
+                IcsImport.parse(text, TermWeeks.dateOf(start, 1, 1), TermWeeks.dateOf(start, weeks, 7))
+            }
+            if (events == null) {
+                eventChannel.send(ScheduleEvent.Message("这不是日历文件（.ics）"))
+                return@launch
+            }
+            // 同一份文件再导一次不重复加
+            val fresh = events.withoutSaved(host.customCourses.getByTerm(account, term), start)
+            val usable = fresh.filter { it.toCustomCourse(account, term, start, weeks) != null }
+            if (usable.isEmpty()) {
+                eventChannel.send(ScheduleEvent.Message(
+                    if (events.isEmpty()) "文件里没有落在本学期的日程" else "没有可导入的日程：全天、跨天和已有的会跳过", long = true,
+                ))
+                return@launch
+            }
+            icsPreview = IcsPreview(usable.toCustomCourses(account, term, start, weeks), events.size - usable.size)
+        }
+    }
+
+    fun importIcs() {
+        val preview = icsPreview ?: return
+        icsPreview = null
+        viewModelScope.launch {
+            preview.courses.forEach { host.customCourses.insert(it) }
+            customCourses = host.customCourses.getByTerm(AccountContext.activeAccountId ?: "", selectedTermCode)
+            host.onScheduleSynced()
+            eventChannel.send(ScheduleEvent.Message("已导入 ${preview.courses.size} 条日程"))
+        }
+    }
 
     /** 错误页的重试：没会话先登录，有会话强制重新认证一次。 */
     fun retry() {
