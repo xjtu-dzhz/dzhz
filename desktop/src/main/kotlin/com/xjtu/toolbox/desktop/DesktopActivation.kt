@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
@@ -45,18 +46,21 @@ internal object DesktopActivation {
     private const val POLL_MS = 300L
 
     /**
-     * 等回执的上限。写者每 [POLL_MS] 扫一次，正常一两百毫秒就取走；等太久会让「没有实例在跑」
-     * 的普通启动白白卡住（点通知冷启动、安装器关应用都走这条路）。
+     * 等回执的上限。写者每 [POLL_MS] 扫一次，正常一两百毫秒就取走；给 2 秒是留给刚启动、机器又很忙的
+     * 那一小会儿。等太久会让「没有实例在跑」的普通启动白白卡住（那条走 `peek` 为空、立刻返回）。
      */
-    private const val ACK_TIMEOUT_MS = 1_000L
+    private const val ACK_TIMEOUT_MS = 2_000L
     private const val PREFIX = "cmd-"
     private const val TMP_PREFIX = "tmp-"
 
     private const val QUIT = "quit"
     private const val OPEN = "open "
 
-    /** 命令目录（数据根下）。 */
-    fun dir(root: File = dataRootDir()): File = File(root, DIR)
+    /** 命令目录（数据根下）。统一走 canonical 路径，和 `InstanceLock` 的锁文件同一套。 */
+    fun dir(root: File = dataRootDir()): File {
+        val base = runCatching { root.canonicalFile }.getOrDefault(root)
+        return File(base, DIR)
+    }
 
     /**
      * 从命令行参数里挑出要做的那件事：`--quit` 优先，其次第一个 `xjtu://` 深链。
@@ -74,8 +78,10 @@ internal object DesktopActivation {
      * 没有实例在跑、或 [timeoutMs] 内没人处理都返回 `false`，由调用方决定接下来怎么办。
      */
     fun submit(command: ActivationCommand, root: File = dataRootDir(), timeoutMs: Long = ACK_TIMEOUT_MS): Boolean {
-        val owner = InstanceLock.peek(root) ?: return false
-        val dir = dir(root)
+        // 锁文件在 acquire 时用的是 canonical 路径（`/tmp` 之类可能是符号链接），这里跟着统一
+        val base = runCatching { root.canonicalFile }.getOrDefault(root)
+        val owner = InstanceLock.peek(base) ?: return false
+        val dir = dir(base)
         return runCatching {
             dir.mkdirs()
             val name = PREFIX + ownerTag(owner) + "-" + System.currentTimeMillis() + "-" + UUID.randomUUID() + ".txt"
@@ -83,7 +89,12 @@ internal object DesktopActivation {
             // 先写临时名再原子改名：扫目录的一方只会看到写完整的命令
             val tmp = File(dir, TMP_PREFIX + name)
             tmp.writeText(encode(command))
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            try {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                // 某些文件系统（容器 / 网络盘）不支持原子改名，退化成普通改名
+                Files.move(tmp.toPath(), file.toPath())
+            }
             val deadline = System.currentTimeMillis() + timeoutMs
             while (System.currentTimeMillis() < deadline) {
                 if (!file.exists()) return true
