@@ -199,7 +199,7 @@ class AppRouter(
             return
         }
         if (!loginState.hasCredentials) {
-            notify("请先登录后使用${type.label}")
+            if (route.usableWithoutAccount) go(route) else notify("请先登录后使用${type.label}")
             return
         }
         // 思源学堂有落盘缓存：先开页面显示上次的内容，登录交给页面第一次取数时在后台做

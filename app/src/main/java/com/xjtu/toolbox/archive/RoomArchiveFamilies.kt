@@ -2,6 +2,7 @@ package com.xjtu.toolbox.archive
 
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfDao
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfEntity
+import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.media.DownloadTaskDao
 import com.xjtu.toolbox.media.DownloadTaskEntity
 import com.xjtu.toolbox.schedule.CustomCourseDao
@@ -67,8 +68,12 @@ object RoomArchiveFamilies {
     /** 只读 DAO 读 `download_tasks` 全表（既有查询 [DownloadTaskDao.getAll]）。 */
     suspend fun readDownloadTasks(dao: DownloadTaskDao): List<DownloadTaskEntity> = dao.getAll()
 
-    /** 只读 DAO 读 `jiaocai1_shelf` 全表（既有查询 [Jiaocai1ShelfDao.observeAll] 取当前值）。 */
-    suspend fun readJiaocaiShelf(dao: Jiaocai1ShelfDao): List<Jiaocai1ShelfEntity> = dao.observeAll().first()
+    /**
+     * 只读 DAO 读 `jiaocai1_shelf`（既有查询 [Jiaocai1ShelfDao.observeAll] 取当前值）。
+     * 本地导入的 PDF 不进档案：原件不随档案走，恢复出来的条目打不开。
+     */
+    suspend fun readJiaocaiShelf(dao: Jiaocai1ShelfDao): List<Jiaocai1ShelfEntity> =
+        dao.observeAll().first().filterNot { isLocalPdfSsno(it.ssno) }
 
     /** `files/courses/custom_courses.json` → 表行。 */
     fun customCoursesFrom(content: String): List<CustomCourseEntity> =
@@ -113,9 +118,9 @@ object RoomArchiveFamilies {
             )
         }
 
-    /** `files/jiaocai/jiaocai1_shelf.json` → 表行。 */
+    /** `files/jiaocai/jiaocai1_shelf.json` → 表行。本地 PDF 的条目不收：原件不在档案里，也不能让档案指到本机的文件。 */
     fun jiaocaiShelfFrom(content: String): List<Jiaocai1ShelfEntity> =
-        rowsOf(content).map { o ->
+        rowsOf(content).filterNot { isLocalPdfSsno(it.str("ssno")) }.map { o ->
             Jiaocai1ShelfEntity(
                 ssno = o.str("ssno"),
                 title = o.str("title"),

@@ -88,7 +88,8 @@ class Jiaocai1ViewModel(
                 )
                 if (page > 1 && r.books.isEmpty()) moreFailed = true
                 result = r
-                books = if (page == 1) r.books else books + r.books
+                // 服务端翻页或同页偶发返回重复 ssno，去重以免 Lazy 列表 key 冲突闪退（#548）
+                books = (if (page == 1) r.books else books + r.books).distinctBy { it.ssno }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -159,10 +160,11 @@ class Jiaocai1ViewModel(
         if (books.isNotEmpty() || keyword.isNotBlank() || cls.isNotBlank()) search(1)
     }
 
-    /** 移出书架：删行 + 丢掉这本书的本地页缓存。 */
+    /** 移出书架：先丢本地数据再删行，中断时行还在、可以再移一次，不会留下没人认领的文件。 */
     suspend fun removeFromShelf(ssno: String) {
-        shelfStore.delete(ssno)
-        source.evictBook(ssno)
+        if (!source.removeBook(ssno) { shelfStore.delete(ssno) }) {
+            com.xjtu.toolbox.platform.showBriefMessage("文件没删掉，请稍后再移出")
+        }
     }
 
     /** 书架栏的「重试」：把那一句话清掉，再让存储那一端去取一份（见 [Jiaocai1ShelfStore.refresh]）。 */

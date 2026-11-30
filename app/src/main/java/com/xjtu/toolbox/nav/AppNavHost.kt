@@ -87,9 +87,12 @@ import com.xjtu.toolbox.iclassface.AppIclassfaceSource
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
 import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.jiaocai.AppJiaocaiScreen
+import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ReaderScreen
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
+import com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source
+import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.judge.JudgeScreen
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
@@ -661,42 +664,56 @@ fun NavEntryBuilder.appPageEntries(
             }
         }
         page<AppRoute.Jiaocai>(transition = expand(AppRoute.Jiaocai::class)) {
-            WithSite("jiaocai") {
-                AppJiaocaiScreen(
-                    site = it,
-                    onBack = back,
-                    onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                    initialTab = 0,
-                    authExpiredRoute = AppRoute.Jiaocai,
-                )
-            }
+            AppJiaocaiScreen(
+                site = jiaocaiSite(loginState),
+                onBack = back,
+                onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
+                initialTab = if (loginState.hasCredentials) 0 else 1,
+                authExpiredRoute = AppRoute.Jiaocai,
+            )
         }
         page<AppRoute.Jiaocai1>(transition = expand(AppRoute.Jiaocai1::class)) {
-            WithSite("jiaocai") {
-                AppJiaocaiScreen(
-                    site = it,
-                    onBack = back,
-                    onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                    initialTab = 2,
-                    authExpiredRoute = AppRoute.Jiaocai1,
-                )
-            }
+            AppJiaocaiScreen(
+                site = jiaocaiSite(loginState),
+                onBack = back,
+                onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
+                initialTab = if (loginState.hasCredentials) 2 else 1,
+                authExpiredRoute = AppRoute.Jiaocai1,
+            )
         }
         // 横向翻页，关掉页内侧滑返回
         page<AppRoute.Jiaocai1Reader>(
             transition = expand(AppRoute.Jiaocai1Reader::class),
             swipeDismiss = NavSwipeDirection.None,
         ) { reader ->
-            WithSite("jiaocai") {
-                val jiaocai1Context = LocalContext.current
-                val jiaocai1Source = remember(it) { AppJiaocai1Source(it, jiaocai1Context.cacheDir) }
+            val jiaocai1Context = LocalContext.current
+            if (isLocalPdfSsno(reader.ssno)) {
+                val localSource = remember(jiaocai1Context) {
+                    LocalPdfJiaocai1Source(null, AndroidLocalPdfStore(jiaocai1Context))
+                }
                 Jiaocai1ReaderScreen(
-                    source = jiaocai1Source,
+                    source = localSource,
                     shelfStore = remember(jiaocai1Context) { AppJiaocai1ShelfStore(jiaocai1Context) },
                     ssno = reader.ssno,
                     fallbackTitle = reader.title,
                     onBack = back,
                 )
+            } else {
+                WithSite("jiaocai") {
+                    val jiaocai1Source = remember(it, jiaocai1Context) {
+                        LocalPdfJiaocai1Source(
+                            AppJiaocai1Source(it, jiaocai1Context.cacheDir),
+                            AndroidLocalPdfStore(jiaocai1Context),
+                        )
+                    }
+                    Jiaocai1ReaderScreen(
+                        source = jiaocai1Source,
+                        shelfStore = remember(jiaocai1Context) { AppJiaocai1ShelfStore(jiaocai1Context) },
+                        ssno = reader.ssno,
+                        fallbackTitle = reader.title,
+                        onBack = back,
+                    )
+                }
             }
         }
         page<AppRoute.SchoolCourse>(transition = expand(AppRoute.SchoolCourse::class)) {
@@ -1044,6 +1061,10 @@ private fun communityDiagnostics(context: android.content.Context): String = lis
         "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>"
     },
 ).joinToString("\n")
+
+/** 教材中心会话；没账号时为 null，教材页只剩书架里的本地 PDF 可用。 */
+private fun jiaocaiSite(loginState: AppLoginState): SiteSession? =
+    loginState.sessionManager?.getSiteOrNull("jiaocai")?.takeIf { loginState.hasCredentials }
 
 private fun siteKeyForHost(host: String): String = when {
     host == "dzpz.xjtu.edu.cn" -> "dzpz"

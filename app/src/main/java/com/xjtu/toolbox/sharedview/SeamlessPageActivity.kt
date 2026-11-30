@@ -128,13 +128,15 @@ private sealed interface Preparation {
  * - 不需要登录的页面直接画；
  * - 已经连上的站点直接画；
  * - 有缓存的页面直接画：这类页（思源学堂、成绩）本来就是「先上缓存、登录交给第一次取数」，
- *   等登录反而比原来慢；
+ *   等登录反而比原来慢；教材例外：离线能看的只有书架，联网时仍先登录再检索；
  * - 其余情况先骨架、宿主里 `ensureSite`。
  */
-private fun initialPreparation(route: AppRoute, loginState: AppLoginState): Preparation {
+private fun initialPreparation(context: Context, route: AppRoute, loginState: AppLoginState): Preparation {
     val type = route.loginType ?: return Preparation.Ready
     if (loginState.sessionManager?.getSiteOrNull(type.siteKey())?.hasLogin == true) return Preparation.Ready
-    if (route.offlineCapable) return Preparation.Ready
+    if (!loginState.hasCredentials && route.usableWithoutAccount) return Preparation.Ready
+    val loginFirst = type == LoginType.JIAOCAI && context.isOnline()
+    if (route.offlineCapable && !loginFirst) return Preparation.Ready
     return Preparation.Waiting(type)
 }
 
@@ -149,7 +151,7 @@ private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     var preparation by remember(initialRoute) {
-        mutableStateOf<Preparation>(initialPreparation(initialRoute, loginState))
+        mutableStateOf<Preparation>(initialPreparation(context, initialRoute, loginState))
     }
     var attempt by remember(initialRoute) { mutableIntStateOf(0) }
 
@@ -176,10 +178,11 @@ private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            preparation = Preparation.Failed(FriendlyError.of(e, "连接${type.label}"))
+            preparation = if (initialRoute.offlineCapable) Preparation.Ready
+                else Preparation.Failed(FriendlyError.of(e, "连接${type.label}"))
             return@LaunchedEffect
         }
-        preparation = if (site != null) {
+        preparation = if (site != null || initialRoute.offlineCapable) {
             Preparation.Ready
         } else {
             Preparation.Failed("连接${type.label}超时，请重试")

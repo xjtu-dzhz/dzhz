@@ -65,6 +65,9 @@ fun TextbookScreen(
     initialTab: Int = 0,
     initialKeyword: String = "",
     authExpiredRoute: AppRoute = AppRoute.Jiaocai,
+    onImportPdf: (() -> Unit)? = null,
+    /** 全文库来源换了（登录、退出）就换一个值：ViewModel 认建它时的来源，不换会一直用旧的。 */
+    libraryKey: String = "",
 ) {
     val authExpiry = LocalAuthExpiry.current
     val jiaocaiVm: JiaocaiViewModel = viewModel { JiaocaiViewModel() }
@@ -74,7 +77,7 @@ fun TextbookScreen(
     // 宿主没填（serve 形态）时整半不建：见 `jiaocai1Source` 的说明。
     val lib = jiaocai1Source?.let { s -> jiaocai1Shelf?.let { shelf -> s to shelf } }
     val jiaocai1Vm: Jiaocai1ViewModel? = lib?.let { (libSource, libShelf) ->
-        viewModel(key = "jiaocai-library") { Jiaocai1ViewModel(libSource, libShelf, jiaocai1Cache) }
+        viewModel(key = "jiaocai-library$libraryKey") { Jiaocai1ViewModel(libSource, libShelf, jiaocai1Cache) }
     }
     jiaocai1Vm?.bind()
     val jiaocai1Images = lib?.let { (libSource, _) -> remember(libSource) { Jiaocai1PageImages(libSource) } }
@@ -202,6 +205,7 @@ fun TextbookScreen(
                             vm = jiaocai1Vm,
                             images = jiaocai1Images,
                             onOpenBook = onOpenBook,
+                            onImportPdf = onImportPdf,
                         )
                     }
                     else -> if (jiaocai1Vm != null && jiaocai1Images != null) {

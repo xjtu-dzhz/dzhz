@@ -90,6 +90,23 @@ class ServeAgentToolCopyDriftTest {
             listOf("val data = env.yellowPage().getData()"),
             listOf("val data = yellowPage.getData()"),
         ),
+        // 6. 系统日历那一格：只有手机端读得到，serve 没有
+        Seam(
+            listOf("val calendarNote = systemCalendarNote(targetDate, 1, termCode, startDate)"),
+            emptyList(),
+        ),
+        Seam(
+            listOf("(holiday?.let { \"｜法定假日 \$it\" } ?: \"\") + calendarNote.ifNotEmpty { \"\\n\$it\" }"),
+            listOf("(holiday?.let { \"｜法定假日 \$it\" } ?: \"\")"),
+        ),
+        Seam(listOf("append(calendarNote)"), emptyList()),
+        Seam(
+            listOf(
+                "val calendarNote = systemCalendarNote(monday, 7, termCode, startDate)",
+                "if (weekCourses.isEmpty()) return \"第\${weekNum}周没有课。\" + calendarNote.ifNotEmpty { \"\\n\$it\" }",
+            ),
+            listOf("if (weekCourses.isEmpty()) return \"第\${weekNum}周没有课。\""),
+        ),
     )
 
     /** 两个文件里同名函数的函数体逐行比 —— 差异只允许是 [seams]。 */
