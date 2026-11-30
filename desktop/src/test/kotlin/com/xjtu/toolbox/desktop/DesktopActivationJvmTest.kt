@@ -107,7 +107,9 @@ class DesktopActivationJvmTest {
         DesktopActivation.serve(scope!!, lock, onQuit = { latch.countDown() }, onOpen = {})
 
         assertTrue(DesktopActivation.submit(ActivationCommand.Open(AppRoute.Library), root = root, timeoutMs = 5_000), "自己的命令要能送到")
-        // 垃圾命令与别人的命令都要被删掉，且 quit 没有被触发
+        // 垃圾命令与别人的命令都要被删掉（drain 可能还在处理排在后面的文件，等一会儿），且 quit 没有被触发
+        val deadline = System.currentTimeMillis() + 5_000
+        while (dir.listFiles().orEmpty().isNotEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(50)
         assertTrue(dir.listFiles().orEmpty().isEmpty(), "别人的、认不出的命令都要清掉")
         assertEquals(1L, latch.count, "写给旧实例的 quit 不能执行")
     }

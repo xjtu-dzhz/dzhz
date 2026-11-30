@@ -50,13 +50,18 @@ class LinuxNotifier(
             if (process.waitFor(300, TimeUnit.MILLISECONDS) && process.exitValue() != 0) {
                 return commands(n).any { run(it) }
             }
+            // 看门狗先起：`readBytes` 会一直阻塞到进程关闭输出（也就是退出），超时只能在另一个线程里判
+            Thread {
+                runCatching {
+                    if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly()
+                }
+            }.apply { isDaemon = true }.start()
             Thread {
                 runCatching {
                     val out = process.inputStream.readBytes().toString(Charsets.UTF_8)
                     if (out.lineSequence().any { it.trim() == "default" }) {
                         ProcessBuilder("xdg-open", launch).start()
                     }
-                    if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly()
                 }
             }.apply { isDaemon = true }.start()
             true

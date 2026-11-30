@@ -44,30 +44,24 @@ enum class ReminderKind(val key: String, val title: String, val defaultEnabled: 
  */
 class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
 
-    /**
-     * 读-改-写要原子：桌面端几类提醒各跑一条协程，改待办截止的回调又在界面线程，
-     * 单看每次存储调用是原子的，但「读 seen → 合并 → 写回」跨了两次调用，并发时会丢记录。
-     */
-    private val lock = Any()
-
-    fun isEnabled(kind: ReminderKind): Boolean = synchronized(lock) { store.getBoolean("enabled_${kind.key}", kind.defaultEnabled) }
+    fun isEnabled(kind: ReminderKind): Boolean = synchronized(LOCK) { store.getBoolean("enabled_${kind.key}", kind.defaultEnabled) }
 
     /** 关掉时连基线一起清掉：再打开重新建基线，关着期间的旧事不补推。 */
-    fun setEnabled(kind: ReminderKind, value: Boolean) = synchronized(lock) {
+    fun setEnabled(kind: ReminderKind, value: Boolean) = synchronized(LOCK) {
         store.putBoolean("enabled_${kind.key}", value)
         if (!value) store.remove("baselined_${kind.key}")
     }
 
     /** 是否已把当前能看到的条目记为基线（基线之前的不提醒）。 */
-    fun isBaselined(kind: ReminderKind): Boolean = synchronized(lock) { store.getBoolean("baselined_${kind.key}", false) }
+    fun isBaselined(kind: ReminderKind): Boolean = synchronized(LOCK) { store.getBoolean("baselined_${kind.key}", false) }
 
-    fun setBaselined(kind: ReminderKind) = synchronized(lock) { store.putBoolean("baselined_${kind.key}", true) }
+    fun setBaselined(kind: ReminderKind) = synchronized(LOCK) { store.putBoolean("baselined_${kind.key}", true) }
 
     /** 这条提醒过没有。id 要能长期稳定标识一件事（作业 id、考试课程+日期）。 */
     fun hasSeen(kind: ReminderKind, id: String): Boolean = id in seen(kind)
 
     /** 再次见到的挪到最新，超上限时先丢的是早已看不到的旧条目。 */
-    fun markSeen(kind: ReminderKind, ids: Collection<String>) = synchronized(lock) {
+    fun markSeen(kind: ReminderKind, ids: Collection<String>) = synchronized(LOCK) {
         if (ids.isEmpty()) return@synchronized
         val again = ids.toSet()
         val merged = (seen(kind).filterNot { it in again } + again).takeLast(MAX_SEEN)
@@ -75,20 +69,24 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
     }
 
     /** 忘掉某一条的提醒记录（用户改了自建待办的截止时间：按新时间再提醒一回）。 */
-    fun forget(kind: ReminderKind, ids: Collection<String>) = synchronized(lock) {
+    fun forget(kind: ReminderKind, ids: Collection<String>) = synchronized(LOCK) {
         if (ids.isEmpty()) return@synchronized
         val gone = ids.toSet()
         store.putString("seen_${kind.key}", seen(kind).filterNot { it in gone }.joinToString("\n"))
     }
 
-    fun seen(kind: ReminderKind): List<String> = synchronized(lock) {
+    fun seen(kind: ReminderKind): List<String> = synchronized(LOCK) {
         store.getString("seen_${kind.key}").orEmpty().split('\n').filter { it.isNotBlank() }
     }
 
     companion object {
+        /** 进程内所有实例共用这把锁：Worker 与界面各拿一个 ReminderState 也不能同时读-改-写。 */
+        private val LOCK = Any()
+
         const val PREFS = "reminder_watch"
 
         /** 已提醒过的条目上限，超出从最旧的丢掉，避免存储无限涨。 */
         private const val MAX_SEEN = 200
     }
 }
+

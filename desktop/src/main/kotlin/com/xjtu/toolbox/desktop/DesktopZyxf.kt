@@ -59,18 +59,43 @@ internal class DesktopZyxfSaver(
 
     override fun save(fileName: String, mimeType: String, write: (OutputStream) -> Long): String? = runCatching {
         val root = dir().apply { mkdirs() }
-        val target = uniqueFile(root, fileName)
+        // 先独占占住目标文件名：两个同名下载可能同时开工，只靠「存在性检查」会挑中同一个名字，
+        // 后完成的一次把先完成的覆盖掉
+        val target = reserveUniqueFile(root, fileName)
         // 先写临时文件再改名：下载中断不会留下一个残缺的同名文件。
         // 临时名由 createTempFile 独占创建 —— 不能沿用 `<目标>.part`，那个名字可能已经是别人的下载
         val part = File.createTempFile(".xjtu-download-", ".part", root)
         try {
             part.outputStream().use { write(it) }
-            Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: Exception) {
+            // 失败时把占位文件也带走，别留一个 0 字节的同名文件
+            target.delete()
+            throw e
         } finally {
             part.delete()
         }
         target.absolutePath
     }.getOrNull()
+}
+
+/**
+ * 独占创建一个不重名的目标文件：`a.pdf` 已存在就试 `a (1).pdf`、`a (2).pdf`……
+ * 用 `createNewFile()` 占位（原子），并发保存也不会挑中同一个名字。
+ */
+internal fun reserveUniqueFile(dir: File, fileName: String): File {
+    val name = fileName.substringAfterLast('/').substringAfterLast('\\').ifBlank { "download" }
+    val first = File(dir, name)
+    if (first.createNewFile()) return first
+    val dot = name.lastIndexOf('.')
+    val base = if (dot > 0) name.substring(0, dot) else name
+    val ext = if (dot > 0) name.substring(dot) else ""
+    var n = 1
+    while (true) {
+        val candidate = File(dir, "$base ($n)$ext")
+        if (candidate.createNewFile()) return candidate
+        n++
+    }
 }
 
 /** [dir] 下不重名的路径：`a.pdf` 已有就试 `a (1).pdf`、`a (2).pdf`……。 */

@@ -107,14 +107,18 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
                 progress: function (score, over) { post('progress', score + ',' + over); },
                 bestScore: function () { return best; }
               };
+              var polling = false;
               setInterval(function () {
+                // 同一时刻只留一个在途请求：并发轮询的响应可能乱序，后到的 pause 会盖掉先到的 resume
+                if (polling) return;
+                polling = true;
                 fetch('_bridge/poll', { method: 'POST', body: '' })
                   .then(function (r) { return r.text(); })
                   .then(function (c) {
                     if (c === 'pause' && window.pauseGame) window.pauseGame();
                     else if (c === 'resume' && window.resumeGame) window.resumeGame();
                     else if (c === 'restart' && window.restartGame) window.restartGame();
-                  }).catch(function () {});
+                  }).catch(function () {}).then(function () { polling = false; });
               }, 400);
             })();
         """.trimIndent()

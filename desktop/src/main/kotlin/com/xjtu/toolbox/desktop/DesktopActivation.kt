@@ -133,6 +133,11 @@ internal object DesktopActivation {
             ?.sortedBy { it.name }
             .orEmpty()
         for (file in files) {
+            if (file.name.startsWith(TMP_PREFIX)) {
+                // 写入方可能正写到一半或正要改名：只清理明显是崩溃残留的临时文件
+                if (System.currentTimeMillis() - file.lastModified() > 10_000) file.delete()
+                continue
+            }
             if (!file.name.startsWith("$PREFIX$tag-")) {
                 // 别人的命令：写者已经死了或换了角色，不能在这里执行
                 file.delete()
