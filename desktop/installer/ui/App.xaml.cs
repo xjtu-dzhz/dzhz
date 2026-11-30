@@ -42,9 +42,7 @@ namespace DaizongBox.Installer
             var installed = Value(FromArgument);
             if (installed == null)
             {
-                // 不等副本：本进程不退，装在目录里的这个 exe 就删不掉
-                RelaunchFromTemp(e.Args);
-                Shutdown();
+                Shutdown(RelaunchFromTemp(e.Args, silent));
                 return;
             }
             if (silent)
@@ -88,16 +86,29 @@ namespace DaizongBox.Installer
             }
         }
 
-        private static void RelaunchFromTemp(string[] args)
+        /// <summary>
+        /// 复制到临时目录再运行。静默时等它跑完并传回退出码：运行中的 exe 删不掉但能移走，
+        /// 所以先把自己也移过去；不在同一个盘移不了，就不等。
+        /// </summary>
+        private static int RelaunchFromTemp(string[] args, bool wait)
         {
             var self = Assembly.GetExecutingAssembly().Location;
             var dir = Path.Combine(Path.GetTempPath(), "dzhz-uninstall-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             var copy = Path.Combine(dir, Path.GetFileName(self));
             File.Copy(self, copy);
-            Process.Start(new ProcessStartInfo(copy,
+            wait = wait && string.Equals(Path.GetPathRoot(self), Path.GetPathRoot(dir), StringComparison.OrdinalIgnoreCase);
+            if (wait) File.Move(self, Path.Combine(dir, "moved.exe"));
+            using (var process = Process.Start(new ProcessStartInfo(copy,
                 $"\"{FromArgument}{Path.GetDirectoryName(self)}\" " + string.Join(" ", args))
-            { UseShellExecute = false, WorkingDirectory = dir });
+            { UseShellExecute = false, WorkingDirectory = dir }))
+            {
+                if (!wait) return 0;
+                process.WaitForExit();
+                // 没卸成就放回去，还能再试
+                if (process.ExitCode != 0 && Directory.Exists(Path.GetDirectoryName(self)) && !File.Exists(self)) File.Copy(copy, self);
+                return process.ExitCode;
+            }
         }
     }
 }

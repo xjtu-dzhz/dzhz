@@ -63,11 +63,15 @@ Invoke-Setup $Setup @('/S')
 Assert (@($running | Where-Object { -not $_.HasExited }).Count -eq 0) '先关掉了正在运行的应用'
 
 Write-Host '卸载'
-Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait
-$deadline = (Get-Date).AddSeconds(60)
-while ((Test-Path $uninstallKey) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
-Start-Sleep -Seconds 2
+Rename-Item "$dir\unins000.exe" 'unins000.bak'
+$failed = Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -PassThru
+$null = $failed.Handle
+$failed.WaitForExit()
+Assert ($failed.ExitCode -eq 1 -and (Test-Path "$dir\uninstall.exe")) '卸不了时返回 1，卸载程序还在'
+Rename-Item "$dir\unins000.bak" 'unins000.exe'
+Invoke-Setup "$dir\uninstall.exe" @('/S')
 Assert (-not (Test-Path $uninstallKey)) '卸载登记已删'
+Start-Sleep -Seconds 4
 Assert (-not (Test-Path $dir)) '安装目录已删'
 Assert (-not (Test-Path $startMenu)) '开始菜单快捷方式已删'
 Assert (-not (Test-Path 'HKCU:\Software\Classes\xjtu')) 'xjtu:// 协议已删'
