@@ -67,6 +67,8 @@ internal class PlanTransform {
     }
 
     fun reset(imageW: Int, imageH: Int, home: Rect) {
+        // 真重置了：进行中的聚焦/复位动画的后续帧不能再用旧目标盖掉新区域的视野
+        animationToken++
         this.imageW = imageW
         this.imageH = imageH
         this.home = home
