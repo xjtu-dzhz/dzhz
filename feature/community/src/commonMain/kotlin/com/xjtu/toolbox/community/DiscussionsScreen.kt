@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +45,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.AppChipTabRow
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.glass.CouiIconMenu
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
@@ -66,6 +67,7 @@ fun DiscussionsScreen(
     onCreate: () -> Unit,
     onOpen: (GithubDiscussion) -> Unit,
     onFilter: (String?) -> Unit,
+    onSelectSections: (Set<DiscussionSection>) -> Unit,
     onRetryCategories: () -> Unit,
     onState: (DiscussionStateFilter) -> Unit,
     onSort: (DiscussionSort) -> Unit,
@@ -75,16 +77,23 @@ fun DiscussionsScreen(
     onAccount: () -> Unit,
     onFeedback: (() -> Unit)? = null,
 ) {
-    val listState = key(state.filter) { rememberLazyListState() }
+    val listState = key(state.filter, state.selectedSections) { rememberLazyListState() }
     val sections = remember(state.categories) { discussionSections(state.categories) }
-    val selectedSection = sections.entries.firstOrNull { (_, categories) ->
-        categories.any { it.id == state.filter }
-    }?.key
-    val sectionCategories = sections[selectedSection].orEmpty()
-    var showSections by rememberSaveable { mutableStateOf(false) }
-    fun selectSection(section: DiscussionSection?) {
-        showSections = false
-        if (section != selectedSection) onFilter(sections[section]?.firstOrNull()?.id)
+    val selectedSections = state.selectedSections
+    val sectionCategories = if (selectedSections.isEmpty()) {
+        state.categories
+    } else {
+        sections.filterKeys { it in selectedSections }.values.flatten()
+    }
+    val showAllChip = selectedSections.size != 1
+    var showSections by remember { mutableStateOf(false) }
+    var pendingSections by remember(selectedSections, sections.keys) { mutableStateOf(selectedSections) }
+    fun toggleSection(section: DiscussionSection) {
+        pendingSections = if (section in pendingSections) pendingSections - section else pendingSections + section
+    }
+    fun clearSections() {
+        pendingSections = emptySet()
+        onSelectSections(emptySet())
     }
     // 顶部的刷新圈只跟用户下拉触发的那一次走，滑到底翻页时不转
     var pulling by remember { mutableStateOf(false) }
@@ -96,8 +105,8 @@ fun DiscussionsScreen(
         }
     }
     // 翻页失败后不自动重试，免得对着挂掉的网络一直请求；底部给一个手动重试
-    LaunchedEffect(nearEnd, state.nextCursor, state.loadError) {
-        if (nearEnd && state.nextCursor != null && !state.loadError) onLoadMore()
+    LaunchedEffect(nearEnd, state.nextCursor, state.loadError, state.pagingPaused) {
+        if (nearEnd && state.nextCursor != null && !state.loadError && !state.pagingPaused) onLoadMore()
     }
 
     // 状态、排序、「我发的」收进顶栏的筛选弹窗；列表顶上只留一行分类，不堆两行胶囊
@@ -118,10 +127,29 @@ fun DiscussionsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!wide) {
-                        CommunityBarAction(Icons.Outlined.Menu, "打开社区分区") { showSections = true }
+                        CouiIconMenu(
+                            expanded = showSections,
+                            onExpandedChange = { expanded ->
+                                if (expanded) pendingSections = selectedSections
+                                showSections = expanded
+                            },
+                            icon = { Icon(Icons.Outlined.Menu, contentDescription = "打开社区分区", tint = MiuixTheme.colorScheme.onSurface) },
+                        ) {
+                            option("全部讨论", selected = pendingSections.isEmpty(), icon = sectionIcon(null), onClick = ::clearSections)
+                            for (section in sections.keys) {
+                                option(section.title, selected = section in pendingSections, icon = sectionIcon(section), keepOpen = true) {
+                                    toggleSection(section)
+                                }
+                            }
+                            if (state.categoriesError) {
+                                option("重试加载分类", keepOpen = true, onClick = onRetryCategories)
+                            }
+                            divider()
+                            option("完成") { onSelectSections(pendingSections) }
+                        }
                     }
                     Box {
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        CouiIconMenu(
                             expanded = showOptions,
                             onExpandedChange = { showOptions = it },
                             icon = { Icon(Icons.Outlined.FilterList, contentDescription = "筛选与排序", tint = MiuixTheme.colorScheme.onSurface) },
@@ -158,7 +186,14 @@ fun DiscussionsScreen(
             Row(Modifier.fillMaxSize()) {
                 if (wide) {
                     DiscussionSectionSidebar(
-                        sections.keys, selectedSection, state.categoriesError, ::selectSection, onRetryCategories,
+                        sections = sections.keys,
+                        selected = selectedSections,
+                        pending = pendingSections,
+                        categoriesError = state.categoriesError,
+                        onClear = ::clearSections,
+                        onToggle = ::toggleSection,
+                        onApply = { onSelectSections(pendingSections) },
+                        onRetry = onRetryCategories,
                         modifier = Modifier.width(196.dp).fillMaxHeight().padding(top = top),
                     )
                     VerticalDivider(modifier = Modifier.fillMaxHeight().padding(top = top))
@@ -177,13 +212,13 @@ fun DiscussionsScreen(
                         contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp)),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (sectionCategories.size > 1) item(key = "filters") {
+                        if (sectionCategories.isNotEmpty() && (showAllChip || sectionCategories.size > 1)) item(key = "filters") {
                             val names = sectionCategories.associate { it.id to it.name }
                             AppChipTabRow(
-                                options = sectionCategories.map { it.id },
+                                options = (if (showAllChip) listOf("") else emptyList()) + sectionCategories.map { it.id },
                                 selected = state.filter.orEmpty(),
-                                onSelect = onFilter,
-                                label = names::getValue,
+                                onSelect = { onFilter(it.ifEmpty { null }) },
+                                label = { names[it] ?: "全部" },
                                 bleed = 12.dp,
                             )
                         }
@@ -193,10 +228,19 @@ fun DiscussionsScreen(
                                 LoadingState("正在加载帖子…", Modifier.fillMaxWidth().padding(vertical = 48.dp))
                             }
                             state.items.isEmpty() && state.loadError -> item(key = "error") {
-                                ErrorState("帖子加载失败，检查网络后重试", onRetry = onRefresh, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp))
+                                ErrorState(
+                                    "帖子加载失败，检查网络后重试",
+                                    onRetry = if (state.nextCursor == null) onRefresh else onLoadMore,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                                )
+                            }
+                            state.items.isEmpty() && state.pagingPaused -> item(key = "more") {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                                    TextLink("继续加载", onClick = onLoadMore)
+                                }
                             }
                             state.items.isEmpty() -> item(key = "empty") {
-                                val filtering = state.filter != null || state.author != null || state.stateFilter != DiscussionStateFilter.OPEN
+                                val filtering = selectedSections.isNotEmpty() || state.author != null || state.stateFilter != DiscussionStateFilter.OPEN
                                 EmptyState(
                                     if (filtering) "没有符合条件的帖子" else "还没有帖子",
                                     if (filtering) "换个筛选条件试试" else "点右下角的 + 发第一帖",
@@ -211,7 +255,8 @@ fun DiscussionsScreen(
                             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                                 when {
                                     state.loading -> CircularProgressIndicator(size = 22.dp)
-                                    state.loadError -> com.xjtu.toolbox.ui.components.TextLink(text = "加载失败，点这里重试", onClick = onLoadMore)
+                                    state.loadError -> TextLink(text = "加载失败，点这里重试", onClick = onLoadMore)
+                                    state.pagingPaused -> TextLink(text = "继续加载", onClick = onLoadMore)
                                     state.nextCursor == null -> Text(
                                         "没有更多帖子了",
                                         style = MiuixTheme.textStyles.footnote1,
@@ -222,11 +267,6 @@ fun DiscussionsScreen(
                         }
                     }
                 }
-            }
-        }
-        if (!wide && showSections) {
-            DiscussionSectionDrawer(onDismiss = { showSections = false }) {
-                DiscussionSectionSidebar(sections.keys, selectedSection, state.categoriesError, ::selectSection, onRetryCategories)
             }
         }
     }

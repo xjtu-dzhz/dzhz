@@ -45,9 +45,10 @@ actual fun CouiIconMenu(
             onDismissRequest = { onExpandedChange(false) },
             items = items,
             onItemClick = { item ->
-                // 先收起再执行：菜单项自己的 onclick 里不用再写关闭
-                onExpandedChange(false)
-                item.value.invoke()
+                item.value?.let { option ->
+                    if (!option.keepOpen) onExpandedChange(false)
+                    option.onClick()
+                }
             },
             anchor = anchor,
             placement = CouiMenuPlacement.BelowElement,
@@ -58,15 +59,15 @@ actual fun CouiIconMenu(
 }
 
 /** DSL 条目 → COUI 菜单项。value 就是点击时要执行的动作。 */
-private fun List<CouiMenuEntry>.toCouiMenuItems(): List<CouiMenuItem<() -> Unit>> {
-    val items = mutableListOf<CouiMenuItem<() -> Unit>>()
+private fun List<CouiMenuEntry>.toCouiMenuItems(): List<CouiMenuItem<CouiMenuEntry.Option?>> {
+    val items = mutableListOf<CouiMenuItem<CouiMenuEntry.Option?>>()
     // 分隔线记给下一项；COUI 的 Divider 是「下一项的 dividerBefore」
     var dividerBefore = false
     forEach { entry ->
         when (entry) {
             is CouiMenuEntry.Option -> {
                 items += CouiMenuItem(
-                    value = entry.onClick,
+                    value = entry,
                     text = entry.text,
                     icon = entry.icon,
                     selected = entry.selected,
@@ -78,7 +79,7 @@ private fun List<CouiMenuEntry>.toCouiMenuItems(): List<CouiMenuItem<() -> Unit>
 
             is CouiMenuEntry.Submenu -> {
                 items += CouiMenuItem(
-                    value = {},
+                    value = null,
                     text = entry.label,
                     icon = entry.icon,
                     dividerBefore = dividerBefore,
@@ -99,14 +100,14 @@ private fun List<CouiMenuEntry>.toCouiMenuItems(): List<CouiMenuItem<() -> Unit>
  * COUI 只允许两级：子菜单里再套子菜单会抛 require，所以深层 Submenu 退化成不可点的叶子项
  * （文案保留，避免整棵菜单崩掉）。现有调用点都没有三级。
  */
-private fun List<CouiMenuEntry>.toCouiChildItems(): List<CouiMenuItem<() -> Unit>> {
-    val items = mutableListOf<CouiMenuItem<() -> Unit>>()
+private fun List<CouiMenuEntry>.toCouiChildItems(): List<CouiMenuItem<CouiMenuEntry.Option?>> {
+    val items = mutableListOf<CouiMenuItem<CouiMenuEntry.Option?>>()
     var dividerBefore = false
     forEach { entry ->
         when (entry) {
             is CouiMenuEntry.Option -> {
                 items += CouiMenuItem(
-                    value = entry.onClick,
+                    value = entry,
                     text = entry.text,
                     icon = entry.icon,
                     selected = entry.selected,
@@ -118,7 +119,7 @@ private fun List<CouiMenuEntry>.toCouiChildItems(): List<CouiMenuItem<() -> Unit
 
             is CouiMenuEntry.Submenu -> {
                 items += CouiMenuItem(
-                    value = {},
+                    value = null,
                     text = entry.label,
                     icon = entry.icon,
                     enabled = false,

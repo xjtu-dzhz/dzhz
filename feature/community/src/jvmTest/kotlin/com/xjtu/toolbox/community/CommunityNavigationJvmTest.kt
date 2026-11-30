@@ -50,20 +50,21 @@ class CommunityNavigationJvmTest {
     }
 
     @Test
-    fun wideSidebarSwitchesSectionsAndOnlyShowsTheirTabs() = verifyNavigation(width = 900)
+    fun wideSidebarAppliesMultipleSections() = verifyNavigation(width = 900)
 
     @Test
-    fun narrowToolbarOpensDrawerAndSelectionClosesIt() = verifyNavigation(width = 390)
+    fun narrowMenuKeepsOpenUntilMultipleSectionsAreApplied() = verifyNavigation(width = 390)
 
     private fun verifyNavigation(width: Int) {
         SwingUtilities.invokeAndWait {
-            val filter = mutableStateOf<String?>(null)
             val categories = listOf(
                 chat, category("user-feedback", "用户反馈"), category("announcement", "通知公告"),
                 category("ideas", "功能建议"), help, category("join", "加入我们"),
                 category("development", "开发讨论"), notice, publish, request,
             )
+            val state = mutableStateOf(DiscussionsUiState(categories = categories))
             val posts = listOf(
+                post(chat, "本周校园生活"),
                 post(help, "怎么查看新版社区"),
                 post(notice, "插件发布与反馈说明"),
                 post(notice, "近期插件更新汇总"),
@@ -73,14 +74,19 @@ class CommunityNavigationJvmTest {
             val scene = ImageComposeScene(width, 780, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
                     Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                        val current = state.value
+                        val visibleCategoryIds = discussionSections(categories)
+                            .filterKeys { it in current.selectedSections }.values.flatten().map { it.id }
                         DiscussionsScreen(
-                            state = DiscussionsUiState(
-                                categories = categories,
-                                items = posts.filter { it.category.id == (filter.value ?: help.id) },
-                                filter = filter.value,
-                            ),
+                            state = current.copy(items = posts.filter { post ->
+                                val filter = current.filter
+                                if (filter != null) post.category.id == filter
+                                else visibleCategoryIds.isEmpty() || post.category.id in visibleCategoryIds
+                            }),
                             onBack = {}, onRefresh = {}, onLoadMore = {}, onCreate = {}, onOpen = {},
-                            onFilter = { filter.value = it }, onRetryCategories = {},
+                            onFilter = { state.value = state.value.withCategory(it) },
+                            onSelectSections = { state.value = state.value.withSections(it) },
+                            onRetryCategories = {},
                             onState = {}, onSort = {}, onAuthor = {}, me = "fixture", onAccount = {},
                         )
                     }
@@ -89,7 +95,7 @@ class CommunityNavigationJvmTest {
             try {
                 var time = 0L
                 fun render(screenshot: String? = null) {
-                    repeat(5) {
+                    repeat(16) {
                         scene.render(time)
                         time += 40_000_000L
                     }
@@ -110,44 +116,55 @@ class CommunityNavigationJvmTest {
                 }
 
                 val wide = width >= 600
-                render()
-                assertEquals(wide, contains("全部讨论"))
-                assertEquals(false, contains("插件公告"))
-                if (!wide) {
-                    click("打开社区分区")
-                    render("community-drawer.png")
+                fun openSections() {
+                    if (!wide) {
+                        click("打开社区分区")
+                        render()
+                    }
                     assertTrue(contains("全部讨论"))
                 }
 
-                click("插件分享")
-                render(if (wide) "community-wide.png" else "community-mobile.png")
-                assertEquals(notice.id, filter.value)
+                render()
                 assertEquals(wide, contains("全部讨论"))
-                assertTrue(contains("插件公告") && contains("插件开发与发布") && contains("插件请求"))
-                assertEquals(false, contains("求助与反馈"))
-                assertTrue(contains("社区"))
-                assertEquals(wide, contains("插件分享"))
-                click("插件请求")
+                assertTrue(contains("全部") && contains("校园闲聊"))
+                click("校园闲聊")
                 render()
-                assertEquals(request.id, filter.value)
-
-                if (!wide) {
-                    click("打开社区分区")
-                    render()
-                }
-                click("闲聊")
-                render()
-                assertEquals(chat.id, filter.value)
-                assertEquals(wide, contains("闲聊"))
-                assertEquals(false, contains("校园闲聊"))
-                assertEquals(false, contains("插件请求"))
-                if (!wide) {
-                    click("打开社区分区")
-                    render()
-                }
+                assertEquals(setOf(DiscussionSection.CHAT), state.value.selectedSections)
+                assertEquals(chat.id, state.value.filter)
+                assertEquals(false, contains("全部"))
+                assertTrue(contains("本周校园生活"))
+                openSections()
                 click("全部讨论")
                 render()
-                assertEquals(null, filter.value)
+
+                openSections()
+                click("闲聊")
+                render()
+                assertTrue(state.value.selectedSections.isEmpty())
+                assertTrue(contains("插件分享"))
+                click("插件分享")
+                render(if (wide) null else "community-section-menu.png")
+                assertTrue(state.value.selectedSections.isEmpty())
+                click("完成")
+                render(if (wide) "community-wide.png" else "community-mobile.png")
+                assertEquals(setOf(DiscussionSection.CHAT, DiscussionSection.PLUGINS), state.value.selectedSections)
+                assertEquals(null, state.value.filter)
+                assertEquals(wide, contains("插件分享"))
+                assertTrue(contains("全部") && contains("校园闲聊") && contains("插件公告"))
+                assertEquals(false, contains("求助与反馈"))
+                click("插件公告")
+                render()
+                assertEquals(notice.id, state.value.filter)
+                assertEquals(2, state.value.selectedSections.size)
+                click("全部")
+                render()
+                assertEquals(null, state.value.filter)
+                assertEquals(2, state.value.selectedSections.size)
+                openSections()
+                click("全部讨论")
+                render()
+                assertTrue(state.value.selectedSections.isEmpty())
+                assertTrue(contains("全部") && contains("用户反馈"))
             } finally {
                 scene.close()
             }

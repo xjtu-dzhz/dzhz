@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -17,6 +19,7 @@ data class DiscussionsUiState(
     val categories: List<GithubDiscussionCategory> = emptyList(),
     val repositoryId: String? = null,
     val nextCursor: String? = null,
+    val pagingPaused: Boolean = false,
     val loading: Boolean = false,
     val loadError: Boolean = false,
     val categoriesError: Boolean = false,
@@ -27,6 +30,7 @@ data class DiscussionsUiState(
     val categoryId: String? = null,
     /** 列表按哪个分类筛选，null 为全部。 */
     val filter: String? = null,
+    val selectedSections: Set<DiscussionSection> = emptySet(),
     val stateFilter: DiscussionStateFilter = DiscussionStateFilter.OPEN,
     val sort: DiscussionSort = DiscussionSort.UPDATED,
     /** 只看这个作者的帖子，null 为不限。 */
@@ -84,14 +88,45 @@ class DiscussionsViewModel(
         saveDraft()
     }
 
-    private fun DiscussionsUiState.listQuery() = DiscussionQuery(
-        categoryId = filter,
-        // 普通列表按 ID 查询，只有作者搜索使用分类名称。
-        categoryName = if (author != null) categories.firstOrNull { it.id == filter }?.name else null,
-        state = stateFilter,
-        sort = sort,
-        author = author,
-    )
+    private data class ListRequest(val query: DiscussionQuery, val categoryIds: Set<String>)
+
+    private fun DiscussionsUiState.listRequest(): ListRequest {
+        val scopedIds = if (filter == null && selectedSections.isNotEmpty()) {
+            discussionSections(categories).filterKeys { it in selectedSections }.values.flatten().map { it.id }.toSet()
+        } else {
+            emptySet()
+        }
+        return ListRequest(
+            DiscussionQuery(
+                categoryId = filter,
+                // 普通列表按 ID 查询，只有作者搜索使用分类名称。
+                categoryName = if (author != null) categories.firstOrNull { it.id == filter }?.name else null,
+                state = stateFilter,
+                sort = sort,
+                author = author,
+            ),
+            scopedIds,
+        )
+    }
+
+    private suspend fun loadPage(cursor: String?, request: ListRequest): Result<GithubDiscussionPage> {
+        var next = cursor
+        val seen = mutableSetOf<String?>()
+        // GitHub 的仓库列表只能传一个 categoryId；多选时按同一条全局分页取数。
+        // 最多连续查三页，跨度过大时交给列表中的「继续加载」，避免后台无限翻页。
+        var pagesLeft = 3
+        while (true) {
+            pagesLeft--
+            currentCoroutineContext().ensureActive()
+            seen.add(next)
+            val page = repository.list(owner, name, next, request.query).getOrElse { return Result.failure(it) }
+            val items = if (request.categoryIds.isEmpty()) page.items else page.items.filter { it.category.id in request.categoryIds }
+            next = page.nextCursor?.takeUnless(seen::contains)
+            if (items.isNotEmpty() || next == null || request.categoryIds.isEmpty() || pagesLeft == 0) {
+                return Result.success(page.copy(items = items, nextCursor = next))
+            }
+        }
+    }
 
     fun load(more: Boolean = false) {
         val current = mutable.value
@@ -99,13 +134,14 @@ class DiscussionsViewModel(
         val cursor = if (more) current.nextCursor else null
         mutable.update { it.copy(loading = true, loadError = false) }
         loadJob = viewModelScope.launch {
-            val result = repository.list(owner, name, cursor, current.listQuery())
+            val result = loadPage(cursor, current.listRequest())
             if (!isActive) return@launch
             result.fold(onSuccess = { page ->
                 mutable.update { it.copy(loading = false, repositoryId = page.repositoryId,
                     viewerPermission = page.viewerPermission ?: it.viewerPermission,
                     items = (if (more) it.items + page.items else page.items).distinctBy(GithubDiscussion::id),
-                    nextCursor = page.nextCursor?.takeUnless { next -> next == cursor }) }
+                    nextCursor = page.nextCursor,
+                    pagingPaused = page.items.isEmpty() && page.nextCursor != null) }
             }, onFailure = { mutable.update { it.copy(loading = false, loadError = true) } })
         }
     }
@@ -113,12 +149,23 @@ class DiscussionsViewModel(
     /** 改了任一筛选条件：丢掉旧结果，从头加载。 */
     private fun refilter(change: (DiscussionsUiState) -> DiscussionsUiState) {
         loadJob?.cancel()
-        mutable.update { change(it).copy(items = emptyList(), nextCursor = null, loading = false) }
+        mutable.update { change(it).copy(items = emptyList(), nextCursor = null, pagingPaused = false, loading = false) }
         load()
     }
 
+    private fun updateNavigation(updated: DiscussionsUiState) {
+        val current = mutable.value
+        if (updated == current) return
+        if (updated.listRequest() != current.listRequest()) refilter { updated }
+        else mutable.value = updated
+    }
+
     fun selectFilter(categoryId: String?) {
-        if (mutable.value.filter != categoryId) refilter { it.copy(filter = categoryId) }
+        updateNavigation(mutable.value.withCategory(categoryId))
+    }
+
+    fun selectSections(sections: Set<DiscussionSection>) {
+        updateNavigation(mutable.value.withSections(sections))
     }
 
     fun selectState(value: DiscussionStateFilter) {
@@ -150,13 +197,13 @@ class DiscussionsViewModel(
             if (!isActive) return@launch
             result.fold(onSuccess = { categories ->
                 val current = mutable.value
-                val filter = current.filter?.takeIf { id -> categories.any { it.id == id } }
-                val updated = current.copy(categories = categories, categoriesError = false, filter = filter)
-                if (updated.listQuery() != current.listQuery()) {
-                    refilter { updated }
-                } else {
-                    mutable.value = updated
-                }
+                val grouped = discussionSections(categories)
+                val sections = current.selectedSections.intersect(grouped.keys)
+                val available = sections.flatMap { grouped.getValue(it) }
+                val filter = current.filter?.takeIf { id -> available.any { it.id == id } }
+                    ?: available.firstOrNull()?.id?.takeIf { sections.size == 1 }
+                updateNavigation(current.copy(categories = categories, categoriesError = false,
+                    selectedSections = sections, filter = filter))
             }, onFailure = { mutable.update { it.copy(categoriesError = true) } })
         }
     }
@@ -182,7 +229,10 @@ class DiscussionsViewModel(
             if (!isActive) return@launch
             result.fold(onSuccess = { created ->
                 mutable.update { state ->
-                    val items = if (state.filter == null || state.filter == created.category.id) {
+                    val scopedIds = state.listRequest().categoryIds
+                    val matches = state.filter?.let { it == created.category.id }
+                        ?: (scopedIds.isEmpty() || created.category.id in scopedIds)
+                    val items = if (matches) {
                         val (pinned, rest) = state.items.partition(GithubDiscussion::pinned)
                         pinned + created + rest
                     } else {

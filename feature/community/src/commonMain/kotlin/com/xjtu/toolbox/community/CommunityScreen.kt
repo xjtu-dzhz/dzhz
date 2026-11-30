@@ -202,6 +202,7 @@ private fun CommunityForum(
                 onCreate = { vm.setComposing(true) },
                 onOpen = { open = it },
                 onFilter = vm::selectFilter,
+                onSelectSections = vm::selectSections,
                 onRetryCategories = vm::loadCategories,
                 onState = vm::selectState,
                 onSort = vm::selectSort,

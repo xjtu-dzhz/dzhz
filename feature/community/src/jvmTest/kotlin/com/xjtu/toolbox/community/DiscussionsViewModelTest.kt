@@ -60,6 +60,74 @@ class DiscussionsViewModelTest {
         }
     }
 
+    @Test
+    fun multipleSectionsPreserveOrderAndResumeAtTheNextCursor() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = SectionPagingRepository()
+        val viewModel = DiscussionsViewModel("fixture", "community", repository)
+        try {
+            runCurrent()
+            viewModel.selectSections(setOf(DiscussionSection.CHAT, DiscussionSection.PLUGINS))
+            runCurrent()
+            assertTrue(viewModel.state.value.pagingPaused)
+            assertTrue(viewModel.state.value.items.isEmpty())
+            assertEquals("3", viewModel.state.value.nextCursor)
+
+            viewModel.load(more = true)
+            runCurrent()
+            assertEquals(listOf("plugin-post", "chat-post"), viewModel.state.value.items.map { it.id })
+            assertEquals("4", viewModel.state.value.nextCursor)
+            assertEquals(listOf(null, null, "1", "2", "3"), repository.requests.map { it.first })
+
+            viewModel.selectFilter("chat")
+            runCurrent()
+            assertEquals(2, viewModel.state.value.selectedSections.size)
+            assertEquals(null to "chat", repository.requests.last())
+            assertEquals(listOf("chat-post"), viewModel.state.value.items.map { it.id })
+
+            viewModel.selectFilter(null)
+            runCurrent()
+            assertTrue(viewModel.state.value.pagingPaused)
+            assertEquals(2, viewModel.state.value.selectedSections.size)
+
+            viewModel.selectSections(emptySet())
+            runCurrent()
+            assertEquals(listOf("off-topic"), viewModel.state.value.items.map { it.id })
+            assertEquals(false, viewModel.state.value.pagingPaused)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private class SectionPagingRepository : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
+        token = { null },
+        transport = GithubHttpTransport { _, _, _ -> error("Unexpected network request") },
+    ) {
+        private val chat = GithubDiscussionCategory("chat", "校园闲聊", false)
+        private val plugin = GithubDiscussionCategory("plugin", "插件请求", false)
+        private val development = GithubDiscussionCategory("dev", "开发讨论", false)
+        val requests = mutableListOf<Pair<String?, String?>>()
+
+        override suspend fun categories(owner: String, name: String) =
+            Result.success(listOf(chat, plugin, development))
+
+        override suspend fun list(owner: String, name: String, cursor: String?, query: DiscussionQuery): Result<GithubDiscussionPage> {
+            requests += cursor to query.categoryId
+            val chatPost = post("chat-post", chat)
+            if (query.categoryId == chat.id) return Result.success(GithubDiscussionPage("repo", listOf(chatPost), null))
+            val index = cursor?.toInt() ?: 0
+            val unrelated = post("off-topic", development)
+            val posts = if (index == 3) listOf(post("plugin-post", plugin), unrelated, chatPost) else listOf(unrelated)
+            return Result.success(GithubDiscussionPage("repo", posts, (index + 1).toString()))
+        }
+
+        private fun post(id: String, category: GithubDiscussionCategory) = GithubDiscussion(
+            id = id, number = 1, title = id, body = "", url = "", author = "fixture",
+            category = category, comments = 0, answered = false,
+        )
+    }
+
     private class RenamingCategoryRepository : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
         token = { null },
         transport = GithubHttpTransport { _, _, _ -> error("Unexpected network request") },

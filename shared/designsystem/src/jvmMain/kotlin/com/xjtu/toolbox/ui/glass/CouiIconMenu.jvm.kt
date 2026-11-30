@@ -72,7 +72,7 @@ private fun CouiFallbackEntries(entries: List<CouiMenuEntry>, onDismiss: () -> U
                         )
                     },
                     onClick = {
-                        onDismiss()
+                        if (!entry.keepOpen) onDismiss()
                         entry.onClick()
                     },
                     leadingIcon = leadingIcon,

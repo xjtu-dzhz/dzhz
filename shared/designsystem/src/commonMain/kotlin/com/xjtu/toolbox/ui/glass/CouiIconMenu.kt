@@ -20,6 +20,7 @@ sealed interface CouiMenuEntry {
         val enabled: Boolean = true,
         val icon: ImageVector? = null,
         val onClick: () -> Unit,
+        val keepOpen: Boolean = false,
     ) : CouiMenuEntry
 
     /** 二级菜单；[summary] 是标题右侧的补充说明（如当前选中值），COUI 没有 summary 槽，会拼进标题。 */
@@ -43,12 +44,13 @@ annotation class CouiMenuDsl
 class CouiMenuScope internal constructor() {
     internal val entries = mutableListOf<CouiMenuEntry>()
 
-    /** 普通菜单项。[icon] 只在有图标槽的端显示（Android / 桌面 / Web 都有）。 */
+    /** 普通菜单项。[keepOpen] 用于在菜单内连续勾选。 */
     fun option(
         text: String,
         selected: Boolean = false,
         enabled: Boolean = true,
         icon: ImageVector? = null,
+        keepOpen: Boolean = false,
         onClick: () -> Unit,
     ) {
         entries += CouiMenuEntry.Option(
@@ -57,6 +59,7 @@ class CouiMenuScope internal constructor() {
             enabled = enabled,
             icon = icon,
             onClick = onClick,
+            keepOpen = keepOpen,
         )
     }
 
