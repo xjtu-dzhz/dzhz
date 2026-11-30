@@ -29,6 +29,7 @@ internal class GrowthCounselingViewModel(val api: GrowthCounselingApi) : ViewMod
     var teachers by mutableStateOf<List<JsonObject>>(emptyList()); private set
     var selected by mutableStateOf<JsonObject?>(null); private set
     var slots by mutableStateOf<List<GrowthCounselingSlot>>(emptyList()); private set
+    var slotError by mutableStateOf<String?>(null); private set
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "学校心理咨询服务暂不可用" }
@@ -52,11 +53,11 @@ internal class GrowthCounselingViewModel(val api: GrowthCounselingApi) : ViewMod
     fun teacher(value: JsonObject) {
         val data = search ?: return
         if (busy) return
-        viewModelScope.launch { busy = true; error = null; slots = emptyList(); selected = value
-            try { slots = api.slots(data, value, date) } catch (e: Exception) { error = failure(e) } finally { busy = false }
+        viewModelScope.launch { busy = true; slotError = null; slots = emptyList(); selected = value
+            try { slots = api.slots(data, value, date) } catch (e: Exception) { slotError = failure(e) } finally { busy = false }
         }
     }
-    fun clearTeacher() { if (!busy) { selected = null; slots = emptyList() } }
+    fun clearTeacher() { if (!busy) { selected = null; slots = emptyList(); slotError = null } }
 }
 
 private fun counselingText(value: String) = Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim()
@@ -110,6 +111,7 @@ internal fun GrowthCounselingScreen(api: GrowthCounselingApi, instanceKey: Strin
             GrowthDialog(show = vm.selected != null, title = "选择预约时段", onDismissRequest = vm::clearTeacher) {
                 Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (vm.busy) Text("正在查询学校排班…")
+                    else if (vm.slotError != null) GrowthErrorCard(checkNotNull(vm.slotError), { vm.selected?.let(vm::teacher) })
                     else if (vm.slots.isEmpty()) Text("该咨询师当日暂无可预约时段，请尝试其他日期或咨询师。")
                     vm.slots.forEach { slot ->
                         GrowthReadRow(counselingText(slot.campus["XQMC"].growthText()), "${vm.date} · ${counselingText(slot.time["SDMC"].growthText())} · ${counselingText(slot.time["DDMC"].growthText())}")

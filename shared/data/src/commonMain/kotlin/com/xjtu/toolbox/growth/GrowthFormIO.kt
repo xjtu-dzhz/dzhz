@@ -14,10 +14,11 @@ import java.util.UUID
 
 /** 字典与附件在各个 EMAP 业务间共用协议，但始终使用该业务自己的会话。 */
 class GrowthFormIO(private val site: SiteSession, private val referer: String) {
-    private suspend fun request(path: String, body: RequestBody, write: Boolean = false): JsonObject = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(growthUrl(path)).header("Referer", referer).header("X-Requested-With", "XMLHttpRequest").post(body).build()
+    private suspend fun request(path: String, body: RequestBody, write: Boolean = false, onWriteStarted: () -> Unit = {}): JsonObject = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(growthUrl(path)).header("Referer", referer).header("X-Requested-With", "XMLHttpRequest").post(if (write) body.growthOneShot() else body).build()
+        if (write) onWriteStarted()
         val reply = if (write) site.client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
-            else site.executeWithReAuth(req)
+            else site.executeWithReAuth(req, followRedirects = false)
         reply.use {
             val text = it.body.string()
             if (site.isAuthFailureResponse(it, text.take(4096))) throw AuthExpiredException("成长支持")
@@ -55,7 +56,7 @@ class GrowthFormIO(private val site: SiteSession, private val referer: String) {
             if (path.isBlank()) null else GrowthAttachment(it.text("name").ifBlank { it.text("fileName") }.ifBlank { "附件" }, growthUrl(path))
         }
     }
-    suspend fun upload(token: String, name: String, bytes: ByteArray, types: List<String>, maxKiB: Int, limit: Int, auth: JsonObject = JsonObject(emptyMap())): String {
+    suspend fun upload(token: String, name: String, bytes: ByteArray, types: List<String>, maxKiB: Int, limit: Int, auth: JsonObject = JsonObject(emptyMap()), onWriteStarted: () -> Unit = {}): String {
         require(maxKiB in 1..20_480 && limit in 1..100)
         require(bytes.isNotEmpty() && bytes.size <= maxKiB * 1024) { "文件超过学校允许的大小" }
         require(name.substringAfterLast('.', "").lowercase() in types) { "不支持此文件格式" }
@@ -68,7 +69,7 @@ class GrowthFormIO(private val site: SiteSession, private val referer: String) {
         types.forEach { body.addFormDataPart("type", it) }
         auth.forEach { (key, value) -> body.addFormDataPart(key, value.growthText()) }
         body.addFormDataPart("files[]", name.replace(Regex("[\\r\\n\\\"]"), "_"), bytes.toRequestBody("application/octet-stream".toMediaType()))
-        val root = request("/xsfw/sys/emapcomponent/file/uploadTempFileAsAttachment.do", body.build(), write = true)
+        val root = request("/xsfw/sys/emapcomponent/file/uploadTempFileAsAttachment.do", body.build(), write = true, onWriteStarted = onWriteStarted)
         require(root.flag("success")) { "学校未确认附件上传成功" }
         return next
     }

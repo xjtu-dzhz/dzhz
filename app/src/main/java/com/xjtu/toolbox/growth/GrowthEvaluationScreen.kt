@@ -43,7 +43,7 @@ internal class GrowthEvaluationViewModel(val api: GrowthEvaluationApi, val item:
         viewModelScope.launch { busy = true; error = null
             try { evaluation = api.load(item); uncertain = false; dirty = false
                 values = buildMap { evaluation?.questions.orEmpty().forEach { q ->
-                    put(q.id, q.raw[if (q.kind == "1") "XXDM" else if (q.kind == "3") "DA" else if (q.kind == "5") "FJ" else "FZ"].growthText())
+                    if (q.kind != "2" || evaluation?.readOnly == true) put(q.id, q.raw[if (q.kind == "1") "XXDM" else if (q.kind == "3") "DA" else if (q.kind == "5") "FJ" else "FZ"].growthText())
                     put("${q.id}:score", q.raw["FZ"].growthText())
                     if (q.kind == "4") q.options.forEach { sub -> put("${q.id}:${sub.id}", sub.raw["FZ"].growthText()); put("${q.id}:${sub.id}:file", sub.raw["FJ"].growthText()) }
                 } }
@@ -69,11 +69,12 @@ internal class GrowthEvaluationViewModel(val api: GrowthEvaluationApi, val item:
     fun upload(key: String, name: String, read: () -> ByteArray) {
         if (busy || uncertain || completed || evaluation?.readOnly != false) return
         viewModelScope.launch { busy = true
+            var uploading = false
             try {
                 val bytes = withContext(Dispatchers.IO) { read() }
-                val token = api.files.upload(values[key].orEmpty(), name, bytes, listOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "txt", "rar", "zip", "jpg", "jpeg", "png", "gif"), 20480, 1, api.uploadAuth)
+                val token = api.files.upload(values[key].orEmpty(), name, bytes, listOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "txt", "rar", "zip", "jpg", "jpeg", "png", "gif"), 20480, 1, api.uploadAuth, onWriteStarted = { uploading = true })
                 values = values + (key to token); dirty = true; notice = "材料已上传，评价尚未提交"
-            } catch (e: Exception) { uncertain = true; notice = "材料上传结果未确认，请返回学校记录核实。${failure(e)}" }
+            } catch (e: Exception) { uncertain = uploading; notice = if (!uploading) "附件读取或校验失败，请重新选择或重试。${failure(e)}" else "材料上传结果未确认，请返回学校记录核实。${failure(e)}" }
             finally { busy = false }
         }
     }
@@ -137,7 +138,7 @@ internal fun GrowthEvaluationScreen(api: GrowthEvaluationApi, item: GrowthBusine
                 Text("将向学校提交本次评价。请核对所填评分、文字和材料。")
                 data?.questions.orEmpty().forEach { q ->
                     if (q.kind == "4") q.options.forEach { sub -> GrowthReadRow(evaluationText(sub.title), vm.values["${q.id}:${sub.id}"].orEmpty()) }
-                    else GrowthReadRow(evaluationText(q.title), when (q.kind) { "1" -> evaluationText(q.options.firstOrNull { it.id == vm.values[q.id] }?.title.orEmpty()) + vm.values["${q.id}:score"].orEmpty().let { if (it.isBlank()) "" else "：$it" }; "5" -> "已上传材料"; else -> vm.values[q.id].orEmpty() })
+                    else GrowthReadRow(evaluationText(q.title), when (q.kind) { "1" -> evaluationText(q.options.firstOrNull { it.id == vm.values[q.id] }?.title.orEmpty()) + "：" + api.optionScore(q, vm.values); "5" -> "已上传材料"; else -> vm.values[q.id].orEmpty() })
                 }
                 Button(onClick = { confirm = false; vm.submit() }, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("确认提交学校") }
             }

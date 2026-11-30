@@ -86,7 +86,7 @@ class GrowthLoanApi(private val api: GrowthBusinessApi) : GrowthApplicationFormA
     override fun validate(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
         val kind = GrowthLoanKind.valueOf(application.source.text("_loanKind"))
         application.groups.forEach { group ->
-            if (group.mode == "consent") require(group.id in consents) { "请阅读并确认学校申请说明" }
+            if (group.mode == "consent") require(group.consentText.isNotBlank() && group.id in consents) { "请阅读并确认学校完整申请说明" }
             else {
                 val entries = values[group.id].orEmpty()
                 require(group.mode == "multiple" || entries.size == 1) { "贷款表单数量异常" }
@@ -139,8 +139,8 @@ class GrowthLoanApi(private val api: GrowthBusinessApi) : GrowthApplicationFormA
         for (group in application.groups.filter { it.id in setOf("LOAN_CONTACTS", "LOAN_FAMILY") }) {
             val entries = prepared[group.id].orEmpty(); val kept = entries.map { it.text("WID") }.filter { it.isNotBlank() }.toSet()
             val family = group.id == "LOAN_FAMILY"
-            for (old in group.rows.filter { it.text("WID") !in kept }) acknowledged("modules/loanStudent/${if (family) "deleteStuFamilyInfo" else "deleteLoanLinkPeople"}.do", buildJsonObject { put("WID", old.text("WID")); if (family) put("DKSQWID", draft) })
             for (entry in entries) acknowledged("modules/loanStudent/${if (family) "saveStuFamilyInfo" else "saveLoanLinkPeople"}.do", JsonObject(entry + if (family) mapOf("DKSQWID" to JsonPrimitive(draft)) else emptyMap()))
+            for (old in group.rows.filter { it.text("WID") !in kept }) acknowledged("modules/loanStudent/${if (family) "deleteStuFamilyInfo" else "deleteLoanLinkPeople"}.do", buildJsonObject { put("WID", old.text("WID")); if (family) put("DKSQWID", draft) })
         }
         if (kind == GrowthLoanKind.INTENTION) {
             val spouse = data("modules/loanStudent/checkStudentFamily.do"); require(!spouse.flag("flag")) { "学校要求已婚学生在家庭成员中填写配偶信息，请核实已保存资料" }

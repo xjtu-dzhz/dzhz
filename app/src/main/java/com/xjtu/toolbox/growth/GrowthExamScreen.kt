@@ -3,6 +3,7 @@ package com.xjtu.toolbox.growth
 import android.os.SystemClock
 import android.text.Html
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -27,44 +28,53 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
     var answers by mutableStateOf<Map<String, String>>(emptyMap()); private set
     var result by mutableStateOf<GrowthExamResult?>(null); private set
     var busy by mutableStateOf(false); private set
-    var started by mutableStateOf(false); private set
+    var started by mutableStateOf(api.pendingAttempt(id) != null); private set
     var uncertain by mutableStateOf(false); private set
-    var error by mutableStateOf<String?>(null); private set
+    var error by mutableStateOf(api.pendingAttempt(id)?.let { "之前的开始请求可能已生效（$it），请到学校考试记录核实，不能重复开始。" }); private set
     var seconds by mutableIntStateOf(0); private set
     private var deadline = 0L
     private var timer: Job? = null
+    private var abandoned = false
     fun stopTimer() { timer?.cancel(); timer = null }
+    fun abandon() { abandoned = true; stopTimer() }
+    fun resumeTimer() {
+        if (abandoned || deadline <= 0 || paper == null || result != null || uncertain || timer?.isActive == true) return
+        timer = viewModelScope.launch {
+            while (result == null && !uncertain && !abandoned) {
+                val now = SystemClock.elapsedRealtime()
+                seconds = ((deadline - now).coerceAtLeast(0).plus(999) / 1000).toInt()
+                if (now >= deadline && !busy) { submit(true); break }
+                delay(500)
+            }
+        }
+    }
     fun start() {
-        if (busy || started) return
+        if (busy || started || abandoned) return
         viewModelScope.launch {
             busy = true; started = true; error = null
             val begin = SystemClock.elapsedRealtime()
             try {
-                val loaded = api.start(id); paper = loaded
+                val loaded = api.start(id)
+                if (abandoned) return@launch
+                paper = loaded
                 if (loaded.minutes > 0) {
                     deadline = begin + loaded.minutes * 60_000L
                     seconds = loaded.minutes * 60
-                    timer = viewModelScope.launch {
-                        while (result == null && !uncertain) {
-                            seconds = ((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0) / 1000).toInt()
-                            if (seconds <= 0 && !busy) { submit(true); break }
-                            delay(500)
-                        }
-                    }
+                    resumeTimer()
                 }
-            } catch (e: Exception) { uncertain = true; error = failure(e) }
+            } catch (e: Exception) { uncertain = true; error = "本次考试可能已开始，不能再次取卷。请到学校考试记录核实。${failure(e)}" }
             finally { busy = false }
         }
     }
     private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "考试服务暂不可用" }
     fun answer(question: GrowthExamQuestion, value: String) {
-        if (busy || result != null || uncertain) return
+        if (busy || result != null || uncertain || abandoned || deadline > 0 && SystemClock.elapsedRealtime() >= deadline) return
         if (question.kind == 3 && value.length > 450) return
         answers = answers + (question.id to value)
     }
     fun submit(automatic: Boolean = false) {
         val current = paper ?: return
-        if (busy || result != null || uncertain) return
+        if (busy || result != null || uncertain || abandoned) return
         viewModelScope.launch {
             busy = true; error = null
             try { result = api.submit(current, answers, automatic) }
@@ -77,10 +87,11 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
 private fun examText(value: String) = Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
 @Composable
-internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, instanceKey: String, onBack: () -> Unit) {
+internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, instanceKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
     val id = item.raw["WJDM"].growthText()
     val vm: GrowthExamViewModel = viewModel(key = "exam_$instanceKey") { GrowthExamViewModel(api, id) }
-    DisposableEffect(vm) { onDispose { vm.stopTimer() } }
+    val activity = LocalActivity.current
+    DisposableEffect(vm) { vm.resumeTimer(); onDispose { if (activity?.isChangingConfigurations == true) vm.stopTimer() else vm.abandon() } }
     var confirm by remember { mutableStateOf(false) }
     var leave by remember { mutableStateOf(false) }
     fun back() { if (vm.started && vm.result == null) leave = true else onBack() }
@@ -91,6 +102,9 @@ internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, inst
         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             vm.error?.let { item { GrowthStatus("请核实学校考试状态", it, true) } }
+            if (vm.started && vm.paper == null && !vm.busy) item {
+                TextButton(text = "到学校核实考试记录", onClick = { onOpenWeb(GrowthBusinessType.EXAM.index) }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+            }
             if (!vm.started) {
                 item { GrowthStatus("开始后可能立即计时", "点击开始将向学校获取试卷并启动本次作答。正式考试次数及截止时间由学校控制；到时将按原站规则自动交卷。") }
                 item { GrowthCard { item.values.forEach { (caption, value) -> GrowthReadRow(examText(caption), examText(value)) } } }
@@ -135,7 +149,7 @@ internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, inst
             Column(Modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("离开不会自动保存或交卷，学校计时可能继续。请先交卷，或确认返回学校考试记录核实状态。")
                 TextButton(text = "继续作答", onClick = { leave = false }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
-                TextButton(text = "确认离开", onClick = { vm.stopTimer(); onBack() }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+                TextButton(text = "确认离开", onClick = { vm.abandon(); onBack() }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
             }
         }
     }

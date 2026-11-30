@@ -138,7 +138,7 @@ class GrowthCounselingApi(private val api: GrowthBusinessApi) {
             application.groups.forEach { group ->
                 if (group.mode == "consent") {
                     val seconds = group.raw.text("MIN_SECONDS").toLongOrNull() ?: 0
-                    require(group.id in consents && System.nanoTime() - openedAt >= seconds * 1_000_000_000L) { "请本人阅读并同意学校咨询知情同意书" }
+                    require(group.consentText.isNotBlank() && group.id in consents && System.nanoTime() - openedAt >= seconds * 1_000_000_000L) { "请本人阅读并同意学校完整咨询知情同意书" }
                 } else {
                     val entries = values[group.id].orEmpty(); require(entries.size == 1)
                     val errors = growthFormErrors(fields(group, entries.single()), entries); require(errors.isEmpty()) { errors.joinToString("；") }
@@ -157,7 +157,7 @@ class GrowthCounselingApi(private val api: GrowthBusinessApi) {
         override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
             validate(application, values, selections, consents); eligible()
             require(api.ownStudent() == application.student && (search.kind != "1" || first(teacher.text("ZGH")) == application.source.flag("FIRST"))) { "首次预约状态已变化，请重新打开" }
-            require(slots(search, teacher, date).any { it.campus.text("XQDM") == slot.campus.text("XQDM") && it.time.text("SDDM") == slot.time.text("SDDM") }) { "该排班时段已不可预约" }
+            require(slots(search, teacher, date).any { it.campus.text("XQDM") == slot.campus.text("XQDM") && it.time.text("SDDM") == slot.time.text("SDDM") && it.time.text("DDMC") == slot.time.text("DDMC") }) { "该排班时段或地点已变化，请重新选择并核对" }
             data("wdyyController/checkBatchLock.do", mapOf("YYRQ" to date, "DZ_ZXLX" to if (search.kind == "2") "1" else "2"))
             fun clean(id: String): MutableMap<String, String> {
                 val group = application.groups.single { it.id == id }; val entered = values.getValue(id).single(); val original = group.rows.single()

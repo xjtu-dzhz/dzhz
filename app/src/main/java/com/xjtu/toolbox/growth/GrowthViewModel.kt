@@ -28,6 +28,7 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
     var historyPage by mutableIntStateOf(0); private set
     var historyEnd by mutableStateOf(false); private set
     var historyDetail by mutableStateOf<GrowthDocument?>(null); private set
+    private var detailRequested: String? = null
     val files = mutableStateMapOf<String, List<GrowthAttachment>>()
     var optionField by mutableStateOf<GrowthField?>(null); private set
     var options by mutableStateOf<List<GrowthOption>>(emptyList()); private set
@@ -132,10 +133,10 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
         }
     }
 
-    fun openHistory() { historyOpen = true; historyDetail = null; if (historyPage == 0) loadHistory() }
+    fun openHistory() { historyOpen = true; historyDetail = null; detailRequested = null; if (historyPage == 0) loadHistory() }
     fun backFromHistory(): Boolean {
         if (!historyOpen) return false
-        if (historyDetail != null) historyDetail = null else historyOpen = false
+        if (historyDetail != null || detailRequested != null) { historyDetail = null; detailRequested = null; error = null } else historyOpen = false
         return true
     }
     fun loadHistory() {
@@ -150,8 +151,10 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
             finally { busy = false }
         }
     }
+    fun retryHistory() { detailRequested?.let(::detail) ?: loadHistory() }
     fun detail(wid: String) {
         if (busy || wid.isBlank()) return
+        detailRequested = wid
         viewModelScope.launch {
             busy = true; error = null
             try { historyDetail = withContext(Dispatchers.IO) { api.holidayDetail(wid) } }
@@ -184,12 +187,15 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
         val old = if (signature) "" else values[field.name].orEmpty()
         viewModelScope.launch {
             busy = true
+            var uploading = false
             try {
-                val token = withContext(Dispatchers.IO) { api.upload(field, old, name, readBytes(), signature) }
+                val bytes = withContext(Dispatchers.IO) { readBytes() }
+                val token = withContext(Dispatchers.IO) { api.upload(field, old, name, bytes, signature, onWriteStarted = { uploading = true }) }
                 values[field.name] = token
-                files[field.name] = withContext(Dispatchers.IO) { api.attachments(token) }
                 notice = "${field.caption}已上传"
-            } catch (e: Exception) { notice = "上传未确认，请核实后重试。\n${failure(e)}" }
+                try { files[field.name] = withContext(Dispatchers.IO) { api.attachments(token) } }
+                catch (e: Exception) { notice = "${field.caption}已上传，但附件列表刷新失败。${failure(e)}" }
+            } catch (e: Exception) { uncertain = uploading; notice = if (uploading) "上传未确认，请刷新学校资料核实。\n${failure(e)}" else "附件读取或校验失败，请重新选择或重试。${failure(e)}" }
             finally { busy = false }
         }
     }

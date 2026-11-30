@@ -34,9 +34,9 @@ class GrowthPortalApi(private val site: SiteSession) {
     private suspend fun request(path: String, values: JsonObject = buildJsonObject {}, write: Boolean = false): JsonElement? = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("$GROWTH_PORTAL_BASE/$path")
             .header("Referer", GROWTH_PORTAL_INDEX).header("X-Requested-With", "XMLHttpRequest")
-            .post(FormBody.Builder().add("data", values.toString()).build()).build()
+            .post(FormBody.Builder().add("data", values.toString()).build().let { if (write) it.growthOneShot() else it }).build()
         val response = if (write) site.client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
-            else site.executeWithReAuth(req)
+            else site.executeWithReAuth(req, followRedirects = false)
         response.use { reply ->
             val text = reply.body.string()
             if (site.isAuthFailureResponse(reply, text.take(8192))) throw AuthExpiredException("成长支持")

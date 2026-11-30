@@ -85,11 +85,12 @@ class GrowthGreenApi(private val api: GrowthBusinessApi) {
             else if (result["DZ_SQJSF"].isNullOrBlank()) result["DZ_SQJSF"] = "0"
             if (result["DZ_SQJSF"] != "1") result["DZ_SJD"] = ""
             if (result["_newStudent"] == "true") { result["BZ5"] = ""; result["BZ6"] = "" }
+            if (result["BZ5"] != "1") result["BZ6"] = ""
             return result
         }
         override fun validate(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
             require(!readOnly)
-            require("notice" in consents && System.nanoTime() - openedAt >= 3_000_000_000L) { "请阅读并确认学校申请须知" }
+            require(application.groups.filter { it.mode == "consent" }.all { it.consentText.isNotBlank() } && "notice" in consents && System.nanoTime() - openedAt >= 3_000_000_000L) { "请阅读并确认学校完整申请须知" }
             application.groups.filter { it.mode != "consent" }.forEach { group ->
                 val list = values[group.id].orEmpty(); require(group.mode == "multiple" || list.size == 1)
                 val errors = list.flatMap { growthFormErrors(fields(group, it), listOf(it)) }; require(errors.isEmpty()) { errors.joinToString("；") }
@@ -106,8 +107,9 @@ class GrowthGreenApi(private val api: GrowthBusinessApi) {
             require(latest.student == application.student && latest.source == application.source && latest.business == application.business) { "学校申请设置或记录已变化，请重新核对" }
             fun row(id: String, value: Map<String, String>): MutableMap<String, String> {
                 val group = application.groups.single { it.id == id }
+                val normalized = normalize(group, value)
                 val original = if (id == "family") group.rows.firstOrNull { it.text("WID").isNotBlank() && it.text("WID") == value["WID"] } else group.rows.singleOrNull()
-                return fields(group, value).associate { field -> field.name to if (field.readOnly) original?.text(field.name).orEmpty() else value[field.name].orEmpty() }.toMutableMap().apply {
+                return fields(group, normalized).associate { field -> field.name to if (field.readOnly) original?.text(field.name).orEmpty() else normalized[field.name].orEmpty() }.toMutableMap().apply {
                     remove("WID"); original?.text("WID")?.takeIf(String::isNotBlank)?.let { put("WID", it) }; remove("XSBH")
                 }
             }

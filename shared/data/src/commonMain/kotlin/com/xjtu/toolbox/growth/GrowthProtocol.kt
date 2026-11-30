@@ -115,12 +115,16 @@ object GrowthRules {
             val max = field.maxLength
             if (value.isNotBlank() && max != null && field.kind in setOf("text", "textarea") && value.toByteArray(Charsets.UTF_8).size > max) add("${field.caption}内容过长")
             if (value.isNotBlank() && field.kind.startsWith("date")) {
-                if (runCatching { LocalDate.parse(value.take(10)) }.isFailure) add("${field.caption}应为有效日期")
+                if (runCatching { LocalDate.parse(values[field.name]) }.isFailure) add("${field.caption}应为有效日期（yyyy-MM-dd）")
             }
             val check = field.property("checkType")
             if (value.isNotBlank() && (check.contains("phone") || check.contains("tel")) && !value.matches(Regex("[+0-9()\\- ]{6,25}"))) add("请检查${field.caption}")
             val after = if (check.startsWith("after@")) check.substringAfter('@') else Regex("after=\\[([^]]+)]").find(check)?.groupValues?.get(1)
-            if (after != null && value.isNotBlank() && !values[after].isNullOrBlank() && value < values.getValue(after)) add("${field.caption}不能早于开始日期")
+            if (after != null && value.isNotBlank() && !values[after].isNullOrBlank()) {
+                val start = runCatching { LocalDate.parse(values.getValue(after)) }.getOrNull()
+                val end = runCatching { LocalDate.parse(values.getValue(field.name)) }.getOrNull()
+                if (start != null && end != null && end < start) add("${field.caption}不能早于开始日期")
+            }
         }
         if (service == GrowthService.HOUSING && !values["SJH"].isNullOrBlank() && values["SJH"] == values["BZ2"]) add("个人手机号和紧急联系人电话不能相同")
     }

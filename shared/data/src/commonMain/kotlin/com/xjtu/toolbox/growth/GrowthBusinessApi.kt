@@ -47,7 +47,7 @@ class GrowthBusinessApi(private val site: SiteSession, val type: GrowthBusinessT
     internal suspend fun publicTemplate(path: String): String = withContext(Dispatchers.IO) {
         require(type == GrowthBusinessType.HARDSHIP && path == "modules/apply/grant/grantPage.html")
         val req = Request.Builder().url("${type.base}/*default/$path").header("Referer", type.index).build()
-        site.executeWithReAuth(req).use {
+        site.executeWithReAuth(req, followRedirects = false).use {
             val body = it.body.string()
             if (site.isAuthFailureResponse(it, body.take(4096))) throw AuthExpiredException(type.title)
             require(it.isSuccessful && body.length in 1..1_048_576) { "学校未返回申请承诺正文" }
@@ -58,7 +58,7 @@ class GrowthBusinessApi(private val site: SiteSession, val type: GrowthBusinessT
     }
     internal suspend fun awardConsentTemplate(): String = withContext(Dispatchers.IO) {
         val url = "https://ss.xjtu.edu.cn/xsfw/sys/swpubapp/sqszpubjs/new_apply/html/formcxcn.html"
-        site.executeWithReAuth(Request.Builder().url(url).header("Referer", type.index).build()).use {
+        site.executeWithReAuth(Request.Builder().url(url).header("Referer", type.index).build(), followRedirects = false).use {
             val body = it.body.string()
             val text = (runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonPrimitive)?.contentOrNull ?: body
             if (site.isAuthFailureResponse(it, text.take(8192))) throw AuthExpiredException(type.title)
@@ -112,9 +112,9 @@ class GrowthBusinessApi(private val site: SiteSession, val type: GrowthBusinessT
         require(appName == type.appName || appName == "swpubapp" || appName == "stateapp" && path == "modules/showprocess/T_GG_ZTJ_LCSL_QUERY.do")
         require(!path.startsWith('/') && !path.contains(":") && !path.contains(".."))
         val req = Request.Builder().url("https://ss.xjtu.edu.cn/xsfw/sys/$appName/$path").header("Referer", type.index).header("X-Requested-With", "XMLHttpRequest")
-            .post(FormBody.Builder().apply { params.forEach { (k, v) -> add(k, v) } }.build()).build()
+            .post(FormBody.Builder().apply { params.forEach { (k, v) -> add(k, v) } }.build().let { if (write) it.growthOneShot() else it }).build()
         val reply = if (write) site.client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
-            else if (reauth) site.executeWithReAuth(req) else site.client.newCall(req).execute()
+            else if (reauth) site.executeWithReAuth(req, followRedirects = false) else site.client.newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
         reply.use {
             val text = it.body.string()
             if (site.isAuthFailureResponse(it, text.take(8192))) throw AuthExpiredException(type.title)
@@ -187,7 +187,7 @@ class GrowthBusinessApi(private val site: SiteSession, val type: GrowthBusinessT
             else mapOf("data" to "{}")
         val root = request(type.probe, params, reauth = false)
         if (type.metadataProbe) root["models"] is JsonArray else root.text("code") == "0" || root.text("resultCode") == "00000" || root.text("returnCode") == "#E000000000000"
-    }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is IOException) throw it; false }
+    }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; if (it is IOException && it !is AuthExpiredException) throw it; false }
 
     suspend fun load(tab: String = tabs.first(), page: Int = 1): GrowthBusinessPage {
         require(page > 0 && tab in tabs)
@@ -362,7 +362,7 @@ class GrowthBusinessApi(private val site: SiteSession, val type: GrowthBusinessT
     }
     internal suspend fun ownStudent(reauth: Boolean = true): String = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(type.index).build()
-        (if (reauth) site.executeWithReAuth(req) else site.client.newCall(req).execute()).use {
+        (if (reauth) site.executeWithReAuth(req, followRedirects = false) else site.client.newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(req).execute()).use {
             val page = it.body.string()
             if (site.isAuthFailureResponse(it, page.take(4096))) throw AuthExpiredException(type.title)
             if (!it.isSuccessful) throw IOException("成长档案首页读取失败")

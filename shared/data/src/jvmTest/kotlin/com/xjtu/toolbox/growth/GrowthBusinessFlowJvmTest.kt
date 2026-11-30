@@ -28,12 +28,12 @@ class GrowthBusinessFlowJvmTest {
         val calls = mutableListOf<Request>()
         val api = api { calls += it.request(); reply(it, """{"code":"0","data":{}}""") }
         api.shared("modules/applyForm/getFzxx.do", mapOf("ZLDM" to "sample", "TYPE" to "1"))
-        val body = calls.single().body as FormBody
+        val body = calls.single().body.growthTestBody() as FormBody
         assertEquals("data", body.name(0)); assertEquals(1, body.size)
         assertEquals(objectOf("ZLDM" to "sample", "TYPE" to "1"), Json.parseToJsonElement(body.value(0)))
         assertEquals("/xsfw/sys/swpubapp/modules/applyForm/getFzxx.do", calls.single().url.encodedPath)
         api.request("modules/apply.do", mapOf("*json" to "1"))
-        assertEquals("*json", (calls.last().body as FormBody).name(0))
+        assertEquals("*json", (calls.last().body.growthTestBody() as FormBody).name(0))
     }
 
     @Test fun 仅许可指定跨应用审核查询且拒绝任意路径() = runBlocking<Unit> {
@@ -55,7 +55,7 @@ class GrowthBusinessFlowJvmTest {
 
     @Test fun 审核流必须由学校提供合法下一步() = runBlocking<Unit> {
         val api = api { chain ->
-            val form = chain.request().body as FormBody
+            val form = chain.request().body.growthTestBody() as FormBody
             val params = (0 until form.size).associate { form.name(it) to form.value(it) }
             assertEquals("lstdapp", params["app"])
             val query = Json.parseToJsonElement(params.getValue("T_GG_ZTJ_LCSL_QUERY")).jsonObject

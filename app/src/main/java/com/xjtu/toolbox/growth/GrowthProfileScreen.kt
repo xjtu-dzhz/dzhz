@@ -121,13 +121,20 @@ internal class GrowthProfileViewModel(val api: GrowthProfileApi) : ViewModel() {
         val target = part ?: return
         viewModelScope.launch {
             busy = true
+            var confirmed = false
+            val completedSteps = mutableListOf<String>()
             try {
-                if (review) api.submitReview() else api.save(target, doc, values, deleted)
+                if (review) api.submitReview() else api.save(target, doc, values, deleted) { completedSteps += it }
+                confirmed = true
                 dirty = false; notice = if (review) "学校已确认提交资料审核" else "学校已确认保存${doc.title}"
                 prefetchJob?.cancel(); prefetchJob = null; cache.clear()
                 document = cache.load(target, refresh = true); values = checkNotNull(document).rows.map(::growthValues); deleted = emptySet()
                 prefetch()
-            } catch (e: Exception) { uncertain = true; notice = "操作结果未确认，请刷新学校资料核实后再操作。${failure(e)}" }
+            } catch (e: Exception) {
+                val message = failure(e); uncertain = true
+                notice = if (confirmed) "学校已确认${if (review) "提交资料审核" else "保存${doc.title}"}，但重新读取失败。请刷新资料后再修改。$message"
+                    else completedSteps.joinToString("；").let { steps -> (if (steps.isBlank()) "操作结果未确认。" else "$steps；后续步骤未完成或结果未确认，已完成的操作不会自动撤销。") + "请刷新学校资料核对，补回需要的记录后再保存。$message" }
+            }
             finally { busy = false }
         }
     }
@@ -147,9 +154,10 @@ internal class GrowthProfileViewModel(val api: GrowthProfileApi) : ViewModel() {
         if (field.kind in setOf("multi-select", "checkboxlist")) {
             val ids = values[index][field.name].orEmpty().split(',').filter { it.isNotBlank() }.toMutableList()
             val labels = values[index]["${field.name}_DISPLAY"].orEmpty().split(',').filter { it.isNotBlank() }.toMutableList()
+            val aligned = labels.size == ids.size
             val old = ids.indexOf(value.id)
-            if (old >= 0) { ids.removeAt(old); if (old in labels.indices) labels.removeAt(old) } else { ids.add(value.id); labels.add(value.label) }
-            set(index, field, ids.joinToString(","), labels.joinToString(","))
+            if (old >= 0) { ids.removeAt(old); if (aligned) labels.removeAt(old) } else { ids.add(value.id); if (aligned) labels.add(value.label) }
+            set(index, field, ids.joinToString(","), if (aligned) labels.joinToString(",") else "")
         } else { set(index, field, value.id, value.label); closeOptions() }
     }
     fun showFiles(token: String) {
@@ -161,15 +169,17 @@ internal class GrowthProfileViewModel(val api: GrowthProfileApi) : ViewModel() {
         if (busy || uncertain || document?.writable != true || field.readOnly || field.hidden) return
         viewModelScope.launch {
             busy = true
+            var uploading = false
             try {
                 val params = field.parameters
                 val auth = params["uploadParam"] as? JsonObject ?: buildJsonObject { put("authAppName", "jbxxapp"); put("authBeanName", "jbxxFileOpAuthManager") }
                 val types = (params["type"] as? JsonArray)?.map { it.growthText().lowercase() } ?: listOf("doc", "docx", "xls", "xlsx", "pdf", "jpg", "jpeg", "png", "zip")
                 val max = params["size"].growthText().toIntOrNull()?.coerceIn(1, 20480) ?: 10240
                 val limit = params["limit"].growthText().toIntOrNull()?.coerceIn(1, 100) ?: 1
-                val token = api.files.upload(values[index][field.name].orEmpty(), name, withContext(Dispatchers.IO) { read() }, types, max, limit, auth)
+                val bytes = withContext(Dispatchers.IO) { read() }
+                val token = api.files.upload(values[index][field.name].orEmpty(), name, bytes, types, max, limit, auth, onWriteStarted = { uploading = true })
                 values = values.mapIndexed { i, row -> if (i == index) row + (field.name to token) else row }; dirty = true; notice = "附件已上传，请另行保存资料"
-            } catch (e: Exception) { uncertain = true; notice = "附件上传结果未确认，请刷新资料核实。${failure(e)}" }
+            } catch (e: Exception) { uncertain = uploading; notice = if (!uploading) "附件读取或校验失败，请重新选择或重试。${failure(e)}" else "附件上传结果未确认，请刷新资料核实。${failure(e)}" }
             finally { busy = false }
         }
     }
@@ -197,10 +207,11 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
         }
     }
     fun back() { if (vm.dirty) leave = true else onBack() }
+    fun refresh() { if (vm.dirty) confirm = "refresh" else vm.reload() }
     BackHandler { if (!vm.busy) back() }
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val doc = vm.document
     Scaffold(topBar = { GlassTopAppBar("个人资料", glass, scroll, { if (!vm.busy) back() }, actions = {
-        IconButton(onClick = { if (vm.dirty) confirm = "refresh" else vm.reload() }, enabled = !vm.busy && !vm.loading) { Icon(Icons.Outlined.Refresh, "刷新学校资料") }
+        IconButton(onClick = ::refresh, enabled = !vm.busy && !vm.loading) { Icon(Icons.Outlined.Refresh, "刷新学校资料") }
     }) }) { padding ->
         val top = padding.glassTop(glass)
         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
@@ -208,7 +219,7 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
             if (vm.parts.isNotEmpty()) item { AppChipTabRow(vm.parts, vm.parts.firstOrNull { it.first == vm.part } ?: vm.parts.first(), { next ->
                 if (next.first != vm.part && !vm.busy) { if (vm.dirty) { pendingPart = next.first; leave = true } else vm.reload(next.first, refresh = false) }
             }, { it.second }) }
-            vm.error?.let { item { GrowthErrorCard(it, { vm.reload() }) } }
+            vm.error?.let { item { GrowthErrorCard(it, ::refresh) } }
             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
             if (vm.loading && doc == null) item { SkeletonList(rows = 4, rowHeight = 100.dp) }
             if (vm.loading && doc != null) item { Text("正在刷新学校资料…", style = MiuixTheme.textStyles.footnote1) }
@@ -245,7 +256,7 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
         }
         GrowthDialog(show = confirm != null, title = when (confirm) { "review" -> "提交资料审核"; "refresh" -> "放弃修改并刷新"; else -> "确认保存学校资料" }, onDismissRequest = { if (!vm.busy) confirm = null }) {
             Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(when (confirm) { "review" -> "将把所有已保存栏目提交给学校审核。"; "refresh" -> "本页未保存的修改将被学校当前资料替换。"; else -> "将保存以下资料；已标记删除的记录也会同步处理。${doc?.explanation.orEmpty()}" })
+                Text(when (confirm) { "review" -> "将把所有已保存栏目提交给学校审核。"; "refresh" -> "本页未保存的修改将被学校当前资料替换。"; else -> "将保存以下资料；已标记删除的记录也会同步处理。学校逐项保存，已确认的删除和保存不会因后续失败自动撤销；失败后须刷新核对，必要时重新添加记录。${doc?.explanation.orEmpty()}" })
                 if (confirm == "save") vm.values.forEachIndexed { i, row -> if (i !in vm.deleted) {
                     if (doc?.multiple == true) Text("第 ${i + 1} 条", style = MiuixTheme.textStyles.title3)
                     doc?.fields.orEmpty().filter { !it.hidden && !it.readOnly }.forEach { GrowthReadRow(profileText(it.caption), row["${it.name}_DISPLAY"].orEmpty().ifBlank { row[it.name].orEmpty() }) }

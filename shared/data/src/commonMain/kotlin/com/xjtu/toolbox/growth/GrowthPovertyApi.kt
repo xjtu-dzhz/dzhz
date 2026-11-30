@@ -123,6 +123,7 @@ class GrowthPovertyApi(private val api: GrowthBusinessApi) : GrowthApplicationFo
         override val files = api.formIO()
         override val canDraft = false
         private var started = 0L
+        private var startedTick = 0L
         override suspend fun load(item: GrowthBusinessItem): GrowthSurvey {
             val check = status(); require(check.text("checkResult") != "notStudent")
             val base = rows(data("getAllQuestionnaireDetail")).singleOrNull() ?: error("学校当前未开放经济调查问卷")
@@ -135,6 +136,7 @@ class GrowthPovertyApi(private val api: GrowthBusinessApi) : GrowthApplicationFo
             }
             require(questions.isNotEmpty() && questions.map { it.id }.distinct().size == questions.size)
             started = System.currentTimeMillis()
+            startedTick = System.nanoTime()
             return GrowthSurvey(id, base.text("WJMC").ifBlank { "家庭经济调查问卷" }, base.text("TXSM"), "", "", "", "", questions, emptyMap())
         }
         override fun payload(survey: GrowthSurvey, values: Map<String, String>, draft: Boolean): JsonArray {
@@ -159,9 +161,10 @@ class GrowthPovertyApi(private val api: GrowthBusinessApi) : GrowthApplicationFo
             } }
         }
         override suspend fun save(survey: GrowthSurvey, values: Map<String, String>, draft: Boolean) {
-            val answers = payload(survey, values, draft); val end = System.currentTimeMillis()
-            require(started > 0 && end >= started)
-            val request = buildJsonObject { put("WJDM", survey.id); put("DTKSSJ", started); put("DTJSSJ", end); put("HS", (end - started) / 1000); put("MXXX", answers.toString()) }
+            val answers = payload(survey, values, draft)
+            require(started > 0)
+            val elapsed = ((System.nanoTime() - startedTick) / 1_000_000).coerceAtLeast(0)
+            val request = buildJsonObject { put("WJDM", survey.id); put("DTKSSJ", started); put("DTJSSJ", started + elapsed); put("HS", elapsed / 1000); put("MXXX", answers.toString()) }
             val reply = api.request("modules/poorApply/answerQuestionnaire.do", mapOf("data" to request.toString()), write = true)
             require(reply.text("returnCode") == "#E000000000000") { "学校未确认经济调查问卷提交结果" }
         }

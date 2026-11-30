@@ -39,7 +39,7 @@ class GrowthApiJvmTest {
         val api = api(GrowthService.HOLIDAY) { chain ->
             count++
             assertEquals("/xsfw/sys/jjrlfxapp/modules/holiday/SaveRegister.do", chain.request().url.encodedPath)
-            val body = chain.request().body as FormBody
+            val body = chain.request().body.growthTestBody() as FormBody
             val outer = growthJson.parseToJsonElement(body.value(0)) as JsonObject
             assertEquals("2", (outer["data"] as JsonObject)["JJRQXLX"].growthText())
             reply(chain, """{"code":"0","data":{}}""")
@@ -51,7 +51,7 @@ class GrowthApiJvmTest {
 
     @Test fun 草稿不能混入正式提交标记或页面状态() = runBlocking<Unit> {
         val api = api(GrowthService.HOUSING) { chain ->
-            val payload = growthJson.parseToJsonElement((chain.request().body as FormBody).value(0)) as JsonObject
+            val payload = growthJson.parseToJsonElement((chain.request().body.growthTestBody() as FormBody).value(0)) as JsonObject
             assertNull(payload["SUBMIT"]); assertNull(payload["canApply"])
             reply(chain, """{"code":"0"}""")
         }
@@ -94,7 +94,7 @@ class GrowthApiJvmTest {
             assertEquals(1, requests.count { it.url.encodedPath.endsWith("getAppConfig.do") })
             assertEquals(1, requests.count { it.url.encodedPath.contains("/changeAppRole/${service.appName}/student-role.do") })
             requests.filter { it.method == "POST" }.forEach { request ->
-                val form = request.body as FormBody
+                val form = request.body.growthTestBody() as FormBody
                 when {
                     request.url.encodedPath.endsWith(service.probe) -> { assertEquals("data", form.name(0)); assertEquals("{}", form.value(0)) }
                     request.url.encodedPath.endsWith("setXgCommonAppRole.do") -> { assertEquals("requestParamStr", form.name(0)); assertEquals("student-role", growthJson.parseToJsonElement(form.value(0)).jsonObject["ROLEID"].growthText()) }

@@ -23,7 +23,7 @@ class GrowthFootprintApi(private val api: GrowthBusinessApi) {
     private fun base(category: GrowthFootprintCategory) = "sjcjymmxzdsc/${safe(category.code)}_page"
     private suspend fun category(item: GrowthBusinessItem): GrowthFootprintCategory {
         val roots = objects(api.wrapped("xssjcj/getXssjcjCards.do"))
-        val visible = roots.flatMap { objects(it["items"]) }.firstOrNull { it.text("NRDM") == item.raw.text("NRDM") && it.text("SJLY") == item.raw.text("SJLY") }
+        val visible = roots.flatMap { if ("items" in it) objects(it["items"]) else emptyList() }.firstOrNull { it.text("NRDM") == item.raw.text("NRDM") && it.text("SJLY") == item.raw.text("SJLY") }
             ?: error("学校当前未开放该成长项目")
         val code = safe(visible.text("SJLY")); val id = visible.text("NRDM"); require(id.isNotBlank())
         val config = data("dataCollectionCommonController/getCjxMap.do", mapOf("CJXDM" to code)) as? JsonObject ?: error("学校未返回采集项配置")
@@ -90,7 +90,7 @@ class GrowthFootprintApi(private val api: GrowthBusinessApi) {
         override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
             validate(application, values, selections, consents)
             val latest = load(item)
-            require(latest.source == application.source && latest.business == application.business && latest.groups.single().fields == application.groups.single().fields) { "学校记录或表单已变化，请重新打开后核对" }
+            require(latest.student == application.student && latest.source == application.source && latest.business == application.business && latest.groups.single().fields == application.groups.single().fields) { "学校身份、记录或表单已变化，请重新打开后核对" }
             val entered = values.getValue("record").single()
             val params = application.groups.single().fields.associate { field -> field.name to if (field.readOnly || field.hidden) application.business.text(field.name) else entered[field.name].orEmpty() }.toMutableMap()
             // 身份、审核状态和已有主键保留学校原值，不能通过可编辑字段替换。

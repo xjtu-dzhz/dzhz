@@ -44,7 +44,8 @@ internal class GrowthBusinessViewModel(private val manager: SessionManager, val 
     var uncertain by mutableStateOf(false); private set
     var ready by mutableStateOf(false); private set
     private var pageNumber = 0
-    fun examApi(): GrowthExamApi? = api?.takeIf { type == GrowthBusinessType.EXAM }?.let(::GrowthExamApi)
+    private val examAttempts = mutableMapOf<String, String>()
+    fun examApi(): GrowthExamApi? = api?.takeIf { type == GrowthBusinessType.EXAM }?.let { GrowthExamApi(it, examAttempts) }
     fun surveyApi(): GrowthQuestionnaireApi? = api?.takeIf { type == GrowthBusinessType.SURVEY }?.let(::GrowthQuestionnaireApi)
     fun profileApi(): GrowthProfileApi? = api?.takeIf { type == GrowthBusinessType.PROFILE }?.let(::GrowthProfileApi)
     fun psychometricApi(): GrowthPsychometricApi? = api?.takeIf { type == GrowthBusinessType.PSYCHOMETRIC }?.let(::GrowthPsychometricApi)
@@ -125,8 +126,11 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
     val exportScope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
     var exportData by remember { mutableStateOf<GrowthBusinessPage?>(null) }
+    var exportPending by rememberSaveable { mutableStateOf(false) }
     val archivePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val data = exportData; exportData = null
+        if (uri != null && data == null) vm.notice = "导出页面已重新创建，请重新导出成长档案 PDF"
+        exportPending = false
         if (uri != null && data != null) exportScope.launch {
             exporting = true
             try { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { writeGrowthArchive(it, data) } ?: error("无法写入所选位置") }; vm.notice = "成长档案 PDF 已保存到所选位置" }
@@ -177,7 +181,7 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
             surveyApi != null && item.raw["WJDM"].growthText().isNotBlank() -> { questionnaire = item; surveyInstance++ }
             examApi != null && item.raw["WJDM"].growthText().isNotBlank() && item.raw["ISEND"].growthText() != "1" -> { examination = item; examInstance++ }
             awardApi != null && (vm.tab in setOf("可申请项目", "可申请岗位") || item.raw["_loanKind"].growthText().isNotBlank()) -> { award = item; awardInstance++ }
-            greenApi != null && item.raw["_greenEntry"].growthText() == "1" -> { award = item; awardInstance++ }
+            greenApi != null && item.raw["_greenEntry"].growthText() == "1" && GrowthBusinessAction.GREEN_WITHDRAW !in vm.actions(item) -> { award = item; awardInstance++ }
             else -> selected = item
         }
     }
@@ -218,7 +222,7 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
             "evaluation" -> GrowthEvaluationScreen(checkNotNull(evaluationApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
             "psychometric" -> GrowthPsychometricScreen(checkNotNull(psychometricApi), checkNotNull(target.item), childKey, ::returnToList)
             "survey" -> GrowthQuestionnaireScreen(checkNotNull(povertySurveyApi ?: surveyApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
-            "exam" -> GrowthExamScreen(checkNotNull(examApi), checkNotNull(target.item), childKey, ::returnToList)
+            "exam" -> GrowthExamScreen(checkNotNull(examApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
             else -> {
                 val glass = rememberPageGlass()
                 val scroll = rememberCouiTopAppBarScrollBehavior()
@@ -236,8 +240,8 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
                                 TextButton(text = "填写困难认定申请", onClick = { award = GrowthBusinessItem("家庭经济困难学生认定", emptyList(), kotlinx.serialization.json.JsonObject(emptyMap())); awardInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                             } }
                             if (type == GrowthBusinessType.ARCHIVE && vm.page?.sections?.any { it.items.isNotEmpty() } == true) item {
-                                TextButton(text = if (exporting) "正在导出…" else "导出成长档案 PDF", onClick = { exportData = vm.page; archivePicker.launch("学生成长档案.pdf") },
-                                    enabled = !vm.loading && !exporting && exportData == null, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+                                TextButton(text = if (exporting) "正在导出…" else "导出成长档案 PDF", onClick = { exportData = vm.page; exportPending = true; archivePicker.launch("学生成长档案.pdf") },
+                                    enabled = !vm.loading && !exporting && !exportPending, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                             }
                             if (vm.loading && vm.page == null) item { SkeletonList(rows = 4, rowHeight = 88.dp) }
                             vm.error?.let { item { GrowthErrorCard(it, { vm.load() }) } }

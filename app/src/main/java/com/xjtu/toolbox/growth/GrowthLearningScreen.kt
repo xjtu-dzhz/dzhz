@@ -67,9 +67,9 @@ internal class GrowthLearningViewModel(val api: GrowthLearningApi, private val c
         }
     }
     fun progress(current: GrowthClassroomVideo, seconds: Double) {
-        if (uncertain || !current.record || seconds <= recorded || recording?.isActive == true) return
+        if (busy || video != current || uncertain || !current.record || seconds <= recorded || recording?.isActive == true) return
         recording = viewModelScope.launch {
-            try { api.record(current, seconds); recorded = seconds }
+            try { api.record(current, seconds); if (video == current) recorded = seconds }
             catch (e: Exception) { uncertain = true; notice = "学校尚未确认学习进度，已暂停播放。请返回课程刷新核实后继续。${failure(e)}" }
         }
     }
@@ -154,40 +154,45 @@ private fun GrowthClassroomPlayer(api: GrowthLearningApi, video: GrowthClassroom
     val context = LocalContext.current; val lifecycle = LocalLifecycleOwner.current
     var watched by remember(video) { mutableDoubleStateOf(video.maximumWatchedSeconds) }
     var playbackError by remember(video) { mutableStateOf<String?>(null) }
+    val progress = remember(video) { GrowthPlaybackProgress(video.maximumWatchedSeconds, video.totalSeconds) }
     val latestProgress by rememberUpdatedState(onProgress)
     val latestBlocked by rememberUpdatedState(blocked)
     val player = remember(video) { ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { GrowthVideoDataSource(api, video) })).build().apply {
         setMediaItem(MediaItem.fromUri("growth://current-video")); prepare(); seekTo((watched * 1000).toLong()); playWhenReady = false
     } }
-    fun back() { player.pause(); onBack(watched.coerceAtMost(video.totalSeconds)) }
+    fun settle() { watched = progress.sample(player.currentPosition, SystemClock.elapsedRealtime(), player.isPlaying) }
+    fun back() { settle(); player.pause(); onBack(watched.coerceAtMost(video.totalSeconds)) }
     BackHandler { back() }
     DisposableEffect(player, lifecycle) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying && latestBlocked) player.pause() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                val now = SystemClock.elapsedRealtime()
+                if (isPlaying) progress.resume(player.currentPosition, now)
+                else watched = progress.sample(player.currentPosition, now, false)
+                if (isPlaying && latestBlocked) player.pause()
+            }
             override fun onPlayerError(error: PlaybackException) { playbackError = "视频播放失败，请返回课程刷新后重试。" }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                progress.discontinuity(oldPosition.positionMs, newPosition.positionMs, SystemClock.elapsedRealtime(), player.isPlaying)
                 if (video.record && reason == Player.DISCONTINUITY_REASON_SEEK && newPosition.positionMs > (watched * 1000).toLong()) player.seekTo((watched * 1000).toLong())
             }
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
                 if (video.record && playbackParameters.speed != 1f) player.setPlaybackSpeed(1f)
             }
         }
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) { player.pause(); latestProgress(video, watched.coerceAtMost(video.totalSeconds)) } }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) { settle(); player.pause(); latestProgress(video, watched.coerceAtMost(video.totalSeconds)) } }
         player.addListener(listener); lifecycle.lifecycle.addObserver(observer)
         onDispose { lifecycle.lifecycle.removeObserver(observer); player.removeListener(listener); player.release() }
     }
     LaunchedEffect(blocked) { if (blocked) player.pause() }
     LaunchedEffect(player) {
-        var lastPosition = player.currentPosition; var lastTick = SystemClock.elapsedRealtime(); var wasPlaying = false; var saved = watched
+        var saved = watched
         while (true) {
             delay(500)
-            val now = SystemClock.elapsedRealtime(); val current = player.currentPosition; val elapsed = now - lastTick
-            // 拖动、切后台、倍速和缓冲不会变成观看时长；只接纳连续的正常播放位置。
-            if (video.record && wasPlaying && (player.isPlaying || player.playbackState == Player.STATE_ENDED) && current >= lastPosition && current - lastPosition <= elapsed * 1.25 + 250 && lastPosition <= (watched * 1000).toLong() + 1000) {
-                watched = maxOf(watched, current / 1000.0).coerceAtMost(video.totalSeconds)
+            if (video.record) {
+                settle()
                 if (watched - saved >= 5 || player.playbackState == Player.STATE_ENDED) { latestProgress(video, watched); saved = watched }
             }
-            lastPosition = current; lastTick = now; wasPlaying = player.isPlaying
         }
     }
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()

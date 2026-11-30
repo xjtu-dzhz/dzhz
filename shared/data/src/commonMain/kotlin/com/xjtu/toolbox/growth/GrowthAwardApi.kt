@@ -3,6 +3,7 @@ package com.xjtu.toolbox.growth
 import kotlinx.serialization.json.*
 
 data class GrowthAwardGroup(val raw: JsonObject, val fields: List<GrowthField>, val rows: List<JsonObject>, val consent: String = "") {
+    val consentText get() = org.jsoup.Jsoup.parse(consent).text().replace('\u00a0', ' ').trim()
     val id get() = raw.text("FZDM")
     val title get() = raw.text("FZMC")
     val mode get() = if (raw.text("FZLX") == "16") "consent" else when (raw.text("ZXXS")) { "1" -> "form"; "2" -> "multiple"; "3" -> "selection"; "4" -> "signature"; "5" -> "language"; else -> "unknown" }
@@ -170,7 +171,7 @@ class GrowthAwardApi(private val api: GrowthBusinessApi) : GrowthApplicationForm
             if (group.readOnly) return@forEach
             val entries = values[group.id].orEmpty()
             when (group.mode) {
-                "consent" -> require(group.consent.isNotBlank() && group.id in consents) { "请阅读并同意学校完整${group.title}" }
+                "consent" -> require(group.consentText.isNotBlank() && group.id in consents) { "请阅读并同意学校完整${group.title}" }
                 "selection" -> {
                     val selected = selections[group.id].orEmpty(); require(selected.size <= group.maximum && selected.all { id -> group.rows.any { it.text("WID") == id } }) { "${group.title}选择数量或内容无效" }
                     if (group.raw.text("FZLX") == "4" && group.raw.text("SFBT") == "1") require(selected.isNotEmpty()) { "请至少选择一条${group.title}" }
@@ -211,7 +212,7 @@ class GrowthAwardApi(private val api: GrowthBusinessApi) : GrowthApplicationForm
                 if (rule.text("ZDDM") in setOf("SQLY", "TJLY")) require(values[group.id]?.firstOrNull()?.get(rule.text("ZDDM")).orEmpty().length >= min) { "${group.title}至少填写 $min 字" }
             }
         }
-        val final = mutableMapOf<String, JsonElement>()
+        val final = application.business.filterKeys { it !in setOf("FJ", "WID") }.toMutableMap()
         for (group in application.groups.filter { !it.readOnly }) {
             val entries = values[group.id].orEmpty()
             fun row(index: Int, value: Map<String, String>) = buildJsonObject {
@@ -252,7 +253,6 @@ class GrowthAwardApi(private val api: GrowthBusinessApi) : GrowthApplicationForm
                 }
             }
         }
-        final.putAll(application.business.filterKeys { it !in setOf("FJ", "WID") })
         if (module == "RYCH" && final["JEF"] != null) final["JE"] = final.getValue("JEF")
         val root = api.request("$prefix/executeModeInfo.do", mapOf("INDATA" to JsonObject(final).toString(), "MODE" to model, "ACTIONTYPE" to "ADD") + application.source.text("ZNBMDM").takeIf { it.isNotBlank() }?.let { mapOf("ZNBMDM" to it) }.orEmpty(), write = true)
         require(root.text("returnCode") == "#E000000000000" && (root["data"] as? JsonObject)?.text("flag") == "1") { (root["data"] as? JsonObject)?.text("message").orEmpty().ifBlank { "学校未确认申请结果，请返回记录核实" } }

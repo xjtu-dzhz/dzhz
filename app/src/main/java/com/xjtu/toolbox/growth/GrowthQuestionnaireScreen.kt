@@ -78,13 +78,15 @@ internal class GrowthSurveyViewModel(val api: GrowthSurveySource, item: GrowthBu
         if (busy || uncertain || completed || survey?.readOnly == true) return
         viewModelScope.launch {
             busy = true
+            var uploading = false
             try {
                 val image = q.raw["SCWJLX"].growthText() == "1"
-                val token = api.files.upload(values[q.id].orEmpty(), name, withContext(Dispatchers.IO) { read() },
+                val bytes = withContext(Dispatchers.IO) { read() }
+                val token = api.files.upload(values[q.id].orEmpty(), name, bytes,
                     if (image) listOf("jpg", "jpeg", "gif", "bmp", "png") else listOf("doc", "docx", "xlsx", "xls", "zip", "pdf"),
-                    if (image) 4096 else 5120, q.raw["SCWJSL"].growthText().toIntOrNull()?.takeIf { it > 0 } ?: if (image) 10 else 3)
+                    if (image) 4096 else 5120, q.raw["SCWJSL"].growthText().toIntOrNull()?.takeIf { it > 0 } ?: if (image) 10 else 3, onWriteStarted = { uploading = true })
                 values = values + (q.id to token); dirty = true; notice = "附件已上传，问卷尚未提交"
-            } catch (e: Exception) { uncertain = true; notice = "附件上传结果未确认，请返回学校记录核实后再操作。${failure(e)}" }
+            } catch (e: Exception) { uncertain = uploading; notice = if (!uploading) "附件读取或校验失败，请重新选择或重试。${failure(e)}" else "附件上传结果未确认，请返回学校记录核实后再操作。${failure(e)}" }
             finally { busy = false }
         }
     }

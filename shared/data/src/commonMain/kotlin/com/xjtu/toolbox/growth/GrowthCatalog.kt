@@ -23,7 +23,7 @@ internal fun growthServiceOrder(key: String?): Int = growthCategoryServices.valu
 /** 只识别已核对的学校地址；同名校外路径不能触发带学校会话的原生业务。 */
 internal fun growthServiceKey(path: String): String? {
     val url = (if (path.startsWith("/")) "https://ss.xjtu.edu.cn$path" else path).toHttpUrlOrNull() ?: return null
-    if (url.scheme != "https") return null
+    if (url.scheme != "https" || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
     if (url.host == "tuanwei.xjtu.edu.cn" && url.encodedPath in setOf("/apply", "/apply/")) return "publicspace"
     if (url.host != "ss.xjtu.edu.cn") return null
     val parts = url.pathSegments

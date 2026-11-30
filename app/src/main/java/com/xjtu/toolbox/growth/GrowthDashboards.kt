@@ -27,6 +27,7 @@ internal fun GrowthFundsDashboard(items: List<GrowthBusinessItem>, hasMore: Bool
     val funds = remember(items) { growthFunds(items) }
     val years = remember(funds) { growthFundYears(funds) }
     var year by remember { mutableStateOf("全部学年") }
+    if (year != "全部学年" && years.none { it.year == year }) year = "全部学年"
     val selected = funds.filter { year == "全部学年" || it.year == year }
     val paid = growthFundPaidTotal(selected)
     val primary = MiuixTheme.colorScheme.primary

@@ -49,6 +49,7 @@ internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item:
     var parents by mutableStateOf<List<Pair<String, String>>>(emptyList()); private set
     var files by mutableStateOf<List<GrowthAttachment>?>(null); private set
     var signature by mutableStateOf<Pair<GrowthAwardGroup, GrowthSignatureRequest>?>(null); private set
+    private var optionsVersion = 0
     init { load() }
     private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "学校申请服务暂不可用" }
     fun load() {
@@ -87,10 +88,11 @@ internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item:
         if (next.size > group.maximum) { notice = "${group.title}最多选择 ${group.maximum} 条"; return }
         selections = selections + (group.id to next); dirty = true
     }
-    fun consent(group: GrowthAwardGroup) { if (!busy && !uncertain && !complete && group.consent.isNotBlank()) { consents = if (group.id in consents) consents - group.id else consents + group.id; dirty = true } }
+    fun consent(group: GrowthAwardGroup) { if (!busy && !uncertain && !complete && group.consentText.isNotBlank()) { consents = if (group.id in consents) consents - group.id else consents + group.id; dirty = true } }
     fun validate(): Boolean {
         return try {
             val data = checkNotNull(application)
+            require(data.groups.filter { it.mode == "consent" }.all { it.consentText.isNotBlank() }) { "学校未返回完整承诺正文" }
             data.groups.filter { !it.readOnly && it.mode !in setOf("consent", "selection", "signature") }.forEach { group -> values[group.id].orEmpty().forEach { row -> require(api.fields(group, row).none { !it.hidden && !it.readOnly && !nativeRecordFieldSupported(it) }) { "${group.title}存在尚未适配的学校字段" } } }
             api.validate(data, values, selections, consents); true
         } catch (e: Exception) { notice = failure(e); false }
@@ -105,13 +107,14 @@ internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item:
     }
     fun openOptions(group: String, index: Int, field: GrowthField, path: List<Pair<String, String>> = emptyList()) {
         if (busy || uncertain || complete) return
+        val version = ++optionsVersion
         viewModelScope.launch { busy = true
-            try { options = api.files.options(field, path.lastOrNull()?.first.orEmpty()); optionsFor = Triple(group, index, field); parents = path }
+            try { val result = api.files.options(field, path.lastOrNull()?.first.orEmpty()); if (version == optionsVersion) { options = result; optionsFor = Triple(group, index, field); parents = path } }
             catch (e: Exception) { notice = failure(e) }
             finally { busy = false }
         }
     }
-    fun closeOptions() { optionsFor = null; options = emptyList(); parents = emptyList() }
+    fun closeOptions() { optionsVersion++; optionsFor = null; options = emptyList(); parents = emptyList() }
     fun choose(value: GrowthOption) {
         val (id, index, field) = optionsFor ?: return; val group = application?.groups?.firstOrNull { it.id == id } ?: return
         if (value.parent) { openOptions(id, index, field, parents + (value.id to value.label)); return }
@@ -130,14 +133,16 @@ internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item:
     fun upload(group: GrowthAwardGroup, index: Int, field: GrowthField, name: String, read: () -> ByteArray) {
         if (busy || uncertain || complete || group.readOnly || field.readOnly || field.hidden) return
         viewModelScope.launch { busy = true
+            var uploading = false
             try {
                 val p = field.parameters
                 val auth = p["uploadParam"] as? JsonObject ?: JsonObject(emptyMap())
                 val types = (p["type"] as? JsonArray)?.map { it.growthText().lowercase() } ?: listOf("doc", "docx", "pdf", "xls", "xlsx", "jpg", "jpeg", "png", "zip")
-                val token = api.files.upload(values[group.id]?.getOrNull(index)?.get(field.name).orEmpty(), name, withContext(Dispatchers.IO) { read() }, types,
-                    p["size"].growthText().toIntOrNull()?.coerceIn(1, 20480) ?: 10240, p["limit"].growthText().toIntOrNull()?.coerceIn(1, 100) ?: 1, auth)
+                val bytes = withContext(Dispatchers.IO) { read() }
+                val token = api.files.upload(values[group.id]?.getOrNull(index)?.get(field.name).orEmpty(), name, bytes, types,
+                    p["size"].growthText().toIntOrNull()?.coerceIn(1, 20480) ?: 10240, p["limit"].growthText().toIntOrNull()?.coerceIn(1, 100) ?: 1, auth, onWriteStarted = { uploading = true })
                 values = values + (group.id to values[group.id].orEmpty().mapIndexed { i, row -> if (i == index) row + (field.name to token) else row }); dirty = true; notice = "材料已上传，申请尚未提交"
-            } catch (e: Exception) { uncertain = true; notice = "附件上传结果未确认，请返回学校资料核实。${failure(e)}" }
+            } catch (e: Exception) { uncertain = uploading; notice = if (!uploading) "附件读取或校验失败，请重新选择或重试。${failure(e)}" else "附件上传结果未确认，请返回学校资料核实。${failure(e)}" }
             finally { busy = false }
         }
     }
@@ -195,9 +200,9 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
                         "consent" -> {
                             var remaining by remember(group.id) { mutableIntStateOf(group.raw["MIN_SECONDS"].growthText().toIntOrNull()?.coerceIn(0, 600) ?: 0) }
                             LaunchedEffect(group.id) { while (remaining > 0) { kotlinx.coroutines.delay(1000); remaining-- } }
-                            GrowthReadRow("学校承诺书", awardText(group.consent).ifBlank { "学校未返回完整承诺正文，暂不能提交此项目" })
+                            GrowthReadRow("学校承诺书", group.consentText.ifBlank { "学校未返回完整承诺正文，暂不能提交此项目" })
                             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Checkbox(state = if (group.id in vm.consents) ToggleableState.On else ToggleableState.Off, onClick = { vm.consent(group) }, enabled = enabled && group.consent.isNotBlank() && remaining == 0)
+                                Checkbox(state = if (group.id in vm.consents) ToggleableState.On else ToggleableState.Off, onClick = { vm.consent(group) }, enabled = enabled && group.consentText.isNotBlank() && remaining == 0)
                                 Text(if (remaining > 0) "请阅读以上内容（$remaining 秒）" else "本人已阅读并同意以上完整内容", Modifier.weight(1f))
                             }
                         }

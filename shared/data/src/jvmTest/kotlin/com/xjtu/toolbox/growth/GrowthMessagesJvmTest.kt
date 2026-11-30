@@ -32,7 +32,7 @@ class GrowthMessagesJvmTest {
     @Test fun 消息分页采用门户的JSON表单协议并保留正文() = runBlocking<Unit> {
         val api = GrowthMessagesApi(session { chain ->
             assertEquals("$GROWTH_PORTAL_BASE/modules/pubWork/getMsgList.do", chain.request().url.toString())
-            val form = chain.request().body as FormBody
+            val form = chain.request().body.growthTestBody() as FormBody
             assertEquals("data", form.name(0))
             val payload = Json.parseToJsonElement(form.value(0)).jsonObject
             assertEquals(2, payload["pageNumber"]?.jsonPrimitive?.int)

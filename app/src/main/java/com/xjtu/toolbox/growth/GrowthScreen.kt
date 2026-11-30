@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -53,13 +54,21 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
     var signatureField by remember { mutableStateOf<GrowthField?>(null) }
-    var uploadField by remember { mutableStateOf<GrowthField?>(null) }
+    var uploadField by rememberSaveable { mutableStateOf<String?>(null) }
+    var uploadUri by rememberSaveable { mutableStateOf<String?>(null) }
     var showHousingHelp by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val field = uploadField
-        uploadField = null
-        if (uri != null && field != null) {
+        uploadUri = uri?.toString()
+        if (uri == null) uploadField = null
+    }
+    LaunchedEffect(uploadUri, vm.document, vm.loading, vm.busy) {
+        val pending = uploadUri
+        if (pending != null && vm.document != null && !vm.loading && !vm.busy) {
+            val field = vm.document?.fields?.firstOrNull { it.name == uploadField }
+            val uri = android.net.Uri.parse(pending)
+            uploadUri = null; uploadField = null
+            if (field == null || !vm.editing) { vm.notice = "附件字段已变化或当前不可编辑，请重新选择文件"; return@LaunchedEffect }
             vm.upload(field, name = runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             } }.getOrNull() ?: "附件", readBytes = {
@@ -104,7 +113,7 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (vm.loading && doc == null) item { SkeletonList(rows = 4, rowHeight = 96.dp) }
                 vm.error?.let { message -> item {
-                    GrowthErrorCard(message, onRetry = { if (vm.historyOpen) vm.loadHistory() else vm.reload() })
+                    GrowthErrorCard(message, onRetry = { if (vm.historyOpen) vm.retryHistory() else vm.reload() })
                 } }
                 vm.notice?.let { message -> item {
                     DismissibleTipBanner(visible = true, text = message, onDismiss = { vm.notice = null }, title = "操作提示")
@@ -163,7 +172,7 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                                     fields.forEachIndexed { index, field ->
                                         if (index > 0) CouiSectionDivider(startInset = 16.dp)
                                         GrowthFormField(field, vm, normalized, onSign = { signatureField = field },
-                                            onUpload = { uploadField = field; picker.launch(arrayOf("*/*")) }, onOpenWeb = onOpenWeb)
+                                            onUpload = { uploadField = field.name; picker.launch(arrayOf("*/*")) }, onOpenWeb = onOpenWeb)
                                     }
                                 }
                             }

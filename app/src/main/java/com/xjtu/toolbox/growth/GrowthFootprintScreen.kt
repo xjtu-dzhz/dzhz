@@ -50,8 +50,10 @@ internal class GrowthFootprintViewModel(val api: GrowthFootprintApi, val item: G
         if (busy) return
         selected = row; history = emptyList(); withdraw = false
         viewModelScope.launch { busy = true
-            try { withdraw = api.canWithdraw(checkNotNull(records).category, row); history = api.history(row) }
-            catch (e: Exception) { notice = failure(e) }
+            try {
+                try { withdraw = api.canWithdraw(checkNotNull(records).category, row) } catch (e: Exception) { notice = failure(e) }
+                try { history = api.history(row) } catch (e: Exception) { notice = failure(e) }
+            }
             finally { busy = false }
         }
     }
@@ -60,7 +62,11 @@ internal class GrowthFootprintViewModel(val api: GrowthFootprintApi, val item: G
         val row = selected ?: return
         if (busy || uncertain) return
         viewModelScope.launch { busy = true
-            try { api.perform(item, row, action); selected = null; notice = "学校已确认${action.title}" }
+            try {
+                api.perform(item, row, action)
+                if (action == GrowthFootprintAction.DELETE) records = records?.let { data -> data.copy(rows = data.rows.filter { it["WID"] != row["WID"] }) }
+                selected = null; notice = "学校已确认${action.title}"
+            }
             catch (e: Exception) { uncertain = true; notice = "操作结果尚未确认，请刷新学校记录核实。${failure(e)}" }
             finally { busy = false }
             if (!uncertain) load()

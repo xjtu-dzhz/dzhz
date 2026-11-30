@@ -113,7 +113,7 @@ class GrowthProfileApi(private val api: GrowthBusinessApi) {
             requiresReview = !daily, settings = settings,
             explanation = if (!writable) "学校当前未开放此栏目修改，或资料正在审核。" else if (daily) "保存后直接更新学校资料。" else "先保存各栏目，再提交本次修改审核。")
     }
-    suspend fun save(part: GrowthProfilePart, original: GrowthRecordDocument, values: List<Map<String, String>>, deleted: Set<Int>) {
+    suspend fun save(part: GrowthProfilePart, original: GrowthRecordDocument, values: List<Map<String, String>>, deleted: Set<Int>, onConfirmedStep: (String) -> Unit = {}) {
         refreshConfiguration()
         val current = load(part)
         require(current.writable && current.rows == original.rows && current.fields == original.fields) { "学校资料或权限已变化，请重新打开后修改" }
@@ -143,6 +143,7 @@ class GrowthProfileApi(private val api: GrowthBusinessApi) {
         if (part.extend > 0) for (index in deleted) {
             val result = api.request("modules/infoStudent/deleteStuExtendInfo.do", mapOf("data" to payload[index].toString()), write = true)
             require(result.text("returnCode") == "#E000000000000") { "学校未确认删除资料" }
+            onConfirmedStep("已删除第 ${index + 1} 条${current.title}")
         }
         val path = when (part) { GrowthProfilePart.BASE -> "saveStuBaseInfo"; GrowthProfilePart.FAMILY -> "saveStuFamilyInfo"; else -> "saveStuExtendInfo" }
         val body: JsonElement = if (!current.multiple) payload.single() else JsonArray(payload.filterIndexed { index, _ -> part == GrowthProfilePart.FAMILY || index !in deleted }.sortedByDescending { it.text("BGBZ") })
@@ -150,6 +151,7 @@ class GrowthProfileApi(private val api: GrowthBusinessApi) {
         require(root.text("returnCode") == "#E000000000000") { "学校未确认保存资料" }
         val message = (root["data"] as? JsonObject)?.text("msg").orEmpty()
         require(message.isBlank()) { message }
+        onConfirmedStep("已保存${current.title}")
     }
     suspend fun submitReview() {
         val (allowed, daily) = policy(api.ownStudent())

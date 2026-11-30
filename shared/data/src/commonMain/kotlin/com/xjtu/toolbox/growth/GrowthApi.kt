@@ -25,14 +25,15 @@ data class GrowthAttachment(val name: String, val url: String)
 class GrowthApi(private val site: SiteSession, val service: GrowthService) {
     private var serverDate: String? = null
 
-    private suspend fun request(path: String, body: RequestBody, write: Boolean = false): JsonObject {
+    private suspend fun request(path: String, body: RequestBody, write: Boolean = false, onWriteStarted: () -> Unit = {}): JsonObject {
         val url = growthUrl(if (path.startsWith("/") || path.startsWith("https://")) path else "${service.base}/$path")
         val req = Request.Builder().url(url).header("X-Requested-With", "XMLHttpRequest")
-            .header("Accept", "application/json").header("Referer", service.index).post(body).build()
+            .header("Accept", "application/json").header("Referer", service.index).post(if (write) body.growthOneShot() else body).build()
         return withContext(Dispatchers.IO) {
+            if (write) onWriteStarted()
             val response = if (write) site.client.newBuilder().retryOnConnectionFailure(false)
                 .followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
-            else site.executeWithReAuth(req)
+            else site.executeWithReAuth(req, followRedirects = false)
             response.use { reply ->
                 val text = reply.body.string()
                 if (site.isAuthFailureResponse(reply, text.take(8192))) throw AuthExpiredException(service.title)
@@ -67,13 +68,13 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
         val page = index.text("PAGE")
         if (page == "WXDJ") return GrowthDocument(emptyList(), emptyMap(), JsonObject(emptyMap()), false, "暂无可登记的假期，可查看登记历史")
         require(page in setOf("WDJ", "YDJ")) { "学校返回了未知登记状态，请在原系统核实" }
-        val meta = plain("modules/register.do", mapOf("*json" to "1"))
-        val fields = growthFields(meta, "xsdjjjrbddz")
         if (page == "YDJ") {
             val wid = (index["SQOBJ"] as? JsonObject)?.text("WID").orEmpty()
             require(wid.isNotBlank()) { "学校没有返回登记记录编号" }
             return holidayDetail(wid).copy(writable = true, isUpdate = true, message = "已登记，可查看或变更登记信息")
         }
+        val meta = plain("modules/register.do", mapOf("*json" to "1"))
+        val fields = growthFields(meta, "xsdjjjrbddz")
         val settings = index["SZOBJ"] as? JsonObject ?: error("学校没有返回开放假期信息")
         val phone = wrapped("modules/apply/getStuPhone.do") as? JsonObject ?: JsonObject(emptyMap())
         val values = phone.mapValues { it.value.growthText() }.toMutableMap().apply {
@@ -115,11 +116,19 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
     suspend fun submit(document: GrowthDocument, values: Map<String, String>, draft: Boolean, commitment: JsonObject? = null) {
         require(document.writable) { "当前记录不可修改" }
         val normalized = GrowthRules.normalized(service, values, document.settings)
+        document.fields.filter { it.kind.startsWith("date") && !normalized[it.name].isNullOrBlank() }.forEach {
+            require(runCatching { LocalDate.parse(normalized.getValue(it.name)) }.isSuccess) { "${it.caption}应为有效日期（yyyy-MM-dd）" }
+        }
         require(service != GrowthService.HOUSING || normalized["SJH"].isNullOrBlank() || normalized["SJH"] != normalized["BZ2"]) { "个人手机号和紧急联系人电话不能相同" }
         if (!draft) require(GrowthRules.errors(service, document.fields, normalized).isEmpty()) { "请完善必填信息后再提交" }
+        if (service == GrowthService.HOUSING && serverDate?.let { it < LocalDate.now(ZoneId.of("Asia/Shanghai")).toString() } == true) {
+            serverDate = null
+            plain(service.probe, mapOf("data" to "{}"))
+            require(serverDate != null) { "学校未返回当前日期，请刷新住宿申请后重试" }
+        }
         val payload = buildJsonObject {
             // 只发送该表单的字段，保留服务端提供的隐藏标识，不带 canApply 等页面状态。
-            document.fields.forEach { put(it.name, normalized[it.name].orEmpty()) }
+            document.fields.filter { it.name != "SUBMIT" }.forEach { put(it.name, normalized[it.name].orEmpty()) }
             if (service == GrowthService.HOUSING) {
                 put("CNRQ", serverDate ?: LocalDate.now(ZoneId.of("Asia/Shanghai")).toString())
                 put("BRQM", normalized["BRQM"].orEmpty())
@@ -144,7 +153,7 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
     }
 
     /** 与原站 cache-upload 相同的上传参数；选择文件即上传，但不会提交业务申请。 */
-    suspend fun upload(field: GrowthField, oldToken: String, name: String, bytes: ByteArray, signature: Boolean = false): String {
+    suspend fun upload(field: GrowthField, oldToken: String, name: String, bytes: ByteArray, signature: Boolean = false, onWriteStarted: () -> Unit = {}): String {
         require(service == GrowthService.HOUSING) { "该业务不支持上传" }
         require(bytes.isNotEmpty() && bytes.size <= 10 * 1024 * 1024) { "文件须在 10 MB 以内" }
         val types = (field.parameters["type"] as? JsonArray)?.map { it.growthText() }
@@ -168,7 +177,7 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
         types.forEach { body.addFormDataPart("type", it) }
         params.forEach { (key, value) -> body.addFormDataPart(key, value.growthText()) }
         body.addFormDataPart("files[]", name.replace(Regex("[\\r\\n\\\"]"), "_"), bytes.toRequestBody("application/octet-stream".toMediaType()))
-        val reply = request("/xsfw/sys/emapcomponent/file/uploadTempFileAsAttachment.do", body.build(), write = true)
+        val reply = request("/xsfw/sys/emapcomponent/file/uploadTempFileAsAttachment.do", body.build(), write = true, onWriteStarted = onWriteStarted)
         require(reply.flag("success")) { "学校未确认附件上传成功" }
         return token
     }

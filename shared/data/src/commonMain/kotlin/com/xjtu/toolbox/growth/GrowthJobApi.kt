@@ -51,7 +51,7 @@ class GrowthJobApi(private val api: GrowthBusinessApi) : GrowthApplicationFormAp
         val errors = growthFormErrors(group.fields, entries); require(errors.isEmpty()) { errors.joinToString("；") }
         val free = application.groups.single { it.id == "freeTime" }; val selected = selections[free.id].orEmpty()
         require(selected.all { id -> free.rows.any { it.text("WID") == id } }) { "空余时间选项已变化" }
-        if (application.source.text("FIRST") == "1" || selected.isNotEmpty()) require(selected.isNotEmpty()) { "请至少选择一个空余时段" }
+        require(selected.isNotEmpty()) { "请至少保留一个空余时段，学校空时段清空流程尚未适配" }
     }
     override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
         validate(application, values, selections, consents)

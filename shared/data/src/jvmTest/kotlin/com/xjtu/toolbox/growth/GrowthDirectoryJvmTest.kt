@@ -27,7 +27,7 @@ class GrowthDirectoryJvmTest {
     @Test fun 个人分组中的二十三项样本服务按业务用途重新分类() = runBlocking<Unit> {
         val fixture = Json.parseToJsonElement(checkNotNull(javaClass.getResource("/growth/portal-directory.json")).readText()).jsonObject
         val api = GrowthPortalApi(site { chain ->
-            val form = chain.request().body as FormBody
+            val form = chain.request().body.growthTestBody() as FormBody
             assertEquals("data", form.name(0))
             val payload = Json.parseToJsonElement(form.value(0)).jsonObject
             val name = chain.request().url.pathSegments.last()
@@ -99,7 +99,7 @@ class GrowthDirectoryJvmTest {
         val api = GrowthPortalApi(site { chain ->
             calls++
             assertTrue(chain.request().url.encodedPath.endsWith("/scyy.do"))
-            val payload = Json.parseToJsonElement((chain.request().body as FormBody).value(0)).jsonObject
+            val payload = Json.parseToJsonElement((chain.request().body.growthTestBody() as FormBody).value(0)).jsonObject
             assertEquals(setOf("YYID"), payload.keys)
             assertEquals("sample-id", payload["YYID"].growthText())
             throw IOException("connection closed after send")

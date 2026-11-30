@@ -68,6 +68,7 @@ internal class GrowthSpaceViewModel(private val manager: SessionManager) : ViewM
                 val resource = newResources.firstOrNull { it.id == selected?.id }
                 val board = resource?.let { client.board(it.id, date) }.orEmpty()
                 places = newPlaces; resources = newResources; reservations = records.rows; page = 1
+                if (uncertain) { draft = null; notice = "记录已刷新，旧申请草稿已关闭。请先核对学校记录，勿重复申请同一活动和时段。" }
                 hasMore = records.rows.size < records.total; selected = resource; slots = board; uncertain = false
             } catch (e: Exception) { error = failure(e) }
             finally { loading = false }
@@ -113,7 +114,7 @@ internal class GrowthSpaceViewModel(private val manager: SessionManager) : ViewM
                 record.start.take(10), record.start.substringAfter(' ').take(5), if (record.end.take(10) == LocalDate.parse(record.start.take(10)).plusDays(1).toString() && record.end.substringAfter(' ').take(5) == "00:00") "24:00" else record.end.substringAfter(' ').take(5), record.id)
         }
     }
-    fun update(value: GrowthSpaceDraft) { if (!busy) draft = value }
+    fun update(value: GrowthSpaceDraft) { if (!busy && !uncertain) draft = value }
     fun close() { if (!busy) draft = null }
     fun save(accepted: Boolean, done: () -> Unit) {
         val value = draft ?: return
@@ -122,11 +123,14 @@ internal class GrowthSpaceViewModel(private val manager: SessionManager) : ViewM
         try { value.validate(resource, emptyList()) } catch (e: Exception) { notice = failure(e); return }
         viewModelScope.launch {
             busy = true; error = null
+            var writing = false
             try {
-                (api ?: connected()).save(value, resource, accepted)
+                (api ?: connected()).save(value, resource, accepted) { writing = true }
                 draft = null; notice = "学校已确认${if (value.id == null) "提交" else "修改"}申请"; done()
-            } catch (e: IllegalArgumentException) { notice = failure(e) }
-            catch (e: Exception) { uncertain = true; notice = "申请结果未确认，请刷新记录核实后再操作。${failure(e)}" }
+            } catch (e: Exception) {
+                uncertain = writing
+                notice = if (writing) "申请结果未确认，请刷新记录核实后再操作。${failure(e)}" else "提交前查询或校验失败，尚未发送申请；草稿已保留，可重试。${failure(e)}"
+            }
             finally { busy = false }
             if (!uncertain && draft == null) refresh()
         }
@@ -270,6 +274,7 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
                     GrowthReadRow("日期与时段", "${draft.date} ${draft.start}–${draft.end}")
                     GrowthReadRow("人数 / 联系电话", "${draft.scale} 人\n${draft.phone}")
                     vm.notice?.let { Text(it, color = MiuixTheme.colorScheme.error) }
+                    if (vm.uncertain) TextButton("刷新并核实学校记录", { confirm = false; vm.refresh() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                     Button({ vm.save(accepted) { confirm = false } }, enabled = !vm.busy && !vm.uncertain, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (vm.busy) "正在提交…" else "确认提交学校") }
                     TextButton("返回修改", { confirm = false }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                 }

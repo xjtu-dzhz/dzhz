@@ -52,6 +52,10 @@ class GrowthEvaluationApi(private val api: GrowthBusinessApi) {
             ?: error("学校未设置评价周期")
         require(setting.text("PFKSRQ").isNotBlank() && setting.text("PFJSRQ").isNotBlank() && setting.text("SFKPF") != "0") { "当前不在学校评价时间内：${setting.text("PFKSRQ")} 至 ${setting.text("PFJSRQ")}" }
     }
+    fun optionScore(question: GrowthEvaluationQuestion, values: Map<String, String>): String =
+        if (question.raw.flag("SYFZQJ")) values["${question.id}:score"].orEmpty()
+        else question.options.firstOrNull { it.id == values[question.id] }?.raw?.text("FZ").orEmpty()
+
     fun payload(evaluation: GrowthEvaluation, values: Map<String, String>): JsonArray {
         require(!evaluation.readOnly) { "已提交的评价仅可查看" }
         fun score(text: String, max: String, min: String = "0"): String {
@@ -68,7 +72,7 @@ class GrowthEvaluationApi(private val api: GrowthBusinessApi) {
             when (q.kind) {
                 "1" -> {
                     val selected = q.options.firstOrNull { it.id == values[q.id] } ?: error("请完成${q.title}")
-                    val points = if (q.raw.flag("SYFZQJ")) score(values["${q.id}:score"].orEmpty(), selected.raw.text("ZGF"), selected.raw.text("ZXF")) else selected.raw.text("FZ").also { require(it.toBigDecimalOrNull() != null) { "学校评价选项缺少分值" } }
+                    val points = if (q.raw.flag("SYFZQJ")) score(optionScore(q, values), selected.raw.text("ZGF"), selected.raw.text("ZXF")) else optionScore(q, values).also { require(it.toBigDecimalOrNull() != null) { "学校评价选项缺少分值" } }
                     listOf(row(option = selected.id, points = points))
                 }
                 "2" -> listOf(row(points = score(values[q.id].orEmpty(), q.raw.text("FZ"))))

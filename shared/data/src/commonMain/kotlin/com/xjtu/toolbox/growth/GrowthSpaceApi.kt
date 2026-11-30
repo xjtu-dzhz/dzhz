@@ -53,10 +53,10 @@ class GrowthSpaceApi(private val site: SiteSession) {
         val url = GROWTH_SPACE_BASE.toHttpUrl().resolve("api/v4/$path") ?: error("无效资源接口")
         require(url.host == "tuanwei.xjtu.edu.cn" && url.encodedPath.startsWith("/apply/api/v4/"))
         val builder = Request.Builder().url(url).header("Referer", GROWTH_SPACE_BASE).header("Accept", "application/json")
-        if (method != "GET") builder.method(method, if (method == "DELETE") null else
-            (data ?: JsonObject(emptyMap())).toString().toRequestBody("application/json".toMediaType()))
+        if (method != "GET") builder.method(method,
+            (if (method == "DELETE") "" else (data ?: JsonObject(emptyMap())).toString()).toRequestBody("application/json".toMediaType()).growthOneShot())
         val req = builder.build()
-        val reply = if (method == "GET") site.executeWithReAuth(req) else site.client.newBuilder()
+        val reply = if (method == "GET") site.executeWithReAuth(req, followRedirects = false) else site.client.newBuilder()
             .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
         reply.use {
             val text = it.body.string()
@@ -90,12 +90,13 @@ class GrowthSpaceApi(private val site: SiteSession) {
         }
     }
     /** 调用前由 UI 展示资源完整条款、申请内容并取得确认；不重试任何写入。 */
-    suspend fun save(draft: GrowthSpaceDraft, resource: GrowthSpaceResource, acceptedNotice: Boolean) {
+    suspend fun save(draft: GrowthSpaceDraft, resource: GrowthSpaceResource, acceptedNotice: Boolean, onWriteStarted: () -> Unit = {}) {
         require(acceptedNotice) { "请阅读并同意当前资源的使用要求" }
         // 编辑时 board 包含本记录，不用客户端剔除猜测；冲突最终由服务器校验。
         val board = if (draft.id == null) board(resource.id, LocalDate.parse(draft.date)) else emptyList()
         draft.validate(resource, board)
         val (from, to) = draft.times()
+        onWriteStarted()
         request("apply", if (draft.id == null) "POST" else "PUT", buildJsonObject {
             if (draft.id == null) put("resource_id", draft.resource) else put("id", draft.id)
             put("activity", draft.activity); put("organization", draft.organization); put("apply_scale", draft.scale)

@@ -38,7 +38,7 @@ class GrowthRegressionJvmTest {
     @Test fun common读取使用requestParamStr且兼容学校returnCode() = runBlocking<Unit> {
         listOf(GrowthBusinessType.PROFILE to "modules/infoStudent/getStuBaseInfo.do", GrowthBusinessType.POVERTY to "modules/poorApply/getPoorSet.do").forEach { (type, path) ->
             val api = api(type) { req ->
-                val body = req.body as FormBody
+                val body = req.body.growthTestBody() as FormBody
                 assertEquals("requestParamStr", body.name(0)); assertEquals(1, body.size)
                 """{"returnCode":"#E000000000000","data":{"ok":true}}"""
             }
@@ -49,7 +49,7 @@ class GrowthRegressionJvmTest {
     @Test fun 公共资料配置和审核流程采用各自协议() = runBlocking<Unit> {
         val api = api(GrowthBusinessType.PROFILE) { req ->
             val expected = if (req.url.encodedPath.contains("baseInfoSet")) "requestParamStr" else "data"
-            assertEquals(expected, (req.body as FormBody).name(0))
+            assertEquals(expected, (req.body.growthTestBody() as FormBody).name(0))
             """{"returnCode":"#E000000000000","data":[]}"""
         }
         api.shared("baseInfoSet/getSetFzInfo.do", mapOf("APP" to "jbxxapp"))
@@ -62,7 +62,7 @@ class GrowthRegressionJvmTest {
             when {
                 req.method == "GET" -> "<html><script>window.xsbh = 'own-student';</script></html>"
                 req.url.encodedPath.endsWith("cxxsysqknbzjl.do") -> {
-                    val body = req.body as FormBody
+                    val body = req.body.growthTestBody() as FormBody
                     val params = (0 until body.size).associate { body.name(it) to body.value(it) }
                     assertEquals("own-student", params["XSBH"]); assertEquals("[]", params["querySetting"])
                     assertEquals("1", params["pageNumber"]); assertFalse("data" in params)

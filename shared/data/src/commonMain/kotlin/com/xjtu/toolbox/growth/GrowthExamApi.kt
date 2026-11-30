@@ -9,14 +9,18 @@ data class GrowthExamPaper(val id: String, val title: String, val notice: String
 data class GrowthExamResult(val passed: Boolean, val score: String, val passScore: String, val remaining: String)
 
 /** 只收集用户本人输入；不读取题库答案，不自动选择选项。 */
-class GrowthExamApi(private val transport: GrowthBusinessApi) {
+class GrowthExamApi(private val transport: GrowthBusinessApi, private val attempts: MutableMap<String, String> = mutableMapOf()) {
     init { require(transport.type == GrowthBusinessType.EXAM) }
+    fun pendingAttempt(id: String): String? = attempts[id]
     suspend fun start(id: String): GrowthExamPaper {
         require(id.isNotBlank())
+        require(id !in attempts) { "本次开始请求可能已生效，请到学校考试记录核实；原生页面不会重复开始。${attempts[id].orEmpty()}" }
         val args = buildJsonObject { put("WJDM", id) }
         // 此后的取题请求可能启动服务端计时，作为写操作处理，禁止会话重放。
+        attempts[id] = "学校尚未返回开始标识"
         transport.wrapped("zxks/validateCanAnswer.do", args, write = true)
         val data = transport.wrapped("zxks/queryPaperAllQuestionList.do", args, write = true) as? JsonObject ?: throw IOException("学校未返回试卷")
+        attempts[id] = data.text("kssj").ifBlank { "学校尚未返回开始标识" }
         val pager = data["pager"] as? JsonObject ?: throw IOException("学校未返回考试设置")
         val questions = (data["allQuestions"] as? JsonArray)?.map { parseQuestion(it as? JsonObject ?: throw IOException("试题格式变化")) }
             ?.takeIf { it.isNotEmpty() } ?: throw IOException("学校没有返回试题")
@@ -52,6 +56,11 @@ class GrowthExamApi(private val transport: GrowthBusinessApi) {
         val data = transport.wrapped("zxks/submitAnswer.do", buildJsonObject {
             put("WJDM", paper.id); put("KSSJ", paper.start); put("SFZDTJ", if (automatic) "1" else "0"); put("answers", values.toString())
         }, write = true) as? JsonObject ?: throw IOException("交卷结果未确认，请查看学校作答记录")
+        require(data.text("isPass") in setOf("true", "false", "1", "0") &&
+            data.text("score").toBigDecimalOrNull()?.let { it.signum() >= 0 } == true &&
+            data.text("passScore").toBigDecimalOrNull()?.let { it.signum() >= 0 } == true &&
+            data.text("todayRemain").toIntOrNull()?.let { it >= 0 } == true) { "学校未返回完整评分结果，请核实学校作答记录，不要重复交卷" }
+        attempts.remove(paper.id)
         return GrowthExamResult(data.flag("isPass"), data.text("score"), data.text("passScore"), data.text("todayRemain"))
     }
 }

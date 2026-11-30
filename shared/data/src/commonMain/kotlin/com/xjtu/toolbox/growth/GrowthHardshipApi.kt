@@ -63,6 +63,7 @@ class GrowthHardshipApi(private val api: GrowthBusinessApi) : GrowthApplicationF
             val imported = values["WID"].orEmpty().isNotBlank() && values["LY"] != "1"
             return group.fields.map { if (imported || it.name == "LBDM" && (!group.raw.flag("REWARD") || values["WID"].orEmpty().isNotBlank())) it.withProperties("readonly" to true) else it }
         }
+        if (group.id == "amounts") return group.fields.map { if (it.name == "XH" && values["WID"].isNullOrBlank()) it.withProperties("hidden" to true) else it }
         if (group.id != "application") return group.fields
         val special = values["DZ_SFZXBTZ"] == "1"
         return group.fields.map { field -> when (field.name) {
@@ -77,12 +78,14 @@ class GrowthHardshipApi(private val api: GrowthBusinessApi) : GrowthApplicationF
         else -> values
     }
     override fun newRecord(group: GrowthAwardGroup, records: List<Map<String, String>>): Map<String, String> = when {
-        group.id == "amounts" -> mapOf("XH" to "${(records.maxOfOrNull { it["XH"]?.toIntOrNull() ?: 0 } ?: 0) + 1}")
+        // 学校 saveSqed 强制分配 MAX(XH)+1；未保存记录没有服务器序号。
+        group.id == "amounts" -> emptyMap()
         group.id.startsWith("award_") -> if (group.raw.flag("REWARD")) mapOf("LY" to "1") else mapOf("LY" to "1", "LBDM" to "4")
         else -> emptyMap()
     }
     override fun canRemove(group: GrowthAwardGroup, index: Int, records: List<Map<String, String>>): Boolean = when {
-        group.id == "amounts" -> index == records.indices.maxByOrNull { records[it]["XH"]?.toIntOrNull() ?: 0 }
+        group.id == "amounts" -> records.getOrNull(index)?.get("WID").isNullOrBlank() ||
+            index == records.indices.filter { !records[it]["WID"].isNullOrBlank() }.maxByOrNull { records[it]["XH"]?.toIntOrNull() ?: 0 }
         group.id.startsWith("award_") -> records.getOrNull(index)?.let { it["WID"].isNullOrBlank() || it["LY"] == "1" } == true
         else -> super.canRemove(group, index, records)
     }
@@ -112,8 +115,10 @@ class GrowthHardshipApi(private val api: GrowthBusinessApi) : GrowthApplicationF
             val original = group.rows.firstOrNull { it.text("WID").isNotBlank() && it.text("WID") == value["WID"] }
             return fields(group, value).associate { it.name to if (it.readOnly || it.hidden) original?.text(it.name).orEmpty() else value[it.name].orEmpty() }.toMutableMap().apply {
                 remove("XSBH"); remove("WID"); original?.text("WID")?.takeIf(String::isNotBlank)?.let { put("WID", it) }
+                if (group.id == "amounts" && original == null) remove("XH")
             }
         }
+        val writes = mutableListOf<Pair<String, Map<String, String>>>()
         application.groups.filter { it.id.startsWith("award_") || it.id == "amounts" }.forEach { group ->
             val amount = group.id == "amounts"; val prefix = if (amount) "sqed" else "grjc"
             val latest = if (amount) rows(data("sqed/getSqedList.do", growthValues(application.source).filterKeys { it in setOf("KNBZDM", "PDXN") })) else rows(data("grjc/getGrjcList.do")).flatMap { rows(it["FZXX"]) }.filter { row -> group.rows.any { it.text("WID") == row.text("WID") } }
@@ -124,13 +129,13 @@ class GrowthHardshipApi(private val api: GrowthBusinessApi) : GrowthApplicationF
                 val minimumDeleted = deleted.minOf { it.text("XH").toIntOrNull() ?: 0 }
                 require(group.rows.none { it.text("WID") in retained && (it.text("XH").toIntOrNull() ?: 0) > minimumDeleted }) { "仅能从最后一条开始移除额度" }
             }
-            deleted.forEach { data("$prefix/${if (amount) "deleteSqed" else "deleteGrjc"}.do", mapOf("WID" to it.text("WID")), write = true) }
+            deleted.forEach { writes += "$prefix/${if (amount) "deleteSqed" else "deleteGrjc"}.do" to mapOf("WID" to it.text("WID")) }
             entries.forEach { entered ->
                 val original = group.rows.firstOrNull { it.text("WID") == entered["WID"] }
                 if (!amount && original != null && original.text("LY") != "1") return@forEach
                 var record = clean(group, entered)
                 if (amount) record = record + growthValues(application.source).filterKeys { it in setOf("KNBZDM", "PDXN") }
-                data("$prefix/${if (amount) "saveSqed" else "saveGrjc"}.do", record, write = true)
+                writes += "$prefix/${if (amount) "saveSqed" else "saveGrjc"}.do" to record
             }
         }
         val result = growthValues(application.source).toMutableMap()
@@ -142,6 +147,8 @@ class GrowthHardshipApi(private val api: GrowthBusinessApi) : GrowthApplicationF
             group.fields.filter { it.name != "WID" || id != "basic" }.forEach { field -> result.putIfAbsent(field.name, entry[field.name].orEmpty()) }
         }
         if (application.business.text("DZ_SFZXBTZ") == "1") result["SQJE"] = values["amounts"].orEmpty().fold(BigDecimal.ZERO) { sum, row -> sum + row["SQJE"].orEmpty().toBigDecimal() }.toPlainString()
+        // 所有分组和最终载荷都核对成功后，才执行学校不支持原子提交的独立写入。
+        writes.forEach { (path, record) -> data(path, record, write = true) }
         val reply = api.request("modules/apply/saveStuApplyInfo.do", mapOf("data" to json(result).toString()), write = true)
         val state = reply["data"] as? JsonObject ?: error("学校未返回最终补助申请结果")
         require(reply.text("returnCode") == "#E000000000000" && state.text("FLAG").isNotBlank() && state.text("FLAG") != "0") { state.text("MSG").ifBlank { "学校未确认补助申请成功" } }

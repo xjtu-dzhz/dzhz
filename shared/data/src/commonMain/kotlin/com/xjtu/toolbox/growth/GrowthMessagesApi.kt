@@ -34,7 +34,7 @@ class GrowthMessagesApi(private val site: SiteSession) {
         val request = Request.Builder().url("$GROWTH_PORTAL_BASE/modules/pubWork/getMsgList.do")
             .header("Referer", GROWTH_PORTAL_INDEX).header("X-Requested-With", "XMLHttpRequest")
             .post(FormBody.Builder().add("data", data.toString()).build()).build()
-        site.executeWithReAuth(request).use { response ->
+        site.executeWithReAuth(request, followRedirects = false).use { response ->
             val body = response.body.string()
             if (site.isAuthFailureResponse(response, body.take(8192))) throw AuthExpiredException("成长支持消息")
             if (!response.isSuccessful) throw IOException("消息列表返回 HTTP ${response.code}")
