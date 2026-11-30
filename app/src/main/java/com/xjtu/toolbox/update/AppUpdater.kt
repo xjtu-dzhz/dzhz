@@ -130,13 +130,10 @@ object AppUpdater {
 
     internal fun pickNewestManifest(a: UpdateManifest?, b: UpdateManifest?): UpdateManifest? =
         listOfNotNull(a, b).maxWithOrNull { x, y ->
-            val xTime = x.publishedAtMillis()
-            val yTime = y.publishedAtMillis()
-            if (xTime > 0 && yTime > 0 && xTime != yTime) {
-                xTime.compareTo(yTime)
-            } else {
-                BulletinRules.compareVersions(x.versionName, y.versionName)
-            }
+            // 按语义版本号优先（同基号下正式版 6.3.0 > 预览版 6.3.0-beta.4），
+            // 避免预览版晚于正式版发布时盖掉正式版；同版本再按发布时刻比较。
+            val cmp = BulletinRules.compareVersions(x.versionName, y.versionName)
+            if (cmp != 0) cmp else x.publishedAtMillis().compareTo(y.publishedAtMillis())
         }
 
     private fun UpdateManifest.publishedAtMillis(): Long =
@@ -219,13 +216,8 @@ object AppUpdater {
         }
     }
 
-    internal fun isNewerUpdate(current: String, candidate: AppUpdateInfo): Boolean {
-        val comparison = BulletinRules.compareVersions(current, candidate.version)
-        if (comparison < 0) return true
-        // dev 构建沿用当前正式版基号。用户主动开启预览后，同基号的 dev 也应可升级。
-        return comparison > 0 && candidate.isPreview && '-' !in current &&
-            current.removePrefix("v") == candidate.version.removePrefix("v").substringBefore('-')
-    }
+    internal fun isNewerUpdate(current: String, candidate: AppUpdateInfo): Boolean =
+        BulletinRules.compareVersions(current, candidate.version) < 0
 
     fun pickRelease(
         releases: JsonArray,
@@ -293,11 +285,11 @@ object AppUpdater {
             )
         }
 
-        // GitHub 的稳定版排序与语义版本号都可能把同基号预览压在后面；按发布时刻选，缺时间才按版本号。
+        // 按语义版本号选最新：同基号下正式版（6.3.0）始终高于预览版（6.3.0-beta.4），
+        // 避免预览版晚于正式版发布时盖掉正式版；版本号相同时再按发布时间决胜。
         return candidates.maxWithOrNull { a, b ->
-            if (includePreview && a.publishedAtMillis > 0 && b.publishedAtMillis > 0 && a.publishedAtMillis != b.publishedAtMillis)
-                a.publishedAtMillis.compareTo(b.publishedAtMillis)
-            else BulletinRules.compareVersions(a.version, b.version)
+            val cmp = BulletinRules.compareVersions(a.version, b.version)
+            if (cmp != 0) cmp else a.publishedAtMillis.compareTo(b.publishedAtMillis)
         }
     }
 
