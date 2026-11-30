@@ -82,6 +82,8 @@ class Jiaocai1LocalPdfAndDedupTest {
         override suspend fun cachedFirstPageBytes(ssno: String): ByteArray? = byteArrayOf(7)
         override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {}
         override suspend fun evictBook(ssno: String) { evicted.add(ssno) }
+        val removed = mutableListOf<String>()
+        override suspend fun removeBook(ssno: String) { removed.add(ssno) }
         override fun closePages() {}
     }
 
@@ -141,5 +143,10 @@ class Jiaocai1LocalPdfAndDedupTest {
         assertEquals(listOf("10012345"), remote.opened)
         onlineSource.evictBook("local:abc123")
         assertEquals(listOf("local:abc123"), local.evicted)
+        // 清页缓存不动原件，只有移出书架才删
+        assertTrue(local.removed.isEmpty())
+        Jiaocai1ViewModel(onlineSource, FakeShelfStore()).removeFromShelf("local:abc123")
+        assertEquals(listOf("local:abc123"), local.removed)
+        assertEquals(1, local.evicted.size)
     }
 }

@@ -21,17 +21,21 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import kotlin.math.sqrt
 
 private const val TAG = "AndroidLocalPdf"
 private const val RENDER_MAX_WIDTH = 1440
 private const val THUMB_MAX_WIDTH = 400
+/** 单页位图的像素上限（ARGB_8888 约 32 MB），超长页面按比例缩小。 */
+private const val RENDER_MAX_PIXELS = 8_000_000f
 private const val JPEG_QUALITY = 88
+private const val IMPORT_MAX_BYTES = 512L * 1024 * 1024
 
 /**
  * Android 端本地 PDF 书架存储与页图渲染（#548）。
  *
  * - 原文件持久化在 `filesDir/local_pdfs/<id>.pdf`（不放 `cacheDir`，避免系统清理缓存丢书）
- * - 渲染后的页面 JPEG 缓存在 `cacheDir/jiaocai1/local_<id>/p_<index>.jpg`
+ * - 渲染后的页面 JPEG 缓存在 `cacheDir/jiaocai1/local_<id>/p_<index>_w<宽度>.jpg`，缩略图与阅读页各存各的
  * - 使用系统原生 [PdfRenderer]，零额外依赖，[Mutex] 保证并发翻页/预取线程安全
  */
 class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
@@ -53,8 +57,19 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
         return File(File(appContext.cacheDir, "jiaocai1"), "local_$id").apply { mkdirs() }
     }
 
-    private fun pageCacheFile(ssno: String, index: Int): File =
-        File(pageCacheDir(ssno), "p_$index.jpg")
+    private fun pageCacheFile(ssno: String, index: Int, maxWidth: Int): File =
+        File(pageCacheDir(ssno), "p_${index}_w$maxWidth.jpg")
+
+    /** 写完整才改名落位：写到一半失败不会留下一张坏图被后续读取命中。 */
+    private fun publishPage(target: File, bytes: ByteArray) {
+        val tmp = File.createTempFile("page-", ".tmp", target.parentFile)
+        try {
+            tmp.writeBytes(bytes)
+            check(tmp.renameTo(target)) { "页缓存改名失败" }
+        } finally {
+            tmp.delete()
+        }
+    }
 
     override suspend fun openBook(ssno: String): Jiaocai1BookHandle? = withContext(Dispatchers.IO) {
         val file = pdfFile(ssno)
@@ -86,7 +101,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
     override suspend fun coverBytes(url: String): ByteArray? = null
 
     override suspend fun cachedFirstPageBytes(ssno: String): ByteArray? = withContext(Dispatchers.IO) {
-        val first = pageCacheFile(ssno, 0)
+        val first = pageCacheFile(ssno, 0, RENDER_MAX_WIDTH)
         if (first.exists()) return@withContext runCatching { first.readBytes() }.getOrNull()
         if (!pdfFile(ssno).exists()) return@withContext null
         renderPage(ssno, 0, THUMB_MAX_WIDTH)
@@ -111,9 +126,13 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
 
     override suspend fun evictBook(ssno: String) {
         withContext(Dispatchers.IO) {
-            runCatching { pdfFile(ssno).delete() }
-            runCatching { pageCacheDir(ssno).deleteRecursively() }
+            renderMutex.withLock { runCatching { pageCacheDir(ssno).deleteRecursively() } }
         }
+    }
+
+    override suspend fun removeBook(ssno: String) {
+        withContext(Dispatchers.IO) { runCatching { pdfFile(ssno).delete() } }
+        evictBook(ssno)
     }
 
     override fun closePages() {
@@ -124,7 +143,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
 
     private suspend fun renderPage(ssno: String, index: Int, maxWidth: Int): ByteArray? =
         withContext(Dispatchers.IO) {
-            val cached = pageCacheFile(ssno, index)
+            val cached = pageCacheFile(ssno, index, maxWidth)
             if (cached.exists()) {
                 return@withContext runCatching { cached.readBytes() }.getOrNull()
             }
@@ -139,7 +158,9 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                         PdfRenderer(fd).use { renderer ->
                             if (index !in 0 until renderer.pageCount) return@runCatching null
                             renderer.openPage(index).use { page ->
-                                val scale = if (page.width > 0) maxWidth.toFloat() / page.width else 1f
+                                val pageWidth = page.width.coerceAtLeast(1).toFloat()
+                                val pageHeight = page.height.coerceAtLeast(1).toFloat()
+                                val scale = minOf(maxWidth / pageWidth, sqrt(RENDER_MAX_PIXELS / (pageWidth * pageHeight)))
                                 val w = (page.width * scale).toInt().coerceIn(1, maxWidth)
                                 val h = (page.height * scale).toInt().coerceAtLeast(1)
                                 val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -150,7 +171,8 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                                     val out = ByteArrayOutputStream()
                                     bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
                                     val bytes = out.toByteArray()
-                                    runCatching { cached.writeBytes(bytes) }
+                                    runCatching { publishPage(cached, bytes) }
+                                        .onFailure { Log.w(TAG, "写页缓存失败：${it.message}") }
                                     bytes
                                 } finally {
                                     bmp.recycle()
@@ -179,9 +201,12 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                 input.use { src ->
                     tmp.outputStream().use { dst ->
                         val buf = ByteArray(16 * 1024)
+                        var total = 0L
                         while (true) {
                             val n = src.read(buf)
                             if (n <= 0) break
+                            total += n
+                            if (total > IMPORT_MAX_BYTES) error("PDF 超过 512 MB，无法导入")
                             dst.write(buf, 0, n)
                             digest.update(buf, 0, n)
                         }
@@ -197,11 +222,8 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                 val hash = digest.digest().take(8).joinToString("") { "%02x".format(it) }
                 val ssno = "$LOCAL_PDF_PREFIX$hash"
                 val dest = File(dir, "$hash.pdf")
-                if (!dest.exists()) {
-                    if (!tmp.renameTo(dest)) {
-                        tmp.copyTo(dest, overwrite = true)
-                    }
-                }
+                // 同目录改名是原子的；不退回逐字节复制，免得中断后留下半本书被当成已导入
+                if (!dest.exists() && !tmp.renameTo(dest)) error("保存 PDF 失败")
 
                 val displayTitle = queryDisplayName(app, uri)
                     ?.removeSuffix(".pdf")

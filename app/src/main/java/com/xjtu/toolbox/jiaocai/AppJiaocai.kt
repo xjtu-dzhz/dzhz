@@ -16,6 +16,7 @@ import com.xjtu.toolbox.jiaocai1.StoreJiaocai1Cache
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
 import com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source
 import com.xjtu.toolbox.nav.AppRoute
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,11 +44,12 @@ fun AppJiaocaiScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
-                AndroidLocalPdfStore.importFromUri(context, uri, shelfStore)
-            }.onSuccess { rec ->
+            try {
+                val rec = AndroidLocalPdfStore.importFromUri(context, uri, shelfStore)
                 Toast.makeText(context, "已将「${rec.title}」加入书架", Toast.LENGTH_SHORT).show()
-            }.onFailure { e ->
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 Toast.makeText(context, e.message ?: "导入 PDF 失败", Toast.LENGTH_LONG).show()
             }
         }

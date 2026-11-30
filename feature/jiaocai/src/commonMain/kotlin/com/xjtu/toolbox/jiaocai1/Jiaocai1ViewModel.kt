@@ -160,10 +160,10 @@ class Jiaocai1ViewModel(
         if (books.isNotEmpty() || keyword.isNotBlank() || cls.isNotBlank()) search(1)
     }
 
-    /** 移出书架：删行 + 丢掉这本书的本地页缓存。 */
+    /** 移出书架：删行 + 丢掉这本书的本地数据。 */
     suspend fun removeFromShelf(ssno: String) {
         shelfStore.delete(ssno)
-        source.evictBook(ssno)
+        source.removeBook(ssno)
     }
 
     /** 书架栏的「重试」：把那一句话清掉，再让存储那一端去取一份（见 [Jiaocai1ShelfStore.refresh]）。 */

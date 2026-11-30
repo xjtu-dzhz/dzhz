@@ -50,6 +50,10 @@ class LocalPdfJiaocai1Source(
         if (isLocalPdfSsno(ssno)) localPdf.evictBook(ssno) else delegate?.evictBook(ssno)
     }
 
+    override suspend fun removeBook(ssno: String) {
+        if (isLocalPdfSsno(ssno)) localPdf.removeBook(ssno) else delegate?.removeBook(ssno)
+    }
+
     override fun closePages() {
         localPdf.closePages()
         delegate?.closePages()
