@@ -20,7 +20,6 @@ on:
   push:
     branches:
       - dev
-      - beta
     # 纯文档 / CI 模板 / 非构建类机器人 workflow 的 dev 推送不必跑门禁。
     paths-ignore:
       - '**.md'
@@ -49,10 +48,10 @@ permissions:
   contents: read
 
 env:
-  # PR 和普通分支只读缓存；main / beta / dev 可以写（dev/beta 推送顺便给 PR 预热）。
+  # PR 和普通分支只读缓存；main / dev 可以写（dev 推送顺便给 PR 预热）。
   CACHE_READ_ONLY: >-
     ${{ github.event_name == 'pull_request' ||
-        (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/beta' && github.ref != 'refs/heads/dev') }}
+        (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev') }}
 
 jobs:
   changes:

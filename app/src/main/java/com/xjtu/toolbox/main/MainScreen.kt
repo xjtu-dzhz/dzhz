@@ -1184,6 +1184,9 @@ internal fun CoursesTab(
             wallpaperEditor = { courses, week, onDismiss ->
                 com.xjtu.toolbox.schedule.ScheduleWallpaperEditor(courses, week, onDismiss)
             },
+            systemCalendarPanel = { onIcs, onDismiss ->
+                com.xjtu.toolbox.settings.SystemCalendarPanel(onIcs, onDismiss)
+            },
         )
     }
 }

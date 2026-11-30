@@ -1,36 +1,71 @@
 package com.xjtu.toolbox.settings
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.calendar.SystemCalendar
+import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.SmallTitle
 import com.xjtu.toolbox.ui.components.SwitchPreference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.window.WindowBottomSheet
 
 /**
- * 「日程里显示系统日历」开关（#462）。默认关；打开时才申请「读取日历」权限，拒绝了就不打开。
- * 权限之后在系统设置里被收回时开关显示为关，再点一次会重新申请。
+ * 「日程里显示系统日历」（#462）及它的细项。默认关；打开时才申请「读取日历」权限，拒绝了就不打开。
+ * 权限之后在系统设置里被收回时开关显示为关，再点一次会重新申请；已经不再询问的带去系统设置。
  */
 @Composable
 internal fun SystemCalendarPreference() {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(SystemCalendar.hasPermission(context)) }
     var enabled by remember { mutableStateOf(SystemCalendar.isEnabled(context)) }
+    var widget by remember { mutableStateOf(SystemCalendar.showInWidget(context)) }
+    var agent by remember { mutableStateOf(SystemCalendar.shareWithAgent(context)) }
+    var hidden by remember { mutableStateOf(SystemCalendar.hiddenCalendars(context)) }
+    var calendars by remember { mutableStateOf<List<SystemCalendar.Source>>(emptyList()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         granted = SystemCalendar.hasPermission(context)
         enabled = SystemCalendar.isEnabled(context)
+    }
+    LaunchedEffect(granted, enabled) {
+        calendars = if (granted && enabled) withContext(Dispatchers.IO) { SystemCalendar.calendars(context) } else emptyList()
     }
     fun commit(on: Boolean) {
         enabled = on
@@ -38,10 +73,19 @@ internal fun SystemCalendarPreference() {
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         granted = ok
-        if (ok) {
-            commit(true)
-        } else {
-            Toast.makeText(context, "没有日历权限，读不到系统日程", Toast.LENGTH_SHORT).show()
+        when {
+            ok -> commit(true)
+            // 拒绝后系统不再弹窗：带去应用设置，回来时 ON_RESUME 会重读权限
+            context.findActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.READ_CALENDAR) } == false -> {
+                Toast.makeText(context, "请在应用权限里允许读取日历", Toast.LENGTH_LONG).show()
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+            else -> Toast.makeText(context, "没有日历权限，读不到系统日程", Toast.LENGTH_SHORT).show()
         }
     }
     SmallTitle("系统日历")
@@ -49,12 +93,100 @@ internal fun SystemCalendarPreference() {
         SwitchPreference(
             title = "在日程里显示系统日历",
             summary = if (enabled && !granted) "日历权限被收回了，打开开关重新授权"
-                else "把手机日历各账户里的日程合进今日时间轴和「接下来」；只读取，不会改动系统日历",
+                else "把手机日历各账户里的日程合进今日、「接下来」、周视图和首页的下一项；只读取，不会改动系统日历",
             checked = enabled && granted,
             startAction = { SettingsIcon(Icons.Default.Event, SettingsColors.Teal) },
             onCheckedChange = { on ->
                 if (on && !granted) permission.launch(Manifest.permission.READ_CALENDAR) else commit(on)
             },
         )
+        if (enabled && granted) {
+            SwitchPreference(
+                title = "桌面课表小组件也显示",
+                summary = "桌面谁都看得见，按需打开",
+                checked = widget,
+                startAction = { SettingsIcon(Icons.Default.Widgets, SettingsColors.Blue) },
+                onCheckedChange = { widget = it; SystemCalendar.setShowInWidget(context, it) },
+            )
+            SwitchPreference(
+                title = "让小岱读系统日历",
+                summary = "问小岱课表时，当天或本周的系统日程会一起发给你配置的模型服务",
+                checked = agent,
+                startAction = { SettingsIcon(Icons.Default.SmartToy, SettingsColors.Blue) },
+                onCheckedChange = { agent = it; SystemCalendar.setShareWithAgent(context, it) },
+            )
+        }
     }
+    if (calendars.size > 1) {
+        SmallTitle("要显示的日历")
+        CouiSettingsCard {
+            calendars.forEach { calendar ->
+                SwitchPreference(
+                    title = calendar.name,
+                    summary = calendar.account,
+                    checked = calendar.id !in hidden,
+                    onCheckedChange = { on ->
+                        hidden = if (on) hidden - calendar.id else hidden + calendar.id
+                        SystemCalendar.setHiddenCalendars(context, hidden)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 日程页「更多 → 系统日历与导入」。[onIcs] 收选中的 ICS 正文。 */
+@Composable
+internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readNBytes(MAX_ICS_BYTES + 1)
+                        require(bytes.size <= MAX_ICS_BYTES) { "日历文件超过 5 MB" }
+                        bytes.toString(Charsets.UTF_8)
+                    } ?: error("无法读取所选文件")
+                }
+                onDismiss()
+                onIcs(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, FriendlyError.of(e, "读取日历文件"), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    BackHandler(onBack = onDismiss)
+    WindowBottomSheet(show = true, title = "系统日历与导入", onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding(),
+        ) {
+            SystemCalendarPreference()
+            SmallTitle("导入")
+            CouiSettingsCard {
+                ArrowPreference(
+                    title = "导入日历文件 (ICS)",
+                    summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
+                    startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
+                    onClick = { picker.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain")) },
+                )
+            }
+        }
+    }
+}
+
+private const val MAX_ICS_BYTES = 5 * 1024 * 1024
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

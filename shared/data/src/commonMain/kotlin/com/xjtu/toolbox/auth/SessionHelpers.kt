@@ -16,6 +16,9 @@ fun LoginType.siteKey(): String = when (this) {
     LoginType.ICLASSFACE -> "iclassface"
     LoginType.QMS -> QmsSession.SITE_KEY
     LoginType.SS -> SsSession.SITE_KEY
+    LoginType.SS_GROWTH -> "ss_growth"
+    LoginType.SS_HOLIDAY -> "ss_holiday"
+    LoginType.SS_HOUSING -> "ss_housing"
 }
 
 /**

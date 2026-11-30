@@ -10,6 +10,18 @@ import kotlin.test.Test
  */
 class AppRouteTest {
     @Test
+    fun `成长支持首页和目录使用门户认证且保留业务独立认证`() {
+        listOf(AppRoute.StudentGrowth, AppRoute.GrowthServices).forEach { route ->
+            assertEquals(com.xjtu.toolbox.auth.LoginType.SS_GROWTH, route.loginType)
+            assertEquals(route, appRouteOf(route.id))
+        }
+        assertEquals(com.xjtu.toolbox.auth.LoginType.SS_HOLIDAY, AppRoute.HolidayRegistration.loginType)
+        assertEquals(com.xjtu.toolbox.auth.LoginType.SS_HOUSING, AppRoute.OffCampusHousing.loginType)
+        assertNull(AppRoute.GrowthMessages.loginType, "旧消息入口展示统一消息收纳，不单独强制登录门户")
+        assertEquals(AppRoute.GrowthMessages, appRouteOf("growth_messages"))
+    }
+
+    @Test
     fun `在读证明保留工作流参数并复用电子凭证认证`() {
         com.xjtu.toolbox.home.EnrollmentCertificate.entries.forEach { certificate ->
             val route = AppRoute.Browser(certificate.url)

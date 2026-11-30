@@ -27,7 +27,7 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
         "校历与作息：当前教学周、当前和下一节次、今天的作息时间、开学天数、放假与考试周。",
         agentParams("term" to agentStrProp("学年或学期，如 2025-2026、第一学期。缺省：当前学期。"))))
     arr.add(agentTool("get_schedule",
-        "本人课表，含自建日程。",
+        "本人课表，含自建日程；用户允许时按天、按周查还含系统日历日程。",
         agentParams(
             "date" to agentStrProp("yyyy-MM-dd，只看这一天。缺省：本周；给了 term 则整学期。"),
             "term" to agentStrProp("学期代码，如 2024-2025-1。缺省：当前学期。"),

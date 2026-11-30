@@ -28,6 +28,7 @@ import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.readAs
+import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.score.ScoreReportApi
 import com.xjtu.toolbox.schedule.XjtuTime
@@ -850,9 +851,10 @@ class AgentToolRegistry(
             val dayCourses = courses.filter { it.dayOfWeek == targetDate.dayOfWeek.value && it.isInWeek(weekNum) }
                 .sortedBy { it.clockMinutes(targetSummer).first }
             val holiday = holidays[targetDate]
+            val calendarNote = systemCalendarNote(targetDate, 1, termCode, startDate)
             if (dayCourses.isEmpty()) {
                 return "${targetDate} 第${weekNum}周${dayNames[targetDate.dayOfWeek.value]}｜无课" +
-                    (holiday?.let { "｜法定假日 $it" } ?: "")
+                    (holiday?.let { "｜法定假日 $it" } ?: "") + calendarNote.ifNotEmpty { "\n$it" }
             }
             pendingWidgets.add(ScheduleWidget("${targetDate} 第${weekNum}周${dayNames[targetDate.dayOfWeek.value]}", dayCourses))
             return buildString {
@@ -863,6 +865,7 @@ class AgentToolRegistry(
                 }
                 append("\n")
                 dayCourses.forEach { c -> append(agentCourseLine(c, targetSummer, withTeacher = true)).append('\n') }
+                append(calendarNote)
             }.withAgentChangeNote(changeNote)
         } else {
             val today = LocalDate.now(CampusZoneId)
@@ -874,7 +877,8 @@ class AgentToolRegistry(
                 .sortedWith(compareBy({ it.dayOfWeek }, {
                     it.clockMinutes(XjtuTime.isSummerTime(monday.plusDays((it.dayOfWeek - 1).toLong()).monthValue)).first
                 }))
-            if (weekCourses.isEmpty()) return "第${weekNum}周没有课。"
+            val calendarNote = systemCalendarNote(monday, 7, termCode, startDate)
+            if (weekCourses.isEmpty()) return "第${weekNum}周没有课。" + calendarNote.ifNotEmpty { "\n$it" }
             pendingWidgets.add(ScheduleWidget("第${weekNum}周课表", weekCourses))
             return buildString {
                 append("第${weekNum}周：\n")
@@ -884,9 +888,34 @@ class AgentToolRegistry(
                     if (!c.isUserCreated) holidays[day]?.let { append("｜停课（$it）") }
                     append('\n')
                 }
+                append(calendarNote)
             }.withAgentChangeNote(changeNote)
         }
     }
+
+    private inline fun String.ifNotEmpty(block: (String) -> String): String = if (isEmpty()) "" else block(this)
+
+    /** 系统日历里 [from] 起 [days] 天的日程，一条一行；用户没允许或没有时空串。 */
+    private suspend fun systemCalendarNote(from: LocalDate, days: Int, termCode: String, startDate: LocalDate): String {
+        val (begin, end) = com.xjtu.toolbox.schedule.SystemCalendarRules.queryWindow(from.toKx(), days)
+        val all = runCatching { env.systemCalendar(begin, end) }.getOrDefault(emptyList())
+        if (all.isEmpty()) return ""
+        val saved = runCatching {
+            env.customCourses.getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: "", termCode)
+        }.getOrDefault(emptyList())
+        val events = all.withoutSaved(saved, startDate.toKx())
+        fun hhmm(minute: Int) = "%02d:%02d".format(minute / 60, minute % 60)
+        val lines = (0 until days).flatMap { offset ->
+            val day = from.plusDays(offset.toLong())
+            com.xjtu.toolbox.schedule.calendarSlicesOn(day.toKx(), events).map { slice ->
+                val time = if (slice.allDay) "全天" else hhmm(slice.startMinute) +
+                    (if (slice.endMinute > slice.startMinute) "–" + hhmm(slice.endMinute) else "")
+                listOfNotNull(slice.event.title, "$day $time", slice.event.location.ifBlank { null }).joinToString("｜")
+            }
+        }
+        return if (lines.isEmpty()) "" else "系统日历：\n" + lines.joinToString("\n")
+    }
+
     /**
      * 教务的调停课记录（课表已按它合并过），只提这次列出的课相关的；报太多反而像凑数，
      * 取最后 3 条（记录按申请时间排）。

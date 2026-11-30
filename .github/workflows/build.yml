@@ -2,7 +2,7 @@ name: Build & Release
 
 on:
   push:
-    branches: [ main, beta, dev ]
+    branches: [ main, dev ]
     # 纯文档 / CI 脚本的提交不跑整条构建：以前改一篇 md 也要十几分钟，还会占住
     # 并发组、把正在跑的代码提交的构建取消掉。
     paths-ignore:
@@ -14,18 +14,25 @@ on:
       - '.github/workflows/**'
   workflow_dispatch:
     inputs:
+      track:
+        description: "在 dev 分支发布哪一档轨道：beta（测试版，传 R2+OSS+GitHub）或 dev（开发版，仅 GitHub）；main 忽略此项"
+        type: choice
+        options:
+          - beta
+          - dev
+        default: beta
       publish_preview:
-        description: "在 beta / dev 分支发布对应预览包（main 忽略此项）"
+        description: "在 dev 分支发布所选轨道的预览包（false 时仅跑检查，main 忽略此项）"
         type: boolean
         default: true
       release_preview:
-        description: "在 beta 上以 release 方式构建测试版：真 R8、正式签名，版本号仍带 -beta.N"
+        description: "发 beta 时以 release 方式构建测试版：真 R8、正式签名，版本号仍带 -beta.N"
         type: boolean
         default: false
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/dev' }}
+  group: build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta' && 'beta' || 'default' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/dev' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta') }}
 
 jobs:
   build:
@@ -40,14 +47,13 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       released: ${{ steps.gh_release.outcome }}
     env:
-      # beta 分支推送默认发布测试版（上传 Cloudflare R2 + OSS + GitHub Pre-release）；
-      # head commit 带 [skip preview] 时只跑检查、不发布。
-      PUBLISH_PREVIEW: ${{ github.ref == 'refs/heads/beta' && ((github.event_name == 'workflow_dispatch' && (github.event.inputs.publish_preview == true || github.event.inputs.publish_preview == 'true')) || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip preview]'))) }}
-      # 手动在 beta 上勾选 release_preview 或提交带 [release preview] 时，用正式变体（assembleRelease）出 beta 包。
-      PREVIEW_RELEASE_BUILD: ${{ github.ref == 'refs/heads/beta' && ((github.event_name == 'workflow_dispatch' && (github.event.inputs.release_preview == true || github.event.inputs.release_preview == 'true')) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release preview]'))) }}
+      # 在 dev 上通过 workflow_dispatch（含 beta-sync 定时触发）指定 track=beta 时发布测试版（R2 + OSS + GitHub Pre-release）。
+      PUBLISH_PREVIEW: ${{ github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta' && (github.event.inputs.publish_preview == true || github.event.inputs.publish_preview == 'true') }}
+      # 发 beta 时勾选 release_preview，用正式变体（assembleRelease）出 beta 包。
+      PREVIEW_RELEASE_BUILD: ${{ github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta' && (github.event.inputs.release_preview == true || github.event.inputs.release_preview == 'true') }}
       # dev 分支每次推送默认发布开发版（编 debug、只发 GitHub Pre-release，不传 R2 / OSS）；
       # 带 [skip dev] 或 [skip preview] 时跳过发布。
-      PUBLISH_DEV: ${{ github.ref == 'refs/heads/dev' && ((github.event_name == 'workflow_dispatch' && (github.event.inputs.publish_preview == true || github.event.inputs.publish_preview == 'true')) || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip dev]') && !contains(github.event.head_commit.message, '[skip preview]'))) }}
+      PUBLISH_DEV: ${{ github.ref == 'refs/heads/dev' && ((github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'dev' && (github.event.inputs.publish_preview == true || github.event.inputs.publish_preview == 'true')) || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip dev]') && !contains(github.event.head_commit.message, '[skip preview]'))) }}
 
     steps:
       - name: Checkout
@@ -111,7 +117,7 @@ jobs:
             ''|*[!0-9]*) echo "::error::versionCode 解析失败: '${VERSION_CODE:-}'"; exit 1 ;;
           esac
           # 上一个正式版：按创建时间取最新非预发布 tag（与 dev 的核心版本校验同一套口径）
-          STABLE_TAG=$(git tag -l 'v*' --sort=-creatordate | { grep -vE -- '-(beta|alpha|rc)\.' || true; } | head -1)
+          STABLE_TAG=$(git tag -l 'v*' --sort=-creatordate | { grep -vE -- '-(dev|beta|alpha|rc)\.' || true; } | head -1)
           STABLE_NAME=""
           STABLE_CODE=0
           if [ -n "$STABLE_TAG" ]; then
@@ -477,19 +483,18 @@ jobs:
           make_latest: true
           prerelease: ${{ contains(steps.version.outputs.version, 'alpha') || contains(steps.version.outputs.version, 'beta') }}
 
-      # ── beta 专属步骤：构建测试包并发布到 OSS + Cloudflare R2 + GitHub Pre-release ──
-      # 默认发布；head commit 带 [skip preview] 时只做校验，不构建、不发布。
-      # 手动触发时由 publish_preview 输入控制。
+      # ── beta 专属步骤：在 dev 上由 workflow_dispatch(track=beta) 触发，构建测试包并发布到 OSS + Cloudflare R2 + GitHub Pre-release ──
+      # 手动/定时触发时由 publish_preview 输入控制；false 时只做校验、测试和 lint，不构建、不发布。
       - name: Decide preview publication
-        if: github.ref == 'refs/heads/beta'
+        if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta'
         run: |
           echo "publish_preview=$PUBLISH_PREVIEW"
           if [ "$PUBLISH_PREVIEW" != "true" ]; then
-            echo "::notice::本次跳过 beta 发布（[skip preview]）"
+            echo "::notice::本次跳过 beta 发布（publish_preview=false）"
           fi
 
       - name: Validate beta version and compute preview version
-        if: github.ref == 'refs/heads/beta'
+        if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta'
         id: preview
         env:
           BASE: ${{ steps.version.outputs.version }}
@@ -500,8 +505,8 @@ jobs:
           # 防呆：dev 的核心版本号必须严格大于最新正式 tag。正式版发布后忘记在 dev
           # 上升号时，下一次预览构建会在这里失败，避免发出号码不大于正式版的预览包。
           # 按创建时间取最新正式 tag，不能按版本号排序：仓库里有 v4.71 这类旧写法（=4.7.1），
-          # sort -V 会把它排在 4.9.x 前面；同时排除 beta/alpha/rc 等预发布 tag。
-          LATEST=$(git tag -l 'v*' --sort=-creatordate | { grep -vE -- '-(beta|alpha|rc)\.' || true; } | head -1 | sed 's/^v//')
+          # sort -V 会把它排在 4.9.x 前面；同时排除 dev/beta/alpha/rc 等预发布 tag。
+          LATEST=$(git tag -l 'v*' --sort=-creatordate | { grep -vE -- '-(dev|beta|alpha|rc)\.' || true; } | head -1 | sed 's/^v//')
           if [ -n "$LATEST" ] && [ "$(printf '%s\n%s\n' "$LATEST" "$BASE" | sort -V | tail -1)" = "$LATEST" ]; then
             echo "::error::dev 的 versionName ($BASE) 必须大于最新正式版 ($LATEST)，请在 dev 上升版本号"
             exit 1
@@ -561,10 +566,10 @@ jobs:
 
       - name: Unit tests + preview lint + Build Preview APK
         # 三步合成一次 Gradle 调用：单测 / lint / 打包共用同一份编译产物，
-        # lint 还能和 R8、打包并行；[skip preview] 时只跑测试和 lint。
+        # lint 还能和 R8、打包并行；publish_preview=false 时只跑测试和 lint。
         # 默认用 preview 变体（initWith(release)，proguardFiles / minify / shrinkResources
         # 与正式版同一套）；勾了 release_preview 时改用正式变体，命令与 main 上完全一致。
-        if: github.ref == 'refs/heads/beta'
+        if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -796,7 +801,7 @@ jobs:
 
       # ── dev 专属步骤：每次提交编译 Debug APK，只发 GitHub Pre-release，不传 OSS / Cloudflare R2 ──
       - name: Decide dev publication
-        if: github.ref == 'refs/heads/dev'
+        if: github.ref == 'refs/heads/dev' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta')
         run: |
           echo "publish_dev=$PUBLISH_DEV"
           if [ "$PUBLISH_DEV" != "true" ]; then

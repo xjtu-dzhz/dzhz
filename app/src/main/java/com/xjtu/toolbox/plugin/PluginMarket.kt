@@ -43,6 +43,9 @@ internal data class MarketEntry(
     val featured: Boolean = false,
     val tags: List<String> = emptyList(),
     val iconName: String = "",
+    /** 这一版的更新说明（纯文本）与原文链接，没有就是空串。 */
+    val notes: String = "",
+    val notesUrl: String = "",
 )
 
 internal data class MarketIndex(
@@ -96,6 +99,8 @@ internal object MarketIndexParser {
             featured = (o["featured"] as? JsonPrimitive)?.booleanOrNull ?: false,
             tags = o.strings("tags"),
             iconName = o.str("iconName"),
+            notes = o.str("notes").take(2000),
+            notesUrl = o.str("notesUrl").takeIf { it.startsWith("https://") }.orEmpty(),
         )
     }
 
