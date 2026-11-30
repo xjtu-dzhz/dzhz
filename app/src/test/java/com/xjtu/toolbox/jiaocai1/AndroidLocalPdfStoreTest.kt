@@ -26,7 +26,9 @@ class AndroidLocalPdfStoreTest {
         assertTrue(pdf.exists())
         assertFalse(page.exists())
 
-        store.removeBook("local:abc")
+        var rowDeleted = false
+        assertTrue(store.removeBook("local:abc") { rowDeleted = true })
+        assertTrue(rowDeleted)
         assertFalse(pdf.exists())
     }
 }

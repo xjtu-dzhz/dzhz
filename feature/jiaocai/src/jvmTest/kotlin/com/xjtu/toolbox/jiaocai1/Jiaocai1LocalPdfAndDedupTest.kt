@@ -83,7 +83,7 @@ class Jiaocai1LocalPdfAndDedupTest {
         override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {}
         override suspend fun evictBook(ssno: String) { evicted.add(ssno) }
         val removed = mutableListOf<String>()
-        override suspend fun removeBook(ssno: String): Boolean = removed.add(ssno)
+        override suspend fun removeBook(ssno: String, deleteRow: suspend () -> Unit): Boolean = removed.add(ssno).also { deleteRow() }
         override fun closePages() {}
     }
 

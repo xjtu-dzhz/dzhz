@@ -36,9 +36,13 @@ interface Jiaocai1PageBytes {
     /** 把一本书的本地页缓存整本丢掉；只删能重新取回的派生数据。 */
     suspend fun evictBook(ssno: String)
 
-    /** 书架里确认「移出」时调：连同取不回来的本地原件一起删。原件没删掉返回 false，书架行要留着。 */
-    suspend fun removeBook(ssno: String): Boolean {
+    /**
+     * 书架里确认「移出」时调：连同取不回来的本地原件一起删，再用 [deleteRow] 删书架行。
+     * 原件没删掉返回 false，行也不删。
+     */
+    suspend fun removeBook(ssno: String, deleteRow: suspend () -> Unit): Boolean {
         evictBook(ssno)
+        deleteRow()
         return true
     }
 

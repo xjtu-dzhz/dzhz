@@ -12,6 +12,7 @@ import com.xjtu.toolbox.platform.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -130,9 +131,12 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
         }
     }
 
-    override suspend fun removeBook(ssno: String): Boolean {
-        val gone = withContext(Dispatchers.IO) {
-            originals.withLock { pdfFile(ssno).let { !it.exists() || it.delete() } }
+    override suspend fun removeBook(ssno: String, deleteRow: suspend () -> Unit): Boolean {
+        // 删文件和删行在同一把锁里做完，不会被导入插在中间，也不会因离开页面只做一半
+        val gone = withContext(Dispatchers.IO + NonCancellable) {
+            originals.withLock {
+                pdfFile(ssno).let { !it.exists() || it.delete() }.also { if (it) deleteRow() }
+            }
         }
         if (gone) evictBook(ssno)
         return gone
@@ -235,7 +239,8 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                     ?.takeIf { it.isNotBlank() }
                     ?: "本地 PDF"
 
-                originals.withLock {
+                // 落盘和上架不可取消：要么都成，要么都没有
+                withContext(NonCancellable) { originals.withLock {
                     val created = !dest.exists()
                     // 同目录改名是原子的；不退回逐字节复制，免得中断后留下半本书被当成已导入
                     if (created && !tmp.renameTo(dest)) error("保存 PDF 失败")
@@ -259,11 +264,11 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                         shelfStore.upsert(record)
                         record
                     } catch (e: Throwable) {
-                        // 没上成书架就别留下没人认领的原件
-                        if (created) dest.delete()
+                        // 确认没上成书架才删原件；查不出来就留着，宁可多一份文件
+                        if (created && runCatching { shelfStore.get(ssno) == null }.getOrDefault(false)) dest.delete()
                         throw e
                     }
-                }
+                } }
             } finally {
                 if (tmp.exists()) tmp.delete()
             }
