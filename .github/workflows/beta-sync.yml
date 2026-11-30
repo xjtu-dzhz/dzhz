@@ -6,8 +6,9 @@ name: Release Beta from dev (every 2 days)
 
 on:
   schedule:
-    # UTC 16:17 = 北京时间次日 00:17，每 2 天触发一次（避开整点/半点拥堵）
-    - cron: '17 16 */2 * *'
+    # UTC 16:17 = 北京时间次日 00:17（避开整点/半点拥堵）。每天触发，隔日与否由下面的步骤判断：
+    # cron 的 */2 按月内日期算，跨 31 号会连着两天触发。
+    - cron: '17 16 * * *'
   workflow_dispatch:
     inputs:
       force:
@@ -39,6 +40,13 @@ jobs:
           FORCE: ${{ inputs.force == true || inputs.force == 'true' }}
         run: |
           set -euo pipefail
+          # 按北京日期距 1970-01-01 的天数隔日执行；手动触发不受限。
+          BEIJING_DAY=$(( ($(date +%s) + 8 * 3600) / 86400 ))
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ $((BEIJING_DAY % 2)) -ne 0 ]; then
+            echo "::notice::今天不是隔日发布日，跳过"
+            exit 0
+          fi
+
           git fetch origin dev --tags
           LAST_BETA_TAG=$(git tag -l 'v*-beta.*' --sort=-creatordate | head -1)
           echo "Latest beta tag: ${LAST_BETA_TAG:-<none>}"
