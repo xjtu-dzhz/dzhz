@@ -76,6 +76,30 @@ sealed interface AppRoute : NavKey {
         override val id get() = "ss_activity"
         override val loginType get() = LoginType.SS
     }
+    /** Android 学生成长支持服务目录；办理时各业务仍独立登录和初始化角色。 */
+    @Serializable data object StudentGrowth : AppRoute {
+        override val id get() = "student_growth"
+        override val loginType get() = LoginType.SS_GROWTH
+    }
+    @Serializable data object GrowthMessages : AppRoute {
+        override val id get() = "growth_messages"
+    }
+    @Serializable data object GrowthServices : AppRoute {
+        override val id get() = "growth_services"
+        override val loginType get() = LoginType.SS_GROWTH
+    }
+    @Serializable data class GrowthBusiness(val app: String) : AppRoute {
+        override val id get() = "growth_business/${encode(app)}"
+        override val loginType get() = LoginType.SS_GROWTH
+    }
+    @Serializable data object HolidayRegistration : AppRoute {
+        override val id get() = "holiday_registration"
+        override val loginType get() = LoginType.SS_HOLIDAY
+    }
+    @Serializable data object OffCampusHousing : AppRoute {
+        override val id get() = "off_campus_housing"
+        override val loginType get() = LoginType.SS_HOUSING
+    }
     /** 学期总结，只读本机缓存。 */
     @Serializable data object TermReport : AppRoute { override val id get() = "term_report" }
     @Serializable data object JwappScore : AppRoute {
@@ -270,6 +294,7 @@ sealed interface AppRoute : NavKey {
 private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
+    AppRoute.StudentGrowth, AppRoute.GrowthMessages, AppRoute.GrowthServices, AppRoute.HolidayRegistration, AppRoute.OffCampusHousing,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Venue, AppRoute.DownloadManager, AppRoute.SuperApp,
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
@@ -293,6 +318,10 @@ fun appRouteOf(id: String): AppRoute? {
         ?.substringAfter('=', missingDelimiterValue = "")
         ?.let { raw -> decodeUrlComponentOrNull(raw) ?: raw }
     return when {
+        path.startsWith("growth_business/") -> path.removePrefix("growth_business/")
+            .let { decodeUrlComponentOrNull(it) }
+            ?.takeIf { it.matches(Regex("[a-z][a-z0-9_]{0,39}")) }
+            ?.let(AppRoute::GrowthBusiness)
         path == "lms" -> AppRoute.Lms(
             param("courseId")?.toIntOrNull()?.takeIf { it > 0 },
             param("activityId")?.toIntOrNull()?.takeIf { it > 0 },

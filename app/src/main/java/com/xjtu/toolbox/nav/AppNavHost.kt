@@ -158,13 +158,14 @@ class AppPageDeps(
  */
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
-    is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail -> true
+    is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail, is AppRoute.GrowthBusiness -> true
     else -> route in standaloneHostedRoutes
 }
 
 /** [appPageEntries] 里以 data object 形式注册过的页面（带参数的上面单独判断）。 */
 private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport, AppRoute.SuperApp,
+    AppRoute.StudentGrowth, AppRoute.GrowthMessages, AppRoute.GrowthServices, AppRoute.HolidayRegistration, AppRoute.OffCampusHousing,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Venue, AppRoute.DownloadManager, AppRoute.Jiaocai,
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
@@ -317,6 +318,36 @@ fun NavEntryBuilder.appPageEntries(
         if (site != null) content(site) else LaunchedEffect(Unit) { back() }
     }
 
+    @Composable
+    fun InboxPage() {
+        val inboxContext = androidx.compose.ui.platform.LocalContext.current
+        val sessionManager = loginState.sessionManager
+        com.xjtu.toolbox.inbox.InboxScreen(
+            source = remember(inboxContext, sessionManager, loginState.accountId) {
+                com.xjtu.toolbox.inbox.AppInboxSource(sessionManager,
+                    com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager))
+            },
+            onBack = back,
+            onOpen = { router.open(it) },
+            account = loginState.accountId.ifEmpty { null },
+            onAskPidai = { item ->
+                com.xjtu.toolbox.agent.AgentPendingPrompt.set(
+                    "展开说说「${item.title}」",
+                    snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}",
+                )
+                router.open(AppRoute.Agent)
+            },
+            onForwardToAgent = { sendToPidai(it, router::open) },
+            termStart = androidx.compose.runtime.produceState<kotlinx.datetime.LocalDate?>(null, inboxContext) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        com.xjtu.toolbox.schedule.ScheduleCache.readCurrentTermSchedule(com.xjtu.toolbox.data.DataCache(inboxContext))?.start
+                    }.getOrNull()
+                }
+            }.value,
+        )
+    }
+
     run {
         // 底栏那几格被用户移出底栏后，作为普通页压栈
         page<AppRoute.Schedule>(transition = expand(AppRoute.Schedule::class)) {
@@ -394,6 +425,39 @@ fun NavEntryBuilder.appPageEntries(
                     onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
                     locate = { com.xjtu.toolbox.agent.AgentLocation.current(locationContext) },
                 )
+            }
+        }
+        page<AppRoute.StudentGrowth>(transition = expand(AppRoute.StudentGrowth::class)) {
+            WithSite("ss_growth") {
+                com.xjtu.toolbox.growth.GrowthServicesScreen(it, back, onNavigate = { route -> router.open(route) },
+                    onOpenWeb = { url -> router.open(AppRoute.Browser(url, bare = true)) }, route = AppRoute.StudentGrowth)
+            }
+        }
+        page<AppRoute.GrowthMessages>(transition = expand(AppRoute.GrowthMessages::class)) {
+            InboxPage()
+        }
+        page<AppRoute.GrowthServices>(transition = expand(AppRoute.GrowthServices::class)) {
+            WithSite("ss_growth") {
+                com.xjtu.toolbox.growth.GrowthServicesScreen(it, back, onNavigate = { route -> router.open(route) },
+                    onOpenWeb = { url -> router.open(AppRoute.Browser(url, bare = true)) })
+            }
+        }
+        page<AppRoute.GrowthBusiness>(transition = expand(AppRoute.GrowthBusiness::class)) { route ->
+            val manager = loginState.sessionManager
+            if (manager != null) com.xjtu.toolbox.growth.GrowthBusinessScreen(route.app, manager, loginState.accountId, back,
+                onOpenWeb = { url -> router.open(AppRoute.Browser(url)) }, onOpenBusiness = { app -> router.open(AppRoute.GrowthBusiness(app)) })
+            else LaunchedEffect(Unit) { back() }
+        }
+        page<AppRoute.HolidayRegistration>(transition = expand(AppRoute.HolidayRegistration::class)) {
+            WithSite("ss_holiday") {
+                com.xjtu.toolbox.growth.GrowthScreen(it, com.xjtu.toolbox.growth.GrowthService.HOLIDAY, back,
+                    onOpenWeb = { url -> router.open(AppRoute.Browser(url)) })
+            }
+        }
+        page<AppRoute.OffCampusHousing>(transition = expand(AppRoute.OffCampusHousing::class)) {
+            WithSite("ss_housing") {
+                com.xjtu.toolbox.growth.GrowthScreen(it, com.xjtu.toolbox.growth.GrowthService.HOUSING, back,
+                    onOpenWeb = { url -> router.open(AppRoute.Browser(url)) })
             }
         }
         page<AppRoute.SuperApp>(transition = expand(AppRoute.SuperApp::class)) {
@@ -785,34 +849,7 @@ fun NavEntryBuilder.appPageEntries(
             )
         }
         page<AppRoute.Inbox>(transition = expand(AppRoute.Inbox::class)) {
-            val inboxContext = androidx.compose.ui.platform.LocalContext.current
-            val sessionManager = loginState.sessionManager
-            com.xjtu.toolbox.inbox.InboxScreen(
-                source = remember(inboxContext) {
-                    com.xjtu.toolbox.inbox.AppInboxSource(
-                        sessionManager,
-                        com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager),
-                    )
-                },
-                onBack = back,
-                onOpen = { router.open(it) },
-                account = loginState.accountId.ifEmpty { null },
-                onAskPidai = { item ->
-                    com.xjtu.toolbox.agent.AgentPendingPrompt.set(
-                        "展开说说「${item.title}」",
-                        snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}",
-                    )
-                    router.open(AppRoute.Agent)
-                },
-                onForwardToAgent = { sendToPidai(it, router::open) },
-                termStart = androidx.compose.runtime.produceState<kotlinx.datetime.LocalDate?>(null, inboxContext) {
-                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching {
-                            com.xjtu.toolbox.schedule.ScheduleCache.readCurrentTermSchedule(com.xjtu.toolbox.data.DataCache(inboxContext))?.start
-                        }.getOrNull()
-                    }
-                }.value,
-            )
+            InboxPage()
         }
         // 扫一扫：顶栏圆钮的落点。ROM 支持金标联盟一镜到底时由 sharedview.SeamlessPageActivity
         // 承载这一屏；其余设备由主界面自己的整屏浮层承载（不压这条路由，见 MainScreen 的 onScan）。

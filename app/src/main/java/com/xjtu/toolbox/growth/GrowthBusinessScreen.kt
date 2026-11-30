@@ -1,0 +1,304 @@
+package com.xjtu.toolbox.growth
+
+import android.text.Html
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.ui.components.*
+import com.xjtu.toolbox.ui.glass.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+
+internal class GrowthBusinessViewModel(private val manager: SessionManager, val type: GrowthBusinessType) : ViewModel() {
+    private var api: GrowthBusinessApi? = null
+    var tabs by mutableStateOf(listOf(type.title)); private set
+    var tab by mutableStateOf(""); private set
+    var page by mutableStateOf<GrowthBusinessPage?>(null); private set
+    var loading by mutableStateOf(false); private set
+    var busy by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    var notice by mutableStateOf<String?>(null)
+    var uncertain by mutableStateOf(false); private set
+    var ready by mutableStateOf(false); private set
+    private var pageNumber = 0
+    private val examAttempts = mutableMapOf<String, String>()
+    fun examApi(): GrowthExamApi? = api?.takeIf { type == GrowthBusinessType.EXAM }?.let { GrowthExamApi(it, examAttempts) }
+    fun surveyApi(): GrowthQuestionnaireApi? = api?.takeIf { type == GrowthBusinessType.SURVEY }?.let(::GrowthQuestionnaireApi)
+    fun profileApi(): GrowthProfileApi? = api?.takeIf { type == GrowthBusinessType.PROFILE }?.let(::GrowthProfileApi)
+    fun psychometricApi(): GrowthPsychometricApi? = api?.takeIf { type == GrowthBusinessType.PSYCHOMETRIC }?.let(::GrowthPsychometricApi)
+    fun evaluationApi(): GrowthEvaluationApi? = api?.takeIf { type == GrowthBusinessType.COUNSELOR }?.let(::GrowthEvaluationApi)
+    fun learningApi(): GrowthLearningApi? = api?.takeIf { type == GrowthBusinessType.CLASSROOM }?.let(::GrowthLearningApi)
+    fun creditApi(): GrowthCreditApi? = api?.takeIf { type == GrowthBusinessType.CREDIT }?.let(::GrowthCreditApi)
+    fun awardApi(): GrowthAwardApi? = api?.takeIf { type in setOf(GrowthBusinessType.SCHOLARSHIP, GrowthBusinessType.GRANT, GrowthBusinessType.HONOR) }?.let(::GrowthAwardApi)
+    fun loanApi(): GrowthLoanApi? = api?.takeIf { type == GrowthBusinessType.LOAN }?.let(::GrowthLoanApi)
+    fun footprintApi(): GrowthFootprintApi? = api?.takeIf { type == GrowthBusinessType.FOOTPRINT }?.let(::GrowthFootprintApi)
+    fun greenApi(): GrowthGreenApi? = api?.takeIf { type == GrowthBusinessType.GREEN }?.let(::GrowthGreenApi)
+    fun jobApi(): GrowthJobApi? = api?.takeIf { type == GrowthBusinessType.JOB }?.let(::GrowthJobApi)
+    fun hardshipApi(): GrowthHardshipApi? = api?.takeIf { type == GrowthBusinessType.HARDSHIP }?.let(::GrowthHardshipApi)
+    fun povertyApi(): GrowthPovertyApi? = api?.takeIf { type == GrowthBusinessType.POVERTY }?.let(::GrowthPovertyApi)
+    fun counselingApi(): GrowthCounselingApi? = api?.takeIf { type == GrowthBusinessType.COUNSELING }?.let(::GrowthCounselingApi)
+    init { load() }
+    private fun failure(e: Exception): String {
+        if (e is CancellationException) throw e
+        return e.message ?: "学校业务暂不可用"
+    }
+    private suspend fun connected(): GrowthBusinessApi {
+        synchronized(manager) { if (manager.getSiteOrNull(type.siteKey) == null) manager.register(GrowthBusinessSession(type)) }
+        return GrowthBusinessApi(manager.ensureSite(type.siteKey, userInitiated = true), type).also { api = it; tabs = it.tabs; ready = true }
+    }
+    fun load(selected: String = tab, more: Boolean = false) {
+        if (loading || busy || (more && page?.hasMore != true)) return
+        viewModelScope.launch {
+            loading = true; error = null
+            try {
+                val client = api ?: connected()
+                val nextTab = selected.ifBlank { client.tabs.first() }
+                val nextNumber = if (more && nextTab == tab) pageNumber + 1 else 1
+                val result = if (type == GrowthBusinessType.PROFILE) GrowthBusinessPage(emptyList()) else client.load(nextTab, nextNumber)
+                val previous = page
+                page = if (nextNumber == 1 || previous == null) result else {
+                    var added = 0
+                    result.copy(sections = result.sections.map { section ->
+                        val old = previous.sections.firstOrNull { it.title == section.title }?.items.orEmpty()
+                        val all = (old + section.items).distinctBy { it.raw }
+                        added += all.size - old.size
+                        section.copy(items = all)
+                    }, hasMore = result.hasMore).let { it.copy(hasMore = it.hasMore && added > 0) }
+                }
+                tab = nextTab; pageNumber = nextNumber
+                if (!more) uncertain = false
+            } catch (e: Exception) { error = failure(e) }
+            finally { loading = false }
+        }
+    }
+    fun actions(item: GrowthBusinessItem) = api?.actions(tab, item).orEmpty()
+    fun perform(action: GrowthBusinessAction, item: GrowthBusinessItem, done: () -> Unit) {
+        if (busy || loading || uncertain) return
+        viewModelScope.launch {
+            busy = true
+            try {
+                checkNotNull(api).perform(action, tab, item)
+                notice = if (action == GrowthBusinessAction.FUNDS_HANDLED) "学校已确认处理。若 7 个工作日内仍未发放成功，请到友谊校区主楼 1705 办公室咨询。" else "学校已确认${action.title}"
+                done()
+            } catch (e: Exception) { uncertain = true; notice = "办理结果未确认，请刷新记录核实后再操作。${failure(e)}" }
+            finally { busy = false }
+            if (!uncertain) load()
+        }
+    }
+}
+
+private data class GrowthDestination(val screen: String, val item: GrowthBusinessItem? = null, val instance: Int = 0)
+
+private fun businessText(value: String): String = Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+
+@Composable
+fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit, onOpenBusiness: (String) -> Unit) {
+    if (app == "publicspace") { GrowthSpaceScreen(manager, accountKey, onBack); return }
+    val type = GrowthBusinessType.entries.firstOrNull { it.appName == app }
+    if (type == null) { LaunchedEffect(app) { onBack() }; return }
+    val vm: GrowthBusinessViewModel = viewModel(key = "growth_${accountKey}_${type.appName}") { GrowthBusinessViewModel(manager, type) }
+    val profileApi = remember(vm, vm.ready) { vm.profileApi() }
+    if (profileApi != null) { GrowthProfileScreen(profileApi, accountKey, onBack, onOpenWeb); return }
+    val context = LocalContext.current
+    val exportScope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    var exportData by remember { mutableStateOf<GrowthBusinessPage?>(null) }
+    var exportPending by rememberSaveable { mutableStateOf(false) }
+    val archivePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val data = exportData; exportData = null
+        if (uri != null && data == null) vm.notice = "导出页面已重新创建，请重新导出成长档案 PDF"
+        exportPending = false
+        if (uri != null && data != null) exportScope.launch {
+            exporting = true
+            try { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { writeGrowthArchive(it, data) } ?: error("无法写入所选位置") }; vm.notice = "成长档案 PDF 已保存到所选位置" }
+            catch (e: Exception) { if (e is CancellationException) throw e; vm.notice = "导出失败：${e.message.orEmpty()}" }
+            finally { exporting = false }
+        }
+    }
+    var query by rememberSaveable { mutableStateOf("") }
+    var selected by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+    var action by remember { mutableStateOf<GrowthBusinessAction?>(null) }
+    var examination by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+    var examInstance by remember { mutableIntStateOf(0) }
+    var questionnaire by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+    var surveyInstance by remember { mutableIntStateOf(0) }
+    var psychometric by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+    var psychometricInstance by remember { mutableIntStateOf(0) }
+    var evaluation by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+    var evaluationInstance by remember { mutableIntStateOf(0) }
+    var learning by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+    var learningInstance by remember { mutableIntStateOf(0) }
+    var credit by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+    var creditInstance by remember { mutableIntStateOf(0) }
+    var award by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+    var awardInstance by remember { mutableIntStateOf(0) }
+    var counseling by remember { mutableStateOf(false) }
+    var counselingInstance by remember { mutableIntStateOf(0) }
+    val counselingApi = remember(vm, vm.ready) { vm.counselingApi() }
+    var footprint by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+    var footprintInstance by remember { mutableIntStateOf(0) }
+    val footprintApi = remember(vm, vm.ready) { vm.footprintApi() }
+    val povertyApi = remember(vm, vm.ready) { vm.povertyApi() }
+    val povertySurveyApi = remember(povertyApi) { povertyApi?.questionnaire() }
+    val awardApi: GrowthApplicationFormApi? = remember(vm, vm.ready) { vm.awardApi() ?: vm.loanApi() ?: vm.jobApi() ?: vm.hardshipApi() ?: povertyApi }
+    val greenApi = remember(vm, vm.ready) { vm.greenApi() }
+    val learningApi = remember(vm, vm.ready) { vm.learningApi() }
+    val creditApi = remember(vm, vm.ready) { vm.creditApi() }
+    val evaluationApi = remember(vm, vm.ready) { vm.evaluationApi() }
+    val psychometricApi = remember(vm, vm.ready) { vm.psychometricApi() }
+    val surveyApi = remember(vm, vm.ready) { vm.surveyApi() }
+    val examApi = remember(vm, vm.ready) { vm.examApi() }
+    fun openItem(item: GrowthBusinessItem) {
+        when {
+            footprintApi != null && item.raw["NRDM"].growthText().isNotBlank() && item.raw["SJLY"].growthText().isNotBlank() -> { footprint = item; footprintInstance++ }
+            learningApi != null && item.raw["KCDM"].growthText().isNotBlank() -> { learning = item; learningInstance++ }
+            creditApi != null && item.raw["KCDM"].growthText().isNotBlank() -> { credit = item; creditInstance++ }
+            evaluationApi != null && item.raw["ZGH"].growthText().isNotBlank() -> { evaluation = item; evaluationInstance++ }
+            psychometricApi != null && item.raw["PCDM"].growthText().isNotBlank() -> { psychometric = item; psychometricInstance++ }
+            surveyApi != null && item.raw["WJDM"].growthText().isNotBlank() -> { questionnaire = item; surveyInstance++ }
+            examApi != null && item.raw["WJDM"].growthText().isNotBlank() && item.raw["ISEND"].growthText() != "1" -> { examination = item; examInstance++ }
+            awardApi != null && (vm.tab in setOf("可申请项目", "可申请岗位") || item.raw["_loanKind"].growthText().isNotBlank()) -> { award = item; awardInstance++ }
+            greenApi != null && item.raw["_greenEntry"].growthText() == "1" && GrowthBusinessAction.GREEN_WITHDRAW !in vm.actions(item) -> { award = item; awardInstance++ }
+            else -> selected = item
+        }
+    }
+    val destination = when {
+        counseling && counselingApi != null -> GrowthDestination("counseling", instance = counselingInstance)
+        footprint != null && footprintApi != null -> GrowthDestination("footprint", footprint, footprintInstance)
+        award != null && (awardApi != null || greenApi != null) -> GrowthDestination("award", award, awardInstance)
+        learning != null && learningApi != null -> GrowthDestination("learning", learning, learningInstance)
+        credit != null && creditApi != null -> GrowthDestination("credit", credit, creditInstance)
+        evaluation != null && evaluationApi != null -> GrowthDestination("evaluation", evaluation, evaluationInstance)
+        psychometric != null && psychometricApi != null -> GrowthDestination("psychometric", psychometric, psychometricInstance)
+        questionnaire != null && (povertySurveyApi != null || surveyApi != null) -> GrowthDestination("survey", questionnaire, surveyInstance)
+        examination != null && examApi != null -> GrowthDestination("exam", examination, examInstance)
+        else -> GrowthDestination("home")
+    }
+    fun returnToList() {
+        counseling = false; footprint = null; award = null; learning = null; credit = null
+        evaluation = null; psychometric = null; questionnaire = null; examination = null; vm.load()
+    }
+    BackHandler(destination.screen != "home") { returnToList() }
+    val businessListState = rememberReportedLazyListState()
+    AnimatedContent(destination, modifier = Modifier.fillMaxSize(), transitionSpec = {
+        val direction = if (targetState.screen == "home") -1 else 1
+        (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 12 * direction }) togetherWith
+            (fadeOut(tween(150)) + slideOutHorizontally(tween(220)) { -it / 12 * direction })
+    }, contentKey = { it.screen to it.instance }, label = "growthBusinessPage") { target ->
+        val childKey = "${accountKey}_${type.appName}_${target.instance}"
+        when (target.screen) {
+            "counseling" -> GrowthCounselingScreen(checkNotNull(counselingApi), childKey, ::returnToList, onOpenWeb)
+            "footprint" -> GrowthFootprintScreen(checkNotNull(footprintApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
+            "award" -> {
+                val form = greenApi?.form(checkNotNull(target.item)) ?: checkNotNull(awardApi)
+                GrowthAwardScreen(form, checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
+            }
+            "learning" -> GrowthLearningScreen(checkNotNull(learningApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb,
+                onExamination = { onOpenBusiness(GrowthBusinessType.EXAM.appName) })
+            "credit" -> GrowthCreditScreen(checkNotNull(creditApi), checkNotNull(target.item), childKey, ::returnToList)
+            "evaluation" -> GrowthEvaluationScreen(checkNotNull(evaluationApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
+            "psychometric" -> GrowthPsychometricScreen(checkNotNull(psychometricApi), checkNotNull(target.item), childKey, ::returnToList)
+            "survey" -> GrowthQuestionnaireScreen(checkNotNull(povertySurveyApi ?: surveyApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
+            "exam" -> GrowthExamScreen(checkNotNull(examApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
+            else -> {
+                val glass = rememberPageGlass()
+                val scroll = rememberCouiTopAppBarScrollBehavior()
+                Scaffold(topBar = { GlassTopAppBar(type.title, glass, scroll, onBack) }) { padding ->
+                    val top = padding.glassTop(glass)
+                    AppPullToRefresh(vm.loading && vm.page != null, { vm.load() }, scrollBehavior = scroll, topPadding = top,
+                        modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
+                        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = businessListState,
+                            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (vm.tabs.size > 1) item { AppChipTabRow(vm.tabs, vm.tab.ifBlank { vm.tabs.first() }, { if (it != vm.tab) { selected = null; vm.load(it) } }, { it }) }
+                            item { AppSearchBar(query, { query = it }, label = "搜索已加载记录", modifier = Modifier.fillMaxWidth()) }
+                            if (counselingApi != null) item { Button(onClick = { counseling = true; counselingInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("新增心理咨询预约") } }
+                            if (povertyApi != null) item { GrowthActionGroup {
+                                TextButton(text = "填写学校经济调查问卷", onClick = { questionnaire = GrowthBusinessItem("经济调查问卷", emptyList(), kotlinx.serialization.json.JsonObject(emptyMap())); surveyInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+                                TextButton(text = "填写困难认定申请", onClick = { award = GrowthBusinessItem("家庭经济困难学生认定", emptyList(), kotlinx.serialization.json.JsonObject(emptyMap())); awardInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+                            } }
+                            if (type == GrowthBusinessType.ARCHIVE && vm.page?.sections?.any { it.items.isNotEmpty() } == true) item {
+                                TextButton(text = if (exporting) "正在导出…" else "导出成长档案 PDF", onClick = { exportData = vm.page; exportPending = true; archivePicker.launch("学生成长档案.pdf") },
+                                    enabled = !vm.loading && !exporting && !exportPending, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+                            }
+                            if (vm.loading && vm.page == null) item { SkeletonList(rows = 4, rowHeight = 88.dp) }
+                            vm.error?.let { item { GrowthErrorCard(it, { vm.load() }) } }
+                            vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
+                            if (vm.uncertain) item { GrowthStatus("请先核实办理记录", "上次操作结果尚未确认，刷新成功后才能继续操作。", true) }
+                            if (type == GrowthBusinessType.FUNDS) vm.page?.let { page -> item {
+                                GrowthFundsDashboard(page.sections.firstOrNull { it.title == "发放记录" }?.items.orEmpty(), page.hasMore)
+                            } }
+                            if (type == GrowthBusinessType.ARCHIVE) vm.page?.let { page -> item {
+                                GrowthAbilityDashboard(page.sections.filter { it.title == "素养能力" }.flatMap { it.items })
+                            } }
+                            vm.page?.sections.orEmpty().forEachIndexed { sectionIndex, section ->
+                                if (type == GrowthBusinessType.ARCHIVE && section.title == "素养能力") return@forEachIndexed
+                                val rows = section.items.filter { item -> query.isBlank() || businessText(item.title).contains(query, true) || item.values.any { businessText(it.second).contains(query, true) } }
+                                item(key = "section_$sectionIndex") { Text(section.title, style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) }
+                                if (rows.isEmpty() && !vm.loading) item { GrowthEmptyState(if (query.isBlank()) section.empty else "没有匹配记录", "可下拉刷新学校数据") }
+                                itemsIndexed(rows, key = { index, _ -> "${vm.tab}_${sectionIndex}_$index" }) { _, item ->
+                                    val fund = if (type == GrowthBusinessType.FUNDS && section.title == "发放记录") growthFund(item.raw) else null
+                                    val summary = if (fund != null) "${fund.year} · ${fund.paid?.let { "实发 ¥${growthMoney(it)}" } ?: "实发金额未提供"} · ${fund.status}" else
+                                        item.values.filterNot { it.first in setOf("学号", "姓名", "学生编号") }.take(3).joinToString(" · ") { businessText("${it.first}：${it.second}") }.ifBlank { "" }
+                                    SecondaryEntry(Icons.Outlined.Assignment, MiuixTheme.colorScheme.primary, fund?.name ?: businessText(item.title), summary, onClick = { openItem(item) })
+                                }
+                            }
+                            if (vm.page?.sections?.isEmpty() == true && !vm.loading) item { GrowthEmptyState("暂无业务记录", "可下拉刷新学校数据") }
+                            if (vm.page?.hasMore == true) item { TextButton(text = if (vm.loading) "正在加载…" else "加载更多", onClick = { vm.load(more = true) },
+                                enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
+                        }
+                    }
+                    GrowthDialog(show = selected != null, title = if (action != null) "确认办理" else selected?.title?.let(::businessText).orEmpty(), onDismissRequest = { if (!vm.busy) { if (action != null) action = null else selected = null } }) {
+                        selected?.let { item ->
+                            val current = action
+                            if (current != null) Column(Modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                GrowthHelpStep("!", current.title, "将向学校提交此操作，请核对记录后确认。")
+                                Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(businessText(item.title), style = MiuixTheme.textStyles.title3)
+                                    item.values.forEach { (caption, value) -> GrowthReadRow(businessText(caption), businessText(value)) }
+                                }
+                                vm.notice?.let { Text(it, color = MiuixTheme.colorScheme.error) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    TextButton("返回详情", { action = null }, enabled = !vm.busy, modifier = Modifier.weight(1f), colors = appTonalTextButtonColors())
+                                    Button(onClick = { vm.perform(current, item) { action = null; selected = null } }, enabled = !vm.loading && !vm.busy && !vm.uncertain,
+                                        modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (vm.busy) "正在提交…" else "确认提交学校") }
+                                }
+                            } else {
+                            Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (item.values.isEmpty()) Text("该记录暂未返回可展示的详情。", style = MiuixTheme.textStyles.body2)
+                                item.values.forEach { (caption, value) -> GrowthReadRow(businessText(caption), businessText(value)) }
+                                vm.actions(item).forEach { next -> Button(onClick = { action = next }, enabled = !vm.loading && !vm.busy && !vm.uncertain,
+                                    modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(next.title) } }
+                            }
+                            }
+                        }
+                    }
+
+                }
+            }
+        }
+    }
+}
