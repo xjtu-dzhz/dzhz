@@ -20,6 +20,14 @@ class AppRouteTest {
     }
 
     @Test
+    fun `本地 PDF 阅读不要登录且来回一致，全文库的书仍要登录`() {
+        val local = AppRoute.Jiaocai1Reader("local:0123abcd", "讲义")
+        assertNull(local.loginType)
+        assertEquals(local, appRouteOf(local.id))
+        assertEquals(com.xjtu.toolbox.auth.LoginType.JIAOCAI, AppRoute.Jiaocai1Reader("12345", "高数").loginType)
+    }
+
+    @Test
     fun `无参数路由来回一致`() {
         listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan).forEach { route ->
             assertEquals(route, appRouteOf(route.id))

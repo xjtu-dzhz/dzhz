@@ -2,6 +2,7 @@ package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import com.xjtu.toolbox.util.encodeUrlComponent
 import kotlinx.serialization.Serializable
@@ -117,16 +118,19 @@ sealed interface AppRoute : NavKey {
     @Serializable data object Jiaocai : AppRoute {
         override val id get() = "jiaocai"
         override val loginType get() = LoginType.JIAOCAI
+        /** 书架里导入的 PDF 不靠教材中心会话。 */
+        override val offlineCapable get() = true
     }
 
     /** 教材全文库（jiaocai1.lib），借教材中心的会话。 */
     @Serializable data object Jiaocai1 : AppRoute {
         override val id get() = "jiaocai1"
         override val loginType get() = LoginType.JIAOCAI
+        override val offlineCapable get() = true
     }
     @Serializable data class Jiaocai1Reader(val ssno: String, val title: String = "") : AppRoute {
         override val id get() = "jiaocai1_reader/$ssno?title=${encode(title)}"
-        override val loginType get() = LoginType.JIAOCAI
+        override val loginType get() = if (isLocalPdfSsno(ssno)) null else LoginType.JIAOCAI
     }
     @Serializable data object SchoolCourse : AppRoute {
         override val id get() = "school_course"
