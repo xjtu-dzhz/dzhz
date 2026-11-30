@@ -1,17 +1,23 @@
 package com.xjtu.toolbox.jiaocai
 
 import android.content.Context
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.StoreJiaocai1Cache
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
+import com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.schedule.ScheduleCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** `:app` 这一端对 `:core` 那两条 `jiaocai` 端口的填法，以及两条路由（`JIAOCAI` / `JIAOCAI1`）共用的宿主适配。 */
@@ -24,16 +30,39 @@ fun AppJiaocaiScreen(
     authExpiredRoute: AppRoute,
 ) {
     val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val shelfStore = remember(context) { AppJiaocai1ShelfStore(context) }
+    val source = remember(site, context) {
+        LocalPdfJiaocai1Source(
+            delegate = AppJiaocai1Source(site, context.cacheDir),
+            localPdf = AndroidLocalPdfStore(context),
+        )
+    }
+    val importPdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                AndroidLocalPdfStore.importFromUri(context, uri, shelfStore)
+            }.onSuccess { rec ->
+                Toast.makeText(context, "已将「${rec.title}」加入书架", Toast.LENGTH_SHORT).show()
+            }.onFailure { e ->
+                Toast.makeText(context, e.message ?: "导入 PDF 失败", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     TextbookScreen(
         source = remember(site) { AppJiaocaiSource(site) },
         termTextbooks = remember(context) { AppJiaocaiTermTextbooks(context) },
-        jiaocai1Source = remember(site) { AppJiaocai1Source(site, context.cacheDir) },
-        jiaocai1Shelf = remember(context) { AppJiaocai1ShelfStore(context) },
+        jiaocai1Source = source,
+        jiaocai1Shelf = shelfStore,
         jiaocai1Cache = remember(context) { StoreJiaocai1Cache(DataCache(context)) },
         onBack = onBack,
         onOpenBook = onOpenBook,
         initialTab = initialTab,
         authExpiredRoute = authExpiredRoute,
+        onImportPdf = { importPdfLauncher.launch(arrayOf("application/pdf")) },
     )
 }
 

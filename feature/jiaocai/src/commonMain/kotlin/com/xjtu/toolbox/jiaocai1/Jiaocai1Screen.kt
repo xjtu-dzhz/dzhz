@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -112,6 +113,7 @@ fun Jiaocai1LibraryScreen(
     images: Jiaocai1PageImages,
     onBack: () -> Unit,
     onOpenBook: (ssno: String, title: String) -> Unit,
+    onImportPdf: (() -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     // 与 `:app` 的 TextbookScreen 同一条口径：两个 ViewModel 的会话过期都交给导航层
@@ -167,7 +169,7 @@ fun Jiaocai1LibraryScreen(
             ) { page ->
                 Box(Modifier.fillMaxSize().padding(top = glassTop)) {
                     when (page) {
-                        0 -> Jiaocai1ShelfContent(vm, images, onOpenBook)
+                        0 -> Jiaocai1ShelfContent(vm, images, onOpenBook, onImportPdf)
                         else -> Jiaocai1BrowseContent(vm, images, onOpenBook)
                     }
                 }
@@ -186,6 +188,7 @@ fun Jiaocai1ShelfContent(
     vm: Jiaocai1ViewModel,
     images: Jiaocai1PageImages,
     onOpenBook: (ssno: String, title: String) -> Unit,
+    onImportPdf: (() -> Unit)? = null,
 ) {
     val shelf by vm.shelf.collectAsStateWithLifecycle()
     ShelfTab(
@@ -197,6 +200,7 @@ fun Jiaocai1ShelfContent(
         images = images,
         onOpen = { onOpenBook(it.ssno, it.title) },
         onRemove = { ssno -> vm.removeFromShelf(ssno) },
+        onImportPdf = onImportPdf,
     )
 }
 
@@ -255,9 +259,11 @@ private fun ShelfTab(
     images: Jiaocai1PageImages,
     onOpen: (Jiaocai1ShelfRecord) -> Unit,
     onRemove: suspend (String) -> Unit,
+    onImportPdf: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai1_shelf")
+    val uniqueItems = remember(items) { items.distinctBy { it.ssno } }
     // 移出书架会连阅读进度一起丢，先确认再删
     var pendingRemove by remember { mutableStateOf<Jiaocai1ShelfRecord?>(null) }
 
@@ -295,12 +301,24 @@ private fun ShelfTab(
         return
     }
 
-    if (items.isEmpty()) {
-        EmptyState(
-            title = "书架尚空",
-            icon = Icons.AutoMirrored.Filled.LibraryBooks,
-            modifier = Modifier.fillMaxSize(),
-        )
+    if (uniqueItems.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState(
+                    title = "书架尚空",
+                    subtitle = if (onImportPdf != null) "可从全文库打开教材，或导入本地 PDF" else "",
+                    icon = Icons.AutoMirrored.Filled.LibraryBooks,
+                )
+                if (onImportPdf != null) {
+                    Spacer(Modifier.height(12.dp))
+                    TextButton(
+                        text = "导入本地 PDF",
+                        onClick = onImportPdf,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
+        }
         return
     }
 
@@ -312,14 +330,22 @@ private fun ShelfTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
         fullLineItem {
-            Text(
-                "共 ${items.size} 本",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "共 ${uniqueItems.size} 本",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onImportPdf != null) {
+                    ImportPdfChip(onClick = onImportPdf)
+                }
+            }
         }
-        items(items, key = { it.ssno }) { row ->
+        items(uniqueItems, key = { it.ssno }) { row ->
             ShelfCard(
                 row = row,
                 images = images,
@@ -328,6 +354,38 @@ private fun ShelfTab(
             )
         }
         fullLineItem { Spacer(Modifier.height(60.dp)) }
+    }
+}
+
+@Composable
+private fun ImportPdfChip(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .squircleSurface(
+                color = MiuixTheme.colorScheme.primary.copy(alpha = 0.12f),
+                cornerRadius = 99.dp,
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = SinkFeedback(),
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Default.Add,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MiuixTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            "导入 PDF",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -467,6 +525,7 @@ private fun SearchTab(
     onOpenBook: (Jiaocai1Book) -> Unit,
 ) {
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai1_search_${field.key}_$clsName")
+    val uniqueBooks = remember(books) { books.distinctBy { it.ssno } }
     Column(Modifier.fillMaxSize()) {
         Card(
             modifier = Modifier
@@ -565,7 +624,7 @@ private fun SearchTab(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
-                items(books, key = { it.ssno }) { book ->
+                items(uniqueBooks, key = { it.ssno }) { book ->
                     Jiaocai1BookCard(book = book, images = images, onClick = { onOpenBook(book) })
                 }
                 if (result.hasMore) {

@@ -88,7 +88,8 @@ class Jiaocai1ViewModel(
                 )
                 if (page > 1 && r.books.isEmpty()) moreFailed = true
                 result = r
-                books = if (page == 1) r.books else books + r.books
+                // 服务端翻页或同页偶发返回重复 ssno，去重以免 Lazy 列表 key 冲突闪退（#548）
+                books = (if (page == 1) r.books else books + r.books).distinctBy { it.ssno }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

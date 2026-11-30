@@ -65,6 +65,7 @@ fun TextbookScreen(
     initialTab: Int = 0,
     initialKeyword: String = "",
     authExpiredRoute: AppRoute = AppRoute.Jiaocai,
+    onImportPdf: (() -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     val jiaocaiVm: JiaocaiViewModel = viewModel { JiaocaiViewModel() }
@@ -202,6 +203,7 @@ fun TextbookScreen(
                             vm = jiaocai1Vm,
                             images = jiaocai1Images,
                             onOpenBook = onOpenBook,
+                            onImportPdf = onImportPdf,
                         )
                     }
                     else -> if (jiaocai1Vm != null && jiaocai1Images != null) {
