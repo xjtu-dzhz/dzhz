@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.termreport
 
-import android.content.Context
+
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentUsage
 import com.xjtu.toolbox.agent.agentToolLabel
@@ -10,18 +10,18 @@ import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.calendar.SchoolCalendarApi
 import com.xjtu.toolbox.card.MealReport
 import com.xjtu.toolbox.card.Transaction
-import com.xjtu.toolbox.card.appCampusCardStore
+
 import com.xjtu.toolbox.card.categorizeSpending
 import com.xjtu.toolbox.card.categoryOf
-import com.xjtu.toolbox.data.AppDatabase
-import com.xjtu.toolbox.data.DataCache
+
+
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.home.AppServices
-import com.xjtu.toolbox.home.HomeStats
+
 import com.xjtu.toolbox.inbox.SelfTodo
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.jwapp.ScoreItem
-import com.xjtu.toolbox.jwapp.appJwappScoreCache
+import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -297,40 +297,40 @@ suspend fun termStatus(today: LocalDate = todayOnCampus()): TermStatus {
 }
 
 /** 按日期范围逐块读缓存，所以学期结束后过一阵再生成也一样准（成绩出得晚，刷新一下就有）。 */
-suspend fun loadTermReport(context: Context, term: KnownTerm): TermReport = withContext(Dispatchers.IO) {
+suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm): TermReport = withContext(Dispatchers.IO) {
     val account = AccountContext.activeAccountId
     val start = term.startDate
     val end = term.endDate
     TermReport(
         term = term,
-        courses = runCatching { courseStats(context, account, term.code, term.weeks) }.getOrNull(),
+        courses = runCatching { courseStats(env, account, term.code, term.weeks) }.getOrNull(),
         attendance = runCatching { attendanceStats(account, term.code) }.getOrNull(),
-        grades = runCatching { gradeStats(context, account, term.code) }.getOrNull(),
+        grades = runCatching { gradeStats(env, account, term.code) }.getOrNull(),
         todos = runCatching { todoStats(start, end) }.getOrNull(),
-        card = runCatching { cardStats(context, account, term.code, start, end) }.getOrNull(),
-        fitness = runCatching { HomeStats.pushed(context, AppRoute.Fitness) }.getOrNull()
+        card = runCatching { cardStats(env, account, term.code, start, end) }.getOrNull(),
+        fitness = runCatching { env.fitness(account) }.getOrNull()
             ?.let { listOfNotNull(it.value.ifBlank { null }, it.detail?.ifBlank { null }).joinToString(" · ") }?.ifBlank { null },
         games = runCatching { gameStats(start, end) }.getOrNull(),
         agent = runCatching { agentStats(start, end) }.getOrNull(),
         usage = runCatching { usageStats(start, end) }.getOrNull(),
         seed = "${term.code}:${account.orEmpty()}",
-        daily = runCatching { dailyActivity(context, account, term.code, start, end) }.getOrDefault(emptyList()),
+        daily = runCatching { dailyActivity(env, account, term.code, start, end) }.getOrDefault(emptyList()),
         project = runCatching { loadProjectStory() }.getOrNull(),
-        installedOn = installDate(context),
+        installedOn = env.installDate(),
         library = runCatching { libraryStats(account, start, end) }.getOrNull(),
-        study = runCatching { studyStats(context, account, term.code, start, end) }.getOrNull()?.takeUnless { it.isEmpty },
-        major = runCatching { majorChange(account, term) }.getOrNull(),
+        study = runCatching { studyStats(env, account, term.code, start, end) }.getOrNull()?.takeUnless { it.isEmpty },
+        major = runCatching { majorChange(env, account, term) }.getOrNull(),
     )
 }
 
 /** 归到本学期的专业变化：上一学期结束之后、本学期结束之前第一次见到新专业（暑假里转的算进秋季学期）。 */
-private fun majorChange(account: String?, term: KnownTerm): MajorChange? {
+private fun majorChange(env: TermReportEnv, account: String?, term: KnownTerm): MajorChange? {
     val remembered = runCatching {
         AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
     }.getOrDefault(emptyList())
     val after = remembered.filter { it.endDate < term.startDate }.maxOfOrNull { it.endDate }
         ?: term.startDate.plus(-100, DateTimeUnit.DAY)
-    return com.xjtu.toolbox.hello.MajorHistory.read(account).zipWithNext().lastOrNull { (_, b) ->
+    return env.majorHistory(account).zipWithNext().lastOrNull { (_, b) ->
         localOf(b.at).date.let { it > after && it <= term.endDate }
     }?.let { (a, b) -> MajorChange(a.profession, b.profession, a.department, b.department, localOf(b.at).date) }
 }
@@ -362,12 +362,12 @@ private fun libraryStats(account: String?, start: LocalDate, until: LocalDate): 
     )
 }
 
-private fun studyStats(context: Context, account: String?, code: String, start: LocalDate, until: LocalDate): StudyStats {
+private fun studyStats(env: TermReportEnv, account: String?, code: String, start: LocalDate, until: LocalDate): StudyStats {
     val subs = com.xjtu.toolbox.util.LmsSubmitLog.all().filter { localOf(it.submittedAt).date in start..until }
     val zyxf = com.xjtu.toolbox.util.ZyxfUsage.between(start, until)
     fun count(key: String) = zyxf.filter { it.second == key }.sumOf { it.third }.toInt()
     val rooms = com.xjtu.toolbox.util.RoomQueries.between(start, until)
-    val exams = ScheduleCache.readExams(DataCache(context, account), code).orEmpty()
+    val exams = ScheduleCache.readExams(env.cache(account), code).orEmpty()
         .mapNotNull { e -> dateOf(e.examDate)?.let { e to it } }
     val examDays = exams.groupingBy { it.second }.eachCount()
     return StudyStats(
@@ -387,7 +387,7 @@ private fun studyStats(context: Context, account: String?, code: String, start: 
 }
 
 /** 每天的动静：考勤打卡、校园卡笔数、打开盒子、找小岱的句数相加。 */
-private suspend fun dailyActivity(context: Context, account: String?, code: String, start: LocalDate, until: LocalDate): List<Int> {
+private suspend fun dailyActivity(env: TermReportEnv, account: String?, code: String, start: LocalDate, until: LocalDate): List<Int> {
     val n = (until.toEpochDays() - start.toEpochDays() + 1).toInt().coerceIn(0, 400)
     val out = IntArray(n)
     fun bump(date: LocalDate?, by: Int = 1) {
@@ -396,7 +396,7 @@ private suspend fun dailyActivity(context: Context, account: String?, code: Stri
     }
     (AttendanceRecordStore.load(false, code, account) ?: AttendanceRecordStore.load(true, code, account))
         ?.records?.forEach { bump(dateOf(it.date)) }
-    (termCardTransactions(context, account, code) ?: appCampusCardStore(context).load(account)?.transactions)
+    (termCardTransactions(env, account, code) ?: env.cardSnapshot(account)?.transactions)
         ?.forEach { bump(dateOf(it.time)) }
     AppUsage.between(start, until).filter { it.second == "launch" }.forEach { bump(it.first, it.third.toInt()) }
     AgentUsage.between(start, until).filter { it.second == "msg" }.forEach { bump(it.first, it.third.toInt()) }
@@ -415,8 +415,8 @@ private fun <K> Map<K, Int>.top(): Pair<K, Int>? = maxByOrNull { it.value }?.toP
 private fun buildingOf(location: String): String =
     location.trim().replace(Regex("""[-—\s]*\d{3,4}[A-Za-z]?$"""), "").ifBlank { location.trim() }
 
-private suspend fun courseStats(context: Context, account: String?, code: String, weeks: Int): CourseStats? {
-    val items = ScheduleCache.readCourses(DataCache(context, account), code)?.takeIf { it.isNotEmpty() } ?: return null
+private suspend fun courseStats(env: TermReportEnv, account: String?, code: String, weeks: Int): CourseStats? {
+    val items = ScheduleCache.readCourses(env.cache(account), code)?.takeIf { it.isNotEmpty() } ?: return null
     val perWeekday = IntArray(7)
     val perDay = HashMap<Int, Int>()
     val teachers = HashMap<String, Int>()
@@ -442,7 +442,7 @@ private suspend fun courseStats(context: Context, account: String?, code: String
     }
     val busiest = perDay.maxByOrNull { it.value }
     val customs = runCatching {
-        AppDatabase.getInstance(context).customCourseDao().getByTerm(account.orEmpty(), code).size
+        env.customCourseCount(account, code)
     }.getOrDefault(0)
     return CourseStats(
         courses = items.map { it.courseCode.ifBlank { it.courseName } }.distinct().size,
@@ -494,8 +494,8 @@ private fun attendanceStats(account: String?, code: String): AttendanceStats? {
     )
 }
 
-private suspend fun gradeStats(context: Context, account: String?, code: String): GradeStats? {
-    val terms = appJwappScoreCache(context, account).read(Long.MAX_VALUE) ?: return null
+private suspend fun gradeStats(env: TermReportEnv, account: String?, code: String): GradeStats? {
+    val terms = StoreJwappScoreCache(env.cache(account)).read(Long.MAX_VALUE) ?: return null
     val list = terms.firstOrNull { it.termCode == code }?.scoreList?.takeIf { it.isNotEmpty() } ?: return null
     val info = ScoreCalculator.calculateGpaForCourses(list)
     val previous = terms.filter { it.termCode < code && it.scoreList.isNotEmpty() }.maxByOrNull { it.termCode }
@@ -580,10 +580,10 @@ private fun todoStats(start: LocalDate, until: LocalDate): TodoStats? {
     )
 }
 
-private suspend fun cardStats(context: Context, account: String?, code: String, start: LocalDate, until: LocalDate): CardStats? {
+private suspend fun cardStats(env: TermReportEnv, account: String?, code: String, start: LocalDate, until: LocalDate): CardStats? {
     // 优先用生成前补齐的整学期流水；没补过才用校园卡页那份快照（可能只有最近几页）
-    val source = termCardTransactions(context, account, code)
-        ?: appCampusCardStore(context).load(account)?.transactions
+    val source = termCardTransactions(env, account, code)
+        ?: env.cardSnapshot(account)?.transactions
         ?: return null
     fun dateOf(tx: Transaction) = dateOf(tx.time)
     val txs = source.filter { tx -> dateOf(tx)?.let { it in start..until } == true }

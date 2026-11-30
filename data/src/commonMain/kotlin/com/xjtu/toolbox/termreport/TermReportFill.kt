@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.termreport
 
-import android.content.Context
-import android.util.Log
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.attendance.AttendanceApi
@@ -11,23 +10,20 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.allTransactions
-import com.xjtu.toolbox.card.appCampusCardStore
-import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.fitness.FitnessApi
 import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
-import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.home.fitnessHomeStat
 import com.xjtu.toolbox.jwapp.CjcxApi
 import com.xjtu.toolbox.jwapp.JwappApi
-import com.xjtu.toolbox.jwapp.appJwappScoreCache
+import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.jwapp.withPreciseScores
-import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.notification.HeadlessSessions
 import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleSourceRouter
+import com.xjtu.toolbox.schedule.readStaleAs
+import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.util.CampusTimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,38 +38,38 @@ import kotlinx.datetime.plus
 private const val TAG = "TermReportFill"
 
 /** [UNAVAILABLE]：学校那边就没有这块（如新考勤系统里没有这个学期），记下来以后不再拉、也不提示去加载。 */
-internal enum class FillState { WAITING, RUNNING, DONE, SKIPPED, UNAVAILABLE, FAILED }
+enum class FillState { WAITING, RUNNING, DONE, SKIPPED, UNAVAILABLE, FAILED }
 
 private val unavailableStore get() = com.xjtu.toolbox.platform.keyValueStore("term_report_unavailable")
 private fun unavailableKey(account: String?, code: String, key: String) = "${account.orEmpty()}|$code|$key"
 
 /** 这学期确认拿不到的几块（按 [TermDataFill] 的 key）。 */
-internal fun unavailableBlocks(account: String?, code: String): Set<String> =
+fun unavailableBlocks(account: String?, code: String): Set<String> =
     TermDataFill.KEYS.filterTo(HashSet()) { unavailableStore.getString(unavailableKey(account, code, it)) != null }
 
 /** 总结里「还没读到 X」的 X → 补齐步骤的 key。 */
-internal val MISSING_LABEL_KEYS = mapOf(
+val MISSING_LABEL_KEYS = mapOf(
     "课表" to TermDataFill.SCHEDULE, "考勤" to TermDataFill.ATTENDANCE, "成绩" to TermDataFill.GRADES,
     "校园卡" to TermDataFill.CARD, "体测" to TermDataFill.FITNESS,
 )
 
-internal data class FillStep(val key: String, val label: String, val state: FillState = FillState.WAITING, val note: String = "")
+data class FillStep(val key: String, val label: String, val state: FillState = FillState.WAITING, val note: String = "")
 
 /** 补到的整学期校园卡流水单独存一份：不动校园卡页那份快照（它还管首页余额和今日消费）。 */
 private fun cardKey(code: String) = "term_report_card_$code"
 
 /** 读补齐时存下的整学期流水；没补过就是 null。 */
-internal fun termCardTransactions(context: Context, account: String?, code: String): List<Transaction>? =
-    runCatching { DataCache(context, account).readStale<List<Transaction>>(cardKey(code)) }.getOrNull()
+fun termCardTransactions(env: TermReportEnv, account: String?, code: String): List<Transaction>? =
+    runCatching { env.cache(account).readStaleAs<List<Transaction>>(cardKey(code)) }.getOrNull()
 
 /**
  * 学期总结生成前，把本机不全的几块用 App 现成的取数接口补上：课表、考勤（整学期）、成绩、
  * 校园卡流水（整学期）、体测。[plan] 只看本地缓存、不联网；[run] 逐项去拉，每项单独超时、
  * 单独失败，拉不到的那块照旧用本机已有的（或在总结里提示去对应页面加载）。
  */
-internal class TermDataFill(private val context: Context, private val term: KnownTerm) {
+class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) {
     private val account = AccountContext.activeAccountId
-    private val cache = DataCache(context, account)
+    private val cache = env.cache(account)
     /** 学期最后一天结束的时刻：整学期考勤要在这之后全量扫过才算全。 */
     private val termOverMillis = term.endDate.plus(1, DateTimeUnit.DAY).atStartOfDayIn(CampusTimeZone).toEpochMilliseconds()
 
@@ -88,16 +84,16 @@ internal class TermDataFill(private val context: Context, private val term: Know
             if (ScheduleCache.readCourses(cache, term.code).isNullOrEmpty()) add(FillStep(SCHEDULE, "课表"))
             val shard = AttendanceRecordStore.load(postgraduate, term.code, account)
             if (shard == null || shard.fullScanAt < termOverMillis) add(FillStep(ATTENDANCE, "考勤记录"))
-            val gradeAge = cache.ageMs(GRADE_KEY)
+            val gradeAge = cache.ageMsOfJson(GRADE_KEY)
             if (gradeAge == null || gradeAge > GRADE_TTL_MS) add(FillStep(GRADES, "成绩"))
             if (!cardCovered()) add(FillStep(CARD, "校园卡流水"))
-            if (HomeStats.pushed(context, AppRoute.Fitness) == null) add(FillStep(FITNESS, "体测"))
+            if (env.fitness(account) == null) add(FillStep(FITNESS, "体测"))
         }.filter { it.key !in unavailable }
     }
 
     private suspend fun cardCovered(): Boolean {
-        if (termCardTransactions(context, account, term.code) != null) return true
-        val snap = runCatching { appCampusCardStore(context).load(account) }.getOrNull() ?: return false
+        if (termCardTransactions(env, account, term.code) != null) return true
+        val snap = runCatching { env.cardSnapshot(account) }.getOrNull() ?: return false
         return snap.transactionsComplete && snap.rangeStart.isNotBlank() &&
             snap.rangeStart <= term.start && snap.rangeEnd >= term.end
     }
@@ -106,13 +102,13 @@ internal class TermDataFill(private val context: Context, private val term: Know
     private suspend fun fetch(key: String): Pair<FillState, String> = withContext(Dispatchers.IO) {
         when (key) {
             SCHEDULE -> {
-                val site = HeadlessSessions.site(LoginType.JWXT) ?: return@withContext notLoggedIn()
-                ScheduleSourceRouter.ensureCached(cache, JwxtScheduleApi(site), HeadlessSessions.manager(), term.code)
+                val site = env.site(LoginType.JWXT) ?: return@withContext notLoggedIn()
+                ScheduleSourceRouter.ensureCached(cache, JwxtScheduleApi(site), env.manager(), term.code)
                 val n = ScheduleCache.readCourses(cache, term.code)?.size ?: 0
                 if (n > 0) FillState.DONE to "$n 条课程" else FillState.UNAVAILABLE to "教务里这学期没有课"
             }
             ATTENDANCE -> {
-                val site = HeadlessSessions.site(LoginType.ATTENDANCE) ?: return@withContext notLoggedIn()
+                val site = env.site(LoginType.ATTENDANCE) ?: return@withContext notLoggedIn()
                 val api = AttendanceApi(site)
                 val t = api.getTermList().firstOrNull { it.code == term.code }
                     ?: return@withContext FillState.UNAVAILABLE to "考勤系统里没有这个学期"
@@ -132,31 +128,30 @@ internal class TermDataFill(private val context: Context, private val term: Know
                 FillState.DONE to "${records.size} 条"
             }
             GRADES -> {
-                val site = HeadlessSessions.site(LoginType.JWAPP) ?: return@withContext notLoggedIn()
+                val site = env.site(LoginType.JWAPP) ?: return@withContext notLoggedIn()
                 // 和成绩页一样换上 xscjcx 的精确总评（等级制也有具体分），否则会把成绩页存的精确分覆盖掉
-                val precise = runCatching { HeadlessSessions.site(LoginType.JWXT)?.let { CjcxApi(it).getAllScores() } }
+                val precise = runCatching { env.site(LoginType.JWXT)?.let { CjcxApi(it).getAllScores() } }
                     .onFailure { if (it is CancellationException) throw it }.getOrNull()
                 val terms = JwappApi(site).getGrade().withPreciseScores(precise)
                 if (terms.isEmpty()) return@withContext FillState.SKIPPED to "教务没有返回成绩"
-                appJwappScoreCache(context, account).write(terms)
+                StoreJwappScoreCache(cache).write(terms)
                 val n = terms.firstOrNull { it.termCode == term.code }?.scoreList?.size ?: 0
                 if (n > 0) FillState.DONE to "这学期 $n 门" else FillState.SKIPPED to "这学期成绩还没出"
             }
             CARD -> {
-                val site = HeadlessSessions.site(LoginType.CAMPUS_CARD) ?: return@withContext notLoggedIn()
+                val site = env.site(LoginType.CAMPUS_CARD) ?: return@withContext notLoggedIn()
                 val txs = AppCampusCardSource(site).allTransactions(term.startDate, term.endDate, maxPages = 400, allowIncomplete = false)
-                cache.write(cardKey(term.code), txs)
+                cache.writeAs(cardKey(term.code), txs)
                 FillState.DONE to "${txs.size} 笔"
             }
             FITNESS -> {
-                val site = HeadlessSessions.site(LoginType.FITNESS) ?: return@withContext notLoggedIn()
+                val site = env.site(LoginType.FITNESS) ?: return@withContext notLoggedIn()
                 val api = FitnessApi(site)
                 val picked = orderedFitnessYears(api.years()).take(3).firstNotNullOfOrNull { y ->
                     runCatching { api.score(y.yearNum) }.getOrNull()?.takeIf { it.hasResults() }?.let { y.name to it }
                 } ?: return@withContext FillState.UNAVAILABLE to "没有体测成绩"
                 val stat = fitnessHomeStat(picked.first, picked.second)
-                HomeStats.push(context, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)
-                HomeStats.markFetched(context, AppRoute.Fitness, account)
+                env.saveFitness(stat, account)
                 FillState.DONE to picked.first
             }
             else -> FillState.SKIPPED to ""
@@ -200,7 +195,7 @@ internal class TermDataFill(private val context: Context, private val term: Know
 }
 
 /** 学期码 → 中文名：「2025-2026-2」→「2025-2026学年第二学期」。 */
-internal fun termNameOf(code: String): String {
+fun termNameOf(code: String): String {
     val parts = code.split('-')
     if (parts.size != 3) return code
     val n = when (parts[2]) { "1" -> "一"; "2" -> "二"; "3" -> "三"; else -> parts[2] }
@@ -210,11 +205,11 @@ internal fun termNameOf(code: String): String {
 /**
  * 按学期码找学期：先看校历 / 本机记过的，没有就问教务要开学日和周数。调试版指定学期时用。
  */
-internal suspend fun resolveTerm(code: String): KnownTerm? {
+suspend fun resolveTerm(env: TermReportEnv, code: String): KnownTerm? {
     knownTerms().firstOrNull { it.code == code }?.let { return it }
     return runCatching {
         withContext(Dispatchers.IO) {
-            val site = HeadlessSessions.site(LoginType.JWXT) ?: return@withContext null
+            val site = env.site(LoginType.JWXT) ?: return@withContext null
             val api = JwxtScheduleApi(site)
             val start: LocalDate = api.termStartDate(code)
             val weeks = api.termWeeksOf(code) ?: 18

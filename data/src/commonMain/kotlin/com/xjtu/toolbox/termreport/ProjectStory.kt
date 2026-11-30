@@ -1,8 +1,6 @@
 package com.xjtu.toolbox.termreport
 
-import android.content.Context
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,7 +72,7 @@ data class ProjectStory(
 private val storyStore get() = keyValueStore("project_story")
 
 /** 线上那份发在 OSS 上，每次发正式版时由 CI 更新；国内直连快，不用 GitHub 账号。 */
-private const val STORY_URL = "${AppUpdater.OSS_BASE_URL}/project_story.json"
+private const val STORY_URL = "https://dzhz.zyxf.top/xjtu-toolbox/project_story.json"
 
 /** 线上、上次缓存、源码快照三份里取最新的；拉线上最多等几秒，拉不到不影响生成。 */
 suspend fun loadProjectStory(): ProjectStory? = withContext(Dispatchers.IO) {
@@ -92,9 +90,3 @@ suspend fun loadProjectStory(): ProjectStory? = withContext(Dispatchers.IO) {
     parse(online)?.let { storyStore.putString("json", online!!) }
     listOfNotNull(parse(online), parse(storyStore.getString("json")), parse(PROJECT_STORY_SNAPSHOT)).maxByOrNull { it.date }
 }
-
-/** 本机第一次装上的日期。 */
-fun installDate(context: Context): LocalDate? = runCatching {
-    val t = context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
-    Instant.fromEpochMilliseconds(t).toLocalDateTime(com.xjtu.toolbox.util.CampusTimeZone).date
-}.getOrNull()

@@ -91,9 +91,10 @@ private data class Viewing(
 @Composable
 fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onNavigate: (AppRoute) -> Unit) {
     val context = LocalContext.current
+    val env = remember(context) { AndroidTermReportEnv(context) }
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<TermStatus?>(null) }
-    var saved by remember { mutableStateOf(TermReportStore.codes(context)) }
+    var saved by remember { mutableStateOf(TermReportStore.codes(env)) }
     var viewing by remember { mutableStateOf<Viewing?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -118,7 +119,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
         showJob = scope.launch {
             try {
                 val term = resolve() ?: run { error = "没找到这个学期"; return@launch }
-                val filler = TermDataFill(context, term)
+                val filler = TermDataFill(env, term)
                 val plan = filler.plan()
                 if (plan.isNotEmpty()) {
                     var steps = plan
@@ -139,21 +140,21 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                     fillSteps = null
                 }
                 runCatching {
-                    val r = loadTermReport(context, term)
+                    val r = loadTermReport(env, term)
                     val html = r.toHtml()
                     val snapshot = r.agentSnapshot()
-                    if (archive) withContext(Dispatchers.IO) { TermReportStore.save(context, term.code, html, snapshot) }
+                    if (archive) withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html, snapshot) }
                     // 学校那边就没有的那几块，不再提示「去加载」
                     val unavailable = unavailableBlocks(AccountContext.activeAccountId, term.code)
                     Viewing(html, snapshot, term, r.missing.filterNot { MISSING_LABEL_KEYS[it.first] in unavailable }, archive)
                 }.onSuccess {
                     viewing = it
-                    saved = TermReportStore.codes(context)
+                    saved = TermReportStore.codes(env)
                 }.onFailure { e ->
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     // 重算失败就退回存档，别让用户什么都看不到
-                    val html = if (archive) TermReportStore.load(context, term.code) else null
-                    if (html != null) viewing = Viewing(html, TermReportStore.agentSnapshot(context, term.code), term)
+                    val html = if (archive) TermReportStore.load(env, term.code) else null
+                    if (html != null) viewing = Viewing(html, TermReportStore.agentSnapshot(env, term.code), term)
                     else error = FriendlyError.of(e, "生成学期总结")
                 }
             } finally {
@@ -173,8 +174,8 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
     }
 
     fun openArchived(code: String) {
-        val html = TermReportStore.load(context, code) ?: return
-        viewing = Viewing(html, TermReportStore.agentSnapshot(context, code), null)
+        val html = TermReportStore.load(env, code) ?: return
+        viewing = Viewing(html, TermReportStore.agentSnapshot(env, code), null)
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -258,7 +259,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                 }
                 // 调试版专用：拿 2025-2026-2 的真实数据走一遍「补齐 + 生成」，不存进往期
                 if (com.xjtu.toolbox.BuildConfig.DEBUG) Pill(if (busy) "正在整理…" else "用 2025-2026-2 真实数据（调试版）", filled = false) {
-                    show(archive = false) { resolveTerm(DEBUG_TERM) }
+                    show(archive = false) { resolveTerm(env, DEBUG_TERM) }
                 }
                 val older = saved.filter { it != ended?.code }
                 if (older.isNotEmpty()) {

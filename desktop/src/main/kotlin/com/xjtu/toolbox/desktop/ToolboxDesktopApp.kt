@@ -399,6 +399,7 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
     AppRoute.Settings to "设置",
     AppRoute.Tips to "小贴士",
     AppRoute.SsActivity to "活动报名",
+    AppRoute.TermReport to "学期总结",
     AppRoute.Zyxf to "学辅资料",
 
     AppRoute.Accounts to "账号管理",
@@ -906,7 +907,7 @@ private fun DesktopPage(
                 onOpenWeb = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
             )
         }
-        AppRoute.TermReport -> NotPortedScreen(onNavigate)
+        AppRoute.TermReport -> DesktopTermReportScreen(auth, back)
         AppRoute.SuperApp -> NotPortedScreen(onNavigate)
 
         // 插件系统整块在 :app：dex 加载、内置浏览器、本机文件与通知都是安卓专属，桌面端没有这一套。

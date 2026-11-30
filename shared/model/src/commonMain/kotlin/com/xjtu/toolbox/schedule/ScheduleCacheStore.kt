@@ -29,3 +29,7 @@ inline fun <reified T> ScheduleCacheStore.readAs(key: String, ttlMs: Long): T? =
 inline fun <reified T> ScheduleCacheStore.writeAs(key: String, value: T) {
     runCatching { writeJson(key, AppJson.encodeToString(value)) }
 }
+
+/** 不看过期时间读一个键（联网失败时兜底用）。 */
+inline fun <reified T> ScheduleCacheStore.readStaleAs(key: String): T? =
+    readJsonStale(key)?.let { runCatching { AppJson.decodeFromString<T>(it) }.getOrNull() }
