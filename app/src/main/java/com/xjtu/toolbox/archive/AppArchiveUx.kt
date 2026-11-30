@@ -19,6 +19,12 @@ object AppArchiveUx {
     /** SAF 导出/导入的 MIME：zip 是档案的运输形态。 */
     const val ARCHIVE_MIME = "application/zip"
 
+    /** zip 解压允许的最大条目数（防目录项洪水）。 */
+    const val MAX_ZIP_ENTRIES = 2_000
+
+    /** zip 解压允许的最大总字节数（64 MiB，防高压缩比 zip bomb OOM）。 */
+    const val MAX_ZIP_TOTAL_BYTES = 64L * 1024 * 1024
+
     /** 档案字节映射 → zip 字节（运输形态；纯函数，可测）。 */
     fun zipArchive(archive: Map<String, String>): ByteArray {
         val bos = ByteArrayOutputStream()
@@ -32,14 +38,41 @@ object AppArchiveUx {
         return bos.toByteArray()
     }
 
-    /** zip 字节 → 档案字节映射（[zipArchive] 的反向；目录条目跳过，条目名就是档案内相对路径）。 */
-    fun unzipArchive(bytes: ByteArray): Map<String, String> {
+    /**
+     * zip 字节 → 档案字节映射（[zipArchive] 的反向；目录条目跳过，条目名就是档案内相对路径）。
+     *
+     * 带条目数与总解压字节上限，并拒绝非法路径条目（`..`、`.`、`\`、绝对路径、空字节）。
+     */
+    fun unzipArchive(
+        bytes: ByteArray,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        maxTotalBytes: Long = MAX_ZIP_TOTAL_BYTES,
+    ): Map<String, String> {
         val out = linkedMapOf<String, String>()
+        var entryCount = 0
+        var totalBytes = 0L
+        val buffer = ByteArray(8192)
         ZipInputStream(bytes.inputStream()).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
-                if (!entry.isDirectory) {
-                    out[entry.name] = zis.readBytes().toString(Charsets.UTF_8)
+                entryCount++
+                require(entryCount <= maxEntries) { "压缩包条目数超过上限：$maxEntries" }
+                val entryOut = if (entry.isDirectory) {
+                    null
+                } else {
+                    require(ArchivePaths.isSafeRelativePath(entry.name)) { "压缩包包含非法路径：${entry.name}" }
+                    ByteArrayOutputStream()
+                }
+                // 所有条目（含目录条目）都在总字节预算内读取，防止恶意目录条目携带大体积压缩数据在 closeEntry() 绕过上限。
+                while (true) {
+                    val n = zis.read(buffer)
+                    if (n <= 0) break
+                    totalBytes += n
+                    require(totalBytes <= maxTotalBytes) { "压缩包解压总大小超过上限：$maxTotalBytes 字节" }
+                    entryOut?.write(buffer, 0, n)
+                }
+                if (entryOut != null) {
+                    out[entry.name] = entryOut.toString(Charsets.UTF_8.name())
                 }
                 zis.closeEntry()
             }
@@ -101,8 +134,13 @@ object AppArchiveUx {
     fun copyImportToStaging(context: Context, uri: Uri): File? {
         val staging = AppArchiveHost.stagingRoot(context)
         staging.mkdirs()
-        val name = documentName(context, uri) ?: "archive.zip"
-        val target = File(staging, name)
+        val rawName = documentName(context, uri)
+        val name = if (rawName != null && ArchivePaths.isSafeSegment(rawName)) rawName else "archive.zip"
+        val stagingCanonical = staging.canonicalFile
+        val target = File(stagingCanonical, name).canonicalFile
+        if (!target.toPath().startsWith(stagingCanonical.toPath()) || target.toPath() == stagingCanonical.toPath()) {
+            return null
+        }
         context.contentResolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { output -> input.copyTo(output) }
         } ?: return null

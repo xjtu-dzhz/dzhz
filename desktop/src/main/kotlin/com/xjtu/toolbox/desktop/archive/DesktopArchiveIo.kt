@@ -20,6 +20,12 @@ object DesktopArchiveIo {
     /** zip 运输形态的扩展名。 */
     const val ZIP_SUFFIX = ".zip"
 
+    /** zip 解压允许的最大条目数（防目录项洪水）。 */
+    const val MAX_ZIP_ENTRIES = 2_000
+
+    /** zip 解压允许的最大总字节数（64 MiB，防高压缩比 zip bomb OOM）。 */
+    const val MAX_ZIP_TOTAL_BYTES = 64L * 1024 * 1024
+
     /** zip 条目的固定时间戳：`ZipEntry` 不设时间会写「现在」，两次导出的字节就不一样了。 */
     private const val FIXED_ZIP_TIME_MS = 0L
 
@@ -41,14 +47,41 @@ object DesktopArchiveIo {
         return bos.toByteArray()
     }
 
-    /** zip 字节 → 档案字节映射（目录条目跳过；条目名就是档案内相对路径）。 */
-    fun unzip(bytes: ByteArray): Map<String, String> {
+    /**
+     * zip 字节 → 档案字节映射（目录条目跳过；条目名就是档案内相对路径）。
+     *
+     * 带条目数与总解压字节上限，并拒绝非法路径条目（`..`、`.`、`\`、绝对路径、空字节）。
+     */
+    fun unzip(
+        bytes: ByteArray,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        maxTotalBytes: Long = MAX_ZIP_TOTAL_BYTES,
+    ): Map<String, String> {
         val out = linkedMapOf<String, String>()
+        var entryCount = 0
+        var totalBytes = 0L
+        val buffer = ByteArray(8192)
         ZipInputStream(bytes.inputStream()).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
-                if (!entry.isDirectory) {
-                    out[entry.name] = zis.readBytes().toString(Charsets.UTF_8)
+                entryCount++
+                require(entryCount <= maxEntries) { "压缩包条目数超过上限：$maxEntries" }
+                val entryOut = if (entry.isDirectory) {
+                    null
+                } else {
+                    require(ArchivePaths.isSafeRelativePath(entry.name)) { "压缩包包含非法路径：${entry.name}" }
+                    ByteArrayOutputStream()
+                }
+                // 所有条目（含目录条目）都在总字节预算内读取，防止恶意目录条目携带大体积压缩数据在 closeEntry() 绕过上限。
+                while (true) {
+                    val n = zis.read(buffer)
+                    if (n <= 0) break
+                    totalBytes += n
+                    require(totalBytes <= maxTotalBytes) { "压缩包解压总大小超过上限：$maxTotalBytes 字节" }
+                    entryOut?.write(buffer, 0, n)
+                }
+                if (entryOut != null) {
+                    out[entry.name] = entryOut.toString(Charsets.UTF_8.name())
                 }
                 zis.closeEntry()
             }
@@ -61,8 +94,13 @@ object DesktopArchiveIo {
     /** 档案字节映射 → 目录（每个条目一个文件，父目录按需建；每个条目先 `.tmp` 再原子换名）。 */
     fun writeDirectory(archive: Map<String, String>, root: File) {
         root.mkdirs()
+        val rootCanonical = root.canonicalFile
+        val rootPath = rootCanonical.toPath()
         archive.forEach { (rel, content) ->
-            val target = File(root, rel)
+            require(ArchivePaths.isSafeRelativePath(rel)) { "档案包含非法相对路径：$rel" }
+            val target = File(rootCanonical, rel).canonicalFile
+            val targetPath = target.toPath()
+            require(targetPath != rootPath && targetPath.startsWith(rootPath)) { "档案路径超出目标目录：$rel" }
             target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, target.name + ".tmp")
             tmp.writeText(content)
@@ -112,17 +150,15 @@ object DesktopArchiveIo {
 
     /** 档案里 `stores/` 的相对路径 → 数据根下的文件（唯一映射规则）。 */
     fun dataRootTarget(dataRoot: File, archivePath: String): File? {
-        val segments = archivePath.split('/').filter { it.isNotEmpty() }
-        val suffix = when {
-            segments.size == 3 && segments[0] == "global" && segments[1] == "stores" -> ""
-            segments.size == 4 && segments[0] == "accounts" && segments[2] == "stores" -> segments[1]
-            else -> return null
-        }
-        val fileName = segments.last()
-        if (!fileName.endsWith(".json")) return null
-        val base = fileName.removeSuffix(".json")
-        if (base.isEmpty()) return null
-        return File(dataRoot, ArchivePaths.rawStoreName(base, suffix) + STORE_FILE_SUFFIX)
+        val (base, suffix) = ArchivePaths.parseStorePath(archivePath) ?: return null
+        val fileName = ArchivePaths.rawStoreName(base, suffix) + STORE_FILE_SUFFIX
+        if (!ArchivePaths.isSafeSegment(fileName)) return null
+        val rootCanonical = runCatching { dataRoot.canonicalFile }.getOrNull() ?: return null
+        val targetCanonical = runCatching { File(rootCanonical, fileName).canonicalFile }.getOrNull() ?: return null
+        val rootPath = rootCanonical.toPath()
+        val targetPath = targetCanonical.toPath()
+        if (targetPath == rootPath || !targetPath.startsWith(rootPath)) return null
+        return File(dataRoot, fileName)
     }
 
     /** 反向：数据根下的 store 文件名（不含 `.properties`）→ 档案里 `stores/` 的相对路径。 */

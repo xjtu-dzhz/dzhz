@@ -86,7 +86,7 @@ fun AdaptiveCardGrid(
      * `Card(Modifier.padding(horizontal = 16.dp))`）传 0：两张卡的外边距加起来就是 32dp 的列间距。
      */
     horizontalSpacing: Dp = spacing,
-    minColumnWidth: Dp = 360.dp,
+    minColumnWidth: Dp = 280.dp,
     content: LazyStaggeredGridScope.() -> Unit,
 ) {
     val wide = isWideLayout()

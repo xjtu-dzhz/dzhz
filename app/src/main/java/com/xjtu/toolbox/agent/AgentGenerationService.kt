@@ -25,10 +25,7 @@ class AgentGenerationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val launch = Intent(this, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, AppRoute.Agent.id)
-            this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val launch = MainActivity.internalLaunchIntent(this, AppRoute.Agent.id)
         val notification = NotificationCompat.Builder(this, AppNotificationChannels.CHANNEL_AGENT)
             .setSmallIcon(R.drawable.ic_notification_app)
             .setContentTitle("正在生成回复")

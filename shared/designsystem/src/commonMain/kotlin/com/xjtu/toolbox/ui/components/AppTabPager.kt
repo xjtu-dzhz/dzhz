@@ -24,9 +24,10 @@ import kotlinx.coroutines.flow.drop
  *   否则会把调用方刚设好的选中项又覆盖回去。
  *
  * **哪些页面不该用它**：标签是筛选器（校区、楼层、难度）而不是页面的，以及页面里
- * 自己有横向拖动（棋盘、座位图）的。日程页的横滑留给切周，也不用。
+ * 每一栏都有自己的横向拖动（棋盘、座位图），或者无需横滑切栏。
  *
  * @param swipeEnabled 关掉以后只能点标签切栏，翻页器不响应横滑。
+ * @param swipeDisabledPage 停在这一栏时不响应横滑，让这一栏自己处理手势。
  */
 @Composable
 fun AppTabPager(
@@ -35,6 +36,7 @@ fun AppTabPager(
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
     swipeEnabled: Boolean = true,
+    swipeDisabledPage: Int? = null,
     content: @Composable (page: Int) -> Unit,
 ) {
     val lastPage = (pageCount - 1).coerceAtLeast(0)
@@ -69,7 +71,7 @@ fun AppTabPager(
     HorizontalPager(
         state = pagerState,
         modifier = modifier,
-        userScrollEnabled = swipeEnabled,
+        userScrollEnabled = swipeEnabled && pagerState.settledPage != swipeDisabledPage,
         // 按下标做 key：各栏的 rememberSaveable（列表滚动位置等）跟着页走，切走再切回来还在。
         key = { it },
     ) { page ->

@@ -111,7 +111,9 @@ internal class DesktopAgentHost(
 
     // ── 落盘与取数（`:data` 的那四个类，构造后按账号动态解析路径）────────────
 
-    private val sessionStore = AgentSessionStore()
+    private val sessionStore = AgentSessionStore(
+        extraImageDirsOf = { listOf(DesktopAgentImages.dir()) },
+    )
 
     /** 非敏感那半的存储：必须传 `secureKeyValueStore`（0600 的 `agent_config*<账号后缀>.properties`）。 */
     private val configStore = AgentConfigStore(

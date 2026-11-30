@@ -10,3 +10,7 @@ config.devServer.allowedHosts = 'all';
 config.devServer.proxy = [
   { context: ['/api'], target: 'http://127.0.0.1:3099', changeOrigin: true }
 ];
+// 静态站 CSP 不放开 'unsafe-eval'；开发模式默认 eval-* devtool 会被 CSP 拦截，改用 source-map。
+if (config.mode === 'development') {
+  config.devtool = 'source-map';
+}

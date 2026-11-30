@@ -201,6 +201,11 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
 
     val backend = mode
+    if (backend == null) {
+        WebConnectionScreen(failed = detectFailed, onRetry = { detectAttempt++ })
+        return
+    }
+
     // 当前页交给共享壳的导航模型：五格 + 当前页 + 「点了哪一格」。
     val navState = ShellNavState(
         tabs = webTabs(serveMode = backend != ApiMode.CAMPUS_API),
@@ -228,69 +233,51 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
             page = { opened, insets ->
-                when {
-                    backend == null && detectFailed -> WebUnavailableScreen(
-                        title = "连不上服务器",
-                        why = "请检查网络，或确认服务器已经启动。",
-                    ) {
-                        Button(
-                            onClick = { detectAttempt++ },
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
-                    }
-
-                    backend == null -> Text(
-                        "正在连接服务器…",
-                        color = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(16.dp),
+                when (val t = opened.target) {
+                    is ShellTarget.App -> AppPage(
+                        route = t.route,
+                        client = client,
+                        mode = backend,
+                        session = session,
+                        insets = insets,
+                        // 最后一格（设置屏）改完外观要回到外壳这一层重读（含界面风格）
+                        onAppearanceChanged = notifyShellAppearance,
+                        archiveActions = archiveActions,
+                        onNavigate = { target = it },
                     )
 
-                    else -> when (val t = opened.target) {
-                        is ShellTarget.App -> AppPage(
-                            route = t.route,
-                            client = client,
-                            mode = backend,
-                            session = session,
-                            insets = insets,
-                            // 最后一格（设置屏）改完外观要回到外壳这一层重读（含界面风格）
-                            onAppearanceChanged = notifyShellAppearance,
-                            archiveActions = archiveActions,
-                            onNavigate = { target = it },
-                        )
+                    // 这一端没有「全部页面」那一档（底栏里也不会长出那一格）—— 落到本端能力页，不白屏。
+                    ShellTarget.AllPages -> WebServicesScreen(
+                        serveMode = backend == ApiMode.SERVE,
+                        onNavigate = { target = it },
+                    )
 
-                        // 这一端没有「全部页面」那一档（底栏里也不会长出那一格）—— 落到本端能力页，不白屏。
-                        ShellTarget.AllPages -> WebServicesScreen(
+                    is ShellTarget.Custom -> when (t.id) {
+                        WebRoutes.PROBE -> ProbeScreen()
+                        WebRoutes.EULA -> EulaScreen(onAccept = { target = webStartTarget(shellSettings.defaultTab) })
+                        WebRoutes.SERVE -> WebServeSessionScreen(serveSession) {
+                            target = afterLogin
+                            afterLogin = WebTarget.App(AppRoute.Schedule)
+                        }
+
+                        WebRoutes.SERVICES -> WebServicesScreen(
                             serveMode = backend == ApiMode.SERVE,
                             onNavigate = { target = it },
                         )
 
-                        is ShellTarget.Custom -> when (t.id) {
-                            WebRoutes.PROBE -> ProbeScreen()
-                            WebRoutes.EULA -> EulaScreen(onAccept = { target = webStartTarget(shellSettings.defaultTab) })
-                            WebRoutes.SERVE -> WebServeSessionScreen(serveSession) {
-                                target = afterLogin
-                                afterLogin = WebTarget.App(AppRoute.Schedule)
-                            }
+                        WebRoutes.PROFILE -> SettingsScreen(
+                            store = remember { SettingsStore() },
+                            host = remember(onAppearanceChanged, backend) {
+                                WebSettingsHost(onAppearanceChanged, archiveActions, serveMode = backend == ApiMode.SERVE)
+                            },
+                            onBack = { target = WebTarget.App(AppRoute.Schedule) },
+                        )
 
-                            WebRoutes.SERVICES -> WebServicesScreen(
-                                serveMode = backend == ApiMode.SERVE,
-                                onNavigate = { target = it },
-                            )
-
-                            WebRoutes.PROFILE -> SettingsScreen(
-                                store = remember { SettingsStore() },
-                                host = remember(onAppearanceChanged, backend) {
-                                    WebSettingsHost(onAppearanceChanged, archiveActions, serveMode = backend == ApiMode.SERVE)
-                                },
-                                onBack = { target = WebTarget.App(AppRoute.Schedule) },
-                            )
-
-                            // 壳里认不出的目标（将来的 Custom id）：写明"认不出"，不白屏也不猜。
-                            else -> WebUnavailableScreen(
-                                title = "这个页面暂时打不开",
-                                why = "请返回首页。（${t.id}）",
-                            )
-                        }
+                        // 壳里认不出的目标（将来的 Custom id）：写明"认不出"，不白屏也不猜。
+                        else -> WebUnavailableScreen(
+                            title = "这个页面暂时打不开",
+                            why = "请返回首页。（${t.id}）",
+                        )
                     }
                 }
             },
@@ -334,7 +321,11 @@ internal fun webTargetOf(raw: String?): WebTarget = when (raw) {
     WebRoutes.SERVE -> WebTarget.Serve
     WebRoutes.SERVICES -> WebTarget.Services
     WebRoutes.PROFILE -> WebTarget.Profile
-    else -> WebTarget.App(appRouteOf(raw) ?: AppRoute.Schedule)
+    else -> when (val route = appRouteOf(raw)) {
+        // 拒绝通过 URL 参数直接落到 Browser，防止开放重定向与 javascript: 等协议注入。
+        null, is AppRoute.Browser -> WebTarget.App(AppRoute.Schedule)
+        else -> WebTarget.App(route)
+    }
 }
 
 /** 这一页写进地址栏的 `?route=` 值（[webTargetOf] 的反向）。 */
@@ -402,12 +393,30 @@ private fun AppPage(
             )
         }
 
-        // 内置浏览器：同标签导航（深链没有用户手势，`window.open` 会被拦）。⚠️ 必须写 `is`：裸写会被当成构造默认实例再比相等。
-        // 只交第一跳 `url`：`then`（先登录再跳下一站）在浏览器里做不到 —— 整个标签页交出去了就没有回调，
-        // 本端**不保证**会走到 then，也不假装会（`WebSupport` 文件头那条｜桌面端 `desktopBrowserTarget` 同口径）。
+        // 内置浏览器：Web 端不做自动跳转（防止开放重定向与外部参数注入）；仅展示合法 http(s) 链接由用户手动打开。
+        // ⚠️ 必须写 `is`：裸写会被当成构造默认实例再比相等。
         is AppRoute.Browser -> {
-            LaunchedEffect(route.url) {
-                if (route.url.isNotBlank()) navigateSameTab(route.url) else back()
+            val safeUrl = sanitizeExternalUrl(route.url)
+            if (safeUrl != null) {
+                WebUnavailableScreen(
+                    title = "即将打开外部链接",
+                    why = safeUrl,
+                ) {
+                    Button(
+                        onClick = { openInNewTab(safeUrl) },
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) { Text("在新标签页打开", color = MiuixTheme.colorScheme.onPrimary) }
+                }
+            } else {
+                WebUnavailableScreen(
+                    title = "无法打开该链接",
+                    why = "仅支持打开 http:// 或 https:// 网页链接。",
+                ) {
+                    Button(
+                        onClick = back,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) { Text("返回日程", color = MiuixTheme.colorScheme.onPrimary) }
+                }
             }
         }
         // 校历：与 Android 同一个屏、同一份模型与算法（:core/calendar），只换取数——

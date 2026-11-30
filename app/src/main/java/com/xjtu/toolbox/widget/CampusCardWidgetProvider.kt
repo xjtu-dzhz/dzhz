@@ -47,10 +47,7 @@ object CampusCardWidgetUpdater {
             com.xjtu.toolbox.util.campusClockText(cacheTime)
         }
 
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, AppRoute.CampusCard.id)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val launchIntent = MainActivity.internalLaunchIntent(context, AppRoute.CampusCard.id)
         val pendingIntent = PendingIntent.getActivity(
             context,
             RequestCodes.CAMPUS_CARD_WIDGET,

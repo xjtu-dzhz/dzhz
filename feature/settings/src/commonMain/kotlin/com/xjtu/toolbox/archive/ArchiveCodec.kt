@@ -80,7 +80,13 @@ object ArchiveCodec {
             ?: throw IllegalStateException("store 文件不是 JSON 对象")
         val base = (obj["store"] as? JsonPrimitive)?.content
             ?: throw IllegalStateException("store 文件缺 store 字段")
+        if (!ArchivePaths.isSafeSegment(base)) {
+            throw IllegalStateException("store 字段含非法路径段：$base")
+        }
         val suffix = (obj["suffix"] as? JsonPrimitive)?.content ?: ""
+        if (!ArchivePaths.isSafeSuffix(suffix)) {
+            throw IllegalStateException("suffix 字段含非法路径段：$suffix")
+        }
         val keysObj = obj["keys"] as? JsonObject ?: emptyMap<String, JsonElement>()
         val keys = linkedMapOf<String, StoreValue>()
         val writtenAt = mutableMapOf<String, Long>()

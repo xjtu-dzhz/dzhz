@@ -49,10 +49,7 @@ object NoticeWidgetUpdater {
     private fun rowIntent(context: Context, index: Int, route: String): PendingIntent = PendingIntent.getActivity(
         context,
         RequestCodes.NOTICE_WIDGET_ROW + index,
-        Intent(context, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, route)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        },
+        MainActivity.internalLaunchIntent(context, route),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
@@ -73,10 +70,7 @@ object NoticeWidgetUpdater {
         }
         val today = java.time.LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
 
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_LAUNCH_ROUTE, AppRoute.Notification.id)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val launchIntent = MainActivity.internalLaunchIntent(context, AppRoute.Notification.id)
         val pendingIntent = PendingIntent.getActivity(
             context,
             RequestCodes.NOTICE_WIDGET,

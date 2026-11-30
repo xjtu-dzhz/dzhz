@@ -26,13 +26,31 @@ const val DIRECT_BASE: String = "http://127.0.0.1:3099"
 @JsFun("() => window.location.search")
 external fun browserSearch(): String
 
-/** 在新标签页打开一个外链。 */
-@JsFun("(url) => { window.open(url, '_blank', 'noopener'); }")
-external fun openInNewTab(url: String)
+/**
+ * 外链协议校验：仅放行 `http://` / `https://`，拒绝 `javascript:`、`data:` 等危险协议或控制字符。
+ */
+internal fun sanitizeExternalUrl(url: String): String? {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty() || trimmed.any { it.code < 0x20 || it.code == 0x7F }) return null
+    val lower = trimmed.lowercase()
+    return if (lower.startsWith("https://") || lower.startsWith("http://")) trimmed else null
+}
 
-/** 在当前标签页导航到一个外链。 */
+@JsFun("(url) => { window.open(url, '_blank', 'noopener'); }")
+private external fun openInNewTabRaw(url: String)
+
 @JsFun("(url) => { window.location.assign(url); }")
-external fun navigateSameTab(url: String)
+private external fun navigateSameTabRaw(url: String)
+
+/** 在新标签页打开一个外链（仅放行 http/https）。 */
+fun openInNewTab(url: String) {
+    sanitizeExternalUrl(url)?.let(::openInNewTabRaw)
+}
+
+/** 在当前标签页导航到一个外链（仅放行 http/https）。 */
+fun navigateSameTab(url: String) {
+    sanitizeExternalUrl(url)?.let(::navigateSameTabRaw)
+}
 
 /** `?route=<id>` 的值（URL 解码过；没写或为空返回 null）。 */
 fun browserRouteParam(): String? = browserSearchParam("route")

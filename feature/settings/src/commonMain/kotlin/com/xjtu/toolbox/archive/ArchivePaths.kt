@@ -16,9 +16,40 @@ object ArchivePaths {
         if (suffix.isEmpty()) "global/files/$relPath"
         else "accounts/$suffix/files/$relPath"
 
-    /** 档案路径 → `(base, suffix)`（[storePath] 的反向）；不是 `stores/` 那一层 ⇒ `null`。 */
+    /** 单个路径段是否安全：非空、非 `.`/`..`、不含 `/`、`\`、空字节 `\u0000`。 */
+    fun isSafeSegment(segment: String): Boolean =
+        segment.isNotEmpty() &&
+            segment != "." &&
+            segment != ".." &&
+            '/' !in segment &&
+            '\\' !in segment &&
+            '\u0000' !in segment
+
+    /** 账号后缀是否安全：空串（global）或单个安全路径段。 */
+    fun isSafeSuffix(suffix: String): Boolean =
+        suffix.isEmpty() || isSafeSegment(suffix)
+
+    /**
+     * 档案内相对路径是否安全：
+     * - 拒绝空串、前导/尾随 `/`（含绝对路径与空段 `//`）
+     * - 拒绝反斜杠 `\` 与空字节 `\u0000`
+     * - 拒绝 Windows 盘符前缀（如 `C:/...`、`C:foo`）
+     * - 每一段均须满足 [isSafeSegment]（拒绝 `.`、`..`）
+     */
+    fun isSafeRelativePath(path: String): Boolean {
+        if (path.isEmpty() || path.startsWith('/') || path.endsWith('/')) return false
+        if ('\\' in path || '\u0000' in path) return false
+        val segments = path.split('/')
+        if (segments.isEmpty()) return false
+        val first = segments[0]
+        if (first.length >= 2 && first[1] == ':' && first[0].isLetter()) return false
+        return segments.all { isSafeSegment(it) }
+    }
+
+    /** 档案路径 → `(base, suffix)`（[storePath] 的反向）；不是 `stores/` 那一层或含非法段 ⇒ `null`。 */
     fun parseStorePath(path: String): Pair<String, String>? {
-        val segments = path.split('/').filter { it.isNotEmpty() }
+        if (!isSafeRelativePath(path)) return null
+        val segments = path.split('/')
         val suffix = when {
             segments.size == 3 && segments[0] == "global" && segments[1] == "stores" -> ""
             segments.size == 4 && segments[0] == "accounts" && segments[2] == "stores" -> segments[1]
@@ -27,27 +58,30 @@ object ArchivePaths {
         val fileName = segments.last()
         if (!fileName.endsWith(".json")) return null
         val base = fileName.removeSuffix(".json")
-        if (base.isEmpty()) return null
+        if (!isSafeSegment(base) || !isSafeSuffix(suffix)) return null
         return base to suffix
     }
 
-    /** 档案路径 → `(files/ 之下的相对路径, suffix)`（[filePath] 的反向）；不是 `files/` 那层 ⇒ `null`。 */
+    /** 档案路径 → `(files/ 之下的相对路径, suffix)`（[filePath] 的反向）；不是 `files/` 那层或含非法段 ⇒ `null`。 */
     fun parseFilePath(path: String): Pair<String, String>? {
-        val segments = path.split('/').filter { it.isNotEmpty() }
+        if (!isSafeRelativePath(path)) return null
+        val segments = path.split('/')
         val suffix: String
-        val relPath: String
+        val relSegments: List<String>
         when {
             segments.size >= 3 && segments[0] == "global" && segments[1] == "files" -> {
                 suffix = ""
-                relPath = segments.drop(2).joinToString("/")
+                relSegments = segments.drop(2)
             }
             segments.size >= 4 && segments[0] == "accounts" && segments[2] == "files" -> {
                 suffix = segments[1]
-                relPath = segments.drop(3).joinToString("/")
+                relSegments = segments.drop(3)
             }
             else -> return null
         }
-        if (relPath.isEmpty()) return null
+        if (relSegments.isEmpty() || !isSafeSuffix(suffix)) return null
+        if (!relSegments.all { isSafeSegment(it) }) return null
+        val relPath = relSegments.joinToString("/")
         return relPath to suffix
     }
 }
