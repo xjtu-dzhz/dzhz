@@ -54,38 +54,14 @@ internal object NoticeWatchSync {
             )
         }
 
-        val api = NotificationApi()
-        val collected = mutableListOf<Notification>()
-        val successfulSources = mutableSetOf<NotificationSource>()
-        for (source in selected) {
-            val page = withContext(Dispatchers.IO) {
-                runCatching { api.getNotificationPage(source, 1) }
-                    .onFailure { Log.w(TAG, "source ${source.displayName}: ${it.message}") }
-                    .getOrNull()
+        val poll = withContext(Dispatchers.IO) {
+            NoticeWatchStore.state().poll(NotificationApi(), selected, com.xjtu.toolbox.util.todayOnCampus()) { source, e ->
+                Log.w(TAG, "source ${source.displayName}: ${e.message}")
             }
-            if (page != null) {
-                collected += page.items
-                successfulSources += source
-            }
-        }
-
-        if (successfulSources.isEmpty()) {
-            return@withLock Result(cachedTitles, cachedTitles.firstOrNull(), 0, usedCache = true)
-        }
-        val items = collected
-            .filter { it.link.isNotBlank() }
-            .sortedByDescending { it.date }
-
-        val delta = noticeDelta(
-            items, successfulSources, NoticeWatchStore.seenLinks(app),
-            NoticeWatchStore.baselinedSources(app), NoticeWatchStore.latestDates(app),
-            com.xjtu.toolbox.util.todayOnCampus(),
-        )
-        val fresh = delta.fresh
+        } ?: return@withLock Result(cachedTitles, cachedTitles.firstOrNull(), 0, usedCache = true)
+        val items = poll.items
+        val fresh = poll.fresh
         com.xjtu.toolbox.inbox.InboxStore.post(fresh.map(com.xjtu.toolbox.inbox.OwnInbox::notice))
-        NoticeWatchStore.setSeenLinks(app, delta.seen)
-        NoticeWatchStore.setBaselinedSources(app, delta.baselined)
-        NoticeWatchStore.setLatestDates(app, delta.latestDates)
         NoticeWatchStore.setLastSyncAt(app, now)
 
         val multi = selected.size > 1
@@ -97,13 +73,7 @@ internal object NoticeWatchSync {
         )
 
         val newest = items.firstOrNull()?.title
-        val keywords = NoticeWatchStore.keywords(app)
-        val toPush = if (keywords.isEmpty()) fresh else fresh.filter { n ->
-            keywords.any { k -> n.title.contains(k, ignoreCase = true) }
-        }
-        if (keywords.isNotEmpty()) {
-            Log.d(TAG, "关键词过滤：${fresh.size} 条新公告 -> 推 ${toPush.size} 条")
-        }
+        val toPush = poll.toPush
         var posted = false
         if (notify && toPush.isNotEmpty() && NoticeWatchStore.isEnabled(app)) {
             posted = NoticeNotifier.canPost(app)

@@ -1,24 +1,19 @@
 package com.xjtu.toolbox.notification
 
 import android.content.Context
-import android.util.Log
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusProbe
 import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.auth.MfaRequiredException
-import com.xjtu.toolbox.auth.PasswordInvalidatedException
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.XJTULogin
-import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.settings.SettingsStore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val TAG = "HeadlessSessions"
 
 /**
  * 后台提醒任务用的会话入口。
@@ -48,15 +43,7 @@ internal object HeadlessSessions {
     suspend fun site(type: LoginType): SiteSession? {
         val manager = manager() ?: return null
         if (manager !== SessionManager.active) pickAccessMode(manager)
-        return try {
-            manager.ensureSite(type, silent = true)
-        } catch (e: MfaRequiredException) {
-            Log.d(TAG, "ensureSite(${type.name}) 需要短信验证，本轮放弃")
-            null
-        } catch (e: PasswordInvalidatedException) {
-            Log.d(TAG, "ensureSite(${type.name}) 密码已失效，本轮放弃")
-            null
-        }
+        return manager.silentSite(type)
     }
 
     /** 后台临时会话。 */

@@ -1,0 +1,270 @@
+package com.xjtu.toolbox.notification
+
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.SessionManager
+import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.community.CommunityActivityKind
+import com.xjtu.toolbox.community.CommunityRepo
+import com.xjtu.toolbox.community.SecureGithubSession
+import com.xjtu.toolbox.community.communityDelta
+import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.inbox.SelfTodoStore
+import com.xjtu.toolbox.jwapp.JwappApi
+import com.xjtu.toolbox.jwapp.NewGradeCursor
+import com.xjtu.toolbox.lms.LmsApi
+import com.xjtu.toolbox.lms.LmsDue
+import com.xjtu.toolbox.lms.LmsDueCollector
+import com.xjtu.toolbox.lms.remaining
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.schedule.ExamCountdown
+import com.xjtu.toolbox.schedule.ExamItem
+import com.xjtu.toolbox.schedule.JwxtScheduleApi
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.ScheduleDiff
+import com.xjtu.toolbox.schedule.ScheduleSourceRouter
+import com.xjtu.toolbox.schedule.scheduleDiffStore
+import com.xjtu.toolbox.util.todayOnCampus
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
+
+/** 一条要送到系统通知的提醒。[tag] 区分是哪一类，[key] 相同的后来者覆盖先来者。 */
+data class ReminderMessage(
+    val tag: String,
+    val title: String,
+    val text: String,
+    val route: AppRoute,
+    val lines: List<String> = emptyList(),
+    val key: String = tag,
+) {
+    companion object {
+        const val SCHEDULE = "schedule"
+        const val EXAM = "exam"
+        const val EXAM_CHANGE = "exam_change"
+        const val LMS = "lms"
+        const val GRADE = "grade"
+        const val NOTICE = "notice"
+        const val TODO = "todo"
+    }
+}
+
+/** 各端接进共享检查的口：取会话、送达、缓存。 */
+interface ReminderHost {
+    /** 当前账号（切账号后与启动时不同，检查就不再落盘）。 */
+    val account: String?
+
+    /** 已登录的站点；要短信验证 / 密码失效 / 没账号时为 null（直接放弃这一轮，不重试）。 */
+    suspend fun site(type: LoginType): SiteSession?
+
+    suspend fun manager(): SessionManager?
+
+    /** 考试表缓存（课表、首页、屁岱读的同一份）。 */
+    val cache: ScheduleCacheStore
+
+    /** 送到系统通知。真的发出去才返回 true（没授权、渠道被关都是 false，调用方据此决定是否记「已提醒」）。 */
+    fun deliver(message: ReminderMessage): Boolean
+
+    /** 课表有变 / 考试表有变落盘之后：各端刷新自己的小组件、首页。 */
+    fun scheduleChanged() {}
+
+    fun examsChanged() {}
+}
+
+/** 各类提醒的判定（纯函数，单测直接喂数据）。 */
+object ReminderRules {
+    /** 作业距截止还有这么久就提醒。 */
+    const val LMS_AHEAD_HOURS = 48L
+
+    /** 考试提前几天开始提醒。与屁岱气泡的口径一致，别一个说三天一个说一周。 */
+    const val EXAM_AHEAD_DAYS = 3
+
+    /**
+     * 该提醒的作业：没交、截止还没到、落进 [LMS_AHEAD_HOURS] 小时窗口、没提醒过。
+     * 返回（去重 id，通知里那一行），按截止先后。已过截止的不发：那时候提醒除了添堵没有别的用。
+     */
+    fun lmsFresh(due: List<LmsDue>, now: Instant, seen: (String) -> Boolean): List<Pair<String, String>> {
+        val horizon = now + LMS_AHEAD_HOURS.hours
+        return due.asSequence()
+            .filter { !it.submitted }
+            .mapNotNull { d -> runCatching { Instant.parse(d.deadline) }.getOrNull()?.let { it to d } }
+            .filter { (deadline, _) -> deadline >= now && deadline <= horizon }
+            .sortedBy { it.first }
+            .map { (deadline, d) -> "${d.courseId}-${d.activityId}-$deadline" to "[${d.courseName}] ${d.title} · ${remaining(now, deadline)}" }
+            .filterNot { seen(it.first) }
+            .toList()
+    }
+
+    /** 考试的去重 id：课程名 + 日期，改期算新的一场。 */
+    fun examId(exam: ExamItem) = "${exam.courseName}|${exam.examDate}"
+
+    fun examDetail(exam: ExamItem): String = listOfNotNull(
+        exam.examDate.takeIf { it.isNotBlank() },
+        exam.examTime.takeIf { it.isNotBlank() },
+        exam.location.takeIf { it.isNotBlank() },
+        exam.seatNumber.takeIf { it.isNotBlank() }?.let { "座位 $it" },
+    ).joinToString(" · ")
+}
+
+/** 两项社区提醒各对应一个 [ReminderKind]，开关和去重游标都存在 [ReminderState]。 */
+val CommunityActivityKind.reminder: ReminderKind
+    get() = when (this) {
+        CommunityActivityKind.REPLY -> ReminderKind.COMMUNITY_REPLY
+        CommunityActivityKind.MENTION -> ReminderKind.COMMUNITY_MENTION
+    }
+
+/**
+ * 后台提醒的检查：开关、取数、判定、去重、基线都在这里，Android 的 Worker 与桌面的计时器只管「什么时候跑」。
+ *
+ * 每个方法是一轮：开关关着或拿不到会话就静默返回；网络等临时故障照常抛出，由调用方退避。
+ */
+class ReminderChecks(
+    private val host: ReminderHost,
+    private val state: ReminderState = ReminderState(),
+    private val clock: () -> Instant = { Clock.System.now() },
+) {
+
+    /** 思源学堂作业快截止。每份作业只提醒一次：第一次落进窗口时发，发出去了才记。 */
+    suspend fun lms() {
+        if (!state.isEnabled(ReminderKind.LMS)) return
+        val site = host.site(LoginType.LMS) ?: return
+        val account = host.account
+        val api = LmsApi(site)
+        val perCourse = LmsDueCollector.activities(api, api.getMyCourses())
+        val due = LmsDueCollector.collect(api, perCourse, account.orEmpty()) { AccountContext.activeAccountId == account }
+        val fresh = ReminderRules.lmsFresh(due, clock()) { state.hasSeen(ReminderKind.LMS, it) }
+        if (fresh.isEmpty()) return
+        val lines = fresh.map { it.second }
+        val message = ReminderMessage(
+            tag = ReminderMessage.LMS,
+            title = if (lines.size == 1) "作业快截止了" else "${lines.size} 份作业快截止了",
+            text = lines.first(), route = AppRoute.Lms(), lines = lines,
+        )
+        if (host.deliver(message)) state.markSeen(ReminderKind.LMS, fresh.map { it.first })
+    }
+
+    /** 课表被改、考试表被改、考试临近。 */
+    suspend fun schedule() {
+        if (!state.isEnabled(ReminderKind.SCHEDULE)) return
+        val site = host.site(LoginType.JWXT) ?: return
+        val api = JwxtScheduleApi(site)
+        val term = api.currentTerm()
+        scheduleChange(api, term)
+        upcomingExam(api, term)
+    }
+
+    /**
+     * [ScheduleDiff.diffAndStore] 比完就把快照推进了，所以变更只报一次。发不出通知时写 pending，
+     * 让屁岱气泡接手——总不能两边都不说。
+     */
+    private suspend fun scheduleChange(api: JwxtScheduleApi, term: String) {
+        val courses = ScheduleSourceRouter.getSchedule(jwxt = api, termCode = term, manager = host.manager())
+        if (courses.isEmpty()) return
+        val diff = ScheduleDiff.diffAndStore(scheduleDiffStore(), term, courses, ScheduleSourceRouter.servedSource().key)
+        val summary = ScheduleDiff.summarize(diff) ?: return
+        InboxStore.post(OwnInbox.scheduleChange(summary))
+        val message = ReminderMessage(ReminderMessage.SCHEDULE, "课表有变动", summary, AppRoute.Schedule)
+        if (!host.deliver(message)) ScheduleDiff.setPending(scheduleDiffStore(), summary)
+        host.scheduleChanged()
+    }
+
+    /**
+     * 拉到的考试表写回缓存（首页、倒计时横幅、屁岱读缓存）。和旧缓存比出改动单发一条「考试安排有变」；
+     * 快到的考试只提醒一次，游标记课程名+日期。
+     */
+    private suspend fun upcomingExam(api: JwxtScheduleApi, term: String) {
+        val exams = runCatching { api.examSchedule(term) }.getOrElse {
+            Log.w(TAG, "考试表拉取失败：${it.message}")
+            return
+        }
+        val cached = ScheduleCache.readExams(host.cache, term)
+        val changes = ExamCountdown.changes(cached, exams)
+        // 空表不覆盖已有的：教务偶尔返回空表，别把还没考的场次清掉
+        if (exams.isNotEmpty() || cached.isNullOrEmpty()) ScheduleCache.writeExams(host.cache, term, exams)
+        if (changes.isNotEmpty()) {
+            InboxStore.post(OwnInbox.examChange(changes.joinToString("\n")))
+            host.deliver(ReminderMessage(ReminderMessage.EXAM_CHANGE, "考试安排有变", changes.first(), AppRoute.Schedule, lines = changes))
+            host.examsChanged()
+        }
+        val next = ExamCountdown.next(exams) ?: return
+        if (next.daysLeft > ReminderRules.EXAM_AHEAD_DAYS) return
+        val id = ReminderRules.examId(next.exam)
+        if (state.hasSeen(ReminderKind.SCHEDULE, id)) return
+        val message = ReminderMessage(
+            ReminderMessage.EXAM, "${next.exam.courseName}${next.label}", ReminderRules.examDetail(next.exam), AppRoute.Schedule,
+        )
+        if (host.deliver(message)) state.markSeen(ReminderKind.SCHEDULE, listOf(id))
+    }
+
+    /** 新成绩（#428）。游标与首页共用（[GradeCursorStore]），通知发不出去退回「待提醒」计数让屁岱接手。 */
+    suspend fun grade() {
+        if (!state.isEnabled(ReminderKind.GRADE)) return
+        val site = host.site(LoginType.JWAPP) ?: return
+        val terms = JwappApi(site).getGrade()
+        val total = terms.sumOf { it.scoreList.size }
+        // 空表多半是教务抽风，不拿它推进游标
+        if (total == 0) return
+        val account = host.account
+        val fresh = GradeCursorStore.advance(terms, account)
+        if (fresh.isEmpty()) return
+        InboxStore.post(OwnInbox.grade(fresh.size, total, fresh.map { NewGradeCursor.displayName(it.courseName) }), account)
+        // 只写课名和门数，不写分数：通知在锁屏上也看得见
+        val delivered = host.deliver(ReminderMessage(ReminderMessage.GRADE, "出新成绩了", NewGradeCursor.summary(fresh), AppRoute.JwappScore))
+        if (!delivered) GradeCursorStore.setPending(GradeCursorStore.pending(account) + fresh.size, account)
+    }
+
+    /** 社区回复 / @：一次 GraphQL，只进收纳不弹通知。没登录、没网、被限流都静默跳过，不建基线。 */
+    suspend fun community() {
+        val enabled = CommunityActivityKind.entries.filterTo(mutableSetOf()) { state.isEnabled(it.reminder) }
+        if (enabled.isEmpty()) return
+        val session = SecureGithubSession.get()
+        val login = session.login.value ?: return
+        val items = session.repository.activity(CommunityRepo.OWNER, CommunityRepo.NAME, login).getOrElse {
+            Log.w(TAG, "社区本轮跳过：${it.message}")
+            return
+        }
+        val delta = communityDelta(
+            items, enabled,
+            seen = enabled.associateWith { state.seen(it.reminder) },
+            baselined = CommunityActivityKind.entries.filterTo(mutableSetOf()) { state.isBaselined(it.reminder) },
+        )
+        InboxStore.post(delta.fresh.map(OwnInbox::community))
+        delta.seen.forEach { (kind, ids) -> state.markSeen(kind.reminder, ids) }
+        delta.baselined.forEach { state.setBaselined(it.reminder) }
+    }
+
+    /** 教务通知有新的一条（桌面用；Android 走自己带小组件的同步）。阻塞的网络调用，调用方在 IO 线程上跑。 */
+    fun notice(watch: NoticeWatchState = NoticeWatchState()) {
+        if (!watch.enabled) return
+        val selected = watch.sources().takeIf { it.isNotEmpty() } ?: return
+        val poll = watch.poll(NotificationApi(), selected, todayOnCampus()) { source, e -> Log.w(TAG, "通知来源 ${source.displayName}：${e.message}") } ?: return
+        InboxStore.post(poll.fresh.map(OwnInbox::notice))
+        if (poll.toPush.isEmpty()) return
+        val lines = poll.toPush.take(MAX_NOTICE_LINES).map { it.title }
+        host.deliver(
+            ReminderMessage(
+                ReminderMessage.NOTICE,
+                if (poll.toPush.size == 1) "教务通知" else "${poll.toPush.size} 条新通知",
+                lines.first(), AppRoute.Notification, lines = lines,
+            ),
+        )
+    }
+
+    /** 自建待办到点（桌面用，一轮扫一遍；Android 一条待办排一个精确任务）。纯本地，不受开关约束。 */
+    fun selfTodos(nowMs: Long) {
+        val account = host.account
+        for (todo in SelfTodoStore.all(account)) {
+            val at = SelfTodoReminderRules.pendingAt(state, todo, nowMs) ?: continue
+            if (at > nowMs) continue
+            if (host.deliver(SelfTodoReminderRules.message(todo, account))) state.markSeen(ReminderKind.SELF_TODO, listOf(todo.id))
+        }
+    }
+
+    private companion object {
+        const val TAG = "ReminderChecks"
+        const val MAX_NOTICE_LINES = 5
+    }
+}

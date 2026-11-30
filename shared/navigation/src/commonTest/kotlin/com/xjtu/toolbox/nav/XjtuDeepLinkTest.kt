@@ -1,0 +1,39 @@
+package com.xjtu.toolbox.nav
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class XjtuDeepLinkTest {
+
+    @Test
+    fun `白名单里的 host 解析成路由`() {
+        assertEquals(AppRoute.Schedule, XjtuDeepLink.parse("xjtu://schedule")?.route)
+        assertEquals(AppRoute.JwappScore, XjtuDeepLink.parse("XJTU://grade?x=1")?.route)
+        assertEquals(AppRoute.Lms(), XjtuDeepLink.parse("xjtu://lms")?.route)
+        assertEquals(AppRoute.Inbox, XjtuDeepLink.parse("xjtu://inbox/")?.route)
+    }
+
+    @Test
+    fun `agent 带预填 prompt，百分号按 UTF-8 解码`() {
+        val t = XjtuDeepLink.parse("xjtu://agent?q=%E4%BD%A0%E5%A5%BD+%E5%B0%8F%E5%B2%B1")
+        assertEquals(AppRoute.Agent, t?.route)
+        assertEquals("你好 小岱", t?.prompt)
+        assertNull(XjtuDeepLink.parse("xjtu://agent")?.prompt)
+    }
+
+    @Test
+    fun `公告详情只认 id`() {
+        assertEquals("n1", (XjtuDeepLink.parse("xjtu://notice_detail?id=n1")?.route as AppRoute.NoticeDetail).noticeId)
+        assertNull(XjtuDeepLink.parse("xjtu://notice_detail"))
+    }
+
+    @Test
+    fun `不在白名单、别的 scheme、带控制字符或过长的一律拒绝`() {
+        listOf(
+            "xjtu://unknown", "https://schedule", "file:///etc/passwd", "javascript:alert(1)", "xjtu://",
+            "xjtu://user@schedule", "xjtu://schedule:80", "xjtu://sched\u0000ule", "xjtu://schedule\n", "xjtu://agent?q=" + "a".repeat(3000),
+            "", "xjtu:schedule",
+        ).forEach { assertNull(XjtuDeepLink.parse(it), "应当拒绝：$it") }
+    }
+}

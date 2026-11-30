@@ -10,7 +10,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderNotifier
+import com.xjtu.toolbox.notification.ReminderState
 import com.xjtu.toolbox.notification.ReminderStore
+import com.xjtu.toolbox.notification.SelfTodoReminderRules
 import java.util.concurrent.TimeUnit
 
 /**
@@ -41,19 +43,14 @@ object SelfTodoReminders {
     internal fun sync(context: Context, account: String?, before: List<SelfTodo>, after: List<SelfTodo>) {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
+        val state = ReminderState()
         val keep = after.mapTo(HashSet()) { it.id }
-        val gone = before.filter { it.id !in keep }
-        gone.forEach { cancel(app, it.id) }
+        before.filter { it.id !in keep }.forEach { cancel(app, it.id) }
         // 删掉的、改了截止的，都把「已提醒」的记录清掉：改过截止的那条要按新时间再提醒一次
-        val beforeById = before.associateBy { it.id }
-        val changedDue = after.filter { beforeById[it.id]?.dueDate != it.dueDate }.map { it.id }
-        ReminderStore.forget(app, ReminderKind.SELF_TODO, gone.map { it.id } + changedDue)
+        SelfTodoReminderRules.forgetStale(state, before, after)
 
         after.forEach { todo ->
-            // 推过的那条不再排：reminderAt 对「该提醒的时刻已过」的待办会返回「此刻」，
-            // 不拦住的话改个颜色就会再推一遍（改截止的刚在上面清过记录，会重新排）
-            val at = if (ReminderStore.hasSeen(app, ReminderKind.SELF_TODO, todo.id)) null
-            else SelfTodoRules.reminderAt(todo, now)
+            val at = SelfTodoReminderRules.pendingAt(state, todo, now)
             if (at != null) schedule(app, account, todo.id, at, now) else cancel(app, todo.id)
         }
     }
@@ -94,15 +91,8 @@ class SelfTodoReminderWorker(context: Context, params: WorkerParameters) : Corou
         // 办完或删掉的，任务本该已经取消；没来得及取消的到这里也不发
         if (todo == null || todo.done) return Result.success()
 
-        // 重要程度是用户对「收纳里那条」的标注，标过的在通知标题前带一句
-        val level = InboxRules.importanceOf(InboxStore.load(account), SelfTodoRules.inboxId(todo.id))
-        val prefix = InboxRules.importanceLabel(level)?.let { "$it · " }.orEmpty()
-        val posted = ReminderNotifier.notifyTodo(
-            context = app,
-            todoId = todo.id,
-            title = prefix + todo.title,
-            detail = SelfTodoRules.dueText(todo)?.let { "截止 $it" } ?: "快截止了",
-        )
+        val message = SelfTodoReminderRules.message(todo, account)
+        val posted = ReminderNotifier.notifyTodo(app, todo.id, message.title, message.text)
         // 没发出去（通知权限没给）就不记游标：用户开了权限之后还该收到这一条
         if (posted) ReminderStore.markSeen(app, ReminderKind.SELF_TODO, listOf(todo.id))
         return Result.success()

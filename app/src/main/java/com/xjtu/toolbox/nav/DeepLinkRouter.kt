@@ -57,25 +57,8 @@ object DeepLinkRouter {
         }
         val uri: Uri = intent.data ?: return null
         if (uri.scheme != SCHEME) return null
-        return when (uri.host) {
-            "agent" -> {
-                val q = uri.getQueryParameter("q")?.takeIf { it.isNotBlank() }
-                    ?: return DeepLinkTarget(AppRoute.Agent)
-                DeepLinkTarget(AppRoute.Agent, q)
-            }
-            "schedule", "course" -> DeepLinkTarget(AppRoute.Schedule)
-            "empty_room" -> DeepLinkTarget(AppRoute.EmptyRoom)
-            "campus_card" -> DeepLinkTarget(AppRoute.CampusCard)
-            "payment_code", "pay" -> DeepLinkTarget(AppRoute.PaymentCode)
-            "notification" -> DeepLinkTarget(AppRoute.Notification)
-            "score", "grade" -> DeepLinkTarget(AppRoute.JwappScore)
-            // 站内公告详情：只接受公告 id，由详情页按 id 从可信数据源查询，拒绝外部链接伪造标题/正文/外链。
-            "notice_detail" -> {
-                val id = uri.getQueryParameter("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-                DeepLinkTarget(AppRoute.NoticeDetail(noticeId = id))
-            }
-            else -> null
-        }
+        // 白名单与解析在 `:shared:navigation`（桌面通知点击、命令行参数同用）
+        return XjtuDeepLink.parse(uri.toString())?.let { DeepLinkTarget(it.route, it.prompt) }
     }
 
     /**

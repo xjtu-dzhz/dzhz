@@ -90,7 +90,7 @@ internal object ReminderNotifier {
         requestCode = RequestCodes.REMINDER_TODO,
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
-        title = "待办：$title",
+        title = title,
         text = detail,
         route = AppRoute.Inbox,
     )
@@ -110,13 +110,13 @@ internal object ReminderNotifier {
         extras = pushAt?.let { mapOf(com.xjtu.toolbox.agent.AgentPushFocus.EXTRA_PUSH_AT to it) }.orEmpty(),
     )
 
-    fun notifyExam(context: Context, courseName: String, label: String, detail: String): Boolean = post(
+    fun notifyExam(context: Context, title: String, detail: String): Boolean = post(
         context = context,
         id = ID_EXAM,
         requestCode = RequestCodes.REMINDER_EXAM,
         channel = AppNotificationChannels.CHANNEL_APP,
         icon = R.drawable.ic_notification_app,
-        title = "$courseName$label",
+        title = title,
         text = detail,
         route = AppRoute.Schedule,
     )

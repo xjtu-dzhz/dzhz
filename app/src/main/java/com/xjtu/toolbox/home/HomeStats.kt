@@ -4,6 +4,7 @@ import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.notification.GradeCursorStore
 import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -174,56 +175,27 @@ object HomeStats {
     ).map { it.id }
 
     // ── 屁岱主动提醒用的两个游标 ────────────────────────────────────────
+    // ── 屁岱主动提醒用的游标 ────────────────────────────────────────────
     //
-    // 与首页摘要分开存：摘要是"现在是什么状态"，这两个是"跟上次比变了没有"。
+    // 与首页摘要分开存：摘要是"现在是什么状态"，游标是"跟上次比变了没有"。
     // 混在一起会出错——摘要 7 天过期，而基线不能过期，否则过完期就又报一次"新成绩"。
-
-    /** 旧游标（只记总门数），已由 [KEY_SEEN_GRADES] 取代，读到就顺手删掉。 */
-    private const val KEY_SCORE_CURSOR = "proactive_score_total"
-    /** 见过的成绩标识（学期 + 课程号），换行分隔。见 [com.xjtu.toolbox.jwapp.NewGradeCursor]。 */
-    private const val KEY_SEEN_GRADES = "seen_grade_keys"
-    private val gradeCursorLock = Any()
+    // 成绩游标在共享的 [GradeCursorStore]（后台提醒与首页刷新共用，按账号分开存）。
     private const val KEY_LATEST_NOTICE = "proactive_latest_notice"
 
-    /**
-     * 拿这次取到的全部成绩推进游标，返回**这次新出分的那几门**（#428）。
-     *
-     * 首次调用（没有基线，含老用户第一次跑新游标）只建基线、返回空：不知道之前见过哪些，
-     * 报「新增 200 门」只会让人以为坏了。
-     *
-     * 首页刷新和后台 [com.xjtu.toolbox.notification.GradeWatchWorker] 共用这一份游标，加锁保证
-     * 同一门只被其中一方报一次。只有成功取到数据才会调用——失败时不动基线。
-     */
+    /** 推进成绩游标，返回这次新出分的几门；见 [GradeCursorStore.advance]。 */
     fun advanceGradeCursor(
-        context: Context,
+        @Suppress("UNUSED_PARAMETER") context: Context,
         terms: List<com.xjtu.toolbox.jwapp.TermScore>,
         accountId: String? = AccountContext.activeAccountId,
-    ): List<com.xjtu.toolbox.jwapp.ScoreItem> = runCatching {
-        synchronized(gradeCursorLock) {
-            val prefs = scorePrefs(context, accountId)
-            val previous = prefs.getString(KEY_SEEN_GRADES, null)
-                ?.split('\n')?.filter { it.isNotBlank() }?.toSet()
-            val adv = com.xjtu.toolbox.jwapp.NewGradeCursor.advance(previous, terms)
-            prefs.edit()
-                .putString(KEY_SEEN_GRADES, adv.seen.joinToString("\n"))
-                .remove(KEY_SCORE_CURSOR)
-                .apply()
-            adv.fresh
-        }
-    }.getOrDefault(emptyList())
+    ): List<com.xjtu.toolbox.jwapp.ScoreItem> = GradeCursorStore.advance(terms, accountId)
 
     /** 当前的成绩新增数（供屁岱读取，不改变游标）。 */
-    fun pendingNewScores(context: Context, accountId: String? = AccountContext.activeAccountId): Int = runCatching {
-        scorePrefs(context, accountId).getInt("proactive_score_new", 0)
-    }.getOrDefault(0)
+    fun pendingNewScores(@Suppress("UNUSED_PARAMETER") context: Context, accountId: String? = AccountContext.activeAccountId): Int =
+        GradeCursorStore.pending(accountId)
 
-    fun setPendingNewScores(context: Context, n: Int, accountId: String? = AccountContext.activeAccountId) {
-        runCatching { scorePrefs(context, accountId).edit().putInt("proactive_score_new", n).apply() }
-    }
+    fun setPendingNewScores(@Suppress("UNUSED_PARAMETER") context: Context, n: Int, accountId: String? = AccountContext.activeAccountId) =
+        GradeCursorStore.setPending(n, accountId)
 
-    /** 成绩游标按账号分开：共用一份时，切到成绩更多的账号会误报「新增 N 门」。 */
-    private fun scorePrefs(context: Context, accountId: String?) =
-        context.getSharedPreferences("score_cursor${AccountContext.suffixFor(accountId)}", Context.MODE_PRIVATE)
 
     /**
      * 记下教务处最新一条通知的标题。
