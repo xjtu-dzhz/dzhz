@@ -110,7 +110,7 @@ class GrowthLoanApi(private val api: GrowthBusinessApi) : GrowthApplicationFormA
             require(row["DKKSRQ"].isNullOrBlank() || row["DKJSRQ"].isNullOrBlank() || row.getValue("DKKSRQ") <= row.getValue("DKJSRQ")) { "贷款结束日期不能早于开始日期" }
         }
     }
-    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) {
         validate(application, values, selections, consents)
         require(api.ownStudent() == application.student) { "登录身份已变化，请重新打开贷款申请" }
         val kind = GrowthLoanKind.valueOf(application.source.text("_loanKind")); check(kind)
@@ -132,6 +132,7 @@ class GrowthLoanApi(private val api: GrowthBusinessApi) : GrowthApplicationFormA
         val loan = application.business["DKXX"] as? JsonObject
         val draft = loan?.text("WID").orEmpty().ifBlank { "-1" }
         suspend fun acknowledged(path: String, body: JsonObject, returnsCode: Boolean = false) {
+            onWriteStarted()
             val root = api.request(path, mapOf("data" to body.toString()), write = true)
             require(if (returnsCode) root.text("code") == "0" else root.text("returnCode") == "#E000000000000") { "学校未确认贷款资料保存" }
             val message = (root["data"] as? JsonObject)?.text("msg").orEmpty(); require(message.isBlank()) { message }

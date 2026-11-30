@@ -101,7 +101,7 @@ class GrowthGreenApi(private val api: GrowthBusinessApi) {
             val amount = form["SQHJJE"].orEmpty().toBigDecimalOrNull() ?: error("请填写申请缓缴金额")
             require(amount.signum() >= 0 && amount <= maximum) { "申请缓缴金额须在 0 至 $maximum 元之间" }
         }
-        override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+        override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) {
             validate(application, values, selections, consents)
             val latest = load(item)
             require(latest.student == application.student && latest.source == application.source && latest.business == application.business) { "学校申请设置或记录已变化，请重新核对" }
@@ -128,6 +128,7 @@ class GrowthGreenApi(private val api: GrowthBusinessApi) {
             if (result["DKYHLX"] == "2") result["HZM"] = ""
             result["JBXXFORM"] = JsonObject(basic.mapValues { JsonPrimitive(it.value) }).toString()
             result["JTCY"] = JsonArray(values["family"].orEmpty().map { JsonObject(row("family", it).mapValues { JsonPrimitive(it.value) }) }).toString()
+            onWriteStarted()
             val reply = api.request("studentApply/saveStudentApplyInfo.do", mapOf("data" to JsonObject(result.mapValues { JsonPrimitive(it.value) }).toString()), write = true)
             require(reply.text("returnCode") == "#E000000000000") { "学校未确认绿色通道提交结果" }
         }

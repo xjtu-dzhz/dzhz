@@ -87,7 +87,7 @@ class GrowthFootprintApi(private val api: GrowthBusinessApi) {
             val entry = entries.single(); val start = entry["KSSJ"].orEmpty(); val end = entry["JSSJ"].orEmpty()
             require(start.isBlank() || end.isBlank() || start <= end) { "开始时间不能大于结束时间" }
         }
-        override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+        override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) {
             validate(application, values, selections, consents)
             val latest = load(item)
             require(latest.student == application.student && latest.source == application.source && latest.business == application.business && latest.groups.single().fields == application.groups.single().fields) { "学校身份、记录或表单已变化，请重新打开后核对" }
@@ -96,6 +96,7 @@ class GrowthFootprintApi(private val api: GrowthBusinessApi) {
             // 身份、审核状态和已有主键保留学校原值，不能通过可编辑字段替换。
             listOf("WID", "XSBH", "XH", "XM", "SHZT", "FLAG").forEach { key -> params.remove(key); application.business[key]?.let { params[key] = it.growthText() } }
             params["CJXBM"] = application.source.text("CJXBM"); params["XMID"] = application.source.text("NRID")
+            onWriteStarted()
             data("xssjcj/${if (action == GrowthFootprintAction.SUBMIT) "submitData" else "saveData"}.do", params, write = true)
         }
     }

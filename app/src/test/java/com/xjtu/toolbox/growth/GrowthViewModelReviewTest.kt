@@ -44,7 +44,7 @@ class GrowthViewModelReviewTest {
             override val files = GrowthFormIO(unusedSite(), GrowthBusinessType.GRANT.index)
             override suspend fun load(item: GrowthBusinessItem) = GrowthAwardApplication("测试", "own", obj(), obj(), listOf(group))
             override fun validate(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {}
-            override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) { error("不应提交") }
+            override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) { error("不应提交") }
         }
         val vm = GrowthAwardViewModel(api, item)
         until { vm.application != null && !vm.busy }

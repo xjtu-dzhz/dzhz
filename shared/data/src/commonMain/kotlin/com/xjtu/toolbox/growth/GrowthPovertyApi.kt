@@ -93,7 +93,7 @@ class GrowthPovertyApi(private val api: GrowthBusinessApi) : GrowthApplicationFo
         val data = shared("checkComplete", mapOf("wid" to request.id))
         return if (data.text("flag") == "1") data.text("token").also { require(it.isNotBlank()) } else null
     }
-    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) {
         validate(application, values, selections, consents)
         val latest = status(); require(latest == application.source && api.ownStudent() == application.student) { "学校申请条件或本人资料已经变化，请重新打开核对" }
         fun clean(id: String, entered: Map<String, String>): MutableMap<String, String> {
@@ -116,6 +116,7 @@ class GrowthPovertyApi(private val api: GrowthBusinessApi) : GrowthApplicationFo
             put("data_jtlx", json(mapOf("JTDZ" to economy["JTDZ"].orEmpty(), "JTDH" to economy["JTDH"].orEmpty(), "JTYB" to economy["JTYB"].orEmpty(), "JG" to basic["JG"].orEmpty())).toString())
             put("data_jtcy", JsonArray(values["family"].orEmpty().map { json(clean("family", it)) }).toString())
         }
+        onWriteStarted()
         val reply = api.request("modules/poorApply/savePoorApply.do", mapOf("data" to params.toString()), write = true)
         require(reply.text("returnCode") == "#E000000000000") { "学校未确认困难认定申请结果" }
     }

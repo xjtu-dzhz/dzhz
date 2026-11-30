@@ -108,7 +108,7 @@ class GrowthHardshipApi(private val api: GrowthBusinessApi) : GrowthApplicationF
             else values["application"]?.singleOrNull()?.get("SQJE")?.toBigDecimalOrNull()
         if (limit != null && limit.signum() > 0 && total != null) require(total <= limit) { "申请金额不能超过学校设置的 $limit 元上限" }
     }
-    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) {
         validate(application, values, selections, consents); qualified(application.source)
         require(api.ownStudent() == application.student)
         fun clean(group: GrowthAwardGroup, value: Map<String, String>): Map<String, String> {
@@ -148,6 +148,7 @@ class GrowthHardshipApi(private val api: GrowthBusinessApi) : GrowthApplicationF
         }
         if (application.business.text("DZ_SFZXBTZ") == "1") result["SQJE"] = values["amounts"].orEmpty().fold(BigDecimal.ZERO) { sum, row -> sum + row["SQJE"].orEmpty().toBigDecimal() }.toPlainString()
         // 所有分组和最终载荷都核对成功后，才执行学校不支持原子提交的独立写入。
+        onWriteStarted()
         writes.forEach { (path, record) -> data(path, record, write = true) }
         val reply = api.request("modules/apply/saveStuApplyInfo.do", mapOf("data" to json(result).toString()), write = true)
         val state = reply["data"] as? JsonObject ?: error("学校未返回最终补助申请结果")

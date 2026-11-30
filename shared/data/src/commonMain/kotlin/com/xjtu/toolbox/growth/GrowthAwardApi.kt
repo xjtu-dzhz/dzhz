@@ -28,12 +28,8 @@ interface GrowthApplicationFormApi {
     fun normalize(group: GrowthAwardGroup, values: Map<String, String>): Map<String, String> = values
     suspend fun load(item: GrowthBusinessItem): GrowthAwardApplication
     fun validate(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>)
-    suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>)
     /** 支持在首个实际写请求前回调 [onWriteStarted]，区分前置校验失败与已开始写入后的不确定状态。 */
-    suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) {
-        onWriteStarted()
-        submit(application, values, selections, consents)
-    }
+    suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit = {})
     suspend fun signature(): GrowthSignatureRequest = error("此业务不支持通用学校签名")
     suspend fun signatureResult(request: GrowthSignatureRequest, group: GrowthAwardGroup): String? = error("此业务不支持通用学校签名")
 }
@@ -206,9 +202,6 @@ class GrowthAwardApi(private val api: GrowthBusinessApi) : GrowthApplicationForm
         val synced = shared("ExtendApplyForm/syncSignature.do", mapOf("orgin" to data.text("token"), "FZYSB" to group.raw.text("FZYSB"), "FJZD" to group.fields.single().name), write = true) as? JsonObject ?: error("学校未确认签名同步")
         return synced.text("token").also { require(it.isNotBlank()) { "签名附件标识缺失" } }
     }
-    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) =
-        submit(application, values, selections, consents, onWriteStarted = {})
-
     override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) {
         validate(application, values, selections, consents)
         require(api.ownStudent() == application.student) { "登录身份已变化，请重新打开申请" }; qualified(application.source)

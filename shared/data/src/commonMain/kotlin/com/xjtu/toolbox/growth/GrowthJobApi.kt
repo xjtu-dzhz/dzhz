@@ -57,7 +57,7 @@ class GrowthJobApi(private val api: GrowthBusinessApi) : GrowthApplicationFormAp
             require(application.source.text("FIRST") != "1") { "学校当前没有配置可选空余时间，请联系负责老师" }
         }
     }
-    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+    override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) {
         validate(application, values, selections, consents)
         val latest = policy(application.source.text("GWDM"))
         require(latest.text("SFSCSQ") == application.source.text("FIRST") && api.ownStudent() == application.student) { "本学期申请状态已变化，请重新打开" }
@@ -65,6 +65,7 @@ class GrowthJobApi(private val api: GrowthBusinessApi) : GrowthApplicationFormAp
         val form = group.fields.associate { it.name to JsonPrimitive(if (it.readOnly || it.hidden) group.rows.single().text(it.name) else entered[it.name].orEmpty()) }.toMutableMap<String, JsonElement>()
         listOf("WID", "XSBH", "SHZT", "SQBH").forEach(form::remove)
         val selected = selections["freeTime"].orEmpty()
+        onWriteStarted()
         if (selected.isNotEmpty()) {
             val slots = application.groups.single { it.id == "freeTime" }.rows.filter { it.text("WID") in selected }
             val reply = api.request("$prefix/saveStudentFreeTime.do", mapOf("data" to JsonArray(slots.map { buildJsonObject { put("ZJ", it.text("ZJ")); put("KYSJWID", it.text("KYSJWID")) } }).toString()), write = true)

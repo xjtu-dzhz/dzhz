@@ -154,7 +154,7 @@ class GrowthCounselingApi(private val api: GrowthBusinessApi) {
                 }
             }
         }
-        override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>) {
+        override suspend fun submit(application: GrowthAwardApplication, values: Map<String, List<Map<String, String>>>, selections: Map<String, Set<String>>, consents: Set<String>, onWriteStarted: () -> Unit) {
             validate(application, values, selections, consents); eligible()
             require(api.ownStudent() == application.student && (search.kind != "1" || first(teacher.text("ZGH")) == application.source.flag("FIRST"))) { "首次预约状态已变化，请重新打开" }
             require(slots(search, teacher, date).any { it.campus.text("XQDM") == slot.campus.text("XQDM") && it.time.text("SDDM") == slot.time.text("SDDM") && it.time.text("DDMC") == slot.time.text("DDMC") }) { "该排班时段或地点已变化，请重新选择并核对" }
@@ -165,6 +165,7 @@ class GrowthCounselingApi(private val api: GrowthBusinessApi) {
             }
             val light = search.kind == "2"; val subtype = if (light) "1" else if (application.source.flag("FIRST")) "2" else "3"
             val registration = clean("registration") + mapOf("YYBH" to search.id, "ZXLX" to if (light) "1" else "2", "ZXLB" to subtype, "updateQdzt" to "0")
+            onWriteStarted()
             data("wdyyController/saveRegister.do", registration, true)
             application.groups.filter { it.id.startsWith("question_") }.groupBy { it.raw.text("QUESTIONNAIRE") }.forEach { (id, groups) ->
                 groups.forEach { group ->
