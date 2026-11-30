@@ -2,7 +2,10 @@ package com.xjtu.toolbox.desktop
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -11,6 +14,8 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.xjtu.toolbox.desktop.media.openWithSystemProgram
+import com.xjtu.toolbox.desktop.notify.DesktopReminderService
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
 import java.awt.Dimension
 import java.awt.GraphicsEnvironment
@@ -25,14 +30,24 @@ import com.xjtu.toolbox.platform.InstanceLock
 import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import java.awt.Desktop
 import java.net.URI
+import kotlin.system.exitProcess
 
 
 /** 免登录接口用的共享 Ktor 客户端（现在只有黄页）。 */
 internal val yellowPageClient: HttpClient by lazy { createToolboxClient() }
-/** `./gradlew :desktop:run` —— 真窗口。 */
-fun main() {
+/** `./gradlew :desktop:run` —— 真窗口。参数见 [DesktopActivation.parse]：`--quit`、`xjtu://…`。 */
+fun main(args: Array<String>) {
+    // 第二个进程（点通知、安装器 --quit、协议拉起）：交给正在运行的那个实例，自己不碰任何存储。
+    val command = DesktopActivation.parse(args)
+    if (command != null && DesktopActivation.submit(command)) exitProcess(0)
+    if (command is ActivationCommand.Quit) exitProcess(0) // 没人在跑，也就没什么可退的
+    val deepLink: AppRoute? = (command as? ActivationCommand.Open)?.route
+
     // ── 单实例闸门（B-13）──
     //
     // 键值存储是「init 整份读进内存、每次改动整份回写」的，两个进程同开就是互相覆盖（桌面窗口 +
@@ -43,6 +58,23 @@ fun main() {
     if (!lock.isOwner) StoreWriteGate.goReadOnly(lock.readOnlyReason.orEmpty())
     val readOnlyReason = lock.readOnlyReason
 
+    // 会话管家 + 凭据存储 + 登录状态：必须活得比任何一屏长（登录、取数、提醒排程共用）。
+    val auth = DesktopAuth()
+
+    // 写者实例才接激活命令、才跑提醒：只读实例去写会话文件正是单实例锁要防的事。
+    val quitRequested = mutableStateOf(false)
+    var pendingRoute by mutableStateOf(deepLink)
+    if (lock.isOwner) {
+        DesktopActivation.clearStale()
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        DesktopActivation.serve(
+            appScope,
+            onQuit = { quitRequested.value = true },
+            onOpen = { pendingRoute = it },
+        )
+        DesktopReminderService(auth, appScope).start()
+    }
+
     // 启动时只跑一次的事放在组合之外：写在 application {} 里每次重组都会再跑
     val archiveError = runCatching { DesktopArchiveHost.maybeImportPendingArchive() }.exceptionOrNull()
     DesktopFeedback.install()
@@ -51,14 +83,16 @@ fun main() {
     val initialSize = initialWindowSize()
 
     application {
+        // 安装器 / 托盘请这一端退出：先把窗口关掉再退
+        LaunchedEffect(quitRequested.value) { if (quitRequested.value) exitApplication() }
         val owner = remember {
             object : ViewModelStoreOwner {
                 override val viewModelStore = ViewModelStore()
             }
         }
-        // 会话管家 + 凭据存储 + 登录状态。建在这里（而不是某个屏里）是因为它必须活得比任何一屏长：
-        // 登录发生在登录页，取数发生在图书馆屏，MFA 弹窗挂在整棵树上，三者共用同一个管家。
-        val auth = remember { DesktopAuth() }
+        // 会话管家在 main 里建好（提醒排程也用它），组合里只是引用，不重新 new：
+        // 重新 new 会换掉站点会话与登录状态，等于每重组一次就掉一次登录。
+        // （见上面的 `val auth = DesktopAuth()`）
         Window(
             onCloseRequest = ::exitApplication,
             // 只读那一档在窗口标题上也要看得出来（横幅可能被滚走，标题栏一直在）
@@ -68,7 +102,12 @@ fun main() {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT) }
             CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                 XJTUToolBoxTheme {
-                    ToolboxDesktopApp(auth, readOnlyReason = readOnlyReason)
+                    ToolboxDesktopApp(
+                        auth,
+                        readOnlyReason = readOnlyReason,
+                        activationRoute = pendingRoute,
+                        onActivationConsumed = { pendingRoute = null },
+                    )
                 }
             }
             LaunchedEffect(archiveError) {

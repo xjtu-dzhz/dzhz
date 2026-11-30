@@ -173,10 +173,23 @@ internal fun ToolboxDesktopApp(
      * 如实说明这一端只读。`null` = 本进程就是写者（正常那一档）。
      */
     readOnlyReason: String? = null,
+    /**
+     * 激活通道送来的深链目标（点系统通知、或命令行带 `xjtu://…`）：非 `null` 就跳到那一屏，
+     * 处理完调用 [onActivationConsumed]。登录页期间先记着，登录成功后自动补跳。
+     */
+    activationRoute: AppRoute? = null,
+    onActivationConsumed: () -> Unit = {},
 ) {
     var target by remember { mutableStateOf(initialTarget) }
     var backTarget: DesktopTarget by remember { mutableStateOf(DesktopTarget.App(AppRoute.Main)) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(activationRoute, auth.loggedIn) {
+        val route = activationRoute ?: return@LaunchedEffect
+        if (!auth.loggedIn) return@LaunchedEffect
+        target = DesktopTarget.App(route)
+        onActivationConsumed()
+    }
 
     // 小岱的宿主面：进程内一份（与 `:app` 把小岱挂在导航项上同位 —— 切页不丢会话）。
     val agent = agentHost ?: remember(auth) { DesktopAgentHost(auth) }

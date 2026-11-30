@@ -235,20 +235,67 @@ namespace DaizongBox.Installer
 
         private static void CloseRunning(params string[] dirs)
         {
-            // 先请它自己退出，等不到再结束进程
+            // 先请它自己退出：`--quit` 走应用自己的退出路径（关窗口、收拾存储），比直接关窗口干净。
+            // 只有已装版本认这个参数时才发 —— 老版本不认，会被当成正常启动，反而多开一个窗口。
+            if (SupportsQuit) QuitGracefully(dirs);
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline && Running(dirs).Any()) Thread.Sleep(100);
+
+            // 老版本 / 没响应：关它的窗口
             foreach (var process in Running(dirs))
             {
                 // 启动器和它的子进程会一起退，轮到后一个时可能已经没了
                 try { process.CloseMainWindow(); }
                 catch (InvalidOperationException) { }
             }
-            var deadline = DateTime.UtcNow.AddSeconds(5);
+            deadline = DateTime.UtcNow.AddSeconds(3);
             while (DateTime.UtcNow < deadline && Running(dirs).Any()) Thread.Sleep(150);
             foreach (var process in Running(dirs))
             {
                 try { process.Kill(); process.WaitForExit(3000); }
                 catch (Exception e) when (e is InvalidOperationException || e is System.ComponentModel.Win32Exception) { }
             }
+        }
+
+        /// <summary>
+        /// 已装版本是否认 `--quit`：本安装程序与它装的版本同号，装在盘上的版本不低于它就算认
+        /// （升级上来的是老版本，不发这个参数）。
+        /// </summary>
+        private static bool SupportsQuit
+        {
+            get
+            {
+                var installed = InstalledVersion;
+                return installed != null && CompareVersion(installed, Version) >= 0;
+            }
+        }
+
+        private static void QuitGracefully(params string[] dirs)
+        {
+            foreach (var dir in dirs.Where(d => !string.IsNullOrEmpty(d)))
+            {
+                var exe = Path.Combine(dir, AppExe);
+                if (!File.Exists(exe)) continue;
+                try
+                {
+                    // 第二个实例只把「退出」转给正在运行的那个进程，自己不建窗口
+                    using (Process.Start(new ProcessStartInfo(exe, "--quit") { UseShellExecute = false })) { }
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is IOException || e is UnauthorizedAccessException) { }
+            }
+        }
+
+        private static int CompareVersion(string left, string right)
+        {
+            var a = left.Split('.');
+            var b = right.Split('.');
+            for (var i = 0; i < Math.Max(a.Length, b.Length); i++)
+            {
+                var x = i < a.Length && int.TryParse(a[i], out var parsedX) ? parsedX : 0;
+                var y = i < b.Length && int.TryParse(b[i], out var parsedY) ? parsedY : 0;
+                if (x != y) return x.CompareTo(y);
+            }
+            return 0;
         }
 
         private static IEnumerable<Process> Running(string[] dirs)

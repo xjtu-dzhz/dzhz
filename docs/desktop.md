@@ -24,7 +24,7 @@ jpackage 产物在 `desktop/build/compose/binaries/main/`，Windows 安装程序
 - 按用户安装，默认在 `%LOCALAPPDATA%\Programs\DaizongBox`，不需要管理员权限。
 - 旧版 MSI 按 `upgradeUuid` 找到并静默卸载；用户数据不在安装目录里，不受影响。
 - 快捷方式带 AppUserModelID `XJTU.DaizongBox`，系统通知靠它显示名字和图标；`xjtu://` 协议注册到启动器。
-- 升级、卸载前先关掉应用窗口，5 秒不退就结束进程。
+- 升级、卸载前先关掉应用：已装版本认 `--quit` 时先发它（应用走自己的退出路径），5 秒不退再关窗口；还不退就结束进程（见下面的「单实例与命令行」）。
 - 开机自启写在 `HKCU\...\Run` 的 `DaizongBox`，命令带 `--background`。
 - 参数：`/S` 无界面安装或卸载，`/D=目录`（路径有空格时整个参数加引号）指定位置，`/update` 直接开装并在完成后重新打开，`--theme=light|dark` 固定深浅色。
 - `smoke-test.ps1` 静默装卸一遍并核对结果，CI 每次出包都跑。
@@ -55,3 +55,19 @@ Linux 用 AES-256-GCM，主密钥存进 Secret Service（libsecret；属性 `app
 ## 更新
 
 `DesktopUpdate` 从 GitHub 发布列表里找带本平台安装包的最新正式版。装好的 Windows 版下载到缓存目录，按发布页给的 SHA-256 校验后以 `/update` 拉起安装程序；没有校验值、免安装版和 Linux 打开发布页。
+
+## 提醒
+
+提醒的判定在共享层（`:data` 的 `ReminderChecks`），与 Android 的 Worker 是同一份规则；桌面只提供「什么时候跑」与「怎么发出去」：
+
+- 排程：进程内计时器（`DesktopReminderService`，4 小时一轮，成绩 6 小时，自建待办 1 分钟），只由持有数据根写锁的实例跑；没登录、没开开关的轮次直接跳过。**应用关掉就没有提醒**，这一点在设置页里写明。
+- 送达：Windows Toast（JNA 直调 WinRT，点一下按 `xjtu://` 激活应用）→ Linux D-Bus 通知 / `notify-send` → AWT 托盘气泡（兜底，点了没有回调）。前两档不可用时自动落到下一档。
+- 设置：「通知与提醒」组与手机同一份存储（`reminder_watch` / `notice_watch`），默认值也一样；图书馆签到/返座仍只在手机上。
+
+## 单实例与命令行
+
+同一个数据根只允许一个写者（`InstanceLock`）。第二个进程（点通知、安装器 `--quit`、`xjtu://` 协议拉起）不碰存储，把命令写进数据根的 `commands/` 目录，由写者实例每 300 毫秒取走执行，看到文件消失才算送达：
+
+- `--quit`：请正在运行的应用退出（安装器用它替代直接结束进程）。没有实例在跑时该进程自己退出。
+- `xjtu://…`：深链，按 `XjtuDeepLink` 白名单解析后跳到对应页面；没有实例在跑时按普通启动处理，登录后再跳。
+
