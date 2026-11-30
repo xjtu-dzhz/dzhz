@@ -388,6 +388,7 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
     AppRoute.GameHop to "跳一跳",
     AppRoute.GameGo to "围棋",
     AppRoute.GameXiangqi to "象棋",
+    AppRoute.GameMerge to "合成西交大",
 
     AppRoute.PaymentCode to "付款码",
 
@@ -842,28 +843,8 @@ private fun DesktopPage(
         )
         AppRoute.GameXiangqi -> XiangqiScreen(onBack = back)
 
-        // 合成西交大（`AppRoute.GameMerge`）：这一条卡的不是**取数**，而是**载体**。
-        //
-        // 游戏本体是 `:app` 的 `assets/games/merge/`：HTML + 776 行 JS + 本地 Matter.js 物理引擎
-        //（408KB，全程不联网），跑在 Android 的 WebView 里。桌面端没有 WebView —— Compose Desktop
-        // 的渲染栈是 skiko/Skia，没有浏览器内核；依赖里也没有任何 JVM 上的 JS 引擎
-        //（`gradle/libs.versions.toml` 里没有 nashorn / rhino / graaljs / jcef / JavaFX WebView，
-        // 而且 JDK 21 已经不再自带 nashorn）⇒ 这 408KB 页面在这一端没有能执行它的地方。
-        //
-        // 所以这里**如实说明**，而不是落进通用的「没搬过来」页（那一页写的是「取数还在 :app」——
-        // 对这条路由是错的），更不另写一屏「简化版合成西交大」冒充它（那是本仓库验收判过 fail 的
-        // 「自制探针」模式）。它**不进** `DESKTOP_SUPPORTED_ROUTES`（那里只放真能用的）。
-        //
-        // TODO（要真点亮它，两条路都要动依赖/资源，不在这一轮）：
-        //  ① 引入 JCEF 或 JavaFX WebView 当宿主的 WebView 面，并把 `assets/games/merge/` 搬进
-        //     `:core` 的资源（与跳一跳那 9 张地标图同一个搬法）；
-        //  ② 把游戏规则（`LEVELS` / 合成计分 / 投放权重）搬进 `:core` 用 Compose 重画 —— 但物理
-        //     是它的本体，重画出来是**另一个游戏**，不划算。
-        AppRoute.GameMerge -> HostUnavailableScreen(
-            title = "桌面版暂不支持合成西交大",
-            lines = listOf("请在手机上玩。"),
-            onNavigate = onNavigate,
-        )
+        // 合成西交大：游戏页在本机回环服务里跑，显示在独立的浏览器窗口（见 DesktopMergeGame）
+        AppRoute.GameMerge -> DesktopMergeGameScreen(onBack = back)
 
         // 匹配交友（`AppRoute.Match`，也是最后一条从「说明页」变真屏的路由）。
         //

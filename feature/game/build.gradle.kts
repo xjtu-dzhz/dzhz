@@ -17,3 +17,11 @@ kotlin {
         }
     }
 }
+
+// 「合成西交大」的页面资源仍放在 :app 的 assets（Android 路径不变），桌面把它当资源带进包里（games/merge/…）。
+tasks.named<ProcessResources>("jvmProcessResources") {
+    from(rootProject.file("app/src/main/assets")) {
+        include("games/merge/**")
+        exclude("**/README.md")
+    }
+}
