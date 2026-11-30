@@ -34,6 +34,7 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.library.LibrarySource
 import com.xjtu.toolbox.platform.JvmCredentialStore
+import com.xjtu.toolbox.platform.SecretProtectionException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -137,6 +138,14 @@ class DesktopAuth(
             adoptAccount(account)
             return
         }
+        try {
+            importSingleAccount()
+        } catch (_: SecretProtectionException) {
+            // 读不出或写不进账号表都走登录页，旧凭据留着下次再导
+        }
+    }
+
+    private fun importSingleAccount() {
         val (savedUsername, savedPassword) = credentials.load() ?: return
         val imported = Account(
             accountId = savedUsername,

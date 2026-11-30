@@ -35,12 +35,22 @@ jpackage 产物在 `desktop/build/compose/binaries/main/`，Windows 安装程序
 
 ## 凭据存储
 
-`JvmCredentialStore` 在 Windows 上套 DPAPI（当前用户作用域，经 JNA 调用），落盘为 `xjtu-sealed:1:<保护器>:<base64>` 信封；拷到别的机器或用户都解不开。熵值 `xjtu-toolbox/credentials/v1` 发版后不可更改。Linux / macOS 没有原生保护，用 `0600` 文件。
+`JvmCredentialStore` 在 Windows 上套 DPAPI（当前用户作用域，经 JNA 调用），落盘为 `xjtu-sealed:1:<保护器>:<base64>` 信封；拷到别的机器或用户都解不开。熵值 `xjtu-toolbox/credentials/v1` 发版后不可更改。
+
+Linux 用 AES-256-GCM，主密钥存进 Secret Service（libsecret；属性 `application=xjtu-dzhz`、`purpose=credentials-v1`），信封 id `secret-service`，三者发版后都不可更改。主密钥一个进程只取一次：
+
+| 情况 | 盘上没有密文 | 盘上已有密文 |
+|---|---|---|
+| 没装 libsecret、没有 D-Bus 会话、没有提供者 | 明文 + `0600` | 读不出、拒绝写入 |
+| 钥匙环锁着、取消解锁、超时（20 秒） | 明文 + `0600`，下次启动再转 | 读不出、拒绝写入；解锁后重启即恢复 |
+| 确认密钥不存在 | 新建 | 新建；旧密文解不开，要重新登录 |
+
+拒绝写入期间仍可退出登录、清空。macOS 没有原生保护，用 `0600` 文件。
 
 - 解不开时抛 `SecretProtectionException`，不把信封原文当密码，也不当作「从未保存」。
 - 保护失败时直接写失败，盘上绝不出现明文。
 - 旧的明文文件仍可读回。
-- 目前只有凭据受保护；cookie、站点快照、设置在 Windows 上仍是明文文件。
+- 受保护的是账号密码与会话（cookie、站点快照、GitHub 登录态、serve 令牌、小岱密钥）；课表缓存、设置、下载队列是明文。会话解不开按未登录处理，不抛。
 
 ## 更新
 

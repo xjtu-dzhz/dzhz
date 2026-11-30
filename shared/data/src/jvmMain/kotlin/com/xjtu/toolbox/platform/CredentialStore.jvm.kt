@@ -35,15 +35,15 @@ class JvmCredentialStore(
 
     /** 设备指纹 ID。首个完成登录的站点写进来，下次冷启动继续用同一个（换来换去会被学校当成新设备）。 */
     var fpVisitorId: String?
-        get() = store.getString(KEY_FP_VISITOR_ID)
+        get() = readable(KEY_FP_VISITOR_ID)
         set(value) = store.putString(KEY_FP_VISITOR_ID, value)
 
     /** 缓存的 RSA 公钥（学校统一认证那把静态公钥），24 小时内有效。 */
     var rsaPublicKey: String?
         get() {
-            val time = store.getString(KEY_RSA_KEY_TIME)?.toLongOrNull() ?: return null
+            val time = readable(KEY_RSA_KEY_TIME)?.toLongOrNull() ?: return null
             if (System.currentTimeMillis() - time > RSA_KEY_TTL_MS) return null
-            return store.getString(KEY_RSA_PUBLIC_KEY)
+            return readable(KEY_RSA_PUBLIC_KEY)
         }
         set(value) {
             store.putString(KEY_RSA_PUBLIC_KEY, value)
@@ -53,9 +53,16 @@ class JvmCredentialStore(
     /** 账号身份（本科 / 研究生）。CAS 的分支要用它 —— 研究生选错会登不进去。 */
     var accountType: XJTULogin.AccountType
         get() = XJTULogin.AccountType.valueOf(
-            store.getString(KEY_ACCOUNT_TYPE) ?: XJTULogin.AccountType.UNDERGRADUATE.name
+            readable(KEY_ACCOUNT_TYPE) ?: XJTULogin.AccountType.UNDERGRADUATE.name
         )
         set(value) = store.putString(KEY_ACCOUNT_TYPE, value.name)
+
+    /** 账号密码之外的几项没有也能登录：解不开就当没存过，不挡启动和重新登录。 */
+    private fun readable(key: String): String? = try {
+        store.getString(key)
+    } catch (_: SecretProtectionException) {
+        null
+    }
 
     companion object {
         /** 与 `:app` 的 `CredentialStore.FILE_NAME` 同名（见类 KDoc：不是为了继承数据，是为了对得上）。 */

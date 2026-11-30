@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -27,10 +28,13 @@ object AccessToken {
     fun existing(store: KeyValueStore = secureKeyValueStore(STORE_NAME)): String? =
         store.getString(KEY)?.takeIf { it.isNotBlank() }
 
-    /** 读回已有令牌，没有就生成一个并落盘。 */
+    /** 读回已有令牌，没有就生成一个并落盘；落不了盘（系统钥匙环锁着）时只在这次运行里用。 */
     fun loadOrCreate(store: KeyValueStore = secureKeyValueStore(STORE_NAME)): String {
         existing(store)?.let { return it }
-        return newToken().also { store.putString(KEY, it) }
+        return newToken().also { token ->
+            runCatching { store.putString(KEY, token) }
+                .onFailure { Log.w("AccessToken", "访问令牌没有落盘，本次运行有效", it) }
+        }
     }
 
     /** 生成一枚新令牌（URL 安全的 Base64，不带 `=` 填充 —— 它要出现在命令行与 cookie 里）。 */
