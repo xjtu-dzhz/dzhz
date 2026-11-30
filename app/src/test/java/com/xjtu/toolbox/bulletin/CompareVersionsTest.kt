@@ -65,6 +65,12 @@ class CompareVersionsTest {
         assertLessThan("6.0.1-beta.2", "6.0.1-beta.10")
         assertLessThan("6.0.1-beta.10", "6.0.1-rc.1")
         assertLessThan("6.0.1-rc.1", "6.0.1")
+        // 未知预发布阶段统一排在已知阶段之后、正式版之前，避免 dev < alpha < canary < dev 形成比较环
+        assertLessThan("6.0.1-dev.1", "6.0.1-canary.1")
+        assertLessThan("6.0.1-alpha.1", "6.0.1-canary.1")
+        assertLessThan("6.0.1-rc.1", "6.0.1-canary.1")
+        assertLessThan("6.0.1-canary.1", "6.0.1-nightly.1")
+        assertLessThan("6.0.1-canary.1", "6.0.1")
         // 跨核心版本仍然以核心版本号为准
         assertLessThan("6.0.0-dev.384", "6.0.1-beta.1")
         assertLessThan("6.0.0-dev.999", "6.0.1-beta.1")
