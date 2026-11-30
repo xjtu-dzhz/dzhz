@@ -169,6 +169,26 @@ object ExamSchedule {
         return WeekExams(slots, allDay, slotToExam)
     }
 
+    /**
+     * 全学期总览用：把每一周的考试网格块拼成一份，块的 weekBits 只标它所在的那一周。
+     *
+     * 总览网格没有全天栏，也不知道具体日期，无具体时刻的考试在这里不画（考试列表和单周视图里照样有）；
+     * 开学日期未知时推不出周次，返回空。
+     */
+    fun termExams(exams: List<ExamItem>, startOfTerm: LocalDate?): WeekExams {
+        val lastWeek = maxWeekOf(exams, startOfTerm)
+        if (startOfTerm == null || lastWeek <= 0) return WeekExams(emptyList(), emptyMap(), emptyMap())
+        val slots = mutableListOf<CourseItem>()
+        val slotToExam = linkedMapOf<String, ExamItem>()
+        for (week in 1..lastWeek) {
+            val dates = (1..7).map { TermWeeks.dateOf(startOfTerm, week, it) }
+            val w = weekExams(dates, week, exams)
+            slots += w.slots
+            slotToExam.putAll(w.slotToExam)
+        }
+        return WeekExams(slots, emptyMap(), slotToExam)
+    }
+
     /** 判断第 [week] 周内是否有至少一场考试（供选周菜单高亮考试周）。 */
     fun hasExamInWeek(exams: List<ExamItem>, startOfTerm: LocalDate?, week: Int): Boolean {
         if (startOfTerm == null || week <= 0 || exams.isEmpty()) return false

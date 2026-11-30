@@ -154,4 +154,25 @@ class ExamScheduleTest {
         assertEquals(0, ExamSchedule.maxWeekOf(sameTimeDifferentCode, null))
         assertEquals(0, ExamSchedule.maxWeekOf(emptyList(), termStart))
     }
+
+    @Test
+    fun 全学期总览拼出各周考试块_无时刻和开学日期未知时不画() {
+        val termStart = LocalDate(2026, 9, 7)
+        val list = listOf(
+            exam(name = "高数", date = "2027-01-13", time = "14:30-16:30", code = "A"),
+            exam(name = "线代", date = "2026-11-04", time = "08:30-10:30", code = "B"),
+            exam(name = "体育", date = "2027-01-14", time = "", code = "C"),
+        )
+        val term = ExamSchedule.termExams(list, termStart)
+        assertEquals(listOf("线代", "高数"), term.slots.map { it.courseName })
+        assertTrue(term.slots.all { it.isExam })
+        val week = TermWeeks.weekOf(termStart, LocalDate(2027, 1, 13))
+        val gaoshu = term.slots.single { it.courseName == "高数" }
+        assertTrue(gaoshu.isInWeek(week))
+        assertFalse(gaoshu.isInWeek(week - 1))
+        assertEquals(3, gaoshu.dayOfWeek)
+        assertEquals("高数", term.slotToExam[gaoshu.courseCode]?.courseName)
+        assertTrue(term.allDay.isEmpty())
+        assertTrue(ExamSchedule.termExams(list, null).slots.isEmpty())
+    }
 }

@@ -380,6 +380,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
     var cacheSizeText by remember { mutableStateOf("计算中…") }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var crashReportEnabled by remember { mutableStateOf(com.xjtu.toolbox.error.CrashReporter.isEnabled(context)) }
+    var widgetExamPlace by remember { mutableStateOf(com.xjtu.toolbox.widget.ScheduleWidgetUpdater.showExamPlace(context)) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -454,6 +455,16 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
             onCheckedChange = {
                 crashReportEnabled = it
                 com.xjtu.toolbox.error.CrashReporter.setEnabled(context, it)
+            }
+        )
+        SwitchPreference(
+            title = "桌面小组件显示考场与座位号",
+            summary = "关闭时课表小组件只显示考试名称和时间；桌面谁都看得见，按需打开",
+            checked = widgetExamPlace,
+            startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
+            onCheckedChange = {
+                widgetExamPlace = it
+                com.xjtu.toolbox.widget.ScheduleWidgetUpdater.setShowExamPlace(context, it)
             }
         )
         ArrowPreference(

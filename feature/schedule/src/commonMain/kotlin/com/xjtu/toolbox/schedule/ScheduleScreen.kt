@@ -1093,7 +1093,11 @@ private fun ScheduleTabContent(
         // 判的是 courses（含自定义日程）而不是 totalWeeks：后者只数教务课表，
         // 教务为空时用户自己加的日程也会被这一句挡住，加了等于没加。
         // 知道开学日期时照样按周翻：系统日历的日程要按周画上去（#462），没课的周由下面的「这周没课」兜底。
-        if (courses.isEmpty() && exams.isEmpty() && (startOfTerm == null || showAllWeeks)) {
+        // 总览里的考试块：按周拼好，weekBits 标出是哪一周
+        val termExam = remember(exams, startOfTerm) { ExamSchedule.termExams(exams, startOfTerm) }
+        val nothingToShow = courses.isEmpty() &&
+            (if (showAllWeeks) termExam.slots.isEmpty() else exams.isEmpty() && startOfTerm == null)
+        if (nothingToShow) {
             // 空状态也要能下拉刷新（副文案就是这么引导的）：PullToRefresh 的拖动量
             // 全靠嵌套滚动分发，内容不满一屏又没有滚动容器时手势根本传不到它，
             // 垫一层 verticalScroll 只为建立滚动链，内容没有可滚的距离、视觉无变化。
@@ -1219,13 +1223,18 @@ private fun ScheduleTabContent(
                 }
             }
         } else {
+            val overviewSlots = remember(courses, termExam) { courses + termExam.slots }
             ScheduleGrid(
-                courses, allNames,
+                overviewSlots, allNames,
                 showWeeks = true,
                 bottomPadding = bottomPadding,
                         topPadding = gridTopPadding,
                 onSlotClick = { item ->
                     val course = item as? CourseItem ?: return@ScheduleGrid
+                    if (course.isExam) {
+                        termExam.slotToExam[course.courseCode]?.let { selectedExam = it }
+                        return@ScheduleGrid
+                    }
                     val customEntity = customCourses.find { it.toCourseItem().courseCode == course.courseCode }
                     if (customEntity != null) onEditCustomCourse(customEntity)
                     else {

@@ -42,6 +42,7 @@ class ScheduleWidgetExamTest {
             ),
             date = date,
             now = now,
+            showPlace = true,
         )
 
         assertEquals(listOf("上午考试", "下午考试", "时间待定考试"), items.map { it.name })
@@ -63,6 +64,18 @@ class ScheduleWidgetExamTest {
         assertEquals(CourseItem.MINUTES_PER_DAY, items[2].startMinute)
         assertEquals("时间待定", items[2].timeText)
         assertEquals("", items[2].location)
+    }
+
+    @Test
+    fun 默认不在小组件上显示考场与座位号() {
+        val items = ScheduleWidgetUpdater.examsToWidgetCourses(
+            exams = listOf(exam("高数", location = "中二-1200", seat = "18")),
+            date = date,
+            now = LocalDateTime.of(2027, 1, 13, 12, 0),
+        )
+        assertEquals(1, items.size)
+        assertEquals(ScheduleWidgetUpdater.EXAM_PLACE_HIDDEN, items[0].location)
+        assertFalse(items[0].location.contains("18"))
     }
 
     @Test

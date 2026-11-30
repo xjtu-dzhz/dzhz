@@ -527,7 +527,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) throw e
                 Log.w(TAG, "getExamSchedule failed; keeping cached/empty exams", e)
-                exams
+                // null = 没拉到：保留现有显示和缓存；空列表 = 教务确认没有考试，要覆盖旧缓存
+                null
             }
         }
         val startDateDeferred = async {
@@ -591,10 +592,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val startDate = try { source.termStartDate(termCode) } catch (_: Exception) { startOfTerm }
             paintCourses(termCode, freshCourses, startDate)
             if (startDate != null) applyTermStart(startDate)
-            val freshExams = try { source.examSchedule(termCode) } catch (_: Exception) { exams }
+            val freshExams = try { source.examSchedule(termCode) } catch (_: Exception) { null }
             ensureSameAccount()
-            exams = freshExams
-            if (freshExams.isNotEmpty()) ScheduleCache.writeExams(cache, termCode, freshExams)
+            // 成功就写，空列表也写：否则撤销的考试还留在缓存里，小组件照样显示
+            if (freshExams != null) {
+                exams = freshExams
+                ScheduleCache.writeExams(cache, termCode, freshExams)
+            }
         } else {
             // 留在用户选的学期时认那一个学期：prefetch / 考试 / 开学日期本来就是按 lastTerm 发的
             val viewTerm = if (keepUserTerm) lastTerm else termCode
@@ -611,8 +615,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             }
             val freshExams = examsDeferred.await()
             ensureSameAccount()
-            exams = freshExams
-            if (freshExams.isNotEmpty()) ScheduleCache.writeExams(cache, viewTerm, freshExams)
+            if (freshExams != null) {
+                exams = freshExams
+                ScheduleCache.writeExams(cache, viewTerm, freshExams)
+            }
         }
         // 换季那几周教务的「当前学期」常还指着短学期 / 暑假，课表是空的：按日期推一个学期探一下
         var suggestion: String? = null

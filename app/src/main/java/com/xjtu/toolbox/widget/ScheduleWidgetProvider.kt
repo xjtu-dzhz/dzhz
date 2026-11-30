@@ -107,6 +107,20 @@ object ScheduleWidgetUpdater {
 
     private const val PREFS_NAME = "schedule_widget_prefs"
     private const val KEY_WEEK_OFFSET = "week_offset"
+    /** 小组件上是否显示考场与座位号。默认不显示：桌面谁都看得到，考场座位属于个人信息。 */
+    private const val KEY_SHOW_EXAM_PLACE = "show_exam_place"
+
+    /** 考场被隐藏时小组件上显示的占位文案。 */
+    internal const val EXAM_PLACE_HIDDEN = "考场在 App 内查看"
+
+    fun showExamPlace(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_SHOW_EXAM_PLACE, false)
+
+    fun setShowExamPlace(context: Context, show: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHOW_EXAM_PLACE, show).apply()
+        // 已经画在桌面上的考场要立刻换掉，不等下一次定时刷新
+        requestUpdate(context, resetToToday = false)
+    }
     private const val KEY_DAY_OF_WEEK = "day_of_week"
     /** 周次偏移、选中星期是哪天定下的；换了一天就作废，回到今天。 */
     private const val KEY_BROWSE_DATE = "browse_date"
@@ -411,12 +425,13 @@ object ScheduleWidgetUpdater {
         exams: List<ExamItem>,
         date: LocalDate,
         now: LocalDateTime,
+        showPlace: Boolean = false,
     ): List<WidgetCourse> = ExamSchedule.onDate(exams, date.toKx()).map { entry ->
         val start = entry.startMinute ?: CourseItem.MINUTES_PER_DAY
         val end = entry.endMinute ?: start
         WidgetCourse(
             name = entry.exam.courseName.ifBlank { "考试" },
-            location = entry.placeLabel,
+            location = if (showPlace) entry.placeLabel else EXAM_PLACE_HIDDEN,
             startMinute = start,
             endMinute = end,
             color = EXAM_WIDGET_COLOR,
@@ -444,6 +459,7 @@ object ScheduleWidgetUpdater {
         val startDate: LocalDate?,
         val holidays: Map<LocalDate, String>,
         val exams: List<ExamItem> = emptyList(),
+        val showExamPlace: Boolean = false,
     ) {
         // 按整学期的课分配颜色，和课表页一样，避开撞色的顺延结果才对得上
         private val colors = courseColorMap(all.map { it.courseName })
@@ -463,7 +479,7 @@ object ScheduleWidgetUpdater {
                 .filter { week == null || it.isInWeek(week) }
                 .toWidgetCourses(date, colors, now)
             if (!includeExams || exams.isEmpty()) return classItems
-            return mergeDayItems(classItems, examsToWidgetCourses(exams, date, now))
+            return mergeDayItems(classItems, examsToWidgetCourses(exams, date, now, showExamPlace))
         }
 
         /** 从 [from]（含）起两周内最近一项还没结束的课或考试。 */
@@ -494,7 +510,10 @@ object ScheduleWidgetUpdater {
         val cache = DataCache(context)
         val termCode = resolveTermCode(context, cache) ?: return null
         val exams = ScheduleCache.readExams(cache, termCode).orEmpty()
-        return TermSchedule(allCoursesOf(context, cache, termCode), readStartDate(cache, termCode), widgetHolidays(context), exams)
+        return TermSchedule(
+            allCoursesOf(context, cache, termCode), readStartDate(cache, termCode), widgetHolidays(context), exams,
+            showExamPlace = showExamPlace(context),
+        )
     }
 
     private fun formatClock(minute: Int): String = "%02d:%02d".format(minute / 60, minute % 60)
@@ -661,7 +680,9 @@ object ScheduleWidgetUpdater {
         val displayBaseWeek = when {
             baseWeek == null -> null
             baseWeek <= 0 -> 1
-            firstTeachWeek != null && baseWeek in 1..maxWeek && baseWeek < firstTeachWeek -> firstTeachWeek
+            // 开学头几周没课时默认跳到第一个教学周；但本周有考试就留在本周，不然今天的考试看不到
+            firstTeachWeek != null && baseWeek in 1..maxWeek && baseWeek < firstTeachWeek &&
+                !ExamSchedule.hasExamInWeek(exams, startDate?.toKx(), baseWeek) -> firstTeachWeek
             else -> baseWeek.coerceIn(1, maxWeek)
         }
         val weekOffset = getWeekOffset(context)
@@ -691,7 +712,7 @@ object ScheduleWidgetUpdater {
         val todayCourses = if (exams.isEmpty()) {
             classCourses
         } else {
-            mergeDayItems(classCourses, examsToWidgetCourses(exams, selectedDate, nowAt))
+            mergeDayItems(classCourses, examsToWidgetCourses(exams, selectedDate, nowAt, showExamPlace(context)))
         }
 
         val weekText = if (baseWeek != null) {
