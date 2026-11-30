@@ -11,7 +11,12 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class MergeGamePage(private val session: MergeGameSession) : AutoCloseable {
 
-    private val command = AtomicReference("")
+    /** 重开是一次性命令：要留到页面来取，不能被同一次界面更新里的 resume 顶掉。 */
+    private val restart = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** 暂停/继续只反映最新状态，页面取走后就清掉。 */
+    private val paused = AtomicReference<Boolean?>(null)
+    private var deliveredPause: Boolean? = null
 
     private val loopback = LoopbackPage(
         resources = buildMap<String, (String, String) -> LoopbackBody?> {
@@ -35,7 +40,7 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
                 session.playSound(name, rate)
                 ""
             },
-            "poll" to { _: String -> command.getAndSet("") },
+            "poll" to { _: String -> nextCommand() },
         ),
         csp = { nonce ->
             "default-src 'none'; script-src 'self' 'nonce-$nonce'; style-src 'self' 'unsafe-inline'; " +
@@ -45,8 +50,30 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
 
     fun url(dark: Boolean): String = loopback.url(if (dark) "dark=1" else "")
 
-    /** 给页面里的游戏发一条命令：`pause` / `resume` / `restart`。 */
-    fun send(cmd: String) = command.set(cmd)
+    /**
+     * 给页面里的游戏发一条命令：`pause` / `resume` / `restart`。
+     * 重开单独存一次，暂停/继续只保留最新状态 —— 两者不再互相覆盖。
+     */
+    fun send(cmd: String) {
+        when (cmd) {
+            "restart" -> restart.set(true)
+            "pause" -> paused.set(true)
+            "resume" -> paused.set(false)
+        }
+    }
+
+    /** 页面每轮来取一条：重开优先；否则只在暂停状态真的变了时才下发。 */
+    private fun nextCommand(): String {
+        if (restart.getAndSet(false)) {
+            // 重开后页面从运行态开始，暂停状态要按当前值重新下发一次
+            deliveredPause = null
+            return "restart"
+        }
+        val want = paused.get() ?: return ""
+        if (want == deliveredPause) return ""
+        deliveredPause = want
+        return if (want) "pause" else "resume"
+    }
 
     override fun close() = loopback.close()
 

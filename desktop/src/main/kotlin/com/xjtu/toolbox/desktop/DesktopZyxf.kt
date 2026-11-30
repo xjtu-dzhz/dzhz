@@ -60,8 +60,9 @@ internal class DesktopZyxfSaver(
     override fun save(fileName: String, mimeType: String, write: (OutputStream) -> Long): String? = runCatching {
         val root = dir().apply { mkdirs() }
         val target = uniqueFile(root, fileName)
-        // 先写临时文件再改名：下载中断不会留下一个残缺的同名文件
-        val part = File(root, target.name + ".part")
+        // 先写临时文件再改名：下载中断不会留下一个残缺的同名文件。
+        // 临时名由 createTempFile 独占创建 —— 不能沿用 `<目标>.part`，那个名字可能已经是别人的下载
+        val part = File.createTempFile(".xjtu-download-", ".part", root)
         try {
             part.outputStream().use { write(it) }
             Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)

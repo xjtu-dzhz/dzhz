@@ -22,9 +22,48 @@ class LinuxNotifier(
 
     override fun notify(notice: DesktopNotice): Boolean {
         if (!available) return false
-        val ok = commands(notice).any { run(it) }
+        val n = notice.sanitized()
+        val ok = if (n.launch != null) notifyWithAction(n) else commands(n).any { run(it) }
         if (!ok) broken = true
         return ok
+    }
+
+    /**
+     * 带默认点击操作的通知：`notify-send --wait` 会一直等到用户点掉或关掉，所以放到后台线程读它打印的操作名，
+     * 点了 `default` 就用 `xdg-open` 打开深链（应用注册了 `xjtu://` 就会跳回对应页面）。
+     *
+     * 服务器 / 版本不支持 `--action` 时命令会立刻以非 0 退出，退回普通通知（点了没反应，但至少送得到）。
+     */
+    private fun notifyWithAction(n: DesktopNotice): Boolean {
+        val launch = n.launch ?: return commands(n).any { run(it) }
+        val command = listOf(
+            "notify-send", "--app-name=$APP_NAME", "--icon=$iconName", "--hint=string:desktop-entry:$DESKTOP_ENTRY",
+            "--expire-time=5000", "--action=default=打开", "--wait", "--", n.title, n.text,
+        )
+        val process = try {
+            ProcessBuilder(command).redirectErrorStream(true).start()
+        } catch (_: Exception) {
+            return commands(n).any { run(it) }
+        }
+        return try {
+            // 先等一小会儿：不支持这两个参数的版本会立刻报错退出
+            if (process.waitFor(300, TimeUnit.MILLISECONDS) && process.exitValue() != 0) {
+                return commands(n).any { run(it) }
+            }
+            Thread {
+                runCatching {
+                    val out = process.inputStream.readBytes().toString(Charsets.UTF_8)
+                    if (out.lineSequence().any { it.trim() == "default" }) {
+                        ProcessBuilder("xdg-open", launch).start()
+                    }
+                    if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) process.destroyForcibly()
+                }
+            }.apply { isDaemon = true }.start()
+            true
+        } catch (_: Exception) {
+            process.destroyForcibly()
+            false
+        }
     }
 
     /** 依次尝试的命令（纯函数，便于单测）。 */

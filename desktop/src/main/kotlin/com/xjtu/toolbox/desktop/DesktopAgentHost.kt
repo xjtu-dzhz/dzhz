@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** 桌面端的屁岱宿主面（见 [AgentHost] 与 [AgentCapability]）。 */
@@ -55,13 +56,21 @@ internal class DesktopAgentHost(
 
     // ── 端装配 ────────────────────────────────────────────────────────────────
 
-    override fun tools(config: AgentConfig): AgentTools = CompositeAgentTools(
+    override fun tools(config: AgentConfig): AgentTools = buildTools(config, interactive = false)
+
+    /**
+     * 聊天里的工具入口：与 Android 一样放行交互式登录（聊天是用户主动发起的），
+     * 后台卡片继续走 [tools] 的静默档。不这么分，聊天里点「打开页面」会永远拿到 `not_in_chat`。
+     */
+    override fun interactiveTools(config: AgentConfig): AgentTools = buildTools(config, interactive = true)
+
+    private fun buildTools(config: AgentConfig, interactive: Boolean): AgentTools = CompositeAgentTools(
         primary = AgentToolRegistry(
             // 每次调用重建一份：env 与 `AgentMemory` 都按当前账号解析存储（切账号即切文件）。
             env = DesktopAgentToolEnv(auth),
             memory = agentMemory(),
             host = this,
-            allowInteractiveLogin = false,
+            allowInteractiveLogin = interactive,
             ocrKey = config.webSearchKey,
         ),
         extras = listOfNotNull(
@@ -161,5 +170,17 @@ internal class DesktopAgentHost(
     /** 会话被删 / 附件被撤回：把落盘的那几张也删掉（文件本来就不在时什么都不做）。 */
     override fun deleteImageFiles(paths: List<String>) {
         paths.forEach { runCatching { File(it).delete() } }
+    }
+
+    // ── 存文件（见 [AgentCapability.FILE_SAVE]）────────────────────────────────
+
+    /**
+     * 「存进下载」：学辅资料按 id 下载到 `~/Downloads`，用的就是浏览页那个保存器
+     * （同名不覆盖、先写临时文件再改名）。与 Android 的 `saveZyxfFile` 同一句话术。
+     */
+    override suspend fun saveZyxfFile(fileId: Int): String? = withContext(Dispatchers.IO) {
+        runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(DesktopZyxfSaver(), fileId) }
+            .getOrNull()
+            ?.let { "已保存到下载" }
     }
 }

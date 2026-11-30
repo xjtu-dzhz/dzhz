@@ -78,7 +78,7 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
     }
 
     /**
-     * 抓 [selected] 各来源的第一页，去重并推进游标。一个来源都没抓到返回 null（游标不动）。
+     * 抓 [selected] 各来源的第一页，去重并算出增量；**不动游标**（见 [commit]）。一个来源都没抓到返回 null。
      * 抓取串行：通知站不要登录，并发二十几个域名既费电又容易被站点当爬虫。网络调用是阻塞的，调用方自选线程。
      */
     fun poll(api: NotificationApi, selected: Set<NotificationSource>, today: LocalDate, onFailure: (NotificationSource, Throwable) -> Unit = { _, _ -> }): Poll? {
@@ -92,14 +92,28 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
         if (ok.isEmpty()) return null
         val items = collected.filter { it.link.isNotBlank() }.sortedByDescending { it.date }
         val delta = noticeDelta(items, ok, seenLinks(), baselinedSources(), latestDates(), today)
-        setSeenLinks(delta.seen)
-        setBaselinedSources(delta.baselined)
-        setLatestDates(delta.latestDates)
-        return Poll(items, delta.fresh, pushable(delta.fresh))
+        return Poll(items, delta.fresh, pushable(delta.fresh), delta)
+    }
+
+    /**
+     * 把这一轮抓取的结果落成「已见链接 / 基线来源 / 日期水位」。
+     *
+     * 必须由调用方在**写完收件箱之后**调用：`poll` 与写收件箱之间被取消时，游标不该先走，
+     * 否则这批公告既不会进收件箱、下次也不会再算作新的。
+     */
+    fun commit(poll: Poll) {
+        setSeenLinks(poll.delta.seen)
+        setBaselinedSources(poll.delta.baselined)
+        setLatestDates(poll.delta.latestDates)
     }
 
     /** [items] 本轮看到的全部，[fresh] 新出的，[toPush] 过了关键词、该推送的。 */
-    class Poll(val items: List<Notification>, val fresh: List<Notification>, val toPush: List<Notification>)
+    class Poll(
+        val items: List<Notification>,
+        val fresh: List<Notification>,
+        val toPush: List<Notification>,
+        internal val delta: NoticeDelta,
+    )
 
     private fun lines(key: String): List<String> = store.getString(key).orEmpty().split('\n').filter { it.isNotBlank() }
 

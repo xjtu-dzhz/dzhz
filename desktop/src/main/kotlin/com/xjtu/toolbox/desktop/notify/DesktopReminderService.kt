@@ -1,9 +1,12 @@
 package com.xjtu.toolbox.desktop.notify
 
 import com.xjtu.toolbox.desktop.DesktopAuth
+import com.xjtu.toolbox.inbox.SelfTodoHooks
 import com.xjtu.toolbox.notification.ReminderChecks
 import com.xjtu.toolbox.notification.ReminderScheduler
 import com.xjtu.toolbox.notification.ReminderScheduler.Companion.HOUR_MS
+import com.xjtu.toolbox.notification.ReminderState
+import com.xjtu.toolbox.notification.SelfTodoReminderRules
 import com.xjtu.toolbox.platform.StoreWriteGate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +27,17 @@ internal class DesktopReminderService(
     private val scope: CoroutineScope,
     private val notifier: com.xjtu.toolbox.notify.DesktopNotifier = DesktopToasts.chain,
 ) {
-    private val checks = ReminderChecks(DesktopReminderHost(auth, notifier))
+    /** 与设置页共用一份状态（`reminder_watch`）：开关、去重游标都从这里读写。 */
+    private val reminderState = ReminderState()
+    private val checks = ReminderChecks(DesktopReminderHost(auth, notifier), reminderState)
+
+    init {
+        // 改了截止 / 删了待办：清掉「已提醒」记录，改期后的待办才能按新时间再提醒一次
+        // （Android 在 `XjtuApp` 里接同一个钩子）
+        SelfTodoHooks.onChanged = { _, before, after ->
+            SelfTodoReminderRules.forgetStale(reminderState, before, after)
+        }
+    }
 
     private val scheduler = ReminderScheduler(
         scope = scope,

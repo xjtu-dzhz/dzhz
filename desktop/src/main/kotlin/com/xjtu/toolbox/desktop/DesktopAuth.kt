@@ -264,10 +264,16 @@ class DesktopAuth(
      * 登录、冷启动恢复、切账号、改连接模式时各判一次；设置里指定了模式就不探测。
      */
     fun detectAccessMode() {
-        networkJob?.cancel()
+        // 旧任务取消后要等它真结束：`CampusProbe.applyAccessMode` 中间没有取消检查，
+        // 旧结论若晚一步写回，会盖掉刚选的连接模式。
+        val previous = networkJob
+        previous?.cancel()
         sessionManager.unsettleAccessMode()
         val forced = CampusProbe.forcedAccessMode(networkMode())
-        networkJob = prewarmScope.launch { CampusProbe.applyAccessMode(sessionManager, forced) }
+        networkJob = prewarmScope.launch {
+            previous?.join()
+            CampusProbe.applyAccessMode(sessionManager, forced)
+        }
     }
 
     private fun cancelPrewarm() {

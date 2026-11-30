@@ -103,7 +103,12 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
         when (key) {
             SCHEDULE -> {
                 val site = env.site(LoginType.JWXT) ?: return@withContext notLoggedIn()
-                ScheduleSourceRouter.ensureCached(cache, JwxtScheduleApi(site), env.manager(), term.code)
+                ScheduleSourceRouter.ensureCached(
+                    cache, JwxtScheduleApi(site), env.manager(), term.code,
+                    // 补课表期间切了账号：不把可能用新账号会话取到的结果写进旧账号缓存
+                    isCurrent = { !accountChanged() },
+                )
+                if (accountChanged()) return@withContext switchedAccount()
                 val n = ScheduleCache.readCourses(cache, term.code)?.size ?: 0
                 if (n > 0) FillState.DONE to "$n 条课程" else FillState.UNAVAILABLE to "教务里这学期没有课"
             }
@@ -113,6 +118,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
                 val t = api.getTermList().firstOrNull { it.code == term.code }
                     ?: return@withContext FillState.UNAVAILABLE to "考勤系统里没有这个学期"
                 val records = api.getWaterRecords(t.bh, t.startDate.ifBlank { term.start }, t.endDate.ifBlank { term.end })
+                if (accountChanged()) return@withContext switchedAccount()
                 val pg = postgraduate
                 AttendanceRecordStore.save(
                     pg,
@@ -134,6 +140,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
                     .onFailure { if (it is CancellationException) throw it }.getOrNull()
                 val terms = JwappApi(site).getGrade().withPreciseScores(precise)
                 if (terms.isEmpty()) return@withContext FillState.SKIPPED to "教务没有返回成绩"
+                if (accountChanged()) return@withContext switchedAccount()
                 StoreJwappScoreCache(cache).write(terms)
                 val n = terms.firstOrNull { it.termCode == term.code }?.scoreList?.size ?: 0
                 if (n > 0) FillState.DONE to "这学期 $n 门" else FillState.SKIPPED to "这学期成绩还没出"
@@ -141,6 +148,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             CARD -> {
                 val site = env.site(LoginType.CAMPUS_CARD) ?: return@withContext notLoggedIn()
                 val txs = AppCampusCardSource(site).allTransactions(term.startDate, term.endDate, maxPages = 400, allowIncomplete = false)
+                if (accountChanged()) return@withContext switchedAccount()
                 cache.writeAs(cardKey(term.code), txs)
                 FillState.DONE to "${txs.size} 笔"
             }
@@ -150,6 +158,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
                 val picked = orderedFitnessYears(api.years()).take(3).firstNotNullOfOrNull { y ->
                     runCatching { api.score(y.yearNum) }.getOrNull()?.takeIf { it.hasResults() }?.let { y.name to it }
                 } ?: return@withContext FillState.UNAVAILABLE to "没有体测成绩"
+                if (accountChanged()) return@withContext switchedAccount()
                 val stat = fitnessHomeStat(picked.first, picked.second)
                 env.saveFitness(stat, account)
                 FillState.DONE to picked.first
@@ -157,6 +166,11 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             else -> FillState.SKIPPED to ""
         }
     }
+
+    /** 后台补齐期间切了账号：结果只对发起时那个账号有效。 */
+    private fun accountChanged() = AccountContext.activeAccountId != account
+
+    private fun switchedAccount() = FillState.SKIPPED to "账号已切换，本轮跳过"
 
     private fun notLoggedIn() = FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
 

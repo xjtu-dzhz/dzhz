@@ -52,6 +52,13 @@ class MergeGameSession {
     var finishedScore by mutableStateOf<Int?>(null)
         private set
 
+    /**
+     * 每次 [finishRun] 递增。报榜的 `LaunchedEffect` 要把它和分数一起当键：同一分数的两局
+     * 如果只按分数做键，第二局不会重新触发，榜上就少一局。
+     */
+    var finishSeq by mutableStateOf(0L)
+        private set
+
     /** 对局中：有分数且还没结束。 */
     val inProgress: Boolean get() = progress.let { (score, over) -> score > 0 && !over }
 
@@ -81,6 +88,7 @@ class MergeGameSession {
     fun finishRun(score: Int) {
         if (score <= 0) return
         finishedScore = score
+        finishSeq += 1
     }
 
     /** 网页里按 [Sfx] 的名字点音效，和原生小游戏共用同一套声音与开关。 */
@@ -139,7 +147,7 @@ fun rememberMergeGameFlow(session: MergeGameSession, onBack: () -> Unit, restart
     val restart = rememberUpdatedState(restartGame)
     val flow = remember(session, asker, leave) { MergeGameFlow(session, asker, leave) { restart.value() } }
     BackHandler(enabled = flow.confirmRestart) { flow.confirmRestart = false }
-    LaunchedEffect(session.finishedScore) {
+    LaunchedEffect(session.finishedScore, session.finishSeq) {
         session.finishedScore?.let { flow.boardAsk = Leaderboard.report(GameIds.MERGE, it) }
     }
     return flow

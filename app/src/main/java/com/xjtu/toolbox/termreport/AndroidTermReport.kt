@@ -34,7 +34,7 @@ class AndroidTermReportEnv(context: Context) : TermReportEnv {
     override suspend fun customCourseCount(account: String?, termCode: String): Int =
         AppDatabase.getInstance(context).customCourseDao().getByTerm(account.orEmpty(), termCode).size
 
-    override fun fitness(account: String?): HomeStat? = HomeStats.pushed(context, AppRoute.Fitness)
+    override fun fitness(account: String?): HomeStat? = HomeStats.pushed(context, AppRoute.Fitness, account)
 
     override fun saveFitness(stat: HomeStat, account: String?) {
         HomeStats.push(context, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)

@@ -54,14 +54,17 @@ internal object NoticeWatchSync {
             )
         }
 
+        val state = NoticeWatchStore.state()
         val poll = withContext(Dispatchers.IO) {
-            NoticeWatchStore.state().poll(NotificationApi(), selected, com.xjtu.toolbox.util.todayOnCampus()) { source, e ->
+            state.poll(NotificationApi(), selected, com.xjtu.toolbox.util.todayOnCampus()) { source, e ->
                 Log.w(TAG, "source ${source.displayName}: ${e.message}")
             }
         } ?: return@withLock Result(cachedTitles, cachedTitles.firstOrNull(), 0, usedCache = true)
         val items = poll.items
         val fresh = poll.fresh
+        // 先写收件箱再推游标：两步之间被取消时，这批公告下次还会算「新」的
         com.xjtu.toolbox.inbox.InboxStore.post(fresh.map(com.xjtu.toolbox.inbox.OwnInbox::notice))
+        state.commit(poll)
         NoticeWatchStore.setLastSyncAt(app, now)
 
         val multi = selected.size > 1

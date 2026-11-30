@@ -67,6 +67,8 @@ class WindowsToastNotifier(
             return if (hr < 0) fail("Show", hr) else true
         } finally {
             owned.asReversed().forEach { runCatching { call(it, VT_RELEASE) } }
+            // RoInitialize 成功（含 S_FALSE）就必须在同一线程配平；RPC_E_CHANGED_MODE 不是本次拿到的初始化
+            if (hrInit >= 0) runCatching { Combase.INSTANCE.RoUninitialize() }
         }
     }
 
@@ -122,6 +124,7 @@ class WindowsToastNotifier(
 
     private interface Combase : Library {
         fun RoInitialize(initType: Int): Int
+        fun RoUninitialize()
         fun RoActivateInstance(activatableClassId: Pointer, instance: PointerByReference): Int
         fun RoGetActivationFactory(activatableClassId: Pointer, iid: Guid.GUID, factory: PointerByReference): Int
         fun WindowsCreateString(sourceString: WString, length: Int, string: PointerByReference): Int

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.InstanceLock
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -22,13 +23,19 @@ class DesktopActivationJvmTest {
 
     private val root: File = Files.createTempDirectory("xjtu-desktop-activation").toFile()
     private var scope: CoroutineScope? = null
+    private var lock: InstanceLock? = null
 
     @AfterTest
     fun tearDown() {
         scope?.cancel()
         scope = null
+        lock?.release()
+        lock = null
         root.deleteRecursively()
     }
+
+    /** 模拟「已经有一个实例持有写锁」。 */
+    private fun ownedLock(): InstanceLock = InstanceLock.acquire("desktop", root).also { lock = it }
 
     @Test
     fun `命令行解析：--quit 优先，深链只认白名单`() {
@@ -50,13 +57,14 @@ class DesktopActivationJvmTest {
 
     @Test
     fun `命令送达运行中的实例：quit 与 open 各执行一次`() {
+        val lock = ownedLock()
         val quit = CountDownLatch(1)
         val opened = AtomicReference<AppRoute?>()
         val latch = CountDownLatch(1)
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         DesktopActivation.serve(
             scope!!,
-            root = root,
+            lock,
             onQuit = { quit.countDown() },
             onOpen = {
                 opened.set(it)
@@ -85,27 +93,22 @@ class DesktopActivationJvmTest {
     }
 
     @Test
-    fun `认不出的命令直接丢掉，不影响后面的命令`() {
+    fun `上一个实例留下的命令不会被执行，认不出的命令直接丢掉`() {
+        val lock = ownedLock()
         val dir = DesktopActivation.dir(root)
         dir.mkdirs()
-        File(dir, "cmd-0001-bad.txt").writeText("rm -rf /")
-        File(dir, "cmd-0000-garbage.txt").writeText("\u0000\u0001")
+        // 写给别的进程（旧实例）的命令：新实例不该执行 quit
+        File(dir, "cmd-999999-12345-1-x.txt").writeText("quit")
+        // 垃圾内容
+        File(dir, "cmd-${lock.ownerPid}-${lock.ownerSinceMs}-0001-bad.txt").writeText("rm -rf /")
 
         val latch = CountDownLatch(1)
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        DesktopActivation.serve(scope!!, root = root, onQuit = { latch.countDown() }, onOpen = {})
+        DesktopActivation.serve(scope!!, lock, onQuit = { latch.countDown() }, onOpen = {})
 
-        assertTrue(DesktopActivation.submit(ActivationCommand.Quit, root = root))
-        assertTrue(latch.await(5, TimeUnit.SECONDS), "垃圾命令不该把服务弄挂")
-        assertTrue(dir.listFiles().orEmpty().isEmpty(), "垃圾命令也要删掉")
-    }
-
-    @Test
-    fun `启动时清掉上一次残留的命令`() {
-        val dir = DesktopActivation.dir(root)
-        dir.mkdirs()
-        File(dir, "cmd-123.txt").writeText("quit")
-        DesktopActivation.clearStale(root)
-        assertTrue(dir.listFiles().orEmpty().isEmpty())
+        assertTrue(DesktopActivation.submit(ActivationCommand.Open(AppRoute.Library), root = root), "自己的命令要能送到")
+        // 垃圾命令与别人的命令都要被删掉，且 quit 没有被触发
+        assertTrue(dir.listFiles().orEmpty().isEmpty(), "别人的、认不出的命令都要清掉")
+        assertEquals(1L, latch.count, "写给旧实例的 quit 不能执行")
     }
 }

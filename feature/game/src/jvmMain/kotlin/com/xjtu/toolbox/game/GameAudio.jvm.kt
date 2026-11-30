@@ -69,7 +69,11 @@ private object JvmGameAudio : GameAudio {
             voice.clip = clip
             clip.addLineListener { e -> if (e.type == LineEvent.Type.STOP) release(id) }
             clip.open(format, pcm, 0, pcm.size)
-            if (voice.stopped) return release(id)
+            // 打开期间被 stop 了：先关掉刚打开的这个 clip 再收尾，否则没有任何路径会释放它
+            if (voice.stopped) {
+                clip.close()
+                return release(id)
+            }
             clip.start()
         } catch (_: Throwable) {
             unavailableUntil = System.currentTimeMillis() + RETRY_AFTER_MS

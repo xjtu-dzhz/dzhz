@@ -40,21 +40,49 @@ object XjtuDeepLink {
         }
     }
 
-    /** 反向：通知点击要带的深链。只给白名单里的路由生成，`parse(linkFor(r))` 必得回 [r]。 */
+    /**
+     * 反向：通知点击要带的深链。只给能原样还原的路由生成，`parse(linkFor(r))` 必得回 [r]。
+     *
+     * 带参数的 [AppRoute.Lms]（指向某份作业）不生成：`parse` 只认 `xjtu://lms` 这一种形态，
+     * 生成出来会静默丢参数、把用户带到学堂首页 —— 宁可让调用方拿不到链接、退回普通提示。
+     */
     fun linkFor(route: AppRoute): String? {
         val host = when (route) {
             AppRoute.Schedule -> "schedule"
+            AppRoute.EmptyRoom -> "empty_room"
+            AppRoute.CampusCard -> "campus_card"
+            AppRoute.PaymentCode -> "payment_code"
             AppRoute.Notification -> "notification"
             AppRoute.JwappScore -> "score"
             AppRoute.Library -> "library"
             AppRoute.Inbox -> "inbox"
             AppRoute.Community -> "community"
             AppRoute.Agent -> "agent"
-            is AppRoute.Lms -> "lms"
+            is AppRoute.Lms ->
+                if (route.courseId == null && route.activityId == null) "lms" else return null
+            is AppRoute.NoticeDetail ->
+                return "$SCHEME://notice_detail?id=${percentEncode(route.noticeId)}"
             else -> return null
         }
         return "$SCHEME://$host"
     }
+
+    /** 百分号编码（UTF-8）：只保留 RFC 3986 的 unreserved 字符，其余一律转义。 */
+    internal fun percentEncode(s: String): String = buildString {
+        for (byte in s.encodeToByteArray()) {
+            val c = byte.toInt() and 0xFF
+            val ch = c.toChar()
+            if (ch.isLetterOrDigit() && c < 0x80 || ch in "-._~") {
+                append(ch)
+            } else {
+                append('%')
+                append(HEX[c shr 4])
+                append(HEX[c and 0x0F])
+            }
+        }
+    }
+
+    private const val HEX = "0123456789ABCDEF"
 
     private fun queryOf(raw: String): Map<String, String> =
         raw.split('&').filter { it.isNotEmpty() }.associate {

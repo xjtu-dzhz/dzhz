@@ -44,39 +44,46 @@ enum class ReminderKind(val key: String, val title: String, val defaultEnabled: 
  */
 class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
 
-    fun isEnabled(kind: ReminderKind): Boolean = store.getBoolean("enabled_${kind.key}", kind.defaultEnabled)
+    /**
+     * 读-改-写要原子：桌面端几类提醒各跑一条协程，改待办截止的回调又在界面线程，
+     * 单看每次存储调用是原子的，但「读 seen → 合并 → 写回」跨了两次调用，并发时会丢记录。
+     */
+    private val lock = Any()
+
+    fun isEnabled(kind: ReminderKind): Boolean = synchronized(lock) { store.getBoolean("enabled_${kind.key}", kind.defaultEnabled) }
 
     /** 关掉时连基线一起清掉：再打开重新建基线，关着期间的旧事不补推。 */
-    fun setEnabled(kind: ReminderKind, value: Boolean) {
+    fun setEnabled(kind: ReminderKind, value: Boolean) = synchronized(lock) {
         store.putBoolean("enabled_${kind.key}", value)
         if (!value) store.remove("baselined_${kind.key}")
     }
 
     /** 是否已把当前能看到的条目记为基线（基线之前的不提醒）。 */
-    fun isBaselined(kind: ReminderKind): Boolean = store.getBoolean("baselined_${kind.key}", false)
+    fun isBaselined(kind: ReminderKind): Boolean = synchronized(lock) { store.getBoolean("baselined_${kind.key}", false) }
 
-    fun setBaselined(kind: ReminderKind) = store.putBoolean("baselined_${kind.key}", true)
+    fun setBaselined(kind: ReminderKind) = synchronized(lock) { store.putBoolean("baselined_${kind.key}", true) }
 
     /** 这条提醒过没有。id 要能长期稳定标识一件事（作业 id、考试课程+日期）。 */
     fun hasSeen(kind: ReminderKind, id: String): Boolean = id in seen(kind)
 
     /** 再次见到的挪到最新，超上限时先丢的是早已看不到的旧条目。 */
-    fun markSeen(kind: ReminderKind, ids: Collection<String>) {
-        if (ids.isEmpty()) return
+    fun markSeen(kind: ReminderKind, ids: Collection<String>) = synchronized(lock) {
+        if (ids.isEmpty()) return@synchronized
         val again = ids.toSet()
         val merged = (seen(kind).filterNot { it in again } + again).takeLast(MAX_SEEN)
         store.putString("seen_${kind.key}", merged.joinToString("\n"))
     }
 
     /** 忘掉某一条的提醒记录（用户改了自建待办的截止时间：按新时间再提醒一回）。 */
-    fun forget(kind: ReminderKind, ids: Collection<String>) {
-        if (ids.isEmpty()) return
+    fun forget(kind: ReminderKind, ids: Collection<String>) = synchronized(lock) {
+        if (ids.isEmpty()) return@synchronized
         val gone = ids.toSet()
         store.putString("seen_${kind.key}", seen(kind).filterNot { it in gone }.joinToString("\n"))
     }
 
-    fun seen(kind: ReminderKind): List<String> =
+    fun seen(kind: ReminderKind): List<String> = synchronized(lock) {
         store.getString("seen_${kind.key}").orEmpty().split('\n').filter { it.isNotBlank() }
+    }
 
     companion object {
         const val PREFS = "reminder_watch"

@@ -72,9 +72,12 @@ internal class LoopbackPage(
         if (rel.startsWith(BRIDGE_PREFIX)) {
             val handler = bridge[rel.removePrefix(BRIDGE_PREFIX)] ?: return reply(ex, 404, "Not Found")
             if (ex.requestMethod != "POST") return reply(ex, 405, "Method Not Allowed")
-            val length = ex.requestHeaders.getFirst("Content-Length")?.toLongOrNull() ?: 0L
-            if (length < 0 || length > MAX_BODY) return reply(ex, 413, "Payload Too Large")
-            val body = ex.requestBody.readNBytes(length.toInt()).toString(Charsets.UTF_8)
+            val declared = ex.requestHeaders.getFirst("Content-Length")?.toLongOrNull()
+            // 声明超限直接拒；没有 Content-Length（chunked）就按实际读到的长度判
+            if (declared != null && (declared < 0 || declared > MAX_BODY)) return reply(ex, 413, "Payload Too Large")
+            val bytes = ex.requestBody.readNBytes(MAX_BODY + 1)
+            if (bytes.size > MAX_BODY) return reply(ex, 413, "Payload Too Large")
+            val body = bytes.toString(Charsets.UTF_8)
             return reply(ex, 200, null, LoopbackBody(handler(body), "text/plain; charset=utf-8"))
         }
 

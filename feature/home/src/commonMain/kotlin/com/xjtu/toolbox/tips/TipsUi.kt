@@ -59,7 +59,8 @@ private val PANEL_RADIUS = 18.dp
  */
 @Composable
 fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: Set<String>? = null) {
-    val tip = remember(TipsStore.revision) { TipsStore.today(openableRouteIds = openableRouteIds) } ?: return
+    // 记住的键要带上「这一端能打开哪些页面」：同一份组合里形态变了（Web 首页切模式）要重新筛
+    val tip = remember(TipsStore.revision, openableRouteIds) { TipsStore.today(openableRouteIds = openableRouteIds) } ?: return
     var expanded by remember(tip.id) { mutableStateOf(false) }
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Column {

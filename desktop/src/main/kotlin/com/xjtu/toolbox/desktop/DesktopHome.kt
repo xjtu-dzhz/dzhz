@@ -138,7 +138,12 @@ internal class DesktopHomeHost(
     private val onPinQuick: (List<String>) -> Unit = {},
 ) : HomeHost {
 
-    override val honoredCards: Set<HomeCard> = HomeCard.entries.toSet()
+    /**
+     * 关掉「常用功能」时连卡片组也不认这一档：否则保存过的分组会在「卡片组」首页里照旧显示。
+     * 只影响画不画，不动已保存的布局 —— 开关打开后分组原样回来。
+     */
+    override val honoredCards: Set<HomeCard> =
+        if (showQuickActions) HomeCard.entries.toSet() else HomeCard.entries.toSet() - HomeCard.QUICK_ACTIONS
 
     /** 常用入口：置顶过按置顶的，没有就用 [HomeQuickRoutes.defaults]（桌面不记点击次数）。 */
     override val quickRoutes: List<AppRoute>

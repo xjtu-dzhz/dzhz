@@ -65,10 +65,10 @@ fun main(args: Array<String>) {
     val quitRequested = mutableStateOf(false)
     var pendingRoute by mutableStateOf(deepLink)
     if (lock.isOwner) {
-        DesktopActivation.clearStale()
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         DesktopActivation.serve(
             appScope,
+            lock,
             onQuit = { quitRequested.value = true },
             onOpen = { pendingRoute = it },
         )

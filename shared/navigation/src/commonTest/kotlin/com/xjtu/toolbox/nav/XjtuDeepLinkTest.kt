@@ -2,6 +2,7 @@ package com.xjtu.toolbox.nav
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class XjtuDeepLinkTest {
@@ -26,6 +27,27 @@ class XjtuDeepLinkTest {
     fun `公告详情只认 id`() {
         assertEquals("n1", (XjtuDeepLink.parse("xjtu://notice_detail?id=n1")?.route as AppRoute.NoticeDetail).noticeId)
         assertNull(XjtuDeepLink.parse("xjtu://notice_detail"))
+    }
+
+    @Test
+    fun `linkFor 生成的白名单路由都能原样解析回来`() {
+        listOf(
+            AppRoute.Schedule, AppRoute.EmptyRoom, AppRoute.CampusCard, AppRoute.PaymentCode,
+            AppRoute.Notification, AppRoute.JwappScore, AppRoute.Library, AppRoute.Inbox,
+            AppRoute.Community, AppRoute.Agent, AppRoute.Lms(),
+        ).forEach { route ->
+            val link = XjtuDeepLink.linkFor(route)
+            assertNotNull(link, "白名单路由应当能生成深链：$route")
+            assertEquals(route, XjtuDeepLink.parse(link)?.route, "深链要能还原成同一个路由：$link")
+        }
+        // 公告详情带参数：id 要转义后还原
+        val detail = AppRoute.NoticeDetail(noticeId = "a b&c=d")
+        val link = XjtuDeepLink.linkFor(detail)
+        assertNotNull(link)
+        assertEquals(detail, XjtuDeepLink.parse(link)?.route)
+
+        // 带课次参数的学堂路由不生成：parse 还原不了，生成出来只会悄悄丢掉目标
+        assertNull(XjtuDeepLink.linkFor(AppRoute.Lms(courseId = 42, activityId = 7)))
     }
 
     @Test

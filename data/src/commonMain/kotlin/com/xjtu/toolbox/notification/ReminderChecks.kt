@@ -149,20 +149,24 @@ class ReminderChecks(
     /** 课表被改、考试表被改、考试临近。 */
     suspend fun schedule() {
         if (!state.isEnabled(ReminderKind.SCHEDULE)) return
+        val account = host.account
         val site = host.site(LoginType.JWXT) ?: return
         val api = JwxtScheduleApi(site)
         val term = api.currentTerm()
-        scheduleChange(api, term)
-        upcomingExam(api, term)
+        scheduleChange(api, term, account)
+        upcomingExam(api, term, account)
     }
 
     /**
      * [ScheduleDiff.diffAndStore] 比完就把快照推进了，所以变更只报一次。发不出通知时写 pending，
      * 让屁岱气泡接手——总不能两边都不说。
+     *
+     * [account] 是发起请求时的账号：拉课表期间切了账号，这份结果不能写进新账号的快照。
      */
-    private suspend fun scheduleChange(api: JwxtScheduleApi, term: String) {
+    private suspend fun scheduleChange(api: JwxtScheduleApi, term: String, account: String?) {
         val courses = ScheduleSourceRouter.getSchedule(jwxt = api, termCode = term, manager = host.manager())
         if (courses.isEmpty()) return
+        if (host.account != account) return
         val diff = ScheduleDiff.diffAndStore(scheduleDiffStore(), term, courses, ScheduleSourceRouter.servedSource().key)
         val summary = ScheduleDiff.summarize(diff) ?: return
         InboxStore.post(OwnInbox.scheduleChange(summary))
@@ -175,11 +179,13 @@ class ReminderChecks(
      * 拉到的考试表写回缓存（首页、倒计时横幅、屁岱读缓存）。和旧缓存比出改动单发一条「考试安排有变」；
      * 快到的考试只提醒一次，游标记课程名+日期。
      */
-    private suspend fun upcomingExam(api: JwxtScheduleApi, term: String) {
+    private suspend fun upcomingExam(api: JwxtScheduleApi, term: String, account: String?) {
         val exams = runCatching { api.examSchedule(term) }.getOrElse {
             Log.w(TAG, "考试表拉取失败：${it.message}")
             return
         }
+        // 请求期间换了账号：旧账号的考试表不写进新账号的缓存
+        if (host.account != account) return
         val cached = ScheduleCache.readExams(host.cache, term)
         val changes = ExamCountdown.changes(cached, exams)
         // 空表不覆盖已有的：教务偶尔返回空表，别把还没考的场次清掉
@@ -202,12 +208,14 @@ class ReminderChecks(
     /** 新成绩（#428）。游标与首页共用（[GradeCursorStore]），通知发不出去退回「待提醒」计数让屁岱接手。 */
     suspend fun grade() {
         if (!state.isEnabled(ReminderKind.GRADE)) return
+        val account = host.account
         val site = host.site(LoginType.JWAPP) ?: return
         val terms = JwappApi(site).getGrade()
+        // 请求期间切了账号：旧账号的成绩不推进新账号的游标、不进新账号的收纳
+        if (host.account != account) return
         val total = terms.sumOf { it.scoreList.size }
         // 空表多半是教务抽风，不拿它推进游标
         if (total == 0) return
-        val account = host.account
         val fresh = GradeCursorStore.advance(terms, account)
         if (fresh.isEmpty()) return
         InboxStore.post(OwnInbox.grade(fresh.size, total, fresh.map { NewGradeCursor.displayName(it.courseName) }), account)
@@ -242,6 +250,8 @@ class ReminderChecks(
         val selected = watch.sources().takeIf { it.isNotEmpty() } ?: return
         val poll = watch.poll(NotificationApi(), selected, todayOnCampus()) { source, e -> Log.w(TAG, "通知来源 ${source.displayName}：${e.message}") } ?: return
         InboxStore.post(poll.fresh.map(OwnInbox::notice))
+        // 收件箱写完再推游标：中途被取消时这批公告还算新的
+        watch.commit(poll)
         if (poll.toPush.isEmpty()) return
         val lines = poll.toPush.take(MAX_NOTICE_LINES).map { it.title }
         host.deliver(

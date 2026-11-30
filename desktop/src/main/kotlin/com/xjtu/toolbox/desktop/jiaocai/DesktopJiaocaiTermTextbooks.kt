@@ -30,6 +30,8 @@ internal class DesktopJiaocaiTermTextbooks(private val auth: DesktopAuth) : Jiao
                 val site = auth.sessionManager.ensureSite(DesktopAuth.JWXT_SITE_KEY, silent = true)
                 ScheduleSourceRouter.ensureCached(
                     cache, JwxtScheduleApi(site), auth.sessionManager, studentId = accountId,
+                    // 补课表期间切了账号：这份结果（可能已经用新账号会话取的）不写进旧账号缓存
+                    isCurrent = { AccountContext.activeAccountId == accountId },
                 )
                 DesktopHomeSignals.onScheduleSynced()
             } catch (e: CancellationException) {
