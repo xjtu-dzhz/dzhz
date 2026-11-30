@@ -31,7 +31,9 @@ class LoopbackPageJvmTest {
     private fun raw(port: Int, request: String): Reply {
         Socket(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port).use { s ->
             s.soTimeout = 5_000
-            s.getOutputStream().apply { write(request.toByteArray(Charsets.ISO_8859_1)); flush() }
+            val crlf = "\r\n"
+            val sent = request.replaceFirst(crlf, crlf + "Connection: close" + crlf)
+            s.getOutputStream().apply { write(sent.toByteArray(Charsets.ISO_8859_1)); flush() }
             val text = s.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
             val head = text.substringBefore("\r\n\r\n")
             val lines = head.split("\r\n")
@@ -78,7 +80,7 @@ class LoopbackPageJvmTest {
             "/${p.token}/../etc/passwd", "/${p.token}/img/../../x", "/${p.token}/%2e%2e/x",
             "/${p.token}/img%2f..%2f..%2fx", "/${p.token}/..%5cx", "/${p.token}/img${'\\'}a.webp",
             "/${p.token}//etc/passwd", "/${p.token}/not-listed.js", "/${p.token}/img/",
-        ).forEach { assertEquals(404, get(p, it).status, "应当 404：$it") }
+        ).forEach { val s = get(p, it).status; assertTrue(s == 404 || s == 400, "应当被拒（404，或 JDK 先判成 400）：$it → $s") }
     }
 
     @Test
@@ -91,7 +93,7 @@ class LoopbackPageJvmTest {
             assertEquals(listOf("123"), got)
             assertEquals(405, get(p, "/${p.token}/_bridge/score").status)
             assertEquals(404, raw(p.port, "POST /${p.token}/_bridge/nope HTTP/1.1\r\nHost: 127.0.0.1:${p.port}\r\nContent-Length: 0\r\n\r\n").status)
-            val big = raw(p.port, "POST /${p.token}/_bridge/score HTTP/1.1\r\nHost: 127.0.0.1:${p.port}\r\nContent-Length: ${LoopbackPage.MAX_BODY + 1}\r\n\r\n")
+            val big = raw(p.port, "POST /${p.token}/_bridge/score HTTP/1.1\r\nHost: 127.0.0.1:${p.port}\r\nContent-Length: ${LoopbackPage.MAX_BODY + 1}\r\n\r\n" + "a".repeat(LoopbackPage.MAX_BODY + 1))
             assertEquals(413, big.status)
             assertEquals(listOf("123"), got, "过大的正文不进处理函数")
         }
