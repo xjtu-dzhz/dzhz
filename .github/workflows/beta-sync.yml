@@ -1,0 +1,58 @@
+name: Sync dev to beta (every 2 days)
+
+# 每 2 天定时检查 dev 是否领先于 beta：有新提交时自动创建（或保持）一个 dev → beta 的 PR，
+# 合并后自动触发 build.yml 在 beta 分支构建并发布测试版（上传 Cloudflare R2 + OSS + GitHub）。
+# 若 dev 与 beta 已同步则静默跳过，不发空包。
+
+on:
+  schedule:
+    # UTC 16:00 = 北京时间次日 00:00，每 2 天触发一次
+    - cron: '0 16 */2 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: beta-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check diff and open/update dev → beta PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git fetch origin dev beta
+          AHEAD=$(git rev-list --count origin/beta..origin/dev)
+          echo "dev ahead of beta by $AHEAD commit(s)"
+          if [ "$AHEAD" -eq 0 ]; then
+            echo "::notice::dev 相比 beta 没有新提交，跳过本次定时 beta 同步"
+            exit 0
+          fi
+
+          EXISTING=$(gh pr list --base beta --head dev --state open --json number --jq '.[0].number // empty')
+          COMMITS=$(git log --oneline --no-merges -n 30 origin/beta..origin/dev)
+          BODY=$(printf '定时同步 `dev` → `beta`（领先 %s 个提交），合并后将自动构建并发布新的 **Beta** 测试版（同步到 Cloudflare R2、OSS 与 GitHub Pre-release）。\n\n### 包含提交\n```text\n%s\n```' "$AHEAD" "$COMMITS")
+
+          if [ -n "$EXISTING" ]; then
+            echo "Updating existing PR #$EXISTING"
+            gh pr edit "$EXISTING" --body "$BODY"
+          else
+            echo "Creating new dev → beta PR"
+            gh pr create \
+              --base beta \
+              --head dev \
+              --title "chore(release): 定时同步 dev 到 beta" \
+              --body "$BODY"
+          fi

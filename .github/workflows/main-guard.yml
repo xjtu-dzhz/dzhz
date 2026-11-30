@@ -1,6 +1,6 @@
 name: Main guard
 
-# 推到 main 会发正式版，所以进 main 的 PR 只收：dev（发版）、hotfix/*（热修复）、
+# 推到 main 会发正式版，所以进 main 的 PR 只收：beta / dev（发版）、hotfix/*（热修复）、
 # ci/*（只改 .github，如更新 automation 的 SHA）。功能分支一律合 dev。
 
 on:
@@ -28,11 +28,11 @@ jobs:
             echo "::error::fork 的 PR 不能直接进 main，请改为合入 dev"; exit 1
           fi
           case "$HEAD_REF" in
-            dev|hotfix/*) ;;
+            beta|dev|hotfix/*) ;;
             ci/*)
               files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --jq '.[].filename')
               if printf '%s\n' "$files" | grep -qv '^\.github/'; then
                 echo "::error::ci/* 分支进 main 只能改 .github/"; exit 1
               fi ;;
-            *) echo "::error::进 main 只收 dev、hotfix/*、ci/*；$HEAD_REF 请改为合入 dev"; exit 1 ;;
+            *) echo "::error::进 main 只收 beta、dev、hotfix/*、ci/*；$HEAD_REF 请改为合入 dev"; exit 1 ;;
           esac

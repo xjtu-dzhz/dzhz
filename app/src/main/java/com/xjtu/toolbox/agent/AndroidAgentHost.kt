@@ -144,7 +144,7 @@ internal class AndroidAgentHost(
     private val writableSettingKeys = listOf(
         "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
         "default_tab", "network_mode", "account_type",
-        "update_channel", "receive_preview_updates",
+        "update_channel", "update_track", "receive_preview_updates",
     )
 
     override fun readAppSettings(): String {
@@ -158,8 +158,8 @@ internal class AndroidAgentHost(
             append("• default_tab（启动页）：${cs.defaultTab}　可选当前底栏上的格子 ${cs.bottomTabs.joinToString("/")}（底栏组成在 设置 → 外观 → 底栏 里改）\n")
             append("• network_mode（网络模式）：${cs.networkMode}　可选 auto/direct/vpn\n")
             append("• account_type（账号类型）：${cs.accountType.key}　可选 undergraduate/postgraduate\n")
-            append("• update_channel（更新通道）：${cs.updateChannel}（${com.xjtu.toolbox.update.AppUpdater.channelLabel(cs.updateChannel)}）　可选 ${com.xjtu.toolbox.update.AppUpdater.channelKeys.joinToString("/")}\n")
-            append("• receive_preview_updates（接收预览版更新）：${cs.receivePreviewUpdates}　可选 true/false")
+            append("• update_channel（下载线路）：${cs.updateChannel}（${com.xjtu.toolbox.update.AppUpdater.channelLabel(cs.updateChannel)}）　可选 ${com.xjtu.toolbox.update.AppUpdater.channelKeys.joinToString("/")}\n")
+            append("• update_track（更新版本类型）：${cs.updateTrack.key}（${cs.updateTrack.label}）　可选 stable/beta/dev")
         }
     }
 
@@ -228,10 +228,20 @@ internal class AndroidAgentHost(
                     "已将更新通道设为 $v（${com.xjtu.toolbox.update.AppUpdater.channelLabel(v)}）。"
                 }
             }
+            "update_track" -> {
+                val raw = value.trim().lowercase()
+                if (raw !in listOf("stable", "beta", "dev")) {
+                    ToolReply.badValue("update_track", "stable/beta/dev")
+                } else {
+                    val track = com.xjtu.toolbox.update.UpdateTrack.fromKey(raw)
+                    cs.updateTrack = track
+                    "已将更新版本类型设为 ${track.label}。"
+                }
+            }
             "receive_preview_updates" -> {
                 val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("receive_preview_updates", "true/false")
                 cs.receivePreviewUpdates = b
-                "已将「接收预览版更新」设为 $b。"
+                "已将更新版本类型设为 ${cs.updateTrack.label}。"
             }
             else -> ToolReply.badValue("key", writableSettingKeys.joinToString("/"))
         }

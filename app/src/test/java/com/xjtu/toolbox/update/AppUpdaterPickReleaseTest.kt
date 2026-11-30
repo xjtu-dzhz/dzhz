@@ -61,7 +61,7 @@ class AppUpdaterPickReleaseTest {
     fun pickRelease_previewEnabled_returnsPreviewIfGreater() {
         val releases = buildJsonArray {
             add(buildReleaseJson(tagName = "v4.9.7", name = "v4.9.7", prerelease = false))
-            add(buildReleaseJson(tagName = "dev-1", name = "4.9.8-dev.1", prerelease = true))
+            add(buildReleaseJson(tagName = "v4.9.8-beta.1", name = "4.9.8-beta.1", prerelease = true))
         }
 
         val result = AppUpdater.pickRelease(
@@ -71,15 +71,45 @@ class AppUpdaterPickReleaseTest {
         )
 
         assertNotNull(result)
-        assertEquals("4.9.8-dev.1", result!!.version)
+        assertEquals("4.9.8-beta.1", result!!.version)
         assertTrue(result.isPreview)
+    }
+
+    @Test
+    fun pickRelease_betaTrackSkipsDev_devTrackIncludesDev() {
+        val releases = buildJsonArray {
+            add(buildReleaseJson(tagName = "v6.3.0", name = "v6.3.0", prerelease = false))
+            add(buildReleaseJson(tagName = "v6.3.1-dev.3", name = "6.3.1-dev.3", prerelease = true))
+        }
+
+        // stable 只看正式版
+        val stablePick = AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.STABLE)
+        assertEquals("6.3.0", stablePick!!.version)
+
+        // beta 不接收 dev，回落到 6.3.0
+        val betaPick = AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.BETA)
+        assertEquals("6.3.0", betaPick!!.version)
+
+        // dev 能收到 6.3.1-dev.3
+        val devPick = AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.DEV)
+        assertEquals("6.3.1-dev.3", devPick!!.version)
+        assertTrue(devPick.isPreview)
+
+        // 同基号下 beta 高于 dev：同时有 6.3.1-dev.5 和 6.3.1-beta.1 时，dev 轨道也能平滑升到 beta.1
+        val mixed = buildJsonArray {
+            add(buildReleaseJson(tagName = "v6.3.1-dev.5", name = "6.3.1-dev.5", prerelease = true))
+            add(buildReleaseJson(tagName = "v6.3.1-beta.1", name = "6.3.1-beta.1", prerelease = true))
+        }
+        val devToBeta = AppUpdater.pickRelease(mixed, "6.3.1-dev.5", UpdateTrack.DEV)
+        assertEquals("6.3.1-beta.1", devToBeta!!.version)
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.5", devToBeta))
     }
 
     @Test
     fun pickRelease_previewEnabled_ignoresLegacyRolloutField() {
         // 旧 Release 说明里可能还留着 rollout: 0；新客户端不再按它分桶，开启预览就必须能收到。
         val releases = buildJsonArray {
-            add(buildReleaseJson(tagName = "dev-1", name = "4.9.8-dev.1", prerelease = true, body = "rollout: 0"))
+            add(buildReleaseJson(tagName = "v4.9.8-beta.1", name = "4.9.8-beta.1", prerelease = true, body = "rollout: 0"))
         }
 
         val result = AppUpdater.pickRelease(
@@ -89,7 +119,7 @@ class AppUpdaterPickReleaseTest {
         )
 
         assertNotNull(result)
-        assertEquals("4.9.8-dev.1", result!!.version)
+        assertEquals("4.9.8-beta.1", result!!.version)
     }
 
     @Test

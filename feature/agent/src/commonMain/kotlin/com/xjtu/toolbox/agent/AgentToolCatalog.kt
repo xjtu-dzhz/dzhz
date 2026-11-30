@@ -17,7 +17,7 @@ private val DOC_MODES = arrayOf("auto", "info", "search", "text", "images")
 /** `app_setting` 认的全部设置项（手机上的）；各端按自己真有的收窄。 */
 val AGENT_ALL_SETTING_KEYS = listOf(
     "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
-    "default_tab", "network_mode", "account_type", "update_channel", "receive_preview_updates",
+    "default_tab", "network_mode", "account_type", "update_channel", "update_track", "receive_preview_updates",
 )
 
 fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String> = AGENT_ALL_SETTING_KEYS): String {
