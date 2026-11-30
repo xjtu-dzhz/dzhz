@@ -2,9 +2,10 @@ name: Handle discussion commands
 
 # 监听 Discussion 新评论里的命令，统一入口：
 #
-#   /toissue <type> <priority> [flags] [assignee]
+#   /toissue <type> <priority> <size> [flags] [assignee]
 #     type     bug / feature
 #     priority 0 / 1 / 2 / 3
+#     size     xs / s / m / l（必填）
 #     flags    q 加 Question；t 把 Awaiting Assignment 换成 Awaiting Triage
 #     assignee @用户名，可省略；指定后状态标签用 In Progress（t 优先）
 #     顶层回复默认转换讨论主帖，楼中楼默认转换父评论（replyTo）。

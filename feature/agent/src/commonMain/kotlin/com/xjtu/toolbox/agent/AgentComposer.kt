@@ -149,14 +149,15 @@ internal fun AgentComposer(
                 attachments.forEach { path ->
                     Box {
                         AttachmentThumb(path, host)
+                        // 移除角标画 18dp，可点区域 32dp（缩略图不大，再大会盖住整张图）
                         Box(
                             Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(3.dp)
-                                .size(18.dp)
+                                .size(32.dp)
+                                .clickable { onRemoveAttachment(path) }
+                                .padding(start = 11.dp, bottom = 11.dp, top = 3.dp, end = 3.dp)
                                 .clip(CircleShape)
-                                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.55f))
-                                .clickable { onRemoveAttachment(path) },
+                                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.55f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -184,18 +185,19 @@ internal fun AgentComposer(
             Modifier
                 .fillMaxWidth()
                 .border(1.dp, borderColor, RoundedCornerShape(24.dp))
-                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                // 按钮可点区域 44dp、圆钮仍画 36dp（#623）：多出的 4dp 从这里的内边距里扣，输入栏高度不变
+                .padding(2.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             onOpenShared?.let { open ->
-                IconButton(onClick = open, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = open, modifier = Modifier.size(ComposerTouchTarget)) {
                     Icon(Icons.Default.Inbox, "分享材料", modifier = Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
             if (visionEnabled) {
                 Box(
                     Modifier
-                        .size(36.dp)
+                        .size(ComposerTouchTarget)
                         .clip(CircleShape)
                         .clickable(
                             enabled = !contextExhausted &&
@@ -215,14 +217,14 @@ internal fun AgentComposer(
                     )
                 }
             } else {
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(14.dp))
             }
             Box(
                 Modifier
                     .weight(1f)
-                    // 单行时和右侧 36dp 发送圆对齐；多行时自然往上长。
-                    .defaultMinSize(minHeight = 36.dp)
-                    .padding(end = 8.dp),
+                    // 单行时和右侧 44dp 按钮热区对齐；多行时自然往上长。
+                    .defaultMinSize(minHeight = ComposerTouchTarget)
+                    .padding(end = 4.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 BasicTextField(
@@ -277,15 +279,18 @@ internal fun AgentComposer(
                     },
                 )
             }
-            if (isLoading && canSend) IconButton(onClick = onStop, modifier = Modifier.size(32.dp)) {
+            if (isLoading && canSend) IconButton(onClick = onStop, modifier = Modifier.size(ComposerTouchTarget)) {
                 Icon(Icons.Default.Stop, contentDescription = "停止生成", modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
             Box(
                 Modifier
-                    .size(36.dp)
+                    .size(ComposerTouchTarget)
                     .clip(CircleShape)
-                    .background(sendBg)
                     .clickable(enabled = actionEnabled) { if (canSend) onSend() else if (isLoading) onStop() },
+                contentAlignment = Alignment.Center,
+            ) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(sendBg),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -295,6 +300,7 @@ internal fun AgentComposer(
                     else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(18.dp),
                 )
+            }
             }
         }
         }
@@ -404,14 +410,7 @@ private fun HoldToTalkMic(
     val end by rememberUpdatedState(onEnd)
     Box(
         Modifier
-            .padding(end = 6.dp)
-            .size(36.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
-            .background(bg)
+            .size(ComposerTouchTarget)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 val cancelPx = 60.dp.toPx()
@@ -450,6 +449,18 @@ private fun HoldToTalkMic(
             },
         contentAlignment = Alignment.Center,
     ) {
+    // 热区 44dp，圆钮按 36dp 画（#623）
+    Box(
+        Modifier
+            .size(36.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(bg),
+        contentAlignment = Alignment.Center,
+    ) {
         if (phase == VoicePhase.TRANSCRIBING) {
             CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
         } else {
@@ -461,4 +472,8 @@ private fun HoldToTalkMic(
             )
         }
     }
+    }
 }
+
+/** 输入栏按钮的可点区域（#623）。圆钮本身仍按 36dp 画。 */
+private val ComposerTouchTarget = 44.dp

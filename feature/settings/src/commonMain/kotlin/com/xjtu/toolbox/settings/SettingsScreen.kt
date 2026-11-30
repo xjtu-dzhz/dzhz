@@ -147,6 +147,7 @@ fun SettingsScreen(
     var networkMode by remember { mutableStateOf(store.networkMode) }
     var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }
     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
+    var openWeekView by remember { mutableStateOf(store.scheduleOpenWeekView) }
     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
     // 二级页：NO_PAGE、CREDITS_PAGE 或 groups 下标
     var page by rememberSaveable { mutableIntStateOf(NO_PAGE) }
@@ -378,7 +379,8 @@ fun SettingsScreen(
     }
 
     val generalRows = showHaptics || showNetworkMode || launcherShortcuts != null
-    val scheduleRows = showScheduleSource || showScheduleAttendance
+    // 「默认打开周视图」三端都有日程页，这一组总要画
+    val scheduleRows = true
     // 通用一页：全局开关在前，只对某一个功能生效的按功能分小节
     val generalGroup: @Composable () -> Unit = {
         if (generalRows) {
@@ -419,6 +421,16 @@ fun SettingsScreen(
                         }
                     )
                 }
+                SwitchPreference(
+                    title = "默认打开周视图",
+                    summary = "进日程时直接看本周课表，不停在「今日」",
+                    checked = openWeekView,
+                    startAction = { SettingsIcon(Icons.Default.CalendarMonth, cBlue) },
+                    onCheckedChange = {
+                        openWeekView = it
+                        store.scheduleOpenWeekView = it
+                    }
+                )
                 if (showScheduleAttendance) {
                     SwitchPreference(
                         title = "课表显示考勤",

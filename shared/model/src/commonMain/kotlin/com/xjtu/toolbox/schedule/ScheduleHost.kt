@@ -119,6 +119,9 @@ interface ScheduleHost {
     /** 「课表显示考勤角标」这个设置项（`:app` 在 `CredentialStore` 里）。 */
     val attendanceBadgeEnabled: Boolean get() = false
 
+    /** 「进日程默认打开周视图」这个设置项（#610），三端都读 `SettingsStore.scheduleOpenWeekView`。 */
+    val openWeekViewByDefault: Boolean get() = false
+
     /** 上课自动勿扰。`null` = 这一端没接（桌面、网页）。 */
     val autoDnd: AutoDndAccess? get() = null
 

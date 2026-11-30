@@ -67,6 +67,7 @@ internal class AppScheduleHost(
         com.xjtu.toolbox.emptyroom.EmptyRoomApi().getRoomSeatCount(location)
 
     override val attendanceBadgeEnabled: Boolean get() = CredentialStore(app).scheduleAttendanceBadge
+    override val openWeekViewByDefault: Boolean get() = CredentialStore(app).scheduleOpenWeekView
 
     override fun isOnline(): Boolean {
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return true

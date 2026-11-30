@@ -122,6 +122,7 @@ internal class WebScheduleHost(
      * 没开的人不该为点开一门课付一次考勤取数的代价（共享屏自己按这一格决定要不要拉，见 `CourseLinkSections`）。
      */
     override val attendanceBadgeEnabled: Boolean get() = settings.scheduleAttendanceBadge
+    override val openWeekViewByDefault: Boolean get() = settings.scheduleOpenWeekView
 
     /** 思源学堂那一族的取数（作业截止 / 课程配对都走它）。 */
     private val lmsApi = CampusLmsApi(client, API_BASE, mode)

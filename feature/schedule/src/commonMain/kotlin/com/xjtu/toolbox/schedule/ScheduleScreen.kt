@@ -162,8 +162,8 @@ fun ScheduleScreen(
 
     var showAddCourseDialog by remember { mutableStateOf(false) }
     var editingCourse by remember { mutableStateOf<CustomCourse?>(null) }
-    // 默认落在今日；本次会话里切走再回来还停在自己选的那栏
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    // 默认落在今日（设置里打开「默认打开周视图」则落在周视图，#610）；本次会话里切走再回来还停在自己选的那栏
+    var selectedTab by rememberSaveable { mutableIntStateOf(if (host.openWeekViewByDefault) 1 else 0) }
     /** 今日 / 学期两级点课后要弹的详情。周视图有自己那份，见 ScheduleTabContent。 */
     var unifiedSelectedCourse by remember { mutableStateOf<CourseItem?>(null) }
     /** 今日那一级点课时带上今天；学期那一级说不出是哪一次，保持 null。 */

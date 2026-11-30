@@ -133,6 +133,9 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
     override val attendanceBadgeEnabled: Boolean
         get() = desktopSettings.scheduleAttendanceBadge
 
+    override val openWeekViewByDefault: Boolean
+        get() = desktopSettings.scheduleOpenWeekView
+
     override fun cache(accountId: String?): ScheduleCacheStore =
         KeyValueScheduleCacheStore(
             secureKeyValueStore(accountScopedStoreName(SCHEDULE_CACHE_STORE, accountId)),

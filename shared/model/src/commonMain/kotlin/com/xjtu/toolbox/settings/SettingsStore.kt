@@ -214,6 +214,11 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean(KEY_SCHEDULE_ATTENDANCE_BADGE, true)
         set(value) = store.putBoolean(KEY_SCHEDULE_ATTENDANCE_BADGE, value)
 
+    /** 进日程页默认停在周视图（#610）；关着时默认是「今日」。 */
+    var scheduleOpenWeekView: Boolean
+        get() = store.getBoolean(KEY_SCHEDULE_OPEN_WEEK_VIEW, false)
+        set(value) = store.putBoolean(KEY_SCHEDULE_OPEN_WEEK_VIEW, value)
+
     /** 桌面 / 网页是否同意过当前版本的用户协议（版本号与 `:app` 的 `CredentialStore.CURRENT_EULA_VERSION` 同步）。 */
     var eulaAccepted: Boolean
         get() = store.getInt(KEY_EULA_VERSION, 0) >= EULA_VERSION
@@ -276,6 +281,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private const val KEY_NETWORK_MODE = "network_mode"
         private const val KEY_SHOW_QUICK_ACTIONS = "show_quick_actions"
         private const val KEY_SCHEDULE_ATTENDANCE_BADGE = "schedule_attendance_badge"
+        private const val KEY_SCHEDULE_OPEN_WEEK_VIEW = "schedule_open_week_view"
         private const val KEY_EULA_VERSION = "eula_accepted_version"
         const val EULA_VERSION = 4
         private const val KEY_SCHEDULE_SOURCE = "schedule_source"

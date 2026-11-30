@@ -131,6 +131,10 @@ class CredentialStore(context: Context) {
         get() = settings.scheduleAttendanceBadge
         set(value) { settings.scheduleAttendanceBadge = value }
 
+    /** 进日程默认打开周视图（#610）。 */
+    val scheduleOpenWeekView: Boolean
+        get() = settings.scheduleOpenWeekView
+
     /**
      * 当前学期课表从哪个系统拉，取值见 `ScheduleSource.key`。
      *

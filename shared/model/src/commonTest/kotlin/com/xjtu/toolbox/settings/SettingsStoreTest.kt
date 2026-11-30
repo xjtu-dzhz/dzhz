@@ -3,6 +3,7 @@ package com.xjtu.toolbox.settings
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** 设置偏好的键名与默认值。 */
@@ -132,6 +133,7 @@ class SettingsStoreTest {
         assertEquals("auto", settings.networkMode, "连接模式默认自动检测")
         assertTrue(settings.showQuickActions, "常用功能默认显示")
         assertTrue(settings.scheduleAttendanceBadge, "考勤角标默认开")
+        assertFalse(settings.scheduleOpenWeekView, "默认打开周视图默认关（#610）")
         assertEquals("jwxt", settings.scheduleSource, "课表来源默认教务")
 
         // 写一遍：字面键名一个字符都不能漂（Android 那份是同一个 SharedPreferences 文件）
