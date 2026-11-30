@@ -144,7 +144,7 @@ namespace DaizongBox.Installer
             switch (exitCode)
             {
                 case 4: return "写入文件失败，请检查磁盘空间或换一个位置。";
-                case 5: return "安装被中止，没有完成。";
+                case 5: return "有文件正被占用，请关闭岱宗盒子后重试。";
                 case 7: return "旧版本没能卸载干净，请先手动卸载后重试。";
                 default: return $"安装没有完成（代码 {exitCode}）。";
             }
@@ -254,13 +254,13 @@ namespace DaizongBox.Installer
 
         private static IEnumerable<Process> Running(string[] dirs)
         {
-            var roots = dirs.Where(d => !string.IsNullOrEmpty(d)).Select(d => Path.GetFullPath(d).TrimEnd('\\') + "\\").ToArray();
+            var roots = dirs.Where(d => !string.IsNullOrEmpty(d)).Select(d => LongPath(d).TrimEnd('\\') + "\\").ToArray();
             return Process.GetProcessesByName(AppName).Where(p =>
             {
                 try
                 {
                     var path = p.MainModule?.FileName;
-                    return path != null && roots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase));
+                    return path != null && roots.Any(r => LongPath(path).StartsWith(r, StringComparison.OrdinalIgnoreCase));
                 }
                 catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is InvalidOperationException)
                 {
@@ -268,6 +268,18 @@ namespace DaizongBox.Installer
                 }
             }).ToArray();
         }
+
+        /// <summary>展开 8.3 短路径（RUNNER~1 这类），两边才能比。</summary>
+        private static string LongPath(string path)
+        {
+            var full = Path.GetFullPath(path);
+            var buffer = new StringBuilder(1024);
+            var length = GetLongPathName(full, buffer, (uint)buffer.Capacity);
+            return length == 0 || length >= buffer.Capacity ? full : buffer.ToString();
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint GetLongPathName(string path, StringBuilder buffer, uint size);
 
         public static void TryDeleteDirectory(string path)
         {

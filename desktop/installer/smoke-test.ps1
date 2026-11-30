@@ -2,7 +2,10 @@
 param([Parameter(Mandatory)][string]$Setup)
 $ErrorActionPreference = 'Stop'
 
-$dir = Join-Path $env:TEMP 'DaizongBoxSmoke'
+# 目录名随机，只清理自己建的；用 8.3 短路径装，覆盖「登记的路径和进程路径写法不同」
+$root = (New-Item (Join-Path $env:TEMP "DaizongBoxSmoke-$([guid]::NewGuid().ToString('N'))") -ItemType Directory).FullName
+$dir = Join-Path (New-Object -ComObject Scripting.FileSystemObject).GetFolder($root).ShortPath 'app'
+Write-Host $dir
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DaizongBox_is1'
 $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) '岱宗盒子.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '岱宗盒子.lnk'
@@ -52,10 +55,12 @@ Assert (-not (Test-Path "$dir\app\stale-0000.jar")) '清掉旧 jar'
 Assert ((Get-ItemProperty $uninstallKey).InstallLocation.TrimEnd('\') -eq $dir) '沿用原目录'
 
 Write-Host '应用开着时覆盖安装'
-$null = Start-Process "$dir\岱宗盒子.exe" -PassThru
+Start-Process "$dir\岱宗盒子.exe"
 Start-Sleep -Seconds 8
+$running = @(Get-Process -Name '岱宗盒子')
+Assert ($running.Count -gt 0) '应用在运行'
 Invoke-Setup $Setup @('/S')
-Assert (-not (Get-Process -Name '岱宗盒子' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" })) '先关掉了正在运行的应用'
+Assert (@($running | Where-Object { -not $_.HasExited }).Count -eq 0) '先关掉了正在运行的应用'
 
 Write-Host '卸载'
 Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait
@@ -66,4 +71,5 @@ Assert (-not (Test-Path $uninstallKey)) '卸载登记已删'
 Assert (-not (Test-Path $dir)) '安装目录已删'
 Assert (-not (Test-Path $startMenu)) '开始菜单快捷方式已删'
 Assert (-not (Test-Path 'HKCU:\Software\Classes\xjtu')) 'xjtu:// 协议已删'
+Remove-Item $root -Recurse -Force
 Write-Host '通过'
