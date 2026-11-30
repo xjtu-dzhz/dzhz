@@ -1409,26 +1409,41 @@ internal fun HomeTileFaceBox(
                     }
                     Spacer(Modifier.width(10.dp))
                     TileLines(lines, ink, muted, onLine, compact = false, modifier = Modifier.weight(1f).fillMaxHeight())
-                } else Row(
+                } else BoxWithConstraints(
                     Modifier.fillMaxSize().padding(horizontal = 13.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                        Text(
-                            face.labelText,
-                            fontSize = CompactTypography.fontSize,
-                            lineHeight = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = iconColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        TileHero(face, stat ?: face.heroText.takeIf { it.isNotBlank() }, figure, statColor, muted, figureSize = 20, bodySize = 12.5f, bodyLines = 2, detailLines = 1)
+                    val fontScale = LocalDensity.current.fontScale
+                    val labelHeight = HomeTileType.line(13f, fontScale)
+                    val heroHeight = HomeTileType.line(if (figure) 24f else 17f, fontScale)
+                    val detailHeight = if (!face.statDetail.isNullOrBlank()) {
+                        HomeTileType.line(14f, fontScale) + 3.dp
+                    } else {
+                        0.dp
                     }
-                    if (lines.isNotEmpty()) {
-                        TileDivider(vertical = true, color = muted)
-                        TileLines(lines, ink, muted, onLine, compact = true, modifier = Modifier.weight(1f).fillMaxHeight())
+                    val showLabel = labelHeight + 2.dp + heroHeight + detailHeight <= maxHeight
+                    Row(
+                        Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                            if (showLabel) {
+                                Text(
+                                    face.labelText,
+                                    fontSize = CompactTypography.fontSize,
+                                    lineHeight = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = iconColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                            }
+                            TileHero(face, stat ?: face.heroText.takeIf { it.isNotBlank() }, figure, statColor, muted, figureSize = 20, bodySize = 12.5f, bodyLines = 2, detailLines = 1)
+                        }
+                        if (lines.isNotEmpty()) {
+                            TileDivider(vertical = true, color = muted)
+                            TileLines(lines, ink, muted, onLine, compact = true, modifier = Modifier.weight(1f).fillMaxHeight())
+                        }
                     }
                 }
 
