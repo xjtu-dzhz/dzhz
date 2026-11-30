@@ -84,18 +84,22 @@ class DiscussionsViewModel(
         saveDraft()
     }
 
+    private fun DiscussionsUiState.listQuery() = DiscussionQuery(
+        categoryId = filter,
+        // 普通列表按 ID 查询，只有作者搜索使用分类名称。
+        categoryName = if (author != null) categories.firstOrNull { it.id == filter }?.name else null,
+        state = stateFilter,
+        sort = sort,
+        author = author,
+    )
+
     fun load(more: Boolean = false) {
         val current = mutable.value
         if (current.loading || (more && current.nextCursor == null)) return
         val cursor = if (more) current.nextCursor else null
         mutable.update { it.copy(loading = true, loadError = false) }
         loadJob = viewModelScope.launch {
-            val query = DiscussionQuery(
-                categoryId = current.filter,
-                categoryName = current.categories.firstOrNull { it.id == current.filter }?.name,
-                state = current.stateFilter, sort = current.sort, author = current.author,
-            )
-            val result = repository.list(owner, name, cursor, query)
+            val result = repository.list(owner, name, cursor, current.listQuery())
             if (!isActive) return@launch
             result.fold(onSuccess = { page ->
                 mutable.update { it.copy(loading = false, repositoryId = page.repositoryId,
@@ -145,11 +149,13 @@ class DiscussionsViewModel(
             val result = repository.categories(owner, name)
             if (!isActive) return@launch
             result.fold(onSuccess = { categories ->
-                val filter = mutable.value.filter
-                if (filter != null && categories.none { it.id == filter }) {
-                    refilter { it.copy(categories = categories, categoriesError = false, filter = null) }
+                val current = mutable.value
+                val filter = current.filter?.takeIf { id -> categories.any { it.id == id } }
+                val updated = current.copy(categories = categories, categoriesError = false, filter = filter)
+                if (updated.listQuery() != current.listQuery()) {
+                    refilter { updated }
                 } else {
-                    mutable.update { it.copy(categories = categories, categoriesError = false) }
+                    mutable.value = updated
                 }
             }, onFailure = { mutable.update { it.copy(categoriesError = true) } })
         }

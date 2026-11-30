@@ -56,20 +56,19 @@ internal enum class DiscussionSection(val title: String, val categorySlugs: List
 }
 
 internal fun discussionSections(categories: List<GithubDiscussionCategory>): Map<DiscussionSection, List<GithubDiscussionCategory>> {
-    val remaining = categories.toMutableList()
+    val knownSlugs = DiscussionSection.entries.flatMap { it.categorySlugs }.toSet()
+    val orderedCategories = categories.distinctBy { it.id }
+    val bySlug = orderedCategories.groupBy { category ->
+        category.slug.takeIf { it in knownSlugs } ?: category.name
+    }
     return buildMap {
         for (section in DiscussionSection.entries) {
             val matches = if (section == DiscussionSection.OTHER) {
-                remaining.toList()
+                orderedCategories.filter { it.slug !in knownSlugs && it.name !in knownSlugs }
             } else {
-                section.categorySlugs.flatMap { slug ->
-                    remaining.filter { it.slug == slug || it.name == slug }
-                }
+                section.categorySlugs.flatMap { bySlug[it].orEmpty() }
             }
-            if (matches.isNotEmpty()) {
-                put(section, matches.distinctBy { it.id })
-                remaining.removeAll(matches.toSet())
-            }
+            if (matches.isNotEmpty()) put(section, matches)
         }
     }
 }

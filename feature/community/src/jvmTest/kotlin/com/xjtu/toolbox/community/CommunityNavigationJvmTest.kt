@@ -40,6 +40,16 @@ class CommunityNavigationJvmTest {
     }
 
     @Test
+    fun knownSlugTakesPriorityOverNameInAnEarlierSection() {
+        val conflictingName = request.copy(name = chat.name)
+        val nameFallback = chat.copy(slug = "unknown-slug")
+        val sections = discussionSections(listOf(conflictingName, nameFallback, publish))
+
+        assertEquals(listOf(nameFallback), sections[DiscussionSection.CHAT])
+        assertEquals(listOf(publish, conflictingName), sections[DiscussionSection.PLUGINS])
+    }
+
+    @Test
     fun wideSidebarSwitchesSectionsAndOnlyShowsTheirTabs() = verifyNavigation(width = 900)
 
     @Test
