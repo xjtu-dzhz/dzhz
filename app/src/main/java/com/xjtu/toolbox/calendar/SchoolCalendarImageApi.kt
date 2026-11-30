@@ -33,7 +33,7 @@ class SchoolCalendarImageApi(context: Context) {
 
     /** 原图字节。同一地址的图片缓存在 cacheDir，教务处换图会换文件名，不用担心过期。 */
     fun getImageBytes(image: SchoolCalendarImage): ByteArray {
-        val file = File(cacheDir, sha1(image.url))
+        val file = File(cacheDir, sha256(image.url))
         if (file.isFile && file.length() > 0) return file.readBytes()
         val bytes = XjtuSiteFetcher.bytes(image.url, referer = PAGE_URL)
         runCatching {
@@ -86,7 +86,7 @@ class SchoolCalendarImageApi(context: Context) {
             return images.mapIndexed { i, image -> image.copy(year = years[i]) }
         }
 
-        private fun sha1(text: String): String =
-            MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+        private fun sha256(text: String): String =
+            MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 }
