@@ -63,6 +63,11 @@ internal class AppScheduleHost(
 
     override fun systemCalendarChanges(): Flow<Unit> = com.xjtu.toolbox.calendar.SystemCalendar.changes(app)
 
+    override fun openSystemCalendar(event: SystemCalendarEvent): Boolean =
+        com.xjtu.toolbox.calendar.SystemCalendar.open(app, event)
+
+    override fun onSystemCalendarChanged() = com.xjtu.toolbox.calendar.SystemCalendar.refreshSurfaces(app)
+
     override suspend fun roomSeatCount(location: String): Int? =
         com.xjtu.toolbox.emptyroom.EmptyRoomApi().getRoomSeatCount(location)
 

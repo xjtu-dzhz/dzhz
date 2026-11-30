@@ -1,0 +1,68 @@
+name: Release Beta from dev (every 2 days)
+
+# 每 2 天定时检查 dev 相比最近一次 Beta 发布是否有新提交：
+# 有新提交时直接触发 build.yml 在 dev 分支构建并发布 Beta 测试版（上传 Cloudflare R2 + OSS + GitHub Pre-release）；
+# 若无新提交则静默跳过，不发空包。
+
+on:
+  schedule:
+    # UTC 16:17 = 北京时间次日 00:17（避开整点/半点拥堵）。每天触发，隔日与否由下面的步骤判断：
+    # cron 的 */2 按月内日期算，跨 31 号会连着两天触发。
+    - cron: '17 16 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "即使 dev 相比最近一次 Beta 没有新提交，也强制发布"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: beta-sync
+  cancel-in-progress: false
+
+jobs:
+  release-beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check diff and dispatch Beta build on dev
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ inputs.force == true || inputs.force == 'true' }}
+        run: |
+          set -euo pipefail
+          # 按北京日期距 1970-01-01 的天数隔日执行；手动触发不受限。
+          BEIJING_DAY=$(( ($(date +%s) + 8 * 3600) / 86400 ))
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ $((BEIJING_DAY % 2)) -ne 0 ]; then
+            echo "::notice::今天不是隔日发布日，跳过"
+            exit 0
+          fi
+
+          git fetch origin dev --tags
+          LAST_BETA_TAG=$(git tag -l 'v*-beta.*' --sort=-creatordate | head -1)
+          echo "Latest beta tag: ${LAST_BETA_TAG:-<none>}"
+
+          if [ -n "$LAST_BETA_TAG" ]; then
+            AHEAD=$(git rev-list --count "${LAST_BETA_TAG}..origin/dev")
+            echo "dev ahead of ${LAST_BETA_TAG} by $AHEAD commit(s)"
+            if [ "$AHEAD" -eq 0 ] && [ "$FORCE" != "true" ]; then
+              echo "::notice::dev 相比 ${LAST_BETA_TAG} 没有新提交，跳过本次定时 Beta 发布"
+              exit 0
+            fi
+          fi
+
+          echo "Dispatching build.yml on dev (track=beta)..."
+          gh workflow run build.yml \
+            --ref dev \
+            -f track=beta \
+            -f publish_preview=true \
+            -f release_preview=false

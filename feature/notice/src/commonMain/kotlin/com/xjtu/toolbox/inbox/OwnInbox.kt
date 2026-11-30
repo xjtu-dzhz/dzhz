@@ -30,6 +30,17 @@ object OwnInbox {
         title = text, time = Clock.System.now().toEpochMilliseconds(), route = "new_attendance",
     )
 
+    /** 校园卡余额不足三顿饭钱（#606）。 */
+    fun campusCardLow(detail: String) = InboxItem(
+        id = "campus_card_low:${todayOnCampus()}",
+        category = InboxCategories.CAMPUS_CARD,
+        source = "校园卡",
+        title = "校园卡余额不足",
+        body = detail,
+        time = Clock.System.now().toEpochMilliseconds(),
+        route = AppRoute.CampusCard.id,
+    )
+
     fun scheduleChange(text: String) = InboxItem(
         id = "schedule:${todayOnCampus()}:${text.hashCode()}", category = InboxCategories.SCHEDULE, source = "课表",
         title = "课表有变动", body = text, time = Clock.System.now().toEpochMilliseconds(), route = "schedule",

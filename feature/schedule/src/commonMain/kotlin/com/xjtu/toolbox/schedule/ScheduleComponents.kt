@@ -374,7 +374,6 @@ fun ScheduleGrid(
                     if (group.slots.size == 1) {
                         val placed = group.slots[0]
                         val slot = placed.slot
-                        val isExam = (slot as? CourseItem)?.isExam == true
                         Box(
                             Modifier
                                 .fillMaxWidth()
@@ -386,8 +385,8 @@ fun ScheduleGrid(
                                 location = slot.slotLocation,
                                 weekInfo = formatWeekInfo(slot, showWeeks),
                                 spanSections = ceil(placed.end - placed.start).toInt().coerceAtLeast(1),
-                                color = if (isExam) MiuixTheme.colorScheme.error else courseColors.colorOf(slot.slotName),
-                                tag = if (isExam) "考试" else null,
+                                color = slotColor(slot, courseColors),
+                                tag = slotTag(slot),
                                 badge = slotBadge(slot),
                                 onClick = { onSlotClick(slot) }
                             )
@@ -477,6 +476,21 @@ private fun formatWeekInfo(slot: ScheduleSlot, showWeeks: Boolean): String {
 private fun formatMinuteOfDay(minute: Int): String =
     "${formatTwoDigits(minute / 60)}:${formatTwoDigits(minute % 60)}"
 
+/** 格子颜色：考试红、系统日历一个固定色，其余按课名配色。 */
+@Composable
+private fun slotColor(slot: ScheduleSlot, courseColors: Map<String, Color>): Color {
+    val course = slot as? CourseItem
+    return when {
+        course?.isExam == true -> MiuixTheme.colorScheme.error
+        course?.isSystemCalendar == true -> SystemCalendarAccent
+        else -> courseColors.colorOf(slot.slotName)
+    }
+}
+
+private fun slotTag(slot: ScheduleSlot): String? = (slot as? CourseItem)?.let {
+    if (it.isExam) "考试" else if (it.isSystemCalendar) "日历" else null
+}
+
 // ── 冲突课程翻页卡片 ──
 
 @Composable
@@ -507,14 +521,13 @@ private fun FlippableCourseCell(
                         .height(yOf(placed.end) - yOf(placed.start))
                         .offset(y = yOf(placed.start) - groupY)
                 ) {
-                    val isExam = (slot as? CourseItem)?.isExam == true
                     CourseCell(
                         name = slot.slotName,
                         location = slot.slotLocation,
                         weekInfo = formatWeekInfo(slot, showWeeks),
                         spanSections = ceil(placed.end - placed.start).toInt().coerceAtLeast(1),
-                        color = if (isExam) MiuixTheme.colorScheme.error else courseColors.colorOf(slot.slotName),
-                        tag = if (isExam) "考试" else null,
+                        color = slotColor(slot, courseColors),
+                        tag = slotTag(slot),
                         badge = slotBadge(slot),
                         onClick = { onSlotClick(slot) }
                     )

@@ -33,6 +33,9 @@ enum class ReminderKind(val key: String, val title: String, val defaultEnabled: 
      * 移动教务的静默登录。
      */
     GRADE("grade", "新成绩提醒", defaultEnabled = true),
+
+    /** 校园卡余额低于阈值时提醒及时充值（#606）。 */
+    CAMPUS_CARD("campus_card", "校园卡余额提醒"),
 }
 
 /**
@@ -49,7 +52,11 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
     /** 关掉时连基线一起清掉：再打开重新建基线，关着期间的旧事不补推。 */
     fun setEnabled(kind: ReminderKind, value: Boolean) = synchronized(LOCK) {
         store.putBoolean("enabled_${kind.key}", value)
-        if (!value) store.remove("baselined_${kind.key}")
+        if (!value) {
+            store.remove("baselined_${kind.key}")
+            // 校园卡低余额是状态型提醒：关掉后清掉已提醒标记，再打开时按当前余额重新判定
+            if (kind == ReminderKind.CAMPUS_CARD) store.remove("seen_${kind.key}")
+        }
     }
 
     /** 是否已把当前能看到的条目记为基线（基线之前的不提醒）。 */

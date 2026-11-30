@@ -27,6 +27,38 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
+/** 更新版本轨道：正式版 / 测试版 / 开发版。 */
+enum class UpdateTrack(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    STABLE("stable", "正式版 (Stable)", "经过完整测试的稳定版本，推荐日常使用"),
+    BETA("beta", "测试版 (Beta)", "每 2 天定时同步的测试版本，尝鲜新功能，相对稳定"),
+    DEV("dev", "开发版 (Dev)", "每次提交自动构建的调试包，仅托管在 GitHub（体积较大、可能卡顿或不稳定）"),
+    ;
+
+    val includesBeta: Boolean get() = this == BETA || this == DEV
+    val includesDev: Boolean get() = this == DEV
+
+    companion object {
+        fun fromKey(raw: String?): UpdateTrack = when (raw?.trim()?.lowercase()) {
+            "beta", "preview" -> BETA
+            "dev", "alpha" -> DEV
+            else -> STABLE
+        }
+
+        fun defaultForVersion(versionName: String, isPreviewBuild: Boolean): UpdateTrack {
+            val lower = versionName.trim().lowercase()
+            return when {
+                "-dev." in lower || lower.endsWith("-dev") -> DEV
+                "-beta." in lower || isPreviewBuild -> BETA
+                else -> STABLE
+            }
+        }
+    }
+}
+
 data class AppUpdateInfo(
     val version: String,
     val notes: String,
@@ -110,16 +142,36 @@ object AppUpdater {
      */
     suspend fun fetchLatest(
         channel: String,
-        includePreview: Boolean = false,
+        track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo = withContext(Dispatchers.IO) {
-        if (normalizeChannel(channel) == CHANNEL_GITHUB) fetchGithubLatest(includePreview)
-        else fetchCloudflareLatest(includePreview)
-            ?: fetchFallbackLatest(includePreview)
-            ?: error("检查更新失败")
+        if (normalizeChannel(channel) == CHANNEL_GITHUB) {
+            fetchGithubLatest(track)
+        } else {
+            val r2 = fetchCloudflareLatest(track.includesBeta)
+            if (track.includesDev) {
+                // dev 仅托管在 GitHub Releases（不传 Cloudflare R2），因此需额外查 GitHub 并与 R2 结果取新者。
+                val gh = fetchFallbackLatest(UpdateTrack.DEV)
+                pickNewerUpdateInfo(r2, gh) ?: error("检查更新失败")
+            } else {
+                r2 ?: fetchFallbackLatest(track) ?: error("检查更新失败")
+            }
+        }
     }
 
-    private suspend fun fetchFallbackLatest(includePreview: Boolean): AppUpdateInfo? =
-        runCatching { fetchGithubLatest(includePreview) }.getOrNull()
+    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
+    suspend fun fetchLatest(
+        channel: String,
+        includePreview: Boolean,
+    ): AppUpdateInfo = fetchLatest(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
+
+    private suspend fun fetchFallbackLatest(track: UpdateTrack): AppUpdateInfo? =
+        runCatching { fetchGithubLatest(track) }.getOrNull()
+
+    internal fun pickNewerUpdateInfo(a: AppUpdateInfo?, b: AppUpdateInfo?): AppUpdateInfo? =
+        listOfNotNull(a, b).maxWithOrNull { x, y ->
+            val cmp = BulletinRules.compareVersions(x.version, y.version)
+            if (cmp != 0) cmp else x.publishedAtMillis.compareTo(y.publishedAtMillis)
+        }
 
     /** 清单不可用或字段非法时返回 null，交给 GitHub 兜底。 */
     private fun fetchCloudflareLatest(includePreview: Boolean): AppUpdateInfo? {
@@ -130,13 +182,10 @@ object AppUpdater {
 
     internal fun pickNewestManifest(a: UpdateManifest?, b: UpdateManifest?): UpdateManifest? =
         listOfNotNull(a, b).maxWithOrNull { x, y ->
-            val xTime = x.publishedAtMillis()
-            val yTime = y.publishedAtMillis()
-            if (xTime > 0 && yTime > 0 && xTime != yTime) {
-                xTime.compareTo(yTime)
-            } else {
-                BulletinRules.compareVersions(x.versionName, y.versionName)
-            }
+            // 按语义版本号优先（同基号下正式版 6.3.0 > 预览版 6.3.0-beta.4），
+            // 避免预览版晚于正式版发布时盖掉正式版；同版本再按发布时刻比较。
+            val cmp = BulletinRules.compareVersions(x.versionName, y.versionName)
+            if (cmp != 0) cmp else x.publishedAtMillis().compareTo(y.publishedAtMillis())
         }
 
     private fun UpdateManifest.publishedAtMillis(): Long =
@@ -185,12 +234,12 @@ object AppUpdater {
     }.getOrNull()
 
     private suspend fun fetchGithubLatest(
-        includePreview: Boolean,
+        track: UpdateTrack,
     ): AppUpdateInfo {
-        if (includePreview) {
+        if (track != UpdateTrack.STABLE) {
             val url = "https://api.github.com/repos/xjtu-dzhz/dzhz/releases?per_page=30"
             val array = AppJson.parseToJsonElement(fetchText(url)).jsonArray
-            pickRelease(array, BuildConfig.VERSION_NAME, includePreview = true)
+            pickRelease(array, BuildConfig.VERSION_NAME, track)
                 ?.let { return it }
         }
         return fetchGithubRelease()
@@ -211,26 +260,44 @@ object AppUpdater {
     /** 仅当远端版本比本机新时返回，给设置里「检查更新」用。 */
     suspend fun check(
         channel: String,
-        includePreview: Boolean = false,
+        track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo? {
-        val latest = fetchLatest(channel, includePreview)
+        val latest = fetchLatest(channel, track)
         return latest.takeIf {
             isNewerUpdate(BuildConfig.VERSION_NAME, it)
         }
     }
 
-    internal fun isNewerUpdate(current: String, candidate: AppUpdateInfo): Boolean {
-        val comparison = BulletinRules.compareVersions(current, candidate.version)
-        if (comparison < 0) return true
-        // dev 构建沿用当前正式版基号。用户主动开启预览后，同基号的 dev 也应可升级。
-        return comparison > 0 && candidate.isPreview && '-' !in current &&
-            current.removePrefix("v") == candidate.version.removePrefix("v").substringBefore('-')
+    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
+    suspend fun check(
+        channel: String,
+        includePreview: Boolean,
+    ): AppUpdateInfo? = check(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
+
+    internal fun isNewerUpdate(current: String, candidate: AppUpdateInfo): Boolean =
+        BulletinRules.compareVersions(current, candidate.version) < 0
+
+    internal fun isDevPrerelease(version: String, tagName: String = ""): Boolean {
+        val v = version.trim().lowercase()
+        val t = tagName.trim().lowercase()
+        return "-dev." in v || v.endsWith("-dev") || t.startsWith("dev-")
     }
 
+    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
     fun pickRelease(
         releases: JsonArray,
         currentVersion: String,
         includePreview: Boolean = false,
+    ): AppUpdateInfo? = pickRelease(
+        releases = releases,
+        currentVersion = currentVersion,
+        track = if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE,
+    )
+
+    fun pickRelease(
+        releases: JsonArray,
+        currentVersion: String,
+        track: UpdateTrack,
     ): AppUpdateInfo? {
         val candidates = mutableListOf<AppUpdateInfo>()
         for (el in releases) {
@@ -262,11 +329,12 @@ object AppUpdater {
 
             val version: String
             if (isPrerelease) {
-                if (!includePreview) continue
+                if (track == UpdateTrack.STABLE) continue
                 // 预览版必须有 apk asset
                 if (apkAsset == null || downloadUrl.isNullOrBlank()) continue
-                // 预览版版本号从 name 取（CI 约定 name 为完整版本号，如 4.9.8-dev.12）
+                // 预览版版本号从 name 取（CI 约定 name 为完整版本号，如 6.3.1-beta.1 / 6.3.1-dev.1）
                 if (name.isBlank()) continue
+                if (isDevPrerelease(name, tagName) && !track.includesDev) continue
                 version = name
             } else {
                 // 正式版
@@ -293,11 +361,11 @@ object AppUpdater {
             )
         }
 
-        // GitHub 的稳定版排序与语义版本号都可能把同基号预览压在后面；按发布时刻选，缺时间才按版本号。
+        // 按语义版本号选最新：同基号下正式版（6.3.0）始终高于预览版（6.3.0-beta.4），
+        // 避免预览版晚于正式版发布时盖掉正式版；版本号相同时再按发布时间决胜。
         return candidates.maxWithOrNull { a, b ->
-            if (includePreview && a.publishedAtMillis > 0 && b.publishedAtMillis > 0 && a.publishedAtMillis != b.publishedAtMillis)
-                a.publishedAtMillis.compareTo(b.publishedAtMillis)
-            else BulletinRules.compareVersions(a.version, b.version)
+            val cmp = BulletinRules.compareVersions(a.version, b.version)
+            if (cmp != 0) cmp else a.publishedAtMillis.compareTo(b.publishedAtMillis)
         }
     }
 

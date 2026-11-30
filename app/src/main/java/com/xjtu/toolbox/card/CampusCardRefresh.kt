@@ -37,5 +37,13 @@ suspend fun refreshCampusCardCache(
     CampusCardWidgetUpdater.requestUpdate(appContext)
     // 余额与今日消费也进智能卡片的饭点那一屏和钩子：不重画的话，桌上那张卡一直停在旧余额
     com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(appContext)
+    // 顺手评估一次低余额提醒（含充回阈值以上后的状态重置），不额外发请求
+    if (AccountContext.activeAccountId == accountId) {
+        runCatching {
+            com.xjtu.toolbox.notification.ReminderChecks(
+                com.xjtu.toolbox.notification.AndroidReminderHost(appContext),
+            ).checkCampusCardBalance(info.balance, info.pendingAmount, recentTx, accountId)
+        }
+    }
     true
 }

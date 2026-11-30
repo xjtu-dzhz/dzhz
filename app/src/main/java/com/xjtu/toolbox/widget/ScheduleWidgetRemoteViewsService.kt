@@ -90,7 +90,9 @@ private class ScheduleWidgetCourseFactory(
             )
         }
         val displayName = if (course.isExam) "[考试] ${course.name}" else course.name
-        val place = course.location.ifBlank { if (course.isExam) "考场待定" else "地点待定" }
+        val place = course.location.ifBlank {
+            if (course.isExam) "考场待定" else if (course.isCalendar) "日历" else "地点待定"
+        }
         // 2x2 着整块浅底，4x2 着左侧色条
         val colorTarget = when (widgetSize) {
             WidgetSize.SMALL -> R.id.widget_course_tone

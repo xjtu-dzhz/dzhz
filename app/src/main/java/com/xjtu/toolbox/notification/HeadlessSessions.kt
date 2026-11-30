@@ -67,6 +67,7 @@ internal object HeadlessSessions {
                 register(com.xjtu.toolbox.auth.LibrarySession())
                 register(com.xjtu.toolbox.auth.LmsSession())
                 register(com.xjtu.toolbox.auth.AttendanceSession())
+                register(com.xjtu.toolbox.auth.CampusCardSession())
             }
             manager.reconfigureForAccount(AccountContext.suffixFor(account.accountId))
             manager.setCredentials(account.accountId, account.password)

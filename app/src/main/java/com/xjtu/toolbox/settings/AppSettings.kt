@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Forum
@@ -58,6 +59,7 @@ import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.archive.AppArchiveUx
 import com.xjtu.toolbox.data.CredentialStore
+import com.xjtu.toolbox.notification.CampusCardWatchScheduler
 import com.xjtu.toolbox.notification.CommunityWatchScheduler
 import com.xjtu.toolbox.notification.GradeWatchScheduler
 import com.xjtu.toolbox.notification.LibraryReminderScheduler
@@ -194,6 +196,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.SCHEDULE)) }
     var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS)) }
     var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.GRADE)) }
+    var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.CAMPUS_CARD)) }
     var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_REPLY)) }
     var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_MENTION)) }
 
@@ -219,6 +222,10 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             ReminderKind.GRADE -> {
                 reminderGrade = enabled
                 GradeWatchScheduler.apply(context)
+            }
+            ReminderKind.CAMPUS_CARD -> {
+                reminderCampusCard = enabled
+                CampusCardWatchScheduler.apply(context)
             }
             ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION -> {
                 if (kind == ReminderKind.COMMUNITY_REPLY) reminderReply = enabled else reminderMention = enabled
@@ -325,6 +332,13 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             checked = reminderGrade,
             startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Purple) },
             onCheckedChange = { on -> applyReminder(ReminderKind.GRADE, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.CAMPUS_CARD.title,
+            summary = "预计可用不足 3 天（或低于 30 元）时提醒充值",
+            checked = reminderCampusCard,
+            startAction = { SettingsIcon(Icons.Default.CreditCard, SettingsColors.Orange) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.CAMPUS_CARD, on) }
         )
         ArrowPreference(
             title = "提醒不准时？",
@@ -637,14 +651,15 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
 @Composable
 private fun UpdateSection(context: Context, scope: CoroutineScope, credentialStore: CredentialStore) {
     var updateChannel by remember { mutableStateOf(credentialStore.updateChannel) }
-    var receivePreviewUpdates by remember { mutableStateOf(credentialStore.receivePreviewUpdates) }
-    var showPreviewConfirmDialog by remember { mutableStateOf(false) }
+    var updateTrack by remember { mutableStateOf(credentialStore.updateTrack) }
+    var pendingTrackConfirm by remember { mutableStateOf<com.xjtu.toolbox.update.UpdateTrack?>(null) }
     var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
+    val tracks = com.xjtu.toolbox.update.UpdateTrack.entries
     SmallTitle("更新")
     SettingsCard {
         com.xjtu.toolbox.ui.components.AppDropdownPreference(
-            title = "更新渠道",
+            title = "下载线路",
             items = AppUpdater.channelLabels,
             selectedIndex = AppUpdater.channelKeys.indexOf(updateChannel).coerceAtLeast(0),
             startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Green) },
@@ -654,17 +669,21 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                 credentialStore.updateChannel = v
             }
         )
-        SwitchPreference(
-            title = "接收预览版更新",
-            summary = if (receivePreviewUpdates) "预览版可能不稳定" else null,
-            checked = receivePreviewUpdates,
+        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+            title = "更新版本类型",
+            summary = updateTrack.description,
+            items = tracks.map { it.label },
+            selectedIndex = tracks.indexOf(updateTrack).coerceAtLeast(0),
             startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
-            onCheckedChange = { checked ->
-                if (checked) {
-                    showPreviewConfirmDialog = true
+            onSelectedIndexChange = { idx ->
+                val target = tracks[idx]
+                if (target == updateTrack) return@AppDropdownPreference
+                // 往更激进的轨道切（stable → beta/dev，或 beta → dev）先确认一次，切回更稳定轨道直接生效
+                if (target.ordinal > updateTrack.ordinal) {
+                    pendingTrackConfirm = target
                 } else {
-                    receivePreviewUpdates = false
-                    credentialStore.receivePreviewUpdates = false
+                    updateTrack = target
+                    credentialStore.updateTrack = target
                 }
             }
         )
@@ -680,7 +699,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                     val result = runCatching {
                         AppUpdater.check(
                             channel = updateChannel,
-                            includePreview = receivePreviewUpdates,
+                            track = updateTrack,
                         )
                     }
                     checkingUpdate = false
@@ -705,26 +724,32 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         )
     }
 
-    if (showPreviewConfirmDialog) {
+    pendingTrackConfirm?.let { target ->
+        val title = if (target == com.xjtu.toolbox.update.UpdateTrack.DEV) "切换到开发版 (Dev)" else "切换到测试版 (Beta)"
+        val summary = if (target == com.xjtu.toolbox.update.UpdateTrack.DEV) {
+            "开发版每次代码提交自动构建，采用调试编译（体积较大、界面可能略卡顿且较不稳定），且仅托管在 GitHub Releases。随时可切回测试版或正式版。"
+        } else {
+            "测试版每 2 天定时同步，包含最新功能但可能偶发小问题。随时可以切回正式版，下个正式版会自动覆盖。"
+        }
         OverlayDialog(
-            show = showPreviewConfirmDialog,
-            title = "开启预览版更新",
-            summary = "预览版可能不稳定。随时可以关闭，下个正式版会自动覆盖回来。",
-            onDismissRequest = { showPreviewConfirmDialog = false }
+            show = true,
+            title = title,
+            summary = summary,
+            onDismissRequest = { pendingTrackConfirm = null }
         ) {
             Row(Modifier.fillMaxWidth()) {
                 TextButton(
                     text = "取消",
-                    onClick = { showPreviewConfirmDialog = false },
+                    onClick = { pendingTrackConfirm = null },
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(20.dp))
                 TextButton(
-                    text = "开启",
+                    text = "切换",
                     onClick = {
-                        showPreviewConfirmDialog = false
-                        receivePreviewUpdates = true
-                        credentialStore.receivePreviewUpdates = true
+                        pendingTrackConfirm = null
+                        updateTrack = target
+                        credentialStore.updateTrack = target
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary()

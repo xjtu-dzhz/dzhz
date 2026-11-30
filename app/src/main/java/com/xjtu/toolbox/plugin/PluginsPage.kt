@@ -88,9 +88,16 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.withoutTop
+import androidx.compose.ui.platform.LocalUriHandler
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import kotlinx.serialization.json.JsonObject
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -139,9 +146,10 @@ internal fun PluginsPage(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var pending by remember { mutableStateOf<PendingPluginInstall?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var install by remember { mutableStateOf<InstallFlow?>(null) }
+    // 市场页打开过才组合，之后一直留着，来回切不重建
+    var marketOpened by rememberSaveable { mutableStateOf(false) }
+    if (tab == 1) marketOpened = true
     var showSettings by remember { mutableStateOf(false) }
     var settingsRevision by remember { mutableIntStateOf(0) }
 
@@ -150,13 +158,8 @@ internal fun PluginsPage(
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        busy = true
-        message = null
-        scope.launch {
-            runCatching { withContext(Dispatchers.IO) { manager.inspect(uri) } }
-                .onSuccess { pending = it }
-                .onFailure { message = it.message ?: "读取插件失败" }
-            busy = false
+        install = InstallFlow(entry = null, oldVersion = null).also { flow ->
+            flow.prepare(scope, "读取插件失败") { withContext(Dispatchers.IO) { manager.inspect(uri) } }
         }
     }
 
@@ -202,6 +205,7 @@ internal fun PluginsPage(
             onTabSelected = { tab = it },
             modifier = Modifier.fillMaxSize(),
             swipeEnabled = false,
+            keepNeighbors = true,
         ) { current ->
         if (current == 0) {
             val listState = rememberLazyListState()
@@ -212,20 +216,6 @@ internal fun PluginsPage(
                 state = listState,
                 contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
             ) {
-                if (busy) item(key = "busy") { BusyRow(Modifier.animateItem()) }
-                // 只放失败原因（要留着看）；成功走 toast
-                message?.let { text ->
-                    item(key = "message") {
-                        Text(
-                            text = text,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.error,
-                            modifier = Modifier
-                                .animateItem()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
-                    }
-                }
                 if (records.isEmpty()) {
                     item(key = "empty") {
                         Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -256,10 +246,9 @@ internal fun PluginsPage(
                     }
                 }
             }
-        } else {
+        } else if (marketOpened) {
             MarketTab(
                 demo = demo,
-                busy = busy,
                 installed = records.associate { it.id to it.versionCode },
                 settingsRevision = settingsRevision,
                 onOpenSettings = { showSettings = true },
@@ -271,22 +260,10 @@ internal fun PluginsPage(
                         entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
                             showBriefMessage("需要更新 App 才能安装「${entry.name}」")
                         demo -> showBriefMessage("演示数据，不会真的下载")
-                        busy -> Unit
-                        else -> {
-                            // 直接下载校验，随后只弹一次签名与权限确认框
-                            busy = true
-                            message = null
-                            scope.launch {
-                                runCatching {
-                                    val file = PluginMarket.download(context, entry)
-                                    manager.inspectFile(file)
-                                }.onSuccess { pending = it }
-                                    .onFailure {
-                                        message = it.message ?: "下载失败"
-                                        showBriefMessage(message.orEmpty())
-                                    }
-                                busy = false
-                            }
+                        install != null -> Unit
+                        // 点下去就弹窗，边下载校验边看版本和更新说明；验过签才能确认
+                        else -> install = InstallFlow(entry, have?.manifest?.version).also { flow ->
+                            flow.prepare(scope, "下载失败") { manager.inspectFile(PluginMarket.download(context, entry)) }
                         }
                     }
                 },
@@ -312,34 +289,134 @@ internal fun PluginsPage(
             )
         }
 
-        val install = pending
-        if (install != null) {
-            com.xjtu.toolbox.community.ConfirmDialog(
-                title = if (install.isUpdate) "更新「${install.manifest.name}」？" else "安装「${install.manifest.name}」？",
-                summary = buildString {
-                    append("版本 ${install.manifest.version}（versionCode ${install.manifest.versionCode}）")
-                    append("，页面 ${install.manifest.pages.size} 个、工具 ${install.manifest.tools.size} 个。\n\n")
-                    install.oldVersionName?.let { append("已安装 v$it，会替换掉。\n") }
-                    append("签名者 ${install.inspected.signerSha256.take(16)}…\n\n")
-                    append("dex 插件与本 App 同权限运行，能读账号、登录会话和本机数据；只装你信任来源的插件。")
-                },
-                confirm = if (install.isUpdate) "更新" else "安装",
-                onConfirm = {
-                    pending = null
-                    busy = true
-                    scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { manager.commit(install) } }
-                            .onSuccess { showBriefMessage("已${if (install.isUpdate) "更新" else "安装"}：${install.manifest.name}") }
-                            .onFailure { message = it.message ?: "安装失败" }
+        install?.let { flow ->
+            InstallDialog(
+                flow = flow,
+                onConfirm = { ready ->
+                    flow.committing = true
+                    // 挂在 PluginWork 上：装到一半离开这一页也要装完
+                    PluginWork.launch {
+                        val result = runCatching { withContext(Dispatchers.IO) { manager.commit(ready) } }
                         manager.refresh()
-                        busy = false
+                        withContext(Dispatchers.Main) {
+                            flow.committing = false
+                            result
+                                .onSuccess {
+                                    install = null
+                                    showBriefMessage("已${if (ready.isUpdate) "更新" else "安装"}：${ready.manifest.name}")
+                                }
+                                .onFailure {
+                                    flow.ready = null
+                                    flow.error = it.message ?: "安装失败"
+                                }
+                        }
                     }
                 },
                 onDismiss = {
-                    manager.cancel(install)
-                    pending = null
+                    if (!flow.committing) {
+                        flow.job?.cancel()
+                        flow.ready?.let(manager::cancel)
+                        install = null
+                    }
                 },
             )
+        }
+    }
+}
+
+/** 一次安装 / 更新：先取包校验（[ready] 为空时在进行），用户确认后落盘。[entry] 为空表示从文件安装。 */
+private class InstallFlow(val entry: MarketEntry?, val oldVersion: String?) {
+    var ready by mutableStateOf<PendingPluginInstall?>(null)
+    var error by mutableStateOf<String?>(null)
+    var committing by mutableStateOf(false)
+    var job: Job? = null
+
+    fun prepare(scope: CoroutineScope, fallback: String, load: suspend () -> PendingPluginInstall) {
+        job = scope.launch {
+            try {
+                ready = load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: fallback
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -> Unit, onDismiss: () -> Unit) {
+    val entry = flow.entry
+    val ready = flow.ready
+    val old = flow.oldVersion ?: ready?.oldVersionName
+    val verb = if (old != null) "更新" else "安装"
+    val name = ready?.manifest?.name ?: entry?.name
+    val version = ready?.manifest?.version ?: entry?.version
+    OverlayDialog(
+        show = true,
+        title = if (name != null) "$verb「$name」" else "读取插件包",
+        summary = version?.let { if (old != null) "v$old → v$it" else "v$it" },
+        onDismissRequest = onDismiss,
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                entry?.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+                    Text(text = "更新说明", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface)
+                    Text(text = notes, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                }
+                entry?.notesUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                    val uriHandler = LocalUriHandler.current
+                    TextLink(text = "查看原文", onClick = { runCatching { uriHandler.openUri(url) } }, chevron = true)
+                }
+                when {
+                    flow.error != null -> Text(
+                        text = flow.error.orEmpty(),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                    flow.committing || ready == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        InfiniteProgressIndicator()
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = when {
+                                flow.committing -> "正在$verb…"
+                                entry != null -> "正在下载并校验" + if (entry.size > 0) "（${formatSize(entry.size)}）…" else "…"
+                                else -> "正在读取并校验…"
+                            },
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    else -> Text(
+                        text = "页面 ${ready.manifest.pages.size} 个、工具 ${ready.manifest.tools.size} 个，" +
+                            "签名者 ${ready.inspected.signerSha256.take(16)}…\n" +
+                            "dex 插件与本 App 同权限运行，能读账号、登录会话和本机数据；只装你信任来源的插件。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                TextButton(
+                    text = if (flow.error != null) "关闭" else "取消",
+                    onClick = onDismiss,
+                    enabled = !flow.committing,
+                    modifier = Modifier.weight(1f),
+                )
+                if (flow.error == null) {
+                    Spacer(Modifier.width(20.dp))
+                    TextButton(
+                        text = verb,
+                        onClick = { ready?.let(onConfirm) },
+                        enabled = ready != null && !flow.committing,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
         }
     }
 }
@@ -541,7 +618,6 @@ private fun PluginRow(
 @Composable
 private fun MarketTab(
     demo: Boolean,
-    busy: Boolean,
     /** 已装插件 id → versionCode，用来标「已安装 / 可更新」。 */
     installed: Map<String, Int>,
     /** 插件设置面板关一次加一：地址或 Wi-Fi 开关可能变了，重拉目录。 */
@@ -621,7 +697,6 @@ private fun MarketTab(
             state = listState,
             contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
         ) {
-            if (busy) item(key = "busy") { BusyRow(Modifier.animateItem()) }
             // 拿到了目录但不是最新的（非 Wi-Fi 或断网，用的上一份）
             if (stale && entries.isNotEmpty()) {
                 item(key = "stale") {
@@ -931,25 +1006,6 @@ private fun StatusLabel(status: MarketStatus, modifier: Modifier = Modifier) {
         MarketStatus.Updatable -> "可更新" to MiuixTheme.colorScheme.primary
     }
     Text(text = text, style = MiuixTheme.textStyles.footnote2, color = color, maxLines = 1, modifier = modifier)
-}
-
-/** 读包、下载时列表顶上那一行转圈。 */
-@Composable
-private fun BusyRow(modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        InfiniteProgressIndicator()
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = "正在处理插件包…",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
 }
 
 private fun formatSize(bytes: Long): String = when {

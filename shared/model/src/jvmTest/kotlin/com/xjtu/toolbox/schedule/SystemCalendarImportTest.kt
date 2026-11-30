@@ -1,0 +1,103 @@
+package com.xjtu.toolbox.schedule
+
+import com.xjtu.toolbox.util.CampusTimeZone
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.toInstant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** ICS 导入，以及系统日历日程与自建日程之间的换算。 */
+class SystemCalendarImportTest {
+
+    private val start = LocalDate(2026, 9, 7) // 周一
+    private val end = LocalDate(2027, 1, 17)
+
+    private fun at(text: String) = LocalDateTime.parse(text).toInstant(CampusTimeZone)
+
+    private fun ics(vararg events: String) =
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + events.joinToString("") { "BEGIN:VEVENT\r\n$it\r\nEND:VEVENT\r\n" } + "END:VCALENDAR\r\n"
+
+    private fun parse(vararg events: String) = assertNotNull(IcsImport.parse(ics(*events), start, end))
+
+    private fun event(title: String, from: String, to: String, allDay: Boolean = false) =
+        SystemCalendarEvent(title, at(from), at(to), allDay)
+
+    @Test
+    fun 不是日历文件返回空() = assertNull(IcsImport.parse("hello", start, end))
+
+    @Test
+    fun 续行转义时区与闹钟() {
+        val e = parse(
+            "UID:1\r\nSUMMARY:组会\\, 第一\r\n  次\r\nLOCATION:主楼A\r\nDTSTART:20260908T060000Z\r\nDTEND:20260908T073000Z\r\n" +
+                "BEGIN:VALARM\r\nSUMMARY:提醒\r\nDTSTART:20200101T000000\r\nEND:VALARM",
+        ).single()
+        assertEquals("组会, 第一 次", e.title)
+        assertEquals("主楼A", e.location)
+        assertEquals(at("2026-09-08T14:00") to at("2026-09-08T15:30"), e.begin to e.end)
+    }
+
+    @Test
+    fun 每周重复按次数与星期展开并跳过例外() {
+        val list = parse(
+            "SUMMARY:实验\r\nDTSTART;TZID=Asia/Shanghai:20260909T190000\r\nDURATION:PT2H\r\n" +
+                "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4\r\nEXDATE;TZID=Asia/Shanghai:20260914T190000",
+        )
+        assertEquals(listOf("2026-09-09T19:00", "2026-09-16T19:00", "2026-09-21T19:00").map(::at), list.map { it.begin })
+        assertTrue(list.all { it.end - it.begin == kotlin.time.Duration.parse("2h") })
+    }
+
+    @Test
+    fun 截止日期算在内且学期外的不要() {
+        val daily = parse("SUMMARY:早读\r\nDTSTART:20260907T073000\r\nDTEND:20260907T080000\r\nRRULE:FREQ=DAILY;INTERVAL=2;UNTIL=20260911")
+        assertEquals(listOf(7, 9, 11), daily.map { (it.begin - at("2026-09-07T07:30")).inWholeDays.toInt() + 7 })
+        assertTrue(parse("SUMMARY:旧\r\nDTSTART:20250101T080000\r\nDTEND:20250101T090000").isEmpty())
+    }
+
+    @Test
+    fun 全天取消和自己导出的() {
+        assertTrue(parse("SUMMARY:放假\r\nDTSTART;VALUE=DATE:20261001").single().allDay)
+        assertTrue(parse("SUMMARY:取消\r\nSTATUS:CANCELLED\r\nDTSTART:20260908T080000").isEmpty())
+        assertTrue(parse("UID:abc@xjtu-toolbox\r\nSUMMARY:课\r\nDTSTART:20260908T080000").isEmpty())
+    }
+
+    @Test
+    fun 同一格的多次合成一条自建日程() {
+        val courses = listOf(
+            event("实验", "2026-09-09T19:00", "2026-09-09T21:00"),
+            event("实验", "2026-09-16T19:00", "2026-09-16T21:00"),
+            event("放假", "2026-10-01T00:00", "2026-10-02T00:00", allDay = true),
+            event("跨天", "2026-09-10T22:00", "2026-09-11T02:00"),
+        ).toCustomCourses("acc", "2026-2027-1", start, 18)
+        val c = courses.single()
+        assertEquals(3, c.dayOfWeek)
+        assertEquals(19 * 60 to 21 * 60, c.startMinuteOfDay to c.endMinuteOfDay)
+        assertEquals(listOf(1, 2), c.toCourseItem().getWeeks())
+        assertTrue(c.startSection <= c.endSection)
+    }
+
+    @Test
+    fun 已存成自建日程的不再显示() {
+        val saved = listOf(event("组会", "2026-09-08T14:00", "2026-09-08T15:00")).toCustomCourses("acc", "t", start, 18)
+        val events = listOf(
+            event("组会", "2026-09-08T14:00", "2026-09-08T15:00"),
+            event("组会", "2026-09-15T14:00", "2026-09-15T15:00"),
+        )
+        assertEquals(listOf(events[1]), events.withoutSaved(saved, start))
+    }
+
+    @Test
+    fun 总览把每周同一格合在一起并能找回日程() {
+        val cal = termCalendar(start, 18, listOf(
+            event("健身", "2026-09-08T20:00", "2026-09-08T21:00"),
+            event("健身", "2026-09-22T20:00", "2026-09-22T21:00"),
+        ))
+        val slot = cal.slots.single()
+        assertEquals(listOf(1, 3), slot.getWeeks())
+        assertEquals(at("2026-09-08T20:00"), cal.events.getValue(slot.courseCode).begin)
+        assertTrue(slot.isSystemCalendar)
+    }
+}

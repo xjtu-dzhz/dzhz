@@ -110,7 +110,14 @@ android {
     val previewSuffix = providers.gradleProperty("previewSuffix").orNull?.takeIf { it.isNotBlank() }
     buildTypes {
         debug {
-            buildConfigField("boolean", "IS_PREVIEW", "false")
+            // CI 在 dev 分支构建开发版时传 -PpreviewSuffix=dev.N：补上版本号后缀并标记为预览包；
+            // 本地普通 debug 构建不传该属性，行为保持不变。
+            if (previewSuffix != null) {
+                buildConfigField("boolean", "IS_PREVIEW", "true")
+                versionNameSuffix = "-$previewSuffix"
+            } else {
+                buildConfigField("boolean", "IS_PREVIEW", "false")
+            }
             // 用 release 的签名给 debug 包签名。
             // 目的：签名一致才能直接覆盖安装设备上已有的 release 版，不必先卸载——
             // 卸载会连登录态和缓存一起清掉，排查问题时每次都要重登，很折腾。

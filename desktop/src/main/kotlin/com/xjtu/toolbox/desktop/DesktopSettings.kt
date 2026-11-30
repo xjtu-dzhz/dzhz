@@ -181,6 +181,7 @@ private fun DesktopNoticeSection() {
     var schedule by remember { mutableStateOf(reminders.isEnabled(ReminderKind.SCHEDULE)) }
     var lms by remember { mutableStateOf(reminders.isEnabled(ReminderKind.LMS)) }
     var grade by remember { mutableStateOf(reminders.isEnabled(ReminderKind.GRADE)) }
+    var campusCard by remember { mutableStateOf(reminders.isEnabled(ReminderKind.CAMPUS_CARD)) }
     var reply by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
     var mention by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
 
@@ -220,6 +221,15 @@ private fun DesktopNoticeSection() {
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.GRADE, it)
                 grade = it
+            },
+        )
+        SwitchPreference(
+            title = ReminderKind.CAMPUS_CARD.title,
+            summary = "预计可用不足 3 天（或低于 30 元）时提醒充值",
+            checked = campusCard,
+            onCheckedChange = {
+                reminders.setEnabled(ReminderKind.CAMPUS_CARD, it)
+                campusCard = it
             },
         )
         SwitchPreference(
