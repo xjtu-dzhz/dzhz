@@ -138,11 +138,15 @@ class DesktopAuth(
             adoptAccount(account)
             return
         }
-        val (savedUsername, savedPassword) = try {
-            credentials.load()
+        try {
+            importSingleAccount()
         } catch (_: SecretProtectionException) {
-            null // 解不开就走登录页，不能让应用起不来
-        } ?: return
+            // 读不出或写不进账号表都走登录页，旧凭据留着下次再导
+        }
+    }
+
+    private fun importSingleAccount() {
+        val (savedUsername, savedPassword) = credentials.load() ?: return
         val imported = Account(
             accountId = savedUsername,
             password = savedPassword,

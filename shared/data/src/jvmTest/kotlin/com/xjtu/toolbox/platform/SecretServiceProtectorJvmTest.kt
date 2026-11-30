@@ -128,6 +128,24 @@ class SecretServiceProtectorJvmTest {
     }
 
     @Test
+    fun `存入没有结果时，别的进程不抢着新建`() {
+        val keyring = object : MasterKeyring {
+            var stores = 0
+            override fun lookup() = KeyLookup.Absent
+            override fun store(value: String) {
+                stores++
+                throw SecretProtectionException("超时")
+            }
+        }
+        val first = protector(keyring)
+        assertNull(first.orNull())
+        assertNull(SecretServiceProtector(keyring, { root }, lockWaitNanos = 200_000_000L).orNull())
+        assertEquals(1, keyring.stores)
+        // 保持可达，锁才一直在
+        assertEquals(SecretServiceProtector.ID, first.id)
+    }
+
+    @Test
     fun `只读模式不新建`() {
         val keyring = FakeKeyring()
         assertNull(SecretServiceProtector(keyring, { root }, allowsWrites = { false }).orNull())

@@ -3,7 +3,6 @@ package com.xjtu.toolbox.platform
 import java.io.File
 import java.io.IOException
 import java.nio.channels.FileChannel
-import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption
@@ -45,6 +44,8 @@ internal class SecretServiceProtector(
     private val keyring: MasterKeyring,
     private val root: () -> File,
     private val allowsWrites: () -> Boolean = { StoreWriteGate.allowsWrites },
+    /** 比一次查加一次存的超时更长，等得到另一个进程建完。 */
+    private val lockWaitNanos: Long = 90_000_000_000L,
 ) : SecretProtector {
 
     override val id: String = ID
@@ -93,20 +94,27 @@ internal class SecretServiceProtector(
         if (!allowsWrites()) return KeyLookup.Unavailable("只读模式，不新建密钥")
         return try {
             // desktop 与 server 可能同时首启：拿到锁后再查一次，只建一把
-            withFileLock {
+            val channel = lockFile()
+            try {
                 val second = validated(keyring.lookup())
-                if (second is KeyLookup.Absent) create() else second
+                if (second is KeyLookup.Absent) create(channel) else second
+            } finally {
+                if (unsettledStore !== channel) channel.close()
             }
         } catch (e: IOException) {
             KeyLookup.Unavailable("拿不到建密钥的锁（${e.message}）")
         }
     }
 
-    private fun create(): KeyLookup {
+    /** 没有结果的那次存入可能稍后才生效：锁留到进程退出，不让别的进程先建一把又被它盖掉。 */
+    private var unsettledStore: FileChannel? = null
+
+    private fun create(lock: FileChannel): KeyLookup {
         val value = Base64.getEncoder().encodeToString(ByteArray(KEY_BYTES).also(random::nextBytes))
         try {
             keyring.store(value)
         } catch (e: SecretProtectionException) {
+            unsettledStore = lock
             return KeyLookup.Unavailable("密钥没有存进去（${e.message}）")
         }
         val back = keyring.lookup()
@@ -120,24 +128,26 @@ internal class SecretServiceProtector(
         return if (size == KEY_BYTES) result else KeyLookup.Unavailable("钥匙环里的密钥格式不对")
     }
 
-    private fun <T> withFileLock(block: () -> T): T {
+    /** 拿到锁的通道；关掉它就放锁。 */
+    private fun lockFile(): FileChannel {
         val dir = root().toPath()
         Files.createDirectories(dir)
-        FileChannel.open(dir.resolve(LOCK_NAME), StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
-            val deadline = System.nanoTime() + LOCK_WAIT_NANOS
-            var lock: FileLock? = null
-            while (lock == null) {
-                lock = try {
+        val channel = FileChannel.open(dir.resolve(LOCK_NAME), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        try {
+            val deadline = System.nanoTime() + lockWaitNanos
+            while (true) {
+                val lock = try {
                     channel.tryLock()
                 } catch (_: OverlappingFileLockException) {
                     null
                 }
-                if (lock == null) {
-                    if (System.nanoTime() > deadline) throw IOException("等待超时")
-                    Thread.sleep(50)
-                }
+                if (lock != null) return channel
+                if (System.nanoTime() > deadline) throw IOException("等待超时")
+                Thread.sleep(50)
             }
-            return lock.use { block() }
+        } catch (e: Exception) {
+            channel.close()
+            throw e
         }
     }
 
@@ -155,9 +165,6 @@ internal class SecretServiceProtector(
         private const val NONCE_BYTES = 12
         private const val TAG_BITS = 128
         private const val LOCK_NAME = ".secret-service.lock"
-
-        /** 比一次查加一次存的超时更长，等得到另一个进程建完。 */
-        private const val LOCK_WAIT_NANOS = 90_000_000_000L
 
         /** properties 文件会把值里的冒号转义。 */
         private val ENVELOPE = Regex("""xjtu-sealed\\?:1\\?:$ID\\?:""")
