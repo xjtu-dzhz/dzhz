@@ -13,7 +13,6 @@ import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
-import com.xjtu.toolbox.inbox.SchoolInbox
 import com.xjtu.toolbox.lms.LmsCourseSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -581,10 +580,11 @@ object HomeStatsRefresher {
                     Log.w(TAG, "${s.route.id} refresh failed (retry in 30min): ${e.message}")
                 }
             }
-            // 学校消息、事务中心待办、预约：都挂在一网通办上，30 分钟一次
-            if (!accountChanged() && canLogin && SchoolInbox.isDue(roundAccount)) {
+            // 统一刷新学校消息、成长支持事务、事务中心待办和预约，30 分钟一次。
+            val inboxSource = com.xjtu.toolbox.inbox.AppInboxSource(manager, silent = true)
+            if (!accountChanged() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
                 try {
-                    SchoolInbox.refresh(manager.ensureSite(LoginType.YWTB.siteKey(), silent = true), roundAccount)
+                    inboxSource.refresh(roundAccount)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {

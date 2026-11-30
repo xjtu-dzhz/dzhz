@@ -1,0 +1,215 @@
+{
+  "getFxYy.do:sample-group-4": {
+    "code": "0",
+    "msg": "成功",
+    "data": [
+      {
+        "YYID": "6510412674068790",
+        "SFSC": "0",
+        "FWDZ": "/sys/sjcjyqapp/*default/index.do",
+        "YYTB": "3gpj262p27ma36i52sdh3j252j012fn0571",
+        "YYMC": "成长印记"
+      },
+      {
+        "YYID": "3049F5831DFAC79CE063EFCFB80AC2B7",
+        "SFSC": "0",
+        "FWDZ": "https://tuanwei.xjtu.edu.cn/apply",
+        "YYTB": "2h3k22pn2vng2d1n2ma039a529co3u28861",
+        "YYMC": "公共空间申请"
+      },
+      {
+        "YYID": "6517329902089592",
+        "SFSC": "0",
+        "FWDZ": "/sys/xgdslxapp/*default/index.do",
+        "YYTB": "3a3e3ls52q6c2f852imt3d9r34tm22hn921",
+        "YYMC": "导师遴选"
+      },
+      {
+        "YYID": "7448562017373682",
+        "SFSC": "0",
+        "FWDZ": "/sys/kwxfappxjtu/*default/index.do",
+        "YYTB": "31ld37233i5t21lu345f3t3b3lue3tka581",
+        "YYMC": "课外8学分"
+      },
+      {
+        "YYID": "7445990971084741",
+        "SFSC": "0",
+        "FWDZ": "/sys/xsczdaappxjtu/*default/index.do",
+        "YYTB": "3ie929li2tdr2fnq3dv02r6m3di223m6731",
+        "YYMC": "学生成长档案"
+      },
+      {
+        "YYID": "7455481860972407",
+        "SFSC": "0",
+        "FWDZ": "/sys/zxktappxjtu/*default/index.do",
+        "YYTB": "2jrm2o502ua43r5525ci2m4o3e0a271u111",
+        "YYMC": "在线课堂"
+      }
+    ]
+  },
+  "getFxYy.do:sample-group-2": {
+    "code": "0",
+    "msg": "成功",
+    "data": [
+      {
+        "YYID": "5435458886745865",
+        "SFSC": "0",
+        "FWDZ": "/sys/fdykhapp/*default/index.do",
+        "YYMC": "辅导员评价"
+      }
+    ]
+  },
+  "getCyfw.do": {
+    "code": "0",
+    "msg": "成功",
+    "data": []
+  },
+  "getFzxx.do": {
+    "code": "0",
+    "msg": "成功",
+    "data": [
+      {
+        "FZMC": "样本分组 1",
+        "FZDM": "sample-group-1"
+      },
+      {
+        "FZMC": "样本分组 2",
+        "FZDM": "sample-group-2"
+      },
+      {
+        "FZMC": "样本分组 3",
+        "FZDM": "sample-group-3"
+      },
+      {
+        "FZMC": "样本分组 4",
+        "FZDM": "sample-group-4"
+      }
+    ]
+  },
+  "getFxYy.do:sample-group-3": {
+    "code": "0",
+    "msg": "成功",
+    "data": [
+      {
+        "YYID": "4901498176669616",
+        "SFSC": "0",
+        "FWDZ": "/sys/xlzxapp/*default/index.do",
+        "YYTB": "3trh2p7e2rti38ch266e2c0m33h03jch521",
+        "YYMC": "心理咨询"
+      },
+      {
+        "YYID": "4897190666586326",
+        "SFSC": "0",
+        "FWDZ": "/sys/xlpcapp/*default/index.do",
+        "YYTB": "2bii2d453e3q3fhs2ioi33453c133c4h711",
+        "YYMC": "心理测评"
+      }
+    ]
+  },
+  "getFxYy.do:sample-group-1": {
+    "code": "0",
+    "msg": "成功",
+    "data": [
+      {
+        "YYID": "4606880074209498",
+        "SFSC": "0",
+        "FWDZ": "/sys/lstdapp/*default/index.do",
+        "YYTB": "38rp3nrn30vb2pv933g62nha3jcm258n221",
+        "YYMC": "绿色通道"
+      },
+      {
+        "YYID": "7165288719722733",
+        "SFSC": "0",
+        "FWDZ": "/sys/zxksappxjtu/*default/index.do",
+        "YYTB": "2eiq2b2u29sv2k752jvh26an27qm351d421",
+        "YYMC": "在线考试"
+      },
+      {
+        "YYID": "6190557885885910",
+        "SFSC": "0",
+        "FWDZ": "/sys/xgwjdcapp/*default/index.do",
+        "YYTB": "35nb3d1j3d0e28542pqg2rot3hnn2u95791",
+        "YYMC": "学工问卷调查"
+      },
+      {
+        "YYID": "4594125773148539",
+        "SFSC": "0",
+        "FWDZ": "/sys/knsapp/*default/index.do",
+        "YYTB": "3ufb37i7396t2f1d25e53c5f3qj93f6u791",
+        "YYMC": "家庭经济困难学生"
+      },
+      {
+        "YYID": "4593050789040300",
+        "SFSC": "0",
+        "FWDZ": "/sys/zxj/*default/index.do",
+        "YYTB": "2fr03slv2qc435ke2bji29fe3nms2vps571",
+        "YYMC": "助学金"
+      },
+      {
+        "YYID": "4585275700341858",
+        "SFSC": "0",
+        "FWDZ": "/sys/jbxxapp/*default/index.do",
+        "YYTB": "2uc427ve3mvg3tc925so2nc02p182klm191",
+        "YYMC": "基本信息"
+      },
+      {
+        "YYID": "4592429014624916",
+        "SFSC": "0",
+        "FWDZ": "/sys/jxjapp/*default/index.do",
+        "YYTB": "3bog209s2m033arv211o3mdc3uph3an6561",
+        "YYMC": "奖学金"
+      },
+      {
+        "YYID": "4622727708002503",
+        "SFSC": "0",
+        "FWDZ": "/sys/rychapp/*default/index.do",
+        "YYTB": "20om330q3msc3dps3oae3j4s25e42jkp871",
+        "YYMC": "荣誉称号"
+      },
+      {
+        "YYID": "4626034165844765",
+        "SFSC": "0",
+        "FWDZ": "/sys/qgzxapp/*default/index.do",
+        "YYTB": "3k1k280g2i2p2n6c3mae26ou3qv33ueg531",
+        "YYMC": "勤工助学"
+      },
+      {
+        "YYID": "4624970924261873",
+        "SFSC": "0",
+        "FWDZ": "/sys/knbzapp/*default/index.do",
+        "YYTB": "2u353quq223j2uo520jv3g8b2j5i2ceb241",
+        "YYMC": "临时困难补助"
+      },
+      {
+        "YYID": "7413127562459206",
+        "SFSC": "0",
+        "FWDZ": "/sys/xwzsappxjtu/*default/index.do",
+        "YYMC": "校外住宿"
+      },
+      {
+        "YYID": "4619092037057343",
+        "SFSC": "0",
+        "FWDZ": "/sys/zxdkapp/*default/index.do",
+        "YYTB": "27j23va535983d2138193her3jb92jfb51",
+        "YYMC": "助学贷款"
+      },
+      {
+        "YYID": "4646764215281018",
+        "SFSC": "0",
+        "FWDZ": "/sys/jjrlfxapp/*default/index.do",
+        "YYMC": "假期去向登记"
+      },
+      {
+        "YYID": "7702822173297034",
+        "SFSC": "0",
+        "FWDZ": "/sys/zzffglappxjtu/*default/index.do",
+        "YYMC": "学生资助资金发放"
+      }
+    ]
+  },
+  "getFxYy.do:SCYY": {
+    "code": "0",
+    "msg": "成功",
+    "data": []
+  }
+}

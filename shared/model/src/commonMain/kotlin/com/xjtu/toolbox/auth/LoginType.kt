@@ -19,4 +19,7 @@ enum class LoginType(val label: String, val description: String) {
     ICLASSFACE("快速考勤流水", "今日签到/刷卡记录快速查询"),
     QMS("学生评教", "课程评教"),
     SS("智慧社区", "活动报名与签到"),
+    SS_GROWTH("成长支持", "服务目录与学校事务消息"),
+    SS_HOLIDAY("假期去向登记", "假期登记与历史记录"),
+    SS_HOUSING("校外住宿", "住宿申请与审核状态"),
 }

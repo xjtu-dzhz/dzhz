@@ -1,0 +1,196 @@
+package com.xjtu.toolbox.growth
+
+import androidx.compose.runtime.*
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.auth.SiteSession
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.serialization.json.*
+
+internal data class GrowthConfirmation(val draft: Boolean, val commitment: JsonObject?, val texts: List<String>, val seconds: Int)
+
+internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : ViewModel() {
+    val api = GrowthApi(site, service)
+    var document by mutableStateOf<GrowthDocument?>(null); private set
+    val values = mutableStateMapOf<String, String>()
+    var loading by mutableStateOf(false); private set
+    var busy by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    var notice by mutableStateOf<String?>(null)
+    var uncertain by mutableStateOf(false); private set
+    var editing by mutableStateOf(false); private set
+    var confirmation by mutableStateOf<GrowthConfirmation?>(null); private set
+    var historyOpen by mutableStateOf(false); private set
+    var history by mutableStateOf<List<JsonObject>>(emptyList()); private set
+    var historyPage by mutableIntStateOf(0); private set
+    var historyEnd by mutableStateOf(false); private set
+    var historyDetail by mutableStateOf<GrowthDocument?>(null); private set
+    val files = mutableStateMapOf<String, List<GrowthAttachment>>()
+    var optionField by mutableStateOf<GrowthField?>(null); private set
+    var options by mutableStateOf<List<GrowthOption>>(emptyList()); private set
+    var optionsLoading by mutableStateOf(false); private set
+    var optionsError by mutableStateOf<String?>(null); private set
+    var optionPath by mutableStateOf<List<GrowthOption>>(emptyList()); private set
+    private var optionJob: Job? = null
+    private val expired = Channel<Unit>(Channel.CONFLATED)
+    val authExpired = expired.receiveAsFlow()
+
+    init { reload() }
+
+    private fun failure(e: Throwable): String {
+        if (e is CancellationException) throw e
+        if (e is AuthExpiredException) expired.trySend(Unit)
+        return e.message?.takeIf { it.isNotBlank() } ?: "学校系统暂时无法访问"
+    }
+
+    fun reload() {
+        if (busy || loading) return
+        viewModelScope.launch {
+            loading = true; error = null
+            try {
+                val fresh = withContext(Dispatchers.IO) { api.load() }
+                document = fresh; values.clear(); values.putAll(fresh.values)
+                editing = fresh.writable && !fresh.isUpdate
+                uncertain = false; files.clear()
+                for (field in fresh.fields.filter { it.kind == "cache-upload" || it.name == "BRQM" }) {
+                    val token = values[field.name].orEmpty()
+                    if (token.isNotBlank()) {
+                        try { files[field.name] = withContext(Dispatchers.IO) { api.attachments(token) } }
+                        catch (e: Exception) { notice = "部分附件暂未加载：${failure(e)}" }
+                    }
+                }
+            } catch (e: Exception) { error = failure(e) }
+            finally { loading = false }
+        }
+    }
+
+    fun edit() { if (document?.writable == true && !uncertain) editing = true }
+    fun update(field: GrowthField, text: String, display: String? = null) {
+        if (!editing || busy || uncertain) return
+        values[field.name] = text
+        if (display != null) values["${field.name}_DISPLAY"] = display else values.remove("${field.name}_DISPLAY")
+        val normalized = GrowthRules.normalized(service, values, document?.settings ?: JsonObject(emptyMap()))
+        values.putAll(normalized)
+        if (service == GrowthService.HOLIDAY) {
+            listOf("YL5", "YL10").forEach { name ->
+                values[name]?.takeIf { it.isNotBlank() }?.let { values["${name}_DISPLAY"] = if (it == "1") "是" else "否" }
+            }
+        }
+    }
+
+    fun prepare(draft: Boolean) {
+        val doc = document ?: return
+        if (busy || uncertain || !editing) return
+        val payload = GrowthRules.normalized(service, values, doc.settings)
+        val errors = if (draft) emptyList() else GrowthRules.errors(service, doc.fields, payload)
+        if (errors.isNotEmpty()) { notice = errors.joinToString("\n"); return }
+        viewModelScope.launch {
+            busy = true
+            try {
+                var setting: JsonObject? = null
+                val texts = mutableListOf<String>()
+                if (service == GrowthService.HOLIDAY && !draft) {
+                    val fetched = withContext(Dispatchers.IO) { api.commitments() }
+                    val stay = payload["JJRQXLX"] == "2"
+                    val enabled = fetched[if (stay) "SFKQZXCN" else "SFKQLXCN"].growthText() == "1"
+                    if (enabled) {
+                        val content = fetched[if (stay) "ZXCN" else "LXCN"].growthText()
+                        require(content.isNotBlank()) { "学校承诺书内容为空，请到原系统核实" }
+                        texts += content; setting = fetched
+                    }
+                } else if (service == GrowthService.HOUSING && !draft) {
+                    texts += "本人因个人原因申请校外住宿，现郑重承诺：\n1.遵守国家的法律法规和学校的规章制度；\n2.本人提供的各种证明材料真实有效；\n3.按时参加学校、学院、书院和班级组织的教学和集体活动；\n4.在校外住宿期间，注意人身和财产安全，如遇突发情况及时与辅导员、班主任和家长联系。"
+                }
+                confirmation = GrowthConfirmation(draft, setting, texts,
+                    if (setting != null) setting["READTIME"].growthText().toIntOrNull()?.coerceIn(0, 300) ?: 5 else 0)
+            } catch (e: Exception) { notice = failure(e) }
+            finally { busy = false }
+        }
+    }
+
+    fun dismissConfirmation() { if (!busy) confirmation = null }
+    fun submit() {
+        val ready = confirmation ?: return
+        val doc = document ?: return
+        if (busy || uncertain) return
+        val snapshot = values.toMap()
+        viewModelScope.launch {
+            busy = true; confirmation = null
+            var sent = false
+            try {
+                withContext(Dispatchers.IO) { sent = true; api.submit(doc, snapshot, ready.draft, ready.commitment) }
+                notice = if (ready.draft) "草稿已保存" else "提交成功"
+                editing = false
+            } catch (e: Exception) {
+                uncertain = sent
+                notice = if (sent) "操作结果尚未确认，请先刷新核实学校记录。\n${failure(e)}" else failure(e)
+            } finally { busy = false }
+            if (!uncertain) reload()
+        }
+    }
+
+    fun openHistory() { historyOpen = true; historyDetail = null; if (historyPage == 0) loadHistory() }
+    fun backFromHistory(): Boolean {
+        if (!historyOpen) return false
+        if (historyDetail != null) historyDetail = null else historyOpen = false
+        return true
+    }
+    fun loadHistory() {
+        if (busy || historyEnd) return
+        viewModelScope.launch {
+            busy = true; error = null
+            try {
+                val rows = withContext(Dispatchers.IO) { api.history(historyPage + 1) }
+                history = (history + rows).distinctBy { it["WID"].growthText() }; historyPage++
+                historyEnd = rows.size < 20
+            } catch (e: Exception) { error = failure(e) }
+            finally { busy = false }
+        }
+    }
+    fun detail(wid: String) {
+        if (busy || wid.isBlank()) return
+        viewModelScope.launch {
+            busy = true; error = null
+            try { historyDetail = withContext(Dispatchers.IO) { api.holidayDetail(wid) } }
+            catch (e: Exception) { error = failure(e) }
+            finally { busy = false }
+        }
+    }
+
+    fun openOptions(field: GrowthField) { optionField = field; optionPath = emptyList(); loadOptions() }
+    fun closeOptions() { optionJob?.cancel(); optionField = null; options = emptyList(); optionsError = null }
+    fun optionsBack() { optionPath = optionPath.dropLast(1); loadOptions() }
+    fun loadOptions() {
+        val field = optionField ?: return
+        optionJob?.cancel()
+        optionJob = viewModelScope.launch {
+            optionsLoading = true; optionsError = null; options = emptyList()
+            try { options = withContext(Dispatchers.IO) { api.options(field, optionPath.lastOrNull()?.id.orEmpty()) } }
+            catch (e: Exception) { optionsError = failure(e) }
+            finally { optionsLoading = false }
+        }
+    }
+    fun choose(option: GrowthOption) {
+        val field = optionField ?: return
+        if (field.kind == "tree" && option.parent) { optionPath = optionPath + option; loadOptions() }
+        else { update(field, option.id, (optionPath.map { it.label } + option.label).joinToString("/")); closeOptions() }
+    }
+
+    fun upload(field: GrowthField, name: String, readBytes: () -> ByteArray, signature: Boolean = false) {
+        if (busy || !editing || uncertain) return
+        val old = if (signature) "" else values[field.name].orEmpty()
+        viewModelScope.launch {
+            busy = true
+            try {
+                val token = withContext(Dispatchers.IO) { api.upload(field, old, name, readBytes(), signature) }
+                values[field.name] = token
+                files[field.name] = withContext(Dispatchers.IO) { api.attachments(token) }
+                notice = "${field.caption}已上传"
+            } catch (e: Exception) { notice = "上传未确认，请核实后重试。\n${failure(e)}" }
+            finally { busy = false }
+        }
+    }
+}
