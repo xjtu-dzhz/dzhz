@@ -1,23 +1,22 @@
 package com.xjtu.toolbox.home
 
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.squircle.squircleClip
 
 /**
@@ -183,12 +182,15 @@ internal fun HomeCardTintOverlay(
     val spec = homeCardTintSpec(dark = dark, glass = glass)
     // 内核提亮色：往亮色轻混一点，让光晕中心更有通透鲜活的生命感
     val coreHighlight = lerp(color, Color.White, if (dark) 0.24f else 0.16f)
+    val painter = rememberVectorPainter(icon)
     val clipModifier = if (useSquircle) {
         Modifier.squircleClip(cornerRadius)
     } else {
         Modifier.clip(RoundedCornerShape(cornerRadius))
     }
-    BoxWithConstraints(
+    // 用 Spacer + drawBehind + rememberVectorPainter 单趟绘制，避免 BoxWithConstraints（SubcomposeLayout）
+    // 在经典分类卡 Row(Modifier.height(IntrinsicSize.Min)) 下触发固有尺寸测量崩溃。
+    Spacer(
         modifier = modifier
             .then(clipModifier)
             .drawBehind {
@@ -226,18 +228,25 @@ internal fun HomeCardTintOverlay(
                         radius = coreRadius,
                     ),
                 )
+                // 4. 右下角自适应放大裁切图标（微倾 -10° 溢入圆角边缘）
+                val wmPx = homeCardWatermarkSizeDp(
+                    widthDp = size.width / density,
+                    heightDp = size.height / density,
+                ).dp.toPx()
+                val left = size.width - wmPx + wmPx * 0.14f
+                val top = size.height - wmPx + wmPx * 0.16f
+                withTransform({
+                    translate(left = left, top = top)
+                    rotate(degrees = -10f, pivot = Offset(wmPx / 2f, wmPx / 2f))
+                }) {
+                    with(painter) {
+                        draw(
+                            size = Size(wmPx, wmPx),
+                            alpha = spec.watermarkAlpha,
+                            colorFilter = ColorFilter.tint(color),
+                        )
+                    }
+                }
             },
-        contentAlignment = Alignment.BottomEnd,
-    ) {
-        val watermarkSize = homeCardWatermarkSizeDp(maxWidth.value, maxHeight.value).dp
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = color.copy(alpha = spec.watermarkAlpha),
-            modifier = Modifier
-                .size(watermarkSize)
-                .offset(x = watermarkSize * 0.14f, y = watermarkSize * 0.16f)
-                .graphicsLayer { rotationZ = -10f },
-        )
-    }
+    )
 }
