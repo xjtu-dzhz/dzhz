@@ -44,6 +44,9 @@ internal class PlanTransform {
     private var initialized = false
     private var boundKey: Any? = null
 
+    /** 每次视口变化 +1：动画帧据此判断自己是不是已经过期。 */
+    private var animationToken = 0
+
     val zoomedIn: Boolean get() = ready && scale > homeScale * 1.02f
     val ready: Boolean get() = viewport.width > 0 && viewport.height > 0 && home.width > 0f && initialized
 
@@ -55,7 +58,8 @@ internal class PlanTransform {
      * 绑定一张平面图：同一张图重复调用不重置视野；换区域（[key] 变化）时重置为默认全览。
      */
     fun bind(key: Any, imageW: Int, imageH: Int, home: Rect) {
-        if (boundKey === key && initialized && this.imageW == imageW && this.imageH == imageH && this.home == home) {
+        // 用内容相等而不是引用相等：绑定键是区域码（String），同一区域同一张图重复绑定要保留视野
+        if (boundKey == key && initialized && this.imageW == imageW && this.imageH == imageH && this.home == home) {
             return
         }
         boundKey = key
@@ -89,6 +93,8 @@ internal class PlanTransform {
      */
     fun updateViewport(newViewport: IntSize) {
         if (newViewport == viewport) return
+        // 视口变了：正在跑的复位/聚焦/双击动画按旧目标算的帧不能再生效，否则会把新拟合比例覆盖掉
+        animationToken++
         val oldViewport = viewport
         val wasReady = initialized && oldViewport.width > 0 && oldViewport.height > 0 && home.width > 0f && home.height > 0f
         val wasZoomedIn = wasReady && scale > homeScale * 1.02f
@@ -194,14 +200,17 @@ internal class PlanTransform {
     }
 
     private suspend fun animateTo(toS: Float, toX: Float, toY: Float) {
+        val token = ++animationToken
         val fromS = scale
         val fromX = offsetX
         val fromY = offsetY
         animate(0f, 1f, animationSpec = tween(320, easing = FastOutSlowInEasing)) { v, _ ->
+            // 视口在动画期间变过：后面的帧一律不写，视野以 `updateViewport` 算出的为准
+            if (token != animationToken) return@animate
             scale = fromS + (toS - fromS) * v
             offsetX = fromX + (toX - fromX) * v
             offsetY = fromY + (toY - fromY) * v
         }
-        clamp()
+        if (token == animationToken) clamp()
     }
 }

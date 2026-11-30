@@ -56,6 +56,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Refresh
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
 import top.yukonga.miuix.kmp.basic.IconButton
 import androidx.compose.material.icons.filled.EventSeat
@@ -276,9 +277,10 @@ fun LibraryScreen(
             }
         }
     }
-    // 手机端手动点的横屏：按系统返回键先切回竖屏，而不是直接退出图书馆页
+    // 手机端手动点的横屏：按系统返回键先切回竖屏，而不是直接退出图书馆页。
+    // 不看 `planLandscape`：窗口太窄、工作台没起来时（强制横屏还在）返回键也要能解除它。
     BackHandler(
-        enabled = pageVisible.value && planLandscape && isPhone &&
+        enabled = pageVisible.value && isPhone &&
             seatPlanUi.orientationOverride.value == PlanOrientation.ForceLandscape,
     ) {
         seatPlanUi.orientationOverride.value = PlanOrientation.ForcePortrait
@@ -316,6 +318,20 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    // 横屏工作台没有下拉刷新容器：侧栏头部单独放一颗刷新，走与下拉刷新同一条链
+    val sidebarActions: @Composable RowScope.() -> Unit = {
+        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(
+            onClick = {
+                vm.reload()
+                vm.refreshMyBooking()
+                vm.bookingResult = null
+            },
+        ) {
+            Icon(Icons.Default.Refresh, contentDescription = "刷新")
+        }
+        toolbarActions()
     }
 
     // ══════ UI ══════
@@ -478,7 +494,12 @@ fun LibraryScreen(
                 images = vm.planImages,
                 loading = vm.planLoading || vm.isLoading,
                 error = vm.planError ?: vm.errorMessage,
-                onRetry = { vm.loadPlan(vm.selectedAreaCode, force = true) },
+                onRetry = {
+                    // 楼层返回空区域时 selectedAreaCode 是空串，loadPlan 会直接返回、点了没反应；
+                    // 那种情况要和普通页面一样重新拉楼层
+                    if (vm.selectedAreaCode.isEmpty()) vm.reload()
+                    else vm.loadPlan(vm.selectedAreaCode, force = true)
+                },
                 onShowList = { vm.changeViewMode(VIEW_LIST) },
                 favorites = favorites,
                 onToggleFavorite = vm::toggleFavorite,
@@ -500,7 +521,7 @@ fun LibraryScreen(
                 onExitLandscape = if (isPhone && orientationControl != null) {
                     { seatPlanUi.orientationOverride.value = PlanOrientation.ForcePortrait }
                 } else null,
-                sidebarHeaderActions = toolbarActions,
+                sidebarHeaderActions = sidebarActions,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -873,7 +894,15 @@ fun LibraryScreen(
                             canBook = source.canBook,
                             hasExistingBooking = hasActiveBooking,
                             onRequestLandscape = if (isPhone && orientationControl != null) {
-                                { seatPlanUi.orientationOverride.value = PlanOrientation.ForceLandscape }
+                                {
+                                    // 再点一次退出横屏：窄横屏时工作台起不来，这里是唯一的返回入口
+                                    seatPlanUi.orientationOverride.value =
+                                        if (seatPlanUi.orientationOverride.value == PlanOrientation.ForceLandscape) {
+                                            PlanOrientation.ForcePortrait
+                                        } else {
+                                            PlanOrientation.ForceLandscape
+                                        }
+                                }
                             } else null,
                             agentPicks = seatPickIds(seatPicks),
                             state = seatPlanUi,

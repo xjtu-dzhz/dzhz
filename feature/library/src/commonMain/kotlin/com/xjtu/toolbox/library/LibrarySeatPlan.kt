@@ -254,6 +254,8 @@ private fun rememberPlanDim(): ColorFilter? {
 private fun SeatPlanView(
     layout: SeatLayout,
     images: PlanImages,
+    /** 绑定键：同一区域补图后不重置视野，换区域才重置。 */
+    planKey: Any,
     transform: PlanTransform,
     selectedSeatId: String?,
     favorites: Set<String>,
@@ -273,10 +275,11 @@ private fun SeatPlanView(
     val density = LocalDensity.current
     val dim = rememberPlanDim()
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    // 换区域才重置视野；视口尺寸变化由 onSizeChanged -> updateViewport 保持视野中心与比例
-    LaunchedEffect(images, transform) {
+    // 换区域才重置视野；同一区域补图（新的 PlanImages 实例）不该把用户拖好的视野拉回全览。
+    // 视口尺寸变化由 onSizeChanged -> updateViewport 保持视野中心与比例。
+    LaunchedEffect(planKey, transform) {
         transform.bind(
-            images,
+            planKey,
             images.origWidth,
             images.origHeight,
             Rect(0f, 0f, images.origWidth.toFloat(), images.origHeight.toFloat()),
@@ -604,6 +607,7 @@ fun SeatPlanPanel(
                             SeatPlanView(
                                 layout = layout,
                                 images = images,
+                                planKey = selectedArea,
                                 transform = ui.transform,
                                 selectedSeatId = selected,
                                 favorites = favorites,
@@ -622,9 +626,12 @@ fun SeatPlanPanel(
                                     }
                                 }
                                 if (onRequestLandscape != null) {
-                                    PlanCornerButton(Icons.Default.Fullscreen, "横屏查看") {
-                                        onRequestLandscape()
-                                    }
+                                    // 已经强制横屏但窗口太窄、工作台没起来时，这个按钮要能切回竖屏
+                                    val forcedLandscape = ui.orientationOverride.value == PlanOrientation.ForceLandscape
+                                    PlanCornerButton(
+                                        if (forcedLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                        if (forcedLandscape) "退出横屏" else "横屏查看",
+                                    ) { onRequestLandscape() }
                                 }
                             }
                         }
@@ -822,6 +829,7 @@ fun SeatPlanLandscapeWorkspace(
                         SeatPlanView(
                             layout = layout,
                             images = images,
+                            planKey = selectedAreaCode,
                             transform = state.transform,
                             selectedSeatId = selected,
                             favorites = favorites,
@@ -1543,3 +1551,4 @@ private fun FloorPlanView(
         }
     }
 }
+
