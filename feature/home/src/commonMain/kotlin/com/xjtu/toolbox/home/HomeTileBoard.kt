@@ -117,7 +117,6 @@ import com.xjtu.toolbox.nav.rememberExpandOriginSource
 import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.ui.components.CodeMatrixView
-import com.xjtu.toolbox.ui.components.ExpressiveIcon
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.ui.components.LocalEnterAnimations
 import com.xjtu.toolbox.ui.components.rememberRevealProgress
@@ -1130,9 +1129,10 @@ internal fun HomeTileFaceBox(
     val ink = MiuixTheme.colorScheme.onSurface
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val radius = cornerRadius
-    val fill = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.62f)
-    val hairline = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.7f)
-    val iconColor = if (dark) lerp(face.color, Color.White, 0.4f) else face.color
+    val fill = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f)
+    val tintColor = homeCardVividColor(face.key, face.color, dark)
+    val iconColor = homeCardLabelColor(face.key, face.color, dark)
+    val hairline = tintColor.copy(alpha = homeCardTintSpec(dark = dark, glass = false).borderAlpha)
     // 液态玻璃的填充要比毛玻璃更透：折射与高光是它的主角，填浓了就只剩一张白卡。
     // **只给采样档用**：不采样那一档不铺任何底色（完全透明，只留高光 + 投影）——2026-11 维护者
     // 第三次真机反馈定下的：只要铺白，那块玻璃就「像蒙了一层白」，玻璃片本身该是透的；
@@ -1193,6 +1193,16 @@ internal fun HomeTileFaceBox(
     Box(modifier.then(material)) {
         // 玻璃单独一层：位置一变它要重画，卡面的文字图标不跟着重录
         if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
+        // 整卡轻着色 + 双层鲜亮辐射晕染 + 右下角自适应放大裁切图标（兼容实底与壁纸玻璃/模糊）
+        HomeCardTintOverlay(
+            icon = face.icon,
+            color = tintColor,
+            dark = dark,
+            glass = liquid,
+            cornerRadius = radius,
+            useSquircle = true,
+            modifier = Modifier.matchParentSize(),
+        )
         // 形态按**实时**格数选：拖动把手缩放时逐帧判断，不等松手才重排。
         // 判据就是「几格宽 × 几格高」，阈值取半格（1.5）：一格见方是小块，一格高是横条，
         // 一格宽是竖条，两格都到是大方块——弹簧动画经过阈值也不会来回抖。
@@ -1216,132 +1226,96 @@ internal fun HomeTileFaceBox(
             contentKey = { (s, f) -> listOf(s, f.stat, f.statDetail, f.lines) },
         ) { (now, face) ->
             when (now) {
-                // 1×1：图标在上、名称在下——正方格的一边长 ~76dp，这两行正好放得下，
-                // 所以这一档不再分「有没有文字空间」，永远画名称
-                HomeTileShape.Icon -> Column(
-                    Modifier.fillMaxSize().padding(7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                // 1×1：左上角清晰名称，右下角由 HomeCardTintOverlay 的放大裁切图标与辐射晕染承接视觉，
+                // 不再重复绘制小图标；系统字号放大到 1.5x 时仍支持最多两行不裁切（#622）。
+                HomeTileShape.Icon -> Box(
+                    Modifier.fillMaxSize().padding(horizontal = 9.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.TopStart,
                 ) {
-                    // 图标占名称之外剩下的高度：系统字号放大后标题那一行从 13dp 长到 19.5dp（1.5x），
-                    // 图标就跟着小一圈，而不是让名称被卡片底边切掉（#622）。字号正常时仍是 42dp。
-                    Box(
-                        Modifier.weight(1f, fill = false).fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ExpressiveIcon(
-                            icon = face.icon,
-                            color = iconColor,
-                            size = (if (liveSpan == null) (minOf(w, h) * 42f).coerceIn(36f, 46f) else 42f).dp,
-                            iconSize = (if (liveSpan == null) (minOf(w, h) * 24f).coerceIn(20f, 26f) else 24f).dp,
-                            modifier = if (liveSpan == null) Modifier else Modifier.graphicsLayer {
-                                val span = liveSpan()
-                                val scale = (minOf(span.x, span.y) * 42f).coerceIn(36f, 46f) / 42f
-                                scaleX = scale
-                                scaleY = scale
-                            },
-                        )
-                    }
-                    Spacer(Modifier.height(5.dp))
                     Text(
                         face.title,
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
                     )
                 }
 
-                // 横条（2×1 起）：图标在左，右边是「小号名称 + 主要数据 + 一行说明」。
-                // 一格见方高 ~76dp，去掉上下 8dp 只剩 60dp，系统字号放大后三行放不下：
-                // 按重要程度从上往下留——先砍说明，再砍小号名称，大字保底（#622）。
+                // 横条（2×1 起）：不再重复放左侧小图标，整条宽度留给「主题色名称 + 主要数据 + 一行说明」，
+                // 右下角由放大图标与轻度辐射晕染呼应。系统字号放大后按重要程度从上往下留（#622）。
                 HomeTileShape.Wide -> BoxWithConstraints(
-                    Modifier.fillMaxSize().padding(horizontal = 11.dp, vertical = 8.dp),
+                    Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     val fontScale = LocalDensity.current.fontScale
                     val labelHeight = HomeTileType.line(13f, fontScale)
                     val detailHeight = with(LocalDensity.current) { CompactTypography.lineHeight.toDp() }
                     val statText = face.stat?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text ?: face.heroText
                     val figureStyle = Editorial.figure.copy(fontSize = 19.sp, lineHeight = 23.sp)
-                    // 大字是给「¥128.50」「12 周」这种短数据准备的：字号放大后长一点的状态一行放不下，
-                    // 与其切成「今天 3…」，不如退回正文排——它还能折两行（#622）
+                    // 去掉左侧小图标后可用宽度更宽，长一点的数据也不容易过早退回正文
                     val figureWidth = rememberTextMeasurer().measure(AnnotatedString(statText), figureStyle, maxLines = 1).size.width
                     val useFigure = figure &&
-                        figureWidth <= with(LocalDensity.current) { (maxWidth - 50.dp).toPx() }
+                        figureWidth <= with(LocalDensity.current) { (maxWidth - 4.dp).toPx() }
                     val statHeight = HomeTileType.line(if (useFigure) 23f else 16f, fontScale)
-                    // 说明只跟着大字数据走：一句话型的状态本身就是完整的一句，再加一行反而碎。
-                    // 没有说明时拿明细第一条补上（课表大字「5 门课」下面就是下一节）
                     val wideDetail = face.statDetail?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text
                     val showDetail = useFigure && wideDetail != null &&
                         labelHeight + statHeight + detailHeight + 3.dp <= maxHeight
                     val showLabel = labelHeight + statHeight + 3.dp +
                         (if (showDetail) detailHeight else 0.dp) <= maxHeight
-                    // 一句话型最多两行，但两行也得放得下才给——1.5x 时 2×1 只塞得下一行
                     val sentenceLines = if (labelHeight + 3.dp + statHeight * 2f <= maxHeight) 2 else 1
-                    Row(
+                    Column(
                         Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        ExpressiveIcon(icon = face.icon, color = iconColor, size = 40.dp, iconSize = 22.dp)
-                        Column(Modifier.weight(1f)) {
-                            if (showLabel) {
-                                Text(
-                                    face.labelText,
-                                    fontSize = CompactTypography.fontSize,
-                                    lineHeight = 13.sp,
-                                    color = muted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(3.dp))
-                            }
+                        if (showLabel) {
                             Text(
-                                // 状态让给了明细（通知的状态就是最新一条）时，横条上还是给那一条，不退回静态副标题
-                                statText,
-                                style = if (useFigure) {
-                                    figureStyle
-                                } else {
-                                    MiuixTheme.textStyles.body2.copy(fontSize = 12.sp, lineHeight = 16.sp)
-                                },
-                                color = statColor,
-                                // 大字排固定一行（它旁边的说明才是第二行）；一旦退回正文，说明就不显示了，
-                                // 省下的高度该让正文多折一行，别按 statDetail 有没有内容把行数锁死（#622）
-                                maxLines = if (useFigure) 1 else sentenceLines,
+                                face.labelText,
+                                fontSize = CompactTypography.fontSize,
+                                lineHeight = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = iconColor,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (showDetail) {
-                                Text(
-                                    wideDetail,
-                                    fontSize = CompactTypography.fontSize,
-                                    lineHeight = CompactTypography.lineHeight,
-                                    color = muted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Spacer(Modifier.height(3.dp))
+                        }
+                        Text(
+                            statText,
+                            style = if (useFigure) {
+                                figureStyle
+                            } else {
+                                MiuixTheme.textStyles.body2.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
+                            },
+                            color = statColor,
+                            maxLines = if (useFigure) 1 else sentenceLines,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (showDetail) {
+                            Text(
+                                wideDetail,
+                                fontSize = CompactTypography.fontSize,
+                                lineHeight = CompactTypography.lineHeight,
+                                color = muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
 
-                // 竖条（1×2 起）：名称压小、数据放大，剩下的高度列明细。
-                // 只有一格宽，长句（通知标题、作业名）在这里只剩省略号：没有大字数据、或明细都是长句的功能
-                // 不硬塞内容，竖条当成一个大入口——图标、名称，加一枚「几条」的数
+                // 竖条（1×2 起）：去掉重复小图标，名称用主题色置顶、数据放大，剩下的高度列明细。
                 HomeTileShape.Tall -> if (!figure && (lines.isEmpty() || lines.any { it.text.length > TALL_LINE_MAX_CHARS })) {
                     HomeTileEntry(face, iconColor, ink, muted, count = lines.size)
                 } else {
                     Column(Modifier.fillMaxSize().padding(10.dp)) {
-                        ExpressiveIcon(icon = face.icon, color = iconColor, size = 34.dp, iconSize = 19.dp)
-                        Spacer(Modifier.height(7.dp))
                         Text(
                             face.title,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = muted,
-                            maxLines = 1,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = iconColor,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (stat != null) {
@@ -1375,13 +1349,13 @@ internal fun HomeTileFaceBox(
                     }
                 }
 
-                // 大方块（2×2 起）：图标 + 名称抬头，数据放大一档，剩下的高度列明细
+                // 大方块（2×2 起）：名称抬头 + 大字数据 + 明细
                 HomeTileShape.Large -> if (stat == null && lines.isEmpty()) {
-                    HomeTileCentered(face, iconColor, ink, muted, iconSize = 54.dp, iconGlyph = 30.dp)
+                    HomeTileCentered(face, iconColor, ink, muted)
                 } else {
                     Box(Modifier.fillMaxSize()) {
                         Column(Modifier.fillMaxSize().padding(14.dp)) {
-                            TileHeader(face, iconColor, muted)
+                            TileHeader(face, iconColor, ink)
                             if (stat != null) {
                                 Spacer(Modifier.height(7.dp))
                                 Text(
@@ -1415,26 +1389,43 @@ internal fun HomeTileFaceBox(
                     }
                 }
 
-                // 长横条（3×1 起）·列表型（通知、作业、空教室没有大字时）：明细就是内容本身，
-                // 让它占满整条宽度、一条一行，左边只留图标和名称；对半分会把每条标题都切成省略号
+                // 长横条（3×1 起）：去掉重复小图标，把宽度更充分留给标题、大字数据与明细
                 HomeTileShape.WideXL -> if (!figure && lines.isNotEmpty()) Row(
-                    Modifier.fillMaxSize().padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                    Modifier.fillMaxSize().padding(start = 13.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.width(52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        ExpressiveIcon(icon = face.icon, color = iconColor, size = 38.dp, iconSize = 21.dp)
-                        Spacer(Modifier.height(4.dp))
-                        Text(face.title, fontSize = 10.5.sp, lineHeight = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.width(62.dp), verticalArrangement = Arrangement.Center) {
+                        Box(Modifier.width(18.dp).height(3.dp).background(iconColor, RoundedCornerShape(2.dp)))
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            face.title,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ink,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     Spacer(Modifier.width(10.dp))
                     TileLines(lines, ink, muted, onLine, compact = false, modifier = Modifier.weight(1f).fillMaxHeight())
                 } else Row(
-                    Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.fillMaxSize().padding(horizontal = 13.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ExpressiveIcon(icon = face.icon, color = iconColor, size = 42.dp, iconSize = 23.dp)
-                    Spacer(Modifier.width(12.dp))
-                    TileHero(face, stat ?: face.heroText.takeIf { it.isNotBlank() }, figure, statColor, muted, figureSize = 20, bodySize = 12.5f, bodyLines = 2, detailLines = 1, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                        Text(
+                            face.labelText,
+                            fontSize = CompactTypography.fontSize,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = iconColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        TileHero(face, stat ?: face.heroText.takeIf { it.isNotBlank() }, figure, statColor, muted, figureSize = 20, bodySize = 12.5f, bodyLines = 2, detailLines = 1)
+                    }
                     if (lines.isNotEmpty()) {
                         TileDivider(vertical = true, color = muted)
                         TileLines(lines, ink, muted, onLine, compact = true, modifier = Modifier.weight(1f).fillMaxHeight())
@@ -1443,11 +1434,11 @@ internal fun HomeTileFaceBox(
 
                 // 宽卡（3×2 起）：左半边大字数据 + 说明，右半边明细带说明
                 HomeTileShape.Panorama -> if (stat == null && lines.isEmpty()) {
-                    HomeTileCentered(face, iconColor, ink, muted, iconSize = 58.dp, iconGlyph = 32.dp)
+                    HomeTileCentered(face, iconColor, ink, muted)
                 } else {
                     Row(Modifier.fillMaxSize().padding(16.dp)) {
                         Column(Modifier.weight(1f).fillMaxHeight()) {
-                            TileHeader(face, iconColor, muted)
+                            TileHeader(face, iconColor, ink)
                             Spacer(Modifier.weight(1f))
                             TileHero(face, stat, figure, statColor, muted, figureSize = 30, bodySize = 14f, bodyLines = 3, detailLines = 2)
                         }
@@ -1460,10 +1451,10 @@ internal fun HomeTileFaceBox(
 
                 // 高卡（2×3 起）：数据再大一号，下面两行一条的明细铺满剩下的高度
                 HomeTileShape.Tower -> if (stat == null && lines.isEmpty()) {
-                    HomeTileCentered(face, iconColor, ink, muted, iconSize = 62.dp, iconGlyph = 34.dp)
+                    HomeTileCentered(face, iconColor, ink, muted)
                 } else {
                     Column(Modifier.fillMaxSize().padding(16.dp)) {
-                        TileHeader(face, iconColor, muted)
+                        TileHeader(face, iconColor, ink)
                         Spacer(Modifier.height(12.dp))
                         TileHero(face, stat, figure, statColor, muted, figureSize = 32, bodySize = 14f, bodyLines = 3, detailLines = 2)
                         if (lines.isNotEmpty()) {
@@ -1475,12 +1466,12 @@ internal fun HomeTileFaceBox(
 
                 // 大板（3×3 起）：数据最大，明细收在内嵌底色里；四格宽时分两栏
                 HomeTileShape.Board -> if (stat == null && lines.isEmpty()) {
-                    HomeTileCentered(face, iconColor, ink, muted, iconSize = 70.dp, iconGlyph = 38.dp)
+                    HomeTileCentered(face, iconColor, ink, muted)
                 } else {
                     // 按落定的格数分栏（拖动缩放时不逐帧重组）
                     val wideBoard = w >= 3.5f
                     Column(Modifier.fillMaxSize().padding(18.dp)) {
-                        TileHeader(face, iconColor, muted)
+                        TileHeader(face, iconColor, ink)
                         Spacer(Modifier.height(14.dp))
                         TileHero(face, stat, figure, statColor, muted, figureSize = 40, bodySize = 15f, bodyLines = 3, detailLines = 2)
                         if (lines.isNotEmpty()) {
@@ -1605,18 +1596,18 @@ private fun FitRows(rowHeight: Dp, modifier: Modifier = Modifier, content: @Comp
     }
 }
 
-/** 大卡的抬头：图标 + 名称。 */
+/** 大卡的抬头：主题色短竖条 + 名称（图标已在右下角放大铺底，不再重复画小图标）。 */
 @Composable
-private fun TileHeader(face: HomeServiceRow, iconColor: Color, muted: Color) {
+private fun TileHeader(face: HomeServiceRow, iconColor: Color, ink: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ExpressiveIcon(icon = face.icon, color = iconColor, size = 34.dp, iconSize = 19.dp)
-        Spacer(Modifier.width(9.dp))
+        Box(Modifier.width(3.dp).height(14.dp).background(iconColor, RoundedCornerShape(2.dp)))
+        Spacer(Modifier.width(7.dp))
         Text(
             face.title,
-            fontSize = 13.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.Medium,
-            color = muted,
+            fontSize = 13.5.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1845,9 +1836,8 @@ private fun Modifier.softGlass(
 private enum class HomeTileShape { Icon, Wide, WideXL, Tall, Large, Panorama, Tower, Board }
 
 /**
- * 没有状态的功能（社区、黄页这类）：居中一列「图标 + 名称 + 说明」。
- *
- * 这类卡片没数据可放大，「留白 + 居中」本身就是它的版式；字号仍按大块比小块大一号。
+ * 没有状态的功能（社区、黄页这类）：左上主题色短竖条 + 名称 + 说明，
+ * 视觉主体交给右下角的放大裁切图标与辐射晕染，不再重复绘制小图标。
  */
 @Composable
 private fun HomeTileCentered(
@@ -1855,62 +1845,53 @@ private fun HomeTileCentered(
     iconColor: Color,
     ink: Color,
     muted: Color,
-    iconSize: Dp,
-    iconGlyph: Dp,
 ) {
     Column(
-        Modifier.fillMaxSize().padding(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        Modifier.fillMaxSize().padding(14.dp),
+        verticalArrangement = Arrangement.Top,
     ) {
-        ExpressiveIcon(icon = face.icon, color = iconColor, size = iconSize, iconSize = iconGlyph)
+        Box(Modifier.width(20.dp).height(3.dp).background(iconColor, RoundedCornerShape(2.dp)))
         Spacer(Modifier.height(8.dp))
         Text(
             face.title,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.SemiBold,
             color = ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
         )
         if (face.subtitle.isNotBlank()) {
             Spacer(Modifier.height(5.dp))
             Text(
                 face.subtitle,
-                fontSize = CompactTypography.fontSize,
-                lineHeight = 14.sp,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
                 color = muted,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
             )
         }
     }
 }
 
 /**
- * 一格宽的竖条当入口用：图标放大居中，名称在下，有明细时再给一枚「N 条」。
- * 竖条窄到放不下一句话，与其列一排省略号，不如让人一眼认出是什么、点进去看。
+ * 一格宽的竖条当入口用：左上名称 + 徽章/说明，右下角由放大裁切图标与辐射晕染承接视觉。
  */
 @Composable
 private fun HomeTileEntry(face: HomeServiceRow, iconColor: Color, ink: Color, muted: Color, count: Int) {
     Column(
         Modifier.fillMaxSize().padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Top,
     ) {
-        ExpressiveIcon(icon = face.icon, color = iconColor, size = 48.dp, iconSize = 26.dp)
-        Spacer(Modifier.height(8.dp))
         Text(
             face.title,
-            fontSize = 11.5.sp,
-            lineHeight = 14.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.SemiBold,
             color = ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
         )
         if (count > 0) {
             Spacer(Modifier.height(8.dp))
@@ -1922,12 +1903,19 @@ private fun HomeTileEntry(face: HomeServiceRow, iconColor: Color, ink: Color, mu
                 color = iconColor,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(iconColor.copy(alpha = 0.12f))
+                    .background(iconColor.copy(alpha = 0.14f))
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )
         } else if (face.subtitle.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
-            Text(face.subtitle, fontSize = CompactTypography.fontSize, lineHeight = 13.sp, color = muted, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(
+                face.subtitle,
+                fontSize = CompactTypography.fontSize,
+                lineHeight = 13.sp,
+                color = muted,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

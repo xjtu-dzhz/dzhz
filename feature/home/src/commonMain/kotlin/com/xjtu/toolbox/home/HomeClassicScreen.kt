@@ -869,37 +869,62 @@ private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val tile = if (dark) lerp(AppCardColor, Color.White, 0.045f)
         else lerp(AppCardColor, MiuixTheme.colorScheme.surface, 0.65f)
-    val iconColor = if (dark) lerp(row.color, Color.White, 0.4f) else row.color
-    Row(
-        modifier.background(tile, RoundedCornerShape(15.dp))
+    val tintColor = homeCardVividColor(row.key, row.color, dark)
+    val iconColor = homeCardLabelColor(row.key, row.color, dark)
+    val borderAlpha = homeCardTintSpec(dark = dark, glass = false).borderAlpha
+    val shape = RoundedCornerShape(15.dp)
+    Box(
+        modifier
+            .background(tile, shape)
+            .border(0.7.dp, tintColor.copy(alpha = borderAlpha), shape)
             .opensRow(row, 15.dp) { m ->
-                Row(
-                    m.background(tile, RoundedCornerShape(15.dp)).padding(horizontal = 10.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) { IndexEntryBody(row, dark, ink, muted, iconColor) }
-            }
-            .padding(horizontal = 10.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    m.background(tile, shape)
+                        .border(0.7.dp, tintColor.copy(alpha = borderAlpha), shape),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    HomeCardTintOverlay(
+                        icon = row.icon,
+                        color = tintColor,
+                        dark = dark,
+                        glass = false,
+                        cornerRadius = 15.dp,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                    IndexEntryBody(
+                        row, dark, ink, muted, iconColor,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+                    )
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
     ) {
-        IndexEntryBody(row, dark, ink, muted, iconColor)
+        HomeCardTintOverlay(
+            icon = row.icon,
+            color = tintColor,
+            dark = dark,
+            glass = false,
+            cornerRadius = 15.dp,
+            modifier = Modifier.matchParentSize(),
+        )
+        IndexEntryBody(
+            row, dark, ink, muted, iconColor,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+        )
     }
 }
 
 @Composable
-private fun RowScope.IndexEntryBody(
+private fun IndexEntryBody(
     row: HomeServiceRow,
     dark: Boolean,
     ink: Color,
     muted: Color,
     iconColor: Color,
+    modifier: Modifier = Modifier,
 ) {
-    Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-        // 纯色图标：去掉原来的 34dp 淡色圆角底块，只留彩色字形
-        Icon(row.icon, null, tint = iconColor, modifier = Modifier.size(22.dp))
-    }
-    Spacer(Modifier.width(9.dp))
-    Column(Modifier.weight(1f)) {
-        Text(row.title, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium, color = ink,
+    Column(modifier) {
+        Text(row.title, fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = ink,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(3.dp))
         Text(row.stat ?: row.subtitle,

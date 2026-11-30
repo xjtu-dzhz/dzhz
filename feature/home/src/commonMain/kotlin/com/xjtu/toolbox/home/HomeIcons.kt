@@ -6,20 +6,21 @@ import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material.icons.filled.AssignmentTurnedIn
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Chair
 import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonSearch
@@ -30,14 +31,15 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Stadium
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.SportsGymnastics
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -118,18 +120,18 @@ object HomeIcons {
         AppRoute.Schedule -> Icons.Default.CalendarMonth
         AppRoute.EmptyRoom -> Icons.Default.MeetingRoom
         is AppRoute.Lms -> Icons.Default.School
-        AppRoute.SchoolCourse -> Icons.Default.TravelExplore
-        AppRoute.Attendance -> Icons.Default.AssignmentTurnedIn
+        AppRoute.SchoolCourse -> Icons.AutoMirrored.Filled.ManageSearch
+        AppRoute.Attendance -> Icons.AutoMirrored.Filled.FactCheck
         AppRoute.Iclassface -> Icons.Default.Face
-        AppRoute.JwappScore -> Icons.Default.Assessment
+        AppRoute.JwappScore -> Icons.Default.Leaderboard
         AppRoute.Judge -> Icons.Default.RateReview
         AppRoute.SsActivity -> Icons.Default.Celebration
         AppRoute.TermReport -> Icons.Default.AutoAwesome
         AppRoute.Jiaocai -> Icons.AutoMirrored.Filled.MenuBook
-        AppRoute.Jiaocai1 -> Icons.AutoMirrored.Filled.LibraryBooks
-        AppRoute.Library -> Icons.Default.Chair
-        AppRoute.Zyxf -> Icons.AutoMirrored.Filled.LibraryBooks
-        AppRoute.Transcript -> Icons.Default.Description
+        AppRoute.Jiaocai1 -> Icons.Default.FolderSpecial
+        AppRoute.Library -> Icons.Default.LocalLibrary
+        AppRoute.Zyxf -> Icons.Default.AutoStories
+        AppRoute.Transcript -> Icons.Default.WorkspacePremium
         AppRoute.Notification -> Icons.Default.Notifications
         AppRoute.Faculty -> Icons.Default.PersonSearch
         AppRoute.CampusCard -> Icons.Default.CreditCard
@@ -141,7 +143,7 @@ object HomeIcons {
         AppRoute.YellowPage -> Icons.Default.ContactPhone
         AppRoute.CampusBus -> Icons.Default.DirectionsBus
         AppRoute.SuperApp -> Icons.Default.Apps
-        AppRoute.DegreeProgress -> Icons.Default.Description
+        AppRoute.DegreeProgress -> Icons.Default.Timeline
         AppRoute.WebVpnConverter -> Icons.Default.VpnKey
         AppRoute.Agent -> Icons.Default.SmartToy
         AppRoute.Community -> Icons.Default.Forum
@@ -152,7 +154,7 @@ object HomeIcons {
         AppRoute.GameHop -> Icons.Default.SportsGymnastics
         AppRoute.GameGomoku -> Icons.Default.Dashboard
         AppRoute.GameGo -> Icons.Default.Casino
-        AppRoute.GameXiangqi -> Icons.Default.School
+        AppRoute.GameXiangqi -> Icons.Default.Extension
         AppRoute.Match -> Icons.Default.Groups
         // 插件公开页：dex 插件是一个个页面，web 插件就是一个网址。
         // 插件不做图标（2026-11），所以这一类没有「按插件区分」的图标可用。
@@ -250,7 +252,7 @@ object HomeIcons {
     /** 分类卡的图标。 */
     fun category(category: ServiceCategory): ImageVector = when (category) {
         ServiceCategory.CLASS -> Icons.Default.School
-        ServiceCategory.STUDY -> Icons.Default.Assessment
+        ServiceCategory.STUDY -> Icons.Default.Leaderboard
         ServiceCategory.LIFE -> Icons.Default.Restaurant
         ServiceCategory.TOOL -> Icons.Default.SmartToy
         ServiceCategory.PLAY -> Icons.Default.SportsEsports
