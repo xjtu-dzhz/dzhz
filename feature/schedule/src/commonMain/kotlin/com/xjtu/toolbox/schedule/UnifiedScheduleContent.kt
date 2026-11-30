@@ -51,9 +51,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.remaining
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -113,6 +115,12 @@ fun TodayTimeline(
     onNavigate: (AppRoute) -> Unit = {},
     /** 系统日历里的日程（设置里打开才有）：落在今天的那段插进时间轴，以后的在 [buildUpcoming] 里。 */
     calendarEvents: List<SystemCalendarEvent> = emptyList(),
+    /** 当前真实教学周（> 0 时用于查今日已上课的考勤记录）。 */
+    currentWeek: Int = 0,
+    /** 考勤索引（null 表示未开启或未就绪）。 */
+    attendanceMarks: AttendanceMarks? = null,
+    /** 考勤拉取失败（与「没有记录」区分，给一处低调提示）。 */
+    attendanceFailed: Boolean = false,
 ) {
     val courseColors = rememberCourseColors(allCourseNames)
     val isSummer = remember(today) { XjtuTime.isSummerTime(today.monthNumber) }
@@ -323,11 +331,22 @@ fun TodayTimeline(
                 val past = e.endMinute in 1 until nowMinute
                 val progress = if (e.endMinute > e.startMinute && nowMinute in e.startMinute until e.endMinute)
                     (nowMinute - e.startMinute).toFloat() / (e.endMinute - e.startMinute) else null
+                val attendanceStatus = if (
+                    past && currentWeek > 0 && attendanceMarks != null &&
+                    e.kind == EntryKind.COURSE && e.course != null &&
+                    !e.course.isExam && !e.course.isUserCreated
+                ) {
+                    attendanceMarks.recordOn(e.course, currentWeek)?.status
+                        ?.takeIf { it != WaterType.UNKNOWN }
+                } else {
+                    null
+                }
                 Box(Modifier.enterOnce(timedBase + i)) {
                     TimelineRow(
                         e, past, courseColors, onCourseClick, progress, onNavigate,
                         onTodoClick = { openedTodo = it },
                         onTodoCheck = completeTodo,
+                        attendanceStatus = attendanceStatus,
                     )
                 }
             }
@@ -340,6 +359,11 @@ fun TodayTimeline(
             }
         }
         dueHomeworkGap?.let { gap -> item(key = "homework_gap") { GapNote(gap) } }
+        if (attendanceFailed && courses.any { !it.isExam && !it.isUserCreated }) {
+            item(key = "attendance_failed_note") {
+                GapNote("考勤状态拉取失败，仅展示课表")
+            }
+        }
     }
 }
 
@@ -464,6 +488,7 @@ private fun TimelineRow(
     onNavigate: (AppRoute) -> Unit,
     onTodoClick: (SelfTodo) -> Unit = {},
     onTodoCheck: (SelfTodo) -> Unit = {},
+    attendanceStatus: WaterType? = null,
 ) {
     val accent = when (e.kind) {
         EntryKind.EXAM -> MiuixTheme.colorScheme.error
@@ -561,7 +586,12 @@ private fun TimelineRow(
                         color = MiuixTheme.colorScheme.onSurface.copy(alpha = alpha),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (attendanceStatus != null) {
+                        Spacer(Modifier.width(8.dp))
+                        TodayAttendanceBadge(attendanceStatus)
+                    }
                 }
                 val sub = listOfNotNull(
                     e.place.takeIf { it.isNotBlank() },
@@ -577,6 +607,30 @@ private fun TimelineRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TodayAttendanceBadge(status: WaterType) {
+    val colors = SemanticColors.current
+    val (fg, bg) = when (status) {
+        WaterType.NORMAL -> colors.success.foreground to colors.success.container
+        WaterType.LATE -> colors.warning.foreground to colors.warning.container
+        WaterType.ABSENCE -> colors.danger.foreground to colors.danger.container
+        WaterType.LEAVE, WaterType.UNKNOWN ->
+            MiuixTheme.colorScheme.onSurfaceVariantSummary to MiuixTheme.colorScheme.surfaceVariant
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = bg,
+    ) {
+        Text(
+            status.displayName,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MiuixTheme.textStyles.footnote2,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+        )
     }
 }
 

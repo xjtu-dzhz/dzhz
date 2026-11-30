@@ -215,6 +215,33 @@ fun ScheduleScreen(
     }
     val nextExam = remember(vm.exams, campusNow.date, campusNow.hour, campusNow.minute) { ExamCountdown.next(vm.exams, campusNow) }
 
+    // 考勤状态（周视图角标 + 今日已上课文字状态共用）：默认开、旁路加载，课表先出、考勤后补。
+    val attendanceBadgeEnabled = ScheduleCapability.ATTENDANCE in host.honored && host.attendanceBadgeEnabled
+    var attendanceState by remember { mutableStateOf<AttendanceLoadState?>(null) }
+    LaunchedEffect(attendanceBadgeEnabled, vm.selectedTermCode, vm.startOfTerm, vm.totalWeeks) {
+        val links = host.courseLinks
+        if (!attendanceBadgeEnabled || links == null) {
+            attendanceState = null
+            return@LaunchedEffect
+        }
+        attendanceState = AttendanceLoadState.Loading
+        val loaded = links.attendanceMarks(
+            termCode = vm.selectedTermCode,
+            finishedTerms = listOfNotNull(
+                vm.selectedTermCode.takeIf {
+                    ScheduleCache.isFinishedByDate(vm.startOfTerm, vm.totalWeeks)
+                },
+            ),
+        )
+        attendanceState = if (loaded != null) {
+            AttendanceLoadState.Ready(loaded)
+        } else {
+            AttendanceLoadState.Failed
+        }
+    }
+    val attendanceMarks = (attendanceState as? AttendanceLoadState.Ready)?.marks
+    val attendanceFailed = attendanceState is AttendanceLoadState.Failed
+
     vm.pendingSave?.let { (entity, conflicts) ->
         val lines = conflicts.joinToString("\n") { other ->
             val weeks = CustomCourseConflicts.sharedWeeks(entity.weekBits, other.weekBits)
@@ -738,6 +765,7 @@ fun ScheduleScreen(
                                     onRequestTextbooks = vm::requestTextbooksInBackground,
                                     onNavigate = onNavigate,
                                     calendarRevision = vm.systemCalendarEvents,
+                                    attendanceMarks = attendanceMarks,
                                     // 宽屏：周视图点课不再弹窗，写进与今日 / 学期两级同一份选中状态，
                                     // 由右栏展示。三个入口一个面板。
                                     onCourseSelected = if (isWideLayout) {
@@ -776,6 +804,9 @@ fun ScheduleScreen(
                                     onAddPlan = vm::addPlanItems,
                                     onNavigate = onNavigate,
                                     calendarEvents = vm.systemCalendarEvents,
+                                    currentWeek = vm.realCurrentWeek,
+                                    attendanceMarks = attendanceMarks,
+                                    attendanceFailed = attendanceFailed,
                                 )
                             }
                         }
@@ -901,6 +932,9 @@ fun ScheduleScreen(
                             onAddPlan = vm::addPlanItems,
                             onNavigate = onNavigate,
                             calendarEvents = vm.systemCalendarEvents,
+                            currentWeek = vm.realCurrentWeek,
+                            attendanceMarks = attendanceMarks,
+                            attendanceFailed = attendanceFailed,
                         )
                     }
                 }
@@ -978,6 +1012,13 @@ private fun ExamListSheet(
     }
 }
 
+/** 考勤索引旁路加载状态：区分「加载中 / 成功（含无记录）/ 拉取失败」。 */
+private sealed interface AttendanceLoadState {
+    data object Loading : AttendanceLoadState
+    data class Ready(val marks: AttendanceMarks) : AttendanceLoadState
+    data object Failed : AttendanceLoadState
+}
+
 @Composable
 private fun ScheduleTabContent(
     /** 宿主槽位：考勤角标那一档从它来（见 ScheduleCapability.ATTENDANCE）。 */
@@ -1011,6 +1052,7 @@ private fun ScheduleTabContent(
     onCourseSelected: ((CourseItem, Occurrence?) -> Unit)? = null,
     /** 系统日历读过一次就换一个值（传日程页那份事件表）：变了周视图就重读这一周。 */
     calendarRevision: Any? = null,
+    attendanceMarks: AttendanceMarks? = null,
 ) {
     val allNames = remember(courses) { courses.map { it.courseName }.distinct().sorted() }
     var selectedCourse by remember { mutableStateOf<CourseItem?>(null) }
@@ -1028,23 +1070,7 @@ private fun ScheduleTabContent(
         }
     }
 
-    // 考勤角标。三条约束都是"别因为考勤把课表拖坏"：默认关、旁路加载、失败即无角标。
-    val badgeEnabled = ScheduleCapability.ATTENDANCE in host.honored && host.attendanceBadgeEnabled
-    var attendanceMarks by remember { mutableStateOf<AttendanceMarks?>(null) }
-    LaunchedEffect(badgeEnabled, selectedTermCode, startOfTerm, totalWeeks) {
-        if (!badgeEnabled) { attendanceMarks = null; return@LaunchedEffect }
-        // 告诉考勤那一层这个学期结没结束——它拿不到教务会话，自己判断不了。
-        // 用学期自己的起止判断而不是跟 currentTermCode 比：后者在冷启动阶段会被
-        // paintCache 覆盖成正在画的学期。
-        attendanceMarks = host.courseLinks?.attendanceMarks(
-            termCode = selectedTermCode,
-            finishedTerms = listOfNotNull(
-                selectedTermCode.takeIf {
-                    ScheduleCache.isFinishedByDate(startOfTerm, totalWeeks)
-                },
-            ),
-        )
-    }
+    // 考勤角标。三条约束都是"别因为考勤把课表拖坏"：默认开、旁路加载、失败即无角标。
     val attendanceColors = SemanticColors.current
     val neutralAttendanceColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     fun badgeOf(slot: com.xjtu.toolbox.schedule.ScheduleSlot, week: Int): com.xjtu.toolbox.schedule.SlotMark? {
