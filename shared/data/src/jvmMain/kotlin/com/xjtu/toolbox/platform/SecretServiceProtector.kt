@@ -111,12 +111,13 @@ internal class SecretServiceProtector(
 
     private fun create(lock: FileChannel): KeyLookup {
         val value = Base64.getEncoder().encodeToString(ByteArray(KEY_BYTES).also(random::nextBytes))
+        unsettledStore = lock
         try {
             keyring.store(value)
         } catch (e: SecretProtectionException) {
-            unsettledStore = lock
             return KeyLookup.Unavailable("密钥没有存进去（${e.message}）")
         }
+        unsettledStore = null
         val back = keyring.lookup()
         return if (back == KeyLookup.Found(value)) back else KeyLookup.Unavailable("密钥存进去后读不回来")
     }
@@ -145,6 +146,10 @@ internal class SecretServiceProtector(
                 if (System.nanoTime() > deadline) throw IOException("等待超时")
                 Thread.sleep(50)
             }
+        } catch (_: InterruptedException) {
+            channel.close()
+            Thread.currentThread().interrupt()
+            throw IOException("等待被中断")
         } catch (e: Exception) {
             channel.close()
             throw e

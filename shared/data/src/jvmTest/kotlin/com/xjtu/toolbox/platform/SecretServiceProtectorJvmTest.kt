@@ -146,6 +146,23 @@ class SecretServiceProtectorJvmTest {
     }
 
     @Test
+    fun `建密钥途中出意外也不放锁`() {
+        val keyring = object : MasterKeyring {
+            var stores = 0
+            override fun lookup() = KeyLookup.Absent
+            override fun store(value: String) {
+                stores++
+                throw IllegalStateException("意外")
+            }
+        }
+        val first = protector(keyring)
+        assertFailsWith<IllegalStateException> { first.orNull() }
+        assertNull(SecretServiceProtector(keyring, { root }, lockWaitNanos = 200_000_000L).orNull())
+        assertEquals(1, keyring.stores)
+        assertEquals(SecretServiceProtector.ID, first.id)
+    }
+
+    @Test
     fun `只读模式不新建`() {
         val keyring = FakeKeyring()
         assertNull(SecretServiceProtector(keyring, { root }, allowsWrites = { false }).orNull())

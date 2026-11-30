@@ -58,6 +58,10 @@ internal class LibsecretKeyring(
             // 同时收掉还开着的解锁框
             session.cancel()
             throw e
+        } catch (_: InterruptedException) {
+            session.cancel()
+            Thread.currentThread().interrupt()
+            throw TimeoutException("等待被中断")
         } catch (e: ExecutionException) {
             throw e.cause ?: e
         }

@@ -106,8 +106,12 @@ private fun printStartupBanner(
         },
     )
     println("  访问令牌：    $token")
-    println("                （存在 ~/.local/share/xjtu-dzhz/${AccessToken.STORE_NAME}.properties（0600），每次启动都打印这一份；")
-    println("                  别贴进提交 / 截图 / 聊天。换一枚：删掉那个文件再启动。）")
+    if (AccessToken.existing() == token) {
+        println("                （存在 ~/.local/share/xjtu-dzhz/${AccessToken.STORE_NAME}.properties，每次启动都打印这一份；")
+        println("                  别贴进提交 / 截图 / 聊天。换一枚：删掉那个文件再启动。）")
+    } else {
+        println("                （⚠️ 没能落盘，只在这次运行里有效；别贴进提交 / 截图 / 聊天。）")
+    }
     println("  浏览器侧带上：Authorization: Bearer <令牌>（或 cookie ${AccessToken.COOKIE_NAME}=<令牌>）")
     println("                /api/status 是唯一免令牌端点。")
     if (tls != null) {
