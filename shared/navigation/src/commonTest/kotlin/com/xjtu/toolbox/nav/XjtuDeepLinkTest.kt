@@ -32,8 +32,10 @@ class XjtuDeepLinkTest {
     fun `不在白名单、别的 scheme、带控制字符或过长的一律拒绝`() {
         listOf(
             "xjtu://unknown", "https://schedule", "file:///etc/passwd", "javascript:alert(1)", "xjtu://",
-            "xjtu://user@schedule", "xjtu://schedule:80", "xjtu://sched\u0000ule", "xjtu://schedule\n", "xjtu://agent?q=" + "a".repeat(3000),
+            "xjtu://user@schedule", "xjtu://schedule:80", "xjtu://sched\u0000ule", "xjtu://agent?q=" + "a".repeat(3000),
             "", "xjtu:schedule",
         ).forEach { assertNull(XjtuDeepLink.parse(it), "应当拒绝：$it") }
+        // 首尾空白先 trim 再解析：从剪贴板里带进来的换行不算控制字符
+        assertEquals(AppRoute.Schedule, XjtuDeepLink.parse("xjtu://schedule\n")?.route)
     }
 }

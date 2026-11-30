@@ -32,60 +32,44 @@ class ServeAgentToolCopyDriftTest {
         "findFaculty",
     )
 
-    /** 允许的全部差异（类 KDoc 里那张 1~5 的清单，逐条落成行）。 */
+    /** 允许的全部差异（小岱工具层下沉到 `:data` 后：那边走宿主接口 `env`，serve 自己持有会话与缓存）。 */
     private val seams = listOf(
-        // 1. 会话那一格：serve 的会话在内核里，没有 `loginState` 那半层
+        // 1. 会话那一格：data 从宿主拿 `SessionManager`，serve 的会话在内核里
         Seam(
-            listOf("loginState.sessionManager?.ensureSite(type, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)"),
+            listOf("env.sessionManager?.ensureSite(type, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)"),
             listOf("session.sessionManager.ensureSite(type, silent = true)"),
         ),
         Seam(
-            listOf("loginState.sessionManager?.ensureSite(siteKey, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)"),
+            listOf("env.sessionManager?.ensureSite(siteKey, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)"),
             listOf("session.sessionManager.ensureSite(siteKey, silent = true)"),
         ),
         Seam(
-            listOf("dataCache, JwxtScheduleApi(site), loginState.sessionManager, term,"),
+            listOf("dataCache, JwxtScheduleApi(site), env.sessionManager, term,"),
             listOf("dataCache, JwxtScheduleApi(site), session.sessionManager, term,"),
         ),
-        // 2. 自建日程那一格：`:app` 读 Room，serve 读 `:core` 的 `CustomCourseStore`
+        // 2. 自建日程那一格：data 走宿主给的 `CustomCourseStore`，serve 直接持有同一份
         Seam(
             listOf(
-                "val customCourses = runCatching {",
-                "com.xjtu.toolbox.data.AppDatabase.getInstance(context)",
-                ".customCourseDao()",
+                "env.customCourses",
                 ".getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: \"\", termCode)",
-                ".map { it.toCourseItem() }",
-                "}.getOrDefault(emptyList())",
             ),
             listOf(
-                "val customCourses = runCatching {",
                 "customCourses.getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: \"\", termCode)",
-                ".map { it.toCourseItem() }",
-                "}.getOrDefault(emptyList())",
             ),
         ),
-        // 3. 节假日与课表缓存那一格：`:app` 传 `DataCache(context)`，serve 传自己那份 KV
+        // 3. 空教室那一格：data 从宿主拿缓存，serve 不持有；「数据源」偏好只有 App 那一屏有
         Seam(
-            listOf("val holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(com.xjtu.toolbox.data.DataCache(context)) }"),
-            listOf("val holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(dataCache) }"),
-        ),
-        Seam(
-            listOf("dataCache.put(\"agent_exam\", text)"),
-            listOf("dataCache.writeJson(\"agent_exam\", text)"),
-        ),
-        // 4. 空教室那一格：`:app` 传 `EmptyRoomCache(context)` 并读那一屏的「数据源」偏好
-        Seam(
-            listOf("val snap = LiveRoomApi(site, EmptyRoomCache(context)).fetchCampus(campus)"),
+            listOf("val snap = LiveRoomApi(site, env.emptyRoomStore).fetchCampus(campus)"),
             listOf("val snap = LiveRoomApi(site, null).fetchCampus(campus)"),
         ),
         Seam(
-            listOf("val api = EmptyRoomApi(EmptyRoomCache(context))"),
+            listOf("val api = EmptyRoomApi(env.emptyRoomStore)"),
             listOf("val api = EmptyRoomApi(null)"),
         ),
         Seam(
             listOf(
-                "val sourcePref = context.getSharedPreferences(\"empty_room\", Context.MODE_PRIVATE)",
-                ".getString(\"empty_room_source\", null)",
+                "val sourcePref = com.xjtu.toolbox.platform.keyValueStore(\"empty_room\")",
+                ".getString(\"empty_room_source\")",
             ),
             listOf(
                 "// serve 没有 App 那一屏的数据源偏好（`empty_room` prefs 在 :app）⇒ 一律走默认那一档",
@@ -93,22 +77,18 @@ class ServeAgentToolCopyDriftTest {
             ),
         ),
         Seam(
-            listOf("EmptyRoomDirectQuery(directClient, EmptyRoomCache(context))"),
+            listOf("EmptyRoomDirectQuery(directClient, env.emptyRoomStore)"),
             listOf("EmptyRoomDirectQuery(directClient, null)"),
         ),
-        // 5. 校历那一格：`:app` 自己 new，serve 收一格注入
+        // 4. 校历那一格：data 自己 new，serve 收一格注入
         Seam(
             listOf("val terms = com.xjtu.toolbox.calendar.SchoolCalendarApi().terms()"),
             listOf("val terms = calendar.terms()"),
         ),
-        // 取数端口那两格（黄页 / 教师检索）：`:app` 从 `context` 拿，serve 收注入的那一份
+        // 5. 黄页那一格：data 从宿主拿，serve 收注入的那一份
         Seam(
-            listOf("val data = com.xjtu.toolbox.yellowpage.appYellowPageApi(context).getData()"),
+            listOf("val data = env.yellowPage().getData()"),
             listOf("val data = yellowPage.getData()"),
-        ),
-        Seam(
-            listOf("com.xjtu.toolbox.faculty.FacultyApi().searchAll("),
-            listOf("faculty.searchAll("),
         ),
     )
 
@@ -173,7 +153,8 @@ class ServeAgentToolCopyDriftTest {
     // ── 源文件与提取器 ────────────────────────────────────────────────────
 
     private fun appSource(): String =
-        File(repoRoot(), "app/src/main/java/com/xjtu/toolbox/agent/AgentTool.kt").readText()
+        // 小岱工具层已下沉到 :data（桌面与 serve 共用），不再是 :app 的那份
+        File(repoRoot(), "data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt").readText()
 
     private fun serveSource(): String =
         File(repoRoot(), "server/src/main/kotlin/com/xjtu/toolbox/server/ServeAgentTools.kt").readText()

@@ -71,7 +71,9 @@ class LoopbackPageJvmTest {
         assertEquals(403, get(p, "/${p.token}/", host = "evil.example.com").status)
         assertEquals(403, get(p, "/${p.token}/", host = "evil.example.com:${p.port}").status)
         assertEquals(403, get(p, "/${p.token}/", host = "localhost:${p.port}").status)
-        assertEquals(403, raw(p.port, "GET /${p.token}/ HTTP/1.1\r\n\r\n").status)
+        // 没有 Host 头：JDK 的 HttpServer 可能先判 400（不同平台/版本不一致），都算拒绝
+        val noHost = raw(p.port, "GET /${p.token}/ HTTP/1.1\r\n\r\n").status
+        assertTrue(noHost == 403 || noHost == 400, "缺 Host 应当被拒：$noHost")
     }
 
     @Test
@@ -124,7 +126,8 @@ class LoopbackPageJvmTest {
     @Test
     fun `找浏览器：Windows 按常见安装路径与注册表，Linux 按 PATH，没有就 null`() {
         val bs = '\\'
-        val edge = File("C:${bs}Program Files (x86)${bs}Microsoft${bs}Edge${bs}Application${bs}msedge.exe")
+        // 与实现同一拼法：根目录 + 相对段。宿主不是 Windows 时 File 用 '/' 连接，期望值也要这样拼才对得上
+        val edge = File(File("C:${bs}Program Files (x86)"), "Microsoft${bs}Edge${bs}Application${bs}msedge.exe")
         val env = mapOf("ProgramFiles(x86)" to "C:${bs}Program Files (x86)", "ProgramFiles" to "C:${bs}Program Files")
         assertEquals(edge, AppWindow.findBrowser("windows 11", env::get, { it == edge }) { null })
         val custom = File("D:${bs}Apps${bs}Chrome${bs}chrome.exe")
