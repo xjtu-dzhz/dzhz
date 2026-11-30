@@ -100,11 +100,29 @@ namespace DaizongBox.Installer
             var dir = Path.Combine(parent, "dzhz-uninstall-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             var copy = Path.Combine(dir, Path.GetFileName(self));
-            File.Copy(self, copy);
-            if (wait) File.Move(self, Path.Combine(dir, "moved.exe"));
-            using (var process = Process.Start(new ProcessStartInfo(copy,
-                $"\"{FromArgument}{Path.GetDirectoryName(self)}\" " + string.Join(" ", args))
-            { UseShellExecute = false, WorkingDirectory = dir }))
+            var moved = false;
+            Process process;
+            try
+            {
+                File.Copy(self, copy);
+                if (wait)
+                {
+                    File.Move(self, Path.Combine(dir, "moved.exe"));
+                    moved = true;
+                }
+                process = Process.Start(new ProcessStartInfo(copy,
+                    $"\"{FromArgument}{Path.GetDirectoryName(self)}\" " + string.Join(" ", args))
+                { UseShellExecute = false, WorkingDirectory = dir });
+                if (process == null) throw new InvalidOperationException("启动不了临时卸载程序");
+            }
+            catch (Exception) when (wait)
+            {
+                // 启动不了也把自己放回去，工作目录别留着，按失败结束
+                if (moved && !File.Exists(self)) { try { File.Copy(copy, self); } catch (IOException) { } }
+                try { Directory.Delete(dir, true); } catch (IOException) { }
+                return 1;
+            }
+            using (process)
             {
                 if (!wait) return 0;
                 process.WaitForExit();
