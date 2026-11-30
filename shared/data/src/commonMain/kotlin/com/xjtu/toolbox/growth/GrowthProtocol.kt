@@ -114,7 +114,7 @@ object GrowthRules {
             if (required(service, field, values) && value.isBlank()) add("请填写${field.caption}")
             val max = field.maxLength
             if (value.isNotBlank() && max != null && field.kind in setOf("text", "textarea") && value.toByteArray(Charsets.UTF_8).size > max) add("${field.caption}内容过长")
-            if (value.isNotBlank() && field.kind.startsWith("date")) {
+            if (value.isNotBlank() && !field.readOnly && field.kind.startsWith("date")) {
                 if (runCatching { LocalDate.parse(values[field.name]) }.isFailure) add("${field.caption}应为有效日期（yyyy-MM-dd）")
             }
             val check = field.property("checkType")

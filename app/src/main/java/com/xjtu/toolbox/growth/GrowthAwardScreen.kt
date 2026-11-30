@@ -103,9 +103,7 @@ internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item:
             var writing = false
             try {
                 val data = checkNotNull(application)
-                api.preflight(data, values, selections, consents)
-                writing = true
-                api.submit(data, values, selections, consents)
+                api.submit(data, values, selections, consents) { writing = true }
                 complete = true; dirty = false; notice = api.completedMessage
             } catch (e: Exception) {
                 if (writing) {

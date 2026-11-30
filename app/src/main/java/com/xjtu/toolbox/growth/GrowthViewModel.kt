@@ -162,7 +162,8 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
                 // 返回历史列表后丢弃已取消选择的旧请求，避免把用户重新拉回详情页。
                 if (historyOpen && detailRequested == wid) historyDetail = loaded
             } catch (e: Exception) {
-                if (historyOpen && detailRequested == wid) error = failure(e)
+                val message = failure(e)
+                if (historyOpen && detailRequested == wid) error = message
             } finally { busy = false }
         }
     }
