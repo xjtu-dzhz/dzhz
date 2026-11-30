@@ -9,6 +9,9 @@ interface LocalPdfBookStore : Jiaocai1PageBytes {
     suspend fun openBook(ssno: String): Jiaocai1BookHandle?
 }
 
+/** 没有账号时用到了要登录的那一半（检索、分类）。 */
+class Jiaocai1SignedOutException : Exception("登录后才能检索教材"), com.xjtu.toolbox.error.UserFacingFailure
+
 /**
  * 组合远程全文库与本地 PDF：以 `local:` 开头的书号走 [localPdf]，其余转发给 [delegate]。
  *
@@ -20,14 +23,14 @@ class LocalPdfJiaocai1Source(
 ) : Jiaocai1Source {
 
     override suspend fun classifyTree(): List<Jiaocai1Category> =
-        delegate?.classifyTree().orEmpty()
+        (delegate ?: throw Jiaocai1SignedOutException()).classifyTree()
 
     override suspend fun search(
         keyword: String,
         field: Jiaocai1SearchField,
         cls: String,
         page: Int,
-    ): Jiaocai1SearchResult = delegate?.search(keyword, field, cls, page) ?: Jiaocai1SearchResult()
+    ): Jiaocai1SearchResult = (delegate ?: throw Jiaocai1SignedOutException()).search(keyword, field, cls, page)
 
     override suspend fun openBook(ssno: String): Jiaocai1BookHandle? =
         if (isLocalPdfSsno(ssno)) localPdf.openBook(ssno) else delegate?.openBook(ssno)
@@ -50,9 +53,8 @@ class LocalPdfJiaocai1Source(
         if (isLocalPdfSsno(ssno)) localPdf.evictBook(ssno) else delegate?.evictBook(ssno)
     }
 
-    override suspend fun removeBook(ssno: String) {
-        if (isLocalPdfSsno(ssno)) localPdf.removeBook(ssno) else delegate?.removeBook(ssno)
-    }
+    override suspend fun removeBook(ssno: String): Boolean =
+        if (isLocalPdfSsno(ssno)) localPdf.removeBook(ssno) else delegate?.removeBook(ssno) ?: true
 
     override fun closePages() {
         localPdf.closePages()

@@ -115,17 +115,19 @@ internal fun RouteTabPage(
             LocalTabBottomPadding provides if (insets.bottomBarReserve > 0.dp) insets.bottomBarReserve + 12.dp else 0.dp,
         ) {
             val type = route.loginType
-            if (type == null) content() else TabLoginGate(type, BottomBarTabs.label(route), route.offlineCapable, loginState, content)
+            if (type == null) content() else TabLoginGate(type, BottomBarTabs.label(route),
+                // 没账号时，按账号存的缓存（成绩）没什么可看，只放行不归账号的本地内容
+                if (loginState.hasCredentials) route.offlineCapable else route.usableWithoutAccount, loginState, content)
         }
     }
 }
 
 /**
  * 底栏上的子页要用的站点会话：进来时自动登一次，失败就停在这一页说明原因、可重试，不把自己弹掉。
- * [offlineCapable] 的页失败后还可以直接看本地内容。
+ * [localContent] 时失败后还可以直接看本地内容。
  */
 @Composable
-private fun TabLoginGate(type: LoginType, title: String, offlineCapable: Boolean, loginState: AppLoginState, content: @Composable () -> Unit) {
+private fun TabLoginGate(type: LoginType, title: String, localContent: Boolean, loginState: AppLoginState, content: @Composable () -> Unit) {
     val manager = loginState.sessionManager
     // 按账号隔离：切账号复用同一个 SessionManager，只按 manager 记的话会沿用上一个账号的「已登录」或报错
     val account = loginState.accountId
@@ -179,8 +181,8 @@ private fun TabLoginGate(type: LoginType, title: String, offlineCapable: Boolean
                 Button(onClick = { attempt++ }, colors = ButtonDefaults.buttonColorsPrimary()) {
                     Text("重试", color = MiuixTheme.colorScheme.onPrimary)
                 }
-                if (offlineCapable) Button(onClick = { ready = true }) { Text("查看本地内容") }
             }
+            if (localContent) Button(onClick = { ready = true }) { Text("查看本地内容") }
         }
     }
 }

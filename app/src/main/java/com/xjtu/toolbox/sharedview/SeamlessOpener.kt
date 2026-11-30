@@ -42,7 +42,7 @@ private fun canHostWithKit(context: Context, loginState: AppLoginState, route: A
     val type = route.loginType
     if (type != null) {
         // 一个凭据都没存：保留原来的「请先登录」提示，不要开一页空白再让人退回来。
-        if (!loginState.hasCredentials) return false
+        if (!loginState.hasCredentials) return route.usableWithoutAccount
         // 有缓存的页面断网也能看，交给页面自己的缓存态；没缓存的等有网再说。
         if (!route.offlineCapable && !context.isOnline()) return false
     } else if (route.needsNetwork && !context.isOnline()) {

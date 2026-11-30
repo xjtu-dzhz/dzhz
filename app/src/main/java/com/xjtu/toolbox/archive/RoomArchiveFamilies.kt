@@ -118,9 +118,9 @@ object RoomArchiveFamilies {
             )
         }
 
-    /** `files/jiaocai/jiaocai1_shelf.json` → 表行。 */
+    /** `files/jiaocai/jiaocai1_shelf.json` → 表行。本地 PDF 的条目不收：原件不在档案里，也不能让档案指到本机的文件。 */
     fun jiaocaiShelfFrom(content: String): List<Jiaocai1ShelfEntity> =
-        rowsOf(content).map { o ->
+        rowsOf(content).filterNot { isLocalPdfSsno(it.str("ssno")) }.map { o ->
             Jiaocai1ShelfEntity(
                 ssno = o.str("ssno"),
                 title = o.str("title"),

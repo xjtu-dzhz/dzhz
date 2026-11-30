@@ -130,9 +130,12 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
         }
     }
 
-    override suspend fun removeBook(ssno: String) {
-        withContext(Dispatchers.IO) { runCatching { pdfFile(ssno).delete() } }
-        evictBook(ssno)
+    override suspend fun removeBook(ssno: String): Boolean {
+        val gone = withContext(Dispatchers.IO) {
+            originals.withLock { pdfFile(ssno).let { !it.exists() || it.delete() } }
+        }
+        if (gone) evictBook(ssno)
+        return gone
     }
 
     override fun closePages() {
@@ -185,6 +188,9 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
         }
 
     companion object {
+        /** 原件的落盘与删除串行：导入和移出各有自己的实例，不能同时动同一本。 */
+        private val originals = Mutex()
+
         /** 从系统文件选择器返回的 [uri] 导入 PDF 到书架；同内容文件去重，保留已有进度。 */
         suspend fun importFromUri(
             context: Context,
@@ -222,9 +228,6 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                 val hash = digest.digest().take(8).joinToString("") { "%02x".format(it) }
                 val ssno = "$LOCAL_PDF_PREFIX$hash"
                 val dest = File(dir, "$hash.pdf")
-                // 同目录改名是原子的；不退回逐字节复制，免得中断后留下半本书被当成已导入
-                if (!dest.exists() && !tmp.renameTo(dest)) error("保存 PDF 失败")
-
                 val displayTitle = queryDisplayName(app, uri)
                     ?.removeSuffix(".pdf")
                     ?.removeSuffix(".PDF")
@@ -232,28 +235,35 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                     ?.takeIf { it.isNotBlank() }
                     ?: "本地 PDF"
 
-                val now = System.currentTimeMillis()
-                val existing = shelfStore.get(ssno)
-                val record = if (existing != null) {
-                    existing.copy(
-                        totalPages = pageCount,
-                        lastReadIndex = existing.lastReadIndex.coerceIn(0, pageCount - 1),
-                        lastReadAt = now,
-                    )
-                } else {
-                    Jiaocai1ShelfRecord(
-                        ssno = ssno,
-                        title = displayTitle,
-                        author = "本地 PDF",
-                        coverUrl = "",
-                        totalPages = pageCount,
-                        lastReadIndex = 0,
-                        lastReadAt = now,
-                        addedAt = now,
-                    )
+                originals.withLock {
+                    val created = !dest.exists()
+                    // 同目录改名是原子的；不退回逐字节复制，免得中断后留下半本书被当成已导入
+                    if (created && !tmp.renameTo(dest)) error("保存 PDF 失败")
+                    try {
+                        val now = System.currentTimeMillis()
+                        val existing = shelfStore.get(ssno)
+                        val record = existing?.copy(
+                            totalPages = pageCount,
+                            lastReadIndex = existing.lastReadIndex.coerceIn(0, pageCount - 1),
+                            lastReadAt = now,
+                        ) ?: Jiaocai1ShelfRecord(
+                            ssno = ssno,
+                            title = displayTitle,
+                            author = "本地 PDF",
+                            coverUrl = "",
+                            totalPages = pageCount,
+                            lastReadIndex = 0,
+                            lastReadAt = now,
+                            addedAt = now,
+                        )
+                        shelfStore.upsert(record)
+                        record
+                    } catch (e: Throwable) {
+                        // 没上成书架就别留下没人认领的原件
+                        if (created) dest.delete()
+                        throw e
+                    }
                 }
-                shelfStore.upsert(record)
-                record
             } finally {
                 if (tmp.exists()) tmp.delete()
             }

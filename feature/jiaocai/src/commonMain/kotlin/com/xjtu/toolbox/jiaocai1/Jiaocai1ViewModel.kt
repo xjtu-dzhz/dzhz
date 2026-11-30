@@ -162,8 +162,8 @@ class Jiaocai1ViewModel(
 
     /** 移出书架：先丢本地数据再删行，中断时行还在、可以再移一次，不会留下没人认领的文件。 */
     suspend fun removeFromShelf(ssno: String) {
-        source.removeBook(ssno)
-        shelfStore.delete(ssno)
+        if (source.removeBook(ssno)) shelfStore.delete(ssno)
+        else com.xjtu.toolbox.platform.showBriefMessage("文件没删掉，请稍后再移出")
     }
 
     /** 书架栏的「重试」：把那一句话清掉，再让存储那一端去取一份（见 [Jiaocai1ShelfStore.refresh]）。 */

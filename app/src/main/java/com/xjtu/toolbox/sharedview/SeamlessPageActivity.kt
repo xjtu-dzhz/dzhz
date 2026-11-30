@@ -134,6 +134,7 @@ private sealed interface Preparation {
 private fun initialPreparation(context: Context, route: AppRoute, loginState: AppLoginState): Preparation {
     val type = route.loginType ?: return Preparation.Ready
     if (loginState.sessionManager?.getSiteOrNull(type.siteKey())?.hasLogin == true) return Preparation.Ready
+    if (!loginState.hasCredentials && route.usableWithoutAccount) return Preparation.Ready
     val loginFirst = type == LoginType.JIAOCAI && context.isOnline()
     if (route.offlineCapable && !loginFirst) return Preparation.Ready
     return Preparation.Waiting(type)

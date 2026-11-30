@@ -14,6 +14,7 @@ import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.StoreJiaocai1Cache
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
+import com.xjtu.toolbox.jiaocai1.Jiaocai1SignedOutException
 import com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source
 import com.xjtu.toolbox.nav.AppRoute
 import kotlinx.coroutines.CancellationException
@@ -24,7 +25,8 @@ import kotlinx.coroutines.withContext
 /** `:app` 这一端对 `:core` 那两条 `jiaocai` 端口的填法，以及两条路由（`JIAOCAI` / `JIAOCAI1`）共用的宿主适配。 */
 @Composable
 fun AppJiaocaiScreen(
-    site: SiteSession,
+    /** 为 null 时没有账号：只有书架里的本地 PDF 可用，检索提示先登录。 */
+    site: SiteSession?,
     onBack: () -> Unit,
     onOpenBook: (ssno: String, title: String) -> Unit,
     initialTab: Int,
@@ -35,7 +37,7 @@ fun AppJiaocaiScreen(
     val shelfStore = remember(context) { AppJiaocai1ShelfStore(context) }
     val source = remember(site, context) {
         LocalPdfJiaocai1Source(
-            delegate = AppJiaocai1Source(site, context.cacheDir),
+            delegate = site?.let { AppJiaocai1Source(it, context.cacheDir) },
             localPdf = AndroidLocalPdfStore(context),
         )
     }
@@ -55,7 +57,7 @@ fun AppJiaocaiScreen(
         }
     }
     TextbookScreen(
-        source = remember(site) { AppJiaocaiSource(site) },
+        source = remember(site) { site?.let { AppJiaocaiSource(it) } ?: SignedOutJiaocaiSource },
         termTextbooks = remember(context) { AppJiaocaiTermTextbooks(context) },
         jiaocai1Source = source,
         jiaocai1Shelf = shelfStore,
@@ -66,6 +68,11 @@ fun AppJiaocaiScreen(
         authExpiredRoute = authExpiredRoute,
         onImportPdf = { importPdfLauncher.launch(arrayOf("application/pdf")) },
     )
+}
+
+private object SignedOutJiaocaiSource : JiaocaiSource {
+    override suspend fun search(keyword: String): List<JiaocaiBook> = throw Jiaocai1SignedOutException()
+    override suspend fun fetchSsno(book: JiaocaiBook): String? = null
 }
 
 /** `:core` 的 [JiaocaiTermTextbooks] 在 Android 侧的填法。 */

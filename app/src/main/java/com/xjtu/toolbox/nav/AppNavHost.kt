@@ -600,26 +600,22 @@ fun NavEntryBuilder.appPageEntries(
             }
         }
         page<AppRoute.Jiaocai>(transition = expand(AppRoute.Jiaocai::class)) {
-            WithSite("jiaocai") {
-                AppJiaocaiScreen(
-                    site = it,
-                    onBack = back,
-                    onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                    initialTab = 0,
-                    authExpiredRoute = AppRoute.Jiaocai,
-                )
-            }
+            AppJiaocaiScreen(
+                site = jiaocaiSite(loginState),
+                onBack = back,
+                onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
+                initialTab = if (loginState.hasCredentials) 0 else 1,
+                authExpiredRoute = AppRoute.Jiaocai,
+            )
         }
         page<AppRoute.Jiaocai1>(transition = expand(AppRoute.Jiaocai1::class)) {
-            WithSite("jiaocai") {
-                AppJiaocaiScreen(
-                    site = it,
-                    onBack = back,
-                    onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                    initialTab = 2,
-                    authExpiredRoute = AppRoute.Jiaocai1,
-                )
-            }
+            AppJiaocaiScreen(
+                site = jiaocaiSite(loginState),
+                onBack = back,
+                onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
+                initialTab = if (loginState.hasCredentials) 2 else 1,
+                authExpiredRoute = AppRoute.Jiaocai1,
+            )
         }
         // 横向翻页，关掉页内侧滑返回
         page<AppRoute.Jiaocai1Reader>(
@@ -1028,6 +1024,10 @@ private fun communityDiagnostics(context: android.content.Context): String = lis
         "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>"
     },
 ).joinToString("\n")
+
+/** 教材中心会话；没账号时为 null，教材页只剩书架里的本地 PDF 可用。 */
+private fun jiaocaiSite(loginState: AppLoginState): SiteSession? =
+    loginState.sessionManager?.getSiteOrNull("jiaocai")?.takeIf { loginState.hasCredentials }
 
 private fun siteKeyForHost(host: String): String = when {
     host == "dzpz.xjtu.edu.cn" -> "dzpz"

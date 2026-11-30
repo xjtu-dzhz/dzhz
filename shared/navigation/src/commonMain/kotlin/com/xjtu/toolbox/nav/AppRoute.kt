@@ -30,6 +30,9 @@ sealed interface AppRoute : NavKey {
     /** 有本地缓存，断网或登录失败时仍可打开。 */
     val offlineCapable: Boolean get() = false
 
+    /** 有不归任何账号的本地内容（导入的 PDF），没登录也能打开。 */
+    val usableWithoutAccount: Boolean get() = false
+
     @Serializable data object Main : AppRoute { override val id get() = "main" }
 
     // ── 默认在底栏上的页：在底栏上时导航层转成「切到那个 tab」，用户从底栏移走后才压栈 ──
@@ -120,6 +123,7 @@ sealed interface AppRoute : NavKey {
         override val loginType get() = LoginType.JIAOCAI
         /** 书架里导入的 PDF 不靠教材中心会话。 */
         override val offlineCapable get() = true
+        override val usableWithoutAccount get() = true
     }
 
     /** 教材全文库（jiaocai1.lib），借教材中心的会话。 */
@@ -127,6 +131,7 @@ sealed interface AppRoute : NavKey {
         override val id get() = "jiaocai1"
         override val loginType get() = LoginType.JIAOCAI
         override val offlineCapable get() = true
+        override val usableWithoutAccount get() = true
     }
     @Serializable data class Jiaocai1Reader(val ssno: String, val title: String = "") : AppRoute {
         override val id get() = "jiaocai1_reader/$ssno?title=${encode(title)}"
