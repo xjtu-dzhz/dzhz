@@ -141,7 +141,8 @@ fun SettingsScreen(
     var showThemeColor by remember { mutableStateOf(false) }
     var showHomeHeroDialog by remember { mutableStateOf(false) }
     val accountType = com.xjtu.toolbox.account.AccountContext.activeAccountType
-    var bottomTabs by remember { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType)) }
+    val barRules = host.bottomBarRules
+    var bottomTabs by remember { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType, barRules)) }
     var defaultTab by remember { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
     var showBottomBarDialog by remember { mutableStateOf(false) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
@@ -177,15 +178,17 @@ fun SettingsScreen(
     }
     if (showBottomBarDialog) {
         BottomBarDialog(
-            candidates = BottomBarTabs.candidates(accountType),
-            initial = BottomBarTabs.middleOf(store.bottomBar, accountType),
+            candidates = BottomBarTabs.candidates(accountType, barRules),
+            initial = BottomBarTabs.middleOf(store.bottomBar, accountType, barRules),
             icon = host.serviceIcon,
+            agentTab = barRules.agentTab,
             onDismiss = { showBottomBarDialog = false },
             onConfirm = { middle ->
                 store.bottomBar = BottomBarTabs.encode(middle)
-                bottomTabs = BottomBarTabs.barIds(store.bottomBar, accountType)
+                bottomTabs = BottomBarTabs.barIds(store.bottomBar, accountType, barRules)
                 defaultTab = BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)
                 showBottomBarDialog = false
+                host.onAppearanceChanged()
             },
         )
     }

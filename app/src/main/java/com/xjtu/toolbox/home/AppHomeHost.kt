@@ -202,29 +202,17 @@ internal fun rememberAppHome(
     // 常用入口：用户置顶过就按置顶的来，否则按使用频率取 4 个。它是**额外**的入口，分类里照常保留。
     val settings = remember { com.xjtu.toolbox.settings.SettingsStore() }
     var pinnedQuick by remember { mutableStateOf(settings.pinnedQuickRoutes) }
-    val quickCandidateKeys = remember {
-        listOf(
-            AppRoute.CampusCard,
-            AppRoute.EmptyRoom,
-            AppRoute.PaymentCode,
-            AppRoute.Notification,
-            AppRoute.JwappScore,
-            AppRoute.Coupon,
-            AppRoute.Library,
-            AppRoute.Lms(),
-            AppRoute.Agent,
-        ).map { it.id }
-    }
-    val usageQuick = remember(quickCandidateKeys) {
+    val quickCandidateKeys = HomeQuickRoutes.CANDIDATE_KEYS
+    val usageQuick = remember {
         ServiceUsageTracker.topKeys(
             context,
             quickCandidateKeys,
-            n = 4,
-            fallback = listOf(AppRoute.CampusCard.id, AppRoute.EmptyRoom.id, AppRoute.Notification.id) + quickCandidateKeys
-        ).filter { it in quickCandidateKeys }.distinct().take(4)
+            n = HomeQuickRoutes.MAX,
+            fallback = HomeQuickRoutes.FALLBACK_KEYS,
+        ).filter { it in quickCandidateKeys }.distinct().take(HomeQuickRoutes.MAX)
     }
     val quickRoutes = if (showQuickActions) {
-        (pinnedQuick ?: usageQuick).mapNotNull { key -> AppServices.homeFor(audience).firstOrNull { it.route.id == key }?.route }
+        HomeQuickRoutes.resolve(pinnedQuick ?: usageQuick, audience)
     } else {
         emptyList()
     }

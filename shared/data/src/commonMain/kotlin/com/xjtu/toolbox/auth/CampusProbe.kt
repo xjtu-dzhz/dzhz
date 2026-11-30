@@ -2,6 +2,7 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.safeParseJsonObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -115,10 +116,16 @@ object CampusProbe {
     /**
      * 判一次校内外并切 [manager] 的访问模式：校外时只在校内可达的站点走内置 WebVPN。没网时不改判。
      * 桌面与 serve 用；安卓有带缓存与复查的那一套（`AppLoginState.detectCampusNetwork`）。
+     * [forced] 非空（用户在设置里指定了连接模式）就跳过探测，直接用它。
      */
-    suspend fun applyAccessMode(manager: SessionManager) {
+    suspend fun applyAccessMode(manager: SessionManager, forced: AccessMode? = null) {
         manager.unsettleAccessMode()
         try {
+            if (forced != null) {
+                manager.recordDiagnostic("INFO", "network", "连接模式手动指定：$forced")
+                manager.onNetworkChanged(forced)
+                return
+            }
             val verdict = detect(ywtbToken)
             manager.recordDiagnostic("INFO", "network", "校内外判定：${verdict.why}")
             if (!verdict.offline) {
@@ -127,6 +134,13 @@ object CampusProbe {
         } finally {
             manager.settleAccessMode()
         }
+    }
+
+    /** 设置里的连接模式 → 强制的访问模式；自动检测（或认不出的值）返回 null。 */
+    fun forcedAccessMode(networkMode: String): AccessMode? = when (networkMode) {
+        SettingsStore.NETWORK_DIRECT -> AccessMode.NORMAL
+        SettingsStore.NETWORK_VPN -> AccessMode.WEBVPN
+        else -> null
     }
 
     /**

@@ -22,7 +22,13 @@ data class Tip(
     val route: AppRoute? = null,
     val newcomer: Boolean = false,
     val agentSettings: Boolean = false,
-)
+    /** 只讲手机上的东西（悬浮球、小组件、录屏、内置浏览器……）：桌面与网页不出这一条。 */
+    val androidOnly: Boolean = false,
+) {
+    /** [openableRouteIds] 为 null = 不筛（手机）；否则丢掉手机专属的，以及「去试试」打不开的。 */
+    fun shownOn(openableRouteIds: Set<String>?): Boolean =
+        openableRouteIds == null || (!androidOnly && (route == null || route.id in openableRouteIds))
+}
 
 /** 内置的小贴士（#460）。只写代码里核实过的行为；改了功能记得回来改这里。 */
 object Tips {
@@ -33,19 +39,19 @@ object Tips {
             AppRoute.Inbox, newcomer = true),
         Tip("bottom-tabs", TipKind.FEATURE, "底栏可以换成你的常用功能",
             "在「我的 → 设置 → 外观 → 底栏」里，把首页的一级功能放上底栏、调整顺序。小岱不占格子，固定在底栏右边的圆球上。",
-            AppRoute.Settings, newcomer = true),
+            AppRoute.Settings, newcomer = true, androidOnly = true),
         Tip("pidai-orb", TipKind.FEATURE, "按住小岱球说话",
             "底栏右边的小岱球：点一下打开小岱（首页进小岱页，其他页弹出大半屏）；按住直接说话，松手自动发出去，说到一半往上滑可以取消。语音要先在小岱设置里填 DeepSeek Key。",
-            AppRoute.Agent, newcomer = true),
+            AppRoute.Agent, newcomer = true, androidOnly = true),
         Tip("hero-appearance", TipKind.FEATURE, "首页顶部卡片，长按换外观",
             "长按顶部卡片可以换配色和流动速度，背景有液体、森林、像素、纯色，也能用自己的图片。",
             newcomer = true),
         Tip("pidai-share", TipKind.FEATURE, "文章和图片，交给小岱读",
             "在微信、浏览器或相册里选「使用其他方式打开 → 小岱」或「分享 → 小岱收纳」，会新开对话阅读链接或识别图片，每次最多 4 张。",
-            newcomer = true),
+            newcomer = true, androidOnly = true),
         Tip("widgets", TipKind.FEATURE, "不打开 App 也能看日程和待办",
             "长按桌面空白处添加小组件：日程、校园卡余额、教务通知、待办，还有智能卡片——课前显示这节课和考勤入口，饭点显示余额和付款码。",
-            newcomer = true),
+            newcomer = true, androidOnly = true),
         Tip("schedule-by-pidai", TipKind.FEATURE, "把安排直接告诉小岱",
             "比如「帮我记下明天下午两点开组会」，小岱会记进日程；自建日程在日程页点开就能改。",
             AppRoute.Agent, newcomer = true),
@@ -66,7 +72,7 @@ object Tips {
             "卡片组布局下，长按首页空白处进入编辑，拖动卡片调整位置。"),
         Tip("pidai-proactive", TipKind.FEATURE, "小岱的提醒气泡可以调",
             "小岱球头上的提醒气泡（上课、余额、考试、新成绩等）嫌多，可以在小岱页右上角设置的「主动提醒」里调频率或关掉。",
-            AppRoute.Agent, agentSettings = true),
+            AppRoute.Agent, agentSettings = true, androidOnly = true),
         Tip("card-bill", TipKind.FEATURE, "干饭人账单",
             "校园卡的消费分析里，会按你的吃饭习惯生成一张海报，可以存图分享。", AppRoute.CampusCard),
         Tip("venue-captcha", TipKind.FEATURE, "场馆预订自动过滑块",
@@ -86,21 +92,21 @@ object Tips {
 
         // ── 看着像 bug ──
         Tip("paycode-recording", TipKind.LOOKS_LIKE_BUG, "录屏时付款码是空白的？",
-            "故意的：Android 15 及以上，录屏、投屏和共享屏幕时系统会遮住付款码，自己截图不受影响。"),
+            "故意的：Android 15 及以上，录屏、投屏和共享屏幕时系统会遮住付款码，自己截图不受影响。", androidOnly = true),
         Tip("paycode-brightness", TipKind.LOOKS_LIKE_BUG, "一打开付款码，屏幕突然变亮？",
-            "为了让收银机扫得出来，付款码页面会把亮度调到最高，关掉就恢复。"),
+            "为了让收银机扫得出来，付款码页面会把亮度调到最高，关掉就恢复。", androidOnly = true),
         Tip("network-mode", TipKind.LOOKS_LIKE_BUG, "校外打不开教务、思源？",
             "连接方式默认自动检测。检测不准时，到「我的 → 设置 → 通用 → 连接模式」改成「强制 WebVPN」；在校园网里就选「强制直连」。",
             AppRoute.Settings),
         Tip("offline-cache", TipKind.LOOKS_LIKE_BUG, "没网时看到的是旧数据？",
             "日程和成绩没网也能打开，显示的是上次同步下来的内容。"),
         Tip("android-12-14", TipKind.LOOKS_LIKE_BUG, "Android 12–14 上玻璃效果变成了纯色？",
-            "系统限制：Android 12–14 上液态玻璃会换成纯色或模糊样式，动态背景变为静态，小岱读 PDF 改用识图。Android 15 及以上不受影响。"),
+            "系统限制：Android 12–14 上液态玻璃会换成纯色或模糊样式，动态背景变为静态，小岱读 PDF 改用识图。Android 15 及以上不受影响。", androidOnly = true),
         Tip("browser-dark", TipKind.LOOKS_LIKE_BUG, "深色模式下网页颜色怪怪的？",
             "内置浏览器会把网页一起变暗。哪个网站显示错乱，就在浏览器右上角菜单里点「此网站不用深色」；全部关掉在「我的 → 设置 → 外观 → 网页跟随深色模式」。",
-            AppRoute.Settings),
+            AppRoute.Settings, androidOnly = true),
         Tip("pidai-quiet", TipKind.LOOKS_LIKE_BUG, "戳小岱它不说话？",
-            "小岱页设置里的「主动提醒」关掉以后，点小岱球它也不回话，只会打开小岱。", AppRoute.Agent, agentSettings = true),
+            "小岱页设置里的「主动提醒」关掉以后，点小岱球它也不回话，只会打开小岱。", AppRoute.Agent, agentSettings = true, androidOnly = true),
 
         // ── 梗 ──
         Tip("pidai-combo", TipKind.MEME, "连戳小岱三下",
@@ -137,13 +143,16 @@ object TipsStore {
     }
 
     /** 今天该出的那条；关了开关、今天刚关过一条、或全看完了返回 null。 */
-    fun today(nowMs: Long = Clock.System.now().toEpochMilliseconds()): Tip? {
+    fun today(
+        nowMs: Long = Clock.System.now().toEpochMilliseconds(),
+        openableRouteIds: Set<String>? = null,
+    ): Tip? {
         if (!enabled) return null
         val day = dayOf(nowMs)
         if (store.getString(K_QUIET_DAY)?.toLongOrNull() == day) return null
         val firstDay = store.getString(K_FIRST_DAY)?.toLongOrNull()
             ?: day.also { store.putString(K_FIRST_DAY, it.toString()) }
-        val left = Tips.all.filter { it.id !in dismissed() }
+        val left = Tips.all.filter { it.id !in dismissed() && it.shownOn(openableRouteIds) }
         val pool = left.filter { it.newcomer }.takeIf { day - firstDay < NEWCOMER_DAYS && it.isNotEmpty() } ?: left
         return pool.getOrNull(((day - firstDay) % pool.size.coerceAtLeast(1)).toInt())
     }

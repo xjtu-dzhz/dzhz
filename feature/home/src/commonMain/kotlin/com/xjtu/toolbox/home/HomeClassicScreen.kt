@@ -267,7 +267,7 @@ fun HomeClassicScreen(
                     )
                     Spacer(Modifier.height(SECTION_GAP))
                 } else if (HomeCard.TIPS in honored) {
-                    HomeTipPanel(onRoute = host::onRoute, bottomGap = SECTION_GAP)
+                    HomeTipPanel(onRoute = host::onRoute, bottomGap = SECTION_GAP, openableRouteIds = host.openableRouteIds)
                 }
                 EditorialFrontPage(
                     modifier = Modifier.enterOnce(0),

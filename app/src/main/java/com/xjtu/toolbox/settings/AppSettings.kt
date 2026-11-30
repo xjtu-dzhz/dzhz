@@ -147,11 +147,7 @@ private class AppSettingsHost(
     override val honoredRows: Set<SettingsRow> = SettingsRow.entries.toSet()
 
     override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map { (version, log) ->
-        ChangelogEntry(
-            version = "v$version",
-            items = log.items.map { (emoji, text) -> "$emoji $text" } +
-                log.issues.map { "⚠️ 已知问题：$it" }
-        )
+        ChangelogSource.entry(version, log.items, log.issues)
     }
 
     override val scheduleSourceOptions: List<ScheduleSourceOption> =

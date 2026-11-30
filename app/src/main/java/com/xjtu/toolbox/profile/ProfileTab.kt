@@ -8,33 +8,22 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,9 +37,7 @@ import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.appCardShadow
 import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.components.pressHighlight
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.copyOnLongPress
@@ -77,21 +64,25 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.account.PROFILE_GAP
+import com.xjtu.toolbox.account.PROFILE_RADIUS
+import com.xjtu.toolbox.account.ProfileAccountsRow
+import com.xjtu.toolbox.account.ProfileDownloadsRow
+import com.xjtu.toolbox.account.ProfileFeedbackRow
+import com.xjtu.toolbox.account.ProfileHeroCard
+import com.xjtu.toolbox.account.ProfileMenuGroup
+import com.xjtu.toolbox.account.ProfileMenuRow
+import com.xjtu.toolbox.account.ProfileTipsRow
 import com.xjtu.toolbox.account.applyDetectedAccountType
+import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.nav.AppRoute
 
 // ══════════════════════════════════════════
 //  Tab 4 — 我的（含统一登录）
 // ══════════════════════════════════════════
-
-/** 「我的」页各卡的圆角与间距，和首页同一档。 */
-private val PROFILE_RADIUS = 24.dp
-private val PROFILE_GAP = 14.dp
 
 /**
  * 学籍档案卡。数据来自 hello.xjtu.edu.cn，字段缺失时整行不渲染——
@@ -225,102 +216,9 @@ private fun InfoLabel(label: String) = Text(
     modifier = Modifier.width(64.dp)
 )
 
-/** 列表行的点击：按压反馈用共享的 [pressHighlight]。 */
-@Composable
-private fun Modifier.pressOverlay(
-    enabled: Boolean = true,
-    onClick: () -> Unit
-): Modifier {
-    val interactionSource = remember { MutableInteractionSource() }
-    return this
-        .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick)
-        .pressHighlight(interactionSource)
-}
-
-/**
- * 菜单行：纯图标（不带底块）+ 标题 / 说明 + 右箭头，行高、字号、图标尺寸都跟设置页那套
- * COUI 规格走（`CouiPreferenceSpec`：60dp 行高、24dp 图标、16dp 间隔、16sp/13sp 文字）。
- */
-@Composable
-private fun ProfileMenuRow(
-    icon: ImageVector,
-    tint: Color,
-    title: String,
-    onClick: () -> Unit,
-    subtitle: String? = null,
-    titleColor: Color = MiuixTheme.colorScheme.onSurface,
-    trailingIcon: ImageVector? = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-    /** 点了打开的页面：ROM 支持时从这一行一镜到底，不支持就普通打开（不做 Compose 放大）。 */
-    route: AppRoute? = null,
-) {
-    val origin = com.xjtu.toolbox.nav.rememberSeamlessOrigin(16.dp, composeFallback = false)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
-            .then(if (route != null) origin.modifier else Modifier)
-            .pressOverlay(onClick = { if (route != null) origin.open(route, onClick) else onClick() })
-            .padding(
-                horizontal = CouiPreferenceSpec.rowPaddingHorizontal,
-                vertical = CouiPreferenceSpec.rowPaddingVertical,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CouiPreferenceSpec.iconSize))
-        Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
-        Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(CouiPreferenceSpec.summarySpacing),
-        ) {
-            Text(
-                title,
-                fontSize = CouiPreferenceSpec.titleSize,
-                fontWeight = FontWeight.Medium,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    fontSize = CouiPreferenceSpec.summarySize,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (trailingIcon != null) {
-            Icon(
-                trailingIcon, null, Modifier.size(20.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f),
-            )
-        }
-    }
-}
-
 /** 同一组菜单行之间的细线：直接用设置页那条共享的实现（1px、从文字起点开始）。 */
 @Composable
 private fun MenuDivider() = com.xjtu.toolbox.ui.components.CouiSectionDivider()
-
-/** 一组菜单行的外壳。 */
-@Composable
-private fun MenuGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor),
-        content = content,
-    )
-}
-
-@Composable
-private fun FeedbackMenuRow(onNavigate: (AppRoute) -> Unit) =
-    ProfileMenuRow(
-        Icons.Default.Feedback, TINT_BLUE, "反馈与投票", subtitle = "不用登录，回复和投票都在这里",
-        onClick = { onNavigate(AppRoute.Feedback) }, route = AppRoute.Feedback,
-    )
 
 // 图标配色与设置页同一套固定色板，不跟主题色走：主题色可能被设成黑色这类极端色，
 // 跟着它走时有的图标底块看得见、有的看不见，一页里就不齐了
@@ -328,169 +226,6 @@ private val TINT_TEAL = com.xjtu.toolbox.settings.SettingsColors.Teal
 private val TINT_BLUE = com.xjtu.toolbox.settings.SettingsColors.Blue
 private val TINT_INDIGO = com.xjtu.toolbox.settings.SettingsColors.Indigo
 private val TINT_ORANGE = com.xjtu.toolbox.settings.SettingsColors.Orange
-
-/**
- * 顶部的身份卡：头像 + 姓名 + 学号、专业各一行 + 一行标签。
- *
- * 高度固定：第三行在档案没加载到时换成一句提示，而不是空着——以前专业那一行要等档案回来
- * 才出现，整块往下一挤，看着像「抽了一下」。
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ProfileHeroCard(
-    isLoggedIn: Boolean,
-    name: String,
-    studentId: String,
-    profile: com.xjtu.toolbox.hello.HelloProfile?,
-    avatar: android.graphics.Bitmap?,
-    avatarVersion: Int,
-    onAvatarClick: () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val primary = MiuixTheme.colorScheme.primary
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Box(
-        modifier
-            .fillMaxWidth()
-            .appCardShadow(shape = RoundedCornerShape(PROFILE_RADIUS), strong = true)
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
-                enabled = isLoggedIn,
-                onClick = onClick,
-            ),
-    ) {
-        com.xjtu.toolbox.ui.components.HeroMesh(
-            base = AppCardColor,
-            accent = primary,
-            modifier = Modifier.matchParentSize(),
-            runForMillis = 4_000L,
-        )
-        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            // 只在用户自己换完头像后弹一下。以前挂在头像 Bitmap 上，而档案每刷新一次就重新读出
-            // 一个新的 Bitmap 对象，进页面、切回来都会莫名弹一下。
-            val pop = remember { androidx.compose.animation.core.Animatable(1f) }
-            LaunchedEffect(avatarVersion) {
-                if (avatarVersion > 0) {
-                    pop.snapTo(0.84f)
-                    pop.animateTo(1f, tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                }
-            }
-            Box(
-                Modifier
-                    .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-                    .size(76.dp)
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .background(primary)
-                        .border(3.dp, AppCardColor, CircleShape)
-                        .then(if (isLoggedIn) Modifier.clickable(onClick = onAvatarClick) else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when {
-                        isLoggedIn && avatar != null -> Image(
-                            bitmap = remember(avatar) { avatar.asImageBitmap() },
-                            contentDescription = "头像",
-                            modifier = Modifier.fillMaxSize().clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                        isLoggedIn -> Text(
-                            name.take(1),
-                            color = MiuixTheme.colorScheme.onPrimary,
-                            style = MiuixTheme.textStyles.title2,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        else -> Icon(Icons.Default.Person, null, Modifier.size(38.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                    }
-                }
-                if (isLoggedIn) {
-                    // 右下角的小相机：告诉人「头像可以点」
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onAvatarClick)
-                            .background(AppCardColor)
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.PhotoCamera, contentDescription = "更换头像", tint = Color.White, modifier = Modifier.size(12.dp))
-                    }
-                }
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (isLoggedIn) name else "岱宗盒子",
-                    style = MiuixTheme.textStyles.title3,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    if (isLoggedIn) listOfNotNull(studentId, profile?.professionName?.takeIf { it.isNotBlank() })
-                        .joinToString("\n")
-                    else "登录以使用全部功能",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = muted,
-                    // 学号和专业各占一行（以前用「·」串成一行，专业名一长就要折行，
-                    // 折完第二行只剩半截专业名，还顶着上一行的学号）。专业太长时自己吃省略号。
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (isLoggedIn) {
-                    Spacer(Modifier.height(8.dp))
-                    // 书院 + 班级。年级和校区去掉了：年级从学号就能看出来，
-                    // 校区绝大多数人一辈子只有一个，摆在这儿占着位置、还把书院挤没。
-                    // academyName 是书院（本科生特有），学院是 departmentName，别搞混。
-                    val tags = listOfNotNull(
-                        profile?.academyName?.takeIf { it.isNotBlank() },
-                        profile?.className?.takeIf { it.isNotBlank() },
-                    )
-                    if (tags.isNotEmpty()) {
-                        // 用 FlowRow 而不是 Row：三个标签（学院 / 年级 / 校区）横着放不下时，
-                        // Row 会把最后一个按剩余宽度硬裁——而这些 Text 只设了 maxLines 没设
-                        // overflow，于是从字中间切断，「兴庆校区」显示成「兴庆校」。
-                        // 换行放得下就不会裁，学院名长的账号也能完整看到校区。
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            tags.forEach { tag ->
-                                Text(
-                                    tag,
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    color = primary,
-                                    maxLines = 1,
-                                    // 极端窄屏下真放不下时，好歹是「兴庆…」而不是切一半的字
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .squircleBackground(primary.copy(alpha = 0.10f), 8.dp)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                    } else {
-                        Text("点这里管理账号", style = MiuixTheme.textStyles.footnote2, color = primary)
-                    }
-                }
-            }
-            if (isLoggedIn) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(22.dp), tint = muted.copy(alpha = 0.6f))
-            }
-        }
-    }
-}
 
 @Composable
 internal fun ProfileTab(
@@ -811,9 +546,15 @@ internal fun ProfileTab(
             ProfileHeroCard(
                 isLoggedIn = loginState.isLoggedIn,
                 name = displayName,
-                studentId = loginState.activeUsername,
-                profile = helloProfile,
-                avatar = helloAvatar,
+                // 学号和专业各占一行；专业太长时自己吃省略号
+                subtitle = listOfNotNull(loginState.activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
+                    .joinToString("\n"),
+                // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
+                tags = listOfNotNull(
+                    helloProfile?.academyName?.takeIf { it.isNotBlank() },
+                    helloProfile?.className?.takeIf { it.isNotBlank() },
+                ),
+                avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
                 avatarVersion = avatarVersion,
                 onAvatarClick = {
                     if (hasCustomAvatar) showAvatarSheet = true
@@ -932,11 +673,11 @@ internal fun ProfileTab(
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
                 // 没登录的多半是新人：小贴士单独一组放在最前
-                MenuGroup(Modifier.enterOnce(2)) { TipsMenuRow(onNavigate) }
+                ProfileMenuGroup(Modifier.enterOnce(2)) { ProfileTipsRow(TINT_ORANGE, onNavigate) }
 
                 Spacer(Modifier.height(PROFILE_GAP))
-                MenuGroup(Modifier.enterOnce(2)) {
-                    FeedbackMenuRow(onNavigate)
+                ProfileMenuGroup(Modifier.enterOnce(2)) {
+                    ProfileFeedbackRow(TINT_BLUE, onNavigate)
                 }
             } else {
                 // ━━ 已登录 ━━
@@ -949,7 +690,7 @@ internal fun ProfileTab(
                     var showCertificate by remember { mutableStateOf(false) }
                     // 学业进度、成绩单只放首页（首页保证带上，见 HomeLayoutStore.withEveryService）
                     Box {
-                        MenuGroup(Modifier.enterOnce(2)) {
+                        ProfileMenuGroup(Modifier.enterOnce(2)) {
                             ProfileMenuRow(Icons.Default.School, TINT_TEAL, "在读证明", subtitle = "中文或中英文",
                                 onClick = { showCertificate = true })
                         }
@@ -973,20 +714,10 @@ internal fun ProfileTab(
                     Spacer(Modifier.height(PROFILE_GAP))
                 }
 
-                MenuGroup(Modifier.enterOnce(3)) {
-                    ProfileMenuRow(
-                        Icons.Default.ManageAccounts, TINT_INDIGO, "账号管理",
-                        onClick = { onNavigate(AppRoute.Accounts) },
-                        subtitle = if (accountCount > 0) "已保存 $accountCount 个账号" else "切换或添加账号",
-                        route = AppRoute.Accounts,
-                    )
+                ProfileMenuGroup(Modifier.enterOnce(3)) {
+                    ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
                     MenuDivider()
-                    ProfileMenuRow(
-                        Icons.Default.Download, TINT_ORANGE, "下载管理",
-                        onClick = { onNavigate(AppRoute.DownloadManager) },
-                        subtitle = downloadSummary ?: "查看下载进度和记录",
-                        route = AppRoute.DownloadManager,
-                    )
+                    ProfileDownloadsRow(TINT_ORANGE, downloadSummary, onNavigate)
                     MenuDivider()
                     ProfileMenuRow(
                         Icons.Default.Extension, TINT_TEAL, "插件",
@@ -995,22 +726,22 @@ internal fun ProfileTab(
                         route = AppRoute.Plugins,
                     )
                     MenuDivider()
-                    TipsMenuRow(onNavigate)
+                    ProfileTipsRow(TINT_ORANGE, onNavigate)
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
-                MenuGroup(Modifier.enterOnce(4)) {
-                    FeedbackMenuRow(onNavigate)
+                ProfileMenuGroup(Modifier.enterOnce(4)) {
+                    ProfileFeedbackRow(TINT_BLUE, onNavigate)
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
 
                 // 退出登录单独一张：危险操作不和日常入口挤在一组里
                 val showLogoutDialog = remember { mutableStateOf(false) }
-                MenuGroup(Modifier.enterOnce(5)) {
+                ProfileMenuGroup(Modifier.enterOnce(5)) {
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
-                            .pressOverlay { showLogoutDialog.value = true },
+                            .profilePressOverlay { showLogoutDialog.value = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1064,10 +795,3 @@ internal fun ProfileTab(
         Spacer(Modifier.height(PROFILE_GAP + extraBottomPadding))
     }
 }
-
-@Composable
-private fun TipsMenuRow(onNavigate: (AppRoute) -> Unit) =
-    ProfileMenuRow(
-        Icons.Default.Lightbulb, TINT_ORANGE, "小贴士", subtitle = "冷门功能和常见问题",
-        onClick = { onNavigate(AppRoute.Tips) }, route = AppRoute.Tips,
-    )

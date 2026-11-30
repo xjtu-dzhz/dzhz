@@ -20,6 +20,7 @@ import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
+import com.xjtu.toolbox.home.HomeQuickRoutes
 import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
@@ -47,7 +48,7 @@ internal fun DesktopHomeScreen(
     val accountId = AccountContext.activeAccountId
     val host = remember(auth) { DesktopScheduleHost(auth) }
     val cache: ScheduleCacheStore = remember(accountId) { host.cache(accountId) }
-    val state = remember(accountId) { DesktopHomeState() }
+    val state = remember(accountId) { DesktopHomeState().also { it.pinnedQuick = desktopSettings.pinnedQuickRoutes } }
 
     // ── 课表族缓存里那几样（下一项安排 / 教学周 / 各功能此刻的状态）──
     // 只在「进这一屏」「切账号」「课表同步过」时读一次；读的都是本机缓存，一个请求都不发。
@@ -94,6 +95,8 @@ internal fun DesktopHomeScreen(
             // 「今天」每次重组现取：跨零点还开着的窗口，日期那一行自己就跟上了
             today = { todayOnCampus() },
             onNavigate = onNavigate,
+            showQuickActions = desktopSettings.showQuickActions,
+            onPinQuick = { desktopSettings.pinnedQuickRoutes = it },
         ),
     )
 }
@@ -115,6 +118,9 @@ internal class DesktopHomeState {
 
     /** 各功能此刻的状态（键 = `AppRoute.id`），只含课表族缓存算得出来的那几格。 */
     var stats by mutableStateOf<Map<String, HomeStat>>(emptyMap())
+
+    /** 用户置顶的常用入口（路由 id）；null = 没编辑过。 */
+    var pinnedQuick by mutableStateOf<List<String>?>(null)
 }
 
 /** 桌面端首页的宿主面 —— 「这一端有什么」，与 `DesktopScheduleHost` / `DesktopSettingsHost`同一套纪律。 */
@@ -126,19 +132,28 @@ internal class DesktopHomeHost(
     /** 「今天」由调用方给：屏上那行日期跟着重组走，测试里要能钉死。 */
     private val today: () -> LocalDate,
     private val onNavigate: (DesktopTarget) -> Unit,
+    /** 设置里的「常用功能」开关。 */
+    private val showQuickActions: Boolean = true,
+    /** 用户在首页上改了常用入口：落盘（路由 id，按显示顺序）。 */
+    private val onPinQuick: (List<String>) -> Unit = {},
 ) : HomeHost {
 
-    /** 八块（九块里不列 `QUICK_ACTIONS`）。 */
-    override val honoredCards: Set<HomeCard> = setOf(
-        HomeCard.BULLETIN_BAR,
-        HomeCard.GREETING,
-        HomeCard.WEEK_NUMBER,
-        HomeCard.NEXT_UP,
-        HomeCard.GLANCE,
-        HomeCard.INBOX,
-        HomeCard.CATEGORY_STATS,
-        HomeCard.SERVICE_GRID,
-    )
+    override val honoredCards: Set<HomeCard> = HomeCard.entries.toSet()
+
+    /** 常用入口：置顶过按置顶的，没有就用 [HomeQuickRoutes.defaults]（桌面不记点击次数）。 */
+    override val quickRoutes: List<AppRoute>
+        get() = if (!showQuickActions) emptyList() else {
+            HomeQuickRoutes.resolve(state.pinnedQuick ?: HomeQuickRoutes.defaults(openableRouteIds), audience)
+                .filter { it.id in openableRouteIds }
+        }
+
+    override val quickEditable: Boolean get() = showQuickActions
+
+    override fun onQuickRoutesChange(routes: List<AppRoute>) {
+        val ids = routes.map { it.id }
+        state.pinnedQuick = ids
+        onPinQuick(ids)
+    }
 
     override val audience: AccountType = AccountContext.activeAccountType
 
@@ -208,9 +223,8 @@ internal class DesktopHomeHost(
         onNavigate(DesktopTarget.App(route))
     }
 
-    /** 桌面没有「我的」那一屏（`:app` 的第五个 tab）。 */
     override fun onProfile() {
-        onNavigate(DesktopTarget.App(AppRoute.Settings))
+        onNavigate(DesktopTarget.Profile)
     }
 
     override fun onBulletinTap(bulletin: Bulletin) = bulletinHost.onTap(bulletin)

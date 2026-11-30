@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.update
 
+import com.xjtu.toolbox.settings.ChangelogSource
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -34,5 +35,12 @@ class AppChangelogTest {
     @Test
     fun `全新安装只给当前那条`() {
         assertEquals(listOf("5.2.0"), since(null, "5.2.0-dev.1"))
+    }
+
+    @Test
+    fun `桌面按源文件解析出的日志与这里的结构化数据一致`() {
+        val parsed = ChangelogSource.parse(java.io.File("src/main/java/com/xjtu/toolbox/update/AppChangelog.kt").readText())
+        val expected = AppChangelog.ENTRIES.map { (version, log) -> ChangelogSource.entry(version, log.items, log.issues) }
+        assertEquals(expected, parsed)
     }
 }

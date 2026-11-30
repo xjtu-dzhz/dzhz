@@ -44,6 +44,8 @@ import kotlinx.coroutines.launch
 /** 桌面端的「自己登录」：会话管家 + 凭据存储 + MFA 宿主状态，装在一个对象里。 */
 class DesktopAuth(
     private val credentials: JvmCredentialStore = JvmCredentialStore(),
+    /** 设置里的连接模式（自动 / 强制直连 / 强制 WebVPN）；每次判校内外时现读。 */
+    private val networkMode: () -> String = { desktopSettings.networkMode },
 ) {
 
     /** 会话管家：双 backend（直连 / WebVPN）、站点注册中心、MFA 状态机宿主。 */
@@ -246,12 +248,13 @@ class DesktopAuth(
 
     /**
      * 判校内外：校外时图书馆、考勤这类只在校内可达的站点改走内置 WebVPN。判定落定前它们登录会先等着。
-     * 登录、冷启动恢复、切账号时各判一次。
+     * 登录、冷启动恢复、切账号、改连接模式时各判一次；设置里指定了模式就不探测。
      */
     fun detectAccessMode() {
         networkJob?.cancel()
         sessionManager.unsettleAccessMode()
-        networkJob = prewarmScope.launch { CampusProbe.applyAccessMode(sessionManager) }
+        val forced = CampusProbe.forcedAccessMode(networkMode())
+        networkJob = prewarmScope.launch { CampusProbe.applyAccessMode(sessionManager, forced) }
     }
 
     private fun cancelPrewarm() {

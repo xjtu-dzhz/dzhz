@@ -182,24 +182,21 @@ class DesktopHomeJvmTest {
             onNavigate = {},
         )
 
-        assertEquals(
-            setOf(
-                HomeCard.BULLETIN_BAR,
-                HomeCard.GREETING,
-                HomeCard.WEEK_NUMBER,
-                HomeCard.NEXT_UP,
-                HomeCard.GLANCE,
-                HomeCard.INBOX,
-                HomeCard.CATEGORY_STATS,
-                HomeCard.SERVICE_GRID,
-            ),
-            host.honoredCards,
-            "桌面首页画这八块（见 DesktopHomeHost 的 KDoc）—— 改这里就等于屏上多画一块，" +
-                "先确认那一块的宿主面真接上了",
-        )
-        assertFalse(HomeCard.QUICK_ACTIONS in host.honoredCards, "桌面没有点击记录 ⇒ 常用功能那一排不画")
+        assertEquals(HomeCard.entries.toSet(), host.honoredCards, "每一块的宿主面都接上了")
         assertNull(host.statusLine, "桌面没有校内外判定 ⇒ 那一行状态不画")
-        assertEquals(emptyList(), host.quickRoutes, "常用入口那一排没接")
+        assertEquals(
+            listOf(AppRoute.CampusCard, AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.PaymentCode),
+            host.quickRoutes,
+            "没置顶过：按默认次序取这一端打得开的前四个",
+        )
+        host.onQuickRoutesChange(listOf(AppRoute.Library))
+        assertEquals(listOf(AppRoute.Library), host.quickRoutes, "置顶后按置顶的来")
+        val hidden = DesktopHomeHost(
+            bulletinHost = offlineBulletins(), state = DesktopHomeState(), inboxSummary = null,
+            today = { todayOnCampus() }, onNavigate = {}, showQuickActions = false,
+        )
+        assertEquals(emptyList(), hidden.quickRoutes, "设置里关掉「常用功能」就不画")
+        assertFalse(hidden.quickEditable)
         assertEquals(listOf("社区"), host.glances.map { it.label }, "没有校园卡缓存、也没有考试表 ⇒ 只剩社区那一格")
 
         assertEquals("正在读取本机课表…", host.nextUp?.title)

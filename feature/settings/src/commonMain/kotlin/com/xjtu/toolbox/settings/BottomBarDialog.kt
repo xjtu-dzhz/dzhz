@@ -62,6 +62,7 @@ internal fun BottomBarDialog(
     candidates: List<AppService>,
     initial: List<AppRoute>,
     icon: ((AppRoute) -> ImageVector)?,
+    agentTab: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (List<AppRoute>) -> Unit,
 ) {
@@ -99,7 +100,8 @@ internal fun BottomBarDialog(
     WindowDialog(
         show = true,
         title = "底栏",
-        summary = "首页、我的固定在两端，中间选 ${BottomBarTabs.MIN_MIDDLE}–${BottomBarTabs.MAX_MIDDLE} 个，拖动排序；小岱在底栏右边的球上",
+        summary = "首页、我的固定在两端，中间选 ${BottomBarTabs.MIN_MIDDLE}–${BottomBarTabs.MAX_MIDDLE} 个，拖动排序；" +
+            if (agentTab) "小岱固定占一格" else "小岱在底栏右边的球上",
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

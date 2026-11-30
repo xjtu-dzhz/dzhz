@@ -62,6 +62,30 @@ class DesktopShellJvmTest {
     }
 
     @Test
+    fun `自定义底栏：中间格按设置排，小岱跟在第一格后面，打不开的功能不上栏`() {
+        val custom = desktopTabs("library,schedule,zyxf")
+        assertEquals(listOf("HOME", "library", "PIDAI", "COURSES", "TOOLS", "PROFILE"), custom.ids)
+        assertEquals(ShellTarget.App(AppRoute.Library), custom.byId("library")?.target)
+        // 学期总结、活动报名这一端暂时打不开 ⇒ 存盘里有也被滤掉，一格不剩回默认
+        assertEquals(desktopTabs().ids, desktopTabs("term_report,ss_activity").ids)
+    }
+
+    @Test
+    fun `默认启动页认格子 id、规范值与路由 id，被换下底栏的回首页`() {
+        val tabs = desktopTabs("library,schedule")
+        assertEquals(DesktopTarget.App(AppRoute.Library), desktopStartTarget("library", tabs))
+        assertEquals(DesktopTarget.Profile, desktopStartTarget(SettingsStore.TAB_KEY_PROFILE, tabs))
+        assertEquals(DesktopTarget.App(AppRoute.Schedule), desktopStartTarget("junk", tabs), "认不出的值回日程")
+        assertEquals(DesktopTarget.App(AppRoute.Main), desktopStartTarget("TOOLS", tabs), "学辅不在这条底栏上 ⇒ 回首页")
+    }
+
+    @Test
+    fun `我的是桌面自己的一页，不占 AppRoute`() {
+        assertEquals(DesktopTarget.Profile, DesktopTarget.Profile.toShell().toDesktop())
+        assertEquals(DesktopTarget.Profile.toShell(), desktopTabs().byId("PROFILE")?.target)
+    }
+
+    @Test
     fun `原侧栏服务仍可从学辅打开`() {
         val routes = desktopServicesFor(AccountType.UNDERGRADUATE).map { it.route }.toSet()
         assertTrue(routes.containsAll(listOf(AppRoute.SchoolCalendar, AppRoute.Library, AppRoute.YellowPage, AppRoute.Games)))

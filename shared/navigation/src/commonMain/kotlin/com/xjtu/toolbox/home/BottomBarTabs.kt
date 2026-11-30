@@ -6,6 +6,17 @@ import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.settings.SettingsStore
 
 /**
+ * 一端对底栏的约束：[openableRouteIds] 限定能放哪些功能（null = 不限）；
+ * [agentTab] = 小岱占一格（没有悬浮球的端，如桌面）。
+ */
+data class BottomBarRules(
+    val openableRouteIds: Set<String>? = null,
+    val agentTab: Boolean = false,
+) {
+    fun allows(route: AppRoute): Boolean = openableRouteIds?.contains(route.id) != false
+}
+
+/**
  * 底栏由哪几格组成。首页恒在最左（返回键回到它），我的恒在最右（设置与账号的入口），
  * 中间 [MIN_MIDDLE]–[MAX_MIDDLE] 格从首页上的一级功能里挑（[candidates]）。
  *
@@ -24,12 +35,12 @@ object BottomBarTabs {
     private val EXCLUDED: Set<AppRoute> = setOf(AppRoute.PaymentCode, AppRoute.Agent)
 
     /** 能放进底栏的功能：首页上显示的一级功能，按首页目录的顺序。 */
-    fun candidates(accountType: AccountType): List<AppService> =
-        AppServices.homeFor(accountType).filter { it.route !in EXCLUDED }
+    fun candidates(accountType: AccountType, rules: BottomBarRules = BottomBarRules()): List<AppService> =
+        AppServices.homeFor(accountType).filter { it.route !in EXCLUDED && rules.allows(it.route) }
 
     /** 存盘串 → 中间几格：丢掉认不得的、不在候选里的和重复的，超出的截掉，一格不剩时回默认。 */
-    fun middleOf(raw: String?, accountType: AccountType): List<AppRoute> {
-        val allowed = candidates(accountType).map { it.route }.toSet()
+    fun middleOf(raw: String?, accountType: AccountType, rules: BottomBarRules = BottomBarRules()): List<AppRoute> {
+        val allowed = candidates(accountType, rules).map { it.route }.toSet()
         return raw.orEmpty().split(',').mapNotNull { appRouteOf(it.trim()) }
             .filter { it in allowed }.distinct().take(MAX_MIDDLE)
             .ifEmpty { DEFAULT_MIDDLE }
@@ -44,9 +55,12 @@ object BottomBarTabs {
         else -> route.id
     }
 
-    /** 底栏从左到右全部格子的 id。 */
-    fun barIds(raw: String?, accountType: AccountType): List<String> =
-        listOf(SettingsStore.TAB_HOME) + middleOf(raw, accountType).map(::tabId) + SettingsStore.TAB_PROFILE
+    /** 底栏从左到右全部格子的 id。[BottomBarRules.agentTab] 时小岱占中间第一格之后的一格。 */
+    fun barIds(raw: String?, accountType: AccountType, rules: BottomBarRules = BottomBarRules()): List<String> {
+        val middle = middleOf(raw, accountType, rules).map(::tabId)
+        val withAgent = if (rules.agentTab) middle.take(1) + SettingsStore.TAB_PIDAI + middle.drop(1) else middle
+        return listOf(SettingsStore.TAB_HOME) + withAgent + SettingsStore.TAB_PROFILE
+    }
 
     /**
      * 默认启动页不在底栏上时回首页。

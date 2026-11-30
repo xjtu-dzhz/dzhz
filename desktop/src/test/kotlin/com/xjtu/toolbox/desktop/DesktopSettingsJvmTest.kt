@@ -64,35 +64,32 @@ class DesktopSettingsJvmTest {
     }
 
     @Test
-    fun `桌面宿主的如实降级：只声明真会照办的四行，没有的行与组是 null`() {
+    fun `桌面宿主的如实降级：只声明真会照办的行，没有的行与组是 null`() {
         var ticked = 0
-        val host = DesktopSettingsHost(notifyAppearanceChanged = { ticked++ })
+        var networkChanged = 0
+        val host = DesktopSettingsHost(notifyAppearanceChanged = { ticked++ }, notifyNetworkModeChanged = { networkChanged++ })
 
         assertEquals(
-            setOf(
-                SettingsRow.DARK_MODE,
-                SettingsRow.DYNAMIC_COLOR,
-                SettingsRow.HOME_HERO,
-                SettingsRow.HOME_SETTINGS,
-                SettingsRow.DEFAULT_TAB,
-                SettingsRow.SCHEDULE_ATTENDANCE,
-                SettingsRow.NAV_STYLE,
-            ),
+            SettingsRow.entries.toSet() - SettingsRow.HAPTICS - SettingsRow.BROWSER_DARK,
             host.honoredRows,
-            "桌面外壳接了深色模式 / 取色 / 首页卡片外观 / 主页设置抽屉 + 默认启动 Tab + 界面风格",
+            "只有触感反馈与内置浏览器深色在桌面没有载体",
         )
         assertNull(host.noticeSection, "桌面没有系统通知权限与 WorkManager 排程 ⇒ 整组不画")
-        assertNotNull(
-            host.dataPrivacySection,
-            "S5 起「数据与隐私」是真组：导出数据存档 / 导入数据存档两行（Android 那两样仍然没有）",
-        )
+        assertNotNull(host.dataPrivacySection, "导出 / 导入数据存档两行")
         assertNotNull(host.updateSection, "桌面有自己的「检查更新」组（DesktopUpdateSection），不走 APK 安装")
-        assertNull(host.onNetworkModeChanged, "桌面只按直连走 ⇒ 连接模式那一行不画")
-        assertTrue(host.scheduleSourceOptions.isEmpty(), "桌面还没有改课表来源的入口 ⇒ 那一行不画")
-        assertTrue(host.changelog.isEmpty(), "更新日志属 :app 的更新域，没搬 ⇒ 那一行不画")
+        assertEquals(
+            listOf("jwxt", "bkkq", "js"),
+            host.scheduleSourceOptions.map { it.key },
+            "课表来源与手机同一份候选（取数走 ScheduleSourceRouter，读同一个键）",
+        )
+        assertTrue(host.changelog.isNotEmpty(), "更新日志随包带上 AppChangelog.kt 解析而来")
+        assertTrue(host.changelog.first().version.startsWith("v"))
+        assertTrue(host.bottomBarRules.agentTab, "桌面没有悬浮球，小岱固定占一格")
         assertTrue(host.versionText.startsWith("v"), "版本号那一行照旧画（桌面包的版本）")
 
         host.onAppearanceChanged()
         assertEquals(1, ticked, "外观改完要戳一下外壳（它据此重读主题偏好）")
+        host.onNetworkModeChanged!!.invoke()
+        assertEquals(1, networkChanged, "连接模式改完要重新判校内外")
     }
 }

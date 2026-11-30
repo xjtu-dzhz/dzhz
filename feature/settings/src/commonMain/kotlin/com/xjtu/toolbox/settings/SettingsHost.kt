@@ -2,6 +2,7 @@ package com.xjtu.toolbox.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.nav.AppRoute
 
 /** 设置页里那些只有某些端才真会照着办的行。 */
@@ -95,6 +96,9 @@ interface SettingsHost {
 
     /** 打开一个外链（关于与致谢那几行的项目主页 / 许可证）。 */
     val onOpenUrl: (String) -> Unit
+
+    /** 底栏的约束（哪些功能能放、小岱占不占一格）；默认不限。 */
+    val bottomBarRules: BottomBarRules get() = BottomBarRules()
 
     /** 功能图标（底栏候选列表用，与首页宫格同一套）；null = 不画图标。 */
     val serviceIcon: ((AppRoute) -> ImageVector)? get() = null

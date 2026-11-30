@@ -34,8 +34,13 @@ import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.desktop.archive.DesktopImportOutcome
 import com.xjtu.toolbox.desktop.archive.PendingArchivePlan
 import java.io.File
+import com.xjtu.toolbox.home.BottomBarRules
+import com.xjtu.toolbox.home.HomeIcons
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.ChangelogEntry
+import com.xjtu.toolbox.settings.bundledChangelog
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
@@ -66,9 +71,8 @@ internal val desktopSettings: SettingsStore by lazy {
 /** 桌面端的设置页宿主（见 [SettingsHost] 与 [SettingsRow]）。 */
 internal class DesktopSettingsHost(
     private val notifyAppearanceChanged: () -> Unit,
-    /** 账号管理与退出当前账号：dock 没有「全部」那一格，入口放在设置里。 */
-    private val onOpenAccounts: () -> Unit = {},
-    private val onLogout: () -> Unit = {},
+    /** 连接模式改完：按新模式重新判校内外（强制直连 / 强制 WebVPN 覆盖自动探测）。 */
+    private val notifyNetworkModeChanged: () -> Unit = {},
 ) : SettingsHost {
 
     /** 版本号显示。 */
@@ -83,67 +87,38 @@ internal class DesktopSettingsHost(
         SettingsRow.DEFAULT_TAB,
         SettingsRow.SCHEDULE_ATTENDANCE,
         SettingsRow.NAV_STYLE,
+        SettingsRow.QUICK_ACTIONS,
+        SettingsRow.BOTTOM_TABS,
+        SettingsRow.NETWORK_MODE,
+        SettingsRow.SCHEDULE_SOURCE,
+        SettingsRow.HOME_TIPS,
     )
 
-    /** 桌面端暂不支持的设置说明。 */
-    // 提醒只有课表变动的托盘气泡（`notify/`）；其余提醒在 `:app` 的 WorkManager 里，桌面没有排程载体
-    override val gapNote: String = "常用功能、连接模式、课表来源和提醒设置请在手机上调整。"
+    /** 触感、内置浏览器深色和系统提醒这三类桌面没有载体，设置页里没有对应的行。 */
+    override val gapNote: String = "提醒、触感反馈和内置浏览器的设置请在手机上调整。"
 
-    override val changelog: List<ChangelogEntry> = emptyList()
+    /** 数据源是 `:app` 的 AppChangelog.kt，随包带上后按同一格式解析（见 `ChangelogSource`）。 */
+    override val changelog: List<ChangelogEntry> = bundledChangelog()
 
-    override val scheduleSourceOptions: List<ScheduleSourceOption> = emptyList()
+    override val scheduleSourceOptions: List<ScheduleSourceOption> =
+        ScheduleSource.entries.map { ScheduleSourceOption(it.key, it.label) }
+
+    override val bottomBarRules: BottomBarRules = DESKTOP_BAR_RULES
+
+    override val serviceIcon: (AppRoute) -> ImageVector = HomeIcons::of
 
     override val noticeSection: (@Composable () -> Unit)? = null
 
-    override val dataPrivacySection: (@Composable () -> Unit)? = {
-        DesktopAccountSection(onOpenAccounts, onLogout)
-        DesktopDataPrivacySection()
-    }
+    override val dataPrivacySection: (@Composable () -> Unit)? = { DesktopDataPrivacySection() }
 
     override val updateSection: (@Composable () -> Unit)? = { DesktopUpdateSection() }
 
-    override val onNetworkModeChanged: (() -> Unit)? = null
+    override val onNetworkModeChanged: (() -> Unit)? = notifyNetworkModeChanged
 
     override fun onAppearanceChanged() = notifyAppearanceChanged()
 
     /** 打开外链：桌面用 `Main.kt` 里那个 `openInBrowser`（`java.awt.Desktop.browse`）。 */
     override val onOpenUrl: (String) -> Unit = { openInBrowser(it) }
-}
-
-/** 「账号」组：账号管理 + 退出当前账号（退出前确认，因为会删掉这个账号存的密码与会话）。 */
-@Composable
-private fun DesktopAccountSection(onOpenAccounts: () -> Unit, onLogout: () -> Unit) {
-    var confirming by remember { mutableStateOf(false) }
-    SmallTitle("账号")
-    SettingsCard {
-        ArrowPreference(title = "账号管理", summary = "切换、添加或删除校园账号", onClick = onOpenAccounts)
-        ArrowPreference(
-            title = "退出当前账号",
-            summary = "删除这个账号在本机保存的密码和登录状态",
-            onClick = { confirming = true },
-        )
-    }
-    if (confirming) {
-        OverlayDialog(
-            show = true,
-            title = "退出当前账号？",
-            summary = "本机保存的密码和登录状态会被删除；还有其他账号时会自动切换过去。",
-            onDismissRequest = { confirming = false },
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
-                TextButton(
-                    text = "退出",
-                    onClick = {
-                        confirming = false
-                        onLogout()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-        }
-    }
 }
 
 /** 「更新」组：查 GitHub 发布页，有新版就打开发布页（桌面没有自动安装通道）。 */

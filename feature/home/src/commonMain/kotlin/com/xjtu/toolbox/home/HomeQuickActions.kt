@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.expandOriginSource
 import com.xjtu.toolbox.nav.rememberExpandOriginSource
@@ -288,3 +290,35 @@ private fun HomeQuickAction(
 
 private const val QUICK_COLUMNS = 4
 private const val MAX_QUICK = 8
+
+/** 「常用功能」那一排的候选与默认：各端共用，使用记录与置顶由各端自己存。 */
+object HomeQuickRoutes {
+    const val MAX = 4
+
+    /** 能上这一排的功能（路由 id，按默认次序）。 */
+    val CANDIDATE_KEYS: List<String> = listOf(
+        AppRoute.CampusCard,
+        AppRoute.EmptyRoom,
+        AppRoute.PaymentCode,
+        AppRoute.Notification,
+        AppRoute.JwappScore,
+        AppRoute.Coupon,
+        AppRoute.Library,
+        AppRoute.Lms(),
+        AppRoute.Agent,
+    ).map { it.id }
+
+    /** 没有使用记录时先用的次序：校园卡、空闲教室、通知在前，其余按候选顺序补。 */
+    val FALLBACK_KEYS: List<String> =
+        listOf(AppRoute.CampusCard.id, AppRoute.EmptyRoom.id, AppRoute.Notification.id) + CANDIDATE_KEYS
+
+    /** 没有置顶、也没有使用记录时的默认那几项，只留 [openableRouteIds]（null = 不筛）里的。 */
+    fun defaults(openableRouteIds: Set<String>?): List<String> =
+        FALLBACK_KEYS.filter { openableRouteIds == null || it in openableRouteIds }.distinct().take(MAX)
+
+    /** 路由 id → 目录里的路由：身份看不到的、目录里没有的丢掉。 */
+    fun resolve(keys: List<String>, audience: AccountType): List<AppRoute> {
+        val catalog = AppServices.homeFor(audience)
+        return keys.mapNotNull { key -> catalog.firstOrNull { it.route.id == key }?.route }
+    }
+}
