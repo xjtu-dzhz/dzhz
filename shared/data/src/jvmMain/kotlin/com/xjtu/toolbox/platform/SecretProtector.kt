@@ -55,6 +55,15 @@ object DpapiSecretProtector : SecretProtector {
     }
 }
 
-/** 本机的凭据保护器：Windows 给 [DpapiSecretProtector]，其余平台没有（`null`）。 */
-fun secretProtectorForPlatform(osName: String = System.getProperty("os.name").orEmpty()): SecretProtector? =
-    if (osName.startsWith("Windows", ignoreCase = true)) DpapiSecretProtector else null
+/** 本机的凭据保护器：Windows 用 DPAPI，Linux 用 Secret Service（没有服务时为 null），其余平台没有。 */
+fun secretProtectorForPlatform(osName: String = System.getProperty("os.name").orEmpty()): SecretProtector? = when {
+    osName.startsWith("Windows", ignoreCase = true) -> DpapiSecretProtector
+    osName.startsWith("Linux", ignoreCase = true) && !dataRootRedirected() -> linuxProtector.orNull()
+    else -> null
+}
+
+private val linuxProtector by lazy { SecretServiceProtector(LibsecretKeyring(), ::dataRoot) }
+
+/** 数据目录被测试改指时，不碰真实钥匙环。 */
+private fun dataRootRedirected() =
+    dataRootOverride != null || System.getProperty("xjtu.toolbox.keyValueRoot") != null

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.platform
 
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -20,15 +21,21 @@ class SecretProtectorJvmTest {
         assertSame(DpapiSecretProtector, secretProtectorForPlatform("Windows Server 2022"))
         assertEquals("dpapi", DpapiSecretProtector.id)
 
-        listOf("Linux", "Mac OS X", "FreeBSD", "").forEach { os ->
+        // Linux 给不给看本机有没有 Secret Service，见 SecretServiceProtectorJvmTest
+        listOf("Mac OS X", "FreeBSD", "").forEach { os ->
             assertEquals(null, secretProtectorForPlatform(os), "「$os」上不该有保护器")
         }
     }
 
     @Test
-    fun `默认参数按本机 os name 分派（在两种平台上都是对的）`() {
-        // 不写死「本机一定是 Linux」：这条断言在 CI 的 windows-latest 上也要成立
-        assertEquals(isWindows(), secretProtectorForPlatform() != null)
+    fun `数据目录被改指时 Linux 不碰真实钥匙环`() {
+        dataRootOverride = File("redirected")
+        try {
+            assertEquals(null, secretProtectorForPlatform("Linux"))
+            assertEquals(isWindows(), secretProtectorForPlatform() != null)
+        } finally {
+            dataRootOverride = null
+        }
     }
 
     @Test

@@ -191,6 +191,32 @@ tasks.register<org.gradle.api.tasks.bundling.Tar>("packageTarGz") {
     from(layout.buildDirectory.dir("compose/binaries/main/app"))
 }
 
+/** 给 deb 补上推荐依赖：jpackage 只会写硬依赖，而没有 libsecret 时凭据按明文加 0600 存，也能用。 */
+abstract class AddDebRecommends : DefaultTask() {
+    @get:Internal abstract val debDir: DirectoryProperty
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction
+    fun run() {
+        debDir.get().asFile.listFiles { f -> f.extension == "deb" }.orEmpty().forEach { deb ->
+            val work = File(temporaryDir, "root").apply { deleteRecursively() }
+            exec.exec { commandLine("dpkg-deb", "-R", deb.path, work.path) }
+            val control = File(work, "DEBIAN/control")
+            val lines = control.readLines().filterNot { it.startsWith("Recommends:") }
+            control.writeText(lines.flatMap { if (it.startsWith("Depends:")) listOf(it, "Recommends: libsecret-1-0") else listOf(it) }
+                .joinToString("\n", postfix = "\n"))
+            exec.exec { commandLine("dpkg-deb", "--root-owner-group", "-b", work.path, deb.path) }
+        }
+    }
+}
+
+if (!isWindowsHost) {
+    val addDebRecommends = tasks.register<AddDebRecommends>("addDebRecommends") {
+        debDir.set(layout.buildDirectory.dir("compose/binaries/main/deb"))
+    }
+    tasks.matching { it.name == "packageDeb" }.configureEach { finalizedBy(addDebRecommends) }
+}
+
 tasks.named<Test>("test") {
     val root = layout.buildDirectory.dir("testStoreRoot")
     doFirst { root.get().asFile.deleteRecursively() }

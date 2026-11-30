@@ -41,7 +41,19 @@ internal class ProtectedKeyValueStore(
     override fun keys(): Set<String> = delegate.keys()
 
     override fun putString(key: String, value: String?) = synchronized(delegate) {
-        delegate.putString(key, value?.let { if (protects(key)) seal(it) else it })
+        if (value != null && protects(key)) {
+            refuseDowngrade(key)
+            delegate.putString(key, seal(value))
+        } else {
+            delegate.putString(key, value)
+        }
+    }
+
+    /** 取不到钥匙环里的密钥只是暂时的，不能拿明文盖掉之后还解得开的密文。 */
+    private fun refuseDowngrade(key: String) {
+        if (protector == null && delegate.getString(key)?.startsWith(SECRET_SERVICE_PREFIX) == true) {
+            throw SecretProtectionException("系统钥匙环不可用，「$key」没有写入")
+        }
     }
 
     override fun getBoolean(key: String, default: Boolean): Boolean =
@@ -65,7 +77,7 @@ internal class ProtectedKeyValueStore(
 
     override fun clear() = synchronized(delegate) { delegate.clear() }
 
-    /** 明文 → 盘上的值。**没有保护器就原样写**（Linux 的现状；见类 KDoc 第二段）。 */
+    /** 明文 → 盘上的值。没有保护器就原样写，靠文件权限 0600。 */
     private fun seal(value: String): String {
         val local = protector ?: return value
         val sealed = try {
@@ -116,6 +128,8 @@ internal class ProtectedKeyValueStore(
 
         /** 前缀之后紧跟保护器 id，用冒号与 base64 载荷分开。 */
         const val ID_SEPARATOR = ':'
+
+        const val SECRET_SERVICE_PREFIX = ENVELOPE_PREFIX + SecretServiceProtector.ID + ID_SEPARATOR
     }
 }
 

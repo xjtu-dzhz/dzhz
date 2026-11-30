@@ -1,0 +1,165 @@
+package com.xjtu.toolbox.platform
+
+import java.io.File
+import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.channels.FileLock
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+import java.security.GeneralSecurityException
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/** 主密钥在系统钥匙环里的存取。 */
+internal interface MasterKeyring {
+
+    fun lookup(): KeyLookup
+
+    /** 存不进去就抛 [SecretProtectionException]。 */
+    fun store(value: String)
+}
+
+internal sealed interface KeyLookup {
+    data class Found(val value: String) : KeyLookup
+
+    /** 服务正常、钥匙环已解锁，确认没有这一条。只有这一种情况可以新建。 */
+    data object Absent : KeyLookup
+
+    /** 没装 libsecret、没有 D-Bus 会话或没有提供者。 */
+    data class NoService(val reason: String) : KeyLookup
+
+    /** 锁着、取消解锁、超时或其他错误：密钥可能还在，稍后再试。 */
+    data class Unavailable(val reason: String) : KeyLookup
+}
+
+/**
+ * Linux 的凭据保护：AES-256-GCM，主密钥存 Secret Service。
+ *
+ * 主密钥一个进程只取一次，取不到也不再试：会话这时读成了空，中途恢复的话，内存里的空会话会盖掉盘上的旧会话。
+ */
+internal class SecretServiceProtector(
+    private val keyring: MasterKeyring,
+    private val root: () -> File,
+    private val allowsWrites: () -> Boolean = { StoreWriteGate.allowsWrites },
+) : SecretProtector {
+
+    override val id: String = ID
+
+    private val random = SecureRandom()
+
+    private val key: SecretKeySpec? by lazy {
+        when (val result = obtain()) {
+            is KeyLookup.Found -> SecretKeySpec(Base64.getDecoder().decode(result.value), "AES")
+            else -> null.also { Log.w(TAG, describe(result)) }
+        }
+    }
+
+    /** null 表示按明文加 0600 存；盘上已有密文时不能退回明文，交出自己让读写各自失败。 */
+    fun orNull(): SecretProtector? = if (key != null || hasEnvelope()) this else null
+
+    override fun protect(plain: ByteArray): ByteArray {
+        val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
+        return nonce + cipher(Cipher.ENCRYPT_MODE, nonce).doFinal(plain)
+    }
+
+    override fun unprotect(sealed: ByteArray): ByteArray {
+        if (sealed.size < NONCE_BYTES + TAG_BITS / 8) throw SecretProtectionException("密文长度不对")
+        val cipher = cipher(Cipher.DECRYPT_MODE, sealed.copyOf(NONCE_BYTES))
+        return try {
+            cipher.doFinal(sealed, NONCE_BYTES, sealed.size - NONCE_BYTES)
+        } catch (e: GeneralSecurityException) {
+            throw SecretProtectionException("密文被改过，或钥匙环里的密钥已换", e)
+        }
+    }
+
+    private fun cipher(mode: Int, nonce: ByteArray): Cipher {
+        val secret = key ?: throw SecretProtectionException("系统钥匙环不可用，请解锁后重启应用")
+        return Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, secret, GCMParameterSpec(TAG_BITS, nonce)) }
+    }
+
+    private fun describe(result: KeyLookup): String = when (result) {
+        is KeyLookup.NoService -> "没有可用的 Secret Service：${result.reason}"
+        is KeyLookup.Unavailable -> "Secret Service 暂时不可用：${result.reason}"
+        else -> "没有取到主密钥"
+    }
+
+    private fun obtain(): KeyLookup {
+        val first = validated(keyring.lookup())
+        if (first !is KeyLookup.Absent) return first
+        if (!allowsWrites()) return KeyLookup.Unavailable("只读模式，不新建密钥")
+        return try {
+            // desktop 与 server 可能同时首启：拿到锁后再查一次，只建一把
+            withFileLock {
+                val second = validated(keyring.lookup())
+                if (second is KeyLookup.Absent) create() else second
+            }
+        } catch (e: IOException) {
+            KeyLookup.Unavailable("拿不到建密钥的锁（${e.message}）")
+        }
+    }
+
+    private fun create(): KeyLookup {
+        val value = Base64.getEncoder().encodeToString(ByteArray(KEY_BYTES).also(random::nextBytes))
+        try {
+            keyring.store(value)
+        } catch (e: SecretProtectionException) {
+            return KeyLookup.Unavailable("密钥没有存进去（${e.message}）")
+        }
+        val back = keyring.lookup()
+        return if (back == KeyLookup.Found(value)) back else KeyLookup.Unavailable("密钥存进去后读不回来")
+    }
+
+    /** 读到的不是一把合法密钥时不能当作没有，否则会把它换掉。 */
+    private fun validated(result: KeyLookup): KeyLookup {
+        if (result !is KeyLookup.Found) return result
+        val size = runCatching { Base64.getDecoder().decode(result.value).size }.getOrDefault(0)
+        return if (size == KEY_BYTES) result else KeyLookup.Unavailable("钥匙环里的密钥格式不对")
+    }
+
+    private fun <T> withFileLock(block: () -> T): T {
+        val dir = root().toPath()
+        Files.createDirectories(dir)
+        FileChannel.open(dir.resolve(LOCK_NAME), StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+            val deadline = System.nanoTime() + LOCK_WAIT_NANOS
+            var lock: FileLock? = null
+            while (lock == null) {
+                lock = try {
+                    channel.tryLock()
+                } catch (_: OverlappingFileLockException) {
+                    null
+                }
+                if (lock == null) {
+                    if (System.nanoTime() > deadline) throw IOException("等待超时")
+                    Thread.sleep(50)
+                }
+            }
+            return lock.use { block() }
+        }
+    }
+
+    private fun hasEnvelope(): Boolean =
+        root().listFiles { file -> file.name.endsWith(".properties") }.orEmpty().any { file ->
+            runCatching { ENVELOPE.containsMatchIn(file.readText(Charsets.ISO_8859_1)) }.getOrDefault(true)
+        }
+
+    companion object {
+        /** 写在信封里，发版后不能改。 */
+        const val ID = "secret-service"
+
+        private const val TAG = "SecureStore"
+        private const val KEY_BYTES = 32
+        private const val NONCE_BYTES = 12
+        private const val TAG_BITS = 128
+        private const val LOCK_NAME = ".secret-service.lock"
+
+        /** 比一次查加一次存的超时更长，等得到另一个进程建完。 */
+        private const val LOCK_WAIT_NANOS = 90_000_000_000L
+
+        /** properties 文件会把值里的冒号转义。 */
+        private val ENVELOPE = Regex("""xjtu-sealed\\?:1\\?:$ID\\?:""")
+    }
+}

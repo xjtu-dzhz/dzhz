@@ -57,8 +57,9 @@ class AccountStore {
     fun clearActive() = synchronized(lock) { prefs.remove(KEY_ACTIVE) }
 
     fun remove(accountId: String): Unit = synchronized(lock) {
-        val list = list().filterNot { it.accountId == accountId }
-        writeAccounts(list)
+        val list = list()
+        // 账号表读不出来时这里是空表，不拿它去覆盖
+        if (list.any { it.accountId == accountId }) writeAccounts(list.filterNot { it.accountId == accountId })
         if (activeAccountId() == accountId) clearActive()
     }
 
