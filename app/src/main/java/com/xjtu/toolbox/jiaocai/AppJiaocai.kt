@@ -6,8 +6,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.data.DataCache
-import com.xjtu.toolbox.jiaocai1.AppJiaocai1Cache
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore
+import com.xjtu.toolbox.jiaocai1.StoreJiaocai1Cache
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -29,7 +29,7 @@ fun AppJiaocaiScreen(
         termTextbooks = remember(context) { AppJiaocaiTermTextbooks(context) },
         jiaocai1Source = remember(site) { AppJiaocai1Source(site, context.cacheDir) },
         jiaocai1Shelf = remember(context) { AppJiaocai1ShelfStore(context) },
-        jiaocai1Cache = remember(context) { AppJiaocai1Cache(context) },
+        jiaocai1Cache = remember(context) { StoreJiaocai1Cache(DataCache(context)) },
         onBack = onBack,
         onOpenBook = onOpenBook,
         initialTab = initialTab,
@@ -42,19 +42,6 @@ class AppJiaocaiTermTextbooks(context: Context) : JiaocaiTermTextbooks {
 
     private val appContext = context.applicationContext
 
-    override suspend fun currentTerm(): List<JiaocaiTermTextbook> = withContext(Dispatchers.IO) {
-        val dc = DataCache(appContext)
-        val term = ScheduleCache.readCurrentTerm(dc) ?: return@withContext emptyList()
-        ScheduleCache.readTextbooks(dc, term, Long.MAX_VALUE).orEmpty()
-            .filter { it.hasSubstantiveTextbook }
-            .map {
-                JiaocaiTermTextbook(
-                    courseName = it.courseName,
-                    textbookName = it.textbookName,
-                    author = it.author,
-                    publisher = it.publisher,
-                    isbn = it.isbn,
-                )
-            }
-    }
+    override suspend fun currentTerm(): List<JiaocaiTermTextbook> =
+        withContext(Dispatchers.IO) { DataCache(appContext).currentTermTextbooks() }
 }

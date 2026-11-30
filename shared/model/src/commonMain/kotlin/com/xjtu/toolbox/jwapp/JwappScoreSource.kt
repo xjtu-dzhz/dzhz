@@ -1,6 +1,12 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.readAs
+import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.score.ReportedGrade
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.withContext
 
 /** 移动教务（`jwapp.xjtu.edu.cn`）的取数端口：屏与 ViewModel 都在 `:core`，两端各自填实现。 */
 interface JwappScoreSource {
@@ -39,5 +45,21 @@ interface JwappScoreCache {
     companion object {
         /** 默认 TTL：7 天（成绩在学期内基本稳定）。 */
         const val DEFAULT_TTL_MS = 7L * 24 * 60 * 60 * 1000L
+    }
+}
+
+/** 成绩缓存落在按账号的 JSON 缓存里；键 `score_all_terms` 不能改（老缓存靠它命中）。 */
+class StoreJwappScoreCache(
+    private val store: ScheduleCacheStore,
+    private val io: CoroutineContext = EmptyCoroutineContext,
+) : JwappScoreCache {
+
+    override suspend fun read(maxAgeMs: Long): List<TermScore>? =
+        withContext(io) { store.readAs<List<TermScore>>(KEY, maxAgeMs) }
+
+    override suspend fun write(scores: List<TermScore>) = withContext(io) { store.writeAs(KEY, scores) }
+
+    private companion object {
+        const val KEY = "score_all_terms"
     }
 }

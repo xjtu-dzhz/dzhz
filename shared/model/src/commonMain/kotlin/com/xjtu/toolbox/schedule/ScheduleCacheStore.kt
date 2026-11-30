@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.util.AppJson
+
 /** 「课表族落盘缓存」这条缝：原始 JSON 字符串 + TTL 两个动作，别的一律不管。 */
 interface ScheduleCacheStore {
 
@@ -17,4 +19,13 @@ interface ScheduleCacheStore {
 
     /** 距上次写入过了多少毫秒；没写过返回 null。不受 TTL 影响。 */
     fun ageMsOfJson(key: String): Long?
+}
+
+/** 按类型读一个键；过期、不存在、或读不回来（旧格式损坏）都返回 null。 */
+inline fun <reified T> ScheduleCacheStore.readAs(key: String, ttlMs: Long): T? =
+    readJson(key, ttlMs)?.let { runCatching { AppJson.decodeFromString<T>(it) }.getOrNull() }
+
+/** 按类型写一个键（写失败不抛）。 */
+inline fun <reified T> ScheduleCacheStore.writeAs(key: String, value: T) {
+    runCatching { writeJson(key, AppJson.encodeToString(value)) }
 }

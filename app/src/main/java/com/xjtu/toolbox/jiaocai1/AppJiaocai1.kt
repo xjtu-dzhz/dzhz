@@ -3,7 +3,6 @@ package com.xjtu.toolbox.jiaocai1
 import android.content.Context
 import com.xjtu.toolbox.XjtuApp
 import com.xjtu.toolbox.data.AppDatabase
-import com.xjtu.toolbox.data.DataCache
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -37,21 +36,6 @@ class AppJiaocai1ShelfStore(context: Context) : Jiaocai1ShelfStore {
         app.applicationScope.launch { dao().updateProgress(ssno, index, at, totalPages) }
     }
 }
-
-/** `:core` 的 [Jiaocai1Cache] 在 Android 侧的填法。 */
-class AppJiaocai1Cache(context: Context) : Jiaocai1Cache {
-
-    private val cache = DataCache(context.applicationContext)
-
-    override fun readCategories(maxAgeMs: Long): List<Jiaocai1Category>? =
-        cache.read<List<Jiaocai1Category>>(CATEGORY_CACHE_KEY, maxAgeMs)
-
-    override fun writeCategories(items: List<Jiaocai1Category>) {
-        cache.write(CATEGORY_CACHE_KEY, items)
-    }
-}
-
-private const val CATEGORY_CACHE_KEY = "jiaocai1_classify_v2"
 
 private fun Jiaocai1ShelfEntity.toRecord() = Jiaocai1ShelfRecord(
     ssno = ssno,

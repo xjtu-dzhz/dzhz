@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jiaocai
 
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.TextbookItem
 
 /** 教材中心（`jiaocai.lib.xjtu.edu.cn`）的模型。 */
@@ -41,3 +43,9 @@ fun List<TextbookItem>.toJiaocaiTermTextbooks(): List<JiaocaiTermTextbook> =
                 isbn = it.isbn,
             )
         }
+
+/** 课表族缓存里「本学期」的教材（没有缓存 / 没有学期返回空表）。 */
+fun ScheduleCacheStore.currentTermTextbooks(): List<JiaocaiTermTextbook> {
+    val term = ScheduleCache.readCurrentTerm(this) ?: return emptyList()
+    return ScheduleCache.readTextbooks(this, term, Long.MAX_VALUE).orEmpty().toJiaocaiTermTextbooks()
+}

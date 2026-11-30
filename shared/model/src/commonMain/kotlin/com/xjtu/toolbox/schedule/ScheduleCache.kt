@@ -33,8 +33,7 @@ object ScheduleCache {
     private fun weeksKey(termCode: String) = "term_weeks_$termCode"
 
     /** 按类型读一个键；过期、不存在、或读不回来（旧格式损坏）都返回 null。 */
-    private inline fun <reified T> ScheduleCacheStore.read(key: String, ttlMs: Long): T? =
-        readJson(key, ttlMs)?.let { runCatching { AppJson.decodeFromString<T>(it) }.getOrNull() }
+    private inline fun <reified T> ScheduleCacheStore.read(key: String, ttlMs: Long): T? = readAs(key, ttlMs)
 
     private inline fun <reified T> ScheduleCacheStore.write(key: String, value: T) =
         writeJson(key, AppJson.encodeToString(value))

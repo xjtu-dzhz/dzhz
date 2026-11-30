@@ -8,6 +8,8 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1FakeUpstream
 import com.xjtu.toolbox.library.LibraryFakeUpstream
 import com.xjtu.toolbox.library.TestRsaKey
 import com.xjtu.toolbox.network.PersistentCookieJar
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.TextbookItem
 import com.xjtu.toolbox.platform.JvmCredentialStore
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.wipeSecureStore
@@ -97,11 +99,19 @@ class DesktopAuthJiaocaiJvmTest {
     }
 
     @Test
-    fun `本学期我的教材：这一端还没接课表缓存 ⇒ 端口如实回空表`() = runBlocking {
-        assertTrue(
-            DesktopJiaocaiTermTextbooks.currentTerm().isEmpty(),
-            "桌面这一端有课表缓存了（`schedule_cache<账号后缀>`），但本对象还没接那条缓存 " +
-                "⇒ 那一段整段不显示（如实降级，不是漏做；见 DesktopJiaocaiTermTextbooks 的 TODO）",
+    fun `本学期我的教材：读课表缓存里本学期的教材，只留有实质教材的`() = withFakeCampus {
+        AccountContext.activeAccountId = "2210000001"
+        val cache = desktopAccountCache("2210000001")
+        ScheduleCache.writeCurrentTerm(cache, "2025-2026-1")
+        ScheduleCache.writeTextbooks(
+            cache, "2025-2026-1",
+            listOf(
+                TextbookItem(courseName = "高等数学", textbookName = "高等数学（上）"),
+                TextbookItem(courseName = "体育"),
+            ),
         )
+        val books = runBlocking { DesktopJiaocaiTermTextbooks(newAuth()).currentTerm() }
+        assertEquals(listOf("高等数学"), books.map { it.courseName })
+        assertEquals("高等数学（上）", books.single().textbookName)
     }
 }
