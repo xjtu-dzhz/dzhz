@@ -68,3 +68,9 @@ val LocalIsWideLayout = compositionLocalOf { false }
 /** 语法糖：`isWideLayout()` 等价于读 [LocalIsWideLayout]。 */
 @Composable
 fun isWideLayout(): Boolean = LocalIsWideLayout.current
+
+/**
+ * 当前页面请求外壳临时隐藏底栏（例如手机横屏查看图书馆座位平面图）：
+ * 由 `AppShell` 提供状态并在为 true 时隐藏底栏；非壳内独立页为 null（无底栏可藏）。
+ */
+val LocalShellChromeHidden = compositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }

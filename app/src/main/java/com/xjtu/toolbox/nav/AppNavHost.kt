@@ -418,18 +418,33 @@ fun NavEntryBuilder.appPageEntries(
                             site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
                         }
                     },
-                    landscapeLock = { landscape ->
+                    orientationControl = { mode ->
                         val activity = LocalActivity.current
-                        DisposableEffect(landscape) {
-                            val prev = activity?.requestedOrientation
-                            if (landscape) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            onDispose { if (prev != null) activity?.requestedOrientation = prev }
+                        // 记录进入图书馆页前 Activity 的方向（手机默认为 PORTRAIT，平板为 UNSPECIFIED），
+                        // 离开页面或切回 Default 时精准恢复，避免不同 mode 切换期间把 prev 覆盖成中间态。
+                        val savedOrientation = remember(activity) { activity?.requestedOrientation }
+                        DisposableEffect(activity, mode) {
+                            if (activity != null) {
+                                val target = when (mode) {
+                                    com.xjtu.toolbox.library.PlanOrientation.Default -> savedOrientation
+                                    com.xjtu.toolbox.library.PlanOrientation.Auto -> ActivityInfo.SCREEN_ORIENTATION_USER
+                                    com.xjtu.toolbox.library.PlanOrientation.ForceLandscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    com.xjtu.toolbox.library.PlanOrientation.ForcePortrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                }
+                                if (target != null && activity.requestedOrientation != target) {
+                                    activity.requestedOrientation = target
+                                }
+                            }
+                            onDispose {}
+                        }
+                        DisposableEffect(activity) {
+                            onDispose {
+                                if (activity != null && savedOrientation != null && activity.requestedOrientation != savedOrientation) {
+                                    activity.requestedOrientation = savedOrientation
+                                }
+                            }
                         }
                     },
-                    fullscreenDialogProperties = DialogProperties(
-                        usePlatformDefaultWidth = false,
-                        decorFitsSystemWindows = false,
-                    ),
                     showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.edit().putBoolean("library_hint_shown", true).apply() },
                 )

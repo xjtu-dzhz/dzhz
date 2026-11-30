@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -64,11 +65,14 @@ fun AppShell(
     restoreStep: String = "",
 ) {
     val isWide = isWideLayout()
+    val chromeHidden = remember { mutableStateOf(false) }
+    val hideBottomBar = !isWide && chromeHidden.value
     // 手机按 Compact 算：窗口宽度会在横屏应用切回、强制旋转、小窗时短暂超过 600dp，
     // 只看窗口宽度会让玻璃底栏一会儿变成不透明的悬浮胶囊、一会儿又变回来
     val windowSize = if (smallestScreenWidthDp() < 600) WindowSize.Compact else currentWindowSize()
     val form = shellForm(isWide, windowSize, glassStyle)
     val layout = ShellLayout(form, glassStyle, bottomInset)
+    val effectiveBottomBarReserve = if (hideBottomBar) 0.dp else layout.bottomBarReserve
 
     // 返回键：只有接了这一档的端才注册（`:app` 的双击退出与关浮层都在这条回调里）
     if (onBack != null) BackHandler(onBack = onBack)
@@ -97,7 +101,10 @@ fun AppShell(
     // 端上那只气泡：底栏版和侧栏版共用同一份，各自只管定位
     val bubble: @Composable () -> Unit = { barBubble?.invoke(handles) }
 
-    CompositionLocalProvider(LocalCouiGlassBarBackdrop provides couiGlassBackdrop) {
+    CompositionLocalProvider(
+        LocalCouiGlassBarBackdrop provides couiGlassBackdrop,
+        com.xjtu.toolbox.ui.LocalShellChromeHidden provides chromeHidden,
+    ) {
     Box(Modifier.fillMaxSize().then(rootModifier)) {
         val railState = rememberNavigationRailState()
         // 与 miuix 侧栏内部同一条弹簧，用来判断侧栏是否还在动
@@ -124,10 +131,10 @@ fun AppShell(
                 contentWindowInsets = contentWindowInsets,
                 snackbarHost = snackbarHost,
                 bottomBar = {
-                    if (!isWide && !glassStyle) ClassicBottomBar(nav, navItemColors, bubble, tabArt, barAccessory)
+                    if (!isWide && !glassStyle && !hideBottomBar) ClassicBottomBar(nav, navItemColors, bubble, tabArt, barAccessory)
                 },
                 floatingToolbar = {
-                    when (form) {
+                    if (!hideBottomBar) when (form) {
                         // 量出底栏在窗口里的实际下沿：切页放大 / 收回的起止点按它算，不靠留白公式推
                         ShellForm.GLASS_BAR -> Box(Modifier.onGloballyPositioned { barGeometry.barBottom = it.boundsInWindow().bottom }) {
                             GlassBottomBar(
@@ -218,7 +225,7 @@ fun AppShell(
                                     ShellPageInsets(
                                         contentTopPadding = contentTop,
                                         contentTopShift = contentShift,
-                                        bottomBarReserve = layout.bottomBarReserve,
+                                        bottomBarReserve = effectiveBottomBarReserve,
                                     ),
                                 )
                             }

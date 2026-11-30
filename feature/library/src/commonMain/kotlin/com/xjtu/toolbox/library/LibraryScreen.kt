@@ -66,13 +66,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
+import com.xjtu.toolbox.platform.smallestScreenWidthDp
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.LoadingState
@@ -96,10 +99,8 @@ fun LibraryScreen(
     onBookingChanged: ((MyBookingInfo?, bookedAtDesk: Boolean) -> Unit)? = null,
     /** 「重新认证」这一枪（`:app` = 读 App 的凭据 + `site.ensureLogin(force = true, userInitiated = true)`）。 */
     reAuthenticate: (suspend () -> Unit)? = null,
-    /** 全屏看座位图时的方向锁定（`:app` = Activity 转横屏，离开时恢复进全屏前的方向）。 */
-    landscapeLock: (@Composable (Boolean) -> Unit)? = null,
-    /** 全屏看座位图那个 `Dialog` 的窗口属性。 */
-    fullscreenDialogProperties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+    /** 手机端平面图方向策略控制（`:app` = 调整 Activity 方向并在离开时恢复；平板/桌面/Web 为 null）。 */
+    orientationControl: (@Composable (PlanOrientation) -> Unit)? = null,
     /** 「首次使用提示」还没读过吗。 */
     showFirstUseHint: Boolean = false,
     onFirstUseHintRead: () -> Unit = {},
@@ -235,13 +236,95 @@ fun LibraryScreen(
         }
     }
 
+    // ══════ 横屏工作台与方向策略 ══════
+    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val isPhone = smallestScreenWidthDp() < 600
+    val windowInfo = LocalWindowInfo.current
+    val isLandscapeWindow = with(LocalDensity.current) {
+        val w = windowInfo.containerSize.width.toDp()
+        val h = windowInfo.containerSize.height.toDp()
+        w > h && w >= 560.dp
+    }
+    val planLandscape = planMode && isLandscapeWindow
+    val isExpiredBookingGlobal = vm.myBooking?.statusText in INACTIVE_BOOKING_STATUSES
+    val hasActiveBooking = vm.myBooking != null && !isExpiredBookingGlobal
+
+    // 切离平面图或切走底栏 Tab 时清除手动方向覆盖，恢复默认方向策略
+    LaunchedEffect(planMode, pageVisible.value) {
+        if (!planMode || !pageVisible.value) {
+            seatPlanUi.orientationOverride.value = null
+        }
+    }
+    if (isPhone && orientationControl != null) {
+        val desiredOrientation = when {
+            !pageVisible.value || !planMode -> PlanOrientation.Default
+            else -> seatPlanUi.orientationOverride.value ?: PlanOrientation.Auto
+        }
+        orientationControl(desiredOrientation)
+    }
+
+    // 手机横屏工作台激活时隐藏底部导航栏（图书馆挂在底栏 Tab 时避免底栏遮住座位图）
+    val shellChromeHidden = com.xjtu.toolbox.ui.LocalShellChromeHidden.current
+    val hideBottomBar = pageVisible.value && planLandscape && isPhone
+    DisposableEffect(shellChromeHidden, hideBottomBar) {
+        if (shellChromeHidden != null && hideBottomBar) {
+            shellChromeHidden.value = true
+        }
+        onDispose {
+            if (shellChromeHidden != null && hideBottomBar) {
+                shellChromeHidden.value = false
+            }
+        }
+    }
+    // 手机端手动点的横屏：按系统返回键先切回竖屏，而不是直接退出图书馆页
+    BackHandler(
+        enabled = pageVisible.value && planLandscape && isPhone &&
+            seatPlanUi.orientationOverride.value == PlanOrientation.ForceLandscape,
+    ) {
+        seatPlanUi.orientationOverride.value = PlanOrientation.ForcePortrait
+    }
+
+    // 顶栏与横屏侧边栏共用的快捷工具区（扫一扫 + 校区/视图菜单）
+    val toolbarActions: @Composable RowScope.() -> Unit = {
+        if (vm.campusSwitching) CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
+        if (onScan != null && source.canBook) {
+            com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
+                Icon(com.xjtu.toolbox.ui.components.ScanIcon, contentDescription = "扫座位码")
+            }
+        }
+        Box {
+            com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                expanded = menuOpen,
+                onExpandedChange = { menuOpen = it },
+                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "校区与视图") },
+            ) {
+                if (source.canBook) {
+                    submenu(title = "校区", summary = "${campus.displayName}校区") {
+                        LibraryCampus.entries.forEach { c ->
+                            option("${c.displayName}校区", selected = campus == c, enabled = !vm.campusSwitching) {
+                                vm.switchCampus(c)
+                            }
+                        }
+                    }
+                }
+                submenu(title = "视图", summary = vm.viewMode) {
+                    listOf(VIEW_PLAN, VIEW_LIST)
+                        .filter { it != VIEW_PLAN || source.hasSeatPlan }
+                        .forEach { mode ->
+                            option(mode, selected = vm.viewMode == mode) { vm.changeViewMode(mode) }
+                        }
+                }
+            }
+        }
+    }
+
     // ══════ UI ══════
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
     Scaffold(
         topBar = {
-            GlassTopAppBar(
+            if (!planLandscape) GlassTopAppBar(
                 title = "${campus.displayName}图书馆",
                 glass = glass,
                 scrollBehavior = scrollBehavior,
@@ -251,43 +334,7 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                    // 校区、平面图 / 列表都收进这个菜单：一次选定就很少再改，不值得各占一整行
-                    if (vm.campusSwitching) CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
-                    // 扫桌上的座位码：在这一页直接定位、弹出预约。
-                    // 图标与「我的」右上角那颗扫一扫同一份（`ScanIcon`），别再用 Material 的 QrCodeScanner
-                    if (onScan != null && source.canBook) {
-                        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
-                            Icon(com.xjtu.toolbox.ui.components.ScanIcon, contentDescription = "扫座位码")
-                        }
-                    }
-                    Box {
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                            expanded = menuOpen,
-                            onExpandedChange = { menuOpen = it },
-                            icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "校区与视图") },
-                        ) {
-                            // 只读端切不了校区（那是改账号资料的写操作）⇒ 一档都不画
-                            if (source.canBook) {
-                                submenu(title = "校区", summary = "${campus.displayName}校区") {
-                                    LibraryCampus.entries.forEach { c ->
-                                        // 切换会写回账号资料（rplace），切换期间别让人连点。
-                                        // 原来的勾选图标由 COUI 的 selected 表达
-                                        option("${c.displayName}校区", selected = campus == c, enabled = !vm.campusSwitching) {
-                                            vm.switchCampus(c)
-                                        }
-                                    }
-                                }
-                            }
-                            // 没有布局/底图端点的端不出现「平面图」（切过去只会是一张空图）⇒ 只留列表
-                            submenu(title = "视图", summary = vm.viewMode) {
-                                listOf(VIEW_PLAN, VIEW_LIST)
-                                    .filter { it != VIEW_PLAN || source.hasSeatPlan }
-                                    .forEach { mode ->
-                                        option(mode, selected = vm.viewMode == mode) { vm.changeViewMode(mode) }
-                                    }
-                            }
-                        }
-                    }
+                        toolbarActions()
                     }
                 },
             )
@@ -306,9 +353,8 @@ fun LibraryScreen(
         // 真被占了服务端会拒，失败原因照常显示在页面上。
         // 只读端（canBook=false）不给这个框：它只有一个「预约」按钮，那按钮必失败。
         // 本页 Scaffold 里的弹窗和底部结果条，在底栏上作子页时会被悬浮底栏盖住（#476）：
-        // 一律垫出底栏那一截；独立页时这截是 0
-        val aboveTabBar = Modifier.tabContentBottomPadding()
-        val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+        // 一律垫出底栏那一截；独立页或横屏隐藏底栏时这截是 0
+        val aboveTabBar = if (hideBottomBar) Modifier else Modifier.tabContentBottomPadding()
         val ss = vm.scanSeat
         BackHandler(enabled = pageVisible.value && ss != null) { vm.scanSeat = null }
         OverlayDialog(
@@ -402,6 +448,62 @@ fun LibraryScreen(
         // 内容铺到顶栏下面，顶部留白放进列表；下拉指示器也从顶栏下面出来
         val glassTop = padding.glassTop(glass)
         Box(Modifier.fillMaxSize()) {
+        if (planLandscape) {
+            // 横屏工作台：座位图铺满主区域，筛选与已选座位放右侧边栏。
+            val floorPairs = remember(campus) { campus.floorCodes.map { it to campus.floorLabel(it) } }
+            // 推荐/扫码选座在横屏工作台下：直接选中并平滑聚焦到该座位
+            val pick = vm.pendingPick
+            LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout) {
+                val seatId = pick?.seatId ?: return@LaunchedEffect
+                if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
+                val target = vm.planLayout?.seats?.firstOrNull { it.seatId == seatId } ?: return@LaunchedEffect
+                seatPlanUi.selected.value = seatId
+                seatPlanUi.sidebarCollapsed.value = false
+                seatPlanUi.transform.focusOn(Offset(target.left + target.width / 2f, target.top + target.height / 2f))
+                vm.pendingPick = null
+            }
+            SeatPlanLandscapeWorkspace(
+                state = seatPlanUi,
+                floors = floorPairs,
+                selectedFloorCode = vm.selectedFloorCode,
+                onSelectFloor = { vm.loadFloor(it) },
+                floor = if (floorAreasOnPlan != null) vm.floorPlan else null,
+                pickableAreas = areaCodes.toSet(),
+                areaNames = vm.floorAreas,
+                selectedAreaCode = vm.selectedAreaCode,
+                areaName = selectedArea,
+                freeText = if (totalCount > 0) "空闲 $availableCount / $totalCount" else null,
+                onPickArea = vm::selectArea,
+                layout = vm.planLayout,
+                images = vm.planImages,
+                loading = vm.planLoading || vm.isLoading,
+                error = vm.planError ?: vm.errorMessage,
+                onRetry = { vm.loadPlan(vm.selectedAreaCode, force = true) },
+                onShowList = { vm.changeViewMode(VIEW_LIST) },
+                favorites = favorites,
+                onToggleFavorite = vm::toggleFavorite,
+                agentPicks = seatPickIds(seatPicks),
+                canBook = source.canBook,
+                hasExistingBooking = hasActiveBooking,
+                isBooking = vm.isBooking,
+                onBook = { bookSeat(it) },
+                myBooking = vm.myBooking,
+                isExpiredBooking = isExpiredBookingGlobal,
+                onBookingAction = { label, url ->
+                    when {
+                        "取消" in label || "离开" in label -> {
+                            confirmDialog = "确定要「$label」吗？" to { vm.executeAction(label, url) }
+                        }
+                        else -> vm.executeAction(label, url)
+                    }
+                },
+                onExitLandscape = if (isPhone && orientationControl != null) {
+                    { seatPlanUi.orientationOverride.value = PlanOrientation.ForcePortrait }
+                } else null,
+                sidebarHeaderActions = toolbarActions,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
         AppPullToRefresh(
             isRefreshing = isPullRefreshing,
             onRefresh = {
@@ -602,26 +704,19 @@ fun LibraryScreen(
         // 以前加载时头部钉在顶上、有数据了再挪进网格：挪一次就换一个组合位置，
         // 三张卡的入场动画重播一遍，整页先跳一下再淡入一次——看着就是「加载动画很怪」。
         val wideLibrary = com.xjtu.toolbox.ui.isWideLayout()
-        SeatPlanFullscreenOverlay(
-            state = seatPlanUi, layout = vm.planLayout, images = vm.planImages,
-            areaName = selectedArea, freeText = if (totalCount > 0) "空闲 $availableCount / $totalCount" else null,
-            favorites = favorites, agentPicks = seatPickIds(seatPicks), canBook = source.canBook,
-            isBooking = vm.isBooking, loading = vm.planLoading, onBook = { bookSeat(it) },
-            onToggleFavorite = vm::toggleFavorite, landscapeLock = landscapeLock,
-            properties = fullscreenDialogProperties,
-        )
         val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         com.xjtu.toolbox.ui.glass.ReportScrollPosition(gridState, scrollBehavior)
-        // 推荐里点的座位：区域加载出来后平面图里选中、列表里滚到并描边，预约仍要用户自己点
+        // 推荐里点的座位：区域加载出来后平面图里选中并聚焦、列表里滚到并描边，预约仍要用户自己点
         val pick = vm.pendingPick
         LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout, seats, planMode) {
             val seatId = pick?.seatId ?: return@LaunchedEffect
             if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
             val header = if (wideLibrary) 0 else 1
             if (planMode) {
-                if (vm.planLayout?.seats?.none { it.seatId == seatId } != false) return@LaunchedEffect
+                val target = vm.planLayout?.seats?.firstOrNull { it.seatId == seatId } ?: return@LaunchedEffect
                 seatPlanUi.selected.value = seatId
                 gridState.animateScrollToItem(header + if (seatPicksData != null && seatPicksShown) 1 else 0)
+                seatPlanUi.transform.focusOn(Offset(target.left + target.width / 2f, target.top + target.height / 2f))
             } else {
                 if (seats.none { it.seatId == seatId }) return@LaunchedEffect
                 val list = if (visibleSeats.any { it.seatId == seatId }) visibleSeats
@@ -776,11 +871,12 @@ fun LibraryScreen(
                             isBooking = vm.isBooking,
                             onBook = { bookSeat(it) },
                             canBook = source.canBook,
-                            landscapeLock = landscapeLock,
-                            fullscreenDialogProperties = fullscreenDialogProperties,
+                            hasExistingBooking = hasActiveBooking,
+                            onRequestLandscape = if (isPhone && orientationControl != null) {
+                                { seatPlanUi.orientationOverride.value = PlanOrientation.ForceLandscape }
+                            } else null,
                             agentPicks = seatPickIds(seatPicks),
                             state = seatPlanUi,
-                            hostFullscreen = false,
                         )
                         }
                       }
@@ -810,7 +906,8 @@ fun LibraryScreen(
             }
         }
         } // Row（宽屏：左头部、右座位）
-        }
+        } // AppPullToRefresh
+        } // if (planLandscape) else
         // 预约 / 操作结果只在这里出一次：浮在底部，列表滚到哪都看得见，点一下收起
         ResultBanner(
             result = vm.bookingResult,
