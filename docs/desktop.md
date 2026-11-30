@@ -4,19 +4,30 @@ Linux 与 Windows 共用同一个 `:desktop` 模块（Compose Desktop + jpackage
 
 | 形态 | 任务 | 打包机 |
 |---|---|---|
-| Windows `.msi` / `.exe` | `:desktop:packageMsi` / `:desktop:packageExe` | Windows |
+| Windows 安装程序 `.exe` | `:desktop:packageInstaller` | Windows（Inno Setup ≥ 6.3、.NET SDK） |
 | Linux `.deb` | `:desktop:packageDeb` | Linux |
 | app-image（免安装目录） | `:desktop:createDistributable` / `:desktop:packageAppImage` | 当前系统 |
 | `tar.gz` | `:desktop:packageTarGz`（打包 app-image） | Linux |
 
-产物在 `desktop/build/compose/binaries/main/`。
+jpackage 产物在 `desktop/build/compose/binaries/main/`，Windows 安装程序在 `desktop/build/installer/`。
 
 ## 配置要点
 
 - 应用名：Windows 为「岱宗盒子」，Linux 为 `xjtu-dzhz`（deb 包名、`/opt/xjtu-dzhz`、启动器）；发布资产统一用 `xjtu-dzhz-<版本>` 前缀。数据目录是 `~/.local/share/xjtu-dzhz`（凭据、设置、serve 令牌与证书），缓存在 `~/.cache/xjtu-dzhz`（或 `$XDG_CACHE_HOME/xjtu-dzhz`）。
 - `desktopPackageVersion` 必须与 `:app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（`DesktopPackageVersionJvmTest` 校验）。
 - 图标在 `desktop/icons/`（`linux.png`、`windows.ico`），由应用图标导出；`windows.ico` 必须含 256×256 一张。
-- MSI 摘要信息不走本地化代码页，`description` 只能写 ASCII；Windows 的中文产品名和快捷方式靠 CI 以 zh_CN locale 跑 jpackage（`desktop-windows.yml` 里的 `JAVA_TOOL_OPTIONS`），MSI 才用 936 代码页；本机打包同样要带上这个环境变量。
+
+## Windows 安装程序
+
+源码在 `desktop/installer/`：`engine.iss` 是 Inno Setup 静默引擎（复制、快捷方式、注册表、卸载），`ui/` 是 WPF 界面（.NET Framework 4.8，系统自带）。`packageInstaller` 把引擎嵌进界面，得到单个 exe；同一份界面不带引擎再编一次，就是装进目录里的 `uninstall.exe`。
+
+- 按用户安装，默认在 `%LOCALAPPDATA%\Programs\DaizongBox`，不需要管理员权限。
+- 旧版 MSI 按 `upgradeUuid` 找到并静默卸载；用户数据不在安装目录里，不受影响。
+- 快捷方式带 AppUserModelID `XJTU.DaizongBox`，系统通知靠它显示名字和图标；`xjtu://` 协议注册到启动器。
+- 升级、卸载前先关掉应用窗口，5 秒不退就结束进程。
+- 开机自启写在 `HKCU\...\Run` 的 `DaizongBox`，命令带 `--background`。
+- 参数：`/S` 无界面安装或卸载，`/D=目录`（路径有空格时整个参数加引号）指定位置，`/update` 直接开装并在完成后重新打开，`--theme=light|dark` 固定深浅色。
+- `smoke-test.ps1` 静默装卸一遍并核对结果，CI 每次出包都跑。
 
 ## CI
 
@@ -24,13 +35,23 @@ Linux 与 Windows 共用同一个 `:desktop` 模块（Compose Desktop + jpackage
 
 ## 凭据存储
 
-`JvmCredentialStore` 在 Windows 上套 DPAPI（当前用户作用域，经 JNA 调用），落盘为 `xjtu-sealed:1:<保护器>:<base64>` 信封；拷到别的机器或用户都解不开。熵值 `xjtu-toolbox/credentials/v1` 发版后不可更改。Linux / macOS 没有原生保护，用 `0600` 文件。
+`JvmCredentialStore` 在 Windows 上套 DPAPI（当前用户作用域，经 JNA 调用），落盘为 `xjtu-sealed:1:<保护器>:<base64>` 信封；拷到别的机器或用户都解不开。熵值 `xjtu-toolbox/credentials/v1` 发版后不可更改。
+
+Linux 用 AES-256-GCM，主密钥存进 Secret Service（libsecret；属性 `application=xjtu-dzhz`、`purpose=credentials-v1`），信封 id `secret-service`，三者发版后都不可更改。主密钥一个进程只取一次：
+
+| 情况 | 盘上没有密文 | 盘上已有密文 |
+|---|---|---|
+| 没装 libsecret、没有 D-Bus 会话、没有提供者 | 明文 + `0600` | 读不出、拒绝写入 |
+| 钥匙环锁着、取消解锁、超时（20 秒） | 明文 + `0600`，下次启动再转 | 读不出、拒绝写入；解锁后重启即恢复 |
+| 确认密钥不存在 | 新建 | 新建；旧密文解不开，要重新登录 |
+
+拒绝写入期间仍可退出登录、清空。macOS 没有原生保护，用 `0600` 文件。
 
 - 解不开时抛 `SecretProtectionException`，不把信封原文当密码，也不当作「从未保存」。
 - 保护失败时直接写失败，盘上绝不出现明文。
 - 旧的明文文件仍可读回。
-- 目前只有凭据受保护；cookie、站点快照、设置在 Windows 上仍是明文文件。
+- 受保护的是账号密码与会话（cookie、站点快照、GitHub 登录态、serve 令牌、小岱密钥）；课表缓存、设置、下载队列是明文。会话解不开按未登录处理，不抛。
 
 ## 更新
 
-`DesktopUpdate` 从 GitHub 发布列表里找带 `.msi` / `.exe` 资产的版本并打开发布页，不做自动下载安装（`canInstallAutomatically = false`）。
+`DesktopUpdate` 从 GitHub 发布列表里找带本平台安装包的最新正式版。装好的 Windows 版下载到缓存目录，按发布页给的 SHA-256 校验后以 `/update` 拉起安装程序；没有校验值、免安装版和 Linux 打开发布页。

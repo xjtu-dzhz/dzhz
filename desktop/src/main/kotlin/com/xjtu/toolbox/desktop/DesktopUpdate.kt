@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import com.xjtu.toolbox.bulletin.BulletinRules
+import com.xjtu.toolbox.desktop.jiaocai1.jiaocai1CacheRoot
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -9,50 +10,55 @@ import com.xjtu.toolbox.util.isPrimitive
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeGet
 import com.xjtu.toolbox.util.stringValue
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** 桌面端的更新骨架：查一次 GitHub 发布页，比一下版本；有新版就把发布页交出去。 */
+/** 桌面端更新：查 GitHub 发布列表；Windows 安装版可下载校验后直接装，其余打开发布页。 */
 internal object DesktopUpdate {
 
-    /** 发布页 / 接口所在仓库（与 `:app` 的 `AppUpdater` 同一个）。 */
     const val REPO = "xjtu-dzhz/dzhz"
 
-    /** 给人点的发布页（与 `:app` 的 `AppUpdater.releasesPageUrl(CHANNEL_GITHUB)` 同一个 URL 形状）。 */
     const val RELEASES_PAGE = "https://github.com/$REPO/releases/latest"
 
-    /** 发布列表接口（公开、不需要 token；30 条足够找到「最新一个带桌面产物的」）。 */
+    /** 30 条足够找到最新一个带桌面产物的发布。 */
     const val RELEASES_API = "https://api.github.com/repos/$REPO/releases?per_page=30"
 
-    /** 这一端没有自动安装 / 自更新通道（见文件头）。 */
-    const val canInstallAutomatically: Boolean = false
+    private const val DOWNLOAD_PREFIX = "https://github.com/$REPO/releases/download/"
+    private val SHA256 = Regex("[0-9a-f]{64}")
 
-    /** 一次检查的结果。 */
+    private val onWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
     sealed interface CheckResult {
-        /** 有比本机新的桌面版发布。 */
         data class Available(val release: DesktopRelease) : CheckResult
 
-        /** 查到了，但没有比本机新的桌面版发布。 */
         data object UpToDate : CheckResult
 
-        /** 没查到（断网 / 接口变了 / 根本还没有桌面产物）。[reason] 是给人看的一句话。 */
+        /** [reason] 是给人看的一句话。 */
         data class Failed(val reason: String) : CheckResult
     }
 
-    /** 一份发布的桌面端视图：只留这一端用得上的几个字段。 */
     internal data class DesktopRelease(
         val version: String,
         val notes: String,
         val releaseUrl: String,
         val packageUrl: String,
-        val isPrerelease: Boolean,
-    )
+        /** 小写十六进制；发布页没给时为空，此时不自动安装。 */
+        val sha256: String,
+    ) {
+        /** 只认本仓库发布页的直链与带校验值的包。 */
+        val isVerifiable: Boolean get() = packageUrl.startsWith(DOWNLOAD_PREFIX) && SHA256.matches(sha256)
+    }
 
-    /** 那条 GET 用的客户端：进程级一份（与 `Main.kt` 里的 `yellowPageClient` 同一条纪律： 别每点一次「检查更新」就新建一个连接池）。 */
     private val client: OkHttpClient by lazy {
         HttpClients.base.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -60,7 +66,14 @@ internal object DesktopUpdate {
             .build()
     }
 
-    /** 查一次更新。 */
+    /** 装好的 Windows 版才能自己升级；从 IDE 跑的、免安装目录没有卸载程序，不算。 */
+    private val isInstalledBuild: Boolean by lazy {
+        onWindows && System.getProperty("jpackage.app-path")
+            ?.let { File(it).resolveSibling("uninstall.exe").isFile } == true
+    }
+
+    fun canInstall(release: DesktopRelease): Boolean = isInstalledBuild && release.isVerifiable
+
     internal fun check(
         currentVersion: String = DesktopBuildConfig.VERSION_NAME,
         fetch: (String) -> String? = ::fetchReleasesJson,
@@ -74,38 +87,15 @@ internal object DesktopUpdate {
         return compare(body, currentVersion)
     }
 
-    /** 纯函数那半（测试直接喂 JSON）：挑最新一个带桌面产物且比 [currentVersion] 新的发布。 */
-    internal fun compare(body: String, currentVersion: String): CheckResult {
+    /** 挑最新一个带本平台安装包的正式版，与 [currentVersion] 比。 */
+    internal fun compare(body: String, currentVersion: String, windows: Boolean = onWindows): CheckResult {
         val releases = runCatching { AppJson.parseToJsonElement(body) as? JsonArray }.getOrNull()
-            ?: return CheckResult.Failed("发布页返回的不是发布列表（接口变了？）")
+            ?: return CheckResult.Failed("发布页返回的内容无法识别")
+        val extension = if (windows) ".exe" else ".deb"
 
-        val candidates = releases.mapNotNull { element ->
-            val obj = element.takeIf { it.isObject }?.jsonObject ?: return@mapNotNull null
-            if (flag(obj.safeGet("draft"))) return@mapNotNull null
-
-            val version = text(obj.safeGet("tag_name")).removePrefix("v").trim()
-            if (version.isEmpty()) return@mapNotNull null
-
-            val asset = obj.arr("assets")
-                ?.mapNotNull { it.takeIf { it.isObject }?.jsonObject }
-                ?.firstOrNull { item ->
-                    val name = text(item.safeGet("name"))
-                    name.endsWith(".msi", ignoreCase = true) || name.endsWith(".exe", ignoreCase = true)
-                } ?: return@mapNotNull null
-
-            DesktopRelease(
-                version = version,
-                notes = text(obj.safeGet("body")),
-                releaseUrl = text(obj.safeGet("html_url")).ifEmpty { RELEASES_PAGE },
-                packageUrl = text(asset.safeGet("browser_download_url")),
-                isPrerelease = flag(obj.safeGet("prerelease")),
-            )
-        }
-
-        if (candidates.isEmpty()) {
-            return CheckResult.Failed("还没有带桌面安装包的发布（.msi / .exe）—— Windows 打包那条 CI 还没发过版")
-        }
-        val newest = candidates.maxWithOrNull { a, b -> BulletinRules.compareVersions(a.version, b.version) }!!
+        val newest = releases.mapNotNull { it.takeIf { it.isObject }?.jsonObject?.let { obj -> parse(obj, extension) } }
+            .maxWithOrNull { a, b -> BulletinRules.compareVersions(a.version, b.version) }
+            ?: return CheckResult.Failed("还没有适用于本系统的安装包（$extension）")
         return if (BulletinRules.compareVersions(currentVersion, newest.version) < 0) {
             CheckResult.Available(newest)
         } else {
@@ -113,12 +103,73 @@ internal object DesktopUpdate {
         }
     }
 
-    /** 真的发那条 GET。非 2xx 直接抛（[check] 会把它翻成 [CheckResult.Failed] 里的那句话）。 */
+    private fun parse(obj: JsonObject, extension: String): DesktopRelease? {
+        if (flag(obj.safeGet("draft")) || flag(obj.safeGet("prerelease"))) return null
+        val version = text(obj.safeGet("tag_name")).removePrefix("v").trim().ifEmpty { return null }
+        val asset = obj.arr("assets")
+            ?.mapNotNull { it.takeIf { it.isObject }?.jsonObject }
+            ?.firstOrNull { text(it.safeGet("name")).endsWith(extension, ignoreCase = true) }
+            ?: return null
+        return DesktopRelease(
+            version = version,
+            notes = text(obj.safeGet("body")),
+            releaseUrl = text(obj.safeGet("html_url")).ifEmpty { RELEASES_PAGE },
+            packageUrl = text(asset.safeGet("browser_download_url")),
+            sha256 = text(asset.safeGet("digest")).removePrefix("sha256:").trim().lowercase(),
+        )
+    }
+
+    /** 下载安装程序并校验；校验不过就删掉并抛 [IOException]。已下好的同一个包直接用。 */
+    suspend fun download(release: DesktopRelease, onProgress: (Float) -> Unit): File {
+        require(release.isVerifiable) { "发布页没有提供校验值" }
+        val dir = File(jiaocai1CacheRoot(), "update").apply { mkdirs() }
+        val target = File(dir, "xjtu-dzhz-${release.sha256.take(16)}.exe")
+        if (target.isFile && sha256(target) == release.sha256) return target
+        dir.listFiles()?.forEach { it.delete() }
+
+        val part = File(dir, target.name + ".part")
+        val digest = MessageDigest.getInstance("SHA-256")
+        try {
+            client.newCall(Request.Builder().url(release.packageUrl).header("User-Agent", userAgent).build()).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("服务器响应 ${response.code}")
+                val body = response.body ?: throw IOException("服务器没有返回内容")
+                val total = body.contentLength()
+                body.byteStream().use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var done = 0L
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
+                            done += read
+                            if (total > 0) onProgress(done.toFloat() / total)
+                        }
+                    }
+                }
+            }
+            if (digest.digest().toHex() != release.sha256) throw IOException("安装包校验不通过")
+            if (!part.renameTo(target)) throw IOException("安装包无法写入")
+            return target
+        } finally {
+            part.delete()
+        }
+    }
+
+    /** 拉起安装程序；它会等本进程退出、装完再打开新版。 */
+    fun startInstaller(installer: File) {
+        ProcessBuilder(installer.path, "/update").directory(installer.parentFile).start()
+    }
+
+    private val userAgent = "XJTUToolBox-desktop/${DesktopBuildConfig.VERSION_NAME}"
+
     private fun fetchReleasesJson(url: String): String? {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "XJTUToolBox-desktop/${DesktopBuildConfig.VERSION_NAME}")
+            .header("User-Agent", userAgent)
             .build()
         return client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IllegalStateException("服务器响应 ${response.code}")
@@ -126,10 +177,23 @@ internal object DesktopUpdate {
         }
     }
 
-    /** 取字符串字段：缺、`null`、或不是标量都当空串（这一端不需要为发布页的字段缺失抛异常）。 */
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().toHex()
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
     private fun text(element: JsonElement?): String =
         element?.takeIf { it.isPrimitive }?.stringValue.orEmpty()
 
-    /** 取布尔字段：缺、`null`、或不是标量都当 `false`。 */
     private fun flag(element: JsonElement?): Boolean = element.safeBoolean()
 }

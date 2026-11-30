@@ -134,8 +134,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         synchronized(restoreLock) {
             if (restored) return
             restored = true
-            val saved = credentials.load() ?: return
-            runCatching { restore(saved) }
+            runCatching { restore(credentials.load() ?: return) }
                 .onSuccess { loggedIn = true }
                 .onFailure {
                     sessionManager.recordDiagnostic("WARN", "session", "冷启动恢复失败，按未登录处理：${it.message}")

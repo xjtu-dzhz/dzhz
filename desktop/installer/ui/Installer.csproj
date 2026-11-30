@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 同一份界面编两次：带 Payload 是安装程序，不带是装进目录里的卸载程序。 -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>DaizongBox.Installer</RootNamespace>
+    <AssemblyName>installer</AssemblyName>
+    <AssemblyTitle>岱宗盒子</AssemblyTitle>
+    <Product>岱宗盒子</Product>
+    <Company>XJTU ToolBox</Company>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>..\..\icons\windows.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DebugType>none</DebugType>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Resource Include="..\..\icons\linux.png" Link="icon.png" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Payload)' != ''">
+    <EmbeddedResource Include="$(Payload)" LogicalName="engine.exe" />
+    <AssemblyMetadata Include="InstalledSize" Value="$(InstalledSize)" />
+  </ItemGroup>
+</Project>

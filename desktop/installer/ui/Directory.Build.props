@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- 中间产物放进已忽略的 build/；必须在 SDK 的 props 之前设 -->
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)..\..\build\installer\obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

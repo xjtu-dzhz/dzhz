@@ -9,6 +9,8 @@ on:
       - 'desktop/build.gradle.kts'
       - 'desktop/icons/**'
       - 'gradle/libs.versions.toml'
+      - 'shared/data/src/jvmMain/kotlin/com/xjtu/toolbox/platform/**'
+      - 'shared/data/src/jvmTest/kotlin/com/xjtu/toolbox/platform/**'
       - '.github/workflows/desktop-linux.yml'
   workflow_call:
     inputs:
@@ -35,6 +37,25 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # 真 libsecret + gnome-keyring：解锁时往返，锁着时判为暂时不可用。--no-daemon 才能带上这次的会话总线
+      - name: 凭据保护实测
+        if: inputs.release_tag == ''
+        run: |
+          set -eux
+          sudo apt-get update -q
+          sudo apt-get install -qy gnome-keyring libsecret-1-0 libsecret-tools dbus
+          run_tests() { ./gradlew --no-daemon :shared:data:jvmTest --rerun --tests '*SecretServiceProtectorJvmTest'; }
+          export -f run_tests
+          dbus-run-session -- bash -euxc '
+            echo -n ci | gnome-keyring-daemon --unlock --components=secrets
+            XJTU_SECRET_SERVICE_LIVE=1 run_tests
+            secret-tool lookup application xjtu-dzhz purpose credentials-v1 | wc -c | grep -qx 44
+            gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets \
+              --method org.freedesktop.Secret.Service.Lock "[objectpath \"/org/freedesktop/secrets/collection/login\"]"
+            XJTU_SECRET_SERVICE_LOCKED=1 run_tests
+          '
+          env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=/nonexistent bash -euxc run_tests
+
       - name: 打 .deb 与 tar.gz
         run: ./gradlew :desktop:packageDeb :desktop:packageTarGz
 
@@ -47,6 +68,8 @@ jobs:
           packed=$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./opt/xjtu-dzhz/lib/xjtu-dzhz.png | md5sum | cut -d' ' -f1)
           ours=$(md5sum desktop/icons/linux.png | cut -d' ' -f1)
           [ "$packed" = "$ours" ]
+          [ "$(dpkg-deb -f "$deb" Recommends)" = "libsecret-1-0" ]
+          dpkg-deb --fsys-tarfile "$deb" | tar -tv ./opt/xjtu-dzhz/bin/xjtu-dzhz | grep -q '^-rwxr-xr-x root/root'
 
       - uses: actions/upload-artifact@v4
         with:
