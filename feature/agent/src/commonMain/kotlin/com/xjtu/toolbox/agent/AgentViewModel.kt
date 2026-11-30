@@ -138,6 +138,13 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
 
     // 当前生成任务，供"停止生成"取消
     private var currentJob: kotlinx.coroutines.Job? = null
+    /**
+     * 轮次代际号：每发起一轮 +1。被新一轮顶掉的旧协程（如「改上一条重发」）cancel 之后
+     * 还会跑完自己的 catch / finally，用它判断「我还是不是最新一轮」，不是就别碰共享状态
+     * （打断标记、loading、currentJob、待发队列）。不用 `currentJob === 本协程`：
+     * viewModelScope 是 Main.immediate，协程体可能在 currentJob 赋值前就开始跑。
+     */
+    private var turnGeneration = 0
     private data class PendingInput(val text: String, val config: AgentConfig, val annex: String?, val images: List<String>, val contextLabel: String?)
     private val pendingInputs = ArrayDeque<PendingInput>()
 
@@ -419,6 +426,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         applyLoading(true)
 
         val turnSid = currentSessionId   // 本轮所属会话；切走后不再写当前 messages，避免串台
+        val turnGen = ++turnGeneration
+        fun isLatestTurn() = turnGen == turnGeneration
         var streamIdx = -1   // 流式回答气泡的下标，首个 delta 到达时创建
 
         // 流式分片先攒着，按 STREAM_FLUSH_MS 合并写进 messages。以前每个分片都
@@ -431,7 +440,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             flushJob?.cancel()
             flushJob = null
             if (pendingContent.isEmpty() && pendingReasoning.isEmpty()) return
-            if (currentSessionId == turnSid && streamIdx in messages.indices) {
+            // 被新一轮顶掉后 streamIdx 可能已指向新一轮的气泡，残留分片直接丢掉
+            if (currentSessionId == turnSid && isLatestTurn() && streamIdx in messages.indices) {
                 val m = messages[streamIdx]
                 messages[streamIdx] = m.copy(
                     content = m.content + pendingContent,
@@ -656,6 +666,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 flushStream()
+                // 被新一轮顶掉时，旧这一轮已经从 messages / llmHistory 里撤掉了，再标记会标到新一轮头上
+                if (!isLatestTurn()) throw e
                 markInterrupted("[用户打断]")
                 if (currentSessionId == turnSid) {
                     toolBubbleIndices.forEach { settleToolAt(it, false, "已中断") }
@@ -688,7 +700,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             } finally {
                 mfaJob?.cancel()
                 flushStream()   // 出错路径上已收到的部分也要落到气泡里再持久化
-                if (currentSessionId == turnSid) {
+                // 已被新一轮顶掉：loading、currentJob、待发队列都归新一轮管，这里一概不动
+                if (currentSessionId == turnSid && isLatestTurn()) {
                     messages.indices.filter { messages[it].isToolCall }.forEach { index ->
                         settleToolAt(index, false, "调用已结束")
                     }

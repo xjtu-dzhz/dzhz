@@ -732,11 +732,22 @@ open class XJTULogin(
             .build()
 
         val response = client.newCall(request).execute()
-        lastResponseBody = response.body.string()
+        val responseBody = response.body.string()
         chooseAccountBody = null
-        hasLogin = true
-        postLogin(response)
-        return LoginResult(LoginState.SUCCESS, session = client)
+        // 选完身份的响应和首次登录一样要验：报错提示 / Safety Verify 二验 / 非 2xx 都不能当成功。
+        // 原先这里不看响应直接 hasLogin = true，CAS 拒绝时会误报登录成功。
+        if (response.code != 401 && response.code !in 200..399) {
+            hasLogin = false
+            return LoginResult(LoginState.FAIL, "选择身份失败（HTTP ${response.code}）")
+        }
+        val result = processLoginResponse(response, responseBody)
+        if (result.state == LoginState.REQUIRE_ACCOUNT_CHOICE) {
+            // 选完又回到选择页：说明所选身份没被接受，别让调用方无限重选
+            chooseAccountBody = null
+            hasLogin = false
+            return LoginResult(LoginState.FAIL, "选择身份失败，请重试")
+        }
+        return result
     }
 
     /**
