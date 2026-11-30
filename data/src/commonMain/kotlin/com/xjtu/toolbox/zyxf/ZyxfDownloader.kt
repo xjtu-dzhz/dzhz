@@ -1,13 +1,19 @@
 package com.xjtu.toolbox.zyxf
 
 import com.xjtu.toolbox.network.HttpClients
-import android.content.Context
-import android.util.Log
-import com.xjtu.toolbox.lms.LmsDownloadStore
+import com.xjtu.toolbox.platform.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.OutputStream
 import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
+
+/** 下载落点：各端把一个流存成文件并登记（手机进公共 Downloads 与下载记录，桌面进 `~/Downloads`）。 */
+interface ZyxfSaver {
+
+    /** 把 [write] 写出的内容存成 [fileName]；[write] 返回写了多少字节。成功返回可再次打开的引用（手机 uri，桌面路径），失败 null。 */
+    fun save(fileName: String, mimeType: String, write: (OutputStream) -> Long): String?
+}
 
 /**
  * 仲英学辅资料站的文件下载。
@@ -16,15 +22,17 @@ import java.util.concurrent.TimeUnit
  * 并发限流、暂停/恢复、按 camera/audio 分轨），字段和交互都围绕视频任务。资料站下载的是
  * 课件、真题、笔记这类小文件，一次请求就完，塞进视频任务表只会让下载管理页的分类变得混乱。
  *
- * 所以这里走另一条路：**下完直接落到公共 Downloads/XJTUToolBox 并登记进
- * [LmsDownloadStore]**，与成绩单、思源课件同一个目录和同一份记录——用户找文件时不用记
- * 「哪一类在哪儿」。
+ * 所以这里走另一条路：**下完直接交给 [ZyxfSaver] 落到这一端的下载目录**，
+ * 与成绩单、思源课件同一个目录——用户找文件时不用记「哪一类在哪儿」。
  *
  * 关键设计：**文件名与类型一律以服务器响应为准**，不做扩展名白名单。资料站的格式
  * 五花八门（.md/.tex/.caj/.wps/.tar.gz、甚至没有扩展名），任何本地清单都会漏，
  * 漏掉的表现就是"点了没反应"。
  */
 object ZyxfDownloader {
+
+    /** 落盘结果：最终文件名，以及 [ZyxfSaver.save] 给的引用。 */
+    data class Saved(val name: String, val ref: String)
 
     private const val TAG = "ZyxfDownloader"
     private const val HTML_SNIFF_BYTES = 256L
@@ -42,16 +50,15 @@ object ZyxfDownloader {
      *
      * @param fallbackName WebView 猜的文件名，仅在响应头没给时使用
      * @param referer 来源页。教务处附件下载要带，缺了会回到验证码 HTML。
-     * @return 成功时返回最终保存的文件名，失败返回 null
+     * @return 成功时返回最终保存的文件名与引用，失败返回 null
      */
     fun download(
-        context: Context,
+        saver: ZyxfSaver,
         url: String,
         fallbackName: String,
         userAgent: String?,
         cookie: String?,
         referer: String? = "https://zyxf.top/",
-        category: String = LmsDownloadStore.CATEGORY_ZYXF,
         /**
          * [fallbackName] 是不是权威名字。
          *
@@ -61,7 +68,7 @@ object ZyxfDownloader {
          * WebView 那条路拿不到元数据，只能猜，所以默认仍是 false。
          */
         trustFallbackName: Boolean = false,
-    ): String? {
+    ): Saved? {
         return try {
             val req = Request.Builder()
                 .url(url)
@@ -102,14 +109,9 @@ object ZyxfDownloader {
                     return null
                 }
 
-                LmsDownloadStore.saveStream(
-                    context = context,
-                    fileName = name,
-                    mimeType = mime,
-                    category = category,
-                ) { out -> source.inputStream().copyTo(out) }
+                saver.save(name, mime) { out -> source.inputStream().copyTo(out) }
                     ?.also { Log.d(TAG, "downloaded name=$name mime=$mime") }
-                    ?.let { name }
+                    ?.let { Saved(name, it) }
             }
         } catch (e: Exception) {
             Log.e(TAG, "download error: $url", e)
@@ -192,7 +194,7 @@ internal fun isHtmlDisguisedAsFile(
 }
 
 /** 教务处 CMS：验证码通过后会给 download.jsp 加上一次性 codeValue。 */
-internal fun isCmsOneShotDownload(url: String): Boolean {
+fun isCmsOneShotDownload(url: String): Boolean {
     val query = url.substringAfter('?', "").lowercase()
     if ("codevalue=" !in query) return false
     val path = url.substringBefore('?').lowercase()

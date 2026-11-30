@@ -1,13 +1,21 @@
 package com.xjtu.toolbox.zyxf
 
 import com.xjtu.toolbox.network.HttpClients
-import android.util.Log
+import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.util.formatOnCampus
+import com.xjtu.toolbox.util.safeBoolean
+import com.xjtu.toolbox.util.safeInt
+import com.xjtu.toolbox.util.safeLong
+import com.xjtu.toolbox.util.safeParseJsonObject
+import com.xjtu.toolbox.util.safeString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
@@ -77,7 +85,7 @@ object ZyxfApi {
                     days == 0L -> "今天"
                     days == 1L -> "昨天"
                     days < 30 -> "${days}天前"
-                    else -> com.xjtu.toolbox.util.formatOnCampus(createdAt, "yyyy-MM-dd")
+                    else -> formatOnCampus(createdAt, "yyyy-MM-dd")
                 }
             }
 
@@ -125,17 +133,17 @@ object ZyxfApi {
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 // 服务端错误体是 {"error": "..."}，把它原样带出去比"HTTP 400"有用得多。
-                val msg = runCatching { JSONObject(body).optString("error") }.getOrNull()
+                val msg = runCatching { body.safeParseJsonObject()["error"].safeString() }.getOrNull()
                 throw ServerError(msg?.takeIf { it.isNotBlank() } ?: "资料站出错了（HTTP ${resp.code}）")
             }
             return body
         }
     }
 
-    private fun folderOf(o: JSONObject) = Entry(
-        id = o.optInt("id"),
-        name = o.optString("name"),
-        path = o.optString("folder_path", ""),
+    private fun folderOf(o: JsonObject) = Entry(
+        id = o["id"].safeInt(),
+        name = o["name"].safeString(),
+        path = o["folder_path"].safeString(),
         isFolder = true,
         createdAt = epochMillis(o),
     )
@@ -144,8 +152,8 @@ object ZyxfApi {
      * 服务端 `created_at` 是 INTEGER。历史数据里秒和毫秒都出现过，
      * 按量级判断——2001 年以后的毫秒时间戳都大于 1e12，而秒级要到公元 33658 年才够。
      */
-    private fun epochMillis(o: JSONObject): Long {
-        val raw = o.optLong("created_at", 0L)
+    private fun epochMillis(o: JsonObject): Long {
+        val raw = o["created_at"].safeLong()
         return when {
             raw <= 0L -> 0L
             raw > 1_000_000_000_000L -> raw
@@ -153,29 +161,29 @@ object ZyxfApi {
         }
     }
 
-    private fun fileOf(o: JSONObject) = Entry(
-        id = o.optInt("id"),
-        name = o.optString("name"),
-        path = o.optString("folder_path", ""),
+    private fun fileOf(o: JsonObject) = Entry(
+        id = o["id"].safeInt(),
+        name = o["name"].safeString(),
+        path = o["folder_path"].safeString(),
         isFolder = false,
-        sizeBytes = o.optLong("size"),
-        ext = o.optString("ext", ""),
+        sizeBytes = o["size"].safeLong(),
+        ext = o["ext"].safeString(),
         createdAt = epochMillis(o),
     )
 
-    private fun JSONArray?.mapObjects(block: (JSONObject) -> Entry): List<Entry> {
-        val arr = this ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(block) }
-    }
+    private fun JsonObject.entries(key: String, block: (JsonObject) -> Entry): List<Entry> =
+        (this[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(block) }
+
+    private fun entriesOf(json: JsonObject): List<Entry> =
+        json.entries("folders", ::folderOf) + json.entries("files", ::fileOf)
 
     /** 全站检索。目录排在文件前，与网页端一致。 */
     fun search(keyword: String): SearchResult {
         val q = java.net.URLEncoder.encode(keyword.trim(), "UTF-8")
-        val json = JSONObject(get("$API/search?q=$q"))
+        val json = get("$API/search?q=$q").safeParseJsonObject()
         return SearchResult(
-            entries = json.optJSONArray("folders").mapObjects(::folderOf) +
-                json.optJSONArray("files").mapObjects(::fileOf),
-            truncated = json.optBoolean("truncated", false),
+            entries = entriesOf(json),
+            truncated = json["truncated"].safeBoolean(),
         )
     }
 
@@ -202,16 +210,14 @@ object ZyxfApi {
         desc: Boolean = false,
     ): List<Entry> {
         val q = "?sort=${sort.key}&order=" + if (desc) "desc" else "asc"
-        val json = JSONObject(get("$API/folders/$folderId/contents$q"))
-        return json.optJSONArray("folders").mapObjects(::folderOf) +
-            json.optJSONArray("files").mapObjects(::fileOf)
+        return entriesOf(get("$API/folders/$folderId/contents$q").safeParseJsonObject())
     }
 
     /** 面包屑，用来告诉用户这份资料在哪个目录下。 */
     fun breadcrumb(folderId: Int): String = runCatching {
-        val arr = JSONObject(get("$API/folders/$folderId/contents")).optJSONArray("breadcrumb")
-        (0 until (arr?.length() ?: 0))
-            .mapNotNull { arr?.optJSONObject(it)?.optString("name") }
+        val arr = get("$API/folders/$folderId/contents").safeParseJsonObject()["breadcrumb"] as? JsonArray
+        arr.orEmpty()
+            .map { (it as? JsonObject)?.get("name").safeString() }
             .filter { it.isNotBlank() }
             .joinToString("/")
     }.getOrDefault("")
@@ -223,18 +229,18 @@ object ZyxfApi {
      * 所以别拿它当稳定地址缓存起来，也别在循环里连着要。
      */
     fun fileLink(fileId: Int, forDownload: Boolean = false): FileLink {
-        val json = JSONObject(get("$API/files/$fileId/url" + if (forDownload) "?download=1" else ""))
+        val json = get("$API/files/$fileId/url" + if (forDownload) "?download=1" else "").safeParseJsonObject()
         return FileLink(
-            url = json.optString("url"),
-            name = json.optString("name"),
-            ext = json.optString("ext"),
-            mimeType = json.optString("mime_type", "application/octet-stream"),
-            sizeBytes = json.optLong("size"),
+            url = json["url"].safeString(),
+            name = json["name"].safeString(),
+            ext = json["ext"].safeString(),
+            mimeType = json["mime_type"].safeString("application/octet-stream"),
+            sizeBytes = json["size"].safeLong(),
         )
     }
 
     /**
-     * 下载一份资料到公共下载目录，返回落盘的文件名；失败返回 null。
+     * 下载一份资料，由 [saver] 落到这一端的下载目录并登记，返回落盘的文件名与引用；失败返回 null。
      *
      * 走 `download=1` 取链：服务端会给 OSS 加 `attachment` 头并记一次下载量，
      * 和网页端点下载按钮是同一条路径——不绕开站点的统计。
@@ -242,11 +248,11 @@ object ZyxfApi {
      * 复用 [ZyxfDownloader]，所以文件会和成绩单、思源课件落在同一个目录、同一份下载记录里。
      * 签名链自带鉴权，不需要 UA 和 cookie。
      */
-    fun download(context: android.content.Context, fileId: Int): String? {
+    fun download(saver: ZyxfSaver, fileId: Int): ZyxfDownloader.Saved? {
         val link = runCatching { fileLink(fileId, forDownload = true) }.getOrNull() ?: return null
         if (link.url.isBlank()) return null
         return ZyxfDownloader.download(
-            context = context,
+            saver = saver,
             url = link.url,
             fallbackName = link.name,
             userAgent = null,
@@ -273,11 +279,11 @@ object ZyxfApi {
 
     /** 取预览凭证。415 表示这个类型本来就不支持预览（压缩包之类）。 */
     fun webofficeToken(fileId: Int): Weboffice? = runCatching {
-        val json = JSONObject(get("$API/files/$fileId/weboffice-token"))
-        val url = json.optString("url")
-        val token = json.optString("token")
+        val json = get("$API/files/$fileId/weboffice-token").safeParseJsonObject()
+        val url = json["url"].safeString()
+        val token = json["token"].safeString()
         if (url.isBlank() || token.isBlank()) null
-        else Weboffice(url, token, json.optString("refresh_token"))
+        else Weboffice(url, token, json["refresh_token"].safeString())
     }.onFailure { Log.w(TAG, "weboffice token failed: $fileId", it) }.getOrNull()
 
     /**
@@ -287,7 +293,7 @@ object ZyxfApi {
      * 它也过期时返回 null，调用方重新 [webofficeToken] 即可。
      */
     fun webofficeRefresh(fileId: Int, accessToken: String, refreshToken: String): Weboffice? = runCatching {
-        val payload = JSONObject().apply {
+        val payload = buildJsonObject {
             put("access_token", accessToken)
             put("refresh_token", refreshToken)
         }
@@ -300,8 +306,8 @@ object ZyxfApi {
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) return null
-            val json = JSONObject(body)
-            Weboffice("", json.optString("token"), json.optString("refresh_token"))
+            val json = body.safeParseJsonObject()
+            Weboffice("", json["token"].safeString(), json["refresh_token"].safeString())
         }
     }.onFailure { Log.w(TAG, "weboffice refresh failed: $fileId", it) }.getOrNull()
 

@@ -1438,7 +1438,7 @@ class AgentToolRegistry(
             when (source) {
                 "zyxf" -> {
                     val id = fileId?.takeIf { it > 0 } ?: return@withContext ToolReply.missing("file_id")
-                    val saved = runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(context, id) }.getOrNull()
+                    val saved = runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(com.xjtu.toolbox.zyxf.AndroidZyxfSaver(context), id)?.name }.getOrNull()
                     if (saved != null) "ok: saved; file: $saved; where: 我的 → 下载管理" else ToolReply.failed("save_file", "download")
                 }
                 "lms" -> {

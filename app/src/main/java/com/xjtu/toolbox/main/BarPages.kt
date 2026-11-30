@@ -72,6 +72,9 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
+import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
+import com.xjtu.toolbox.zyxf.CouiZyxfSearchHeader
+import com.xjtu.toolbox.zyxf.androidZyxfHost
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
@@ -317,7 +320,7 @@ internal fun ZyxfRoutePage(onBack: () -> Unit) {
     val context = LocalContext.current
     // 搜索框画在页面顶部的列表里（压栈页没有学辅 tab 那条带搜索的顶栏），
     // ViewModel 提到这里只是为了和 tab 共用同一份数据与包名。
-    val vm: ZyxfBrowseViewModel = viewModel { ZyxfBrowseViewModel(context) }
+    val vm: ZyxfBrowseViewModel = viewModel { ZyxfBrowseViewModel(androidZyxfHost(context)) }
     StandalonePage(
         topBar = { glass ->
             CouiPageTopAppBar(
@@ -332,6 +335,9 @@ internal fun ZyxfRoutePage(onBack: () -> Unit) {
     ) { topPadding, _ ->
         ZyxfBrowseScreen(
             vm = vm,
+            preview = AndroidZyxfPreview,
+            searchField = { q, change, search -> CouiZyxfSearchHeader(q, change, search) },
+            cache = remember { com.xjtu.toolbox.data.DataCache(context) },
             contentPadding = PaddingValues(bottom = tabBottomPadding),
             scrollBehavior = scrollBehavior,
             contentTopPadding = topPadding,

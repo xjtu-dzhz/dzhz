@@ -149,6 +149,8 @@ import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
+import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
+import com.xjtu.toolbox.zyxf.androidZyxfHost
 import com.xjtu.toolbox.zyxf.ZyxfTopBarSearch
 import com.xjtu.toolbox.zyxf.ZyxfTopBarSortChips
 import kotlinx.coroutines.Dispatchers
@@ -234,7 +236,7 @@ internal fun MainScreen(
         snapshotFlow { bar.selectedOf(tabs.selectedId).id }.collect { tabs.selectedId = it }
     }
     // 学辅的搜索在顶栏里，ViewModel 提到这一层和页面共用；第一次上屏才发请求（见 ensureStarted）
-    val zyxfVm: ZyxfBrowseViewModel = viewModel(key = "zyxf") { ZyxfBrowseViewModel(context) }
+    val zyxfVm: ZyxfBrowseViewModel = viewModel(key = "zyxf") { ZyxfBrowseViewModel(androidZyxfHost(context)) }
     val zyxfSearchState = rememberCouiSearchBarState(expanded = true)
     // 在宿主层读：顶栏是子组合，这样排序胶囊不会拿到旧的选中态
     val zyxfSort = zyxfVm.sort
@@ -765,6 +767,8 @@ internal fun MainScreen(
 
                     BottomTab.TOOLS.name -> ZyxfBrowseScreen(
                         vm = zyxfVm,
+                        preview = AndroidZyxfPreview,
+                        cache = remember(loginState.accountId) { com.xjtu.toolbox.data.DataCache(context) },
                         contentPadding = PaddingValues(bottom = insets.bottomBarReserve),
                         scrollBehavior = toolsScrollBehavior,
                         contentTopPadding = insets.contentTopPadding,

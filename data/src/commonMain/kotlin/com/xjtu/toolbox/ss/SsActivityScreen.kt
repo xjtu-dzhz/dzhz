@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.ss
 
-import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -50,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
@@ -96,9 +94,14 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /** 智慧社区活动（#465）：找活动、一键报名 / 取消、现场签到签退、我的报名。附件 / 团体报名跳网页。 */
 @Composable
-fun SsActivityScreen(site: SiteSession, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+fun SsActivityScreen(
+    site: SiteSession,
+    onBack: () -> Unit,
+    onOpenWeb: (String) -> Unit,
+    /** 当前位置（WGS84 纬度, 经度）；null = 这一端没有定位，要定位的活动只能去手机上签到。 */
+    locate: (suspend () -> Pair<Double, Double>?)? = null,
+) {
     val vm: SsActivityViewModel = viewModel { SsActivityViewModel(site) }
-    val context = LocalContext.current
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SsActivity, onBack) } }
     LaunchedEffect(vm.toast) {
@@ -169,7 +172,7 @@ fun SsActivityScreen(site: SiteSession, onBack: () -> Unit, onOpenWeb: (String) 
             }
         }
         // 必须在 Scaffold 内容里：miuix 的 Overlay 只有 Scaffold 提供宿主，放外面不显示
-        ActivitySheet(vm, openWeb)
+        ActivitySheet(vm, locate, openWeb)
     }
 }
 
@@ -390,19 +393,19 @@ private const val GUESSED_GROUP = "疑似集体活动"
 private const val NO_APPLY = "无需报名"
 
 @Composable
-private fun ActivitySheet(vm: SsActivityViewModel, onOpenWeb: (String) -> Unit) {
+private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<Double, Double>?)?, onOpenWeb: (String) -> Unit) {
     var signing by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val d = vm.detail
     // 需定位的活动和官方页同一条规则：先用手机真实定位确认人在签到范围内，再让输验证码
     fun startSign(detail: SsActivityDetail) {
         code = ""
         if (!detail.locationRequired) { signing = true; return }
+        if (locate == null) { vm.toast = "这个活动要按定位确认在场，这里没有定位，请在手机上签到"; return }
         scope.launch {
             vm.toast = "正在确认位置…"
-            val blocker = signLocationBlocker(detail, com.xjtu.toolbox.agent.AgentLocation.current(context))
+            val blocker = signLocationBlocker(detail, locate())
             if (blocker == null) signing = true else vm.toast = blocker
         }
     }

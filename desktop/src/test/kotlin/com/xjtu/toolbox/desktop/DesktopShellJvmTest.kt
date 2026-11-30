@@ -48,7 +48,7 @@ class DesktopShellJvmTest {
             DesktopTarget.App(AppRoute.Main),
             DesktopTarget.App(AppRoute.Fitness),
             DesktopTarget.App(AppRoute.Schedule),
-            DesktopTarget.Services,
+            DesktopTarget.Profile,
         ).forEach { target ->
             assertEquals(target, target.toShell().toDesktop(), "$target 换算一圈变了")
         }
@@ -66,8 +66,8 @@ class DesktopShellJvmTest {
         val custom = desktopTabs("library,schedule,zyxf")
         assertEquals(listOf("HOME", "library", "PIDAI", "COURSES", "TOOLS", "PROFILE"), custom.ids)
         assertEquals(ShellTarget.App(AppRoute.Library), custom.byId("library")?.target)
-        // 学期总结、活动报名这一端暂时打不开 ⇒ 存盘里有也被滤掉，一格不剩回默认
-        assertEquals(desktopTabs().ids, desktopTabs("term_report,ss_activity").ids)
+        // 扫一扫、移动交大这一端不做 ⇒ 存盘里有也被滤掉，一格不剩回默认
+        assertEquals(desktopTabs().ids, desktopTabs("${AppRoute.QrScan.id},${AppRoute.SuperApp.id}").ids)
     }
 
     @Test
@@ -86,9 +86,12 @@ class DesktopShellJvmTest {
     }
 
     @Test
-    fun `原侧栏服务仍可从学辅打开`() {
-        val routes = desktopServicesFor(AccountType.UNDERGRADUATE).map { it.route }.toSet()
-        assertTrue(routes.containsAll(listOf(AppRoute.SchoolCalendar, AppRoute.Library, AppRoute.YellowPage, AppRoute.Games)))
-        assertTrue(AppRoute.Zyxf !in routes)
+    fun `学辅那一格是真的学辅资料页，原服务列表里的功能都在首页宫格里`() {
+        assertEquals(ShellTarget.App(AppRoute.Zyxf), desktopTabs().byId("TOOLS")?.target)
+        val grid = com.xjtu.toolbox.home.HomeCards
+            .groups(AccountType.UNDERGRADUATE, emptyMap(), DESKTOP_OPENABLE_ROUTE_IDS)
+            .flatMap { it.rows }.map { it.key }.toSet()
+        listOf(AppRoute.SchoolCalendar, AppRoute.Library, AppRoute.YellowPage, AppRoute.Games, AppRoute.SsActivity)
+            .forEach { assertTrue(it.id in grid, "${it.id} 不在首页宫格里") }
     }
 }

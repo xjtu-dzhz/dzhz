@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.ss
 
-import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableStateMapOf
+import com.xjtu.toolbox.platform.decodeImage
+import com.xjtu.toolbox.platform.decodeImageSize
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.getValue
@@ -194,14 +194,8 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
     }
 
     /** 按长边约 480px 降采样，列表里的小图不必解整张原图。 */
-    private fun decodeThumb(bytes: ByteArray): ImageBitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 480) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?.asImageBitmap()
-    }
+    private fun decodeThumb(bytes: ByteArray): ImageBitmap? =
+        decodeImageSize(bytes)?.let { decodeImage(bytes, it, maxDim = 480) }
 
     companion object { const val PAGE = 20 }
 }

@@ -6,6 +6,8 @@ import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.platform.BackHandler
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -46,16 +48,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.AppFilterChip
-import com.xjtu.toolbox.ui.glass.coui.ChipTab
-import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.CouiFloatingRenderer
-import com.xjtu.toolbox.ui.glass.coui.CouiSearchBarState
-import com.xjtu.toolbox.ui.glass.coui.LocalCouiToolbarBackdrop
-import com.xjtu.toolbox.ui.glass.coui.SearchBar
-import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -78,8 +74,15 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
  * 预览另见 [ZyxfPreviewSheet]：那一层的渲染借阿里云 IMM，不自己造。
  */
 @Composable
-internal fun ZyxfBrowseScreen(
+fun ZyxfBrowseScreen(
     vm: ZyxfBrowseViewModel,
+    /** 预览怎么做：手机在 WebView 里渲染，桌面应用内看图 / 文本、其余交给系统程序。 */
+    preview: ZyxfPreviewHost,
+    /** 课表族缓存：「为你找资料」按本学期的课和考试来找。 */
+    cache: ScheduleCacheStore,
+    /** 列表头部的搜索输入；手机传 COUI 搜索胶囊。 */
+    searchField: @Composable (query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) -> Unit =
+        { query, onQueryChange, onSearch -> ZyxfSearchField(query, onQueryChange, onSearch) },
     onBack: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     /** 宿主的折叠标题栏。列表滚动要驱动它，否则大标题永远不收。 */
@@ -91,7 +94,6 @@ internal fun ZyxfBrowseScreen(
 ) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val dark = LocalIsDarkTheme.current
     val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current.value
     LaunchedEffect(visible) {
         if (!visible) {
@@ -152,7 +154,7 @@ internal fun ZyxfBrowseScreen(
 
     // 窄屏的预览是接近全高的底部弹窗（盖住底部 Tab 栏），一直留在组合里、按有没有选中文件开合。
     // 宽屏不走这一支：预览已经长在右栏里。
-    ZyxfPreviewSheet(
+    preview.Sheet(
         file = if (!isWide && !splitPreviewStale) vm.previewing else null,
         onDismiss = { vm.previewing = null },
         onDownload = vm::download,
@@ -173,11 +175,10 @@ internal fun ZyxfBrowseScreen(
             // 学辅 tab 的搜索和排序在顶栏里；压栈页没有那条顶栏，放在列表头部
             if (!searchInTopBar) {
                 item(key = "search", contentType = "header") {
-                    CouiSearchHeader(
-                        query = vm.query,
-                        dark = dark,
-                        onQueryChange = vm::updateQuery,
-                        onSearch = {
+                    searchField(
+                        vm.query,
+                        vm::updateQuery,
+                        {
                             vm.runSearch()
                             focus.clearFocus(force = true)
                             keyboard?.hide()
@@ -198,6 +199,7 @@ internal fun ZyxfBrowseScreen(
             if (stack.size <= 1 && !searching && com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
                 item(key = "pidai_picks", contentType = "pidai") {
                     ZyxfPicksCard(
+                        cache = cache,
                         onPreview = { vm.previewing = it; vm.previewFromSplit = isWide },
                         onDownload = vm::download,
                         downloadState = { vm.downloadState[it] },
@@ -302,7 +304,7 @@ internal fun ZyxfBrowseScreen(
                     val files = entries.filterNot { it.isFolder }
                     val onEntryClick: (ZyxfApi.Entry) -> Unit = { entry ->
                         if (entry.isFolder) vm.openFolder(entry)
-                        else if (ZyxfApi.previewable(entry.ext)) {
+                        else if (preview.canPreview(entry)) {
                             vm.previewing = entry
                             vm.previewFromSplit = isWide
                         } else vm.download(entry)
@@ -387,14 +389,11 @@ internal fun ZyxfBrowseScreen(
             val file = vm.previewing
             if (file != null) {
                 // 不包 Dialog：它就长在右栏里。
-                PreviewContent(
-                    fileId = file.id,
-                    fileName = file.name,
-                    sizeBytes = file.sizeBytes,
+                preview.Pane(
+                    file = file,
                     onBack = { vm.previewing = null },
                     onDownload = { vm.download(file) },
                     downloadState = vm.downloadState[file.id],
-                    embedded = true,
                 )
             } else {
                 Box(
@@ -415,7 +414,6 @@ internal fun ZyxfBrowseScreen(
         listWidth = 380.dp,
     )
 
-    val toast = androidx.compose.ui.platform.LocalContext.current
     ZyxfEntrySheet(
         entry = menuEntry,
         downloadState = menuEntry?.let { vm.downloadState[it.id] },
@@ -423,12 +421,14 @@ internal fun ZyxfBrowseScreen(
         onTodo = {
             menuEntry?.let { e ->
                 val ok = vm.addTodo(e)
-                android.widget.Toast.makeText(toast, if (ok) "已加入待办" else "没加上", android.widget.Toast.LENGTH_SHORT).show()
+                showBriefMessage(if (ok) "已加入待办" else "没加上")
             }
             menuEntry = null
         },
         onDownload = { menuEntry?.let(vm::download); menuEntry = null },
-        onShare = { menuEntry?.let(vm::share); menuEntry = null },
+        onShare = if (vm.canShare) {
+            { menuEntry?.let(vm::share); menuEntry = null }
+        } else null,
         onAsk = { menuEntry?.let(vm::askPidai); menuEntry = null },
         onDismiss = { menuEntry = null },
     )
@@ -486,90 +486,17 @@ private fun Breadcrumb(stack: List<Crumb>, onJump: (Int) -> Unit) {
     }
 }
 
-/**
- * 搜索头：COUI 常驻搜索胶囊（组件页上方那条）。
- *
- * 视觉来自 COUI-Kit 的 `SearchBar`：带放大镜的输入胶囊、占位提示、输入后的圆点清空叉。
- * 与顶栏里那条的区别是**一直展开**：学辅页的搜索就长在列表里，不需要「点开 / 取消」的
- * 分裂胶囊，所以关掉右侧取消（`showCancel = false`），输入区始终铺满整行。
- *
- * 材质需要一层不透明的采样源，这里就地录一条页面底色（和 COUI Demo 的分类栏同一个做法），
- * 不去采整页正文——页面采样源包含搜索框自己，采自己会形成反馈。
- */
+/** 默认的搜索输入框（桌面用）；手机的 COUI 搜索胶囊从宿主传进来，见 [ZyxfBrowseScreen] 的 `searchField`。 */
 @Composable
-private fun CouiSearchHeader(
-    query: String,
-    dark: Boolean,
-    onQueryChange: (String) -> Unit,
-    onSearch: () -> Unit,
-) {
-    val backdrop = rememberCouiBackdrop()
-    val state = rememberCouiSearchBarState(expanded = true)
-    Box(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .couiBackdrop(backdrop)
-                .background(MiuixTheme.colorScheme.surface),
-        )
-        SearchBar(
-            // 上下各留 8dp：浮层投影要有一圈可采样的底色，否则阴影外沿会采到透明
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            state = state,
-            query = query,
-            onQueryChange = onQueryChange,
-            // 常驻展开态没有「退出搜索」，取消胶囊在这个页面没有落点
-            onExpandedChange = {},
-            showCancel = false,
-            // 进页面就弹键盘会挡住半屏资料；点输入框时 BasicTextField 自己会取焦
-            requestFocusOnExpand = false,
-            placeholder = "搜课件、历年卷、笔记…",
-            cancelText = "取消",
-            clearDescription = "清空搜索",
-            dark = dark,
-            backdrop = backdrop,
-            onSearch = onSearch,
-        )
-    }
-}
-
-/**
- * 学辅 tab 顶栏里的 COUI 搜索栏。
- *
- * 顶栏（[CollapsingTopAppBar]）把它和标题一起画在同一块 COUI 表面里：收起时是标题下方
- * 一条全宽搜索胶囊，点开输入时标题收走、搜索胶囊分裂出「取消」，滚动锁定；这些弹簧和
- * 测量都在 COUI 原版里，宿主只持有查询和展开目标。
- *
- * 与顶栏联动所需的状态（[CouiSearchBarState] / 折叠 state）由宿主创建；这里只负责把
- * ViewModel 的查询接到组件上。材质采的是顶栏表面通过 `LocalCouiToolbarBackdrop` 交下来的
- * 那一层，不需要自己再录。
- */
-@Composable
-internal fun ZyxfTopBarSearch(
-    vm: ZyxfBrowseViewModel,
-    searchState: CouiSearchBarState,
-    shadowProgress: Float,
-) {
-    val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    SearchBar(
-        state = searchState,
-        query = vm.query,
-        onQueryChange = vm::updateQuery,
-        // 常驻展开：输入框一直在，没有「点开 / 取消」这一步
-        onExpandedChange = {},
-        showCancel = false,
-        requestFocusOnExpand = false,
-        placeholder = "搜课件、历年卷、笔记…",
-        cancelText = "取消",
-        clearDescription = "清空搜索",
-        dark = LocalIsDarkTheme.current,
-        onSearch = {
-            vm.runSearch()
-            focus.clearFocus(force = true)
-            keyboard?.hide()
-        },
-        shadowProgress = shadowProgress,
+fun ZyxfSearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        label = "搜课件、历年卷、笔记…",
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 
@@ -614,7 +541,7 @@ private fun SortChipTab(
  * 避免顶栏子组合拿到旧的选中态。
  */
 @Composable
-internal fun ZyxfTopBarSortChips(
+fun ZyxfTopBarSortChips(
     sort: ZyxfApi.Sort,
     desc: Boolean,
     onPick: (ZyxfApi.Sort) -> Unit,

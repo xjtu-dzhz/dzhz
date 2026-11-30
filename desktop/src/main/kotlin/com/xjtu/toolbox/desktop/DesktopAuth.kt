@@ -20,6 +20,7 @@ import com.xjtu.toolbox.auth.LibrarySession
 import com.xjtu.toolbox.auth.QmsSession
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.SessionManager
+import com.xjtu.toolbox.auth.SsSession
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.VenueSession
 import com.xjtu.toolbox.auth.YwtbSession
@@ -79,6 +80,9 @@ class DesktopAuth(
         register(JiaocaiSession())
 
         register(LmsSession())
+
+        // 智慧社区（活动报名）：进门时才登录，不进预热名单
+        register(SsSession())
 
         // 学生评教（QMS）：本科评教走它；公网直连，不走 WebVPN。
         register(QmsSession())
@@ -387,6 +391,9 @@ class DesktopAuth(
         const val ICLASSFACE_SITE_KEY = IclassfaceSession.SITE_KEY
         /** 教材全文库（`jiaocai1`）那两条路由进门时用的站点。 */
         const val JIAOCAI_SITE_KEY = JiaocaiSession.SITE_KEY
+
+        /** 智慧社区（`ss`）：活动报名那一屏进门时用它。 */
+        const val SS_SITE_KEY = SsSession.SITE_KEY
 
         /** 学生评教（`qms`）。本科评教那一屏进门时用它。 */
         const val QMS_SITE_KEY = QmsSession.SITE_KEY

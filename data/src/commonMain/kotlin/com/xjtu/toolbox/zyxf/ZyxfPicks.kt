@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.zyxf
 
-import android.content.Context
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -14,9 +13,9 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.InsightSpec
 import com.xjtu.toolbox.agent.PidaiCard
-import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.ui.components.PidaiChip
 import com.xjtu.toolbox.ui.components.PidaiHero
 import com.xjtu.toolbox.ui.components.PidaiIconAction
@@ -52,8 +51,7 @@ private val ZYXF_PICKS = InsightSpec(
 )
 
 /** 本学期课表里的课名和 30 天内的考试（本机缓存，不联网）。 */
-private fun zyxfPicksInput(context: Context): String? {
-    val cache = DataCache(context)
+private fun zyxfPicksInput(cache: ScheduleCacheStore): String? {
     val term = ScheduleCache.readCurrentTerm(cache) ?: return null
     val courses = ScheduleCache.readCourses(cache, term).orEmpty()
         .filter { !it.isUserCreated }.map { it.courseName }.filter { it.isNotBlank() }.distinct()
@@ -72,13 +70,13 @@ private fun zyxfPicksInput(context: Context): String? {
 
 @Composable
 internal fun ZyxfPicksCard(
+    cache: ScheduleCacheStore,
     onPreview: (ZyxfApi.Entry) -> Unit,
     onDownload: (ZyxfApi.Entry) -> Unit,
     downloadState: (Int) -> String?,
     modifier: Modifier = Modifier,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val input = remember { zyxfPicksInput(context) }
+    val input = remember(cache) { zyxfPicksInput(cache) }
     val state = rememberInsight(ZYXF_PICKS, input)
     PidaiInsightCard(
         title = "为你找资料",

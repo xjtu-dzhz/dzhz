@@ -304,7 +304,7 @@ internal class AndroidAgentHost(
     }
 
     override suspend fun saveZyxfFile(fileId: Int): String? = withContext(Dispatchers.IO) {
-        runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(context, fileId) }.getOrNull()
+        runCatching { com.xjtu.toolbox.zyxf.ZyxfApi.download(com.xjtu.toolbox.zyxf.AndroidZyxfSaver(context), fileId) }.getOrNull()
             ?.let { "已保存到下载" }
     }
 

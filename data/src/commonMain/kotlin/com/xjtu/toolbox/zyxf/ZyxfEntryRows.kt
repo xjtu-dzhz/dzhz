@@ -183,7 +183,8 @@ internal fun ZyxfEntrySheet(
     location: String,
     onTodo: () -> Unit,
     onDownload: () -> Unit,
-    onShare: () -> Unit,
+    /** null = 这一端没有系统分享，不画这一行。 */
+    onShare: (() -> Unit)?,
     onAsk: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -203,7 +204,7 @@ internal fun ZyxfEntrySheet(
             SheetAction(Icons.AutoMirrored.Filled.EventNote, "加入待办", onTodo)
             if (!e.isFolder) {
                 SheetAction(Icons.Filled.Download, downloadState ?: "下载", onDownload, enabled = downloadState == null)
-                SheetAction(Icons.Filled.Share, "分享", onShare, enabled = downloadState != DOWNLOADING)
+                if (onShare != null) SheetAction(Icons.Filled.Share, "分享", onShare, enabled = downloadState != DOWNLOADING)
             }
             SheetAction(Icons.AutoMirrored.Filled.Chat, "小岱解读", onAsk)
         }

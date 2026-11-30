@@ -387,7 +387,13 @@ fun NavEntryBuilder.appPageEntries(
         }
         page<AppRoute.SsActivity>(transition = expand(AppRoute.SsActivity::class)) {
             WithSite(com.xjtu.toolbox.auth.SsSession.SITE_KEY) {
-                com.xjtu.toolbox.ss.SsActivityScreen(site = it, onBack = back, onOpenWeb = { url -> router.open(AppRoute.Browser(url)) })
+                val locationContext = androidx.compose.ui.platform.LocalContext.current
+                com.xjtu.toolbox.ss.SsActivityScreen(
+                    site = it,
+                    onBack = back,
+                    onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
+                    locate = { com.xjtu.toolbox.agent.AgentLocation.current(locationContext) },
+                )
             }
         }
         page<AppRoute.SuperApp>(transition = expand(AppRoute.SuperApp::class)) {

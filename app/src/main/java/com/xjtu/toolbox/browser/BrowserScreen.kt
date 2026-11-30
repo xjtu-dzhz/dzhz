@@ -73,6 +73,7 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
 import com.xjtu.toolbox.zyxf.ZyxfDownloader
 import com.xjtu.toolbox.zyxf.isCmsOneShotDownload
 import kotlinx.coroutines.Dispatchers
@@ -196,18 +197,17 @@ fun BrowserScreen(
             Toast.makeText(context, "开始下载 ${fallbackName.ifBlank { "文件" }}", Toast.LENGTH_SHORT).show()
             val ok = withContext(Dispatchers.IO) {
                 ZyxfDownloader.download(
-                    context = context,
+                    saver = AndroidZyxfSaver(context, LmsDownloadStore.CATEGORY_OTHER),
                     url = url,
                     fallbackName = fallbackName,
                     userAgent = userAgent,
                     cookie = cookie,
                     referer = referer,
-                    category = LmsDownloadStore.CATEGORY_OTHER,
                 )
             }
             Toast.makeText(
                 context,
-                if (ok != null) "已保存 $ok" else "下载失败",
+                if (ok != null) "已保存 ${ok.name}" else "下载失败",
                 Toast.LENGTH_SHORT
             ).show()
         }

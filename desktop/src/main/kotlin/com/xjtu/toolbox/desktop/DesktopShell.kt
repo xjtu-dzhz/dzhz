@@ -18,15 +18,14 @@ import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabs
 import com.xjtu.toolbox.shell.ShellTarget
 
-private val servicesTarget = ShellTarget.Custom("services")
 private val profileTarget = ShellTarget.Custom("profile")
 
 /**
- * 底栏的约束：能放的功能 = 这一端打得开的路由（学辅暂时指服务列表，所以也算）；
+ * 底栏的约束：能放的功能 = 这一端打得开的路由；
  * 没有悬浮球，小岱固定占一格。
  */
 internal val DESKTOP_BAR_RULES = BottomBarRules(
-    openableRouteIds = DESKTOP_OPENABLE_ROUTE_IDS + AppRoute.Zyxf.id,
+    openableRouteIds = DESKTOP_OPENABLE_ROUTE_IDS,
     agentTab = true,
 )
 
@@ -43,7 +42,7 @@ private fun shellTabOf(id: String): ShellTab? = when (id) {
     SettingsStore.TAB_HOME -> ShellTab(id, "首页", Icons.Filled.Home, ShellTarget.App(AppRoute.Main), iconSize = 24.dp)
     SettingsStore.TAB_COURSES -> ShellTab(id, "日程", Icons.Filled.CalendarMonth, ShellTarget.App(AppRoute.Schedule), iconSize = 23.dp)
     SettingsStore.TAB_PIDAI -> ShellTab(id, "小岱", Icons.Filled.SmartToy, ShellTarget.App(AppRoute.Agent), iconSize = 27.dp)
-    SettingsStore.TAB_TOOLS -> ShellTab(id, "学辅", Icons.AutoMirrored.Filled.MenuBook, servicesTarget, iconSize = 22.dp)
+    SettingsStore.TAB_TOOLS -> ShellTab(id, "学辅", Icons.AutoMirrored.Filled.MenuBook, ShellTarget.App(AppRoute.Zyxf), iconSize = 22.dp)
     SettingsStore.TAB_PROFILE -> ShellTab(id, "我的", Icons.Filled.Person, profileTarget, iconSize = 27.dp)
     else -> appRouteOf(id)?.let { route ->
         ShellTab(id, BottomBarTabs.label(route), HomeIcons.of(route), ShellTarget.App(route), iconSize = 24.dp)
@@ -52,19 +51,16 @@ private fun shellTabOf(id: String): ShellTab? = when (id) {
 
 internal sealed interface DesktopTarget {
     data class App(val route: AppRoute) : DesktopTarget
-    data object Services : DesktopTarget
     data object Profile : DesktopTarget
 }
 
 internal fun DesktopTarget.toShell(): ShellTarget = when (this) {
     is DesktopTarget.App -> ShellTarget.App(route)
-    DesktopTarget.Services -> servicesTarget
     DesktopTarget.Profile -> profileTarget
 }
 
 internal fun ShellTarget.toDesktop(): DesktopTarget? = when (this) {
     is ShellTarget.App -> DesktopTarget.App(route)
-    servicesTarget -> DesktopTarget.Services
     profileTarget -> DesktopTarget.Profile
     else -> null
 }

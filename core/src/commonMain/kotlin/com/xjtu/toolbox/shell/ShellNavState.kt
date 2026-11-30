@@ -18,6 +18,8 @@ class ShellNavState(
     val onSelect: (ShellTab) -> Unit,
     val accountBadge: ShellAccountBadge? = null,
     private val returningOf: () -> Boolean = { false },
+    /** 当前页该算作哪一格：从某一格进去的子页仍让那一格高亮（默认就是页面自己）。 */
+    private val highlightOf: (ShellTarget) -> ShellTarget = { it },
 ) {
 
     constructor(
@@ -26,7 +28,8 @@ class ShellNavState(
         onSelect: (ShellTab) -> Unit,
         accountBadge: ShellAccountBadge? = null,
         returning: Boolean = false,
-    ) : this(tabs, { target }, onSelect, accountBadge, { returning })
+        highlightOf: (ShellTarget) -> ShellTarget = { it },
+    ) : this(tabs, { target }, onSelect, accountBadge, { returning }, highlightOf)
 
     val target: ShellTarget get() = targetOf()
 
@@ -34,7 +37,7 @@ class ShellNavState(
     val returning: Boolean get() = returningOf()
 
     /** [target] 落在的那一格；null = 不属于任何一格 ⇒ 底栏 / 侧栏一格都不高亮。 */
-    val selected: ShellTab? get() = target.let { t -> tabs.tabs.firstOrNull { it.target == t } }
+    val selected: ShellTab? get() = highlightOf(target).let { t -> tabs.tabs.firstOrNull { it.target == t } }
 
     /** [tab] 这一格上的角标；null = 不画。 */
     fun badge(tab: ShellTab): (@Composable () -> Unit)? {

@@ -26,6 +26,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -69,6 +70,7 @@ import com.xjtu.toolbox.game.g2048.Gpa2048Screen
 import com.xjtu.toolbox.game.go.GoScreen
 import com.xjtu.toolbox.game.gomoku.GomokuScreen
 import com.xjtu.toolbox.game.hop.HopScreen
+import com.xjtu.toolbox.ss.SsActivityScreen
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
@@ -120,6 +122,7 @@ import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
+import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.glassNavStyle
@@ -269,6 +272,11 @@ internal fun ToolboxDesktopApp(
                     target = it
                 }
             },
+            // 从「我的」进去的子页，仍让那一格高亮
+            highlightOf = { current ->
+                val subPage = current is ShellTarget.App && current.route != AppRoute.Main
+                if (subPage && backTarget == DesktopTarget.Profile) backTarget.toShell() else current
+            },
         )
         // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
         // 判据就是 `:core` 那条 `calculateIsWideLayout` —— 与 Android 在宽屏 / 折叠屏上同一套。
@@ -291,17 +299,10 @@ internal fun ToolboxDesktopApp(
                             route = destination.route,
                             bulletins = bulletins,
                             agentHost = agent,
+                            bottomPadding = insets.bottomBarReserve,
                             onAppearanceChanged = { appearanceTick++ },
                             onBack = { target = backTarget },
                             onNavigate = { target = it },
-                        )
-                        DesktopTarget.Services -> DesktopServicesScreen(
-                            accountType = AccountContext.activeAccountType,
-                            bottomPadding = insets.bottomBarReserve,
-                            onNavigate = {
-                                backTarget = DesktopTarget.Services
-                                target = DesktopTarget.App(it)
-                            },
                         )
                         DesktopTarget.Profile -> DesktopProfileScreen(
                             auth = auth,
@@ -396,6 +397,8 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
 
     AppRoute.Settings to "设置",
     AppRoute.Tips to "小贴士",
+    AppRoute.SsActivity to "活动报名",
+    AppRoute.Zyxf to "学辅资料",
 
     AppRoute.Accounts to "账号管理",
 
@@ -472,6 +475,8 @@ private fun DesktopPage(
     bulletins: DesktopBulletins,
     /** 小岱的宿主面（只有 `AppRoute.Agent` 用得上；外壳持有，切页不丢会话）。 */
     agentHost: AgentHost,
+    /** 底栏 / 玻璃悬浮栏占掉的高度：长列表页（学辅）的内容要留出这一段。 */
+    bottomPadding: Dp,
     /** 外观设置改完之后戳一下外壳（设置屏通过 `DesktopSettingsHost` 回调过来，见 `ToolboxDesktopApp`）。 */
     onAppearanceChanged: () -> Unit,
     onBack: () -> Unit,
@@ -886,8 +891,7 @@ private fun DesktopPage(
             gapNote = "桌面版不能扫码，可以粘贴对方发来的文字码。",
         )
         AppRoute.Agent -> DesktopAgentScreen(agentHost, onNavigate)
-        // 资料站（zyxf）没有桌面端实现：显式给一条分支，不依赖 else。
-        AppRoute.Zyxf -> NotPortedScreen(onNavigate)
+        AppRoute.Zyxf -> DesktopZyxfPage(auth, bottomPadding)
         // 学业进度：取数与课表缓存都是本机的，在修课程读日程屏写的那份缓存。
         AppRoute.DegreeProgress -> DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") { _ ->
             val source = remember(auth) {
@@ -914,7 +918,13 @@ private fun DesktopPage(
             openableRouteIds = DESKTOP_OPENABLE_ROUTE_IDS,
         )
         // 活动报名、学期总结、移动交大的屏都在 :app（安卓专属），桌面端没有。
-        AppRoute.SsActivity -> NotPortedScreen(onNavigate)
+        AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, "智慧社区") { site ->
+            SsActivityScreen(
+                site = site,
+                onBack = back,
+                onOpenWeb = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+            )
+        }
         AppRoute.TermReport -> NotPortedScreen(onNavigate)
         AppRoute.SuperApp -> NotPortedScreen(onNavigate)
 

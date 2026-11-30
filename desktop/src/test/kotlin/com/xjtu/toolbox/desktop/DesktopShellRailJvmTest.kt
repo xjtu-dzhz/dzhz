@@ -154,7 +154,7 @@ class DesktopShellRailJvmTest {
     }
 
     @Test
-    fun `侧栏里点「学辅」那一格，回调拿到的是桌面服务目录`() {
+    fun `侧栏里点「学辅」那一格，回调拿到的是学辅资料页`() {
         var picked: ShellTarget? = null
         val scene = shellScene(width = 900, height = 900, onSelect = { picked = it.target })
         try {
@@ -163,42 +163,9 @@ class DesktopShellRailJvmTest {
             val services = assertNotNull(nodesOf(owner).clickable("学辅"), "侧栏里找不到「学辅」那一格")
             val action = assertNotNull(services.config.getOrNull(SemanticsActions.OnClick), "「学辅」那一格不可点")
             assertEquals(true, action.action?.invoke(), "「学辅」那一格的点击没被处理")
-            assertEquals(DesktopTarget.Services, picked?.toDesktop())
+            assertEquals(DesktopTarget.App(AppRoute.Zyxf), picked?.toDesktop())
         } finally {
             scene.close()
-        }
-    }
-
-    @Test
-    fun `学辅卡片在折叠屏等宽窗口并排，窄窗保持一列`() {
-        var opened: AppRoute? = null
-        for (width in listOf(520, 700)) {
-            val scene = shellScene(
-                width = width,
-                height = 700,
-                target = DesktopTarget.Services.toShell(),
-                pageContent = { DesktopServicesScreen(AccountType.UNDERGRADUATE, 0.dp) { opened = it } },
-            )
-            try {
-                val image = scene.render(0L)
-                val nodes = nodesOf(scene.semanticsOwners.first())
-                val notice = assertNotNull(nodes.clickable("通知公告"))
-                val campusCard = assertNotNull(nodes.clickable("校园卡"))
-                if (width == 700) {
-                    assertEquals(notice.boundsInRoot.top, campusCard.boundsInRoot.top)
-                    assertTrue(notice.boundsInRoot.right <= campusCard.boundsInRoot.left)
-                    assertEquals(true, campusCard.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke())
-                    assertEquals(AppRoute.CampusCard, opened)
-                    val screenshot = File("build/reports/layout/desktop-services-700dp.png")
-                    screenshot.parentFile.mkdirs()
-                    screenshot.writeBytes(assertNotNull(image.encodeToData()).bytes)
-                } else {
-                    assertEquals(notice.boundsInRoot.left, campusCard.boundsInRoot.left)
-                    assertTrue(notice.boundsInRoot.bottom <= campusCard.boundsInRoot.top)
-                }
-            } finally {
-                scene.close()
-            }
         }
     }
 
