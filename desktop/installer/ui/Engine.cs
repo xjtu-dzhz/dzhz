@@ -144,7 +144,7 @@ namespace DaizongBox.Installer
             switch (exitCode)
             {
                 case 4: return "写入文件失败，请检查磁盘空间或换一个位置。";
-                case 5: return "有文件写不进去，没有装完。请关闭岱宗盒子、确认位置可写后重试。";
+                case 5: return "没有装完。请关闭岱宗盒子后重试；仍不行就看日志。";
                 case 7: return "旧版本没能卸载干净，请先手动卸载后重试。";
                 default: return $"安装没有完成（代码 {exitCode}）。";
             }
@@ -219,8 +219,7 @@ namespace DaizongBox.Installer
                 Path.Combine(home, ".local", "share", "xjtu-dzhz"),
                 Path.Combine(string.IsNullOrWhiteSpace(xdg) ? Path.Combine(home, ".cache") : xdg, "xjtu-dzhz"),
             };
-            foreach (var target in targets) TryDeleteDirectory(target);
-            var left = targets.Where(Directory.Exists).ToArray();
+            var left = targets.Where(t => !TryDeleteDirectory(t)).ToArray();
             if (left.Length > 0) throw new InstallException("应用已卸载，但有数据没删掉，请手动删除：\n" + string.Join("\n", left));
         }
 
@@ -281,10 +280,22 @@ namespace DaizongBox.Installer
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         private static extern uint GetLongPathName(string path, StringBuilder buffer, uint size);
 
-        public static void TryDeleteDirectory(string path)
+        /// <summary>删掉了或本来就没有才算成；没权限时 Directory.Exists 也返回 false，所以不靠它判断。</summary>
+        private static bool TryDeleteDirectory(string path)
         {
-            try { if (Directory.Exists(path)) Directory.Delete(path, true); }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            try
+            {
+                Directory.Delete(path, true);
+                return true;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return true;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         [DllImport("msi.dll", CharSet = CharSet.Unicode)]

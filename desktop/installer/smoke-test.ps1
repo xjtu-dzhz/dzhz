@@ -7,7 +7,6 @@ $ErrorActionPreference = 'Stop'
 $root = (New-Item (Join-Path $env:TEMP "DaizongBoxSmoke-$([guid]::NewGuid().ToString('N'))") -ItemType Directory).FullName
 $dir = Join-Path (New-Object -ComObject Scripting.FileSystemObject).GetFolder($root).ShortPath 'app'
 Write-Host $dir
-if ($dir -eq (Join-Path $root 'app')) { Write-Warning '这个卷没有 8.3 短名，本次没覆盖短路径场景' }
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DaizongBox_is1'
 $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) '岱宗盒子.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '岱宗盒子.lnk'
@@ -61,6 +60,8 @@ Start-Process "$dir\岱宗盒子.exe"
 Start-Sleep -Seconds 8
 $running = @(Get-Process -Name '岱宗盒子')
 Assert ($running.Count -gt 0) '应用在运行'
+$registered = (Get-ItemProperty $uninstallKey).InstallLocation.TrimEnd('\')
+if ($running | Where-Object { (Split-Path $_.Path) -eq $registered }) { Write-Warning '登记路径与进程路径写法相同，本次没覆盖短路径场景' }
 Invoke-Setup $Setup @('/S')
 Assert (@($running | Where-Object { -not $_.HasExited }).Count -eq 0) '先关掉了正在运行的应用'
 
