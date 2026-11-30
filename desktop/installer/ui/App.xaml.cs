@@ -42,7 +42,8 @@ namespace DaizongBox.Installer
             var installed = Value(FromArgument);
             if (installed == null)
             {
-                Shutdown(RelaunchFromTemp(e.Args, silent));
+                try { Shutdown(RelaunchFromTemp(e.Args, silent)); }
+                catch (Exception error) when (silent && (error is IOException || error is UnauthorizedAccessException)) { Shutdown(1); }
                 return;
             }
             if (silent)
@@ -88,16 +89,18 @@ namespace DaizongBox.Installer
 
         /// <summary>
         /// 复制到临时目录再运行。静默时等它跑完并传回退出码：运行中的 exe 删不掉但能移走，
-        /// 所以先把自己也移过去；不在同一个盘移不了，就不等。
+        /// 所以先把自己也移过去；只能同盘移，临时目录在别的盘时改用安装目录旁边。
         /// </summary>
         private static int RelaunchFromTemp(string[] args, bool wait)
         {
             var self = Assembly.GetExecutingAssembly().Location;
-            var dir = Path.Combine(Path.GetTempPath(), "dzhz-uninstall-" + Guid.NewGuid().ToString("N"));
+            var parent = Path.GetTempPath();
+            if (wait && !string.Equals(Path.GetPathRoot(self), Path.GetPathRoot(parent), StringComparison.OrdinalIgnoreCase))
+                parent = Path.GetDirectoryName(Path.GetDirectoryName(self));
+            var dir = Path.Combine(parent, "dzhz-uninstall-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             var copy = Path.Combine(dir, Path.GetFileName(self));
             File.Copy(self, copy);
-            wait = wait && string.Equals(Path.GetPathRoot(self), Path.GetPathRoot(dir), StringComparison.OrdinalIgnoreCase);
             if (wait) File.Move(self, Path.Combine(dir, "moved.exe"));
             using (var process = Process.Start(new ProcessStartInfo(copy,
                 $"\"{FromArgument}{Path.GetDirectoryName(self)}\" " + string.Join(" ", args))
