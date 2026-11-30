@@ -27,6 +27,7 @@ namespace DaizongBox.Installer
         private bool optionsOpen;
         private double targetProgress;
         private double shownProgress;
+        private bool running;
 
         internal MainWindow(Mode mode, string dir)
         {
@@ -84,7 +85,7 @@ namespace DaizongBox.Installer
                     break;
                 case Stage.Failed:
                     SetText(mode == Mode.Uninstall ? "没有卸载成功" : "没有安装成功", detail);
-                    SetButtons("重试", "退出");
+                    SetButtons("重试", CanChooseDirectory ? "返回" : "退出");
                     break;
             }
             Animate(BodyShift, TranslateTransform.YProperty, 10, 0, 320);
@@ -119,6 +120,12 @@ namespace DaizongBox.Installer
                 var problem = Engine.CheckDirectory(dir);
                 if (problem != null)
                 {
+                    if (CanChooseDirectory && stage == Stage.Welcome)
+                    {
+                        if (!optionsOpen) ToggleOptions();
+                        ShowPathProblem(problem);
+                        return;
+                    }
                     GoTo(Stage.Failed, problem);
                     return;
                 }
@@ -128,6 +135,7 @@ namespace DaizongBox.Installer
             var deleteData = DeleteDataBox.IsChecked == true;
             targetProgress = shownProgress = 0;
             GoTo(Stage.Working);
+            running = true;
             CompositionTarget.Rendering += OnFrame;
             try
             {
@@ -141,6 +149,7 @@ namespace DaizongBox.Installer
                     await Task.Run(() => Engine.Install(dir, desktopIcon, autostart,
                         p => Dispatcher.BeginInvoke(new Action(() => targetProgress = p))));
                 }
+                running = false;
                 targetProgress = 1;
                 while (shownProgress < 0.995) await Task.Delay(30);
                 await Task.Delay(260);
@@ -154,6 +163,7 @@ namespace DaizongBox.Installer
             }
             catch (Exception e)
             {
+                running = false;
                 GoTo(Stage.Failed, e is InstallException ? e.Message : "出现意外错误：" + e.Message);
             }
             finally
@@ -205,6 +215,7 @@ namespace DaizongBox.Installer
         private void OnSecondary(object sender, RoutedEventArgs e)
         {
             if (stage == Stage.Welcome && mode == Mode.Install) ToggleOptions();
+            else if (stage == Stage.Failed && CanChooseDirectory) GoTo(Stage.Welcome);
             else Close();
         }
 
@@ -222,11 +233,17 @@ namespace DaizongBox.Installer
         private void OnPathChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
         {
             dir = PathBox.Text.Trim().TrimEnd('\\');
-            var problem = Engine.CheckDirectory(dir);
+            ShowPathProblem(Engine.CheckDirectory(dir));
+        }
+
+        private void ShowPathProblem(string problem)
+        {
             PathError.Text = problem ?? "";
             PathError.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
             if (stage == Stage.Welcome) PrimaryButton.IsEnabled = problem == null || !optionsOpen;
         }
+
+        private bool CanChooseDirectory => mode == Mode.Install && !upgrade;
 
         private void OnBrowse(object sender, RoutedEventArgs e)
         {
@@ -250,7 +267,7 @@ namespace DaizongBox.Installer
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
             // 装到一半关窗会留下半份文件
-            if (stage == Stage.Working && shownProgress < 0.995) e.Cancel = true;
+            if (running) e.Cancel = true;
             base.OnClosing(e);
         }
 

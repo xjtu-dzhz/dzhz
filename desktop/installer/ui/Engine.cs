@@ -191,8 +191,14 @@ namespace DaizongBox.Installer
 
         public static void Uninstall(string dir, bool deleteData)
         {
-            CloseRunning(dir);
             var uninstaller = Path.Combine(dir, "unins000.exe");
+            if (InstalledDir == null && deleteData)
+            {
+                // 上次卸载完成、数据没删净时点了重试
+                DeleteUserData();
+                return;
+            }
+            CloseRunning(dir);
             if (!File.Exists(uninstaller)) throw new InstallException("找不到卸载信息，可能已经卸载过了。");
             using (var process = Process.Start(new ProcessStartInfo(uninstaller, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART")
             { UseShellExecute = false }))
@@ -207,9 +213,15 @@ namespace DaizongBox.Installer
         {
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (string.IsNullOrEmpty(home)) return;
-            TryDeleteDirectory(Path.Combine(home, ".local", "share", "xjtu-dzhz"));
             var xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-            TryDeleteDirectory(Path.Combine(string.IsNullOrWhiteSpace(xdg) ? Path.Combine(home, ".cache") : xdg, "xjtu-dzhz"));
+            var targets = new[]
+            {
+                Path.Combine(home, ".local", "share", "xjtu-dzhz"),
+                Path.Combine(string.IsNullOrWhiteSpace(xdg) ? Path.Combine(home, ".cache") : xdg, "xjtu-dzhz"),
+            };
+            foreach (var target in targets) TryDeleteDirectory(target);
+            var left = targets.Where(Directory.Exists).ToArray();
+            if (left.Length > 0) throw new InstallException("应用已卸载，但有数据没删掉，请手动删除：\n" + string.Join("\n", left));
         }
 
         private static void DeleteAutostart()
@@ -225,7 +237,12 @@ namespace DaizongBox.Installer
         private static void CloseRunning(params string[] dirs)
         {
             // 先请它自己退出，等不到再结束进程
-            foreach (var process in Running(dirs)) process.CloseMainWindow();
+            foreach (var process in Running(dirs))
+            {
+                // 启动器和它的子进程会一起退，轮到后一个时可能已经没了
+                try { process.CloseMainWindow(); }
+                catch (InvalidOperationException) { }
+            }
             var deadline = DateTime.UtcNow.AddSeconds(5);
             while (DateTime.UtcNow < deadline && Running(dirs).Any()) Thread.Sleep(150);
             foreach (var process in Running(dirs))

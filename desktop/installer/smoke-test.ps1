@@ -17,13 +17,22 @@ function Invoke-Setup([string]$Path, [string[]]$Arguments) {
     # 先取句柄，否则进程退出后读不到 ExitCode
     $null = $process.Handle
     if (-not $process.WaitForExit(300000)) { $process.Kill(); throw "$Path 超时" }
+    if ($process.ExitCode -ne 0) { Get-Content "$env:TEMP\dzhz-setup-error.log" -ErrorAction SilentlyContinue }
     Assert ($process.ExitCode -eq 0) "$(Split-Path $Path -Leaf) 退出码 $($process.ExitCode)"
 }
 
 if (Test-Path $uninstallKey) { throw '当前用户已装岱宗盒子，不覆盖它' }
 
+Write-Host '不装进有其他文件的目录'
+New-Item "$dir\other.txt" -ItemType File -Force | Out-Null
+$refused = Start-Process -FilePath $Setup -ArgumentList @('/S', "`"/D=$dir`"") -PassThru
+$null = $refused.Handle
+$refused.WaitForExit()
+Assert ($refused.ExitCode -eq 1 -and -not (Test-Path $uninstallKey)) '拒绝并且什么都没装'
+Remove-Item $dir -Recurse -Force
+
 Write-Host '安装'
-Invoke-Setup $Setup @('/S', "/D=$dir")
+Invoke-Setup $Setup @('/S', "`"/D=$dir`"")
 Assert (Test-Path "$dir\岱宗盒子.exe") '启动器'
 Assert (Test-Path "$dir\runtime\bin\server\jvm.dll") '运行时'
 Assert (Test-Path "$dir\uninstall.exe") '卸载程序'

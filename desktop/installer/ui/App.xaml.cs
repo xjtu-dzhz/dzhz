@@ -27,8 +27,12 @@ namespace DaizongBox.Installer
                 var dir = Value("/D=") ?? Engine.InstalledDir ?? Engine.DefaultDir;
                 if (silent)
                 {
-                    var upgrade = Engine.IsUpgrade;
-                    RunSilently(() => Engine.Install(dir, !upgrade || Engine.HasDesktopShortcut, Engine.HasAutostart, _ => { }));
+                    RunSilently(() =>
+                    {
+                        var problem = Engine.CheckDirectory(dir);
+                        if (problem != null) throw new InstallException(problem);
+                        Engine.Install(dir, !Engine.IsUpgrade || Engine.HasDesktopShortcut, Engine.HasAutostart, _ => { });
+                    });
                     return;
                 }
                 Show(new MainWindow(Has("/update") ? Mode.Update : Mode.Install, dir), Value("--theme="));
@@ -38,6 +42,7 @@ namespace DaizongBox.Installer
             var installed = Value(FromArgument);
             if (installed == null)
             {
+                // 不等副本：本进程不退，装在目录里的这个 exe 就删不掉
                 RelaunchFromTemp(e.Args);
                 Shutdown();
                 return;
@@ -75,8 +80,10 @@ namespace DaizongBox.Installer
                 action();
                 Shutdown(0);
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "dzhz-setup-error.log"), e.ToString()); }
+                catch (IOException) { }
                 Shutdown(1);
             }
         }
