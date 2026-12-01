@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -505,8 +506,18 @@ private fun FlippableCourseCell(
 ) {
     val pagerState = rememberPagerState(pageCount = { slots.size })
     val groupY = yOf(groupStart)
+    // 这一格的横划只管这一格：翻到最后一张还继续划时，剩下的位移与惯性在边界上被吞掉，
+    // 不再冒到外层「横滑切周」那一层去（#724：划的是同时间的两门课，动的却是整张课表）。
+    // 还能翻的时候一律让开，内层翻页的手感一点不变。单张的格子（slots.size == 1）两头都到头，
+    // 这里的横向手势整片不接——那种格子里的横划本来就该交给外层的周翻页。
+    val swipeGuard = remember(pagerState, slots.size) {
+        HorizontalSwipeGuard(
+            canForward = { pagerState.canScrollForward },
+            canBackward = { pagerState.canScrollBackward },
+        )
+    }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().then(if (slots.size > 1) Modifier.nestedScroll(swipeGuard) else Modifier)) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize()
