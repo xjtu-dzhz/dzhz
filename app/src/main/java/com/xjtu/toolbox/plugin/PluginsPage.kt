@@ -192,18 +192,18 @@ internal fun PluginsPage(
         },
     ) { padding ->
         val glassTop = padding.glassTop(glass)
-        val base = Modifier
-            .fillMaxSize()
-            .padding(padding.withoutTop(glass))
-            .glassSource(glass)
 
         // 用翻页器而不是 AnimatedContent：两页各自保留滚动状态，切换时顶栏
-        // 和右上角按钮不会跟着内容重建（消息界面也是这套）。左右滑关掉——市场里有横滑的精选行
+        // 和右上角按钮不会跟着内容重建（消息界面也是这套）。左右滑关掉——市场里有横滑的精选行。
+        // 采样源只能挂一个节点，所以挂在翻页器上：两页各挂一次会互相覆盖画面（#714）
         AppTabPager(
             pageCount = 2,
             selectedTabIndex = tab,
             onTabSelected = { tab = it },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding.withoutTop(glass))
+                .glassSource(glass),
             swipeEnabled = false,
             keepNeighbors = true,
         ) { current ->
@@ -212,7 +212,7 @@ internal fun PluginsPage(
             ReportScrollPosition(listState, scrollBehavior)
             LazyColumn(
                 // 大标题要靠 nestedScroll 才收得起来（ReportScrollPosition 只管「压到栏下面」那层状态）
-                modifier = base.nestedScroll(scrollBehavior.nestedScrollConnection),
+                modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
                 state = listState,
                 contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
             ) {
@@ -267,7 +267,7 @@ internal fun PluginsPage(
                         }
                     }
                 },
-                modifier = base,
+                modifier = Modifier.fillMaxSize(),
                 glassTop = glassTop,
                 scrollBehavior = scrollBehavior,
             )
@@ -680,7 +680,7 @@ private fun MarketTab(
     val featured = entries.filter { it.featured }
 
     val listState = rememberLazyListState()
-    ReportScrollPosition(listState)
+    ReportScrollPosition(listState, scrollBehavior)
 
     AppPullToRefresh(
         isRefreshing = refreshing,
