@@ -695,6 +695,7 @@ fun SeatPlanPanel(
                                     }
                                 }
                             },
+                            redrawn = scene != null,
                             modifier = Modifier.height(barHeight),
                         )
                     }
@@ -1481,6 +1482,8 @@ private fun PlanInfoBar(
     onToggleFavorite: (String) -> Unit,
     heat: SeatHeat? = null,
     onPick: (String) -> Unit = {},
+    /** 当前是重绘图：热力的画法不同，提示文案跟着换。 */
+    redrawn: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -1500,7 +1503,7 @@ private fun PlanInfoBar(
                     modifier = Modifier.clickable { onPick(top.seatId) },
                 )
                 Text(
-                    heat.comfort[top.seatId]?.label.orEmpty() + " · 绿框好坐，底色越红那片越满",
+                    heat.comfort[top.seatId]?.label.orEmpty() + if (redrawn) " · 气泡是推荐座，桌子越红那片越满" else " · 绿框好坐，底色越红那片越满",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,

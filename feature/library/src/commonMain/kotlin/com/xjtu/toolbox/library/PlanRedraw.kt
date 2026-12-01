@@ -337,7 +337,8 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
         val m = measurer.measure("$arrow ${poi.label ?: ""}".trim(), TextStyle(color = pal.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
         val w = m.size.width + 20f * k
         val h = 26f * k
-        c = Offset(c.x.coerceIn(w / 2 + 6f * k, size.width - w / 2 - 6f * k), c.y.coerceIn(h / 2 + 6f * k, size.height - h / 2 - 6f * k))
+        // 顶上留出地图角按钮那一行
+        c = Offset(c.x.coerceIn(w / 2 + 6f * k, size.width - w / 2 - 6f * k), c.y.coerceIn(h / 2 + 52f * k, size.height - h / 2 - 6f * k))
         val tl = Offset(c.x - w / 2, c.y - h / 2)
         drawRoundRect(pal.badge, tl, Size(w, h), CornerRadius(h / 2))
         drawRoundRect(pal.primary.copy(alpha = 0.35f), tl, Size(w, h), CornerRadius(h / 2), style = Stroke(1f * k))
