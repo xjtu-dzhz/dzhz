@@ -30,6 +30,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Whatshot
@@ -272,6 +275,10 @@ private fun SeatPlanView(
     /** 非空时画热力：有人的座位周围一圈红晕，空座按好坐程度从琥珀到绿，推荐的几个描边。 */
     heat: SeatHeat? = null,
     allowSingleFingerPanAlways: Boolean = false,
+    /** 非空时按标注重绘（见 [PlanScene]），否则贴学校底图。 */
+    scene: PlanScene? = null,
+    /** 重绘时允许按视口方向转 90°。 */
+    allowRotate: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -282,11 +289,18 @@ private fun SeatPlanView(
     val favColor = MiuixTheme.colorScheme.primaryVariant
     val density = LocalDensity.current
     val dim = rememberPlanDim()
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    // 重绘细看时一屏上百个座位号，缓存要够大
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 256)
+    val palette = rememberPlanPalette()
+    val icons = rememberPlanIcons()
+    val scope = rememberCoroutineScope()
+    val turns = if (scene != null && allowRotate) scene.quarterTurnsFor(transform.viewport) else 0
     // 换区域才重置视野；同一区域补图（新的 PlanImages 实例）不该把用户拖好的视野拉回全览。
     // 视口尺寸变化由 onSizeChanged -> updateViewport 保持视野中心与比例。
-    LaunchedEffect(planKey, transform) {
-        transform.bind(
+    LaunchedEffect(planKey, transform, scene, turns) {
+        if (scene != null) {
+            transform.bind(planKey, scene.map.w, scene.map.h, scene.bounds, turns, clipToHome = true)
+        } else transform.bind(
             planKey,
             images.origWidth,
             images.origHeight,
@@ -319,14 +333,21 @@ private fun SeatPlanView(
                         } else onSelect(seat)
                     }
                 },
-            ) { onSelect(seatAt(it)) },
+            ) { p ->
+                val seat = seatAt(p)
+                // 重绘全景下座位只有几 px，点一下先放大到那张桌子，进了细看再选座
+                if (scene != null && seat != null && scene.lodAt(transform.scale, density.density) == PlanLod.Overview) {
+                    scope.launch { transform.focusOn(seat.center, scene.detailScale(density.density) / transform.homeScale) }
+                } else onSelect(seat)
+            },
     ) {
+        if (scene != null) {
+            drawRedrawnPlan(scene, transform, palette, icons, measurer, selectedSeatId, favorites, heat?.picks.orEmpty())
+            return@Canvas
+        }
         if (!transform.ready) return@Canvas
         val s = transform.scale
-        withTransform({
-            translate(transform.offsetX, transform.offsetY)
-            scale(s, s, pivot = Offset.Zero)
-        }) {
+        withTransform({ transform.applyTo(this) }) {
             drawImage(
                 images.base,
                 srcOffset = IntOffset.Zero,
@@ -468,6 +489,10 @@ class SeatPlanUiState {
     val sidebarCollapsed = mutableStateOf(false)
     /** 兼容旧预览调用，工作台本身不再使用独立 Dialog。 */
     val fullscreen = mutableStateOf(false)
+    /** 有标注的区域默认重绘；关掉看学校原图。 */
+    val redraw = mutableStateOf(true)
+    /** 关掉重绘图的自动转 90°。 */
+    val rotateOff = mutableStateOf(false)
     /** 与视口无关的相机变换：竖屏卡片与横屏工作台共用同一份实例。 */
     internal val transform = PlanTransform()
 }
@@ -528,6 +553,7 @@ fun SeatPlanPanel(
         }
     }
     val floorBounds = remember(floor) { floor?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
+    val scene = rememberPlanScene(selectedArea, layout, images, ui)
 
     // 一张卡从上到下：区域行 →（展开时）整层图 → 座位图 → 信息条。区域只在这一行出现一次，
     // 能换就带 ▾：有整层图就在下面展开点选，选完自动收回；没有整层图退回菜单。
@@ -608,8 +634,12 @@ fun SeatPlanPanel(
                     modifier = Modifier.fillMaxWidth().height(240.dp),
                 )
                 else -> {
-                    // 框高按图的比例，太高的图封顶
-                    val mapHeight = (width * (images.origHeight.toFloat() / images.origWidth)).coerceAtMost(mapBudget)
+                    // 框高按图的比例，太高的图封顶；重绘的横长图在竖屏上会转 90°，按转过之后的比例
+                    val aspect = scene?.bounds?.let { b ->
+                        val r = b.height / b.width
+                        if (r < 1f / 1.15f && !ui.rotateOff.value) 1f / r else r
+                    } ?: (images.origHeight.toFloat() / images.origWidth)
+                    val mapHeight = (width * aspect).coerceAtMost(mapBudget)
                     Column {
                         androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(mapHeight)) {
                             SeatPlanView(
@@ -622,8 +652,11 @@ fun SeatPlanPanel(
                                 onSelect = { selected = it?.seatId },
                                 onToggleFavorite = onToggleFavorite,
                                 heat = heat,
+                                scene = scene,
+                                allowRotate = !ui.rotateOff.value,
                                 modifier = Modifier.fillMaxSize().clipToBounds().background(Color(0xFF8A6A45)),
                             )
+                            if (scene != null) PlanLegend(rememberPlanPalette(), Modifier.align(Alignment.BottomStart).padding(8.dp))
                             Row(
                                 modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -633,6 +666,7 @@ fun SeatPlanPanel(
                                         scope.launch { ui.transform.animateToHome() }
                                     }
                                 }
+                                RedrawCornerButtons(ui, selectedArea)
                                 if (onRequestLandscape != null) {
                                     // 已经强制横屏但窗口太窄、工作台没起来时，这个按钮要能切回竖屏
                                     val forcedLandscape = ui.orientationOverride.value == PlanOrientation.ForceLandscape
@@ -785,6 +819,7 @@ fun SeatPlanLandscapeWorkspace(
         layout?.seats?.filter { it.available && it.seatId in favorites }.orEmpty()
     }
     val floorBounds = remember(floor) { floor?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
+    val scene = rememberPlanScene(selectedAreaCode, layout, images, state)
     val switchable = pickableAreas.size > 1
     var areaOpen by remember { mutableStateOf(false) }
 
@@ -850,7 +885,16 @@ fun SeatPlanLandscapeWorkspace(
                             onToggleFavorite = onToggleFavorite,
                             heat = heat,
                             allowSingleFingerPanAlways = true,
+                            scene = scene,
+                            allowRotate = !state.rotateOff.value,
                             modifier = Modifier.fillMaxSize().clipToBounds(),
+                        )
+                        if (scene != null) PlanLegend(
+                            rememberPlanPalette(),
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))
+                                .padding(10.dp),
                         )
                         // 左上角：热力图开关（避开挖孔与状态栏）；侧栏收起时把区域名补在旁边
                         Row(
@@ -891,6 +935,7 @@ fun SeatPlanLandscapeWorkspace(
                             scope.launch { state.transform.animateToHome() }
                         }
                     }
+                    if (layout != null && images != null) RedrawCornerButtons(state, selectedAreaCode)
                     PlanCornerButton(
                         icon = if (collapsed) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
                         description = if (collapsed) "展开侧边栏" else "收起侧边栏",
@@ -1368,6 +1413,32 @@ private fun HeatToggle(
             fontWeight = FontWeight.Bold,
         )
     }
+}
+
+/** 当前区域的重绘场景：有标注且开着重绘才有，否则 null（退回原图）。 */
+@Composable
+private fun rememberPlanScene(area: String, layout: SeatLayout?, images: PlanImages?, ui: SeatPlanUiState): PlanScene? {
+    val on = ui.redraw.value
+    return remember(area, layout, images, on) { if (on && layout != null) planSceneOf(area, layout, images) else null }
+}
+
+/** 有标注的区域：「原图 / 重绘」切换；重绘转了 90° 时再给一个「转回原方向」。 */
+@Composable
+private fun RedrawCornerButtons(ui: SeatPlanUiState, area: String) {
+    if (planMapOf(area) == null) return
+    var redraw by ui.redraw
+    var rotateOff by ui.rotateOff
+    if (redraw && (ui.transform.quarterTurns != 0 || rotateOff)) {
+        PlanCornerButton(
+            Icons.Default.ScreenRotation,
+            if (rotateOff) "按屏幕方向自动旋转" else "转回原方向",
+            active = rotateOff,
+        ) { rotateOff = !rotateOff }
+    }
+    PlanCornerButton(
+        if (redraw) Icons.Default.Image else Icons.Default.Map,
+        if (redraw) "看学校原图" else "看重绘图",
+    ) { redraw = !redraw }
 }
 
 /** 叠在图角上的小圆按钮。 */
