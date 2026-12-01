@@ -5,14 +5,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 
 /**
@@ -24,8 +23,9 @@ import kotlinx.coroutines.flow.filterNotNull
  *
  * 双向同步照搬日程页切周翻页器的写法（`ScheduleScreen` 的 `ScheduleTabContent`）：
  * - 选中项变了就动画翻过去，翻到一半再变也跟着改道；
- * - 手指滑动定下目标页就回调。第一次发射是初始值，必须跳过，
- *   否则会把调用方刚设好的选中项又覆盖回去。
+ * - 手指滑动定下目标页就回调；按标签翻页引起的变化不回调。
+ *
+ * 顶栏采样（`glassSource`）要挂在翻页器外面：一个采样源只能挂一个节点，不能每页各挂一次。
  *
  * **哪些页面不该用它**：标签是筛选器（校区、楼层、难度）而不是页面的，以及页面里
  * 每一栏都有自己的横向拖动（棋盘、座位图），或者无需横滑切栏。
@@ -56,11 +56,13 @@ fun AppTabPager(
     val selected by rememberUpdatedState(selectedTabIndex)
     /** 正在按标签翻页：期间的 targetPage 是动画造成的，不回写选中项。 */
     val following = remember { mutableStateOf(false) }
+    /** 两边最近一次对上的页。按标签翻完后的 targetPage 就是它，不回写，免得盖掉刚点的下一次。 */
+    val synced = remember { mutableIntStateOf(selectedTabIndex.coerceIn(0, lastPage)) }
 
-    // 选中项 → 翻页器。翻到一半又点了别的标签时，collectLatest 先等上一段动画收尾再翻新的
-    // （#714：以前滚动中不动手，连点会停在原来的页）
+    // 选中项 → 翻页器。翻到一半又点了别的标签时，collectLatest 取消上一段动画，直接翻新的
     LaunchedEffect(pagerState, lastPage) {
         snapshotFlow { selected.coerceIn(0, lastPage) }.collectLatest { target ->
+            synced.intValue = target
             val stopped = !pagerState.isScrollInProgress && pagerState.currentPageOffsetFraction != 0f
             // 手指滑过来的：翻页器已经在往这一页去，不插手
             if (pagerState.targetPage == target && !stopped) {
@@ -84,9 +86,12 @@ fun AppTabPager(
     LaunchedEffect(pagerState) {
         snapshotFlow { if (following.value) null else pagerState.targetPage }
             .filterNotNull()
-            .distinctUntilChanged()
-            .drop(1)
-            .collect { page -> onSelected(page) }
+            .collect { page ->
+                if (page != synced.intValue) {
+                    synced.intValue = page
+                    onSelected(page)
+                }
+            }
     }
 
     HorizontalPager(
