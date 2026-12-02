@@ -360,7 +360,7 @@ fun NavEntryBuilder.appPageEntries(
             AgentRoutePage(loginState, onNavigate = router::open, onBack = back)
         }
         page<AppRoute.Zyxf>(transition = expand(AppRoute.Zyxf::class)) {
-            ZyxfRoutePage(onBack = back)
+            ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadFileLocation(it)) })
         }
 
         page<AppRoute.EmptyRoom>(transition = expand(AppRoute.EmptyRoom::class)) {
@@ -612,6 +612,9 @@ fun NavEntryBuilder.appPageEntries(
         }
         page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) {
             AppDownloadManagerScreen(onBack = back)
+        }
+        page<AppRoute.DownloadFileLocation>(transition = expand(AppRoute.DownloadManager::class)) { route ->
+            AppDownloadManagerScreen(onBack = back, focusFileUri = route.uri)
         }
         page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route ->
             val manager = loginState.sessionManager

@@ -91,6 +91,7 @@ fun ZyxfBrowseScreen(
     contentTopPadding: androidx.compose.ui.unit.Dp = 0.dp,
     /** 顶栏是否已经承载搜索（学辅 tab）。true 时列表顶部不再重复一只搜索框。 */
     searchInTopBar: Boolean = false,
+    onLocateDownload: ((String) -> Unit)? = null,
 ) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -105,6 +106,9 @@ fun ZyxfBrowseScreen(
         } else if (vm.query.isNotBlank()) {
             vm.runSearch()
         }
+    }
+    LaunchedEffect(visible, vm) {
+        if (visible && onLocateDownload != null) vm.refreshDownloadedFiles()
     }
     val stack = vm.stack
     val entries = vm.entries
@@ -134,6 +138,23 @@ fun ZyxfBrowseScreen(
     }
 
     val isWide = com.xjtu.toolbox.ui.isWideLayout()
+    fun openEntry(entry: ZyxfApi.Entry) {
+        if (entry.isFolder) {
+            vm.openFolder(entry)
+        } else if (onLocateDownload != null && vm.openDownloaded(entry)) {
+            vm.previewing = null
+        } else if (preview.canPreview(entry)) {
+            vm.previewing = entry
+            vm.previewFromSplit = isWide
+        } else {
+            vm.download(entry)
+        }
+    }
+    fun locateDownload(entry: ZyxfApi.Entry): (() -> Unit)? {
+        val locate = onLocateDownload ?: return null
+        val ref = vm.downloadedRef(entry) ?: return null
+        return { vm.previewing = null; locate(ref) }
+    }
 
     // 目录内返回上一级；已在根目录时交给宿主。
     // 宽屏右栏的预览不算一层：返回不先关预览（和教师主页、日程的分屏同一个约定）。
@@ -158,7 +179,8 @@ fun ZyxfBrowseScreen(
         file = if (!isWide && !splitPreviewStale) vm.previewing else null,
         onDismiss = { vm.previewing = null },
         onDownload = vm::download,
-        downloadState = { vm.downloadState[it] },
+        downloadState = vm::stateFor,
+        locateDownload = ::locateDownload,
     )
 
     // 宽屏：左栏列表、右栏预览。窄屏下 TwoPane 只渲染列表，预览走上面那个底部弹窗。
@@ -200,9 +222,10 @@ fun ZyxfBrowseScreen(
                 item(key = "pidai_picks", contentType = "pidai") {
                     ZyxfPicksCard(
                         cache = cache,
-                        onPreview = { vm.previewing = it; vm.previewFromSplit = isWide },
+                        onPreview = ::openEntry,
                         onDownload = vm::download,
-                        downloadState = { vm.downloadState[it] },
+                        downloadState = vm::stateFor,
+                        locateDownload = ::locateDownload,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
                             .enterOnce(0),
                     )
@@ -302,13 +325,7 @@ fun ZyxfBrowseScreen(
                     // 以前每一项都是一张独立的灰卡片，一长串看着像随手堆上去的。
                     val folders = entries.filter { it.isFolder }
                     val files = entries.filterNot { it.isFolder }
-                    val onEntryClick: (ZyxfApi.Entry) -> Unit = { entry ->
-                        if (entry.isFolder) vm.openFolder(entry)
-                        else if (preview.canPreview(entry)) {
-                            vm.previewing = entry
-                            vm.previewFromSplit = isWide
-                        } else vm.download(entry)
-                    }
+                    val onEntryClick: (ZyxfApi.Entry) -> Unit = ::openEntry
                     val listView = vm.listView
                     // 视图切换（#199）挂在第一个分区标题右边
                     val viewToggle: @Composable () -> Unit = { ViewToggle(listView, vm::toggleView) }
@@ -354,22 +371,24 @@ fun ZyxfBrowseScreen(
                                 if (listView) {
                                     FileLine(
                                         entry = entry,
-                                        state = vm.downloadState[entry.id],
+                                        state = vm.stateFor(entry),
                                         first = i == 0,
                                         last = i == files.lastIndex,
                                         onClick = { onEntryClick(entry) },
                                         onLongClick = { menuEntry = entry },
                                         onDownload = { vm.download(entry) },
+                                        onLocateDownload = locateDownload(entry),
                                     )
                                 } else {
                                     FileRow(
                                         entry = entry,
-                                        state = vm.downloadState[entry.id],
+                                        state = vm.stateFor(entry),
                                         first = i == 0,
                                         last = i == files.lastIndex,
                                         onClick = { onEntryClick(entry) },
                                         onLongClick = { menuEntry = entry },
                                         onDownload = { vm.download(entry) },
+                                        onLocateDownload = locateDownload(entry),
                                     )
                                 }
                             }
@@ -393,7 +412,8 @@ fun ZyxfBrowseScreen(
                     file = file,
                     onBack = { vm.previewing = null },
                     onDownload = { vm.download(file) },
-                    downloadState = vm.downloadState[file.id],
+                    downloadState = vm.stateFor(file),
+                    onLocateDownload = locateDownload(file),
                 )
             } else {
                 Box(
@@ -416,7 +436,7 @@ fun ZyxfBrowseScreen(
 
     ZyxfEntrySheet(
         entry = menuEntry,
-        downloadState = menuEntry?.let { vm.downloadState[it.id] },
+        downloadState = menuEntry?.let(vm::stateFor),
         location = vm.location(),
         onTodo = {
             menuEntry?.let { e ->
@@ -426,6 +446,9 @@ fun ZyxfBrowseScreen(
             menuEntry = null
         },
         onDownload = { menuEntry?.let(vm::download); menuEntry = null },
+        onLocateDownload = menuEntry?.let(::locateDownload)?.let { locate ->
+            { menuEntry = null; locate() }
+        },
         onShare = if (vm.canShare) {
             { menuEntry?.let(vm::share); menuEntry = null }
         } else null,
@@ -662,6 +685,7 @@ private fun FileRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onDownload: () -> Unit,
+    onLocateDownload: (() -> Unit)?,
 ) {
     val r = 18.dp
     val shape = RoundedCornerShape(
@@ -741,7 +765,8 @@ private fun FileRow(
             Spacer(Modifier.width(8.dp))
             when {
                 state == DOWNLOADING -> CircularProgressIndicator(size = 22.dp, strokeWidth = 2.dp, progress = null)
-                state != null -> Text(
+                onLocateDownload != null -> ZyxfLocateDownloadButton(onLocateDownload)
+                state == ZYXF_DOWNLOADED -> Text(
                     state,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.primary,
@@ -750,7 +775,7 @@ private fun FileRow(
                 else -> IconButton(onClick = onDownload, modifier = Modifier.size(34.dp)) {
                     Icon(
                         Icons.Default.Download,
-                        contentDescription = "下载",
+                        contentDescription = if (state == ZYXF_DOWNLOAD_FAILED) "下载失败，重试" else "下载",
                         tint = MiuixTheme.colorScheme.primary,
                         modifier = Modifier.size(19.dp),
                     )

@@ -27,7 +27,14 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
             LmsDownloadStore.getAll(appContext).firstOrNull { it.matchesUpload(name, size) }
         }
 
-    override fun open(record: DownloadedFile) = openDownloadedFile(appContext, record)
+    override fun open(record: DownloadedFile) = openDownloadedFile(appContext, android.net.Uri.parse(record.uri), record.mimeType)
+
+    fun openUri(ref: String): Boolean {
+        val uri = android.net.Uri.parse(ref)
+        val mimeType = runCatching { appContext.contentResolver.getType(uri) }.getOrNull() ?: return false
+        openDownloadedFile(appContext, uri, mimeType)
+        return true
+    }
 
     override suspend fun delete(record: DownloadedFile) {
         withContext(Dispatchers.IO) {
@@ -51,18 +58,18 @@ fun appDownloadDirInfo(): DownloadDirInfo = DownloadDirInfo(
 )
 
 /** 打开一个文件类下载。[context] 是 Application，启动选择器必须带 NEW_TASK，否则直接抛异常。 */
-private fun openDownloadedFile(context: Context, record: DownloadedFile) {
+private fun openDownloadedFile(context: Context, uri: android.net.Uri, mimeType: String?) {
     runCatching {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(
-                android.net.Uri.parse(record.uri),
-                record.mimeType.ifBlank { "*/*" },
+                uri,
+                mimeType.orEmpty().ifBlank { "*/*" },
             )
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "打开文件").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.onFailure {
-        Log.w(TAG, "open ${record.uri} failed", it)
+        Log.w(TAG, "open $uri failed", it)
         android.widget.Toast.makeText(context, "文件已被移动或删除", android.widget.Toast.LENGTH_SHORT).show()
     }
 }

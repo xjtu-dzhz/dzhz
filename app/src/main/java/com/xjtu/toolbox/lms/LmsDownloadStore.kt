@@ -26,7 +26,8 @@ object LmsDownloadStore {
     const val RELATIVE_PATH_WITH_SLASH = "$RELATIVE_PATH/"
     private const val LEGACY_RELATIVE_PATH = "Download/岱宗盒子/"
 
-    fun getAll(context: Context): List<LmsDownloadRecord> {
+    @Synchronized
+    fun getAll(context: Context, existingOnly: Boolean = false): List<LmsDownloadRecord> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_RECORDS, "[]") ?: "[]"
         val stored = runCatching {
@@ -42,6 +43,7 @@ object LmsDownloadStore {
                             savedAt = item.optLong("savedAt"),
                             category = item.optString("category", inferCategory(item.optString("name"), item.optString("mimeType"))),
                             size = item.optLong("size"),
+                            zyxfFileId = item.optInt("zyxfFileId").takeIf { it > 0 },
                         )
                     )
                 }
@@ -55,14 +57,21 @@ object LmsDownloadStore {
         if (merged.size != stored.size || merged.any { record -> stored.none { it.uri == record.uri } }) {
             save(context, merged)
         }
-        return merged
+        if (!existingOnly) return merged
+        val existing = discovered.associateBy { it.uri }
+        return merged.mapNotNull { record ->
+            val current = existing[record.uri] ?: return@mapNotNull null
+            record.copy(size = current.size)
+        }
     }
 
+    @Synchronized
     fun add(context: Context, record: LmsDownloadRecord) {
         val records = (listOf(record) + getAll(context).filterNot { it.uri == record.uri }).take(100)
         save(context, records)
     }
 
+    @Synchronized
     fun remove(context: Context, uri: String) {
         save(context, getAll(context).filterNot { it.uri == uri })
     }
@@ -98,6 +107,7 @@ object LmsDownloadStore {
         fileName: String,
         mimeType: String,
         category: String = CATEGORY_OTHER,
+        zyxfFileId: Int? = null,
         write: (OutputStream) -> Long,
     ): String? {
         val mime = mimeType.ifBlank { "application/octet-stream" }
@@ -124,6 +134,7 @@ object LmsDownloadStore {
                     savedAt = System.currentTimeMillis(),
                     category = category,
                     size = size,
+                    zyxfFileId = zyxfFileId,
                 )
             )
             uri.toString()
@@ -144,6 +155,7 @@ object LmsDownloadStore {
                     .put("savedAt", record.savedAt)
                     .put("category", record.category)
                     .put("size", record.size)
+                    .put("zyxfFileId", record.zyxfFileId)
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

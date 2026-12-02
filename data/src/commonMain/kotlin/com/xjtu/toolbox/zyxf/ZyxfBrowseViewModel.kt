@@ -21,16 +21,29 @@ import kotlinx.coroutines.withContext
 data class Crumb(val id: Int, val name: String)
 
 const val DOWNLOADING = "下载中…"
+internal const val ZYXF_DOWNLOAD_FAILED = "下载失败"
+const val ZYXF_DOWNLOADED = "已保存到下载"
 private const val TAG = "ZyxfBrowse"
 
 /** 学辅页在各端的差异：下载落哪儿、有没有系统分享。 */
 interface ZyxfBrowseHost {
 
     val saver: ZyxfSaver
+    fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = saver
+    fun downloadedFiles(): List<ZyxfLocalFile> = emptyList()
+    fun openDownloaded(ref: String): Boolean = false
+    fun notifyDownloadComplete() = Unit
 
     /** 把一份已下载的资料（[ref] 见 [ZyxfSaver.save]）交给系统分享；null = 这一端没有「分享」。 */
     val share: ((entry: ZyxfApi.Entry, ref: String) -> Unit)?
 }
+
+data class ZyxfLocalFile(val id: Int?, val name: String, val size: Long, val ref: String)
+
+internal fun List<ZyxfLocalFile>.findZyxfDownload(entry: ZyxfApi.Entry): ZyxfLocalFile? =
+    firstOrNull { it.id == entry.id } ?: singleOrNull {
+        it.id == null && it.size > 0 && it.size == entry.sizeBytes && it.name == entry.name
+    }
 
 /** 仲英学辅资料站：目录栈浏览、检索、排序、下载。每次只跑一个加载，新的顶掉旧的。 */
 class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
@@ -53,7 +66,31 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     var desc by mutableStateOf(false); private set
 
     /** 每个文件的下载状态，key 是文件 ID。 */
-    val downloadState = mutableStateMapOf<Int, String>()
+    private val downloadState = mutableStateMapOf<Int, String>()
+    private val savedInSession = mutableStateMapOf<Int, String>()
+    private var localFiles by mutableStateOf(emptyList<ZyxfLocalFile>())
+
+    suspend fun refreshDownloadedFiles() {
+        val beforeRefresh = savedInSession.toMap()
+        localFiles = withContext(Dispatchers.IO) { host.downloadedFiles() }
+        for ((id, ref) in beforeRefresh) {
+            if (savedInSession[id] == ref) savedInSession.remove(id)
+        }
+    }
+
+    fun downloadedRef(entry: ZyxfApi.Entry): String? =
+        savedInSession[entry.id] ?: localFiles.findZyxfDownload(entry)?.ref
+
+    fun stateFor(entry: ZyxfApi.Entry): String? =
+        downloadState[entry.id] ?: downloadedRef(entry)?.let { ZYXF_DOWNLOADED }
+
+    fun openDownloaded(entry: ZyxfApi.Entry): Boolean {
+        val ref = downloadedRef(entry) ?: return false
+        if (host.openDownloaded(ref)) return true
+        savedInSession.remove(entry.id)
+        localFiles = localFiles.filterNot { it.ref == ref }
+        return false
+    }
 
     private var previewingState by mutableStateOf<ZyxfApi.Entry?>(null)
 
@@ -215,17 +252,25 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         if (downloadState[entry.id] == DOWNLOADING) return
         downloadState[entry.id] = DOWNLOADING
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) { runCatching { ZyxfApi.download(host.saver, entry.id) }.getOrNull() }
-            downloadState[entry.id] = if (saved != null) "已保存到下载" else "下载失败"
-            if (saved != null) recordUse(entry, "download")
-            if (saved != null) then?.invoke(saved.ref)
+            val saved = withContext(Dispatchers.IO) { ZyxfApi.download(host.saverFor(entry), entry.id) }
+            downloadState.remove(entry.id)
+            if (saved == null) {
+                downloadState[entry.id] = ZYXF_DOWNLOAD_FAILED
+            } else {
+                savedInSession[entry.id] = saved.ref
+                recordUse(entry, "download")
+                host.notifyDownloadComplete()
+                then?.invoke(saved.ref)
+            }
         }
     }
 
-    /** 长按「分享」：先下载，下完弹系统分享（这一端没有分享时菜单不画这一行）。 */
+    /** 长按「分享」：已有文件直接分享，否则先下载。 */
     fun share(entry: ZyxfApi.Entry) {
         val send = host.share ?: return
-        download(entry) { ref -> send(entry, ref) }
+        val saved = downloadedRef(entry)
+        if (saved != null) send(entry, saved)
+        else download(entry) { ref -> send(entry, ref) }
     }
 
     /** 长按「加入待办」：当收藏用，待办里写清在哪能找到。 */

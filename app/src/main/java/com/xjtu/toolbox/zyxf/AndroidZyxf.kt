@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.lms.LmsDownloadStore
+import com.xjtu.toolbox.media.AppDownloadedFilesHost
 import java.io.OutputStream
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -27,12 +29,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class AndroidZyxfSaver(
     context: Context,
     private val category: String = LmsDownloadStore.CATEGORY_ZYXF,
+    private val fileId: Int? = null,
 ) : ZyxfSaver {
 
     private val appContext = context.applicationContext
 
     override fun save(fileName: String, mimeType: String, write: (OutputStream) -> Long): String? =
-        LmsDownloadStore.saveStream(appContext, fileName, mimeType, category, write)
+        LmsDownloadStore.saveStream(appContext, fileName, mimeType, category, fileId, write)
 }
 
 /** 学辅页在 Android 上的差异：下载进公共 Downloads，分享走系统分享面板。 */
@@ -40,6 +43,20 @@ fun androidZyxfHost(context: Context): ZyxfBrowseHost {
     val app = context.applicationContext
     return object : ZyxfBrowseHost {
         override val saver: ZyxfSaver = AndroidZyxfSaver(app)
+        private val downloadedFilesHost = AppDownloadedFilesHost(app)
+
+        override fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = AndroidZyxfSaver(app, fileId = entry.id)
+
+        override fun downloadedFiles(): List<ZyxfLocalFile> =
+            LmsDownloadStore.getAll(app, existingOnly = true)
+                .filter { it.category == LmsDownloadStore.CATEGORY_ZYXF }
+                .map { ZyxfLocalFile(it.zyxfFileId, it.name, it.size, it.uri) }
+
+        override fun openDownloaded(ref: String): Boolean = downloadedFilesHost.openUri(ref)
+
+        override fun notifyDownloadComplete() {
+            Toast.makeText(app, "下载完成，已保存到下载", Toast.LENGTH_SHORT).show()
+        }
 
         override val share: (ZyxfApi.Entry, String) -> Unit = { entry, uri ->
             val send = Intent(Intent.ACTION_SEND).apply {
@@ -64,11 +81,18 @@ object AndroidZyxfPreview : ZyxfPreviewHost {
         file: ZyxfApi.Entry?,
         onDismiss: () -> Unit,
         onDownload: (ZyxfApi.Entry) -> Unit,
-        downloadState: (Int) -> String?,
-    ) = ZyxfPreviewSheet(file = file, onDismiss = onDismiss, onDownload = onDownload, downloadState = downloadState)
+        downloadState: (ZyxfApi.Entry) -> String?,
+        locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
+    ) = ZyxfPreviewSheet(file, onDismiss, onDownload, downloadState, locateDownload)
 
     @Composable
-    override fun Pane(file: ZyxfApi.Entry, onBack: () -> Unit, onDownload: () -> Unit, downloadState: String?) =
+    override fun Pane(
+        file: ZyxfApi.Entry,
+        onBack: () -> Unit,
+        onDownload: () -> Unit,
+        downloadState: String?,
+        onLocateDownload: (() -> Unit)?,
+    ) =
         PreviewContent(
             fileId = file.id,
             fileName = file.name,
@@ -76,6 +100,7 @@ object AndroidZyxfPreview : ZyxfPreviewHost {
             onBack = onBack,
             onDownload = onDownload,
             downloadState = downloadState,
+            onLocateDownload = onLocateDownload,
             embedded = true,
         )
 }

@@ -132,6 +132,9 @@ sealed interface AppRoute : NavKey {
         override val loginType get() = LoginType.VENUE
     }
     @Serializable data object DownloadManager : AppRoute { override val id get() = "download_manager" }
+    @Serializable data class DownloadFileLocation(val uri: String) : AppRoute {
+        override val id get() = "download_file_location"
+    }
 
     /** 思源学堂；课程及活动 ID 可用于从待办直达作业详情。 */
     @Serializable data class Lms(val courseId: Int? = null, val activityId: Int? = null) : AppRoute {
