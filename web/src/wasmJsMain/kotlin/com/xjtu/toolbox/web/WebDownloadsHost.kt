@@ -51,8 +51,7 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
     }
 
     override suspend fun snapshot(): DownloadsSnapshot {
-        // 取数失败也要有说法（serve 那边会话过期 / 没登录都会落这里）：发一句提示 + 回空快照，
-        // 屏上就只剩那一句「没做成」，而不是一个看起来像「一个下载都没有」的空列表。
+        // 取数失败时发一句提示，并标记快照无效，避免清掉上次成功加载的任务和选择。
         val list = runCatching { api.list() }.getOrElse { error ->
             if (error is CancellationException) throw error
             _notices.tryEmit(FriendlyError.of(error, "读下载列表"))

@@ -42,6 +42,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.filled.GridView
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -81,6 +82,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -548,10 +550,8 @@ fun ScheduleScreen(
             val showWeekArrows = currentContent == "week" && !vm.showAllWeeks &&
                 (filteredMergedCourses.isNotEmpty() || vm.startOfTerm != null)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (showWeekArrows) {
-                    WeekArrow(Icons.Default.ChevronLeft, "上一周", vm.currentWeek > 1) {
-                        if (vm.currentWeek > 1) vm.currentWeek--
-                    }
+                ScheduleWeekArrow(showWeekArrows, Icons.Default.ChevronLeft, "上一周", vm.currentWeek > 1) {
+                    if (vm.currentWeek > 1) vm.currentWeek--
                 }
                 BoxWithConstraints(Modifier.weight(1f)) {
                     AppSegmentedTabs(
@@ -609,10 +609,8 @@ fun ScheduleScreen(
                         }
                     }
                 }
-                if (showWeekArrows) {
-                    WeekArrow(Icons.Default.ChevronRight, "下一周", vm.currentWeek < pageWeeks) {
-                        if (vm.currentWeek < pageWeeks) vm.currentWeek++
-                    }
+                ScheduleWeekArrow(showWeekArrows, Icons.Default.ChevronRight, "下一周", vm.currentWeek < pageWeeks) {
+                    if (vm.currentWeek < pageWeeks) vm.currentWeek++
                 }
             }
             campusTimeHint()?.let {
@@ -1455,23 +1453,36 @@ private fun ScheduleTabContent(
 }
 
 @Composable
-private fun WeekArrow(
+internal fun RowScope.ScheduleWeekArrow(
+    visible: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
+    // 让箭头占位和中间分段控件的实测宽度同步变化，选周弹窗也跟着重算锚点。
+    // 时长和通用 AppSegmentedTabs 的选中指示器一致。
+    val durationMillis = 240
+    AnimatedVisibility(
+        visible = visible,
+        modifier = if (visible) Modifier else Modifier.clearAndSetSemantics { },
+        enter = expandHorizontally(tween(durationMillis), expandFrom = Alignment.CenterHorizontally) +
+            fadeIn(tween(durationMillis)),
+        exit = shrinkHorizontally(tween(durationMillis), shrinkTowards = Alignment.CenterHorizontally) +
+            fadeOut(tween(durationMillis)),
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = if (enabled) MiuixTheme.colorScheme.onSurface
-                else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
-            modifier = Modifier.size(18.dp),
-        )
+        Box(
+            modifier = Modifier.size(44.dp).clip(CircleShape).clickable(enabled = visible && enabled, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (enabled) MiuixTheme.colorScheme.onSurface
+                    else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
