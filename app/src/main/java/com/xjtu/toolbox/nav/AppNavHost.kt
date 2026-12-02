@@ -161,7 +161,8 @@ class AppPageDeps(
  */
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
-    is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail, is AppRoute.GrowthBusiness -> true
+    is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
+    is AppRoute.GrowthBusiness, is AppRoute.DownloadManager -> true
     else -> route in standaloneHostedRoutes
 }
 
@@ -170,7 +171,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport, AppRoute.SuperApp,
     AppRoute.StudentGrowth, AppRoute.GrowthMessages, AppRoute.GrowthServices, AppRoute.HolidayRegistration, AppRoute.OffCampusHousing,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
-    AppRoute.Transcript, AppRoute.Venue, AppRoute.DownloadManager, AppRoute.Jiaocai,
+    AppRoute.Transcript, AppRoute.Venue, AppRoute.Jiaocai,
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
@@ -360,7 +361,7 @@ fun NavEntryBuilder.appPageEntries(
             AgentRoutePage(loginState, onNavigate = router::open, onBack = back)
         }
         page<AppRoute.Zyxf>(transition = expand(AppRoute.Zyxf::class)) {
-            ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadFileLocation(it)) })
+            ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) })
         }
 
         page<AppRoute.EmptyRoom>(transition = expand(AppRoute.EmptyRoom::class)) {
@@ -610,11 +611,8 @@ fun NavEntryBuilder.appPageEntries(
                 )
             }
         }
-        page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) {
-            AppDownloadManagerScreen(onBack = back)
-        }
-        page<AppRoute.DownloadFileLocation>(transition = expand(AppRoute.DownloadManager::class)) { route ->
-            AppDownloadManagerScreen(onBack = back, focusFileUri = route.uri)
+        page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) { route ->
+            AppDownloadManagerScreen(onBack = back, focusFileUri = route.focusFileUri)
         }
         page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route ->
             val manager = loginState.sessionManager

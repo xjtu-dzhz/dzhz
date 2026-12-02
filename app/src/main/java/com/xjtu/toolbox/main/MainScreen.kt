@@ -773,7 +773,7 @@ internal fun MainScreen(
                         scrollBehavior = toolsScrollBehavior,
                         contentTopPadding = insets.contentTopPadding,
                         searchInTopBar = true,
-                        onLocateDownload = { router.open(AppRoute.DownloadFileLocation(it)) },
+                        onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) },
                     )
 
                     BottomTab.PROFILE.name -> ProfileTab(

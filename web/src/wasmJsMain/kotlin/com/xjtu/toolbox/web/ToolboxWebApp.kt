@@ -787,7 +787,7 @@ private fun AppPage(
         // —— 队列 / 进度 / 落盘都真的发生在**运行 serve 那台机器**上（会议 #9 = 丙「做法①」）。
         // 三处如实差异（见 `WebDownloadsHost` 的 KDoc）：没有推送（轮询）、目录那一格要等第一次列表、
         // **不画播放按钮**（文件在那台机器上，浏览器打不开它 ⇒ 传 `onPlayTask = null`）。
-        AppRoute.DownloadManager -> if (mode != ApiMode.SERVE) {
+        is AppRoute.DownloadManager -> if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "下载管理")
         } else {
             val host = remember(client, mode) {

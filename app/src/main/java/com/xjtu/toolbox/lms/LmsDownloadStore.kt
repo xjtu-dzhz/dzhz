@@ -49,26 +49,29 @@ object LmsDownloadStore {
                 }
             }.sortedByDescending { it.savedAt }
         }.getOrDefault(emptyList())
-        val discovered = discoverDownloads(context)
-        val merged = (stored + discovered)
+        val discovered = discoverDownloads(context) ?: return if (existingOnly) emptyList() else stored
+        val publishedUris = discovered.mapTo(hashSetOf()) { it.uri }
+        // 学辅记录先于文件发布写入。清理进程中断留下的未发布记录。
+        val publishedRecords = stored.filter { it.zyxfFileId == null || it.uri in publishedUris }
+        val merged = (publishedRecords + discovered)
             .distinctBy { it.uri }
             .sortedByDescending { it.savedAt }
             .take(100)
-        if (merged.size != stored.size || merged.any { record -> stored.none { it.uri == record.uri } }) {
+        if (merged != stored) {
             save(context, merged)
         }
         if (!existingOnly) return merged
-        val existing = discovered.associateBy { it.uri }
-        return merged.mapNotNull { record ->
-            val current = existing[record.uri] ?: return@mapNotNull null
-            record.copy(size = current.size)
-        }
+        return merged.filter { it.uri in publishedUris }
     }
 
     @Synchronized
     fun add(context: Context, record: LmsDownloadRecord) {
+        addRecord(context, record, durable = false)
+    }
+
+    private fun addRecord(context: Context, record: LmsDownloadRecord, durable: Boolean): Boolean {
         val records = (listOf(record) + getAll(context).filterNot { it.uri == record.uri }).take(100)
-        save(context, records)
+        return save(context, records, durable)
     }
 
     @Synchronized
@@ -119,32 +122,47 @@ object LmsDownloadStore {
         }
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: return null
+        var published = false
+        var registered = false
         return try {
             val size = resolver.openOutputStream(uri)?.use(write)
                 ?: throw IOException("openOutputStream returned null")
+            val record = LmsDownloadRecord(
+                name = fileName,
+                mimeType = mime,
+                uri = uri.toString(),
+                savedAt = System.currentTimeMillis(),
+                category = category,
+                size = size,
+                zyxfFileId = zyxfFileId,
+            )
             cv.clear()
             cv.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, cv, null, null)
-            add(
-                context,
-                LmsDownloadRecord(
-                    name = fileName,
-                    mimeType = mime,
-                    uri = uri.toString(),
-                    savedAt = System.currentTimeMillis(),
-                    category = category,
-                    size = size,
-                    zyxfFileId = zyxfFileId,
-                )
-            )
+            synchronized(this) {
+                if (zyxfFileId != null) {
+                    // 先持久化资料 ID，再发布文件。持锁期间列表刷新不会清除这条待发布记录。
+                    registered = true
+                    if (!addRecord(context, record, durable = true)) {
+                        throw IOException("Could not persist the download record")
+                    }
+                }
+                if (resolver.update(uri, cv, null, null) != 1) {
+                    throw IOException("Could not publish the download")
+                }
+                if (zyxfFileId == null) add(context, record)
+                published = true
+            }
             uri.toString()
-        } catch (e: Exception) {
-            resolver.delete(uri, null, null)
+        } catch (_: Exception) {
             null
+        } finally {
+            if (!published && runCatching { resolver.delete(uri, null, null) }.isSuccess && registered) {
+                runCatching { remove(context, uri.toString()) }
+            }
         }
     }
 
-    private fun save(context: Context, records: List<LmsDownloadRecord>) {
+    private fun save(context: Context, records: List<LmsDownloadRecord>, durable: Boolean = false): Boolean {
         val array = JSONArray()
         records.forEach { record ->
             array.put(
@@ -158,13 +176,15 @@ object LmsDownloadStore {
                     .put("zyxfFileId", record.zyxfFileId)
             )
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_RECORDS, array.toString())
-            .apply()
+        if (durable) return editor.commit()
+        editor.apply()
+        return true
     }
 
-    private fun discoverDownloads(context: Context): List<LmsDownloadRecord> = runCatching {
+    private fun discoverDownloads(context: Context): List<LmsDownloadRecord>? = runCatching {
         val projection = arrayOf(
             MediaStore.Downloads._ID,
             MediaStore.Downloads.DISPLAY_NAME,
@@ -178,7 +198,7 @@ object LmsDownloadStore {
         context.contentResolver.query(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             projection,
-            "${MediaStore.Downloads.RELATIVE_PATH} IN (?, ?)",
+            "${MediaStore.Downloads.RELATIVE_PATH} IN (?, ?) AND ${MediaStore.Downloads.IS_PENDING} = 0",
             arrayOf(RELATIVE_PATH_WITH_SLASH, LEGACY_RELATIVE_PATH),
             "${MediaStore.Downloads.DATE_ADDED} DESC"
         )?.use { cursor ->
@@ -209,8 +229,8 @@ object LmsDownloadStore {
                     )
                 }
             }
-        }.orEmpty()
-    }.getOrDefault(emptyList())
+        }
+    }.getOrNull()
 
     fun publicDisplayPath(): String = "${Environment.DIRECTORY_DOWNLOADS}/$PUBLIC_DIR_NAME/"
 

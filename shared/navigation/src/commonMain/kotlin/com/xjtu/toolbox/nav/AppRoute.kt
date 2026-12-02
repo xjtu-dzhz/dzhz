@@ -131,9 +131,8 @@ sealed interface AppRoute : NavKey {
         override val id get() = "venue"
         override val loginType get() = LoginType.VENUE
     }
-    @Serializable data object DownloadManager : AppRoute { override val id get() = "download_manager" }
-    @Serializable data class DownloadFileLocation(val uri: String) : AppRoute {
-        override val id get() = "download_file_location"
+    @Serializable data class DownloadManager(val focusFileUri: String? = null) : AppRoute {
+        override val id get() = "download_manager"
     }
 
     /** 思源学堂；课程及活动 ID 可用于从待办直达作业详情。 */
@@ -308,7 +307,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.StudentGrowth, AppRoute.GrowthMessages, AppRoute.GrowthServices, AppRoute.HolidayRegistration, AppRoute.OffCampusHousing,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
-    AppRoute.Transcript, AppRoute.Venue, AppRoute.DownloadManager, AppRoute.SuperApp,
+    AppRoute.Transcript, AppRoute.Venue, AppRoute.DownloadManager(), AppRoute.SuperApp,
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
