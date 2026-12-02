@@ -174,7 +174,7 @@ class DownloadManagerTest {
     }
 
     @Test
-    fun `取消等下载器释放文件后再删文件和记录`() = runTest {
+    fun `取消等下载器释放文件且离开页面后仍完成清理`() = runTest {
         val store = FakeStore()
         val fs = FakeFileSystem()
         val releasing = CompletableDeferred<Unit>()
@@ -194,12 +194,44 @@ class DownloadManagerTest {
         runCurrent()
         val deletedBeforeRelease = fs.deleted.toList()
         val taskBeforeRelease = store.rows.singleOrNull()?.id
+        cancellation.cancel()
         releasing.complete(Unit)
         cancellation.join()
 
         assertTrue(deletedBeforeRelease.isEmpty())
         assertEquals(id, taskBeforeRelease)
         assertEquals(listOf(path), fs.deleted)
+        assertTrue(store.rows.isEmpty())
+    }
+
+    @Test
+    fun `取消全部会先通知每个下载退出`() = runTest {
+        val store = FakeStore()
+        val fs = FakeFileSystem()
+        val releasing = CompletableDeferred<Unit>()
+        val stopping = mutableListOf<String>()
+        val engine = FakeEngine { request, _ ->
+            try {
+                awaitCancellation()
+            } finally {
+                stopping += request.url
+                withContext(NonCancellable) { releasing.await() }
+            }
+        }
+        val manager = DownloadManager(store, engine, fs, scope = this)
+        manager.enqueueDownloads("课", "活动", 1, listOf(DownloadItem("instructor", "u1"), DownloadItem("encoder", "u2")))
+        runCurrent()
+
+        val cancellation = launch { manager.cancelAll() }
+        runCurrent()
+        val stoppingBeforeRelease = stopping.toSet()
+        val deletedBeforeRelease = fs.deleted.toList()
+        releasing.complete(Unit)
+        cancellation.join()
+
+        assertEquals(setOf("u1", "u2"), stoppingBeforeRelease)
+        assertTrue(deletedBeforeRelease.isEmpty())
+        assertEquals(2, fs.deleted.size)
         assertTrue(store.rows.isEmpty())
     }
 

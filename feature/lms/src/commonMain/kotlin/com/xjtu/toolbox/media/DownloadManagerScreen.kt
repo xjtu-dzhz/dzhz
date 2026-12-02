@@ -72,6 +72,7 @@ import com.xjtu.toolbox.ui.components.SwipeSpec
 import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.receiveAsFlow
 import com.xjtu.toolbox.ui.glass.GlassTopAppBar
@@ -168,7 +169,7 @@ fun DownloadManagerScreen(
 
     // 两个来源独立发布，单个来源内部合并高频刷新，避免旧快照覆盖新结果。
     val taskRefreshes = remember(host, accountId) { Channel<Unit>(Channel.CONFLATED) }
-    val fileRefreshes = remember(files, accountId) { Channel<Unit>(Channel.CONFLATED) }
+    val fileRefreshes = remember(host, files, accountId) { Channel<Unit>(Channel.CONFLATED) }
     fun loadTasks() {
         taskRefreshes.trySend(Unit)
         fileRefreshes.trySend(Unit)
@@ -329,10 +330,16 @@ fun DownloadManagerScreen(
                                 val records = fileDownloads.filter { it.uri in selectedFileUris }
                                 val removeFiles = deleteFiles
                                 deleteDownloads {
-                                    tasks.forEach { id ->
-                                        if (removeFiles && allTasks.any { it.id == id && it.isActive }) {
-                                            host.cancelDownload(id)
-                                        } else {
+                                    val activeIds = if (removeFiles) {
+                                        allTasks.filter { it.isActive }.mapTo(hashSetOf()) { it.id }
+                                    } else {
+                                        emptySet()
+                                    }
+                                    coroutineScope {
+                                        tasks.filter { it in activeIds }.forEach { id ->
+                                            launch { host.cancelDownload(id) }
+                                        }
+                                        tasks.filterNot { it in activeIds }.forEach { id ->
                                             host.deleteTask(id, deleteFile = removeFiles)
                                         }
                                     }

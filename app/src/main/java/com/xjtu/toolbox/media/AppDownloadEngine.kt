@@ -15,11 +15,11 @@ import okhttp3.Request
 /** 下载执行器在 Android 侧的填法 —— `:core` 的 [DownloadEngine] 实现。 */
 class AppDownloadEngine : DownloadEngine {
 
-    // OkHttp 客户端（不设置超时以支持大文件下载）
+    // 只限制单次读取的等待时间，大文件仍可持续下载。
     private val httpClient by lazy {
         HttpClients.base.newBuilder()
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS) // 无限制
+            .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(0, TimeUnit.MILLISECONDS)
             .build()
     }

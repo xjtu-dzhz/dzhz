@@ -6,9 +6,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -182,6 +185,7 @@ class DownloadManager(
             // 这里只把取消原样抛出去，绝不能落到下面的「失败」。
             throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             store.updateStatus(taskId, DownloadStatus.FAILED, FriendlyError.of(e, "下载"))
             emitProgress(taskId, task.downloadedSize, task.fileSize, DownloadStatus.FAILED)
         }
@@ -190,7 +194,7 @@ class DownloadManager(
     /** 暂停下载。 */
     override suspend fun pauseDownload(taskId: Long) {
         store.updateStatus(taskId, DownloadStatus.PAUSED)
-        cancelActive(taskId)
+        activeJob(taskId)?.cancel()
     }
 
     /** 恢复下载。 */
@@ -199,8 +203,8 @@ class DownloadManager(
     }
 
     /** 取消下载（删除文件）。 */
-    override suspend fun cancelDownload(taskId: Long) {
-        cancelActive(taskId)
+    override suspend fun cancelDownload(taskId: Long) = withContext(NonCancellable) {
+        stopAndWait(taskId)
 
         val task = store.getAll().find { it.id == taskId }
         if (task != null) {
@@ -231,9 +235,12 @@ class DownloadManager(
     }
 
     /** 取消所有下载。 */
-    override suspend fun cancelAll() {
-        store.getActiveTasks().forEach { task ->
-            cancelDownload(task.id)
+    override suspend fun cancelAll() = withContext(NonCancellable) {
+        val activeTasks = store.getActiveTasks()
+        coroutineScope {
+            activeTasks.forEach { task ->
+                launch { cancelDownload(task.id) }
+            }
         }
     }
 
@@ -245,12 +252,12 @@ class DownloadManager(
     }
 
     /** 删除单个任务记录。 */
-    override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) {
+    override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) = withContext(NonCancellable) {
         val task = store.getAll().find { it.id == taskId }
         if (task != null && task.status != DownloadStatus.DOWNLOADING) {
             // 暂停/等待中的任务：取消活跃下载并始终删除文件
             if (task.status == DownloadStatus.PAUSED || task.status == DownloadStatus.PENDING) {
-                cancelActive(taskId)
+                stopAndWait(taskId)
                 fileSystem.deleteFile(task.filePath)
             } else {
                 // 已完成/失败/取消的任务：按 deleteFile 参数决定是否删除文件
@@ -270,10 +277,11 @@ class DownloadManager(
         return DownloadStats(downloading, completed, active)
     }
 
-    /** 在锁外等待下载退出，让关流完成后再删除文件。 */
-    private suspend fun cancelActive(taskId: Long) {
-        val job = registryLock.withLock { activeDownloads[taskId] }
-        job?.cancelAndJoin()
+    /** 删除前等待下载关闭文件。调用方会在离开页面后继续完成清理。 */
+    private suspend fun stopAndWait(taskId: Long) {
+        val job = activeJob(taskId) ?: return
+        job.cancel()
+        job.join()
     }
 
     private suspend fun activeJob(taskId: Long): Job? = registryLock.withLock { activeDownloads[taskId] }

@@ -19,7 +19,7 @@ class JvmDownloadEngine : DownloadEngine {
     private val httpClient by lazy {
         HttpClients.base.newBuilder()
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(0, TimeUnit.MILLISECONDS) // 无限制
+            .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(0, TimeUnit.MILLISECONDS)
             .build()
     }

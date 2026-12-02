@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
@@ -37,10 +38,11 @@ class DownloadManagementLayoutTest {
                 fileSize = 1024, downloadedSize = 1024, status = DownloadStatus.COMPLETED, createTime = 0,
             )
             val tasks = FixtureTasks(replay)
+            val currentHost = mutableStateOf<DownloadsHost>(tasks)
             val scene = ImageComposeScene(390, 820, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
                     DownloadManagerScreen(
-                        host = tasks,
+                        host = currentHost.value,
                         onBack = {},
                         dirInfo = DownloadDirInfo("fixture", emptyList()),
                         files = files,
@@ -118,6 +120,12 @@ class DownloadManagementLayoutTest {
                 click("删除")
                 assertEquals(listOf(first.uri), files.deleted)
                 assertFalse(first.name in nodes().flatMap { it.labels() })
+                assertNotNull(find(second.name))
+                assertNotNull(find(transcript.name))
+
+                currentHost.value = FixtureTasks(replay.copy(activityTitle = "切换后的回放"))
+                render()
+                assertNotNull(find("切换后的回放"))
                 assertNotNull(find(second.name))
                 assertNotNull(find(transcript.name))
             } finally {
