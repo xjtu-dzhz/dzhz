@@ -66,8 +66,8 @@ class DownloadManagementLayoutTest {
                     assertTrue(assertNotNull(action, "找不到可点击的「$label」").invoke())
                     render()
                 }
-                fun swipeFile() {
-                    val y = assertNotNull(find(first.name)).boundsInRoot.center.y
+                fun swipe(label: String) {
+                    val y = assertNotNull(find(label)).boundsInRoot.center.y
                     val start = time / 1_000_000L
                     scene.sendPointerEvent(PointerEventType.Press, Offset(343f, y), timeMillis = start, type = PointerType.Touch)
                     for (step in 1..8) {
@@ -112,22 +112,31 @@ class DownloadManagementLayoutTest {
                 assertNotNull(find("全选思源文件"))
                 click("取消清理")
 
-                swipeFile()
+                swipe(first.name)
                 assertEquals(emptyList(), files.deleted)
                 click("取消")
                 assertNotNull(find(first.name))
-                swipeFile()
+                swipe(first.name)
                 click("删除")
                 assertEquals(listOf(first.uri), files.deleted)
                 assertFalse(first.name in nodes().flatMap { it.labels() })
                 assertNotNull(find(second.name))
                 assertNotNull(find(transcript.name))
 
-                currentHost.value = FixtureTasks(replay.copy(activityTitle = "切换后的回放"))
+                val nextReplay = replay.copy(activityTitle = "切换后的回放")
+                val nextHost = FixtureTasks(nextReplay)
+                currentHost.value = nextHost
                 render()
-                assertNotNull(find("切换后的回放"))
+                assertNotNull(find(nextReplay.activityTitle))
                 assertNotNull(find(second.name))
                 assertNotNull(find(transcript.name))
+
+                swipe(nextReplay.activityTitle)
+                assertTrue(nextHost.deletedTasks.isEmpty())
+                click("删除")
+                assertEquals(listOf(nextReplay.id to true), nextHost.deletedTasks)
+                assertFalse(nextReplay.activityTitle in nodes().flatMap { it.labels() })
+                assertNotNull(find(second.name))
             } finally {
                 scene.close()
             }
@@ -158,6 +167,7 @@ class DownloadManagementLayoutTest {
         override val videoDirPath = "fixture"
         override val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         private var failed = false
+        val deletedTasks = mutableListOf<Pair<Long, Boolean>>()
         var failedSnapshots = 0
             private set
 
@@ -171,13 +181,16 @@ class DownloadManagementLayoutTest {
                 failedSnapshots++
                 return DownloadsSnapshot(emptyList(), DownloadStats(0, 0, 0), isFresh = false)
             }
-            return DownloadsSnapshot(listOf(task), DownloadStats(0, 1, 0))
+            val available = listOfNotNull(task.takeUnless { candidate -> deletedTasks.any { it.first == candidate.id } })
+            return DownloadsSnapshot(available, DownloadStats(0, available.size, 0))
         }
 
         override suspend fun pauseDownload(taskId: Long) = Unit
         override suspend fun resumeDownload(taskId: Long) = Unit
         override suspend fun cancelDownload(taskId: Long) = Unit
-        override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) = Unit
+        override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) {
+            deletedTasks += taskId to deleteFile
+        }
         override suspend fun pauseAll() = Unit
         override suspend fun resumeAll() = Unit
         override suspend fun cancelAll() = Unit

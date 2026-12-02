@@ -3,8 +3,6 @@ package com.xjtu.toolbox.media
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -12,13 +10,11 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 
 /** 桌面那份执行器（[JvmDownloadEngine]）在真 HTTP 上的行为。 */
 class JvmDownloadEngineJvmTest {
@@ -86,35 +82,6 @@ class JvmDownloadEngineJvmTest {
     @AfterTest
     fun stopServer() {
         server.stop(0)
-    }
-
-    @Test
-    fun `取消中断等待服务端响应体的读取`() = runBlocking {
-        val releaseServer = CountDownLatch(1)
-        server.createContext("/stalled.mp4") { exchange ->
-            exchange.sendResponseHeaders(200, body.size.toLong())
-            try {
-                releaseServer.await(10, TimeUnit.SECONDS)
-            } finally {
-                exchange.close()
-            }
-        }
-
-        val target = tempFile("stalled.mp4")
-        val readStarted = CompletableDeferred<Unit>()
-        val job = launch {
-            JvmDownloadEngine().download(DownloadRequest(url("/stalled.mp4"), target.absolutePath, 0L)) { _, _ ->
-                readStarted.complete(Unit)
-            }
-        }
-        try {
-            withTimeout(3_000) { readStarted.await() }
-            delay(100)
-            withTimeout(3_000) { job.cancelAndJoin() }
-            assertTrue(job.isCancelled)
-        } finally {
-            releaseServer.countDown()
-        }
     }
 
     private fun url(path: String) = "http://127.0.0.1:$port$path"

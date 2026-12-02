@@ -72,7 +72,6 @@ import com.xjtu.toolbox.ui.components.SwipeSpec
 import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.receiveAsFlow
 import com.xjtu.toolbox.ui.glass.GlassTopAppBar
@@ -330,19 +329,7 @@ fun DownloadManagerScreen(
                                 val records = fileDownloads.filter { it.uri in selectedFileUris }
                                 val removeFiles = deleteFiles
                                 deleteDownloads {
-                                    val activeIds = if (removeFiles) {
-                                        allTasks.filter { it.isActive }.mapTo(hashSetOf()) { it.id }
-                                    } else {
-                                        emptySet()
-                                    }
-                                    coroutineScope {
-                                        tasks.filter { it in activeIds }.forEach { id ->
-                                            launch { host.cancelDownload(id) }
-                                        }
-                                        tasks.filterNot { it in activeIds }.forEach { id ->
-                                            host.deleteTask(id, deleteFile = removeFiles)
-                                        }
-                                    }
+                                    tasks.forEach { id -> host.deleteTask(id, deleteFile = removeFiles) }
                                     records.forEach { files?.delete(it) }
                                 }
                             },

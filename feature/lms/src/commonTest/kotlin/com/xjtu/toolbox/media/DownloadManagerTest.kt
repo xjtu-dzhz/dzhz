@@ -2,13 +2,8 @@ package com.xjtu.toolbox.media
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -176,143 +171,6 @@ class DownloadManagerTest {
     }
 
     @Test
-    fun `取消等下载器释放文件且离开页面后仍完成清理`() = runTest {
-        val store = FakeStore()
-        val fs = FakeFileSystem()
-        val releasing = CompletableDeferred<Unit>()
-        var starts = 0
-        val engine = FakeEngine { _, _ ->
-            starts++
-            try {
-                awaitCancellation()
-            } finally {
-                withContext(NonCancellable) { releasing.await() }
-            }
-        }
-        val manager = DownloadManager(store, engine, fs, scope = this)
-        val id = manager.enqueueDownloads("课", "活动", 1, listOf(DownloadItem("instructor", "u"))).single()
-        runCurrent()
-        val path = store.rows.single().filePath
-
-        val cancellation = launch { manager.cancelDownload(id) }
-        runCurrent()
-        manager.resumeDownload(id)
-        runCurrent()
-        val startsBeforeRelease = starts
-        val deletedBeforeRelease = fs.deleted.toList()
-        val taskBeforeRelease = store.rows.singleOrNull()?.id
-        cancellation.cancel()
-        releasing.complete(Unit)
-        cancellation.join()
-
-        assertEquals(1, startsBeforeRelease)
-        assertEquals(1, starts)
-        assertTrue(deletedBeforeRelease.isEmpty())
-        assertEquals(id, taskBeforeRelease)
-        assertEquals(listOf(path), fs.deleted)
-        assertTrue(store.rows.isEmpty())
-    }
-
-    @Test
-    fun `恢复等待旧下载退出时再次暂停会取消恢复请求`() = runTest {
-        val store = FakeStore()
-        val releasing = CompletableDeferred<Unit>()
-        var starts = 0
-        val engine = FakeEngine { _, progress ->
-            if (++starts == 1) {
-                progress(5, 10)
-                try {
-                    awaitCancellation()
-                } finally {
-                    withContext(NonCancellable) { releasing.await() }
-                }
-            } else {
-                DownloadOutcome(10, 10)
-            }
-        }
-        val manager = DownloadManager(store, engine, FakeFileSystem(), scope = this)
-        val id = manager.enqueueDownloads("课", "活动", 1, listOf(DownloadItem("instructor", "u"))).single()
-        runCurrent()
-
-        manager.pauseDownload(id)
-        manager.resumeDownload(id)
-        runCurrent()
-        manager.pauseDownload(id)
-        releasing.complete(Unit)
-        advanceUntilIdle()
-
-        assertEquals(1, starts)
-        assertEquals(DownloadStatus.PAUSED, store.rows.single().status)
-        assertEquals(5L, store.rows.single().downloadedSize)
-
-        manager.resumeDownload(id)
-        advanceUntilIdle()
-        assertEquals(2, starts)
-        assertEquals(DownloadStatus.COMPLETED, store.rows.single().status)
-    }
-
-    @Test
-    fun `重复删除等待同一次清理并共享失败结果`() = runTest {
-        val store = FakeStore()
-        val release = CompletableDeferred<Unit>()
-        val expected = IllegalStateException("文件删除失败")
-        var attempts = 0
-        val fs = FakeFileSystem {
-            attempts++
-            release.await()
-            throw expected
-        }
-        val engine = FakeEngine { _, _ -> DownloadOutcome(10, 10) }
-        val manager = DownloadManager(store, engine, fs, scope = this)
-        val id = manager.enqueueDownloads("课", "活动", 1, listOf(DownloadItem("instructor", "u"))).single()
-        advanceUntilIdle()
-
-        val owner = async { runCatching { manager.cancelDownload(id) } }
-        runCurrent()
-        val follower = async { runCatching { manager.deleteTask(id) } }
-        runCurrent()
-        val followerFinishedEarly = follower.isCompleted
-        release.complete(Unit)
-
-        assertEquals(expected.message, assertIs<IllegalStateException>(owner.await().exceptionOrNull()).message)
-        assertEquals(expected.message, assertIs<IllegalStateException>(follower.await().exceptionOrNull()).message)
-        assertEquals(false, followerFinishedEarly)
-        assertEquals(1, attempts)
-        assertEquals(id, store.rows.single().id)
-    }
-
-    @Test
-    fun `取消全部会先通知每个下载退出`() = runTest {
-        val store = FakeStore()
-        val fs = FakeFileSystem()
-        val releasing = CompletableDeferred<Unit>()
-        val stopping = mutableListOf<String>()
-        val engine = FakeEngine { request, _ ->
-            try {
-                awaitCancellation()
-            } finally {
-                stopping += request.url
-                withContext(NonCancellable) { releasing.await() }
-            }
-        }
-        val manager = DownloadManager(store, engine, fs, scope = this)
-        manager.enqueueDownloads("课", "活动", 1, listOf(DownloadItem("instructor", "u1"), DownloadItem("encoder", "u2")))
-        runCurrent()
-
-        val cancellation = launch { manager.cancelAll() }
-        runCurrent()
-        val stoppingBeforeRelease = stopping.toSet()
-        val deletedBeforeRelease = fs.deleted.toList()
-        releasing.complete(Unit)
-        cancellation.join()
-
-        assertEquals(setOf("u1", "u2"), stoppingBeforeRelease)
-        assertTrue(deletedBeforeRelease.isEmpty())
-        assertEquals(2, fs.deleted.size)
-        assertTrue(store.rows.isEmpty())
-    }
-
-    @Test
     fun `启动自愈：上次还在 downloading 的任务被置成 paused`() = runTest {
         val store = FakeStore()
         val id = store.insert(
@@ -421,7 +279,7 @@ private class FakeStore : DownloadTaskStore {
 }
 
 /** 内存落盘：只记录调用（真落盘由 `:data` / `:desktop` 两侧的测试验）。 */
-private class FakeFileSystem(private val beforeDelete: suspend () -> Unit = {}) : DownloadFileSystem {
+private class FakeFileSystem : DownloadFileSystem {
 
     override val downloadRoot: String = "/fake/ClassReplay"
 
@@ -437,7 +295,6 @@ private class FakeFileSystem(private val beforeDelete: suspend () -> Unit = {}) 
     override suspend fun fileSize(path: String): Long = sizes[path] ?: 0L
 
     override suspend fun deleteFile(path: String): Boolean {
-        beforeDelete()
         deleted.add(path)
         sizes.remove(path)
         return true

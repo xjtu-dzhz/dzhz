@@ -2,16 +2,12 @@ package com.xjtu.toolbox.media
 
 import com.xjtu.toolbox.error.FriendlyError
 import kotlin.time.Clock
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -19,11 +15,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 
 /** 并发上限：最多同时下载 3 个。 */
 private const val MAX_CONCURRENT_DOWNLOADS = 3
@@ -47,8 +41,6 @@ class DownloadManager(
 
     /** 正在运行的下载任务。 */
     private val activeDownloads = mutableMapOf<Long, Job>()
-    private val startRequests = mutableMapOf<Long, Any>()
-    private val deletingTasks = mutableMapOf<Long, CompletableDeferred<Unit>>()
     private val registryLock = Mutex()
 
     /** 并发限制。 */
@@ -128,54 +120,31 @@ class DownloadManager(
 
         // 启动下载
         taskIds.forEach { taskId ->
-            requestStart(taskId)
+            launchDownload(taskId)
         }
 
         return taskIds
     }
 
-    /** 先登记启动意图，再异步等待旧下载退出，暂停或删除可以撤销这次意图。 */
-    private suspend fun requestStart(taskId: Long) {
-        val request = Any()
-        registryLock.withLock {
-            if (taskId in deletingTasks || activeDownloads[taskId]?.let { !it.isCompleted && !it.isCancelled } == true) return
-            startRequests[taskId] = request
-        }
-        scope.launch { launchDownload(taskId, request) }
-    }
-
-    private suspend fun launchDownload(taskId: Long, request: Any) {
-        while (true) {
-            val (job, previous) = registryLock.withLock {
-                if (startRequests[taskId] !== request) return
-                val registered = activeDownloads[taskId]
-                if (registered?.isCompleted == false) {
-                    if (!registered.isCancelled) return
-                    null to registered
-                } else {
-                    val next = scope.launch(start = CoroutineStart.LAZY) {
-                        try {
-                            semaphore.withPermit { executeDownload(taskId) }
-                        } finally {
-                            val current = currentCoroutineContext().job
-                            withContext(NonCancellable) {
-                                registryLock.withLock {
-                                    if (activeDownloads[taskId] === current) activeDownloads.remove(taskId)
-                                }
-                            }
-                        }
+    /** 启动单个下载任务。 */
+    private suspend fun launchDownload(taskId: Long) {
+        if (activeJob(taskId)?.isActive == true) return
+        // 先登记再启动：任务瞬间结束时，它自己的清理不会赶在登记之前
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            semaphore.acquire()
+            try {
+                executeDownload(taskId)
+            } finally {
+                semaphore.release()
+                registryLock.withLock {
+                    if (activeDownloads[taskId] === currentCoroutineContext().job) {
+                        activeDownloads.remove(taskId)
                     }
-                    startRequests.remove(taskId)
-                    activeDownloads[taskId] = next
-                    next to null
                 }
             }
-            if (job != null) {
-                job.start()
-                return
-            }
-            previous?.join()
         }
+        registryLock.withLock { activeDownloads[taskId] = job }
+        job.start()
     }
 
     /** 执行实际下载逻辑（断点续传）—— 搬运本身交给 [engine]，这里只管状态与进度。 */
@@ -212,7 +181,6 @@ class DownloadManager(
             // 这里只把取消原样抛出去，绝不能落到下面的「失败」。
             throw e
         } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
             store.updateStatus(taskId, DownloadStatus.FAILED, FriendlyError.of(e, "下载"))
             emitProgress(taskId, task.downloadedSize, task.fileSize, DownloadStatus.FAILED)
         }
@@ -220,22 +188,19 @@ class DownloadManager(
 
     /** 暂停下载。 */
     override suspend fun pauseDownload(taskId: Long) {
-        val worker = registryLock.withLock {
-            startRequests.remove(taskId)
-            activeDownloads[taskId]
-        }
-        worker?.cancel()
         store.updateStatus(taskId, DownloadStatus.PAUSED)
+        cancelActive(taskId)
     }
 
     /** 恢复下载。 */
     override suspend fun resumeDownload(taskId: Long) {
-        requestStart(taskId)
+        scope.launch { launchDownload(taskId) }
     }
 
     /** 取消下载（删除文件）。 */
-    override suspend fun cancelDownload(taskId: Long) = withDeletion(taskId) {
-        stopAndWait(taskId)
+    override suspend fun cancelDownload(taskId: Long) {
+        cancelActive(taskId)
+
         val task = store.getAll().find { it.id == taskId }
         if (task != null) {
             fileSystem.deleteFile(task.filePath)
@@ -259,18 +224,15 @@ class DownloadManager(
             val pausedTasks = store.getActiveTasks()
                 .filter { it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.PENDING }
             pausedTasks.forEach { task ->
-                requestStart(task.id)
+                launchDownload(task.id)
             }
         }
     }
 
     /** 取消所有下载。 */
-    override suspend fun cancelAll() = withContext(NonCancellable) {
-        val activeTasks = store.getActiveTasks()
-        coroutineScope {
-            activeTasks.forEach { task ->
-                launch { cancelDownload(task.id) }
-            }
+    override suspend fun cancelAll() {
+        store.getActiveTasks().forEach { task ->
+            cancelDownload(task.id)
         }
     }
 
@@ -282,12 +244,12 @@ class DownloadManager(
     }
 
     /** 删除单个任务记录。 */
-    override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) = withDeletion(taskId) {
+    override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) {
         val task = store.getAll().find { it.id == taskId }
         if (task != null && task.status != DownloadStatus.DOWNLOADING) {
             // 暂停/等待中的任务：取消活跃下载并始终删除文件
             if (task.status == DownloadStatus.PAUSED || task.status == DownloadStatus.PENDING) {
-                stopAndWait(taskId)
+                cancelActive(taskId)
                 fileSystem.deleteFile(task.filePath)
             } else {
                 // 已完成/失败/取消的任务：按 deleteFile 参数决定是否删除文件
@@ -307,36 +269,10 @@ class DownloadManager(
         return DownloadStats(downloading, completed, active)
     }
 
-    /** 同一任务的首个清理请求负责执行，后续请求等待同一个结果。 */
-    private suspend fun withDeletion(taskId: Long, delete: suspend () -> Unit) = withContext(NonCancellable) {
-        val ownResult = CompletableDeferred<Unit>()
-        val result = registryLock.withLock {
-            deletingTasks[taskId] ?: ownResult.also {
-                startRequests.remove(taskId)
-                deletingTasks[taskId] = it
-            }
-        }
-        if (result !== ownResult) {
-            result.await()
-            return@withContext
-        }
-
-        try {
-            delete()
-            result.complete(Unit)
-        } catch (error: Throwable) {
-            result.completeExceptionally(error)
-            throw error
-        } finally {
-            registryLock.withLock { deletingTasks.remove(taskId) }
-        }
-    }
-
-    /** 删除前等待下载关闭文件。调用方会在离开页面后继续完成清理。 */
-    private suspend fun stopAndWait(taskId: Long) {
-        val job = activeJob(taskId) ?: return
-        job.cancel()
-        job.join()
+    /** 取消一个任务的活跃下载（调用方决定随后写什么状态）。`cancel()` 在锁外调，见类 KDoc。 */
+    private suspend fun cancelActive(taskId: Long) {
+        val job = registryLock.withLock { activeDownloads[taskId] }
+        job?.cancel()
     }
 
     private suspend fun activeJob(taskId: Long): Job? = registryLock.withLock { activeDownloads[taskId] }

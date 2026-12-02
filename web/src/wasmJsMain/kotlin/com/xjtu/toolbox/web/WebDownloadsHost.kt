@@ -10,10 +10,6 @@ import com.xjtu.toolbox.media.DownloadsHost
 import com.xjtu.toolbox.media.DownloadsSnapshot
 import com.xjtu.toolbox.media.ServeDownloadsApi
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -70,15 +66,7 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
 
     override suspend fun resumeDownload(taskId: Long) = action("恢复", api.resume(taskId))
 
-    override suspend fun cancelDownload(taskId: Long) {
-        try {
-            action("取消", api.cancel(taskId))
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            _notices.tryEmit(FriendlyError.of(error, "取消下载"))
-        }
-    }
+    override suspend fun cancelDownload(taskId: Long) = action("取消", api.cancel(taskId))
 
     override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) =
         action("删除", api.delete(taskId, deleteFile))
@@ -102,13 +90,7 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
 
     override suspend fun cancelAll() {
         val tasks = listOrNotice("全部取消")?.filter { it.isActive } ?: return
-        withContext(NonCancellable) {
-            coroutineScope {
-                tasks.forEach { task ->
-                    launch { cancelDownload(task.id) }
-                }
-            }
-        }
+        tasks.forEach { runCatching { api.cancel(it.id) } }
     }
 
     /** 「全部」动作先拉一次列表；拉不到就发一句提示并放弃（不往屏上的协程里抛）。 */
