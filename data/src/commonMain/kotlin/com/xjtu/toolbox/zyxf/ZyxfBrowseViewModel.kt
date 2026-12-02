@@ -30,13 +30,15 @@ interface ZyxfBrowseHost {
 
     val saver: ZyxfSaver
     fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = saver
-    fun downloadedFiles(): Map<Int, String> = emptyMap()
+    fun downloadedFiles(): List<ZyxfLocalFile> = emptyList()
     fun openDownloaded(ref: String): Boolean = false
     fun notifyDownloadComplete() = Unit
 
     /** 把一份已下载的资料（[ref] 见 [ZyxfSaver.save]）交给系统分享；null = 这一端没有「分享」。 */
     val share: ((entry: ZyxfApi.Entry, ref: String) -> Unit)?
 }
+
+data class ZyxfLocalFile(val id: Int?, val name: String, val size: Long, val ref: String)
 
 /** 仲英学辅资料站：目录栈浏览、检索、排序、下载。每次只跑一个加载，新的顶掉旧的。 */
 class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
@@ -61,7 +63,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     /** 每个文件的下载状态，key 是文件 ID。 */
     private val downloadState = mutableStateMapOf<Int, String>()
     private val savedInSession = mutableStateMapOf<Int, String>()
-    private var localFiles by mutableStateOf(emptyMap<Int, String>())
+    private var localFiles by mutableStateOf(emptyList<ZyxfLocalFile>())
 
     suspend fun refreshDownloadedFiles() {
         val beforeRefresh = savedInSession.toMap()
@@ -72,7 +74,11 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     }
 
     fun downloadedRef(entry: ZyxfApi.Entry): String? =
-        savedInSession[entry.id] ?: localFiles[entry.id]
+        savedInSession[entry.id]
+            ?: localFiles.firstOrNull { it.id == entry.id }?.ref
+            ?: localFiles.singleOrNull {
+                it.id == null && it.size > 0 && it.size == entry.sizeBytes && it.name == entry.name
+            }?.ref
 
     fun stateFor(entry: ZyxfApi.Entry): String? =
         downloadState[entry.id] ?: downloadedRef(entry)?.let { ZYXF_DOWNLOADED }
@@ -81,7 +87,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         val ref = downloadedRef(entry) ?: return false
         if (host.openDownloaded(ref)) return true
         savedInSession.remove(entry.id)
-        if (localFiles[entry.id] == ref) localFiles = localFiles - entry.id
+        localFiles = localFiles.filterNot { it.ref == ref }
         return false
     }
 

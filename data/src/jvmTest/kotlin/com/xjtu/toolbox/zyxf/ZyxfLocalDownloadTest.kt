@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.zyxf
 
-import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -17,13 +18,19 @@ import kotlin.test.assertNull
 
 class ZyxfLocalDownloadTest {
     private val entry = ZyxfApi.Entry(id = 42, name = "讲义.pdf", isFolder = false, sizeBytes = 2048)
+    private val legacy = ZyxfLocalFile(null, entry.name, entry.sizeBytes, "legacy")
 
     @Test
     fun looksUpByIdAndDropsAReferenceThatFailsToOpen() = runBlocking {
         val viewModel = ZyxfBrowseViewModel(object : ZyxfBrowseHost {
             override val saver: ZyxfSaver get() = error("Download must not start")
             override val share = null
-            override fun downloadedFiles() = mapOf(42 to "unavailable", 43 to "other")
+            override fun downloadedFiles() = listOf(
+                ZyxfLocalFile(42, "讲义 (1).pdf", entry.sizeBytes, "unavailable"),
+                ZyxfLocalFile(43, entry.name, entry.sizeBytes, "other"),
+                legacy,
+                legacy.copy(ref = "duplicate"),
+            )
         })
 
         viewModel.refreshDownloadedFiles()
@@ -48,18 +55,20 @@ class ZyxfLocalDownloadTest {
                         throw IOException("Could not create saver")
                     }
                 override val share: (ZyxfApi.Entry, String) -> Unit = { _, _ -> shares.incrementAndGet() }
-                override fun downloadedFiles() = mapOf(entry.id to "cached")
+                override fun downloadedFiles() = listOf(legacy)
             })
             viewModel.refreshDownloadedFiles()
 
             viewModel.share(entry)
-            withTimeout(5_000) { snapshotFlow { viewModel.stateFor(entry) }.first { it == ZYXF_DOWNLOAD_FAILED } }
+            withTimeout(10_000) { viewModel.viewModelScope.coroutineContext.job.children.toList().joinAll() }
+            assertEquals(ZYXF_DOWNLOAD_FAILED, viewModel.stateFor(entry))
             assertEquals(1, attempts.get())
             assertEquals(0, shares.get())
-            assertEquals("cached", viewModel.downloadedRef(entry))
+            assertEquals("legacy", viewModel.downloadedRef(entry))
 
             viewModel.download(entry)
-            withTimeout(5_000) { snapshotFlow { viewModel.stateFor(entry) }.first { it == ZYXF_DOWNLOAD_FAILED } }
+            withTimeout(10_000) { viewModel.viewModelScope.coroutineContext.job.children.toList().joinAll() }
+            assertEquals(ZYXF_DOWNLOAD_FAILED, viewModel.stateFor(entry))
             assertEquals(2, attempts.get())
         } finally {
             Dispatchers.resetMain()

@@ -15,6 +15,8 @@ typealias LmsDownloadRecord = DownloadedFile
 object LmsDownloadStore {
     private const val PREFS = "lms_downloads"
     private const val KEY_RECORDS = "records"
+    private const val ZYXF_IDS_PREFS = "zyxf_download_ids"
+    private const val HISTORY_LIMIT = 100
     const val CATEGORY_LMS = DownloadedFile.CATEGORY_LMS
     const val CATEGORY_TRANSCRIPT = DownloadedFile.CATEGORY_TRANSCRIPT
     const val CATEGORY_OTHER = DownloadedFile.CATEGORY_OTHER
@@ -49,34 +51,51 @@ object LmsDownloadStore {
                 }
             }.sortedByDescending { it.savedAt }
         }.getOrDefault(emptyList())
-        val discovered = discoverDownloads(context) ?: return if (existingOnly) emptyList() else stored
-        val publishedUris = discovered.mapTo(hashSetOf()) { it.uri }
-        // 学辅记录先于文件发布写入。清理进程中断留下的未发布记录。
-        val publishedRecords = stored.filter { it.zyxfFileId == null || it.uri in publishedUris }
-        val merged = (publishedRecords + discovered)
-            .distinctBy { it.uri }
-            .sortedByDescending { it.savedAt }
-            .take(100)
-        if (merged != stored) {
-            save(context, merged)
+        val zyxfIds = context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE)
+        val sourceIds = zyxfIds.all
+        val discovered = discoverDownloads(context)
+        if (discovered == null) {
+            return if (existingOnly) emptyList()
+            else stored.filter { it.zyxfFileId == null && it.uri !in sourceIds }
         }
-        if (!existingOnly) return merged
-        return merged.filter { it.uri in publishedUris }
+        val published = discovered.associateBy { it.uri }
+        val history = stored.filter { (it.zyxfFileId == null && it.uri !in sourceIds) || it.uri in published }
+        val merged = (history + discovered)
+            .distinctBy { it.uri }
+            .map { record ->
+                val id = sourceIds[record.uri] as? Int ?: return@map record
+                record.copy(category = CATEGORY_ZYXF, zyxfFileId = id)
+            }
+            .sortedByDescending { it.savedAt }
+        val capped = merged.take(HISTORY_LIMIT)
+        if (capped != stored) save(context, capped)
+
+        // 能扫描到目录时才剔除已删除的文件和进程中断留下的未发布文件。
+        val missing = sourceIds.keys - published.keys
+        if (missing.isNotEmpty()) {
+            val edit = zyxfIds.edit()
+            missing.forEach(edit::remove)
+            edit.apply()
+        }
+
+        // 通用历史有容量上限，学辅文件只要仍在下载目录中就可以打开和定位。
+        return merged.mapIndexedNotNull { index, record ->
+            if (index >= HISTORY_LIMIT && record.zyxfFileId == null) return@mapIndexedNotNull null
+            if (!existingOnly) return@mapIndexedNotNull record
+            val current = published[record.uri] ?: return@mapIndexedNotNull null
+            record.copy(size = current.size)
+        }
     }
 
     @Synchronized
     fun add(context: Context, record: LmsDownloadRecord) {
-        addRecord(context, record, durable = false)
-    }
-
-    private fun addRecord(context: Context, record: LmsDownloadRecord, durable: Boolean): Boolean {
-        val records = (listOf(record) + getAll(context).filterNot { it.uri == record.uri }).take(100)
-        return save(context, records, durable)
+        val records = (listOf(record) + getAll(context).filterNot { it.uri == record.uri }).take(HISTORY_LIMIT)
+        save(context, records)
     }
 
     @Synchronized
     fun remove(context: Context, uri: String) {
-        save(context, getAll(context).filterNot { it.uri == uri })
+        save(context, getAll(context).filterNot { it.uri == uri }.take(HISTORY_LIMIT))
     }
 
     /**
@@ -140,9 +159,10 @@ object LmsDownloadStore {
             cv.put(MediaStore.Downloads.IS_PENDING, 0)
             synchronized(this) {
                 if (zyxfFileId != null) {
-                    // 先持久化资料 ID，再发布文件。持锁期间列表刷新不会清除这条待发布记录。
+                    // 独立于通用历史写入资料 ID。发布期间持锁，列表刷新不会清除待发布记录。
                     registered = true
-                    if (!addRecord(context, record, durable = true)) {
+                    val ids = context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE)
+                    if (!ids.edit().putInt(record.uri, zyxfFileId).commit()) {
                         throw IOException("Could not persist the download record")
                     }
                 }
@@ -157,12 +177,13 @@ object LmsDownloadStore {
             null
         } finally {
             if (!published && runCatching { resolver.delete(uri, null, null) }.isSuccess && registered) {
-                runCatching { remove(context, uri.toString()) }
+                context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE)
+                    .edit().remove(uri.toString()).apply()
             }
         }
     }
 
-    private fun save(context: Context, records: List<LmsDownloadRecord>, durable: Boolean = false): Boolean {
+    private fun save(context: Context, records: List<LmsDownloadRecord>) {
         val array = JSONArray()
         records.forEach { record ->
             array.put(
@@ -176,12 +197,10 @@ object LmsDownloadStore {
                     .put("zyxfFileId", record.zyxfFileId)
             )
         }
-        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_RECORDS, array.toString())
-        if (durable) return editor.commit()
-        editor.apply()
-        return true
+            .apply()
     }
 
     private fun discoverDownloads(context: Context): List<LmsDownloadRecord>? = runCatching {
