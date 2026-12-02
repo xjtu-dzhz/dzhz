@@ -4,6 +4,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -167,6 +170,36 @@ class DownloadManagerTest {
         manager.deleteTask(id3, deleteFile = false)
         advanceUntilIdle()
         assertEquals(1, fs.deleted.size)
+        assertTrue(store.rows.isEmpty())
+    }
+
+    @Test
+    fun `取消等下载器释放文件后再删文件和记录`() = runTest {
+        val store = FakeStore()
+        val fs = FakeFileSystem()
+        val releasing = CompletableDeferred<Unit>()
+        val engine = FakeEngine { _, _ ->
+            try {
+                awaitCancellation()
+            } finally {
+                withContext(NonCancellable) { releasing.await() }
+            }
+        }
+        val manager = DownloadManager(store, engine, fs, scope = this)
+        val id = manager.enqueueDownloads("课", "活动", 1, listOf(DownloadItem("instructor", "u"))).single()
+        runCurrent()
+        val path = store.rows.single().filePath
+
+        val cancellation = launch { manager.cancelDownload(id) }
+        runCurrent()
+        val deletedBeforeRelease = fs.deleted.toList()
+        val taskBeforeRelease = store.rows.singleOrNull()?.id
+        releasing.complete(Unit)
+        cancellation.join()
+
+        assertTrue(deletedBeforeRelease.isEmpty())
+        assertEquals(id, taskBeforeRelease)
+        assertEquals(listOf(path), fs.deleted)
         assertTrue(store.rows.isEmpty())
     }
 

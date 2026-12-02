@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,6 +134,15 @@ fun DownloadManagerScreen(
     var collapsedGroups by remember(host, accountId) { mutableStateOf(emptySet<String>()) }
     var pendingDelete by remember(host, accountId) { mutableStateOf<DownloadDeletion?>(null) }
     var isDeleting by remember(host, accountId) { mutableStateOf(false) }
+    var deletePromptGeneration by remember(host, accountId) { mutableIntStateOf(0) }
+    // 忽略在上一轮确认打开前就已经排队的左滑回调。
+    val currentPromptGeneration = deletePromptGeneration
+
+    fun requestDeletion(name: String, delete: suspend () -> Unit) {
+        if (pendingDelete != null || isDeleting || isCleanupMode || currentPromptGeneration != deletePromptGeneration) return
+        deletePromptGeneration++
+        pendingDelete = DownloadDeletion(name, delete)
+    }
 
     fun leaveCleanupMode() {
         isCleanupMode = false
@@ -156,25 +166,38 @@ fun DownloadManagerScreen(
     // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
     val glass = rememberPageGlass()
 
-    // 只有一个取数协程。下载进度密集时合并刷新请求，避免旧快照盖掉删除后的结果。
-    val refreshes = remember(host, files, accountId) { Channel<Unit>(Channel.CONFLATED) }
-    fun loadTasks() { refreshes.trySend(Unit) }
+    // 两个来源独立发布，单个来源内部合并高频刷新，避免旧快照覆盖新结果。
+    val taskRefreshes = remember(host, accountId) { Channel<Unit>(Channel.CONFLATED) }
+    val fileRefreshes = remember(files, accountId) { Channel<Unit>(Channel.CONFLATED) }
+    fun loadTasks() {
+        taskRefreshes.trySend(Unit)
+        fileRefreshes.trySend(Unit)
+    }
 
-    LaunchedEffect(refreshes) {
-        loadTasks()
-        refreshes.receiveAsFlow().collect {
+    LaunchedEffect(taskRefreshes) {
+        taskRefreshes.trySend(Unit)
+        taskRefreshes.receiveAsFlow().collect {
             val snapshot = host.snapshot()
+            ensureActive()
+            if (snapshot.isFresh) {
+                allTasks = snapshot.tasks
+                stats = snapshot.stats
+                selectedTaskIds.retainAll(snapshot.tasks.mapTo(hashSetOf()) { it.id })
+            }
+        }
+    }
+
+    LaunchedEffect(fileRefreshes) {
+        fileRefreshes.trySend(Unit)
+        fileRefreshes.receiveAsFlow().collect {
             val records = files?.list().orEmpty()
             ensureActive()
-            allTasks = snapshot.tasks
-            stats = snapshot.stats
             fileDownloads = records
-            selectedTaskIds.retainAll(snapshot.tasks.mapTo(hashSetOf()) { it.id })
             selectedFileUris.retainAll(records.mapTo(hashSetOf()) { it.uri })
         }
     }
 
-    LaunchedEffect(host, refreshes) {
+    LaunchedEffect(host, taskRefreshes, fileRefreshes) {
         host.changes.collect { loadTasks() }
     }
 
@@ -374,7 +397,7 @@ fun DownloadManagerScreen(
                         }
                         if (REPLAY_GROUP !in collapsedGroups) items(allTasks, key = { it.id }) { task ->
                             val askDelete = {
-                                pendingDelete = DownloadDeletion(task.activityTitle.ifBlank { task.courseName }) {
+                                requestDeletion(task.activityTitle.ifBlank { task.courseName }) {
                                     if (allTasks.firstOrNull { it.id == task.id }?.isActive == true) {
                                         host.cancelDownload(task.id)
                                     } else {
@@ -432,7 +455,7 @@ fun DownloadManagerScreen(
                         }
                         if (category !in collapsedGroups) items(records, key = { "${category}_${it.uri}" }) { record ->
                             val askDelete = {
-                                pendingDelete = DownloadDeletion(record.name) { files?.delete(record) }
+                                requestDeletion(record.name) { files?.delete(record) }
                             }
                             DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem()) {
                                 DownloadedFileCard(

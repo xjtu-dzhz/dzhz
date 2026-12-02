@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
@@ -269,10 +270,10 @@ class DownloadManager(
         return DownloadStats(downloading, completed, active)
     }
 
-    /** 取消一个任务的活跃下载（调用方决定随后写什么状态）。`cancel()` 在锁外调，见类 KDoc。 */
+    /** 在锁外等待下载退出，让关流完成后再删除文件。 */
     private suspend fun cancelActive(taskId: Long) {
         val job = registryLock.withLock { activeDownloads[taskId] }
-        job?.cancel()
+        job?.cancelAndJoin()
     }
 
     private suspend fun activeJob(taskId: Long): Job? = registryLock.withLock { activeDownloads[taskId] }

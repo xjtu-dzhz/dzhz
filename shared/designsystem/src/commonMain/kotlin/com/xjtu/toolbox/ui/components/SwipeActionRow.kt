@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -109,15 +110,15 @@ fun SwipeActionRow(
             Box(Modifier.matchParentSize()) {
                 Box(
                     Modifier
-                        .align(if (x > 0) Alignment.CenterStart else Alignment.CenterEnd)
+                        .align(if (x > 0) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight)
                         .width(gap)
                         .fillMaxHeight()
                         .clipToBounds()
                         .background(if (armed) spec.color else spec.color.copy(alpha = 0.55f)),
-                    contentAlignment = if (x > 0) Alignment.CenterStart else Alignment.CenterEnd,
+                    contentAlignment = if (x > 0) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight,
                 ) {
                     Row(
-                        Modifier.wrapContentWidth(if (x > 0) Alignment.Start else Alignment.End, unbounded = true).padding(horizontal = 22.dp),
+                        Modifier.wrapContentWidth(if (x > 0) AbsoluteAlignment.Left else AbsoluteAlignment.Right, unbounded = true).padding(horizontal = 22.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(spec.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -129,7 +130,7 @@ fun SwipeActionRow(
         }
         Box(
             Modifier
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .absoluteOffset { IntOffset(offset.value.roundToInt(), 0) }
                 .draggable(
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta ->

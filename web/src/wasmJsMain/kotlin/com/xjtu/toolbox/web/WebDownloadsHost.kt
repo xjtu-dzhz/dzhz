@@ -9,6 +9,7 @@ import com.xjtu.toolbox.media.DownloadStats
 import com.xjtu.toolbox.media.DownloadsHost
 import com.xjtu.toolbox.media.DownloadsSnapshot
 import com.xjtu.toolbox.media.ServeDownloadsApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -53,8 +54,9 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
         // 取数失败也要有说法（serve 那边会话过期 / 没登录都会落这里）：发一句提示 + 回空快照，
         // 屏上就只剩那一句「没做成」，而不是一个看起来像「一个下载都没有」的空列表。
         val list = runCatching { api.list() }.getOrElse { error ->
+            if (error is CancellationException) throw error
             _notices.tryEmit(FriendlyError.of(error, "读下载列表"))
-            return DownloadsSnapshot(tasks = emptyList(), stats = DownloadStats(0, 0, 0))
+            return DownloadsSnapshot(tasks = emptyList(), stats = DownloadStats(0, 0, 0), isFresh = false)
         }
         // 目录那一格跟着列表一起回来（同一个响应），顺手更新给屏上的弹窗用
         dirInfo = list.dir

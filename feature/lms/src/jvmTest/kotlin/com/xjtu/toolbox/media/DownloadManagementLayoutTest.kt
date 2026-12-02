@@ -13,7 +13,8 @@ import androidx.compose.ui.unit.Density
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import javax.swing.SwingUtilities
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,11 +29,18 @@ class DownloadManagementLayoutTest {
             val first = DownloadedFile("讲义 A", "application/pdf", "fixture:a", 0)
             val second = first.copy(name = "讲义 B", uri = "fixture:b")
             val transcript = first.copy(name = "学期成绩", uri = "fixture:c", category = DownloadedFile.CATEGORY_TRANSCRIPT)
-            val files = FixtureFiles(listOf(first, second, transcript))
+            val scan = CompletableDeferred<Unit>()
+            val files = FixtureFiles(listOf(first, second, transcript), scan)
+            val replay = DownloadTask(
+                id = 1, activityId = 1, courseName = "示例课程", activityTitle = "示例回放",
+                cameraType = "instructor", videoUrl = "", audioSource = "", filePath = "",
+                fileSize = 1024, downloadedSize = 1024, status = DownloadStatus.COMPLETED, createTime = 0,
+            )
+            val tasks = FixtureTasks(replay)
             val scene = ImageComposeScene(390, 820, Density(1f)) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
                     DownloadManagerScreen(
-                        host = EmptyTasks,
+                        host = tasks,
                         onBack = {},
                         dirInfo = DownloadDirInfo("fixture", emptyList()),
                         files = files,
@@ -71,20 +79,35 @@ class DownloadManagementLayoutTest {
                 }
 
                 render()
+                assertNotNull(find(replay.activityTitle))
+                assertFalse(first.name in nodes().flatMap { it.labels() })
+                scan.complete(Unit)
+                render()
                 assertNotNull(find(first.name))
                 click("思源文件")
                 assertFalse(first.name in nodes().flatMap { it.labels() })
                 click("批量管理")
+                click("全选课堂回放")
+                tasks.reportFailure()
+                render()
+                assertTrue(tasks.failedSnapshots > 0)
+                assertNotNull(find(replay.activityTitle))
+                assertNotNull(find("已选 1 项"))
+                click("取消全选课堂回放")
+                click("全选电子成绩单")
+                assertNotNull(find("已选 1 项"))
                 click("全选思源文件")
-                assertNotNull(find("已选 2 项"))
+                assertNotNull(find("已选 3 项"))
                 click("思源文件")
                 assertNotNull(find(first.name))
-                assertNotNull(find("已选 2 项"))
+                assertNotNull(find("已选 3 项"))
                 val screenshot = File("build/reports/layout/download-group-selection.png")
                 screenshot.parentFile.mkdirs()
                 screenshot.writeBytes(assertNotNull(scene.render(time).encodeToData()).bytes)
                 click("取消全选思源文件")
-                assertFalse("已选 2 项" in nodes().flatMap { it.labels() })
+                assertNotNull(find("已选 1 项"))
+                assertNotNull(find("取消全选电子成绩单"))
+                assertNotNull(find("全选思源文件"))
                 click("取消清理")
 
                 swipeFile()
@@ -110,9 +133,12 @@ class DownloadManagementLayoutTest {
         config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
             config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
 
-    private class FixtureFiles(private var records: List<DownloadedFile>) : DownloadedFilesHost {
+    private class FixtureFiles(private var records: List<DownloadedFile>, private val ready: CompletableDeferred<Unit>) : DownloadedFilesHost {
         val deleted = mutableListOf<String>()
-        override suspend fun list() = records
+        override suspend fun list(): List<DownloadedFile> {
+            ready.await()
+            return records
+        }
         override fun open(record: DownloadedFile) = Unit
         override suspend fun delete(record: DownloadedFile) {
             deleted += record.uri
@@ -120,10 +146,26 @@ class DownloadManagementLayoutTest {
         }
     }
 
-    private object EmptyTasks : DownloadsHost {
+    private class FixtureTasks(private val task: DownloadTask) : DownloadsHost {
         override val videoDirPath = "fixture"
-        override val changes = emptyFlow<Unit>()
-        override suspend fun snapshot() = DownloadsSnapshot(emptyList(), DownloadStats(0, 0, 0))
+        override val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        private var failed = false
+        var failedSnapshots = 0
+            private set
+
+        fun reportFailure() {
+            failed = true
+            check(changes.tryEmit(Unit))
+        }
+
+        override suspend fun snapshot(): DownloadsSnapshot {
+            if (failed) {
+                failedSnapshots++
+                return DownloadsSnapshot(emptyList(), DownloadStats(0, 0, 0), isFresh = false)
+            }
+            return DownloadsSnapshot(listOf(task), DownloadStats(0, 1, 0))
+        }
+
         override suspend fun pauseDownload(taskId: Long) = Unit
         override suspend fun resumeDownload(taskId: Long) = Unit
         override suspend fun cancelDownload(taskId: Long) = Unit
