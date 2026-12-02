@@ -68,4 +68,9 @@ interface DownloadsHost {
 }
 
 /** [DownloadsHost.snapshot] 的返回：屏上那两样（任务全表 + 计数）。 */
-data class DownloadsSnapshot(val tasks: List<DownloadTask>, val stats: DownloadStats)
+data class DownloadsSnapshot(
+    val tasks: List<DownloadTask>,
+    val stats: DownloadStats,
+    /** 读取失败时保留上次成功的列表和选择。 */
+    val isFresh: Boolean = true,
+)
