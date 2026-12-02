@@ -1,0 +1,412 @@
+package com.xjtu.toolbox.sports
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.fitness.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+
+internal sealed interface SportsDestination {
+    data object Home : SportsDestination
+    data object Fitness : SportsDestination
+    data object FitnessHome : SportsDestination
+    data object Standards : SportsDestination
+    data class Notices(val page: Int = 1) : SportsDestination
+    data class Notice(val id: String) : SportsDestination
+    data object Graduation : SportsDestination
+    data object QrCode : SportsDestination
+    data object ExemptionForm : SportsDestination
+    data object Exemptions : SportsDestination
+    data class Exemption(val id: String) : SportsDestination
+    data class FitnessItem(val year: String, val item: Int) : SportsDestination
+    data class Courses(val term: String = "", val list: SportsCourseList = SportsCourseList.MINE) : SportsDestination
+    data class Course(val id: String, val term: String) : SportsDestination
+    data class CourseScore(val id: String, val term: String) : SportsDestination
+    data class Run(val term: String = "", val records: Boolean = false) : SportsDestination
+    data class RunRecord(val record: SportsRunRecord) : SportsDestination
+    data object RunRules : SportsDestination
+    data object Booking : SportsDestination
+    data class Slots(val plan: String, val location: String, val date: String) : SportsDestination
+    data object MyBookings : SportsDestination
+    data class BookingDetail(val slot: SportsBookingSlot) : SportsDestination
+}
+
+internal sealed interface SportsPage {
+    data class Modules(val value: List<SportsFitnessModule>) : SportsPage
+    data class Notices(val value: List<SportsFitnessRecord>) : SportsPage
+    data class Document(val value: SportsFitnessDocument) : SportsPage
+    data class QrCode(val value: String) : SportsPage
+    data class ExemptionForm(val value: SportsExemptionForm) : SportsPage
+    data class Exemptions(val value: List<SportsFitnessRecord>) : SportsPage
+    data class Exemption(val value: SportsExemptionDetail) : SportsPage
+    data class Courses(val value: SportsCourses) : SportsPage
+    data class Course(val value: SportsCourseDetail) : SportsPage
+    data class Information(val value: SportsInformation) : SportsPage
+    data class Run(val terms: List<SportsTerm>, val term: String, val score: SportsInformation?,
+        val records: SportsRunRecords?, val recordsError: String? = null,
+        val start: LocalDate? = null, val calendarError: String? = null, val scoreError: String? = null) : SportsPage
+    data class Plan(val value: SportsBookingPlan) : SportsPage
+    data class Slots(val value: SportsBookingSlots) : SportsPage
+    data class Bookings(val value: List<SportsBookingSlot>) : SportsPage
+    data class BookingDetail(val value: SportsBookingDetail) : SportsPage
+}
+
+internal data class SportsPageState(
+    val data: SportsPage? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
+    val loadingMore: Boolean = false,
+)
+
+internal sealed interface SportsConfirmation {
+    data class Exemption(val form: SportsExemptionForm, val value: SportsExemptionSubmission) : SportsConfirmation
+    data class CancelExemption(val id: String) : SportsConfirmation
+    data class Course(val detail: SportsCourseDetail, val action: SportsCourseAction) : SportsConfirmation
+    data class Booking(val value: SportsBookingConfirmation) : SportsConfirmation
+    data class Cancel(val detail: SportsBookingDetail) : SportsConfirmation
+}
+
+internal class CampusSportsViewModel(
+    private val source: CampusSportsSource,
+    private val termStart: suspend (SportsTerm) -> LocalDate? = { null },
+) : ViewModel() {
+    private val pages = mutableStateMapOf<SportsDestination, SportsPageState>()
+    private var dataEpoch = 0
+    private var uncertainDestination: SportsDestination? = null
+    private var history = listOf<SportsDestination>(SportsDestination.Home)
+    val navigationDepth: Int get() = history.size
+    var destination by mutableStateOf<SportsDestination>(SportsDestination.Home)
+        private set
+    var moduleVisit by mutableIntStateOf(0)
+        private set
+    val state: SportsPageState get() = stateFor(destination)
+    fun stateFor(target: SportsDestination): SportsPageState = pages[cacheKey(target)] ?: SportsPageState()
+    // 成绩和记录使用同一个学期快照。默认学期查询与解析后的具体学期号也复用同一缓存。
+    private fun cacheKey(target: SportsDestination): SportsDestination {
+        val normalized = if (target is SportsDestination.Run) target.copy(records = false) else target
+        if (normalized in pages) return normalized
+        return pages.entries.firstOrNull { (key, state) ->
+            when {
+                normalized is SportsDestination.Run && key is SportsDestination.Run ->
+                    normalized.term.isNotBlank() && (state.data as? SportsPage.Run)?.term == normalized.term
+                normalized is SportsDestination.Courses && key is SportsDestination.Courses ->
+                    normalized.term.isNotBlank() && key.list == normalized.list &&
+                        (state.data as? SportsPage.Courses)?.value?.termId == normalized.term
+                else -> false
+            }
+        }?.key ?: normalized
+    }
+
+    fun courseOptions(): SportsCourses? = pages.values.mapNotNull { (it.data as? SportsPage.Courses)?.value }.firstOrNull()
+    fun runOptions(): SportsPage.Run? = pages.values.mapNotNull { it.data as? SportsPage.Run }.firstOrNull()
+    fun slotDates(target: SportsDestination.Slots): List<String> = pages.entries.firstNotNullOfOrNull { (key, state) ->
+        if (key is SportsDestination.Slots && key.plan == target.plan && key.location == target.location)
+            (state.data as? SportsPage.Slots)?.value?.dates else null
+    }.orEmpty()
+    var confirmation by mutableStateOf<SportsConfirmation?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var notice by mutableStateOf<String?>(null)
+        private set
+    var authExpired by mutableStateOf(false)
+        private set
+    var writeUncertain by mutableStateOf(false)
+        private set
+
+    /** Directory entry starts a fresh module visit; tab changes and detail navigation use open(). */
+    fun enter(target: SportsDestination) {
+        if (busy) return
+        moduleVisit++
+        confirmation = null
+        open(when (target) {
+            is SportsDestination.Run -> SportsDestination.Run()
+            is SportsDestination.Courses -> SportsDestination.Courses()
+            else -> target
+        })
+    }
+
+    fun open(target: SportsDestination, replace: Boolean = false) {
+        if (busy) return
+        history = if (replace) history.dropLast(1) + target else history + target
+        destination = target
+        notice = null
+        load()
+    }
+
+    fun back(onExit: () -> Unit) {
+        if (busy) return
+        confirmation = null
+        if (history.size == 1) onExit() else {
+            history = history.dropLast(1)
+            destination = history.last()
+            load()
+        }
+    }
+
+    fun load(refresh: Boolean = false) {
+        val target = destination
+        if (target == SportsDestination.Home || target == SportsDestination.Fitness || target == SportsDestination.Standards || busy) return
+        val key = cacheKey(target)
+        val old = pages[key] ?: SportsPageState()
+        if (old.loading || (!refresh && old.data != null)) return
+        val epoch = dataEpoch
+        pages[key] = old.copy(loading = true, error = null)
+        if (refresh) notice = null
+        viewModelScope.launch {
+            try {
+                val data = fetch(target, old.data)
+                if (epoch != dataEpoch) return@launch
+                pages[key] = SportsPageState(data)
+                val complete = data !is SportsPage.Run ||
+                    data.scoreError == null && data.recordsError == null && data.calendarError == null
+                if (refresh && destination == target && complete) {
+                    // A detail refresh alone cannot resolve an uncertain write: reload its parent lists too.
+                    dataEpoch++
+                    pages.keys.filter { it != key }.forEach { pages.remove(it) }
+                    if (target == uncertainDestination) {
+                        writeUncertain = false
+                        uncertainDestination = null
+                    }
+                    notice = "已刷新学校数据"
+                }
+            } catch (e: CancellationException) {
+                if (epoch == dataEpoch) pages[key] = old
+                throw e
+            } catch (e: Exception) {
+                failure(e)
+                if (epoch == dataEpoch) pages[key] = old.copy(error = FriendlyError.of(e, "加载校园体育"))
+            }
+        }
+    }
+
+    private suspend fun fetch(target: SportsDestination, previous: SportsPage?): SportsPage = when (target) {
+        SportsDestination.FitnessHome -> SportsPage.Modules(source.fitnessModules())
+        is SportsDestination.Notices -> SportsPage.Notices(source.fitnessNotices(target.page))
+        is SportsDestination.Notice -> SportsPage.Document(source.fitnessNotice(target.id))
+        SportsDestination.Graduation -> SportsPage.Information(source.graduationScore())
+        SportsDestination.QrCode -> SportsPage.QrCode(source.fitnessQrCode())
+        SportsDestination.ExemptionForm -> SportsPage.ExemptionForm(source.exemptionForm())
+        SportsDestination.Exemptions -> SportsPage.Exemptions(source.exemptions())
+        is SportsDestination.Exemption -> SportsPage.Exemption(source.exemption(target.id))
+        is SportsDestination.FitnessItem -> SportsPage.Information(source.fitnessItem(target.year, target.item))
+        is SportsDestination.Courses -> SportsPage.Courses(source.courses(target.term, target.list))
+        is SportsDestination.Course -> SportsPage.Course(source.course(target.id, target.term))
+        is SportsDestination.CourseScore -> SportsPage.Information(source.courseScore(target.id, target.term))
+        is SportsDestination.Run -> {
+            val terms = source.runTerms(target.records)
+            val term = target.term.ifBlank { (terms.firstOrNull { it.current } ?: terms.firstOrNull())?.id.orEmpty() }
+            if (term.isBlank()) SportsPage.Run(terms, "", null, null)
+            else {
+                var scoreError: String? = null
+                val score = try { source.runScore(term) } catch (e: CancellationException) { throw e
+                } catch (e: Exception) {
+                    if (e is SessionExpiredFailure) throw e
+                    scoreError = FriendlyError.of(e, "读取乐跑成绩")
+                    null
+                }
+                var recordsError: String? = null
+                val records = try { source.runRecords(term, 1) } catch (e: CancellationException) { throw e
+                } catch (e: Exception) {
+                    if (e is SessionExpiredFailure) throw e
+                    recordsError = FriendlyError.of(e, "读取乐跑记录")
+                    null
+                }
+                if (records != null && records.items.isEmpty() && (score?.runCounts?.points ?: 0.0) > 0) {
+                    recordsError = "学校成绩已有计次，但记录接口未返回明细，请重试读取记录。"
+                }
+                var calendarError: String? = null
+                val start = try {
+                    terms.firstOrNull { it.id == term }?.let { termStart(it) }
+                } catch (e: CancellationException) { throw e
+                } catch (e: Exception) {
+                    if (e is com.xjtu.toolbox.auth.AccountSwitchedException) throw e
+                    calendarError = FriendlyError.of(e, "读取日程学期起点")
+                    null
+                }
+                val previousRun = (previous as? SportsPage.Run)?.takeIf {
+                    it.term == term && (it.score != null || it.records != null)
+                }
+                if ((scoreError != null || recordsError != null) && previousRun != null) {
+                    // Score and records are one snapshot; a partial refresh must not mix their totals.
+                    previousRun.copy(
+                        scoreError = scoreError?.let { "显示上次成绩与记录。$it" }
+                            ?: previousRun.scoreError.takeIf { previousRun.score == null },
+                        recordsError = recordsError?.let { "显示上次成绩与记录。$it" }
+                            ?: previousRun.recordsError.takeIf { previousRun.records == null },
+                    )
+                } else {
+                    SportsPage.Run(terms, term, score, records, recordsError, start, calendarError, scoreError)
+                }
+            }
+        }
+        is SportsDestination.RunRecord -> SportsPage.Information(source.runDetail(target.record))
+        SportsDestination.RunRules -> SportsPage.Information(source.runRules())
+        SportsDestination.Booking -> SportsPage.Plan(source.bookingPlan())
+        is SportsDestination.Slots -> SportsPage.Slots(source.bookingSlots(target.plan, target.location, target.date))
+        SportsDestination.MyBookings -> SportsPage.Bookings(source.bookings())
+        is SportsDestination.BookingDetail -> SportsPage.BookingDetail(source.bookingDetail(target.slot))
+        SportsDestination.Home, SportsDestination.Fitness, SportsDestination.Standards -> error("No remote page")
+    }
+
+    fun moreRecords() {
+        val target = destination as? SportsDestination.Run ?: return
+        val key = cacheKey(target)
+        val old = pages[key] ?: return
+        val page = old.data as? SportsPage.Run ?: return
+        val records = page.records ?: return
+        if (old.loading || busy || !records.hasMore) return
+        val epoch = dataEpoch
+        pages[key] = old.copy(loading = true, loadingMore = true, error = null)
+        viewModelScope.launch {
+            try {
+                val more = source.runRecords(page.term, records.page + 1)
+                if (epoch != dataEpoch) return@launch
+                val added = more.items.any { row -> records.items.none { it.id == row.id && it.year == row.year } }
+                val merged = records.copy(
+                    items = (records.items + more.items).distinctBy { it.id to it.year },
+                    page = more.page, hasMore = more.hasMore && added,
+                )
+                pages[key] = SportsPageState(page.copy(records = merged,
+                    recordsError = if (more.hasMore && !added) "学校返回重复页，记录尚未加载完整，请刷新后重试。" else page.recordsError))
+            } catch (e: CancellationException) {
+                if (epoch == dataEpoch) pages[key] = old
+                throw e
+            } catch (e: Exception) {
+                failure(e)
+                if (epoch == dataEpoch) pages[key] = old.copy(error = FriendlyError.of(e, "加载乐跑记录"))
+            }
+        }
+    }
+
+    fun confirmCourse(detail: SportsCourseDetail, action: SportsCourseAction) {
+        if (!busy && !writeUncertain) confirmation = SportsConfirmation.Course(detail, action)
+    }
+
+    fun confirmExemption(form: SportsExemptionForm, value: SportsExemptionSubmission) {
+        if (!busy && !writeUncertain) confirmation = SportsConfirmation.Exemption(form, value)
+    }
+
+    fun confirmExemptionCancellation(id: String) {
+        if (!busy && !writeUncertain) confirmation = SportsConfirmation.CancelExemption(id)
+    }
+
+    fun openModule(module: SportsFitnessModule, onOpen: (String) -> Unit) {
+        if (busy) return
+        if (module.message.isNotBlank()) { notice = module.message; return }
+        busy = true
+        viewModelScope.launch {
+            try {
+                onOpen(source.fitnessModuleUrl(module))
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                failure(e)
+                notice = FriendlyError.of(e, "打开学校功能")
+            } finally { busy = false }
+        }
+    }
+
+    fun openModuleByName(name: String, onOpen: (String) -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                val module = source.fitnessModules().firstOrNull { it.name == name }
+                    ?: error("学校暂未返回$name 的入口，请刷新后重试。")
+                check(module.message.isBlank()) { module.message }
+                onOpen(source.fitnessModuleUrl(module))
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                failure(e)
+                notice = FriendlyError.of(e, "打开学校功能")
+            } finally { busy = false }
+        }
+    }
+
+    fun reportLocalFailure(message: String) { notice = message }
+
+    fun confirmCancellation(detail: SportsBookingDetail) {
+        if (!busy && !writeUncertain && detail.canCancel) confirmation = SportsConfirmation.Cancel(detail)
+    }
+
+    fun prepareBooking(detail: SportsBookingDetail) {
+        if (busy || writeUncertain || !detail.canBook) return
+        busy = true
+        notice = null
+        viewModelScope.launch {
+            try {
+                confirmation = SportsConfirmation.Booking(source.prepareBooking(detail))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure(e)
+                notice = FriendlyError.of(e, "检查体测预约资格")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun dismissConfirmation() {
+        if (!busy) confirmation = null
+    }
+
+    fun submit(passCode: String = "") {
+        val selected = confirmation ?: return
+        if (busy || writeUncertain) return
+        busy = true
+        notice = null
+        viewModelScope.launch {
+            try {
+                when (selected) {
+                    is SportsConfirmation.Exemption -> source.submitExemption(selected.form, selected.value)
+                    is SportsConfirmation.CancelExemption -> source.cancelExemption(selected.id)
+                    is SportsConfirmation.Course -> source.courseAction(selected.detail, selected.action, passCode)
+                    is SportsConfirmation.Booking -> source.book(selected.value)
+                    is SportsConfirmation.Cancel -> source.cancelBooking(selected.detail)
+                }
+                confirmation = null
+                dataEpoch++
+                pages.clear()
+                if (selected is SportsConfirmation.Exemption) {
+                    history = history.dropLast(1) + SportsDestination.Exemptions
+                    destination = SportsDestination.Exemptions
+                }
+                notice = "操作成功"
+            } catch (e: CancellationException) {
+                writeUncertain = true
+                uncertainDestination = destination
+                throw e
+            } catch (e: Exception) {
+                failure(e)
+                if (e is SportsWriteUncertainException) {
+                    writeUncertain = true
+                    uncertainDestination = if (selected is SportsConfirmation.Exemption) SportsDestination.Exemptions else destination
+                    confirmation = null
+                    if (selected is SportsConfirmation.Exemption) {
+                        history = history.dropLast(1) + SportsDestination.Exemptions
+                        destination = SportsDestination.Exemptions
+                    }
+                }
+                // Preparation handles are single-use even when the submission is rejected.
+                if (selected is SportsConfirmation.Booking) confirmation = null
+                notice = FriendlyError.of(e, "办理校园体育业务")
+            } finally {
+                busy = false
+            }
+            if (!writeUncertain) load()
+        }
+    }
+
+    private fun failure(error: Exception) {
+        if (error is SessionExpiredFailure) authExpired = true
+    }
+}

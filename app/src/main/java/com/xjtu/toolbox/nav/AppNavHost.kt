@@ -72,7 +72,6 @@ import com.xjtu.toolbox.faculty.FacultyAvatar
 import com.xjtu.toolbox.faculty.FacultyScreen
 import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackScreen
-import com.xjtu.toolbox.fitness.FitnessScreen
 import com.xjtu.toolbox.game.GamesScreen
 import com.xjtu.toolbox.game.g2048.Gpa2048Screen
 import com.xjtu.toolbox.game.go.GoScreen
@@ -765,10 +764,27 @@ fun NavEntryBuilder.appPageEntries(
         page<AppRoute.Fitness>(transition = expand(AppRoute.Fitness::class)) {
             val fitnessContext = LocalContext.current
             val account = loginState.accountId.takeIf { it.isNotEmpty() }
+            val sportsEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+            val sportsCalendar = remember(account, sportsEpoch) {
+                val session = com.xjtu.toolbox.schedule.DataScheduleSession(
+                    { loginState.sessionManager }, { loginState.sessionManager?.credentials },
+                )
+                com.xjtu.toolbox.sports.SportsScheduleCalendar(
+                    com.xjtu.toolbox.data.DataCache(fitnessContext, account),
+                    { session.ensureLogin(userInitiated = false) },
+                    { com.xjtu.toolbox.account.AccountContext.switchEpoch == sportsEpoch },
+                )
+            }
             WithSite("fitness") { site ->
-                FitnessScreen(
-                    source = remember(site) { com.xjtu.toolbox.fitness.FitnessApi(site) },
+                com.xjtu.toolbox.sports.CampusSportsScreen(
+                    source = remember(site, account, sportsEpoch) { com.xjtu.toolbox.fitness.CampusSportsApi(site) },
+                    fitnessSource = remember(site, account, sportsEpoch) { com.xjtu.toolbox.fitness.FitnessApi(site) },
+                    accountKey = "${account.orEmpty()}_${sportsEpoch}_${site.loginEpoch}",
+                    runningAccountId = account.orEmpty(),
+                    runningWebSession = site,
                     onBack = back,
+                    onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
+                    loadTermStart = sportsCalendar::start,
                     onScoreLoaded = { year, score ->
                         val stat = com.xjtu.toolbox.home.fitnessHomeStat(year.name, score)
                         HomeStats.push(fitnessContext, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)

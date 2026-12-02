@@ -743,7 +743,7 @@ private fun displayHost(url: String): String {
  * 扩展名原样塞进 `EXTRA_MIME_TYPES` 会让选择器一个文件都不显示，所以统一折成 MIME；
  * 折不出来就退回不限类型——让用户至少能选到，比点了没反应好。
  */
-private fun webFileChooserIntent(params: WebChromeClient.FileChooserParams?): android.content.Intent {
+internal fun webFileChooserIntent(params: WebChromeClient.FileChooserParams?): android.content.Intent {
     val mimes = acceptTypesToMimeTypes(params?.acceptTypes)
     return android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
         addCategory(android.content.Intent.CATEGORY_OPENABLE)
