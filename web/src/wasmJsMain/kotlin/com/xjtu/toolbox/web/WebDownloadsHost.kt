@@ -70,7 +70,15 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
 
     override suspend fun resumeDownload(taskId: Long) = action("恢复", api.resume(taskId))
 
-    override suspend fun cancelDownload(taskId: Long) = action("取消", api.cancel(taskId))
+    override suspend fun cancelDownload(taskId: Long) {
+        try {
+            action("取消", api.cancel(taskId))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            _notices.tryEmit(FriendlyError.of(error, "取消下载"))
+        }
+    }
 
     override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) =
         action("删除", api.delete(taskId, deleteFile))
