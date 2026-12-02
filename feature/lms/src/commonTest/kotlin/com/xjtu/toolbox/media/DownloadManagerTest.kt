@@ -178,7 +178,9 @@ class DownloadManagerTest {
         val store = FakeStore()
         val fs = FakeFileSystem()
         val releasing = CompletableDeferred<Unit>()
+        var starts = 0
         val engine = FakeEngine { _, _ ->
+            starts++
             try {
                 awaitCancellation()
             } finally {
@@ -192,12 +194,17 @@ class DownloadManagerTest {
 
         val cancellation = launch { manager.cancelDownload(id) }
         runCurrent()
+        manager.resumeDownload(id)
+        runCurrent()
+        val startsBeforeRelease = starts
         val deletedBeforeRelease = fs.deleted.toList()
         val taskBeforeRelease = store.rows.singleOrNull()?.id
         cancellation.cancel()
         releasing.complete(Unit)
         cancellation.join()
 
+        assertEquals(1, startsBeforeRelease)
+        assertEquals(1, starts)
         assertTrue(deletedBeforeRelease.isEmpty())
         assertEquals(id, taskBeforeRelease)
         assertEquals(listOf(path), fs.deleted)

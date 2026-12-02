@@ -4,9 +4,13 @@ import android.content.Context
 import android.os.Environment
 import com.xjtu.toolbox.network.HttpClients
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -15,11 +19,11 @@ import okhttp3.Request
 /** 下载执行器在 Android 侧的填法 —— `:core` 的 [DownloadEngine] 实现。 */
 class AppDownloadEngine : DownloadEngine {
 
-    // 只限制单次读取的等待时间，大文件仍可持续下载。
+    // 读取允许长时间等待，暂停和取消通过 Call.cancel() 关闭连接。
     private val httpClient by lazy {
         HttpClients.base.newBuilder()
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(0, TimeUnit.MILLISECONDS)
             .build()
     }
@@ -37,49 +41,65 @@ class AppDownloadEngine : DownloadEngine {
             .header("User-Agent", "XJTUToolbox/1.0")
         if (existingBytes > 0) requestBuilder.header("Range", "bytes=$existingBytes-")
 
-        httpClient.newCall(requestBuilder.build()).execute().use { response ->
-            // 本地已经是完整文件：Range 越界，服务器回 416，这不是失败
-            if (response.code == 416 && existingBytes > 0) {
-                return@withContext DownloadOutcome(existingBytes, existingBytes)
+        val call = httpClient.newCall(requestBuilder.build())
+        // 取消协程时唤醒 OkHttp 的阻塞读取，避免等待下一块网络数据。
+        val cancelCall = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
             }
-            if (!response.isSuccessful) {
-                throw Exception("HTTP ${response.code}: ${response.message}")
-            }
+        }
+        try {
+            call.execute().use { response ->
+                // 本地已经是完整文件：Range 越界，服务器回 416，这不是失败
+                if (response.code == 416 && existingBytes > 0) {
+                    return@withContext DownloadOutcome(existingBytes, existingBytes)
+                }
+                if (!response.isSuccessful) {
+                    throw Exception("HTTP ${response.code}: ${response.message}")
+                }
 
-            // 服务器不认 Range 会回整个文件（200），这时必须从头写，不能接在旧内容后面
-            val resumed = existingBytes > 0 && response.code == 206
-            val startBytes = if (resumed) existingBytes else 0L
-            val totalSize = response.header("Content-Range")
-                ?.substringAfter('/', "")?.toLongOrNull()
-                ?: response.body.contentLength().takeIf { it >= 0 }?.let { startBytes + it }
-                ?: -1L
-            onProgress(startBytes, totalSize)
+                // 服务器不认 Range 会回整个文件（200），这时必须从头写，不能接在旧内容后面
+                val resumed = existingBytes > 0 && response.code == 206
+                val startBytes = if (resumed) existingBytes else 0L
+                val totalSize = response.header("Content-Range")
+                    ?.substringAfter('/', "")?.toLongOrNull()
+                    ?: response.body.contentLength().takeIf { it >= 0 }?.let { startBytes + it }
+                    ?: -1L
+                onProgress(startBytes, totalSize)
 
-            RandomAccessFile(file, "rw").use { output ->
-                if (resumed) output.seek(startBytes) else output.setLength(0)
-                response.body.byteStream().use { input ->
-                    val buffer = ByteArray(8192)
-                    var downloaded = startBytes
-                    var lastProgressTime = 0L
+                RandomAccessFile(file, "rw").use { output ->
+                    if (resumed) output.seek(startBytes) else output.setLength(0)
+                    response.body.byteStream().use { input ->
+                        val buffer = ByteArray(8192)
+                        var downloaded = startBytes
+                        var lastProgressTime = 0L
 
-                    while (true) {
-                        // 暂停 / 取消时在这里退出（协程取消 → 状态机那边不会落到「完成」）
-                        currentCoroutineContext().ensureActive()
-                        val bytesRead = input.read(buffer)
-                        if (bytesRead == -1) break
-                        output.write(buffer, 0, bytesRead)
-                        downloaded += bytesRead
+                        while (true) {
+                            // 暂停 / 取消时在这里退出（协程取消 → 状态机那边不会落到「完成」）
+                            currentCoroutineContext().ensureActive()
+                            val bytesRead = input.read(buffer)
+                            if (bytesRead == -1) break
+                            output.write(buffer, 0, bytesRead)
+                            downloaded += bytesRead
 
-                        val now = System.currentTimeMillis()
-                        if (now - lastProgressTime > 500) {
-                            onProgress(downloaded, totalSize)
-                            lastProgressTime = now
+                            val now = System.currentTimeMillis()
+                            if (now - lastProgressTime > 500) {
+                                onProgress(downloaded, totalSize)
+                                lastProgressTime = now
+                            }
                         }
-                    }
 
-                    DownloadOutcome(downloaded, totalSize)
+                        DownloadOutcome(downloaded, totalSize)
+                    }
                 }
             }
+        } catch (error: IOException) {
+            currentCoroutineContext().ensureActive()
+            throw error
+        } finally {
+            cancelCall.cancel()
         }
     }
 }

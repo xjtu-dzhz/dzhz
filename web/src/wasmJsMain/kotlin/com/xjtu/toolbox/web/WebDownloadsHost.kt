@@ -10,6 +10,10 @@ import com.xjtu.toolbox.media.DownloadsHost
 import com.xjtu.toolbox.media.DownloadsSnapshot
 import com.xjtu.toolbox.media.ServeDownloadsApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -90,7 +94,13 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
 
     override suspend fun cancelAll() {
         val tasks = listOrNotice("全部取消")?.filter { it.isActive } ?: return
-        tasks.forEach { runCatching { api.cancel(it.id) } }
+        withContext(NonCancellable) {
+            coroutineScope {
+                tasks.forEach { task ->
+                    launch { cancelDownload(task.id) }
+                }
+            }
+        }
     }
 
     /** 「全部」动作先拉一次列表；拉不到就发一句提示并放弃（不往屏上的协程里抛）。 */
