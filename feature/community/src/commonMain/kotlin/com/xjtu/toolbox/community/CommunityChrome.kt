@@ -271,6 +271,13 @@ fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
 @Composable
 fun AdminTag() = CommunityTag("管理员", Color(0xFFE5484D))
 
+/** 标题右侧尾随的灰色编号，方便引用。 */
+@Composable
+fun DiscussionNumber(number: Int) {
+    Spacer(Modifier.width(6.dp))
+    Text("#$number", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+}
+
 /** 帖子、楼层底部的小动作：点赞、回复、采纳…… */
 @Composable
 fun CommunityAction(

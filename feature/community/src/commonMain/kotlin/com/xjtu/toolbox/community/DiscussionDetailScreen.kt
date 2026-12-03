@@ -335,7 +335,10 @@ private fun OriginalPost(
         insideMargin = PaddingValues(16.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {
-        Text(discussion.title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(discussion.title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+            DiscussionNumber(discussion.number)
+        }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp)
