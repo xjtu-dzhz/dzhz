@@ -219,7 +219,10 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
     val visible = remember(navScope, backStack) {
         com.xjtu.toolbox.ui.components.PageSignal { backStack.size <= 1 && !covered }
     }
-    Box(Modifier.fillMaxSize()) {
+    val systemWallpaper = rememberSharedPageWallpaper()?.system == true
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        if (systemWallpaper) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
+    }) {
         androidx.compose.runtime.CompositionLocalProvider(
             com.xjtu.toolbox.ui.components.LocalPageVisible provides visible,
         ) { mainContent() }
@@ -289,7 +292,15 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
                 if (com.xjtu.toolbox.ui.glass.LocalTabRoot.current || !key.usesSharedPageWallpaper()) {
                     content(key)
                 } else {
-                    PageWallpaperHost(rememberSharedPageWallpaper(), Modifier.fillMaxSize()) { content(key) }
+                    val wallpaper = rememberSharedPageWallpaper()
+                    val navScope = LocalNavTransitionScope.current
+                    PageWallpaperHost(
+                        wallpaper,
+                        Modifier.fillMaxSize().graphicsLayer {
+                            if (wallpaper?.system == true) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
+                        },
+                        frostCards = key == AppRoute.Schedule,
+                    ) { content(key) }
                 }
             }
         }

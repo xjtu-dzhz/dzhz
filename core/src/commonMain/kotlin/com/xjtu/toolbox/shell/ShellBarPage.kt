@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.shell
 
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.background
 import com.xjtu.toolbox.ui.components.PageWallpaperHost
 import com.xjtu.toolbox.ui.components.PageWallpaper
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +43,8 @@ internal fun ShellBarPage(
     bar: (@Composable () -> Unit)?,
     seed: BarHeightSeed,
     wallpaper: PageWallpaper?,
+    solidBehindPage: Boolean,
+    frostCards: Boolean,
     page: @Composable (contentTop: Dp, contentShift: () -> Dp) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -59,7 +63,11 @@ internal fun ShellBarPage(
     Layout(
         contents = listOf(
             {
-                PageWallpaperHost(wallpaper, pageModifier) {
+                PageWallpaperHost(
+                    wallpaper,
+                    if (solidBehindPage && wallpaper == null) pageModifier.background(MiuixTheme.colorScheme.surface) else pageModifier,
+                    frostCards = frostCards,
+                ) {
                     if (underTop) {
                         val top = heights.stable
                         heights.composed = top

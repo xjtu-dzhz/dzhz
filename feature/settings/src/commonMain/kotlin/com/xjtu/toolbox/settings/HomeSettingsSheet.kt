@@ -210,7 +210,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                 checked = remember(revision) { settings.shareHomeWallpaper },
                 onCheckedChange = {
                     settings.shareHomeWallpaper = it
-                    store.notifyChanged()
+                    HomeLayoutRevision.bump()
                 },
             )
             // 卡片组 + 自定义图片独有：不透明度、液态折射

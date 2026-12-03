@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
+import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import com.xjtu.toolbox.ui.components.frostedCardFinish
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Brush
 import com.xjtu.toolbox.util.formatTwoDigits
@@ -605,12 +612,35 @@ fun CourseCell(
     val isDark = LocalIsDarkTheme.current
     val shape = RoundedCornerShape(12.dp)
     val colors = MiuixTheme.colorScheme
-    val tint = lerp(colors.surfaceContainer, color, if (isDark) 0.38f else 0.24f)
-    val fillColor = tint.copy(alpha = 0.91f)
+    val wallpaper = LocalPageWallpaper.current
+    val reducedEffects = LocalReducedEffects.current
+    val frost = LocalFrostedWallpaper.current
+    val fillColor = if (wallpaper == null) color.copy(alpha = 0.85f) else {
+        lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
+    }
     val effectiveBg = fillColor.compositeOver(colors.surface)
-    val textColor = readableOn(effectiveBg, preferred = colors.onSurface)
-    val borderColor = color.copy(alpha = if (isDark) 0.50f else 0.40f)
-    val fill = remember(fillColor, tint) { Brush.verticalGradient(listOf(tint, fillColor)) }
+    val textColor = readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
+    val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
+    val finish = if (wallpaper == null || reducedEffects) {
+        Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
+    } else {
+        val light = remember(isDark) {
+            Brush.verticalGradient(0f to Color.White.copy(alpha = if (isDark) 0.10f else 0.26f), 0.55f to Color.Transparent)
+        }
+        Modifier.frostedCardFinish(12.dp, fillColor, light, isDark)
+    }
+    var coordinates by remember(frost) { androidx.compose.runtime.mutableStateOf<LayoutCoordinates?>(null) }
+    var sampleOffset by remember(frost) { androidx.compose.runtime.mutableStateOf(Offset.Unspecified) }
+    val sample = if (frost == null) Modifier else Modifier
+        .onGloballyPositioned {
+            coordinates = it
+            sampleOffset = frost.sampleOffset(it)
+        }
+        .drawWithCache {
+            onDrawBehind {
+                if (sampleOffset != Offset.Unspecified) with(frost) { drawBackdrop(this@onDrawBehind, coordinates) }
+            }
+        }
     val interaction = remember { MutableInteractionSource() }
     // 一屏有几十个课格，薄色底与描边直接绘制。
     Box(
@@ -618,8 +648,8 @@ fun CourseCell(
             .fillMaxSize()
             .pressScale(interaction, pressed = 0.96f)
             .clip(shape)
-            .background(fill)
-            .border(0.5.dp, borderColor, shape)
+            .then(sample)
+            .then(finish)
             .clickable(
                 interactionSource = interaction,
                 indication = null,

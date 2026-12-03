@@ -97,12 +97,15 @@ class SeamlessPageActivity : ComponentActivity() {
             val customColorHex by appearance.customColorHex.collectAsStateWithLifecycle()
             val customDarkColorHex by appearance.customDarkColorHex.collectAsStateWithLifecycle()
             XJTUToolBoxTheme(
+                useHomeWallpaperSeed = true,
                 darkModeOverride = darkMode,
                 dynamicColor = dynamicColor,
                 customColorHex = customColorHex,
                 customDarkColorHex = customDarkColorHex,
             ) {
-                SeamlessPageHost(initialRoute = route) { finish() }
+                com.xjtu.toolbox.main.SystemWallpaperWindow(window) {
+                    SeamlessPageHost(initialRoute = route) { finish() }
+                }
             }
         }
     }

@@ -209,6 +209,7 @@ internal fun ToolboxDesktopApp(
     val customColorHex = remember(appearanceTick) { desktopSettings.themeSeedHex(dark = false) }
     val customDarkColorHex = remember(appearanceTick) { desktopSettings.themeSeedHex(dark = true) }
     XJTUToolBoxTheme(
+        useHomeWallpaperSeed = true,
         darkModeOverride = darkModeOverride,
         dynamicColor = dynamicColor,
         customColorHex = customColorHex,

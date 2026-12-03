@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -212,7 +213,10 @@ fun HomeCardGroupScreen(
     val layout = editing.draft ?: stored
     val grid = layoutStore.grid
     // 背景样式：主题底色 / 主题色渐变 / 自定义图片（取值与经典版同一套字符串）
-    val backgroundMode = remember(settingsRevision) { settings.homeBackground }
+    val systemAvailable = LocalSystemWallpaperAvailable.current
+    val backgroundMode = remember(settingsRevision, systemAvailable) {
+        settings.homeBackground.takeUnless { it == "system" && !systemAvailable } ?: HomeLayoutStore.BACKGROUND_SOLID
+    }
     // 只有自定义图片这一档才去读那串 Base64（完整壁纸能有几百 KB）：其余两档读了也没人用，
     // 别让每次设置变更都白扛一次大字符串
     val backgroundImage = remember(settingsRevision, backgroundMode) {
@@ -1043,7 +1047,7 @@ fun HomeCardGroupScreen(
                         },
                     ),
             ) {
-                Box(Modifier.matchParentSize().background(barSurface))
+                Box(Modifier.matchParentSize().background(barSurface.copy(alpha = if (backgroundMode == "system") 0.80f else 1f)))
                 when (backgroundMode) {
                     HomeLayoutStore.BACKGROUND_IMAGE -> {
                         if (backgroundImage.isNotEmpty()) {

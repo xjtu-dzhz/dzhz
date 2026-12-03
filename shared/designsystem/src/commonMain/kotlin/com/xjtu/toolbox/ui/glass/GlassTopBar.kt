@@ -60,7 +60,7 @@ fun rememberPageGlass(): LayerBackdrop? {
     val backdrop = rememberLayerBackdrop(cache = true)
     // COUI 顶栏的模糊采的是这一页正文，和 kyant 的采样层一起建；经典风格顶栏是实色，
     // 不必白录一层（非 Android 平台这里也返回 null）。
-    val couiBackdrop = if (glassStyle) rememberCouiPageBackdrop() else null
+    val couiBackdrop = if (glassStyle) rememberCouiPageBackdrop(com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop.current) else null
     couiPageBackdrops[backdrop] = couiBackdrop
     // 页面离开组合后把登记撤掉，别把整页的采样层留在内存里
     DisposableEffect(backdrop, couiBackdrop) {

@@ -188,7 +188,7 @@ fun CampusCardScreen(
     }
     // 这一页自己的采样源：顶栏的 COUI 渐变模糊采它，不用全局的 LocalAppBackdrop
     // （这是二级页，有自己的 Scaffold / 顶栏）。其它平台没有 COUI，返回 null。
-    val pageBackdrop = rememberCouiPageBackdrop()
+    val pageBackdrop = rememberCouiPageBackdrop(com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop.current)
     // 采样本页正文：玻璃风格时才录，经典风格顶栏是实色。
     val pageSource = if (glass) {
         // 纯色时把底色录进采样层，共享壁纸由页面宿主绘制。

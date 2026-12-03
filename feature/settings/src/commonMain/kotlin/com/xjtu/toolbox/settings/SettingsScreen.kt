@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.components.coveredPage
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
 import com.xjtu.toolbox.settings.SettingsColors.Green as cGreen
@@ -134,6 +135,7 @@ fun SettingsScreen(
     var reducedEffects by remember { mutableStateOf(store.reducedEffects) }
     var darkMode by remember { mutableStateOf(store.darkMode) }
     var browserFollowDark by remember { mutableStateOf(store.browserFollowDark) }
+    var colorFromHomeWallpaper by remember { mutableStateOf(store.colorFromHomeWallpaper) }
     var dynamicColor by remember { mutableStateOf(store.dynamicColor) }
     var customColorEnabled by remember { mutableStateOf(store.customColorEnabled) }
     // 浅色 / 深色各存一份自选色，弹窗里分别设置
@@ -168,6 +170,9 @@ fun SettingsScreen(
                 store.setCustomColorHex(dark = false, value = light)
                 store.setCustomColorHex(dark = true, value = dark)
                 store.customColorEnabled = true
+                colorFromHomeWallpaper = false
+                store.colorFromHomeWallpaper = false
+                HomeLayoutRevision.bump()
                 store.dynamicColor = false
                 host.onAppearanceChanged()
                 showThemeColor = false
@@ -251,15 +256,18 @@ fun SettingsScreen(
             if (showDynamicColor) {
                 AppDropdownPreference(
                     title = "主题取色",
-                    items = listOf("默认配色", "跟随系统", "自定义颜色"),
-                    selectedIndex = if (customColorEnabled) 2 else if (dynamicColor) 1 else 0,
+                    items = listOf("默认配色", "跟随系统", "自定义颜色", "从首页背景取色"),
+                    selectedIndex = if (customColorEnabled) 2 else if (colorFromHomeWallpaper) 3 else if (dynamicColor) 1 else 0,
                     startAction = { SettingsIcon(Icons.Default.Palette, cPink) },
                     onSelectedIndexChange = { idx ->
                         if (idx == 2 && customLightHex.isEmpty() && customDarkHex.isEmpty()) {
                             showThemeColor = true
                         } else {
                             customColorEnabled = idx == 2
-                            dynamicColor = idx == 1
+                            colorFromHomeWallpaper = idx == 3
+                            store.colorFromHomeWallpaper = colorFromHomeWallpaper
+                            HomeLayoutRevision.bump()
+                            dynamicColor = idx == 1 || idx == 3
                             store.customColorEnabled = customColorEnabled
                             store.dynamicColor = dynamicColor
                             host.onAppearanceChanged()
@@ -548,9 +556,9 @@ fun SettingsScreen(
             groups, onBack,
             onOpenGroup = { page = it },
             onOpenFullPage = { page = groups[it].fullPageTarget },
-            modifier = Modifier.graphicsLayer {
+            modifier = Modifier.coveredPage(page != NO_PAGE).graphicsLayer {
                 translationX = (if (rtl) 1f else -1f) * cover * size.width * 0.25f
-                alpha = 1f - 0.1f * cover
+                alpha = 1f - cover
             },
         )
         AnimatedVisibility(
@@ -564,9 +572,9 @@ fun SettingsScreen(
         ) {
             BackHandler(enabled = page >= 0) { page = NO_PAGE }
             Box(
-                Modifier.fillMaxSize().graphicsLayer {
+                Modifier.fillMaxSize().coveredPage(aboutChild).graphicsLayer {
                     translationX = (if (rtl) 1f else -1f) * creditsCover * size.width * 0.25f
-                    alpha = 1f - 0.1f * creditsCover
+                    alpha = 1f - creditsCover
                 },
             ) {
                 groups.getOrNull(shownGroup)?.let { group ->

@@ -195,6 +195,10 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean("share_home_wallpaper", false)
         set(value) = store.putBoolean("share_home_wallpaper", value)
 
+    var colorFromHomeWallpaper: Boolean
+        get() = store.getBoolean("color_from_home_wallpaper", false)
+        set(value) = store.putBoolean("color_from_home_wallpaper", value)
+
     /** 首页自定义背景，WebP Base64。 */
     var homeWallpaperImage: String
         get() = store.getString("home_wallpaper_image").orEmpty()

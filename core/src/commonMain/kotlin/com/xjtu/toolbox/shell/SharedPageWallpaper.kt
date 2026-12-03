@@ -2,8 +2,8 @@ package com.xjtu.toolbox.shell
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import com.xjtu.toolbox.home.HomeLayoutRevision
-import com.xjtu.toolbox.home.HomeLayoutStore
+import com.xjtu.toolbox.settings.HomeLayoutRevision
+import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.PageWallpaper
@@ -11,10 +11,14 @@ import com.xjtu.toolbox.ui.components.PageWallpaper
 @Composable
 fun rememberSharedPageWallpaper(): PageWallpaper? {
     val settings = remember { SettingsStore() }
-    return remember(HomeLayoutRevision.current) {
-        if (settings.shareHomeWallpaper && settings.homeBackground == HomeLayoutStore.BACKGROUND_IMAGE) {
-            settings.homeWallpaperImage.takeIf { it.isNotEmpty() }?.let { PageWallpaper(it, settings.homeWallpaperBlur) }
-        } else null
+    val systemAvailable = LocalSystemWallpaperAvailable.current
+    return remember(HomeLayoutRevision.current, systemAvailable) {
+        if (!settings.shareHomeWallpaper) return@remember null
+        when (settings.homeBackground) {
+            "image" -> settings.homeWallpaperImage.takeIf { it.isNotEmpty() }?.let { PageWallpaper(it, settings.homeWallpaperBlur) }
+            "system" -> PageWallpaper(image = "", blur = 0, system = true).takeIf { systemAvailable }
+            else -> null
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.components.frostedCardFinish
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -1775,13 +1776,6 @@ private fun Modifier.softGlass(
     // 有背景快照时贴快照（一次贴图）；还没有时贴糊好的背景层（那一层带模糊效果，每次画都要现糊）
     val glass = LocalHomeGlass.current
     val mapping = remember { arrayOfNulls<GlassMapping>(1) }
-    val rim = remember(dark) {
-        Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.28f else 0.85f),
-            0.5f to Color.White.copy(alpha = if (dark) 0.08f else 0.25f),
-            1f to Color.White.copy(alpha = if (dark) 0.16f else 0.55f),
-        )
-    }
     return this
         .then(
             if (frost != null) {
@@ -1811,8 +1805,6 @@ private fun Modifier.softGlass(
             val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
             val outline = RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))
             val clip = if (frost != null) Path().apply { addRoundRect(outline) } else null
-            val stroke = 0.8.dp.toPx()
-            val strokeStyle = Stroke(stroke)
             onDrawBehind {
                 // 性能探针：柔光卡面重画
                 androidx.compose.ui.util.trace("xjtu:draw:tileSoftGlass") {
@@ -1825,18 +1817,11 @@ private fun Modifier.softGlass(
                             else with(frost) { drawBackdrop(this@onDrawBehind, coords[0]) }
                         }
                     }
-                    if (fill.alpha > 0f) drawRoundRect(fill, cornerRadius = CornerRadius(r))
-                    drawRoundRect(softLight, cornerRadius = CornerRadius(r))
-                    drawRoundRect(
-                        brush = rim,
-                        topLeft = Offset(stroke / 2f, stroke / 2f),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        cornerRadius = CornerRadius((r - stroke / 2f).coerceAtLeast(0f)),
-                        style = strokeStyle,
-                    )
+
                 }
             }
         }
+        .frostedCardFinish(radius, fill, softLight, dark)
 }
 
 /**

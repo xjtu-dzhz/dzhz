@@ -65,6 +65,11 @@ fun AppShell(
     restoreStep: String = "",
 ) {
     val wallpaper = rememberSharedPageWallpaper()
+    val settings = remember { com.xjtu.toolbox.settings.SettingsStore() }
+    val systemAvailable = com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable.current
+    val systemHome = remember(com.xjtu.toolbox.settings.HomeLayoutRevision.current, systemAvailable) {
+        systemAvailable && settings.homeBackground == "system"
+    }
     val isWide = isWideLayout()
     val chromeHidden = remember { mutableStateOf(false) }
     val hideBottomBar = !isWide && chromeHidden.value
@@ -129,6 +134,7 @@ fun AppShell(
                     .fillMaxHeight()
                     .then(if (isWide) Modifier.clipToBounds() else Modifier)
                     .then(if (isWide) Modifier.railSettledWidth(railState, railProgress) else Modifier),
+                containerColor = if (systemHome) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface,
                 contentWindowInsets = contentWindowInsets,
                 snackbarHost = snackbarHost,
                 bottomBar = {
@@ -221,6 +227,8 @@ fun AppShell(
                             wallpaper = wallpaper?.takeIf {
                                 (p.target as? ShellTarget.App)?.route?.usesSharedPageWallpaper() != false
                             },
+                            frostCards = p.target == ShellTarget.App(com.xjtu.toolbox.nav.AppRoute.Schedule),
+                            solidBehindPage = systemHome && p.target != ShellTarget.App(com.xjtu.toolbox.nav.AppRoute.Main),
                         ) { contentTop, contentShift ->
                             // 性能探针：这一格的组合耗时（录 trace 时按格 id 归账）
                             androidx.compose.ui.util.trace("xjtu:compose:tab:${p.tab?.id}") {

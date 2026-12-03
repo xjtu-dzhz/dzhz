@@ -22,7 +22,7 @@ interface CouiPageBackdrop {
 
 /** 每页自己建一份（[rememberPageGlass] 里顺带创建）；非 Android 平台为 null。 */
 @Composable
-expect fun rememberCouiPageBackdrop(): CouiPageBackdrop?
+expect fun rememberCouiPageBackdrop(parent: CouiPageBackdrop? = null): CouiPageBackdrop?
 
 /** 页面顶栏读取本页采样源用；由页面内容层（[glassSource] / 首页背景层）提供。 */
 val LocalCouiPageBackdrop = staticCompositionLocalOf<CouiPageBackdrop?> { null }
