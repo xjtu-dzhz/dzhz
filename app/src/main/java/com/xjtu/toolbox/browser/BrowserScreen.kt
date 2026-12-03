@@ -364,7 +364,9 @@ fun BrowserScreen(
                                 }
                                 if (isWeb) {
                                     // 分享：纯文字「网页标题 + 链接」，走系统分享面板
-                                    option("分享", icon = Icons.Default.Share) { shareWebPage(context, pageTitle, currentUrl) }
+                                    option("分享", icon = Icons.Default.Share) {
+                                        shareWebPage(context, pageTitle, browserActionUrl(currentUrl))
+                                    }
                                     if (onAskAgent != null) option("问小岱", icon = Icons.Default.SmartToy) {
                                         val title = pageTitle
                                         val link = shareableUrl(currentUrl, WebVpnUtil)
@@ -378,11 +380,12 @@ fun BrowserScreen(
                                     }
                                     // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                     if (!WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
-                                        webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(currentUrl))
+                                        webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
                                     }
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
                                         runCatching {
-                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(shareableUrl(currentUrl, WebVpnUtil))))
+                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(browserActionUrl(currentUrl))))
                                         }.onFailure { Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show() }
                                     }
                                 }
@@ -814,6 +817,20 @@ internal fun shareWebPage(context: android.content.Context, title: String, url: 
     }
     runCatching { context.startActivity(android.content.Intent.createChooser(send, "分享网页")) }
         .onFailure { Toast.makeText(context, "没有可以分享到的应用", Toast.LENGTH_SHORT).show() }
+}
+
+/** Sports module launches put session identifiers in the query; downstream actions must not forward them. */
+internal fun browserActionUrl(url: String): String {
+    val shareable = shareableUrl(url, WebVpnUtil)
+    val parsed = shareable.toHttpUrlOrNull() ?: return shareable
+    if (parsed.host != "tyxylp.xjtu.edu.cn" ||
+        (!parsed.encodedPath.startsWith("/bdlp_h5_fitness_test/") && !parsed.encodedPath.startsWith("/v3/index.php/"))) {
+        return shareable
+    }
+    val builder = parsed.newBuilder()
+    listOf("timestamp", "nonce", "uid", "card_id", "login_type", "school_id", "student_num", "user_type", "token", "sign")
+        .forEach { key -> builder.removeAllQueryParameters(key) }
+    return builder.build().toString()
 }
 
 /** 读当前页显示的文字。多取一些留给 [com.xjtu.toolbox.agent.AgentForward.webPage] 判断是否截断。 */

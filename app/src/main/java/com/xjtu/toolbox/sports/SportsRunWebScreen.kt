@@ -190,14 +190,11 @@ internal fun SportsRunWebScreen(
             }
             false
         }
-        val settled = if (ready == true) true else if (error == null && currentAccount()) {
+        val settled = ready == true || (error == null && currentAccount() &&
             // Never trap the user behind a spinner: show the school page if its DOM is there.
             view.awaitScript(
                 "(function(){return !!(document.querySelector('uni-app')&&document.querySelector('.runing,uni-page-body'))})()",
-            ) == "true"
-        } else {
-            false
-        }
+            ) == "true")
         if (settled) {
             // DOM readiness alone does not guarantee the CSS/WebGL update is in the next frame.
             view.postVisualStateCallback(version, object : WebView.VisualStateCallback() {
@@ -222,9 +219,9 @@ internal fun SportsRunWebScreen(
             else close()
         }
         if (path.contains("runing")) {
-            web?.evaluateJavascript(
-                "(function(){try{var p=getCurrentPages();return !!p[p.length-1].${'$'}vm.isStart;}catch(e){return true;}})()",
-            ) { active -> if (active == "false") close() else confirmExit = true }
+            web?.evaluateJavascript(sportsRunBackConfirmationScript()) { needsConfirmation ->
+                if (needsConfirmation == "false") close() else confirmExit = true
+            }
         } else leave()
     }
     BackHandler { if (error != null) close() else back() }
@@ -392,5 +389,15 @@ internal fun sportsRunWebPageReady(): String = """
     (function(){
       var page=document.querySelector('uni-page-body');
       return !!(page&&page.getBoundingClientRect().height>0&&page.children.length);
+    })();
+""".trimIndent()
+
+/** Active and paused/unfinished runs both need the explicit exit warning. */
+internal fun sportsRunBackConfirmationScript(): String = """
+    (function(){
+      try{
+        var p=getCurrentPages(),v=p[p.length-1].${'$'}vm;
+        return !!(v.isStart||Number(v.runTime)>0);
+      }catch(e){return true;}
     })();
 """.trimIndent()

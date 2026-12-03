@@ -67,7 +67,9 @@ try {
   await evaluate(`document.body.innerHTML='<uni-app></uni-app><div class="runing-handle"><div class="runing-handle__info"></div><div class="runing-handle__btns"><i class="runing-handle__btns-icon"></i><i class="runing-handle__btns-icon"></i></div></div><div class="runing-map"><uni-map></uni-map></div>';
     window.vm={isStart:false,runTime:0,point:{latitude:34.25,longitude:108.98},mapCtx:{}};
     window.getCurrentPages=()=>[{$vm:vm}];
-    document.querySelector('uni-app').__vue__={$store:{state:{map:{mapInfo:{config:{time_rule_arr:[{start_time:1,end_time:2}]}}}}}};
+    document.querySelector('uni-app').__vue__={$store:{state:{map:{mapInfo:{config:{time_rule_arr:[
+      {start_time:21600,end_time:28800},{start_time:46800,end_time:54000}
+    ]}}}}}};
     window.mapCalls=[];window.mapStatus=[];
     document.querySelector('uni-map').__vue__={_map:{setStatus:v=>mapStatus.push(v),setZoomAndCenter:(...v)=>mapCalls.push(v)}};
     window.Date=class extends Date {getHours(){return 12}getMinutes(){return 0}getSeconds(){return 0}};
@@ -81,6 +83,8 @@ try {
   assert.equal(await evaluate("document.documentElement.getAttribute('data-dzg-dark')"), "1");
   await evaluate("new Promise(resolve=>setTimeout(resolve,50))");
   assert.ok(await evaluate("document.querySelector('#dzhz-window-hint').textContent.includes('自由跑')"));
+  assert.ok(await evaluate("document.querySelector('#dzhz-window-hint').textContent.includes('06:00–08:00')"));
+  assert.ok(await evaluate("document.querySelector('#dzhz-window-hint').textContent.includes('13:00–15:00')"));
   const mutations = await evaluate(`new Promise(resolve=>{
     let count=0;
     const observer=new MutationObserver(records=>count+=records.length);

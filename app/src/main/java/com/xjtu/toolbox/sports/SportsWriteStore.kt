@@ -102,15 +102,34 @@ internal class FileSportsWriteJournal(
 }
 
 internal class SportsWriteStore(private val journal: SportsWriteJournal = SportsWriteJournal()) {
-    fun read(): PendingSportsWrite? = runCatching {
+    fun read(): PendingSportsWrite? = synchronized(lock) { readUnlocked() }
+
+    /** Atomically install this attempt only when no other page has an unresolved write. */
+    fun begin(value: PendingSportsWrite): PendingSportsWrite? = synchronized(lock) {
+        val current = readUnlocked()
+        if (current != null) return@synchronized current
+        journal.write(Json.encodeToString(value))
+        null
+    }
+
+    fun save(value: PendingSportsWrite?) {
+        synchronized(lock) { journal.write(Json.encodeToString(value)) }
+    }
+
+    /** Clear only the exact attempt being acknowledged; never erase a newer unresolved write. */
+    fun clear(expected: PendingSportsWrite): Boolean = synchronized(lock) {
+        if (readUnlocked() != expected) return@synchronized false
+        journal.write(Json.encodeToString(null))
+        true
+    }
+
+    private fun readUnlocked(): PendingSportsWrite? = runCatching {
         journal.read()?.let { Json.decodeFromString<PendingSportsWrite?>(it) }
     }.getOrElse { PendingSportsWrite("unknown") }
 
-    fun save(value: PendingSportsWrite?) {
-        journal.write(Json.encodeToString(value))
-    }
-
     companion object {
+        private val lock = Any()
+
         fun forAccount(context: Context, accountId: String): SportsWriteStore {
             val name = "sports_pending_write${AccountContext.suffixFor(accountId)}"
             return SportsWriteStore(FileSportsWriteJournal(

@@ -192,9 +192,13 @@ internal class CampusSportsViewModel(
                     pending.resolvedBy(target, data, requestSource)
                 if (epoch != dataEpoch) return@launch
                 if (resolved) {
-                    writeStore.save(null)
-                    writeUncertain = false
-                    pendingWrite = null
+                    if (writeStore.clear(pending)) {
+                        writeUncertain = false
+                        pendingWrite = null
+                    } else {
+                        pendingWrite = writeStore.read()
+                        writeUncertain = pendingWrite != null
+                    }
                 } else if (refresh && pending?.canReview(target, data) == true) {
                     reviewedDestination = target
                 }
@@ -373,11 +377,13 @@ internal class CampusSportsViewModel(
     fun confirmReviewedWrite() {
         if (busy || !canConfirmWriteReview) return
         try {
-            writeStore.save(null)
-            pendingWrite = null
-            writeUncertain = false
+            val reviewed = pendingWrite
+            val cleared = reviewed != null && writeStore.clear(reviewed)
+            pendingWrite = writeStore.read()
+            writeUncertain = pendingWrite != null
             reviewedDestination = null
-            notice = "已确认核对结果，未重新提交操作"
+            notice = if (cleared) "已确认核对结果，未重新提交操作"
+                else "核对期间出现新的办理记录，请先刷新后确认。"
         } catch (e: Exception) { notice = FriendlyError.of(e, "保存核对结果") }
     }
 
@@ -435,11 +441,20 @@ internal class CampusSportsViewModel(
         viewModelScope.launch {
             var started = false
             var acknowledged = false
+            var write: PendingSportsWrite? = null
             try {
-                val pending = pendingFor(selected)
+                val pendingWriteValue = pendingFor(selected)
+                write = pendingWriteValue
                 // Persist before calling the source: a lost page/process must not enable a replay.
-                writeStore.save(pending)
-                pendingWrite = pending
+                val existing = writeStore.begin(pendingWriteValue)
+                if (existing != null) {
+                    pendingWrite = existing
+                    writeUncertain = true
+                    confirmation = null
+                    notice = "另一个体育页面尚有未核对的办理，请先刷新相关学校记录。"
+                    return@launch
+                }
+                pendingWrite = pendingWriteValue
                 started = true
                 reviewedDestination = null
                 dataEpoch++
@@ -452,8 +467,9 @@ internal class CampusSportsViewModel(
                     is SportsConfirmation.Cancel -> source.cancelBooking(selected.detail)
                 }
                 acknowledged = true
-                writeStore.save(null)
-                pendingWrite = null
+                writeStore.clear(pendingWriteValue)
+                pendingWrite = writeStore.read()
+                writeUncertain = pendingWrite != null
                 confirmation = null
                 dataEpoch++
                 pages.clear()
@@ -476,8 +492,9 @@ internal class CampusSportsViewModel(
                     }
                 } else if (started) {
                     try {
-                        writeStore.save(null)
-                        pendingWrite = null
+                        write?.let(writeStore::clear)
+                        pendingWrite = writeStore.read()
+                        writeUncertain = pendingWrite != null
                     } catch (storageError: Exception) {
                         writeUncertain = true
                         confirmation = null

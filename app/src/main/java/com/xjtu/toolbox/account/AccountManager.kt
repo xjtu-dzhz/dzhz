@@ -140,6 +140,8 @@ class AccountManager(
 
         // 切到新账号命名空间
         holder.clearInMemorySessionState()
+        // 新增账号同样是身份切换：先发布清理屏障，避免新账号页面读到上一账号的 WebView 数据。
+        clearWebViewStorage()
         sessionManager.reconfigureForAccount(AccountContext.suffixFor(username))
         holder.loadIdentityFromAccount(tempAccount)
         runCatching { holder.ensureCampusDetected() }
@@ -289,6 +291,8 @@ class AccountManager(
     /** 新增账号失败后退回原账号（没有原账号就回到未登录）。 */
     private suspend fun rollbackTo(previousActiveId: String?) {
         holder.clearInMemorySessionState()
+        // 失败的新增流程也可能接触学校网页；回滚前再次发布清理屏障。
+        clearWebViewStorage()
         val prev = previousActiveId?.let { accountStore.get(it) }
         if (prev != null) {
             sessionManager.reconfigureForAccount(AccountContext.suffixFor(prev.accountId))

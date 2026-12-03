@@ -141,9 +141,8 @@
       (dark?'background:rgba(251,191,36,.16);color:#F5C451;':'background:rgba(245,158,11,.12);color:#A16207;');
     var pad=function(n){return (n<10?'0':'')+n;};
     var clock=function(v){return pad(Math.floor(v/3600))+':'+pad(Math.floor(v%3600/60));};
-    var start=Math.min.apply(null,windows.map(function(w){return w[0];}));
-    var end=Math.max.apply(null,windows.map(function(w){return w[1];}));
-    var hint='⏱ 当前不在计分时段（'+clock(start)+'–'+clock(end)+'），开跑将记为自由跑，不计成绩。';
+    var ranges=windows.map(function(w){return clock(Number(w[0]))+'–'+clock(Number(w[1]));}).join('、');
+    var hint='⏱ 当前不在计分时段（'+ranges+'），开跑将记为自由跑，不计成绩。';
     if(el.textContent!==hint)el.textContent=hint;
     }catch(e){}
   }

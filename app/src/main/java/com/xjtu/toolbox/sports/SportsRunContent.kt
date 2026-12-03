@@ -113,10 +113,25 @@ internal fun runRecordGroups(
     records: List<SportsRunRecord>, kind: SportsRunKind?, month: String, start: LocalDate?,
 ): List<Pair<String, List<SportsRunRecord>>> = records
     .filter { kind == null || it.kind == kind }
-    .sortedByDescending { sportsRunDate(it.monthLabel, it.dayLabel, start ?: LocalDate(2000, 1, 1)) }
+    .sortedByDescending { runRecordOrder(it, start) }
     .groupBy { it.monthLabel.ifBlank { "其他记录" } }
     .filterKeys { month.isBlank() || it == month }
     .map { it.key to it.value }
+
+private data class RunRecordOrder(val year: Int, val month: Int, val day: Int) : Comparable<RunRecordOrder> {
+    override fun compareTo(other: RunRecordOrder): Int =
+        compareValuesBy(this, other, { it.year }, { it.month }, { it.day })
+}
+
+/** Calendar mapping is useful when available, but sorting must still work without the teaching calendar. */
+private fun runRecordOrder(record: SportsRunRecord, start: LocalDate?): RunRecordOrder {
+    val date = start?.let { sportsRunDate(record.monthLabel, record.dayLabel, it) }
+    if (date != null) return RunRecordOrder(date.year, date.month.ordinal + 1, date.day)
+    fun shortNumber(text: String, maximum: Int): Int =
+        Regex("""\d{1,4}""").findAll(text).mapNotNull { it.value.toIntOrNull() }
+            .lastOrNull { it in 1..maximum } ?: -1
+    return RunRecordOrder(0, shortNumber(record.monthLabel, 12), shortNumber(record.dayLabel, 31))
+}
 
 internal fun LazyListScope.sportsRunFilters(page: SportsPage.Run?, target: SportsDestination.Run, vm: CampusSportsViewModel) {
     val selectedTerm = target.term.ifBlank { page?.term.orEmpty() }

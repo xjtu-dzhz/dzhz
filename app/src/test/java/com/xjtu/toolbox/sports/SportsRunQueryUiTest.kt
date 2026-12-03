@@ -149,6 +149,13 @@ class SportsRunQueryUiTest {
         assertTrue(runRecordGroups(records, SportsRunKind.A, "2026年11月", start).isEmpty())
     }
 
+    @Test fun recordsRemainChronologicalWhenTheTeachingCalendarIsUnavailable() {
+        val olderA = SportsRunRecord("older-a", "", "", emptyList(), SportsRunKind.A, "11月", "1日", 1, false)
+        val newerB = SportsRunRecord("newer-b", "", "", emptyList(), SportsRunKind.B, "11月", "23日", 1, false)
+        val groups = runRecordGroups(listOf(olderA, newerB), null, "", null)
+        assertEquals(listOf("newer-b", "older-a"), groups.single().second.map { it.id })
+    }
+
     @Test fun lightOverviewRendersTheProgressAndWeekCalendarWithoutOverflow() {
         content()
         compose.onNodeWithText("学期进度").assertIsDisplayed()

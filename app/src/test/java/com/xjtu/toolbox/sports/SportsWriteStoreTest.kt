@@ -53,6 +53,20 @@ class SportsWriteStoreTest {
         } finally { folder.deleteRecursively() }
     }
 
+    @Test fun twoPageInstancesCannotOverwriteEachOthersUnresolvedWrite() {
+        val journal = SportsWriteJournal()
+        val first = SportsWriteStore(journal)
+        val second = SportsWriteStore(journal)
+        val original = PendingSportsWrite("favorite", "first", "term", before = "false")
+        val competing = PendingSportsWrite("favorite", "second", "term", before = "false")
+        assertNull(first.begin(original))
+        assertEquals(original, second.begin(competing))
+        assertEquals(original, first.read())
+        assertFalse(second.clear(competing))
+        assertTrue(first.clear(original))
+        assertNull(second.read())
+    }
+
     @Test fun aClearedFileDoesNotResurrectALegacyPreferenceJournal() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val account = "legacy-journal-test"

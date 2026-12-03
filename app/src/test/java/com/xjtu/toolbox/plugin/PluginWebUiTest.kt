@@ -80,6 +80,23 @@ class PluginWebUiTest {
         assertTrue(chosen.withPluginEnabled(second.id, false).none { it.enabled })
     }
 
+    @Test fun webUiEnablementOnlyCarriesAcrossTheSameTypeAndTarget() {
+        val runtime = manifest().toRuntimeManifest()
+        val previous = record(enabled = true)
+        assertFalse(pluginShouldStartEnabled(runtime, null))
+        assertTrue(pluginShouldStartEnabled(runtime, previous))
+        assertFalse(pluginShouldStartEnabled(runtime, previous.copy(enabled = false)))
+        assertFalse(pluginShouldStartEnabled(runtime, previous.copy(
+            manifest = previous.manifest.copy(webUiTarget = "another-target"),
+        )))
+        assertFalse(pluginShouldStartEnabled(runtime, previous.copy(
+            manifest = PluginManifest(id = "test.run_ui", name = "Old", type = "dex", versionCode = 1),
+        )))
+        val dex = PluginManifest(id = "test.run_ui", name = "DEX", type = "dex", versionCode = 2)
+        assertFalse(pluginShouldStartEnabled(dex, previous))
+        assertTrue(pluginShouldStartEnabled(dex, previous.copy(manifest = dex)))
+    }
+
     @Test fun scriptsOnlyRunInsideTheExactSchoolH5Path() {
         val extension = PluginWebUi("test.ui", source.toString(Charsets.UTF_8))
         val valid = "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/#/pages/run/index"

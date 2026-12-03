@@ -176,6 +176,8 @@ internal class PluginManager private constructor(private val appContext: Context
             runCatching { pending.tempPackage.delete() }
         }
 
+        val existingRecords = currentRecords()
+        val previous = existingRecords.firstOrNull { it.id == manifest.id }
         val record = PluginRecord(
             id = manifest.id,
             versionCode = manifest.versionCode,
@@ -183,12 +185,12 @@ internal class PluginManager private constructor(private val appContext: Context
             root = "${manifest.id}/${manifest.versionCode}",
             apk = manifest.dexApk,
             signerSha256 = pending.inspected.signerSha256,
-            enabled = if (manifest.isWebUi) currentRecords().firstOrNull { it.id == manifest.id }?.enabled ?: false else true,
+            enabled = pluginShouldStartEnabled(manifest, previous),
             toolsEnabled = false,
             installedAt = System.currentTimeMillis(),
             manifest = manifest,
         )
-        val next = currentRecords().filterNot { it.id == record.id } + record
+        val next = existingRecords.filterNot { it.id == record.id } + record
         PluginRegistry.write(appContext, next)
         synchronized(lock) {
             cachedRecords = next
@@ -388,4 +390,12 @@ internal class PluginManager private constructor(private val appContext: Context
             instance ?: PluginManager(context.applicationContext).also { instance = it }
         }
     }
+}
+
+/** New UI extensions opt in; updates inherit only the same target, and type changes opt out. */
+internal fun pluginShouldStartEnabled(manifest: PluginManifest, previous: PluginRecord?): Boolean = when {
+    manifest.isWebUi -> previous?.manifest?.isWebUi == true &&
+        previous.manifest.webUiTarget == manifest.webUiTarget && previous.enabled
+    previous?.manifest?.isWebUi == true -> false
+    else -> true
 }
