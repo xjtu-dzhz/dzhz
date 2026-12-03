@@ -15,6 +15,7 @@ import android.util.Log
 import android.widget.Toast
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentToolRegistry
 import com.xjtu.toolbox.agent.AgentTools
@@ -111,23 +112,32 @@ internal class PluginRuntime(
     }.toString()
 
     override fun currentUserProfile(): String {
+        val epoch = AccountContext.switchEpoch
         val account = AccountContext.activeAccountId
             ?: return pluginUserProfileError("not_logged_in")
         val loginAccount = loginState.accountId
         if (loginAccount != account) return pluginUserProfileError("not_logged_in")
 
-        val hello = HelloProfileStore.cached(appContext)
-        val ywtb = loginState.ywtbUserInfo
+        // 临时加账号验证也会短暂写入 AccountContext / loginState，但尚未提交到 AccountStore。
+        // 插件只认正式落库且被持久化为当前激活项的账号。
+        val committed = runCatching { AccountStore().activeAccount() }.getOrNull()
+        if (committed?.accountId != account) return pluginUserProfileError("profile_unavailable")
 
-        // 切账号会先换全局命名空间，再逐步清旧内存态。读取前后都核一次，宁可暂时不可用，
-        // 也不能把切换窗口里上一个账号的资料交给插件。
+        val hello = HelloProfileStore.cached(appContext, account)
+
+        // ID 相同不足以证明读取期间没切换过（A→B→A）。代数也必须保持不变。
         if (!isStablePluginAccount(
-                account, loginAccount, AccountContext.activeAccountId, loginState.accountId,
+                account = account,
+                loginBefore = loginAccount,
+                epochBefore = epoch,
+                accountAfter = AccountContext.activeAccountId,
+                loginAfter = loginState.accountId,
+                epochAfter = AccountContext.switchEpoch,
             )
         ) {
             return pluginUserProfileError("not_logged_in")
         }
-        return pluginUserProfileJson(hello, ywtb)
+        return pluginUserProfileJson(hello, committed.nickname, committed.accountType.displayName)
     }
 
     override fun openAsset(name: String): ByteArray? = runCatching {

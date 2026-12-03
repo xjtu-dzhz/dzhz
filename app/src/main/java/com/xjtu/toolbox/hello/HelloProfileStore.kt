@@ -49,13 +49,16 @@ object HelloProfileStore {
     @Volatile
     private var held: Held? = null
 
-    fun cached(context: Context): HelloProfile? {
-        val account = AccountContext.activeAccountId
+    /** 按明确账号读取缓存；调用方不依赖读取期间可能变化的全局活动账号。 */
+    fun cached(context: Context, account: String?): HelloProfile? {
         held?.takeIf { it.accountId == account }?.let { return it.profile }
         val profile = DataCache(context, account).readProfile()
         held = Held(account, profile)
         return profile
     }
+
+    fun cached(context: Context): HelloProfile? =
+        cached(context, AccountContext.activeAccountId)
 
     /** 冷启动时在后台线程先读进内存。 */
     fun preload(context: Context) {

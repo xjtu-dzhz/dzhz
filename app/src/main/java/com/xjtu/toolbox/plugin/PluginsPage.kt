@@ -359,6 +359,17 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ready?.takeIf { flow.error == null }?.let {
+                Text(
+                    text = pluginInstallSecurityNotice(it.manifest.isWeb),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = if (it.manifest.isWeb) {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    } else {
+                        MiuixTheme.colorScheme.error
+                    },
+                )
+            }
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -396,15 +407,6 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                                 "签名者 ${ready.inspected.signerSha256.take(16)}…",
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Text(
-                            text = pluginInstallSecurityNotice(ready.manifest.isWeb),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = if (ready.manifest.isWeb) {
-                                MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            } else {
-                                MiuixTheme.colorScheme.error
-                            },
                         )
                     }
                 }

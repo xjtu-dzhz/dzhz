@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.hello.HelloProfile
-import com.xjtu.toolbox.ywtb.UserInfo
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -27,16 +26,26 @@ internal data class PluginUserProfile(
         major.isNotBlank() || className.isNotBlank()
 }
 
-internal fun isStablePluginAccount(before: String, loginBefore: String, after: String?, loginAfter: String): Boolean =
-    before == loginBefore && before == after && before == loginAfter
+internal fun isStablePluginAccount(
+    account: String,
+    loginBefore: String,
+    epochBefore: Long,
+    accountAfter: String?,
+    loginAfter: String,
+    epochAfter: Long,
+): Boolean = account == loginBefore && account == accountAfter && account == loginAfter &&
+    epochBefore == epochAfter
 
-internal fun pluginUserProfile(hello: HelloProfile?, ywtb: UserInfo?): PluginUserProfile =
+internal fun pluginUserProfile(
+    hello: HelloProfile?,
+    committedName: String?,
+    committedIdentityType: String,
+): PluginUserProfile =
     PluginUserProfile(
-        name = hello?.name.orEmpty().ifBlank { ywtb?.userName.orEmpty() },
+        name = hello?.name.orEmpty().ifBlank { committedName.orEmpty() },
         studentId = hello?.sno.orEmpty(),
-        identityType = ywtb?.identityTypeName.orEmpty(),
-        organization = ywtb?.organizationName.orEmpty()
-            .ifBlank { hello?.departmentName.orEmpty() },
+        identityType = committedIdentityType,
+        organization = hello?.departmentName.orEmpty(),
         grade = hello?.grade ?: 0,
         campus = hello?.campusName.orEmpty(),
         academy = hello?.academyName.orEmpty(),
@@ -45,8 +54,12 @@ internal fun pluginUserProfile(hello: HelloProfile?, ywtb: UserInfo?): PluginUse
         className = hello?.className.orEmpty(),
     )
 
-internal fun pluginUserProfileJson(hello: HelloProfile?, ywtb: UserInfo?): String {
-    val profile = pluginUserProfile(hello, ywtb)
+internal fun pluginUserProfileJson(
+    hello: HelloProfile?,
+    committedName: String?,
+    committedIdentityType: String,
+): String {
+    val profile = pluginUserProfile(hello, committedName, committedIdentityType)
     if (!profile.hasContent()) return pluginUserProfileError("profile_unavailable")
     return buildJsonObject {
         put("ok", true)
