@@ -24,6 +24,8 @@ internal object AutoDndScheduler {
     private const val KEY_PROMPT_DISMISSED = "prompt_dismissed"
     private const val KEY_APPLIED = "applied"
     private const val KEY_SAVED_FILTER = "saved_filter"
+    /** 本应用是否真的把勿扰切了上去：只是记账（勿扰本来就是开的）时不能在窗口结束时动过滤器。 */
+    private const val KEY_SWITCHED = "switched"
     private const val KEY_LIBRARY_INSIDE = "library_inside"
     private const val MARGIN_MS = 3 * 60_000L
     /** 亮屏暂不切勿扰时，隔多久复查一次（熄屏了就切上去）。 */
@@ -81,22 +83,26 @@ internal object AutoDndScheduler {
                 return nowMs + SCREEN_ON_RETRY_MS
             }
             p.edit()
-                .putInt(KEY_SAVED_FILTER, current)
                 .putBoolean(KEY_APPLIED, true)
+                .putBoolean(KEY_SWITCHED, !alreadyOn)
                 .apply()
-            if (!alreadyOn) nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            if (!alreadyOn) {
+                p.edit().putInt(KEY_SAVED_FILTER, current).apply()
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            }
         } else if (!inside) {
             restore(context)
         }
         return windows.flatMap { listOf(it.first, it.second) }.filter { it > nowMs }.minOrNull()
     }
 
-    /** 窗口结束或功能关闭时调用；若用户已在窗口内手动改过勿扰，只清标记。 */
+    /** 窗口结束或功能关闭时调用；只还原本应用实际切上去的那一次，用户中途手动改过就不动。 */
     fun restore(context: Context) {
         val p = prefs(context)
         if (!p.getBoolean(KEY_APPLIED, false)) return
+        val switched = p.getBoolean(KEY_SWITCHED, false)
         val nm = manager(context)
-        if (nm != null && hasAccess(context)) {
+        if (switched && nm != null && hasAccess(context)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 // 只关本应用自己的隐式规则，碰不到用户手动开的勿扰，也就不必判断用户改没改过。
                 nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
@@ -104,7 +110,11 @@ internal object AutoDndScheduler {
                 nm.setInterruptionFilter(p.getInt(KEY_SAVED_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL))
             }
         }
-        p.edit().putBoolean(KEY_APPLIED, false).remove(KEY_SAVED_FILTER).apply()
+        p.edit()
+            .putBoolean(KEY_APPLIED, false)
+            .putBoolean(KEY_SWITCHED, false)
+            .remove(KEY_SAVED_FILTER)
+            .apply()
     }
 }
 
