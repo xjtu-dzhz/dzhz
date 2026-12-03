@@ -62,7 +62,8 @@ fun rememberPageGlass(): LayerBackdrop? {
     // 不必白录一层（非 Android 平台这里也返回 null）。
     val couiBackdrop = if (glassStyle) rememberCouiPageBackdrop(com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop.current) else null
     couiPageBackdrops[backdrop] = couiBackdrop
-    // 页面离开组合后把登记撤掉，别把整页的采样层留在内存里
+    // 清理只跟随 backdrop 键：父源（共享壁纸）更换会重建 couiBackdrop，但键不变；
+    // 若把 couiBackdrop 也放进 effect 键，旧 effect 的清理会删掉刚登记的新值。
     DisposableEffect(backdrop) {
         onDispose { couiPageBackdrops.remove(backdrop) }
     }

@@ -48,8 +48,11 @@ internal fun ShellBarPage(
     page: @Composable (contentTop: Dp, contentShift: () -> Dp) -> Unit,
 ) {
     val density = LocalDensity.current
-    // 这一页正文的 COUI 采样源；非 Android 平台、经典风格（顶栏实色）都不建
-    val couiPageBackdrop = if (glass) rememberCouiPageBackdrop() else null
+    // 这一页正文的 COUI 采样源；非 Android 平台、经典风格（顶栏实色）都不建。
+    // 采样父源挂宿主壁纸层：壁纸和遮罩先被叠加进采样，正文录在自己的子树里，顶栏本身不在采样源内。
+    val couiPageBackdrop = if (glass) rememberCouiPageBackdrop(
+        com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop.current,
+    ) else null
     val couiGlass = glass && bar != null
     val statusTopPx = with(density) { statusTop.roundToPx() }
     // 没有顶栏时留白就是状态栏高度，组合时就是准的；有顶栏时先按壳里记住的估
