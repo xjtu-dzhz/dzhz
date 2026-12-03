@@ -298,7 +298,15 @@ internal fun ToolboxDesktopApp(
         // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
         // 判据就是 `:core` 那条 `calculateIsWideLayout` —— 与 Android 在宽屏 / 折叠屏上同一套。
             val wideLayout = calculateIsWideLayout()
-            CompositionLocalProvider(LocalIsWideLayout provides wideLayout, LocalAuthExpiry provides authExpiry) {
+            CompositionLocalProvider(
+                LocalIsWideLayout provides wideLayout,
+                LocalAuthExpiry provides authExpiry,
+                com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
+                    // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
+                    com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+                    target = DesktopTarget.App(AppRoute.Agent)
+                },
+            ) {
             AppShell(
                 nav = navState,
                 // 这一端的导航模型是**路由表**⇒ 只画当前这一页，

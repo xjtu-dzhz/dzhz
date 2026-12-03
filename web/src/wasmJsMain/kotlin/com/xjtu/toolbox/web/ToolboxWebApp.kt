@@ -221,7 +221,14 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
     // 判据就是 `:core` 那条 `calculateIsWideLayout` —— 与 Android 在宽屏 / 折叠屏上同一套。
     val wideLayout = calculateIsWideLayout()
-    CompositionLocalProvider(LocalIsWideLayout provides wideLayout) {
+    CompositionLocalProvider(
+        LocalIsWideLayout provides wideLayout,
+        com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
+            // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
+            com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+            ShellTarget.App(AppRoute.Agent).toWeb()?.let { target = it }
+        },
+    ) {
       Box(Modifier.fillMaxSize()) {
         AppShell(
             nav = navState,

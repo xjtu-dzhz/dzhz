@@ -2,6 +2,7 @@
 build/
 .gradle/
 /.gradle-user-home/
+.gradle-cache/
 .kotlin/
 /captures
 .externalNativeBuild
