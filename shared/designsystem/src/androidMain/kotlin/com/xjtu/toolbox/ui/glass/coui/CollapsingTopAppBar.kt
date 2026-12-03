@@ -40,6 +40,11 @@ fun CollapsingTopAppBar(
     },
     dark: Boolean = CouiTheme.isDark,
     searchBar: (@Composable () -> Unit)? = null,
+    /**
+     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
+     * `Modifier.titleSwipeToSwitch`）。挂在标题节点上，搜索框、圆钮的手势不受影响。
+     */
+    titleModifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -87,7 +92,7 @@ fun CollapsingTopAppBar(
             (state.contentOffsetPx / (30 * density.density)).coerceIn(0f, 1f),
         topExtension = { with(density) { offset.toDp() } }) {
         Layout(modifier = Modifier.statusBarsPadding(), content = {
-            BasicText(title, Modifier.semantics { heading() }.graphicsLayer {
+            BasicText(title, titleModifier.semantics { heading() }.graphicsLayer {
                 alpha = if (hasSearchBar) (1f - f) * searchState.contentAlpha else 1f
                 scaleX = (1f - (1f - collapsedScale) * titleFraction) *
                     (if (hasSearchBar) .8f + .2f * searchState.contentAlpha else 1f)
