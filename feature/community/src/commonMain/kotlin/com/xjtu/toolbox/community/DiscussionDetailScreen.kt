@@ -336,7 +336,13 @@ private fun OriginalPost(
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(discussion.title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+            Text(
+                discussion.title,
+                style = MiuixTheme.textStyles.title3,
+                fontWeight = FontWeight.Bold,
+                // 编号贴在标题右侧；标题过长时给编号留位
+                modifier = Modifier.weight(1f, fill = false),
+            )
             DiscussionNumber(discussion.number)
         }
         Spacer(Modifier.height(12.dp))
