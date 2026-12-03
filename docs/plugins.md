@@ -4,6 +4,7 @@
 
 - **dex 插件**：用一个独立的 `DexClassLoader` 把包里 APK 的入口类加载进 App 进程，插件只返回界面描述（`UiNode` 树），宿主用 miuix 自己画；
 - **web 插件**：不跑代码，只是"用盒子内置浏览器打开这个网页"；
+- **web-ui 插件**：用户单独启用后，在宿主开放的指定学校页面运行包内签名脚本；不提供独立页面或小岱工具；
 - **declarative 插件**：暂不支持（解析到就报错）。
 
 插件源码与模板在单独仓库：<https://github.com/xjtu-dzhz/dzhz-plugin-template>（dex）、<https://github.com/xjtu-dzhz/dzhz-plugin-web-template>（web）。两个都是 GitHub 模板仓库，带 Actions 自动构建。
@@ -61,7 +62,7 @@ plugin.zip
 | `name` | 1–14 个字（详情页顶栏放得下） |
 | `versionCode` | 每次更新必须变大 |
 | `minAppVersionCode` | 需要的最低 App 版本；插件用新组件时要跟着提 |
-| `type` | `dex` / `web` / `declarative` |
+| `type` | `dex` / `web` / `web-ui` / `declarative` |
 | `apiVersion` | dex 插件必填，必须等于宿主的 `PluginApi.VERSION`（现在是 2） |
 | `files[]` | 包里**所有**可被宿主读取的文件，逐条带 sha256 与大小 |
 | `pubkey` | 签名公钥；第一次安装时它的 sha256 被记下来 |
@@ -271,6 +272,46 @@ error     success bug    tool      code      lightbulb
 
 ---
 
+## 网页界面扩展（web-ui）
+
+此类型与仅打开网址的 `web` 插件分开，不改变现有 web 插件的行为，也不改变 DEX API v2。
+目前仅开放 `sports-run`，作用于 `https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/`。
+宿主在加载当前账号学校页面时，把主题数据传给包内函数：
+
+```json
+"type": "web-ui",
+"webUi": {
+  "target": "sports-run",
+  "script": "sports-run-ui.js"
+},
+"files": [
+  { "path": "sports-run-ui.js", "sha256": "…64 位小写十六进制…", "size": 1234 }
+]
+```
+
+脚本是一个函数表达式，接收 `{background, foreground, primary, dark}`，前三项为 `#RRGGBB`，
+最后一项为布尔值，成功时返回 `true`。须能重复调用以更新主题，避免重复注册监听器。
+只允许包内声明过的 `.js` 文件，上限 512 KB；使用现有清单签名、文件摘要、同作者更新校验，
+每次进入页面还会核对脚本摘要。缺失、篡改、停用或多个同目标启用记录时不注入。
+不支持远程脚本入口或原生 JavaScript bridge；宿主仅在指定 HTTPS 主机和 H5 路径下调用它。
+
+安装弹窗及首次启用确认说明脚本与学校网页拥有相同权限，可读取登录数据、
+站点存储和请求，并以当前账号执行网页操作；此能力不局限于样式。**新安装默认停用**，
+在插件详情中开启或关闭后，必须重启 App；重启后进入对应页面生效。同一目标只启用一个扩展。
+开关保存期间不可重复操作，只有清单写入成功后才显示重启提示；写入失败会显示错误，
+不会把尚未保存的变更提示为已生效。
+更新仅在同一 `id` 仍为 `web-ui` 且目标相同时保留已有的启用选择；类型或目标变化默认停用。
+更新确认框会明确提示：如果原扩展已启用，同目标新脚本会在下次进入页面时继续以当前权限运行。
+确认绑定检查时的已安装记录；安装、卸载和开关写入串行执行。如果确认前该插件的版本、
+启用状态或其他设置发生变化，本次安装会拒绝并要求重新选择安装包确认，不沿用过期的启用选择。
+运行页面固定使用进入时的脚本快照，插件开关、更新或卸载
+不会重载正在跑步的网页；关闭或卸载后，必须重启 App，重启后显示学校原页面。
+此类型不生成首页快捷入口，也不注册小岱工具。
+
+现有乐跑界面优化的唯一源码仓库为
+[`xjtu-dzhz/dzhz-plugin-sports-run-ui`](https://github.com/xjtu-dzhz/dzhz-plugin-sports-run-ui)；
+App 仓库不保留插件源码副本。生成的包须由用户安装和启用，不随 App 自动安装。
+
 ## 安装与更新
 
 - 装：插件页「在线市场」点一个插件下载；或者右上角「设置」→「从文件安装」，选 zip；
@@ -325,7 +366,7 @@ App 从**索引地址**拉一份目录（默认 `https://dzhz.top/plugin-market.
 |---|---|
 | `schema` | 目录格式版本，现在是 1；比 App 认识的新就整份拒绝，提示更新 App |
 | `tags`（根） | 市场「标签」筛选的选项；不写就从各条目的 `tags` 汇总 |
-| `id` `name` `type` `download` | 必填；`type` 只认 `dex` / `web`，`download` 与 `mirrors[]` 必须是 https，缺一条就跳过这一条 |
+| `id` `name` `type` `download` | 必填；`type` 只认 `dex` / `web` / `web-ui`，`download` 与 `mirrors[]` 必须是 https，缺一条就跳过这一条 |
 | `versionCode` | 和包里清单一致；大于已装版本时市场标「可更新」，否则点进去直接到详情页 |
 | `minAppVersionCode` | App 版本不够时不下载，提示先更新 App |
 | `sha256` | **整包 zip** 的摘要（可带 `sha256:` 前缀，就是 GitHub Release 资产的 digest）；没有就不让装 |
@@ -346,6 +387,9 @@ App 从**索引地址**拉一份目录（默认 `https://dzhz.top/plugin-market.
 - dex 插件和 App **同进程、同 uid**：权限等同 App，能读私有目录、登录会话、本机数据。`PluginContext` 那些接口是「方便」，不是「隔离」；
 - 所以只装信任来源的插件，`dump` 类工具跑不出这个前提；
 - web 插件不跑代码，只加载网页，风险小得多；但它仍带着登录态访问校内站点。
+- web-ui 插件执行本地包内的 JavaScript，与目标网页同权限，可读取和修改 DOM、站点存储和网页请求。
+  目标白名单限制宿主注入的位置，不构成 JavaScript 沙箱；签名只证明包和更新来源，仍须信任作者。
+  脚本异常会停止本次调用，已执行的 DOM 修改不保证回滚；可关闭插件后重新进入原网页。
 
 ## 开发
 

@@ -81,17 +81,12 @@ class AccountManager(
 
     /**
      * 清空 WebView 的 cookie 和 localStorage / IndexedDB，并作废一网通办令牌。内置浏览器会把 CAS 的 TGC
-     * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。WebView 只能在主线程动；失败不影响切换。
+     * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。
+     * 先持久化清理意图；删除在主线程异步完成，新页面须等待屏障，失败时不加载网页。
      */
     private fun clearWebViewStorage() {
         com.xjtu.toolbox.auth.CampusProbe.ywtbToken = null
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            runCatching {
-                android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                android.webkit.CookieManager.getInstance().flush()
-                android.webkit.WebStorage.getInstance().deleteAllData()
-            }.onFailure { Log.w(TAG, "clear WebView storage failed: ${it.message}") }
-        }
+        com.xjtu.toolbox.util.WebViewAccountStorage.clear(context)
     }
 
     /**
@@ -176,6 +171,8 @@ class AccountManager(
 
         // 切到新账号命名空间
         holder.clearInMemorySessionState()
+        // 新增账号同样是身份切换：先发布清理屏障，避免新账号页面读到上一账号的 WebView 数据。
+        clearWebViewStorage()
         sessionManager.reconfigureForAccount(AccountContext.suffixFor(username))
         holder.loadIdentityFromAccount(tempAccount)
         runCatching { holder.ensureCampusDetected() }
@@ -258,6 +255,8 @@ class AccountManager(
                     rsaKeyTime = if (sessionManager.cachedRsaKey != null) System.currentTimeMillis() else 0L,
                     lastUsedAt = System.currentTimeMillis(),
                 )
+                // First-login persistence also changes the active identity; publish the same barrier as other transitions.
+                clearWebViewStorage()
                 accountStore.upsert(account, setActive = true)
                 if (previous == null) {
                     try {
@@ -340,6 +339,8 @@ class AccountManager(
     /** 新增账号失败后退回原账号（没有原账号就回到未登录）。 */
     private suspend fun rollbackTo(previousActiveId: String?) {
         holder.clearInMemorySessionState()
+        // 失败的新增流程也可能接触学校网页；回滚前再次发布清理屏障。
+        clearWebViewStorage()
         val prev = previousActiveId?.let { accountStore.get(it) }
         if (prev != null) {
             sessionManager.reconfigureForAccount(AccountContext.suffixFor(prev.accountId))
@@ -367,6 +368,7 @@ class AccountManager(
         runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
         runCatching { File(app.cacheDir, "avatar$suffix.jpg").delete() }
         runCatching { File(app.cacheDir, "avatar$suffix.url").delete() }
+        runCatching { File(app.filesDir, "sports_pending_write$suffix.json").delete() }
         for (name in listOf("agent_sessions$suffix", "agent_images$suffix", "avatar$suffix.jpg",
             "avatar$suffix.url", "avatar_custom$suffix.jpg")) {
             runCatching { File(app.filesDir, name).deleteRecursively() }
@@ -390,7 +392,7 @@ class AccountManager(
             "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
             "empty_room_cache", "attendance_records_ug", "attendance_records_pg", "agent_config",
             "agent_memory", "schedule_source", "schedule_changes", "inbox", "dorm_power",
-            "payment_code", "self_todos",
+            "payment_code", "self_todos", "sports_pending_write",
         )
     }
 }

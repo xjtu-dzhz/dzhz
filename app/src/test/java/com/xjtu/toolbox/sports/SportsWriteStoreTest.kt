@@ -1,0 +1,133 @@
+package com.xjtu.toolbox.sports
+
+import android.app.Application
+import com.xjtu.toolbox.fitness.*
+import java.io.IOException
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class SportsWriteStoreTest {
+    @Test fun restoredJournalOnlyOffersManualReviewOnRelevantPages() {
+        val journal = SportsWriteJournal()
+        val store = SportsWriteStore(journal)
+        val pending = PendingSportsWrite("cancelExemption", "request")
+        store.save(pending)
+        assertEquals(pending, SportsWriteStore(journal).read())
+        val other = SportsPage.Exemptions(listOf(SportsFitnessRecord("request", "2026年", "")))
+        assertTrue(pending.canReview(SportsDestination.Exemptions, other))
+        assertFalse(pending.canReview(SportsDestination.Notices(), SportsPage.Notices(emptyList())))
+        assertTrue(pending.canReview(SportsDestination.Exemptions, SportsPage.Exemptions(emptyList())))
+        store.save(null)
+        assertNull(SportsWriteStore(journal).read())
+    }
+
+    @Test fun unrelatedCourseDetailCannotOfferManualReview() {
+        val pending = PendingSportsWrite("favorite", "course", "term")
+        val page = SportsPage.Course(CampusSportsViewModelTest.FakeSource().detail)
+        assertTrue(pending.canReview(SportsDestination.Course("course", "term"), page))
+        assertFalse(pending.canReview(SportsDestination.Course("other", "term"), page))
+        assertFalse(pending.canReview(SportsDestination.Course("course", "other"), page))
+    }
+
+    @Test fun failedAtomicReplacementDoesNotPublishAClearToNewStoreInstances() {
+        val folder = java.nio.file.Files.createTempDirectory("sports-journal-").toFile()
+        val file = java.io.File(folder, "pending.json")
+        try {
+            val pending = PendingSportsWrite("favorite", "course", "term", before = "false")
+            SportsWriteStore(FileSportsWriteJournal(file)).save(pending)
+            val failing = SportsWriteStore(FileSportsWriteJournal(file, replace = { _, _ -> throw IOException("synthetic disk failure") }))
+            assertThrows(IOException::class.java) { failing.save(null) }
+            assertEquals(pending, failing.read())
+            assertEquals(pending, SportsWriteStore(FileSportsWriteJournal(file)).read())
+            SportsWriteStore(FileSportsWriteJournal(file)).save(null)
+            assertNull(SportsWriteStore(FileSportsWriteJournal(file)).read())
+            assertTrue(folder.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+        } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun twoPageInstancesCannotOverwriteEachOthersUnresolvedWrite() {
+        val journal = SportsWriteJournal()
+        val first = SportsWriteStore(journal)
+        val second = SportsWriteStore(journal)
+        val original = PendingSportsWrite("favorite", "first", "term", before = "false", attempt = "attempt-1")
+        val competing = PendingSportsWrite("favorite", "second", "term", before = "false", attempt = "attempt-2")
+        assertNull(first.begin(original))
+        assertEquals(original, second.begin(competing))
+        assertEquals(original, first.read())
+        assertFalse(second.clear(competing))
+        assertFalse(second.clear(original))
+        assertTrue(first.finish(original, clear = true))
+        assertNull(second.read())
+    }
+
+    @Test fun staleReviewCannotClearALaterIdenticalBusinessAttempt() {
+        val journal = SportsWriteJournal()
+        val store = SportsWriteStore(journal)
+        val old = PendingSportsWrite("favorite", "course", "term", before = "false", attempt = "attempt-old")
+        val newer = old.copy(attempt = "attempt-new")
+        assertNull(store.begin(old))
+        assertTrue(store.finish(old, clear = true))
+        assertNull(store.begin(newer))
+        assertFalse(store.clear(old))
+        assertEquals(newer, store.read())
+        assertTrue(store.finish(newer, clear = true))
+    }
+
+    @Test fun separateFileStoresProtectAnExecutingAttemptUntilItsOwnerFinishes() {
+        val folder = java.nio.file.Files.createTempDirectory("sports-executing-").toFile()
+        try {
+            val file = java.io.File(folder, "pending.json")
+            val first = SportsWriteStore(FileSportsWriteJournal(file))
+            val second = SportsWriteStore(FileSportsWriteJournal(file))
+            val pending = PendingSportsWrite("favorite", "course", "term", before = "false", attempt = "live")
+            assertNull(first.begin(pending))
+            assertTrue(second.isExecuting(pending))
+            assertFalse(second.clear(pending))
+            first.finish(pending)
+            assertFalse(second.isExecuting(pending))
+            assertEquals(pending, second.read())
+            assertTrue(second.clear(pending))
+        } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun aClearedFileDoesNotResurrectALegacyPreferenceJournal() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val account = "legacy-journal-test"
+        val name = "sports_pending_write${com.xjtu.toolbox.account.AccountContext.suffixFor(account)}"
+        context.getSharedPreferences(name, android.content.Context.MODE_PRIVATE).edit()
+            .putString("pending", """{"kind":"favorite","id":"course","term":"term","before":"false"}""").commit()
+        val store = SportsWriteStore.forAccount(context, account)
+        assertNotNull(store.read())
+        store.save(null)
+        assertNull(SportsWriteStore.forAccount(context, account).read())
+    }
+
+    @Test fun restoredAttemptIsUncertainAndFailedFinishKeepsTheJournalRecoverable() {
+        val folder = java.nio.file.Files.createTempDirectory("sports-restored-").toFile()
+        try {
+            val file = java.io.File(folder, "pending.json")
+            val pending = PendingSportsWrite("favorite", "course", "term", before = "false", attempt = "restored")
+            SportsWriteStore(FileSportsWriteJournal(file)).save(pending)
+            val restored = SportsWriteStore(FileSportsWriteJournal(file))
+            assertFalse(restored.isExecuting(pending))
+            assertEquals(pending, restored.read())
+            assertTrue(restored.clear(pending))
+            var failReplacement = false
+            val failing = SportsWriteStore(FileSportsWriteJournal(file, replace = { from, to ->
+                if (failReplacement) throw IOException("synthetic disk failure")
+                java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }))
+            assertNull(failing.begin(pending))
+            failReplacement = true
+            assertThrows(IOException::class.java) { failing.finish(pending, clear = true) }
+            assertFalse(restored.isExecuting(pending))
+            assertEquals(pending, restored.read())
+            assertTrue(restored.clear(pending))
+        } finally { folder.deleteRecursively() }
+    }
+}

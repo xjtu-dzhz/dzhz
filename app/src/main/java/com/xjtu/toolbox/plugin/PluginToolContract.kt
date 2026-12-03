@@ -42,7 +42,7 @@ internal data class RegisteredPluginTool(val record: PluginRecord, val tool: Plu
 
 internal fun List<PluginRecord>.registeredTools(): Sequence<RegisteredPluginTool> = asSequence()
     .filter {
-        it.enabled && it.toolsEnabled && !it.manifest.isWeb &&
+        it.enabled && it.toolsEnabled && it.manifest.type == "dex" &&
             it.manifest.apiVersionError() == null && it.manifest.hostVersionError() == null
     }
     .flatMap { record ->

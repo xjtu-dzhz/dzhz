@@ -303,7 +303,8 @@ internal fun PluginsPage(
                             result
                                 .onSuccess {
                                     install = null
-                                    showBriefMessage("已${if (ready.isUpdate) "更新" else "安装"}：${ready.manifest.name}")
+                                    showBriefMessage("已${if (ready.isUpdate) "更新" else "安装"}：${ready.manifest.name}" +
+                                        if (ready.manifest.isWebUi && !ready.isUpdate) "，可在插件详情中启用" else "")
                                 }
                                 .onFailure {
                                     flow.ready = null
@@ -361,7 +362,11 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ready?.takeIf { flow.error == null }?.let {
                 Text(
-                    text = pluginInstallSecurityNotice(it.manifest.isWeb),
+                    text = if (it.manifest.isWebUi) {
+                        webUiInstallNotice(it.startsEnabled)
+                    } else {
+                        pluginInstallSecurityNotice(it.manifest.isWeb)
+                    },
                     style = MiuixTheme.textStyles.footnote1,
                     color = if (it.manifest.isWeb) {
                         MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -401,14 +406,12 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
-                    else -> {
-                        Text(
-                            text = "页面 ${ready.manifest.pages.size} 个、工具 ${ready.manifest.tools.size} 个，" +
-                                "签名者 ${ready.inspected.signerSha256.take(16)}…",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                    else -> Text(
+                        text = "页面 ${ready.manifest.pages.size} 个、工具 ${ready.manifest.tools.size} 个，" +
+                            "签名者 ${ready.inspected.signerSha256.take(16)}…",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
                 }
             }
             Row(Modifier.fillMaxWidth()) {
@@ -431,6 +434,15 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
             }
         }
     }
+}
+
+internal fun webUiInstallNotice(startsEnabled: Boolean): String = if (startsEnabled) {
+    "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
+        "这是已启用扩展的脚本更新：确认后，新脚本会在下次进入实时乐跑时继续以当前权限运行。" +
+        "请只更新信任来源。"
+} else {
+    "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
+        "安装或本次更新后默认停用，请只启用信任来源的扩展。"
 }
 
 internal fun pluginInstallSecurityNotice(isWeb: Boolean): String = if (isWeb) {
@@ -481,7 +493,7 @@ private fun AuthorAvatar(record: PluginRecord) {
     }
 }
 
-/** 两类插件的图例：徽章 + 一句话说明，放在 tab 上面、两条 tab 共用。 */
+/** 插件类型图例。 */
 @Composable
 private fun TypeLegend() {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -509,13 +521,23 @@ private fun TypeLegend() {
                 color = MiuixTheme.colorScheme.error,
             )
         }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TypeBadge(isWeb = false, isWebUi = true)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "修改指定网页，启用前确认来源",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
     }
 }
 
 /** 类型徽章：web 蓝、dex 橙，宽度固定，两个徽章左右都对齐。 */
 @Composable
-private fun TypeBadge(isWeb: Boolean) {
-    val color = if (isWeb) WebBadgeColor else DexBadgeColor
+private fun TypeBadge(isWeb: Boolean, isWebUi: Boolean = false) {
+    val color = if (isWebUi) Color(0xFF15803D) else if (isWeb) WebBadgeColor else DexBadgeColor
     Box(
         Modifier
             .width(BadgeWidth)
@@ -525,7 +547,7 @@ private fun TypeBadge(isWeb: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = if (isWeb) "web" else "dex",
+            text = if (isWebUi) "UI" else if (isWeb) "web" else "dex",
             style = MiuixTheme.textStyles.footnote2,
             color = color,
             maxLines = 1,
@@ -575,7 +597,7 @@ private fun PluginRow(
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TypeBadge(isWeb = record.manifest.isWeb)
+                TypeBadge(isWeb = record.manifest.isWeb, isWebUi = record.manifest.isWebUi)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = status,
@@ -651,7 +673,7 @@ private fun MarketTab(
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var sort by remember { mutableStateOf(MarketSort.Hot) }
-    var types by remember { mutableStateOf(setOf("dex", "web")) }
+    var types by remember { mutableStateOf(setOf("dex", "web", "web-ui")) }
     var tags by remember { mutableStateOf(emptySet<String>()) }
     var openMenu by remember { mutableStateOf<String?>(null) }
 
@@ -682,7 +704,7 @@ private fun MarketTab(
     val allTags = if (demo) DemoTags else index?.tags.orEmpty()
 
     val shown = entries
-        .filter { entry -> if (entry.isWeb) "web" in types else "dex" in types }
+        .filter { entry -> entry.type in types }
         .filter { entry -> tags.isEmpty() || entry.tags.any { it in tags } }
         .filter { entry ->
             query.isBlank() ||
@@ -790,10 +812,10 @@ private fun MarketTab(
                                 }
                             }
                         }
-                        // 类型：dex / web 多选
+                        // 插件类型多选
                         Box {
                             AppFilterChip(
-                                selected = types.size != 2,
+                                selected = types.size != 3,
                                 onClick = { openMenu = "type" },
                                 label = "类型",
                                 trailingIcon = { ChipArrow() },
@@ -803,7 +825,7 @@ private fun MarketTab(
                                 onDismissRequest = { openMenu = null },
                                 morph = MenuMorph.FromTab,
                             ) {
-                                listOf("dex" to "dex 插件", "web" to "web 插件").forEach { (value, label) ->
+                                listOf("dex" to "dex 插件", "web" to "web 插件", "web-ui" to "网页界面扩展").forEach { (value, label) ->
                                     AppDropdownOption(label, value in types) {
                                         types = if (value in types) types - value else types + value
                                     }
@@ -930,7 +952,7 @@ private fun FeaturedCard(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(6.dp))
-                TypeBadge(isWeb = entry.isWeb)
+                TypeBadge(isWeb = entry.isWeb, isWebUi = entry.isWebUi)
             }
             Spacer(Modifier.height(4.dp))
             Text(
@@ -985,7 +1007,7 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TypeBadge(isWeb = entry.isWeb)
+                TypeBadge(isWeb = entry.isWeb, isWebUi = entry.isWebUi)
                 StatusLabel(status, Modifier.padding(start = 8.dp))
                 Spacer(Modifier.weight(1f))
                 Text(
@@ -1178,7 +1200,7 @@ internal fun PluginDetailScreen(
             }
         },
         onToggleEnabled = { on ->
-            if (!demo) scope.launch { manager.setEnabled(record.id, on) }
+            if (!demo) manager.setEnabled(record.id, on)
         },
         onToggleTools = { on ->
             if (!demo) scope.launch { manager.setToolsEnabled(record.id, on) }
@@ -1202,12 +1224,12 @@ internal fun PluginDetailScreen(
 }
 
 @Composable
-private fun DetailPage(
+internal fun DetailPage(
     record: PluginRecord,
     broken: Boolean,
     onBack: () -> Unit,
     onOpenPage: (String) -> Unit,
-    onToggleEnabled: (Boolean) -> Unit,
+    onToggleEnabled: suspend (Boolean) -> Unit,
     onToggleTools: (Boolean) -> Unit,
     onToggleVpn: (Boolean) -> Unit,
     onOpenTools: () -> Unit,
@@ -1218,6 +1240,30 @@ private fun DetailPage(
     val uriHandler = LocalUriHandler.current
     val scrollState = rememberScrollState()
     var confirm by remember { mutableStateOf(false) }
+    var confirmWebUi by remember(record.id) { mutableStateOf(false) }
+    var restartRequired by remember(record.id) { mutableStateOf(false) }
+    var savingEnabled by remember(record.id) { mutableStateOf(false) }
+    var enabledError by remember(record.id) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun saveEnabled(on: Boolean) {
+        if (savingEnabled) return
+        savingEnabled = true
+        enabledError = null
+        restartRequired = false
+        scope.launch {
+            try {
+                onToggleEnabled(on)
+                restartRequired = record.manifest.isWebUi
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                enabledError = error.message ?: "插件开关保存失败，请重试。"
+            } finally {
+                savingEnabled = false
+            }
+        }
+    }
 
     AppPageScaffold(
         topBar = {
@@ -1245,7 +1291,7 @@ private fun DetailPage(
             // 大标题下面先空一段，不然徽章那行贴在标题底边上
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TypeBadge(isWeb = record.manifest.isWeb)
+                TypeBadge(isWeb = record.manifest.isWeb, isWebUi = record.manifest.isWebUi)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = record.versionName.ifBlank { "v${record.versionCode}" },
@@ -1275,10 +1321,19 @@ private fun DetailPage(
             CouiSettingsCard {
                 SwitchPreference(
                     title = "启用",
-                    summary = if (broken) "插件包丢失，请卸载后重装" else "关闭后页面和小岱工具都不可用",
+                    summary = when {
+                        broken -> "插件包丢失，请卸载后重装"
+                        record.manifest.isWebUi -> "切换后必须重启应用；重启后再进入实时乐跑，同一页面只启用一个扩展"
+                        else -> "关闭后页面和小岱工具都不可用"
+                    },
                     checked = record.enabled && !broken,
-                    enabled = !broken,
-                    onCheckedChange = onToggleEnabled,
+                    enabled = !broken && !savingEnabled,
+                    onCheckedChange = { on ->
+                        when {
+                            on && record.manifest.isWebUi && !record.enabled -> confirmWebUi = true
+                            else -> saveEnabled(on)
+                        }
+                    },
                 )
                 // web 插件：VPN 策略为 required / off 时灰掉，但状态照实显示
                 if (record.manifest.isWeb) {
@@ -1307,6 +1362,12 @@ private fun DetailPage(
             // ② 页面（web 插件只有一个「打开网页」）
             Spacer(Modifier.height(14.dp))
             when {
+                record.manifest.isWebUi -> Text(
+                    text = "扩展与学校实时乐跑网页具有相同权限，可读取登录数据并以当前账号执行网页操作。请只启用信任来源的扩展；启用或关闭后都必须重启应用，重启后再进入实时乐跑。",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                )
                 record.manifest.isWeb -> CouiSettingsCard {
                     ArrowPreference(
                         title = "打开网页",
@@ -1415,6 +1476,33 @@ private fun DetailPage(
                     },
                     onDismiss = { confirm = false },
                     danger = true,
+                )
+            }
+            if (confirmWebUi) {
+                com.xjtu.toolbox.community.ConfirmDialog(
+                    title = "启用「${record.manifest.name}」？",
+                    summary = "扩展与学校网页具有相同权限，可读取登录数据、站点存储及请求，并以当前账号执行学校网页操作。\n\n请只启用信任来源的扩展。启用后必须重启应用，重启后再进入实时乐跑。",
+                    confirm = "信任并启用",
+                    onConfirm = { confirmWebUi = false; saveEnabled(true) },
+                    onDismiss = { confirmWebUi = false },
+                )
+            }
+            if (restartRequired) {
+                com.xjtu.toolbox.community.ConfirmDialog(
+                    title = "需要重启应用",
+                    summary = "插件开关已经保存。请完全关闭并重新打开岱宗盒子，重启后再进入实时乐跑。",
+                    confirm = "知道了",
+                    onConfirm = { restartRequired = false },
+                    onDismiss = { restartRequired = false },
+                )
+            }
+            enabledError?.let { message ->
+                com.xjtu.toolbox.community.ConfirmDialog(
+                    title = "保存失败",
+                    summary = message,
+                    confirm = "知道了",
+                    onConfirm = { enabledError = null },
+                    onDismiss = { enabledError = null },
                 )
             }
         }
