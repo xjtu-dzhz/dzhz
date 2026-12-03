@@ -224,6 +224,7 @@ error     success bug    tool      code      lightbulb
 | API | 说明 |
 |---|---|
 | `schoolTool(name, argsJson)` | 只读取学校数据，19 个白名单工具（课表、成绩、考试、空教室、图书馆……）。返回 `{"ok":true,"tool":"…","text":"…","widgets":[…]}` |
+| `currentUserProfile()` | 只读当前账号已有缓存中的结构化公开资料，不联网、不触发登录或 MFA；不返回凭据、令牌、出生日期、校园卡号、头像地址或教师信息 |
 | `openAsset(name)` | 读插件 APK 里的 `assets/` |
 | `openPackageFile(path)` | 读插件包里的文件（相对包根目录） |
 | `dataDir()` | 插件自己的可写目录 |

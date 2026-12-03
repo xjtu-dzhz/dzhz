@@ -134,6 +134,18 @@ interface PluginContext {
      */
     fun schoolTool(name: String, argsJson: String): String
 
+    /**
+     * 读取当前账号已缓存的结构化公开资料。
+     *
+     * 这个方法不会联网，也不会触发登录、MFA 或 WebVPN。成功时返回
+     * `{"ok":true,"profile":{...}}`；未登录或缓存里没有资料时返回
+     * `{"ok":false,"error":"not_logged_in|profile_unavailable"}`。
+     *
+     * 返回字段由宿主维护，不包含登录凭据、会话令牌、出生日期、校园卡号、头像地址或教师信息。
+     * 插件应忽略不认识的新字段，并为资料不可用保留手动输入等降级方式。
+     */
+    fun currentUserProfile(): String
+
     /** 读插件 APK 里的 assets 文件；不存在返回 null。 */
     fun openAsset(name: String): ByteArray?
 

@@ -20,6 +20,7 @@ import com.xjtu.toolbox.agent.AgentToolRegistry
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.plugin.api.PluginContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -108,6 +109,26 @@ internal class PluginRuntime(
         put("tool", tool)
         put("error", reason)
     }.toString()
+
+    override fun currentUserProfile(): String {
+        val account = AccountContext.activeAccountId
+            ?: return pluginUserProfileError("not_logged_in")
+        val loginAccount = loginState.accountId
+        if (loginAccount != account) return pluginUserProfileError("not_logged_in")
+
+        val hello = HelloProfileStore.cached(appContext)
+        val ywtb = loginState.ywtbUserInfo
+
+        // 切账号会先换全局命名空间，再逐步清旧内存态。读取前后都核一次，宁可暂时不可用，
+        // 也不能把切换窗口里上一个账号的资料交给插件。
+        if (!isStablePluginAccount(
+                account, loginAccount, AccountContext.activeAccountId, loginState.accountId,
+            )
+        ) {
+            return pluginUserProfileError("not_logged_in")
+        }
+        return pluginUserProfileJson(hello, ywtb)
+    }
 
     override fun openAsset(name: String): ByteArray? = runCatching {
         ZipFile(apkFile).use { zip ->
