@@ -17,6 +17,8 @@ kotlin {
             implementation(libs.coil.compose)
             implementation(libs.markdown.renderer)
             implementation(libs.markdown.renderer.coil3)
+            // 代码块染色（#739）
+            implementation(libs.highlights)
             // markdownSummary 要用 AST，版本跟 renderer 走
             implementation(libs.jetbrains.markdown)
         }

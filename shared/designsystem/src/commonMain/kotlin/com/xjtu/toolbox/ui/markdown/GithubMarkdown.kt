@@ -4,6 +4,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -61,6 +63,7 @@ import coil3.size.Dimension
 import coil3.size.Size as CoilSize
 import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
 import com.mikepenz.markdown.compose.Markdown
+import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownBlockQuote
 import com.mikepenz.markdown.model.DefaultMarkdownColors
@@ -141,6 +144,8 @@ fun GithubMarkdown(
                 MarkdownBlockQuote(model.content, model.node, model.typography.quote)
             }
         },
+        // 围栏代码块换成自己的染色实现（#739）：语言认得出的染 GitHub 同款配色，认不出的照常
+        codeFence = { model -> HighlightedCodeFence(model, colors.onSurface.copy(alpha = 0.07f)) },
     )
     @Composable
     fun TextPart(text: String, textModifier: Modifier) {
@@ -164,6 +169,7 @@ fun GithubMarkdown(
                 is PostPart.Details ->
                     if (part.quoted) QuoteCard(quoteBackground, bar) { DetailsBlock(part, color, textStyle) }
                     else DetailsBlock(part, color, textStyle)
+                is PostPart.Math -> MathBlock(MdBlock.Math(part.tex, part.raw), color, quoteBackground, live = true)
             }
         }
     }
@@ -185,6 +191,8 @@ internal sealed interface PostPart {
     data class QuotedImages(val images: List<Image>) : PostPart
     /** `<details>` 折叠块：[summary]、[body] 都是 Markdown 原文，[open] 对应 `<details open>`。 */
     data class Details(val summary: String, val body: String, val open: Boolean, val quoted: Boolean) : PostPart
+    /** 行首的块级公式（`$$…$$` / `\[…\]`），[tex] 是公式源码、[raw] 是原文（排版失败时显示）。 */
+    data class Math(val tex: String, val raw: String) : PostPart
 }
 
 private val MD_IMAGE_LINE = Regex("""^!\[([^\]]*)]\(<?(https://[^\s)>]+)>?(?:\s+"[^"]*")?\)$""")
@@ -200,6 +208,8 @@ private val DETAILS_ANY_OPEN = Regex("""<details\b""", RegexOption.IGNORE_CASE)
 private val DETAILS_CLOSE = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 private val DETAILS_OPEN_ATTR = Regex("""\bopen\b""", RegexOption.IGNORE_CASE)
 private val SUMMARY_BLOCK = Regex("""^\s*<summary\b[^>]*>([\s\S]*?)</summary\s*>""", RegexOption.IGNORE_CASE)
+// 块级公式要行首：夹在段落里的 $…$ 不动（把美元金额当公式的误报比收益大）
+private val MATH_OPEN = Regex("""^\s*(\$\$|\\\[)(?!\\)""")
 
 /** 从 [start] 行的 `<details>` 起，找到与之配对的 `</details>`（可嵌套），返回下一行的下标；没闭合就到引用或全文结束。 */
 private fun detailsEnd(lines: List<String>, start: Int, quoted: Boolean): Int {
@@ -263,6 +273,33 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
             i = end
             continue
         }
+        // 行首的块级公式（$$…$$ / \[…\]，可跨行）；引用里不认，扫到空行 / 围栏还没闭合的按普通文字
+        if (!fenced && !quoted) {
+            val open = MATH_OPEN.find(stripped)
+            if (open != null) {
+                val openMark = open.groupValues[1]
+                val close = if (openMark == "$$") "$$" else "\\]"
+                val sb = StringBuilder()
+                var rest = stripped.substring(open.range.last + 1)
+                var found = rest.indexOf(close)
+                var j = i
+                while (found < 0) {
+                    val next = lines.getOrNull(j + 1)?.trim()
+                    if (next == null || next.isBlank() || next.startsWith("```") || next.startsWith("~~~")) break
+                    sb.append(rest).append('\n')
+                    j++
+                    rest = next
+                    found = rest.indexOf(close)
+                }
+                if (found >= 0) {
+                    flush()
+                    sb.append(rest, 0, found)
+                    parts += PostPart.Math(sb.toString().trim(), openMark + sb + close)
+                    i = j + 1
+                    continue
+                }
+            }
+        }
         i++
         val body = LINKED_MD_IMAGE.matchEntire(stripped)?.groupValues?.get(1) ?: stripped
         val image = if (fenced) null else MD_IMAGE_LINE.matchEntire(body)?.let { PostPart.Image(it.groupValues[2], it.groupValues[1], null, null) }
@@ -322,8 +359,54 @@ private fun DetailsBlock(details: PostPart.Details, color: Color, textStyle: Tex
     }
 }
 
-/** 引用里的图片、折叠块：和 [MarkdownBlockQuote] 同一张浅底卡片、同一条左侧竖线。 */
+private val FENCE_MARK = Regex("""^(`{3,}|~{3,})\s*([A-Za-z0-9+#._-]*)""")
+
+/** 围栏整块的原文 → (语言信息串, 代码正文)；取不到正文返回 null（照常走不染色的画法）。 */
+internal fun parseFence(text: String): Pair<String, String>? {
+    val lines = text.split('\n')
+    val open = FENCE_MARK.find(lines.firstOrNull() ?: return null) ?: return null
+    if (lines.size < 2) return null
+    var end = lines.size
+    while (end > 1 && lines[end - 1].isBlank()) end--
+    // 结尾只去一根闭合围栏：```` 里嵌的 ``` 是代码内容，不能跟着去掉
+    if (end > 1 && lines[end - 1].trim().matches(Regex("""`{3,}|~{3,}"""))) end--
+    return open.groupValues[2] to lines.subList(1, end).joinToString("\n")
+}
+
+/**
+ * 围栏代码块：语言认得出的用 Highlights 染 GitHub 同款配色，认不出的照常显示；
+ * 长行不折行，整块横向滚动（代码折行比滚动更难读）。
+ */
 @Composable
+private fun HighlightedCodeFence(model: MarkdownComponentModel, background: Color) {
+    val parsed = remember(model.content, model.node) {
+        model.content.substring(model.node.startOffset, model.node.endOffset).let(::parseFence)
+    }
+    val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val annotated = remember(parsed, dark) {
+        val (info, code) = parsed ?: "" to ""
+        highlightCode(code, fenceLanguage(info), codeTheme(dark))
+    }
+    val scroll = rememberScrollState()
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(background)
+            .horizontalScroll(scroll)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        androidx.compose.foundation.text.BasicText(
+            annotated,
+            style = model.typography.code,
+            softWrap = false,
+        )
+        HorizontalScrollHint(scroll, MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    }
+}
+
+/** 引用里的图片、折叠块：和 [MarkdownBlockQuote] 同一张浅底卡片、同一条左侧竖线。 */@Composable
 private fun QuoteCard(background: Color, bar: Color, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(background)) {
         Column(

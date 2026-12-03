@@ -103,4 +103,40 @@ class GithubMarkdownTest {
         assertEquals("\\<details\\> 🎉 :core:", githubHtmlToMarkdown("&lt;details&gt; :tada: :core:"))
         assertEquals("`<b>x</b>`", githubHtmlToMarkdown("`<b>x</b>`"))
     }
+
+    @Test
+    fun `行首的块级公式切成公式块，可跨行`() {
+        assertEquals(
+            listOf(PostPart.Math("E = mc^2", "\$\$\nE = mc^2\n\$\$")),
+            splitPostParts("\$\$\nE = mc^2\n\$\$"),
+        )
+        assertEquals(
+            listOf(PostPart.Math("a^2+b^2=c^2", "\$\$a^2+b^2=c^2\$\$"), PostPart.Text("后文")),
+            splitPostParts("\$\$a^2+b^2=c^2\$\$\n后文"),
+        )
+        assertEquals(
+            listOf(PostPart.Math("E = mc^2", "\\[\nE = mc^2\n\\]")),
+            splitPostParts("\\[\nE = mc^2\n\\]"),
+        )
+    }
+
+    @Test
+    fun `未闭合或不在行首的公式记号当普通文字，引用与代码围栏里不识别`() {
+        // 空行截断，扫不到闭合就整段留给正文
+        assertEquals(
+            listOf(PostPart.Text("\$\$\nE = mc^2\n\n后文")),
+            splitPostParts("\$\$\nE = mc^2\n\n后文"),
+        )
+        assertEquals(listOf(PostPart.Text("段落里 \$\$x\$\$ 不动")), splitPostParts("段落里 \$\$x\$\$ 不动"))
+        assertEquals(listOf(PostPart.Text("> \$\$\n> x\n> \$\$")), splitPostParts("> \$\$\n> x\n> \$\$"))
+        assertEquals(listOf(PostPart.Text("```python\n\$\$\n```")), splitPostParts("```python\n\$\$\n```"))
+    }
+
+    @Test
+    fun `围栏代码块解析出语言和正文，嵌套围栏的闭合只去一根`() {
+        assertEquals("kotlin" to "val a = 1", parseFence("```kotlin\nval a = 1\n```"))
+        assertEquals("java" to "int x;", parseFence("~~~java\nint x;\n~~~"))
+        assertEquals("```text\nx\n```", parseFence("````markdown\n```text\nx\n```\n````")?.second)
+        assertEquals(null, parseFence("普通文字"))
+    }
 }
