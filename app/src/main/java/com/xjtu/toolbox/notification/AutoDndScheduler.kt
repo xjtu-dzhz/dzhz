@@ -69,17 +69,22 @@ internal object AutoDndScheduler {
         val p = prefs(context)
         val inside = windows.any { nowMs in it.first until it.second } || p.getBoolean(KEY_LIBRARY_INSIDE, false)
         if (inside && !p.getBoolean(KEY_APPLIED, false)) {
+            val current = nm.currentInterruptionFilter
+            // 勿扰已经开着（多半是用户自己切的）：记一笔就当本应用管过了——复查不再替他开、
+            // 也不会覆盖他的后续手动开关；窗口结束的还原只兜底，动不了手动开的勿扰。
+            val alreadyOn = current != NotificationManager.INTERRUPTION_FILTER_ALL &&
+                current != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
             // 亮屏 = 用户正盯着手机（比如刚在通知上按完「返座签到」）。此刻把勿扰切上去，
             // 系统会把他眼前的通知整个从通知栏藏掉，看起来像被撤回（#794）。
             // 先不切，隔几分钟复查一次，等熄屏了再生效。
-            if (context.getSystemService(PowerManager::class.java)?.isInteractive == true) {
+            if (!alreadyOn && context.getSystemService(PowerManager::class.java)?.isInteractive == true) {
                 return nowMs + SCREEN_ON_RETRY_MS
             }
             p.edit()
-                .putInt(KEY_SAVED_FILTER, nm.currentInterruptionFilter)
+                .putInt(KEY_SAVED_FILTER, current)
                 .putBoolean(KEY_APPLIED, true)
                 .apply()
-            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            if (!alreadyOn) nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         } else if (!inside) {
             restore(context)
         }
