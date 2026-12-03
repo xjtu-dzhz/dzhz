@@ -175,6 +175,7 @@ import java.time.LocalDateTime
 internal fun MainScreen(
     router: AppRouter,
     tabs: MainTabState,
+    onQrLoginOverlayChanged: (Boolean) -> Unit,
     /** 放到底栏上的子页用它画（见 AppPageAsTab）。 */
     pageDeps: AppPageDeps,
     loginState: AppLoginState,
@@ -653,6 +654,11 @@ internal fun MainScreen(
                 source = revealSource,
                 progress = qrReveal,
             ) {
+                // 浮层退出动画播完才离开组合，期间继续暂停旧版系统壁纸。
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onQrLoginOverlayChanged(true)
+                    onDispose { onQrLoginOverlayChanged(false) }
+                }
                 QrLoginScreen(
                     sessionManager = accountManager.sessionManager,
                     onBack = { showQrLogin = false },

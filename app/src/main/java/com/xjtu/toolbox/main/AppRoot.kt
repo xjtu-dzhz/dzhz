@@ -240,7 +240,8 @@ fun AppRoot(
             // 首页上点球是直接进小岱页，不挂「首页」这个空标签
             tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME }?.label },
         )
-        MainWallpaperEffect(tabs, topRoute, pidaiStage)
+        val qrLoginOverlay = remember { mutableStateOf(false) }
+        MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
         // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
         androidx.compose.runtime.SideEffect {
             router.pidaiOverlay = {
@@ -257,6 +258,7 @@ fun AppRoot(
             MainScreen(
                 router = router,
                 tabs = tabs,
+                onQrLoginOverlayChanged = { qrLoginOverlay.value = it },
                 pageDeps = pageDeps,
                 loginState = loginState,
                 credentialStore = credentialStore,
@@ -314,7 +316,12 @@ fun AppRoot(
 }
 
 @Composable
-private fun MainWallpaperEffect(tabs: MainTabState, topRoute: AppRoute?, pidaiStage: PidaiStage) {
+private fun MainWallpaperEffect(
+    tabs: MainTabState,
+    topRoute: AppRoute?,
+    pidaiStage: PidaiStage,
+    qrLoginOverlay: androidx.compose.runtime.State<Boolean>,
+) {
     val window = LocalActivity.current?.window ?: return
     val shared = rememberSharedPageWallpaper()
     val selectedTab = tabs.bar.firstOrNull { it.id == tabs.selectedId } ?: tabs.bar.firstOrNull()
@@ -325,9 +332,9 @@ private fun MainWallpaperEffect(tabs: MainTabState, topRoute: AppRoute?, pidaiSt
             selectedTab != null && shared.forRoute(selectedTab.route)?.system == true
     }
     val hover = pidaiStage.hoverVisibility
-    val legacyHover = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
-        (hover.targetState || hover.currentState || !hover.isIdle)
-    ApplySystemWallpaper(window, pageUsesWallpaper && !legacyHover && com.xjtu.toolbox.plugin.PluginOverlay.current == null)
+    val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
+        (qrLoginOverlay.value || hover.targetState || hover.currentState || !hover.isIdle)
+    ApplySystemWallpaper(window, pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null)
 }
 
 /** 「自动登录中」，独立窗口，子页面也看得见。 */
