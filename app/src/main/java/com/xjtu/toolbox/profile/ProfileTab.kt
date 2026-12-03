@@ -248,6 +248,7 @@ internal fun ProfileTab(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isLoggingIn by remember { mutableStateOf(false) }
+    var refreshAfterLogin by remember { mutableStateOf<AccountActivation?>(null) }
     var loginError by remember { mutableStateOf<String?>(null) }
     var loginProgress by remember { mutableStateOf(0f) }   // 0.0 ~ 1.0
     var loginStage by remember { mutableStateOf("") }       // 当前步骤描述
@@ -322,8 +323,10 @@ internal fun ProfileTab(
         }
     }
 
-    LaunchedEffect(loginState.accountId) {
-        val accountId = loginState.accountId.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+    val accountId = loginState.accountId
+    LaunchedEffect(accountId, isLoggingIn) {
+        // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
+        if (isLoggingIn || accountId.isBlank()) return@LaunchedEffect
         accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
             val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
             accountManager.withActivation(initial) {
@@ -331,10 +334,13 @@ internal fun ProfileTab(
                 hasCustomAvatar = HelloProfileStore.hasCustomAvatar(ctx)
             }
         }
-        androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
+        val justLoggedIn = refreshAfterLogin?.takeIf { it.accountId == accountId }
+        if (justLoggedIn == null || !accountManager.isCurrentActivation(justLoggedIn)) {
+            androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
+        }
         val activation = accountManager.captureActivation()?.takeIf { it.accountId == accountId }
             ?: return@LaunchedEffect
-        launch { refreshHello(activation) }
+        launch { refreshHello(activation, force = activation == justLoggedIn) }
         launch { refreshYwtb(activation) }
     }
 
@@ -349,7 +355,7 @@ internal fun ProfileTab(
             loginStage = "认证中…"
             loginProgress = 0.1f
             try {
-                accountManager.loginFromProfile(loginState, user, pwd)
+                refreshAfterLogin = accountManager.loginFromProfile(loginState, user, pwd)
             } catch (e: Exception) {
                 isLoggingIn = false
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -361,11 +367,6 @@ internal fun ProfileTab(
 
             loginProgress = 1f
             isLoggingIn = false
-            val activation = accountManager.captureActivation()?.takeIf { it.accountId == user }
-            if (activation != null) {
-                launch { refreshHello(activation, force = true) }
-                launch { refreshYwtb(activation) }
-            }
             onWarmupRequest()
         }
     }

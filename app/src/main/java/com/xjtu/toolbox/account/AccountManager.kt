@@ -270,6 +270,7 @@ class AccountManager(
                 }
                 state.loadIdentityFromAccount(account)
                 state.finishPreparedLogin()
+                committedAccountLocked { _, activation -> activation }
             } catch (e: Exception) {
                 state.discardPreparedCredentials()
                 throw e

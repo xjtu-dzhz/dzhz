@@ -30,7 +30,8 @@ import java.io.File
 object HelloProfileStore {
 
     private const val TAG = "HelloProfile"
-    private const val CACHE_KEY = "hello_profile"
+    // 旧键可能含有切号期间归属不明的档案。新键只由通过激活校验的请求写入。
+    private const val CACHE_KEY = "hello_profile_v2"
 
     /** 超过 12 小时才值得后台再拉一次。 */
     private const val REFRESH_AFTER_MS = 12L * 60 * 60 * 1000L
