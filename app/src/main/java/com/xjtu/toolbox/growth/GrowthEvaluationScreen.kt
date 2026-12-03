@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.provider.OpenableColumns
 import android.text.Html
 import androidx.activity.compose.BackHandler
@@ -97,7 +98,7 @@ internal fun GrowthEvaluationScreen(api: GrowthEvaluationApi, item: GrowthBusine
     BackHandler { if (!vm.busy) back() }
     val data = vm.evaluation; val enabled = data?.readOnly == false && !vm.busy && !vm.uncertain && !vm.completed
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-    Scaffold(topBar = { GlassTopAppBar("辅导员评价", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar("辅导员评价", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
         val top = padding.glassTop(glass)
         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

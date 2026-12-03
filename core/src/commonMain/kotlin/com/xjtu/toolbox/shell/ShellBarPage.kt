@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.shell
 
-import androidx.compose.foundation.layout.Box
+import com.xjtu.toolbox.ui.components.PageWallpaperHost
+import com.xjtu.toolbox.ui.components.PageWallpaper
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,6 +40,7 @@ internal fun ShellBarPage(
     statusTop: Dp,
     bar: (@Composable () -> Unit)?,
     seed: BarHeightSeed,
+    wallpaper: PageWallpaper?,
     page: @Composable (contentTop: Dp, contentShift: () -> Dp) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -57,7 +59,7 @@ internal fun ShellBarPage(
     Layout(
         contents = listOf(
             {
-                Box(pageModifier) {
+                PageWallpaperHost(wallpaper, pageModifier) {
                     if (underTop) {
                         val top = heights.stable
                         heights.composed = top

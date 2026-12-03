@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -138,7 +139,7 @@ internal fun BulletinDetailPage(
     val glass = rememberPageGlass()
 
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = "公告详情",

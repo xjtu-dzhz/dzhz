@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.LocalDate
 
@@ -187,6 +189,7 @@ fun ScheduleGrid(
     }
 
     val timeLineColor = SemanticColors.current.danger.foreground
+    val dayHighlight = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     // 当前时间线位置计算（仅在当前周激活），每分钟及恢复前台时校准。
     val timeLineInfo = if (isCurrentWeek) {
@@ -213,6 +216,8 @@ fun ScheduleGrid(
                 Column(
                     Modifier
                         .weight(1f)
+                        .padding(horizontal = 2.dp)
+                        .background(if (isToday) dayHighlight else Color.Transparent, RoundedCornerShape(8.dp))
                         .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -599,19 +604,21 @@ fun CourseCell(
 ) {
     val isDark = LocalIsDarkTheme.current
     val shape = RoundedCornerShape(12.dp)
-    val fillColor = color.copy(alpha = 0.85f)
-    val effectiveBg = fillColor.compositeOver(MiuixTheme.colorScheme.surface)
-    val textColor = readableOn(effectiveBg, preferred = Color.White)
-    val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
+    val colors = MiuixTheme.colorScheme
+    val tint = lerp(colors.surfaceContainer, color, if (isDark) 0.38f else 0.24f)
+    val fillColor = tint.copy(alpha = 0.91f)
+    val effectiveBg = fillColor.compositeOver(colors.surface)
+    val textColor = readableOn(effectiveBg, preferred = colors.onSurface)
+    val borderColor = color.copy(alpha = if (isDark) 0.50f else 0.40f)
+    val fill = remember(fillColor, tint) { Brush.verticalGradient(listOf(tint, fillColor)) }
     val interaction = remember { MutableInteractionSource() }
-    // 周课表一屏有几十个课格，背后也只是纯色底，不用逐格开 AGSL 离屏玻璃层；
-    // 用圆角色块 + 细描边 + 按压缩放保持层次与反馈。
+    // 一屏有几十个课格，薄色底与描边直接绘制。
     Box(
         Modifier
             .fillMaxSize()
             .pressScale(interaction, pressed = 0.96f)
             .clip(shape)
-            .background(fillColor)
+            .background(fill)
             .border(0.5.dp, borderColor, shape)
             .clickable(
                 interactionSource = interaction,

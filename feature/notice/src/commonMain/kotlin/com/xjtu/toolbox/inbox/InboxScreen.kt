@@ -94,7 +94,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.ui.components.showReplacing
@@ -291,7 +291,7 @@ fun InboxScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Scaffold(
+    AppPageScaffold(
         snackbarHost = { AppSnackbarHost(snackbar, modifier = Modifier.tabContentBottomPadding()) },
         topBar = {
             GlassTopAppBar(

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.text.Html
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -87,7 +88,7 @@ internal fun GrowthFootprintScreen(api: GrowthFootprintApi, item: GrowthBusiness
     BackHandler { if (!vm.busy) onBack() }
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
     val category = vm.records?.category
-    Scaffold(topBar = { GlassTopAppBar(footprintText(item.title), glass, scroll, { if (!vm.busy) onBack() }) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar(footprintText(item.title), glass, scroll, { if (!vm.busy) onBack() }) }) { padding ->
         val top = padding.glassTop(glass)
         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

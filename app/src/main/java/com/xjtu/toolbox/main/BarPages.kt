@@ -76,7 +76,7 @@ import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
 import com.xjtu.toolbox.zyxf.CouiZyxfSearchHeader
 import com.xjtu.toolbox.zyxf.androidZyxfHost
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 
 /*
@@ -364,7 +364,7 @@ private fun StandalonePage(
     content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
 ) {
     val glass = rememberPageGlass()
-    Scaffold(topBar = { topBar(glass) }) { padding ->
+    AppPageScaffold(topBar = { topBar(glass) }) { padding ->
         val glassTop = padding.glassTop(glass)
         Box(
             Modifier

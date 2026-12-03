@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
 import com.xjtu.toolbox.settings.SettingsColors.Green as cGreen
 import com.xjtu.toolbox.settings.SettingsColors.Indigo as cIndigo
@@ -95,7 +96,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
@@ -634,7 +635,7 @@ private fun SettingsHome(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
-    Scaffold(
+    AppPageScaffold(
         modifier = modifier,
         topBar = {
             CouiPageTopAppBar(
@@ -659,7 +660,7 @@ private fun SettingsHome(
             com.xjtu.toolbox.ui.adaptive.TwoPane(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(pageBackgroundColor)
                     .padding(padding.withoutTop(glass))
                     .glassSource(glass),
                 listWidth = 240.dp,
@@ -706,7 +707,7 @@ private fun SettingsHome(
                     // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                     // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
                     .glassSource(glass)
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(pageBackgroundColor)
                     .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .overScrollVertical()
                     .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
@@ -734,7 +735,7 @@ private fun SettingsHome(
 private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             CouiPageTopAppBar(
                 title = title,
@@ -754,7 +755,7 @@ private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composa
             modifier = Modifier
                 .fillMaxSize()
                 .glassSource(glass)
-                .background(MiuixTheme.colorScheme.surface)
+                .background(pageBackgroundColor)
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .overScrollVertical()
                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior))

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.ui.components.PageWallpaperHost
+import com.xjtu.toolbox.shell.usesSharedPageWallpaper
+import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -281,7 +284,15 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
 ) = entry<T>(transition = transition, swipeDismiss = swipeDismiss) { key ->
     // 性能探针：这一页的组合耗时（录 trace 时按页面类型归账）
     androidx.compose.ui.util.trace("xjtu:compose:route:${T::class.simpleName}") {
-        StableNavScope { SettlingGate { content(key) } }
+        StableNavScope {
+            SettlingGate {
+                if (com.xjtu.toolbox.ui.glass.LocalTabRoot.current || !key.usesSharedPageWallpaper()) {
+                    content(key)
+                } else {
+                    PageWallpaperHost(rememberSharedPageWallpaper(), Modifier.fillMaxSize()) { content(key) }
+                }
+            }
+        }
     }
 }
 

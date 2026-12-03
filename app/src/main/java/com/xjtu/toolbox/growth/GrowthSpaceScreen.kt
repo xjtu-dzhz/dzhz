@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.text.Html
@@ -167,7 +168,7 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
     fun pickDate(value: LocalDate, apply: (LocalDate) -> Unit) {
         DatePickerDialog(context, { _, y, m, d -> apply(LocalDate.of(y, m + 1, d)) }, value.year, value.monthValue - 1, value.dayOfMonth).show()
     }
-    Scaffold(topBar = { GlassTopAppBar("公共空间申请", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar("公共空间申请", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
         val top = padding.glassTop(glass)
         AppPullToRefresh(vm.loading && vm.resources.isNotEmpty(), vm::refresh, scrollBehavior = scroll, topPadding = top,
             modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {

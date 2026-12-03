@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.glass
 
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.composed
@@ -26,7 +27,6 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.xjtu.toolbox.ui.components.BackButton
 import androidx.compose.foundation.layout.RowScope
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
@@ -90,9 +90,8 @@ fun Modifier.glassSource(backdrop: LayerBackdrop?): Modifier {
     // 这里只挂 COUI 的采样节点，页面不再多录一份整屏离屏图。
     return this
         .then(if (couiBackdrop != null) couiBackdrop.recordInto(Modifier) else Modifier)
-        // 采样层自己垫一层页面底色：页面底色是 Scaffold 在采样层外面画的，录下来是透明的，
-        // 顶栏的模糊遇到透明像素直接放行，不在卡片上的字（「共 N 项」之类）就会清清楚楚透出顶栏
-        .composed { background(MiuixTheme.colorScheme.surface) }
+        // 页面使用纯色时把底色录进采样层，使用共享壁纸时透出外层图片。
+        .composed { background(pageBackgroundColor) }
         .shiftUpBy {
             val follow = topBarFollows[backdrop] ?: return@shiftUpBy 0.dp
             follow.stable - follow.current()

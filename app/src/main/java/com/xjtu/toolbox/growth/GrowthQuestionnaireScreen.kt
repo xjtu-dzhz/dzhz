@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.provider.OpenableColumns
 import android.text.Html
 import androidx.activity.compose.BackHandler
@@ -137,7 +138,7 @@ internal fun GrowthQuestionnaireScreen(api: GrowthSurveySource, item: GrowthBusi
     val data = vm.survey
     val questionPath = remember(data, vm.values) { runCatching { data?.path(vm.values).orEmpty() } }
     val questions = questionPath.getOrDefault(emptyList())
-    Scaffold(topBar = { GlassTopAppBar(surveyText(data?.title ?: item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar(surveyText(data?.title ?: item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
         val top = padding.glassTop(glass)
         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

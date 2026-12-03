@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -163,7 +164,7 @@ fun VenueScreen(
     }
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value && (selectedTab == 1 || vm.page == VenuePage.SlotSelection), onBack = navigateBack)
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             CouiPageTopAppBar(
                 title = if (selectedTab == 1) "我的订单" else when (vm.page) {

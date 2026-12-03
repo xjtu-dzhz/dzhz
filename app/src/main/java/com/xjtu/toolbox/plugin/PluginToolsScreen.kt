@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -73,7 +73,7 @@ internal fun PluginToolsScreen(
     val record = (if (demo) demoRecords() else manager.records).firstOrNull { it.id == pluginId }
     if (!demo) LaunchedEffect(Unit) { manager.refresh() }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = record?.manifest?.name ?: "工具",
@@ -89,7 +89,7 @@ internal fun PluginToolsScreen(
                 subtitle = "可能已经卸载了",
                 modifier = Modifier.padding(padding),
             )
-            return@Scaffold
+            return@AppPageScaffold
         }
         val scrollState = rememberScrollState()
         Column(

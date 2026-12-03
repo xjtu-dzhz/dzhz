@@ -64,6 +64,7 @@ fun AppShell(
     restoring: Boolean = false,
     restoreStep: String = "",
 ) {
+    val wallpaper = rememberSharedPageWallpaper()
     val isWide = isWideLayout()
     val chromeHidden = remember { mutableStateOf(false) }
     val hideBottomBar = !isWide && chromeHidden.value
@@ -217,6 +218,9 @@ fun AppShell(
                                 null
                             },
                             seed = barSeed,
+                            wallpaper = wallpaper?.takeIf {
+                                (p.target as? ShellTarget.App)?.route?.usesSharedPageWallpaper() != false
+                            },
                         ) { contentTop, contentShift ->
                             // 性能探针：这一格的组合耗时（录 trace 时按格 id 归账）
                             androidx.compose.ui.util.trace("xjtu:compose:tab:${p.tab?.id}") {

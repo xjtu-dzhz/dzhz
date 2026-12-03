@@ -103,7 +103,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
@@ -166,7 +166,7 @@ internal fun PluginsPage(
     if (!demo) LaunchedEffect(Unit) { manager.refresh() }
 
     // ── 列表页 ────────────────────────────────────────────────────────────
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = "插件",
@@ -1146,7 +1146,7 @@ internal fun PluginDetailScreen(
     val record = records.firstOrNull { it.id == pluginId }
     if (record == null) {
         // 冷启动直接深链进来时列表还没读完，先给一屏「不在」，读完会自己重组出来
-        Scaffold(
+        AppPageScaffold(
             topBar = {
                 GlassTopAppBar(
                     title = "插件",
@@ -1219,7 +1219,7 @@ private fun DetailPage(
     val scrollState = rememberScrollState()
     var confirm by remember { mutableStateOf(false) }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = record.manifest.name,

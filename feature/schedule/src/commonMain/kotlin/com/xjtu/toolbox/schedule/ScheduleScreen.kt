@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.compose.foundation.layout.height
@@ -19,7 +20,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
@@ -624,7 +625,7 @@ fun ScheduleScreen(
         }
     }
 
-    Scaffold(
+    AppPageScaffold(
         snackbarHost = {
             Box(Modifier.padding(bottom = contentBottomPadding)) {
                 AppSnackbarHost(snackbarHostState)
@@ -639,7 +640,7 @@ fun ScheduleScreen(
             Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
-                .background(MiuixTheme.colorScheme.surface)
+                .background(pageBackgroundColor)
         ) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             // 嵌入式 header 已迁移到 MainScreen TopAppBar.actions / bottomContent slot
@@ -894,7 +895,7 @@ fun ScheduleScreen(
                     Modifier
                         .width(360.dp)
                         .fillMaxHeight()
-                        .background(MiuixTheme.colorScheme.surface)
+                        .background(pageBackgroundColor)
                         .padding(top = contentTopPadding),
                 ) {
                     // 「今日」栏左边已经是今天的时间轴，右栏再放一遍「今天的课」就是纯重复。

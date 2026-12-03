@@ -66,7 +66,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
@@ -123,7 +123,7 @@ fun FacultyScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
     Box(Modifier.fillMaxSize()) {
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = "教师主页",
@@ -420,7 +420,7 @@ private fun FacultyDetailPage(
     val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val scroll = rememberScrollState()
-    Scaffold(
+    AppPageScaffold(
         topBar = { GlassTopAppBar(title = member.name, glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
     ) { padding ->
         FacultyDetailBody(
