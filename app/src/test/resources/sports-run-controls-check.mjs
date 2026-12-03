@@ -105,13 +105,16 @@ function setupSchool(options) {
   } } } });
   document.querySelector("uni-app").__vue__ = { $store: { state: store } };
   window.getCurrentPages = () => [{ $vm: vm }];
-  window.mapCalls = []; window.mapStatus = []; window.toasts = []; window.reLaunchCalls = [];
+  window.mapCalls = []; window.mapStatus = []; window.mapStyles = []; window.currentMapStyle = "amap://styles/custom";
+  window.toasts = []; window.reLaunchCalls = [];
   window.originalClicks = 0; window.marker = 1;
   document.querySelector(".original-locate").onclick = () => originalClicks++;
   document.querySelector(".original-refresh").onclick = () => originalClicks++;
   document.querySelector(".modal_green").onclick = () => { vm.showPassSetting = false; };
   document.querySelector(".runing-handle__tips-icon").onclick = () => { vm.showTips = false; };
   window.mapComponent = { _map: options.noMap ? null : {
+    getMapStyle: () => currentMapStyle,
+    setMapStyle: value => { currentMapStyle = value; mapStyles.push(value); },
     setStatus: value => mapStatus.push(value),
     setZoomAndCenter: (...value) => mapCalls.push(value),
   } };
@@ -226,6 +229,7 @@ try {
   await inject();
   assert.deepEqual(await evaluate("reLaunchCalls"), []);
   assert.notEqual(await evaluate("getComputedStyle(document.querySelector('uni-page-head')).display"), "none");
+  assert.equal(await evaluate("currentMapStyle"), "amap://styles/normal", "Light mode uses the native light map style");
   await evaluate("store.map.mapInfo.config={term_id:4774,game_id:18,time_rule_arr:[{start_time:21600,end_time:28800,min_distance:2},{start_time:46800,end_time:54000,min_distance:2}]}");
   await active();
   assert.deepEqual(await evaluate("reLaunchCalls"), ["/pages_run/runing"]);
@@ -251,6 +255,7 @@ try {
   await capture("plugin-lifecycle-light-synthetic");
   await inject({ ...theme, foreground: "#ECEEF2", dark: true });
   assert.deepEqual(await evaluate("reLaunchCalls"), ["/pages_run/runing"]);
+  assert.equal(await evaluate("currentMapStyle"), "amap://styles/dark", "Dark mode uses the native map night style");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.dzhz-run-locate')).backgroundColor"), "rgb(48, 54, 64)");
   await capture("plugin-lifecycle-dark-synthetic");
   assert.ok(await evaluate("document.querySelector('#dzhz-window-hint').textContent.includes('06:00–08:00')"));
@@ -399,6 +404,7 @@ try {
         await until(`document.documentElement.getAttribute('data-dzhz-run-ui')==='running'&&document.querySelector('.dzhz-run-locate')&&document.querySelector('.runing-handle__btns').getAttribute('data-dzhz-actions')==='${stage === 3 ? 2 : 1}'`, `Stage ${stage} stays enhanced`);
         assert.equal(await evaluate("getComputedStyle(document.querySelector('.runing-state')).backgroundColor"), dark ? "rgb(26, 29, 35)" : "rgb(255, 255, 255)");
         assert.equal(await evaluate("getComputedStyle(document.querySelector('uni-map')).filter"), "none", "The live map stays off the expensive full-screen filter path");
+        assert.equal(await evaluate("mapComponent._map.getMapStyle()"), dark ? "amap://styles/dark" : "amap://styles/normal");
         assert.equal(await evaluate("!!document.querySelector('.dzhz-run-refresh')"), stage === 1);
         assert.equal(await evaluate(controlsFit), true, `Stage ${stage} fits ${width}px in ${dark ? "dark" : "light"}`);
         if (stage === 2) {
@@ -544,6 +550,7 @@ try {
   assert.equal(await evaluate("document.querySelector('.dzhz-run-locate').disabled"), false);
   await evaluate("window.__dzhzRunUi.destroy()");
   assert.equal(await evaluate("document.querySelectorAll('#dzhz-run-theme,.dzhz-run-control').length"), 0);
+  assert.equal(await evaluate("mapComponent._map.getMapStyle()"), "amap://styles/custom", "Disabling the extension restores the school map style");
   assert.equal(await evaluate("schoolWatchers.size"), 0);
   assert.equal(await evaluate("audit.timers.size"), 0);
   await fresh();

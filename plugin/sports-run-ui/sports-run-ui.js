@@ -16,7 +16,8 @@
     frame:0,bootstrap:0,clock:0,locateTimer:0,attempt:0,landingAttempts:0,generation:0,
     vm:null,unwatch:null,observed:undefined,observedState:undefined,observedHandle:undefined,
     observedButtons:undefined,modal:null,active:false,destroyed:false,
-    map:null,failedMap:null,pending:null,locateRequest:0,themeKey:'',
+    map:null,failedMap:null,pending:null,locateRequest:0,themeKey:'',dark:false,
+    mapStyleMap:null,mapStyleOriginal:'',
     configKey:'',rulesText:'',tipsText:'',prompted:{},darkReaderWasEnabled:false
   };
   var retries=[100,250,500,1000,2000,4000,8000];
@@ -143,6 +144,28 @@
   function mapFor(value){
     var el=value.page.querySelector('.runing-map uni-map');
     return el&&el.__vue__&&el.__vue__._map;
+  }
+  function mapStyle(map){
+    try{return map&&typeof map.getMapStyle==='function'?String(map.getMapStyle()||''):'';}catch(e){return '';}
+  }
+  function applyMapStyle(map,dark){
+    if(!map||typeof map.setMapStyle!=='function')return;
+    try{
+      if(state.mapStyleMap&&state.mapStyleMap!==map)restoreMapStyle();
+      if(state.mapStyleMap!==map){
+        state.mapStyleMap=map;
+        state.mapStyleOriginal=mapStyle(map)||'amap://styles/normal';
+      }
+      var wanted=dark?'amap://styles/dark':'amap://styles/normal';
+      if(mapStyle(map)!==wanted)map.setMapStyle(wanted);
+    }catch(e){}
+  }
+  function restoreMapStyle(){
+    var map=state.mapStyleMap;
+    if(map&&typeof map.setMapStyle==='function'&&state.mapStyleOriginal&&mapStyle(map)!==state.mapStyleOriginal){
+      try{map.setMapStyle(state.mapStyleOriginal);}catch(e){}
+    }
+    state.mapStyleMap=null;state.mapStyleOriginal='';
   }
   function canLocate(map){
     return !!map&&(typeof map.setZoomAndCenter==='function'||
@@ -277,6 +300,7 @@
       });
       state.map=map;
     }
+    applyMapStyle(map,state.dark);
     if(!state.active){
       try{
         state.darkReaderWasEnabled=!!(window.DarkReader&&DarkReader.isEnabled&&DarkReader.isEnabled());
@@ -303,6 +327,7 @@
     if(state.active&&state.darkReaderWasEnabled){
       try{if(window.DarkReader&&DarkReader.enable)DarkReader.enable();}catch(e){}
     }
+    restoreMapStyle();
     state.active=false;state.map=null;
   }
   function bindVm(vm){
@@ -447,6 +472,7 @@
     delete window.__dzhzRunUi;
   }
   function renderStyle(value){
+    state.dark=!!value.dark;
     var bg=value.dark?'#0F1115':value.background,card=value.dark?'#1A1D23':'#FFFFFF';
     var tint=value.dark?'#1B2130':'#EDF1FF',line=value.dark?'#2A2F38':'#E4E6EA';
     var sub=value.dark?'#9AA2AE':'#6B7280',control=value.dark?'#303640':'#EDF1F5';
