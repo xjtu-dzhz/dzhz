@@ -686,6 +686,8 @@ private fun DesktopPage(
                 saveSink = DesktopTranscriptSaver,
             )
         }
+        // #720：证明材料聚合页在 `:app`（安卓专属），桌面端暂无对应屏
+        AppRoute.Certificates -> NotPortedScreen(onNavigate)
 
 
         // 考勤：有自己的独立登录入口，会话进门时才建。请假附件走系统文件对话框
