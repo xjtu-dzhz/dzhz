@@ -67,11 +67,14 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -284,7 +287,7 @@ fun PidaiInsightCard(
                         Modifier.alpha(if (state.loading) 0.45f else 1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) { content(o.json) }
-                    InsightOutcome.Unavailable -> PidaiHint("在小岱页配好 API Key 后，这里由小岱帮你挑重点。")
+                    InsightOutcome.Unavailable -> PidaiSetupHint()
                     is InsightOutcome.Failed -> if (!state.loading) {
                         PidaiHint("这次没看成：${o.message}")
                         PidaiChip("再试一次", icon = Icons.Filled.Refresh, onClick = { state.refresh() })
@@ -701,6 +704,33 @@ fun PidaiToken(text: String, onClick: () -> Unit) {
 @Composable
 private fun PidaiHint(text: String) {
     Text(text, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+}
+
+/** 还没配 API Key 的那句：结尾的半句是链接，点开壳接的小岱设置页（#728）；壳没接口子时退回纯文本。 */
+@Composable
+private fun PidaiSetupHint() {
+    val open = com.xjtu.toolbox.nav.LocalOpenAgentSettings.current
+    if (open == null) {
+        PidaiHint("在小岱页配好 API Key 后，这里由小岱帮你挑重点。")
+        return
+    }
+    Text(
+        buildAnnotatedString {
+            append("在小岱页配好 API Key 后，")
+            withLink(
+                LinkAnnotation.Clickable(
+                    tag = "pidai_settings",
+                    styles = TextLinkStyles(
+                        SpanStyle(color = MiuixTheme.colorScheme.primary, fontWeight = FontWeight.Medium),
+                    ),
+                    linkInteractionListener = { open() },
+                ),
+            ) { append("这里由小岱帮你挑重点") }
+            append("。")
+        },
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    )
 }
 
 /** 加载骨架：三行长短不一的 [SkeletonBlock]。 */

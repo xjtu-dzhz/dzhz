@@ -210,6 +210,11 @@ fun AppRoot(
     CompositionLocalProvider(
         LocalAppLoginState provides loginState,
         com.xjtu.toolbox.nav.LocalSeamlessOpener provides seamlessOpen,
+        com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
+            // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再走小岱；子页上会弹大半屏
+            com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+            router.open(AppRoute.Agent)
+        },
         com.xjtu.toolbox.auth.LocalAuthExpiry provides com.xjtu.toolbox.auth.AuthExpiryHandler { route, onBack ->
             loginState.handleAuthExpired(route, onBack)
         },
