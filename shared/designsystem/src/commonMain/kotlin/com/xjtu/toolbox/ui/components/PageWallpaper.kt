@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -67,14 +68,19 @@ fun PageWallpaperHost(
         wallpaper.blur < com.xjtu.toolbox.settings.SettingsStore.HOME_WALLPAPER_BLUR_HIDES_GLASS
     val frost = if (sampleCards) {
         val radius = with(LocalDensity.current) { WallpaperGlassBlur.toPx() }
-        val layer = rememberGraphicsLayer()
-        androidx.compose.runtime.SideEffect { layer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp) }
-        rememberLayerBackdrop(layer, onDraw = RecordWallpaperCopy)
+        key(wallpaper?.image) {
+            val layer = rememberGraphicsLayer()
+            androidx.compose.runtime.SideEffect { layer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp) }
+            rememberLayerBackdrop(layer, onDraw = RecordWallpaperCopy)
+        }
     } else null
-    val clearLayer = if (frostCards && wallpaper != null && !wallpaper.system) rememberGraphicsLayer() else null
-    val glass = if (clearLayer != null) rememberWallpaperGlass(
-        clearLayer, enabled = true, frostRadius = if (sampleCards) WallpaperGlassBlur else 0.dp, sampleColors = true,
-    ) else null
+    val clearLayer = if (frostCards && wallpaper != null && !wallpaper.system) key(wallpaper.image) { rememberGraphicsLayer() } else null
+    val glass = if (clearLayer != null) key(wallpaper?.image) {
+        // A capture failure may reuse a snapshot, but never one from another image.
+        rememberWallpaperGlass(
+            clearLayer, enabled = true, frostRadius = if (sampleCards) WallpaperGlassBlur else 0.dp, sampleColors = true,
+        )
+    } else null
     val clear = if (glass != null && clearLayer != null) rememberLayerBackdrop(clearLayer, onDraw = glass.recordBackground) else null
     CompositionLocalProvider(
         LocalPageWallpaper provides wallpaper,

@@ -235,12 +235,12 @@ fun AppRoot(
         val topRoute by remember(backStack) {
             androidx.compose.runtime.derivedStateOf { (backStack.lastOrNull() as? AppRoute)?.takeIf { it != AppRoute.Main } }
         }
-        MainWallpaperEffect(tabs, topRoute)
         val pidaiStage = rememberPidaiStage(
             top = { topRoute },
             // 首页上点球是直接进小岱页，不挂「首页」这个空标签
             tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME }?.label },
         )
+        MainWallpaperEffect(tabs, topRoute, pidaiStage)
         // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
         androidx.compose.runtime.SideEffect {
             router.pidaiOverlay = {
@@ -314,7 +314,7 @@ fun AppRoot(
 }
 
 @Composable
-private fun MainWallpaperEffect(tabs: MainTabState, topRoute: AppRoute?) {
+private fun MainWallpaperEffect(tabs: MainTabState, topRoute: AppRoute?, pidaiStage: PidaiStage) {
     val window = LocalActivity.current?.window ?: return
     val shared = rememberSharedPageWallpaper()
     val selectedTab = tabs.bar.firstOrNull { it.id == tabs.selectedId } ?: tabs.bar.firstOrNull()
@@ -324,7 +324,10 @@ private fun MainWallpaperEffect(tabs: MainTabState, topRoute: AppRoute?) {
         selectedTab?.core == BottomTab.HOME ||
             selectedTab != null && shared.forRoute(selectedTab.route)?.system == true
     }
-    ApplySystemWallpaper(window, pageUsesWallpaper && com.xjtu.toolbox.plugin.PluginOverlay.current == null)
+    val hover = pidaiStage.hoverVisibility
+    val legacyHover = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
+        (hover.targetState || hover.currentState || !hover.isIdle)
+    ApplySystemWallpaper(window, pageUsesWallpaper && !legacyHover && com.xjtu.toolbox.plugin.PluginOverlay.current == null)
 }
 
 /** 「自动登录中」，独立窗口，子页面也看得见。 */
