@@ -148,7 +148,6 @@ import com.xjtu.toolbox.ui.glass.couiContentTrack
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
@@ -1041,9 +1040,9 @@ private fun MainTopBar(
     onSettings: () -> Unit,
 ) {
     val color = if (glassStyle) Color.Transparent else MiuixTheme.colorScheme.surface
-    // 底栏那几格的标题上都能左右划换模块；手势只落在标题这一小块上，
-    // 右侧圆钮与下面的搜索框 / 分段控件各归各的
-    val titleSwipe = Modifier.titleSwipeToSwitch()
+    // 标题上左右滑换模块不在这里挂：`CouiPageTopAppBar` / `CollapsingTopAppBar` 内部按
+    // `LocalTabRoot` 自己判断（底栏上的一格才挂，压栈页不挂），见 `Modifier.tabTitleSwipe`。
+    // 这样原生四格和用户从首页挑进底栏的任意子页走的是同一条路，不会漏。
     // 首页没有顶栏（标题「岱宗盒子」没有信息量）：按钮挪进首页内容里，状态栏留白由 Scaffold 的 insets 给；
     // 放到底栏上的子页自带顶栏
     if (selectedTab == null || selectedTab == BottomTab.HOME) return
@@ -1053,7 +1052,6 @@ private fun MainTopBar(
             scrollBehavior = couiScrollBehavior,
             color = color,
             pageBackdrop = LocalCouiPageBackdrop.current,
-            titleModifier = titleSwipe,
             navigationIcon = { agentNavIcon?.invoke() },
             actions = { agentActions?.invoke(this) },
         )
@@ -1085,7 +1083,6 @@ private fun MainTopBar(
                 backdrop = pageBackdrop ?: solid!!,
                 dark = LocalIsDarkTheme.current,
                 searchBar = toolsSearchBar,
-                titleModifier = titleSwipe,
             )
         }
         return
@@ -1098,7 +1095,6 @@ private fun MainTopBar(
             color = color,
             scrollBehavior = couiScrollBehavior,
             pageBackdrop = LocalCouiPageBackdrop.current,
-            titleModifier = titleSwipe,
             actions = { courseActions?.invoke(this) },
             bottomContent = {
                 // 标签行、周标题栏和顶栏是一整块玻璃，分开画接缝处会有模糊边
@@ -1118,7 +1114,6 @@ private fun MainTopBar(
         largeTitle = title,
         scrollBehavior = couiScrollBehavior,
         pageBackdrop = LocalCouiPageBackdrop.current,
-        titleModifier = titleSwipe,
         actions = {
             if (selectedTab == BottomTab.PROFILE) {
                 ScanAction(onScan = onScan)

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import kotlin.math.roundToInt
 
 /**
@@ -41,8 +42,9 @@ fun CollapsingTopAppBar(
     dark: Boolean = CouiTheme.isDark,
     searchBar: (@Composable () -> Unit)? = null,
     /**
-     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
-     * `Modifier.titleSwipeToSwitch`）。挂在标题节点上，搜索框、圆钮的手势不受影响。
+     * 额外的标题手势。默认 `Modifier` 时顶栏自己判断：**底栏上的一格**
+     * （`LocalShellTabPage`，原生四格与用户自定放上底栏的任意子页都算）标题可左右滑换模块，
+     * 压栈打开的二级页不挂。判据只在 `Modifier.tabTitleSwipe()` 里写一处。
      */
     titleModifier: Modifier = Modifier,
 ) {
@@ -92,7 +94,7 @@ fun CollapsingTopAppBar(
             (state.contentOffsetPx / (30 * density.density)).coerceIn(0f, 1f),
         topExtension = { with(density) { offset.toDp() } }) {
         Layout(modifier = Modifier.statusBarsPadding(), content = {
-            BasicText(title, titleModifier.semantics { heading() }.graphicsLayer {
+            BasicText(title, Modifier.tabTitleSwipe().then(titleModifier).semantics { heading() }.graphicsLayer {
                 alpha = if (hasSearchBar) (1f - f) * searchState.contentAlpha else 1f
                 scaleX = (1f - (1f - collapsedScale) * titleFraction) *
                     (if (hasSearchBar) .8f + .2f * searchState.contentAlpha else 1f)

@@ -28,6 +28,32 @@ val LocalTitleSwipeStep = staticCompositionLocalOf<((Int) -> Unit)?> { null }
 val TitleSwipeThreshold: Dp = 56.dp
 
 /**
+ * **这一页是不是底栏上的一格**（原生四格与用户从首页挑进底栏的任意子页都算）；压栈页为 false。
+ *
+ * 由共享壳的 `ShellBarPage` 提供——它同时知道「这一页有没有壳画的顶栏」和「这一页是不是自己画顶栏」，
+ * 这两种情况正是「在底栏上」的全部形态。判据只写在那里一处，别在页面里各判各的。
+ */
+val LocalShellTabPage = staticCompositionLocalOf { false }
+
+/**
+ * **底栏上那一格的标题**该用的手势修饰符 —— 所有页顶栏统一从这里取，不要各自判断。
+ *
+ * 底栏的格子有两类，用的是同一套顶栏，但不该都挂手势：
+ *
+ * - **底栏上的格子**（原生首页/日程/学辅/我的，以及用户从首页挑进来的任意子页：
+ *   校园卡、图书馆、成绩、巴士……）：它们彼此平级，标题左右滑就该换一格；
+ * - **压栈打开的二级页**（从某页点进去的详情、设置、游戏……）：它有上一级，横滑在那里
+ *   要么该是返回、要么该归页面自己，塞一个「换底栏模块」进去是错的。
+ *
+ * 这两者的区别就是 [LocalShellTabPage]：壳给底栏上的格子画这一层时才 provides true。
+ * 所以判据只写这一处，**谁被放上底栏，谁就自动能滑**——不需要每个页面记得接一次，
+ * 也不会漏掉以后新加的功能页。
+ */
+@Composable
+fun Modifier.tabTitleSwipe(): Modifier =
+    if (LocalShellTabPage.current) titleSwipeToSwitch() else this
+
+/**
  * 给「标题」那一片挂上左右滑切模块的手势；没提供 [LocalTitleSwipeStep] 时原样返回。
  *
  * 为什么只挂在标题上、而不是整页：主界面底栏那几格是平级的，而每一页的内容区里
@@ -39,8 +65,7 @@ val TitleSwipeThreshold: Dp = 56.dp
  * **一段手势只切一次**，之后剩余位移照样吃掉，免得同一次滑动又被下面的东西拿去干别的。
  * 纵向完全不碰，页面该怎么滚还怎么滚。
  *
- * 只在 Android 上生效：桌面 / Web 的导航是侧栏与标签栏，没有「底栏模块」这件事，
- * 那边的顶栏也不消费这个 modifier（见各端 `CouiPageTopAppBar` 的 actual）。
+ * 底栏上该不该挂，用 [tabTitleSwipe] 判，别直接用它。
  */
 @Composable
 fun Modifier.titleSwipeToSwitch(): Modifier {

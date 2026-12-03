@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
+import com.xjtu.toolbox.ui.components.LocalShellTabPage
 
 /**
  * 一页和它自己的顶栏：两者同在页面容器里，切页、放大、淡出时是一个整体，也不必各算一份变换。
@@ -58,19 +59,28 @@ internal fun ShellBarPage(
         contents = listOf(
             {
                 Box(pageModifier) {
-                    if (underTop) {
-                        val top = heights.stable
-                        heights.composed = top
-                        page(with(density) { top.toDp() }, shift)
-                    } else {
-                        page(0.dp) { 0.dp }
+                    // 自定义底栏格（`drawsOwnTopBar`：首页与被放上底栏的子页）的顶栏画在页面里面，
+                    // 不在下面那个 `bar` 槽里，所以页面这一层同样要带上「我是底栏上的一格」这个信号。
+                    CompositionLocalProvider(LocalShellTabPage provides ownTopBar) {
+                        if (underTop) {
+                            val top = heights.stable
+                            heights.composed = top
+                            page(with(density) { top.toDp() }, shift)
+                        } else {
+                            page(0.dp) { 0.dp }
+                        }
                     }
                 }
             },
             {
                 if (bar != null) {
+                    // 这一层是壳给「底栏上的一格」画的顶栏，所以这里就是判定「标题上能左右滑换模块」
+                    // 的唯一依据：原生那几格和用户从首页挑进底栏的任意子页都走这里，压栈页不走。
+                    // 判据只写在壳层一处，各页顶栏（CouiPageTopAppBar / CollapsingTopAppBar）
+                    // 与首页刊头都从 LocalShellTabPage 取，以后新加页面不必再记得接一次。
                     CompositionLocalProvider(
                         LocalCouiPageBackdrop provides if (couiGlass) couiPageBackdrop else null,
+                        LocalShellTabPage provides true,
                     ) {
                         bar()
                     }
