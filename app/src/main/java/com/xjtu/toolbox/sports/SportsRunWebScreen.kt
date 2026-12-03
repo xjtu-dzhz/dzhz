@@ -163,7 +163,8 @@ internal fun SportsRunWebScreen(
     var pageReady by remember { mutableStateOf(false) }
     var pageLoaded by remember { mutableStateOf(false) }
     var documentVersion by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(web, entry, extensionLoaded) {
+    var launchAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(web, entry, extensionLoaded, launchAttempt) {
         if (!extensionLoaded) return@LaunchedEffect
         val view = web ?: return@LaunchedEffect
         try {
@@ -255,8 +256,8 @@ internal fun SportsRunWebScreen(
             if (error != null) {
                 ErrorState(error.orEmpty(), {
                     error = entry.exceptionOrNull()?.message
-                    if (error == null && currentAccount()) {
-                        web?.reload()
+                    if (error == null && matchingAccount()) {
+                        launchAttempt++
                     }
                 })
             }

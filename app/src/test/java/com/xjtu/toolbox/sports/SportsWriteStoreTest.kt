@@ -2,8 +2,8 @@ package com.xjtu.toolbox.sports
 
 import android.app.Application
 import com.xjtu.toolbox.fitness.*
-import com.xjtu.toolbox.data.InMemorySharedPreferences
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -14,18 +14,18 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class)
 class SportsWriteStoreTest {
     @Test fun restoredJournalReconcilesOnlyTheAffectedEntity() = runBlocking {
-        val prefs = InMemorySharedPreferences()
-        val store = SportsWriteStore(prefs)
+        val journal = SportsWriteJournal()
+        val store = SportsWriteStore(journal)
         val pending = PendingSportsWrite("cancelExemption", "request")
         store.save(pending)
-        assertEquals(pending, SportsWriteStore(prefs).read())
+        assertEquals(pending, SportsWriteStore(journal).read())
         val source = CampusSportsViewModelTest.FakeSource()
         val other = SportsPage.Exemptions(listOf(SportsFitnessRecord("request", "2026年", "")))
         assertFalse(pending.resolvedBy(SportsDestination.Exemptions, other, source))
         assertFalse(pending.resolvedBy(SportsDestination.Notices(), SportsPage.Notices(emptyList()), source))
         assertTrue(pending.resolvedBy(SportsDestination.Exemptions, SportsPage.Exemptions(emptyList()), source))
         store.save(null)
-        assertNull(SportsWriteStore(prefs).read())
+        assertNull(SportsWriteStore(journal).read())
     }
 
     @Test fun newExemptionMustBeANewRecordForTheSubmittedYear() = runBlocking {
@@ -35,5 +35,33 @@ class SportsWriteStoreTest {
         assertFalse(pending.resolvedBy(SportsDestination.Exemptions, rows(SportsFitnessRecord("old", "2026年", "")), source))
         assertFalse(pending.resolvedBy(SportsDestination.Exemptions, rows(SportsFitnessRecord("new", "2025年", "")), source))
         assertTrue(pending.resolvedBy(SportsDestination.Exemptions, rows(SportsFitnessRecord("new", "2026年", "")), source))
+    }
+
+    @Test fun failedAtomicReplacementDoesNotPublishAClearToNewStoreInstances() {
+        val folder = java.nio.file.Files.createTempDirectory("sports-journal-").toFile()
+        val file = java.io.File(folder, "pending.json")
+        try {
+            val pending = PendingSportsWrite("favorite", "course", "term", before = "false")
+            SportsWriteStore(FileSportsWriteJournal(file)).save(pending)
+            val failing = SportsWriteStore(FileSportsWriteJournal(file, replace = { _, _ -> throw IOException("synthetic disk failure") }))
+            assertThrows(IOException::class.java) { failing.save(null) }
+            assertEquals(pending, failing.read())
+            assertEquals(pending, SportsWriteStore(FileSportsWriteJournal(file)).read())
+            SportsWriteStore(FileSportsWriteJournal(file)).save(null)
+            assertNull(SportsWriteStore(FileSportsWriteJournal(file)).read())
+            assertTrue(folder.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+        } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun aClearedFileDoesNotResurrectALegacyPreferenceJournal() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val account = "legacy-journal-test"
+        val name = "sports_pending_write${com.xjtu.toolbox.account.AccountContext.suffixFor(account)}"
+        context.getSharedPreferences(name, android.content.Context.MODE_PRIVATE).edit()
+            .putString("pending", """{"kind":"favorite","id":"course","term":"term","before":"false"}""").commit()
+        val store = SportsWriteStore.forAccount(context, account)
+        assertNotNull(store.read())
+        store.save(null)
+        assertNull(SportsWriteStore.forAccount(context, account).read())
     }
 }

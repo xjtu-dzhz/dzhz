@@ -152,7 +152,7 @@ class CampusSportsViewModelTest {
     }
 
     @Test fun uncertainWriteBlocksAnotherWriteUntilAffectedDetailRefresh() {
-        val source = FakeSource()
+        val source = FakeSource().apply { enrolled = false }
         val vm = CampusSportsViewModel(source)
         val target = SportsDestination.Course("course", "term")
         vm.open(target)
@@ -177,7 +177,7 @@ class CampusSportsViewModelTest {
         until { !vm.state.loading }
         assertTrue("An unchanged school record must not acknowledge a write", vm.writeUncertain)
         assertTrue(vm.canConfirmWriteReview)
-        source.enrolled = false
+        source.enrolled = true
         vm.load(refresh = true)
         until { !vm.state.loading }
         assertFalse(vm.writeUncertain)
@@ -231,6 +231,91 @@ class CampusSportsViewModelTest {
         vm.load(refresh = true)
         until { !vm.state.loading }
         assertFalse(vm.writeUncertain)
+    }
+
+    @Test fun expiredReadsFromBeforeAWriteCannotTriggerReauthentication() {
+        val source = FakeSource().apply { failWrite = true }
+        val delayed = CompletableDeferred<Unit>()
+        var staleRead = false
+        val api = object : CampusSportsSource by source {
+            override suspend fun course(id: String, termId: String): SportsCourseDetail {
+                if (staleRead) {
+                    delayed.await()
+                    throw com.xjtu.toolbox.auth.SessionExpiredException()
+                }
+                return source.detail
+            }
+        }
+        val vm = CampusSportsViewModel(api)
+        vm.open(SportsDestination.Course("course", "term"))
+        until { vm.state.data != null }
+        staleRead = true
+        vm.load(refresh = true)
+        until { vm.state.loading }
+        vm.confirmCourse(source.detail, SportsCourseAction.FAVORITE)
+        vm.submit()
+        until { !vm.busy && vm.writeUncertain }
+        delayed.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(vm.authExpired)
+        assertTrue(vm.writeUncertain)
+        assertFalse(vm.state.loading)
+    }
+
+    @Test fun aNewSessionSourceDiscardsExpiredOldPaginationAndKeepsThePendingJournal() {
+        val old = FakeSource()
+        val delayed = CompletableDeferred<Unit>()
+        var paginationStarted = false
+        val api = object : CampusSportsSource by old {
+            override suspend fun runRecords(termId: String, page: Int): SportsRunRecords {
+                if (page > 1) {
+                    paginationStarted = true
+                    delayed.await()
+                    throw com.xjtu.toolbox.auth.SessionExpiredException()
+                }
+                return old.runRecords(termId, page)
+            }
+        }
+        val store = SportsWriteStore().apply { save(PendingSportsWrite("favorite", "course", "term", before = "false")) }
+        val vm = CampusSportsViewModel(api, store)
+        vm.open(SportsDestination.Run())
+        until { vm.state.data != null }
+        vm.moreRecords()
+        until { paginationStarted }
+        val replacement = FakeSource()
+        vm.updateSource(replacement)
+        until { !vm.state.loading && replacement.recordLoads == 1 }
+        delayed.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(vm.authExpired)
+        assertTrue(vm.writeUncertain)
+        assertNotNull(store.read())
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertEquals(2, replacement.recordLoads)
+    }
+
+    @Test fun aCorruptJournalRequiresAFreshBusinessListAndExplicitManualReview() {
+        val journal = SportsWriteJournal().apply { write("corrupt synthetic journal") }
+        val vm = CampusSportsViewModel(FakeSource(), SportsWriteStore(journal))
+        assertTrue(vm.writeUncertain)
+        assertTrue(vm.unknownWrite)
+        vm.confirmReviewedWrite()
+        assertTrue(vm.writeUncertain)
+        vm.open(SportsDestination.RunRules)
+        until { vm.state.data != null }
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertFalse(vm.canConfirmWriteReview)
+        vm.open(SportsDestination.MyBookings)
+        until { vm.state.data != null }
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertTrue(vm.writeUncertain)
+        assertTrue(vm.canConfirmWriteReview)
+        vm.confirmReviewedWrite()
+        assertFalse(vm.writeUncertain)
+        assertNull(SportsWriteStore(journal).read())
     }
 
     @Test fun pendingWriteSurvivesNewPageAndStoreInstancesButIsAccountIsolated() {

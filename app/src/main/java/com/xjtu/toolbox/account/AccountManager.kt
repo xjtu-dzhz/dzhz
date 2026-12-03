@@ -316,6 +316,7 @@ class AccountManager(
         runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
         runCatching { File(app.cacheDir, "avatar$suffix.jpg").delete() }
         runCatching { File(app.cacheDir, "avatar$suffix.url").delete() }
+        runCatching { File(app.filesDir, "sports_pending_write$suffix.json").delete() }
         for (name in listOf("agent_sessions$suffix", "agent_images$suffix", "avatar$suffix.jpg",
             "avatar$suffix.url", "avatar_custom$suffix.jpg")) {
             runCatching { File(app.filesDir, name).deleteRecursively() }

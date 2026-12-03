@@ -75,7 +75,7 @@ internal sealed interface SportsConfirmation {
 }
 
 internal class CampusSportsViewModel(
-    private val source: CampusSportsSource,
+    private var source: CampusSportsSource,
     private val writeStore: SportsWriteStore = SportsWriteStore(),
     private val termStart: suspend (SportsTerm) -> LocalDate? = { null },
 ) : ViewModel() {
@@ -84,6 +84,7 @@ internal class CampusSportsViewModel(
     private var pendingWrite = writeStore.read()
     private var reviewedDestination by mutableStateOf<SportsDestination?>(null)
     val canConfirmWriteReview: Boolean get() = writeUncertain && reviewedDestination == destination
+    val unknownWrite: Boolean get() = pendingWrite?.kind == "unknown"
     private var history = listOf<SportsDestination>(SportsDestination.Home)
     val navigationDepth: Int get() = history.size
     var destination by mutableStateOf<SportsDestination>(SportsDestination.Home)
@@ -125,6 +126,20 @@ internal class CampusSportsViewModel(
     var writeUncertain by mutableStateOf(pendingWrite != null)
         private set
 
+    /** Relogin can replace SiteSession while the account and its reconciliation journal stay the same. */
+    fun updateSource(value: CampusSportsSource) {
+        if (source === value || busy) return
+        source = value
+        dataEpoch++
+        confirmation = null
+        reviewedDestination = null
+        authExpired = false
+        pages.keys.toList().forEach { key ->
+            pages[key] = pages.getValue(key).copy(loading = false, loadingMore = false)
+        }
+        load(refresh = true)
+    }
+
     /** Directory entry starts a fresh module visit; tab changes and detail navigation use open(). */
     fun enter(target: SportsDestination) {
         if (busy) return
@@ -162,18 +177,19 @@ internal class CampusSportsViewModel(
         val old = pages[key] ?: SportsPageState()
         if (old.loading || (!refresh && old.data != null)) return
         val epoch = dataEpoch
+        val requestSource = source
         val pending = pendingWrite
         if (refresh) reviewedDestination = null
         pages[key] = old.copy(loading = true, error = null)
         if (refresh) notice = null
         viewModelScope.launch {
             try {
-                val data = fetch(target, old.data)
+                val data = fetch(target, old.data, requestSource)
                 if (epoch != dataEpoch) return@launch
                 val complete = data !is SportsPage.Run ||
                     data.scoreError == null && data.recordsError == null && data.calendarError == null
                 val resolved = refresh && destination == target && complete && pending != null &&
-                    pending.resolvedBy(target, data, source)
+                    pending.resolvedBy(target, data, requestSource)
                 if (epoch != dataEpoch) return@launch
                 if (resolved) {
                     writeStore.save(null)
@@ -193,27 +209,29 @@ internal class CampusSportsViewModel(
                 if (epoch == dataEpoch) pages[key] = old
                 throw e
             } catch (e: Exception) {
-                failure(e)
-                if (epoch == dataEpoch) pages[key] = old.copy(error = FriendlyError.of(e, "加载校园体育"))
+                if (epoch == dataEpoch) {
+                    failure(e)
+                    pages[key] = old.copy(error = FriendlyError.of(e, "加载校园体育"))
+                }
             }
         }
     }
 
-    private suspend fun fetch(target: SportsDestination, previous: SportsPage?): SportsPage = when (target) {
+    private suspend fun fetch(target: SportsDestination, previous: SportsPage?, source: CampusSportsSource): SportsPage = when (target) {
         is SportsDestination.Courses -> SportsPage.Courses(source.courses(target.term, target.list))
         is SportsDestination.Course -> SportsPage.Course(source.course(target.id, target.term))
         is SportsDestination.CourseScore -> SportsPage.Information(source.courseScore(target.id, target.term))
-        is SportsDestination.Run -> fetchRun(target, previous)
+        is SportsDestination.Run -> fetchRun(target, previous, source)
         is SportsDestination.RunRecord -> SportsPage.Information(source.runDetail(target.record))
         SportsDestination.RunRules -> SportsPage.Information(source.runRules())
         SportsDestination.Booking -> SportsPage.Plan(source.bookingPlan())
         is SportsDestination.Slots -> SportsPage.Slots(source.bookingSlots(target.plan, target.location, target.date))
         SportsDestination.MyBookings -> SportsPage.Bookings(source.bookings())
         is SportsDestination.BookingDetail -> SportsPage.BookingDetail(source.bookingDetail(target.slot))
-        else -> fetchFitness(target)
+        else -> fetchFitness(target, source)
     }
 
-    private suspend fun fetchFitness(target: SportsDestination): SportsPage = when (target) {
+    private suspend fun fetchFitness(target: SportsDestination, source: CampusSportsSource): SportsPage = when (target) {
         SportsDestination.FitnessHome -> SportsPage.Modules(source.fitnessModules())
         is SportsDestination.Notices -> SportsPage.Notices(source.fitnessNotices(target.page))
         is SportsDestination.Notice -> SportsPage.Document(source.fitnessNotice(target.id))
@@ -226,7 +244,7 @@ internal class CampusSportsViewModel(
         else -> error("No remote fitness page")
     }
 
-    private suspend fun fetchRun(target: SportsDestination.Run, previous: SportsPage?): SportsPage.Run {
+    private suspend fun fetchRun(target: SportsDestination.Run, previous: SportsPage?, source: CampusSportsSource): SportsPage.Run {
         val terms = source.runTerms(target.records)
         val term = target.term.ifBlank { (terms.firstOrNull { it.current } ?: terms.firstOrNull())?.id.orEmpty() }
         if (term.isBlank()) return SportsPage.Run(terms, "", null, null)
@@ -280,10 +298,11 @@ internal class CampusSportsViewModel(
         val records = page.records ?: return
         if (old.loading || busy || !records.hasMore) return
         val epoch = dataEpoch
+        val requestSource = source
         pages[key] = old.copy(loading = true, loadingMore = true, error = null)
         viewModelScope.launch {
             try {
-                val more = source.runRecords(page.term, records.page + 1)
+                val more = requestSource.runRecords(page.term, records.page + 1)
                 if (epoch != dataEpoch) return@launch
                 val added = more.items.any { row -> records.items.none { it.id == row.id && it.year == row.year } }
                 val merged = records.copy(
@@ -296,8 +315,10 @@ internal class CampusSportsViewModel(
                 if (epoch == dataEpoch) pages[key] = old
                 throw e
             } catch (e: Exception) {
-                failure(e)
-                if (epoch == dataEpoch) pages[key] = old.copy(error = FriendlyError.of(e, "加载乐跑记录"))
+                if (epoch == dataEpoch) {
+                    failure(e)
+                    pages[key] = old.copy(error = FriendlyError.of(e, "加载乐跑记录"))
+                }
             }
         }
     }

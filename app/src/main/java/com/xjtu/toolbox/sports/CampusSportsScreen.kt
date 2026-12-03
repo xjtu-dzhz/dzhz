@@ -82,6 +82,9 @@ fun CampusSportsScreen(
             }
         },
     )
+    LaunchedEffect(vm, source, vm.busy) {
+        if (!vm.busy) vm.updateSource(source)
+    }
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm.authExpired) {
         if (vm.authExpired) {
@@ -207,7 +210,11 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 if (vm.writeUncertain) item {
                     SportsCard {
                         Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
-                        Text("请先刷新学校记录，确认后再操作。", style = MiuixTheme.textStyles.body2)
+                        Text(
+                            if (vm.unknownWrite) "办理标识无法读取。请核对学校的课程、收藏、预约及申请记录，刷新相关列表后确认结果。"
+                            else "请先刷新学校记录，确认后再操作。",
+                            style = MiuixTheme.textStyles.body2,
+                        )
                         if (vm.canConfirmWriteReview) TextButton("确认已核对结果", { confirmWriteReview = true })
                     }
                 }
@@ -245,7 +252,8 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
         WindowDialog(show = confirmWriteReview && vm.canConfirmWriteReview, title = "已核对学校记录？",
             onDismissRequest = { confirmWriteReview = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("请确认已根据刚刷新的学校记录核实上次操作结果。解除限制不会自动重试或提交。")
+                Text(if (vm.unknownWrite) "原办理标识无法恢复。请确认已人工核对学校的课程、收藏、预约及申请，所有未确认办理均已查明。解除限制不会自动重试或提交。"
+                    else "请确认已根据刚刷新的学校记录核实上次操作结果。解除限制不会自动重试或提交。")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TextButton("继续核对", { confirmWriteReview = false }, modifier = Modifier.weight(1f))
                     TextButton("已核对", { confirmWriteReview = false; vm.confirmReviewedWrite() }, modifier = Modifier.weight(1f))

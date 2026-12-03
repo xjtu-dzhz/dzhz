@@ -3,7 +3,10 @@ package com.xjtu.toolbox.sports
 import android.content.Context
 import android.content.SharedPreferences
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.data.InMemorySharedPreferences
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import com.xjtu.toolbox.fitness.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -32,6 +35,7 @@ internal data class PendingSportsWrite(
         "book", "cancelBooking" -> target == SportsDestination.MyBookings && data is SportsPage.Bookings ||
             target is SportsDestination.BookingDetail && matches(target.slot) && data is SportsPage.BookingDetail
         "exemption", "cancelExemption" -> target == SportsDestination.Exemptions && data is SportsPage.Exemptions
+        "unknown" -> data is SportsPage.Courses || data is SportsPage.Bookings || data is SportsPage.Exemptions
         else -> false
     }
 
@@ -63,20 +67,56 @@ internal data class PendingSportsWrite(
     }
 }
 
-internal class SportsWriteStore(private val prefs: SharedPreferences = InMemorySharedPreferences()) {
-    fun read(): PendingSportsWrite? = prefs.getString("pending", null)?.let {
-        runCatching { Json.decodeFromString<PendingSportsWrite>(it) }.getOrElse { PendingSportsWrite("unknown") }
+internal open class SportsWriteJournal {
+    private var value: String? = null
+    open fun read(): String? = value
+    open fun write(text: String) { value = text }
+}
+
+/** Publish a replacement only after writing and syncing it; failed clears leave the old file readable. */
+internal class FileSportsWriteJournal(
+    private val file: File,
+    private val legacy: SharedPreferences? = null,
+    private val replace: (File, File) -> Unit = { from, to ->
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    },
+) : SportsWriteJournal() {
+    override fun read(): String? = synchronized(lock) {
+        if (file.exists()) file.readText() else legacy?.getString("pending", null)
     }
 
+    override fun write(text: String) = synchronized(lock) {
+        val parent = requireNotNull(file.parentFile)
+        check(parent.isDirectory || parent.mkdirs()) { "无法创建办理状态目录" }
+        val temp = File.createTempFile(file.name, ".tmp", parent)
+        try {
+            FileOutputStream(temp).use {
+                it.write(text.toByteArray(Charsets.UTF_8))
+                it.fd.sync()
+            }
+            replace(temp, file)
+        } finally { temp.delete() }
+    }
+
+    companion object { private val lock = Any() }
+}
+
+internal class SportsWriteStore(private val journal: SportsWriteJournal = SportsWriteJournal()) {
+    fun read(): PendingSportsWrite? = runCatching {
+        journal.read()?.let { Json.decodeFromString<PendingSportsWrite?>(it) }
+    }.getOrElse { PendingSportsWrite("unknown") }
+
     fun save(value: PendingSportsWrite?) {
-        val editor = prefs.edit()
-        if (value == null) editor.remove("pending") else editor.putString("pending", Json.encodeToString(value))
-        check(editor.commit()) { "无法保存办理状态，请稍后重试。" }
+        journal.write(Json.encodeToString(value))
     }
 
     companion object {
-        fun forAccount(context: Context, accountId: String) = SportsWriteStore(
-            context.getSharedPreferences("sports_pending_write${AccountContext.suffixFor(accountId)}", Context.MODE_PRIVATE),
-        )
+        fun forAccount(context: Context, accountId: String): SportsWriteStore {
+            val name = "sports_pending_write${AccountContext.suffixFor(accountId)}"
+            return SportsWriteStore(FileSportsWriteJournal(
+                File(context.filesDir, "$name.json"),
+                context.getSharedPreferences(name, Context.MODE_PRIVATE),
+            ))
+        }
     }
 }

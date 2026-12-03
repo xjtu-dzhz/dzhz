@@ -5,6 +5,7 @@ ksp = "2.3.12"
 room = "2.8.5"
 work = "2.12.0"
 coreKtx = "1.19.1"
+webkit = "1.13.0"
 lifecycle = "2.11.0"
 activityCompose = "1.13.0"
 # 钉死的正式版（latest.release 会让同一份源码构建出不同版本）
@@ -57,6 +58,7 @@ uiautomator = "2.4.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 # COUI 底栏的弹簧（CouiSpring / CouiTouchMotion / 跟手光）用厂商同款 SpringAnimation，版本与 COUI-Kit 锁定一致
 androidx-dynamicanimation = { group = "androidx.dynamicanimation", name = "dynamicanimation", version = "1.1.0" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
