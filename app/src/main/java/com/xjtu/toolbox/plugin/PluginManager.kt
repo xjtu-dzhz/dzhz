@@ -15,6 +15,8 @@ import com.xjtu.toolbox.plugin.api.PluginPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import java.io.File
@@ -41,6 +43,7 @@ internal class PendingPluginInstall(
     val oldVersionName: String?,
     val isUpdate: Boolean,
     val startsEnabled: Boolean,
+    val previousRecord: PluginRecord?,
 ) {
     val manifest: PluginManifest get() = inspected.runtime
 }
@@ -62,6 +65,7 @@ internal class OpenedPluginPage(
 internal class PluginManager private constructor(private val appContext: Context) {
 
     private val lock = Any()
+    private val mutationLock = Mutex()
     private val loaded = HashMap<String, LoadedPlugin>()
     private var cachedRecords: List<PluginRecord>? = null
 
@@ -73,7 +77,7 @@ internal class PluginManager private constructor(private val appContext: Context
     var brokenIds by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    suspend fun refresh() {
+    suspend fun refresh() = mutationLock.withLock {
         val list = withContext(Dispatchers.IO) { PluginRegistry.read(appContext) }
         val broken = withContext(Dispatchers.IO) {
             list.filterNot { record ->
@@ -149,6 +153,7 @@ internal class PluginManager private constructor(private val appContext: Context
                 oldVersionName = existing?.versionName,
                 isUpdate = existing != null,
                 startsEnabled = pluginShouldStartEnabled(manifest, existing),
+                previousRecord = existing,
             )
         } catch (t: Throwable) {
             temp.delete()
@@ -160,8 +165,14 @@ internal class PluginManager private constructor(private val appContext: Context
      * 用户确认后落盘并更新 registry：解压到 `<id>/<versionCode>/`，先写暂存目录再改名，
      * 半路失败不会留下半个包。旧版本目录随后清掉，但旧 classloader 可能还有页面在用。
      */
-    suspend fun commit(pending: PendingPluginInstall) = withContext(Dispatchers.IO) {
+    suspend fun commit(pending: PendingPluginInstall) = mutate {
         val manifest = pending.manifest
+        val existingRecords = currentRecords()
+        // The install dialog's consent applies only to the version and permissions it inspected.
+        if (existingRecords.firstOrNull { it.id == manifest.id } != pending.previousRecord) {
+            cancel(pending)
+            error("插件状态已变化，请重新选择安装包并确认。")
+        }
         val pluginDir = File(PluginRegistry.root(appContext), manifest.id).apply { mkdirs() }
         val target = File(pluginDir, manifest.versionCode.toString())
         val staging = File(pluginDir, ".staging-${manifest.versionCode}")
@@ -178,8 +189,6 @@ internal class PluginManager private constructor(private val appContext: Context
             runCatching { pending.tempPackage.delete() }
         }
 
-        val existingRecords = currentRecords()
-        val previous = existingRecords.firstOrNull { it.id == manifest.id }
         val record = PluginRecord(
             id = manifest.id,
             versionCode = manifest.versionCode,
@@ -213,7 +222,7 @@ internal class PluginManager private constructor(private val appContext: Context
         runCatching { pending.tempPackage.delete() }
     }
 
-    suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun setEnabled(id: String, enabled: Boolean) = mutate {
         saveRecords(currentRecords().withPluginEnabled(id, enabled), id)
     }
 
@@ -236,7 +245,7 @@ internal class PluginManager private constructor(private val appContext: Context
     }
 
     private suspend fun updateRecord(id: String, transform: (PluginRecord) -> PluginRecord) =
-        withContext(Dispatchers.IO) {
+        mutate {
             val next = currentRecords().map { if (it.id == id) transform(it) else it }
             saveRecords(next, id)
         }
@@ -251,7 +260,7 @@ internal class PluginManager private constructor(private val appContext: Context
         withContext(Dispatchers.Main) { records = next }
     }
 
-    suspend fun uninstall(id: String) = withContext(Dispatchers.IO) {
+    suspend fun uninstall(id: String) = mutate {
         val next = currentRecords().filterNot { it.id == id }
         PluginRegistry.write(appContext, next)
         File(PluginRegistry.root(appContext), id).deleteRecursively()
@@ -353,6 +362,10 @@ internal class PluginManager private constructor(private val appContext: Context
     }
 
     // ── 内部 ────────────────────────────────────────────────────────────────
+
+    private suspend fun <T> mutate(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        mutationLock.withLock { block() }
+    }
 
     private fun currentRecords(): List<PluginRecord> = synchronized(lock) {
         cachedRecords ?: PluginRegistry.read(appContext).also { cachedRecords = it }

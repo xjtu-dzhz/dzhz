@@ -229,9 +229,10 @@ try {
   await inject();
   assert.deepEqual(await evaluate("reLaunchCalls"), []);
   assert.notEqual(await evaluate("getComputedStyle(document.querySelector('uni-page-head')).display"), "none");
-  assert.equal(await evaluate("currentMapStyle"), "amap://styles/normal", "Light mode uses the native light map style");
+  assert.equal(await evaluate("currentMapStyle"), "amap://styles/custom", "The unconfigured home page retains the school map style");
   await evaluate("store.map.mapInfo.config={term_id:4774,game_id:18,time_rule_arr:[{start_time:21600,end_time:28800,min_distance:2},{start_time:46800,end_time:54000,min_distance:2}]}");
   await active();
+  assert.equal(await evaluate("currentMapStyle"), "amap://styles/normal", "Light mode uses the native light map style");
   assert.deepEqual(await evaluate("reLaunchCalls"), ["/pages_run/runing"]);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.dzhz-run-locate')).backgroundColor"), "rgb(237, 241, 245)");
   assert.equal(await evaluate(`(()=>{
@@ -310,6 +311,20 @@ try {
   await until("vm.showPassSetting", "Rendered rule changes also invalidate acknowledgment");
   await evaluate("document.querySelector('.modal_green').click()");
   await until("!vm.showPassSetting", "New content acknowledged");
+  await evaluate(`(()=>{
+    const modal=document.querySelector('.runing-modal-pass'),next=modal.cloneNode(true);
+    next.querySelector('.rule-content').textContent='里程至少 4 公里，打卡 4 次';
+    next.querySelector('.modal_green').onclick=()=>{vm.showPassSetting=false;};
+    modal.replaceWith(next);
+  })()`);
+  await until("vm.showPassSetting&&!document.documentElement.hasAttribute('data-dzhz-run-rules-acknowledged')",
+    "Replacing the rule modal invalidates acknowledgment without changing VM or config");
+  await evaluate("document.querySelector('.modal_green').click()");
+  await until("!vm.showPassSetting", "Replacement rules can be acknowledged");
+  await evaluate("document.querySelector('.rule-content').textContent='里程至少 5 公里，打卡 5 次'");
+  await until("vm.showPassSetting", "The replacement modal remains observed");
+  await evaluate("document.querySelector('.modal_green').click()");
+  await until("!vm.showPassSetting", "Updated replacement content acknowledged");
   await evaluate("store.map.mapInfo.config.term_id=4775");
   await until("vm.showPassSetting", "A new term requires new acknowledgment");
   await evaluate("document.querySelector('.modal_green').click();document.querySelector('.standards').click()");

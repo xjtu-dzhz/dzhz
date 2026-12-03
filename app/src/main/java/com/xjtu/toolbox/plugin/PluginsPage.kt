@@ -1200,7 +1200,7 @@ internal fun PluginDetailScreen(
             }
         },
         onToggleEnabled = { on ->
-            if (!demo) scope.launch { manager.setEnabled(record.id, on) }
+            if (!demo) manager.setEnabled(record.id, on)
         },
         onToggleTools = { on ->
             if (!demo) scope.launch { manager.setToolsEnabled(record.id, on) }
@@ -1229,7 +1229,7 @@ internal fun DetailPage(
     broken: Boolean,
     onBack: () -> Unit,
     onOpenPage: (String) -> Unit,
-    onToggleEnabled: (Boolean) -> Unit,
+    onToggleEnabled: suspend (Boolean) -> Unit,
     onToggleTools: (Boolean) -> Unit,
     onToggleVpn: (Boolean) -> Unit,
     onOpenTools: () -> Unit,
@@ -1242,6 +1242,28 @@ internal fun DetailPage(
     var confirm by remember { mutableStateOf(false) }
     var confirmWebUi by remember(record.id) { mutableStateOf(false) }
     var restartRequired by remember(record.id) { mutableStateOf(false) }
+    var savingEnabled by remember(record.id) { mutableStateOf(false) }
+    var enabledError by remember(record.id) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun saveEnabled(on: Boolean) {
+        if (savingEnabled) return
+        savingEnabled = true
+        enabledError = null
+        restartRequired = false
+        scope.launch {
+            try {
+                onToggleEnabled(on)
+                restartRequired = record.manifest.isWebUi
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                enabledError = error.message ?: "插件开关保存失败，请重试。"
+            } finally {
+                savingEnabled = false
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -1305,15 +1327,11 @@ internal fun DetailPage(
                         else -> "关闭后页面和小岱工具都不可用"
                     },
                     checked = record.enabled && !broken,
-                    enabled = !broken,
+                    enabled = !broken && !savingEnabled,
                     onCheckedChange = { on ->
                         when {
                             on && record.manifest.isWebUi && !record.enabled -> confirmWebUi = true
-                            record.manifest.isWebUi -> {
-                                onToggleEnabled(on)
-                                restartRequired = true
-                            }
-                            else -> onToggleEnabled(on)
+                            else -> saveEnabled(on)
                         }
                     },
                 )
@@ -1465,7 +1483,7 @@ internal fun DetailPage(
                     title = "启用「${record.manifest.name}」？",
                     summary = "扩展与学校网页具有相同权限，可读取登录数据、站点存储及请求，并以当前账号执行学校网页操作。\n\n请只启用信任来源的扩展。启用后必须重启应用，重启后再进入实时乐跑。",
                     confirm = "信任并启用",
-                    onConfirm = { confirmWebUi = false; onToggleEnabled(true); restartRequired = true },
+                    onConfirm = { confirmWebUi = false; saveEnabled(true) },
                     onDismiss = { confirmWebUi = false },
                 )
             }
@@ -1476,6 +1494,15 @@ internal fun DetailPage(
                     confirm = "知道了",
                     onConfirm = { restartRequired = false },
                     onDismiss = { restartRequired = false },
+                )
+            }
+            enabledError?.let { message ->
+                com.xjtu.toolbox.community.ConfirmDialog(
+                    title = "保存失败",
+                    summary = message,
+                    confirm = "知道了",
+                    onConfirm = { enabledError = null },
+                    onDismiss = { enabledError = null },
                 )
             }
         }

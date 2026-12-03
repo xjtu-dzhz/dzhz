@@ -369,6 +369,7 @@
     targets.forEach(function(target){
       observer.observe(target,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','style']});
     });
+    observer.observe(page,{childList:true});
     var body=page.closest('uni-page-body')||document.querySelector('uni-page-body')||document.body;
     observer.observe(body,{childList:true});
     for(var ancestor=page.parentElement;ancestor;ancestor=ancestor.parentElement){

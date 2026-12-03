@@ -3,6 +3,7 @@ package com.xjtu.toolbox.sports
 import android.app.Application
 import android.os.Looper
 import android.webkit.CookieManager
+import com.xjtu.toolbox.browser.browserRequiresConfirmedStorage
 import com.xjtu.toolbox.util.WebViewClearBarrier
 import com.xjtu.toolbox.util.WebViewCleanupUnsupportedException
 import com.xjtu.toolbox.util.WebViewStorageGuard
@@ -22,6 +23,27 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [35], application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class SportsWebStorageTest {
+    @Test fun allSportsBrowserLaunchesRequireConfirmedStorageIncludingDeferredDestinations() {
+        val module = "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/fitness/homepage/apply.html"
+        assertTrue(browserRequiresConfirmedStorage(module))
+        assertTrue(browserRequiresConfirmedStorage("", module))
+        assertTrue(browserRequiresConfirmedStorage("https://login.xjtu.edu.cn/", module))
+        assertFalse(browserRequiresConfirmedStorage("https://example.org/"))
+        assertFalse(browserRequiresConfirmedStorage(module.replace(".cn/", ".cn.evil.example/")))
+        assertFalse(browserRequiresConfirmedStorage(""))
+
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-sports-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier { complete ->
+            complete(Result.failure(WebViewCleanupUnsupportedException("synthetic unsupported WebView")))
+        })
+        guard.clear()
+        assertFalse(runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("https://example.org/")) })
+        assertTrue(runCatching {
+            runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("", module)) }
+        }.exceptionOrNull() is WebViewCleanupUnsupportedException)
+    }
+
     private fun until(check: () -> Boolean) {
         repeat(500) {
             shadowOf(Looper.getMainLooper()).idle()

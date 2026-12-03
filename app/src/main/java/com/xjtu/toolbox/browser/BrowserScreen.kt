@@ -187,11 +187,12 @@ fun BrowserScreen(
     val isDark = LocalIsDarkTheme.current
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
-    var storageReady by remember { mutableStateOf(false) }
+    val requireConfirmedStorage = browserRequiresConfirmedStorage(initialUrl, thenUrl)
+    var storageReady by remember(requireConfirmedStorage) { mutableStateOf(false) }
     var storageError by remember { mutableStateOf<String?>(null) }
     var storageWarning by remember { mutableStateOf<String?>(null) }
     var storageAttempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(storageAttempt) {
+    LaunchedEffect(storageAttempt, requireConfirmedStorage) {
         storageReady = false
         storageError = null
         storageWarning = null
@@ -199,9 +200,8 @@ fun BrowserScreen(
         progress = 10f
         val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
         try {
-            // General browsing may use the legacy clear when this WebView cannot acknowledge WebStorage removal.
-            // The warning is persistent, and authenticated live-run pages still require a confirmed clear.
-            if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = false)) {
+            // All school sports launches require confirmed cleanup; unrelated browsing may use legacy deletion.
+            if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
                 storageWarning = "当前系统 WebView 无法确认网页存储已清理，已继续打开；请更新系统 WebView。"
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
@@ -866,6 +866,11 @@ internal fun shareWebPage(context: android.content.Context, title: String, url: 
     runCatching { context.startActivity(android.content.Intent.createChooser(send, "分享网页")) }
         .onFailure { Toast.makeText(context, "没有可以分享到的应用", Toast.LENGTH_SHORT).show() }
 }
+
+internal fun browserRequiresConfirmedStorage(initialUrl: String, thenUrl: String = ""): Boolean =
+    listOf(initialUrl, thenUrl).any { url ->
+        shareableUrl(url, WebVpnUtil).toHttpUrlOrNull()?.host == "tyxylp.xjtu.edu.cn"
+    }
 
 /** Sports module launches put session identifiers in the query; downstream actions must not forward them. */
 internal fun browserActionUrl(url: String): String {

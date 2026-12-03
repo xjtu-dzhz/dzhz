@@ -115,9 +115,12 @@ class PluginWebUiTest {
         )) assertNull(url, extension.script(url, 0, 0, 0, false))
     }
 
-    private fun signedPackage(bytes: ByteArray = source): File {
-        val key = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
-        val manifest = manifest().copy(pubkey = Base64.getEncoder().encodeToString(key.public.encoded))
+    private val signingKey by lazy { KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair() }
+
+    private fun signedPackage(bytes: ByteArray = source, version: Int = 1): File {
+        val key = signingKey
+        val manifest = manifest().copy(versionCode = version, version = version.toString(),
+            pubkey = Base64.getEncoder().encodeToString(key.public.encoded))
         val json = AppJson.encodeToString(PluginPackageManifest.serializer(), manifest).toByteArray()
         val signature = Signature.getInstance("SHA256withECDSA").apply { initSign(key.private); update(json) }.sign()
         return temp.newFile().also { target ->
@@ -139,10 +142,66 @@ class PluginWebUiTest {
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun disablingAfterUpdateInspectionRequiresFreshConsentAndCannotRestoreEnablement() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val manager = PluginManager.get(RuntimeEnvironment.getApplication())
+        try {
+            manager.uninstall("test.run_ui")
+            manager.commit(manager.inspectFile(signedPackage()))
+            manager.setEnabled("test.run_ui", true)
+            val pending = manager.inspectFile(signedPackage(version = 2))
+            assertTrue(pending.startsEnabled)
+            manager.setEnabled("test.run_ui", false)
+            val failure = runCatching { manager.commit(pending) }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            manager.refresh()
+            assertEquals(1, manager.records.single().versionCode)
+            assertFalse(manager.records.single().enabled)
+            assertFalse(pending.tempPackage.exists())
+            manager.setEnabled("test.run_ui", true)
+            assertEquals(source.toString(Charsets.UTF_8), manager.sportsRunUi()?.source)
+            manager.setEnabled("test.run_ui", false)
+            manager.commit(manager.inspectFile(signedPackage(version = 2)))
+            assertEquals(2, manager.records.single().versionCode)
+            assertFalse(manager.records.single().enabled)
+        } finally {
+            manager.uninstall("test.run_ui")
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun replacementRemovalAndCompetingFreshInstallsInvalidateAnInspectedPackage() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val manager = PluginManager.get(RuntimeEnvironment.getApplication())
+        try {
+            manager.uninstall("test.run_ui")
+            manager.commit(manager.inspectFile(signedPackage()))
+            val staleUpdate = manager.inspectFile(signedPackage(version = 2))
+            manager.commit(manager.inspectFile(signedPackage(version = 3)))
+            assertTrue(runCatching { manager.commit(staleUpdate) }.exceptionOrNull() is IllegalStateException)
+            assertEquals(3, manager.records.single().versionCode)
+            val removedUpdate = manager.inspectFile(signedPackage(version = 4))
+            manager.uninstall("test.run_ui")
+            assertTrue(runCatching { manager.commit(removedUpdate) }.exceptionOrNull() is IllegalStateException)
+            assertTrue(manager.records.isEmpty())
+            val first = manager.inspectFile(signedPackage())
+            val second = manager.inspectFile(signedPackage(version = 2))
+            manager.commit(first)
+            assertTrue(runCatching { manager.commit(second) }.exceptionOrNull() is IllegalStateException)
+            assertEquals(1, manager.records.single().versionCode)
+        } finally {
+            manager.uninstall("test.run_ui")
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun installingIsOptInAndDisableUninstallAffectOnlyTheNextPageSnapshot() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val manager = PluginManager.get(RuntimeEnvironment.getApplication())
         try {
+            manager.uninstall("test.run_ui")
             val install = manager.inspectFile(signedPackage())
             manager.commit(install)
             assertFalse(manager.records.single().enabled)
@@ -156,7 +215,10 @@ class PluginWebUiTest {
             manager.uninstall("test.run_ui")
             assertTrue(manager.records.isEmpty())
             assertNull(manager.sportsRunUi())
-        } finally { Dispatchers.resetMain() }
+        } finally {
+            manager.uninstall("test.run_ui")
+            Dispatchers.resetMain()
+        }
     }
 
     @Test fun marketKeepsWebUiSeparateFromWebAndDex() {
