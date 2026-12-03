@@ -69,6 +69,7 @@ internal data class PendingSportsWrite(
 }
 
 internal open class SportsWriteJournal {
+    open val coordinationKey: Any get() = this
     private var value: String? = null
     open fun read(): String? = value
     open fun write(text: String) { value = text }
@@ -82,6 +83,7 @@ internal class FileSportsWriteJournal(
         Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     },
 ) : SportsWriteJournal() {
+    override val coordinationKey: Any = file.canonicalPath
     override fun read(): String? = synchronized(lock) {
         if (file.exists()) file.readText() else legacy?.getString("pending", null)
     }
@@ -111,7 +113,19 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
         val current = readUnlocked()
         if (current != null) return@synchronized current
         journal.write(Json.encodeToString(value))
+        executing[journal.coordinationKey] = value
         null
+    }
+
+    fun isExecuting(value: PendingSportsWrite): Boolean = synchronized(lock) {
+        executing[journal.coordinationKey] == value
+    }
+
+    /** Called only by the request owner after its transport has returned or unwound. */
+    fun finish(value: PendingSportsWrite, clear: Boolean = false): Boolean = synchronized(lock) {
+        if (!isExecuting(value)) return@synchronized false
+        executing.remove(journal.coordinationKey)
+        if (clear) clear(value) else false
     }
 
     fun save(value: PendingSportsWrite?) {
@@ -120,17 +134,20 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
 
     /** Clear only the exact attempt being acknowledged; never erase a newer unresolved write. */
     fun clear(expected: PendingSportsWrite): Boolean = synchronized(lock) {
+        if (isExecuting(expected)) return@synchronized false
         if (readUnlocked() != expected) return@synchronized false
         journal.write(Json.encodeToString(null))
         true
     }
 
     private fun readUnlocked(): PendingSportsWrite? = runCatching {
-        journal.read()?.let { Json.decodeFromString<PendingSportsWrite?>(it) }
+        executing[journal.coordinationKey] ?: journal.read()?.let { Json.decodeFromString<PendingSportsWrite?>(it) }
     }.getOrElse { PendingSportsWrite("unknown") }
 
     companion object {
         private val lock = Any()
+        // Process death ends local transports; persisted attempts remain uncertain and are never replayed.
+        private val executing = mutableMapOf<Any, PendingSportsWrite>()
 
         fun forAccount(context: Context, accountId: String): SportsWriteStore {
             val name = "sports_pending_write${AccountContext.suffixFor(accountId)}"

@@ -84,7 +84,8 @@ internal class CampusSportsViewModel(
     private var dataEpoch = 0
     private var pendingWrite = writeStore.read()
     private var reviewedDestination by mutableStateOf<SportsDestination?>(null)
-    val canConfirmWriteReview: Boolean get() = writeUncertain && reviewedDestination == destination
+    val canConfirmWriteReview: Boolean get() = writeUncertain && reviewedDestination == destination &&
+        pendingWrite?.let { !writeStore.isExecuting(it) } == true
     val unknownWrite: Boolean get() = pendingWrite?.kind == "unknown"
     private var history = listOf<SportsDestination>(SportsDestination.Home)
     val navigationDepth: Int get() = history.size
@@ -180,6 +181,7 @@ internal class CampusSportsViewModel(
         val epoch = dataEpoch
         val requestSource = source
         val pending = pendingWrite
+        val reviewable = pending != null && !writeStore.isExecuting(pending)
         if (refresh) reviewedDestination = null
         pages[key] = old.copy(loading = true, error = null)
         if (refresh) notice = null
@@ -189,7 +191,7 @@ internal class CampusSportsViewModel(
                 if (epoch != dataEpoch) return@launch
                 val complete = data !is SportsPage.Run ||
                     data.scoreError == null && data.recordsError == null && data.calendarError == null
-                val resolved = refresh && destination == target && complete && pending != null &&
+                val resolved = refresh && reviewable && destination == target && complete &&
                     pending.resolvedBy(target, data, requestSource)
                 if (epoch != dataEpoch) return@launch
                 if (resolved) {
@@ -200,7 +202,7 @@ internal class CampusSportsViewModel(
                         pendingWrite = writeStore.read()
                         writeUncertain = pendingWrite != null
                     }
-                } else if (refresh && pending?.canReview(target, data) == true) {
+                } else if (refresh && reviewable && pending.canReview(target, data)) {
                     reviewedDestination = target
                 }
                 pages[key] = SportsPageState(data)
@@ -468,7 +470,7 @@ internal class CampusSportsViewModel(
                     is SportsConfirmation.Cancel -> source.cancelBooking(selected.detail)
                 }
                 acknowledged = true
-                writeStore.clear(pendingWriteValue)
+                writeStore.finish(pendingWriteValue, clear = true)
                 pendingWrite = writeStore.read()
                 writeUncertain = pendingWrite != null
                 confirmation = null
@@ -493,7 +495,7 @@ internal class CampusSportsViewModel(
                     }
                 } else if (started) {
                     try {
-                        write?.let(writeStore::clear)
+                        write?.let { writeStore.finish(it, clear = true) }
                         pendingWrite = writeStore.read()
                         writeUncertain = pendingWrite != null
                     } catch (storageError: Exception) {
@@ -505,6 +507,7 @@ internal class CampusSportsViewModel(
                 if (selected is SportsConfirmation.Booking) confirmation = null
                 notice = FriendlyError.of(e, "办理校园体育业务")
             } finally {
+                if (started) write?.let { writeStore.finish(it) }
                 busy = false
             }
             if (!writeUncertain) load()

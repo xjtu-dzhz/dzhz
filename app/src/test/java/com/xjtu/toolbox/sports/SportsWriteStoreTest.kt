@@ -63,7 +63,8 @@ class SportsWriteStoreTest {
         assertEquals(original, second.begin(competing))
         assertEquals(original, first.read())
         assertFalse(second.clear(competing))
-        assertTrue(first.clear(original))
+        assertFalse(second.clear(original))
+        assertTrue(first.finish(original, clear = true))
         assertNull(second.read())
     }
 
@@ -73,11 +74,28 @@ class SportsWriteStoreTest {
         val old = PendingSportsWrite("favorite", "course", "term", before = "false", attempt = "attempt-old")
         val newer = old.copy(attempt = "attempt-new")
         assertNull(store.begin(old))
-        assertTrue(store.clear(old))
+        assertTrue(store.finish(old, clear = true))
         assertNull(store.begin(newer))
         assertFalse(store.clear(old))
         assertEquals(newer, store.read())
-        assertTrue(store.clear(newer))
+        assertTrue(store.finish(newer, clear = true))
+    }
+
+    @Test fun separateFileStoresProtectAnExecutingAttemptUntilItsOwnerFinishes() {
+        val folder = java.nio.file.Files.createTempDirectory("sports-executing-").toFile()
+        try {
+            val file = java.io.File(folder, "pending.json")
+            val first = SportsWriteStore(FileSportsWriteJournal(file))
+            val second = SportsWriteStore(FileSportsWriteJournal(file))
+            val pending = PendingSportsWrite("favorite", "course", "term", before = "false", attempt = "live")
+            assertNull(first.begin(pending))
+            assertTrue(second.isExecuting(pending))
+            assertFalse(second.clear(pending))
+            first.finish(pending)
+            assertFalse(second.isExecuting(pending))
+            assertEquals(pending, second.read())
+            assertTrue(second.clear(pending))
+        } finally { folder.deleteRecursively() }
     }
 
     @Test fun aClearedFileDoesNotResurrectALegacyPreferenceJournal() {
@@ -90,5 +108,29 @@ class SportsWriteStoreTest {
         assertNotNull(store.read())
         store.save(null)
         assertNull(SportsWriteStore.forAccount(context, account).read())
+    }
+
+    @Test fun restoredAttemptIsUncertainAndFailedFinishKeepsTheJournalRecoverable() {
+        val folder = java.nio.file.Files.createTempDirectory("sports-restored-").toFile()
+        try {
+            val file = java.io.File(folder, "pending.json")
+            val pending = PendingSportsWrite("favorite", "course", "term", before = "false", attempt = "restored")
+            SportsWriteStore(FileSportsWriteJournal(file)).save(pending)
+            val restored = SportsWriteStore(FileSportsWriteJournal(file))
+            assertFalse(restored.isExecuting(pending))
+            assertEquals(pending, restored.read())
+            assertTrue(restored.clear(pending))
+            var failReplacement = false
+            val failing = SportsWriteStore(FileSportsWriteJournal(file, replace = { from, to ->
+                if (failReplacement) throw IOException("synthetic disk failure")
+                java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }))
+            assertNull(failing.begin(pending))
+            failReplacement = true
+            assertThrows(IOException::class.java) { failing.finish(pending, clear = true) }
+            assertFalse(restored.isExecuting(pending))
+            assertEquals(pending, restored.read())
+            assertTrue(restored.clear(pending))
+        } finally { folder.deleteRecursively() }
     }
 }

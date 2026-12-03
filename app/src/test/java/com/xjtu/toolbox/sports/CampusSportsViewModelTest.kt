@@ -184,6 +184,43 @@ class CampusSportsViewModelTest {
         assertNull(vm.confirmation)
     }
 
+    @Test fun anotherPageCannotReviewOrResubmitWhileTheOriginalRequestIsExecuting() {
+        val source = FakeSource().apply { failWrite = true; writeWait = CompletableDeferred() }
+        val journal = SportsWriteJournal()
+        val first = CampusSportsViewModel(source, SportsWriteStore(journal))
+        val target = SportsDestination.Course("course", "term")
+        first.open(target)
+        until { first.state.data != null }
+        first.confirmCourse(source.detail, SportsCourseAction.FAVORITE)
+        first.submit()
+        until { source.writes == 1 }
+        val second = CampusSportsViewModel(source, SportsWriteStore(journal))
+        second.open(target)
+        until { second.state.data != null }
+        second.load(refresh = true)
+        until { !second.state.loading }
+        assertFalse(second.canConfirmWriteReview)
+        source.detail = source.detail.copy(favorite = !source.detail.favorite)
+        second.load(refresh = true)
+        until { !second.state.loading }
+        assertTrue(second.writeUncertain)
+        source.detail = source.detail.copy(favorite = !source.detail.favorite)
+        second.confirmReviewedWrite()
+        second.confirmCourse(source.detail, SportsCourseAction.FAVORITE)
+        second.submit()
+        assertEquals(1, source.writes)
+        assertNotNull(SportsWriteStore(journal).read())
+        source.writeWait!!.complete(Unit)
+        until { !first.busy && first.writeUncertain }
+        assertFalse(second.canConfirmWriteReview)
+        second.load(refresh = true)
+        until { !second.state.loading }
+        assertTrue(second.canConfirmWriteReview)
+        second.confirmReviewedWrite()
+        assertNull(SportsWriteStore(journal).read())
+        assertEquals(1, source.writes)
+    }
+
     @Test fun anExplicitReviewOfFreshRelevantRecordsCanRecoverAnUnappliedWriteWithoutReplayingIt() {
         val source = FakeSource().apply { failWrite = true }
         val vm = CampusSportsViewModel(source)
