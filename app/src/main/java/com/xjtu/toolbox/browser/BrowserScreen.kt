@@ -369,7 +369,7 @@ fun BrowserScreen(
                                     }
                                     if (onAskAgent != null) option("问小岱", icon = Icons.Default.SmartToy) {
                                         val title = pageTitle
-                                        val link = shareableUrl(currentUrl, WebVpnUtil)
+                                        val link = browserActionUrl(currentUrl)
                                         val needsLogin = WebVpnUtil.isWebVpnUrl(currentUrl)
                                         val send = { text: String -> onAskAgent(com.xjtu.toolbox.agent.AgentForward.webPage(title, link, text, needsLogin)) }
                                         // 带上页面上显示的文字：链接要登录或走 WebVPN 时小岱自己打不开。

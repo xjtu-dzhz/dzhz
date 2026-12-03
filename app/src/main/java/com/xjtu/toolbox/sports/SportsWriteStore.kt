@@ -23,6 +23,7 @@ internal data class PendingSportsWrite(
     val appointment: String = "",
     val before: String = "",
     val previousIds: Set<String> = emptySet(),
+    val attempt: String = "",
 ) {
     private fun matches(slot: SportsBookingSlot): Boolean =
         if (appointment.isNotBlank() && slot.appointmentId.isNotBlank()) appointment == slot.appointmentId
@@ -106,6 +107,7 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
 
     /** Atomically install this attempt only when no other page has an unresolved write. */
     fun begin(value: PendingSportsWrite): PendingSportsWrite? = synchronized(lock) {
+        require(value.attempt.isNotBlank()) { "办理记录缺少唯一尝试标识" }
         val current = readUnlocked()
         if (current != null) return@synchronized current
         journal.write(Json.encodeToString(value))

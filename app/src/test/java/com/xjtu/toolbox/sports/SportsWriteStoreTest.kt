@@ -57,14 +57,27 @@ class SportsWriteStoreTest {
         val journal = SportsWriteJournal()
         val first = SportsWriteStore(journal)
         val second = SportsWriteStore(journal)
-        val original = PendingSportsWrite("favorite", "first", "term", before = "false")
-        val competing = PendingSportsWrite("favorite", "second", "term", before = "false")
+        val original = PendingSportsWrite("favorite", "first", "term", before = "false", attempt = "attempt-1")
+        val competing = PendingSportsWrite("favorite", "second", "term", before = "false", attempt = "attempt-2")
         assertNull(first.begin(original))
         assertEquals(original, second.begin(competing))
         assertEquals(original, first.read())
         assertFalse(second.clear(competing))
         assertTrue(first.clear(original))
         assertNull(second.read())
+    }
+
+    @Test fun staleReviewCannotClearALaterIdenticalBusinessAttempt() {
+        val journal = SportsWriteJournal()
+        val store = SportsWriteStore(journal)
+        val old = PendingSportsWrite("favorite", "course", "term", before = "false", attempt = "attempt-old")
+        val newer = old.copy(attempt = "attempt-new")
+        assertNull(store.begin(old))
+        assertTrue(store.clear(old))
+        assertNull(store.begin(newer))
+        assertFalse(store.clear(old))
+        assertEquals(newer, store.read())
+        assertTrue(store.clear(newer))
     }
 
     @Test fun aClearedFileDoesNotResurrectALegacyPreferenceJournal() {

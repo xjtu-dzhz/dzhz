@@ -13,6 +13,7 @@ import com.xjtu.toolbox.fitness.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
+import java.util.UUID
 
 internal sealed interface SportsDestination {
     data object Home : SportsDestination
@@ -522,7 +523,7 @@ internal class CampusSportsViewModel(
         is SportsConfirmation.CancelExemption -> PendingSportsWrite("cancelExemption", selected.id)
         is SportsConfirmation.Exemption -> PendingSportsWrite("exemption", term = selected.form.year,
             previousIds = source.exemptions().map { it.id }.toSet())
-    }
+    }.copy(attempt = UUID.randomUUID().toString())
 
     private fun SportsBookingSlot.pending(kind: String) =
         PendingSportsWrite(kind, classId, date = date, time = testTime, appointment = appointmentId)

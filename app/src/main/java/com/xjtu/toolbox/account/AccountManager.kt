@@ -218,6 +218,8 @@ class AccountManager(
                     rsaKeyTime = if (sessionManager.cachedRsaKey != null) System.currentTimeMillis() else 0L,
                     lastUsedAt = System.currentTimeMillis(),
                 )
+                // First-login persistence also changes the active identity; publish the same barrier as other transitions.
+                clearWebViewStorage()
                 accountStore.upsert(account, setActive = true)
                 val previous = AccountContext.activeAccountId
                 if (previous != username) {
