@@ -64,12 +64,11 @@ try {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.equal(await evaluate("location.href"), schoolUrl);
-  await evaluate(`document.body.innerHTML='<uni-app></uni-app><div class="runing-handle"><div class="runing-handle__info"></div><div class="runing-handle__btns"><i class="runing-handle__btns-icon"></i><i class="runing-handle__btns-icon"></i></div></div><div class="runing-map"><uni-map></uni-map></div>';
+  await evaluate(`document.body.innerHTML='<uni-app></uni-app><button class="run__start-btn">开始乐跑</button><div class="runing-handle"><div class="runing-handle__info"></div><div class="runing-handle__btns"><i class="runing-handle__btns-icon"></i><i class="runing-handle__btns-icon"></i></div></div><div class="runing-map"><uni-map></uni-map></div>';
     window.vm={isStart:false,runTime:0,point:{latitude:34.25,longitude:108.98},mapCtx:{}};
     window.getCurrentPages=()=>[{$vm:vm}];
-    document.querySelector('uni-app').__vue__={$store:{state:{map:{mapInfo:{config:{time_rule_arr:[
-      {start_time:21600,end_time:28800},{start_time:46800,end_time:54000}
-    ]}}}}}};
+    document.querySelector('uni-app').__vue__={$store:{state:{map:{mapInfo:{}}}}};
+    window.reLaunchCalls=[];window.uni={reLaunch:options=>reLaunchCalls.push(options.url)};
     window.mapCalls=[];window.mapStatus=[];
     document.querySelector('uni-map').__vue__={_map:{setStatus:v=>mapStatus.push(v),setZoomAndCenter:(...v)=>mapCalls.push(v)}};
     window.Date=class extends Date {getHours(){return 12}getMinutes(){return 0}getSeconds(){return 0}};
@@ -77,8 +76,15 @@ try {
   `);
   assert.equal(await evaluate("!!document.querySelector('#dzhz-run-theme,.dzhz-run-control')"), false, "Default page stays original");
   await evaluate(controls);
+  assert.deepEqual(await evaluate("reLaunchCalls"), [], "Wait for authentication and school configuration before navigating");
+  await evaluate(`document.querySelector('uni-app').__vue__.$store.state.map.mapInfo.config={time_rule_arr:[
+    {start_time:21600,end_time:28800},{start_time:46800,end_time:54000}
+  ]}`);
+  await evaluate("new Promise(resolve=>setTimeout(resolve,850))");
+  assert.deepEqual(await evaluate("reLaunchCalls"), ["/pages_run/runing"], "Enabled home page enters the run page exactly once");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.dzhz-run-locate')).backgroundColor"), "rgb(237, 241, 245)");
   await evaluate(`(${source})(${JSON.stringify({ ...theme, dark: true })})`);
+  assert.deepEqual(await evaluate("reLaunchCalls"), ["/pages_run/runing"], "Theme reinjection must not navigate twice");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.dzhz-run-locate')).backgroundColor"), "rgb(48, 54, 64)");
   assert.equal(await evaluate("document.documentElement.getAttribute('data-dzg-dark')"), "1");
   await evaluate("new Promise(resolve=>setTimeout(resolve,50))");
@@ -125,7 +131,13 @@ try {
   await evaluate("document.body.insertAdjacentHTML('beforeend','<div class=\"runing-modal-pass\">Original reminder</div>')");
   assert.equal(await evaluate("!!document.querySelector('#dzhz-run-theme,.dzhz-run-control')"), false);
   assert.notEqual(await evaluate("getComputedStyle(document.querySelector('.runing-modal-pass')).display"), "none");
-  console.log("PASS: default and disabled pages stay original; optional light/dark UI, reminder memory, stable observers and safe map controls work.");
+  await evaluate(`window.reLaunchCalls=[];window.uni={reLaunch:options=>reLaunchCalls.push(options.url)};
+    document.body.insertAdjacentHTML('beforeend','<uni-app></uni-app><button class="run__start-btn">开始乐跑</button>');
+  `);
+  await evaluate(controls);
+  await evaluate("new Promise(resolve=>setTimeout(resolve,120))");
+  assert.deepEqual(await evaluate("reLaunchCalls"), [], "An existing run page must not be relaunched again");
+  console.log("PASS: disabled pages stay original; enabled pages wait for login/config, enter the run page once, and keep optional UI working.");
   await call("Browser.close");
 } finally {
   socket?.close();

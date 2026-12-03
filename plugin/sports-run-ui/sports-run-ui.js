@@ -87,6 +87,27 @@
   function pageVm(){
     try{var pages=getCurrentPages();return pages[pages.length-1].$vm;}catch(e){return null;}
   }
+  function isRunHome(){
+    var route=location.hash.replace(/^#/,'');
+    return route==='/pages/run/index'||route.indexOf('/pages/run/index?')===0;
+  }
+  // Enter the run page only after the school's login bridge and page config are ready.
+  // The state guard lives for this document so theme reinjection cannot navigate twice.
+  function openRunningPage(){
+    if(!isRunHome()||window.__dzhzRunLandingStarted)return;
+    try{
+      var app=document.querySelector('uni-app');
+      var mapInfo=app&&app.__vue__&&app.__vue__.$store&&app.__vue__.$store.state.map.mapInfo;
+      if(!mapInfo||!mapInfo.config||typeof mapInfo.config!=='object')return;
+      if(!document.querySelector('.run__start-btn'))return;
+      if(!window.uni||typeof window.uni.reLaunch!=='function')return;
+      window.__dzhzRunLandingStarted=true;
+      window.uni.reLaunch({
+        url:'/pages_run/runing',
+        fail:function(){window.__dzhzRunLandingStarted=false;}
+      });
+    }catch(e){window.__dzhzRunLandingStarted=false;}
+  }
   function locate(){
     var vm=pageVm();
     if(!vm||!vm.mapCtx)return;
@@ -147,6 +168,7 @@
     }catch(e){}
   }
   function tune(){
+    try{ openRunningPage(); }catch(e){}
     try{ windowHint(); }catch(e){}
     var row=document.querySelector('.runing-handle__btns');
     if(row){
