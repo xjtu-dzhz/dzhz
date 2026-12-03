@@ -41,8 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.filled.GridView
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,8 +50,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
@@ -82,7 +79,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -547,70 +543,60 @@ fun ScheduleScreen(
         Column {
             // 中间一格直接写看的是哪一周；已选中时再点弹出选周，不另占位置
             val weekLabel = if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周"
-            val showWeekArrows = currentContent == "week" && !vm.showAllWeeks &&
-                (filteredMergedCourses.isNotEmpty() || vm.startOfTerm != null)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ScheduleWeekArrow(showWeekArrows, Icons.Default.ChevronLeft, "上一周", vm.currentWeek > 1) {
-                    if (vm.currentWeek > 1) vm.currentWeek--
-                }
-                BoxWithConstraints(Modifier.weight(1f)) {
-                    AppSegmentedTabs(
-                        // 今日 / 周 / 学期三格；非本学期去掉今日
-                        tabs = listOf("今日", if (selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
-                        selectedTabIndex = (selectedTab - firstTab).coerceAtLeast(0),
-                        // 原版分段控件不重复回调已选中项；选周要靠「第 N 周」二次点击，这里打开
-                        reselectable = true,
-                        onTabSelected = { index ->
-                            val tab = index + firstTab
-                            if (tab == selectedTab) {
-                                // 已经在这一格：再点才弹选周（其它格没有二次动作）
-                                if (tab == 1) showWeekPicker = true
-                                return@AppSegmentedTabs
-                            }
-                            selectedTab = tab
-                            // 学期栏第一次打开时才加载教材，别的栏用不上。
-                            if (tab == 2) vm.ensureTextbooks(requireApi = false)
-                        },
-                    )
-                    // 和控件同一套几何：外边 16dp + 控件内部 4dp 内边距，再等分；菜单居中挂在那一格下面
-                    val segmentCount = 3 - firstTab
-                    val trackInset = 16.dp + 4.dp
-                    val segmentWidth = (maxWidth - trackInset * 2) / segmentCount
-                    Box(
-                        Modifier
-                            .offset(x = trackInset + segmentWidth * weekTabIndex)
-                            .width(segmentWidth),
-                    ) {
-                        com.xjtu.toolbox.ui.components.AppDropdownMenu(
-                            expanded = showWeekPicker,
-                            onDismissRequest = { showWeekPicker = false },
-                            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
-                        ) {
-                            WeekPickerMenu(
-                                totalWeeks = pageWeeks,
-                                selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
-                                thisWeek = vm.realCurrentWeek.takeIf { viewingCurrentTerm && it in 1..pageWeeks },
-                                hasCourse = { week ->
-                                    filteredMergedCourses.any { it.isInWeek(week) } ||
-                                        ExamSchedule.hasExamInWeek(vm.exams, vm.startOfTerm, week)
-                                },
-                                onPickWeek = { week ->
-                                    haptics.tick()
-                                    vm.showAllWeeks = false
-                                    vm.currentWeek = week
-                                    showWeekPicker = false
-                                },
-                                onOverview = {
-                                    haptics.tick()
-                                    vm.showAllWeeks = true
-                                    showWeekPicker = false
-                                },
-                            )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                AppSegmentedTabs(
+                    // 今日 / 周 / 学期三格；非本学期去掉今日
+                    tabs = listOf("今日", if (selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
+                    selectedTabIndex = (selectedTab - firstTab).coerceAtLeast(0),
+                    // 原版分段控件不重复回调已选中项；选周要靠「第 N 周」二次点击，这里打开
+                    reselectable = true,
+                    onTabSelected = { index ->
+                        val tab = index + firstTab
+                        if (tab == selectedTab) {
+                            // 已经在这一格：再点才弹选周（其它格没有二次动作）
+                            if (tab == 1) showWeekPicker = true
+                            return@AppSegmentedTabs
                         }
+                        selectedTab = tab
+                        // 学期栏第一次打开时才加载教材，别的栏用不上。
+                        if (tab == 2) vm.ensureTextbooks(requireApi = false)
+                    },
+                )
+                // 和控件同一套几何：外边 16dp + 控件内部 4dp 内边距，再等分；菜单居中挂在那一格下面
+                val segmentCount = 3 - firstTab
+                val trackInset = 16.dp + 4.dp
+                val segmentWidth = (maxWidth - trackInset * 2) / segmentCount
+                Box(
+                    Modifier
+                        .offset(x = trackInset + segmentWidth * weekTabIndex)
+                        .width(segmentWidth),
+                ) {
+                    com.xjtu.toolbox.ui.components.AppDropdownMenu(
+                        expanded = showWeekPicker,
+                        onDismissRequest = { showWeekPicker = false },
+                        morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
+                    ) {
+                        WeekPickerMenu(
+                            totalWeeks = pageWeeks,
+                            selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
+                            thisWeek = vm.realCurrentWeek.takeIf { viewingCurrentTerm && it in 1..pageWeeks },
+                            hasCourse = { week ->
+                                filteredMergedCourses.any { it.isInWeek(week) } ||
+                                    ExamSchedule.hasExamInWeek(vm.exams, vm.startOfTerm, week)
+                            },
+                            onPickWeek = { week ->
+                                haptics.tick()
+                                vm.showAllWeeks = false
+                                vm.currentWeek = week
+                                showWeekPicker = false
+                            },
+                            onOverview = {
+                                haptics.tick()
+                                vm.showAllWeeks = true
+                                showWeekPicker = false
+                            },
+                        )
                     }
-                }
-                ScheduleWeekArrow(showWeekArrows, Icons.Default.ChevronRight, "下一周", vm.currentWeek < pageWeeks) {
-                    if (vm.currentWeek < pageWeeks) vm.currentWeek++
                 }
             }
             campusTimeHint()?.let {
@@ -1448,40 +1434,6 @@ private fun ScheduleTabContent(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-internal fun RowScope.ScheduleWeekArrow(
-    visible: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    // 让箭头占位和中间分段控件的实测宽度同步变化，选周弹窗也跟着重算锚点。
-    // 时长和通用 AppSegmentedTabs 的选中指示器一致。
-    val durationMillis = 240
-    AnimatedVisibility(
-        visible = visible,
-        modifier = if (visible) Modifier else Modifier.clearAndSetSemantics { },
-        enter = expandHorizontally(tween(durationMillis), expandFrom = Alignment.CenterHorizontally) +
-            fadeIn(tween(durationMillis)),
-        exit = shrinkHorizontally(tween(durationMillis), shrinkTowards = Alignment.CenterHorizontally) +
-            fadeOut(tween(durationMillis)),
-    ) {
-        Box(
-            modifier = Modifier.size(44.dp).clip(CircleShape).clickable(enabled = visible && enabled, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                icon,
-                contentDescription = label,
-                tint = if (enabled) MiuixTheme.colorScheme.onSurface
-                    else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }

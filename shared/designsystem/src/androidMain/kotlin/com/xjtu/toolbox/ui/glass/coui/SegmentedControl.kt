@@ -338,7 +338,8 @@ fun SegmentedControl(
                                     }
                                     if (!change.pressed) {
                                         if (target != null) {
-                                            if (reselectable && target == current.value) submit.value(target)
+                                            // 拖过新标签时可能已经提交，抬手不能再算一次点按。
+                                            if (reselectable && !ownsDrag && target == current.value) submit.value(target)
                                             else session.select(target, commitOnRelease) { submit.value(it) }
                                         }
                                         completed = target != null
