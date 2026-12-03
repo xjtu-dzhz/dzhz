@@ -112,9 +112,8 @@ internal class PluginRuntime(
     }.toString()
 
     override fun currentUserProfile(): String = try {
-        ProcessLoginState.get(appContext).accountManager.withCommittedAccount { account, _ ->
-            val hello = HelloProfileStore.cached(appContext, account.accountId)
-            pluginUserProfileJson(hello, account.nickname, account.accountType.displayName)
+        ProcessLoginState.get(appContext).accountManager.withCommittedAccount { _, activation ->
+            pluginUserProfileJson(HelloProfileStore.cached(appContext, activation.accountId))
         } ?: pluginUserProfileError(if (loginState.isLoggedIn) "profile_unavailable" else "not_logged_in")
     } catch (_: Exception) {
         pluginUserProfileError("profile_unavailable")

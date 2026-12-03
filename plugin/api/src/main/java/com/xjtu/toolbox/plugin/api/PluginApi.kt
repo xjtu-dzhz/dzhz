@@ -144,7 +144,8 @@ interface PluginContext {
      * `{"ok":false,"error":"not_logged_in|profile_unavailable"}`。
      *
      * 返回字段由宿主维护，不包含登录凭据、会话令牌、出生日期、校园卡号、头像地址或教师信息。
-     * 插件应忽略不认识的新字段，并为资料不可用保留手动输入等降级方式。
+     * 当前只使用经过账号激活校验后写入的 Hello 档案缓存，缺失的姓名和身份类型返回空字符串。
+     * 插件应忽略不认识的新字段，并为资料不可用或姓名为空保留手动输入等降级方式。
      */
     fun currentUserProfile(): String
 

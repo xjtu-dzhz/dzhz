@@ -11,7 +11,7 @@ import org.junit.Test
 
 class PluginUserProfileTest {
     @Test
-    fun `hello profile wins and committed account fills stable identity fields`() {
+    fun `hello profile supplies the public student fields`() {
         val hello = HelloProfile(
             name = "档案姓名",
             sno = "2026123456",
@@ -23,23 +23,25 @@ class PluginUserProfileTest {
             className = "计试61",
         )
 
-        val profile = pluginUserProfile(hello, "落库姓名", "本科生")
+        val profile = pluginUserProfile(hello)
 
         assertEquals("档案姓名", profile.name)
         assertEquals("2026123456", profile.studentId)
-        assertEquals("本科生", profile.identityType)
         assertEquals("计算机学院", profile.organization)
         assertEquals("计算机学院", profile.department)
     }
 
     @Test
-    fun `committed account is a safe fallback when hello cache is absent`() {
-        val profile = pluginUserProfile(null, "张三", "研究生")
+    fun `partial hello cache leaves name and identity type empty`() {
+        val json = Json.parseToJsonElement(
+            pluginUserProfileJson(HelloProfile(name = "  ", departmentName = "计算机学院")),
+        ).jsonObject
+        val profile = json.getValue("profile").jsonObject
 
-        assertEquals("张三", profile.name)
-        assertEquals("", profile.studentId)
-        assertEquals("研究生", profile.identityType)
-        assertEquals("", profile.organization)
+        assertTrue(json.getValue("ok").jsonPrimitive.content.toBoolean())
+        assertEquals("", profile.getValue("name").jsonPrimitive.content)
+        assertEquals("", profile.getValue("identityType").jsonPrimitive.content)
+        assertEquals("计算机学院", profile.getValue("department").jsonPrimitive.content)
     }
 
     @Test
@@ -51,8 +53,6 @@ class PluginUserProfileTest {
                     cardId = "secret-card", pictureUrl = "https://secret/avatar",
                     classTeacherPhone = "10000", counselorPhone = "10086",
                 ),
-                "张三",
-                "本科生",
             ),
         ).jsonObject
         val profile = json.getValue("profile").jsonObject
@@ -73,11 +73,11 @@ class PluginUserProfileTest {
 
     @Test
     fun `empty caches return a stable unavailable error`() {
-        assertEquals(
-            "profile_unavailable",
-            Json.parseToJsonElement(pluginUserProfileJson(null, null, ""))
-                .jsonObject.getValue("error").jsonPrimitive.content,
-        )
+        for (hello in listOf(null, HelloProfile())) {
+            val json = Json.parseToJsonElement(pluginUserProfileJson(hello)).jsonObject
+            assertFalse(json.getValue("ok").jsonPrimitive.content.toBoolean())
+            assertEquals("profile_unavailable", json.getValue("error").jsonPrimitive.content)
+        }
     }
 
     @Test

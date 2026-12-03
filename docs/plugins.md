@@ -237,6 +237,8 @@ error     success bug    tool      code      lightbulb
 
 写类工具（加日程、设闹钟、改设置、存文件）**不在白名单里**，硬调返回 `not_allowed`。
 
+`currentUserProfile()` 只使用经过账号激活校验后写入的 Hello 档案缓存。`name` 取档案姓名，缺失时为空字符串。Hello 档案没有身份类型，目前 `identityType` 返回空字符串。没有可用资料时返回 `profile_unavailable`。提供姓名自动填入的插件遇到上述错误或空白姓名时，应允许手动输入。
+
 ---
 
 ## web 插件

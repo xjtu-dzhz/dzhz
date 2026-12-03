@@ -11,7 +11,6 @@ import kotlinx.serialization.json.put
 internal data class PluginUserProfile(
     val name: String,
     val studentId: String,
-    val identityType: String,
     val organization: String,
     val grade: Int,
     val campus: String,
@@ -21,20 +20,15 @@ internal data class PluginUserProfile(
     val className: String,
 ) {
     fun hasContent(): Boolean = name.isNotBlank() || studentId.isNotBlank() ||
-        identityType.isNotBlank() || organization.isNotBlank() || grade > 0 ||
+        organization.isNotBlank() || grade > 0 ||
         campus.isNotBlank() || academy.isNotBlank() || department.isNotBlank() ||
         major.isNotBlank() || className.isNotBlank()
 }
 
-internal fun pluginUserProfile(
-    hello: HelloProfile?,
-    committedName: String?,
-    committedIdentityType: String,
-): PluginUserProfile =
+internal fun pluginUserProfile(hello: HelloProfile?): PluginUserProfile =
     PluginUserProfile(
-        name = hello?.name.orEmpty().ifBlank { committedName.orEmpty() },
+        name = hello?.name.orEmpty().ifBlank { "" },
         studentId = hello?.sno.orEmpty(),
-        identityType = committedIdentityType,
         organization = hello?.departmentName.orEmpty(),
         grade = hello?.grade ?: 0,
         campus = hello?.campusName.orEmpty(),
@@ -44,19 +38,16 @@ internal fun pluginUserProfile(
         className = hello?.className.orEmpty(),
     )
 
-internal fun pluginUserProfileJson(
-    hello: HelloProfile?,
-    committedName: String?,
-    committedIdentityType: String,
-): String {
-    val profile = pluginUserProfile(hello, committedName, committedIdentityType)
+internal fun pluginUserProfileJson(hello: HelloProfile?): String {
+    val profile = pluginUserProfile(hello)
     if (!profile.hasContent()) return pluginUserProfileError("profile_unavailable")
     return buildJsonObject {
         put("ok", true)
         put("profile", buildJsonObject {
             put("name", profile.name)
             put("studentId", profile.studentId)
-            put("identityType", profile.identityType)
+            // Hello 没有身份类型。账号记录里的历史值无法确认来源，保留字段并返回空字符串。
+            put("identityType", "")
             put("organization", profile.organization)
             put("grade", profile.grade)
             put("campus", profile.campus)
