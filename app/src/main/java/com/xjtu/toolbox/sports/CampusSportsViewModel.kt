@@ -200,6 +200,20 @@ internal class CampusSportsViewModel(
     }
 
     private suspend fun fetch(target: SportsDestination, previous: SportsPage?): SportsPage = when (target) {
+        is SportsDestination.Courses -> SportsPage.Courses(source.courses(target.term, target.list))
+        is SportsDestination.Course -> SportsPage.Course(source.course(target.id, target.term))
+        is SportsDestination.CourseScore -> SportsPage.Information(source.courseScore(target.id, target.term))
+        is SportsDestination.Run -> fetchRun(target, previous)
+        is SportsDestination.RunRecord -> SportsPage.Information(source.runDetail(target.record))
+        SportsDestination.RunRules -> SportsPage.Information(source.runRules())
+        SportsDestination.Booking -> SportsPage.Plan(source.bookingPlan())
+        is SportsDestination.Slots -> SportsPage.Slots(source.bookingSlots(target.plan, target.location, target.date))
+        SportsDestination.MyBookings -> SportsPage.Bookings(source.bookings())
+        is SportsDestination.BookingDetail -> SportsPage.BookingDetail(source.bookingDetail(target.slot))
+        else -> fetchFitness(target)
+    }
+
+    private suspend fun fetchFitness(target: SportsDestination): SportsPage = when (target) {
         SportsDestination.FitnessHome -> SportsPage.Modules(source.fitnessModules())
         is SportsDestination.Notices -> SportsPage.Notices(source.fitnessNotices(target.page))
         is SportsDestination.Notice -> SportsPage.Document(source.fitnessNotice(target.id))
@@ -209,63 +223,53 @@ internal class CampusSportsViewModel(
         SportsDestination.Exemptions -> SportsPage.Exemptions(source.exemptions())
         is SportsDestination.Exemption -> SportsPage.Exemption(source.exemption(target.id))
         is SportsDestination.FitnessItem -> SportsPage.Information(source.fitnessItem(target.year, target.item))
-        is SportsDestination.Courses -> SportsPage.Courses(source.courses(target.term, target.list))
-        is SportsDestination.Course -> SportsPage.Course(source.course(target.id, target.term))
-        is SportsDestination.CourseScore -> SportsPage.Information(source.courseScore(target.id, target.term))
-        is SportsDestination.Run -> {
-            val terms = source.runTerms(target.records)
-            val term = target.term.ifBlank { (terms.firstOrNull { it.current } ?: terms.firstOrNull())?.id.orEmpty() }
-            if (term.isBlank()) SportsPage.Run(terms, "", null, null)
-            else {
-                var scoreError: String? = null
-                val score = try { source.runScore(term) } catch (e: CancellationException) { throw e
-                } catch (e: Exception) {
-                    if (e is SessionExpiredFailure) throw e
-                    scoreError = FriendlyError.of(e, "读取乐跑成绩")
-                    null
-                }
-                var recordsError: String? = null
-                val records = try { source.runRecords(term, 1) } catch (e: CancellationException) { throw e
-                } catch (e: Exception) {
-                    if (e is SessionExpiredFailure) throw e
-                    recordsError = FriendlyError.of(e, "读取乐跑记录")
-                    null
-                }
-                if (records != null && records.items.isEmpty() && (score?.runCounts?.points ?: 0.0) > 0) {
-                    recordsError = "学校成绩已有计次，但记录接口未返回明细，请重试读取记录。"
-                }
-                var calendarError: String? = null
-                val start = try {
-                    terms.firstOrNull { it.id == term }?.let { termStart(it) }
-                } catch (e: CancellationException) { throw e
-                } catch (e: Exception) {
-                    if (e is com.xjtu.toolbox.auth.AccountSwitchedException) throw e
-                    calendarError = FriendlyError.of(e, "读取日程学期起点")
-                    null
-                }
-                val previousRun = (previous as? SportsPage.Run)?.takeIf {
-                    it.term == term && (it.score != null || it.records != null)
-                }
-                if ((scoreError != null || recordsError != null) && previousRun != null) {
-                    // Score and records are one snapshot; a partial refresh must not mix their totals.
-                    previousRun.copy(
-                        scoreError = scoreError?.let { "显示上次成绩与记录。$it" }
-                            ?: previousRun.scoreError.takeIf { previousRun.score == null },
-                        recordsError = recordsError?.let { "显示上次成绩与记录。$it" }
-                            ?: previousRun.recordsError.takeIf { previousRun.records == null },
-                    )
-                } else {
-                    SportsPage.Run(terms, term, score, records, recordsError, start, calendarError, scoreError)
-                }
-            }
+        else -> error("No remote fitness page")
+    }
+
+    private suspend fun fetchRun(target: SportsDestination.Run, previous: SportsPage?): SportsPage.Run {
+        val terms = source.runTerms(target.records)
+        val term = target.term.ifBlank { (terms.firstOrNull { it.current } ?: terms.firstOrNull())?.id.orEmpty() }
+        if (term.isBlank()) return SportsPage.Run(terms, "", null, null)
+        var scoreError: String? = null
+        val score = try { source.runScore(term) } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            if (e is SessionExpiredFailure) throw e
+            scoreError = FriendlyError.of(e, "读取乐跑成绩")
+            null
         }
-        is SportsDestination.RunRecord -> SportsPage.Information(source.runDetail(target.record))
-        SportsDestination.RunRules -> SportsPage.Information(source.runRules())
-        SportsDestination.Booking -> SportsPage.Plan(source.bookingPlan())
-        is SportsDestination.Slots -> SportsPage.Slots(source.bookingSlots(target.plan, target.location, target.date))
-        SportsDestination.MyBookings -> SportsPage.Bookings(source.bookings())
-        is SportsDestination.BookingDetail -> SportsPage.BookingDetail(source.bookingDetail(target.slot))
-        SportsDestination.Home, SportsDestination.Fitness, SportsDestination.Standards -> error("No remote page")
+        var recordsError: String? = null
+        val records = try { source.runRecords(term, 1) } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            if (e is SessionExpiredFailure) throw e
+            recordsError = FriendlyError.of(e, "读取乐跑记录")
+            null
+        }
+        if (records != null && records.items.isEmpty() && (score?.runCounts?.points ?: 0.0) > 0) {
+            recordsError = "学校成绩已有计次，但记录接口未返回明细，请重试读取记录。"
+        }
+        var calendarError: String? = null
+        val start = try {
+            terms.firstOrNull { it.id == term }?.let { termStart(it) }
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            if (e is com.xjtu.toolbox.auth.AccountSwitchedException) throw e
+            calendarError = FriendlyError.of(e, "读取日程学期起点")
+            null
+        }
+        val previousRun = (previous as? SportsPage.Run)?.takeIf {
+            it.term == term && (it.score != null || it.records != null)
+        }
+        return if ((scoreError != null || recordsError != null) && previousRun != null) {
+            // Score and records are one snapshot; a partial refresh must not mix their totals.
+            previousRun.copy(
+                scoreError = scoreError?.let { "显示上次成绩与记录。$it" }
+                    ?: previousRun.scoreError.takeIf { previousRun.score == null },
+                recordsError = recordsError?.let { "显示上次成绩与记录。$it" }
+                    ?: previousRun.recordsError.takeIf { previousRun.records == null },
+            )
+        } else {
+            SportsPage.Run(terms, term, score, records, recordsError, start, calendarError, scoreError)
+        }
     }
 
     fun moreRecords() {

@@ -24,28 +24,39 @@ internal fun LazyListScope.sportsRun(
         return
     }
     if (!target.records) {
-        page.scoreError?.let { message -> item {
-            RunQueryNotice("成绩暂未更新", message, { vm.load(refresh = true) })
-        } }
-        page.score?.let { score ->
-            item("run-dashboard") {
-                SportsRunDashboard(page, onRecords = {
-                    vm.open(target.copy(term = page.term, records = true), replace = true)
-                }, onLoadMore = if (page.records?.hasMore == true) vm::moreRecords else null, loading = vm.state.loading)
-            }
-            if (score.fields.isNotEmpty()) item("run-school-score") {
-                var expanded by rememberSaveable(page.term) { mutableStateOf(false) }
-                TextButton(if (expanded) "收起学校统计" else "展开学校统计", { expanded = !expanded },
-                    modifier = Modifier.fillMaxWidth())
-                if (expanded) RunInformationFields(score.fields)
-            }
-        }
-        page.recordsError?.let { message -> item {
-            RunQueryNotice(if (page.records == null) "乐跑记录暂不可用" else "乐跑记录待核对",
-                message, { vm.load(refresh = true) })
-        } }
-        return
+        sportsRunOverview(page, target, vm)
+    } else {
+        sportsRunRecords(page, vm, kind, onKind, month, onMonth)
     }
+}
+
+private fun LazyListScope.sportsRunOverview(page: SportsPage.Run, target: SportsDestination.Run, vm: CampusSportsViewModel) {
+    page.scoreError?.let { message -> item {
+        RunQueryNotice("成绩暂未更新", message, { vm.load(refresh = true) })
+    } }
+    page.score?.let { score ->
+        item("run-dashboard") {
+            SportsRunDashboard(page, onRecords = {
+                vm.open(target.copy(term = page.term, records = true), replace = true)
+            }, onLoadMore = if (page.records?.hasMore == true) vm::moreRecords else null, loading = vm.state.loading)
+        }
+        if (score.fields.isNotEmpty()) item("run-school-score") {
+            var expanded by rememberSaveable(page.term) { mutableStateOf(false) }
+            TextButton(if (expanded) "收起学校统计" else "展开学校统计", { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth())
+            if (expanded) RunInformationFields(score.fields)
+        }
+    }
+    page.recordsError?.let { message -> item {
+        RunQueryNotice(if (page.records == null) "乐跑记录暂不可用" else "乐跑记录待核对",
+            message, { vm.load(refresh = true) })
+    } }
+}
+
+private fun LazyListScope.sportsRunRecords(
+    page: SportsPage.Run, vm: CampusSportsViewModel, kind: SportsRunKind?, onKind: (SportsRunKind?) -> Unit,
+    month: String, onMonth: (String) -> Unit,
+) {
     if (page.score != null) page.scoreError?.let { message -> item {
         RunQueryNotice("暂用上次记录", message, { vm.load(refresh = true) })
     } }
