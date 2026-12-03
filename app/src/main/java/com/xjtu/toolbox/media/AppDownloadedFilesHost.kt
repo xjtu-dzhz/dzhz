@@ -18,7 +18,7 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
     private val appContext = context.applicationContext
 
     override suspend fun list(): List<DownloadedFile> = withContext(Dispatchers.IO) {
-        LmsDownloadStore.getAll(appContext)
+        LmsDownloadStore.listForDownloadManager(appContext)
     }
 
     /** 思源附件卡用它判「这份已经下过了」，判中了就打开而不是再下一份。 */

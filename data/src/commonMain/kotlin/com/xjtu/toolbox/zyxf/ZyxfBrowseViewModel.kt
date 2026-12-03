@@ -41,6 +41,8 @@ interface ZyxfBrowseHost {
 
 data class ZyxfLocalFile(val id: Int?, val name: String, val size: Long, val ref: String)
 
+internal enum class ZyxfLocalOpenResult { OPENED, NO_VERIFIED_COPY, FAILED }
+
 /** 仲英学辅资料站：目录栈浏览、检索、排序、下载。每次只跑一个加载，新的顶掉旧的。 */
 class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
 
@@ -85,12 +87,12 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     fun stateFor(entry: ZyxfApi.Entry): String? =
         downloadState[entry.id] ?: downloadLocation(entry)?.let { ZYXF_DOWNLOADED }
 
-    fun openDownloaded(entry: ZyxfApi.Entry): Boolean {
-        val ref = verifiedDownloadRef(entry) ?: return false
-        if (host.openDownloaded(ref)) return true
+    internal fun openDownloaded(entry: ZyxfApi.Entry): ZyxfLocalOpenResult {
+        val ref = verifiedDownloadRef(entry) ?: return ZyxfLocalOpenResult.NO_VERIFIED_COPY
+        if (host.openDownloaded(ref)) return ZyxfLocalOpenResult.OPENED
         savedInSession.remove(entry.id)
         localFiles = localFiles.filterNot { it.ref == ref }
-        return false
+        return ZyxfLocalOpenResult.FAILED
     }
 
     private var previewingState by mutableStateOf<ZyxfApi.Entry?>(null)

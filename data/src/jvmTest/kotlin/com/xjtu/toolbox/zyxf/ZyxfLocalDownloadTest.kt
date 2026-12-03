@@ -13,7 +13,6 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 class ZyxfLocalDownloadTest {
@@ -36,7 +35,7 @@ class ZyxfLocalDownloadTest {
         viewModel.refreshDownloadedFiles()
         assertNull(viewModel.downloadLocation(entry.copy(id = 44)))
         assertEquals("unavailable", viewModel.downloadLocation(entry))
-        assertFalse(viewModel.openDownloaded(entry))
+        assertEquals(ZyxfLocalOpenResult.FAILED, viewModel.openDownloaded(entry))
         assertNull(viewModel.downloadLocation(entry))
         assertEquals("other", viewModel.downloadLocation(entry.copy(id = 43)))
     }
@@ -49,7 +48,10 @@ class ZyxfLocalDownloadTest {
             override val saver: ZyxfSaver get() = error("Download must not start")
             override val share = null
             override fun downloadedFiles() = scan
-            override fun openDownloaded(ref: String): Boolean = error("Unverified file must not open")
+            override fun openDownloaded(ref: String): Boolean {
+                assertEquals(verified.ref, ref)
+                return false
+            }
         })
         val legacyEntry = entry.copy(id = 43)
 
@@ -58,7 +60,9 @@ class ZyxfLocalDownloadTest {
         viewModel.refreshDownloadedFiles()
         assertEquals(verified.ref, viewModel.downloadLocation(entry))
         assertEquals(legacy.ref, viewModel.downloadLocation(legacyEntry))
-        assertFalse(viewModel.openDownloaded(legacyEntry))
+        assertEquals(ZyxfLocalOpenResult.NO_VERIFIED_COPY, viewModel.openDownloaded(legacyEntry))
+        assertEquals(ZyxfLocalOpenResult.FAILED, viewModel.openDownloaded(entry))
+        assertEquals(legacy.ref, viewModel.downloadLocation(entry))
 
         scan = emptyList()
         viewModel.refreshDownloadedFiles()

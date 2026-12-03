@@ -148,12 +148,22 @@ fun ZyxfBrowseScreen(
             vm.openFolder(entry)
             return
         }
-        if (onLocateDownload != null && vm.openDownloaded(entry)) {
-            vm.previewing = null
-            return
+        if (onLocateDownload != null) {
+            when (vm.openDownloaded(entry)) {
+                ZyxfLocalOpenResult.OPENED -> {
+                    vm.previewing = null
+                    return
+                }
+                ZyxfLocalOpenResult.NO_VERIFIED_COPY -> {
+                    // 同名同大小的旧文件由用户在下载管理中确认后打开。
+                    locateDownload(entry)?.let { locate ->
+                        locate()
+                        return
+                    }
+                }
+                ZyxfLocalOpenResult.FAILED -> Unit
+            }
         }
-        // 旧文件仅能按名称和大小定位，交给用户在下载管理中确认后打开。
-        locateDownload(entry)?.let { locate -> locate(); return }
         if (preview.canPreview(entry)) {
             vm.previewing = entry
             vm.previewFromSplit = isWide

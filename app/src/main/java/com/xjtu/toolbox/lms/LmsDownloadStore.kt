@@ -29,14 +29,21 @@ object LmsDownloadStore {
     private const val LEGACY_RELATIVE_PATH = "Download/岱宗盒子/"
 
     fun getAll(context: Context): List<LmsDownloadRecord> =
-        readDownloads(context, publishedOnly = false).orEmpty()
+        readDownloads(context, publishedOnly = false, includeOlderZyxf = false).orEmpty()
+
+    fun listForDownloadManager(context: Context): List<LmsDownloadRecord> =
+        readDownloads(context, publishedOnly = false, includeOlderZyxf = true).orEmpty()
 
     /** null 表示扫描失败，调用方应继续使用上一份结果。 */
     fun scanPublished(context: Context): List<LmsDownloadRecord>? =
-        readDownloads(context, publishedOnly = true)
+        readDownloads(context, publishedOnly = true, includeOlderZyxf = true)
 
     @Synchronized
-    private fun readDownloads(context: Context, publishedOnly: Boolean): List<LmsDownloadRecord>? {
+    private fun readDownloads(
+        context: Context,
+        publishedOnly: Boolean,
+        includeOlderZyxf: Boolean,
+    ): List<LmsDownloadRecord>? {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_RECORDS, "[]") ?: "[]"
         val stored = runCatching {
@@ -74,7 +81,9 @@ object LmsDownloadStore {
 
         // 通用历史有容量上限，学辅文件只要仍在下载目录中就可以打开和定位。
         return merged.mapIndexedNotNull { index, record ->
-            if (index >= HISTORY_LIMIT && record.zyxfFileId == null) return@mapIndexedNotNull null
+            if (index >= HISTORY_LIMIT && (!includeOlderZyxf || record.zyxfFileId == null)) {
+                return@mapIndexedNotNull null
+            }
             if (!publishedOnly) return@mapIndexedNotNull record
             val current = published[record.uri] ?: return@mapIndexedNotNull null
             record.copy(size = current.size)
