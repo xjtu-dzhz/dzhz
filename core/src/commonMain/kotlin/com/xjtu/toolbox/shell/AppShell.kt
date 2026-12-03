@@ -224,9 +224,7 @@ fun AppShell(
                                 null
                             },
                             seed = barSeed,
-                            wallpaper = wallpaper?.takeIf {
-                                (p.target as? ShellTarget.App)?.route?.usesSharedPageWallpaper() != false
-                            },
+                            wallpaper = wallpaper.forRoute((p.target as? ShellTarget.App)?.route),
                             frostCards = p.target == ShellTarget.App(com.xjtu.toolbox.nav.AppRoute.Schedule),
                             solidBehindPage = systemHome && p.target != ShellTarget.App(com.xjtu.toolbox.nav.AppRoute.Main),
                         ) { contentTop, contentShift ->

@@ -62,7 +62,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.OnboardingStore
 import com.xjtu.toolbox.pay.PaymentCodeDialog
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
-import com.xjtu.toolbox.shell.usesSharedPageWallpaper
+import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.MorphingLoader
@@ -316,13 +316,13 @@ fun AppRoot(
 @Composable
 private fun MainWallpaperEffect(tabs: MainTabState, topRoute: AppRoute?) {
     val window = LocalActivity.current?.window ?: return
-    val shared = rememberSharedPageWallpaper()?.system == true
+    val shared = rememberSharedPageWallpaper()
     val selectedTab = tabs.bar.firstOrNull { it.id == tabs.selectedId } ?: tabs.bar.firstOrNull()
     val pageUsesWallpaper = if (topRoute != null) {
-        shared && topRoute.usesSharedPageWallpaper()
+        shared.forRoute(topRoute)?.system == true
     } else {
-        selectedTab?.core == BottomTab.HOME || shared && selectedTab != null &&
-            selectedTab.route?.usesSharedPageWallpaper() != false
+        selectedTab?.core == BottomTab.HOME ||
+            selectedTab != null && shared.forRoute(selectedTab.route)?.system == true
     }
     ApplySystemWallpaper(window, pageUsesWallpaper && com.xjtu.toolbox.plugin.PluginOverlay.current == null)
 }

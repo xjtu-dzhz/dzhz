@@ -2,6 +2,7 @@ package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.ui.components.PageWallpaperHost
 import com.xjtu.toolbox.shell.usesSharedPageWallpaper
+import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import android.content.Context
 import android.content.Intent
@@ -292,7 +293,7 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
                 if (com.xjtu.toolbox.ui.glass.LocalTabRoot.current || !key.usesSharedPageWallpaper()) {
                     content(key)
                 } else {
-                    val wallpaper = rememberSharedPageWallpaper()
+                    val wallpaper = rememberSharedPageWallpaper().forRoute(key)
                     val navScope = LocalNavTransitionScope.current
                     PageWallpaperHost(
                         wallpaper,

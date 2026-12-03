@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
@@ -93,6 +96,26 @@ class WallpaperGlass {
     var frostShader: Shader? = null
         private set
 
+    private var frostPixels: PixelMap? by mutableStateOf(null)
+
+    fun backgroundBoundsOf(content: LayoutCoordinates): Rect? {
+        val background = coordinates?.takeIf { it.isAttached } ?: return null
+        if (!content.isAttached) return null
+        return background.localBoundingBoxOf(content, clipBounds = false).takeUnless { it.isEmpty }
+    }
+
+    /** Text samples the same page snapshot as the card, without per-card GPU readbacks. */
+    fun sampleColors(bounds: Rect): List<Color> {
+        val pixels = frostPixels ?: return emptyList()
+        return List(9) { i ->
+            val x = ((bounds.left + bounds.width * (i % 3 + 0.5f) / 3f) * FROST_SCALE)
+                .toInt().coerceIn(0, pixels.width - 1)
+            val y = ((bounds.top + bounds.height * (i / 3 + 0.5f) / 3f) * FROST_SCALE)
+                .toInt().coerceIn(0, pixels.height - 1)
+            pixels[x, y]
+        }
+    }
+
     val ready: Boolean get() = clearImage != null && frostImage != null
 
     internal val dirty = Channel<Unit>(Channel.CONFLATED)
@@ -103,7 +126,8 @@ class WallpaperGlass {
         drawContent()
     }
 
-    internal fun publish(clear: ImageBitmap, frost: ImageBitmap) {
+    internal fun publish(clear: ImageBitmap, frost: ImageBitmap, pixels: PixelMap?) {
+        frostPixels = pixels
         clearShader = clear.toLinearShader()
         frostShader = frost.toLinearShader()
         clearImage = clear
@@ -111,6 +135,7 @@ class WallpaperGlass {
     }
 
     internal fun clear() {
+        frostPixels = null
         clearShader = null
         frostShader = null
         clearImage = null
@@ -163,12 +188,17 @@ val LocalWallpaperGlass = staticCompositionLocalOf<WallpaperGlass?> { null }
  * [enabled] 为 false（背景没有可透的细节）时不抓、清掉旧快照。
  */
 @Composable
-fun rememberWallpaperGlass(backgroundLayer: GraphicsLayer, enabled: Boolean, frostRadius: Dp): WallpaperGlass {
+fun rememberWallpaperGlass(
+    backgroundLayer: GraphicsLayer,
+    enabled: Boolean,
+    frostRadius: Dp,
+    sampleColors: Boolean = false,
+): WallpaperGlass {
     val glass = remember { WallpaperGlass() }
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val frostLayer = rememberGraphicsLayer()
-    LaunchedEffect(glass, enabled, frostRadius, density) {
+    LaunchedEffect(glass, backgroundLayer, enabled, frostRadius, density, direction, sampleColors) {
         if (!enabled) {
             glass.clear()
             return@LaunchedEffect
@@ -186,7 +216,8 @@ fun rememberWallpaperGlass(backgroundLayer: GraphicsLayer, enabled: Boolean, fro
                 drawImage(clear, dstSize = small, filterQuality = FilterQuality.Low)
             }
             val frost = runCatching { frostLayer.toImageBitmap() }.getOrNull() ?: return
-            androidx.compose.ui.util.trace("xjtu:glass:publish") { glass.publish(clear, frost) }
+            val pixels = if (sampleColors) runCatching { frost.toPixelMap() }.getOrNull() else null
+            androidx.compose.ui.util.trace("xjtu:glass:publish") { glass.publish(clear, frost, pixels) }
         }
         for (signal in glass.dirty) {
             delay(CAPTURE_SETTLE_MS)

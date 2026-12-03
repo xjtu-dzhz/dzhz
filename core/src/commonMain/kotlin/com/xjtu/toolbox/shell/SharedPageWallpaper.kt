@@ -6,6 +6,7 @@ import com.xjtu.toolbox.home.HomeLayoutRevision as CardLayoutRevision
 import com.xjtu.toolbox.home.HomeLayoutStore
 import com.xjtu.toolbox.settings.HomeLayoutRevision
 import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
+import com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.PageWallpaper
@@ -24,6 +25,15 @@ fun rememberSharedPageWallpaper(): PageWallpaper? {
             "system" -> PageWallpaper(image = "", blur = 0, system = true).takeIf { systemAvailable }
             else -> null
         }
+    }
+}
+
+@Composable
+fun PageWallpaper?.forRoute(route: AppRoute?): PageWallpaper? {
+    val legacyTouch = LocalLegacyWallpaperTouch.current
+    return takeIf {
+        route?.usesSharedPageWallpaper() != false &&
+            !(legacyTouch && it?.system == true && route == AppRoute.Accounts)
     }
 }
 

@@ -37,12 +37,14 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -64,9 +66,6 @@ import com.xjtu.toolbox.ui.theme.CompactTypography
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.ui.theme.readableOn
-import com.xjtu.toolbox.ui.theme.wallpaperAverageColor
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -636,18 +635,13 @@ fun CourseCell(
         customWallpaper -> courseTint
         else -> lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
     }
-    // 自定义壁纸下，卡面叠的是模糊壁纸；文字色按壁纸平均底色合成后的真实背景选，
-    // 不再用主题 surface 当底。图片还没解出来时回退到 surface 合成。
-    var wallpaperAvg by remember(wallpaper?.image) { mutableStateOf<Color?>(null) }
-    LaunchedEffect(wallpaper?.image) {
-        val image = wallpaper?.image
-        wallpaperAvg = if (image.isNullOrEmpty()) null else withContext(Dispatchers.Default) {
-            runCatching { wallpaperAverageColor(image) }.getOrNull()
-        }
-    }
-    val backdrop = wallpaperAvg ?: colors.surface
-    val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(backdrop))
-    val textColor = readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
+    val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(colors.surface))
+    var textBounds by remember(glass) { mutableStateOf<Rect?>(null) }
+    val sampled = if (customWallpaper) textBounds?.let { glass?.sampleColors(it) }.orEmpty() else emptyList()
+    val contrast = if (customWallpaper) remember(sampled, courseTint, glassFill, refraction, reducedEffects) {
+        courseGlassInk(sampled, courseTint, glassFill, softLight = !refraction && !reducedEffects)
+    } else null
+    val textColor = contrast?.ink ?: readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
     val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
     val backing = when {
@@ -675,67 +669,70 @@ fun CourseCell(
     ) {
         if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
         if (customWallpaper) Spacer(Modifier.matchParentSize().background(courseTint))
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = 4.dp, vertical = 3.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (!tag.isNullOrBlank()) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(textColor.copy(alpha = 0.2f))
-                        .padding(horizontal = 4.dp, vertical = 0.5.dp),
-                ) {
+        Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth().then(if (glass != null) {
+                    Modifier.onGloballyPositioned { textBounds = glass.backgroundBoundsOf(it) }
+                } else Modifier).then(if (contrast != null && contrast.scrim.alpha > 0f) {
+                    Modifier.background(contrast.scrim, RoundedCornerShape(4.dp))
+                } else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (!tag.isNullOrBlank()) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(textColor.copy(alpha = 0.2f))
+                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                    ) {
+                        Text(
+                            tag,
+                            fontSize = CompactTypography.fontSize,
+                            lineHeight = CompactTypography.lineHeight,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.height(1.dp))
+                }
+                Text(
+                    name,
+                    fontSize = CompactTypography.fontSize,
+                    lineHeight = CompactTypography.lineHeight,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = when {
+                        spanSections >= 4 -> 5
+                        spanSections >= 3 -> 4
+                        else -> 2
+                    },
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (spanSections >= 2 && location.isNotEmpty()) {
+                    Spacer(Modifier.height(1.dp))
                     Text(
-                        tag,
+                        "@$location",
                         fontSize = CompactTypography.fontSize,
                         lineHeight = CompactTypography.lineHeight,
-                        fontWeight = FontWeight.Bold,
-                        color = textColor,
-                        maxLines = 1,
+                        color = if (customWallpaper) textColor else textColor.copy(alpha = 0.85f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(1.dp))
-            }
-            Text(
-                name,
-                fontSize = CompactTypography.fontSize,
-                lineHeight = CompactTypography.lineHeight,
-                fontWeight = FontWeight.Bold,
-                color = textColor,
-                textAlign = TextAlign.Center,
-                maxLines = when {
-                    spanSections >= 4 -> 5
-                    spanSections >= 3 -> 4
-                    else -> 2
-                },
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (spanSections >= 2 && location.isNotEmpty()) {
-                Spacer(Modifier.height(1.dp))
-                Text(
-                    "@$location",
-                    fontSize = CompactTypography.fontSize,
-                    lineHeight = CompactTypography.lineHeight,
-                    color = textColor.copy(alpha = 0.85f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (weekInfo.isNotEmpty() && spanSections >= 2) {
-                Text(
-                    weekInfo,
-                    fontSize = CompactTypography.fontSize,
-                    lineHeight = CompactTypography.lineHeight,
-                    color = textColor.copy(alpha = 0.72f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (weekInfo.isNotEmpty() && spanSections >= 2) {
+                    Text(
+                        weekInfo,
+                        fontSize = CompactTypography.fontSize,
+                        lineHeight = CompactTypography.lineHeight,
+                        color = if (customWallpaper) textColor else textColor.copy(alpha = 0.72f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         // 叠在最上层不占布局，格子已经很挤。描一圈免得跟课程色撞在一起。
@@ -759,6 +756,29 @@ fun CourseCell(
             )
         }
     }
+}
+
+private data class CourseGlassInk(val ink: Color, val scrim: Color)
+
+private fun courseGlassInk(samples: List<Color>, tint: Color, fill: Color, softLight: Boolean): CourseGlassInk {
+    // Include both ends of the soft highlight so it cannot wash out light lettering.
+    val backgrounds = if (samples.isEmpty()) listOf(Color.Black, Color.White) else samples.flatMap { sample ->
+        val base = fill.compositeOver(sample)
+        val plain = tint.compositeOver(base)
+        if (softLight) listOf(plain, tint.compositeOver(Color.White.copy(alpha = 0.26f).compositeOver(base)))
+        else listOf(plain)
+    }
+    val lightest = backgrounds.maxOf { it.luminance() }
+    val darkest = backgrounds.minOf { it.luminance() }
+    val ink = if ((darkest + 0.05f) / 0.05f >= 1.05f / (lightest + 0.05f)) Color.Black else Color.White
+    val scrimColor = if (ink == Color.Black) Color.White else Color.Black
+    val alpha = (0..16).first { step ->
+        backgrounds.all { background ->
+            val luminance = scrimColor.copy(alpha = step / 16f).compositeOver(background).luminance()
+            if (ink == Color.Black) (luminance + 0.05f) / 0.05f >= 4.5f else 1.05f / (luminance + 0.05f) >= 4.5f
+        }
+    } / 16f
+    return CourseGlassInk(ink, scrimColor.copy(alpha = alpha))
 }
 
 /** 全天日程在周里的一根横条：[start]..[end] 是周内列号（含两端），[lane] 是第几行。 */
