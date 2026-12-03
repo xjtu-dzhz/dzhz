@@ -80,6 +80,7 @@ A 类采用主题主色，B 类采用语义绿色，图表、图例与记录标�
 定位与刷新按钮均在真机验证；关闭内置缩放后手势交给地图 SDK。
 
 **可选优化：** 原有优化已迁入 [`plugin/sports-run-ui/`](../plugin/sports-run-ui/README.md)，
+独立源码仓库为 [`xjtu-dzhz/dzhz-plugin-sports-run-ui`](https://github.com/xjtu-dzhz/dzhz-plugin-sports-run-ui)，
 通过插件管理安装并单独启用。未安装、停用、卸载或文件校验失败时展示原页面；
 不在 App 包中内置或自动安装这份脚本。插件启停下次进入生效，不重载正在跑步的页面。
 插件接管浅色/深色两套 CSS 变量与 20dp 圆角，禁用本页的 Dark Reader；

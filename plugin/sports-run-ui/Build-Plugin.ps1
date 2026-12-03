@@ -17,10 +17,14 @@ try {
     }
     $scriptPath = Join-Path $PSScriptRoot 'sports-run-ui.js'
     $scriptBytes = [System.IO.File]::ReadAllBytes($scriptPath)
+    $licensePath = Join-Path $PSScriptRoot 'LICENSE'
+    if (!(Test-Path -LiteralPath $licensePath)) {
+        $licensePath = Join-Path $PSScriptRoot '../../LICENSE'
+    }
     $payloads = [ordered]@{
         'sports-run-ui.js' = $scriptBytes
         'NOTICE.md' = [System.IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'NOTICE.md'))
-        'LICENSE' = [System.IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '../../LICENSE'))
+        'LICENSE' = [System.IO.File]::ReadAllBytes($licensePath)
     }
     $manifest = [ordered]@{
         manifestVersion = 1
