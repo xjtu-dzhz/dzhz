@@ -34,11 +34,36 @@ class ZyxfLocalDownloadTest {
         })
 
         viewModel.refreshDownloadedFiles()
-        assertNull(viewModel.downloadedRef(entry.copy(id = 44)))
-        assertEquals("unavailable", viewModel.downloadedRef(entry))
+        assertNull(viewModel.downloadLocation(entry.copy(id = 44)))
+        assertEquals("unavailable", viewModel.downloadLocation(entry))
         assertFalse(viewModel.openDownloaded(entry))
-        assertNull(viewModel.downloadedRef(entry))
-        assertEquals("other", viewModel.downloadedRef(entry.copy(id = 43)))
+        assertNull(viewModel.downloadLocation(entry))
+        assertEquals("other", viewModel.downloadLocation(entry.copy(id = 43)))
+    }
+
+    @Test
+    fun keepsLocationsAfterFailedScanAndNeverOpensAnUnverifiedLegacyFile() = runBlocking {
+        val verified = ZyxfLocalFile(entry.id, "讲义 (1).pdf", entry.sizeBytes, "verified")
+        var scan: List<ZyxfLocalFile>? = listOf(verified, legacy)
+        val viewModel = ZyxfBrowseViewModel(object : ZyxfBrowseHost {
+            override val saver: ZyxfSaver get() = error("Download must not start")
+            override val share = null
+            override fun downloadedFiles() = scan
+            override fun openDownloaded(ref: String): Boolean = error("Unverified file must not open")
+        })
+        val legacyEntry = entry.copy(id = 43)
+
+        viewModel.refreshDownloadedFiles()
+        scan = null
+        viewModel.refreshDownloadedFiles()
+        assertEquals(verified.ref, viewModel.downloadLocation(entry))
+        assertEquals(legacy.ref, viewModel.downloadLocation(legacyEntry))
+        assertFalse(viewModel.openDownloaded(legacyEntry))
+
+        scan = emptyList()
+        viewModel.refreshDownloadedFiles()
+        assertNull(viewModel.downloadLocation(entry))
+        assertNull(viewModel.downloadLocation(legacyEntry))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -64,7 +89,7 @@ class ZyxfLocalDownloadTest {
             assertEquals(ZYXF_DOWNLOAD_FAILED, viewModel.stateFor(entry))
             assertEquals(1, attempts.get())
             assertEquals(0, shares.get())
-            assertEquals("legacy", viewModel.downloadedRef(entry))
+            assertEquals("legacy", viewModel.downloadLocation(entry))
 
             viewModel.download(entry)
             withTimeout(10_000) { viewModel.viewModelScope.coroutineContext.job.children.toList().joinAll() }

@@ -47,10 +47,10 @@ fun androidZyxfHost(context: Context): ZyxfBrowseHost {
 
         override fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = AndroidZyxfSaver(app, fileId = entry.id)
 
-        override fun downloadedFiles(): List<ZyxfLocalFile> =
-            LmsDownloadStore.getAll(app, existingOnly = true)
-                .filter { it.category == LmsDownloadStore.CATEGORY_ZYXF }
-                .map { ZyxfLocalFile(it.zyxfFileId, it.name, it.size, it.uri) }
+        override fun downloadedFiles(): List<ZyxfLocalFile>? =
+            LmsDownloadStore.scanPublished(app)
+                ?.filter { it.category == LmsDownloadStore.CATEGORY_ZYXF }
+                ?.map { ZyxfLocalFile(it.zyxfFileId, it.name, it.size, it.uri) }
 
         override fun openDownloaded(ref: String): Boolean = downloadedFilesHost.openUri(ref)
 

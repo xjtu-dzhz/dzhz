@@ -138,22 +138,28 @@ fun ZyxfBrowseScreen(
     }
 
     val isWide = com.xjtu.toolbox.ui.isWideLayout()
+    fun locateDownload(entry: ZyxfApi.Entry): (() -> Unit)? {
+        val locate = onLocateDownload ?: return null
+        val ref = vm.downloadLocation(entry) ?: return null
+        return { vm.previewing = null; locate(ref) }
+    }
     fun openEntry(entry: ZyxfApi.Entry) {
         if (entry.isFolder) {
             vm.openFolder(entry)
-        } else if (onLocateDownload != null && vm.openDownloaded(entry)) {
+            return
+        }
+        if (onLocateDownload != null && vm.openDownloaded(entry)) {
             vm.previewing = null
-        } else if (preview.canPreview(entry)) {
+            return
+        }
+        // 旧文件仅能按名称和大小定位，交给用户在下载管理中确认后打开。
+        locateDownload(entry)?.let { locate -> locate(); return }
+        if (preview.canPreview(entry)) {
             vm.previewing = entry
             vm.previewFromSplit = isWide
         } else {
             vm.download(entry)
         }
-    }
-    fun locateDownload(entry: ZyxfApi.Entry): (() -> Unit)? {
-        val locate = onLocateDownload ?: return null
-        val ref = vm.downloadedRef(entry) ?: return null
-        return { vm.previewing = null; locate(ref) }
     }
 
     // 目录内返回上一级；已在根目录时交给宿主。

@@ -28,8 +28,15 @@ object LmsDownloadStore {
     const val RELATIVE_PATH_WITH_SLASH = "$RELATIVE_PATH/"
     private const val LEGACY_RELATIVE_PATH = "Download/岱宗盒子/"
 
+    fun getAll(context: Context): List<LmsDownloadRecord> =
+        readDownloads(context, publishedOnly = false).orEmpty()
+
+    /** null 表示扫描失败，调用方应继续使用上一份结果。 */
+    fun scanPublished(context: Context): List<LmsDownloadRecord>? =
+        readDownloads(context, publishedOnly = true)
+
     @Synchronized
-    fun getAll(context: Context, existingOnly: Boolean = false): List<LmsDownloadRecord> {
+    private fun readDownloads(context: Context, publishedOnly: Boolean): List<LmsDownloadRecord>? {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_RECORDS, "[]") ?: "[]"
         val stored = runCatching {
@@ -51,13 +58,8 @@ object LmsDownloadStore {
                 }
             }.sortedByDescending { it.savedAt }
         }.getOrDefault(emptyList())
-        val zyxfIds = context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE)
-        val sourceIds = zyxfIds.all
-        val discovered = discoverDownloads(context)
-        if (discovered == null) {
-            return if (existingOnly) emptyList()
-            else stored.filter { it.zyxfFileId == null && it.uri !in sourceIds }
-        }
+        val discovered = discoverDownloads(context) ?: return if (publishedOnly) null else stored
+        val sourceIds = context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE).all
         val published = discovered.associateBy { it.uri }
         val history = stored.filter { (it.zyxfFileId == null && it.uri !in sourceIds) || it.uri in published }
         val merged = (history + discovered)
@@ -70,18 +72,10 @@ object LmsDownloadStore {
         val capped = merged.take(HISTORY_LIMIT)
         if (capped != stored) save(context, capped)
 
-        // 能扫描到目录时才剔除已删除的文件和进程中断留下的未发布文件。
-        val missing = sourceIds.keys - published.keys
-        if (missing.isNotEmpty()) {
-            val edit = zyxfIds.edit()
-            missing.forEach(edit::remove)
-            edit.apply()
-        }
-
         // 通用历史有容量上限，学辅文件只要仍在下载目录中就可以打开和定位。
         return merged.mapIndexedNotNull { index, record ->
             if (index >= HISTORY_LIMIT && record.zyxfFileId == null) return@mapIndexedNotNull null
-            if (!existingOnly) return@mapIndexedNotNull record
+            if (!publishedOnly) return@mapIndexedNotNull record
             val current = published[record.uri] ?: return@mapIndexedNotNull null
             record.copy(size = current.size)
         }
@@ -94,8 +88,13 @@ object LmsDownloadStore {
     }
 
     @Synchronized
-    fun remove(context: Context, uri: String) {
+    fun remove(context: Context, uri: String, fileDeleted: Boolean) {
+        if (fileDeleted) forgetZyxfId(context, uri)
         save(context, getAll(context).filterNot { it.uri == uri }.take(HISTORY_LIMIT))
+    }
+
+    private fun forgetZyxfId(context: Context, uri: String) {
+        context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE).edit().remove(uri).apply()
     }
 
     /**
@@ -159,7 +158,7 @@ object LmsDownloadStore {
             cv.put(MediaStore.Downloads.IS_PENDING, 0)
             synchronized(this) {
                 if (zyxfFileId != null) {
-                    // 独立于通用历史写入资料 ID。发布期间持锁，列表刷新不会清除待发布记录。
+                    // 资料 ID 写入独立登记表，通用历史只会从已发布文件中导入这条记录。
                     registered = true
                     val ids = context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE)
                     if (!ids.edit().putInt(record.uri, zyxfFileId).commit()) {
@@ -169,7 +168,13 @@ object LmsDownloadStore {
                 if (resolver.update(uri, cv, null, null) != 1) {
                     throw IOException("Could not publish the download")
                 }
-                if (zyxfFileId == null) add(context, record)
+                if (zyxfFileId == null) {
+                    add(context, record)
+                } else {
+                    // 发布成功后也更新历史，供之后 MediaStore 查询失败时读取。
+                    // 学辅 ID 已持久化，历史写入失败仍能从 MediaStore 恢复。
+                    runCatching { add(context, record) }
+                }
                 published = true
             }
             uri.toString()
@@ -177,8 +182,7 @@ object LmsDownloadStore {
             null
         } finally {
             if (!published && runCatching { resolver.delete(uri, null, null) }.isSuccess && registered) {
-                context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE)
-                    .edit().remove(uri.toString()).apply()
+                forgetZyxfId(context, uri.toString())
             }
         }
     }

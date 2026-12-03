@@ -39,10 +39,8 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
 
     override suspend fun delete(record: DownloadedFile) {
         withContext(Dispatchers.IO) {
-            runCatching {
-                appContext.contentResolver.delete(android.net.Uri.parse(record.uri), null, null)
-            }
-            LmsDownloadStore.remove(appContext, record.uri)
+            val deleted = appContext.contentResolver.delete(android.net.Uri.parse(record.uri), null, null) > 0
+            LmsDownloadStore.remove(appContext, record.uri, fileDeleted = deleted)
         }
     }
 }

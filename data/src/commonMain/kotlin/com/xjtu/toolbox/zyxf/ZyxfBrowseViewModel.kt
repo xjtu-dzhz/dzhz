@@ -30,7 +30,8 @@ interface ZyxfBrowseHost {
 
     val saver: ZyxfSaver
     fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = saver
-    fun downloadedFiles(): List<ZyxfLocalFile> = emptyList()
+    /** null 表示无法读取下载列表。 */
+    fun downloadedFiles(): List<ZyxfLocalFile>? = emptyList()
     fun openDownloaded(ref: String): Boolean = false
     fun notifyDownloadComplete() = Unit
 
@@ -67,24 +68,25 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
 
     suspend fun refreshDownloadedFiles() {
         val beforeRefresh = savedInSession.toMap()
-        localFiles = withContext(Dispatchers.IO) { host.downloadedFiles() }
+        localFiles = withContext(Dispatchers.IO) { host.downloadedFiles() } ?: return
         for ((id, ref) in beforeRefresh) {
             if (savedInSession[id] == ref) savedInSession.remove(id)
         }
     }
 
-    fun downloadedRef(entry: ZyxfApi.Entry): String? =
-        savedInSession[entry.id]
-            ?: localFiles.firstOrNull { it.id == entry.id }?.ref
-            ?: localFiles.singleOrNull {
-                it.id == null && it.size > 0 && it.size == entry.sizeBytes && it.name == entry.name
-            }?.ref
+    private fun verifiedDownloadRef(entry: ZyxfApi.Entry): String? =
+        savedInSession[entry.id] ?: localFiles.firstOrNull { it.id == entry.id }?.ref
+
+    fun downloadLocation(entry: ZyxfApi.Entry): String? =
+        verifiedDownloadRef(entry) ?: localFiles.singleOrNull {
+            it.id == null && it.size > 0 && it.size == entry.sizeBytes && it.name == entry.name
+        }?.ref
 
     fun stateFor(entry: ZyxfApi.Entry): String? =
-        downloadState[entry.id] ?: downloadedRef(entry)?.let { ZYXF_DOWNLOADED }
+        downloadState[entry.id] ?: downloadLocation(entry)?.let { ZYXF_DOWNLOADED }
 
     fun openDownloaded(entry: ZyxfApi.Entry): Boolean {
-        val ref = downloadedRef(entry) ?: return false
+        val ref = verifiedDownloadRef(entry) ?: return false
         if (host.openDownloaded(ref)) return true
         savedInSession.remove(entry.id)
         localFiles = localFiles.filterNot { it.ref == ref }
