@@ -178,6 +178,13 @@ class GithubMarkdownTest {
         // 闭合围栏要同字符、长度不短于开头：``` 块的结尾不能被 ~~~ 行收掉
         assertEquals("x\n~~~", parseFence("```kotlin\nx\n~~~")?.second)
         assertEquals("```rust\ny\n```", parseFence("~~~\n```rust\ny\n```")?.second)
+        // 顶层缩进超过 3 格的 ``` 是代码正文，不是闭合（CodeRabbit）
+        assertEquals("x\n    ```", parseFence("```kotlin\nx\n    ```")?.second)
+        // 容器里的围栏：缩进相对开头围栏不超过 3 格就算闭合，正文剥掉容器缩进
+        assertEquals("kotlin" to "val a = 1", parseFence("  ```kotlin\n  val a = 1\n  ```"))
+        // 引用里的围栏切片先剥掉 "> " 前缀再解析（CodeRabbit）
+        assertEquals("kotlin" to "val a = 1", parseFenceSlice("> ```kotlin\n> val a = 1\n> ```"))
         assertEquals(null, parseFence("普通文字"))
+        assertEquals(null, parseFenceSlice("普通文字"))
     }
 }

@@ -376,7 +376,7 @@ private fun DetailsBlock(details: PostPart.Details, color: Color, textStyle: Tex
     }
 }
 
-private val FENCE_MARK = Regex("""^(`{3,}|~{3,})\s*([A-Za-z0-9+#._-]*)""")
+private val FENCE_MARK = Regex("""^\s*(`{3,}|~{3,})\s*([A-Za-z0-9+#._-]*)""")
 
 /** 围栏行（\`\`\` 或 ~~~ 行首）→ (字符, 长度, 后面剩下的)；不用正则（带 \$ 锚点的正则遇上异常分隔符会回溯）。 */
 private fun fenceMark(t: String): Triple<Char, Int, String>? {
@@ -390,6 +390,13 @@ private fun fenceMark(t: String): Triple<Char, Int, String>? {
     return Triple(ch, n, t.substring(k))
 }
 
+/** 行首空白个数（tab 算一格，够用）。 */
+private fun indentOf(line: String): Int {
+    var k = 0
+    while (k < line.length && (line[k] == ' ' || line[k] == '\t')) k++
+    return k
+}
+
 /** 围栏整块的原文 → (语言信息串, 代码正文)；取不到正文返回 null（照常走不染色的画法）。 */
 internal fun parseFence(text: String): Pair<String, String>? {
     val lines = text.split('\n')
@@ -397,15 +404,29 @@ internal fun parseFence(text: String): Pair<String, String>? {
     if (lines.size < 2) return null
     var end = lines.size
     while (end > 1 && lines[end - 1].isBlank()) end--
-    // 结尾只去一根闭合围栏：同字符、长度不短于开头才算（```` 里嵌的 ``` 是代码内容，不能跟着去掉）
+    // 结尾只去一根闭合围栏：同字符、长度不短于开头，缩进相对开头围栏不超过 3 格才算——
+    // 顶层缩 4 格的 ``` 是代码正文（CodeRabbit）；容器里的闭合行以开头围栏的缩进为基准
     val mark = open.groupValues[1]
+    val openIndent = indentOf(lines[0])
     if (end > 1) {
-        fenceMark(lines[end - 1].trim())?.let { (ch, len, rest) ->
-            if (ch == mark[0] && len >= mark.length && rest.isBlank()) end--
+        val last = lines[end - 1]
+        val ind = indentOf(last)
+        if (ind - openIndent in 0..3) {
+            fenceMark(last.substring(ind))?.let { (ch, len, rest) ->
+                if (ch == mark[0] && len >= mark.length && rest.isBlank()) end--
+            }
         }
     }
-    return open.groupValues[2] to lines.subList(1, end).joinToString("\n")
+    // 容器缩进从代码正文里剥掉，按开头围栏的缩进为基准
+    val code = lines.subList(1, end).joinToString("\n") { l ->
+        if (indentOf(l) >= openIndent) l.substring(openIndent) else l
+    }
+    return open.groupValues[2] to code
 }
+
+/** 节点切片 → (语言, 代码)；引用里的围栏切片带 "> " 前缀，先剥掉再解析（CodeRabbit）。 */
+internal fun parseFenceSlice(raw: String): Pair<String, String>? =
+    parseFence(raw) ?: parseFence(raw.lines().joinToString("\n") { it.replace(QUOTE_PREFIX, "") })
 
 /**
  * 围栏代码块：语言认得出的用 Highlights 染 GitHub 同款配色，认不出的照常显示；
@@ -413,12 +434,13 @@ internal fun parseFence(text: String): Pair<String, String>? {
  */
 @Composable
 private fun HighlightedCodeFence(model: MarkdownComponentModel, background: Color) {
-    val parsed = remember(model.content, model.node) {
-        model.content.substring(model.node.startOffset, model.node.endOffset).let(::parseFence)
+    val slice = remember(model.content, model.node) {
+        model.content.substring(model.node.startOffset, model.node.endOffset)
     }
+    val parsed = remember(slice) { parseFenceSlice(slice) }
     val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val annotated = remember(parsed, dark) {
-        val (info, code) = parsed ?: "" to ""
+    val annotated = remember(parsed, slice, dark) {
+        val (info, code) = parsed ?: ("" to slice)
         highlightCode(code, fenceLanguage(info), codeTheme(dark))
     }
     val scroll = rememberScrollState()
@@ -440,7 +462,8 @@ private fun HighlightedCodeFence(model: MarkdownComponentModel, background: Colo
     }
 }
 
-/** 引用里的图片、折叠块：和 [MarkdownBlockQuote] 同一张浅底卡片、同一条左侧竖线。 */@Composable
+/** 引用里的图片、折叠块：和 [MarkdownBlockQuote] 同一张浅底卡片、同一条左侧竖线。 */
+@Composable
 private fun QuoteCard(background: Color, bar: Color, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(background)) {
         Column(
