@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.SportsGymnastics
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Assignment
@@ -138,6 +139,7 @@ object HomeIcons {
         AppRoute.Library -> Icons.Default.LocalLibrary
         AppRoute.Zyxf -> Icons.Default.AutoStories
         AppRoute.Transcript -> Icons.Default.WorkspacePremium
+        AppRoute.Certificates -> Icons.Default.Description
         AppRoute.Notification -> Icons.Default.Notifications
         AppRoute.Faculty -> Icons.Default.PersonSearch
         AppRoute.CampusCard -> Icons.Default.CreditCard
