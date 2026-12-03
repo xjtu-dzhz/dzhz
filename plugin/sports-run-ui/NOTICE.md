@@ -1,6 +1,7 @@
 # Third-party icons
 
-`sports-run-ui.js` includes the Lucide `locate-fixed` and `refresh-cw` SVG paths,
+`sports-run-ui.js` includes the Lucide `locate-fixed`, `refresh-cw`,
+`clipboard-list` and `x` SVG paths,
 with display size and theme color changes. Source: https://github.com/lucide-icons/lucide
 
 ISC License

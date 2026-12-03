@@ -180,6 +180,8 @@ class CampusSportsViewModelTest {
         source.enrolled = true
         vm.load(refresh = true)
         until { !vm.state.loading }
+        assertTrue("A matching read is not proof the request finished", vm.writeUncertain)
+        vm.confirmReviewedWrite()
         assertFalse(vm.writeUncertain)
         assertNull(vm.confirmation)
     }
@@ -267,6 +269,8 @@ class CampusSportsViewModelTest {
         source.detail = source.detail.copy(favorite = !source.detail.favorite)
         vm.load(refresh = true)
         until { !vm.state.loading }
+        assertTrue(vm.writeUncertain)
+        vm.confirmReviewedWrite()
         assertFalse(vm.writeUncertain)
     }
 
@@ -378,6 +382,8 @@ class CampusSportsViewModelTest {
         source.detail = source.detail.copy(favorite = !source.detail.favorite)
         reopened.load(refresh = true)
         until { !reopened.state.loading }
+        assertTrue(reopened.writeUncertain)
+        reopened.confirmReviewedWrite()
         assertFalse(reopened.writeUncertain)
         assertNull(SportsWriteStore.forAccount(context, account).read())
     }
@@ -432,7 +438,54 @@ class CampusSportsViewModelTest {
         rows = emptyList()
         vm.load(refresh = true)
         until { !vm.state.loading }
+        assertTrue(vm.writeUncertain)
+        vm.confirmReviewedWrite()
         assertFalse(vm.writeUncertain)
+    }
+
+    @Test fun anotherPageClearingTheJournalIsObservedBeforeRefreshing() {
+        val journal = SportsWriteJournal()
+        val store = SportsWriteStore(journal)
+        val pending = PendingSportsWrite("favorite", "course", "term", before = "false", attempt = "first")
+        store.save(pending)
+        val vm = CampusSportsViewModel(FakeSource(), SportsWriteStore(journal))
+        vm.open(SportsDestination.Course("course", "term"))
+        until { !vm.state.loading }
+        assertTrue(vm.writeUncertain)
+        assertTrue(store.clear(pending))
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertFalse(vm.writeUncertain)
+        assertFalse(vm.canConfirmWriteReview)
+    }
+
+    @Test fun aNewAttemptDuringReviewCannotBeAcknowledgedByAnOlderRefresh() {
+        val journal = SportsWriteJournal()
+        val store = SportsWriteStore(journal)
+        val first = PendingSportsWrite("favorite", "course", "term", before = "false", attempt = "first")
+        val next = first.copy(attempt = "next")
+        store.save(first)
+        var wait: CompletableDeferred<Unit>? = null
+        val source = object : CampusSportsSource by FakeSource() {
+            override suspend fun course(id: String, termId: String): SportsCourseDetail {
+                wait?.await()
+                return FakeSource().detail
+            }
+        }
+        val vm = CampusSportsViewModel(source, SportsWriteStore(journal))
+        vm.open(SportsDestination.Course("course", "term"))
+        until { !vm.state.loading }
+        wait = CompletableDeferred()
+        vm.load(refresh = true)
+        until { vm.state.loading }
+        assertTrue(store.clear(first))
+        store.save(next)
+        wait!!.complete(Unit)
+        until { !vm.state.loading }
+        vm.confirmReviewedWrite()
+        assertTrue(vm.writeUncertain)
+        assertFalse(vm.canConfirmWriteReview)
+        assertEquals(next, store.read())
     }
 
     @Test fun homeShortcutsRecheckSchoolMessagesWhileStandardsRemainOffline() {
@@ -543,6 +596,30 @@ class CampusSportsViewModelTest {
         assertSame(first.records, stale.records)
         assertNotNull(stale.scoreError)
         assertNotNull(stale.recordsError)
+    }
+
+    @Test fun aPartialOldSnapshotCannotHideNewlyRecoveredRecords() {
+        val fake = FakeSource().apply { failRecords = true }
+        var failScore = false
+        val source = object : CampusSportsSource by fake {
+            override suspend fun runScore(termId: String): SportsInformation {
+                if (failScore) error("成绩暂不可用")
+                return SportsInformation("乐跑成绩", emptyList(), SportsRunCounts(1, 0))
+            }
+        }
+        val vm = CampusSportsViewModel(source)
+        vm.open(SportsDestination.Run())
+        until { !vm.state.loading }
+        assertNull((vm.state.data as SportsPage.Run).records)
+        fake.failRecords = false
+        failScore = true
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        val recovered = vm.state.data as SportsPage.Run
+        assertNotNull(recovered.records)
+        assertNull(recovered.recordsError)
+        assertNull("Old score must not be paired with newer records", recovered.score)
+        assertNotNull(recovered.scoreError)
     }
 
     @Test fun failedRecordRefreshKeepsTheSameTermSnapshotAndCanRecoverFromEitherTab() {

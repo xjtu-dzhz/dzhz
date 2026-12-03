@@ -67,6 +67,10 @@ internal data class SportsPageState(
     val loadingMore: Boolean = false,
 )
 
+internal class SportsExemptionMaterials {
+    var photos by mutableStateOf<List<String>>(emptyList())
+}
+
 internal sealed interface SportsConfirmation {
     data class Exemption(val form: SportsExemptionForm, val value: SportsExemptionSubmission) : SportsConfirmation
     data class CancelExemption(val id: String) : SportsConfirmation
@@ -88,6 +92,9 @@ internal class CampusSportsViewModel(
         pendingWrite?.let { !writeStore.isExecuting(it) } == true
     val unknownWrite: Boolean get() = pendingWrite?.kind == "unknown"
     private var history = listOf<SportsDestination>(SportsDestination.Home)
+    private val exemptionMaterials = mutableMapOf<SportsExemptionForm, SportsExemptionMaterials>()
+    fun exemptionMaterials(form: SportsExemptionForm): SportsExemptionMaterials =
+        exemptionMaterials.getOrPut(form) { SportsExemptionMaterials() }
     val navigationDepth: Int get() = history.size
     var destination by mutableStateOf<SportsDestination>(SportsDestination.Home)
         private set
@@ -146,6 +153,7 @@ internal class CampusSportsViewModel(
     fun enter(target: SportsDestination) {
         if (busy) return
         moduleVisit++
+        exemptionMaterials.clear()
         confirmation = null
         open(when (target) {
             is SportsDestination.Run -> SportsDestination.Run()
@@ -173,8 +181,13 @@ internal class CampusSportsViewModel(
     }
 
     fun load(refresh: Boolean = false) {
+        if (busy) return
+        val currentPending = writeStore.read()
+        if (pendingWrite != currentPending) reviewedDestination = null
+        pendingWrite = currentPending
+        writeUncertain = currentPending != null
         val target = destination
-        if (target == SportsDestination.Home || target == SportsDestination.Fitness || target == SportsDestination.Standards || busy) return
+        if (target == SportsDestination.Home || target == SportsDestination.Fitness || target == SportsDestination.Standards) return
         val key = cacheKey(target)
         val old = pages[key] ?: SportsPageState()
         if (old.loading || (!refresh && old.data != null)) return
@@ -191,18 +204,12 @@ internal class CampusSportsViewModel(
                 if (epoch != dataEpoch) return@launch
                 val complete = data !is SportsPage.Run ||
                     data.scoreError == null && data.recordsError == null && data.calendarError == null
-                val resolved = refresh && reviewable && destination == target && complete &&
-                    pending.resolvedBy(target, data, requestSource)
-                if (epoch != dataEpoch) return@launch
-                if (resolved) {
-                    if (writeStore.clear(pending)) {
-                        writeUncertain = false
-                        pendingWrite = null
-                    } else {
-                        pendingWrite = writeStore.read()
-                        writeUncertain = pendingWrite != null
-                    }
-                } else if (refresh && reviewable && pending.canReview(target, data)) {
+                val latestPending = writeStore.read()
+                pendingWrite = latestPending
+                writeUncertain = latestPending != null
+                if (latestPending != pending) reviewedDestination = null
+                // A matching business state cannot prove that the school finished this attempt.
+                else if (refresh && reviewable && destination == target && complete && pending.canReview(target, data)) {
                     reviewedDestination = target
                 }
                 pages[key] = SportsPageState(data)
@@ -284,7 +291,8 @@ internal class CampusSportsViewModel(
         val previousRun = (previous as? SportsPage.Run)?.takeIf {
             it.term == term && (it.score != null || it.records != null)
         }
-        return if ((scoreError != null || recordsError != null) && previousRun != null) {
+        return if ((scoreError != null || recordsError != null) && previousRun != null &&
+            (records == null || previousRun.records != null)) {
             // Score and records are one snapshot; a partial refresh must not mix their totals.
             previousRun.copy(
                 scoreError = scoreError?.let { "显示上次成绩与记录。$it" }
@@ -385,7 +393,7 @@ internal class CampusSportsViewModel(
             pendingWrite = writeStore.read()
             writeUncertain = pendingWrite != null
             reviewedDestination = null
-            notice = if (cleared) "已确认核对结果，未重新提交操作"
+            notice = if (cleared) "已手动解除本地限制，未重试；学校仍可能处理中。"
                 else "核对期间出现新的办理记录，请先刷新后确认。"
         } catch (e: Exception) { notice = FriendlyError.of(e, "保存核对结果") }
     }
@@ -477,6 +485,7 @@ internal class CampusSportsViewModel(
                 dataEpoch++
                 pages.clear()
                 if (selected is SportsConfirmation.Exemption) {
+                    exemptionMaterials.remove(selected.form)
                     history = history.dropLast(1) + SportsDestination.Exemptions
                     destination = SportsDestination.Exemptions
                 }

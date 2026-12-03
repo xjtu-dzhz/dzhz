@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.fitness
 
 import com.xjtu.toolbox.FakeCampusProxy
+import com.xjtu.toolbox.FakeUpstreamProxySelector
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.network.PersistentCookieJar
@@ -87,7 +91,7 @@ class CampusSportsTransportTest {
     @Test fun legacyBookingUsesPhpCookieSessionAndOriginalClassTime() = runBlocking<Unit> {
         val session = site { chain ->
             assertEquals("/bdlp_h5_fitness_test/public/index.php/index/Appoint/setOnAppointment", chain.request().url.encodedPath)
-            val form = chain.request().body as FormBody
+            val form = (chain.request().body as SportsWriteBody).delegate as FormBody
             assertEquals(setOf("class_id", "class_time", "location_id"), (0 until form.size).map(form::name).toSet())
             assertEquals("2026-12-05", (0 until form.size).associate { form.name(it) to form.value(it) }["class_time"])
             reply(chain, """{"status":1,"data":{}}""")
@@ -103,6 +107,41 @@ class CampusSportsTransportTest {
             CampusSportsHttp(session).request("WpCourse/taskCourse", mapOf("code" to "221"), false, true)
         }
         assertEquals(1, calls)
+    }
+
+    @Test fun real503FollowUpsDoNotReplayEitherWriteProtocolButReadsStillRetry() = runBlocking<Unit> {
+        FakeCampusProxy.installFakeUpstreams()
+        val proxyPort = FakeUpstreamProxySelector.port
+        FakeUpstreamProxySelector.port = 0
+        val hits = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            hits.incrementAndGet()
+            exchange.requestBody.use { it.readBytes() }
+            exchange.responseHeaders.add("Retry-After", "0")
+            val bytes = "unavailable".toByteArray()
+            exchange.sendResponseHeaders(503, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val session = site { chain ->
+                chain.proceed(chain.request().newBuilder().url("http://127.0.0.1:${server.address.port}/").build())
+            }
+            for ((path, legacy) in listOf("WpCourse/taskCourse" to false, "Appoint/setOnAppointment" to true)) {
+                hits.set(0)
+                assertFailsWith<SportsWriteUncertainException> {
+                    CampusSportsHttp(session).request(path, emptyMap(), legacy, true)
+                }
+                assertEquals(1, hits.get(), "A server may have processed the first write already")
+            }
+            hits.set(0)
+            assertTrue(runCatching { CampusSportsHttp(session).request("WpCourse/myCourse", emptyMap(), false, false) }.isFailure)
+            assertEquals(2, hits.get(), "Control: the real OkHttp 503 follow-up path was exercised")
+        } finally {
+            server.stop(0)
+            FakeUpstreamProxySelector.port = proxyPort
+        }
     }
 
     @Test fun serverFailureAndUnacknowledgedSuccessKeepWriteOutcomeUncertain() = runBlocking {

@@ -133,7 +133,12 @@ private fun runRecordOrder(record: SportsRunRecord, start: LocalDate?): RunRecor
     val year = sequenceOf(record.monthLabel, record.dayLabel).mapNotNull { label ->
         Regex("""(?<!\d)(\d{4})(?:年|[-/.])""").find(label)?.groupValues?.get(1)?.toIntOrNull()
     }.firstOrNull() ?: 0
-    return RunRecordOrder(year, shortNumber(record.monthLabel, 12), shortNumber(record.dayLabel, 31))
+    val weekday = """[(（]?(?:星期|周)[一二三四五六日天1-7][)）]?"""
+    val day = record.dayLabel.trim()
+        .replace(Regex("""\s+$weekday\s*$|^$weekday\s*"""), "").trim()
+        .replace(Regex("""\s+\d{1,2}:\d{2}(?::\d{2})?\s*$"""), "").trim()
+        .replace(Regex("""\s*$weekday\s*$"""), "").trim()
+    return RunRecordOrder(year, shortNumber(record.monthLabel, 12), shortNumber(day, 31))
 }
 
 internal fun LazyListScope.sportsRunFilters(page: SportsPage.Run?, target: SportsDestination.Run, vm: CampusSportsViewModel) {

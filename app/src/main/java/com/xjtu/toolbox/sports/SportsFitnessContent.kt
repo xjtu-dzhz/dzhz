@@ -71,10 +71,17 @@ internal fun SportsQrCode(value: String) {
 
 @Composable
 internal fun SportsExemptionForm(form: SportsExemptionForm, vm: CampusSportsViewModel) {
-    var deferred by rememberSaveable(form.year, form.allowDeferred) { mutableStateOf(false) }
-    var reason by remember(form) { mutableStateOf("") }
-    var items by remember(form) { mutableStateOf(if (form.wholeTest) (1..7).toSet() else emptySet()) }
-    var photos by remember(form) { mutableStateOf<List<String>>(emptyList()) }
+    // Separate saved-state keys even when the school changes the form while this page is absent.
+    key(form) { SportsExemptionFormFields(form, vm) }
+}
+
+@Composable
+private fun SportsExemptionFormFields(form: SportsExemptionForm, vm: CampusSportsViewModel) {
+    var deferred by rememberSaveable(form) { mutableStateOf(false) }
+    var reason by rememberSaveable(form) { mutableStateOf("") }
+    var items by rememberSaveable(form) { mutableStateOf(if (form.wholeTest) (1..7).toList() else emptyList()) }
+    val materials = remember(vm, form, vm.moduleVisit) { vm.exemptionMaterials(form) }
+    var photos by materials::photos
     var reading by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -122,7 +129,7 @@ internal fun SportsExemptionForm(form: SportsExemptionForm, vm: CampusSportsView
             TextButton(if (reading) "正在读取图片…" else "选择图片", { picker.launch(arrayOf("image/*")) },
                 enabled = enabled && photos.size < 3, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
         }
-        TextButton("提交申请", { vm.confirmExemption(form, SportsExemptionSubmission(deferred, reason, items, photos)) },
+        TextButton("提交申请", { vm.confirmExemption(form, SportsExemptionSubmission(deferred, reason, items.toSet(), photos)) },
             enabled = enabled && reason.isNotBlank() && items.isNotEmpty(), modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.textButtonColorsPrimary())
     }

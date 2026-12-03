@@ -168,7 +168,7 @@ internal fun SportsRunWebScreen(
         if (!extensionLoaded) return@LaunchedEffect
         val view = web ?: return@LaunchedEffect
         try {
-            WebViewAccountStorage.awaitReady()
+            WebViewAccountStorage.awaitReady(context)
             check(currentAccount()) { "账号已切换，请重新进入。" }
             cookieLease.install(site, ::currentAccount)
             check(currentAccount()) { "账号已切换，请重新进入。" }
@@ -192,9 +192,11 @@ internal fun SportsRunWebScreen(
         }
         val settled = ready == true || (error == null && currentAccount() &&
             // Never trap the user behind a spinner: show the school page if its DOM is there.
-            view.awaitScript(
-                "(function(){return !!(document.querySelector('uni-app')&&document.querySelector('.runing,uni-page-body'))})()",
-            ) == "true")
+            sportsRunFallbackReady {
+                view.awaitScript(
+                    "(function(){return !!(document.querySelector('uni-app')&&document.querySelector('.runing,uni-page-body'))})()",
+                )
+            })
         if (settled) {
             // DOM readiness alone does not guarantee the CSS/WebGL update is in the next frame.
             view.postVisualStateCallback(version, object : WebView.VisualStateCallback() {
@@ -384,6 +386,9 @@ internal fun SportsRunWebScreen(
 private suspend fun WebView.awaitScript(script: String): String? = suspendCancellableCoroutine { continuation ->
     evaluateJavascript(script) { value -> if (continuation.isActive) continuation.resume(value) }
 }
+
+internal suspend fun sportsRunFallbackReady(probe: suspend () -> String?): Boolean =
+    withTimeoutOrNull(2_000) { probe() == "true" } == true
 
 internal fun sportsRunWebPageReady(): String = """
     (function(){

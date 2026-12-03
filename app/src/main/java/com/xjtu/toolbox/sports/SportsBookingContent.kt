@@ -32,10 +32,11 @@ internal fun LazyListScope.sportsPlan(page: SportsBookingPlan, vm: CampusSportsV
 
 internal fun LazyListScope.sportsSlotFilters(dates: List<String>, target: SportsDestination.Slots, vm: CampusSportsViewModel) {
     if (dates.isNotEmpty()) item("slot-tabs") {
+        val options = if (target.date == "2099-01-01" || target.date in dates) dates else dates + target.date
         SportsFilters(
-            tabs = listOf("全部可预约日期") + dates,
-            selectedTabIndex = (dates.indexOf(target.date) + 1).coerceAtLeast(0),
-            onTabSelected = { vm.open(target.copy(date = if (it == 0) "2099-01-01" else dates[it - 1]), replace = true) },
+            tabs = listOf("全部可预约日期") + options,
+            selectedTabIndex = if (target.date == "2099-01-01") 0 else options.indexOf(target.date) + 1,
+            onTabSelected = { vm.open(target.copy(date = if (it == 0) "2099-01-01" else options[it - 1]), replace = true) },
         )
     }
     item("slot-date") { SportsBookingDatePicker(target, vm) }

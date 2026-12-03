@@ -7,6 +7,7 @@ import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
+import com.xjtu.toolbox.util.WebViewAccountStorage
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.TextField
@@ -186,6 +187,25 @@ fun BrowserScreen(
     val isDark = LocalIsDarkTheme.current
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
+    var storageReady by remember { mutableStateOf(false) }
+    var storageError by remember { mutableStateOf<String?>(null) }
+    var storageAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(storageAttempt) {
+        storageReady = false
+        storageError = null
+        isLoading = true
+        progress = 10f
+        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        try {
+            WebViewAccountStorage.awaitReady(context)
+            check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
+            storageReady = true
+        } catch (error: kotlinx.coroutines.CancellationException) { throw error
+        } catch (error: Exception) {
+            isLoading = false
+            storageError = error.message ?: "网页会话准备失败，请重试。"
+        }
+    }
     val scope = rememberCoroutineScope()
     val currentUrlState = rememberUpdatedState(currentUrl)
 
@@ -251,14 +271,16 @@ fun BrowserScreen(
         (extraCookieDomains + listOfNotNull(initialHost)).distinct()
     }
 
-    LaunchedEffect(site, cookieClient, cookieDomains) {
+    LaunchedEffect(site, cookieClient, cookieDomains, storageReady) {
+        if (!storageReady) return@LaunchedEffect
         syncCookiesToWebView(site, cookieDomains)
         syncCookiesToWebView(cookieClient, cookieDomains)
     }
 
     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
     var initialLoaded by remember { mutableStateOf(initialUrl.isNotBlank()) }
-    LaunchedEffect(initialUrl, webViewRef) {
+    LaunchedEffect(initialUrl, webViewRef, storageReady) {
+        if (!storageReady) return@LaunchedEffect
         val web = webViewRef ?: return@LaunchedEffect
         if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
         initialLoaded = true
@@ -407,7 +429,11 @@ fun BrowserScreen(
             }
         },
     ) { padding ->
-        AndroidView(
+        if (!storageReady) {
+            val message = storageError
+            if (message != null) com.xjtu.toolbox.ui.components.ErrorState(message, { storageAttempt++ },
+                modifier = Modifier.fillMaxSize().padding(padding))
+        } else AndroidView(
             factory = { context ->
                 WebView(context).apply {
                     layoutParams = ViewGroup.LayoutParams(

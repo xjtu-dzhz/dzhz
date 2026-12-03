@@ -163,11 +163,13 @@ private fun RunRecordCheck(
 ) {
     var show by remember(page) { mutableStateOf(false) }
     val reason = when {
+        page.scoreError != null -> page.scoreError
         page.records == null -> "记录读取失败"
         page.recordsError != null -> "记录尚未更新完整"
         page.records.hasMore -> "记录尚未加载完整"
         weeks.unparsedRecords > 0 -> "${weeks.unparsedRecords} 条记录的日期或次数无法识别"
-        !weeks.complete -> "明细 A ${weeks.totalA} / B ${weeks.totalB} 次，与学校统计不一致"
+        page.score?.runCounts?.let { it.normal != weeks.totalA || it.b != weeks.totalB } == true ->
+            "明细 A ${weeks.totalA} / B ${weeks.totalB} 次，与学校统计不一致"
         else -> "${weeks.outsidePeriodRecords} 条记录位于第 1–14 周以外"
     }
     TextButton("记录校对", { show = true }, modifier = Modifier.fillMaxWidth())

@@ -2,7 +2,6 @@ package com.xjtu.toolbox.sports
 
 import android.app.Application
 import com.xjtu.toolbox.fitness.*
-import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,28 +12,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class SportsWriteStoreTest {
-    @Test fun restoredJournalReconcilesOnlyTheAffectedEntity() = runBlocking {
+    @Test fun restoredJournalOnlyOffersManualReviewOnRelevantPages() {
         val journal = SportsWriteJournal()
         val store = SportsWriteStore(journal)
         val pending = PendingSportsWrite("cancelExemption", "request")
         store.save(pending)
         assertEquals(pending, SportsWriteStore(journal).read())
-        val source = CampusSportsViewModelTest.FakeSource()
         val other = SportsPage.Exemptions(listOf(SportsFitnessRecord("request", "2026年", "")))
-        assertFalse(pending.resolvedBy(SportsDestination.Exemptions, other, source))
-        assertFalse(pending.resolvedBy(SportsDestination.Notices(), SportsPage.Notices(emptyList()), source))
-        assertTrue(pending.resolvedBy(SportsDestination.Exemptions, SportsPage.Exemptions(emptyList()), source))
+        assertTrue(pending.canReview(SportsDestination.Exemptions, other))
+        assertFalse(pending.canReview(SportsDestination.Notices(), SportsPage.Notices(emptyList())))
+        assertTrue(pending.canReview(SportsDestination.Exemptions, SportsPage.Exemptions(emptyList())))
         store.save(null)
         assertNull(SportsWriteStore(journal).read())
     }
 
-    @Test fun newExemptionMustBeANewRecordForTheSubmittedYear() = runBlocking {
-        val pending = PendingSportsWrite("exemption", term = "2026", previousIds = setOf("old"))
-        val source = CampusSportsViewModelTest.FakeSource()
-        fun rows(vararg records: SportsFitnessRecord) = SportsPage.Exemptions(records.toList())
-        assertFalse(pending.resolvedBy(SportsDestination.Exemptions, rows(SportsFitnessRecord("old", "2026年", "")), source))
-        assertFalse(pending.resolvedBy(SportsDestination.Exemptions, rows(SportsFitnessRecord("new", "2025年", "")), source))
-        assertTrue(pending.resolvedBy(SportsDestination.Exemptions, rows(SportsFitnessRecord("new", "2026年", "")), source))
+    @Test fun unrelatedCourseDetailCannotOfferManualReview() {
+        val pending = PendingSportsWrite("favorite", "course", "term")
+        val page = SportsPage.Course(CampusSportsViewModelTest.FakeSource().detail)
+        assertTrue(pending.canReview(SportsDestination.Course("course", "term"), page))
+        assertFalse(pending.canReview(SportsDestination.Course("other", "term"), page))
+        assertFalse(pending.canReview(SportsDestination.Course("course", "other"), page))
     }
 
     @Test fun failedAtomicReplacementDoesNotPublishAClearToNewStoreInstances() {

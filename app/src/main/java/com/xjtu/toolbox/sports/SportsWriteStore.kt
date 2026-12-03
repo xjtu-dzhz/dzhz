@@ -39,33 +39,6 @@ internal data class PendingSportsWrite(
         "unknown" -> data is SportsPage.Courses || data is SportsPage.Bookings || data is SportsPage.Exemptions
         else -> false
     }
-
-    suspend fun resolvedBy(target: SportsDestination, data: SportsPage, source: CampusSportsSource): Boolean = when (kind) {
-        "favorite" -> data is SportsPage.Course && target == SportsDestination.Course(id, term) &&
-            data.value.favorite != before.toBooleanStrict()
-        "course" -> {
-            val courses = when {
-                target == SportsDestination.Course(id, term) && data is SportsPage.Course ->
-                    source.courses(term, SportsCourseList.MINE)
-                target is SportsDestination.Courses && target.list == SportsCourseList.MINE && data is SportsPage.Courses ->
-                    data.value
-                else -> null
-            }
-            courses != null && courses.termId == term && courses.items.any { it.id == id } != before.toBooleanStrict()
-        }
-        "book", "cancelBooking" -> when {
-            target == SportsDestination.MyBookings && data is SportsPage.Bookings ->
-                data.value.any(::matches) == (kind == "book")
-            target is SportsDestination.BookingDetail && matches(target.slot) && data is SportsPage.BookingDetail ->
-                data.value.status == if (kind == "book") 2 else 1
-            else -> false
-        }
-        "exemption" -> target == SportsDestination.Exemptions && data is SportsPage.Exemptions &&
-            data.value.any { it.id !in previousIds && it.title == "${term}年" }
-        "cancelExemption" -> target == SportsDestination.Exemptions && data is SportsPage.Exemptions &&
-            data.value.none { it.id == id }
-        else -> false
-    }
 }
 
 internal open class SportsWriteJournal {

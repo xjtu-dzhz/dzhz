@@ -211,11 +211,11 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     SportsCard {
                         Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (vm.unknownWrite) "办理标识无法读取。请核对学校的课程、收藏、预约及申请记录，刷新相关列表后确认结果。"
-                            else "请先刷新学校记录，确认后再操作。",
+                            if (vm.unknownWrite) "办理标识无法读取，请先联系学校核实。刷新相关列表只能帮助核对，不能证明学校已停止处理。"
+                            else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
                             style = MiuixTheme.textStyles.body2,
                         )
-                        if (vm.canConfirmWriteReview) TextButton("确认已核对结果", { confirmWriteReview = true })
+                        if (vm.canConfirmWriteReview) TextButton("手动解除本地限制", { confirmWriteReview = true })
                     }
                 }
                 when (val page = state.data) {
@@ -249,14 +249,15 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             }
         }
         SportsConfirmationDialog(vm)
-        WindowDialog(show = confirmWriteReview && vm.canConfirmWriteReview, title = "已核对学校记录？",
+        WindowDialog(show = confirmWriteReview && vm.canConfirmWriteReview, title = "手动解除办理限制？",
             onDismissRequest = { confirmWriteReview = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (vm.unknownWrite) "原办理标识无法恢复。请确认已人工核对学校的课程、收藏、预约及申请，所有未确认办理均已查明。解除限制不会自动重试或提交。"
-                    else "请确认已根据刚刷新的学校记录核实上次操作结果。解除限制不会自动重试或提交。")
+                Text(if (vm.unknownWrite) "原办理标识无法恢复，请先联系学校核实课程、收藏、预约及申请。"
+                    else "请先核对学校记录，必要时联系学校确认。")
+                Text("这只解除本机限制，不代表学校已确认结果或停止处理。再次办理可能重复提交；本次解除不会自动重试。")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TextButton("继续核对", { confirmWriteReview = false }, modifier = Modifier.weight(1f))
-                    TextButton("已核对", { confirmWriteReview = false; vm.confirmReviewedWrite() }, modifier = Modifier.weight(1f))
+                    TextButton("仍要解除", { confirmWriteReview = false; vm.confirmReviewedWrite() }, modifier = Modifier.weight(1f))
                 }
             }
         }

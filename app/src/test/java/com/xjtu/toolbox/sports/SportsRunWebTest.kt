@@ -12,10 +12,20 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import okhttp3.Cookie
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class SportsRunWebTest {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun fallbackDomProbeHasItsOwnDeadlineAndStillAcceptsReadyPages() = runTest {
+        assertTrue(sportsRunFallbackReady { "true" })
+        assertFalse(sportsRunFallbackReady { "false" })
+        assertFalse(sportsRunFallbackReady { awaitCancellation() })
+        assertEquals(2_000L, testScheduler.currentTime)
+    }
+
     @Test fun onlyUnexpiredSportsHostCookiesCanEnterTheRunWebView() {
         fun cookie(host: String, expired: Boolean = false) = Cookie.Builder().name("synthetic")
             .value("test").domain(host).path("/bdlp_h5_fitness_test/")

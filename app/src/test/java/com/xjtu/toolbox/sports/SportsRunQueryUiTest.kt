@@ -139,6 +139,14 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText("记录摘要").assertIsDisplayed()
     }
 
+    @Test fun aFailedScoreRefreshDoesNotMisreportMatchedCountsAsAMismatch() {
+        val page = SportsPage.Run(terms, "current", schoolScore,
+            SportsRunRecords(emptyList(), rows, 1, false), start = start, scoreError = "合成成绩刷新失败")
+        compose.setContent { MiuixTheme { SportsRunDashboard(page, today = LocalDate(2026, 12, 3)) } }
+        compose.onNodeWithText("合成成绩刷新失败").assertExists()
+        compose.onAllNodes(hasText("与学校统计不一致", substring = true)).assertCountEquals(0)
+    }
+
     @Test fun unknownKindsOnlyAppearInAllAndABRecordsAreSortedTogetherByDate() {
         val unknown = SportsRunRecord("unknown", "", "", emptyList(), null, "2026年11月", "11月24日", null, false)
         val records = rows.reversed() + unknown
@@ -165,6 +173,14 @@ class SportsRunQueryUiTest {
             runRecordGroups(listOf(older.copy(monthLabel = "12月", dayLabel = "2026年12月31日"),
                 newer.copy(monthLabel = "1月", dayLabel = "2027年1月1日")), null, "", null)
                 .flatMap { it.second }.map { it.id })
+    }
+
+    @Test fun noCalendarSortIgnoresTimeAndWeekdaySuffixes() {
+        val base = SportsRunRecord("day1", "", "", emptyList(), SportsRunKind.A, "2026年11月", "1日 23:30 星期日", 1, false)
+        val records = listOf(base, base.copy(id = "day23", dayLabel = "23日（周一） 06:01"),
+            base.copy(id = "day10", dayLabel = "周二 10日 08:25:01"))
+        assertEquals(listOf("day23", "day10", "day1"),
+            runRecordGroups(records, null, "", null).flatMap { it.second }.map { it.id })
     }
 
     @Test fun lightOverviewRendersTheProgressAndWeekCalendarWithoutOverflow() {

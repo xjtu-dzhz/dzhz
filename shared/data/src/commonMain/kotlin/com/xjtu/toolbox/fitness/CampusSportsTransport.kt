@@ -10,6 +10,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.FormBody
 import okhttp3.Request
+import okhttp3.RequestBody
+import okio.BufferedSink
+
+/** OkHttp HTTP follow-ups must not replay a mutation, even with Retry-After: 0. */
+internal class SportsWriteBody(internal val delegate: RequestBody) : RequestBody() {
+    override fun contentType() = delegate.contentType()
+    override fun contentLength() = delegate.contentLength()
+    override fun writeTo(sink: BufferedSink) = delegate.writeTo(sink)
+    override fun isOneShot() = true
+}
 
 internal fun interface CampusSportsTransport {
     suspend fun moduleUrl(module: SportsFitnessModule): String = throw CampusSportsFailure("当前环境无法打开学校页面")
@@ -83,7 +93,7 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
             .header("Origin", FitnessProtocol.ORIGIN)
             .header("Referer", FitnessProtocol.H5_HOME_URL)
             .header("X-Requested-With", "XMLHttpRequest")
-            .post(body).build()
+            .post(if (write) SportsWriteBody(body) else body).build()
         checkAccount()
         val response = try {
             if (write) {

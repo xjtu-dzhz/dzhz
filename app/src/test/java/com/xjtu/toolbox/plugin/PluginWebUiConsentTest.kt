@@ -1,0 +1,52 @@
+package com.xjtu.toolbox.plugin
+
+import android.app.Application
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+@LooperMode(LooperMode.Mode.PAUSED)
+class PluginWebUiConsentTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun enablingRequiresConsentToAuthenticatedPageAccessButDisablingDoesNot() {
+        val manifest = PluginPackageManifest(id = "test.run_ui", name = "合成界面扩展",
+            type = "web-ui", versionCode = 1, webUi = PluginWebUiPart(WEB_UI_SPORTS_RUN, "ui.js"),
+            files = listOf(PluginFileEntry("ui.js", "0".repeat(64), 1)))
+        val record = PluginRecord(id = manifest.id, versionCode = 1, versionName = "1.0.0", enabled = false,
+            manifest = manifest.toRuntimeManifest())
+        var enabled by mutableStateOf(false)
+        var changes = 0
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    DetailPage(record.copy(enabled = enabled), false, {}, {}, {
+                        enabled = it
+                        changes++
+                    }, {}, {}, {}, {})
+                }
+            }
+        }
+        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("信任并启用").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, changes) }
+        compose.onNodeWithText("取消").performClick()
+        compose.runOnIdle { assertEquals(0, changes) }
+        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("信任并启用").performClick()
+        compose.onNode(isToggleable()).assertIsOn().performClick()
+        compose.onNode(isToggleable()).assertIsOff()
+        compose.runOnIdle { assertEquals(2, changes) }
+    }
+}

@@ -1198,7 +1198,7 @@ internal fun PluginDetailScreen(
 }
 
 @Composable
-private fun DetailPage(
+internal fun DetailPage(
     record: PluginRecord,
     broken: Boolean,
     onBack: () -> Unit,
@@ -1214,6 +1214,7 @@ private fun DetailPage(
     val uriHandler = LocalUriHandler.current
     val scrollState = rememberScrollState()
     var confirm by remember { mutableStateOf(false) }
+    var confirmWebUi by remember(record.id) { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -1278,7 +1279,10 @@ private fun DetailPage(
                     },
                     checked = record.enabled && !broken,
                     enabled = !broken,
-                    onCheckedChange = onToggleEnabled,
+                    onCheckedChange = { on ->
+                        if (on && record.manifest.isWebUi && !record.enabled) confirmWebUi = true
+                        else onToggleEnabled(on)
+                    },
                 )
                 // web 插件：VPN 策略为 required / off 时灰掉，但状态照实显示
                 if (record.manifest.isWeb) {
@@ -1308,7 +1312,7 @@ private fun DetailPage(
             Spacer(Modifier.height(14.dp))
             when {
                 record.manifest.isWebUi -> Text(
-                    text = "作用于学校实时乐跑页面，可读取和修改网页及其登录数据，请只启用信任来源的扩展。正在打开的页面保持当前状态，重新进入后应用新设置。",
+                    text = "扩展与学校实时乐跑网页具有相同权限，可读取登录数据并以当前账号执行网页操作。请只启用信任来源的扩展；启停均在重新进入后生效。",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1421,6 +1425,15 @@ private fun DetailPage(
                     },
                     onDismiss = { confirm = false },
                     danger = true,
+                )
+            }
+            if (confirmWebUi) {
+                com.xjtu.toolbox.community.ConfirmDialog(
+                    title = "启用「${record.manifest.name}」？",
+                    summary = "扩展与学校网页具有相同权限，可读取登录数据、站点存储及请求，并以当前账号执行学校网页操作。\n\n请只启用信任来源的扩展。启用或关闭均在下次进入实时乐跑时生效。",
+                    confirm = "信任并启用",
+                    onConfirm = { confirmWebUi = false; onToggleEnabled(true) },
+                    onDismiss = { confirmWebUi = false },
                 )
             }
         }

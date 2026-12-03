@@ -51,11 +51,12 @@ class AccountManager(
 
     /**
      * 清空 WebView 的 cookie 和 localStorage / IndexedDB，并作废一网通办令牌。内置浏览器会把 CAS 的 TGC
-     * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。WebView 只能在主线程动；失败不影响切换。
+     * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。
+     * 先持久化清理意图；删除在主线程异步完成，新页面须等待屏障，失败时不加载网页。
      */
     private fun clearWebViewStorage() {
         com.xjtu.toolbox.auth.CampusProbe.ywtbToken = null
-        com.xjtu.toolbox.util.WebViewAccountStorage.clear()
+        com.xjtu.toolbox.util.WebViewAccountStorage.clear(context)
     }
 
     /**
