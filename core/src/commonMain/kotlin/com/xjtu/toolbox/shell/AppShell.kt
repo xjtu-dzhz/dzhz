@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,10 +75,12 @@ fun AppShell(
     val windowSize = if (smallestScreenWidthDp() < 600) WindowSize.Compact else currentWindowSize()
     val form = shellForm(isWide, windowSize, glassStyle)
     val layout = ShellLayout(form, glassStyle, bottomInset)
+    // 频道横幅实测高度（px），绘制时回填；还没量到时预留按 0 算，下一帧补上
+    val badgeHeightPx = remember { mutableStateOf(0) }
     val effectiveBottomBarReserve = run {
-        // 频道横幅悬浮在底栏上方：页面末尾给它留出一格，别压住最后的列表项（#723）
+        // 频道横幅悬浮在底栏上方：页面末尾按横幅实测高度（字体放大也会跟着变）留出一格，别压住最后的列表项（#723）
         val badgeShown = channelBadge != null && !hideBottomBar && !restoring
-        val badgeReserve = if (badgeShown) 28.dp else 0.dp
+        val badgeReserve = if (badgeShown) with(LocalDensity.current) { badgeHeightPx.value.toDp() + 8.dp } else 0.dp
         (if (hideBottomBar) 0.dp else layout.bottomBarReserve) + badgeReserve
     }
 
@@ -253,6 +256,7 @@ fun AppShell(
                             label = channelBadge,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
+                                .onSizeChanged { badgeHeightPx.value = it.height }
                                 .padding(bottom = layout.bottomBarReserve),
                         )
                     }
