@@ -256,8 +256,9 @@ fun AppShell(
                             label = channelBadge,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .onSizeChanged { badgeHeightPx.value = it.height }
-                                .padding(bottom = layout.bottomBarReserve),
+                                // 量在 padding 之后，只算横幅本身的高度，别把底栏留白一起量进去
+                                .padding(bottom = layout.bottomBarReserve)
+                                .onSizeChanged { badgeHeightPx.value = it.height },
                         )
                     }
 
