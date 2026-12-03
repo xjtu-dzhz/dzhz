@@ -212,23 +212,27 @@ class AccountManager(
             switchLock.withLock {
                 // 登录链可能还没把 fp 写回 SessionManager，用旧记录兜底，免得下次切回又触发 MFA
                 val existing = accountStore.get(username)
+                // 只认属于这个账号的一网通办结果：登录途中换过账号的话，这个槽里是别人的名字。
+                val nickname = holder.ywtbUserInfo?.takeIf { holder.accountId == username }?.userName
                 val account = Account(
                     accountId = username,
                     password = password,
                     accountType = accountType,
-                    nickname = holder.ywtbUserInfo?.userName,
+                    nickname = nickname,
                     fpVisitorId = sessionManager.fpVisitorId ?: existing?.fpVisitorId,
                     rsaPublicKey = sessionManager.cachedRsaKey ?: existing?.rsaPublicKey,
                     rsaKeyTime = if (sessionManager.cachedRsaKey != null) System.currentTimeMillis() else 0L,
                     lastUsedAt = System.currentTimeMillis(),
                 )
-                accountStore.upsert(account, setActive = true)
+                // 顺序：先换会话（这一步推进 switchEpoch），再写激活指针，最后载入内存身份。
+                // 反过来的话会留一个「已提交新账号、会话还是旧的」的窗口，读资料的人会看到旧账号的内容。
                 val previous = AccountContext.activeAccountId
                 if (previous != username) {
                     val suffix = AccountContext.suffixFor(username)
                     if (previous == null) sessionManager.adoptAnonymousSession(suffix)
                     else sessionManager.reconfigureForAccount(suffix)
                 }
+                accountStore.upsert(account, setActive = true)
                 holder.loadIdentityFromAccount(account)
             }
         }

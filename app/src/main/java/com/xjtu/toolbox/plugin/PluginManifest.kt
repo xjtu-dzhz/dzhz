@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.plugin.api.PluginApi
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.SerialName
@@ -251,6 +252,19 @@ private fun pluginApiVersionError(apiVersion: Int): String? =
     else "插件 API 版本 $apiVersion 与宿主支持的版本 ${PluginApi.VERSION} 不兼容"
 
 internal fun PluginManifest.apiVersionError(): String? = if (isWeb) null else pluginApiVersionError(apiVersion)
+
+/**
+ * 清单要求的最低宿主版本高于当前宿主时的错误。
+ *
+ * 安装时会拦一次，但宿主回滚到旧版本后包还留在设备上——加载前必须再核一次，
+ * 否则插件调只存在于新宿主的 API 时会在链接期炸掉，而不是给出可降级的错误。
+ */
+internal fun PluginManifest.hostVersionError(): String? =
+    if (minAppVersionCode > BuildConfig.VERSION_CODE) {
+        "这个插件要求 App 版本 $minAppVersionCode+，当前 ${BuildConfig.VERSION_CODE}"
+    } else {
+        null
+    }
 
 /** 元数据那一层的规则：不管 dex 还是 web 都要过。 */
 internal fun validatePackageManifest(manifest: PluginPackageManifest) {

@@ -365,14 +365,25 @@ internal fun ProfileTab(
                 try {
                     val ywtbSite = loginState.sessionManager?.ensureSite(LoginType.YWTB)
                     if (ywtbSite != null && loginState.ywtbUserInfo == null) {
-                        loginState.ywtbUserInfo = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
-                        // YWTB 拿到昵称后回写到 AccountStore
-                        loginState.ywtbUserInfo?.userName?.let { name ->
-                            accountManager.updateNickname(user, name)
+                        // 请求期间可能已经切走：记下发起时的账号与代数，晚到的结果直接丢。
+                        val publishAccount = loginState.accountId
+                        val publishEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+                        val info = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
+                        if (!com.xjtu.toolbox.account.accountActivationUnchanged(
+                                publishAccount, publishEpoch,
+                                com.xjtu.toolbox.account.AccountContext.activeAccountId,
+                                com.xjtu.toolbox.account.AccountContext.switchEpoch,
+                            )
+                        ) {
+                            android.util.Log.w("ProfileTab", "ywtb result arrived after account switch; discard")
+                            return@launch
                         }
+                        loginState.ywtbUserInfo = info
+                        // YWTB 拿到昵称后回写到 AccountStore
+                        if (info.userName.isNotBlank()) accountManager.updateNickname(publishAccount, info.userName)
                         // 身份（本科生/研究生）以学校的登记为准，不劳用户自己在设置里选。
                         // identityTypeName 是一网通办返回的原字段，见 AccountType.fromIdentityName。
-                        applyDetectedAccountType(ctx, loginState, loginState.ywtbUserInfo?.identityTypeName)
+                        applyDetectedAccountType(ctx, loginState, info.identityTypeName)
                     }
                 } catch (_: Exception) { }
             }
@@ -466,11 +477,23 @@ internal fun ProfileTab(
             withContext(Dispatchers.IO) {
                 val ywtbSite = runCatching { loginState.sessionManager?.ensureSite(LoginType.YWTB) }.getOrNull()
                 if (ywtbSite != null && loginState.ywtbUserInfo == null) {
+                    val publishAccount = loginState.accountId
+                    val publishEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
                     runCatching {
-                        loginState.ywtbUserInfo = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
+                        val info = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
+                        if (!com.xjtu.toolbox.account.accountActivationUnchanged(
+                                publishAccount, publishEpoch,
+                                com.xjtu.toolbox.account.AccountContext.activeAccountId,
+                                com.xjtu.toolbox.account.AccountContext.switchEpoch,
+                            )
+                        ) {
+                            android.util.Log.w("ProfileTab", "ywtb result arrived after account switch; discard")
+                            return@runCatching
+                        }
+                        loginState.ywtbUserInfo = info
                         // 老用户不会再走一次首登流程，身份校正得在这儿也挂一次，
                         // 否则升级上来的人还停在当初手选的那个值上。
-                        applyDetectedAccountType(ctx, loginState, loginState.ywtbUserInfo?.identityTypeName)
+                        applyDetectedAccountType(ctx, loginState, info.identityTypeName)
                     }
                 }
             }

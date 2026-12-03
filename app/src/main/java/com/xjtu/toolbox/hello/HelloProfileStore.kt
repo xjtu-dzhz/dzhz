@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.accountActivationUnchanged
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.data.DataCache
@@ -81,8 +82,11 @@ object HelloProfileStore {
         onProfile: (HelloProfile) -> Unit = {},
     ): HelloProfile? {
         val account = AccountContext.activeAccountId
+        // 抓取走的是共享 SessionManager：整趟期间账号可能被换掉，记下发起时的代数，
+        // 写缓存前靠它判断这份档案还属不属于当时的账号。
+        val epoch = AccountContext.switchEpoch
         val cache = DataCache(context, account)
-        val local = cached(context)
+        val local = cached(context, account)
         if (!force && local != null &&
             System.currentTimeMillis() - local.fetchedAt < REFRESH_AFTER_MS
         ) {
@@ -102,6 +106,14 @@ object HelloProfileStore {
                 val profile = withContext(Dispatchers.IO) {
                     val site = manager.ensureSite("hello", silent = silent)
                     HelloApi(site).getProfile()
+                }
+                // 期间切过账号：这份档案属于别人，丢掉，保留原缓存。
+                if (!accountActivationUnchanged(
+                        account, epoch, AccountContext.activeAccountId, AccountContext.switchEpoch,
+                    )
+                ) {
+                    Log.w(TAG, "profile arrived after account switch; discard")
+                    return@withLock local
                 }
                 cache.writeProfile(profile)
                 held = Held(account, profile)

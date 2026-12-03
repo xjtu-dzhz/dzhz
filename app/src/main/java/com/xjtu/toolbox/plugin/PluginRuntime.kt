@@ -137,7 +137,10 @@ internal class PluginRuntime(
         ) {
             return pluginUserProfileError("not_logged_in")
         }
-        return pluginUserProfileJson(hello, committed.nickname, committed.accountType.displayName)
+        // 落库的激活指针也可能在本次读取期间被改掉（persistCurrentLogin），出口再核一次。
+        val committedAfter = runCatching { AccountStore().activeAccount() }.getOrNull()
+        if (committedAfter?.accountId != account) return pluginUserProfileError("not_logged_in")
+        return pluginUserProfileJson(hello, committedAfter.nickname, committedAfter.accountType.displayName)
     }
 
     override fun openAsset(name: String): ByteArray? = runCatching {
