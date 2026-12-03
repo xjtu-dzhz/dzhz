@@ -135,7 +135,9 @@ interface PluginContext {
     fun schoolTool(name: String, argsJson: String): String
 
     /**
-     * 读取当前账号已缓存的结构化公开资料。
+     * 读取当前账号已缓存的结构化公开资料。首次支持的宿主版本号为 104。
+     * 依赖此方法的插件应设置 `minAppVersionCode: 104` 或更高。
+     * 若需兼容保留插件数据后回滚到旧宿主的情况，在调用前检查 [appVersionCode]。
      *
      * 这个方法不会联网，也不会触发登录、MFA 或 WebVPN。成功时返回
      * `{"ok":true,"profile":{...}}`；未登录或缓存里没有资料时返回

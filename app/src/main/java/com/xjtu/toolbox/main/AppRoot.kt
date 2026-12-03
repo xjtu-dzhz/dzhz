@@ -159,16 +159,6 @@ fun AppRoot(
         router.open(route)
     }
 
-    // 缓存一网通办姓名，下次启动秒显示
-    LaunchedEffect(loginState.ywtbUserInfo) {
-        val name = loginState.ywtbUserInfo?.userName
-        if (name.isNullOrBlank()) return@LaunchedEffect
-        loginState.cachedNickname = name
-        credentialStore.saveNickname(name)
-        val id = loginState.accountId
-        if (id.isNotEmpty()) viewModel.accountManager.updateNickname(id, name)
-    }
-
     CampusCardResumeRefresh(loginState)
     NetworkChangeWatcher(loginState, navigator)
 

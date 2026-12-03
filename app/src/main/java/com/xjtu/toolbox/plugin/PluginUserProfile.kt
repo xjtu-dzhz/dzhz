@@ -26,16 +26,6 @@ internal data class PluginUserProfile(
         major.isNotBlank() || className.isNotBlank()
 }
 
-internal fun isStablePluginAccount(
-    account: String,
-    loginBefore: String,
-    epochBefore: Long,
-    accountAfter: String?,
-    loginAfter: String,
-    epochAfter: Long,
-): Boolean = account == loginBefore && account == accountAfter && account == loginAfter &&
-    epochBefore == epochAfter
-
 internal fun pluginUserProfile(
     hello: HelloProfile?,
     committedName: String?,

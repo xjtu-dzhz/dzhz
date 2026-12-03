@@ -76,7 +76,10 @@ import com.xjtu.toolbox.account.ProfileHeroCard
 import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.account.ProfileMenuRow
 import com.xjtu.toolbox.account.ProfileTipsRow
+import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.applyDetectedAccountType
+import com.xjtu.toolbox.hello.HelloProfileStore
+import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.nav.AppRoute
 
@@ -255,21 +258,21 @@ internal fun ProfileTab(
     val ctx = LocalContext.current
     // 只在副作用里等它变真，组合里不读（读了整页每次切底栏都重组）
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    var helloProfile by remember {
-        mutableStateOf(com.xjtu.toolbox.hello.HelloProfileStore.cached(ctx))
+    var helloProfile by remember(loginState.accountId) {
+        mutableStateOf(loginState.accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
     }
     // 头像在下面的 LaunchedEffect 里于 IO 线程解码，组合时不读盘
-    var helloAvatar by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var helloAvatar by remember(loginState.accountId) { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     /**
      * 学工档案拿到的姓名同时记成账号昵称。档案缓存在 cacheDir，会被系统清理、升级清缓存
      * 抹掉；昵称以前只从一网通办来，而一网通办经常登不上，两头都落空时"我的"页就只剩学号。
      */
-    fun rememberRealName(name: String?) {
+    fun rememberRealName(accountId: String, name: String?) {
         if (name.isNullOrBlank() || name == loginState.cachedNickname) return
         loginState.cachedNickname = name
         credentialStore.saveNickname(name)
-        loginState.accountId.takeIf { it.isNotEmpty() }?.let { accountManager.updateNickname(it, name) }
+        accountManager.updateNickname(accountId, name)
     }
     // ── 自定义头像 ──
     // 默认仍是学工证件照，用户点头像可换成自己的图；换完只刷新这一处 state，不动档案缓存。
@@ -290,25 +293,49 @@ internal fun ProfileTab(
         avatarCropUri = uri
     }
 
-    LaunchedEffect(loginState.isLoggedIn, loginState.activeUsername) {
-        if (!loginState.isLoggedIn) {
-            helloProfile = null
-            helloAvatar = null
-            return@LaunchedEffect
+    suspend fun refreshHello(activation: AccountActivation, force: Boolean = false) {
+        val profile = HelloProfileStore.ensure(ctx, accountManager, force = force, expected = activation)
+            ?: return
+        val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, activation.accountId) }
+        accountManager.withActivation(activation) {
+            helloProfile = profile
+            helloAvatar = avatar
+            rememberRealName(activation.accountId, profile.name)
         }
-        // 切账号后缓存目录随之变化，这里重新读一次本账号的
-        helloProfile = com.xjtu.toolbox.hello.HelloProfileStore.cached(ctx)
-        helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
-        hasCustomAvatar = com.xjtu.toolbox.hello.HelloProfileStore.hasCustomAvatar(ctx)
-        // 联网（可能要短信验证）等这一页真显示了再做：底栏会在后台提前落地这一页
-        androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
-        com.xjtu.toolbox.hello.HelloProfileStore
-            .ensure(ctx, loginState.sessionManager)
-            ?.let {
-                helloProfile = it
-                helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
-                rememberRealName(it.name)
+    }
+
+    suspend fun refreshYwtb(activation: AccountActivation) = withContext<Unit>(Dispatchers.IO) {
+        if (loginState.ywtbUserInfo != null || !accountManager.isCurrentActivation(activation)) return@withContext
+        try {
+            val site = accountManager.sessionManager.ensureSite(LoginType.YWTB)
+            val info = YwtbApi(site).getUserInfo()
+            accountManager.withActivation(activation) {
+                if (loginState.ywtbUserInfo != null) return@withActivation
+                loginState.ywtbUserInfo = info
+                rememberRealName(activation.accountId, info.userName)
+                applyDetectedAccountType(ctx, loginState, activation.accountId, info.identityTypeName)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ProfileTab", "YWTB profile refresh failed", e)
+        }
+    }
+
+    LaunchedEffect(loginState.accountId) {
+        val accountId = loginState.accountId.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
+            val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
+            accountManager.withActivation(initial) {
+                helloAvatar = avatar
+                hasCustomAvatar = HelloProfileStore.hasCustomAvatar(ctx)
+            }
+        }
+        androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
+        val activation = accountManager.captureActivation()?.takeIf { it.accountId == accountId }
+            ?: return@LaunchedEffect
+        launch { refreshHello(activation) }
+        launch { refreshYwtb(activation) }
     }
 
     // 智能登录：JWXT→核心登录→YWTB后台
@@ -317,19 +344,13 @@ internal fun ProfileTab(
         isLoggingIn = true
         loginError = null
         loginProgress = 0f
-        loginState.prepareCredentialsForLogin(user, pwd)
 
         scope.launch {
             loginStage = "认证中…"
             loginProgress = 0.1f
             try {
-                withContext(Dispatchers.IO) {
-                    loginState.ensureCampusDetected()
-                    loginState.sessionManager?.purgeAnonymousSession()
-                    loginState.sessionManager?.ensureSite(LoginType.JWXT, userInitiated = true)
-                }
+                accountManager.loginFromProfile(loginState, user, pwd)
             } catch (e: Exception) {
-                loginState.discardPreparedCredentials()
                 isLoggingIn = false
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 // 熔断已上＝CAS 明确判了密码错（包括原样重试被熔断拦下），直接说人话
@@ -339,54 +360,13 @@ internal fun ProfileTab(
             }
 
             loginProgress = 1f
-            // 先落库并把会话搬进账号命名空间，再让界面切成已登录
-            accountManager.persistCurrentLogin(user, pwd, loginState.accountType)
-            loginState.saveCredentials(user, pwd)
             isLoggingIn = false
-
-            // ── 后台: 仅预热必要 SSO，其余子系统由用户进入时按需登录 ──
-            // 姓名、头像来自学工档案，和一网通办互不依赖，两路同时开始：
-            // 以前串在一网通办后面，它慢或者登不上时，头像和姓名要白等十几秒。
-            // 而且要在预热（onWarmupRequest）之前发起：所有站点的 CAS 登录共用一把公平锁排队，
-            // 先发起的先登，档案不该排在一串子系统预热后面。
-            scope.launch(Dispatchers.IO) {
-                try {
-                    helloProfile = com.xjtu.toolbox.hello.HelloProfileStore
-                        .ensure(ctx, loginState.sessionManager, force = true) { p ->
-                            // 档案一到先上姓名、专业，头像下完再补
-                            helloProfile = p
-                            rememberRealName(p.name)
-                        }
-                    helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
-                } catch (_: Exception) { }
+            val activation = accountManager.captureActivation()?.takeIf { it.accountId == user }
+            if (activation != null) {
+                launch { refreshHello(activation, force = true) }
+                launch { refreshYwtb(activation) }
             }
             onWarmupRequest()
-            scope.launch(Dispatchers.IO) {
-                try {
-                    val ywtbSite = loginState.sessionManager?.ensureSite(LoginType.YWTB)
-                    if (ywtbSite != null && loginState.ywtbUserInfo == null) {
-                        // 请求期间可能已经切走：记下发起时的账号与代数，晚到的结果直接丢。
-                        val publishAccount = loginState.accountId
-                        val publishEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-                        val info = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
-                        if (!com.xjtu.toolbox.account.accountActivationUnchanged(
-                                publishAccount, publishEpoch,
-                                com.xjtu.toolbox.account.AccountContext.activeAccountId,
-                                com.xjtu.toolbox.account.AccountContext.switchEpoch,
-                            )
-                        ) {
-                            android.util.Log.w("ProfileTab", "ywtb result arrived after account switch; discard")
-                            return@launch
-                        }
-                        loginState.ywtbUserInfo = info
-                        // YWTB 拿到昵称后回写到 AccountStore
-                        if (info.userName.isNotBlank()) accountManager.updateNickname(publishAccount, info.userName)
-                        // 身份（本科生/研究生）以学校的登记为准，不劳用户自己在设置里选。
-                        // identityTypeName 是一网通办返回的原字段，见 AccountType.fromIdentityName。
-                        applyDetectedAccountType(ctx, loginState, info.identityTypeName)
-                    }
-                } catch (_: Exception) { }
-            }
         }
     }
 
@@ -462,40 +442,6 @@ internal fun ProfileTab(
                     onClick = { if (!avatarSaving) showAvatarSheet = false },
                     modifier = Modifier.fillMaxWidth()
                 )
-            }
-        }
-    }
-
-    // 已登录时后台补一次一网通办的基础信息（身份校正也在这里）
-    if (loginState.isLoggedIn) {
-        LaunchedEffect(loginState.hasCredentials) {
-            if (loginState.ywtbUserInfo != null) return@LaunchedEffect
-            if (!loginState.hasCredentials) return@LaunchedEffect
-            // 同上：等这一页真显示了再登一网通办
-            androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
-            if (loginState.ywtbUserInfo != null) return@LaunchedEffect
-            withContext(Dispatchers.IO) {
-                val ywtbSite = runCatching { loginState.sessionManager?.ensureSite(LoginType.YWTB) }.getOrNull()
-                if (ywtbSite != null && loginState.ywtbUserInfo == null) {
-                    val publishAccount = loginState.accountId
-                    val publishEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-                    runCatching {
-                        val info = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
-                        if (!com.xjtu.toolbox.account.accountActivationUnchanged(
-                                publishAccount, publishEpoch,
-                                com.xjtu.toolbox.account.AccountContext.activeAccountId,
-                                com.xjtu.toolbox.account.AccountContext.switchEpoch,
-                            )
-                        ) {
-                            android.util.Log.w("ProfileTab", "ywtb result arrived after account switch; discard")
-                            return@runCatching
-                        }
-                        loginState.ywtbUserInfo = info
-                        // 老用户不会再走一次首登流程，身份校正得在这儿也挂一次，
-                        // 否则升级上来的人还停在当初手选的那个值上。
-                        applyDetectedAccountType(ctx, loginState, info.identityTypeName)
-                    }
-                }
             }
         }
     }

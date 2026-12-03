@@ -81,16 +81,6 @@ class PluginUserProfileTest {
     }
 
     @Test
-    fun `account and activation epoch must stay unchanged throughout the read`() {
-        assertTrue(isStablePluginAccount("a", "a", 1, "a", "a", 1))
-        assertFalse(isStablePluginAccount("a", "b", 1, "a", "a", 1))
-        assertFalse(isStablePluginAccount("a", "a", 1, "b", "b", 2))
-        assertFalse(isStablePluginAccount("a", "a", 1, "a", "b", 1))
-        // A → B → A：账号 ID 回来了，但切换代数已经变化，仍必须拒绝。
-        assertFalse(isStablePluginAccount("a", "a", 1, "a", "a", 3))
-    }
-
-    @Test
     fun `install notices describe the actual isolation model`() {
         val dex = pluginInstallSecurityNotice(isWeb = false)
         val web = pluginInstallSecurityNotice(isWeb = true)

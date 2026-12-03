@@ -15,11 +15,11 @@ import android.util.Log
 import android.widget.Toast
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentToolRegistry
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.plugin.api.PluginContext
@@ -111,36 +111,13 @@ internal class PluginRuntime(
         put("error", reason)
     }.toString()
 
-    override fun currentUserProfile(): String {
-        val epoch = AccountContext.switchEpoch
-        val account = AccountContext.activeAccountId
-            ?: return pluginUserProfileError("not_logged_in")
-        val loginAccount = loginState.accountId
-        if (loginAccount != account) return pluginUserProfileError("not_logged_in")
-
-        // 临时加账号验证也会短暂写入 AccountContext / loginState，但尚未提交到 AccountStore。
-        // 插件只认正式落库且被持久化为当前激活项的账号。
-        val committed = runCatching { AccountStore().activeAccount() }.getOrNull()
-        if (committed?.accountId != account) return pluginUserProfileError("profile_unavailable")
-
-        val hello = HelloProfileStore.cached(appContext, account)
-
-        // ID 相同不足以证明读取期间没切换过（A→B→A）。代数也必须保持不变。
-        if (!isStablePluginAccount(
-                account = account,
-                loginBefore = loginAccount,
-                epochBefore = epoch,
-                accountAfter = AccountContext.activeAccountId,
-                loginAfter = loginState.accountId,
-                epochAfter = AccountContext.switchEpoch,
-            )
-        ) {
-            return pluginUserProfileError("not_logged_in")
-        }
-        // 落库的激活指针也可能在本次读取期间被改掉（persistCurrentLogin），出口再核一次。
-        val committedAfter = runCatching { AccountStore().activeAccount() }.getOrNull()
-        if (committedAfter?.accountId != account) return pluginUserProfileError("not_logged_in")
-        return pluginUserProfileJson(hello, committedAfter.nickname, committedAfter.accountType.displayName)
+    override fun currentUserProfile(): String = try {
+        ProcessLoginState.get(appContext).accountManager.withCommittedAccount { account, _ ->
+            val hello = HelloProfileStore.cached(appContext, account.accountId)
+            pluginUserProfileJson(hello, account.nickname, account.accountType.displayName)
+        } ?: pluginUserProfileError(if (loginState.isLoggedIn) "profile_unavailable" else "not_logged_in")
+    } catch (_: Exception) {
+        pluginUserProfileError("profile_unavailable")
     }
 
     override fun openAsset(name: String): ByteArray? = runCatching {

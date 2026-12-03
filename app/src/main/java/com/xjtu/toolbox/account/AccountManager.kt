@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
@@ -44,6 +45,35 @@ class AccountManager(
 
     /** 序列化所有账号切换/新增/删除/登出操作，避免并发导致命名空间与 AccountContext 错位。 */
     private val switchLock = Mutex()
+
+    /** 短暂锁定已提交的账号快照，遇到切号或新增账号验证则跳过本次读取。 */
+    internal fun <T> withCommittedAccount(block: (Account, AccountActivation) -> T): T? {
+        if (!switchLock.tryLock()) return null
+        try {
+            return committedAccountLocked(block)
+        } finally {
+            switchLock.unlock()
+        }
+    }
+
+    private fun <T> committedAccountLocked(block: (Account, AccountActivation) -> T): T? {
+        val account = accountStore.activeAccount() ?: return null
+        if (account.accountId != AccountContext.activeAccountId || account.accountId != holder.accountId ||
+            account.accountId != sessionManager.credentials?.first
+        ) return null
+        return block(account, AccountActivation(account.accountId, AccountContext.switchEpoch))
+    }
+
+    internal suspend fun captureActivation(): AccountActivation? = switchLock.withLock {
+        committedAccountLocked { _, activation -> activation }
+    }
+
+    internal suspend fun <T> withActivation(expected: AccountActivation, block: () -> T): T? = switchLock.withLock {
+        committedAccountLocked { _, actual -> if (expected.matches(actual)) block() else null }
+    }
+
+    internal suspend fun isCurrentActivation(expected: AccountActivation): Boolean =
+        withActivation(expected) { true } == true
 
     override fun accountList(): List<Account> = accountStore.list()
     fun activeAccount(): Account? = accountStore.activeAccount()
@@ -203,39 +233,49 @@ class AccountManager(
         accountStore.update(accountId) { it.copy(nickname = nickname) }
     }
 
-    /**
-     * 「我的」页首次登录成功后落库当前账号。与 [addAccount] 不同：假定 JWXT 已登录，不再探活。
-     * 登录发生在匿名命名空间，这里把会话 cookie 搬进账号命名空间，匿名罐清空。
-     */
-    suspend fun persistCurrentLogin(username: String, password: String, accountType: AccountType) =
-        withContext(Dispatchers.IO) {
-            switchLock.withLock {
-                // 登录链可能还没把 fp 写回 SessionManager，用旧记录兜底，免得下次切回又触发 MFA
+    /** 首登验证、账号落库和会话换绑共用账号切换锁。 */
+    internal suspend fun loginFromProfile(
+        state: AppLoginState,
+        username: String,
+        password: String,
+    ) = withContext(Dispatchers.IO) {
+        switchLock.withLock {
+            val previous = AccountContext.activeAccountId
+            check(previous == null || previous == username) { "当前账号已切换，请重试" }
+            try {
+                state.prepareCredentialsForLogin(username, password)
+                state.ensureCampusDetected()
+                sessionManager.purgeAnonymousSession()
+                sessionManager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, userInitiated = true)
                 val existing = accountStore.get(username)
-                // 只认属于这个账号的一网通办结果：登录途中换过账号的话，这个槽里是别人的名字。
-                val nickname = holder.ywtbUserInfo?.takeIf { holder.accountId == username }?.userName
                 val account = Account(
                     accountId = username,
                     password = password,
-                    accountType = accountType,
-                    nickname = nickname,
+                    accountType = state.accountType,
+                    nickname = existing?.nickname,
                     fpVisitorId = sessionManager.fpVisitorId ?: existing?.fpVisitorId,
                     rsaPublicKey = sessionManager.cachedRsaKey ?: existing?.rsaPublicKey,
                     rsaKeyTime = if (sessionManager.cachedRsaKey != null) System.currentTimeMillis() else 0L,
                     lastUsedAt = System.currentTimeMillis(),
                 )
-                // 顺序：先换会话（这一步推进 switchEpoch），再写激活指针，最后载入内存身份。
-                // 反过来的话会留一个「已提交新账号、会话还是旧的」的窗口，读资料的人会看到旧账号的内容。
-                val previous = AccountContext.activeAccountId
-                if (previous != username) {
-                    val suffix = AccountContext.suffixFor(username)
-                    if (previous == null) sessionManager.adoptAnonymousSession(suffix)
-                    else sessionManager.reconfigureForAccount(suffix)
-                }
                 accountStore.upsert(account, setActive = true)
-                holder.loadIdentityFromAccount(account)
+                if (previous == null) {
+                    try {
+                        sessionManager.adoptAnonymousSession(AccountContext.suffixFor(username))
+                    } catch (e: Exception) {
+                        runCatching { sessionManager.reconfigureForAnonymous() }.exceptionOrNull()?.let(e::addSuppressed)
+                        runCatching { accountStore.clearActive() }.exceptionOrNull()?.let(e::addSuppressed)
+                        throw e
+                    }
+                }
+                state.loadIdentityFromAccount(account)
+                state.finishPreparedLogin()
+            } catch (e: Exception) {
+                state.discardPreparedCredentials()
+                throw e
             }
         }
+    }
 
     /**
      * 删除账号：清除其全部命名空间存储（cookies / DataCache / Agent 会话 / 校园卡缓存 / Room 行）。
