@@ -95,14 +95,40 @@ class AppUpdaterPickReleaseTest {
         assertEquals("6.3.1-dev.3", devPick!!.version)
         assertTrue(devPick.isPreview)
 
-        // 同基号下 beta 高于 dev：同时有 6.3.1-dev.5 和 6.3.1-beta.1 时，dev 轨道也能平滑升到 beta.1
+        // 同基号下 beta 不进 dev 轨道：beta 是 dev 某次提交切出来的快照，比同核心最新的 dev 旧。
+        // 以前这里断言「dev 平滑升到 beta」——那正是 #725 里 beta/dev 横跳的根源，现已改成只收 dev。
         val mixed = buildJsonArray {
             add(buildReleaseJson(tagName = "v6.3.1-dev.5", name = "6.3.1-dev.5", prerelease = true))
             add(buildReleaseJson(tagName = "v6.3.1-beta.1", name = "6.3.1-beta.1", prerelease = true))
         }
-        val devToBeta = AppUpdater.pickRelease(mixed, "6.3.1-dev.5", UpdateTrack.DEV)
-        assertEquals("6.3.1-beta.1", devToBeta!!.version)
-        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.5", devToBeta))
+        val devPickMixed = AppUpdater.pickRelease(mixed, "6.3.1-dev.4", UpdateTrack.DEV)
+        assertEquals("6.3.1-dev.5", devPickMixed!!.version)
+        // beta 轨道照旧只收 beta，dev 依旧被跳过
+        val betaPickMixed = AppUpdater.pickRelease(mixed, "6.3.1-beta.1", UpdateTrack.BETA)
+        assertEquals("6.3.1-beta.1", betaPickMixed!!.version)
+    }
+
+    @Test
+    fun devTrackTreatsNewerDevAsUpdateOverInstalledBeta() {
+        fun info(version: String, isPreview: Boolean = true) = AppUpdateInfo(
+            version = version,
+            notes = "",
+            downloadUrl = "https://example.com/$version.apk",
+            releaseUrl = "https://example.com/$version",
+            isPreview = isPreview,
+        )
+
+        // 装 beta.2、切到 dev 轨道：同核心的 dev 不落后于 beta（beta 是 dev 的快照），应当提示更新
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-beta.2", info("6.3.1-dev.9"), UpdateTrack.DEV))
+        // 反向：本机已是更新的 dev 时，同核心的 beta 不能把用户拉回去
+        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1-beta.2"), UpdateTrack.DEV))
+        // 跨核心仍按核心号：核心更高的 beta 比本机的 dev 新
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.2-beta.1"), UpdateTrack.DEV))
+        // 同核心的正式版仍高于任何预发布（晋升正常）
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1", isPreview = false), UpdateTrack.DEV))
+        // dev 之间照常按序号比
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1-dev.10"), UpdateTrack.DEV))
+        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.10", info("6.3.1-dev.9"), UpdateTrack.DEV))
     }
 
     @Test
