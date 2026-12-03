@@ -433,10 +433,13 @@ internal fun MainScreen(
      * （不在 `bar` 里）也按它的 id 找不到位置，就什么都不做——子页自带顶栏，没有这一档。
      *
      * 底下这个 lambda 的身份必须稳定（它进的是 `staticCompositionLocalOf`，一换就会让整页重组），
-     * 所以闭包里读的是两个 `rememberUpdatedState`，而不是直接捕获 `bar` / 当前格。
+     * 所以闭包里读的一律是 `rememberUpdatedState` 的转发，**不直接捕获**任何非 state 的引用：
+     * `bar` / 当前格 / [onSelectTab] 三者都会随底栏配置变化而变，只冻住前两个的话，
+     * 划到某一格时跑的仍是旧回调（它内部判的是旧的当前格），打开的样子会和点底栏不一致。
      */
     val barNow by rememberUpdatedState(bar)
     val selectedIdNow by rememberUpdatedState(selectedBarTab().id)
+    val onSelectNow by rememberUpdatedState(onSelectTab)
     val titleSwipeStep: ((Int) -> Unit)? = if (bar.size > 1) {
         remember {
             { step: Int ->
@@ -444,7 +447,7 @@ internal fun MainScreen(
                 val from = ids.indexOf(selectedIdNow)
                 val to = if (from < 0) -1 else (from + step).coerceIn(0, ids.lastIndex)
                 // 走和点底栏那一格同一条回调（它收的是共享壳那边的格子），这里转一手
-                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectTab(it.shellTab()) }
+                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectNow(it.shellTab()) }
             }
         }
     } else null

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.schedule
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -18,7 +19,7 @@ import kotlin.test.assertTrue
 class HorizontalSwipeGuardTest {
 
     @Test
-    fun `还能往这个方向翻时不越界`() {
+    fun `LTR 下还能往这个方向翻时不越界`() {
         // 正位移 = 想看上一页：还能往回翻就不算越界
         assertFalse(horizontalSwipeOverflows(1f, canForward = false, canBackward = true))
         // 负位移 = 想看下一页
@@ -26,12 +27,29 @@ class HorizontalSwipeGuardTest {
     }
 
     @Test
-    fun `翻到头就认定越界`() {
+    fun `LTR 下翻到头就认定越界`() {
         assertTrue(horizontalSwipeOverflows(-1f, canForward = false, canBackward = true))
         assertTrue(horizontalSwipeOverflows(1f, canForward = true, canBackward = false))
         // 两头都到头（单张的格子）两个方向都算越界
         assertTrue(horizontalSwipeOverflows(1f, canForward = false, canBackward = false))
         assertTrue(horizontalSwipeOverflows(-1f, canForward = false, canBackward = false))
+    }
+
+    /**
+     * RTL 不许按 LTR 写死：镜像排版下正位移指的是「往后一页」。
+     * 写错的症状是首页 / 末页那一张永远划不动（审查在 #764 上抓到的那条）。
+     */
+    @Test
+    fun `RTL 下方向是镜像的、首页和末页都不会卡住`() {
+        val rtl = LayoutDirection.Rtl
+        // 末页：不能往后翻，正位移（往结束边）就该判越界并吞下来
+        assertTrue(horizontalSwipeOverflows(1f, canForward = false, canBackward = true, direction = rtl))
+        // 末页：负位移是往回翻，还能翻 ⇒ 让开
+        assertFalse(horizontalSwipeOverflows(-1f, canForward = false, canBackward = true, direction = rtl))
+        // 首页：不能往回翻，负位移就该判越界
+        assertTrue(horizontalSwipeOverflows(-1f, canForward = true, canBackward = false, direction = rtl))
+        // 首页：正位移是往后翻，还能翻 ⇒ 让开
+        assertFalse(horizontalSwipeOverflows(1f, canForward = true, canBackward = false, direction = rtl))
     }
 
     @Test
@@ -48,6 +66,19 @@ class HorizontalSwipeGuardTest {
         val consumed = guard.onPreScroll(Offset(-12f, 34f), NestedScrollSource.UserInput)
         assertEquals(-12f, consumed.x)
         assertEquals(0f, consumed.y)
+    }
+
+    @Test
+    fun `RTL 下守卫也让末页的往后一划被吞掉`() {
+        // 末页：canForward = false，RTL 里正位移就是「往后」
+        val guard = HorizontalSwipeGuard(
+            canForward = { false },
+            canBackward = { true },
+            layoutDirection = { LayoutDirection.Rtl },
+        )
+        assertEquals(20f, guard.onPreScroll(Offset(20f, 0f), NestedScrollSource.UserInput).x)
+        // 反向还能翻 ⇒ 放行
+        assertEquals(Offset.Zero, guard.onPreScroll(Offset(-20f, 0f), NestedScrollSource.UserInput))
     }
 
     @Test
