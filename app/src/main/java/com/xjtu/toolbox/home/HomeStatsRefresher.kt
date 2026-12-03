@@ -593,7 +593,11 @@ object HomeStatsRefresher {
             }
             // 学籍档案：缓存新鲜时不发请求
             if (!accountChanged() && canLogin) {
-                com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, manager, silent = true)
+                val accounts = com.xjtu.toolbox.auth.ProcessLoginState.get(context).accountManager
+                val activation = accounts.captureActivation()
+                if (manager === accounts.sessionManager && activation != null && activation.accountId == roundAccount) {
+                    com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, accounts, silent = true, expected = activation)
+                }
             }
         } finally {
             runLock.unlock()

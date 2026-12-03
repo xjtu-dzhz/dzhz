@@ -19,7 +19,9 @@ import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentToolRegistry
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.plugin.api.PluginContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -108,6 +110,14 @@ internal class PluginRuntime(
         put("tool", tool)
         put("error", reason)
     }.toString()
+
+    override fun currentUserProfile(): String = try {
+        ProcessLoginState.get(appContext).accountManager.withCommittedAccount { _, activation ->
+            pluginUserProfileJson(HelloProfileStore.cached(appContext, activation.accountId))
+        } ?: pluginUserProfileError(if (loginState.isLoggedIn) "profile_unavailable" else "not_logged_in")
+    } catch (_: Exception) {
+        pluginUserProfileError("profile_unavailable")
+    }
 
     override fun openAsset(name: String): ByteArray? = runCatching {
         ZipFile(apkFile).use { zip ->

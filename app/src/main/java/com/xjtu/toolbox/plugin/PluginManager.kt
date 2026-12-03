@@ -271,6 +271,7 @@ internal class PluginManager private constructor(private val appContext: Context
         val loaded = synchronized(lock) {
             val manifest = currentRecords().firstOrNull { it.id == pluginId }?.manifest
             manifest?.apiVersionError()?.let { throw IllegalArgumentException(it) }
+            manifest?.hostVersionError()?.let { throw IllegalArgumentException(it) }
             load(pluginId)
         } ?: return null
         val page = runCatching { loaded.plugin.pages().firstOrNull { it.id() == pageId } }.getOrNull()
@@ -311,6 +312,10 @@ internal class PluginManager private constructor(private val appContext: Context
         val record = currentRecords().firstOrNull { it.id == id } ?: return null
         if (!record.enabled || id in brokenIds) return null
         record.manifest.apiVersionError()?.let {
+            Log.w(TAG, "无法加载插件 $id：$it")
+            return null
+        }
+        record.manifest.hostVersionError()?.let {
             Log.w(TAG, "无法加载插件 $id：$it")
             return null
         }

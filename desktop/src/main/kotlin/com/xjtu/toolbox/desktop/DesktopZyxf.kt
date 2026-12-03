@@ -144,7 +144,8 @@ internal object DesktopZyxfPreview : ZyxfPreviewHost {
         file: ZyxfApi.Entry?,
         onDismiss: () -> Unit,
         onDownload: (ZyxfApi.Entry) -> Unit,
-        downloadState: (Int) -> String?,
+        downloadState: (ZyxfApi.Entry) -> String?,
+        locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
     ) {
         // 收起动画期间 file 已是 null，内容仍画刚才那份
         var last by remember { mutableStateOf<ZyxfApi.Entry?>(null) }
@@ -153,14 +154,20 @@ internal object DesktopZyxfPreview : ZyxfPreviewHost {
         OverlayBottomSheet(show = file != null, title = shown?.name.orEmpty(), onDismissRequest = onDismiss) {
             if (shown != null) {
                 Box(Modifier.heightIn(max = 560.dp)) {
-                    Pane(shown, onDismiss, { onDownload(shown) }, downloadState(shown.id))
+                    Pane(shown, onDismiss, { onDownload(shown) }, downloadState(shown), locateDownload(shown))
                 }
             }
         }
     }
 
     @Composable
-    override fun Pane(file: ZyxfApi.Entry, onBack: () -> Unit, onDownload: () -> Unit, downloadState: String?) {
+    override fun Pane(
+        file: ZyxfApi.Entry,
+        onBack: () -> Unit,
+        onDownload: () -> Unit,
+        downloadState: String?,
+        onLocateDownload: (() -> Unit)?,
+    ) {
         val ext = file.extNormalized
         val body by produceState<PreviewBody>(PreviewBody.Loading, file.id) {
             value = withContext(Dispatchers.IO) { loadBody(file, ext) }

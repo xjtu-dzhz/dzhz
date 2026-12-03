@@ -360,6 +360,22 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ready?.takeIf { flow.error == null }?.let {
+                Text(
+                    text = if (it.manifest.isWebUi) {
+                        "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
+                            "安装后默认停用，请只启用信任来源的扩展。"
+                    } else {
+                        pluginInstallSecurityNotice(it.manifest.isWeb)
+                    },
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = if (it.manifest.isWeb) {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    } else {
+                        MiuixTheme.colorScheme.error
+                    },
+                )
+            }
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -393,12 +409,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                     }
                     else -> Text(
                         text = "页面 ${ready.manifest.pages.size} 个、工具 ${ready.manifest.tools.size} 个，" +
-                            "签名者 ${ready.inspected.signerSha256.take(16)}…\n" +
-                            when {
-                                ready.manifest.isWebUi -> "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。安装后默认停用，请只启用信任来源的扩展。"
-                                ready.manifest.isWeb -> "网页插件使用内置浏览器打开网站。"
-                                else -> "dex 插件与本 App 同权限运行，能读账号、登录会话和本机数据；只装你信任来源的插件。"
-                            },
+                            "签名者 ${ready.inspected.signerSha256.take(16)}…",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -424,6 +435,13 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
             }
         }
     }
+}
+
+internal fun pluginInstallSecurityNotice(isWeb: Boolean): String = if (isWeb) {
+    "web 插件在内置浏览器中运行，与 App 私有数据隔离；你主动提交到网页的内容仍会发送给对应网站。"
+} else {
+    "警告：dex 插件与本 App 同权限运行，可能读取账号资料、登录会话和 App 私有数据；" +
+        "公开 API 与设置开关无法构成安全隔离。请只安装来源可信的插件。"
 }
 
 /** 作者头像：清单里有 `authorAvatar` 就画包内那张图，没有就用名字首字画个圆。 */

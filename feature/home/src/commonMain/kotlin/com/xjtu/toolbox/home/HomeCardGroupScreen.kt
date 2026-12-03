@@ -130,6 +130,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.components.rememberLiquidMood
+import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.ui.theme.Editorial
@@ -1020,7 +1021,7 @@ fun HomeCardGroupScreen(
         Box(
             Modifier
                 .matchParentSize()
-                .then(if (collapsible) (pageBackdrop?.recordInto(Modifier) ?: Modifier) else Modifier),
+                .then(if (collapsible) pageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier),
         ) {
             // ── 背景层：主题底色 +（可选）主题色渐变 / 壁纸。卡片的柔光玻璃采它糊好的副本 ──
             // 只在「液态玻璃开着、且背景上真有壁纸」时才录（见 `recordTileLayer`）。
@@ -1523,6 +1524,9 @@ private fun EditorialMasthead(
     val headline = if (name.isBlank()) greeting else "$greeting，$name"
     Row(
         modifier.fillMaxWidth()
+            // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
+            // （内容区里那些横划各有各的主人，见 `Modifier.titleSwipeToSwitch` 的说明）
+            .titleSwipeToSwitch()
             .padding(horizontal = 20.dp)
             .padding(top = 8.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,

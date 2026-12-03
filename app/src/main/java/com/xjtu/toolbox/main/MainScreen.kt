@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.pointerInput
@@ -147,6 +148,7 @@ import com.xjtu.toolbox.ui.glass.couiContentTrack
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
@@ -423,6 +425,33 @@ internal fun MainScreen(
         }
     }
 
+    /**
+     * 标题上左右划切模块：`+1` = 去右边那一格，`-1` = 回左边那一格，到头了原地不动。
+     *
+     * 按**当前底栏的实际顺序**走（用户可以把格子移进移出、改顺序），不按 `BottomTab` 的枚举序：
+     * 那样「往右划」在改过底栏之后会跳到看起来在左边的格子上去。选中的是放上来的子页时
+     * （不在 `bar` 里）也按它的 id 找不到位置，就什么都不做——子页自带顶栏，没有这一档。
+     *
+     * 底下这个 lambda 的身份必须稳定（它进的是 `staticCompositionLocalOf`，一换就会让整页重组），
+     * 所以闭包里读的一律是 `rememberUpdatedState` 的转发，**不直接捕获**任何非 state 的引用：
+     * `bar` / 当前格 / [onSelectTab] 三者都会随底栏配置变化而变，只冻住前两个的话，
+     * 划到某一格时跑的仍是旧回调（它内部判的是旧的当前格），打开的样子会和点底栏不一致。
+     */
+    val barNow by rememberUpdatedState(bar)
+    val selectedIdNow by rememberUpdatedState(selectedBarTab().id)
+    val onSelectNow by rememberUpdatedState(onSelectTab)
+    val titleSwipeStep: ((Int) -> Unit)? = if (bar.size > 1) {
+        remember {
+            { step: Int ->
+                val ids = barNow.map { it.id }
+                val from = ids.indexOf(selectedIdNow)
+                val to = if (from < 0) -1 else (from + step).coerceIn(0, ids.lastIndex)
+                // 走和点底栏那一格同一条回调（它收的是共享壳那边的格子），这里转一手
+                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectNow(it.shellTab()) }
+            }
+        }
+    } else null
+
     // 小岱那一格的自绘（会动的机器人 + 气泡的锚点）；小岱不在栏上时锚点作废
     var pidaiAnchor by remember { mutableStateOf<Rect?>(null) }
     val tabArt = remember(shellTabs) {
@@ -508,6 +537,8 @@ internal fun MainScreen(
         }
     }
 
+    // 标题上左右滑切模块这一档只在这几格之间成立，宿主把「怎么走」交给它们（见 LocalTitleSwipeStep）
+    CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalTitleSwipeStep provides titleSwipeStep) {
     AppShell(
         nav = navState,
         rootModifier = Modifier
@@ -773,6 +804,7 @@ internal fun MainScreen(
                         scrollBehavior = toolsScrollBehavior,
                         contentTopPadding = insets.contentTopPadding,
                         searchInTopBar = true,
+                        onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) },
                     )
 
                     BottomTab.PROFILE.name -> ProfileTab(
@@ -795,6 +827,7 @@ internal fun MainScreen(
             }
         },
     )
+    }
 }
 
 /** 选中的那一格；选中的 id 已不在底栏上（刚被移走）时按第一格算。 */
@@ -1009,6 +1042,9 @@ private fun MainTopBar(
     onSettings: () -> Unit,
 ) {
     val color = if (glassStyle) Color.Transparent else MiuixTheme.colorScheme.surface
+    // 底栏那几格的标题上都能左右划换模块；手势只落在标题这一小块上，
+    // 右侧圆钮与下面的搜索框 / 分段控件各归各的
+    val titleSwipe = Modifier.titleSwipeToSwitch()
     // 首页没有顶栏（标题「岱宗盒子」没有信息量）：按钮挪进首页内容里，状态栏留白由 Scaffold 的 insets 给；
     // 放到底栏上的子页自带顶栏
     if (selectedTab == null || selectedTab == BottomTab.HOME) return
@@ -1018,6 +1054,7 @@ private fun MainTopBar(
             scrollBehavior = couiScrollBehavior,
             color = color,
             pageBackdrop = LocalCouiPageBackdrop.current,
+            titleModifier = titleSwipe,
             navigationIcon = { agentNavIcon?.invoke() },
             actions = { agentActions?.invoke(this) },
         )
@@ -1049,6 +1086,7 @@ private fun MainTopBar(
                 backdrop = pageBackdrop ?: solid!!,
                 dark = LocalIsDarkTheme.current,
                 searchBar = toolsSearchBar,
+                titleModifier = titleSwipe,
             )
         }
         return
@@ -1061,6 +1099,7 @@ private fun MainTopBar(
             color = color,
             scrollBehavior = couiScrollBehavior,
             pageBackdrop = LocalCouiPageBackdrop.current,
+            titleModifier = titleSwipe,
             actions = { courseActions?.invoke(this) },
             bottomContent = {
                 // 标签行、周标题栏和顶栏是一整块玻璃，分开画接缝处会有模糊边
@@ -1080,6 +1119,7 @@ private fun MainTopBar(
         largeTitle = title,
         scrollBehavior = couiScrollBehavior,
         pageBackdrop = LocalCouiPageBackdrop.current,
+        titleModifier = titleSwipe,
         actions = {
             if (selectedTab == BottomTab.PROFILE) {
                 ScanAction(onScan = onScan)

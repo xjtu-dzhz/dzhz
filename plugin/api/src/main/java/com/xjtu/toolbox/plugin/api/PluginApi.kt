@@ -134,6 +134,21 @@ interface PluginContext {
      */
     fun schoolTool(name: String, argsJson: String): String
 
+    /**
+     * 读取当前账号已缓存的结构化公开资料。首次支持的宿主版本号为 104。
+     * 依赖此方法的插件应设置 `minAppVersionCode: 104` 或更高。
+     * 若需兼容保留插件数据后回滚到旧宿主的情况，在调用前检查 [appVersionCode]。
+     *
+     * 这个方法不会联网，也不会触发登录、MFA 或 WebVPN。成功时返回
+     * `{"ok":true,"profile":{...}}`；未登录或缓存里没有资料时返回
+     * `{"ok":false,"error":"not_logged_in|profile_unavailable"}`。
+     *
+     * 返回字段由宿主维护，不包含登录凭据、会话令牌、出生日期、校园卡号、头像地址或教师信息。
+     * 当前只使用经过账号激活校验后写入的 Hello 档案缓存，缺失的姓名和身份类型返回空字符串。
+     * 插件应忽略不认识的新字段，并为资料不可用或姓名为空保留手动输入等降级方式。
+     */
+    fun currentUserProfile(): String
+
     /** 读插件 APK 里的 assets 文件；不存在返回 null。 */
     fun openAsset(name: String): ByteArray?
 
