@@ -35,6 +35,7 @@ import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.update.AutoUpdateDialog
 import com.xjtu.toolbox.update.UpdateNoticeDialog
+import com.xjtu.toolbox.update.UpdateTrack
 import com.xjtu.toolbox.shell.ShellLaunchLayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -121,7 +122,10 @@ class LaunchNotices(
             }
             bulletin.level == BulletinLevel.FORCE_UPDATE ||
                 bulletin.level == BulletinLevel.UPDATE ||
-                bulletin.synthesized -> openPendingUpdate(url)
+                bulletin.synthesized -> {
+                // 只有「必须升级」才限定正式版；普通更新公告和首页那张更新卡照旧用当前轨道的那份
+                openPendingUpdate(url, forcedStable = bulletin.level == BulletinLevel.FORCE_UPDATE)
+            }
             !url.isNullOrBlank() -> openUrl(url)
         }
     }
@@ -146,7 +150,7 @@ class LaunchNotices(
     internal fun confirmBulletinDialog(bulletin: Bulletin) {
         closeBulletinDialog()
         if (bulletin.level == BulletinLevel.FORCE_UPDATE) {
-            openPendingUpdate(bulletin.url)
+            openPendingUpdate(bulletin.url, forcedStable = true)
         } else {
             InboxStore.markRead(listOf(OwnInbox.bulletin(bulletin).id))
             BulletinFeed.confirmDialog(bulletinStore, bulletin)
@@ -232,18 +236,23 @@ class LaunchNotices(
     }
 
     /**
-     * 强制更新是公告指定要升到正式版，不能把开了预览开关的人引到预览版上。
+     * 打开一条更新公告对应的版本。
      *
-     * 日常检查的缓存按用户选的轨道可能是预览版甚至开发版（DEV 轨道下同核心的 dev 也会算更新），
-     * 所以只复用正式版的那份，其余按 STABLE 重新拉。
+     * [forcedStable] 为 true 表示这条是「必须升级」的强制更新：公告指定升正式版，不能把开了预览
+     * 开关的人引到预览版上，而日常检查的缓存按用户选的轨道可能正是预览版甚至开发版（DEV 轨道下
+     * 同核心的 dev 也会算更新），所以这时只复用正式版那份、否则按 STABLE 重拉。
+     *
+     * 普通更新公告和首页那张更新卡不传 true：卡片承诺的就是「你选的轨道上找到的那个版本」，
+     * 照旧复用缓存、需要重拉也走当前轨道。
      */
-    private fun openPendingUpdate(fallbackUrl: String?) {
-        pendingUpdate?.takeIf { !it.isPreview }?.let {
+    private fun openPendingUpdate(fallbackUrl: String?, forcedStable: Boolean) {
+        pendingUpdate?.takeIf { !forcedStable || !it.isPreview }?.let {
             autoUpdate = it
             return
         }
+        val track = if (forcedStable) UpdateTrack.STABLE else credentialStore.updateTrack
         scope.launch {
-            runCatching { AppUpdater.fetchLatest(credentialStore.updateChannel) }
+            runCatching { AppUpdater.fetchLatest(credentialStore.updateChannel, track) }
                 .onSuccess { update ->
                     pendingUpdate = update
                     autoUpdate = update
