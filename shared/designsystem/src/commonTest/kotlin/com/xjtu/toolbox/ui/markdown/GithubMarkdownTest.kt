@@ -145,6 +145,20 @@ class GithubMarkdownTest {
     }
 
     @Test
+    fun `引用行与围栏行截断公式扫描，两种标记互不吞`() {
+        // 引用里的闭合标记不能收掉前面的公式（CodeRabbit）
+        assertEquals(
+            listOf(PostPart.Text("\\[x\n> \\] 尾")),
+            splitPostParts("\\[x\n> \\] 尾"),
+        )
+        // \[ 的失败扫描不能把后面 $$…$$ 的识别也跳掉（CodeRabbit）
+        assertEquals(
+            listOf(PostPart.Text("\\[a"), PostPart.Math("b", "\$\$b\$\$"), PostPart.Text("c")),
+            splitPostParts("\\[a\n\$\$b\$\$\nc"),
+        )
+    }
+
+    @Test
     fun `未闭合或不在行首的公式记号当普通文字，引用与代码围栏里不识别`() {
         // 空行截断，扫不到闭合就整段留给正文
         assertEquals(

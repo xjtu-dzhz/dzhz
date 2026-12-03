@@ -212,9 +212,6 @@ private val SUMMARY_BLOCK = Regex("""^\s*<summary\b[^>]*>([\s\S]*?)</summary\s*>
 // 起始标记前面挨着反斜杠的当转义不动；正文以反斜杠开头（$$\alpha…）是合法 latex，得放行
 private val MATH_OPEN = Regex("""^\s*(?<!\\)(\$\$|\\\[)""")
 
-/** 围栏行：``` 或 ~~~ 开头，后面任意（信息串或闭合行尾的空白都行）；group2 是其余部分。 */
-private val FENCE_LINE = Regex("""^(`{3,}|~{3,})\s*(.*)$""")
-
 /** 从 [start] 行的 `<details>` 起，找到与之配对的 `</details>`（可嵌套），返回下一行的下标；没闭合就到引用或全文结束。 */
 private fun detailsEnd(lines: List<String>, start: Int, quoted: Boolean): Int {
     var depth = 0
@@ -264,17 +261,18 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
     var fenced = false
     var fenceCh = '`'
     var fenceLen = 3
-    var mathScanned = 0
+    // 同一段里同一种闭合标记已经整段扫过没闭合的，后面的同类打开不再从头扫：
+    // 每段每种标记至多一次全段扫描，渲染路径别做二次方的活（CodeRabbit）
+    val mathScanned = mutableMapOf<String, Int>()
     var i = 0
     while (i < lines.size) {
         val line = lines[i]
         val t = line.trim()
         // 围栏进 / 出：闭合行必须同字符、长度不短于开头、后面只有空白——
         // 围栏里的 ``` 行不能把状态翻没，否则后面的 $$x$$ 会被误认成公式
-        FENCE_LINE.find(t)?.let { fence ->
-            val mark = fence.groupValues[1]
-            if (!fenced) { fenced = true; fenceCh = mark[0]; fenceLen = mark.length }
-            else if (mark[0] == fenceCh && mark.length >= fenceLen && fence.groupValues[2].isBlank()) fenced = false
+        fenceMark(t)?.let { (ch, len, rest) ->
+            if (!fenced) { fenced = true; fenceCh = ch; fenceLen = len }
+            else if (ch == fenceCh && len >= fenceLen && rest.isBlank()) fenced = false
         }
         val quoted = !fenced && t.startsWith(">")
         val stripped = if (quoted) t.replace(QUOTE_PREFIX, "").trim() else t
@@ -286,36 +284,37 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
             i = end
             continue
         }
-        // 行首的块级公式（$$…$$ / \[…\]，可跨行）；引用里不认，扫到空行 / 围栏还没闭合的按普通文字。
-        // mathScanned 记住已经整段扫过没闭合的位置：同一段里后面的标记不再从头扫，
-        // 别让一串未闭合的 \[ 把渲染搞成二次方（CodeRabbit）
-        if (!fenced && !quoted && i >= mathScanned) {
+        // 行首的块级公式（$$…$$ / \[…\]，可跨行）；引用里不认，扫到空行 / 引用 / 围栏还没闭合的按普通文字
+        if (!fenced && !quoted) {
             val open = MATH_OPEN.find(stripped)
             if (open != null) {
                 val openMark = open.groupValues[1]
                 val close = if (openMark == "$$") "$$" else "\\]"
-                val sb = StringBuilder()
-                var rest = stripped.substring(open.range.last + 1)
-                var found = rest.indexOf(close)
-                var j = i
-                while (found < 0) {
-                    val next = lines.getOrNull(j + 1)?.trim()
-                    if (next == null || next.isBlank() || next.startsWith("```") || next.startsWith("~~~")) break
-                    sb.append(rest).append('\n')
-                    j++
-                    rest = next
-                    found = rest.indexOf(close)
+                if (i >= (mathScanned[close] ?: 0)) {
+                    val sb = StringBuilder()
+                    var rest = stripped.substring(open.range.last + 1)
+                    var found = rest.indexOf(close)
+                    var j = i
+                    while (found < 0) {
+                        val next = lines.getOrNull(j + 1)?.trim()
+                        // 空行 / 引用行 / 围栏行都算段落断点：引用里的闭合标记不该收掉这里的公式
+                        if (next == null || next.isBlank() || next.startsWith(">") || fenceMark(next) != null) break
+                        sb.append(rest).append('\n')
+                        j++
+                        rest = next
+                        found = rest.indexOf(close)
+                    }
+                    if (found >= 0) {
+                        flush()
+                        val body = sb.toString() + rest.substring(0, found)
+                        parts += PostPart.Math(body.trim(), openMark + body + close)
+                        // 闭合标记同行的后缀别丢：留在正文缓冲里接着走普通解析（CodeRabbit）
+                        rest.substring(found + close.length).trim().takeIf { it.isNotEmpty() }?.let { buffer.append(it).append('\n') }
+                        i = j + 1
+                        continue
+                    }
+                    mathScanned[close] = j + 1
                 }
-                if (found >= 0) {
-                    flush()
-                    val body = sb.toString() + rest.substring(0, found)
-                    parts += PostPart.Math(body.trim(), openMark + body + close)
-                    // 闭合标记同行的后缀别丢：留在正文缓冲里接着走普通解析（CodeRabbit）
-                    rest.substring(found + close.length).trim().takeIf { it.isNotEmpty() }?.let { buffer.append(it).append('\n') }
-                    i = j + 1
-                    continue
-                }
-                mathScanned = j + 1
             }
         }
         i++
@@ -379,6 +378,18 @@ private fun DetailsBlock(details: PostPart.Details, color: Color, textStyle: Tex
 
 private val FENCE_MARK = Regex("""^(`{3,}|~{3,})\s*([A-Za-z0-9+#._-]*)""")
 
+/** 围栏行（\`\`\` 或 ~~~ 行首）→ (字符, 长度, 后面剩下的)；不用正则（带 \$ 锚点的正则遇上异常分隔符会回溯）。 */
+private fun fenceMark(t: String): Triple<Char, Int, String>? {
+    if (t.length < 3 || (t[0] != '`' && t[0] != '~')) return null
+    val ch = t[0]
+    var n = 0
+    while (n < t.length && t[n] == ch) n++
+    if (n < 3) return null
+    var k = n
+    while (k < t.length && (t[k] == ' ' || t[k] == '\t')) k++
+    return Triple(ch, n, t.substring(k))
+}
+
 /** 围栏整块的原文 → (语言信息串, 代码正文)；取不到正文返回 null（照常走不染色的画法）。 */
 internal fun parseFence(text: String): Pair<String, String>? {
     val lines = text.split('\n')
@@ -388,8 +399,11 @@ internal fun parseFence(text: String): Pair<String, String>? {
     while (end > 1 && lines[end - 1].isBlank()) end--
     // 结尾只去一根闭合围栏：同字符、长度不短于开头才算（```` 里嵌的 ``` 是代码内容，不能跟着去掉）
     val mark = open.groupValues[1]
-    val closeMark = Regex("""^${Regex.escape(mark[0].toString())}{${mark.length},}\s*$""")
-    if (end > 1 && closeMark.matches(lines[end - 1].trim())) end--
+    if (end > 1) {
+        fenceMark(lines[end - 1].trim())?.let { (ch, len, rest) ->
+            if (ch == mark[0] && len >= mark.length && rest.isBlank()) end--
+        }
+    }
     return open.groupValues[2] to lines.subList(1, end).joinToString("\n")
 }
 
