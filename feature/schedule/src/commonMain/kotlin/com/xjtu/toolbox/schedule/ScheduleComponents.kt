@@ -37,9 +37,12 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -61,6 +64,9 @@ import com.xjtu.toolbox.ui.theme.CompactTypography
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.ui.theme.readableOn
+import com.xjtu.toolbox.ui.theme.wallpaperAverageColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -630,7 +636,17 @@ fun CourseCell(
         customWallpaper -> courseTint
         else -> lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
     }
-    val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(colors.surface))
+    // 自定义壁纸下，卡面叠的是模糊壁纸；文字色按壁纸平均底色合成后的真实背景选，
+    // 不再用主题 surface 当底。图片还没解出来时回退到 surface 合成。
+    var wallpaperAvg by remember(wallpaper?.image) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(wallpaper?.image) {
+        val image = wallpaper?.image
+        wallpaperAvg = if (image.isNullOrEmpty()) null else withContext(Dispatchers.Default) {
+            runCatching { wallpaperAverageColor(image) }.getOrNull()
+        }
+    }
+    val backdrop = wallpaperAvg ?: colors.surface
+    val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(backdrop))
     val textColor = readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
     val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
