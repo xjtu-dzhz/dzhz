@@ -204,5 +204,12 @@ class GithubMarkdownTest {
             listOf(PostPart.Text("```\nx\n```"), PostPart.Math("y", "\$\$y\$\$")),
             splitPostParts("```\nx\n```\n\$\$y\$\$"),
         )
+        // 行首缩进 4 格的 ``` 按缩进代码处理，不启动围栏状态（CodeRabbit）
+        assertEquals(
+            listOf(PostPart.Text("    ```"), PostPart.Math("y", "\$\$y\$\$"), PostPart.Text("    ```")),
+            splitPostParts("    ```\n\$\$y\$\$\n    ```"),
+        )
+        // 闭合行缩进比开头少（容器剥掉后 ≤3 格）也收得掉
+        assertEquals("kotlin" to "x", parseFence("  ```kotlin\nx\n```"))
     }
 }

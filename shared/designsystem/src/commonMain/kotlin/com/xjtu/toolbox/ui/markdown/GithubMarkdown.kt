@@ -269,13 +269,14 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
     while (i < lines.size) {
         val line = lines[i]
         val t = line.trim()
-        // 围栏进 / 出：闭合行必须同字符、长度不短于开头、后面只有空白，且缩进
-        // 相对开头围栏不超过 3 格——按原始行判断，别 trim() 把 4 格缩进的正文行
-        // 误判成闭合、把围栏里的 $$x$$ 送去渲染公式（CodeRabbit）
+        // 围栏进 / 出，与 parseFence 同一套规则（CodeRabbit）：
+        // 开头——行首缩进 0–3 格才算围栏，4 格往上按缩进代码处理，不启动围栏状态；
+        // 闭合——同字符、长度不短于开头、后面只有空白，容器缩进剥掉后实际缩进不超过 3 格
         val ind = indentOf(line)
         fenceMark(line.substring(ind))?.let { (ch, len, rest) ->
-            if (!fenced) { fenced = true; fenceCh = ch; fenceLen = len; fenceIndent = ind }
-            else if (ch == fenceCh && len >= fenceLen && rest.isBlank() && ind - fenceIndent in 0..3) fenced = false
+            if (!fenced) {
+                if (ind <= 3) { fenced = true; fenceCh = ch; fenceLen = len; fenceIndent = ind }
+            } else if (ch == fenceCh && len >= fenceLen && rest.isBlank() && ind - fenceIndent <= 3) fenced = false
         }
         val quoted = !fenced && t.startsWith(">")
         val stripped = if (quoted) t.replace(QUOTE_PREFIX, "").trim() else t
@@ -407,15 +408,15 @@ internal fun parseFence(text: String): Pair<String, String>? {
     if (lines.size < 2) return null
     var end = lines.size
     while (end > 1 && lines[end - 1].isBlank()) end--
-    // 结尾只去一根闭合围栏：同字符、长度不短于开头，缩进相对开头围栏不超过 3 格才算——
-    // 顶层缩 4 格的 ``` 是代码正文（CodeRabbit）；容器里的闭合行以开头围栏的缩进为基准
+    // 结尾只去一根闭合围栏：同字符、长度不短于开头；容器缩进剥掉后，闭合行的
+    // 实际缩进不超过 3 格才算（CodeRabbit）——顶层缩 4 格的 ``` 是代码正文
     val mark = open.groupValues[1]
     val openIndent = indentOf(lines[0])
     if (end > 1) {
         val last = lines[end - 1]
-        val ind = indentOf(last)
-        if (ind - openIndent in 0..3) {
-            fenceMark(last.substring(ind))?.let { (ch, len, rest) ->
+        val li = indentOf(last)
+        if (li - openIndent <= 3) {
+            fenceMark(last.substring(minOf(li, openIndent)))?.let { (ch, len, rest) ->
                 if (ch == mark[0] && len >= mark.length && rest.isBlank()) end--
             }
         }
