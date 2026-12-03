@@ -37,6 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.calendar.SystemCalendar
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.util.readLimitedBytes
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.SmallTitle
@@ -146,8 +147,8 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
             try {
                 val text = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        val bytes = input.readNBytes(MAX_ICS_BYTES + 1)
-                        require(bytes.size <= MAX_ICS_BYTES) { "日历文件超过 5 MB" }
+                        // readNBytes 仅 API 33 可用；API 31–32 用循环读取，避免 NoSuchMethodError（#750）。
+                        val bytes = readLimitedBytes(input, MAX_ICS_BYTES)
                         bytes.toString(Charsets.UTF_8)
                     } ?: error("无法读取所选文件")
                 }
