@@ -97,7 +97,7 @@ private class AndroidCouiTopBarScrollBehavior(
 actual fun rememberCouiTopAppBarScrollBehavior(): CouiTopBarScrollBehavior =
     rememberCouiTopAppBarScrollBehavior(rememberCouiCollapsingAppBarState())
 
-/** 页面自己持有折叠状态时（带搜索的 `CollapsingTopAppBar`）用这个：位置上报与其它页同一套。 */
+/** 页面自己持有折叠状态时用这个：位置上报与其它页同一套。 */
 @Composable
 fun rememberCouiTopAppBarScrollBehavior(state: CouiCollapsingAppBarState): CouiTopBarScrollBehavior =
     remember(state) { AndroidCouiTopBarScrollBehavior(CouiTopAppBarScrollBehavior(state)) }
@@ -142,12 +142,6 @@ actual fun CouiPageTopAppBar(
     subtitle: String?,
     titleColor: Color,
     pinned: Boolean,
-    /**
-     * 额外的标题手势。默认 `Modifier` 时顶栏自己判断：**底栏上的一格**
-     * （`LocalShellTabPage`，原生四格与用户自定放上底栏的任意子页都算）标题可左右滑换模块，
-     * 压栈打开的二级页不挂。判据只在 `Modifier.tabTitleSwipe()` 里写一处。
-     */
-    titleModifier: Modifier,
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
@@ -166,8 +160,7 @@ actual fun CouiPageTopAppBar(
     val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
     // 底栏上那一格才挂标题手势（判据见 `Modifier.tabTitleSwipe`）：原生四格与用户从首页挑进底栏的
     // 任意子页都走同一个顶栏，所以这一条写在组件内部，调用方不必（也无法）逐个记得接。
-    // 显式传进来的 titleModifier 叠在后面，留给个别页加自己的东西。
-    val resolvedTitleModifier = Modifier.tabTitleSwipe().then(titleModifier)
+    val resolvedTitleModifier = Modifier.tabTitleSwipe()
     val subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     // 顶栏底色：玻璃页传进来的 color 是 Transparent，经典风格是不透明底色。
     // 渐隐色层已从 CouiTopAppBarSurface 摘掉，这里只算给经典风格的实底兜底用。

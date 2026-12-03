@@ -76,7 +76,7 @@ internal fun ShellBarPage(
                 if (bar != null) {
                     // 这一层是壳给「底栏上的一格」画的顶栏，所以这里就是判定「标题上能左右滑换模块」
                     // 的唯一依据：原生那几格和用户从首页挑进底栏的任意子页都走这里，压栈页不走。
-                    // 判据只写在壳层一处，各页顶栏（CouiPageTopAppBar / CollapsingTopAppBar）
+                    // 判据只写在壳层一处，各页顶栏（`CouiPageTopAppBar`）
                     // 与首页刊头都从 LocalShellTabPage 取，以后新加页面不必再记得接一次。
                     CompositionLocalProvider(
                         LocalCouiPageBackdrop provides if (couiGlass) couiPageBackdrop else null,

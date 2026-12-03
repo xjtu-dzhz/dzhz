@@ -49,11 +49,6 @@ actual fun CouiPageTopAppBar(
     subtitle: String?,
     titleColor: Color,
     pinned: Boolean,
-    /**
-     * 非 Android 的 MIUIX 顶栏没有「只给标题挂手势」的槽位：桌面 / Web 上也没有「标题左右滑切模块」
-     * 这一档（那边是侧栏 / 标签栏导航），所以这里不消费它，行为与从前一致。
-     */
-    @Suppress("UNUSED_PARAMETER") titleModifier: Modifier,
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,

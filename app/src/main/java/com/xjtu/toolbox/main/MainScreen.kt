@@ -124,8 +124,6 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
-import com.xjtu.toolbox.ui.glass.androidBackdrop
-import com.xjtu.toolbox.ui.glass.coui.CollapsingTopAppBar
 import com.xjtu.toolbox.ui.glass.coui.CouiCollapsingAppBarState
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarSearchState
@@ -134,8 +132,6 @@ import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarDefaults
 import com.xjtu.toolbox.ui.glass.coui.LocalCouiContentColor
 import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearch
 import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearchButton
-import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiCollapsingAppBarState
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiTopAppBarSearchState
@@ -144,7 +140,6 @@ import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.couiContentTrack
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
@@ -317,8 +312,8 @@ internal fun MainScreen(
     // 主 tab 的大字顶栏是 COUI 原版 LargeTopAppBar，折叠状态就是 COUI 的
     // CouiCollapsingAppBarState（弹簧、吸附、反向展开全在原厂代码里）。
     val coursesScrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    // 学辅用 COUI 原版 CollapsingTopAppBar（标题 + 常驻搜索同属一块表面），折叠状态由这里持有，
-    // 行为照样走统一的位置上报。列表为空时松手要把标题放回来，否则只剩一块收起的搜索栏。
+    // 学辅和日程/我的共用同一个大标题顶栏，折叠状态由这里持有（搜索框的阴影进度要读它），
+    // 行为照样走统一的位置上报。列表为空时松手要把标题放回来，否则只剩一块收起的顶栏。
     val toolsAppBarState = rememberCouiCollapsingAppBarState(canScroll = { zyxfVm.entries.isNotEmpty() })
     val toolsScrollBehavior = rememberCouiTopAppBarScrollBehavior(toolsAppBarState)
     val profileScrollBehavior = rememberCouiTopAppBarScrollBehavior()
@@ -604,7 +599,6 @@ internal fun MainScreen(
                 agentActions = agentHeaderActions,
                 courseActions = courseHeaderActions,
                 courseBottomContent = courseHeaderBottomContent,
-                toolsAppBarState = toolsAppBarState,
                 toolsSearchBar = toolsSearchBar,
                 onScan = { source ->
                     ProactiveBubbleHost.clear()
@@ -1033,15 +1027,14 @@ private fun MainTopBar(
     agentActions: (@Composable RowScope.() -> Unit)?,
     courseActions: (@Composable RowScope.() -> Unit)?,
     courseBottomContent: (@Composable () -> Unit)?,
-    /** 学辅 tab：标题 + 常驻搜索同属 COUI CollapsingTopAppBar。 */
-    toolsAppBarState: CouiCollapsingAppBarState?,
+    /** 学辅 tab：标题下面挂常驻搜索 + 排序胶囊（与日程的分段控件同一个槽位）。 */
     toolsSearchBar: (@Composable () -> Unit)?,
     onScan: (ExpandOriginSource) -> Unit,
     onSettings: () -> Unit,
 ) {
     val color = if (glassStyle) Color.Transparent else MiuixTheme.colorScheme.surface
-    // 标题上左右滑换模块不在这里挂：`CouiPageTopAppBar` / `CollapsingTopAppBar` 内部按
-    // `LocalTabRoot` 自己判断（底栏上的一格才挂，压栈页不挂），见 `Modifier.tabTitleSwipe`。
+    // 标题上左右滑换模块不在这里挂：`CouiPageTopAppBar` 内部按 `LocalShellTabPage`
+    // 自己判断（底栏上的一格才挂，压栈页不挂），见 `Modifier.tabTitleSwipe`。
     // 这样原生四格和用户从首页挑进底栏的任意子页走的是同一条路，不会漏。
     // 首页没有顶栏（标题「岱宗盒子」没有信息量）：按钮挪进首页内容里，状态栏留白由 Scaffold 的 insets 给；
     // 放到底栏上的子页自带顶栏
@@ -1062,29 +1055,21 @@ private fun MainTopBar(
         BottomTab.TOOLS -> ZYXF_TITLE
         else -> selectedTab.label
     }
-    // 学辅：COUI 原版 CollapsingTopAppBar，标题和常驻搜索同一块表面；顶栏只跟列表滚动折叠，不传 searchState。
-    if (selectedTab == BottomTab.TOOLS && toolsAppBarState != null && toolsSearchBar != null) {
-        val pageBackdrop = LocalCouiPageBackdrop.current.androidBackdrop()
-        // 经典风格没有页面采样源：录一层实色底给顶栏渐变和搜索胶囊取样
-        val solid = if (pageBackdrop == null) rememberCouiBackdrop() else null
-        Box(Modifier.fillMaxWidth().couiContentTrack(toolsAppBarState)) {
-            if (solid != null) {
-                // 经典风格 = 兜底：纯白 / 纯黑实底
-                Box(
-                    Modifier.matchParentSize().couiBackdrop(solid)
-                        .background(if (LocalIsDarkTheme.current) Color.Black else Color.White),
-                )
-            }
-            CollapsingTopAppBar(
-                modifier = Modifier.fillMaxWidth(),
-                state = toolsAppBarState,
-                title = title,
-                color = MiuixTheme.colorScheme.onSurface,
-                backdrop = pageBackdrop ?: solid!!,
-                dark = LocalIsDarkTheme.current,
-                searchBar = toolsSearchBar,
-            )
-        }
+    // 学辅：和日程/我的同一个大标题顶栏，只是 bottomContent 里放的是常驻搜索 + 排序胶囊；
+    // 上滑后标题收起，搜索和排序一起悬浮在页面顶部。
+    if (selectedTab == BottomTab.TOOLS && toolsSearchBar != null) {
+        CouiPageTopAppBar(
+            title = title,
+            largeTitle = title,
+            color = color,
+            scrollBehavior = couiScrollBehavior,
+            pageBackdrop = LocalCouiPageBackdrop.current,
+            bottomContent = {
+                CompositionLocalProvider(LocalOnGlassBar provides glassStyle) {
+                    toolsSearchBar()
+                }
+            },
+        )
         return
     }
     // 日程：和其它主 tab 一样的可折叠大标题，多一行标签（今日 / 周 / 学期）挂在顶栏里

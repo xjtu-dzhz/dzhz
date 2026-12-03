@@ -128,12 +128,6 @@ expect fun CouiPageTopAppBar(
     titleColor: Color = Color.Unspecified,
     /** 直接按收起态画（钉死的小标题），不再跟随滚动进度。二级页统一用它。 */
     pinned: Boolean = false,
-    /**
-     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
-     * `Modifier.titleSwipeToSwitch`）。挂在标题槽上而不是 [modifier]（整条顶栏）上：
-     * 顶栏右半边是圆钮、下面是搜索框/分段控件，它们的手势不该被这一档抢走。
-     */
-    titleModifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
