@@ -363,8 +363,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
             ready?.takeIf { flow.error == null }?.let {
                 Text(
                     text = if (it.manifest.isWebUi) {
-                        "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
-                            "安装后默认停用，请只启用信任来源的扩展。"
+                        webUiInstallNotice(it.startsEnabled)
                     } else {
                         pluginInstallSecurityNotice(it.manifest.isWeb)
                     },
@@ -435,6 +434,15 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
             }
         }
     }
+}
+
+internal fun webUiInstallNotice(startsEnabled: Boolean): String = if (startsEnabled) {
+    "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
+        "这是已启用扩展的脚本更新：确认后，新脚本会在下次进入实时乐跑时继续以当前权限运行。" +
+        "请只更新信任来源。"
+} else {
+    "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
+        "安装或本次更新后默认停用，请只启用信任来源的扩展。"
 }
 
 internal fun pluginInstallSecurityNotice(isWeb: Boolean): String = if (isWeb) {
@@ -1233,6 +1241,7 @@ internal fun DetailPage(
     val scrollState = rememberScrollState()
     var confirm by remember { mutableStateOf(false) }
     var confirmWebUi by remember(record.id) { mutableStateOf(false) }
+    var restartRequired by remember(record.id) { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -1292,14 +1301,20 @@ internal fun DetailPage(
                     title = "启用",
                     summary = when {
                         broken -> "插件包丢失，请卸载后重装"
-                        record.manifest.isWebUi -> "下次进入实时乐跑时生效；关闭恢复学校原页面，同一页面只启用一个扩展"
+                        record.manifest.isWebUi -> "切换后必须重启应用；重启后再进入实时乐跑，同一页面只启用一个扩展"
                         else -> "关闭后页面和小岱工具都不可用"
                     },
                     checked = record.enabled && !broken,
                     enabled = !broken,
                     onCheckedChange = { on ->
-                        if (on && record.manifest.isWebUi && !record.enabled) confirmWebUi = true
-                        else onToggleEnabled(on)
+                        when {
+                            on && record.manifest.isWebUi && !record.enabled -> confirmWebUi = true
+                            record.manifest.isWebUi -> {
+                                onToggleEnabled(on)
+                                restartRequired = true
+                            }
+                            else -> onToggleEnabled(on)
+                        }
                     },
                 )
                 // web 插件：VPN 策略为 required / off 时灰掉，但状态照实显示
@@ -1330,7 +1345,7 @@ internal fun DetailPage(
             Spacer(Modifier.height(14.dp))
             when {
                 record.manifest.isWebUi -> Text(
-                    text = "扩展与学校实时乐跑网页具有相同权限，可读取登录数据并以当前账号执行网页操作。请只启用信任来源的扩展；启停均在重新进入后生效。",
+                    text = "扩展与学校实时乐跑网页具有相同权限，可读取登录数据并以当前账号执行网页操作。请只启用信任来源的扩展；启用或关闭后都必须重启应用，重启后再进入实时乐跑。",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1448,10 +1463,19 @@ internal fun DetailPage(
             if (confirmWebUi) {
                 com.xjtu.toolbox.community.ConfirmDialog(
                     title = "启用「${record.manifest.name}」？",
-                    summary = "扩展与学校网页具有相同权限，可读取登录数据、站点存储及请求，并以当前账号执行学校网页操作。\n\n请只启用信任来源的扩展。启用或关闭均在下次进入实时乐跑时生效。",
+                    summary = "扩展与学校网页具有相同权限，可读取登录数据、站点存储及请求，并以当前账号执行学校网页操作。\n\n请只启用信任来源的扩展。启用后必须重启应用，重启后再进入实时乐跑。",
                     confirm = "信任并启用",
-                    onConfirm = { confirmWebUi = false; onToggleEnabled(true) },
+                    onConfirm = { confirmWebUi = false; onToggleEnabled(true); restartRequired = true },
                     onDismiss = { confirmWebUi = false },
+                )
+            }
+            if (restartRequired) {
+                com.xjtu.toolbox.community.ConfirmDialog(
+                    title = "需要重启应用",
+                    summary = "插件开关已经保存。请完全关闭并重新打开岱宗盒子，重启后再进入实时乐跑。",
+                    confirm = "知道了",
+                    onConfirm = { restartRequired = false },
+                    onDismiss = { restartRequired = false },
                 )
             }
         }

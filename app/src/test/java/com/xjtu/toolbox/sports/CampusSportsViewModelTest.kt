@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import com.xjtu.toolbox.fitness.*
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.datetime.LocalDate
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -336,7 +337,7 @@ class CampusSportsViewModelTest {
         assertEquals(2, replacement.recordLoads)
     }
 
-    @Test fun aCorruptJournalRequiresAFreshBusinessListAndExplicitManualReview() {
+    @Test fun aCorruptJournalCannotBeReleasedAfterAnUnrelatedListReview() {
         val journal = SportsWriteJournal().apply { write("corrupt synthetic journal") }
         val vm = CampusSportsViewModel(FakeSource(), SportsWriteStore(journal))
         assertTrue(vm.writeUncertain)
@@ -353,10 +354,10 @@ class CampusSportsViewModelTest {
         vm.load(refresh = true)
         until { !vm.state.loading }
         assertTrue(vm.writeUncertain)
-        assertTrue(vm.canConfirmWriteReview)
+        assertFalse(vm.canConfirmWriteReview)
         vm.confirmReviewedWrite()
-        assertFalse(vm.writeUncertain)
-        assertNull(SportsWriteStore(journal).read())
+        assertTrue(vm.writeUncertain)
+        assertNotNull(SportsWriteStore(journal).read())
     }
 
     @Test fun pendingWriteSurvivesNewPageAndStoreInstancesButIsAccountIsolated() {
@@ -573,6 +574,56 @@ class CampusSportsViewModelTest {
         until { !vm.state.loading }
         assertNull((vm.state.data as SportsPage.Run).scoreError)
         assertEquals("已刷新学校数据", vm.notice)
+    }
+
+    @Test fun failedScoreRefreshStillUsesTheNewSuccessfulCalendarStart() {
+        var failScore = false
+        var termStart = LocalDate(2026, 9, 7)
+        val source = object : CampusSportsSource by FakeSource() {
+            override suspend fun runScore(termId: String): SportsInformation {
+                if (failScore) error("成绩暂不可用")
+                return SportsInformation("乐跑成绩", emptyList(), SportsRunCounts(1, 0))
+            }
+        }
+        val vm = CampusSportsViewModel(source, termStart = { termStart })
+        vm.open(SportsDestination.Run())
+        until { !vm.state.loading && vm.state.data is SportsPage.Run }
+        val first = vm.state.data as SportsPage.Run
+        failScore = true
+        termStart = LocalDate(2026, 9, 14)
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        val stale = vm.state.data as SportsPage.Run
+        assertSame(first.score, stale.score)
+        assertSame(first.records, stale.records)
+        assertEquals(termStart, stale.start)
+        assertNull(stale.calendarError)
+        assertNotNull(stale.scoreError)
+    }
+
+    @Test fun uncertainExemptionStillLoadsTheRecordsPageForReconciliation() {
+        val form = SportsExemptionForm("2026", false, true, false)
+        var exemptionReads = 0
+        val source = object : CampusSportsSource by FakeSource() {
+            override suspend fun exemptionForm() = form
+            override suspend fun exemptions(): List<SportsFitnessRecord> {
+                exemptionReads++
+                return listOf(SportsFitnessRecord("application", "2026年", "已提交"))
+            }
+            override suspend fun submitExemption(form: SportsExemptionForm, value: SportsExemptionSubmission) {
+                throw SportsWriteUncertainException(java.io.IOException("synthetic timeout"))
+            }
+        }
+        val vm = CampusSportsViewModel(source)
+        vm.open(SportsDestination.ExemptionForm)
+        until { !vm.state.loading && vm.state.data is SportsPage.ExemptionForm }
+        vm.confirmExemption(form, SportsExemptionSubmission(false, "合成原因", setOf(1), emptyList()))
+        vm.submit()
+        until { !vm.busy && vm.destination == SportsDestination.Exemptions }
+        until { vm.state.data is SportsPage.Exemptions }
+        assertTrue(vm.writeUncertain)
+        assertEquals(2, exemptionReads)
+        assertEquals("application", (vm.state.data as SportsPage.Exemptions).value.single().id)
     }
 
     @Test fun partialRecordsRemainVisibleWhenTheNextRefreshAlsoFails() {

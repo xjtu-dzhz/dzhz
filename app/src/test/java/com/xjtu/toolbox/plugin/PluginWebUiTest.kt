@@ -97,6 +97,12 @@ class PluginWebUiTest {
         assertTrue(pluginShouldStartEnabled(dex, previous.copy(manifest = dex)))
     }
 
+    @Test fun enabledWebUiUpdateNoticeMatchesTheRetainedPermission() {
+        assertTrue(webUiInstallNotice(true).contains("继续以当前权限运行"))
+        assertTrue(webUiInstallNotice(false).contains("默认停用"))
+        assertFalse(webUiInstallNotice(false).contains("继续以当前权限运行"))
+    }
+
     @Test fun scriptsOnlyRunInsideTheExactSchoolH5Path() {
         val extension = PluginWebUi("test.ui", source.toString(Charsets.UTF_8))
         val valid = "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/#/pages/run/index"

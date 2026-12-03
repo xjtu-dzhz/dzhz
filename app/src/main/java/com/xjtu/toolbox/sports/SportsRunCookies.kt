@@ -12,6 +12,12 @@ internal fun sportsRunCookies(cookies: List<Cookie>): List<Cookie> =
         it.domain == "tyxylp.xjtu.edu.cn" && it.expiresAt > System.currentTimeMillis()
     }
 
+internal fun sportsRunExpiredCookie(cookie: Cookie): String {
+    // A Domain attribute turns a host-only cookie into a domain cookie, so it cannot reliably delete it.
+    val domain = if (cookie.hostOnly) "" else "Domain=${cookie.domain}; "
+    return "${cookie.name}=; ${domain}Path=${cookie.path}; Max-Age=0; Secure"
+}
+
 /** A narrow, awaited cookie lease; no CAS, WebVPN or other service cookies enter the run page. */
 internal class SportsRunCookies {
     private val installed = mutableListOf<Cookie>()
@@ -35,8 +41,7 @@ internal class SportsRunCookies {
     fun release() {
         val manager = CookieManager.getInstance()
         installed.forEach { cookie ->
-            manager.setCookie(SPORTS_RUN_WEB_ORIGIN + cookie.path,
-                "${cookie.name}=; Domain=${cookie.domain}; Path=${cookie.path}; Max-Age=0; Secure")
+            manager.setCookie(SPORTS_RUN_WEB_ORIGIN + cookie.path, sportsRunExpiredCookie(cookie))
         }
         installed.clear()
         manager.flush()

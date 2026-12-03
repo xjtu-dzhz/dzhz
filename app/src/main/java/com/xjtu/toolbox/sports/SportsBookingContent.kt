@@ -31,7 +31,7 @@ internal fun LazyListScope.sportsPlan(page: SportsBookingPlan, vm: CampusSportsV
 }
 
 internal fun LazyListScope.sportsSlotFilters(dates: List<String>, target: SportsDestination.Slots, vm: CampusSportsViewModel) {
-    if (dates.isNotEmpty()) item("slot-tabs") {
+    if (dates.isNotEmpty() || target.date != "2099-01-01") item("slot-tabs") {
         val options = if (target.date == "2099-01-01" || target.date in dates) dates else dates + target.date
         SportsFilters(
             tabs = listOf("全部可预约日期") + options,

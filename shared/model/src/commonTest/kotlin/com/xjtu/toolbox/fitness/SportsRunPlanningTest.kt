@@ -57,6 +57,21 @@ class SportsRunPlanningTest {
         assertNull(sportsRunDate("2026年2月", "30日", winter))
     }
 
+    @Test fun validDatesOutsideTheTeachingWeeksRemainParsedAndCountedAsOutsideOnly() {
+        assertEquals(LocalDate(2026, 8, 31), sportsRunDate("8月", "31日", start))
+        val rows = listOf(
+            SportsRunRecord("outside", "", "", emptyList(), SportsRunKind.A, "8月", "31日", 1, false),
+            SportsRunRecord("inside", "", "", emptyList(), SportsRunKind.B, "9月", "7日", 1, false),
+        )
+        val weeks = sportsRunWeeks(rows, start, SportsRunCounts(1, 1))
+        assertTrue(weeks.complete)
+        assertEquals(1, weeks.outsidePeriodRecords)
+        assertEquals(0, weeks.unparsedRecords)
+        assertEquals(setOf(1), weeks.observedWeeks)
+        assertEquals(1, weeks.totalA)
+        assertEquals(1, weeks.totalB)
+    }
+
     @Test fun completeWeeksRequireCountsDatesAndAgreementWithTheSchoolTotal() {
         val rows = listOf(
             SportsRunRecord("a", "", "", emptyList(), SportsRunKind.A, "2026年9月", "7日", 2, false),

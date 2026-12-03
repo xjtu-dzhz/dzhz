@@ -189,15 +189,21 @@ fun BrowserScreen(
     val context = LocalContext.current
     var storageReady by remember { mutableStateOf(false) }
     var storageError by remember { mutableStateOf<String?>(null) }
+    var storageWarning by remember { mutableStateOf<String?>(null) }
     var storageAttempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(storageAttempt) {
         storageReady = false
         storageError = null
+        storageWarning = null
         isLoading = true
         progress = 10f
         val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
         try {
-            WebViewAccountStorage.awaitReady(context)
+            // General browsing may use the legacy clear when this WebView cannot acknowledge WebStorage removal.
+            // The warning is persistent, and authenticated live-run pages still require a confirmed clear.
+            if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = false)) {
+                storageWarning = "当前系统 WebView 无法确认网页存储已清理，已继续打开；请更新系统 WebView。"
+            }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
             storageReady = true
         } catch (error: kotlinx.coroutines.CancellationException) { throw error
@@ -433,7 +439,8 @@ fun BrowserScreen(
             val message = storageError
             if (message != null) com.xjtu.toolbox.ui.components.ErrorState(message, { storageAttempt++ },
                 modifier = Modifier.fillMaxSize().padding(padding))
-        } else AndroidView(
+        } else Box(Modifier.fillMaxSize()) {
+            AndroidView(
             factory = { context ->
                 WebView(context).apply {
                     layoutParams = ViewGroup.LayoutParams(
@@ -658,7 +665,22 @@ fun BrowserScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .imePadding()
-        )
+            )
+            storageWarning?.let { message ->
+                Surface(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(padding).padding(12.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                ) {
+                    Text(
+                        text = message,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -88,8 +88,8 @@ internal class CampusSportsViewModel(
     private var dataEpoch = 0
     private var pendingWrite = writeStore.read()
     private var reviewedDestination by mutableStateOf<SportsDestination?>(null)
-    val canConfirmWriteReview: Boolean get() = writeUncertain && reviewedDestination == destination &&
-        pendingWrite?.let { !writeStore.isExecuting(it) } == true
+    val canConfirmWriteReview: Boolean get() = writeUncertain && !unknownWrite &&
+        reviewedDestination == destination && pendingWrite?.let { !writeStore.isExecuting(it) } == true
     val unknownWrite: Boolean get() = pendingWrite?.kind == "unknown"
     private var history = listOf<SportsDestination>(SportsDestination.Home)
     private val exemptionMaterials = mutableMapOf<SportsExemptionForm, SportsExemptionMaterials>()
@@ -299,6 +299,8 @@ internal class CampusSportsViewModel(
                     ?: previousRun.scoreError.takeIf { previousRun.score == null },
                 recordsError = recordsError?.let { "显示上次成绩与记录。$it" }
                     ?: previousRun.recordsError.takeIf { previousRun.records == null },
+                start = if (calendarError == null) start else previousRun.start,
+                calendarError = calendarError,
             )
         } else {
             SportsPage.Run(terms, term, score, records, recordsError, start, calendarError, scoreError)
@@ -519,7 +521,7 @@ internal class CampusSportsViewModel(
                 if (started) write?.let { writeStore.finish(it) }
                 busy = false
             }
-            if (!writeUncertain) load()
+            if (!writeUncertain || destination == SportsDestination.Exemptions) load(refresh = writeUncertain)
         }
     }
 

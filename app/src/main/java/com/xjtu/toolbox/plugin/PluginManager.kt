@@ -40,6 +40,7 @@ internal class PendingPluginInstall(
     val sizeBytes: Long,
     val oldVersionName: String?,
     val isUpdate: Boolean,
+    val startsEnabled: Boolean,
 ) {
     val manifest: PluginManifest get() = inspected.runtime
 }
@@ -147,6 +148,7 @@ internal class PluginManager private constructor(private val appContext: Context
                 sizeBytes = temp.length(),
                 oldVersionName = existing?.versionName,
                 isUpdate = existing != null,
+                startsEnabled = pluginShouldStartEnabled(manifest, existing),
             )
         } catch (t: Throwable) {
             temp.delete()
@@ -185,7 +187,7 @@ internal class PluginManager private constructor(private val appContext: Context
             root = "${manifest.id}/${manifest.versionCode}",
             apk = manifest.dexApk,
             signerSha256 = pending.inspected.signerSha256,
-            enabled = pluginShouldStartEnabled(manifest, previous),
+            enabled = pending.startsEnabled,
             toolsEnabled = false,
             installedAt = System.currentTimeMillis(),
             manifest = manifest,

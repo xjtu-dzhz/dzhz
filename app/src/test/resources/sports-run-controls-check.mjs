@@ -46,7 +46,7 @@ function setupSchool(options) {
     </div>
     <button class="runing-handle__nav standards"><img src="icon-run-hegebiaozhun.png" alt="合格标准"></button>
     <button class="runing-handle__nav location"><img src="icon-run-dingwei.png" alt="定位"></button>
-    <div class="runing-modal-pass u-model"><p class="rule-content">里程至少 2 公里，打卡 2 次</p><button class="modal_green">我知道了</button></div>
+    <div class="runing-modal-pass u-model"><p class="rule-content">里程至少 2 公里，打卡 2 次</p><button class="modal-btn modal_green">我知道了</button></div>
     </div></uni-page-body></uni-app>`;
   window.audit = { frames: 0, intervals: 0, timers: new Map() };
   const raf = window.requestAnimationFrame.bind(window);
@@ -231,6 +231,19 @@ try {
   assert.deepEqual(await evaluate("reLaunchCalls"), ["/pages_run/runing"]);
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.dzhz-run-locate')).backgroundColor"), "rgb(237, 241, 245)");
   assert.equal(await evaluate(`(()=>{
+    const button=document.querySelector('.runing-handle__btn'),style=getComputedStyle(button),box=button.getBoundingClientRect();
+    return style.display==='flex'&&style.alignItems==='center'&&style.justifyContent==='center'&&
+      parseFloat(style.fontSize)>=16&&box.height===48;
+  })()`), true, "The primary run button has a stable centered 48px layout");
+  assert.equal(await evaluate(`(()=>{
+    const button=document.querySelector('.modal-btn'),style=getComputedStyle(button),box=button.getBoundingClientRect();
+    const range=document.createRange();range.selectNodeContents(button);const text=range.getBoundingClientRect();
+    return style.display==='flex'&&style.alignItems==='center'&&style.justifyContent==='center'&&
+      style.whiteSpace==='nowrap'&&parseFloat(style.fontSize)>=14&&box.height>=48&&
+      Math.abs((text.left+text.right-box.left-box.right)/2)<1&&
+      Math.abs((text.top+text.bottom-box.top-box.bottom)/2)<1;
+  })()`), true, "The dialog button text is centered at a readable size");
+  assert.equal(await evaluate(`(()=>{
     const boxes=['.dzhz-run-locate','.runing-handle__btn','.dzhz-run-refresh'].map(selector=>document.querySelector(selector).getBoundingClientRect());
     return boxes.every(box=>box.left>=0&&box.right<=innerWidth&&box.top>=0&&box.bottom<=innerHeight)&&
       boxes[0].right<=boxes[1].left&&boxes[1].right<=boxes[2].left;
@@ -266,7 +279,12 @@ try {
   await evaluate("vm.runTime=0");
   await until("!!document.querySelector('.dzhz-run-refresh')", "Idle controls restore");
 
-  await evaluate("document.querySelector('.modal_green').click();document.querySelector('.runing-handle__tips-icon').click()");
+  await evaluate("document.querySelector('.modal_green').click()");
+  await until("!vm.showPassSetting&&vm.showTips", "Dismissing rules leaves only the independent tip");
+  await evaluate("document.querySelector('.runing-handle__tips-icon').click()");
+  await until("!vm.showPassSetting&&!vm.showTips", "Dismissing the tip must not reopen rules");
+  await wait(300);
+  assert.equal(await evaluate("vm.showPassSetting||vm.showTips"), false, "Acknowledged reminders stay hidden");
   await until("document.documentElement.hasAttribute('data-dzhz-run-rules-acknowledged')", "Acknowledgment persisted");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.runing-modal-pass')).display"), "none");
   assert.equal(await evaluate("localStorage.getItem('dzhz.sports.run.reminders.v2').includes('synthetic-secret')"), false);
@@ -290,8 +308,11 @@ try {
   await evaluate("store.map.mapInfo.config.term_id=4775");
   await until("vm.showPassSetting", "A new term requires new acknowledgment");
   await evaluate("document.querySelector('.modal_green').click();document.querySelector('.standards').click()");
-  await until("vm.showPassSetting&&vm.showTips", "Existing standards entry restores reminders");
-  assert.equal(await evaluate("localStorage.getItem('dzhz.sports.run.reminders.v2')"), null);
+  await until("vm.showPassSetting&&!vm.showTips", "Existing standards entry restores only rules");
+  assert.equal(await evaluate(`(()=>{
+    const value=JSON.parse(localStorage.getItem('dzhz.sports.run.reminders.v2')||'{}');
+    return !value.rules&&!!value.tips;
+  })()`), true, "Opening rules must not clear the independent tip memory");
 
   await evaluate("testHidden=true;document.dispatchEvent(new Event('visibilitychange'))");
   const hiddenFrames = await evaluate("audit.frames");
@@ -377,7 +398,7 @@ try {
         await evaluate(`renderStage(${stage})`);
         await until(`document.documentElement.getAttribute('data-dzhz-run-ui')==='running'&&document.querySelector('.dzhz-run-locate')&&document.querySelector('.runing-handle__btns').getAttribute('data-dzhz-actions')==='${stage === 3 ? 2 : 1}'`, `Stage ${stage} stays enhanced`);
         assert.equal(await evaluate("getComputedStyle(document.querySelector('.runing-state')).backgroundColor"), dark ? "rgb(26, 29, 35)" : "rgb(255, 255, 255)");
-        assert.equal(await evaluate("getComputedStyle(document.querySelector('uni-map')).filter!=='none'"), dark);
+        assert.equal(await evaluate("getComputedStyle(document.querySelector('uni-map')).filter"), "none", "The live map stays off the expensive full-screen filter path");
         assert.equal(await evaluate("!!document.querySelector('.dzhz-run-refresh')"), stage === 1);
         assert.equal(await evaluate(controlsFit), true, `Stage ${stage} fits ${width}px in ${dark ? "dark" : "light"}`);
         if (stage === 2) {
@@ -386,11 +407,23 @@ try {
           assert.equal(await evaluate("getComputedStyle(document.querySelector('.runing-handle__btn')).backgroundColor"), dark ? "rgb(48, 54, 64)" : "rgb(237, 241, 245)");
         }
         if (stage === 3) {
+          assert.equal(await evaluate(`(()=>{
+            const buttons=[...document.querySelectorAll('.runing-handle__btn')];
+            return buttons.length===2&&buttons.every(button=>{
+              const style=getComputedStyle(button),box=button.getBoundingClientRect();
+              return style.display==='flex'&&style.alignItems==='center'&&style.justifyContent==='center'&&
+                parseFloat(style.fontSize)>=16&&box.height===48;
+            });
+          })()`), true, "Both paused-run actions use the same centered 48px layout");
           await evaluate("document.querySelector('[data-school-action=RESTART]').click()");
           assert.equal(await evaluate("schoolActions.at(-1)"), "RESTART");
           await evaluate(`document.body.insertAdjacentHTML('beforeend','<uni-view class="u-mode-center-box fixture-confirm"><uni-view class="u-model"><uni-view class="u-model__title">跑步提示</uni-view><uni-view class="modal-container"><uni-view class="modal-content">本次跑步距离过短，此次记录将不会保存</uni-view><uni-view class="modal-btns"><uni-view class="modal-btn modal-btn--default">结束跑步</uni-view><uni-view class="modal-btn modal-btn--primary">继续跑步</uni-view></uni-view></uni-view></uni-view></uni-view>')`);
           assert.equal(await evaluate("getComputedStyle(document.querySelector('.fixture-confirm .u-model')).backgroundColor"), dark ? "rgb(26, 29, 35)" : "rgb(255, 255, 255)");
           assert.equal(await evaluate("getComputedStyle(document.querySelector('.modal-btn--primary')).backgroundColor"), "rgb(36, 124, 255)");
+          assert.equal(await evaluate(`(()=>{
+            const button=document.querySelector('.fixture-confirm .modal-btn--primary'),style=getComputedStyle(button);
+            return style.display==='flex'&&style.alignItems==='center'&&style.justifyContent==='center'&&parseFloat(style.fontSize)>=14;
+          })()`), true, "Portaled finish buttons use the same centered typography");
           assert.equal(await evaluate(`(()=>{
             const boxes=[...document.querySelectorAll('.fixture-confirm .modal-btn')].map(el=>el.getBoundingClientRect());
             return boxes.every(box=>box.width>=44&&box.height>=44&&box.left>=0&&box.right<=innerWidth)&&boxes[0].right<=boxes[1].left;
@@ -400,6 +433,10 @@ try {
           await evaluate(`document.body.insertAdjacentHTML('beforeend','<uni-view class="u-mode-center-box fixture-confirm"><uni-view class="modal"><uni-view class="u-model"><uni-view class="u-model__footer"><uni-view class="u-model__footer__button">取消</uni-view><uni-view class="u-model__footer__button">确认</uni-view></uni-view></uni-view></uni-view></uni-view>')`);
           assert.equal(await evaluate("getComputedStyle(document.querySelector('.fixture-confirm .u-model__footer__button')).color"), dark ? "rgb(236, 238, 242)" : "rgb(53, 59, 70)", "School important green footer styles are overridden");
           assert.equal(await evaluate("getComputedStyle(document.querySelector('.fixture-confirm .u-model__footer__button:last-child')).backgroundColor"), "rgb(36, 124, 255)");
+          assert.equal(await evaluate(`(()=>{
+            const button=document.querySelector('.fixture-confirm .u-model__footer__button'),style=getComputedStyle(button);
+            return style.display==='flex'&&style.alignItems==='center'&&style.justifyContent==='center'&&parseFloat(style.fontSize)>=14;
+          })()`), true, "School footer buttons are centered too");
           await evaluate("document.querySelector('.fixture-confirm').remove()");
         }
         if (stage === 2 && width === 390) await capture(`plugin-stages-${dark ? "dark" : "light"}-running-synthetic`);
@@ -412,7 +449,7 @@ try {
   assert.equal(await evaluate("themeLosses"), 0, "State transitions never remove/reapply the theme");
   await evaluate("stageObserver.disconnect()");
   await evaluate("document.querySelector('.standards').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
-  await until("vm.showPassSetting&&vm.showTips", "School standards entry works from keyboard");
+  await until("vm.showPassSetting&&!vm.showTips", "School standards entry works from keyboard without restoring tips");
   await evaluate("vm.btnState='unknown'");
   await until("!document.documentElement.hasAttribute('data-dzhz-run-ui')", "Unknown school stage still falls back");
   assert.equal(await evaluate("document.querySelector('.standards').hasAttribute('data-dzhz-icon')||document.querySelector('.standards').hasAttribute('aria-label')"), false, "Fallback removes only plugin accessibility/icon attributes");
@@ -455,6 +492,15 @@ try {
   assert.equal(await evaluate("document.documentElement.getAttribute('data-dzhz-run-ui')"), "running", "Late camera failures cannot tear down a later visit");
   assert.deepEqual(await evaluate("toasts"), []);
 
+  await evaluate("mapComponent._map={setZoom:()=>{}};window.locateFailures=[];vm.mapCtx.moveToLocation=options=>locateFailures.push(options.fail);document.querySelector('.dzhz-run-locate').click();document.querySelector('.dzhz-run-locate').click()");
+  assert.equal(await evaluate("locateFailures.length"), 2);
+  await evaluate("locateFailures[0]()");
+  assert.equal(await evaluate("document.documentElement.getAttribute('data-dzhz-run-ui')"), "running", "A stale camera failure cannot tear down a newer request");
+  assert.deepEqual(await evaluate("toasts"), []);
+  await evaluate("locateFailures[1]()");
+  await until("!document.documentElement.hasAttribute('data-dzhz-run-ui')", "The current camera failure still restores school controls");
+  assert.ok(await evaluate("toasts.some(value=>value.includes('定位未完成'))"));
+
   await fresh({ noMap: true }); await inject(); await active();
   await evaluate("document.querySelector('.dzhz-run-locate').click()");
   await until("toasts.length>0", "A missing SDK receives bounded failure feedback", 5000);
@@ -480,7 +526,7 @@ try {
   await evaluate("document.querySelector('.modal_green').click()");
   await until("document.documentElement.hasAttribute('data-dzhz-run-rules-acknowledged')", "Unavailable storage still supports current-document acknowledgment");
   await evaluate("document.querySelector('.standards').click()");
-  await until("vm.showPassSetting&&!document.documentElement.hasAttribute('data-dzhz-run-rules-acknowledged')", "Unavailable storage does not block restoring reminders");
+  await until("vm.showPassSetting&&!vm.showTips&&!document.documentElement.hasAttribute('data-dzhz-run-rules-acknowledged')", "Unavailable storage does not block restoring only rules");
 
   await fresh({ home: true });
   await evaluate("store.map.mapInfo.config={term_id:5000};uni.reLaunch=value=>{reLaunchCalls.push(value.url);value.fail()}");

@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import android.webkit.CookieManager
 import com.xjtu.toolbox.util.WebViewClearBarrier
+import com.xjtu.toolbox.util.WebViewCleanupUnsupportedException
 import com.xjtu.toolbox.util.WebViewStorageGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -128,5 +129,30 @@ class SportsWebStorageTest {
             until { ready }
             assertFalse(prefs.getBoolean("required", true))
         } finally { job.cancel() }
+    }
+
+    @Test fun completedFailureIsRetriedButUnsupportedProvidersCanUseGeneralBrowserFallback() {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-guard-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier { callbacks.add(it) })
+        guard.clear()
+        callbacks[0](Result.failure(IllegalStateException("synthetic transient failure")))
+        var ready = false
+        val retry = CoroutineScope(Dispatchers.Main).launch { guard.awaitReady(); ready = true }
+        try {
+            until { callbacks.size == 2 }
+            callbacks[1](Result.success(Unit))
+            until { ready }
+        } finally { retry.cancel() }
+
+        val unsupported = WebViewStorageGuard(prefs, WebViewClearBarrier { complete ->
+            complete(Result.failure(WebViewCleanupUnsupportedException("synthetic unsupported WebView")))
+        })
+        unsupported.clear()
+        assertFalse(runBlocking { unsupported.awaitReady(requireConfirmed = false) })
+        val strict = runCatching { runBlocking { unsupported.awaitReady() } }.exceptionOrNull()
+        assertTrue(strict is WebViewCleanupUnsupportedException)
+        assertTrue(prefs.getBoolean("required", false))
     }
 }

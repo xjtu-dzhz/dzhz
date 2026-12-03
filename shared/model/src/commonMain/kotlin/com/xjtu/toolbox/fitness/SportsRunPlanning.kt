@@ -125,5 +125,10 @@ fun sportsRunDate(month: String, day: String, start: LocalDate): LocalDate? {
     val years = ym?.groupValues?.get(1)?.toIntOrNull()?.let(::listOf) ?: listOf(start.year, start.year + 1)
     val candidates = years.mapNotNull { year -> runCatching { LocalDate(year, m, d) }.getOrNull() }
     return if (ym != null) candidates.singleOrNull()
-        else candidates.singleOrNull { TermWeeks.weekOf(start, it) in 1..14 }
+        else candidates.minWithOrNull(
+            compareBy<LocalDate>(
+                { kotlin.math.abs(it.toEpochDays() - start.toEpochDays()) },
+                { -it.toEpochDays() },
+            ),
+        )
 }

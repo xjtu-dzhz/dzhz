@@ -14,8 +14,9 @@
   if(typeof memory!=='object'||Array.isArray(memory))memory={};
   var state={
     frame:0,bootstrap:0,clock:0,locateTimer:0,attempt:0,landingAttempts:0,generation:0,
-    vm:null,unwatch:null,observed:undefined,modal:null,active:false,destroyed:false,
-    map:null,failedMap:null,pending:null,themeKey:'',
+    vm:null,unwatch:null,observed:undefined,observedState:undefined,observedHandle:undefined,
+    observedButtons:undefined,modal:null,active:false,destroyed:false,
+    map:null,failedMap:null,pending:null,locateRequest:0,themeKey:'',
     configKey:'',rulesText:'',tipsText:'',prompted:{},darkReaderWasEnabled:false
   };
   var retries=[100,250,500,1000,2000,4000,8000];
@@ -107,17 +108,16 @@
       }
     });
   }
-  function resetReminders(){
-    memory={};state.prompted={};
+  function resetRulesReminder(){
+    delete memory.rules;delete state.prompted.rules;
     try{
-      localStorage.removeItem(memoryKey);
+      localStorage.setItem(memoryKey,JSON.stringify(memory));
       localStorage.removeItem('dzhz.sports.run.rules-acknowledged.v1');
-      localStorage.removeItem('dzhz.sports.run.tips-dismissed.v1');
     }catch(e){}
     root.removeAttribute('data-dzhz-run-rules-acknowledged');
-    root.removeAttribute('data-dzhz-run-tips-dismissed');
     if(state.vm&&typeof state.vm.showPassSetting==='boolean')state.vm.showPassSetting=true;
-    if(state.vm&&typeof state.vm.showTips==='boolean')state.vm.showTips=true;
+    // Opening the rules entry must never uncover the unrelated bottom tip.
+    if(state.vm&&typeof state.vm.showTips==='boolean')state.vm.showTips=false;
     schedule();
   }
   function contract(){
@@ -175,6 +175,7 @@
   }
   function tryLocate(value){
     if(!state.pending)return;
+    var requestId=state.pending.id;
     var vm=state.vm,map=mapFor(value),point=vm.point||{};
     var lat=point.latitude==null?vm.latitude:point.latitude;
     var lng=point.longitude==null?vm.longitude:point.longitude;
@@ -191,7 +192,7 @@
           if(typeof map.setCenter==='function')map.setCenter([longitude,latitude]);
           else vm.mapCtx.moveToLocation({latitude:latitude,longitude:longitude,
             fail:function(){
-              if(!state.destroyed&&state.active&&generation===state.generation&&state.vm===vm)
+              if(!state.destroyed&&state.active&&generation===state.generation&&state.vm===vm&&requestId===state.locateRequest)
                 failLocate('定位未完成，请使用学校定位按钮重试',map);
             }});
         }
@@ -206,7 +207,7 @@
   function startLocate(button,value){
     if(state.pending)return;
     button.disabled=true;button.setAttribute('aria-busy','true');
-    state.pending={button:button,deadline:performance.now()+4000};
+    state.pending={button:button,deadline:performance.now()+4000,id:++state.locateRequest};
     tryLocate(value);
   }
   function openRunningPage(){
@@ -327,17 +328,27 @@
   });
   function observe(page){
     var modal=page&&document.querySelector('.runing-modal-pass');
-    if(state.observed===page&&state.modal===modal)return;
-    observer.disconnect();state.observed=page;state.modal=modal;
+    var stateHost=page&&page.querySelector('.runing-state');
+    var handle=page&&page.querySelector('.runing-handle');
+    var buttons=page&&page.querySelector('.runing-handle__btns');
+    if(state.observed===page&&state.modal===modal&&state.observedState===stateHost&&
+      state.observedHandle===handle&&state.observedButtons===buttons)return;
+    observer.disconnect();
+    state.observed=page;state.observedState=stateHost;state.observedHandle=handle;
+    state.observedButtons=buttons;state.modal=modal;
     if(!page){observer.observe(document.body,{childList:true,subtree:true});return;}
-    var targets=[page];
-    if(modal&&!page.contains(modal))targets.push(modal);
+    var targets=[stateHost,handle,buttons];
+    if(modal)targets.push(modal);
+    targets=targets.filter(function(target,index){return target&&targets.indexOf(target)===index;});
+    if(!targets.length)targets.push(page);
     targets.forEach(function(target){
       observer.observe(target,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','style']});
-      for(var ancestor=target.parentElement;ancestor;ancestor=ancestor.parentElement){
-        observer.observe(ancestor,{childList:true});
-      }
     });
+    var body=page.closest('uni-page-body')||document.querySelector('uni-page-body')||document.body;
+    observer.observe(body,{childList:true});
+    for(var ancestor=page.parentElement;ancestor;ancestor=ancestor.parentElement){
+      observer.observe(ancestor,{childList:true});
+    }
   }
   function scheduleRetry(){
     if(state.bootstrap||document.hidden||!supportedRoute()||state.attempt>=retries.length)return;
@@ -372,7 +383,8 @@
     cancelAnimationFrame(state.frame);state.frame=0;
     clearTimeout(state.bootstrap);state.bootstrap=0;
     clearTimeout(state.clock);state.clock=0;
-    stopLocate();observer.disconnect();state.observed=undefined;state.modal=null;
+    stopLocate();observer.disconnect();state.observed=undefined;state.observedState=undefined;
+    state.observedHandle=undefined;state.observedButtons=undefined;state.modal=null;
     if(state.unwatch)state.unwatch();
     state.unwatch=null;state.vm=null;
   }
@@ -386,7 +398,7 @@
     var value=contract();
     if(!value){deactivate();return;}
     var rules=target.closest('.runing-handle__nav');
-    if(rules&&rules.querySelector('[src*="icon-run-hegebiaozhun"]'))resetReminders();
+    if(rules&&rules.querySelector('[src*="icon-run-hegebiaozhun"]'))resetRulesReminder();
     var acknowledged=target.closest('.runing-modal-pass .modal_green');
     var dismissed=target.closest('.runing-handle__tips-icon');
     if(acknowledged&&acknowledged.textContent.trim()==='我知道了'||dismissed){
@@ -467,12 +479,12 @@
       rule('.runing-handle__info','background:'+card+'!important;border:1px solid '+line+'!important;box-shadow:none!important;border-radius:20px!important;margin-top:0!important')+
       rule('.runing-handle__scroll,.runing-handle__btns','background:transparent!important')+
       rule('[data-dzhz-replaced],[data-dzhz-redundant-nav]','display:none!important')+
-      rule('.runing-handle__btns[data-dzhz-locate]','display:grid!important;grid-template-columns:44px minmax(0,1fr) 44px;gap:12px;min-height:48px!important;height:auto!important;align-items:center!important')+
+      rule('.runing-handle__btns[data-dzhz-locate]','display:grid!important;grid-template-columns:44px minmax(0,1fr) 44px;grid-auto-rows:48px;gap:12px;min-height:48px!important;height:48px!important;align-items:center!important')+
       rule('.runing-handle__btns[data-dzhz-actions="2"]','grid-template-columns:44px repeat(2,minmax(0,1fr))')+
-      rule('.runing-handle__btns[data-dzhz-locate]>.runing-handle__btn','grid-row:1;grid-column:2;box-sizing:border-box!important;display:flex!important;align-items:center;justify-content:center;width:100%!important;max-width:292px!important;min-width:0!important;height:auto!important;min-height:48px!important;line-height:1.4!important;margin:0 auto!important;border-radius:24px!important;font-size:16px!important;white-space:normal!important;overflow-wrap:anywhere')+
+      rule('.runing-handle__btns[data-dzhz-locate]>.runing-handle__btn','grid-row:1;grid-column:2;box-sizing:border-box!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;max-width:292px!important;min-width:0!important;height:48px!important;min-height:48px!important;line-height:1.2!important;padding:0 8px!important;margin:0 auto!important;border-radius:24px!important;font-size:16px!important;text-align:center!important;white-space:nowrap!important;overflow-wrap:normal!important')+
       rule('.runing-handle__btns[data-dzhz-actions="2"]>.runing-handle__btn~.runing-handle__btn','grid-column:3')+
-      rule('.runing-handle__btns[data-dzhz-actions="2"]>.runing-handle__btn','font-size:14px!important')+
-      rule('.runing-handle__btn-label','box-sizing:border-box!important;display:flex;align-items:center;justify-content:center;min-height:48px!important;height:100%!important;line-height:1.4!important;padding:10px 8px')+
+      rule('.runing-handle__btns[data-dzhz-actions="2"]>.runing-handle__btn','font-size:16px!important;padding:0 4px!important')+
+      rule('.runing-handle__btn-label','box-sizing:border-box!important;display:flex!important;align-items:center!important;justify-content:center!important;width:100%;min-height:48px!important;height:100%!important;line-height:1.2!important;padding:0 4px!important;text-align:center!important;white-space:nowrap!important')+
       rule('.dzhz-run-control','position:absolute!important;box-sizing:border-box;width:44px;height:44px;padding:10px;border:0;border-radius:50%;background:'+control+'!important;color:'+ink+'!important;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent')+
       rule('.dzhz-run-control:active,.dzhz-run-control:disabled','opacity:.7')+
       rule('.dzhz-run-locate','position:relative!important;grid-column:1;grid-row:1;left:0!important')+
@@ -500,23 +512,29 @@
       rule('.dzhz-run-control:focus-visible,[data-dzhz-accessible]:focus-visible','outline:2px solid '+brand+'!important;outline-offset:3px')+
       rule('#dzhz-window-hint','margin:0 3px 10px;padding:9px 12px;border-radius:14px;font-size:12px;line-height:1.5;display:flex;gap:8px;align-items:flex-start;'+(value.dark?'background:rgba(251,191,36,.16);color:#F5C451':'background:rgba(245,158,11,.12);color:#A16207'))+
       rule('.u-model,.uni-modal','background:'+card+'!important;color:'+fg+'!important;border-radius:20px!important;overflow:hidden!important;box-shadow:0 18px 48px rgba(0,0,0,.28)!important')+
-      rule('.u-mode-center-box','max-width:calc(100vw - 32px)!important;background:transparent!important;box-shadow:none!important;border-radius:0!important')+
+      rule('.u-mode-center-box','box-sizing:border-box!important;width:min(328px,calc(100vw - 32px))!important;max-width:calc(100vw - 32px)!important;background:transparent!important;box-shadow:none!important;border-radius:0!important')+
       rule('.u-model__title,.u-model__content,.modal-content,.runing-modal-pass__des,.uni-modal__title,.uni-modal__bd','color:'+fg+'!important')+
       rule('.subcolor,.u-model__content__message,.u-modal-con','color:'+sub+'!important;line-height:1.6!important;overflow-wrap:anywhere')+
       rule('.u-model__footer','display:flex!important;gap:12px;flex-wrap:wrap;padding-left:20px!important;padding-right:20px!important')+
       rule('.u-model__footer__button,.modal .u-model__footer .u-model__footer__button,.u-model__footer__button .u-btn','box-sizing:border-box;min-width:0!important;min-height:44px!important;height:auto!important;line-height:1.5!important;padding:10px 12px!important;margin:0!important;flex:1!important;border-radius:24px!important;background:'+control+'!important;color:'+ink+'!important;border-color:'+line+'!important;overflow-wrap:anywhere')+
       rule('.u-model__footer__button:last-child,.modal .u-model__footer .u-model__footer__button:last-child,.u-model__footer__button:last-child .u-btn','background:'+brand+'!important;color:#FFFFFF!important;border-color:'+brand+'!important')+
+      rule('.modal-btns','align-items:center!important')+
+      rule('.modal-btn','display:flex!important;align-items:center!important;justify-content:center!important;height:48px!important;min-height:48px!important;line-height:1.25!important;padding:0 8px!important;font-size:14px!important;text-align:center!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:keep-all!important')+
+      rule('.u-model__footer__button','display:flex!important;align-items:center!important;justify-content:center!important;height:48px!important;min-height:48px!important;line-height:1.25!important;padding:0 8px!important;font-size:14px!important;text-align:center!important;white-space:nowrap!important')+
+      rule('.u-model__footer__button .u-btn','display:flex!important;align-items:center!important;justify-content:center!important;height:100%!important;line-height:1.25!important;text-align:center!important')+
       rule('.modal-btns .u-button,.uni-modal__btn','background:transparent!important;color:'+brand+'!important')+
+      rule('.uni-modal__btn','display:flex!important;align-items:center!important;justify-content:center!important;height:48px!important;min-height:48px!important;line-height:1.25!important;padding:0 8px!important;font-size:14px!important;text-align:center!important;white-space:nowrap!important')+
       rule('.uni-modal__ft','border-top:1px solid '+line+'!important;background:transparent!important')+
       rule('.uni-modal__btn_primary,.uni-modal__btn--primary','color:'+brand+'!important;font-weight:600!important')+
       rule('.uni-modal__btn:after','border-color:'+line+'!important')+
       rule('.runing-mask','background:'+bg+'!important')+
       rule('.runing-mask__txt,.runing-mask__txt *','color:'+brand+'!important')+
       rule('.modal-btns','gap:12px!important;margin-left:0!important;margin-right:0!important;flex-wrap:wrap')+
-      rule('.modal-btn','box-sizing:border-box!important;border-radius:24px!important;font-weight:600!important;min-width:0!important;min-height:44px!important;height:auto!important;line-height:1.5!important;padding:10px 12px!important;margin:0!important;overflow-wrap:anywhere')+
+      rule('.modal-btn','box-sizing:border-box!important;border-radius:24px!important;font-weight:600!important;min-width:0!important;overflow-wrap:anywhere')+
       rule('.modal-btn--primary,.modal_green','background:'+brand+'!important;color:#FFFFFF!important;border:0!important')+
       rule('.modal-btn--default','background:transparent!important;color:'+fg+'!important;border:1px solid '+line+'!important')+
-      (value.dark?rule('uni-map','filter:invert(1) hue-rotate(180deg) saturate(.5) brightness(.8) contrast(.95)!important'):'')+
+      // A live full-screen filter forces an offscreen compositing pass for every map frame.
+      rule('uni-map','filter:none!important')+
       scope+'[data-dzhz-run-rules-acknowledged] .runing-modal-pass,'+
       scope+'[data-dzhz-run-tips-dismissed] .runing-handle__tips{display:none!important}';
     var style=document.getElementById('dzhz-run-theme');

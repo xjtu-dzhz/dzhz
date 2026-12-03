@@ -45,7 +45,11 @@ class PluginWebUiConsentTest {
         compose.runOnIdle { assertEquals(0, changes) }
         compose.onNode(isToggleable()).performClick()
         compose.onNodeWithText("信任并启用").performClick()
+        compose.onNodeWithText("需要重启应用").assertIsDisplayed()
+        compose.onNodeWithText("知道了").performClick()
         compose.onNode(isToggleable()).assertIsOn().performClick()
+        compose.onNodeWithText("需要重启应用").assertIsDisplayed()
+        compose.onNodeWithText("知道了").performClick()
         compose.onNode(isToggleable()).assertIsOff()
         compose.runOnIdle { assertEquals(2, changes) }
     }

@@ -35,6 +35,21 @@ class SportsRunWebTest {
             cookie("xjtu.edu.cn"), cookie("login.xjtu.edu.cn"), cookie("webvpn.xjtu.edu.cn"),
             cookie("tyxylp.xjtu.edu.cn", expired = true))))
     }
+
+    @Test fun releaseKeepsHostOnlyCookiesHostOnlyAndPreservesScope() {
+        val hostOnly = Cookie.Builder().name("host").value("value")
+            .hostOnlyDomain("tyxylp.xjtu.edu.cn").path("/bdlp_h5_fitness_test/").secure().build()
+        val domain = Cookie.Builder().name("domain").value("value")
+            .domain("tyxylp.xjtu.edu.cn").path("/").secure().build()
+        assertEquals(
+            "host=; Path=/bdlp_h5_fitness_test/; Max-Age=0; Secure",
+            sportsRunExpiredCookie(hostOnly),
+        )
+        assertEquals(
+            "domain=; Domain=tyxylp.xjtu.edu.cn; Path=/; Max-Age=0; Secure",
+            sportsRunExpiredCookie(domain),
+        )
+    }
     private val tokens = mapOf(
         "uid" to "synthetic-user", "token" to "synthetic&token=+value", "school_id" to "synthetic-school",
         "term_id" to "synthetic-term", "student_num" to "synthetic-student", "card_id" to "synthetic-card",

@@ -97,6 +97,20 @@ class SportsReviewUiTest {
         compose.onNodeWithText("全部可预约日期").assertIsNotSelected()
     }
 
+    @Test fun customBookingDateKeepsAllDatesEntryWhenTheSchoolReturnsNoDates() {
+        val vm = CampusSportsViewModel(CampusSportsViewModelTest.FakeSource())
+        val target = SportsDestination.Slots("plan", "location", "2026-12-08")
+        compose.setContent {
+            MiuixTheme {
+                androidx.compose.foundation.lazy.LazyColumn {
+                    sportsSlotFilters(emptyList(), target, vm)
+                }
+            }
+        }
+        compose.onNodeWithText("全部可预约日期").assertExists().assertIsNotSelected()
+        compose.onNodeWithText("2026-12-08").assertIsSelected()
+    }
+
     @Test fun returningFromAnItemRestoresTheSelectedAcademicYear() {
         val source = object : FitnessSource {
             override suspend fun years() = listOf(recent, older)
