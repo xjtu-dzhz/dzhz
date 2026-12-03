@@ -74,7 +74,12 @@ fun AppShell(
     val windowSize = if (smallestScreenWidthDp() < 600) WindowSize.Compact else currentWindowSize()
     val form = shellForm(isWide, windowSize, glassStyle)
     val layout = ShellLayout(form, glassStyle, bottomInset)
-    val effectiveBottomBarReserve = if (hideBottomBar) 0.dp else layout.bottomBarReserve
+    val effectiveBottomBarReserve = run {
+        // 频道横幅悬浮在底栏上方：页面末尾给它留出一格，别压住最后的列表项（#723）
+        val badgeShown = channelBadge != null && !hideBottomBar && !restoring
+        val badgeReserve = if (badgeShown) 28.dp else 0.dp
+        (if (hideBottomBar) 0.dp else layout.bottomBarReserve) + badgeReserve
+    }
 
     // 返回键：只有接了这一档的端才注册（`:app` 的双击退出与关浮层都在这条回调里）
     if (onBack != null) BackHandler(onBack = onBack)
@@ -242,13 +247,13 @@ fun AppShell(
                             .padding(bottom = layout.bottomBarReserve),
                     )
 
-                    if (channelBadge != null) {
+                    // 频道横幅（#723）：沉浸模式（底栏被隐藏）与「正在恢复登录」横幅在场时不画，避免叠加遮挡
+                    if (channelBadge != null && !hideBottomBar && !restoring) {
                         ShellChannelBadge(
                             label = channelBadge,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                // 「正在恢复登录」横幅也压在这一格：恢复期间往上让一段，别叠在一起
-                                .padding(bottom = layout.bottomBarReserve + if (restoring) 76.dp else 0.dp),
+                                .padding(bottom = layout.bottomBarReserve),
                         )
                     }
 
