@@ -63,7 +63,7 @@ fun rememberPageGlass(): LayerBackdrop? {
     val couiBackdrop = if (glassStyle) rememberCouiPageBackdrop(com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop.current) else null
     couiPageBackdrops[backdrop] = couiBackdrop
     // 页面离开组合后把登记撤掉，别把整页的采样层留在内存里
-    DisposableEffect(backdrop, couiBackdrop) {
+    DisposableEffect(backdrop) {
         onDispose { couiPageBackdrops.remove(backdrop) }
     }
     return if (glassStyle) backdrop else null

@@ -1,14 +1,23 @@
-package com.xjtu.toolbox.home
+package com.xjtu.toolbox.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.movedFrom
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
@@ -44,7 +53,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /*
- * 首页卡片的玻璃：背景快照 + 每张卡一趟着色器。
+ * 壁纸卡片的玻璃：背景快照 + 每张卡一趟着色器。
  *
  * 以前每张液态卡是一整条离屏流水线（采样层 → 折射 → 高光层 → 模糊投影），滚动时卡片的采样位置每帧都变，
  * 二十来张卡每帧整套重跑：真机一帧 200 多个渲染批次、每帧重新分配显存，GPU 一帧 20ms，滚动一路掉帧。
@@ -64,11 +73,11 @@ private const val CAPTURE_SETTLE_MS = 120L
 private const val CAPTURE_FOLLOW_UP_MS = 450L
 
 /**
- * 首页背景的快照与它在页面里的位置。卡片取样的坐标都相对背景层算。
+ * 壁纸背景的快照与它在页面里的位置。卡片取样的坐标都相对背景层算。
  * 只在 UI 线程读写。
  */
 @Stable
-internal class HomeGlass {
+class WallpaperGlass {
     /** 背景层的坐标（`onGloballyPositioned` 回填）。 */
     var coordinates: LayoutCoordinates? = null
 
@@ -109,7 +118,7 @@ internal class HomeGlass {
     }
 
     /** 卡片本地坐标 → 背景像素的映射（左上角 + 每个本地像素对应几个背景像素），拿不到返回 null。 */
-    fun mappingOf(card: LayoutCoordinates): GlassMapping? {
+    internal fun mappingOf(card: LayoutCoordinates): GlassMapping? {
         val bg = coordinates?.takeIf { it.isAttached } ?: return null
         if (!card.isAttached) return null
         val w = card.size.width.toFloat()
@@ -146,16 +155,16 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFrost(image: I
     }
 }
 
-/** 首页卡片区拿到的玻璃（背景上没有可透的细节时为 null）。 */
-internal val LocalHomeGlass = staticCompositionLocalOf<HomeGlass?> { null }
+/** 有壁纸细节的页面提供的玻璃（背景上没有可透的细节时为 null）。 */
+val LocalWallpaperGlass = staticCompositionLocalOf<WallpaperGlass?> { null }
 
 /**
- * 首页玻璃的快照源：[backgroundLayer] 是背景那一层的录制（`layerBackdrop` 的 `onDraw` 用 [HomeGlass.recordBackground]）。
+ * 玻璃的快照源：[backgroundLayer] 是背景那一层的录制（`layerBackdrop` 的 `onDraw` 用 [WallpaperGlass.recordBackground]）。
  * [enabled] 为 false（背景没有可透的细节）时不抓、清掉旧快照。
  */
 @Composable
-internal fun rememberHomeGlass(backgroundLayer: GraphicsLayer, enabled: Boolean, frostRadius: Dp): HomeGlass {
-    val glass = remember { HomeGlass() }
+fun rememberWallpaperGlass(backgroundLayer: GraphicsLayer, enabled: Boolean, frostRadius: Dp): WallpaperGlass {
+    val glass = remember { WallpaperGlass() }
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val frostLayer = rememberGraphicsLayer()
@@ -194,17 +203,17 @@ internal fun rememberHomeGlass(backgroundLayer: GraphicsLayer, enabled: Boolean,
 }
 
 /** 这台设备能不能跑玻璃着色器（Android 13 起）。 */
-internal val homeGlassSupported: Boolean by lazy { isRuntimeShaderSupported() }
+val wallpaperGlassSupported: Boolean by lazy { isRuntimeShaderSupported() }
 
 /** 全进程一份：每次画之前设好参数再取快照，录下来的是当时那份，几张卡共用不会串。 */
-private object HomeGlassShader {
+private object WallpaperGlassShader {
     private var shader: RuntimeShader? = null
     private var failed = false
 
     fun obtain(): RuntimeShader? {
-        if (failed || !homeGlassSupported) return null
+        if (failed || !wallpaperGlassSupported) return null
         shader?.let { return it }
-        return runCatching { RuntimeShader(HomeGlassShaderString) }
+        return runCatching { RuntimeShader(WallpaperGlassShaderString) }
             .onFailure { failed = true }
             .getOrNull()
             ?.also { shader = it }
@@ -212,14 +221,14 @@ private object HomeGlassShader {
 }
 
 /**
- * 液态卡的玻璃面：画在卡片背后单独的一层里（见 [HomeTileFaceBox]），位置一变只重画这一层。
+ * 液态卡的玻璃面：画在卡片背后单独的一层里（由调用方单独放在卡片内容后面），位置一变只重画这一层。
  * [tint] 是卡面铺的那层白（预乘后在着色器里叠），[rimAlpha] 是轮廓高光的强度。
  */
-internal fun Modifier.liquidGlass(glass: HomeGlass, radius: Dp, tint: Color, rimAlpha: Float): Modifier =
+fun Modifier.liquidGlass(glass: WallpaperGlass, radius: Dp, tint: Color, rimAlpha: Float): Modifier =
     this then LiquidGlassElement(glass, radius, tint, rimAlpha)
 
 private data class LiquidGlassElement(
-    val glass: HomeGlass,
+    val glass: WallpaperGlass,
     val radius: Dp,
     val tint: Color,
     val rimAlpha: Float,
@@ -236,7 +245,7 @@ private data class LiquidGlassElement(
 }
 
 private class LiquidGlassNode(
-    var glass: HomeGlass,
+    var glass: WallpaperGlass,
     var radius: Dp,
     var tint: Color,
     var rimAlpha: Float,
@@ -259,7 +268,7 @@ private class LiquidGlassNode(
         val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
         // 第一次画时位置回调可能还没来（或背景层的坐标晚一步）：现算一次
         val map = mapping ?: glass.mappingOf(requireLayoutCoordinates())?.also { mapping = it }
-        val shader = HomeGlassShader.obtain()
+        val shader = WallpaperGlassShader.obtain()
         if (clear == null || frost == null || map == null || shader == null) {
             // 快照还没到的那几帧：先铺一层更浓的白，别透出没糊的壁纸
             drawRoundRect(tint.copy(alpha = (tint.alpha * 1.8f).coerceAtMost(0.9f)), cornerRadius = CornerRadius(r))
@@ -307,7 +316,7 @@ private val RIM_WIDTH = 1.4.dp
  * - 折射带里：按圆角矩形的法线往里取（边缘把背景扭弯），越靠轮廓越多取清晰快照，清晰那份带一点色散；
  * - 提饱和度、叠卡面那层白，最后加一圈朝左上 / 右下亮的轮廓高光。
  */
-private const val HomeGlassShaderString = """
+private const val WallpaperGlassShaderString = """
 uniform shader frost;
 uniform shader clear;
 uniform float2 size;
@@ -388,3 +397,91 @@ half4 main(float2 coord) {
     color.rgb = min(color.rgb + half3(rim) * color.a, half3(color.a));
     return color;
 }"""
+
+/**
+ * 柔光玻璃的直接画法（不开离屏层）：圆角裁切里贴 [frost]（已糊好的背景，按这张卡此刻的位置取那一块），
+ * 再铺 [fill] 与 [softLight]，最后一圈从左上亮到右下淡的细描边。
+ *
+ * 卡片一动（滚动、拖拽补位）背景那一块就得跟着换：位置变化时只让这一张卡**重画**（不重组、不重排），
+ * 画的只是一次贴图加几笔，比 drawBackdrop 那一整套便宜得多。
+ */
+@Composable
+fun Modifier.softGlass(
+    frost: Backdrop?,
+    radius: Dp,
+    fill: Color,
+    softLight: Brush,
+    dark: Boolean,
+    reducedEffects: Boolean = false,
+): Modifier {
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val moved = remember { mutableIntStateOf(0) }
+    val lastOffset = remember { arrayOfNulls<Offset>(1) }
+    // 有背景快照时贴快照（一次贴图）；还没有时贴糊好的背景层（那一层带模糊效果，每次画都要现糊）
+    val glass = LocalWallpaperGlass.current
+    val mapping = remember { arrayOfNulls<GlassMapping>(1) }
+    val finish = if (reducedEffects) Modifier else Modifier.frostedCardFinish(radius, fill, softLight, dark)
+    return this
+        .then(
+            if (frost != null) {
+                Modifier.onGloballyPositioned {
+                    coords[0] = it
+                    // 只有相对背景真的动了才重画：整页缩放时这里每帧回调，但取的那块背景没变
+                    val map = glass?.mappingOf(it)
+                    if (map != null) {
+                        if (map.movedFrom(mapping[0])) {
+                            mapping[0] = map
+                            moved.intValue++
+                        }
+                        return@onGloballyPositioned
+                    }
+                    val offset = frost.sampleOffset(it)
+                    val previous = lastOffset[0]
+                    if (previous == null || offset.movedFrom(previous)) {
+                        lastOffset[0] = offset
+                        moved.intValue++
+                    }
+                }
+            } else {
+                Modifier
+            },
+        )
+        .drawWithCache {
+            val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
+            val outline = RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))
+            val clip = if (frost != null) Path().apply { addRoundRect(outline) } else null
+            onDrawBehind {
+                // 性能探针：柔光卡面重画
+                androidx.compose.ui.util.trace("xjtu:draw:tileSoftGlass") {
+                    if (frost != null) {
+                        moved.intValue // 位置变了就重画这一块
+                        val image = glass?.frostImage
+                        val map = mapping[0] ?: coords[0]?.let { glass?.mappingOf(it) }?.also { mapping[0] = it }
+                        clipPath(requireNotNull(clip)) {
+                            if (image != null && map != null) drawFrost(image, map)
+                            else with(frost) { drawBackdrop(this@onDrawBehind, coords[0]) }
+                        }
+                    }
+                    if (reducedEffects && fill.alpha > 0f) {
+                        drawRoundRect(fill, cornerRadius = CornerRadius(r))
+                    }
+                }
+            }
+        }
+        .then(finish)
+}
+
+val WallpaperGlassBlur = 10.dp
+
+fun wallpaperGlassFill(dark: Boolean): Color =
+    Color.White.copy(alpha = if (dark) 0.07f else 0.34f)
+
+fun wallpaperGlassRimAlpha(dark: Boolean): Float = if (dark) 0.35f else 0.65f
+
+@Composable
+fun rememberWallpaperGlassLight(dark: Boolean): Brush = remember(dark) {
+    Brush.verticalGradient(
+        0f to Color.White.copy(alpha = if (dark) 0.10f else 0.26f),
+        0.55f to Color.Transparent,
+    )
+}

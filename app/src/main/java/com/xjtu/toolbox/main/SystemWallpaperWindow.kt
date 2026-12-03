@@ -10,12 +10,23 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import com.xjtu.toolbox.settings.HomeLayoutRevision
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch
 import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 
 @Composable
-internal fun SystemWallpaperWindow(window: Window, content: @Composable () -> Unit) {
+internal fun SystemWallpaperWindow(content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalSystemWallpaperAvailable provides true,
+        LocalLegacyWallpaperTouch provides (Build.VERSION.SDK_INT < 34),
+        content = content,
+    )
+}
+
+@Composable
+internal fun ApplySystemWallpaper(window: Window, pageUsesWallpaper: Boolean) {
     val settings = remember { SettingsStore() }
-    val useWallpaper = remember(HomeLayoutRevision.current) { settings.homeBackground == "system" }
+    val systemMode = remember(HomeLayoutRevision.current) { settings.homeBackground == "system" }
+    val useWallpaper = systemMode && pageUsesWallpaper
     DisposableEffect(window, useWallpaper) {
         val decor = window.decorView
         val background = decor.background
@@ -23,10 +34,10 @@ internal fun SystemWallpaperWindow(window: Window, content: @Composable () -> Un
         if (useWallpaper) {
             window.setBackgroundDrawableResource(android.R.color.transparent)
             window.setFormat(PixelFormat.TRANSLUCENT)
-            window.addFlags(FLAG_SHOW_WALLPAPER)
             if (Build.VERSION.SDK_INT >= 34) {
                 window.attributes = window.attributes.apply { setWallpaperTouchEventsEnabled(false) }
             }
+            window.addFlags(FLAG_SHOW_WALLPAPER)
         }
         onDispose {
             if (useWallpaper) {
@@ -36,5 +47,4 @@ internal fun SystemWallpaperWindow(window: Window, content: @Composable () -> Un
             }
         }
     }
-    CompositionLocalProvider(LocalSystemWallpaperAvailable provides true, content = content)
 }

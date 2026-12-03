@@ -1,14 +1,18 @@
 package com.xjtu.toolbox.schedule
 
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
 import com.xjtu.toolbox.ui.components.LocalPageWallpaper
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.frostedCardFinish
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
+import com.xjtu.toolbox.ui.components.liquidGlass
+import com.xjtu.toolbox.ui.components.softGlass
+import com.xjtu.toolbox.ui.components.rememberWallpaperGlassLight
+import com.xjtu.toolbox.ui.components.wallpaperGlassFill
+import com.xjtu.toolbox.ui.components.wallpaperGlassRimAlpha
+import com.xjtu.toolbox.ui.components.wallpaperGlassSupported
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.LocalDate
 
@@ -36,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -610,46 +613,43 @@ fun CourseCell(
     onClick: () -> Unit = {}
 ) {
     val isDark = LocalIsDarkTheme.current
-    val shape = RoundedCornerShape(12.dp)
+    val radius = 12.dp
+    val shape = RoundedCornerShape(radius)
     val colors = MiuixTheme.colorScheme
     val wallpaper = LocalPageWallpaper.current
     val reducedEffects = LocalReducedEffects.current
     val frost = LocalFrostedWallpaper.current
-    val fillColor = if (wallpaper == null) color.copy(alpha = 0.85f) else {
-        lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
+    val glass = LocalWallpaperGlass.current
+    val customWallpaper = wallpaper != null && !wallpaper.system
+    val refraction = customWallpaper && wallpaper?.cardRefraction == true && !reducedEffects &&
+        frost != null && glass != null && glass.ready && wallpaperGlassSupported
+    val glassFill = if (frost != null) wallpaperGlassFill(isDark) else Color.Transparent
+    val courseTint = color.copy(alpha = if (isDark) 0.24f else 0.19f)
+    val fillColor = when {
+        wallpaper == null -> color.copy(alpha = 0.85f)
+        customWallpaper -> courseTint
+        else -> lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
     }
-    val effectiveBg = fillColor.compositeOver(colors.surface)
+    val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(colors.surface))
     val textColor = readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
-    val finish = if (wallpaper == null || reducedEffects) {
-        Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
-    } else {
-        val light = remember(isDark) {
-            Brush.verticalGradient(0f to Color.White.copy(alpha = if (isDark) 0.10f else 0.26f), 0.55f to Color.Transparent)
-        }
-        Modifier.frostedCardFinish(12.dp, fillColor, light, isDark)
+    val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
+    val backing = when {
+        refraction -> Modifier.liquidGlass(requireNotNull(glass), radius, glassFill, wallpaperGlassRimAlpha(isDark))
+        customWallpaper -> Modifier.softGlass(
+            frost, radius, glassFill, rememberWallpaperGlassLight(isDark), isDark, reducedEffects,
+        )
+        wallpaper != null && !reducedEffects -> Modifier.frostedCardFinish(radius, fillColor, rememberWallpaperGlassLight(isDark), isDark)
+        else -> null
     }
-    var coordinates by remember(frost) { androidx.compose.runtime.mutableStateOf<LayoutCoordinates?>(null) }
-    var sampleOffset by remember(frost) { androidx.compose.runtime.mutableStateOf(Offset.Unspecified) }
-    val sample = if (frost == null) Modifier else Modifier
-        .onGloballyPositioned {
-            coordinates = it
-            sampleOffset = frost.sampleOffset(it)
-        }
-        .drawWithCache {
-            onDrawBehind {
-                if (sampleOffset != Offset.Unspecified) with(frost) { drawBackdrop(this@onDrawBehind, coordinates) }
-            }
-        }
     val interaction = remember { MutableInteractionSource() }
-    // 一屏有几十个课格，薄色底与描边直接绘制。
+    // 玻璃单独重画，滚动时可以复用课格的文字层。
     Box(
         Modifier
             .fillMaxSize()
             .pressScale(interaction, pressed = 0.96f)
             .clip(shape)
-            .then(sample)
-            .then(finish)
+            .then(if (backing == null) flat else Modifier)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -657,6 +657,8 @@ fun CourseCell(
                 onClick = onClick,
             ),
     ) {
+        if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
+        if (customWallpaper) Spacer(Modifier.matchParentSize().background(courseTint))
         Column(
             Modifier
                 .fillMaxSize()

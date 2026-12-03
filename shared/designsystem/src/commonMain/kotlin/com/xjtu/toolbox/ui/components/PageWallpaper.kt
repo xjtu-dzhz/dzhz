@@ -6,7 +6,6 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,15 +25,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
-data class PageWallpaper(val image: String, val blur: Int, val system: Boolean = false)
+data class PageWallpaper(
+    val image: String,
+    val blur: Int,
+    val system: Boolean = false,
+    val cardRefraction: Boolean = false,
+    val imageOpacity: Int = 100,
+)
 
 val LocalSystemWallpaperAvailable = compositionLocalOf { false }
 
 val LocalWallpaperBackdrop = compositionLocalOf<com.xjtu.toolbox.ui.glass.CouiPageBackdrop?> { null }
+
+val LocalLegacyWallpaperTouch = compositionLocalOf { false }
 
 val LocalFrostedWallpaper = compositionLocalOf<com.kyant.backdrop.Backdrop?> { null }
 
@@ -51,18 +60,22 @@ fun PageWallpaperHost(
     content: @Composable () -> Unit,
 ) {
     val backdrop = if (wallpaper != null) com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop() else null
-    val frost = if (frostCards && wallpaper != null && !wallpaper.system &&
+    val sampleCards = frostCards && wallpaper != null && !wallpaper.system &&
         wallpaper.blur < com.xjtu.toolbox.settings.SettingsStore.HOME_WALLPAPER_BLUR_HIDES_GLASS
-    ) {
-        val radius = with(LocalDensity.current) { 10.dp.toPx() }
+    val frost = if (sampleCards) {
+        val radius = with(LocalDensity.current) { WallpaperGlassBlur.toPx() }
         val layer = rememberGraphicsLayer()
         androidx.compose.runtime.SideEffect { layer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp) }
-        rememberLayerBackdrop(layer)
+        rememberLayerBackdrop(layer, onDraw = RecordWallpaperCopy)
     } else null
+    val clearLayer = if (sampleCards) rememberGraphicsLayer() else null
+    val glass = if (clearLayer != null) rememberWallpaperGlass(clearLayer, enabled = true, frostRadius = WallpaperGlassBlur) else null
+    val clear = if (glass != null && clearLayer != null) rememberLayerBackdrop(clearLayer, onDraw = glass.recordBackground) else null
     CompositionLocalProvider(
         LocalPageWallpaper provides wallpaper,
         LocalWallpaperBackdrop provides backdrop,
         LocalFrostedWallpaper provides frost,
+        LocalWallpaperGlass provides glass,
     ) {
         val surface = MiuixTheme.colorScheme.surface
         Box(modifier.then(if (wallpaper != null) Modifier.clipToBounds().background(if (wallpaper.system) Color.Transparent else surface) else Modifier)) {
@@ -71,18 +84,26 @@ fun PageWallpaperHost(
             } else if (wallpaper != null) {
                 Box(
                     Modifier.matchParentSize()
+                        .then(if (sampleCards) Modifier.graphicsLayer() else Modifier)
                         .then(backdrop?.recordInto(Modifier) ?: Modifier)
-                        .then(if (frost != null) Modifier.layerBackdrop(frost, drawOnce = false) else Modifier)
+                        .then(if (frost != null) Modifier.layerBackdrop(frost) else Modifier)
+                        .then(if (clear != null && glass != null) {
+                            Modifier.layerBackdrop(clear).onGloballyPositioned { glass.coordinates = it }
+                        } else Modifier)
                         .background(surface),
                 ) {
                     HeroCustomBackground(wallpaper.image, Modifier.matchParentSize(), blur = wallpaper.blur)
-                    Box(Modifier.matchParentSize().background(surface.copy(alpha = 0.80f)))
+                    val cover = if (frostCards) (100 - wallpaper.imageOpacity) / 100f else 0.80f
+                    if (cover > 0f) Box(Modifier.matchParentSize().background(surface.copy(alpha = cover)))
                 }
             }
             content()
         }
     }
 }
+
+// 保留清晰的上屏内容，模糊只应用到采样副本。
+private val RecordWallpaperCopy: androidx.compose.ui.graphics.drawscope.ContentDrawScope.() -> Unit = { drawContent() }
 
 @Composable
 fun AppPageScaffold(

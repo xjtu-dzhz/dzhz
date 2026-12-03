@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
                 // 全窗口采样源：右上角 COUI 菜单的毛玻璃 / 描边材质从这里取被盖住的窗口内容。
                 // 菜单窗口是 Popup，不在采样树里，所以挂在组合根上最稳；isolateContent = false
                 // 是 COUI demo 用的模式（空闲时不强制整窗离屏），内容异常时改单参数版本。
-                com.xjtu.toolbox.main.SystemWallpaperWindow(window) {
+                com.xjtu.toolbox.main.SystemWallpaperWindow {
                     ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
                         Box(Modifier.fillMaxSize().then(windowSource)) {
                             AppRoot(

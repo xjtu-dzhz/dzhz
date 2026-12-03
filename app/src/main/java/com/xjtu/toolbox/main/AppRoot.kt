@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,8 @@ import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.OnboardingStore
 import com.xjtu.toolbox.pay.PaymentCodeDialog
+import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
+import com.xjtu.toolbox.shell.usesSharedPageWallpaper
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.MorphingLoader
@@ -232,6 +235,7 @@ fun AppRoot(
         val topRoute by remember(backStack) {
             androidx.compose.runtime.derivedStateOf { (backStack.lastOrNull() as? AppRoute)?.takeIf { it != AppRoute.Main } }
         }
+        MainWallpaperEffect(tabs, topRoute)
         val pidaiStage = rememberPidaiStage(
             top = { topRoute },
             // 首页上点球是直接进小岱页，不挂「首页」这个空标签
@@ -307,6 +311,20 @@ fun AppRoot(
             }
         }
     }
+}
+
+@Composable
+private fun MainWallpaperEffect(tabs: MainTabState, topRoute: AppRoute?) {
+    val window = LocalActivity.current?.window ?: return
+    val shared = rememberSharedPageWallpaper()?.system == true
+    val selectedTab = tabs.bar.firstOrNull { it.id == tabs.selectedId } ?: tabs.bar.firstOrNull()
+    val pageUsesWallpaper = if (topRoute != null) {
+        shared && topRoute.usesSharedPageWallpaper()
+    } else {
+        selectedTab?.core == BottomTab.HOME || shared && selectedTab != null &&
+            selectedTab.route?.usesSharedPageWallpaper() != false
+    }
+    ApplySystemWallpaper(window, pageUsesWallpaper && com.xjtu.toolbox.plugin.PluginOverlay.current == null)
 }
 
 /** 「自动登录中」，独立窗口，子页面也看得见。 */
