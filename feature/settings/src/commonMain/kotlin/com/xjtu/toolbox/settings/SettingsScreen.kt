@@ -326,10 +326,10 @@ fun SettingsScreen(
                 }
             }
             if (showChannelBanner) {
-                SwitchPreference(
-                    title = "频道横幅",
-                    summary = "beta / dev 版在底部挂一条频道标识",
-                    checked = channelBannerOn,
+                    SwitchPreference(
+                        title = "频道横幅",
+                        summary = "beta / dev 版垫在系统导航栏处挂一条频道标识",
+                        checked = channelBannerOn,
                     startAction = { SettingsIcon(Icons.Default.Flag, cPink) },
                     onCheckedChange = { v ->
                         channelBannerOn = v
