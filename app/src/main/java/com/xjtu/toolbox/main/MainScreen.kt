@@ -194,6 +194,7 @@ internal fun MainScreen(
     val appearance = AppearanceSettings.get(context)
     val navBarStyle by appearance.navBarStyle.collectAsStateWithLifecycle()
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
+    val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
     val bar = remember(barIds) { BarTab.barOf(barIds) }
     val shellTabs = remember(bar) { androidShellTabs(bar) }
@@ -544,6 +545,8 @@ internal fun MainScreen(
         rootModifier = Modifier
             .onGloballyPositioned { overlayOrigin = it.positionInRoot() },
         glassStyle = glassStyle,
+        // 预览包（beta/dev）底部的小频道横幅；stable 或已在设置里隐藏时不画（#723）
+        channelBadge = if (showChannelBanner) appChannel else null,
         // 系统导航条那一格：玻璃底栏的空隙与浮空占位都按它算（见 ShellLayout）
         bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
         // 窗口 chrome 是各端自己的事：宽屏时起始侧 inset 已被侧栏吃掉，手机则把内容铺到屏幕底边

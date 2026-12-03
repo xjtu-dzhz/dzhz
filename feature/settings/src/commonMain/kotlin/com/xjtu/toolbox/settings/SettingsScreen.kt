@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Layers
@@ -118,6 +119,7 @@ fun SettingsScreen(
     val showDarkMode = SettingsRow.DARK_MODE in host.honoredRows
     val showDynamicColor = SettingsRow.DYNAMIC_COLOR in host.honoredRows
     val showQuickActions = SettingsRow.QUICK_ACTIONS in host.honoredRows
+    val showChannelBanner = SettingsRow.CHANNEL_BANNER in host.honoredRows
     val showNavStyle = SettingsRow.NAV_STYLE in host.honoredRows
     val showHomeHero = SettingsRow.HOME_HERO in host.honoredRows
     val showDefaultTab = SettingsRow.DEFAULT_TAB in host.honoredRows
@@ -147,6 +149,7 @@ fun SettingsScreen(
     var showBottomBarDialog by remember { mutableStateOf(false) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
     var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }
+    var channelBannerOn by remember { mutableStateOf(store.showChannelBanner) }
     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
     var openWeekView by remember { mutableStateOf(store.scheduleOpenWeekView) }
     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
@@ -219,8 +222,8 @@ fun SettingsScreen(
 
     // 外观一页分三段：主题（全局配色与质感）→ 首页 → 底栏
     val appearanceGroup: @Composable () -> Unit = {
-        if (showDarkMode || showDynamicColor || showNavStyle) SmallTitle("主题")
-        if (showDarkMode || showDynamicColor || showNavStyle) SettingsCard {
+        if (showDarkMode || showDynamicColor || showNavStyle || showChannelBanner) SmallTitle("主题")
+        if (showDarkMode || showDynamicColor || showNavStyle || showChannelBanner) SettingsCard {
             if (showDarkMode) {
                 AppDropdownPreference(
                     title = "深色模式",
@@ -321,6 +324,19 @@ fun SettingsScreen(
                         }
                     )
                 }
+            }
+            if (showChannelBanner) {
+                SwitchPreference(
+                    title = "频道横幅",
+                    summary = "beta / dev 版在底部挂一条频道标识",
+                    checked = channelBannerOn,
+                    startAction = { SettingsIcon(Icons.Default.Flag, cPink) },
+                    onCheckedChange = { v ->
+                        channelBannerOn = v
+                        store.showChannelBanner = v
+                        host.onAppearanceChanged()
+                    }
+                )
             }
         }
         if (showHomeHero) HomeSettingsBody(onDismiss = {}, showTips = SettingsRow.HOME_TIPS in host.honoredRows)
@@ -499,7 +515,7 @@ fun SettingsScreen(
 
     // 组的顺序与标题（窄屏首页、宽屏左栏都是这一列）。宿主没有那一组时整条不出现。
     val groups = buildList {
-        if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab) {
+        if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
             add(SettingsGroup("外观", Icons.Default.Palette, cPurple, appearanceGroup))
         }
         if (generalRows || scheduleRows) {

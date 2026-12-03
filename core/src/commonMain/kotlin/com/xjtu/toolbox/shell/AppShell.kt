@@ -63,6 +63,8 @@ fun AppShell(
     sheets: (@Composable () -> Unit)? = null,
     restoring: Boolean = false,
     restoreStep: String = "",
+    /** 预览包（beta/dev）底部的小频道横幅（#723）；null = 不画（stable / 已在设置里隐藏）。 */
+    channelBadge: String? = null,
 ) {
     val isWide = isWideLayout()
     val chromeHidden = remember { mutableStateOf(false) }
@@ -239,6 +241,16 @@ fun AppShell(
                             .align(Alignment.BottomCenter)
                             .padding(bottom = layout.bottomBarReserve),
                     )
+
+                    if (channelBadge != null) {
+                        ShellChannelBadge(
+                            label = channelBadge,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                // 「正在恢复登录」横幅也压在这一格：恢复期间往上让一段，别叠在一起
+                                .padding(bottom = layout.bottomBarReserve + if (restoring) 76.dp else 0.dp),
+                        )
+                    }
 
                     sheets?.invoke()
                 }
