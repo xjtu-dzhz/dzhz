@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.contentDescription
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
@@ -69,18 +71,23 @@ fun CampusSportsScreen(
     runningAccountId: String = accountKey,
     runningWebSession: com.xjtu.toolbox.auth.SiteSession? = null,
 ) {
+    val context = LocalContext.current
+    val writeStore = remember(runningAccountId) { SportsWriteStore.forAccount(context, runningAccountId) }
     val vm: CampusSportsViewModel = viewModel(
         key = "campus_sports_$accountKey",
-        factory = remember(source, loadTermStart) {
+        factory = remember(source, loadTermStart, writeStore) {
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = CampusSportsViewModel(source, loadTermStart) as T
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = CampusSportsViewModel(source, writeStore, loadTermStart) as T
             }
         },
     )
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm.authExpired) {
-        if (vm.authExpired) authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
+        if (vm.authExpired) {
+            vm.consumeAuthExpiry()
+            authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
+        }
     }
     var liveRun by rememberSaveable(accountKey) { mutableStateOf(false) }
     val directoryStates = rememberSaveableStateHolder()
@@ -97,8 +104,8 @@ fun CampusSportsScreen(
             EnterTransition.None togetherWith ExitTransition.None
         } else {
             val direction = if (targetState.depth < initialState.depth) -1 else 1
-            (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 12 * direction }) togetherWith
-                (fadeOut(tween(150)) + slideOutHorizontally(tween(220)) { -it / 12 * direction })
+            fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 12 * direction } togetherWith
+                fadeOut(tween(150)) + slideOutHorizontally(tween(220)) { -it / 12 * direction }
         }
     }, contentKey = { it.key }, label = "sportsPage") { shown ->
         shown.savedStates.SaveableStateProvider(if (shown.liveRun) "live_run" else shown.destination.panelKey()) {
@@ -127,6 +134,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
     var standardSex by rememberSaveable(target.panelKey()) { mutableStateOf(FitnessStandardSex.MALE) }
     var standardYear by rememberSaveable(target.panelKey()) { mutableStateOf(FitnessStandardYear.JUNIOR) }
     var directoryQuery by rememberSaveable(target.panelKey()) { mutableStateOf("") }
+    var confirmWriteReview by remember { mutableStateOf(false) }
     val scroll = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
     val listState = if (target is SportsDestination.Run) {
@@ -159,6 +167,10 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     item { SportsChoice("体测成绩", "查看各学年体测成绩及分项", { vm.open(SportsDestination.Fitness) }) }
                     item { SportsChoice("我的预约", onClick = { vm.open(SportsDestination.MyBookings) }) }
                 }
+                if (target == SportsDestination.ExemptionForm) item {
+                    SportsChoice("申请记录", onClick = { vm.open(SportsDestination.Exemptions) }, enabled = !vm.busy,
+                        icon = Icons.Outlined.History)
+                }
                 if (target == SportsDestination.Standards) {
                     sportsFitnessStandards(standardSex, standardYear, { standardSex = it }, { standardYear = it })
                 }
@@ -170,7 +182,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     sportsCourseFilters((state.data as? SportsPage.Courses)?.value ?: vm.courseOptions(), target, vm)
                 }
                 if (target is SportsDestination.Run) {
-                    sportsRunFilters((state.data as? SportsPage.Run) ?: vm.runOptions(), target, vm)
+                    sportsRunFilters(state.data as? SportsPage.Run ?: vm.runOptions(), target, vm)
                     if (!target.records) item("live-run") {
                         Button(onClick = onStartRun, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             colors = ButtonDefaults.buttonColorsPrimary()) {
@@ -196,6 +208,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     SportsCard {
                         Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
                         Text("请先刷新学校记录，确认后再操作。", style = MiuixTheme.textStyles.body2)
+                        if (vm.canConfirmWriteReview) TextButton("确认已核对结果", { confirmWriteReview = true })
                     }
                 }
                 when (val page = state.data) {
@@ -229,6 +242,16 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             }
         }
         SportsConfirmationDialog(vm)
+        WindowDialog(show = confirmWriteReview && vm.canConfirmWriteReview, title = "已核对学校记录？",
+            onDismissRequest = { confirmWriteReview = false }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("请确认已根据刚刷新的学校记录核实上次操作结果。解除限制不会自动重试或提交。")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton("继续核对", { confirmWriteReview = false }, modifier = Modifier.weight(1f))
+                    TextButton("已核对", { confirmWriteReview = false; vm.confirmReviewedWrite() }, modifier = Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 

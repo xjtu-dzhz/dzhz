@@ -70,7 +70,7 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
                                         drawRect(primary, Offset(0f, size.height - a * unit), Size(size.width, a * unit))
                                         drawRect(bColor, Offset(0f, size.height - (a + b) * unit), Size(size.width, b * unit))
                                     }
-                                    (1..3).forEach { tick ->
+                                    for (tick in 1..3) {
                                         drawLine(summary.copy(alpha = .14f), Offset(0f, tick * unit), Offset(size.width, tick * unit))
                                     }
                                 }

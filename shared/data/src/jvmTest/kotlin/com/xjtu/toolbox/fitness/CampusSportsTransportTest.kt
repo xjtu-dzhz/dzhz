@@ -106,13 +106,27 @@ class CampusSportsTransportTest {
     }
 
     @Test fun serverFailureAndUnacknowledgedSuccessKeepWriteOutcomeUncertain() = runBlocking {
-        for ((code, body) in listOf(502 to "<html>gateway</html>", 200 to "{}", 200 to "<html>error</html>")) {
+        for ((code, body) in listOf(502 to "<html>gateway</html>", 200 to "{}", 200 to "<html>error</html>",
+            200 to FitnessProtocol.encryptPayload(emptyMap<String, Any>()),
+            200 to FitnessProtocol.encryptPayload(mapOf("unexpected" to "not-an-ack")))) {
             var calls = 0
             val session = site { calls++; reply(it, body, code) }
             assertFailsWith<SportsWriteUncertainException> {
                 CampusSportsHttp(session).request("Appoint/setOnAppointment", emptyMap(), true, true)
             }
             assertEquals(1, calls)
+        }
+    }
+
+    @Test fun encryptedWritesRequireTheSameExplicitStatusAsPlaintext() = runBlocking<Unit> {
+        for (encrypted in listOf(false, true)) {
+            fun body(status: Int) = if (encrypted) FitnessProtocol.encryptPayload(mapOf("status" to status, "data" to emptyMap<String, Any>()))
+                else """{"status":$status,"data":{}}"""
+            assertEquals(JsonObject(emptyMap()), CampusSportsHttp(site { reply(it, body(1)) })
+                .request("WpCourse/addFavorite", emptyMap(), false, true))
+            assertFailsWith<CampusSportsFailure> {
+                CampusSportsHttp(site { reply(it, body(0)) }).request("WpCourse/addFavorite", emptyMap(), false, true)
+            }
         }
     }
 

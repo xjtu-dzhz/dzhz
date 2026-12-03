@@ -79,8 +79,9 @@ private fun sportsFitnessServices(
 ): List<SportsService> {
     fun native(name: String, icon: ImageVector, target: SportsDestination) = SportsService(name, icon) {
         val module = modules.firstOrNull { it.name == name || name == "体测二维码" && it.id == "1415" }
-        if (target != SportsDestination.Standards && module?.message?.isNotBlank() == true) vm.reportLocalFailure(module.message)
-        else vm.enter(target)
+        if (target == SportsDestination.Standards) vm.enter(target)
+        else if (module != null && module.message.isNotBlank()) vm.reportLocalFailure(module.message)
+        else vm.enterFitnessService(name, target)
     }
     return listOf(
         native("体测公告", Icons.Outlined.Campaign, SportsDestination.Notices()),

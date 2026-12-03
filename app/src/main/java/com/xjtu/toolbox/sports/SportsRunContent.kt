@@ -111,7 +111,8 @@ internal fun LazyListScope.sportsRunFilters(page: SportsPage.Run?, target: Sport
     val selectedTerm = target.term.ifBlank { page?.term.orEmpty() }
     item("run-tabs") {
         SportsFilters(listOf("乐跑成绩", "乐跑记录"), if (target.records) 1 else 0) {
-            if ((it == 1) != target.records) vm.open(target.copy(term = selectedTerm, records = it == 1), replace = true)
+            val records = it == 1
+            if (records != target.records) vm.open(target.copy(term = selectedTerm, records = records), replace = true)
         }
     }
     item("run-term") {

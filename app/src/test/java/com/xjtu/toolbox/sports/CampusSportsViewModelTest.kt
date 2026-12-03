@@ -161,6 +161,8 @@ class CampusSportsViewModelTest {
         vm.confirmCourse(source.detail, SportsCourseAction.ENROLLMENT)
         vm.submit()
         until { !vm.busy && vm.writeUncertain }
+        vm.confirmReviewedWrite()
+        assertTrue(vm.writeUncertain)
         vm.confirmCourse(source.detail, SportsCourseAction.ENROLLMENT)
         vm.submit()
         assertEquals(1, source.writes)
@@ -169,11 +171,159 @@ class CampusSportsViewModelTest {
         vm.load(refresh = true)
         until { !vm.state.loading }
         assertTrue(vm.writeUncertain)
+        assertFalse(vm.canConfirmWriteReview)
         vm.back {}
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertTrue("An unchanged school record must not acknowledge a write", vm.writeUncertain)
+        assertTrue(vm.canConfirmWriteReview)
+        source.enrolled = false
         vm.load(refresh = true)
         until { !vm.state.loading }
         assertFalse(vm.writeUncertain)
         assertNull(vm.confirmation)
+    }
+
+    @Test fun anExplicitReviewOfFreshRelevantRecordsCanRecoverAnUnappliedWriteWithoutReplayingIt() {
+        val source = FakeSource().apply { failWrite = true }
+        val vm = CampusSportsViewModel(source)
+        vm.open(SportsDestination.Course("course", "term"))
+        until { vm.state.data != null }
+        vm.confirmCourse(source.detail, SportsCourseAction.FAVORITE)
+        vm.submit()
+        until { !vm.busy && vm.writeUncertain }
+        assertFalse(vm.canConfirmWriteReview)
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertTrue(vm.writeUncertain)
+        assertTrue(vm.canConfirmWriteReview)
+        vm.confirmReviewedWrite()
+        assertFalse(vm.writeUncertain)
+        assertEquals(1, source.writes)
+    }
+
+    @Test fun refreshStartedBeforeUncertainWriteCannotUnlockOrLeaveLoadingStuck() {
+        val source = FakeSource()
+        val delayed = CompletableDeferred<Unit>()
+        var hold = false
+        val api = object : CampusSportsSource by source {
+            override suspend fun course(id: String, termId: String): SportsCourseDetail {
+                if (hold) delayed.await()
+                return source.detail
+            }
+        }
+        val vm = CampusSportsViewModel(api)
+        vm.open(SportsDestination.Course("course", "term"))
+        until { vm.state.data != null }
+        hold = true
+        vm.load(refresh = true)
+        until { vm.state.loading }
+        source.failWrite = true
+        vm.confirmCourse(source.detail, SportsCourseAction.FAVORITE)
+        vm.submit()
+        until { !vm.busy && vm.writeUncertain }
+        hold = false
+        delayed.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.writeUncertain)
+        assertFalse(vm.state.loading)
+        source.detail = source.detail.copy(favorite = !source.detail.favorite)
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertFalse(vm.writeUncertain)
+    }
+
+    @Test fun pendingWriteSurvivesNewPageAndStoreInstancesButIsAccountIsolated() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val account = "pending-test-${java.util.UUID.randomUUID()}"
+        val source = FakeSource().apply { failWrite = true }
+        val vm = CampusSportsViewModel(source, writeStore = SportsWriteStore.forAccount(context, account))
+        vm.open(SportsDestination.Course("course", "term"))
+        until { vm.state.data != null }
+        vm.confirmCourse(source.detail, SportsCourseAction.FAVORITE)
+        vm.submit()
+        until { !vm.busy && vm.writeUncertain }
+        val reopened = CampusSportsViewModel(source, writeStore = SportsWriteStore.forAccount(context, account))
+        assertTrue(reopened.writeUncertain)
+        reopened.confirmCourse(source.detail, SportsCourseAction.FAVORITE)
+        assertNull(reopened.confirmation)
+        assertFalse(CampusSportsViewModel(source, writeStore = SportsWriteStore.forAccount(context, "$account-other")).writeUncertain)
+        reopened.open(SportsDestination.Course("course", "term"))
+        until { reopened.state.data != null }
+        reopened.load(refresh = true)
+        until { !reopened.state.loading }
+        assertTrue(reopened.writeUncertain)
+        source.detail = source.detail.copy(favorite = !source.detail.favorite)
+        reopened.load(refresh = true)
+        until { !reopened.state.loading }
+        assertFalse(reopened.writeUncertain)
+        assertNull(SportsWriteStore.forAccount(context, account).read())
+    }
+
+    @Test fun reloginConsumesTheExpirySignalWithoutDiscardingPendingWrites() {
+        val source = FakeSource()
+        val store = SportsWriteStore().apply {
+            save(PendingSportsWrite("favorite", "course", "term", before = source.detail.favorite.toString()))
+        }
+        var loggedIn = false
+        val api = object : CampusSportsSource by source {
+            override suspend fun course(id: String, termId: String): SportsCourseDetail {
+                if (!loggedIn) throw com.xjtu.toolbox.auth.AuthExpiredException("校园体育")
+                return source.detail
+            }
+        }
+        val vm = CampusSportsViewModel(api, writeStore = store)
+        vm.open(SportsDestination.Course("course", "term"))
+        until { vm.authExpired }
+        vm.consumeAuthExpiry()
+        loggedIn = true
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertFalse(vm.authExpired)
+        assertTrue(vm.writeUncertain)
+        assertNotNull(store.read())
+    }
+
+    @Test fun cancelledBookingCanBeReconciledAfterItDisappearsFromMyBookings() {
+        val slot = SportsBookingSlot("class", "2026-12-05", "10:00", "location", "appointment")
+        val detail = SportsBookingDetail(slot, "测试预约", emptyList(), 2, false, "1", false)
+        var rows = listOf(slot)
+        val api = object : CampusSportsSource by FakeSource() {
+            override suspend fun bookings() = rows
+            override suspend fun bookingDetail(slot: SportsBookingSlot) = detail
+            override suspend fun cancelBooking(detail: SportsBookingDetail) {
+                throw SportsWriteUncertainException(java.io.IOException("timeout"))
+            }
+        }
+        val vm = CampusSportsViewModel(api)
+        vm.open(SportsDestination.MyBookings)
+        until { vm.state.data != null }
+        vm.open(SportsDestination.BookingDetail(slot))
+        until { vm.state.data != null }
+        vm.confirmCancellation(detail)
+        vm.submit()
+        until { !vm.busy && vm.writeUncertain }
+        vm.back {}
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertTrue(vm.writeUncertain)
+        rows = emptyList()
+        vm.load(refresh = true)
+        until { !vm.state.loading }
+        assertFalse(vm.writeUncertain)
+    }
+
+    @Test fun homeShortcutsRecheckSchoolMessagesWhileStandardsRemainOffline() {
+        val api = object : CampusSportsSource by FakeSource() {
+            override suspend fun fitnessModules() = listOf(SportsFitnessModule("exempt", "免测申请", "", "暂未开放"))
+        }
+        val vm = CampusSportsViewModel(api)
+        sportsHomeGroups(vm, {}).flatMap { it.services }.first { it.title == "免测申请" }.onOpen()
+        until { !vm.busy }
+        assertEquals(SportsDestination.Home, vm.destination)
+        assertEquals("暂未开放", vm.notice)
+        vm.enterFitnessService("评分标准", SportsDestination.Standards)
+        assertEquals(SportsDestination.Standards, vm.destination)
     }
 
     @Test fun repeatedRecordPagesStopPaginationWithoutDuplicatingRows() {
@@ -393,6 +543,7 @@ class CampusSportsViewModelTest {
         override suspend fun fitnessItem(year: String, item: Int) = SportsInformation("分项", emptyList())
         override suspend fun fitnessModuleUrl(module: SportsFitnessModule) = error("Unexpected call")
         var courseLoads = 0
+        var enrolled = true
         var runLoads = 0
         var recordLoads = 0
         var writes = 0
@@ -407,7 +558,7 @@ class CampusSportsViewModelTest {
             courseLoads++
             courseWait?.await()
             if (failRead) error("网络异常")
-            return SportsCourses(listOf(SportsTerm("term", "当前学期", true)), "term", listOf(course))
+            return SportsCourses(listOf(SportsTerm("term", "当前学期", true)), "term", if (enrolled) listOf(course) else emptyList())
         }
         override suspend fun course(id: String, termId: String) = detail
         override suspend fun courseScore(id: String, termId: String) = SportsInformation("成绩", emptyList())

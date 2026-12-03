@@ -2,6 +2,8 @@ package com.xjtu.toolbox.sports
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -25,12 +27,33 @@ internal fun sportsExemptionPhoto(input: InputStream): String {
     options.inSampleSize = 1
     while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1600) options.inSampleSize *= 2
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: error("无法解码图片")
+    var oriented = bitmap
     val jpeg = try {
+        val orientation = runCatching {
+            bytes.inputStream().use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            }
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val matrix = Matrix().apply {
+            when (orientation) {
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> { setRotate(90f); postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+                ExifInterface.ORIENTATION_TRANSVERSE -> { setRotate(270f); postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(270f)
+            }
+        }
+        if (!matrix.isIdentity) oriented = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
         ByteArrayOutputStream().use {
-            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 75, it)) { "无法压缩图片" }
+            check(oriented.compress(Bitmap.CompressFormat.JPEG, 75, it)) { "无法压缩图片" }
             require(it.size() <= 2 * 1024 * 1024) { "图片内容过大，请选择较小的图片" }
             it.toByteArray()
         }
-    } finally { bitmap.recycle() }
+    } finally {
+        if (oriented !== bitmap) oriented.recycle()
+        bitmap.recycle()
+    }
     return "data:" + "image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP)
 }

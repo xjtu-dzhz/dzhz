@@ -76,11 +76,14 @@ internal sealed interface SportsConfirmation {
 
 internal class CampusSportsViewModel(
     private val source: CampusSportsSource,
+    private val writeStore: SportsWriteStore = SportsWriteStore(),
     private val termStart: suspend (SportsTerm) -> LocalDate? = { null },
 ) : ViewModel() {
     private val pages = mutableStateMapOf<SportsDestination, SportsPageState>()
     private var dataEpoch = 0
-    private var uncertainDestination: SportsDestination? = null
+    private var pendingWrite = writeStore.read()
+    private var reviewedDestination by mutableStateOf<SportsDestination?>(null)
+    val canConfirmWriteReview: Boolean get() = writeUncertain && reviewedDestination == destination
     private var history = listOf<SportsDestination>(SportsDestination.Home)
     val navigationDepth: Int get() = history.size
     var destination by mutableStateOf<SportsDestination>(SportsDestination.Home)
@@ -119,7 +122,7 @@ internal class CampusSportsViewModel(
         private set
     var authExpired by mutableStateOf(false)
         private set
-    var writeUncertain by mutableStateOf(false)
+    var writeUncertain by mutableStateOf(pendingWrite != null)
         private set
 
     /** Directory entry starts a fresh module visit; tab changes and detail navigation use open(). */
@@ -159,23 +162,31 @@ internal class CampusSportsViewModel(
         val old = pages[key] ?: SportsPageState()
         if (old.loading || (!refresh && old.data != null)) return
         val epoch = dataEpoch
+        val pending = pendingWrite
+        if (refresh) reviewedDestination = null
         pages[key] = old.copy(loading = true, error = null)
         if (refresh) notice = null
         viewModelScope.launch {
             try {
                 val data = fetch(target, old.data)
                 if (epoch != dataEpoch) return@launch
-                pages[key] = SportsPageState(data)
                 val complete = data !is SportsPage.Run ||
                     data.scoreError == null && data.recordsError == null && data.calendarError == null
+                val resolved = refresh && destination == target && complete && pending != null &&
+                    pending.resolvedBy(target, data, source)
+                if (epoch != dataEpoch) return@launch
+                if (resolved) {
+                    writeStore.save(null)
+                    writeUncertain = false
+                    pendingWrite = null
+                } else if (refresh && pending?.canReview(target, data) == true) {
+                    reviewedDestination = target
+                }
+                pages[key] = SportsPageState(data)
                 if (refresh && destination == target && complete) {
                     // A detail refresh alone cannot resolve an uncertain write: reload its parent lists too.
                     dataEpoch++
                     pages.keys.filter { it != key }.forEach { pages.remove(it) }
-                    if (target == uncertainDestination) {
-                        writeUncertain = false
-                        uncertainDestination = null
-                    }
                     notice = "已刷新学校数据"
                 }
             } catch (e: CancellationException) {
@@ -332,6 +343,38 @@ internal class CampusSportsViewModel(
     }
 
     fun reportLocalFailure(message: String) { notice = message }
+    fun consumeAuthExpiry() { authExpired = false }
+
+    fun confirmReviewedWrite() {
+        if (busy || !canConfirmWriteReview) return
+        try {
+            writeStore.save(null)
+            pendingWrite = null
+            writeUncertain = false
+            reviewedDestination = null
+            notice = "已确认核对结果，未重新提交操作"
+        } catch (e: Exception) { notice = FriendlyError.of(e, "保存核对结果") }
+    }
+
+    fun enterFitnessService(name: String, target: SportsDestination) {
+        if (busy) return
+        if (target == SportsDestination.Standards) { enter(target); return }
+        busy = true
+        viewModelScope.launch {
+            try {
+                val module = source.fitnessModules().firstOrNull { it.name == name || name == "体测二维码" && it.id == "1415" }
+                if (module?.message?.isNotBlank() == true) notice = module.message
+                else {
+                    busy = false
+                    enter(target)
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                failure(e)
+                notice = FriendlyError.of(e, "读取学校功能状态")
+            } finally { busy = false }
+        }
+    }
 
     fun confirmCancellation(detail: SportsBookingDetail) {
         if (!busy && !writeUncertain && detail.canCancel) confirmation = SportsConfirmation.Cancel(detail)
@@ -365,7 +408,17 @@ internal class CampusSportsViewModel(
         busy = true
         notice = null
         viewModelScope.launch {
+            var started = false
+            var acknowledged = false
             try {
+                val pending = pendingFor(selected)
+                // Persist before calling the source: a lost page/process must not enable a replay.
+                writeStore.save(pending)
+                pendingWrite = pending
+                started = true
+                reviewedDestination = null
+                dataEpoch++
+                pages.keys.toList().forEach { key -> pages[key] = pages.getValue(key).copy(loading = false, loadingMore = false) }
                 when (selected) {
                     is SportsConfirmation.Exemption -> source.submitExemption(selected.form, selected.value)
                     is SportsConfirmation.CancelExemption -> source.cancelExemption(selected.id)
@@ -373,6 +426,9 @@ internal class CampusSportsViewModel(
                     is SportsConfirmation.Booking -> source.book(selected.value)
                     is SportsConfirmation.Cancel -> source.cancelBooking(selected.detail)
                 }
+                acknowledged = true
+                writeStore.save(null)
+                pendingWrite = null
                 confirmation = null
                 dataEpoch++
                 pages.clear()
@@ -382,18 +438,24 @@ internal class CampusSportsViewModel(
                 }
                 notice = "操作成功"
             } catch (e: CancellationException) {
-                writeUncertain = true
-                uncertainDestination = destination
+                writeUncertain = pendingWrite != null
                 throw e
             } catch (e: Exception) {
                 failure(e)
-                if (e is SportsWriteUncertainException) {
+                if (started && (acknowledged || e is SportsWriteUncertainException || e is com.xjtu.toolbox.auth.AccountSwitchedException)) {
                     writeUncertain = true
-                    uncertainDestination = if (selected is SportsConfirmation.Exemption) SportsDestination.Exemptions else destination
                     confirmation = null
                     if (selected is SportsConfirmation.Exemption) {
                         history = history.dropLast(1) + SportsDestination.Exemptions
                         destination = SportsDestination.Exemptions
+                    }
+                } else if (started) {
+                    try {
+                        writeStore.save(null)
+                        pendingWrite = null
+                    } catch (storageError: Exception) {
+                        writeUncertain = true
+                        confirmation = null
                     }
                 }
                 // Preparation handles are single-use even when the submission is rejected.
@@ -405,6 +467,23 @@ internal class CampusSportsViewModel(
             if (!writeUncertain) load()
         }
     }
+
+    private suspend fun pendingFor(selected: SportsConfirmation): PendingSportsWrite = when (selected) {
+        is SportsConfirmation.Course -> PendingSportsWrite(
+            if (selected.action == SportsCourseAction.FAVORITE) "favorite" else "course",
+            selected.detail.course.id, selected.detail.termId,
+            before = if (selected.action == SportsCourseAction.FAVORITE) selected.detail.favorite.toString()
+                else source.courses(selected.detail.termId, SportsCourseList.MINE).items.any { it.id == selected.detail.course.id }.toString(),
+        )
+        is SportsConfirmation.Booking -> selected.value.detail.slot.pending("book")
+        is SportsConfirmation.Cancel -> selected.detail.slot.pending("cancelBooking")
+        is SportsConfirmation.CancelExemption -> PendingSportsWrite("cancelExemption", selected.id)
+        is SportsConfirmation.Exemption -> PendingSportsWrite("exemption", term = selected.form.year,
+            previousIds = source.exemptions().map { it.id }.toSet())
+    }
+
+    private fun SportsBookingSlot.pending(kind: String) =
+        PendingSportsWrite(kind, classId, date = date, time = testTime, appointment = appointmentId)
 
     private fun failure(error: Exception) {
         if (error is SessionExpiredFailure) authExpired = true

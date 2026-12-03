@@ -44,7 +44,6 @@ import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.browser.syncCookiesToWebView
 import com.xjtu.toolbox.browser.webFileChooserIntent
 
 import com.xjtu.toolbox.fitness.CampusSportsSource
@@ -55,6 +54,7 @@ import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
+import com.xjtu.toolbox.util.WebViewAccountStorage
 import java.io.ByteArrayInputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.delay
@@ -107,14 +107,16 @@ internal fun SportsRunWebScreen(
     // 原生实时跑步已下线：清掉旧版本留下的加密草稿，避免它们占空间。
     remember(accountId) { runCatching { java.io.File(context.filesDir, "sports_run").deleteRecursively() } }
     val epoch = remember { AccountContext.switchEpoch }
-    fun currentAccount() = AccountContext.switchEpoch == epoch &&
+    fun matchingAccount() = AccountContext.switchEpoch == epoch &&
         (AccountContext.activeAccountId == null || AccountContext.activeAccountId == accountId)
+    fun currentAccount() = !WebViewAccountStorage.isClearing && matchingAccount()
     val entry = remember(site, epoch) { runCatching {
         check(site != null) { "校园体育会话未就绪，请返回后重试。" }
-        check(currentAccount()) { "账号已切换，请重新进入。" }
+        check(matchingAccount()) { "账号已切换，请重新进入。" }
         sportsRunWebEntry(site.localToken.toMap())
     } }
     var web by remember { mutableStateOf<WebView?>(null) }
+    val cookieLease = remember { SportsRunCookies() }
     var error by remember { mutableStateOf(entry.exceptionOrNull()?.message) }
     var currentUrl by remember { mutableStateOf("") }
     var confirmExit by remember { mutableStateOf(false) }
@@ -155,6 +157,17 @@ internal fun SportsRunWebScreen(
     var pageReady by remember { mutableStateOf(false) }
     var pageLoaded by remember { mutableStateOf(false) }
     var documentVersion by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(web, entry) {
+        val view = web ?: return@LaunchedEffect
+        try {
+            WebViewAccountStorage.awaitReady()
+            check(currentAccount()) { "账号已切换，请重新进入。" }
+            cookieLease.install(site, ::currentAccount)
+            check(currentAccount()) { "账号已切换，请重新进入。" }
+            view.loadUrl(entry.getOrThrow())
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { error = e.message ?: "学校页面会话准备失败，请返回后重试。" }
+    }
     LaunchedEffect(web, css, currentUrl, pageLoaded, documentVersion) {
         val view = web ?: return@LaunchedEffect
         if (!pageLoaded || !isSportsRunWebOrigin(view.url.orEmpty()) || !currentAccount()) return@LaunchedEffect
@@ -340,9 +353,7 @@ internal fun SportsRunWebScreen(
                                 return true
                             }
                         }
-                        syncCookiesToWebView(site, listOf("tyxylp.xjtu.edu.cn"))
                         web = this
-                        loadUrl(entry.getOrThrow())
                     }
                 },
                 onRelease = { view ->
@@ -353,6 +364,7 @@ internal fun SportsRunWebScreen(
                     view.alpha = 0f
                     if (web === view) web = null
                     view.releaseSafely()
+                    if (currentAccount()) cookieLease.release()
                 },
             )
                 if (!pageReady && error == null) {
@@ -613,7 +625,8 @@ internal fun sportsRunWebControls(): String = """
         var clock=function(v){return pad(Math.floor(v/3600))+':'+pad(Math.floor(v%3600/60));};
         var start=Math.min.apply(null,windows.map(function(w){return w[0];}));
         var end=Math.max.apply(null,windows.map(function(w){return w[1];}));
-        el.textContent='⏱ 当前不在计分时段（'+clock(start)+'–'+clock(end)+'），开跑将记为自由跑，不计成绩。';
+        var hint='⏱ 当前不在计分时段（'+clock(start)+'–'+clock(end)+'），开跑将记为自由跑，不计成绩。';
+        if(el.textContent!==hint)el.textContent=hint;
         }catch(e){}
       }
       function tune(){
@@ -624,7 +637,8 @@ internal fun sportsRunWebControls(): String = """
           if(original){
             ensureButton(row,'locate','回到当前位置');
             // Free runs have no school refresh control.
-            if(row.querySelectorAll('.runing-handle__btns-icon').length>1)ensureButton(row,'refresh','刷新打卡点');
+            var vm=pageVm();
+            if(vm&&vm.isStart===false&&Number(vm.runTime||0)===0&&row.querySelectorAll('.runing-handle__btns-icon').length>1)ensureButton(row,'refresh','刷新打卡点');
             else row.querySelector('.dzhz-run-refresh')?.remove();
             if(!row.hasAttribute('data-dzhz-locate'))row.setAttribute('data-dzhz-locate','1');
           }else{
@@ -660,7 +674,10 @@ internal fun sportsRunWebControls(): String = """
           event.preventDefault();
           event.stopImmediatePropagation();
           if(custom?custom.classList.contains('dzhz-run-locate'):original===row.querySelector('.runing-handle__btns-icon'))locate();
-          else location.reload();
+          else {
+            var vm=pageVm();
+            if(vm&&vm.isStart===false&&Number(vm.runTime||0)===0)location.reload();
+          }
       };
       document.addEventListener('click',window.__dzhzRunControlsHandler,true);
       tune();

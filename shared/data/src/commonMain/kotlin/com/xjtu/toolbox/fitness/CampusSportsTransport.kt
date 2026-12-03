@@ -149,7 +149,7 @@ internal fun decodeSportsResponse(text: String, requireAcknowledgement: Boolean 
     val decoded = FitnessProtocol.decryptPayload(text.trim()) as? JsonElement
     val root = decoded ?: Json.parseToJsonElement(text)
     if (root !is JsonObject || !root.containsKey("status")) {
-        require(!requireAcknowledgement || decoded != null) { "学校未返回操作确认" }
+        if (requireAcknowledgement) throw SportsWriteUncertainException(IllegalStateException("学校未返回操作确认"))
         return root
     }
     if (root.sportsText("status") != "1") {

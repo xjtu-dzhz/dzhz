@@ -55,13 +55,7 @@ class AccountManager(
      */
     private fun clearWebViewStorage() {
         com.xjtu.toolbox.auth.CampusProbe.ywtbToken = null
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            runCatching {
-                android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                android.webkit.CookieManager.getInstance().flush()
-                android.webkit.WebStorage.getInstance().deleteAllData()
-            }.onFailure { Log.w(TAG, "clear WebView storage failed: ${it.message}") }
-        }
+        com.xjtu.toolbox.util.WebViewAccountStorage.clear()
     }
 
     /**
@@ -345,7 +339,7 @@ class AccountManager(
             "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
             "empty_room_cache", "attendance_records_ug", "attendance_records_pg", "agent_config",
             "agent_memory", "schedule_source", "schedule_changes", "inbox", "dorm_power",
-            "payment_code", "self_todos",
+            "payment_code", "self_todos", "sports_pending_write",
         )
     }
 }

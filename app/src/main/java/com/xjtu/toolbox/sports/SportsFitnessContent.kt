@@ -94,7 +94,6 @@ internal fun SportsExemptionForm(form: SportsExemptionForm, vm: CampusSportsView
     }
     val enabled = !reading && !vm.busy && !vm.writeUncertain
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SportsChoice("申请记录", onClick = { vm.open(SportsDestination.Exemptions) }, enabled = enabled, icon = Icons.Outlined.History)
         SportsSectionTitle("申请信息")
         SportsCard {
             Text("申请学年：${form.year}")

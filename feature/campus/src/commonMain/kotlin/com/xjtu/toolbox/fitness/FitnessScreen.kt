@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,9 +76,10 @@ fun FitnessScreen(
     val authExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
     var years by remember { mutableStateOf<List<FitnessYear>>(emptyList()) }
-    var selectedYear by remember { mutableStateOf<FitnessYear?>(null) }
+    var selectedYearId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedYear = years.firstOrNull { it.yearNum == selectedYearId }
     var score by remember { mutableStateOf<FitnessScore?>(null) }
-    var latestYear by remember { mutableStateOf<String?>(null) }
+    var latestYear by rememberSaveable { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -87,13 +89,21 @@ fun FitnessScreen(
         error = null
         try {
             years = source.years()
+            val restored = years.firstOrNull { it.yearNum == selectedYearId }
+            if (restored != null) {
+                score = source.score(restored.yearNum)
+                if (restored.yearNum == latestYear) score?.let { onScoreLoaded(restored, it) }
+                return
+            }
             // 不要信服务端 checked，也不要 years.first()：列表常把还没开测的下一学年排在最前。
             val candidates = orderedFitnessYears(years)
             var picked: Pair<FitnessYear, FitnessScore>? = null
             var fallback: Pair<FitnessYear, FitnessScore>? = null
             var lastError: String? = null
             for (year in candidates.take(3)) {
-                val result = runCatching { source.score(year.yearNum) }
+                val result = try { Result.success(source.score(year.yearNum)) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { if (e.isAuthExpiry()) throw e else Result.failure(e) }
                 val s = result.getOrNull()
                 if (s == null) {
                     lastError = result.exceptionOrNull()?.let { FriendlyError.of(it, "查询体测") }
@@ -108,16 +118,17 @@ fun FitnessScreen(
             }
             val chosen = picked ?: fallback
             if (chosen != null) {
-                selectedYear = chosen.first
+                selectedYearId = chosen.first.yearNum
                 score = chosen.second
                 latestYear = chosen.first.yearNum
                 onScoreLoaded(chosen.first, chosen.second)
                 error = null
             } else {
-                selectedYear = candidates.firstOrNull()
+                selectedYearId = candidates.firstOrNull()?.yearNum
                 score = null
                 error = lastError ?: "该学年暂无体测数据"
             }
+        } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
                 authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
@@ -130,12 +141,13 @@ fun FitnessScreen(
     }
 
     suspend fun selectYear(year: FitnessYear) {
-        selectedYear = year
+        selectedYearId = year.yearNum
         loading = true
         error = null
         try {
             score = source.score(year.yearNum)
             if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
+        } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
                 authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
@@ -156,6 +168,7 @@ fun FitnessScreen(
                 try {
                     score = source.score(year.yearNum)
                     if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
+                } catch (e: CancellationException) { throw e
                 } catch (e: Exception) {
                     if (e.isAuthExpiry()) {
                         authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
@@ -204,7 +217,7 @@ fun FitnessScreen(
                         ) {
                             years.forEach { year ->
                                 option(year.name, selected = year == selectedYear) {
-                                    scope.launch { selectYear(year) }
+                                    if (!loading && !isRefreshing && year != selectedYear) scope.launch { selectYear(year) }
                                 }
                             }
                         }
@@ -256,7 +269,7 @@ fun FitnessScreen(
                                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                                                 Box(Modifier.enterOnce(i + 3).then(
                                                     if (onItemClick != null && selectedYear != null)
-                                                        Modifier.clickable { selectedYear?.let { onItemClick(it, i + 1) } }
+                                                        Modifier.clickable(enabled = !loading && !isRefreshing) { selectedYear?.let { onItemClick(it, i + 1) } }
                                                     else Modifier,
                                                 )) { FitnessItemRow(item) }
                                             }

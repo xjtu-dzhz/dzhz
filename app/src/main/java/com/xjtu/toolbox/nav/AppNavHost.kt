@@ -779,7 +779,7 @@ fun NavEntryBuilder.appPageEntries(
                 com.xjtu.toolbox.sports.CampusSportsScreen(
                     source = remember(site, account, sportsEpoch) { com.xjtu.toolbox.fitness.CampusSportsApi(site) },
                     fitnessSource = remember(site, account, sportsEpoch) { com.xjtu.toolbox.fitness.FitnessApi(site) },
-                    accountKey = "${account.orEmpty()}_${sportsEpoch}_${site.loginEpoch}",
+                    accountKey = "${account.orEmpty()}_$sportsEpoch",
                     runningAccountId = account.orEmpty(),
                     runningWebSession = site,
                     onBack = back,

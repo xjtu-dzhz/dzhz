@@ -11,10 +11,20 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import okhttp3.Cookie
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class SportsRunWebTest {
+    @Test fun onlyUnexpiredSportsHostCookiesCanEnterTheRunWebView() {
+        fun cookie(host: String, expired: Boolean = false) = Cookie.Builder().name("synthetic")
+            .value("test").domain(host).path("/bdlp_h5_fitness_test/")
+            .apply { if (expired) expiresAt(1) }.build()
+        val valid = cookie("tyxylp.xjtu.edu.cn")
+        assertEquals(listOf(valid), sportsRunCookies(listOf(valid,
+            cookie("xjtu.edu.cn"), cookie("login.xjtu.edu.cn"), cookie("webvpn.xjtu.edu.cn"),
+            cookie("tyxylp.xjtu.edu.cn", expired = true))))
+    }
     private val tokens = mapOf(
         "uid" to "synthetic-user", "token" to "synthetic&token=+value", "school_id" to "synthetic-school",
         "term_id" to "synthetic-term", "student_num" to "synthetic-student", "card_id" to "synthetic-card",

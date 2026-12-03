@@ -308,7 +308,7 @@ class CampusSportsApiTest {
         val encrypted = FitnessProtocol.encryptPayload(mapOf("total_num" to 2))
         assertEquals("2", decodeSportsResponse("""{"status":1,"data":"$encrypted"}""").jsonObject.sportsText("total_num"))
         assertFailsWith<CampusSportsFailure> { decodeSportsResponse("""{"status":0,"info":"不在预约范围"}""") }
-        assertFailsWith<IllegalArgumentException> { decodeSportsResponse("{}", requireAcknowledgement = true) }
+        assertFailsWith<SportsWriteUncertainException> { decodeSportsResponse("{}", requireAcknowledgement = true) }
         assertTrue(sportsAuthFailure("""{"status":101,"info":"登录过期"}"""))
         assertTrue(sportsAuthFailure(FitnessProtocol.encryptPayload(mapOf("status" to 101, "info" to "登录过期"))))
         assertFalse(sportsAuthFailure("""{"status":0,"info":"不在预约范围"}"""))

@@ -2,6 +2,8 @@ package com.xjtu.toolbox.fitness
 
 import kotlinx.serialization.json.*
 import org.jsoup.Jsoup
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Verified against the public notice, apply, item and graduation pages; no local score estimates. */
 internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
@@ -22,15 +24,16 @@ internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
         require(id.isNotBlank())
         val data = read("News/getSchoolNoticeDetail", "id" to id).sportsObject()
         val content = data.sportsText("content")
-        val html = Jsoup.parse(content)
+        val page = "${FitnessProtocol.ORIGIN}/bdlp_h5_fitness_test/view/main/notice/notice-detail.html".toHttpUrl()
+        val html = Jsoup.parse(content, page.toString())
         val links = if (data.sportsText("content_type") == "2" || data.sportsText("content_preview") == "1") {
-            listOf(content)
-        } else html.select("a[href], img[src]").map { it.attr(if (it.tagName() == "a") "href" else "src") }
+            listOfNotNull(page.resolve(content)?.toString())
+        } else html.select("a[href], img[src]").map { it.absUrl(if (it.tagName() == "a") "href" else "src") }
         return SportsFitnessDocument(
             SportsInformation(data.sportsText("title"), listOf(
                 SportsField("发布时间", data.sportsText("create_time")),
                 SportsField("正文", sportsPlainText(content)),
-            )), links.filter { it.isNotBlank() }.distinct(),
+            )), links.filter { it.toHttpUrlOrNull()?.let { url -> url.isHttps && url.username.isEmpty() && url.password.isEmpty() } == true }.distinct(),
         )
     }
 
