@@ -124,7 +124,7 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
     fun find(tryHarder: Boolean): QrFinderPatternInfo {
         val maxI = image.height
         val maxJ = image.width
-        var iSkip = (3 * maxI) / (4 * MAX_MODULES)
+        var iSkip = 3 * maxI / (4 * MAX_MODULES)
         if (iSkip < MIN_SKIP || tryHarder) iSkip = MIN_SKIP
 
         var done = false
@@ -138,11 +138,11 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
             while (j < maxJ) {
                 if (image.get(j, i)) {
                     // 黑像素
-                    if ((currentState and 1) == 1) currentState++ // 刚才在数白
+                    if (currentState and 1 == 1) currentState++ // 刚才在数白
                     stateCount[currentState]++
                 } else {
                     // 白像素
-                    if ((currentState and 1) == 0) {
+                    if (currentState and 1 == 0) {
                         // 刚才在数黑
                         if (currentState == 4) {
                             // 中了？
@@ -211,7 +211,7 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
     }
 
     private fun centerFromEnd(stateCount: IntArray, end: Int): Float =
-        (end - stateCount[4] - stateCount[3]) - stateCount[2] / 2.0f
+        end - stateCount[4] - stateCount[3] - stateCount[2] / 2.0f
 
     /** 这一段游程像不像 1:1:3:1:1（容 50% 的偏差）。 */
     private fun foundPatternCross(stateCount: IntArray): Boolean {
@@ -224,13 +224,11 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
         if (totalModuleSize < 7) return false
         val moduleSize = totalModuleSize / 7.0f
         val maxVariance = moduleSize / 2.0f
-        return (
-            kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
+        return kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[1]) < maxVariance &&
                 kotlin.math.abs(3.0f * moduleSize - stateCount[2]) < 3 * maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[3]) < maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[4]) < maxVariance
-            )
     }
 
     /** 对角方向的那一版（容 75% 的偏差 —— 透视之下对角线本来就更容易歪）。 */
@@ -244,13 +242,11 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
         if (totalModuleSize < 7) return false
         val moduleSize = totalModuleSize / 7.0f
         val maxVariance = moduleSize / 1.333f
-        return (
-            kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
+        return kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[1]) < maxVariance &&
                 kotlin.math.abs(3.0f * moduleSize - stateCount[2]) < 3 * maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[3]) < maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[4]) < maxVariance
-            )
     }
 
     private fun getCrossCheckStateCount(): IntArray {
@@ -571,7 +567,7 @@ internal class QrAlignmentPatternFinder(
         val stateCount = IntArray(3)
         for (iGen in 0 until height) {
             // 从中间往外搜
-            val i = middleI + if ((iGen and 0x01) == 0) (iGen + 1) / 2 else -((iGen + 1) / 2)
+            val i = middleI + if (iGen and 0x01 == 0) (iGen + 1) / 2 else -((iGen + 1) / 2)
             stateCount[0] = 0
             stateCount[1] = 0
             stateCount[2] = 0
@@ -620,7 +616,7 @@ internal class QrAlignmentPatternFinder(
     }
 
     private fun centerFromEnd(stateCount: IntArray, end: Int): Float =
-        (end - stateCount[2]) - stateCount[1] / 2.0f
+        end - stateCount[2] - stateCount[1] / 2.0f
 
     private fun foundPatternCross(stateCount: IntArray): Boolean {
         val maxVariance = moduleSize / 2.0f
@@ -753,8 +749,8 @@ internal class QrDetector(private val image: QrBitMatrix) {
             sourceBottomRightY = sourceBottomRightX
         } else {
             // 没有校正图案，就把右下那个点编出来
-            bottomRightX = (topRight.x - topLeft.x) + bottomLeft.x
-            bottomRightY = (topRight.y - topLeft.y) + bottomLeft.y
+            bottomRightX = topRight.x - topLeft.x + bottomLeft.x
+            bottomRightY = topRight.y - topLeft.y + bottomLeft.y
             sourceBottomRightX = dimMinusThree
             sourceBottomRightY = dimMinusThree
         }
@@ -871,7 +867,7 @@ internal class QrDetector(private val image: QrBitMatrix) {
             val realY = if (steep) x else y
             // 当前像素是不是意味着我们从白走到黑（或反过来）？
             // state 0、2 时找黑，state 1 时找白；颜色不对就进下一个状态，已经在 state 2 就结束
-            if ((state == 1) == image.get(realX, realY)) {
+            if (state == 1 == image.get(realX, realY)) {
                 if (state == 2) return QrMath.distance(x, y, fromX, fromY)
                 state++
             }

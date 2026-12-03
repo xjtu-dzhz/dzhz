@@ -312,7 +312,7 @@ fun ScheduleScreen(
             title = "导入 ${preview.courses.size} 条日程",
             summary = preview.courses.take(6).joinToString("\n") { "· ${it.courseName}" } +
                 (if (preview.courses.size > 6) "\n…" else "") +
-                (if (preview.skipped > 0) "\n\n另有 ${preview.skipped} 条全天、跨天或已有的跳过" else ""),
+                if (preview.skipped > 0) "\n\n另有 ${preview.skipped} 条全天、跨天或已有的跳过" else "",
             onDismissRequest = dismiss,
         ) {
             Row(Modifier.fillMaxWidth()) {
@@ -1231,7 +1231,7 @@ private fun ScheduleTabContent(
         // 总览里的考试块：按周拼好，weekBits 标出是哪一周
         val termExam = remember(exams, startOfTerm) { ExamSchedule.termExams(exams, startOfTerm) }
         val nothingToShow = courses.isEmpty() &&
-            (if (showAllWeeks) termExam.slots.isEmpty() else exams.isEmpty() && startOfTerm == null)
+            if (showAllWeeks) termExam.slots.isEmpty() else exams.isEmpty() && startOfTerm == null
         if (nothingToShow) {
             // 空状态也要能下拉刷新（副文案就是这么引导的）：PullToRefresh 的拖动量
             // 全靠嵌套滚动分发，内容不满一屏又没有滚动容器时手势根本传不到它，
@@ -1319,7 +1319,7 @@ private fun ScheduleTabContent(
                     } else {
                         ScheduleGrid(
                             weekSlots, allNames,
-                            isCurrentWeek = (weekN == realCurrentWeek && selectedTermCode == currentTermCode),
+                            isCurrentWeek = weekN == realCurrentWeek && selectedTermCode == currentTermCode,
                             weekDates = weekDates,
                             holidayNames = holidayDates,
                             allDayEvents = weekAllDay,
@@ -1529,7 +1529,7 @@ private fun WeekPickerMenu(
             }
         }
         Spacer(Modifier.height(8.dp))
-        (1..totalWeeks).chunked(6).forEach { row ->
+        for (row in (1..totalWeeks).chunked(6)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
                 row.forEach { week ->
                     val selected = week == selectedWeek
@@ -1922,8 +1922,8 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                     androidx.compose.animation.AnimatedContent(
                         targetState = next.label,
                         transitionSpec = {
-                            (androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn()) togetherWith
-                                (androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut())
+                            androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn() togetherWith
+                                androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut()
                         },
                         label = "examDays",
                     ) { label ->

@@ -381,7 +381,7 @@ class AgentToolRegistry(
             "get_notifications" -> getNotifications(
                 args.argStr("source"),
                 args.argInt("limit") ?: 10,
-                (args.argStr("keyword"))?.trim()?.takeIf { it.isNotEmpty() },
+                args.argStr("keyword")?.trim()?.takeIf { it.isNotEmpty() },
             )
             "search_yellow_page" -> searchYellowPage(
                 query = args.argStr("query"),
@@ -412,7 +412,7 @@ class AgentToolRegistry(
             )
             // 给关键词就检索，不给就按目录浏览
             "list_zyxf" -> {
-                val keyword = (args.argStr("keyword")).orEmpty()
+                val keyword = args.argStr("keyword").orEmpty()
                 if (keyword.isNotBlank()) searchZyxf(keyword)
                 else browseZyxf(args.argInt("folder_id") ?: 0)
             }
@@ -429,7 +429,7 @@ class AgentToolRegistry(
             "activity" -> ssActivity(args.argStr("action"), args.argStr("keyword"), args.argStr("id"), args.argStr("order"),
                 confirmed = args.argBool(USER_CONFIRMED_ARG) == true)
             "get_lms" -> {
-                val course = (args.argStr("course")).orEmpty()
+                val course = args.argStr("course").orEmpty()
                 when {
                     args.argStr("scope") == "assignments" -> getLmsAssignments()
                     course.isBlank() -> getLmsCourses()
@@ -437,15 +437,15 @@ class AgentToolRegistry(
                 }
             }
             "get_lms_activity" -> {
-                val file = (args.argStr("file")).orEmpty()
+                val file = args.argStr("file").orEmpty()
                 if (file.isNotBlank()) readLmsAttachment(args.argStr("course"), args.argStr("activity"), file, docOptions(args))
                 else getLmsActivityDetail(args.argStr("course"), args.argStr("activity"))
             }
             "get_fitness_score" -> getFitnessScore(args.argStr("year"))
             // 给了 key 和 value 是改，否则列出全部设置
             "app_setting" -> {
-                val key = (args.argStr("key")).orEmpty()
-                val value = (args.argStr("value")).orEmpty()
+                val key = args.argStr("key").orEmpty()
+                val value = args.argStr("value").orEmpty()
                 if (key.isBlank() || value.isBlank()) host.readAppSettings() else host.writeAppSetting(key, value)
             }
             "open_page" -> openPage(args.argStr("page"), args.argStr("service"))
@@ -909,7 +909,7 @@ class AgentToolRegistry(
             val day = from.plusDays(offset.toLong())
             com.xjtu.toolbox.schedule.calendarSlicesOn(day.toKx(), events).map { slice ->
                 val time = if (slice.allDay) "全天" else hhmm(slice.startMinute) +
-                    (if (slice.endMinute > slice.startMinute) "–" + hhmm(slice.endMinute) else "")
+                    if (slice.endMinute > slice.startMinute) "–" + hhmm(slice.endMinute) else ""
                 listOfNotNull(slice.event.title, "$day $time", slice.event.location.ifBlank { null }).joinToString("｜")
             }
         }
@@ -1559,7 +1559,7 @@ class AgentToolRegistry(
                     it.textbookName.contains(key, ignoreCase = true)
             }
             if (filtered.isEmpty()) {
-                return ToolReply.empty("textbooks; term: $termCode" + (if (key.isBlank()) "" else "; course: $key"))
+                return ToolReply.empty("textbooks; term: $termCode" + if (key.isBlank()) "" else "; course: $key")
             }
             return buildString {
                 if (cached) append("source: cache\n")
@@ -2042,7 +2042,7 @@ class AgentToolRegistry(
             "ok: added; term: $termCode; title: $name; weekday: ${entity.dayOfWeek}; " +
                 "time: ${"%02d:%02d".format(startTime.hour, startTime.minute)}-${"%02d:%02d".format(endTime.hour, endTime.minute)}; " +
                 "weeks: ${com.xjtu.toolbox.schedule.CustomCourseConflicts.describeWeeks(weekList.sorted())}" +
-                (if (conflicts.isNotEmpty()) "; overlaps_kept: ${conflicts.joinToString("；")}" else "")
+                if (conflicts.isNotEmpty()) "; overlaps_kept: ${conflicts.joinToString("；")}" else ""
         } catch (e: Exception) {
             ToolReply.failed("add_schedule_event", e.message)
         }
