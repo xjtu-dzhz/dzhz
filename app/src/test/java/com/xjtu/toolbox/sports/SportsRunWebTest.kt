@@ -59,23 +59,12 @@ class SportsRunWebTest {
         ).forEach { assertFalse(it, isSportsRunWebOrigin(it)) }
     }
 
-    @Test fun appearanceDoesNotReplaceSchoolGeolocationOrRunHandlers() {
-        val style = sportsRunWebStyle(0xfff5f5f5.toInt(), 0xff111111.toInt(), 0xff247cff.toInt(), dark = false)
-        assertTrue(style.contains("dzhz-run-theme"))
-        assertTrue(style.contains("uni-page-head"))
-        assertFalse(style.contains("geolocation"))
-        assertFalse(style.contains("stopRun"))
-        assertTrue(style.contains("dzhz.sports.run.rules-acknowledged.v1"))
-        assertTrue(style.contains("data-dzg-dark"))
-        assertFalse(style.contains("uni-map{"))
-    }
-
-    @Test fun darkStyleDimsTheMapAndKeepsTheSameHandlers() {
-        val style = sportsRunWebStyle(0xff0b0d10.toInt(), 0xffeceef2.toInt(), 0xff5b8cff.toInt(), dark = true)
-        assertTrue(style.contains("'1'"))
-        assertTrue(style.contains("uni-map"))
-        assertFalse(style.contains("stopRun"))
-        assertTrue(style.contains("dzhz.sports.run.rules-acknowledged.v1"))
+    @Test fun originalPageReadinessDoesNotDependOnOurAppearancePluginOrMap() {
+        val readiness = sportsRunWebPageReady()
+        assertFalse(readiness.contains("dzhz-run-theme"))
+        assertFalse(readiness.contains("isMapReady"))
+        assertFalse(readiness.contains("reLaunch"))
+        assertTrue(readiness.contains("uni-page-body"))
     }
 
     @Test fun mapTouchKeepsParentFromTakingOverUntilTheGestureEnds() {

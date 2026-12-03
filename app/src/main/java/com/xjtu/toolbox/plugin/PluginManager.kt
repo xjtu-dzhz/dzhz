@@ -129,7 +129,7 @@ internal class PluginManager private constructor(private val appContext: Context
             }
 
             // dex 插件才需要检查入口类；web 插件不加载代码
-            if (!manifest.isWeb) {
+            if (manifest.type == "dex") {
                 val apkEntry = inspected.files[manifest.dexApk]
                     ?: throw IllegalArgumentException("包里没有 ${manifest.dexApk}")
                 val tempApk = File(appContext.cacheDir, "plugin_inspect_${System.nanoTime()}.apk")
@@ -183,7 +183,7 @@ internal class PluginManager private constructor(private val appContext: Context
             root = "${manifest.id}/${manifest.versionCode}",
             apk = manifest.dexApk,
             signerSha256 = pending.inspected.signerSha256,
-            enabled = true,
+            enabled = if (manifest.isWebUi) currentRecords().firstOrNull { it.id == manifest.id }?.enabled ?: false else true,
             toolsEnabled = false,
             installedAt = System.currentTimeMillis(),
             manifest = manifest,
@@ -209,7 +209,13 @@ internal class PluginManager private constructor(private val appContext: Context
         runCatching { pending.tempPackage.delete() }
     }
 
-    suspend fun setEnabled(id: String, enabled: Boolean) = updateRecord(id) { it.copy(enabled = enabled) }
+    suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        saveRecords(currentRecords().withPluginEnabled(id, enabled), id)
+    }
+
+    suspend fun sportsRunUi(): PluginWebUi? = withContext(Dispatchers.IO) {
+        readSportsRunUi(currentRecords(), PluginRegistry.root(appContext))
+    }
 
     suspend fun setToolsEnabled(id: String, enabled: Boolean) = updateRecord(id) { it.copy(toolsEnabled = enabled) }
 
@@ -228,14 +234,18 @@ internal class PluginManager private constructor(private val appContext: Context
     private suspend fun updateRecord(id: String, transform: (PluginRecord) -> PluginRecord) =
         withContext(Dispatchers.IO) {
             val next = currentRecords().map { if (it.id == id) transform(it) else it }
-            PluginRegistry.write(appContext, next)
-            synchronized(lock) {
-                cachedRecords = next
-                loaded.remove(id)
-            }
-            if (PluginOverlay.current?.pluginId == id) PluginOverlay.close()
-            withContext(Dispatchers.Main) { records = next }
+            saveRecords(next, id)
         }
+
+    private suspend fun saveRecords(next: List<PluginRecord>, id: String) {
+        PluginRegistry.write(appContext, next)
+        synchronized(lock) {
+            cachedRecords = next
+            loaded.remove(id)
+        }
+        if (PluginOverlay.current?.pluginId == id) PluginOverlay.close()
+        withContext(Dispatchers.Main) { records = next }
+    }
 
     suspend fun uninstall(id: String) = withContext(Dispatchers.IO) {
         val next = currentRecords().filterNot { it.id == id }
@@ -304,7 +314,7 @@ internal class PluginManager private constructor(private val appContext: Context
         }
         loaded[id]?.takeIf { it.record.versionCode == record.versionCode }?.let { return it }
 
-        if (record.manifest.isWeb) return null
+        if (record.manifest.type != "dex") return null
         val apk = PluginRegistry.apkFile(appContext, record)
         if (!apk.isFile) return null
         val dexDir = File(appContext.codeCacheDir, "plugin_dex/$id/${record.versionCode}")

@@ -15,7 +15,7 @@
 
 ### 乐跑页面操作图标
 
-`SportsRunWebScreen.kt` 内嵌 Lucide 的 `locate-fixed`、`refresh-cw` SVG，
+可选插件 `plugin/sports-run-ui/sports-run-ui.js` 内嵌 Lucide 的 `locate-fixed`、`refresh-cw` SVG，
 仅调整显示尺寸和主题颜色。来源：https://github.com/lucide-icons/lucide ，ISC 许可证：
 
 ```text
