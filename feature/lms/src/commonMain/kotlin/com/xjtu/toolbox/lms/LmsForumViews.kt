@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.foundation.background
@@ -361,7 +362,7 @@ internal fun LmsForumTopicDetailPage(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = "帖子详情",

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.text.Html
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -226,7 +227,7 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
             else -> {
                 val glass = rememberPageGlass()
                 val scroll = rememberCouiTopAppBarScrollBehavior()
-                Scaffold(topBar = { GlassTopAppBar(type.title, glass, scroll, onBack) }) { padding ->
+                AppPageScaffold(topBar = { GlassTopAppBar(type.title, glass, scroll, onBack) }) { padding ->
                     val top = padding.glassTop(glass)
                     AppPullToRefresh(vm.loading && vm.page != null, { vm.load() }, scrollBehavior = scroll, topPadding = top,
                         modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {

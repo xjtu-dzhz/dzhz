@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
+import com.xjtu.toolbox.ui.components.WallpaperGlassBlur
+import com.xjtu.toolbox.ui.components.rememberWallpaperGlass
+import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -212,7 +216,10 @@ fun HomeCardGroupScreen(
     val layout = editing.draft ?: stored
     val grid = layoutStore.grid
     // 背景样式：主题底色 / 主题色渐变 / 自定义图片（取值与经典版同一套字符串）
-    val backgroundMode = remember(settingsRevision) { settings.homeBackground }
+    val systemAvailable = LocalSystemWallpaperAvailable.current
+    val backgroundMode = remember(settingsRevision, systemAvailable) {
+        settings.homeBackground.takeUnless { it == "system" && !systemAvailable } ?: HomeLayoutStore.BACKGROUND_SOLID
+    }
     // 只有自定义图片这一档才去读那串 Base64（完整壁纸能有几百 KB）：其余两档读了也没人用，
     // 别让每次设置变更都白扛一次大字符串
     val backgroundImage = remember(settingsRevision, backgroundMode) {
@@ -335,14 +342,14 @@ fun HomeCardGroupScreen(
     // 卡片柔光玻璃的采样源：背景层（主题底色 + 壁纸）另录一份**预先糊好**的副本，所有卡片共用。
     // 背景不随滚动变，带 RenderEffect 的这一层在 HWUI 里会被单独缓存成一张纹理：滚动时卡片只是
     // 平移着贴它，不再每帧每张卡各跑一遍模糊与折射（以前滚动卡顿的主因）。
-    val frostRadius = with(LocalDensity.current) { FROST_RADIUS.toPx() }
+    val frostRadius = with(LocalDensity.current) { WallpaperGlassBlur.toPx() }
     val frostLayer = rememberGraphicsLayer()
     remember(frostLayer, frostRadius) { frostLayer.renderEffect = BlurEffect(frostRadius, frostRadius, TileMode.Clamp) }
     val tileBackdrop = rememberLayerBackdrop(frostLayer, onDraw = FrostOnDraw)
-    // 卡片玻璃的快照源（见 HomeGlass）：背景层另录一份原样的，背景一变就抓一张清晰、一张模糊的快照，
+    // 卡片玻璃的快照源（见 WallpaperGlass）：背景层另录一份原样的，背景一变就抓一张清晰、一张模糊的快照，
     // 卡片直接拿快照画，滚动时不再每张卡各开离屏层
     val clearLayer = rememberGraphicsLayer()
-    val glass = rememberHomeGlass(clearLayer, enabled = recordTileLayer, frostRadius = FROST_RADIUS)
+    val glass = rememberWallpaperGlass(clearLayer, enabled = recordTileLayer, frostRadius = WallpaperGlassBlur)
     val clearBackdrop = rememberLayerBackdrop(clearLayer, onDraw = glass.recordBackground)
     val tileGlass = glass.takeIf { recordTileLayer }
 
@@ -1043,7 +1050,7 @@ fun HomeCardGroupScreen(
                         },
                     ),
             ) {
-                Box(Modifier.matchParentSize().background(barSurface))
+                Box(Modifier.matchParentSize().background(barSurface.copy(alpha = if (backgroundMode == "system") 0.80f else 1f)))
                 when (backgroundMode) {
                     HomeLayoutStore.BACKGROUND_IMAGE -> {
                         if (backgroundImage.isNotEmpty()) {
@@ -1170,7 +1177,7 @@ fun HomeCardGroupScreen(
                                     near = { group.id in nearGroups },
                                     placeholder = { HomeGroupPlaceholder(group, editing = editing.on) },
                                 ) {
-                                  CompositionLocalProvider(LocalHomeGlass provides tileGlass) {
+                                  CompositionLocalProvider(LocalWallpaperGlass provides tileGlass) {
                                     HomeGroupSection(
                                         group = group,
                                         faces = faces,
@@ -1299,7 +1306,7 @@ fun HomeCardGroupScreen(
         // ── 拖拽幽灵块：跟手画在最上层；松手时飞向落点（或飞回起手位置）再消失 ──
         // 几何表按**函数**传：不拖动时幽灵自己早退，几何表就一次都不用算（传值的话参数在
         // 调用点就求值了，等于每次重组都白算一遍整张表）
-        CompositionLocalProvider(LocalHomeGlass provides tileGlass) {
+        CompositionLocalProvider(LocalWallpaperGlass provides tileGlass) {
             HomeDragGhost(
                 session = session,
                 faces = faces,
@@ -1406,9 +1413,6 @@ fun HomeCardGroupScreen(
 
 /** 组与组之间的间距（每组自带标题行，间距比组内组件缝隙大一档）。 */
 private val GROUP_GAP = 20.dp
-
-/** 柔光玻璃的模糊半径：背景副本只糊这一次，所有卡片共用。液态卡边缘另取清晰背景，中间留一点纹理。 */
-private val FROST_RADIUS = 10.dp
 
 /**
  * 第 [index] 组什么时候组合真内容：首屏那几组（[firstScreen]）随分帧补组轮到就组合；其余的要等它

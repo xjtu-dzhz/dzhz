@@ -55,7 +55,7 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
@@ -84,7 +84,7 @@ fun CommunityPage(
 ) {
     val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
                 GlassTopAppBar(

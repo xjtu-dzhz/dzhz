@@ -70,7 +70,7 @@ import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -127,7 +127,7 @@ fun SchoolCalendarScreen(
         isLoading = false
     }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             CouiPageTopAppBar(
                 title = "校历",

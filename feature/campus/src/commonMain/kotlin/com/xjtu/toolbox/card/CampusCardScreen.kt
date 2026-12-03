@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -74,7 +75,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -187,16 +188,16 @@ fun CampusCardScreen(
     }
     // 这一页自己的采样源：顶栏的 COUI 渐变模糊采它，不用全局的 LocalAppBackdrop
     // （这是二级页，有自己的 Scaffold / 顶栏）。其它平台没有 COUI，返回 null。
-    val pageBackdrop = rememberCouiPageBackdrop()
+    val pageBackdrop = rememberCouiPageBackdrop(com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop.current)
     // 采样本页正文：玻璃风格时才录，经典风格顶栏是实色。
     val pageSource = if (glass) {
-        // 垫页面底色：录下来透明的地方顶栏模糊会直接放行（见 glassSource）
-        (pageBackdrop?.recordInto(Modifier) ?: Modifier).background(MiuixTheme.colorScheme.surface)
+        // 纯色时把底色录进采样层，共享壁纸由页面宿主绘制。
+        (pageBackdrop?.recordInto(Modifier) ?: Modifier).background(pageBackgroundColor)
     } else Modifier
     // 宽屏「流水 / 分析」两栏的选中项。标签行在顶栏里，所以提到 Scaffold 外面
     val isWideTop = com.xjtu.toolbox.ui.isWideLayout()
     var wideTab by rememberSaveable { mutableIntStateOf(0) }
-    Scaffold(
+    AppPageScaffold(
         snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
         topBar = {
             CouiPageTopAppBar(

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.BackHandler
@@ -149,7 +150,7 @@ internal fun ActivityListPage(
         types.forEach { add(CourseContentFilter.Activity(it)) }
     }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = course.name,

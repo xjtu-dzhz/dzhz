@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.components.coveredPage
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
 import com.xjtu.toolbox.settings.SettingsColors.Green as cGreen
 import com.xjtu.toolbox.settings.SettingsColors.Indigo as cIndigo
@@ -95,7 +97,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
@@ -133,6 +135,7 @@ fun SettingsScreen(
     var reducedEffects by remember { mutableStateOf(store.reducedEffects) }
     var darkMode by remember { mutableStateOf(store.darkMode) }
     var browserFollowDark by remember { mutableStateOf(store.browserFollowDark) }
+    var colorFromHomeWallpaper by remember { mutableStateOf(store.colorFromHomeWallpaper) }
     var dynamicColor by remember { mutableStateOf(store.dynamicColor) }
     var customColorEnabled by remember { mutableStateOf(store.customColorEnabled) }
     // 浅色 / 深色各存一份自选色，弹窗里分别设置
@@ -167,6 +170,9 @@ fun SettingsScreen(
                 store.setCustomColorHex(dark = false, value = light)
                 store.setCustomColorHex(dark = true, value = dark)
                 store.customColorEnabled = true
+                colorFromHomeWallpaper = false
+                store.colorFromHomeWallpaper = false
+                HomeLayoutRevision.bump()
                 store.dynamicColor = false
                 host.onAppearanceChanged()
                 showThemeColor = false
@@ -250,15 +256,18 @@ fun SettingsScreen(
             if (showDynamicColor) {
                 AppDropdownPreference(
                     title = "主题取色",
-                    items = listOf("默认配色", "跟随系统", "自定义颜色"),
-                    selectedIndex = if (customColorEnabled) 2 else if (dynamicColor) 1 else 0,
+                    items = listOf("默认配色", "跟随系统", "自定义颜色", "从首页背景取色"),
+                    selectedIndex = if (customColorEnabled) 2 else if (colorFromHomeWallpaper) 3 else if (dynamicColor) 1 else 0,
                     startAction = { SettingsIcon(Icons.Default.Palette, cPink) },
                     onSelectedIndexChange = { idx ->
                         if (idx == 2 && customLightHex.isEmpty() && customDarkHex.isEmpty()) {
                             showThemeColor = true
                         } else {
                             customColorEnabled = idx == 2
-                            dynamicColor = idx == 1
+                            colorFromHomeWallpaper = idx == 3
+                            store.colorFromHomeWallpaper = colorFromHomeWallpaper
+                            HomeLayoutRevision.bump()
+                            dynamicColor = idx == 1 || idx == 3
                             store.customColorEnabled = customColorEnabled
                             store.dynamicColor = dynamicColor
                             host.onAppearanceChanged()
@@ -547,9 +556,9 @@ fun SettingsScreen(
             groups, onBack,
             onOpenGroup = { page = it },
             onOpenFullPage = { page = groups[it].fullPageTarget },
-            modifier = Modifier.graphicsLayer {
+            modifier = Modifier.coveredPage(page != NO_PAGE).graphicsLayer {
                 translationX = (if (rtl) 1f else -1f) * cover * size.width * 0.25f
-                alpha = 1f - 0.1f * cover
+                alpha = 1f - cover
             },
         )
         AnimatedVisibility(
@@ -563,9 +572,9 @@ fun SettingsScreen(
         ) {
             BackHandler(enabled = page >= 0) { page = NO_PAGE }
             Box(
-                Modifier.fillMaxSize().graphicsLayer {
+                Modifier.fillMaxSize().coveredPage(aboutChild).graphicsLayer {
                     translationX = (if (rtl) 1f else -1f) * creditsCover * size.width * 0.25f
-                    alpha = 1f - 0.1f * creditsCover
+                    alpha = 1f - creditsCover
                 },
             ) {
                 groups.getOrNull(shownGroup)?.let { group ->
@@ -634,7 +643,7 @@ private fun SettingsHome(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
-    Scaffold(
+    AppPageScaffold(
         modifier = modifier,
         topBar = {
             CouiPageTopAppBar(
@@ -659,7 +668,7 @@ private fun SettingsHome(
             com.xjtu.toolbox.ui.adaptive.TwoPane(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(pageBackgroundColor)
                     .padding(padding.withoutTop(glass))
                     .glassSource(glass),
                 listWidth = 240.dp,
@@ -706,7 +715,7 @@ private fun SettingsHome(
                     // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                     // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
                     .glassSource(glass)
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(pageBackgroundColor)
                     .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .overScrollVertical()
                     .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
@@ -734,7 +743,7 @@ private fun SettingsHome(
 private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             CouiPageTopAppBar(
                 title = title,
@@ -754,7 +763,7 @@ private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composa
             modifier = Modifier
                 .fillMaxSize()
                 .glassSource(glass)
-                .background(MiuixTheme.colorScheme.surface)
+                .background(pageBackgroundColor)
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .overScrollVertical()
                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior))

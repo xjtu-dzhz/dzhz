@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
@@ -185,7 +186,7 @@ internal fun ActivityDetailPage(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt；
     // 播放器另开全屏页（本函数外的 VideoPlayer 分支），不在这里，不受影响。
     val glass = rememberPageGlass()
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = activity.title,

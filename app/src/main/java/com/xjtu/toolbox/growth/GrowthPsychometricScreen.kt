@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.text.Html
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -89,7 +90,7 @@ internal fun GrowthPsychometricScreen(api: GrowthPsychometricApi, item: GrowthBu
     fun back() { if (vm.paper != null && !vm.finished) leave = true else onBack() }
     BackHandler { if (!vm.busy) back() }
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val paper = vm.paper
-    Scaffold(topBar = { GlassTopAppBar(paper?.title ?: "心理普查", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar(paper?.title ?: "心理普查", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
         val top = padding.glassTop(glass)
         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

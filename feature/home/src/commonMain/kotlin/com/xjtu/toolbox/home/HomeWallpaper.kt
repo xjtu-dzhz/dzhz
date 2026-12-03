@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -30,7 +31,9 @@ internal fun HomeWallpaper(
     val surface = MiuixTheme.colorScheme.surface
     val primary = MiuixTheme.colorScheme.primary
     Box(modifier) {
-        if (mode == "solid") {
+        if (mode == "system" && LocalSystemWallpaperAvailable.current) {
+            Box(Modifier.matchParentSize().background(surface.copy(alpha = 0.80f)))
+        } else if (mode == "solid" || mode == "system") {
             // 主题色底就是页面底色本身（浅 #F0F1F2 / 深 #000000），不再混一档主题色，
             // 这样经典分类卡和卡片组两种布局的「主题色」背景与其余页面完全一致。
             Box(Modifier.matchParentSize().background(surface))

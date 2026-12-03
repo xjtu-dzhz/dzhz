@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.text.Html
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -81,7 +82,7 @@ internal fun GrowthCounselingScreen(api: GrowthCounselingApi, instanceKey: Strin
         fun back() { if (vm.selected != null) vm.clearTeacher() else onBack() }
         BackHandler { if (!vm.busy) back() }
         val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-        Scaffold(topBar = { GlassTopAppBar("心理咨询预约", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
+        AppPageScaffold(topBar = { GlassTopAppBar("心理咨询预约", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
             val top = padding.glassTop(glass)
             LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
                 contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

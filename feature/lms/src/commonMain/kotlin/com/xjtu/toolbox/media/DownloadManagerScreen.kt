@@ -94,7 +94,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -225,7 +225,7 @@ fun DownloadManagerScreen(
         }
     }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             if (isCleanupMode) {
                 // 批量模式和普通模式同一种 COUI 大标题折叠顶栏，共用一份滚动行为

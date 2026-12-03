@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.ui.components.PageWallpaperHost
+import com.xjtu.toolbox.shell.usesSharedPageWallpaper
+import com.xjtu.toolbox.shell.forRoute
+import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -216,7 +220,10 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
     val visible = remember(navScope, backStack) {
         com.xjtu.toolbox.ui.components.PageSignal { backStack.size <= 1 && !covered }
     }
-    Box(Modifier.fillMaxSize()) {
+    val systemWallpaper = rememberSharedPageWallpaper()?.system == true
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        if (systemWallpaper) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
+    }) {
         androidx.compose.runtime.CompositionLocalProvider(
             com.xjtu.toolbox.ui.components.LocalPageVisible provides visible,
         ) { mainContent() }
@@ -281,7 +288,23 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
 ) = entry<T>(transition = transition, swipeDismiss = swipeDismiss) { key ->
     // 性能探针：这一页的组合耗时（录 trace 时按页面类型归账）
     androidx.compose.ui.util.trace("xjtu:compose:route:${T::class.simpleName}") {
-        StableNavScope { SettlingGate { content(key) } }
+        StableNavScope {
+            SettlingGate {
+                if (com.xjtu.toolbox.ui.glass.LocalTabRoot.current || !key.usesSharedPageWallpaper()) {
+                    content(key)
+                } else {
+                    val wallpaper = rememberSharedPageWallpaper().forRoute(key)
+                    val navScope = LocalNavTransitionScope.current
+                    PageWallpaperHost(
+                        wallpaper,
+                        Modifier.fillMaxSize().graphicsLayer {
+                            if (wallpaper?.system == true) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
+                        },
+                        frostCards = key == AppRoute.Schedule,
+                    ) { content(key) }
+                }
+            }
+        }
     }
 }
 

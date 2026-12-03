@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.graphics.Bitmap
 import android.provider.OpenableColumns
 import android.text.Html
@@ -195,7 +196,7 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
     BackHandler { if (!vm.busy) back() }
     val data = vm.application; val enabled = !vm.busy && !vm.uncertain && !vm.complete && !api.readOnly
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-    Scaffold(topBar = { GlassTopAppBar(awardText(item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar(awardText(item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
         val top = padding.glassTop(glass)
         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

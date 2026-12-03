@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
@@ -83,7 +84,7 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
     val normalized = doc?.let { GrowthRules.normalized(service, vm.values, it.settings) }.orEmpty()
     val visible = doc?.fields.orEmpty().filter { GrowthRules.visible(service, it, normalized) }
     val listState = key(vm.historyOpen, vm.historyDetail != null) { rememberReportedLazyListState(scroll) }
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(title = if (vm.historyOpen) "登记历史" else service.title, glass = glass, scrollBehavior = scroll,
                 onBack = { if (!vm.backFromHistory()) onBack() }, actions = {

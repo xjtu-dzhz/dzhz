@@ -50,8 +50,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 正文从此不再录进采样层，顶栏就没有模糊。
  */
 @Composable
-actual fun rememberCouiPageBackdrop(): CouiPageBackdrop? {
-    val backdrop = rememberCouiBackdrop()
+actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? {
+    val backdrop = rememberCouiBackdrop(parent = parent.androidBackdrop())
     return remember(backdrop) { AndroidCouiPageBackdrop(backdrop) }
 }
 

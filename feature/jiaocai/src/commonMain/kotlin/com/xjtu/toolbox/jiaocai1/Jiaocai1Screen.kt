@@ -85,7 +85,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -129,7 +129,7 @@ fun Jiaocai1LibraryScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(1) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = "教材全文",

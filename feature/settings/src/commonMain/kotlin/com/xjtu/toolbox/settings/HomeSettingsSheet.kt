@@ -204,6 +204,15 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         SmallTitle("首页背景与卡片")
         HomeSettingsCard {
             HomeBackgroundPreference(settings, startAction = { SettingsIcon(Icons.Default.Wallpaper, cPurple) })
+            SwitchPreference(
+                title = "在其他页面使用首页背景",
+                summary = "复用首页背景图和模糊程度",
+                checked = remember(revision) { settings.shareHomeWallpaper },
+                onCheckedChange = {
+                    settings.shareHomeWallpaper = it
+                    HomeLayoutRevision.bump()
+                },
+            )
             // 卡片组 + 自定义图片独有：不透明度、液态折射
             if (cards && wallpaper) {
                 SettingsSliderRow(

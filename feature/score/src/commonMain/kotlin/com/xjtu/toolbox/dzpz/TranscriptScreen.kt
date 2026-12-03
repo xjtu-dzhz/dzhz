@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.dzpz
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,7 +79,7 @@ fun TranscriptScreen(
     val glass = rememberPageGlass()
 
     // ── UI ──
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = "电子成绩单",
@@ -100,7 +101,7 @@ fun TranscriptScreen(
                 modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop)
             )
             else -> {
-                val ctx = vm.formContext ?: return@Scaffold
+                val ctx = vm.formContext ?: return@AppPageScaffold
                 val listState = rememberLazyListState()
                 com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
 

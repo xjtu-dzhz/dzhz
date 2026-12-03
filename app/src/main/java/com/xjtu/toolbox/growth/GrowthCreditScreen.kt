@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.text.Html
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -46,7 +47,7 @@ internal fun GrowthCreditScreen(api: GrowthCreditApi, item: GrowthBusinessItem, 
     BackHandler { back() }
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
     val title = creditText(current["KCMC"].growthText()).ifBlank { item.title }
-    Scaffold(topBar = { GlassTopAppBar(title, glass, scroll, ::back) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar(title, glass, scroll, ::back) }) { padding ->
         val top = padding.glassTop(glass)
         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -22,7 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -103,7 +103,7 @@ fun GrowthServicesScreen(
     }
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
-    Scaffold(topBar = { GlassTopAppBar(title = "成长支持", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar(title = "成长支持", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
         val top = padding.glassTop(glass)
         AppPullToRefresh(isRefreshing = vm.loading && directory != null, onRefresh = vm::refresh, scrollBehavior = scroll, topPadding = top,
             modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {

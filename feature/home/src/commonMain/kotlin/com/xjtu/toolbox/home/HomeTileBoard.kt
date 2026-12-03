@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
+import com.xjtu.toolbox.ui.components.liquidGlass
+import com.xjtu.toolbox.ui.components.rememberWallpaperGlassLight
+import com.xjtu.toolbox.ui.components.softGlass
+import com.xjtu.toolbox.ui.components.wallpaperGlassFill
+import com.xjtu.toolbox.ui.components.wallpaperGlassRimAlpha
+import com.xjtu.toolbox.ui.components.wallpaperGlassSupported
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -64,18 +71,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
@@ -109,7 +109,6 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
-import com.kyant.backdrop.movedFrom
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.expandOriginSource
@@ -922,7 +921,7 @@ private fun HomeTileItem(
     val editingNow = rememberUpdatedState(editing)
     val interactiveNow = remember { { !editingNow.value } }
     // 叠加层在别处组合，拿不到卡片区的玻璃快照，这里带过去
-    val glass = LocalHomeGlass.current
+    val glass = LocalWallpaperGlass.current
     val tap = Modifier.tileOpen(
         face = face,
         radius = radius,
@@ -930,7 +929,7 @@ private fun HomeTileItem(
         snapshot = { m ->
             // 和原卡完全同一种材质，连背景采样也带上：采样按这张卡在屏幕上的实际位置取，
             // 落回原位时取到的就是原卡那一块，换手那一帧两张逐像素一致（少了采样会透出没糊的壁纸、亮度一跳）
-            CompositionLocalProvider(LocalHomeGlass provides glass) {
+            CompositionLocalProvider(LocalWallpaperGlass provides glass) {
                 HomeTileFaceBox(face = face, w = tile.w, h = tile.h, liquid = liquid, refraction = refraction, backdrop = backdrop, blurGlass = blurGlass, cornerRadius = radius, modifier = m)
             }
         },
@@ -1138,24 +1137,18 @@ internal fun HomeTileFaceBox(
     // 第三次真机反馈定下的：只要铺白，那块玻璃就「像蒙了一层白」，玻璃片本身该是透的；
     // 想要染色的是角标（`CountBadge` 用主题色半透明底），卡片不染。
     // 玻璃的暗部只应该出现在外面那圈投影里（`floatingGlassShadow`）。
-    val liquidFill = if (dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.34f)
-    // 柔光：顶部一抹白光往下淡出，玻璃才有「被光照着」的厚度
-    val softLight = remember(dark) {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.10f else 0.26f),
-            0.55f to Color.White.copy(alpha = 0f),
-        )
-    }
+    val liquidFill = wallpaperGlassFill(dark)
+    val softLight = rememberWallpaperGlassLight(dark)
     // 玻璃都不开离屏层，画在卡面背后单独的一层（[backing]）：卡片一动只重画那一层，不连带卡面文字重录。
-    // - 液态折射：背景快照 + 单趟着色器（折射、边缘清晰、色散、饱和度、轮廓高光，见 HomeGlass）；
+    // - 液态折射：背景快照 + 单趟着色器（折射、边缘清晰、色散、饱和度、轮廓高光，见 WallpaperGlass）；
     //   卡面不透明，投影用系统原生阴影。快照没到、设备跑不了着色器时退回柔光玻璃；
     // - 柔光玻璃：贴模糊快照（快照没到时贴糊好的背景层）+ 白光 + 细描边；
     // - 没有壁纸细节（纯色 / 渐变 / 壁纸已被糊平）：不贴背景，卡片是透的。
     val sample = backdrop?.takeIf { blurGlass }
-    val glass = LocalHomeGlass.current
+    val glass = LocalWallpaperGlass.current
     val cardShape = remember(radius) { RoundedCornerShape(radius) }
     val accent = MiuixTheme.colorScheme.primary
-    val glassReady = liquid && refraction && sample != null && glass != null && glass.ready && homeGlassSupported
+    val glassReady = liquid && refraction && sample != null && glass != null && glass.ready && wallpaperGlassSupported
     val material = when {
         glassReady -> remember(cardShape, accent) {
             val shadowColor = lerp(Color.Black, accent, 0.4f)
@@ -1169,7 +1162,7 @@ internal fun HomeTileFaceBox(
     }
     val backing: Modifier? = when {
         glassReady -> remember(glass, radius, liquidFill, dark) {
-            Modifier.liquidGlass(requireNotNull(glass), radius, tint = liquidFill, rimAlpha = if (dark) 0.35f else 0.65f)
+            Modifier.liquidGlass(requireNotNull(glass), radius, tint = liquidFill, rimAlpha = wallpaperGlassRimAlpha(dark))
         }
         liquid -> Modifier.softGlass(sample, radius, fill = if (sample != null) liquidFill else Color.Transparent, softLight = softLight, dark = dark)
         else -> null
@@ -1750,94 +1743,8 @@ private fun TileLinesRich(
     }
 }
 
-/** 液态卡片的轮廓高光。 */
 /** 液态卡的系统投影高度（卡面不透明，投影只露在轮廓外）。 */
 private val LIQUID_ELEVATION = 8.dp
-
-/**
- * 柔光玻璃的直接画法（不开离屏层）：圆角裁切里贴 [frost]（已糊好的背景，按这张卡此刻的位置取那一块），
- * 再铺 [fill] 与 [softLight]，最后一圈从左上亮到右下淡的细描边。
- *
- * 卡片一动（滚动、拖拽补位）背景那一块就得跟着换：位置变化时只让这一张卡**重画**（不重组、不重排），
- * 画的只是一次贴图加几笔，比 drawBackdrop 那一整套便宜得多。
- */
-@Composable
-private fun Modifier.softGlass(
-    frost: Backdrop?,
-    radius: Dp,
-    fill: Color,
-    softLight: Brush,
-    dark: Boolean,
-): Modifier {
-    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val moved = remember { mutableIntStateOf(0) }
-    val lastOffset = remember { arrayOfNulls<Offset>(1) }
-    // 有背景快照时贴快照（一次贴图）；还没有时贴糊好的背景层（那一层带模糊效果，每次画都要现糊）
-    val glass = LocalHomeGlass.current
-    val mapping = remember { arrayOfNulls<GlassMapping>(1) }
-    val rim = remember(dark) {
-        Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.28f else 0.85f),
-            0.5f to Color.White.copy(alpha = if (dark) 0.08f else 0.25f),
-            1f to Color.White.copy(alpha = if (dark) 0.16f else 0.55f),
-        )
-    }
-    return this
-        .then(
-            if (frost != null) {
-                Modifier.onGloballyPositioned {
-                    coords[0] = it
-                    // 只有相对背景真的动了才重画：整页缩放时这里每帧回调，但取的那块背景没变
-                    val map = glass?.mappingOf(it)
-                    if (map != null) {
-                        if (map.movedFrom(mapping[0])) {
-                            mapping[0] = map
-                            moved.intValue++
-                        }
-                        return@onGloballyPositioned
-                    }
-                    val offset = frost.sampleOffset(it)
-                    val previous = lastOffset[0]
-                    if (previous == null || offset.movedFrom(previous)) {
-                        lastOffset[0] = offset
-                        moved.intValue++
-                    }
-                }
-            } else {
-                Modifier
-            },
-        )
-        .drawWithCache {
-            val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
-            val outline = RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))
-            val clip = if (frost != null) Path().apply { addRoundRect(outline) } else null
-            val stroke = 0.8.dp.toPx()
-            val strokeStyle = Stroke(stroke)
-            onDrawBehind {
-                // 性能探针：柔光卡面重画
-                androidx.compose.ui.util.trace("xjtu:draw:tileSoftGlass") {
-                    if (frost != null) {
-                        moved.intValue // 位置变了就重画这一块
-                        val image = glass?.frostImage
-                        val map = mapping[0] ?: coords[0]?.let { glass?.mappingOf(it) }?.also { mapping[0] = it }
-                        clipPath(requireNotNull(clip)) {
-                            if (image != null && map != null) drawFrost(image, map)
-                            else with(frost) { drawBackdrop(this@onDrawBehind, coords[0]) }
-                        }
-                    }
-                    if (fill.alpha > 0f) drawRoundRect(fill, cornerRadius = CornerRadius(r))
-                    drawRoundRect(softLight, cornerRadius = CornerRadius(r))
-                    drawRoundRect(
-                        brush = rim,
-                        topLeft = Offset(stroke / 2f, stroke / 2f),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        cornerRadius = CornerRadius((r - stroke / 2f).coerceAtLeast(0f)),
-                        style = strokeStyle,
-                    )
-                }
-            }
-        }
-}
 
 /**
  * 卡片内容的形态，由**实时**格数决定（见 [HomeTileFaceBox] 里的判据）。

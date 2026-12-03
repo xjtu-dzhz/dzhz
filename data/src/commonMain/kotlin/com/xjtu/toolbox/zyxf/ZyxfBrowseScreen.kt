@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import androidx.compose.animation.animateContentSize
 
 import com.xjtu.toolbox.ui.components.AppChipTabRow
@@ -207,7 +208,7 @@ fun ZyxfBrowseScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface),
+            .background(pageBackgroundColor),
     ) {
         val header: LazyListScope.() -> Unit = {
             // 学辅 tab 的搜索和排序在顶栏里；压栈页没有那条顶栏，放在列表头部
@@ -420,22 +421,24 @@ fun ZyxfBrowseScreen(
         list = listPane,
         detail = {
           // 右栏的预览不跟着列表滚，整栏让出顶栏高度
-          Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(top = contentTopPadding)) {
+          Box(Modifier.fillMaxSize().padding(top = contentTopPadding)) {
             val file = vm.previewing
             if (file != null) {
-                // 不包 Dialog：它就长在右栏里。
-                preview.Pane(
-                    file = file,
-                    onBack = { vm.previewing = null },
-                    onDownload = { vm.download(file) },
-                    downloadState = vm.stateFor(file),
-                    onLocateDownload = locateDownload(file),
-                )
+                // 实际预览保留独立底色，空栏才显示共享背景。
+                Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                    preview.Pane(
+                        file = file,
+                        onBack = { vm.previewing = null },
+                        onDownload = { vm.download(file) },
+                        downloadState = vm.stateFor(file),
+                        onLocateDownload = locateDownload(file),
+                    )
+                }
             } else {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(MiuixTheme.colorScheme.surface),
+                        .background(pageBackgroundColor),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
