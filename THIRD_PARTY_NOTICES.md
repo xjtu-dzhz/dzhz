@@ -13,27 +13,6 @@
 - **授权条件**：项目保持开源、免费、无广告、无内购；项目性质发生变更时授权不再适用，须与制作组重新协商。
 - **许可边界**：该形象**不属于**本仓库 GPL-3.0 的授权范围。下游 fork 或再分发不得沿用该图标，需自行取得授权或替换图标。
 
-### 乐跑页面操作图标
-
-可选插件 `plugin/sports-run-ui/sports-run-ui.js` 内嵌 Lucide 的 `locate-fixed`、`refresh-cw` SVG，
-仅调整显示尺寸和主题颜色。来源：https://github.com/lucide-icons/lucide ，ISC 许可证：
-
-```text
-Copyright (c) 2026 Lucide Icons and Contributors
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-```
-
 代码类第三方内容集中在小游戏模块：
 
 | 小游戏 | 第三方来源 | 许可证 |

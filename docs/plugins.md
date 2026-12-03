@@ -308,10 +308,9 @@ error     success bug    tool      code      lightbulb
 不会重载正在跑步的网页；关闭或卸载后，必须重启 App，重启后显示学校原页面。
 此类型不生成首页快捷入口，也不注册小岱工具。
 
-现有乐跑界面优化的独立源码仓库为
+现有乐跑界面优化的唯一源码仓库为
 [`xjtu-dzhz/dzhz-plugin-sports-run-ui`](https://github.com/xjtu-dzhz/dzhz-plugin-sports-run-ui)；
-App 仓库的 [`plugin/sports-run-ui/`](../plugin/sports-run-ui/README.md) 保留同一份源码供 PR 和 CI 使用。
-生成的包须由用户安装和启用，不随 App 自动安装。
+App 仓库不保留插件源码副本。生成的包须由用户安装和启用，不随 App 自动安装。
 
 ## 安装与更新
 

@@ -94,8 +94,8 @@ A 类采用主题主色，B 类采用语义绿色，图表、图例与记录标�
 不再对整张地图叠加实时反色/压暗滤镜，以免高密度屏拖动和缩放持续重绘。单指拖动、双指缩放、
 定位与刷新按钮均在真机验证；关闭内置缩放后手势交给地图 SDK。
 
-**可选优化：** 原有优化已迁入 [`plugin/sports-run-ui/`](../plugin/sports-run-ui/README.md)，
-独立源码仓库为 [`xjtu-dzhz/dzhz-plugin-sports-run-ui`](https://github.com/xjtu-dzhz/dzhz-plugin-sports-run-ui)，
+**可选优化：** 原有优化已迁入独立源码仓库
+[`xjtu-dzhz/dzhz-plugin-sports-run-ui`](https://github.com/xjtu-dzhz/dzhz-plugin-sports-run-ui)，
 通过插件管理安装并单独启用。未安装、停用、卸载或文件校验失败时展示原页面；
 不在 App 包中内置或自动安装这份脚本。插件启用或关闭后都要求重启 App，
 重启后再进入实时乐跑；不重载正在跑步的页面。
@@ -293,10 +293,7 @@ legacy 路径以
 `SportsWriteStoreTest` 检查持久化核对标识与业务实体匹配、跨页面实例的并发登记和精确清除。
 同时检查原子替换失败时保留日志、重新打开仍受限，以及清除后不复活旧偏好记录；
 `SportsWebStorageTest` 检查 Cookie 清除后仍等待存储完成、队列顺序和失败后的实际重试。
-可用 Node 和本机 Chromium/Chrome/Edge 运行
-`node app/src/test/resources/sports-run-controls-check.mjs`，
-通过 `BROWSER_PATH` 指定浏览器可执行文件；该回归用独立无头 profile 和合成页面验证
-提示观察器收敛、开跑期间不重载、定位缩放和地图手势设置，不连接学校或使用校园账号。
+插件自身的浏览器合成回归由独立插件仓库维护，不在 App 仓库内运行。
 分页未读完及明细刷新失败时，即使合计一致，周历仍保留已知填充并将本周用额标为待核对。
 `SportsScheduleCalendarTest` 验证历史学期缓存、缺失时自动补取、写回与账号切换门禁；
 环形图原生渲染测试核对左右布局、已填充的 A/B 周历及旧手动日期无效。
@@ -305,7 +302,7 @@ legacy 路径以
 `SportsRunWebTest` 覆盖学校会话桥接、地址与来源校验、
 原页面就绪检查及 WebView 触摸事件。`PluginWebUiTest` 覆盖界面扩展清单、签名及文件摘要、
 精确目标限制、默认停用、互斥启用、卸载和进入时快照；插件的深浅色、提示关闭、
-定位缩放与地图配置由上述浏览器脚本使用真实 DOM/CSS 验证。
+定位缩放与地图配置由独立插件仓库的浏览器合成回归使用真实 DOM/CSS 验证。
 页面渲染图使用无返回按钮的底栏根页模式及既有的 `LocalReducedEffects` 设置，
 保留真实分类控件、地图和 SDK 35，仅不渲染 Robolectric 不支持的 GPU Mesh 阴影；
 返回按钮及实时乐跑双向转场由 `CampusSportsUiTest`
