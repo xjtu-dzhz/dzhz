@@ -68,15 +68,17 @@ fun PageWallpaperHost(
         wallpaper.blur < com.xjtu.toolbox.settings.SettingsStore.HOME_WALLPAPER_BLUR_HIDES_GLASS
     val frost = if (sampleCards) {
         val radius = with(LocalDensity.current) { WallpaperGlassBlur.toPx() }
-        key(wallpaper?.image) {
+        key(wallpaper?.image, wallpaper?.blur, wallpaper?.imageOpacity) {
             val layer = rememberGraphicsLayer()
             androidx.compose.runtime.SideEffect { layer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp) }
             rememberLayerBackdrop(layer, onDraw = RecordWallpaperCopy)
         }
     } else null
-    val clearLayer = if (frostCards && wallpaper != null && !wallpaper.system) key(wallpaper.image) { rememberGraphicsLayer() } else null
-    val glass = if (clearLayer != null) key(wallpaper?.image) {
-        // A capture failure may reuse a snapshot, but never one from another image.
+    val clearLayer = if (frostCards && wallpaper != null && !wallpaper.system) {
+        key(wallpaper.image, wallpaper.blur, wallpaper.imageOpacity) { rememberGraphicsLayer() }
+    } else null
+    val glass = if (clearLayer != null) key(wallpaper?.image, wallpaper?.blur, wallpaper?.imageOpacity) {
+        // 抓取失败时，只允许复用同一组壁纸参数的旧快照。
         rememberWallpaperGlass(
             clearLayer, enabled = true, frostRadius = if (sampleCards) WallpaperGlassBlur else 0.dp, sampleColors = true,
         )
