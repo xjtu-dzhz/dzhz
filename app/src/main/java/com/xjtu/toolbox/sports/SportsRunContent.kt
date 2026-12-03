@@ -130,7 +130,10 @@ private fun runRecordOrder(record: SportsRunRecord, start: LocalDate?): RunRecor
     fun shortNumber(text: String, maximum: Int): Int =
         Regex("""\d{1,4}""").findAll(text).mapNotNull { it.value.toIntOrNull() }
             .lastOrNull { it in 1..maximum } ?: -1
-    return RunRecordOrder(0, shortNumber(record.monthLabel, 12), shortNumber(record.dayLabel, 31))
+    val year = sequenceOf(record.monthLabel, record.dayLabel).mapNotNull { label ->
+        Regex("""(?<!\d)(\d{4})(?:年|[-/.])""").find(label)?.groupValues?.get(1)?.toIntOrNull()
+    }.firstOrNull() ?: 0
+    return RunRecordOrder(year, shortNumber(record.monthLabel, 12), shortNumber(record.dayLabel, 31))
 }
 
 internal fun LazyListScope.sportsRunFilters(page: SportsPage.Run?, target: SportsDestination.Run, vm: CampusSportsViewModel) {

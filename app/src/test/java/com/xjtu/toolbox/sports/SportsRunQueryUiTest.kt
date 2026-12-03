@@ -156,6 +156,17 @@ class SportsRunQueryUiTest {
         assertEquals(listOf("newer-b", "older-a"), groups.single().second.map { it.id })
     }
 
+    @Test fun explicitYearsKeepCrossYearRecordsChronologicalWithoutATeachingCalendar() {
+        val older = SportsRunRecord("december", "", "", emptyList(), SportsRunKind.A, "2026年12月", "31日", 1, false)
+        val newer = older.copy(id = "january", monthLabel = "2027年1月", dayLabel = "1日")
+        assertEquals(listOf("january", "december"),
+            runRecordGroups(listOf(older, newer), null, "", null).flatMap { it.second }.map { it.id })
+        assertEquals(listOf("january", "december"),
+            runRecordGroups(listOf(older.copy(monthLabel = "12月", dayLabel = "2026年12月31日"),
+                newer.copy(monthLabel = "1月", dayLabel = "2027年1月1日")), null, "", null)
+                .flatMap { it.second }.map { it.id })
+    }
+
     @Test fun lightOverviewRendersTheProgressAndWeekCalendarWithoutOverflow() {
         content()
         compose.onNodeWithText("学期进度").assertIsDisplayed()
