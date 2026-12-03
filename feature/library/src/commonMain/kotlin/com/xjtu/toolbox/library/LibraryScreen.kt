@@ -198,10 +198,8 @@ fun LibraryScreen(
         }
         val bookedArea = booking.area
         if (source.isForeignArea(bookedArea)) {
-            confirmDialog = (
-                "你在「$bookedArea」有预约（$existing），不在${campus.displayName}。\n" +
-                    "跨校区不能直接换座，需要先取消原预约。\n是否现在取消？"
-            ) to {
+            confirmDialog = "你在「$bookedArea」有预约（$existing），不在${campus.displayName}。\n" +
+                    "跨校区不能直接换座，需要先取消原预约。\n是否现在取消？" to {
                 val cancelUrl = vm.myBooking?.actionUrls?.get("取消预约")
                 if (cancelUrl != null) vm.executeAction("取消预约", cancelUrl)
                 else vm.bookingResult = BookResult(false, "没找到取消入口，请到「我的预约」里手动取消")

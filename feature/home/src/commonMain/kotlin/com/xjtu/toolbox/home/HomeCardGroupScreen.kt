@@ -1021,7 +1021,7 @@ fun HomeCardGroupScreen(
         Box(
             Modifier
                 .matchParentSize()
-                .then(if (collapsible) (pageBackdrop?.recordInto(Modifier) ?: Modifier) else Modifier),
+                .then(if (collapsible) pageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier),
         ) {
             // ── 背景层：主题底色 +（可选）主题色渐变 / 壁纸。卡片的柔光玻璃采它糊好的副本 ──
             // 只在「液态玻璃开着、且背景上真有壁纸」时才录（见 `recordTileLayer`）。

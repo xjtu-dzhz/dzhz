@@ -61,7 +61,7 @@ class Jiaocai1LocalPdfAndDedupTest {
 
         override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
             opened.add(ssno)
-            return Jiaocai1BookHandle(ssno, "远程教材", "", listOf(1..0, 1..0, 1..0, 1..0, 1..0, 1..10, 1..0, 1..0), 10)
+            return Jiaocai1BookHandle(ssno, "远程教材", "", listOf(IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, 1..10, IntRange.EMPTY, IntRange.EMPTY), 10)
         }
         override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? = byteArrayOf(1)
         override suspend fun coverBytes(url: String): ByteArray? = null
@@ -75,7 +75,7 @@ class Jiaocai1LocalPdfAndDedupTest {
         val evicted = mutableListOf<String>()
         override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
             opened.add(ssno)
-            return Jiaocai1BookHandle(ssno, "", "", listOf(1..0, 1..0, 1..0, 1..0, 1..0, 1..5, 1..0, 1..0), 5)
+            return Jiaocai1BookHandle(ssno, "", "", listOf(IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, 1..5, IntRange.EMPTY, IntRange.EMPTY), 5)
         }
         override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? = byteArrayOf(9, page.index.toByte())
         override suspend fun coverBytes(url: String): ByteArray? = null
