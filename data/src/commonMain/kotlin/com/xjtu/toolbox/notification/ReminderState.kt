@@ -67,6 +67,25 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
     /** 这条提醒过没有。id 要能长期稳定标识一件事（作业 id、考试课程+日期）。 */
     fun hasSeen(kind: ReminderKind, id: String): Boolean = id in seen(kind)
 
+    /** 前台和后台可能同时检查，低余额判定、写入收纳和记录已提醒必须串行。 */
+    internal fun recordCampusCardCheck(id: String, balance: Double, runwayDays: Int?, post: () -> String): String? =
+        synchronized(LOCK) {
+            val kind = ReminderKind.CAMPUS_CARD
+            if (!isEnabled(kind)) return@synchronized null
+            when (ReminderRules.campusCardDecision(balance, runwayDays, hasSeen(kind, id))) {
+                ReminderRules.CampusCardDecision.NOTIFY -> {
+                    val body = post()
+                    markSeen(kind, listOf(id))
+                    body
+                }
+                ReminderRules.CampusCardDecision.RESET -> {
+                    forget(kind, listOf(id))
+                    null
+                }
+                ReminderRules.CampusCardDecision.NONE -> null
+            }
+        }
+
     /** 再次见到的挪到最新，超上限时先丢的是早已看不到的旧条目。 */
     fun markSeen(kind: ReminderKind, ids: Collection<String>) = synchronized(LOCK) {
         if (ids.isEmpty()) return@synchronized

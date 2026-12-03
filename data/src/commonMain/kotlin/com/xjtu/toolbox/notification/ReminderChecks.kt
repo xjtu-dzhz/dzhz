@@ -310,25 +310,19 @@ class ReminderChecks(
         val dailyRate = dailySpendRate(recentTransactions)
         val runway = runwayDays(balance, dailyRate)
         val key = ReminderRules.campusCardLowKey(account)
-        when (ReminderRules.campusCardDecision(balance, runway, state.hasSeen(ReminderKind.CAMPUS_CARD, key))) {
-            ReminderRules.CampusCardDecision.NOTIFY -> {
-                val body = ReminderRules.campusCardLowBody(balance, runway, pendingAmount)
-                InboxStore.post(OwnInbox.campusCardLow(body), account)
-                val delivered = host.deliver(
-                    ReminderMessage(
-                        tag = ReminderMessage.CAMPUS_CARD,
-                        title = "校园卡余额不足",
-                        text = body,
-                        route = AppRoute.CampusCard,
-                    )
-                )
-                if (delivered) state.markSeen(ReminderKind.CAMPUS_CARD, listOf(key))
-            }
-            ReminderRules.CampusCardDecision.RESET -> {
-                state.forget(ReminderKind.CAMPUS_CARD, listOf(key))
-            }
-            ReminderRules.CampusCardDecision.NONE -> {}
-        }
+        val body = state.recordCampusCardCheck(key, balance, runway) {
+            val body = ReminderRules.campusCardLowBody(balance, runway, pendingAmount)
+            InboxStore.post(OwnInbox.campusCardLow(body, clock()), account)
+            body
+        } ?: return
+        host.deliver(
+            ReminderMessage(
+                tag = ReminderMessage.CAMPUS_CARD,
+                title = "校园卡余额不足",
+                text = body,
+                route = AppRoute.CampusCard,
+            )
+        )
     }
 
     /** 社区回复 / @：一次 GraphQL，只进收纳不弹通知。没登录、没网、被限流都静默跳过，不建基线。 */
