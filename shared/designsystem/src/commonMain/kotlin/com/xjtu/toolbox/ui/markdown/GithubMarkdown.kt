@@ -208,8 +208,12 @@ private val DETAILS_ANY_OPEN = Regex("""<details\b""", RegexOption.IGNORE_CASE)
 private val DETAILS_CLOSE = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 private val DETAILS_OPEN_ATTR = Regex("""\bopen\b""", RegexOption.IGNORE_CASE)
 private val SUMMARY_BLOCK = Regex("""^\s*<summary\b[^>]*>([\s\S]*?)</summary\s*>""", RegexOption.IGNORE_CASE)
-// 块级公式要行首：夹在段落里的 $…$ 不动（把美元金额当公式的误报比收益大）
-private val MATH_OPEN = Regex("""^\s*(\$\$|\\\[)(?!\\)""")
+// 块级公式要行首：夹在段落里的 $…$ 不动（把美元金额当公式的误报比收益大）。
+// 起始标记前面挨着反斜杠的当转义不动；正文以反斜杠开头（$$\alpha…）是合法 latex，得放行
+private val MATH_OPEN = Regex("""^\s*(?<!\\)(\$\$|\\\[)""")
+
+/** 围栏行：``` 或 ~~~ 开头，后面任意（信息串或闭合行尾的空白都行）；group2 是其余部分。 */
+private val FENCE_LINE = Regex("""^(`{3,}|~{3,})\s*(.*)$""")
 
 /** 从 [start] 行的 `<details>` 起，找到与之配对的 `</details>`（可嵌套），返回下一行的下标；没闭合就到引用或全文结束。 */
 private fun detailsEnd(lines: List<String>, start: Int, quoted: Boolean): Int {
@@ -258,11 +262,20 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
     }
     val lines = markdown.split('\n')
     var fenced = false
+    var fenceCh = '`'
+    var fenceLen = 3
+    var mathScanned = 0
     var i = 0
     while (i < lines.size) {
         val line = lines[i]
         val t = line.trim()
-        if (t.startsWith("```") || t.startsWith("~~~")) fenced = !fenced
+        // 围栏进 / 出：闭合行必须同字符、长度不短于开头、后面只有空白——
+        // 围栏里的 ``` 行不能把状态翻没，否则后面的 $$x$$ 会被误认成公式
+        FENCE_LINE.find(t)?.let { fence ->
+            val mark = fence.groupValues[1]
+            if (!fenced) { fenced = true; fenceCh = mark[0]; fenceLen = mark.length }
+            else if (mark[0] == fenceCh && mark.length >= fenceLen && fence.groupValues[2].isBlank()) fenced = false
+        }
         val quoted = !fenced && t.startsWith(">")
         val stripped = if (quoted) t.replace(QUOTE_PREFIX, "").trim() else t
         if (!fenced && DETAILS_OPEN.containsMatchIn(stripped)) {
@@ -273,8 +286,10 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
             i = end
             continue
         }
-        // 行首的块级公式（$$…$$ / \[…\]，可跨行）；引用里不认，扫到空行 / 围栏还没闭合的按普通文字
-        if (!fenced && !quoted) {
+        // 行首的块级公式（$$…$$ / \[…\]，可跨行）；引用里不认，扫到空行 / 围栏还没闭合的按普通文字。
+        // mathScanned 记住已经整段扫过没闭合的位置：同一段里后面的标记不再从头扫，
+        // 别让一串未闭合的 \[ 把渲染搞成二次方（CodeRabbit）
+        if (!fenced && !quoted && i >= mathScanned) {
             val open = MATH_OPEN.find(stripped)
             if (open != null) {
                 val openMark = open.groupValues[1]
@@ -293,11 +308,14 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
                 }
                 if (found >= 0) {
                     flush()
-                    sb.append(rest, 0, found)
-                    parts += PostPart.Math(sb.toString().trim(), openMark + sb + close)
+                    val body = sb.toString() + rest.substring(0, found)
+                    parts += PostPart.Math(body.trim(), openMark + body + close)
+                    // 闭合标记同行的后缀别丢：留在正文缓冲里接着走普通解析（CodeRabbit）
+                    rest.substring(found + close.length).trim().takeIf { it.isNotEmpty() }?.let { buffer.append(it).append('\n') }
                     i = j + 1
                     continue
                 }
+                mathScanned = j + 1
             }
         }
         i++
@@ -368,8 +386,10 @@ internal fun parseFence(text: String): Pair<String, String>? {
     if (lines.size < 2) return null
     var end = lines.size
     while (end > 1 && lines[end - 1].isBlank()) end--
-    // 结尾只去一根闭合围栏：```` 里嵌的 ``` 是代码内容，不能跟着去掉
-    if (end > 1 && lines[end - 1].trim().matches(Regex("""`{3,}|~{3,}"""))) end--
+    // 结尾只去一根闭合围栏：同字符、长度不短于开头才算（```` 里嵌的 ``` 是代码内容，不能跟着去掉）
+    val mark = open.groupValues[1]
+    val closeMark = Regex("""^${Regex.escape(mark[0].toString())}{${mark.length},}\s*$""")
+    if (end > 1 && closeMark.matches(lines[end - 1].trim())) end--
     return open.groupValues[2] to lines.subList(1, end).joinToString("\n")
 }
 

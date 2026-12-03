@@ -121,6 +121,30 @@ class GithubMarkdownTest {
     }
 
     @Test
+    fun `闭合标记同行的后缀留给正文，公式正文可以反斜杠开头`() {
+        // CodeRabbit Major：$$…$$ 后面同行的字不能跟着闭合标记一起被吞掉
+        assertEquals(
+            listOf(PostPart.Math("a+b", "\$\$a+b\$\$"), PostPart.Text("后文")),
+            splitPostParts("\$\$a+b\$\$ 后文"),
+        )
+        assertEquals(
+            listOf(PostPart.Math("x", "\\[x\\]"), PostPart.Text("尾\n\n下一段")),
+            splitPostParts("\\[x\\] 尾\n\n下一段"),
+        )
+        // 正文以反斜杠开头是合法 latex（\alpha…），不能被当转义挡掉
+        assertEquals(
+            listOf(PostPart.Math("\\alpha + \\beta", "\$\$\\alpha + \\beta\$\$")),
+            splitPostParts("\$\$\\alpha + \\beta\$\$"),
+        )
+    }
+
+    @Test
+    fun `同一段里一串未闭合的行内公式记号不重复扫，原文完整保留`() {
+        val md = (1..40).joinToString("\n") { "\\[x$it" }
+        assertEquals(listOf(PostPart.Text(md)), splitPostParts(md))
+    }
+
+    @Test
     fun `未闭合或不在行首的公式记号当普通文字，引用与代码围栏里不识别`() {
         // 空行截断，扫不到闭合就整段留给正文
         assertEquals(
@@ -137,6 +161,9 @@ class GithubMarkdownTest {
         assertEquals("kotlin" to "val a = 1", parseFence("```kotlin\nval a = 1\n```"))
         assertEquals("java" to "int x;", parseFence("~~~java\nint x;\n~~~"))
         assertEquals("```text\nx\n```", parseFence("````markdown\n```text\nx\n```\n````")?.second)
+        // 闭合围栏要同字符、长度不短于开头：``` 块的结尾不能被 ~~~ 行收掉
+        assertEquals("x\n~~~", parseFence("```kotlin\nx\n~~~")?.second)
+        assertEquals("```rust\ny\n```", parseFence("~~~\n```rust\ny\n```")?.second)
         assertEquals(null, parseFence("普通文字"))
     }
 }
