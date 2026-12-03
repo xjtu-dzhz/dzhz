@@ -231,9 +231,14 @@ class LaunchNotices(
         )
     }
 
-    /** 强制更新是公告指定要升到正式版，不能把开了预览开关的人引到预览版上。 */
+    /**
+     * 强制更新是公告指定要升到正式版，不能把开了预览开关的人引到预览版上。
+     *
+     * 日常检查的缓存按用户选的轨道可能是预览版甚至开发版（DEV 轨道下同核心的 dev 也会算更新），
+     * 所以只复用正式版的那份，其余按 STABLE 重新拉。
+     */
     private fun openPendingUpdate(fallbackUrl: String?) {
-        pendingUpdate?.let {
+        pendingUpdate?.takeIf { !it.isPreview }?.let {
             autoUpdate = it
             return
         }

@@ -327,6 +327,29 @@ object AppUpdater {
         return "-dev." in v || v.endsWith("-dev") || t.startsWith("dev-")
     }
 
+    /**
+     * 预发布版在当前轨道里该不该进候选；该进就返回版本号（CI 约定 name 是完整版本号，
+     * 如 6.3.1-beta.1 / 6.3.1-dev.1），不该进返回 null。
+     *
+     * DEV 轨道只收 dev：beta 是 dev 某次提交切出来的快照，同核心内比最新的 dev 旧，
+     * 放进候选会被语义号（dev < beta）顶掉，表现为「dev 新版本检测不到」和 beta/dev 之间横跳。
+     */
+    private fun prereleaseVersionFor(
+        track: UpdateTrack,
+        name: String,
+        tagName: String,
+        hasApk: Boolean,
+    ): String? {
+        if (track == UpdateTrack.STABLE) return null
+        // 预览版必须有 apk asset
+        if (!hasApk) return null
+        if (name.isBlank()) return null
+        val isDev = isDevPrerelease(name, tagName)
+        if (isDev && !track.includesDev) return null
+        if (!isDev && track == UpdateTrack.DEV) return null
+        return name
+    }
+
     /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
     fun pickRelease(
         releases: JsonArray,
@@ -373,16 +396,12 @@ object AppUpdater {
 
             val version: String
             if (isPrerelease) {
-                if (track == UpdateTrack.STABLE) continue
-                // 预览版必须有 apk asset
-                if (apkAsset == null || downloadUrl.isNullOrBlank()) continue
-                // 预览版版本号从 name 取（CI 约定 name 为完整版本号，如 6.3.1-beta.1 / 6.3.1-dev.1）
-                if (name.isBlank()) continue
-                if (isDevPrerelease(name, tagName) && !track.includesDev) continue
-                // DEV 轨道只收 dev：beta 是 dev 某次提交切出来的快照，同核心内比最新的 dev 旧，
-                // 放进候选会被语义号（dev < beta）顶掉，表现为「dev 新版本检测不到」和 beta/dev 之间横跳。
-                if (!isDevPrerelease(name, tagName) && track == UpdateTrack.DEV) continue
-                version = name
+                version = prereleaseVersionFor(
+                    track = track,
+                    name = name,
+                    tagName = tagName,
+                    hasApk = apkAsset != null && !downloadUrl.isNullOrBlank(),
+                ) ?: continue
             } else {
                 // 正式版
                 val ver = tagName.removePrefix("v").trim()
