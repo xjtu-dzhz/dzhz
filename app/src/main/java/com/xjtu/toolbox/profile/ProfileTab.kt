@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
-import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
@@ -656,33 +655,7 @@ internal fun ProfileTab(
                     Spacer(Modifier.height(PROFILE_GAP))
                 }
 
-                if (loginState.accountType == AccountType.UNDERGRADUATE) {
-                    var showCertificate by remember { mutableStateOf(false) }
-                    // 学业进度、成绩单只放首页（首页保证带上，见 HomeLayoutStore.withEveryService）
-                    Box {
-                        ProfileMenuGroup(Modifier.enterOnce(2)) {
-                            ProfileMenuRow(Icons.Default.School, TINT_TEAL, "在读证明", subtitle = "中文或中英文",
-                                onClick = { showCertificate = true })
-                        }
-                        com.xjtu.toolbox.ui.components.AppDropdownMenu(
-                            expanded = showCertificate,
-                            onDismissRequest = { showCertificate = false },
-                            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
-                        ) {
-                            EnrollmentCertificate.entries.forEach { certificate ->
-                                com.xjtu.toolbox.ui.components.AppDropdownOption(
-                                    text = certificate.label,
-                                    selected = false,
-                                    onClick = {
-                                        showCertificate = false
-                                        onNavigate(AppRoute.Browser(certificate.url))
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(PROFILE_GAP))
-                }
+                // #720：在读证明收进首页「证明材料」，这里不再单列
 
                 ProfileMenuGroup(Modifier.enterOnce(3)) {
                     ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)

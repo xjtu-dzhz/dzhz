@@ -175,7 +175,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport, AppRoute.SuperApp,
     AppRoute.StudentGrowth, AppRoute.GrowthMessages, AppRoute.GrowthServices, AppRoute.HolidayRegistration, AppRoute.OffCampusHousing,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
-    AppRoute.Transcript, AppRoute.Venue, AppRoute.Jiaocai,
+    AppRoute.Transcript, AppRoute.Certificates, AppRoute.Venue, AppRoute.Jiaocai,
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
@@ -617,6 +617,13 @@ fun NavEntryBuilder.appPageEntries(
                     saveSink = remember(transcriptContext) { AppTranscriptSaver(transcriptContext) },
                 )
             }
+        }
+        page<AppRoute.Certificates>(transition = expand(AppRoute.Certificates::class)) {
+            com.xjtu.toolbox.profile.CertificatesScreen(
+                accountType = loginState.accountType,
+                onBack = back,
+                onNavigate = { router.open(it) },
+            )
         }
         page<AppRoute.Venue>(transition = expand(AppRoute.Venue::class)) {
             val context = LocalContext.current
