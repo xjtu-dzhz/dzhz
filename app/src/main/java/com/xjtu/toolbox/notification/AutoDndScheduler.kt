@@ -100,7 +100,12 @@ internal object AutoDndScheduler {
     fun restore(context: Context) {
         val p = prefs(context)
         if (!p.getBoolean(KEY_APPLIED, false)) return
-        val switched = p.getBoolean(KEY_SWITCHED, false)
+        val switched = when {
+            p.contains(KEY_SWITCHED) -> p.getBoolean(KEY_SWITCHED, false)
+            // 旧版本（没有 switched 键）在切换时一定写了 saved_filter：这类记录就是本应用切的
+            p.contains(KEY_SAVED_FILTER) -> true
+            else -> false
+        }
         val nm = manager(context)
         if (switched && nm != null && hasAccess(context)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
