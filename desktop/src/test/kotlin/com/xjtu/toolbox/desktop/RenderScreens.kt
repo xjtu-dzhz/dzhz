@@ -514,7 +514,7 @@ fun main(args: Array<String>) {
             onFrame = { frame, scene ->
                 if (!downloadShown && frame >= 4) downloadShown = hasText(scene, DownloadFakeUpstream.ACTIVITY_TITLE)
             },
-        ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.DownloadManager)) }
+        ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.DownloadManager())) }
         check(downloadShown) {
             "download_manager.png：屏上没有夹具那场活动（${DownloadFakeUpstream.ACTIVITY_TITLE}）—— 多半没取到队列"
         }

@@ -107,10 +107,19 @@ class AppRouteTest {
         val stack = listOf(
             AppRoute.Main, AppRoute.Settings, AppRoute.Lms(7),
             AppRoute.Browser("https://a.b/?c=中"), AppRoute.Jiaocai1Reader("1", "书"),
+            AppRoute.DownloadManager(focusFileUri = "content://media/external/downloads/42"),
         )
         val ser = kotlinx.serialization.serializer<List<AppRoute>>()
         val json = kotlinx.serialization.json.Json.encodeToString(ser, stack)
         assertEquals(stack, kotlinx.serialization.json.Json.decodeFromString(ser, json))
+    }
+
+    @Test
+    fun `旧返回栈和快捷方式还能打开下载管理`() {
+        val previous = """{"type":"com.xjtu.toolbox.nav.AppRoute.DownloadManager"}"""
+        val restored = kotlinx.serialization.json.Json.decodeFromString(AppRoute.serializer(), previous)
+        assertEquals(AppRoute.DownloadManager(), restored)
+        assertEquals(restored, appRouteOf("download_manager"))
     }
 
     @Test

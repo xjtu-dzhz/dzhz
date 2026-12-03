@@ -25,6 +25,60 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class DownloadManagementLayoutTest {
     @Test
+    fun focusesDownloadedFileAfterTheFileListLoads() {
+        SwingUtilities.invokeAndWait {
+            val records = List(24) { index ->
+                DownloadedFile(
+                    name = "学辅讲义 ${index + 1}",
+                    mimeType = "application/pdf",
+                    uri = "fixture:$index",
+                    savedAt = 0,
+                    category = DownloadedFile.CATEGORY_ZYXF,
+                )
+            }
+            val target = records[18]
+            val scan = CompletableDeferred<Unit>()
+            val tasks = FixtureTasks(null)
+            val files = FixtureFiles(records, scan)
+            val scene = ImageComposeScene(390, 820, Density(1f)) {
+                XJTUToolBoxTheme(darkModeOverride = "light") {
+                    DownloadManagerScreen(
+                        host = tasks,
+                        onBack = {},
+                        dirInfo = DownloadDirInfo("fixture", emptyList()),
+                        files = files,
+                        focusFileUri = target.uri,
+                    )
+                }
+            }
+            try {
+                var time = 0L
+                fun render() {
+                    repeat(30) {
+                        time += 16_000_000L
+                        scene.render(time)
+                    }
+                }
+                fun displayed(name: String) = scene.semanticsOwners
+                    .flatMap { descendants(it.rootSemanticsNode) }
+                    .any { name in it.labels() && it.boundsInRoot.height > 0f }
+
+                render()
+                assertFalse(displayed(target.name))
+                scan.complete(Unit)
+                render()
+                assertTrue(displayed(target.name))
+                assertFalse(displayed(records.first().name))
+                val screenshot = File("build/reports/layout/download-file-location.png")
+                screenshot.parentFile.mkdirs()
+                screenshot.writeBytes(assertNotNull(scene.render(time).encodeToData()).bytes)
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
+    @Test
     fun collapsedGroupCanBeSelectedAndSwipeRequiresConfirmation() {
         SwingUtilities.invokeAndWait {
             val first = DownloadedFile("讲义 A", "application/pdf", "fixture:a", 0)
@@ -163,7 +217,7 @@ class DownloadManagementLayoutTest {
         }
     }
 
-    private class FixtureTasks(private val task: DownloadTask) : DownloadsHost {
+    private class FixtureTasks(private val task: DownloadTask?) : DownloadsHost {
         override val videoDirPath = "fixture"
         override val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         private var failed = false
@@ -181,7 +235,7 @@ class DownloadManagementLayoutTest {
                 failedSnapshots++
                 return DownloadsSnapshot(emptyList(), DownloadStats(0, 0, 0), isFresh = false)
             }
-            val available = listOfNotNull(task.takeUnless { candidate -> deletedTasks.any { it.first == candidate.id } })
+            val available = listOfNotNull(task?.takeUnless { candidate -> deletedTasks.any { it.first == candidate.id } })
             return DownloadsSnapshot(available, DownloadStats(0, available.size, 0))
         }
 

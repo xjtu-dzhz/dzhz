@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,6 +121,7 @@ fun DownloadManagerScreen(
     dirInfo: DownloadDirInfo,
     files: DownloadedFilesHost? = null,
     onPlayTask: ((DownloadTask) -> Unit)? = null,
+    focusFileUri: String? = null,
 ) {
     val scope = rememberCoroutineScope()
 
@@ -132,6 +134,7 @@ fun DownloadManagerScreen(
     val selectedTaskIds = remember(host, accountId) { mutableStateListOf<Long>() }
     val selectedFileUris = remember(host, accountId) { mutableStateListOf<String>() }
     var collapsedGroups by remember(host, accountId) { mutableStateOf(emptySet<String>()) }
+    var pendingFocus by rememberSaveable(focusFileUri) { mutableStateOf(focusFileUri) }
     var pendingDelete by remember(host, accountId) { mutableStateOf<DownloadDeletion?>(null) }
     var isDeleting by remember(host, accountId) { mutableStateOf(false) }
     var deletePromptGeneration by remember(host, accountId) { mutableIntStateOf(0) }
@@ -363,13 +366,41 @@ fun DownloadManagerScreen(
                 val groupedDownloads = fileDownloads.groupBy {
                     it.category.takeIf(knownCategories::contains) ?: DownloadedFile.CATEGORY_OTHER
                 }
+                val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior)
+                val showGlobalControls = (stats?.activeCount ?: 0) > 0 && !isCleanupMode
+                val targetCategory = pendingFocus?.let { uri ->
+                    groupedDownloads.entries.firstOrNull { group -> group.value.any { it.uri == uri } }?.key
+                }
+                LaunchedEffect(listState, pendingFocus, targetCategory, groupedDownloads, collapsedGroups, showGlobalControls, allTasks.size) {
+                    val uri = pendingFocus ?: return@LaunchedEffect
+                    val category = targetCategory ?: return@LaunchedEffect
+                    if (category in collapsedGroups) {
+                        collapsedGroups = collapsedGroups - category
+                        return@LaunchedEffect
+                    }
+                    var index = if (showGlobalControls) 1 else 0
+                    if (allTasks.isNotEmpty()) {
+                        index += 1 + if (REPLAY_GROUP in collapsedGroups) 0 else allTasks.size
+                    }
+                    for ((group, _) in fileGroups) {
+                        val records = groupedDownloads[group].orEmpty()
+                        if (records.isEmpty()) continue
+                        index++
+                        if (group == category) {
+                            listState.scrollToItem(index + records.indexOfFirst { it.uri == uri })
+                            pendingFocus = null
+                            break
+                        }
+                        if (group !in collapsedGroups) index += records.size
+                    }
+                }
                 LazyColumn(
                     Modifier.fillMaxSize().overScrollVertical(),
-                    state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
+                    state = listState,
                     contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = glassTop, bottom = 24.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (stats != null && stats!!.activeCount > 0 && !isCleanupMode) {
+                    if (showGlobalControls) {
                         item(key = "global_controls") {
                             GlobalControls(
                                 stats = stats!!,

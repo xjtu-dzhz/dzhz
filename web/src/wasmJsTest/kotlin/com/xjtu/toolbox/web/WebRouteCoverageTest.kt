@@ -163,7 +163,7 @@ class WebRouteCoverageTest {
         assertTrue(WebSupport.isOpenable(AppRoute.Lms()))
         assertTrue(WebSupport.isOpenable(AppRoute.Lms(courseId = 42, activityId = 7)))
         assertFalse(WebSupport.isOpenable(AppRoute.Browser("https://example.com")))
-        assertTrue(WebSupport.isOpenable(AppRoute.DownloadManager))
+        assertTrue(WebSupport.isOpenable(AppRoute.DownloadManager()))
         assertTrue(WebSupport.isOpenable(AppRoute.Jiaocai1Reader("123", "教材")))
         assertFalse(WebSupport.isOpenable(AppRoute.Zyxf))
     }

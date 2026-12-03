@@ -320,7 +320,7 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
 
 /** 移出底栏的学辅资料站。 */
 @Composable
-internal fun ZyxfRoutePage(onBack: () -> Unit) {
+internal fun ZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Unit) {
     val tabBottomPadding = LocalTabBottomPadding.current
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val context = LocalContext.current
@@ -347,6 +347,7 @@ internal fun ZyxfRoutePage(onBack: () -> Unit) {
             contentPadding = PaddingValues(bottom = tabBottomPadding),
             scrollBehavior = scrollBehavior,
             contentTopPadding = topPadding,
+            onLocateDownload = onLocateDownload,
         )
     }
 }
