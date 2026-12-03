@@ -41,6 +41,13 @@ enum class UpdateTrack(
     val includesBeta: Boolean get() = this == BETA || this == DEV
     val includesDev: Boolean get() = this == DEV
 
+    /**
+     * 是否读 Cloudflare 上的 `preview.json`。
+     * 那份清单装的是 beta：dev 只挂 GitHub Releases、不传 R2，所以 DEV 轨道不能把它并进候选，
+     * 否则同核心的 beta 会按语义号（dev < beta）把更靠前的 dev 顶掉。
+     */
+    val readsPreviewManifest: Boolean get() = this == BETA
+
     companion object {
         fun fromKey(raw: String?): UpdateTrack = when (raw?.trim()?.lowercase()) {
             "beta", "preview" -> BETA
@@ -147,9 +154,10 @@ object AppUpdater {
         if (normalizeChannel(channel) == CHANNEL_GITHUB) {
             fetchGithubLatest(track)
         } else {
-            val r2 = fetchCloudflareLatest(track.includesBeta)
+            val r2 = fetchCloudflareLatest(track.readsPreviewManifest)
             if (track.includesDev) {
                 // dev 仅托管在 GitHub Releases（不传 Cloudflare R2），因此需额外查 GitHub 并与 R2 结果取新者。
+                // R2 这边只贡献 stable.json：dev 轨道不读 preview.json，那份是 beta 的清单。
                 val gh = fetchFallbackLatest(UpdateTrack.DEV)
                 pickNewerUpdateInfo(r2, gh) ?: error("检查更新失败")
             } else {
@@ -264,7 +272,7 @@ object AppUpdater {
     ): AppUpdateInfo? {
         val latest = fetchLatest(channel, track)
         return latest.takeIf {
-            isNewerUpdate(BuildConfig.VERSION_NAME, it)
+            isNewerUpdate(BuildConfig.VERSION_NAME, it, track)
         }
     }
 
@@ -274,8 +282,44 @@ object AppUpdater {
         includePreview: Boolean,
     ): AppUpdateInfo? = check(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
 
-    internal fun isNewerUpdate(current: String, candidate: AppUpdateInfo): Boolean =
-        BulletinRules.compareVersions(current, candidate.version) < 0
+    /**
+     * 远端是否比本机新。
+     *
+     * [UpdateTrack.DEV] 下，同一核心版本的 dev 一律比 beta 新：beta 是从 dev 某次提交切出来的
+     * 快照，同核心内 dev 只会更靠前。这条只影响「本机装的是 beta、切到 dev 轨道」的场景，
+     * 跨核心仍按核心号比。语义号比较器把 dev 排在 beta 前面（dev < beta），公告也在用它，
+     * 所以在这里单独处理，不去改 [BulletinRules.compareVersions]。
+     */
+    internal fun isNewerUpdate(
+        current: String,
+        candidate: AppUpdateInfo,
+        track: UpdateTrack = UpdateTrack.STABLE,
+    ): Boolean {
+        if (track == UpdateTrack.DEV) {
+            compareDevAheadOfBeta(current, candidate.version)?.let { return it < 0 }
+        }
+        return BulletinRules.compareVersions(current, candidate.version) < 0
+    }
+
+    /**
+     * 同核心、两边都带预发布后缀时按「dev 比 beta 新」给序；跨核心或有一边是正式版时返回 null，
+     * 交给语义号比较（正式版同核心仍高于任何预发布版）。
+     */
+    private fun compareDevAheadOfBeta(current: String, candidate: String): Int? {
+        val a = current.trim()
+        val b = candidate.trim()
+        val dashA = a.indexOf('-')
+        val dashB = b.indexOf('-')
+        if (dashA < 0 || dashB < 0) return null
+        if (a.substring(0, dashA) != b.substring(0, dashB)) return null
+        val stageA = a.substring(dashA + 1).substringBefore('.').lowercase()
+        val stageB = b.substring(dashB + 1).substringBefore('.').lowercase()
+        return when {
+            stageA == "dev" && stageB == "beta" -> 1   // 本机是 dev、候选是 beta：候选更旧
+            stageA == "beta" && stageB == "dev" -> -1  // 本机是 beta、候选是 dev：候选更新
+            else -> null
+        }
+    }
 
     internal fun isDevPrerelease(version: String, tagName: String = ""): Boolean {
         val v = version.trim().lowercase()
@@ -335,6 +379,9 @@ object AppUpdater {
                 // 预览版版本号从 name 取（CI 约定 name 为完整版本号，如 6.3.1-beta.1 / 6.3.1-dev.1）
                 if (name.isBlank()) continue
                 if (isDevPrerelease(name, tagName) && !track.includesDev) continue
+                // DEV 轨道只收 dev：beta 是 dev 某次提交切出来的快照，同核心内比最新的 dev 旧，
+                // 放进候选会被语义号（dev < beta）顶掉，表现为「dev 新版本检测不到」和 beta/dev 之间横跳。
+                if (!isDevPrerelease(name, tagName) && track == UpdateTrack.DEV) continue
                 version = name
             } else {
                 // 正式版
