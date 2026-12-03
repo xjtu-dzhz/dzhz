@@ -184,7 +184,25 @@ class GithubMarkdownTest {
         assertEquals("kotlin" to "val a = 1", parseFence("  ```kotlin\n  val a = 1\n  ```"))
         // 引用里的围栏切片先剥掉 "> " 前缀再解析（CodeRabbit）
         assertEquals("kotlin" to "val a = 1", parseFenceSlice("> ```kotlin\n> val a = 1\n> ```"))
+        // 正文里字面量的 ">" 不能跟着引用前缀一起被剥掉（CodeRabbit）
+        assertEquals("" to "> quoted", parseFenceSlice("> ```\n> > quoted\n> ```"))
+        // 缩进不足容器的正文行剥现有的，不残留
+        assertEquals("kotlin" to "val a = 1", parseFence("  ```kotlin\n val a = 1\n  ```"))
         assertEquals(null, parseFence("普通文字"))
         assertEquals(null, parseFenceSlice("普通文字"))
+    }
+
+    @Test
+    fun `切块的围栏闭合与 parseFence 同一套缩进规则`() {
+        // 顶层缩 4 格的 ``` 是代码正文，不解除围栏状态，后面的 $$ 不进公式渲染（CodeRabbit）
+        assertEquals(
+            listOf(PostPart.Text("```\nx\n    ```\n\$\$y\$\$")),
+            splitPostParts("```\nx\n    ```\n\$\$y\$\$"),
+        )
+        // 合法闭合之后公式照常识别
+        assertEquals(
+            listOf(PostPart.Text("```\nx\n```"), PostPart.Math("y", "\$\$y\$\$")),
+            splitPostParts("```\nx\n```\n\$\$y\$\$"),
+        )
     }
 }

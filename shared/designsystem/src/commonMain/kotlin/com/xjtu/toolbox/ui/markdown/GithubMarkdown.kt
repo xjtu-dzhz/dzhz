@@ -261,6 +261,7 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
     var fenced = false
     var fenceCh = '`'
     var fenceLen = 3
+    var fenceIndent = 0
     // 同一段里同一种闭合标记已经整段扫过没闭合的，后面的同类打开不再从头扫：
     // 每段每种标记至多一次全段扫描，渲染路径别做二次方的活（CodeRabbit）
     val mathScanned = mutableMapOf<String, Int>()
@@ -268,11 +269,13 @@ internal fun splitPostParts(markdown: String): List<PostPart> {
     while (i < lines.size) {
         val line = lines[i]
         val t = line.trim()
-        // 围栏进 / 出：闭合行必须同字符、长度不短于开头、后面只有空白——
-        // 围栏里的 ``` 行不能把状态翻没，否则后面的 $$x$$ 会被误认成公式
-        fenceMark(t)?.let { (ch, len, rest) ->
-            if (!fenced) { fenced = true; fenceCh = ch; fenceLen = len }
-            else if (ch == fenceCh && len >= fenceLen && rest.isBlank()) fenced = false
+        // 围栏进 / 出：闭合行必须同字符、长度不短于开头、后面只有空白，且缩进
+        // 相对开头围栏不超过 3 格——按原始行判断，别 trim() 把 4 格缩进的正文行
+        // 误判成闭合、把围栏里的 $$x$$ 送去渲染公式（CodeRabbit）
+        val ind = indentOf(line)
+        fenceMark(line.substring(ind))?.let { (ch, len, rest) ->
+            if (!fenced) { fenced = true; fenceCh = ch; fenceLen = len; fenceIndent = ind }
+            else if (ch == fenceCh && len >= fenceLen && rest.isBlank() && ind - fenceIndent in 0..3) fenced = false
         }
         val quoted = !fenced && t.startsWith(">")
         val stripped = if (quoted) t.replace(QUOTE_PREFIX, "").trim() else t
@@ -417,16 +420,23 @@ internal fun parseFence(text: String): Pair<String, String>? {
             }
         }
     }
-    // 容器缩进从代码正文里剥掉，按开头围栏的缩进为基准
+    // 容器缩进从代码正文里剥掉：每行剥 min(该行缩进, 开头围栏缩进)，
+    // 缩进不足的行剥现有的，剩下的就是代码自己的内容（CodeRabbit）
     val code = lines.subList(1, end).joinToString("\n") { l ->
-        if (indentOf(l) >= openIndent) l.substring(openIndent) else l
+        l.substring(minOf(indentOf(l), openIndent))
     }
     return open.groupValues[2] to code
 }
 
-/** 节点切片 → (语言, 代码)；引用里的围栏切片带 "> " 前缀，先剥掉再解析（CodeRabbit）。 */
-internal fun parseFenceSlice(raw: String): Pair<String, String>? =
-    parseFence(raw) ?: parseFence(raw.lines().joinToString("\n") { it.replace(QUOTE_PREFIX, "") })
+/** 节点切片 → (语言, 代码)；引用里的围栏切片带 "> " 前缀，按首行的引用层数逐行剥，
+ *  正文里字面量的 ">" 不动；切片不带引用前缀就照常解析（CodeRabbit）。 */
+internal fun parseFenceSlice(raw: String): Pair<String, String>? {
+    parseFence(raw)?.let { return it }
+    val first = raw.lineSequence().firstOrNull() ?: return null
+    val prefix = QUOTE_PREFIX.find(first)?.value ?: return null
+    val lines = raw.lines().map { if (it.startsWith(prefix)) it.substring(prefix.length) else it }
+    return parseFence(lines.joinToString("\n"))
+}
 
 /**
  * 围栏代码块：语言认得出的用 Highlights 染 GitHub 同款配色，认不出的照常显示；
