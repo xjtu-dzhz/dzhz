@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import com.xjtu.toolbox.schedule.AutoDndAccess
 
@@ -25,6 +26,8 @@ internal object AutoDndScheduler {
     private const val KEY_SAVED_FILTER = "saved_filter"
     private const val KEY_LIBRARY_INSIDE = "library_inside"
     private const val MARGIN_MS = 3 * 60_000L
+    /** 亮屏暂不切勿扰时，隔多久复查一次（熄屏了就切上去）。 */
+    private const val SCREEN_ON_RETRY_MS = 10 * 60_000L
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
@@ -66,6 +69,12 @@ internal object AutoDndScheduler {
         val p = prefs(context)
         val inside = windows.any { nowMs in it.first until it.second } || p.getBoolean(KEY_LIBRARY_INSIDE, false)
         if (inside && !p.getBoolean(KEY_APPLIED, false)) {
+            // 亮屏 = 用户正盯着手机（比如刚在通知上按完「返座签到」）。此刻把勿扰切上去，
+            // 系统会把他眼前的通知整个从通知栏藏掉，看起来像被撤回（#794）。
+            // 先不切，隔几分钟复查一次，等熄屏了再生效。
+            if (context.getSystemService(PowerManager::class.java)?.isInteractive == true) {
+                return nowMs + SCREEN_ON_RETRY_MS
+            }
             p.edit()
                 .putInt(KEY_SAVED_FILTER, nm.currentInterruptionFilter)
                 .putBoolean(KEY_APPLIED, true)
