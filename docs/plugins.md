@@ -224,6 +224,7 @@ error     success bug    tool      code      lightbulb
 | API | 说明 |
 |---|---|
 | `schoolTool(name, argsJson)` | 只读取学校数据，19 个白名单工具（课表、成绩、考试、空教室、图书馆……）。返回 `{"ok":true,"tool":"…","text":"…","widgets":[…]}` |
+| `currentUserProfile()` | 需要宿主 `minAppVersionCode: 104` 或更高。若要兼容已安装插件遇到宿主回滚，调用前检查 `appVersionCode >= 104`，否则回退到手动输入。只读当前账号已有缓存中的结构化公开资料，不联网、不触发登录或 MFA；不返回凭据、令牌、出生日期、校园卡号、头像地址或教师信息 |
 | `openAsset(name)` | 读插件 APK 里的 `assets/` |
 | `openPackageFile(path)` | 读插件包里的文件（相对包根目录） |
 | `dataDir()` | 插件自己的可写目录 |
@@ -235,6 +236,8 @@ error     success bug    tool      code      lightbulb
 `schoolTool` 必须在**非主线程**调用。`widgets` 是结构化的卡片（`type` 为 `schedule` / `grades` / `rooms` / `notices` …），画表格用这个，别解析 `text`（那是给小岱看的自然语言）。个别工具不产卡片，那时 `widgets` 是空数组。
 
 写类工具（加日程、设闹钟、改设置、存文件）**不在白名单里**，硬调返回 `not_allowed`。
+
+`currentUserProfile()` 只使用经过账号激活校验后写入的 Hello 档案缓存。`name` 取档案姓名，缺失时为空字符串。Hello 档案没有身份类型，目前 `identityType` 返回空字符串。没有可用资料时返回 `profile_unavailable`。提供姓名自动填入的插件遇到上述错误或空白姓名时，应允许手动输入。
 
 ---
 
