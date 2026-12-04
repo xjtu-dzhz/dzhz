@@ -4,11 +4,13 @@ import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.shell.FloatingBottomBar
 import com.xjtu.toolbox.shell.ShellBarAccessoryForm
@@ -58,20 +61,27 @@ class FloatingPidaiBarTest {
             ShellTab(label, label, Icons.Default.Home, ShellTarget.Custom(label))
         })
         var taps = 0
+        var shift by mutableIntStateOf(0)
         compose.setContent {
             MiuixTheme {
-                var orb by remember { mutableStateOf<Rect?>(null) }
+                val stage = rememberPidaiStage(top = { null }, tabTitle = { null })
+                var fallback by remember { mutableStateOf<Rect?>(null) }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     FloatingBottomBar(
                         nav = ShellNavState(tabs, tabs.first.target, {}),
                         colors = NavigationBarDefaults.navigationBarItemColors(),
                         offsetY = 0.dp,
-                        bubble = { BarBubbleSlot(anchorX = orb?.center?.x) { BasicText("主动提醒") } },
+                        bubble = { BarBubbleSlot(anchorX = (stage.barOrb ?: fallback)?.center?.x) { BasicText("主动提醒") } },
                         accessory = { form ->
                             assertEquals(ShellBarAccessoryForm.FLOATING, form)
                             Box(
                                 Modifier.size(GLASS_BAR_HEIGHT)
-                                    .onGloballyPositioned { orb = it.boundsInRoot() }
+                                    .offset { IntOffset(shift, 0) }
+                                    .onGloballyPositioned {
+                                        val bounds = it.boundsInRoot()
+                                        fallback = bounds
+                                        stage.barOrb = bounds
+                                    }
                                     .clickable { taps++ }
                                     .semantics { contentDescription = "小岱助手" },
                             )
@@ -92,5 +102,11 @@ class FloatingPidaiBarTest {
         assertTrue("气泡对准小岱球", abs((bubble.left + bubble.right - button.left - button.right).value) <= 4f)
         orb.performTouchInput { click(center) }
         compose.runOnIdle { assertEquals(1, taps) }
+
+        compose.runOnIdle { shift = 24 }
+        val movedButton = orb.getUnclippedBoundsInRoot()
+        val movedBubble = compose.onNodeWithText("主动提醒").getUnclippedBoundsInRoot()
+        assertTrue("小岱球的位置确实变化", movedButton.left > button.left)
+        assertTrue("气泡跟随小岱球移动", abs((movedBubble.left + movedBubble.right - movedButton.left - movedButton.right).value) <= 4f)
     }
 }

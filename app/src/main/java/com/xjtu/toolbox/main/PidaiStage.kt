@@ -102,7 +102,7 @@ internal class PidaiStage(
         private set
 
     /** 两颗球各自的位置：转场往当前看得见的那颗里收。 */
-    var barOrb: Rect? = null
+    var barOrb by mutableStateOf<Rect?>(null)
     var floatingOrb: Rect? = null
 
     /** 没登记的页最近一次从界面读到的文字：(页名, 文字)。工具在后台线程重读这页时用它。 */
