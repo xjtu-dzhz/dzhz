@@ -73,6 +73,7 @@ import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.DockedPageTabs
 import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.KeepTopOnInsert
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.MenuMorph
 import com.xjtu.toolbox.ui.components.SwitchPreference
@@ -722,6 +723,10 @@ private fun MarketTab(
 
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)
+    // 市场首开先只有「筛选区 + 加载中」，目录到位后精选区和「未联网」提示条都插在原首项
+    // 上方，LazyColumn 按 key 守住旧首项会让人明明停在顶上、新内容却藏在视口外，滚动
+    // 位置整体错位（#740）：人在顶上就回到顶上让新内容露出来，已经往下翻了照旧守住。
+    KeepTopOnInsert(listState, (stale && entries.isNotEmpty()) to featured.isNotEmpty())
 
     AppPullToRefresh(
         isRefreshing = refreshing,
