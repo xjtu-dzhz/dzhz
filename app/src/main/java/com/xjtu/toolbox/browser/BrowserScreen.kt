@@ -139,6 +139,8 @@ internal fun syncCookiesToWebView(
                             append("; Expires=${httpDate(cookie.expiresAt)}")
                         }
                         if (cookie.secure) append("; Secure")
+                        // 保留 HttpOnly：丢了它页面脚本就能用 document.cookie 读到会话值（CodeRabbit #631）
+                        if (cookie.httpOnly) append("; HttpOnly")
                     }
                     webCookieManager.setCookie("https://$domain/", cookieStr)
                     if (!cookie.secure) webCookieManager.setCookie("http://$domain/", cookieStr)
@@ -165,6 +167,12 @@ fun BrowserScreen(
     /** 额外的 cookie 仓库（不同访问方式各一份）；与 [cookieClient] 一起逐个同步，按仓库去重。 */
     extraCookieClients: List<OkHttpClient> = emptyList(),
     extraCookieDomains: List<String> = emptyList(),
+    /**
+     * cookie client 收集时的账号代数（CodeRabbit 三轮）：屏障校验用这个代数而不是浏览器
+     * 启动时现取的——收集之后、屏障之前切了账号的话，旧账号的 cookie 绝不能注进
+     * 新账号刚清理完的共享存储。null = 没有外部 cookie 仓库，按启动时代数校验（既有行为）。
+     */
+    expectedAccountEpoch: Long? = null,
     /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
     waiting: Boolean = false,
     /** 只允许停留的站点（scheme + host）；空 = 不限制。只查主框架导航，子资源不管。 */
@@ -208,7 +216,9 @@ fun BrowserScreen(
         storageWarning = null
         isLoading = true
         progress = 10f
-        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        // 屏障校验的基准代数：外部带了 cookie 仓库就用收集它们时的代数（CodeRabbit 三轮），
+        // 否则退回启动时现取（内置入口没有外部仓库，行为不变）
+        val epoch = expectedAccountEpoch ?: com.xjtu.toolbox.account.AccountContext.switchEpoch
         var preparationStarted = false
         try {
             // Native sessions and campus entries must not mix credentials with an unconfirmed profile.
@@ -563,7 +573,7 @@ fun BrowserScreen(
                                 }
                                 val host = hostOf(it)
                                 syncCookiesToWebView(site, listOfNotNull(host))
-                                syncCookiesToWebView(cookieClient, listOfNotNull(host))
+                                allCookieClients.forEach { syncCookiesToWebView(it, listOfNotNull(host)) }
                                 currentUrl = it
                             }
                         }
@@ -739,7 +749,7 @@ fun BrowserScreen(
                         // 第一个请求不带网关票据，被 302 到网关的登录前页，要用户再点一次「登录」
                         // （那时 onPageStarted 已经把 cookie 补进去了，所以一点就过）。
                         syncCookiesToWebView(site, cookieDomains)
-                        syncCookiesToWebView(cookieClient, cookieDomains)
+                        allCookieClients.forEach { syncCookiesToWebView(it, cookieDomains) }
                         Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
                         loadUrl(normalizedInitialUrl)
                     }

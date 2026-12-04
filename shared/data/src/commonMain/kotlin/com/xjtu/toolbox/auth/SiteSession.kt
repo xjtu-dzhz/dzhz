@@ -174,6 +174,12 @@ abstract class SiteSession(
         staleEpoch: Long = -1L,
         userInitiated: Boolean = false,
         silent: Boolean = false,
+        /**
+         * 发起方观察到凭据时的账号代数（CodeRabbit 三轮）：调用方传入后，等锁、探活、
+         * 真正 runLogin 之前发现账号已切换就立即抛 [AccountSwitchedException]，
+         * 保证传入的凭据只可能登录进它所属的那个账号的会话。
+         */
+        accountEpoch: Long? = null,
     ) {
         // 快路径：会话新鲜且非强制时，连 manager 的各项检查与 WebVPN 网关确认都不必做。
         if (!force && hasLogin && isFresh()) return
@@ -194,6 +200,10 @@ abstract class SiteSession(
             mgr?.ensureWebVpnLogin(foreground = !silent)
         }
         loginLock.withLock {
+            // 传入凭据所属账号的代数校验：排队等锁期间切了账号，旧凭据绝不能登进新账号的会话
+            if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+                throw AccountSwitchedException(siteName)
+            }
             val bound = backend
             val boundEpoch = bindEpoch
             fun rebound() = bindEpoch != boundEpoch
@@ -228,6 +238,10 @@ abstract class SiteSession(
             // 登录途中切了账号，这轮登录属于旧账号：token 不能留给新账号，失败也不能记到新账号头上
             val epoch = AccountContext.switchEpoch
             fun switched() = AccountContext.switchEpoch != epoch
+            // 探活/排队期间也可能切号：runLogin 前再校验一次，凭据与账号必须同源（CodeRabbit 三轮）
+            if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+                throw AccountSwitchedException(siteName)
+            }
             try {
                 silentLogin = silent
                 withContext(Dispatchers.IO) {
@@ -358,7 +372,16 @@ abstract class SiteSession(
         request: Request,
         retried: Boolean = false,
         followRedirects: Boolean = true,
+        /**
+         * 请求发起时的账号代数（CodeRabbit 三轮）：整个「请求 → 重认证 → 重放」过程
+         * 都绑定在发起账号上，中途切号立即抛 [AccountSwitchedException]，绝不拿新账号
+         * 的凭据重登并重放旧请求。null = 不校验（内置 UI 调用方的既有行为）。
+         */
+        accountEpoch: Long? = null,
     ): Response {
+        if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+            throw AccountSwitchedException(siteName)
+        }
         val epochBefore = loginEpoch
         val response = withContext(Dispatchers.IO) {
             val finalRequest = decorateRequest(request.newBuilder()).build()
@@ -404,10 +427,14 @@ abstract class SiteSession(
         manager?.recordDiagnostic("WARN", siteKey, "业务请求认证失效，准备重认证并重放请求")
         val mgr = manager ?: throw AuthExpiredException(siteName)
         val creds = mgr.credentials ?: throw AuthExpiredException(siteName, "未配置凭据")
+        // 请求进行中切了账号：重认证绝不能用新账号凭据重放旧请求，直接报错回给调用方
+        if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+            throw AccountSwitchedException(siteName)
+        }
         // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
         // 由 ensureLogin 依据代数决定是复用还是真正重登录。
-        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent)
-        return executeWithReAuth(request, retried = true, followRedirects = followRedirects)
+        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent, accountEpoch = accountEpoch)
+        return executeWithReAuth(request, retried = true, followRedirects = followRedirects, accountEpoch = accountEpoch)
     }
 
     /** 站点会话的 Ktor 形状出口。惰性建、**永不 close**（见 [com.xjtu.toolbox.network.asToolboxKtorClient] 的 KDoc：

@@ -195,9 +195,16 @@ internal class PluginRuntime(
                     try {
                         // 凭据在锁内现取现用：排队期间切了账号也不会拿旧凭据登进新账号的会话（CodeRabbit #186）
                         val creds = mgr.credentials ?: return@runBlocking siteErrorJson("not_logged_in")
-                        session.ensureLogin(creds.first, creds.second, silent = silent, userInitiated = !silent)
+                        // 整个「登录 → 请求 → 失效重认证 → 重放」都绑定在取凭据时的账号代数上：
+                        // 中途切号立即报错回给插件，绝不以新账号身份执行旧请求（CodeRabbit 三轮架构发现）
+                        val accountEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+                        session.ensureLogin(
+                            creds.first, creds.second,
+                            silent = silent, userInitiated = !silent,
+                            accountEpoch = accountEpoch,
+                        )
                         // 不跟随重定向：声明站点的 302 能把请求带到未声明主机，3xx 原样回给插件自己判（CodeRabbit #195）
-                        val response = session.executeWithReAuth(request, followRedirects = false)
+                        val response = session.executeWithReAuth(request, followRedirects = false, accountEpoch = accountEpoch)
                         val (status, responseBody) = response.use { resp ->
                             val source = resp.body.source()
                             source.request(SITE_RESPONSE_MAX_BYTES + 1)
