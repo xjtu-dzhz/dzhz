@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.degree
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -108,7 +110,6 @@ fun DegreeScreen(
 ) {
     val vm: DegreeViewModel = viewModel { DegreeViewModel(source) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
     val gridState = rememberLazyStaggeredGridState()
     val scope = rememberCoroutineScope()
     var opened by remember { mutableStateOf(setOf<String>()) }
@@ -142,37 +143,31 @@ fun DegreeScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "学业进度",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    if (onAskAgent != null && progress != null) com.xjtu.toolbox.ui.components.AskAgentAction(
-                        summary = if (vm.browsing) "让小岱分析这个培养方案" else "让小岱分析你的学业进度",
-                    ) {
-                        onAskAgent(if (vm.browsing) askAboutPlan(progress.planName) else ASK_PROGRESS)
-                    }
-                },
-            )
+    PageScaffold(
+        title = "学业进度",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            if (onAskAgent != null && progress != null) com.xjtu.toolbox.ui.components.AskAgentAction(
+                summary = if (vm.browsing) "让小岱分析这个培养方案" else "让小岱分析你的学业进度",
+            ) {
+                onAskAgent(if (vm.browsing) askAboutPlan(progress.planName) else ASK_PROGRESS)
+            }
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+    ) { page ->
+        Box(Modifier.fillMaxSize()) {
             when {
-                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = glassTop), rows = 7, rowHeight = 84.dp)
+                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rows = 7, rowHeight = 84.dp)
                 progress == null -> ErrorState(
                     message = FriendlyError.of(vm.error ?: RuntimeException("没有数据"), "加载培养方案"),
                     onRetry = vm::load,
-                    modifier = Modifier.fillMaxSize().padding(top = glassTop),
+                    modifier = Modifier.fillMaxSize().padding(top = page.top),
                 )
                 else -> AppPullToRefresh(
                     isRefreshing = vm.isLoading,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
-                    topPadding = glassTop,
+                    topPadding = page.top,
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     val unmet = progress.nodes.filter { !it.satisfied }
@@ -205,7 +200,7 @@ fun DegreeScreen(
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
                         state = gridState,
                         contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
-                            PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + glassTop, bottom = 24.dp)
+                            PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 24.dp)
                         ),
                         spacing = 12.dp,
                     ) {

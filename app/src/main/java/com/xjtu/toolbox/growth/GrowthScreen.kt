@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
@@ -51,7 +53,6 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(route, onBack) } }
     BackHandler(vm.historyOpen) { vm.backFromHistory() }
-    val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
     var signatureField by remember { mutableStateOf<GrowthField?>(null) }
     var uploadField by rememberSaveable { mutableStateOf<String?>(null) }
@@ -93,21 +94,20 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
     val normalized = doc?.let { GrowthRules.normalized(service, vm.values, it.settings) }.orEmpty()
     val visible = doc?.fields.orEmpty().filter { GrowthRules.visible(service, it, normalized) }
     val listState = key(vm.historyOpen, vm.historyDetail != null) { rememberReportedLazyListState(scroll) }
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(title = if (vm.historyOpen) "登记历史" else service.title, glass = glass, scrollBehavior = scroll,
-                onBack = { if (!vm.backFromHistory()) onBack() }, actions = {
-                    if (!vm.historyOpen) IconButton(onClick = vm::reload, enabled = !vm.busy && !vm.loading) {
-                        Icon(Icons.Outlined.Refresh, "刷新学校记录")
-                    }
-                })
+    PageScaffold(
+        title = if (vm.historyOpen) "登记历史" else service.title,
+        onBack = { if (!vm.backFromHistory()) onBack() },
+        scrollBehavior = scroll,
+        actions = {
+            if (!vm.historyOpen) IconButton(onClick = vm::reload, enabled = !vm.busy && !vm.loading) {
+                Icon(Icons.Outlined.Refresh, "刷新学校记录")
+            }
         },
-        bottomBar = { GrowthActions(vm, visible) },
-    ) { padding ->
-        val top = padding.glassTop(glass)
+    ) { page ->
+        val top = page.top
         AppPullToRefresh(isRefreshing = vm.loading && doc != null, onRefresh = { if (!vm.historyOpen) vm.reload() },
             scrollBehavior = scroll, topPadding = top,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
+            modifier = Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {

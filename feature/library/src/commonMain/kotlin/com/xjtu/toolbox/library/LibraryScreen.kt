@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -337,25 +339,19 @@ fun LibraryScreen(
     // ══════ UI ══════
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            if (!planLandscape) GlassTopAppBar(
-                title = "${campus.displayName}图书馆",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        toolbarActions()
-                    }
-                },
-            )
-        }
-    ) { padding ->
+    PageScaffold(
+        title = "${campus.displayName}图书馆",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                toolbarActions()
+            }
+        },
+    ) { page ->
 
         // 首次使用改为卡片头部非阻塞提示条，不再弹窗拦截首屏
         val hintTips = buildList {
@@ -462,7 +458,6 @@ fun LibraryScreen(
             if (!vm.isLoading && !vm.planLoading && !vm.isLoadingBooking) isPullRefreshing = false
         }
         // 内容铺到顶栏下面，顶部留白放进列表；下拉指示器也从顶栏下面出来
-        val glassTop = padding.glassTop(glass)
         Box(Modifier.fillMaxSize()) {
         if (planLandscape) {
             // 横屏工作台：座位图铺满主区域，筛选与已选座位放右侧边栏。
@@ -534,8 +529,8 @@ fun LibraryScreen(
                 vm.bookingResult = null
             },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
         // 上面这一整叠卡片：预约状态 / 校区楼层区域 / 座位统计。
         //
@@ -747,7 +742,7 @@ fun LibraryScreen(
             }
             vm.pendingPick = null
         }
-        Row(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
+        Row(Modifier.fillMaxSize()) {
         if (wideLibrary) {
             Column(
                 Modifier
@@ -756,7 +751,7 @@ fun LibraryScreen(
                     .overScrollVertical()
                     .verticalScroll(rememberScrollState()).tabContentBottomPadding()
             ) {
-                Spacer(Modifier.height(glassTop))
+                Spacer(Modifier.height(page.top))
                 headerContent()
                 Spacer(Modifier.height(16.dp))
             }
@@ -768,7 +763,7 @@ fun LibraryScreen(
                 columns = GridCells.Adaptive(minSize = 56.dp),
                 contentPadding = tabContentPadding(PaddingValues(
                     start = 12.dp, end = 12.dp,
-                    top = if (wideLibrary) glassTop + 6.dp else 0.dp,
+                    top = if (wideLibrary) page.top + 6.dp else 0.dp,
                     bottom = 16.dp,
                 )),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -792,7 +787,7 @@ fun LibraryScreen(
                             }
                         }
                     ) {
-                        Spacer(Modifier.height(glassTop))
+                        Spacer(Modifier.height(page.top))
                         headerContent()
                     }
                 }
@@ -863,7 +858,7 @@ fun LibraryScreen(
                       }
                       fullSpan("plan") {
                         // 手机上卡片高约一屏：把头部卡片往上滚走，图正好铺满；平板在右栏占满。
-                        val planHeight = (viewportHeight - (if (wideLibrary) glassTop + 22.dp else 16.dp))
+                        val planHeight = (viewportHeight - (if (wideLibrary) page.top + 22.dp else 16.dp))
                             .coerceAtLeast(320.dp)
                         // 网格左右 12dp，再缩 4dp，和头部卡片的 16dp 边距对齐
                         Column(

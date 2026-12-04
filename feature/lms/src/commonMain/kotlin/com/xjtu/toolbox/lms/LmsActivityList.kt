@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.BackHandler
@@ -87,7 +89,6 @@ internal fun ActivityListPage(
     val listState = rememberRetainedLazyStaggeredGridState("lms_activities_${course.id}")
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
 
     fun loadActivities() {
         scope.launch {
@@ -149,61 +150,55 @@ internal fun ActivityListPage(
         types.forEach { add(CourseContentFilter.Activity(it)) }
     }
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = course.name,
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = filters.map {
-                            when (it) {
-                                CourseContentFilter.All -> "全部"
-                                CourseContentFilter.Bulletin -> "公告"
-                                is CourseContentFilter.Activity -> it.type.displayName()
-                            }
-                        },
-                        selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
-                        onTabSelected = { i ->
-                            filter = filters[i]
-                            if (filter is CourseContentFilter.Bulletin) {
-                                selecting = false
-                                picked.clear()
-                            }
-                        },
-                        visible = filters.size > 2,
-                    )
-                },
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CouiToolbarActionButton(onClick = { pickColor = true }) {
-                            Icon(Icons.Default.Palette, contentDescription = "课程颜色", tint = lmsAccent(course))
-                        }
-                        // 批量下载要能把文件落下来（`source.saveDownload` = 取字节 + 写下载位置）：
-                        // serve 形态两样都没有 ⇒ 这一档整个不出现 —— 与「课堂回放」那一行
-                        // 按 `supportsVideoQueue` 收口同一条规矩（点了会失败的东西不摆出来）。
-                        if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload && filter !is CourseContentFilter.Bulletin) {
-                            CouiToolbarActionButton(onClick = {
-                                selecting = !selecting
-                                if (!selecting) picked.clear()
-                            }) {
-                                Icon(
-                                    if (selecting) Icons.Default.Close else Icons.Default.Download,
-                                    contentDescription = if (selecting) "退出批量下载" else "批量下载",
-                                )
-                            }
-                        }
+    PageScaffold(
+        title = course.name,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CouiToolbarActionButton(onClick = { pickColor = true }) {
+                    Icon(Icons.Default.Palette, contentDescription = "课程颜色", tint = lmsAccent(course))
+                }
+                // 批量下载要能把文件落下来（`source.saveDownload` = 取字节 + 写下载位置）：
+                // serve 形态两样都没有 ⇒ 这一档整个不出现 —— 与「课堂回放」那一行
+                // 按 `supportsVideoQueue` 收口同一条规矩（点了会失败的东西不摆出来）。
+                if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload && filter !is CourseContentFilter.Bulletin) {
+                    CouiToolbarActionButton(onClick = {
+                        selecting = !selecting
+                        if (!selecting) picked.clear()
+                    }) {
+                        Icon(
+                            if (selecting) Icons.Default.Close else Icons.Default.Download,
+                            contentDescription = if (selecting) "退出批量下载" else "批量下载",
+                        )
+                    }
+                }
+            }
+        },
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = filters.map {
+                    when (it) {
+                        CourseContentFilter.All -> "全部"
+                        CourseContentFilter.Bulletin -> "公告"
+                        is CourseContentFilter.Activity -> it.type.displayName()
                     }
                 },
+                selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
+                onTabSelected = { i ->
+                    filter = filters[i]
+                    if (filter is CourseContentFilter.Bulletin) {
+                        selecting = false
+                        picked.clear()
+                    }
+                },
+                visible = filters.size > 2,
             )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+        },
+    ) { page ->
         if (showBatchDialog) {
             BatchDownloadDialog(
                 count = picked.size,
@@ -240,7 +235,7 @@ internal fun ActivityListPage(
             visible = filters.size > 2 && !selecting,
             modifier = Modifier.fillMaxSize(),
         ) {
-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+        Box(Modifier.fillMaxSize()) {
             val hasContent = activities.isNotEmpty() || bulletins.isNotEmpty()
             when {
                 // 两边都到了才出列表：先回来的一边单独露面，另一边再插进来，整页会跳
@@ -253,7 +248,7 @@ internal fun ActivityListPage(
                     AdaptiveCardGrid(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 16.dp)),
+                        contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 16.dp)),
                         spacing = 0.dp,
                         horizontalSpacing = 0.dp,
                     ) {

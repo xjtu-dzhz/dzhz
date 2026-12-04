@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
@@ -184,42 +186,35 @@ internal fun ActivityDetailPage(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt；
     // 播放器另开全屏页（本函数外的 VideoPlayer 分支），不在这里，不受影响。
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = activity.title,
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // 书本图标而不是四个字（#380）：顶栏右侧和小岱按钮并排，图标更整齐
-                        if (onOpenCourse != null) {
-                            com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = onOpenCourse) {
-                                top.yukonga.miuix.kmp.basic.Icon(
-                                    Icons.AutoMirrored.Filled.MenuBook,
-                                    contentDescription = "打开课程",
-                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                        if (onAskAgent != null) {
-                            com.xjtu.toolbox.ui.components.AskAgentAction(summary = "把这项${activity.type.displayName()}的标题和说明发给小岱") {
-                                // 详情加载完就带上说明，没加载完也能发（小岱可以自己查）
-                                onAskAgent(com.xjtu.toolbox.agent.AgentForward.lmsActivity(course, detail ?: activity, activity.type.displayName()))
-                            }
-                        }
+    PageScaffold(
+        title = activity.title,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 书本图标而不是四个字（#380）：顶栏右侧和小岱按钮并排，图标更整齐
+                if (onOpenCourse != null) {
+                    com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = onOpenCourse) {
+                        top.yukonga.miuix.kmp.basic.Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = "打开课程",
+                            tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
+                        )
                     }
-                },
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+                }
+                if (onAskAgent != null) {
+                    com.xjtu.toolbox.ui.components.AskAgentAction(summary = "把这项${activity.type.displayName()}的标题和说明发给小岱") {
+                        // 详情加载完就带上说明，没加载完也能发（小岱可以自己查）
+                        onAskAgent(com.xjtu.toolbox.agent.AgentForward.lmsActivity(course, detail ?: activity, activity.type.displayName()))
+                    }
+                }
+            }
+        },
+    ) { page ->
+        Box(Modifier.fillMaxSize()) {
             when {
                 isLoading -> LoadingIndicator("加载活动详情…")
                 errorMsg != null -> ErrorRetry(errorMsg!!) { loadDetail() }
@@ -239,7 +234,7 @@ internal fun ActivityDetailPage(
                         state = listState,
                         // 活动详情是一篇从上往下读的内容，宽屏限宽居中，不拉满整个平板
                         modifier = Modifier.fillMaxSize().readableWidth(),
-                        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp))
+                        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp))
                     ) {
                         // 基本信息卡
                         item(key = "info") { ActivityInfoCard(d) }
