@@ -59,6 +59,16 @@ class NoticeRulesTest {
         assertEquals(NoticeRule("选课", "招聘，ABC，讲座"), addition.undo(edited))
     }
 
+    @Test fun undoIgnoresCaseAndKeepsOtherWords() {
+        val original = NoticeRule(block = "招聘，σ")
+        val addition = assertNotNull(original.addBlockedWords(NotificationSource.JWC, listOf("ABC", "ς")))
+        assertEquals(listOf("ABC"), addition.added)
+
+        val restored = addition.undo(NoticeRule(only = "选课", block = "招聘，σ，abc，讲座"))
+        assertEquals(NoticeRule(only = "选课", block = "招聘，σ，讲座"), restored)
+        assertTrue(restored.accepts("ABC选课安排"))
+    }
+
     @Test fun storeRoundTripsAndDropsClearedRules() {
         val store = NoticeRuleStore(keyValueStore("rules"))
         store.save(mapOf(NotificationSource.JWC to NoticeRule(only = "考试"), NotificationSource.GS to NoticeRule(block = "招生")))

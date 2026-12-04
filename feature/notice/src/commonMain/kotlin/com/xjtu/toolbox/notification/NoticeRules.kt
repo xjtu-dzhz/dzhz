@@ -26,13 +26,17 @@ internal data class NoticeBlockAddition(
     val added: List<String>,
 ) {
     fun undo(rule: NoticeRule): NoticeRule = rule.copy(
-        block = if (rule.block == updated) previous else rule.blockWords.filterNot { it in added }.joinToString("，"),
+        block = if (rule.block == updated) previous else rule.blockWords
+            .filterNot { word -> added.any { it.equals(word, ignoreCase = true) } }
+            .joinToString("，"),
     )
 }
 
 internal fun NoticeRule.addBlockedWords(source: NotificationSource, words: List<String>): NoticeBlockAddition? {
-    val existing = blockWords.mapTo(mutableSetOf()) { it.lowercase() }
-    val added = words.flatMap(::noticeRuleWords).filter { existing.add(it.lowercase()) }
+    val existing = blockWords.toMutableList()
+    val added = words.flatMap(::noticeRuleWords).filter { word ->
+        existing.none { it.equals(word, ignoreCase = true) } && existing.add(word)
+    }
     if (added.isEmpty()) return null
     val updated = listOf(block.trim(), added.joinToString("，")).filter(String::isNotBlank).joinToString("，")
     return NoticeBlockAddition(source, block, updated, added)
