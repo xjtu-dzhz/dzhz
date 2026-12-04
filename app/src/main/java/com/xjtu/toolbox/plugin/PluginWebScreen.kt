@@ -95,13 +95,19 @@ internal fun PluginWebScreen(
                         }.getOrNull()
                     if (session == null) return@mapNotNull null
                     if (creds != null) {
-                        runCatching {
+                        // runCatching 会吞掉协程取消（CancellationException 也是 Exception），
+                        // 页面离开时得让取消继续传播（CodeRabbit 四轮）
+                        try {
                             session.ensureLogin(
                                 creds.first, creds.second,
                                 userInitiated = true,
                                 accountEpoch = epochAtCollect,
                             )
-                        }.onFailure { Log.w("PluginWeb", "插件站点 ${site.id} 登录失败：${it.message}") }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w("PluginWeb", "插件站点 ${site.id} 登录失败：${e.message}")
+                        }
                     }
                     session
                 }
