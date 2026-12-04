@@ -632,7 +632,7 @@ internal fun MainScreen(
             if (msg != null && selectedTab() != BottomTab.PIDAI) {
                 val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
                 // 气泡对准小岱球（它常驻在底栏右边）
-                BarBubbleSlot(anchorX = pidaiAnchor?.center?.x) {
+                BarBubbleSlot(anchorX = (pidaiStage.barOrb ?: pidaiAnchor)?.center?.x) {
                     bubbleView(handles, msg, (screenWidth - 32.dp).coerceAtLeast(200.dp))
                 }
             }
