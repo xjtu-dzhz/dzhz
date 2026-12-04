@@ -23,10 +23,19 @@ concurrency:
   group: desktop-linux-${{ github.ref }}-${{ inputs.release_tag }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# 显式声明权限消掉 missing-workflow-permissions 告警（#734）。
+# 发版时（workflow_call 传 release_tag）job 要 gh release upload，所以 write；
+# permissions 不支持表达式，没法按输入动态收——fork PR 的 GITHUB_TOKEN 本来就会被
+# 强制降为只读，风险面可控。
+permissions:
+  contents: read
+
 jobs:
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
