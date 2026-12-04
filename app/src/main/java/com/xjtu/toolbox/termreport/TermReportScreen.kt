@@ -70,6 +70,7 @@ import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.card.shareImage
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.CancellationException
@@ -78,6 +79,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -123,8 +125,8 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
     val viewing = viewer.viewing
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    /** 去别的页加载数据了，回来时自动重算一遍。 */
-    var refreshOnReturn by rememberSaveable(account) { mutableStateOf(false) }
+    /** 结果读到后才清掉待补项，返回较早或重算被打断时仍可重试。 */
+    var pendingSourceId by rememberSaveable(account) { mutableStateOf<String?>(null) }
     var viewedCode by rememberSaveable(account) { mutableStateOf<String?>(null) }
     var viewedArchive by rememberSaveable(account) { mutableStateOf(false) }
 
@@ -132,7 +134,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
         viewer.viewing = report
         viewedCode = report?.termCode
         viewedArchive = report?.archive == true
-        if (report == null) refreshOnReturn = false
+        if (report == null) pendingSourceId = null
     }
 
     fun openArchived(code: String) {
@@ -169,7 +171,12 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
      * 先补齐本机不全的数据（加载窗里逐项显示，可跳过），再生成。[archive] 为 false 时不存进往期。
      * 整个过程只有一个协程：返回 / 关闭取消它，finally 里把加载窗和 busy 一并收掉，不会卡住。
      */
-    fun show(archive: Boolean = true, fillMissing: Boolean = true, resolve: suspend () -> KnownTerm?) {
+    fun show(
+        archive: Boolean = true,
+        fillMissing: Boolean = true,
+        pendingSource: AppRoute? = null,
+        resolve: suspend () -> KnownTerm?,
+    ) {
         if (busy) return
         busy = true
         error = null
@@ -181,6 +188,14 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                     // 查看器（刷新路径）里没有错误位：至少给一句提示，别只让转圈停下
                     showBriefMessage("没找到这个学期，暂时无法刷新")
                     return@launch
+                }
+                if (pendingSource != null) {
+                    val ready = withTimeoutOrNull(2_500L) {
+                        // 子页面可能还在写缓存，只等用户刚去加载的这一项。
+                        while (!cachedReportHasBlock(env, term, pendingSource, account)) delay(200)
+                        true
+                    }
+                    if (ready != true || AccountContext.activeAccountId != account) return@launch
                 }
                 val filler = if (fillMissing) TermDataFill(env, term) else null
                 val plan = filler?.plan().orEmpty()
@@ -204,24 +219,32 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                 }
                 runCatching {
                     val r = loadTermReport(env, term, refreshProjectStory = fillMissing)
+                    if (pendingSource != null &&
+                        (AccountContext.activeAccountId != account || r.missing.any { it.second == pendingSource })
+                    ) return@launch
                     val html = r.toHtml(topInsetPx = htmlTopInset, bottomInsetPx = htmlBottomInset)
                     val snapshot = r.agentSnapshot()
-                    val meta = TermReportMeta(
-                        title = r.mainTitle().name,
-                        summary = buildList {
-                            r.grades?.let { add("GPA %.2f".format(it.gpa)) }
-                            r.courses?.let { add("${it.courses} 门课") }
-                            r.card?.let { add("¥%.0f".format(it.spend)) }
-                        }.joinToString(" · "),
-                        updatedAt = System.currentTimeMillis(),
-                    )
-                    if (archive) withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html, snapshot, meta) }
+                    // 自动补全仅更新这次查看的报告，避免用不完整的缓存覆盖原存档。
+                    if (archive && pendingSource == null) {
+                        val meta = TermReportMeta(
+                            title = r.mainTitle().name,
+                            summary = buildList {
+                                r.grades?.let { add("GPA %.2f".format(it.gpa)) }
+                                r.courses?.let { add("${it.courses} 门课") }
+                                r.card?.let { add("¥%.0f".format(it.spend)) }
+                            }.joinToString(" · "),
+                            updatedAt = System.currentTimeMillis(),
+                        )
+                        withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html, snapshot, meta) }
+                    }
                     // 学校那边就没有的那几块，不再提示「去加载」
                     val unavailable = unavailableBlocks(AccountContext.activeAccountId, term.code)
                     Viewing(html, snapshot, term, term.code, r.missing.filterNot { MISSING_LABEL_KEYS[it.first] in unavailable }, archive)
                 }.onSuccess {
                     display(it)
+                    pendingSourceId = null
                     reloadSaved()
+                    if (archive && pendingSource != null) showBriefMessage("已补全当前报告，原存档已保留")
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     if (archive && viewer.viewing == null) openArchived(term.code)
@@ -259,11 +282,13 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         val code = viewedCode
-        if (code != null && !busy && (refreshOnReturn || viewer.viewing == null)) {
+        val pending = pendingSourceId?.let(::appRouteOf)
+        if (code != null && !busy && (pending != null || viewer.viewing == null)) {
             if (viewedArchive && viewer.viewing == null) openArchived(code)
-            if (refreshOnReturn || viewer.viewing == null) {
-                refreshOnReturn = false
-                show(viewedArchive, fillMissing = false) { viewer.viewing?.term ?: cachedReportTerm(code) ?: resolveTerm(env, code) }
+            if (pending != null || viewer.viewing == null) {
+                show(viewedArchive, fillMissing = false, pendingSource = pending) {
+                    viewer.viewing?.term ?: cachedReportTerm(code) ?: resolveTerm(env, code)
+                }
             }
         }
     }
@@ -308,7 +333,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                 onMissingBarVisibleChange = { viewerMissingBarVisible = it },
                 onLoad = { route ->
                     if (!busy && v.termCode != null) {
-                        refreshOnReturn = true
+                        pendingSourceId = route.id
                         onNavigate(route)
                     }
                 },

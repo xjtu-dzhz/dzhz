@@ -20,8 +20,7 @@ import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertTrue
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,7 +40,7 @@ class TermReportNavigationTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun archivedReportShowsMissingScoresAndRecalculatesAfterReturning() {
+    fun returningBeforeScoresAreCachedRefreshesTheViewerAndPreservesTheArchive() {
         val context = RuntimeEnvironment.getApplication()
         initAndroidPlatform(context)
         val account = AccountContext.activeAccountId
@@ -49,7 +48,10 @@ class TermReportNavigationTest {
         val term = KnownTerm("2018-2019-1", "测试学期", "2018-09-03", "2019-01-06", 18)
         val later = KnownTerm("2018-2019-2", "后续学期", "2019-02-25", "2019-06-30", 18)
         keyValueStore("term_report_terms").putString("terms", AppJson.encodeToString(listOf(term, later)))
-        TermReportStore.save(env, term.code, "<html>旧报告</html>", "旧报告")
+        val originalHtml = "<html>旧报告中的校园卡流水</html>"
+        val originalSnapshot = "旧报告中的校园卡流水"
+        val originalMeta = TermReportMeta("旧报告", "¥200")
+        TermReportStore.save(env, term.code, originalHtml, originalSnapshot, originalMeta)
         val stack = navBackStackOf(AppRoute.TermReport)
         val goBack = { stack.removeAt(stack.lastIndex); Unit }
 
@@ -60,16 +62,7 @@ class TermReportNavigationTest {
                         TermReportScreen(onBack = {}, onAskAgent = {}, onNavigate = { stack.add(it) })
                     }
                     entry<AppRoute.JwappScore> {
-                        BasicText("返回学期总结", Modifier.clickable {
-                            runBlocking {
-                                StoreJwappScoreCache(env.cache(account)).write(listOf(
-                                    TermScore(term.code, scoreList = listOf(
-                                        ScoreItem(courseName = "回填成绩", score = "95", scoreValue = 95.0, coursePoint = 3.0),
-                                    )),
-                                ))
-                            }
-                            goBack()
-                        })
+                        BasicText("返回学期总结", Modifier.clickable(onClick = goBack))
                     }
                 }
             }
@@ -80,17 +73,24 @@ class TermReportNavigationTest {
         compose.onNodeWithText("去加载成绩").performClick()
         compose.onNodeWithText("返回学期总结").assertExists()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("按最新数据刷新").fetchSemanticsNodes().isEmpty() }
-        assertNull(TermReportStore.meta(env, term.code))
         compose.onNodeWithText("返回学期总结").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("按最新数据刷新").assertDoesNotExist()
+        runBlocking {
+            StoreJwappScoreCache(env.cache(account)).write(listOf(
+                TermScore(term.code, scoreList = listOf(
+                    ScoreItem(courseName = "回填成绩", score = "95", scoreValue = 95.0, coursePoint = 3.0),
+                )),
+            ))
+        }
 
         compose.waitUntil(10_000) {
-            TermReportStore.meta(env, term.code) != null &&
+            compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodesWithContentDescription("按最新数据刷新").fetchSemanticsNodes().isNotEmpty()
         }
-        val summary = TermReportStore.meta(env, term.code)?.summary.orEmpty()
-        assertTrue(summary, summary.contains("GPA"))
-        compose.onNodeWithContentDescription("按最新数据刷新").assertExists()
-        compose.onNodeWithText("去加载成绩").assertDoesNotExist()
         compose.onNodeWithText("往期回顾（支持随时刷新补全）").assertDoesNotExist()
+        assertEquals(originalHtml, TermReportStore.load(env, term.code))
+        assertEquals(originalSnapshot, TermReportStore.agentSnapshot(env, term.code))
+        assertEquals(originalMeta, TermReportStore.meta(env, term.code))
     }
 }

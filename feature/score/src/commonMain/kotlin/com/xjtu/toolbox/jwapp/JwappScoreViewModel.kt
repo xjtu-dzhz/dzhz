@@ -84,8 +84,10 @@ class JwappScoreViewModel(
             }
             try {
                 val grades = fetch(source)
+                if (cache != null) {
+                    runCatching { cache.write(grades) }.onFailure { if (it is CancellationException) throw it }
+                }
                 allTermScores = grades
-                if (cache != null) runCatching { cache.write(grades) }
                 val freshCount = grades.sumOf { it.scoreList.size }
                 when {
                     cachedCount < 0 -> Unit

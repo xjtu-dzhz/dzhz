@@ -30,6 +30,7 @@ import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -74,37 +75,54 @@ data class TermReport(
 
     /** 本机没缓存到的几块，以及去哪一页加载一次就能补上。 */
     val missing: List<Pair<String, AppRoute>>
-        get() = missingReportBlocks(term, courses == null, attendance == null, grades == null, card == null, fitness == null)
+        get() = reportBlocks(term).filter { (_, route) ->
+            when (route) {
+                AppRoute.Schedule -> courses == null
+                AppRoute.Attendance -> attendance == null
+                AppRoute.JwappScore -> grades == null
+                AppRoute.CampusCard -> card == null
+                AppRoute.Fitness -> fitness == null
+                else -> false
+            }
+        }
 }
 
-private fun missingReportBlocks(
-    term: KnownTerm,
-    coursesMissing: Boolean,
-    attendanceMissing: Boolean,
-    gradesMissing: Boolean,
-    cardMissing: Boolean,
-    fitnessMissing: Boolean,
-): List<Pair<String, AppRoute>> = listOfNotNull(
-    ("课表" to AppRoute.Schedule).takeIf { coursesMissing },
-    ("考勤" to AppRoute.Attendance).takeIf { attendanceMissing },
-    ("成绩" to AppRoute.JwappScore).takeIf { gradesMissing },
-    ("校园卡" to AppRoute.CampusCard).takeIf { cardMissing },
-    ("体测" to AppRoute.Fitness).takeIf { fitnessMissing && !term.code.endsWith("-3") },
+private fun reportBlocks(term: KnownTerm): List<Pair<String, AppRoute>> = listOfNotNull(
+    "课表" to AppRoute.Schedule,
+    "考勤" to AppRoute.Attendance,
+    "成绩" to AppRoute.JwappScore,
+    "校园卡" to AppRoute.CampusCard,
+    ("体测" to AppRoute.Fitness).takeUnless { term.code.endsWith("-3") },
 )
 
 /** 回顾存档时从本机数据判断缺项，保留存档原本的页面和内容。 */
 suspend fun cachedReportMissing(env: TermReportEnv, term: KnownTerm): List<Pair<String, AppRoute>> = withContext(Dispatchers.IO) {
     val account = AccountContext.activeAccountId
+    val unavailable = unavailableBlocks(account, term.code)
+    reportBlocks(term).filter { (label, route) ->
+        MISSING_LABEL_KEYS[label] !in unavailable && !hasCachedReportBlock(env, term, route, account)
+    }
+}
+
+suspend fun cachedReportHasBlock(env: TermReportEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean =
+    withContext(Dispatchers.IO) { hasCachedReportBlock(env, term, route, account) }
+
+private suspend fun hasCachedReportBlock(env: TermReportEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean {
     val code = term.code
-    val unavailable = unavailableBlocks(account, code)
-    missingReportBlocks(
-        term,
-        coursesMissing = runCatching { courseStats(env, account, code, term.weeks) }.getOrNull() == null,
-        attendanceMissing = runCatching { attendanceStats(account, code) }.getOrNull() == null,
-        gradesMissing = runCatching { gradeStats(env, account, code) }.getOrNull() == null,
-        cardMissing = runCatching { cardStats(env, account, code, term.startDate, term.endDate) }.getOrNull() == null,
-        fitnessMissing = runCatching { fitnessStats(env, account, code) }.getOrNull() == null,
-    ).filterNot { MISSING_LABEL_KEYS[it.first] in unavailable }
+    return try {
+        when (route) {
+            AppRoute.Schedule -> courseStats(env, account, code, term.weeks) != null
+            AppRoute.Attendance -> attendanceStats(account, code) != null
+            AppRoute.JwappScore -> gradeStats(env, account, code) != null
+            AppRoute.CampusCard -> cardStats(env, account, code, term.startDate, term.endDate) != null
+            AppRoute.Fitness -> fitnessStats(env, account, code) != null
+            else -> false
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
 }
 
 /** 跨模块交叉洞察：图标名、短标题、一句话具体数字发现。 */
