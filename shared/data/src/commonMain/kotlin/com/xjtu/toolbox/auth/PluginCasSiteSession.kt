@@ -36,7 +36,11 @@ class PluginCasSiteSession(
         client: OkHttpClient,
         visitorId: String?,
         cachedRsaKey: String?,
-    ): XJTULogin = LandingCasLogin(entryUrl, targetHost, client, visitorId, cachedRsaKey)
+    ): XJTULogin = LandingCasLogin(
+        entryUrl, targetHost, client, visitorId, cachedRsaKey,
+        // 插件入口由清单指定（CodeRabbit 六轮）：凭据提交路径强制 HTTPS，降级重定向 fail-closed
+        requireHttpsCredentials = true,
+    )
 
     /**
      * `siteRequest` 出口不跟随重定向（安全边界），落到这里的 3xx 要区分对待：

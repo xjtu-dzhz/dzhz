@@ -262,7 +262,9 @@ open class XJTULogin(
     existingClient: OkHttpClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null,
-    cookieJar: okhttp3.CookieJar? = null
+    cookieJar: okhttp3.CookieJar? = null,
+    /** 密码提交落点是否强制 https（CodeRabbit 六轮）：插件站点入口可由清单指定，开启后降级重定向 fail-closed。 */
+    private val requireHttpsCredentials: Boolean = false,
 ) {
     // Cookie 管理器（internal 供应用内浏览器同步 cookies 到 WebView）
     // 如果提供了自定义 CookieJar（如 PersistentCookieJar），则 cookieManager 仅作为兼容保留
@@ -533,10 +535,10 @@ open class XJTULogin(
         }
 
         // 密码只交给统一认证。postUrl 是 init 跟完跳转的落点，不在统一认证上就说明没有登录表单。
-        // 只认 https 的 CAS（CodeRabbit 六轮）：强制凭据提交路径全程 HTTPS，
-        // 插件站点的登录入口即使被降级重定向到 http，也在这里 fail-closed。
-        if (postUrl.toHttpUrlOrNull()?.takeIf { it.isHttps }?.let(::casPath) == null) {
-            Log.w("XJTULogin", "login: landing is not CAS over HTTPS, refusing to post credentials: ${postUrl.redactUrl()}")
+        // requireHttpsCredentials 时只认 https 的 CAS（CodeRabbit 六轮）：强制凭据提交路径全程 HTTPS。
+        val postTarget = postUrl.toHttpUrlOrNull()?.takeIf { !requireHttpsCredentials || it.isHttps }
+        if (postTarget?.let(::casPath) == null) {
+            Log.w("XJTULogin", "login: landing is not CAS${if (requireHttpsCredentials) " over HTTPS" else ""}, refusing to post credentials: ${postUrl.redactUrl()}")
             return LoginResult(LoginState.FAIL, "没有打开统一认证登录页，请稍后重试")
         }
 
