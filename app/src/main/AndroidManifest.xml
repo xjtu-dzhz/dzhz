@@ -61,11 +61,16 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
+    <!--
+        预测性返回（#736）：打开后返回栈里「划入划出」的子页支持跟手返回（miuix-nav 内建）。
+        从首页卡片放大进来的页跟手缩回卡片观感差，由 AppNavHost.page() 里的 BackHandler 截住，
+        返回键仍照常弹栈；一镜到底的 SeamlessPageActivity 仍单独关闭，见其注释。
+    -->
     <application
         android:name=".XjtuApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:enableOnBackInvokedCallback="false"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
