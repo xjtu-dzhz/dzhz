@@ -37,4 +37,17 @@ class PluginCasSiteSession(
         visitorId: String?,
         cachedRsaKey: String?,
     ): XJTULogin = LandingCasLogin(entryUrl, targetHost, client, visitorId, cachedRsaKey)
+
+    /**
+     * `siteRequest` 出口不跟随重定向（安全边界），落到这里的 3xx 要区分对待：
+     * Location 指向 CAS 登录页 / 网关登录落地页 = 会话失效，按认证失效重登后重放；
+     * 其余 3xx 是站点自己的跳转，原样回给插件（CodeRabbit 二轮）。
+     */
+    override fun isAuthFailureResponse(response: okhttp3.Response, bodyPreview: String?): Boolean {
+        if (super.isAuthFailureResponse(response, bodyPreview)) return true
+        if (!response.isRedirect) return false
+        val location = response.header("Location") ?: return false
+        val target = runCatching { response.request.url.resolve(location) }.getOrNull() ?: return false
+        return XJTULogin.isCasLoginUrl(target) || com.xjtu.toolbox.webvpn.WebVpnUtil.isLoginLanding(target)
+    }
 }

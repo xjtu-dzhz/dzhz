@@ -76,7 +76,8 @@ internal fun PluginWebScreen(
         // 会话 cookie 不在这里手动注入——交给 BrowserScreen 的统一同步：它在网页存储清理屏障
         // （WebViewAccountStorage.awaitReady）完成之后、首载之前注入，按 loadAllForHost 取整主机
         // 的 cookie，并带全 Domain / Path / Expires / Secure 属性；手动注入会被清理流程删掉。
-        var cookieClient: OkHttpClient? = null
+        // 直连与 WebVPN 各有一份 cookie 仓库，声明的站点分布两边时逐个 client 都要同步。
+        var cookieClients: List<OkHttpClient> = emptyList()
         var cookieHosts: List<String> = emptyList()
         if (manifest.webCasSites.isNotEmpty()) {
             withContext(Dispatchers.IO) {
@@ -95,7 +96,7 @@ internal fun PluginWebScreen(
                     }
                     session
                 }
-                cookieClient = sessions.firstOrNull()?.client
+                cookieClients = sessions.map { it.client }.distinctBy { it.cookieJar }
                 cookieHosts = manifest.casSites
                     .filter { it.id in manifest.webCasSites }
                     .flatMap { site ->
@@ -110,7 +111,7 @@ internal fun PluginWebScreen(
                 url = startUrl,
                 origins = manifest.webOrigins,
                 allowSubdomains = manifest.webAllowSubdomains,
-                cookieClient = cookieClient,
+                cookieClients = cookieClients,
                 cookieHosts = cookieHosts,
             )
             return@LaunchedEffect
@@ -127,7 +128,7 @@ internal fun PluginWebScreen(
                 url = WebVpnUtil.getVpnUrl(startUrl),
                 origins = listOf(WebVpnUtil.GATEWAY_ORIGIN),
                 allowSubdomains = true,
-                cookieClient = cookieClient,
+                cookieClients = cookieClients,
                 cookieHosts = cookieHosts,
             )
         } else {
@@ -164,7 +165,8 @@ internal fun PluginWebScreen(
             initialUrl = current.url,
             allowedOrigins = current.origins,
             allowSubdomains = current.allowSubdomains,
-            cookieClient = current.cookieClient,
+            cookieClient = current.cookieClients.firstOrNull(),
+            extraCookieClients = current.cookieClients.drop(1),
             extraCookieDomains = current.cookieHosts,
             onBack = onBack,
         )
@@ -179,8 +181,8 @@ private sealed interface WebState {
         val url: String,
         val origins: List<String>,
         val allowSubdomains: Boolean,
-        /** 关联统一认证站点（#631）的会话 client：BrowserScreen 在存储屏障后按它同步 cookie。 */
-        val cookieClient: OkHttpClient?,
+        /** 关联统一认证站点（#631）的会话 client（按 cookie 仓库去重）：BrowserScreen 在存储屏障后逐个同步。 */
+        val cookieClients: List<OkHttpClient>,
         /** 站点域名清单（含入口主机），cookie 同步按这些主机取。 */
         val cookieHosts: List<String>,
     ) : WebState

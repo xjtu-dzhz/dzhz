@@ -332,8 +332,16 @@ abstract class SiteSession(
     }
 
     private fun saveSnapshot(target: SessionBackend?) {
-        if (unregistered) return
-        target?.snapshots?.save(siteKey, HashMap(localToken))
+        // 检查与写回要在 stateLock 内一次完成：unregister 在同一把锁里置位，两边互斥（CodeRabbit 二轮）
+        synchronized(stateLock) {
+            if (unregistered) return
+            target?.snapshots?.save(siteKey, HashMap(localToken))
+        }
+    }
+
+    /** 注销置位：在 [stateLock] 内完成，之后的快照写回不再生效（见 [unregistered] KDoc）。 */
+    internal fun markUnregistered() {
+        synchronized(stateLock) { unregistered = true }
     }
 
     /**

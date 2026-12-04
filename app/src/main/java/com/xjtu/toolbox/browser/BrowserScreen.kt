@@ -162,6 +162,8 @@ fun BrowserScreen(
     thenUrl: String = "",
     site: SiteSession? = null,
     cookieClient: OkHttpClient? = null,
+    /** 额外的 cookie 仓库（不同访问方式各一份）；与 [cookieClient] 一起逐个同步，按仓库去重。 */
+    extraCookieClients: List<OkHttpClient> = emptyList(),
     extraCookieDomains: List<String> = emptyList(),
     /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
     waiting: Boolean = false,
@@ -181,6 +183,10 @@ fun BrowserScreen(
     var progress by remember { mutableFloatStateOf(if (waiting) 10f else 0f) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
+    val allCookieClients = remember(cookieClient, extraCookieClients) {
+        (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
+    }
     if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
     // 桌面版：只改写 viewport、不换 UA（统一认证登录态绑定 UA）
     var desktop by remember { mutableStateOf(DESKTOP_HOSTS.any { hostOf(initialUrl)?.endsWith(it) == true }) }
@@ -190,13 +196,13 @@ fun BrowserScreen(
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
     val requireConfirmedStorage = policy != null || browserRequiresConfirmedStorage(
-        initialUrl, thenUrl, hasAccountSession = site != null || cookieClient != null,
+        initialUrl, thenUrl, hasAccountSession = site != null || allCookieClients.isNotEmpty(),
     )
-    var storageReady by remember(requireConfirmedStorage, site, cookieClient) { mutableStateOf(false) }
+    var storageReady by remember(requireConfirmedStorage, site, allCookieClients) { mutableStateOf(false) }
     var storageError by remember { mutableStateOf<String?>(null) }
     var storageWarning by remember { mutableStateOf<String?>(null) }
     var storageAttempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(storageAttempt, requireConfirmedStorage, site, cookieClient) {
+    LaunchedEffect(storageAttempt, requireConfirmedStorage, site, allCookieClients) {
         storageReady = false
         storageError = null
         storageWarning = null
@@ -294,10 +300,10 @@ fun BrowserScreen(
         (extraCookieDomains + listOfNotNull(initialHost)).distinct()
     }
 
-    LaunchedEffect(site, cookieClient, cookieDomains, storageReady) {
+    LaunchedEffect(site, allCookieClients, cookieDomains, storageReady) {
         if (!storageReady) return@LaunchedEffect
         syncCookiesToWebView(site, cookieDomains)
-        syncCookiesToWebView(cookieClient, cookieDomains)
+        allCookieClients.forEach { syncCookiesToWebView(it, cookieDomains) }
     }
 
     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
@@ -310,7 +316,7 @@ fun BrowserScreen(
         if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
         initialLoaded = true
         syncCookiesToWebView(site, cookieDomains)
-        syncCookiesToWebView(cookieClient, cookieDomains)
+        allCookieClients.forEach { syncCookiesToWebView(it, cookieDomains) }
         web.loadUrl(normalizeUrl(initialUrl))
     }
 
