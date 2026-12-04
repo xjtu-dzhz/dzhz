@@ -1,0 +1,147 @@
+package com.xjtu.toolbox.notification
+
+import com.xjtu.toolbox.inbox.InboxData
+import com.xjtu.toolbox.inbox.InboxRules
+import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.schedule.ExamItem
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.datetime.LocalDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ExamChangeTrackerTest {
+    private val original = ExamItem("概率论", "MATH", "2026-12-20", "09:00-11:00", "A101", "12")
+    private val updated = original.copy(location = "B201")
+    private val start = Instant.parse("2026-12-04T02:00:00Z")
+
+    private class Harness(private val namespace: String) {
+        // 每轮用一个新实例，验证去重依赖持久化状态。
+        private fun tracker() = ExamChangeTracker { account -> keyValueStore("${namespace}_$account") }
+
+        var day = 4
+        var inbox = InboxData()
+        val notifications = mutableListOf<ExamChangeTracker.Change>()
+        var rejectInbox = false
+        var rejectDisplayCache = false
+        var current = true
+        var displayCache = emptyList<ExamItem>()
+        var account = "account"
+        var term = "term"
+
+        suspend fun check(exams: List<ExamItem>) = check { exams }
+
+        suspend fun check(fetch: suspend () -> List<ExamItem>) {
+            val instant = Instant.parse("2026-12-0${day}T02:00:00Z")
+            tracker().check(
+                account = account,
+                term = term,
+                isCurrent = { current },
+                now = { LocalDateTime(2026, 12, day, 10, 0) },
+                fetch = fetch,
+                post = {
+                    check(!rejectInbox) { "收纳暂不可写" }
+                    inbox = InboxRules.merge(inbox, listOf(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), instant)),
+                        instant.toEpochMilliseconds())
+                },
+                deliver = { notifications += it },
+                onExams = { if (!rejectDisplayCache && it.isNotEmpty()) displayCache = it },
+            )
+        }
+    }
+
+    @Test
+    fun persistedBaselineIgnoresDisplayCacheAndSurvivesAcrossDays() = runTest {
+        val h = Harness("exam_display_cache")
+        h.check(listOf(original))
+        h.rejectDisplayCache = true
+        h.check(listOf(updated))
+        assertEquals(listOf(original), h.displayCache)
+        h.day = 5
+        h.check(emptyList())
+        h.check(listOf(updated.copy(location = "", examTime = "", seatNumber = "")))
+        h.rejectDisplayCache = false
+        h.displayCache = listOf(original)
+        h.check(listOf(updated))
+        assertEquals(1, h.notifications.size)
+        assertEquals(1, h.inbox.messages.size)
+        assertEquals(start.toEpochMilliseconds(), h.inbox.messages.single().time)
+
+        h.check(listOf(original))
+        h.check(listOf(updated))
+        assertEquals(3, h.notifications.size)
+        assertEquals(3, h.inbox.messages.size)
+        assertNotEquals(h.notifications.first().id, h.notifications.last().id)
+        assertEquals(h.notifications.first().lines, h.notifications.last().lines)
+    }
+
+    @Test
+    fun staleInFlightCheckCannotCompleteAfterNewerSnapshot() = runTest {
+        val h = Harness("exam_request_order")
+        h.check(listOf(original))
+        val oldResponse = CompletableDeferred<List<ExamItem>>()
+        var latestFetchStarted = false
+        val oldCheck = launch { h.check { oldResponse.await() } }
+        runCurrent()
+        val latestCheck = launch {
+            h.check {
+                latestFetchStarted = true
+                listOf(updated)
+            }
+        }
+        runCurrent()
+        assertFalse(latestFetchStarted)
+        oldResponse.complete(listOf(original))
+        oldCheck.join()
+        latestCheck.join()
+        assertTrue(latestFetchStarted)
+        assertEquals(listOf(updated), h.displayCache)
+        assertEquals(1, h.notifications.size)
+    }
+
+    @Test
+    fun inboxFailureRetriesPersistedChangeWithoutASecondNotification() = runTest {
+        val h = Harness("exam_inbox_retry")
+        h.check(listOf(original))
+        h.rejectInbox = true
+        assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
+        assertTrue(h.notifications.isEmpty())
+        h.day = 5
+        h.rejectInbox = false
+        h.check(listOf(updated))
+        h.check(listOf(updated))
+        assertEquals(1, h.inbox.messages.size)
+        assertEquals(1, h.notifications.size)
+        assertEquals("exam_change:${h.notifications.single().id}", h.inbox.messages.single().id)
+    }
+
+    @Test
+    fun termsAndAccountsHaveSeparateBaselinesAndSwitchedResponseIsDiscarded() = runTest {
+        val h = Harness("exam_scope")
+        h.check(listOf(original))
+        h.check {
+            h.current = false
+            listOf(updated)
+        }
+        h.current = true
+        h.account = "another"
+        h.check(listOf(updated))
+        h.account = "account"
+        h.term = "another"
+        h.check(listOf(updated))
+        assertTrue(h.notifications.isEmpty())
+        h.term = "term"
+        h.check(listOf(updated))
+        assertEquals(1, h.notifications.size)
+    }
+}

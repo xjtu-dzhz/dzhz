@@ -49,9 +49,9 @@ object OwnInbox {
         title = "课表有变动", body = text, time = Clock.System.now().toEpochMilliseconds(), route = "schedule",
     )
 
-    fun examChange(text: String) = InboxItem(
-        id = "exam_change:${todayOnCampus()}:${text.hashCode()}", category = InboxCategories.SCHEDULE, source = "考试",
-        title = "考试安排有变", body = text, time = Clock.System.now().toEpochMilliseconds(), route = "schedule",
+    fun examChange(changeId: String, text: String, now: Instant = Clock.System.now()) = InboxItem(
+        id = "exam_change:$changeId", category = InboxCategories.SCHEDULE, source = "考试",
+        title = "考试安排有变", body = text, time = now.toEpochMilliseconds(), route = "schedule",
     )
 
     fun notice(n: Notification) = InboxItem(

@@ -31,7 +31,10 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.ScheduleSourceRouter
 import com.xjtu.toolbox.schedule.scheduleDiffStore
+import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlin.time.Clock
@@ -183,6 +186,8 @@ class ReminderChecks(
     private val clock: () -> Instant = { Clock.System.now() },
 ) {
 
+    private val examChanges = ExamChangeTracker()
+
     /** 思源学堂作业快截止。每份作业只提醒一次：第一次落进窗口时发，发出去了才记。 */
     suspend fun lms() {
         if (!state.isEnabled(ReminderKind.LMS)) return
@@ -212,11 +217,12 @@ class ReminderChecks(
     suspend fun schedule() {
         if (!state.isEnabled(ReminderKind.SCHEDULE)) return
         val account = host.account
+        val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.JWXT) ?: return
         val api = JwxtScheduleApi(site)
         val term = api.currentTerm()
         scheduleChange(api, term, account)
-        upcomingExam(api, term, account)
+        upcomingExam(api, term, account, epoch)
     }
 
     /**
@@ -237,27 +243,43 @@ class ReminderChecks(
         host.scheduleChanged()
     }
 
-    /**
-     * 拉到的考试表写回缓存（首页、倒计时横幅、屁岱读缓存）。和旧缓存比出改动单发一条「考试安排有变」；
-     * 快到的考试只提醒一次，游标记课程名+日期。
-     */
-    private suspend fun upcomingExam(api: JwxtScheduleApi, term: String, account: String?) {
-        val exams = runCatching { api.examSchedule(term) }.getOrElse {
-            Log.w(TAG, "考试表拉取失败：${it.message}")
-            return
-        }
-        // 请求期间换了账号：旧账号的考试表不写进新账号的缓存
-        if (host.account != account) return
-        val cached = ScheduleCache.readExams(host.cache, term)
-        val changes = ExamCountdown.changes(cached, exams)
-        // 空表不覆盖已有的：教务偶尔返回空表，别把还没考的场次清掉
-        if (exams.isNotEmpty() || cached.isNullOrEmpty()) ScheduleCache.writeExams(host.cache, term, exams)
-        if (changes.isNotEmpty()) {
-            InboxStore.post(OwnInbox.examChange(changes.joinToString("\n")))
-            host.deliver(ReminderMessage(ReminderMessage.EXAM_CHANGE, "考试安排有变", changes.first(), AppRoute.Schedule, lines = changes))
-            host.examsChanged()
-        }
-        val next = ExamCountdown.next(exams) ?: return
+    private suspend fun upcomingExam(api: JwxtScheduleApi, term: String, account: String?, epoch: Long) {
+        examChanges.check(
+            account = account,
+            term = term,
+            isCurrent = { host.account == account && AccountContext.switchEpoch == epoch },
+            now = { clock().toLocalDateTime(CampusTimeZone) },
+            fetch = {
+                try {
+                    api.examSchedule(term)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "考试表拉取失败：${e.message}")
+                    null
+                }
+            },
+            post = { InboxStore.post(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), clock()), account) },
+            deliver = {
+                host.deliver(ReminderMessage(
+                    ReminderMessage.EXAM_CHANGE, "考试安排有变", it.lines.first(), AppRoute.Schedule, lines = it.lines,
+                ))
+            },
+            onExams = { exams ->
+                val cache = host.cache
+                val cached = ScheduleCache.readExams(cache, term)
+                // 空响应可初始化空缓存，有历史考试时保留已有展示数据。
+                if (cached != exams && (exams.isNotEmpty() || cached == null)) {
+                    ScheduleCache.writeExams(cache, term, exams)
+                    host.examsChanged()
+                }
+                remindUpcomingExam(exams)
+            },
+        )
+    }
+
+    private fun remindUpcomingExam(exams: List<ExamItem>) {
+        val next = ExamCountdown.next(exams, clock().toLocalDateTime(CampusTimeZone)) ?: return
         if (next.daysLeft > ReminderRules.EXAM_AHEAD_DAYS) return
         val id = ReminderRules.examId(next.exam)
         if (state.hasSeen(ReminderKind.SCHEDULE, id)) return
