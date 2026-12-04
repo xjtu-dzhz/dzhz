@@ -37,6 +37,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -636,12 +637,19 @@ fun CourseCell(
         else -> lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
     }
     val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(colors.surface))
+    // 文字块在壁纸上的位置。衬底在绘制期现取现画（见文字 Column 的 drawBehind）：
+    // 位置每帧变、颜色同帧就换，滚动时不再拖一帧（#737）。文字颜色还是组合期的值，
+    // 但包一层派生状态：滚动时 ink 不翻转就不重组。
     var textBounds by remember(glass) { mutableStateOf<Rect?>(null) }
-    val sampled = if (customWallpaper) textBounds?.let { glass?.sampleColors(it) }.orEmpty() else emptyList()
-    val contrast = if (customWallpaper) remember(sampled, courseTint, glassFill, refraction, reducedEffects) {
-        courseGlassInk(sampled, courseTint, glassFill, softLight = !refraction && !reducedEffects)
+    val ink = if (customWallpaper) {
+        remember(glass, courseTint, glassFill, refraction, reducedEffects) {
+            derivedStateOf {
+                val bounds = textBounds ?: return@derivedStateOf null
+                courseGlassInk(glass?.sampleColors(bounds).orEmpty(), courseTint, glassFill, softLight = !refraction && !reducedEffects).ink
+            }
+        }.value
     } else null
-    val textColor = contrast?.ink ?: readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
+    val textColor = ink ?: readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
     val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
     val backing = when {
@@ -673,8 +681,14 @@ fun CourseCell(
             Column(
                 Modifier.fillMaxWidth().then(if (glass != null) {
                     Modifier.onGloballyPositioned { textBounds = glass.backgroundBoundsOf(it) }
-                } else Modifier).then(if (contrast != null && contrast.scrim.alpha > 0f) {
-                    Modifier.background(contrast.scrim, RoundedCornerShape(4.dp))
+                } else Modifier).then(if (customWallpaper) Modifier.drawBehind {
+                    // 画的时候现取现算：textBounds 是本帧布局刚写的，衬底颜色不落后于位置。
+                    val bounds = textBounds ?: return@drawBehind
+                    val samples = glass?.sampleColors(bounds).orEmpty()
+                    val result = courseGlassInk(samples, courseTint, glassFill, softLight = !refraction && !reducedEffects)
+                    if (result.scrim.alpha > 0f) {
+                        drawRoundRect(result.scrim, cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+                    }
                 } else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
