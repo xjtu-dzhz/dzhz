@@ -6,6 +6,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserNavigationTest {
+    @Test fun campusAndNativeSessionEntriesRequireConfirmedCleanup() {
+        listOf(
+            "https://tyxylp.xjtu.edu.cn/",
+            "https://login.xjtu.edu.cn/cas/login",
+            "https://webvpn.xjtu.edu.cn/login",
+            "https://xjtu.edu.cn/",
+            "jwxt.xjtu.edu.cn/",
+        ).forEach { url ->
+            assertTrue(url, browserRequiresConfirmedStorage(url))
+            assertTrue(url, browserRequiresConfirmedStorage("", thenUrl = url))
+        }
+        assertTrue(browserRequiresConfirmedStorage("https://example.org/", hasAccountSession = true))
+        assertTrue(browserRequiresConfirmedStorage("", hasAccountSession = true))
+        assertFalse(browserRequiresConfirmedStorage("https://example.org/"))
+        assertFalse(browserRequiresConfirmedStorage("https://xjtu.edu.cn.example.org/"))
+        assertFalse(browserRequiresConfirmedStorage("https://notxjtu.edu.cn/"))
+        assertFalse(browserRequiresConfirmedStorage("https://example.org/?next=https://login.xjtu.edu.cn/"))
+    }
+
     @Test fun paymentWaitsForAllAuthenticationHops() {
         assertTrue(isAuthHop("https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1659"))
         assertTrue(isAuthHop("https://login.xjtu.edu.cn/cas/login?service=venue"))

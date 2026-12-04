@@ -187,12 +187,14 @@ fun BrowserScreen(
     val isDark = LocalIsDarkTheme.current
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
-    val requireConfirmedStorage = browserRequiresConfirmedStorage(initialUrl, thenUrl)
-    var storageReady by remember(requireConfirmedStorage) { mutableStateOf(false) }
+    val requireConfirmedStorage = browserRequiresConfirmedStorage(
+        initialUrl, thenUrl, hasAccountSession = site != null || cookieClient != null,
+    )
+    var storageReady by remember(requireConfirmedStorage, site, cookieClient) { mutableStateOf(false) }
     var storageError by remember { mutableStateOf<String?>(null) }
     var storageWarning by remember { mutableStateOf<String?>(null) }
     var storageAttempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(storageAttempt, requireConfirmedStorage) {
+    LaunchedEffect(storageAttempt, requireConfirmedStorage, site, cookieClient) {
         storageReady = false
         storageError = null
         storageWarning = null
@@ -200,9 +202,9 @@ fun BrowserScreen(
         progress = 10f
         val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
         try {
-            // All school sports launches require confirmed cleanup; unrelated browsing may use legacy deletion.
+            // Native sessions and campus entries must not mix credentials with an unconfirmed profile.
             if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
-                storageWarning = "网页存储清理未确认，已兼容打开普通网页；登录状态可能未更新。请重启应用或更新系统 WebView 后重试。"
+                storageWarning = "网页存储清理未确认，当前网页可能保留旧登录状态。校园业务请从应用对应入口重新打开。"
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
             storageReady = true
@@ -867,9 +869,16 @@ internal fun shareWebPage(context: android.content.Context, title: String, url: 
         .onFailure { Toast.makeText(context, "没有可以分享到的应用", Toast.LENGTH_SHORT).show() }
 }
 
-internal fun browserRequiresConfirmedStorage(initialUrl: String, thenUrl: String = ""): Boolean =
-    listOf(initialUrl, thenUrl).any { url ->
-        shareableUrl(url, WebVpnUtil).toHttpUrlOrNull()?.host == "tyxylp.xjtu.edu.cn"
+internal fun browserRequiresConfirmedStorage(
+    initialUrl: String,
+    thenUrl: String = "",
+    hasAccountSession: Boolean = false,
+): Boolean =
+    hasAccountSession || listOf(initialUrl, thenUrl).any { url ->
+        listOf(url, shareableUrl(url, WebVpnUtil)).any { target ->
+            val host = hostOf(target)
+            host == "xjtu.edu.cn" || host?.endsWith(".xjtu.edu.cn") == true
+        }
     }
 
 /** Sports module launches put session identifiers in the query; downstream actions must not forward them. */

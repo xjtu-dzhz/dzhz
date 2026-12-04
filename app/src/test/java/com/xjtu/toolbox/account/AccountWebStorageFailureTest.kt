@@ -73,7 +73,7 @@ class AccountWebStorageFailureTest {
         assertEquals("", holder.accountId)
         assertNull(manager.sessionManager.credentials)
         assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
-        assertFalse(guard.awaitReady(requireConfirmed = false))
+        assertNotNull(runCatching { guard.awaitReady(requireConfirmed = false) }.exceptionOrNull())
     }
 
     @Test fun failedNewAccountLoginRollsBackDespiteMarkerFailure() = runTest {

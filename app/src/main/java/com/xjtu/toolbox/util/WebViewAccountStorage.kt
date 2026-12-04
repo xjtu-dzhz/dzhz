@@ -104,7 +104,8 @@ internal class WebViewStorageGuard(
     }
 
     /**
-     * Ordinary browsing has a bounded compatibility wait; a failed clear remains pending for strict entries.
+     * Ordinary browsing has a bounded wait, but cannot load while any queued deletion is still running.
+     * A completed failure may use compatibility admission; strict entries keep requiring confirmed cleanup.
      * Strict entries always clear on first process use, including after a marker failed to reach disk.
      * Ordinary entries also retain their warning until this process confirms cleanup.
      */
@@ -127,7 +128,7 @@ internal class WebViewStorageGuard(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (!requireConfirmed) return false
+            if (!requireConfirmed && !barrier.isClearing) return false
             throw error
         }
     }
@@ -144,7 +145,6 @@ internal object WebViewAccountStorage {
                     try {
                         CookieManager.getInstance().flush()
                         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
-                            WebStorage.getInstance().deleteAllData()
                             throw WebViewCleanupUnsupportedException(
                                 "当前 Android 系统 WebView 不支持确认存储清理完成，请更新系统 WebView 后重试。",
                             )
@@ -179,7 +179,7 @@ internal object WebViewAccountStorage {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (!requireConfirmed) return false
+            if (!requireConfirmed && !barrier.isClearing) return false
             throw error
         }
     }

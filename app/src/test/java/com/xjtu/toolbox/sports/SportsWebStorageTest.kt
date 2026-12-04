@@ -41,7 +41,7 @@ class SportsWebStorageTest {
         prefs.edit().putBoolean("required", false).commit()
         assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
         assertEquals(1, callbacks.size)
-        assertFalse(guard.awaitReady(requireConfirmed = false))
+        assertNotNull(runCatching { guard.awaitReady(requireConfirmed = false) }.exceptionOrNull())
         assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
         assertEquals(1, callbacks.size)
         callbacks.single()(Result.success(Unit))
@@ -74,12 +74,8 @@ class SportsWebStorageTest {
         runCurrent()
         assertTrue("Queued cleanup must not extend the caller's timeout", admission.isCompleted)
         val result = admission.await()
-        if (requireConfirmed) {
-            assertTrue(result.exceptionOrNull() is IllegalStateException)
-            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("超时"))
-        } else {
-            assertEquals(false, result.getOrThrow())
-        }
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("超时"))
         assertTrue(barrier.isClearing)
         assertTrue(prefs.getBoolean("required", false))
         assertEquals(2, callbacks.size)
@@ -106,7 +102,11 @@ class SportsWebStorageTest {
             val resumed = WebViewStorageGuard(prefs, WebViewClearBarrier { callbacks.add(it) })
             repeat(2) { assertFalse(resumed.awaitReady(requireConfirmed = false)) }
             assertTrue(callbacks.isEmpty())
-            val strictAdmission = async { resumed.awaitReady() }
+            val strictAdmission = async {
+                resumed.awaitReady(browserRequiresConfirmedStorage(
+                    "https://example.org/", hasAccountSession = true,
+                ))
+            }
             kotlinx.coroutines.yield()
             assertEquals(1, callbacks.size)
             assertFalse(strictAdmission.isCompleted)
@@ -114,6 +114,44 @@ class SportsWebStorageTest {
             assertTrue(strictAdmission.await())
             assertTrue(resumed.awaitReady(requireConfirmed = false))
         }
+    }
+
+    @Test fun ordinaryPageCannotLoadBeforeLateAndQueuedDeletionsFinish() = runTest {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-admission-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val cookies = CookieManager.getInstance()
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier { callbacks.add(it) })
+        guard.clear()
+        guard.clear()
+        var pageLoads = 0
+        val admission = async {
+            runCatching {
+                guard.awaitReady(requireConfirmed = false)
+                pageLoads++
+                cookies.setCookie("https://example.org/", "synthetic=new-session; Path=/; Secure")
+            }
+        }
+        runCurrent()
+        advanceTimeBy(1_500)
+        runCurrent()
+        assertTrue(admission.await().isFailure)
+        assertEquals(0, pageLoads)
+        assertNull(cookies.getCookie("https://example.org/"))
+        assertEquals(1, callbacks.size)
+        callbacks[0](Result.success(Unit))
+        assertEquals(2, callbacks.size)
+        val retry = async { runCatching { guard.awaitReady(requireConfirmed = false) } }
+        runCurrent()
+        advanceTimeBy(1_500)
+        runCurrent()
+        assertTrue(retry.await().isFailure)
+        assertEquals(0, pageLoads)
+        callbacks[1](Result.success(Unit))
+        assertTrue(guard.awaitReady(requireConfirmed = false))
+        cookies.setCookie("https://example.org/", "synthetic=new-session; Path=/; Secure")
+        assertEquals("synthetic=new-session", cookies.getCookie("https://example.org/"))
+        assertEquals(2, callbacks.size)
     }
 
     @Test fun failedMarkerPersistenceDoesNotThrowDuringIdentityChangesAndStrictAdmissionStaysBlocked() = runBlocking {
@@ -138,7 +176,7 @@ class SportsWebStorageTest {
         guard.clear()
         assertEquals(1, callbacks.size)
         callbacks[0](Result.success(Unit))
-        assertFalse(guard.awaitReady(requireConfirmed = false))
+        assertNotNull(runCatching { guard.awaitReady(requireConfirmed = false) }.exceptionOrNull())
         assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
         assertEquals(2, callbacks.size)
         persist = true
