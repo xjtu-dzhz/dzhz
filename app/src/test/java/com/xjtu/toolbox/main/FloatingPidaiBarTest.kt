@@ -86,7 +86,8 @@ class FloatingPidaiBarTest {
         val lastTab = compose.onNodeWithContentDescription("我的").getUnclippedBoundsInRoot()
         val bubble = compose.onNodeWithText("主动提醒").getUnclippedBoundsInRoot()
 
-        assertTrue("小岱球紧邻胶囊", (button.left - lastTab.right) in 0.dp..48.dp)
+        val gap = button.left - lastTab.right
+        assertTrue("小岱球紧邻胶囊", gap in 0.dp..48.dp)
         assertTrue("小岱球与胶囊同一中线", abs((button.top + button.bottom - lastTab.top - lastTab.bottom).value) <= 4f)
         assertTrue("气泡对准小岱球", abs((bubble.left + bubble.right - button.left - button.right).value) <= 4f)
         orb.performTouchInput { click(center) }
