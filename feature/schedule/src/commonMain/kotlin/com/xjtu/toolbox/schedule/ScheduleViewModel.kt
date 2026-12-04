@@ -278,7 +278,9 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         val raw = ScheduleCache.readRawCourses(holidayCache, term, Long.MAX_VALUE) ?: continue
                         val optimized = ScheduleCache.filterByHolidays(raw, start, holidays)
                         if (optimized == ScheduleCache.readOptimizedCourses(holidayCache, term, Long.MAX_VALUE)) continue
-                        if (ScheduleCache.writeOptimizedCourses(holidayCache, term, optimized)) put(term, optimized)
+                        ScheduleCache.writeOptimizedCourses(holidayCache, term, optimized)
+                        // 某些缓存实现会吞掉写入错误，回读确认后再发布。
+                        if (optimized == ScheduleCache.readOptimizedCourses(holidayCache, term, Long.MAX_VALUE)) put(term, optimized)
                     }
                 }
             }
@@ -1017,36 +1019,39 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } catch (_: Exception) {
                 null
             }
-            val holidays = if (freshCourses == null) holidayDates else try {
+            val refreshedHolidays = if (freshCourses == null) emptyMap() else try {
                 host.holidays.refresh(cache, force = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 emptyMap()
             }
-            val effectiveStart = start ?: ScheduleCache.readStartDate(cache, term)
-            val optimized = freshCourses?.let { raw ->
-                val filtered = ScheduleCache.filterByHolidays(raw, effectiveStart, holidays)
-                if (term != currentTermCode) {
-                    ScheduleCache.writeRawCourses(cache, term, raw)
-                    ScheduleCache.writeOptimizedCourses(cache, term, filtered)
-                }
-                filtered
-            }
-            if (freshExams != null) ScheduleCache.writeExams(cache, term, freshExams)
             val freshWeeks = start?.let { source.termWeeksOf(term) }
-            if (start != null) ScheduleCache.writeStartDate(cache, term, start, freshWeeks)
-            withContext(Dispatchers.Main.immediate) {
-                if (optimized != null) {
-                    courses = optimized
-                } else {
-                    showingStaleData = true
-                    send(ScheduleEvent.Message("网络异常，显示缓存数据"))
+            courseCacheMutex.withLock {
+                val holidays = refreshedHolidays.ifEmpty { holidayDates }
+                val effectiveStart = start ?: ScheduleCache.readStartDate(cache, term)
+                if (start != null) ScheduleCache.writeStartDate(cache, term, start, freshWeeks)
+                val optimized = freshCourses?.let { raw ->
+                    val filtered = ScheduleCache.filterByHolidays(raw, effectiveStart, holidays)
+                    if (term != currentTermCode) {
+                        ScheduleCache.writeRawCourses(cache, term, raw)
+                        ScheduleCache.writeOptimizedCourses(cache, term, filtered)
+                    }
+                    filtered
                 }
-                if (freshExams != null) exams = freshExams
-                holidayDates = holidays
-                if (freshWeeks != null) termWeeks = freshWeeks
-                effectiveStart?.let(::applyTermStart)
+                if (freshExams != null) ScheduleCache.writeExams(cache, term, freshExams)
+                withContext(Dispatchers.Main.immediate) {
+                    if (optimized != null) {
+                        courses = optimized
+                    } else {
+                        showingStaleData = true
+                        send(ScheduleEvent.Message("网络异常，显示缓存数据"))
+                    }
+                    if (freshExams != null) exams = freshExams
+                    holidayDates = holidays
+                    if (freshWeeks != null) termWeeks = freshWeeks
+                    effectiveStart?.let(::applyTermStart)
+                }
             }
         } catch (e: CancellationException) {
             throw e

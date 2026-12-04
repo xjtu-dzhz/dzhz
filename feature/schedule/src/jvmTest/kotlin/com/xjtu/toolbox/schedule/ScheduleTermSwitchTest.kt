@@ -85,6 +85,34 @@ class ScheduleTermSwitchTest {
     }
 
     @Test
+    fun lateHolidayWriteFailureKeepsTheLastPersistedCoursesOnScreen() {
+        val start = LocalDate(2025, 9, 1)
+        val holidayResponse = CompletableDeferred<Map<LocalDate, String>>()
+        val course = CourseItem(courseName = "数学", dayOfWeek = 1, weekBits = "11")
+        val source = object : TermSwitchSource() {
+            override suspend fun termStart(term: String) = TermStartData(term, start.toString())
+            override suspend fun schedule(term: String?) = SourceSchedule(listOf(course))
+        }
+        var dropOptimizedWrites = false
+        withSchedule(
+            source,
+            holidayRefresh = { holidayResponse.await() },
+            dropWrite = { key -> dropOptimizedWrites && key == ScheduleCache.optimizedScheduleKey("new") },
+        ) { vm, cache ->
+            vm.bind()
+            runCurrent()
+            assertEquals(listOf(course), ScheduleCache.readOptimizedCourses(cache, "new"))
+
+            dropOptimizedWrites = true
+            holidayResponse.complete(mapOf(start to "假期"))
+            runCurrent()
+
+            assertEquals(listOf(course), ScheduleCache.readOptimizedCourses(cache, "new"))
+            assertEquals(listOf(course), vm.courses)
+        }
+    }
+
+    @Test
     fun firstSyncPersistsHolidayFilteringWhenTheTermStartArrivesLate() {
         val start = LocalDate(2025, 9, 1)
         val startResponse = CompletableDeferred<TermStartData>()
@@ -406,13 +434,19 @@ class ScheduleTermSwitchTest {
         source: JwxtScheduleSource? = null,
         holidays: Map<LocalDate, String> = emptyMap(),
         holidayRefresh: suspend (Boolean) -> Map<LocalDate, String> = { holidays },
+        dropWrite: (String) -> Boolean = { false },
         check: TestScope.(ScheduleViewModel, ScheduleCacheStore) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val previousRoot = keyValueStoreRootOverride
         keyValueStoreRootOverride = files.root
         Dispatchers.setMain(dispatcher)
-        val cache = KeyValueScheduleCacheStore(keyValueStore("schedule"))
+        val store = KeyValueScheduleCacheStore(keyValueStore("schedule"))
+        val cache = object : ScheduleCacheStore by store {
+            override fun writeJson(key: String, json: String) {
+                if (!dropWrite(key)) store.writeJson(key, json)
+            }
+        }
         val host = object : ScheduleHost {
             override val io = dispatcher
             override val honored = emptySet<ScheduleCapability>()
