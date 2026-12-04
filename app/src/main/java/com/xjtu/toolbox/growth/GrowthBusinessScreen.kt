@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +30,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -113,6 +121,31 @@ internal class GrowthBusinessViewModel(private val manager: SessionManager, val 
 
 private data class GrowthDestination(val screen: String, val item: GrowthBusinessItem? = null, val instance: Int = 0)
 
+/** 子页目标条目的 saveable 形态：整条压成 JSON 字符串。页面被压栈盖住时 miuix-nav 不组合后栈页，
+ *  普通 remember 会清零、destination 落回 "home"；存进 saveable 才能在回到栈顶时恢复子页（#751）。 */
+private val growthItemSaver = Saver<GrowthBusinessItem?, String>(
+    save = { item -> item?.let {
+        JsonObject(mapOf(
+            "title" to JsonPrimitive(it.title),
+            "values" to JsonArray(it.values.map { pair -> JsonArray(listOf(JsonPrimitive(pair.first), JsonPrimitive(pair.second))) }),
+            "raw" to it.raw,
+        )).toString()
+    } },
+    restore = { text -> text?.let { t ->
+        runCatching {
+            val obj = Json.parseToJsonElement(t).jsonObject
+            GrowthBusinessItem(
+                obj["title"]?.jsonPrimitive?.content.orEmpty(),
+                obj["values"]?.jsonArray.orEmpty().map { pair ->
+                    val parts = pair.jsonArray
+                    parts.getOrNull(0)?.jsonPrimitive?.content.orEmpty() to parts.getOrNull(1)?.jsonPrimitive?.content.orEmpty()
+                },
+                obj["raw"]?.jsonObject ?: JsonObject(emptyMap()),
+            )
+        }.getOrNull()
+    } },
+)
+
 private fun businessText(value: String): String = Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
 @Composable
@@ -142,25 +175,27 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
     var query by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf<GrowthBusinessItem?>(null) }
     var action by remember { mutableStateOf<GrowthBusinessAction?>(null) }
-    var examination by remember { mutableStateOf<GrowthBusinessItem?>(null) }
-    var examInstance by remember { mutableIntStateOf(0) }
-    var questionnaire by remember { mutableStateOf<GrowthBusinessItem?>(null) }
-    var surveyInstance by remember { mutableIntStateOf(0) }
-    var psychometric by remember { mutableStateOf<GrowthBusinessItem?>(null) }
-    var psychometricInstance by remember { mutableIntStateOf(0) }
-    var evaluation by remember { mutableStateOf<GrowthBusinessItem?>(null) }
-    var evaluationInstance by remember { mutableIntStateOf(0) }
-    var learning by remember { mutableStateOf<GrowthBusinessItem?>(null) }
-    var learningInstance by remember { mutableIntStateOf(0) }
-    var credit by remember { mutableStateOf<GrowthBusinessItem?>(null) }
-    var creditInstance by remember { mutableIntStateOf(0) }
-    var award by remember { mutableStateOf<GrowthBusinessItem?>(null) }
-    var awardInstance by remember { mutableIntStateOf(0) }
-    var counseling by remember { mutableStateOf(false) }
-    var counselingInstance by remember { mutableIntStateOf(0) }
+    // 子页目标与实例号都要 saveable：被盖住再回栈顶时 miuix-nav 只保留 saveable 状态和 ViewModelStore，
+    // 普通 remember 全部清零（destination 落回 "home"、序号归零还会撞回旧 ViewModel key）。
+    var examination by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+    var examInstance by rememberSaveable { mutableStateOf(0) }
+    var questionnaire by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+    var surveyInstance by rememberSaveable { mutableStateOf(0) }
+    var psychometric by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+    var psychometricInstance by rememberSaveable { mutableStateOf(0) }
+    var evaluation by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+    var evaluationInstance by rememberSaveable { mutableStateOf(0) }
+    var learning by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+    var learningInstance by rememberSaveable { mutableStateOf(0) }
+    var credit by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+    var creditInstance by rememberSaveable { mutableStateOf(0) }
+    var award by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+    var awardInstance by rememberSaveable { mutableStateOf(0) }
+    var counseling by rememberSaveable { mutableStateOf(false) }
+    var counselingInstance by rememberSaveable { mutableStateOf(0) }
     val counselingApi = remember(vm, vm.ready) { vm.counselingApi() }
-    var footprint by remember { mutableStateOf<GrowthBusinessItem?>(null) }
-    var footprintInstance by remember { mutableIntStateOf(0) }
+    var footprint by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+    var footprintInstance by rememberSaveable { mutableStateOf(0) }
     val footprintApi = remember(vm, vm.ready) { vm.footprintApi() }
     val povertyApi = remember(vm, vm.ready) { vm.povertyApi() }
     val povertySurveyApi = remember(povertyApi) { povertyApi?.questionnaire() }
@@ -199,6 +234,9 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
         else -> GrowthDestination("home")
     }
     fun returnToList() {
+        // 从考试页主动退出就是放弃：序号往前走一格，重进同一场考试拿一套新的 ViewModel，
+        // 不会捡到 abandoned 锁死的旧实例（#751）。其它子页保持序号，重进同一记录接着填。
+        if (destination.screen == "exam") examInstance++
         counseling = false; footprint = null; award = null; learning = null; credit = null
         evaluation = null; psychometric = null; questionnaire = null; examination = null; vm.load()
     }
