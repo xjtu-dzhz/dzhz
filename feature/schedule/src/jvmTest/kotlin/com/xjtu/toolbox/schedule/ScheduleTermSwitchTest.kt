@@ -29,6 +29,38 @@ class ScheduleTermSwitchTest {
     @get:Rule val files = TemporaryFolder()
 
     @Test
+    fun lateHolidaysUpdateCurrentTermCacheWhileViewingAnotherTerm() {
+        val currentStart = LocalDate(2025, 9, 1)
+        val oldStart = LocalDate(2025, 2, 17)
+        val holidayResponse = CompletableDeferred<Map<LocalDate, String>>()
+        val current = CourseItem(courseName = "本学期课程", dayOfWeek = 1, weekBits = "11")
+        val old = current.copy(courseName = "历史课程")
+        val source = object : TermSwitchSource() {
+            override suspend fun termStart(term: String) =
+                TermStartData(term, (if (term == "new") currentStart else oldStart).toString())
+            override suspend fun schedule(term: String?) = SourceSchedule(listOf(if (term == "new") current else old))
+        }
+
+        withSchedule(source, holidayRefresh = { force -> if (force) emptyMap() else holidayResponse.await() }) { vm, cache ->
+            vm.bind()
+            runCurrent()
+            assertEquals(listOf(current), ScheduleCache.readOptimizedCourses(cache, "new"))
+
+            vm.switchTerm("old")
+            runCurrent()
+            assertEquals(listOf(old), vm.courses)
+            holidayResponse.complete(mapOf(currentStart to "假期", oldStart to "假期"))
+            runCurrent()
+
+            assertEquals("old", vm.selectedTermCode)
+            assertEquals(listOf(current.copy(weekBits = "01")), ScheduleCache.readOptimizedCourses(cache, "new"))
+            val filteredOld = listOf(old.copy(weekBits = "01"))
+            assertEquals(filteredOld, ScheduleCache.readOptimizedCourses(cache, "old"))
+            assertEquals(filteredOld, vm.courses)
+        }
+    }
+
+    @Test
     fun firstSyncAlsoRefiltersWhenTheHolidayResponseArrivesLast() {
         val start = LocalDate(2025, 9, 1)
         val holidayResponse = CompletableDeferred<Map<LocalDate, String>>()
@@ -373,7 +405,7 @@ class ScheduleTermSwitchTest {
     private fun withSchedule(
         source: JwxtScheduleSource? = null,
         holidays: Map<LocalDate, String> = emptyMap(),
-        holidayRefresh: suspend () -> Map<LocalDate, String> = { holidays },
+        holidayRefresh: suspend (Boolean) -> Map<LocalDate, String> = { holidays },
         check: TestScope.(ScheduleViewModel, ScheduleCacheStore) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -401,7 +433,7 @@ class ScheduleTermSwitchTest {
             }
             override val holidays = object : HolidaySource {
                 override fun peekCached(cache: ScheduleCacheStore) = holidays
-                override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean) = holidayRefresh()
+                override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean) = holidayRefresh(force)
             }
             override fun cache(accountId: String?): ScheduleCacheStore = cache
         }

@@ -234,24 +234,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         accountId = account
         loadInitialData()
         val holidayCache = cache
+        val holidayEpoch = AccountContext.switchEpoch
         viewModelScope.launch {
             // 课表先读缓存上屏，节假日网络结果回来时再补写过滤后的缓存。
             try {
                 val refreshed = host.holidays.refresh(holidayCache)
-                withContext(host.io) {
-                    courseCacheMutex.withLock {
-                        if (cache !== holidayCache || refreshed.isEmpty() || refreshed == holidayDates) return@withLock
-                        holidayDates = refreshed
-                        val term = selectedTermCode
-                        val start = ScheduleCache.readStartDate(holidayCache, term) ?: return@withLock
-                        val raw = ScheduleCache.readRawCourses(holidayCache, term, Long.MAX_VALUE) ?: return@withLock
-                        val optimized = ScheduleCache.filterByHolidays(raw, start, refreshed)
-                        if (optimized == ScheduleCache.readOptimizedCourses(holidayCache, term, Long.MAX_VALUE)) return@withLock
-                        ScheduleCache.writeOptimizedCourses(holidayCache, term, optimized)
-                        courses = optimized
-                        host.onScheduleSynced()
-                    }
-                }
+                reconcileHolidays(holidayCache, account, holidayEpoch, refreshed)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {}
@@ -261,6 +249,43 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 } else {
                     emptyList()
                 }
+            }
+        }
+    }
+
+    private suspend fun reconcileHolidays(
+        holidayCache: ScheduleCacheStore,
+        account: String,
+        epoch: Long,
+        holidays: Map<LocalDate, String>,
+    ) {
+        if (holidays.isEmpty()) return
+        fun ownsSchedule() = cache === holidayCache && loadedAccount == account &&
+            host.login.accountId == account && AccountContext.switchEpoch == epoch
+
+        courseCacheMutex.withLock {
+            val viewing = withContext(Dispatchers.Main.immediate) {
+                if (!ownsSchedule()) return@withContext null
+                holidayDates = holidays
+                selectedTermCode
+            } ?: return@withLock
+            val updated = withContext(host.io) {
+                val current = ScheduleCache.readCurrentTerm(holidayCache).orEmpty()
+                buildMap {
+                    for (term in setOf(viewing, current)) {
+                        if (term.isBlank()) continue
+                        val start = ScheduleCache.readStartDate(holidayCache, term) ?: continue
+                        val raw = ScheduleCache.readRawCourses(holidayCache, term, Long.MAX_VALUE) ?: continue
+                        val optimized = ScheduleCache.filterByHolidays(raw, start, holidays)
+                        if (optimized == ScheduleCache.readOptimizedCourses(holidayCache, term, Long.MAX_VALUE)) continue
+                        if (ScheduleCache.writeOptimizedCourses(holidayCache, term, optimized)) put(term, optimized)
+                    }
+                }
+            }
+            withContext(Dispatchers.Main.immediate) {
+                if (!ownsSchedule() || updated.isEmpty()) return@withContext
+                updated[selectedTermCode]?.let { courses = it }
+                host.onScheduleSynced()
             }
         }
     }

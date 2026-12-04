@@ -93,9 +93,8 @@ object ScheduleCache {
         if (termCode.isBlank()) null
         else cache.read<List<CourseItem>>(optimizedScheduleKey(termCode), ttlMs)
 
-    fun writeOptimizedCourses(cache: ScheduleCacheStore, termCode: String, courses: List<CourseItem>) {
-        if (termCode.isNotBlank()) runCatching { cache.write(optimizedScheduleKey(termCode), courses) }
-    }
+    fun writeOptimizedCourses(cache: ScheduleCacheStore, termCode: String, courses: List<CourseItem>): Boolean =
+        termCode.isNotBlank() && runCatching { cache.write(optimizedScheduleKey(termCode), courses) }.isSuccess
 
     /** 来源给的课表（未剔除节假日），变更检测、封存判断用。 */
     fun readRawCourses(cache: ScheduleCacheStore, termCode: String, ttlMs: Long = TERM_TTL_MS): List<CourseItem>? =
