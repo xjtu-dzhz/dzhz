@@ -95,11 +95,14 @@ fun weekCalendar(
     val allDay = linkedMapOf<LocalDate, MutableList<String>>()
     val byCode = linkedMapOf<String, SystemCalendarEvent>()
     val slots = weekDates.flatMapIndexed { i, day ->
-        calendarSlicesOn(day, events, zone).mapNotNull { slice ->
+        calendarSlicesOn(day, events, zone).mapIndexedNotNull { index, slice ->
+            val event = slice.event
             if (slice.allDay) {
-                allDay.getOrPut(day) { mutableListOf() } += slice.event.title
-                return@mapNotNull null
+                allDay.getOrPut(day) { mutableListOf() } += event.title
+                return@mapIndexedNotNull null
             }
+            val eventCode = "$SYSTEM_CALENDAR_CODE_PREFIX$day:event:${event.eventId}:${event.begin}"
+            val code = if (event.eventId == 0L || eventCode in byCode) "$SYSTEM_CALENDAR_CODE_PREFIX$day:row:$index" else eventCode
             val end = slice.drawnEndMinute
             fun section(minute: Int) = (minute / 60 - DAY_START_HOUR + 1).coerceIn(1, MAX_SECTIONS)
             CourseItem(
@@ -109,7 +112,7 @@ fun weekCalendar(
                 dayOfWeek = i + 1,
                 startSection = section(slice.startMinute),
                 endSection = section(end - 1),
-                courseCode = "$SYSTEM_CALENDAR_CODE_PREFIX${day}:${slice.startMinute}:${slice.event.title}",
+                courseCode = code,
                 courseType = "系统日历",
                 startMinuteOfDay = slice.startMinute,
                 endMinuteOfDay = end,
