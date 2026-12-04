@@ -245,6 +245,10 @@ class CredentialStore(context: Context) {
         get() = settings.showQuickActions
         set(value) { settings.showQuickActions = value }
 
+    var showChannelBanner: Boolean
+        get() = settings.showChannelBanner
+        set(value) { settings.showChannelBanner = value }
+
     companion object {
         internal const val FILE_NAME = "xjtu_credentials"
         /** 非敏感的应用设置（外观、协议、更新……），普通 SharedPreferences。 */

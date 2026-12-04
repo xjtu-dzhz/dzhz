@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.BuildConfig
+import com.xjtu.toolbox.main.appChannel
 import com.xjtu.toolbox.archive.AppArchiveUx
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.notification.CampusCardWatchScheduler
@@ -145,8 +146,10 @@ private class AppSettingsHost(
     override val versionText: String =
         "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) "（预览版）" else ""}"
 
-    /** Android 每一项都有宿主面在读它（见 `SettingsRow` 的 KDoc），所以全列。 */
-    override val honoredRows: Set<SettingsRow> = SettingsRow.entries.toSet()
+    /** Android 每一项都有宿主面在读它（见 `SettingsRow` 的 KDoc），所以全列；stable 版没有频道横幅，那一行不列（#723）。 */
+    override val honoredRows: Set<SettingsRow> =
+        if (appChannel == null) SettingsRow.entries.toSet() - SettingsRow.CHANNEL_BANNER
+        else SettingsRow.entries.toSet()
 
     override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map { (version, log) ->
         ChangelogSource.entry(version, log.items, log.issues)

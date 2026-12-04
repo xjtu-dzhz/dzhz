@@ -2,6 +2,7 @@ package com.xjtu.toolbox.home
 
 import android.app.Activity
 import android.content.Context
+import android.widget.Toast
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import androidx.compose.foundation.layout.size
@@ -73,6 +74,8 @@ internal fun rememberAppHome(
     loginState: AppLoginState,
     isRestoring: Boolean = false,
     showQuickActions: Boolean = true,
+    /** 预览包（beta/dev）的版本 Badge 开关（外观 | 频道 Badge）；stable 包没有 Badge。 */
+    showChannelBadge: Boolean = false,
     bulletinItems: List<Bulletin> = emptyList(),
     onNavigate: (AppRoute) -> Unit,
     onNavigateToProfile: () -> Unit = {},
@@ -275,6 +278,7 @@ internal fun rememberAppHome(
     val dateNow = rememberUpdatedState("${today.monthOfMonth()} $weekDay")
     val statusNow = rememberUpdatedState(heroStatus)
     val bulletinsNow = rememberUpdatedState(bulletinItems)
+    val channelBadgeNow = rememberUpdatedState(showChannelBadge)
     val statsNow = rememberUpdatedState(homeStats)
     val quickNow = rememberUpdatedState(quickRoutes)
     val editableNow = rememberUpdatedState(showQuickActions)
@@ -308,6 +312,14 @@ internal fun rememberAppHome(
         override val dateLabel: String get() = dateNow.value
         override val weekNumber: Int get() = currentWeekNumber
         override val statusLine: HomeStatusLine? get() = statusNow.value
+        override val channelBadge: HomeChannelBadge?
+            get() = if (channelBadgeNow.value) {
+                com.xjtu.toolbox.main.appChannel?.let { HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME) }
+            } else {
+                null
+            }
+        override val onChannelBadgeTap: () -> Unit
+            get() = { Toast.makeText(context, "版本 Badge 可以在 外观 | 频道 Badge 中关闭", Toast.LENGTH_SHORT).show() }
         override val bulletins: List<Bulletin> get() = bulletinsNow.value
         override val stats: Map<String, HomeStat> get() = statsNow.value
         override val quickRoutes: List<AppRoute> get() = quickNow.value

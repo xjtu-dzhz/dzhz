@@ -195,6 +195,7 @@ internal fun MainScreen(
     val appearance = AppearanceSettings.get(context)
     val navBarStyle by appearance.navBarStyle.collectAsStateWithLifecycle()
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
+    val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
     val bar = remember(barIds) { BarTab.barOf(barIds) }
     val shellTabs = remember(bar) { androidShellTabs(bar) }
@@ -734,6 +735,7 @@ internal fun MainScreen(
                         scrollBehavior = null,
                         extraBottomPadding = insets.bottomBarReserve,
                         showQuickActions = showQuickActions,
+                        showChannelBadge = showChannelBanner,
                         bulletins = heroBulletins,
                         onBulletinTap = onHeroBulletinTap,
                         onBulletinDismiss = onHeroBulletinDismiss,

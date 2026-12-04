@@ -16,6 +16,9 @@ enum class SettingsRow {
     /** 首页「显示常用功能」。 */
     QUICK_ACTIONS,
 
+    /** 预览包（beta/dev）底部的频道横幅开关（`:app` 的预览包才有横幅）。 */
+    CHANNEL_BANNER,
+
     /** 界面风格（玻璃 / 经典）：`:app` 底栏与各处玻璃点。 */
     NAV_STYLE,
 
