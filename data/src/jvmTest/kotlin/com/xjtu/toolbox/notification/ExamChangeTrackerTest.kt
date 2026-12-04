@@ -3,6 +3,7 @@ package com.xjtu.toolbox.notification
 import com.xjtu.toolbox.inbox.InboxData
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.ExamItem
 import kotlinx.coroutines.CompletableDeferred
@@ -27,12 +28,25 @@ class ExamChangeTrackerTest {
 
     private class Harness(private val namespace: String) {
         // 每轮用一个新实例，验证去重依赖持久化状态。
-        fun tracker() = ExamChangeTracker(keyValueStore(namespace))
+        fun tracker(): ExamChangeTracker {
+            val store = keyValueStore(namespace)
+            return ExamChangeTracker(object : KeyValueStore by store {
+                override fun putStringDurably(key: String, value: String?) {
+                    if (failNextWrite) {
+                        failNextWrite = false
+                        error("快照暂不可写")
+                    }
+                    store.putStringDurably(key, value)
+                }
+            })
+        }
 
         var day = 4
         var inbox = InboxData()
         val notifications = mutableListOf<ExamChangeTracker.Change>()
         var rejectInbox = false
+        var rejectAcknowledgment = false
+        private var failNextWrite = false
         var rejectDisplayCache = false
         var current = true
         var displayCache = emptyList<ExamItem>()
@@ -53,6 +67,7 @@ class ExamChangeTrackerTest {
                     check(!rejectInbox) { "收纳暂不可写" }
                     inbox = InboxRules.merge(inbox, listOf(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), instant)),
                         instant.toEpochMilliseconds())
+                    if (rejectAcknowledgment) failNextWrite = true
                 },
                 deliver = { notifications += it },
                 onExams = { if (!rejectDisplayCache && it.isNotEmpty()) displayCache = it },
@@ -151,8 +166,11 @@ class ExamChangeTrackerTest {
         h.check(listOf(original))
         h.rejectInbox = true
         assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
-        h.rejectInbox = false
         h.term = "next"
+        h.check(listOf(original))
+        assertEquals(listOf(original), h.displayCache)
+        assertTrue(h.notifications.isEmpty())
+        h.rejectInbox = false
         h.check { null }
         h.check { null }
         assertEquals(1, h.notifications.size)
@@ -165,11 +183,54 @@ class ExamChangeTrackerTest {
         h.check(listOf(original))
         h.rejectInbox = true
         assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
-        h.tracker().clear(h.account)
+        h.tracker().withCacheCleared(h.account) {}
         h.rejectInbox = false
         h.check(listOf(updated))
         assertTrue(h.notifications.isEmpty())
         assertTrue(h.inbox.messages.isEmpty())
+    }
+
+    @Test
+    fun failedAcknowledgmentRetriesNotificationWithoutDuplicatingInbox() = runTest {
+        val h = Harness("exam_ack_retry")
+        h.check(listOf(original))
+        h.rejectAcknowledgment = true
+        assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
+        assertTrue(h.notifications.isEmpty())
+        assertEquals(1, h.inbox.messages.size)
+        h.rejectAcknowledgment = false
+        h.check(listOf(updated))
+        h.check(listOf(updated))
+        assertEquals(1, h.notifications.size)
+        assertEquals(1, h.inbox.messages.size)
+    }
+
+    @Test
+    fun accountRemovalHoldsExamChecksUntilAccountIsInactive() = runTest {
+        val h = Harness("exam_remove_fence")
+        h.check(listOf(original))
+        val removalCanFinish = CompletableDeferred<Unit>()
+        val removing = launch {
+            h.tracker().withCacheCleared(h.account) {
+                removalCanFinish.await()
+                h.current = false
+            }
+        }
+        runCurrent()
+        var fetched = false
+        val checking = launch {
+            h.check {
+                fetched = true
+                listOf(updated)
+            }
+        }
+        runCurrent()
+        assertFalse(fetched)
+        removalCanFinish.complete(Unit)
+        removing.join()
+        checking.join()
+        assertFalse(fetched)
+        assertTrue(h.notifications.isEmpty())
     }
 
     @Test

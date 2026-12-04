@@ -292,6 +292,15 @@ class AccountManager(
 
     private suspend fun removeAccountLocked(accountId: String, deleteCache: Boolean): Boolean {
         val account = accountStore.get(accountId) ?: return false
+        return if (deleteCache) {
+            com.xjtu.toolbox.notification.withExamReminderCacheCleared(accountId) { removeKnownAccount(account, true) }
+        } else {
+            removeKnownAccount(account, false)
+        }
+    }
+
+    private suspend fun removeKnownAccount(account: Account, deleteCache: Boolean): Boolean {
+        val accountId = account.accountId
         val retainedSportsWrite = deleteCache &&
             com.xjtu.toolbox.sports.SportsWriteStore.forAccount(context, accountId).read() != null
 
@@ -316,7 +325,6 @@ class AccountManager(
                 accountStore.clearActive()
             }
         }
-        if (deleteCache) com.xjtu.toolbox.notification.clearExamChangeReminderCache(accountId)
         Log.i(TAG, "removeAccount(${accountId.redactUrl()}, deleteCache=$deleteCache) done")
         withContext(Dispatchers.Main) {
             holder.switchNotice = if (deleteCache) "已彻底删除账号「${account.nickname ?: account.accountId}」及本地缓存"

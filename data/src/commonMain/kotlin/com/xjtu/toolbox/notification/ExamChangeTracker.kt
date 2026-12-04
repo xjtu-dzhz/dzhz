@@ -2,19 +2,24 @@ package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.Serializable
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** 删除账号的本地缓存时，等正在处理的考试检查退出后再清理提醒快照。 */
-suspend fun clearExamChangeReminderCache(account: String) = ExamChangeTracker().clear(account)
+/** 先清快照，再删除账号及其缓存，期间阻止后台考试检查向该账号的收纳补写消息。 */
+suspend fun <T> withExamReminderCacheCleared(account: String, remove: suspend () -> T): T =
+    ExamChangeTracker().withCacheCleared(account, remove)
 
 /** 提醒基线由后台检查独占，日程页等展示缓存的读写不会推进它。 */
 internal class ExamChangeTracker(
@@ -56,30 +61,47 @@ internal class ExamChangeTracker(
             return sent
         }
 
+        fun retryPending(key: String, snapshot: Snapshot): Snapshot = try {
+            sendPending(key, snapshot)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("ExamChangeTracker", "考试变更的待投递记录将在下次重试", e)
+            snapshot
+        }
+
         // 待投递事件可跨学期重试，也不依赖本轮能否拉到考试表。
         for (oldKey in store.keys().filter { it.startsWith(prefix) && it != key }) {
             if (!isCurrent()) return@withLock
-            load(oldKey)?.let { sendPending(oldKey, it) }
+            load(oldKey)?.let { retryPending(oldKey, it) }
         }
         if (!isCurrent()) return@withLock
-        val previous = load(key)?.let { sendPending(key, it) }
+        val previous = load(key)?.let { retryPending(key, it) }
         val exams = fetch() ?: return@withLock
         if (!isCurrent()) return@withLock
-        val comparison = ExamCountdown.compare(previous?.exams, exams, now())
-        // 顺序变化不需要改写提醒基线。
-        if (comparison != null && (previous == null || previous.exams.toSet() != comparison.exams.toSet())) {
-            val pending = comparison.changes.takeIf { it.isNotEmpty() }?.let { Change(Uuid.random().toString(), it) }
-            val snapshot = Snapshot(comparison.exams, pending)
-            save(key, snapshot)
-            sendPending(key, snapshot)
+        try {
+            // 当前学期的旧消息还没写成功时，保留它和对应基线，下次再比较。
+            if (previous?.pending == null) {
+                val comparison = ExamCountdown.compare(previous?.exams, exams, now())
+                if (comparison != null && (previous == null || previous.exams.toSet() != comparison.exams.toSet())) {
+                    val pending = comparison.changes.takeIf { it.isNotEmpty() }?.let { Change(Uuid.random().toString(), it) }
+                    val snapshot = Snapshot(comparison.exams, pending)
+                    save(key, snapshot)
+                    sendPending(key, snapshot)
+                }
+            }
+        } finally {
+            // 比较无法确认或收纳暂时写不了时，仍处理可用考试和临近提醒。
+            if (isCurrent()) onExams(exams.filter { it.courseCode.isNotBlank() || it.courseName.isNotBlank() })
         }
-        // 比较无法确认时，仍处理响应里的可用考试和临近提醒。
-        onExams(exams.filter { it.courseCode.isNotBlank() || it.courseName.isNotBlank() })
     }
 
-    suspend fun clear(account: String) = mutex.withLock {
-        val prefix = termKeyPrefix(account)
-        store.keys().filter { it.startsWith(prefix) }.forEach { store.putStringDurably(it, null) }
+    suspend fun <T> withCacheCleared(account: String, remove: suspend () -> T): T = mutex.withLock {
+        withContext(NonCancellable) {
+            val prefix = termKeyPrefix(account)
+            store.keys().filter { it.startsWith(prefix) }.forEach { store.putStringDurably(it, null) }
+            remove()
+        }
     }
 
     private fun termKeyPrefix(account: String?): String = "${AccountContext.suffixFor(account)}/term_"
