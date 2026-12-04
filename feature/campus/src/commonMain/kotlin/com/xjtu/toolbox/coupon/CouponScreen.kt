@@ -77,26 +77,18 @@ fun CouponScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val selectedFilter = vm.filter
 
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "加餐券",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = CouponFilter.entries.map { it.label },
-                        selectedTabIndex = CouponFilter.entries.indexOf(selectedFilter),
-                        onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
-                    )
-                },
+    PageScaffold(
+        title = "加餐券",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = CouponFilter.entries.map { it.label },
+                selectedTabIndex = CouponFilter.entries.indexOf(selectedFilter),
+                onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
             )
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         // 分类切换
         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
             tabs = CouponFilter.entries.map { it.label },
@@ -107,8 +99,8 @@ fun CouponScreen(
         // 宽屏不再整页限宽 720：券卡分两三列铺开，只有标签行还限宽居中
         Column(
             Modifier
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
+                
+                
                 .fillMaxSize()
         ) {
             AppPullToRefresh(
@@ -116,7 +108,7 @@ fun CouponScreen(
                 onRefresh = vm::refresh,
                 scrollBehavior = scrollBehavior,
                 // 下拉指示器从玻璃顶栏（含标签行）下面出来
-                topPadding = glassTop,
+                topPadding = page.top,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // 四个分类左右滑动切换，和别的分段标签页一样用 AppTabPager。
@@ -128,13 +120,13 @@ fun CouponScreen(
                     selectedTabIndex = filterIndex,
                     onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
                     modifier = Modifier.fillMaxSize(),
-                ) { page ->
+                ) { tabPage ->
                 when {
-                    page != filterIndex -> SkeletonList(Modifier.fillMaxSize().padding(top = glassTop), rowHeight = 96.dp)
-                    vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
+                    tabPage != filterIndex -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rowHeight = 96.dp)
+                    vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                         SkeletonList(Modifier.fillMaxSize(), rowHeight = 96.dp)
                     }
-                    vm.errorMessage != null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
+                    vm.errorMessage != null -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                         ErrorState(
                             message = vm.errorMessage ?: "加载失败",
                             onRetry = { vm.load() },
@@ -142,7 +134,7 @@ fun CouponScreen(
                             icon = Icons.Default.ErrorOutline
                         )
                     }
-                    vm.records.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
+                    vm.records.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                         EmptyState(
                             title = selectedFilter.emptyTitle,
                             subtitle = "下拉可刷新重试",
@@ -163,7 +155,7 @@ fun CouponScreen(
                         // 翻页失败时停止自动加载，否则会对着挂掉的接口无限重试
                         loadMoreError = vm.loadMoreError,
                         onLoadMore = vm::loadMore,
-                        topPadding = glassTop,
+                        topPadding = page.top,
                     )
                 }
                 }
