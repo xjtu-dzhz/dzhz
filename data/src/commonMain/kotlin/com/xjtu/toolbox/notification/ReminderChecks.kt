@@ -259,7 +259,7 @@ class ReminderChecks(
                     null
                 }
             },
-            post = { InboxStore.post(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), clock()), account) },
+            post = { InboxStore.postDurably(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), clock()), account) },
             deliver = {
                 host.deliver(ReminderMessage(
                     ReminderMessage.EXAM_CHANGE, "考试安排有变", it.lines.first(), AppRoute.Schedule, lines = it.lines,

@@ -48,6 +48,16 @@ class ExamChangesTest {
     }
 
     @Test
+    fun initialSnapshotDropsPartialCopiesButKeepsDistinctSessions() {
+        val partial = math.copy(examTime = "", location = "", seatNumber = "")
+        val other = math.copy(examTime = "14:00-16:00", location = "主楼C-201")
+        val first = requireNotNull(ExamCountdown.compare(null, listOf(partial, other, math), now))
+
+        assertEquals(setOf(math, other), first.exams.toSet())
+        assertTrue(ExamCountdown.changes(first.exams, listOf(math, other), now).isEmpty())
+    }
+
+    @Test
     fun missingFieldsKeepKnownValuesUntilTheSourceRecovers() {
         val partial = math.copy(courseCode = "", examDate = "", examTime = "09:00", location = " 未定 ", seatNumber = " ")
         val observation = requireNotNull(ExamCountdown.compare(listOf(math), listOf(partial), now))

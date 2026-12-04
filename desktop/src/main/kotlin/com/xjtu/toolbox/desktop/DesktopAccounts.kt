@@ -116,6 +116,7 @@ internal class DesktopAccounts(
                 store.clearActive()
             }
         }
+        if (deleteCache) com.xjtu.toolbox.notification.clearExamChangeReminderCache(accountId)
         true
     }
 

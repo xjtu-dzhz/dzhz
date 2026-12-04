@@ -13,9 +13,12 @@ import kotlinx.serialization.Serializable
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
+/** 删除账号的本地缓存时，等正在处理的考试检查退出后再清理提醒快照。 */
+suspend fun clearExamChangeReminderCache(account: String) = ExamChangeTracker().clear(account)
+
 /** 提醒基线由后台检查独占，日程页等展示缓存的读写不会推进它。 */
 internal class ExamChangeTracker(
-    private val storeFor: (String?) -> KeyValueStore = { keyValueStore("exam_change_watch" + AccountContext.suffixFor(it)) },
+    private val store: KeyValueStore = keyValueStore("exam_change_watch"),
 ) {
     @Serializable
     private data class Snapshot(val exams: List<ExamItem>, val pending: Change? = null)
@@ -39,37 +42,47 @@ internal class ExamChangeTracker(
         onExams: (List<ExamItem>) -> Unit,
     ) = mutex.withLock {
         if (!isCurrent()) return@withLock
-        val exams = fetch() ?: return@withLock
-        if (!isCurrent()) return@withLock
-        val store = storeFor(account)
-        val key = "term_$term"
-        fun save(snapshot: Snapshot) = store.putString(key, AppJson.encodeToString(snapshot))
-        fun sendPending(snapshot: Snapshot): Snapshot {
+        val prefix = termKeyPrefix(account)
+        val key = prefix + term
+        fun load(key: String) = store.getString(key)
+            ?.let { runCatching { AppJson.decodeFromString<Snapshot>(it) }.getOrNull() }
+        fun save(key: String, snapshot: Snapshot) = store.putStringDurably(key, AppJson.encodeToString(snapshot))
+        fun sendPending(key: String, snapshot: Snapshot): Snapshot {
             val change = snapshot.pending ?: return snapshot
             post(change)
             val sent = snapshot.copy(pending = null)
-            save(sent)
+            save(key, sent)
             deliver(change)
             return sent
         }
 
-        val previous = store.getString(key)
-            ?.let { runCatching { AppJson.decodeFromString<Snapshot>(it) }.getOrNull() }
-            ?.let(::sendPending)
-        if (exams.isEmpty()) {
-            onExams(exams)
-            return@withLock
+        // 待投递事件可跨学期重试，也不依赖本轮能否拉到考试表。
+        for (oldKey in store.keys().filter { it.startsWith(prefix) && it != key }) {
+            if (!isCurrent()) return@withLock
+            load(oldKey)?.let { sendPending(oldKey, it) }
         }
-        val comparison = ExamCountdown.compare(previous?.exams, exams, now()) ?: return@withLock
+        if (!isCurrent()) return@withLock
+        val previous = load(key)?.let { sendPending(key, it) }
+        val exams = fetch() ?: return@withLock
+        if (!isCurrent()) return@withLock
+        val comparison = ExamCountdown.compare(previous?.exams, exams, now())
         // 顺序变化不需要改写提醒基线。
-        if (previous == null || previous.exams.toSet() != comparison.exams.toSet()) {
+        if (comparison != null && (previous == null || previous.exams.toSet() != comparison.exams.toSet())) {
             val pending = comparison.changes.takeIf { it.isNotEmpty() }?.let { Change(Uuid.random().toString(), it) }
             val snapshot = Snapshot(comparison.exams, pending)
-            save(snapshot)
-            sendPending(snapshot)
+            save(key, snapshot)
+            sendPending(key, snapshot)
         }
-        onExams(exams)
+        // 比较无法确认时，仍处理响应里的可用考试和临近提醒。
+        onExams(exams.filter { it.courseCode.isNotBlank() || it.courseName.isNotBlank() })
     }
+
+    suspend fun clear(account: String) = mutex.withLock {
+        val prefix = termKeyPrefix(account)
+        store.keys().filter { it.startsWith(prefix) }.forEach { store.putStringDurably(it, null) }
+    }
+
+    private fun termKeyPrefix(account: String?): String = "${AccountContext.suffixFor(account)}/term_"
 
     private companion object {
         val mutex = Mutex()

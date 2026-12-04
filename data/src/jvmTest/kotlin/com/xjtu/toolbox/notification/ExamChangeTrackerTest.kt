@@ -27,7 +27,7 @@ class ExamChangeTrackerTest {
 
     private class Harness(private val namespace: String) {
         // 每轮用一个新实例，验证去重依赖持久化状态。
-        private fun tracker() = ExamChangeTracker { account -> keyValueStore("${namespace}_$account") }
+        fun tracker() = ExamChangeTracker(keyValueStore(namespace))
 
         var day = 4
         var inbox = InboxData()
@@ -41,7 +41,7 @@ class ExamChangeTrackerTest {
 
         suspend fun check(exams: List<ExamItem>) = check { exams }
 
-        suspend fun check(fetch: suspend () -> List<ExamItem>) {
+        suspend fun check(fetch: suspend () -> List<ExamItem>?) {
             val instant = Instant.parse("2026-12-0${day}T02:00:00Z")
             tracker().check(
                 account = account,
@@ -123,6 +123,53 @@ class ExamChangeTrackerTest {
         assertEquals(1, h.inbox.messages.size)
         assertEquals(1, h.notifications.size)
         assertEquals("exam_change:${h.notifications.single().id}", h.inbox.messages.single().id)
+    }
+
+    @Test
+    fun ambiguousChangeCheckStillPassesUsableExamsToDisplayAndUpcomingReminder() = runTest {
+        val h = Harness("exam_ambiguous_with_upcoming")
+        val other = original.copy(examTime = "14:00-16:00", location = "C301")
+        val upcoming = original.copy(courseName = "大学物理", courseCode = "PHYS", examDate = "2026-12-05")
+        h.check(listOf(original, other, upcoming))
+        val ambiguous = original.copy(examTime = "", location = "", seatNumber = "")
+        val latestUpcoming = upcoming.copy(location = "D401")
+        val usable = listOf(ambiguous, latestUpcoming)
+        h.check(usable + ExamItem())
+        assertEquals(usable, h.displayCache)
+        assertTrue(h.notifications.isEmpty())
+
+        h.check(usable)
+        assertEquals(usable, h.displayCache)
+        assertTrue(h.notifications.isEmpty())
+        h.check(listOf(original, other, latestUpcoming))
+        assertEquals(listOf("大学物理：考场 A101 → D401"), h.notifications.single().lines)
+    }
+
+    @Test
+    fun pendingChangeCanRetryAcrossTermsWhenCurrentFetchFails() = runTest {
+        val h = Harness("exam_pending_after_rollover")
+        h.check(listOf(original))
+        h.rejectInbox = true
+        assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
+        h.rejectInbox = false
+        h.term = "next"
+        h.check { null }
+        h.check { null }
+        assertEquals(1, h.notifications.size)
+        assertEquals(1, h.inbox.messages.size)
+    }
+
+    @Test
+    fun clearingReminderCacheDropsPendingAndRebuildsBaselineSilently() = runTest {
+        val h = Harness("exam_clear_account")
+        h.check(listOf(original))
+        h.rejectInbox = true
+        assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
+        h.tracker().clear(h.account)
+        h.rejectInbox = false
+        h.check(listOf(updated))
+        assertTrue(h.notifications.isEmpty())
+        assertTrue(h.inbox.messages.isEmpty())
     }
 
     @Test

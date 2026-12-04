@@ -141,7 +141,7 @@ object ExamCountdown {
         val incoming = new.map(::normalized).distinct()
         if (incoming.isEmpty() || incoming.any { it.courseCode.isEmpty() && it.courseName.isEmpty() }) return null
         val before = old.orEmpty().map(::normalized).distinct().toMutableList()
-        if (before.isEmpty()) return Comparison(incoming, emptyList())
+        if (before.isEmpty()) return Comparison(withoutPartialCopies(incoming, incoming), emptyList())
 
         val remaining = incoming.toMutableList()
         val matched = mutableListOf<Pair<ExamItem, ExamItem>>()
@@ -176,13 +176,8 @@ object ExamCountdown {
             }
         ) return null
 
-        val additions = remaining.filterNot { exam ->
-            // 同一响应有完整行，又附带一条该行的残缺副本。
-            incoming.any { other ->
-                fields(exam) != fields(other) && sameCourse(exam, other) &&
-                    fields(exam).zip(fields(other)).all { (a, b) -> a.isEmpty() || a == b }
-            }
-        }
+        // 已经和旧表匹配的残缺行可能是另一场考试，只有剩余的残缺副本能安全去掉。
+        val additions = withoutPartialCopies(remaining, incoming)
         val resolved = matched.map { (previous, exam) ->
             previous to exam.copy(
                 courseCode = exam.courseCode.ifEmpty { previous.courseCode },
@@ -240,6 +235,14 @@ object ExamCountdown {
 
     private fun fields(exam: ExamItem): List<String> =
         listOf(exam.examDate, exam.examTime, exam.location, exam.seatNumber)
+
+    private fun withoutPartialCopies(rows: List<ExamItem>, incoming: List<ExamItem>): List<ExamItem> =
+        rows.filterNot { exam ->
+            incoming.any { other ->
+                fields(exam) != fields(other) && sameCourse(exam, other) &&
+                    fields(exam).zip(fields(other)).all { (a, b) -> a.isEmpty() || a == b }
+            }
+        }
 
     private fun isIncompleteComparedWith(exam: ExamItem, previous: ExamItem): Boolean =
         (exam.courseCode.isEmpty() && previous.courseCode.isNotEmpty()) ||

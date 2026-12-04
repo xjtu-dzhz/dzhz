@@ -316,6 +316,7 @@ class AccountManager(
                 accountStore.clearActive()
             }
         }
+        if (deleteCache) com.xjtu.toolbox.notification.clearExamChangeReminderCache(accountId)
         Log.i(TAG, "removeAccount(${accountId.redactUrl()}, deleteCache=$deleteCache) done")
         withContext(Dispatchers.Main) {
             holder.switchNotice = if (deleteCache) "已彻底删除账号「${account.nickname ?: account.accountId}」及本地缓存"

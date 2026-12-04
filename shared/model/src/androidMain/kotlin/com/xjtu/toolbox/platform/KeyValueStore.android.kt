@@ -28,6 +28,10 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
         if (value == null) prefs.edit().remove(key).apply() else prefs.edit().putString(key, value).apply()
     }
 
+    override fun putStringDurably(key: String, value: String?) {
+        check(prefs.edit().putString(key, value).commit()) { "偏好存储写入失败" }
+    }
+
     override fun getBoolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
     override fun putBoolean(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()

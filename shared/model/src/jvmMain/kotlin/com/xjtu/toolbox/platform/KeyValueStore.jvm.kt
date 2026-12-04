@@ -125,6 +125,11 @@ internal class JvmFileKeyValueStore(private val file: File) : KeyValueStore {
         if (value == null) it.remove(key) else it.setProperty(key, value)
     }
 
+    override fun putStringDurably(key: String, value: String?) = synchronized(lock) {
+        check(StoreWriteGate.allowsWrites && writable) { "偏好存储不可写" }
+        putString(key, value)
+    }
+
     override fun getBoolean(key: String, default: Boolean): Boolean =
         getString(key)?.toBooleanStrictOrNull() ?: default
 

@@ -4,6 +4,9 @@ package com.xjtu.toolbox.platform
 interface KeyValueStore {
     fun getString(key: String): String?
     fun putString(key: String, value: String?)
+
+    /** 后续写入依赖这一笔成功时使用。异步平台必须等待实际写入，并把失败抛给调用者。 */
+    fun putStringDurably(key: String, value: String?) = putString(key, value)
     fun getBoolean(key: String, default: Boolean): Boolean
     fun putBoolean(key: String, value: Boolean)
     fun getInt(key: String, default: Int): Int
