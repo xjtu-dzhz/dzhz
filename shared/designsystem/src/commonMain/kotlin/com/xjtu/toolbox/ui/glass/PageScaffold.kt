@@ -1,0 +1,178 @@
+package com.xjtu.toolbox.ui.glass
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.xjtu.toolbox.ui.components.BackButton
+import top.yukonga.miuix.kmp.basic.Scaffold
+
+/** 顶栏那几个槽里判断「这一页是玻璃吗」用的（正文拿 `page.glass`，槽里读这个）。 */
+val LocalPageGlassPresent = staticCompositionLocalOf { false }
+
+/**
+ * 一页顶栏要画什么。**只有 [ShellTopBar] 读它**，页面通过 [PageScaffold] 的参数间接交上来。
+ *
+ * 这里面没有「版式」这一项——正因为没有，才不可能出现第二种顶栏。
+ */
+private class PageTopBarSpec(
+    val title: String,
+    val largeTitle: String,
+    val subtitle: String?,
+    val onBack: (() -> Unit)?,
+    val navigationIcon: (@Composable () -> Unit)?,
+    val actions: (@Composable RowScope.() -> Unit)?,
+    val bottomContent: (@Composable () -> Unit)?,
+    val scrollBehavior: CouiTopBarScrollBehavior?,
+    val titleSize: TextUnit?,
+)
+
+/**
+ * **全仓唯一的顶栏绘制入口**（`private`：只有下面的 [PageScaffold] 能调）。
+ *
+ * 不判断「这是第几种样式」：传了返回键就有返回键、标题让到它右边；没传就没有这一格。
+ * 传了折叠行为就上滑收成大标题，没传就钉住——都是同一套测量本来就能表达的位置差异。
+ */
+@Composable
+private fun ShellTopBar(spec: PageTopBarSpec) {
+    CouiPageTopAppBar(
+        title = spec.title,
+        largeTitle = spec.largeTitle,
+        subtitle = spec.subtitle,
+        scrollBehavior = spec.scrollBehavior,
+        pageBackdrop = LocalCouiPageBackdrop.current,
+        // 有返回键 = 压栈页：标题让到它右边居左。没有 = 底栏上的一格，标题靠左铺开。
+        // 折不折叠只看正文接没接 behavior，不另设版式开关。
+        pinned = spec.onBack != null && spec.scrollBehavior == null,
+        titleSize = spec.titleSize,
+        navigationIcon = {
+            val custom = spec.navigationIcon
+            if (custom != null) {
+                custom()
+            } else {
+                val back = spec.onBack
+                if (back != null) BackButton(back)
+            }
+        },
+        actions = { spec.actions?.invoke(this) },
+        bottomContent = { spec.bottomContent?.invoke() },
+    )
+}
+
+/**
+ * **全仓唯一的页面骨架，也是唯一把顶栏画上屏的地方**（它内部调 [ShellTopBar]，别处不许调）。
+ *
+ * 页面只交内容，版式一律不选：
+ *
+ * - [title] / [largeTitle] / [subtitle]：标题本身。
+ * - [onBack]：传了就有返回键，标题让到它右边居左；不传就是底栏上的一格，没有上一级。
+ * - [actions] / [bottomContent]：交 lambda，所以依赖页面局部状态的按钮（校园卡的时间范围菜单、
+ *   成绩页的选择态）留在页面自己的作用域里，不必上抛。
+ * - [scrollBehavior]：正文接了这一份折叠行为，上滑就把大标题收成居中小标题；不传就钉住不动。
+ *   **折不折叠只有这一个判据，没有开关、没有第二种版式**——棋牌、阅读器那些钉住的页不传它。
+ *
+ * 玻璃这一层也在这里配平：顶栏采的是正文这层（[glassSource]），正文的顶部留白按「见过的最高顶栏」
+ * 给（[glassTop]），折叠时用 [followTopBar] 在布局阶段补位移。这三件事本来是一对，
+ * 分开写必然对不上，所以只在这里做一次。
+ *
+ * 首页那行问候是唯一自绘例外：它不是顶栏，用不上这里。
+ */
+@Composable
+fun PageScaffold(
+    title: String,
+    modifier: Modifier = Modifier,
+    largeTitle: String = title,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    navigationIcon: (@Composable () -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    bottomContent: (@Composable () -> Unit)? = null,
+    scrollBehavior: CouiTopBarScrollBehavior? = null,
+    titleSize: TextUnit? = null,
+    contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    content: @Composable (PageContentPadding) -> Unit,
+) {
+    val glass = rememberPageGlass()
+    // 顶栏那几个槽（尤其是 bottomContent）要在正文的 `page ->` 作用域外面求值，
+    // 拿不到 page.glass，所以玻璃有没有也走 Local：槽里要按玻璃与否调整观感时读它。
+    val spec = PageTopBarSpec(
+        title = title,
+        largeTitle = largeTitle,
+        subtitle = subtitle,
+        onBack = onBack,
+        navigationIcon = navigationIcon,
+        actions = actions,
+        bottomContent = bottomContent,
+        scrollBehavior = scrollBehavior,
+        titleSize = titleSize,
+    )
+    Scaffold(
+        modifier = modifier,
+        contentWindowInsets = contentWindowInsets,
+        topBar = {
+            CompositionLocalProvider(LocalPageGlassPresent provides (glass != null)) {
+                ShellTopBar(spec)
+            }
+        },
+    ) { padding ->
+        val top = padding.glassTop(glass)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding.withoutTop(glass))
+                .glassSource(glass)
+                .then(
+                    if (scrollBehavior == null) {
+                        Modifier
+                    } else if (glass != null) {
+                        // 玻璃：正文跟着顶栏的可见高度走，只在布局阶段读
+                        Modifier
+                            .nestedScroll(scrollBehavior.nestedScrollConnection)
+                            .followTopBar({ top }, padding)
+                    } else {
+                        Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                    },
+                ),
+        ) {
+            content(PageContentPadding(top = top, glass = glass, scaffold = padding))
+        }
+    }
+}
+
+/**
+ * 页面正文要用的留白：顶部那一截由骨架按顶栏配好（[top]，玻璃时是「见过的最高顶栏」），
+ * 其余沿用 Scaffold 给的。直接拿去填列表的 `contentPadding` 就行。
+ */
+class PageContentPadding(
+    val top: Dp,
+    /** 采样源；经典风格为 null。极少数页要自己再挂 `glassSource` 时才用得上。 */
+    val glass: LayerBackdrop?,
+    /** Scaffold 原始那份（横向与底部安全区都在里面）。 */
+    val scaffold: PaddingValues,
+)
+
+/** 顶部换成骨架配好的那一截，其余照 Scaffold 给的来（含横向与底部安全区）。 */
+@Composable
+fun PageContentPadding.toPaddingValues(): PaddingValues {
+    val dir = LocalLayoutDirection.current
+    return PaddingValues(
+        start = scaffold.calculateStartPadding(dir),
+        top = top,
+        end = scaffold.calculateEndPadding(dir),
+        bottom = scaffold.calculateBottomPadding(),
+    )
+}

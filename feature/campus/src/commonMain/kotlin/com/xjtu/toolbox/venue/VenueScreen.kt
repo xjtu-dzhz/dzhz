@@ -41,14 +41,9 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
-import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
-import com.xjtu.toolbox.ui.glass.glassBarColor
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.withoutTop
+import com.xjtu.toolbox.ui.glass.LocalPageGlassPresent
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -146,8 +141,6 @@ fun VenueScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 和顶栏同级：选时段时场馆列表离开组合，返回后列表位置要和仍折叠着的顶栏对得上
     val venueGridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
     // 「场馆预订」「我的订单」两个顶层标签共用的选中回调：标签行点击、
     // 翻页器滑动停稳都会走这里，切到「我的订单」时顺带首次拉一页。
     val onSelectTab: (Int) -> Unit = { index ->
@@ -163,51 +156,44 @@ fun VenueScreen(
     }
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value && (selectedTab == 1 || vm.page == VenuePage.SlotSelection), onBack = navigateBack)
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = if (selectedTab == 1) "我的订单" else when (vm.page) {
-                    VenuePage.VenueList -> "场馆预订"
-                    VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
-                },
-                largeTitle = if (selectedTab == 1) "我的订单" else when (vm.page) {
-                    VenuePage.VenueList -> "场馆预订"
-                    VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
-                },
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = { com.xjtu.toolbox.ui.components.BackButton(navigateBack) },
-                // 选日期挂在顶栏里，和顶栏一起做一整块玻璃，列表从它下面滚过去；
-                // 「场馆预订 / 我的订单」
-                bottomContent = {
-                    CompositionLocalProvider(LocalOnGlassBar provides (glass != null)) {
-                        Column {
-                            com.xjtu.toolbox.ui.components.DockedPageTabs(
-                                tabs = listOf("场馆预订", "我的订单"),
-                                selectedTabIndex = selectedTab,
-                                onTabSelected = onSelectTab,
+    PageScaffold(
+        title = if (selectedTab == 1) "我的订单" else when (vm.page) {
+            VenuePage.VenueList -> "场馆预订"
+            VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
+        },
+        largeTitle = if (selectedTab == 1) "我的订单" else when (vm.page) {
+            VenuePage.VenueList -> "场馆预订"
+            VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
+        },
+        scrollBehavior = scrollBehavior,
+        onBack = navigateBack,
+        // 选日期挂在顶栏里，和顶栏一起做一整块玻璃，列表从它下面滚过去；
+        // 「场馆预订 / 我的订单」
+        bottomContent = {
+            CompositionLocalProvider(LocalOnGlassBar provides LocalPageGlassPresent.current) {
+                Column {
+                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+                        tabs = listOf("场馆预订", "我的订单"),
+                        selectedTabIndex = selectedTab,
+                        onTabSelected = onSelectTab,
+                    )
+                    // 选时段时的日期条。放在下拉刷新外面，避免和横向选日抢手势
+                    val venue = vm.selectedVenue
+                    AnimatedVisibility(
+                        visible = selectedTab == 0 && vm.page == VenuePage.SlotSelection && venue != null,
+                    ) {
+                        if (venue != null) {
+                            DateSelector(
+                                selectedDate = vm.selectedDate,
+                                onDateChange = vm::selectDate,
+                                advanceDay = venue.advanceDay,
                             )
-                            // 选时段时的日期条。放在下拉刷新外面，避免和横向选日抢手势
-                            val venue = vm.selectedVenue
-                            AnimatedVisibility(
-                                visible = selectedTab == 0 && vm.page == VenuePage.SlotSelection && venue != null,
-                            ) {
-                                if (venue != null) {
-                                    DateSelector(
-                                        selectedDate = vm.selectedDate,
-                                        onDateChange = vm::selectDate,
-                                        advanceDay = venue.advanceDay,
-                                    )
-                                }
-                            }
                         }
                     }
-                },
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+                }
+            }
+        },
+    ) { body ->
 
         // 首次使用改为列表内非阻塞提示横幅，不再弹窗拦截首屏
         val hintSummary = remember(canBook, source.canCancel, payHint) {
@@ -233,10 +219,10 @@ fun VenueScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
+                
+                
         ) {
-            // 列表各自把 glassTop 放进 contentPadding，底部让出悬浮切换条（tabContentPadding）
+            // 列表各自把 body.top 放进 contentPadding，底部让出悬浮切换条（tabContentPadding）
             AppTabPager(
                 pageCount = 2,
                 selectedTabIndex = selectedTab,
@@ -265,7 +251,7 @@ fun VenueScreen(
                         canCancel = source.canCancel,
                         modifier = Modifier.fillMaxSize(),
                         scrollBehavior = scrollBehavior,
-                        topPadding = glassTop,
+                        topPadding = body.top,
                     )
                 } else {
                     AnimatedContent(
@@ -302,7 +288,7 @@ fun VenueScreen(
                                 },
                                 modifier = Modifier.fillMaxSize(),
                                 scrollBehavior = scrollBehavior,
-                                topPadding = glassTop,
+                                topPadding = body.top,
                             )
 
                             VenuePage.SlotSelection -> SlotSelectionContent(
@@ -319,7 +305,7 @@ fun VenueScreen(
                                 selectable = canBook,
                                 modifier = Modifier.fillMaxSize(),
                                 scrollBehavior = scrollBehavior,
-                                topPadding = glassTop,
+                                topPadding = body.top,
                             )
                         }
                     }
