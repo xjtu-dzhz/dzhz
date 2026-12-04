@@ -55,9 +55,11 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: LayerBackdrop?) {
         subtitle = spec.subtitle,
         scrollBehavior = spec.scrollBehavior,
         pageBackdrop = couiPageBackdropFor(glass),
-        // 有返回键 = 压栈页：标题让到它右边居左。没有 = 底栏上的一格，标题靠左铺开。
-        // 折不折叠只看正文接没接 behavior，不另设版式开关。
-        pinned = spec.onBack != null && spec.scrollBehavior == null,
+        // 折不折叠只看正文接没接 behavior：没接就钉住（棋牌、阅读器那类小标题页），
+        // 接了才上滑收。**与有没有返回键无关**——那 8 个自定义导航按钮的页
+        // （GoScreen / MergeGame / QrLogin / Jiaocai1Reader …）都是 pinned=true 且没有 onBack，
+        // 若按「有返回键才钉住」判，它们会突然变成可折叠的大标题。
+        pinned = spec.scrollBehavior == null,
         titleSize = spec.titleSize,
         navigationIcon = {
             val custom = spec.navigationIcon
@@ -103,6 +105,9 @@ fun PageScaffold(
     bottomContent: (@Composable () -> Unit)? = null,
     scrollBehavior: CouiTopBarScrollBehavior? = null,
     titleSize: TextUnit? = null,
+    /// 页面自己的 snackbar 宿主。底部让位由骨架统一加（见 tabContentBottomPadding），
+    /// 迁移时把页面里那份让位 modifier 删掉，避免叠加。
+    snackbarHost: (@Composable () -> Unit)? = null,
     contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
     content: @Composable (PageContentPadding) -> Unit,
 ) {
@@ -123,6 +128,9 @@ fun PageScaffold(
     Scaffold(
         modifier = modifier,
         contentWindowInsets = contentWindowInsets,
+        // 底部让位在这里加一次：页面原来各自写 Modifier.tabContentBottomPadding()，
+        // 收进骨架后页面那份要删掉，免得叠成两倍。
+        snackbarHost = { Box(Modifier.tabContentBottomPadding()) { snackbarHost?.invoke() } },
         topBar = {
             CompositionLocalProvider(LocalPageGlassPresent provides (glass != null)) {
                 ShellTopBar(spec, glass)
