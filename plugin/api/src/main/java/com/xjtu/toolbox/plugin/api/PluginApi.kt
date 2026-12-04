@@ -201,6 +201,8 @@ interface PluginContext {
      * 由插件页面发起的请求可以弹 MFA。
      *
      * 返回 JSON：`{"ok":true,"status":200,"body":"..."}`；`body` 是响应体文本，超过 2MB 截断。
+     * **不跟随重定向**：3xx 原样返回（状态码 + 响应体），跳转目标由插件自己判断——
+     * 跟随的话声明站点的一个 302 就能把宿主的请求带到任意主机。
      * 不允许 / 失败时返回 `{"ok":false,"error":"..."}`，error 取值：
      * `main_thread` / `unknown_site` / `bad_url` / `bad_method` / `bad_headers` / `bad_request` /
      * `domain_not_allowed` / `unavailable` / `not_logged_in` / `mfa_required` / `mfa_cancelled` /

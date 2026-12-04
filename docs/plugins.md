@@ -253,7 +253,7 @@ error     success bug    tool      code      lightbulb
 | API | 说明 |
 |---|---|
 | `schoolTool(name, argsJson)` | 只读取学校数据，19 个白名单工具（课表、成绩、考试、空教室、图书馆……）。返回 `{"ok":true,"tool":"…","text":"…","widgets":[…]}` |
-| `siteRequest(siteId, method, url, headersJson, body)` | 宿主 107+。用清单 `casSites` 里声明的站点会话发 HTTP 请求。返回 `{"ok":true,"status":200,"body":"…"}`（body 超过 2MB 截断）；失败 `{"ok":false,"error":"…"}`。url 必须落在该站点声明的域名里且是 https；`Cookie` 头不许自己带，响应不回任何 `Set-Cookie`；登录 / MFA / WebVPN / 重登由宿主代管；小岱工具发起时静默（需要验证直接报错），插件页面发起时可弹 MFA。必须在非主线程调用 |
+| `siteRequest(siteId, method, url, headersJson, body)` | 宿主 107+。用清单 `casSites` 里声明的站点会话发 HTTP 请求。返回 `{"ok":true,"status":200,"body":"…"}`（body 超过 2MB 截断；**不跟随重定向**，3xx 原样返回）；失败 `{"ok":false,"error":"…"}`。url 必须落在该站点声明的域名里且是 https；`Cookie` 头不许自己带，响应不回任何 `Set-Cookie`；登录 / MFA / WebVPN / 重登由宿主代管；小岱工具发起时静默（需要验证直接报错），插件页面发起时可弹 MFA。必须在非主线程调用 |
 | `currentUserProfile()` | 需要宿主 `minAppVersionCode: 104` 或更高。若要兼容已安装插件遇到宿主回滚，调用前检查 `appVersionCode >= 104`，否则回退到手动输入。只读当前账号已有缓存中的结构化公开资料，不联网、不触发登录或 MFA；不返回凭据、令牌、出生日期、校园卡号、头像地址或教师信息 |
 | `openAsset(name)` | 读插件 APK 里的 `assets/` |
 | `openPackageFile(path)` | 读插件包里的文件（相对包根目录） |
@@ -288,7 +288,7 @@ error     success bug    tool      code      lightbulb
 - 打开时走盒子自己的内置浏览器（缓存、Cookie、夜间模式、下载都和盒子其它网页一致）；
 - `origins` 是**主框架导航**白名单，跳到别的主机会被拦下并提示；子资源不受限；
 - 白名单空 = 不限制；
-- `casSites` 引用顶层 `casSites[].id`（宿主 107+）：打开页面前宿主先替用户完成登录，再把会话 cookie 同步给 WebView（仅直连模式；走 VPN 时页面全在网关域名下，原始域名的 cookie 用不上，不做同步）。
+- `casSites` 引用顶层 `casSites[].id`（宿主 107+）：打开页面前宿主先替用户完成登录，会话 cookie 由内置浏览器的统一同步在网页存储清理之后、首载之前注入（保留 Domain / Path / Expires / Secure 属性，子域共享行为与浏览器一致）。
 
 **`vpn` 四档**（校内 WebVPN，开了校外也能访问校内站点）：
 

@@ -67,6 +67,13 @@ abstract class SiteSession(
     /** 由 [SessionManager.register] 注入，用于报告凭据失效、弹 MFA、取凭据等跨站点动作。 */
     @Volatile var manager: SessionManager? = null
 
+    /**
+     * 已从 [SessionManager] 注销（插件站点停用/卸载，#631）。置位后任何快照写回都不再生效：
+     * 注销时登录可能还在途，不拦的话登录完成时会把刚删掉的快照写回原 backend，
+     * 重新启用插件的新实例又能从快照复活，违背「卸载后清除会话」。
+     */
+    @Volatile internal var unregistered: Boolean = false
+
     /** 同站点串行保护：同一时刻仅一个 ensureLogin 流程进行。 */
     private val loginLock = Mutex()
 
@@ -325,6 +332,7 @@ abstract class SiteSession(
     }
 
     private fun saveSnapshot(target: SessionBackend?) {
+        if (unregistered) return
         target?.snapshots?.save(siteKey, HashMap(localToken))
     }
 

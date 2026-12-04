@@ -19,6 +19,7 @@ import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentToolRegistry
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.LoginCooldownException
 import com.xjtu.toolbox.auth.MfaCancelledException
@@ -141,12 +142,13 @@ internal class PluginRuntime(
             ?: return siteErrorJson("unknown_site")
         val httpUrl = url.trim().toHttpUrlOrNull() ?: return siteErrorJson("bad_url")
         if (!httpUrl.isHttps) return siteErrorJson("bad_url")
-        // 白名单：声明的域名（含其子域），没声明就只放行入口主机
-        val allowedHosts = site.domains.ifEmpty {
-            listOfNotNull(site.entryUrl.toHttpUrlOrNull()?.host)
-        }
+        // 白名单：显式声明的域名（含其子域）；没声明就只放行入口主机本身（CodeRabbit #149）
         val host = httpUrl.host
-        val allowed = host in allowedHosts || allowedHosts.any { host.endsWith(".$it") }
+        val allowed = if (site.domains.isEmpty()) {
+            site.entryUrl.toHttpUrlOrNull()?.host == host
+        } else {
+            host in site.domains || site.domains.any { host.endsWith(".$it") }
+        }
         if (!allowed) return siteErrorJson("domain_not_allowed")
         val methodUpper = method.trim().uppercase()
         if (methodUpper !in SITE_METHODS) return siteErrorJson("bad_method")
@@ -161,8 +163,10 @@ internal class PluginRuntime(
             headers.forEach { (name, value) ->
                 val v = (value as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
                     ?: return siteErrorJson("bad_headers")
-                if (name.equals("Cookie", ignoreCase = true)) return siteErrorJson("bad_headers")
-                builder.header(name.trim(), v)
+                // 名称先归一化再判 Cookie：`{" Cookie ": …}` 这种变体不能绕过（CodeRabbit #165）
+                val trimmed = name.trim()
+                if (trimmed.equals("Cookie", ignoreCase = true)) return siteErrorJson("bad_headers")
+                builder.header(trimmed, v)
             }
             val requestBody = body?.toRequestBody(null)
             when (methodUpper) {
@@ -183,32 +187,33 @@ internal class PluginRuntime(
             }.getOrNull()
             ?: return siteErrorJson("unavailable")
 
-        val creds = mgr.credentials ?: return siteErrorJson("not_logged_in")
         val silent = agentToolCall
         return try {
-            val (status, responseBody) = runBlocking {
+            runBlocking<String> {
                 session.requestMutex.withLock {
                     session.reAuthSilent = silent
                     try {
-                        // 先把会话备好：首次自动登录、失效重登；静默路径需要 MFA 时直接抛错不弹窗
+                        // 凭据在锁内现取现用：排队期间切了账号也不会拿旧凭据登进新账号的会话（CodeRabbit #186）
+                        val creds = mgr.credentials ?: return@runBlocking siteErrorJson("not_logged_in")
                         session.ensureLogin(creds.first, creds.second, silent = silent, userInitiated = !silent)
-                        val response = session.executeWithReAuth(request)
-                        response.use { resp ->
+                        // 不跟随重定向：声明站点的 302 能把请求带到未声明主机，3xx 原样回给插件自己判（CodeRabbit #195）
+                        val response = session.executeWithReAuth(request, followRedirects = false)
+                        val (status, responseBody) = response.use { resp ->
                             val source = resp.body.source()
                             source.request(SITE_RESPONSE_MAX_BYTES + 1)
                             val bytes = source.readByteArray(minOf(source.buffer.size, SITE_RESPONSE_MAX_BYTES.toLong()))
                             resp.code to String(bytes, Charsets.UTF_8)
                         }
+                        buildJsonObject {
+                            put("ok", true)
+                            put("status", status)
+                            put("body", responseBody)
+                        }.toString()
                     } finally {
                         session.reAuthSilent = false
                     }
                 }
             }
-            buildJsonObject {
-                put("ok", true)
-                put("status", status)
-                put("body", responseBody)
-            }.toString()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -224,6 +229,7 @@ internal class PluginRuntime(
     private fun siteErrorReason(e: Exception): String = when (e) {
         is MfaRequiredException -> "mfa_required"
         is MfaCancelledException -> "mfa_cancelled"
+        is AccountSwitchedException -> "account_switched"
         is PasswordInvalidatedException -> "password_invalidated"
         is LoginCooldownException -> "cooldown"
         is AuthExpiredException -> "auth_expired"

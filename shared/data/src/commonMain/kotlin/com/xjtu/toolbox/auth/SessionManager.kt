@@ -142,6 +142,8 @@ class SessionManager {
      */
     fun unregister(siteKey: String) {
         val site = sites.remove(siteKey) ?: return
+        // 先标记再清：在途的登录结束时不能再把快照写回（CodeRabbit #9）
+        site.unregistered = true
         site.forget()
         backends.values.forEach { runCatching { it.snapshots.remove(siteKey) } }
         recordDiagnostic("INFO", siteKey, "站点已注销，会话快照已清除")
