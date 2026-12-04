@@ -67,7 +67,7 @@ import com.xjtu.toolbox.game.ui.RestartConfirmMenu
 import com.xjtu.toolbox.game.ui.rememberLeaveGuard
 import com.xjtu.toolbox.game.ui.ScoreCard
 import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
@@ -227,32 +227,23 @@ fun Gpa2048Screen(onBack: () -> Unit) {
     }
     BackHandler(enabled = confirmRestart) { confirmRestart = false }
 
-    Scaffold(
-        topBar = {
-            // 不滚动的页面，大标题只占地方；透明才和页面连成一片
-            // 棋盘是自绘的不透明画面，不上页面采样层，顶栏用页面底色（Scaffold 的 surface，
-            // 和原来透明顶栏看到的一致）；按钮材质采这层底色，没有页面采样源也不会崩。
-            CouiPageTopAppBar(
-                title = "GPA 2048",
-                navigationIcon = {
+    PageScaffold(
+        title = "GPA 2048",
+        navigationIcon = {
                     LeaveButton(inProgress, leave::request)
                 },
-                color = MiuixTheme.colorScheme.surface,
-                pinned = true,
-                actions = {
+        actions = {
                     if (Leaderboard.enabled) {
                         CouiToolbarActionButton(onClick = { Leaderboard.openRanking(GameIds.G2048) }) {
                             Icon(Icons.Default.EmojiEvents, contentDescription = "排行榜")
                         }
                     }
                 },
-            )
-        },
-    ) { padding ->
+    ) { page ->
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(page.scaffold)
                 .readableWidth()
                 .onKeyEvent { event ->
                     val direction = when (event.key) {
