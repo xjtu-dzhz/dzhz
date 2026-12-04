@@ -107,6 +107,13 @@ abstract class SiteSession(
     @Volatile protected var silentLogin: Boolean = false
         private set
 
+    /**
+     * 下一轮 [executeWithReAuth] / [sendWithReAuth] 触发的重认证是否走静默（#631，插件后台请求用）。
+     * true 时需要 MFA/图形验证码直接抛错，不弹窗。请求发起方在调用前设置——同一会话的
+     * 插件请求经互斥串行（PluginRuntime 侧），不会出现两个并发请求各要一种模式的竞态。
+     */
+    @Volatile var reAuthSilent: Boolean = false
+
     /** 当前 active backend 的 OkHttpClient。 */
     val client: OkHttpClient
         get() = backend?.client
@@ -383,7 +390,7 @@ abstract class SiteSession(
         val creds = mgr.credentials ?: throw AuthExpiredException(siteName, "未配置凭据")
         // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
         // 由 ensureLogin 依据代数决定是复用还是真正重登录。
-        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore)
+        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent)
         return executeWithReAuth(request, retried = true, followRedirects = followRedirects)
     }
 
@@ -434,7 +441,7 @@ abstract class SiteSession(
                 val creds = mgr.credentials ?: throw AuthExpiredException(siteName, "未配置凭据")
                 // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
                 // 由 ensureLogin 依据代数决定是复用还是真正重登录。
-                ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore)
+                ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent)
             },
             onRepeatFailure = { throw AuthExpiredException(siteName, "$siteName 登录态已失效") },
         )

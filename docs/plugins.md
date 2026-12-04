@@ -66,6 +66,34 @@ plugin.zip
 | `apiVersion` | dex 插件必填，必须等于宿主的 `PluginApi.VERSION`（现在是 2） |
 | `files[]` | 包里**所有**可被宿主读取的文件，逐条带 sha256 与大小 |
 | `pubkey` | 签名公钥；第一次安装时它的 sha256 被记下来 |
+| `casSites[]` | 要借宿主身份访问的统一认证站点，最多 4 个（见下文「统一认证站点」） |
+
+### 统一认证站点（`casSites`，宿主 107+）
+
+学校大多数业务站点登录形态相同：访问入口地址 → 跳到统一认证 → 验证完落回本站。
+插件声明了这类站点后，宿主替它维护登录会话，插件经 `siteRequest` 借用发请求，不用自己管 cookie：
+
+```json
+"casSites": [
+  { "id": "my_system", "entryUrl": "https://yjs.xjtu.edu.cn/", "domains": ["yjs.xjtu.edu.cn"], "mustUseWebVpn": false }
+]
+```
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 站点标识（1–32 位字母数字 `_` `-`），插件内唯一；`siteRequest` 的 `siteId` |
+| `entryUrl` | 入口地址，必须是 https 且不带路径；宿主从这里跟完 CAS 跳转，落到本站即算登录成功 |
+| `domains` | 请求允许落上的域名白名单（小写主机名，含其子域），最多 8 个；空 = 只允许入口主机 |
+| `mustUseWebVpn` | 域名是否校外直连不通（`true` 时跟随 App 的校内外判定走 WebVPN） |
+
+规则：
+
+- 插件启用时宿主为每个声明注册一个会话（siteKey 带插件前缀），停用或卸载时注销并清除会话快照；
+- 登录排队、密码限速、MFA、失效重登、账号切换、WebVPN 地址改写都与内置站点同一套，插件无需关心；
+- 站点不参与后台预热；更新清单后换了入口地址或 WebVPN 策略，会话会作废重建；
+- 首次请求自动登录，之后复用会话；会话失效自动重登并重试；
+- cookie 不对插件开放，`Cookie` 请求头不许自己带；
+- 由小岱工具发起的请求按后台静默处理，需要 MFA/验证码时直接返回错误；由插件页面发起时可以弹 MFA。
 
 ## 校验
 
@@ -225,6 +253,7 @@ error     success bug    tool      code      lightbulb
 | API | 说明 |
 |---|---|
 | `schoolTool(name, argsJson)` | 只读取学校数据，19 个白名单工具（课表、成绩、考试、空教室、图书馆……）。返回 `{"ok":true,"tool":"…","text":"…","widgets":[…]}` |
+| `siteRequest(siteId, method, url, headersJson, body)` | 宿主 107+。用清单 `casSites` 里声明的站点会话发 HTTP 请求。返回 `{"ok":true,"status":200,"body":"…"}`（body 超过 2MB 截断）；失败 `{"ok":false,"error":"…"}`。url 必须落在该站点声明的域名里且是 https；`Cookie` 头不许自己带，响应不回任何 `Set-Cookie`；登录 / MFA / WebVPN / 重登由宿主代管；小岱工具发起时静默（需要验证直接报错），插件页面发起时可弹 MFA。必须在非主线程调用 |
 | `currentUserProfile()` | 需要宿主 `minAppVersionCode: 104` 或更高。若要兼容已安装插件遇到宿主回滚，调用前检查 `appVersionCode >= 104`，否则回退到手动输入。只读当前账号已有缓存中的结构化公开资料，不联网、不触发登录或 MFA；不返回凭据、令牌、出生日期、校园卡号、头像地址或教师信息 |
 | `openAsset(name)` | 读插件 APK 里的 `assets/` |
 | `openPackageFile(path)` | 读插件包里的文件（相对包根目录） |
@@ -251,13 +280,15 @@ error     success bug    tool      code      lightbulb
   "origins": ["https://ehall.xjtu.edu.cn"],
   "allowSubdomains": true,
   "capabilities": ["theme"],
+  "casSites": ["my_system"],
   "vpn": "optional_on"
 }
 ```
 
 - 打开时走盒子自己的内置浏览器（缓存、Cookie、夜间模式、下载都和盒子其它网页一致）；
 - `origins` 是**主框架导航**白名单，跳到别的主机会被拦下并提示；子资源不受限；
-- 白名单空 = 不限制。
+- 白名单空 = 不限制；
+- `casSites` 引用顶层 `casSites[].id`（宿主 107+）：打开页面前宿主先替用户完成登录，再把会话 cookie 同步给 WebView（仅直连模式；走 VPN 时页面全在网关域名下，原始域名的 cookie 用不上，不做同步）。
 
 **`vpn` 四档**（校内 WebVPN，开了校外也能访问校内站点）：
 

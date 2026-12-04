@@ -19,16 +19,29 @@ import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentToolRegistry
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.auth.LoginCooldownException
+import com.xjtu.toolbox.auth.MfaCancelledException
+import com.xjtu.toolbox.auth.MfaRequiredException
+import com.xjtu.toolbox.auth.PasswordInvalidatedException
+import com.xjtu.toolbox.auth.PluginCasSiteSession
 import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.plugin.api.PluginContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.util.zip.ZipFile
+
+/** 插件站点会话的 siteKey：前缀避开内置站点命名，三段都无 `:`，可整键对照回收（#631）。 */
+internal fun pluginSiteKey(pluginId: String, siteId: String): String = "plugin:$pluginId:$siteId"
 
 /**
  * 一个插件实例的宿主上下文。
@@ -43,6 +56,8 @@ internal class PluginRuntime(
     private val apkFile: File,
     /** 插件包解压后的目录（`files/plugins/<id>/<versionCode>`），[openPackageFile] 从这里读。 */
     private val packageDir: File,
+    /** 清单里声明的统一认证站点（#631），[siteRequest] 按它校验 siteId 与域名。 */
+    private val casSites: List<PluginCasSite> = emptyList(),
 ) : PluginContext {
 
     @Volatile override var isDarkTheme: Boolean = false
@@ -55,6 +70,13 @@ internal class PluginRuntime(
     private val registryLock = Any()
     private var cachedAccount: String? = null
     private var cachedRegistry: AgentTools? = null
+
+    /**
+     * 小岱工具在执行期间为 true（[PluginManager.executeTool] 设置，#631）。
+     * [siteRequest] 据此走静默路径：需要 MFA 时直接返回错误，不弹窗。
+     * 插件页面（render / onAction）发起的调用保持 false，可以弹 MFA。
+     */
+    @Volatile var agentToolCall: Boolean = false
 
     fun applyTheme(dark: Boolean, colorArgb: Int) {
         isDarkTheme = dark
@@ -110,6 +132,103 @@ internal class PluginRuntime(
         put("tool", tool)
         put("error", reason)
     }.toString()
+
+    // ── 统一认证站点（#631） ────────────────────────────────────────────────
+
+    override fun siteRequest(siteId: String, method: String, url: String, headersJson: String, body: String?): String {
+        if (Looper.myLooper() == Looper.getMainLooper()) return siteErrorJson("main_thread")
+        val site = casSites.firstOrNull { it.id == siteId.trim() }
+            ?: return siteErrorJson("unknown_site")
+        val httpUrl = url.trim().toHttpUrlOrNull() ?: return siteErrorJson("bad_url")
+        if (!httpUrl.isHttps) return siteErrorJson("bad_url")
+        // 白名单：声明的域名（含其子域），没声明就只放行入口主机
+        val allowedHosts = site.domains.ifEmpty {
+            listOfNotNull(site.entryUrl.toHttpUrlOrNull()?.host)
+        }
+        val host = httpUrl.host
+        val allowed = host in allowedHosts || allowedHosts.any { host.endsWith(".$it") }
+        if (!allowed) return siteErrorJson("domain_not_allowed")
+        val methodUpper = method.trim().uppercase()
+        if (methodUpper !in SITE_METHODS) return siteErrorJson("bad_method")
+        if (body != null && methodUpper in SITE_BODYLESS_METHODS) return siteErrorJson("bad_request")
+
+        val headers = runCatching {
+            AppJson.decodeFromString<JsonObject>(headersJson.ifBlank { "{}" })
+        }.getOrNull() ?: return siteErrorJson("bad_headers")
+        if (headers.size > SITE_HEADER_MAX) return siteErrorJson("bad_headers")
+        val request = try {
+            val builder = okhttp3.Request.Builder().url(httpUrl)
+            headers.forEach { (name, value) ->
+                val v = (value as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?: return siteErrorJson("bad_headers")
+                if (name.equals("Cookie", ignoreCase = true)) return siteErrorJson("bad_headers")
+                builder.header(name.trim(), v)
+            }
+            val requestBody = body?.toRequestBody(null)
+            when (methodUpper) {
+                "GET" -> builder.get()
+                "HEAD" -> builder.head()
+                "DELETE" -> if (requestBody != null) builder.delete(requestBody) else builder.delete()
+                else -> builder.method(methodUpper, requestBody)
+            }
+            builder.build()
+        } catch (_: Exception) {
+            return siteErrorJson("bad_headers")
+        }
+
+        val mgr = loginState.sessionManager ?: return siteErrorJson("unavailable")
+        val session = mgr.getSiteOrNull(pluginSiteKey(pluginId, site.id))?.let { it as? PluginCasSiteSession }
+            ?: runCatching {
+                mgr.register(PluginCasSiteSession(pluginSiteKey(pluginId, site.id), site.id, site.entryUrl, site.mustUseWebVpn))
+            }.getOrNull()
+            ?: return siteErrorJson("unavailable")
+
+        val creds = mgr.credentials ?: return siteErrorJson("not_logged_in")
+        val silent = agentToolCall
+        return try {
+            val (status, responseBody) = runBlocking {
+                session.requestMutex.withLock {
+                    session.reAuthSilent = silent
+                    try {
+                        // 先把会话备好：首次自动登录、失效重登；静默路径需要 MFA 时直接抛错不弹窗
+                        session.ensureLogin(creds.first, creds.second, silent = silent, userInitiated = !silent)
+                        val response = session.executeWithReAuth(request)
+                        response.use { resp ->
+                            val source = resp.body.source()
+                            source.request(SITE_RESPONSE_MAX_BYTES + 1)
+                            val bytes = source.readByteArray(minOf(source.buffer.size, SITE_RESPONSE_MAX_BYTES.toLong()))
+                            resp.code to String(bytes, Charsets.UTF_8)
+                        }
+                    } finally {
+                        session.reAuthSilent = false
+                    }
+                }
+            }
+            buildJsonObject {
+                put("ok", true)
+                put("status", status)
+                put("body", responseBody)
+            }.toString()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            siteErrorJson(siteErrorReason(e))
+        }
+    }
+
+    private fun siteErrorJson(reason: String): String = buildJsonObject {
+        put("ok", false)
+        put("error", reason)
+    }.toString()
+
+    private fun siteErrorReason(e: Exception): String = when (e) {
+        is MfaRequiredException -> "mfa_required"
+        is MfaCancelledException -> "mfa_cancelled"
+        is PasswordInvalidatedException -> "password_invalidated"
+        is LoginCooldownException -> "cooldown"
+        is AuthExpiredException -> "auth_expired"
+        else -> e.message?.take(200)?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+    }
 
     override fun currentUserProfile(): String = try {
         ProcessLoginState.get(appContext).accountManager.withCommittedAccount { _, activation ->
@@ -242,5 +361,17 @@ internal class PluginRuntime(
             "get_lms_activity",
             "get_fitness_score",
         )
+
+        /** [siteRequest] 允许的 HTTP 方法。 */
+        private val SITE_METHODS = setOf("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD")
+
+        /** 不带请求体的方法。 */
+        private val SITE_BODYLESS_METHODS = setOf("GET", "HEAD")
+
+        /** [siteRequest] 自定义请求头数量上限。 */
+        private const val SITE_HEADER_MAX = 32
+
+        /** [siteRequest] 响应体读入上限（字节），超出截断。 */
+        private const val SITE_RESPONSE_MAX_BYTES = 2L * 1024 * 1024
     }
 }

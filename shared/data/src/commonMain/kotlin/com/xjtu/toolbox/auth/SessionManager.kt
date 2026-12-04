@@ -110,7 +110,7 @@ class SessionManager {
 
     private val sites: MutableMap<String, SiteSession> = ConcurrentHashMap()
 
-    fun register(site: SiteSession): SiteSession {
+    fun <T : SiteSession> register(site: T): T {
         site.manager = this
         site.bind(backendFor(site))
         sites[site.siteKey] = site
@@ -131,6 +131,21 @@ class SessionManager {
         sites[siteKey] ?: error("SiteSession[$siteKey] not registered")
 
     fun getSiteOrNull(siteKey: String): SiteSession? = sites[siteKey]
+
+    /** 当前注册的站点 key 快照；插件站点回收时对照用。 */
+    fun registeredSiteKeys(): Set<String> = sites.keys.toSet()
+
+    /**
+     * 注销站点并清掉它在当前账号两个 backend 上的会话快照（插件站点停用/卸载时用，#631；
+     * 内置站点常驻不注销）。其它账号命名空间里的快照不动：切回那个账号时站点多半已注销，
+     * 届时的 [unregister] 会再清一遍。
+     */
+    fun unregister(siteKey: String) {
+        val site = sites.remove(siteKey) ?: return
+        site.forget()
+        backends.values.forEach { runCatching { it.snapshots.remove(siteKey) } }
+        recordDiagnostic("INFO", siteKey, "站点已注销，会话快照已清除")
+    }
 
     /** 清掉所有站点的内存会话状态，落盘的 cookie 和快照不动（切账号前用，切回来还能复用）。 */
     fun forgetAllSites() {
