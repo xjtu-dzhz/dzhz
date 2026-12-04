@@ -61,13 +61,18 @@ internal class WebViewClearBarrier(
     suspend fun awaitReady(waitMillis: Long = timeoutMillis, retryFailure: Boolean = true) {
         // A new entry/retry gets a new attempt; never release the barrier by ignoring a failure.
         synchronized(this) { if (retryFailure && pending?.isCancelled == true) clear(latestIntent, latestSuccess) }
-        while (true) {
-            val current = pending ?: return
-            // A timed-out caller must not start a second deletion while the first may still be running.
-            check(withTimeoutOrNull(waitMillis) { current.await(); true } == true) {
-                "网页会话清理超时，请稍后重试或更新系统 WebView。"
+        // One caller keeps one budget even if identity changes queue more deletion callbacks.
+        check(withTimeoutOrNull(waitMillis) {
+            var current = pending
+            while (current != null) {
+                current.await()
+                val latest = pending
+                if (current === latest) break
+                current = latest
             }
-            if (current === pending) return
+            true
+        } == true) {
+            "网页会话清理超时，请稍后重试或更新系统 WebView。"
         }
     }
 }
@@ -79,10 +84,12 @@ internal class WebViewStorageGuard(
 ) {
     @Volatile private var markerFailure: Exception? = null
     @Volatile private var requiredInMemory = false
+    @Volatile private var confirmedInProcess = false
 
     @Synchronized fun clear() {
         barrier.clear(beforePublish = {
             requiredInMemory = true
+            confirmedInProcess = false
             // Identity changes must complete even if persistence fails. Admission retains the failure.
             markerFailure = try {
                 check(intent.edit().putBoolean("required", true).commit()) { "无法保存网页会话清理状态" }
@@ -92,12 +99,14 @@ internal class WebViewStorageGuard(
             check(intent.edit().putBoolean("required", false).commit()) { "无法确认网页会话清理状态" }
             markerFailure = null
             requiredInMemory = false
+            confirmedInProcess = true
         }
     }
 
     /**
      * Ordinary browsing has a bounded compatibility wait; a failed clear remains pending for strict entries.
      * Strict entries always clear on first process use, including after a marker failed to reach disk.
+     * Ordinary entries also retain their warning until this process confirms cleanup.
      */
     suspend fun awaitReady(requireConfirmed: Boolean = true): Boolean {
         try {
@@ -114,7 +123,7 @@ internal class WebViewStorageGuard(
             if (requireConfirmed) barrier.awaitReady(retryFailure = false)
             else barrier.awaitReady(waitMillis = browserWaitMillis, retryFailure = false)
             markerFailure?.let { throw it }
-            return true
+            return confirmedInProcess
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
