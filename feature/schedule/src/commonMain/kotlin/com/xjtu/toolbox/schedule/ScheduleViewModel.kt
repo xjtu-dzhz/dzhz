@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
@@ -55,6 +57,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     private var accountId by mutableStateOf(host.login.accountId)
     // 缓存按账号绑（`:app` 是 DataCache，在构造时就绑好那个账号），切账号后换一份
     private var cache = host.cache(accountId.ifEmpty { null })
+    private val courseCacheMutex = Mutex()
 
     /** 现在绑着的那一个教务取数口。 */
     var activeSource by mutableStateOf<JwxtScheduleSource?>(null); private set
@@ -230,10 +233,28 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         loadedAccount = account
         accountId = account
         loadInitialData()
+        val holidayCache = cache
         viewModelScope.launch {
-            // 先只读缓存上屏，再联网刷新
-            withContext(host.io) { host.holidays.peekCached(cache) }.takeIf { it.isNotEmpty() }?.let { holidayDates = it }
-            try { holidayDates = host.holidays.refresh(cache) } catch (_: Exception) {}
+            // 课表先读缓存上屏，节假日网络结果回来时再补写过滤后的缓存。
+            try {
+                val refreshed = host.holidays.refresh(holidayCache)
+                withContext(host.io) {
+                    courseCacheMutex.withLock {
+                        if (cache !== holidayCache || refreshed.isEmpty() || refreshed == holidayDates) return@withLock
+                        holidayDates = refreshed
+                        val term = selectedTermCode
+                        val start = ScheduleCache.readStartDate(holidayCache, term) ?: return@withLock
+                        val raw = ScheduleCache.readRawCourses(holidayCache, term, Long.MAX_VALUE) ?: return@withLock
+                        val optimized = ScheduleCache.filterByHolidays(raw, start, refreshed)
+                        if (optimized == ScheduleCache.readOptimizedCourses(holidayCache, term, Long.MAX_VALUE)) return@withLock
+                        ScheduleCache.writeOptimizedCourses(holidayCache, term, optimized)
+                        courses = optimized
+                        host.onScheduleSynced()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {}
             homeworkDue = withContext(host.io) {
                 if (ScheduleCapability.DUE_HOMEWORK in host.honored) {
                     runCatching { host.dueHomeworks(account).filter { !it.exam } }.getOrDefault(emptyList())
@@ -602,8 +623,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         }
         val termListDeferred = async { try { source.termList() } catch (_: Exception) { emptyList() } }
 
-        /** 网络课表落地的唯一入口：缓存、首页信号、变更检测都在这里。 */
-        fun paintCourses(termCode: String, freshCourses: List<CourseItem>, startDate: LocalDate?) {
+        /** 初次加载网络课表时写缓存、通知首页并检查变更。 */
+        suspend fun paintCourses(termCode: String, freshCourses: List<CourseItem>, startDate: LocalDate?) = courseCacheMutex.withLock {
             ensureSameAccount()
             val holidays = holidayDates.ifEmpty { host.holidays.peekCached(cache) }
             if (holidays.isNotEmpty()) holidayDates = holidays
@@ -670,13 +691,18 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val freshCourses = prefetched ?: fetchSchedule(source, viewTerm).courses
             if (prefetched == null) paintCourses(viewTerm, freshCourses, startOfTerm)
             val startDate = startDateDeferred.await() ?: startOfTerm
-            ensureSameAccount()
-            if (startDate != null) {
-                saveTermStart(source, viewTerm, startDate)
-                applyTermStart(startDate)
-                // 首次同步时课表先到、开学日期后到，首页要再读一次
-                host.onScheduleSynced()
-                if (holidayDates.isNotEmpty()) courses = ScheduleCache.filterByHolidays(freshCourses, startDate, holidayDates)
+            courseCacheMutex.withLock {
+                ensureSameAccount()
+                if (startDate != null) {
+                    saveTermStart(source, viewTerm, startDate)
+                    // 下拉刷新可能已经写入了比首次请求更新的原始课表。
+                    val raw = ScheduleCache.readRawCourses(cache, viewTerm, Long.MAX_VALUE) ?: freshCourses
+                    val optimized = ScheduleCache.filterByHolidays(raw, startDate, holidayDates)
+                    ScheduleCache.writeOptimizedCourses(cache, viewTerm, optimized)
+                    courses = optimized
+                    applyTermStart(startDate)
+                    host.onScheduleSynced()
+                }
             }
             val freshExams = examsDeferred.await()
             ensureSameAccount()
@@ -757,16 +783,19 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         Log.w(TAG, "refreshSchedule getSchedule failed", e)
                         return@withContext
                     }
-                    if (gen != loadGen) return@withContext
-                    ScheduleCache.writeRawCourses(cache, termCode, apiCourses)
-                    // optimized 键也要跟上：首页 Hero 只认它
-                    val start = ScheduleCache.readStartDate(cache, termCode)
-                    ScheduleCache.writeOptimizedCourses(cache, termCode, ScheduleCache.filterByHolidays(apiCourses, start, holidayDates))
-                    withContext(Dispatchers.Main.immediate) {
-                        if (gen == loadGen && selectedTermCode == termCode) {
-                            courses = apiCourses
-                            showingStaleData = false
-                            host.onScheduleSynced()
+                    courseCacheMutex.withLock {
+                        if (gen != loadGen) return@withLock
+                        val start = ScheduleCache.readStartDate(cache, termCode)
+                        val holidays = holidayDates.ifEmpty { host.holidays.peekCached(cache) }
+                        val optimized = ScheduleCache.filterByHolidays(apiCourses, start, holidays)
+                        ScheduleCache.writeRawCourses(cache, termCode, apiCourses)
+                        ScheduleCache.writeOptimizedCourses(cache, termCode, optimized)
+                        withContext(Dispatchers.Main.immediate) {
+                            if (gen == loadGen && selectedTermCode == termCode) {
+                                courses = optimized
+                                showingStaleData = false
+                                host.onScheduleSynced()
+                            }
                         }
                     }
                 }

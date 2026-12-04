@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -26,6 +27,93 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScheduleTermSwitchTest {
     @get:Rule val files = TemporaryFolder()
+
+    @Test
+    fun firstSyncAlsoRefiltersWhenTheHolidayResponseArrivesLast() {
+        val start = LocalDate(2025, 9, 1)
+        val holidayResponse = CompletableDeferred<Map<LocalDate, String>>()
+        val course = CourseItem(courseName = "数学", dayOfWeek = 1, weekBits = "11")
+        val source = object : TermSwitchSource() {
+            override suspend fun termStart(term: String) = TermStartData(term, start.toString())
+            override suspend fun schedule(term: String?) = SourceSchedule(listOf(course))
+        }
+
+        withSchedule(source, holidayRefresh = { holidayResponse.await() }) { vm, cache ->
+            vm.bind()
+            runCurrent()
+            assertEquals(start, vm.startOfTerm)
+            assertEquals(listOf(course), ScheduleCache.readOptimizedCourses(cache, "new"))
+
+            holidayResponse.complete(mapOf(start to "假期"))
+            runCurrent()
+            val filtered = listOf(course.copy(weekBits = "01"))
+            assertEquals(filtered, ScheduleCache.readOptimizedCourses(cache, "new"))
+            assertEquals(filtered, vm.courses)
+        }
+    }
+
+    @Test
+    fun firstSyncPersistsHolidayFilteringWhenTheTermStartArrivesLate() {
+        val start = LocalDate(2025, 9, 1)
+        val startResponse = CompletableDeferred<TermStartData>()
+        val course = CourseItem(courseName = "数学", dayOfWeek = 1, weekBits = "11")
+        val source = object : TermSwitchSource() {
+            override suspend fun termStart(term: String) = startResponse.await()
+            override suspend fun schedule(term: String?) = SourceSchedule(listOf(course))
+        }
+
+        withSchedule(source, holidays = mapOf(start to "假期")) { vm, cache ->
+            val events = mutableListOf<ScheduleEvent>()
+            backgroundScope.launch { vm.events.collect { events += it } }
+            vm.bind()
+            runCurrent()
+            assertNull(vm.startOfTerm)
+            assertEquals(listOf(course), vm.courses)
+
+            startResponse.complete(TermStartData("new", start.toString()))
+            runCurrent()
+            val filtered = listOf(course.copy(weekBits = "01"))
+            assertEquals(listOf(course), ScheduleCache.readRawCourses(cache, "new"))
+            assertEquals(filtered, ScheduleCache.readOptimizedCourses(cache, "new"))
+            assertEquals(filtered, vm.courses)
+
+            events.clear()
+            vm.loadInitialData()
+            runCurrent()
+            assertEquals(filtered, vm.courses)
+            assertTrue(ScheduleEvent.Loaded in events)
+            assertFalse(events.filterIsInstance<ScheduleEvent.Message>().any { it.text == "日程有更新" })
+        }
+    }
+
+    @Test
+    fun lateTermStartFiltersTheLatestManualRefresh() {
+        val start = LocalDate(2025, 9, 1)
+        val startResponse = CompletableDeferred<TermStartData>()
+        val course = CourseItem(courseName = "数学", dayOfWeek = 1, weekBits = "11")
+        val refreshed = course.copy(location = "新教室")
+        var onlineCourse = course
+        val source = object : TermSwitchSource() {
+            override suspend fun termStart(term: String) = startResponse.await()
+            override suspend fun schedule(term: String?) = SourceSchedule(listOf(onlineCourse))
+        }
+
+        withSchedule(source, holidays = mapOf(start to "假期")) { vm, cache ->
+            vm.bind()
+            runCurrent()
+            onlineCourse = refreshed
+            vm.refreshSchedule()
+            runCurrent()
+            assertEquals(listOf(refreshed), vm.courses)
+
+            startResponse.complete(TermStartData("new", start.toString()))
+            runCurrent()
+            val filtered = listOf(refreshed.copy(weekBits = "01"))
+            assertEquals(listOf(refreshed), ScheduleCache.readRawCourses(cache, "new"))
+            assertEquals(filtered, ScheduleCache.readOptimizedCourses(cache, "new"))
+            assertEquals(filtered, vm.courses)
+        }
+    }
 
     @Test
     fun offlineSwitchReadsOnlyTheSelectedTermsCoursesAndStartDate() = withSchedule { vm, cache ->
@@ -267,6 +355,7 @@ class ScheduleTermSwitchTest {
             runCurrent()
             assertEquals(listOf(course), ScheduleCache.readRawCourses(cache, "old"))
             assertEquals(listOf(course.copy(weekBits = "01")), ScheduleCache.readOptimizedCourses(cache, "old"))
+            assertEquals(listOf(course.copy(weekBits = "01")), vm.courses)
         }
     }
 
@@ -284,6 +373,7 @@ class ScheduleTermSwitchTest {
     private fun withSchedule(
         source: JwxtScheduleSource? = null,
         holidays: Map<LocalDate, String> = emptyMap(),
+        holidayRefresh: suspend () -> Map<LocalDate, String> = { holidays },
         check: TestScope.(ScheduleViewModel, ScheduleCacheStore) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -311,7 +401,7 @@ class ScheduleTermSwitchTest {
             }
             override val holidays = object : HolidaySource {
                 override fun peekCached(cache: ScheduleCacheStore) = holidays
-                override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean) = peekCached(cache)
+                override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean) = holidayRefresh()
             }
             override fun cache(accountId: String?): ScheduleCacheStore = cache
         }
