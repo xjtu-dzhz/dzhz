@@ -221,9 +221,13 @@ class AccountManager(
      */
     override suspend fun updatePassword(accountId: String, newPassword: String) {
         accountStore.update(accountId) { it.copy(password = newPassword) }
-        if (AccountContext.activeAccountId == accountId) {
-            holder.savedPassword = newPassword
-            sessionManager.setCredentials(accountId, newPassword)
+        // 「确认当前账号」与「写入凭据」必须在账号切换锁内原子完成（CodeRabbit 六轮）：
+        // 切换若插在两步之间，会写出「旧账号密码 + 新账号代数」的错配快照。
+        switchLock.withLock {
+            if (AccountContext.activeAccountId == accountId) {
+                holder.savedPassword = newPassword
+                sessionManager.setCredentials(accountId, newPassword)
+            }
         }
     }
 

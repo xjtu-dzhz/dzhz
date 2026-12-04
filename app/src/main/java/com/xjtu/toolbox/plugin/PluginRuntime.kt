@@ -163,9 +163,14 @@ internal class PluginRuntime(
             headers.forEach { (name, value) ->
                 val v = (value as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
                     ?: return siteErrorJson("bad_headers")
-                // 名称先归一化再判 Cookie：`{" Cookie ": …}` 这种变体不能绕过（CodeRabbit #165）
+                // 名称先归一化再判敏感头：`{" Cookie ": …}` 这种变体不能绕过（CodeRabbit #165）。
+                // Cookie 会带会话；Host 能把请求路由到白名单外的虚拟主机（CodeRabbit 六轮）；
+                // Proxy-* 是代理控制头。一律拒绝，普通请求头照常放行。
                 val trimmed = name.trim()
-                if (trimmed.equals("Cookie", ignoreCase = true)) return siteErrorJson("bad_headers")
+                if (trimmed.equals("Cookie", ignoreCase = true) ||
+                    trimmed.equals("Host", ignoreCase = true) ||
+                    trimmed.startsWith("Proxy-", ignoreCase = true)
+                ) return siteErrorJson("bad_headers")
                 builder.header(trimmed, v)
             }
             val requestBody = body?.toRequestBody(null)
@@ -181,6 +186,11 @@ internal class PluginRuntime(
         }
 
         val mgr = loginState.sessionManager ?: return siteErrorJson("unavailable")
+        // 补注册前确认插件仍处于启用状态（CodeRabbit 六轮）：停用/卸载后残留的运行时
+        // （如后台协程）不得重新创建会话并登录。records 还没加载时放行，保留启动阶段
+        // （首次 syncCasSites 完成前）的补注册路径。
+        val record = PluginManager.get(appContext).records.firstOrNull { it.id == pluginId }
+        if (record != null && !record.enabled) return siteErrorJson("plugin_disabled")
         val session = mgr.getSiteOrNull(pluginSiteKey(pluginId, site.id))?.let { it as? PluginCasSiteSession }
             ?: runCatching {
                 mgr.register(PluginCasSiteSession(pluginSiteKey(pluginId, site.id), site.id, site.entryUrl, site.mustUseWebVpn))

@@ -532,9 +532,11 @@ open class XJTULogin(
             return processLoginResponse(safetyResp, body)
         }
 
-        // 密码只交给统一认证。postUrl 是 init 跟完跳转的落点，不在统一认证上就说明没有登录表单
-        if (postUrl.toHttpUrlOrNull()?.let(::casPath) == null) {
-            Log.w("XJTULogin", "login: landing is not CAS, refusing to post credentials: ${postUrl.redactUrl()}")
+        // 密码只交给统一认证。postUrl 是 init 跟完跳转的落点，不在统一认证上就说明没有登录表单。
+        // 只认 https 的 CAS（CodeRabbit 六轮）：强制凭据提交路径全程 HTTPS，
+        // 插件站点的登录入口即使被降级重定向到 http，也在这里 fail-closed。
+        if (postUrl.toHttpUrlOrNull()?.takeIf { it.isHttps }?.let(::casPath) == null) {
+            Log.w("XJTULogin", "login: landing is not CAS over HTTPS, refusing to post credentials: ${postUrl.redactUrl()}")
             return LoginResult(LoginState.FAIL, "没有打开统一认证登录页，请稍后重试")
         }
 

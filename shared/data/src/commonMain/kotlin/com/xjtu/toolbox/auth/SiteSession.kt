@@ -400,7 +400,15 @@ abstract class SiteSession(
             }
         } else null
 
-        if (!isAuthFailureResponse(response, bodyPreview)) return response
+        if (!isAuthFailureResponse(response, bodyPreview)) {
+            // 响应交回调用方前再校验一次账号代数（CodeRabbit 六轮）：请求派发或执行期间
+            // 发生了换绑/切号的话，这份响应（可能来自换绑后的 client）不再回给插件
+            if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+                withContext(Dispatchers.IO) { response.close() }
+                throw AccountSwitchedException(siteName)
+            }
+            return response
+        }
 
         // 判成"认证失效"时必须留下判据：到底是 401/403，还是响应体被识别成了 CAS 登录页。
         // 只打一句 "auth failure" 的话，遇到误判（业务接口返回 403 但会话其实是好的）
