@@ -301,6 +301,7 @@ class AccountManager(
 
     private suspend fun removeKnownAccount(account: Account, deleteCache: Boolean): Boolean {
         val accountId = account.accountId
+        if (deleteCache) com.xjtu.toolbox.inbox.InboxStore.clearAccount(accountId)
         val retainedSportsWrite = deleteCache &&
             com.xjtu.toolbox.sports.SportsWriteStore.forAccount(context, accountId).read() != null
 

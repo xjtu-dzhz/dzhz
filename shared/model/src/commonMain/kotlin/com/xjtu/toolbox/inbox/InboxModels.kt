@@ -462,6 +462,13 @@ object InboxStore {
         if (AccountContext.suffixFor(account) == AccountContext.safeSuffix()) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
     }
 
+    /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。 */
+    fun clearAccount(account: String) = synchronizedBlock(lock) {
+        prefs(account).putStringDurably("data", null)
+        if (cached?.first == AccountContext.suffixFor(account)) cached = null
+        version++
+    }
+
     /** 当前账号的快照；在 Composable 里调用会随写入重组。 */
     fun snapshot(): InboxData {
         if (version < 0) return InboxData()

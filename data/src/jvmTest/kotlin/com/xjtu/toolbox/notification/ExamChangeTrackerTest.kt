@@ -5,6 +5,7 @@ import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -161,6 +162,19 @@ class ExamChangeTrackerTest {
     }
 
     @Test
+    fun temporarilyMissingDateStillReachesTheUpcomingExamWindow() = runTest {
+        val h = Harness("exam_upcoming_missing_date")
+        val exam = original.copy(examDate = "2026-12-08")
+        h.check(listOf(exam))
+        h.day = 5
+        h.check(listOf(exam.copy(examDate = "", location = "")))
+
+        assertEquals(listOf(exam), h.displayCache)
+        assertEquals(3, ExamCountdown.next(h.displayCache, LocalDateTime(2026, 12, 5, 10, 0))?.daysLeft)
+        assertTrue(h.notifications.isEmpty())
+    }
+
+    @Test
     fun pendingChangeCanRetryAcrossTermsWhenCurrentFetchFails() = runTest {
         val h = Harness("exam_pending_after_rollover")
         h.check(listOf(original))
@@ -230,6 +244,24 @@ class ExamChangeTrackerTest {
         removing.join()
         checking.join()
         assertFalse(fetched)
+        assertTrue(h.notifications.isEmpty())
+    }
+
+    @Test
+    fun deletingAccountDoesNotWaitForTheExamRequest() = runTest {
+        val h = Harness("exam_delete_during_request")
+        h.check(listOf(original))
+        val response = CompletableDeferred<List<ExamItem>>()
+        val checking = launch { h.check { response.await() } }
+        runCurrent()
+
+        val removing = launch {
+            h.tracker().withCacheCleared(h.account) { h.current = false }
+        }
+        runCurrent()
+        assertTrue(removing.isCompleted)
+        response.complete(listOf(updated))
+        checking.join()
         assertTrue(h.notifications.isEmpty())
     }
 

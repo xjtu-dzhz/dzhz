@@ -102,6 +102,7 @@ internal class DesktopAccounts(
     }
 
     private suspend fun removeKnownAccount(accountId: String, deleteCache: Boolean): Boolean {
+        if (deleteCache) com.xjtu.toolbox.inbox.InboxStore.clearAccount(accountId)
         // 当前账号要先把正在用的会话放掉，否则 debounce 写盘会把 TGC 写回刚清掉的文件
         if (AccountContext.activeAccountId == accountId) {
             auth.sessionManager.clearCredentials()
