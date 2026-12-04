@@ -26,6 +26,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1508,6 +1510,7 @@ private fun Modifier.liquidPaper(radius: Dp = EDITORIAL_RADIUS): Modifier =
 
 /** 刊头：问候与名字合成一行大字（与操作钮同高），下行日期、教学周与连接状态。 */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun EditorialMasthead(
     greeting: String,
     name: String,
@@ -1552,24 +1555,36 @@ private fun EditorialMasthead(
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
-                if (weekNumber in 1..MAX_TEACHING_WEEK) {
-                    Text("  ", fontSize = 12.sp, color = muted.copy(alpha = 0.5f))
-                    Text(
-                        "第 $weekNumber 周",
-                        fontSize = 12.sp,
-                        color = if (LocalIsDarkTheme.current) lerp(HomeSeal.Red, ink, 0.35f) else HomeSeal.Red,
-                        maxLines = 1,
-                    )
-                }
-                if (channelBadge != null) {
-                    Spacer(Modifier.width(6.dp))
-                    HomeChannelBadgePill(channelBadge, onChannelBadgeTap)
+            // 右侧状态行先分宽度（固定在首行），左侧日期 / 教学周 / Badge 用剩余宽度自动换行：
+            // 大字号窄屏下状态不再被挤成 0 宽（#723 讨论）
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
+                    if (weekNumber in 1..MAX_TEACHING_WEEK) {
+                        Text(
+                            "第 $weekNumber 周",
+                            fontSize = 12.sp,
+                            color = if (LocalIsDarkTheme.current) lerp(HomeSeal.Red, ink, 0.35f) else HomeSeal.Red,
+                            maxLines = 1,
+                        )
+                    }
+                    if (channelBadge != null) {
+                        HomeChannelBadgePill(channelBadge, onChannelBadgeTap)
+                    }
                 }
                 if (status != null) {
                     Spacer(Modifier.width(12.dp))
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    Box(
+                        modifier = Modifier.heightIn(min = 20.dp).align(Alignment.Top),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
                         HeroStatusLine(status)
                     }
                 }
