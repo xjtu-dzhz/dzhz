@@ -48,13 +48,13 @@ private class PageTopBarSpec(
  * 传了折叠行为就上滑收成大标题，没传就钉住——都是同一套测量本来就能表达的位置差异。
  */
 @Composable
-private fun ShellTopBar(spec: PageTopBarSpec) {
+private fun ShellTopBar(spec: PageTopBarSpec, glass: LayerBackdrop?) {
     CouiPageTopAppBar(
         title = spec.title,
         largeTitle = spec.largeTitle,
         subtitle = spec.subtitle,
         scrollBehavior = spec.scrollBehavior,
-        pageBackdrop = LocalCouiPageBackdrop.current,
+        pageBackdrop = couiPageBackdropFor(glass),
         // 有返回键 = 压栈页：标题让到它右边居左。没有 = 底栏上的一格，标题靠左铺开。
         // 折不折叠只看正文接没接 behavior，不另设版式开关。
         pinned = spec.onBack != null && spec.scrollBehavior == null,
@@ -125,7 +125,7 @@ fun PageScaffold(
         contentWindowInsets = contentWindowInsets,
         topBar = {
             CompositionLocalProvider(LocalPageGlassPresent provides (glass != null)) {
-                ShellTopBar(spec)
+                ShellTopBar(spec, glass)
             }
         },
     ) { padding ->
