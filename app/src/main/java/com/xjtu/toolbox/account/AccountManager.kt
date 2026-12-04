@@ -36,6 +36,11 @@ import java.io.File
 class AccountManager(
     private val context: Context,
     private val accountStore: AccountStore,
+    private val webStorageCleanup: (Context) -> Unit = {
+        com.xjtu.toolbox.util.WebViewAccountStorage.clear(it)
+    },
+    private val refreshNotifications: (Context) -> Unit =
+        com.xjtu.toolbox.notification.DynamicScheduleScheduler::requestRefresh,
 ) : AccountsController {
 
     lateinit var sessionManager: SessionManager
@@ -82,11 +87,11 @@ class AccountManager(
     /**
      * 清空 WebView 的 cookie 和 localStorage / IndexedDB，并作废一网通办令牌。内置浏览器会把 CAS 的 TGC
      * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。
-     * 先持久化清理意图；删除在主线程异步完成，新页面须等待屏障，失败时不加载网页。
+     * 清理标记失败由 WebView 屏障保留，不能中断原生身份切换或回滚。
      */
     private fun clearWebViewStorage() {
         com.xjtu.toolbox.auth.CampusProbe.ywtbToken = null
-        com.xjtu.toolbox.util.WebViewAccountStorage.clear(context)
+        webStorageCleanup(context)
     }
 
     /**
@@ -123,7 +128,7 @@ class AccountManager(
         // 4) 持久化激活指针 + lastUsedAt
         accountStore.setActive(accountId)
         accountStore.update(accountId) { it.copy(lastUsedAt = System.currentTimeMillis()) }
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        refreshNotifications(context)
         // 5) 通知 UI：避免在「我的」页面改信息时误以为是当前账号。
         // 显式切到 Main 线程：mutableStateOf 的写入对其他线程不可见，必须在主线程上 set。
         withContext(Dispatchers.Main) {
@@ -203,7 +208,7 @@ class AccountManager(
         )
         accountStore.upsert(persisted, setActive = true)
         accountStore.update(username) { it.copy(lastUsedAt = System.currentTimeMillis()) }
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        refreshNotifications(context)
         Log.i(TAG, "addAccount ok: $username")
         withContext(Dispatchers.Main) {
             holder.switchNotice = "已添加并切换到「${nickname ?: username}」"
@@ -278,7 +283,7 @@ class AccountManager(
     }
 
     /**
-     * 删除账号：清除其全部命名空间存储（cookies / DataCache / Agent 会话 / 校园卡缓存 / Room 行）。
+     * 删除账号：清除凭据及缓存；未核对的体育办理保护单独保留，重新添加同一账号仍生效。
      * @param deleteCache true=同时删除本地缓存（课表/成绩/对话）；false=仅删凭据与 cookies。
      */
     override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = withContext(Dispatchers.IO) {
@@ -287,6 +292,8 @@ class AccountManager(
 
     private suspend fun removeAccountLocked(accountId: String, deleteCache: Boolean): Boolean {
         val account = accountStore.get(accountId) ?: return false
+        val retainedSportsWrite = deleteCache &&
+            com.xjtu.toolbox.sports.SportsWriteStore.forAccount(context, accountId).read() != null
 
         // 当前账号要清正在用的 jar，否则 debounce 写盘会把 TGC 写回
         if (AccountContext.activeAccountId == accountId) {
@@ -313,6 +320,9 @@ class AccountManager(
         withContext(Dispatchers.Main) {
             holder.switchNotice = if (deleteCache) "已彻底删除账号「${account.nickname ?: account.accountId}」及本地缓存"
                 else "已删除账号「${account.nickname ?: account.accountId}」（保留缓存）"
+            if (retainedSportsWrite) {
+                holder.switchNotice = "已删除账号及缓存；未核对的体育办理保护仍保留，重新添加该账号后可核对或恢复。"
+            }
         }
         return true
     }
@@ -332,7 +342,7 @@ class AccountManager(
         holder.clearInMemorySessionState()
         sessionManager.reconfigureForAnonymous()
         accountStore.clearActive()
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        refreshNotifications(context)
         Log.i(TAG, "logoutCurrent(${id.redactUrl()}) done")
     }
 
@@ -368,7 +378,7 @@ class AccountManager(
         runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
         runCatching { File(app.cacheDir, "avatar$suffix.jpg").delete() }
         runCatching { File(app.cacheDir, "avatar$suffix.url").delete() }
-        runCatching { File(app.filesDir, "sports_pending_write$suffix.json").delete() }
+        // Removing login/cache data does not establish the outcome of a school request.
         for (name in listOf("agent_sessions$suffix", "agent_images$suffix", "avatar$suffix.jpg",
             "avatar$suffix.url", "avatar_custom$suffix.jpg")) {
             runCatching { File(app.filesDir, name).deleteRecursively() }
@@ -392,7 +402,7 @@ class AccountManager(
             "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
             "empty_room_cache", "attendance_records_ug", "attendance_records_pg", "agent_config",
             "agent_memory", "schedule_source", "schedule_changes", "inbox", "dorm_power",
-            "payment_code", "self_todos", "sports_pending_write",
+            "payment_code", "self_todos",
         )
     }
 }

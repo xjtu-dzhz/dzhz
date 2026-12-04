@@ -202,7 +202,7 @@ fun BrowserScreen(
         try {
             // All school sports launches require confirmed cleanup; unrelated browsing may use legacy deletion.
             if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
-                storageWarning = "当前系统 WebView 无法确认网页存储已清理，已继续打开；请更新系统 WebView。"
+                storageWarning = "网页存储清理未确认，已兼容打开普通网页；登录状态可能未更新。请重启应用或更新系统 WebView 后重试。"
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
             storageReady = true

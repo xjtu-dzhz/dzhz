@@ -23,6 +23,56 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [35], application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class SportsWebStorageTest {
+    @Test fun ordinaryFirstUseDoesNotStartCleanupButStrictFirstUseAlwaysDoes() = runBlocking {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-first-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier(timeoutMillis = 20) { callbacks.add(it) },
+            browserWaitMillis = 10)
+        assertTrue(guard.awaitReady(requireConfirmed = false))
+        assertTrue(callbacks.isEmpty())
+        // A prior process may have failed to persist required=true over an older false marker.
+        prefs.edit().putBoolean("required", false).commit()
+        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+        assertEquals(1, callbacks.size)
+        assertFalse(guard.awaitReady(requireConfirmed = false))
+        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+        assertEquals(1, callbacks.size)
+        callbacks.single()(Result.success(Unit))
+        assertTrue(guard.awaitReady())
+    }
+
+    @Test fun failedMarkerPersistenceDoesNotThrowDuringIdentityChangesAndStrictAdmissionStaysBlocked() = runBlocking {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-marker-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        var persist = false
+        val failing = object : android.content.SharedPreferences by prefs {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val editor = prefs.edit()
+                return object : android.content.SharedPreferences.Editor by editor {
+                    override fun putBoolean(key: String?, value: Boolean): android.content.SharedPreferences.Editor {
+                        editor.putBoolean(key, value)
+                        return this
+                    }
+                    override fun commit(): Boolean = if (persist) editor.commit() else false
+                }
+            }
+        }
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val guard = WebViewStorageGuard(failing, WebViewClearBarrier(timeoutMillis = 20) { callbacks.add(it) },
+            browserWaitMillis = 10)
+        guard.clear()
+        assertEquals(1, callbacks.size)
+        callbacks[0](Result.success(Unit))
+        assertFalse(guard.awaitReady(requireConfirmed = false))
+        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+        assertEquals(2, callbacks.size)
+        persist = true
+        callbacks[1](Result.success(Unit))
+        assertTrue(guard.awaitReady())
+        assertFalse(prefs.getBoolean("required", true))
+    }
+
     @Test fun allSportsBrowserLaunchesRequireConfirmedStorageIncludingDeferredDestinations() {
         val module = "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/fitness/homepage/apply.html"
         assertTrue(browserRequiresConfirmedStorage(module))

@@ -360,6 +360,22 @@ class CampusSportsViewModelTest {
         assertNotNull(SportsWriteStore(journal).read())
     }
 
+    @Test fun explicitCorruptJournalRecoveryCannotReleaseAReplacementOrSendAnySchoolWrite() {
+        val journal = SportsWriteJournal().apply { write("corrupt synthetic journal") }
+        val source = FakeSource()
+        val vm = CampusSportsViewModel(source, SportsWriteStore(journal))
+        val old = requireNotNull(vm.writeReleaseCandidate)
+        journal.write("replacement corrupt bytes")
+        vm.confirmReviewedWrite(old, recoverUnknown = true)
+        assertTrue(vm.writeUncertain)
+        val replacement = requireNotNull(vm.writeReleaseCandidate)
+        assertNotEquals(old, replacement)
+        vm.confirmReviewedWrite(replacement, recoverUnknown = true)
+        assertFalse(vm.writeUncertain)
+        assertEquals(0, source.writes)
+        assertNull(SportsWriteStore(journal).read())
+    }
+
     @Test fun pendingWriteSurvivesNewPageAndStoreInstancesButIsAccountIsolated() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val account = "pending-test-${java.util.UUID.randomUUID()}"

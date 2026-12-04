@@ -9,6 +9,7 @@ import android.webkit.WebStorage
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal class WebViewCleanupUnsupportedException(message: String) : IllegalStateException(message)
@@ -57,13 +58,13 @@ internal class WebViewClearBarrier(
         if (previous == null) begin() else previous.invokeOnCompletion { begin() }
     }
 
-    suspend fun awaitReady() {
+    suspend fun awaitReady(waitMillis: Long = timeoutMillis, retryFailure: Boolean = true) {
         // A new entry/retry gets a new attempt; never release the barrier by ignoring a failure.
-        synchronized(this) { if (pending?.isCancelled == true) clear(latestIntent, latestSuccess) }
+        synchronized(this) { if (retryFailure && pending?.isCancelled == true) clear(latestIntent, latestSuccess) }
         while (true) {
             val current = pending ?: return
             // A timed-out caller must not start a second deletion while the first may still be running.
-            check(withTimeoutOrNull(timeoutMillis) { current.await(); true } == true) {
+            check(withTimeoutOrNull(waitMillis) { current.await(); true } == true) {
                 "网页会话清理超时，请稍后重试或更新系统 WebView。"
             }
             if (current === pending) return
@@ -74,43 +75,49 @@ internal class WebViewClearBarrier(
 internal class WebViewStorageGuard(
     private val intent: SharedPreferences,
     private val barrier: WebViewClearBarrier,
+    private val browserWaitMillis: Long = 1_500,
 ) {
+    @Volatile private var markerFailure: Exception? = null
+    @Volatile private var requiredInMemory = false
+
     @Synchronized fun clear() {
         barrier.clear(beforePublish = {
-            check(intent.edit().putBoolean("required", true).commit()) { "无法保存网页会话清理状态" }
+            requiredInMemory = true
+            // Identity changes must complete even if persistence fails. Admission retains the failure.
+            markerFailure = try {
+                check(intent.edit().putBoolean("required", true).commit()) { "无法保存网页会话清理状态" }
+                null
+            } catch (error: Exception) { error }
         }) {
             check(intent.edit().putBoolean("required", false).commit()) { "无法确认网页会话清理状态" }
+            markerFailure = null
+            requiredInMemory = false
         }
     }
 
     /**
-     * General browsing may continue after the legacy clear when this provider cannot confirm WebStorage deletion.
-     * Authenticated Campus Sports pages keep [requireConfirmed] true and stay fail-closed.
+     * Ordinary browsing has a bounded compatibility wait; a failed clear remains pending for strict entries.
+     * Strict entries always clear on first process use, including after a marker failed to reach disk.
      */
     suspend fun awaitReady(requireConfirmed: Boolean = true): Boolean {
-        while (true) {
-            var retry = false
+        try {
             synchronized(this) {
                 val failure = barrier.failure
-                if (failure is WebViewCleanupUnsupportedException) {
-                    if (!requireConfirmed) return false
-                    throw failure
-                }
-                if (!barrier.hasAttempt && intent.getBoolean("required", true)) {
+                if (failure is WebViewCleanupUnsupportedException) throw failure
+                if (!barrier.hasAttempt &&
+                    (requireConfirmed || requiredInMemory || intent.getBoolean("required", false))) {
                     clear()
-                    retry = true
-                } else if (failure != null) {
-                    // A completed callback failure is no longer running; only an explicit retry starts a new clear.
+                } else if (!barrier.isClearing && (failure != null || markerFailure != null)) {
                     clear()
-                    retry = true
                 }
             }
-            if (!retry) break
-        }
-        try {
-            barrier.awaitReady()
+            if (requireConfirmed) barrier.awaitReady(retryFailure = false)
+            else barrier.awaitReady(waitMillis = browserWaitMillis, retryFailure = false)
+            markerFailure?.let { throw it }
             return true
-        } catch (error: WebViewCleanupUnsupportedException) {
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
             if (!requireConfirmed) return false
             throw error
         }
@@ -120,6 +127,7 @@ internal class WebViewStorageGuard(
 /** Publish before identity changes. The callback-less framework deletion cannot release this barrier. */
 internal object WebViewAccountStorage {
     private var guard: WebViewStorageGuard? = null
+    @Volatile private var initializationFailure: Exception? = null
     private val barrier = WebViewClearBarrier { complete ->
         Handler(Looper.getMainLooper()).post {
             try {
@@ -143,7 +151,27 @@ internal object WebViewAccountStorage {
         guard ?: WebViewStorageGuard(
             context.applicationContext.getSharedPreferences("webview_cleanup", Context.MODE_PRIVATE), barrier,
         ).also { guard = it }
-    fun clear(context: Context) = guard(context).clear()
-    suspend fun awaitReady(context: Context, requireConfirmed: Boolean = true): Boolean =
-        guard(context).awaitReady(requireConfirmed)
+    fun clear(context: Context) {
+        try {
+            guard(context).clear()
+            initializationFailure = null
+        } catch (error: Exception) {
+            initializationFailure = error
+        }
+    }
+    suspend fun awaitReady(context: Context, requireConfirmed: Boolean = true): Boolean {
+        try {
+            val current = guard(context)
+            if (initializationFailure != null) {
+                current.clear()
+                initializationFailure = null
+            }
+            return current.awaitReady(requireConfirmed)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (!requireConfirmed) return false
+            throw error
+        }
+    }
 }

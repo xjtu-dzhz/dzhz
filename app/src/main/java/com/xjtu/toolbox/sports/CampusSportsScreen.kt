@@ -137,7 +137,9 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
     var standardSex by rememberSaveable(target.panelKey()) { mutableStateOf(FitnessStandardSex.MALE) }
     var standardYear by rememberSaveable(target.panelKey()) { mutableStateOf(FitnessStandardYear.JUNIOR) }
     var directoryQuery by rememberSaveable(target.panelKey()) { mutableStateOf("") }
-    var confirmWriteReview by remember { mutableStateOf(false) }
+    var releaseCandidate by remember(vm) { mutableStateOf<PendingSportsWrite?>(null) }
+    var schoolRecordsChecked by remember(vm, releaseCandidate) { mutableStateOf(false) }
+    var releaseRiskAccepted by remember(vm, releaseCandidate) { mutableStateOf(false) }
     val scroll = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
     val listState = if (target is SportsDestination.Run) {
@@ -163,6 +165,20 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp)),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (vm.writeUncertain) item("pending-write") {
+                    SportsCard {
+                        Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (vm.unknownWrite) "办理标识无法读取，请先核对学校平台记录或联系学校。刷新相关列表不能证明学校已停止处理。"
+                            else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
+                            style = MiuixTheme.textStyles.body2,
+                        )
+                        if (vm.writeReleaseCandidate != null) TextButton(
+                            if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
+                            { releaseCandidate = vm.writeReleaseCandidate },
+                        )
+                    }
+                }
                 if (target == SportsDestination.Home) {
                     sportsServiceDirectory(sportsHomeGroups(vm, onOpenWeb), directoryQuery, { directoryQuery = it }, !vm.busy)
                 }
@@ -207,17 +223,6 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     item { ErrorState(message, { vm.load(refresh = true) }) }
                 }
                 vm.notice?.let { message -> item { SportsCard { Text(message, style = MiuixTheme.textStyles.body2) } } }
-                if (vm.writeUncertain) item {
-                    SportsCard {
-                        Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (vm.unknownWrite) "办理标识无法读取，请先联系学校核实。刷新相关列表只能帮助核对，不能证明学校已停止处理。"
-                            else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
-                            style = MiuixTheme.textStyles.body2,
-                        )
-                        if (vm.canConfirmWriteReview) TextButton("手动解除本地限制", { confirmWriteReview = true })
-                    }
-                }
                 when (val page = state.data) {
                     is SportsPage.Modules -> Unit
                     is SportsPage.Notices -> if (target is SportsDestination.Notices) sportsFitnessNotices(page.value, target, vm)
@@ -249,15 +254,33 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             }
         }
         SportsConfirmationDialog(vm)
-        WindowDialog(show = confirmWriteReview && vm.canConfirmWriteReview, title = "手动解除办理限制？",
-            onDismissRequest = { confirmWriteReview = false }) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (vm.unknownWrite) "原办理标识无法恢复，请先联系学校核实课程、收藏、预约及申请。"
+        WindowDialog(show = releaseCandidate != null, title = "解除本机办理限制？",
+            onDismissRequest = { releaseCandidate = null }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (vm.unknownWrite) "原办理标识无法恢复，请在学校平台核对课程、收藏、预约及申请记录，必要时联系学校。"
                     else "请先核对学校记录，必要时联系学校确认。")
                 Text("这只解除本机限制，不代表学校已确认结果或停止处理。再次办理可能重复提交；本次解除不会自动重试。")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Checkbox(state = if (schoolRecordsChecked) ToggleableState.On else ToggleableState.Off,
+                        onClick = { schoolRecordsChecked = !schoolRecordsChecked })
+                    Text("我已在学校平台核对相关记录，或联系学校核实",
+                        modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Checkbox(state = if (releaseRiskAccepted) ToggleableState.On else ToggleableState.Off,
+                        onClick = { releaseRiskAccepted = !releaseRiskAccepted })
+                    Text("我理解学校仍可能处理中，再次办理可能重复",
+                        modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton("继续核对", { confirmWriteReview = false }, modifier = Modifier.weight(1f))
-                    TextButton("仍要解除", { confirmWriteReview = false; vm.confirmReviewedWrite() }, modifier = Modifier.weight(1f))
+                    TextButton("继续核对", { releaseCandidate = null }, modifier = Modifier.weight(1f))
+                    TextButton("解除本机限制", {
+                        val candidate = releaseCandidate
+                        releaseCandidate = null
+                        vm.confirmReviewedWrite(candidate, recoverUnknown = candidate?.kind == "unknown")
+                    }, enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
+                        modifier = Modifier.weight(1f))
                 }
             }
         }

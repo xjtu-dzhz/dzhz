@@ -91,6 +91,10 @@ internal class CampusSportsViewModel(
     val canConfirmWriteReview: Boolean get() = writeUncertain && !unknownWrite &&
         reviewedDestination == destination && pendingWrite?.let { !writeStore.isExecuting(it) } == true
     val unknownWrite: Boolean get() = pendingWrite?.kind == "unknown"
+    val canRecoverUnknownWrite: Boolean get() = writeUncertain && unknownWrite &&
+        pendingWrite?.let { it.attempt.startsWith("corrupt:") && !writeStore.isExecuting(it) } == true
+    val writeReleaseCandidate: PendingSportsWrite? get() =
+        pendingWrite.takeIf { canConfirmWriteReview || canRecoverUnknownWrite }
     private var history = listOf<SportsDestination>(SportsDestination.Home)
     private val exemptionMaterials = mutableMapOf<SportsExemptionForm, SportsExemptionMaterials>()
     fun exemptionMaterials(form: SportsExemptionForm): SportsExemptionMaterials =
@@ -387,17 +391,17 @@ internal class CampusSportsViewModel(
     fun reportLocalFailure(message: String) { notice = message }
     fun consumeAuthExpiry() { authExpired = false }
 
-    fun confirmReviewedWrite() {
-        if (busy || !canConfirmWriteReview) return
+    fun confirmReviewedWrite(expected: PendingSportsWrite? = pendingWrite, recoverUnknown: Boolean = false) {
+        if (busy || !(canConfirmWriteReview || recoverUnknown && canRecoverUnknownWrite)) return
         try {
-            val reviewed = pendingWrite
+            val reviewed = expected
             val cleared = reviewed != null && writeStore.clear(reviewed)
             pendingWrite = writeStore.read()
             writeUncertain = pendingWrite != null
             reviewedDestination = null
             notice = if (cleared) "已手动解除本地限制，未重试；学校仍可能处理中。"
                 else "核对期间出现新的办理记录，请先刷新后确认。"
-        } catch (e: Exception) { notice = FriendlyError.of(e, "保存核对结果") }
+        } catch (e: Exception) { notice = FriendlyError.of(e, "解除本机办理限制") }
     }
 
     fun enterFitnessService(name: String, target: SportsDestination) {
