@@ -311,7 +311,17 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
 
     /** llmHistory 存盘前在 JSON 树里逐个遮挡字符串值：值里带换行时序列化成 \n，事后对整串做字面替换会漏掉（#721）。 */
     private fun maskJsonTree(element: JsonElement): JsonElement = when (element) {
-        is JsonPrimitive -> if (element.isString) JsonPrimitive(StudentInfoMasking.mask(element.content)) else element
+        is JsonPrimitive -> when {
+            !element.isString -> element
+            else -> {
+                val masked = StudentInfoMasking.mask(element.content)
+                // 工具调用的 arguments 本身是内嵌 JSON 字符串：里面的值带着转义引号，
+                // 解析出来逐节点遮挡，字面替换够不到转义形态
+                val embedded = runCatching { AppJson.parseToJsonElement(masked) }.getOrNull()
+                if (embedded is JsonObject || embedded is JsonArray) JsonPrimitive(maskJsonTree(embedded).toString())
+                else JsonPrimitive(masked)
+            }
+        }
         is JsonArray -> JsonArray(element.map { maskJsonTree(it) })
         is JsonObject -> JsonObject(element.mapValues { (_, v) -> maskJsonTree(v) })
         else -> element
@@ -328,7 +338,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 com.xjtu.toolbox.agent.StudentInfoMasking.mask(it.content),
                 it.navSuggestions.map { p -> listOf(p.first, p.second) },
                 it.widgets.map { widget -> widget.toStored() },
-                it.reasoningContent.takeIf { reasoning -> reasoning.isNotBlank() },
+                it.reasoningContent.takeIf { reasoning -> reasoning.isNotBlank() }
+                    ?.let { reasoning -> StudentInfoMasking.mask(reasoning) },
                 it.timestamp,
                 it.toolError,
                 it.images.takeIf { images -> images.isNotEmpty() },
@@ -383,7 +394,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 val title = host.generateTitle(config, firstUser, "")?.takeIf { it.isNotBlank() }
                     ?: return@launch
                 if (!store.isLocked(id)) {           // 期间用户可能已手动改名
-                    store.rename(id, title, lock = true, ai = true)
+                    store.rename(id, StudentInfoMasking.mask(title), lock = true, ai = true)
                     refreshSessions()
                 }
             } finally {
@@ -399,18 +410,19 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private fun retitleSession(id: String, raw: String, byUser: Boolean): String {
         val store = store ?: return ToolReply.failed("rename", "no_store")
         if (!byUser && !store.canAiRetitle(id)) return "error: user_renamed; 用户改过标题，不要自己改；用户明确要求时再改"
-        val title = sanitizeAgentTitle(raw.trim(), "", AGENT_TITLE_MAX_CHARS).ifBlank { return ToolReply.missing("title") }
+        // 先遮挡再截断：11 位手机号截成前 10 位就匹配不上登记表了（#721 CodeRabbit）
+        val title = sanitizeAgentTitle(StudentInfoMasking.mask(raw.trim()), "", AGENT_TITLE_MAX_CHARS).ifBlank { return ToolReply.missing("title") }
         store.rename(id, title, lock = true, ai = !byUser)
         refreshSessions()
         return "ok: renamed; title: $title"
     }
 
-    /** 标题取首条用户消息（按会话标题的上限截断），无则默认。 */
+    /** 标题取首条用户消息（按会话标题的上限截断），无则默认。首条消息里可能带个人值，写索引前先遮挡。 */
     private fun deriveTitle(): String {
         val firstUser = messages.firstOrNull { it.role == "user" }?.content?.trim().orEmpty()
         return when {
             firstUser.isBlank() -> AGENT_SESSION_DEFAULT_TITLE
-            else -> sanitizeAgentTitle(firstUser, AGENT_SESSION_DEFAULT_TITLE, AGENT_TITLE_MAX_CHARS)
+            else -> sanitizeAgentTitle(StudentInfoMasking.mask(firstUser), AGENT_SESSION_DEFAULT_TITLE, AGENT_TITLE_MAX_CHARS)
         }
     }
 

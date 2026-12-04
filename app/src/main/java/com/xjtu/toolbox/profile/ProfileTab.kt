@@ -328,7 +328,7 @@ private fun SsInfoSection(
                     }
                 }
                 if (sensitiveRevealed) {
-                    baseSensitive.forEach { InfoLine(it.caption, it.value) }
+                    baseSensitive.forEach { InfoLine(it.caption, it.value, copyable = false) }
                     restricted.forEach { part ->
                         part.rows.forEachIndexed { index, row ->
                             if (part.rows.size > 1) {
@@ -339,7 +339,7 @@ private fun SsInfoSection(
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
-                            row.forEach { field -> InfoLine(field.caption, field.value) }
+                            row.forEach { field -> InfoLine(field.caption, field.value, copyable = false) }
                         }
                     }
                     Text(
@@ -410,9 +410,13 @@ private fun MentorLine(label: String, name: String, phone: String) {
 }
 
 @Composable
-private fun InfoLine(label: String, value: String) {
+/** [copyable] = false 时不响应长按复制：敏感值明文只活在受保护的展示里，不进剪贴板。 */
+private fun InfoLine(label: String, value: String, copyable: Boolean = true) {
     val copy = rememberCopyText()
-    Row(Modifier.fillMaxWidth().copyOnLongPress(value, copy)) {
+    Row(
+        if (copyable) Modifier.fillMaxWidth().copyOnLongPress(value, copy)
+        else Modifier.fillMaxWidth()
+    ) {
         InfoLabel(label)
         Text(value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
     }
