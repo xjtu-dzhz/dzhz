@@ -193,11 +193,10 @@ internal class PluginRuntime(
                 session.requestMutex.withLock {
                     session.reAuthSilent = silent
                     try {
-                        // 先记代数再取凭据（顺序不可反）：切号必然推进代数。若先取凭据再记代数，
-                        // 「旧凭据 + 新代数」会让下面的校验放行（CodeRabbit 四轮）；先记代数的话，
-                        // 切号只会导致代数对不上而拒绝请求，或凭据尚未就绪而报 not_logged_in，均安全。
-                        val accountEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-                        val creds = mgr.credentials ?: return@runBlocking siteErrorJson("not_logged_in")
+                        // 凭据与代数取原子快照（CodeRabbit 五轮）：必然同属一个账号。整个
+                        // 「登录 → 请求 → 失效重认证 → 重放」都绑定在这份代数上，中途切号立即报错
+                        val (creds, accountEpoch) = mgr.credentialsWithEpoch()
+                            ?: return@runBlocking siteErrorJson("not_logged_in")
                         session.ensureLogin(
                             creds.first, creds.second,
                             silent = silent, userInitiated = !silent,

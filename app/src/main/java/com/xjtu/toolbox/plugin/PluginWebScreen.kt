@@ -83,10 +83,12 @@ internal fun PluginWebScreen(
         if (manifest.webCasSites.isNotEmpty()) {
             withContext(Dispatchers.IO) {
                 val sm = loginState.sessionManager
-                val creds = sm?.credentials
+                // 凭据与代数取原子快照（CodeRabbit 五轮）：必然同属一个账号，不会有「旧凭据 + 新代数」
+                val snapshot = sm?.credentialsWithEpoch()
+                val creds = snapshot?.first
                 // 收集 client 的瞬间记下账号代数：BrowserScreen 的存储屏障用它做校验，
                 // 收集之后到屏障完成之间切了账号，旧账号的 cookie 不许进新账号的存储（CodeRabbit 三轮）
-                val epochAtCollect = com.xjtu.toolbox.account.AccountContext.switchEpoch
+                val epochAtCollect = snapshot?.second ?: com.xjtu.toolbox.account.AccountContext.switchEpoch
                 val sessions = manifest.casSites.filter { it.id in manifest.webCasSites }.mapNotNull { site ->
                     val key = pluginSiteKey(pluginId, site.id)
                     val session = sm?.getSiteOrNull(key)?.let { it as? PluginCasSiteSession }

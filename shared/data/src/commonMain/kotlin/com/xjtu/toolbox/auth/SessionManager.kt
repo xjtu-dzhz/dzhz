@@ -175,23 +175,41 @@ class SessionManager {
     }
 
     // ── 凭据 ────────────────────────────────────────────
+    /**
+     * 账号状态锁（CodeRabbit 五轮）：[credentials] 的每次写入与 [AccountContext.switchEpoch]
+     * 的推进都在这把锁内成对完成，[credentialsWithEpoch] 才能在同一把锁里读到必然同源的
+     * (凭据, 代数) 快照——不会出现「旧凭据 + 新代数」的错配组合。
+     */
+    private val accountStateLock = Any()
+
     @Volatile var credentials: Pair<String, String>? = null
         private set
     @Volatile var accountType: XJTULogin.AccountType = XJTULogin.AccountType.UNDERGRADUATE
 
     fun setCredentials(username: String, password: String) {
-        val old = credentials
-        credentials = username to password
-        // 凭据变更视为用户已知晓并响应，清除密码失效状态
-        if (old != null && old != credentials && _passwordInvalidated.value) {
-            _passwordInvalidated.value = false
-            _passwordInvalidatedSite.value = ""
-            Log.i(TAG, "Credentials updated, password invalidation cleared")
+        synchronized(accountStateLock) {
+            val old = credentials
+            credentials = username to password
+            // 凭据变更视为用户已知晓并响应，清除密码失效状态
+            if (old != null && old != credentials && _passwordInvalidated.value) {
+                _passwordInvalidated.value = false
+                _passwordInvalidatedSite.value = ""
+                Log.i(TAG, "Credentials updated, password invalidation cleared")
+            }
         }
     }
 
+    /**
+     * 凭据与其所属账号代数的原子快照：读到的代数一定是这份凭据所属账号的代数。
+     * 拿它传给 [SiteSession.ensureLogin] / [SiteSession.executeWithReAuth] 的
+     * `accountEpoch`，就能保证凭据只可能登进它所属账号的会话。无凭据时返回 null。
+     */
+    fun credentialsWithEpoch(): Pair<Pair<String, String>, Long>? = synchronized(accountStateLock) {
+        credentials?.let { it to AccountContext.switchEpoch }
+    }
+
     fun clearCredentials() {
-        credentials = null
+        synchronized(accountStateLock) { credentials = null }
         _passwordInvalidated.value = false
         _passwordInvalidatedSite.value = ""
         backends.values.forEach { it.clearAuth() }
@@ -462,7 +480,12 @@ class SessionManager {
      * @param accountSuffix 命名空间后缀（形如 "_学号"），由 [com.xjtu.toolbox.account.AccountContext.suffixFor] 派生
      */
     fun reconfigureForAccount(accountSuffix: String) {
-        AccountContext.switchEpoch++
+        // 代数推进与旧凭据清除必须在账号状态锁内成对出现（CodeRabbit 五轮）：
+        // credentialsWithEpoch() 的读者拿到的 (凭据, 代数) 才不会跨账号错配
+        synchronized(accountStateLock) {
+            AccountContext.switchEpoch++
+            credentials = null
+        }
         // 真换了账号才让宿主丢掉它自己那份与账号绑定的缓存（`:app` = 一网通办令牌
         // CampusProbe.ywtbToken）；冷启动从匿名恢复到当前账号不算。
         if (backendSuffix != null && backendSuffix != accountSuffix) onAccountSwitched?.invoke()
@@ -477,8 +500,7 @@ class SessionManager {
         }
         // 重新绑定每个 site 到新 backend（恢复该账号的站点快照）；mustUseWebVpn=false 的 site 永远绑 NORMAL
         sites.values.forEach { it.bind(backendFor(it)) }
-        // 清空账号相关共享状态
-        credentials = null
+        // 清空账号相关共享状态（凭据已在上方与代数推进一起清掉）
         fpVisitorId = null
         cachedRsaKey = null
         _passwordInvalidated.value = false

@@ -426,14 +426,16 @@ abstract class SiteSession(
         Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")
         manager?.recordDiagnostic("WARN", siteKey, "业务请求认证失效，准备重认证并重放请求")
         val mgr = manager ?: throw AuthExpiredException(siteName)
-        val creds = mgr.credentials ?: throw AuthExpiredException(siteName, "未配置凭据")
+        // 凭据与代数取原子快照（CodeRabbit 五轮）：两者必然同属一个账号
+        val (creds, currentEpoch) = mgr.credentialsWithEpoch()
+            ?: throw AuthExpiredException(siteName, "未配置凭据")
         // 请求进行中切了账号：重认证绝不能用新账号凭据重放旧请求，直接报错回给调用方
-        if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+        if (accountEpoch != null && currentEpoch != accountEpoch) {
             throw AccountSwitchedException(siteName)
         }
         // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
         // 由 ensureLogin 依据代数决定是复用还是真正重登录。
-        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent, accountEpoch = accountEpoch)
+        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent, accountEpoch = currentEpoch)
         return executeWithReAuth(request, retried = true, followRedirects = followRedirects, accountEpoch = accountEpoch)
     }
 
