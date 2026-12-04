@@ -84,4 +84,10 @@ interface AgentChatSession {
     }
 }
 
-data class ExternalToolRequest(val endpoint: String, val tool: String, val arguments: String)
+data class ExternalToolRequest(
+    val endpoint: String,
+    val tool: String,
+    val arguments: String,
+    /** 确认弹窗的自定义标题（如学生资料的「允许小岱读取这些个人信息？」）；null 用默认的远程工具文案。 */
+    val title: String? = null,
+)

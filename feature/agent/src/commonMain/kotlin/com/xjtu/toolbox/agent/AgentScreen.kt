@@ -85,7 +85,9 @@ fun AgentScreen(
 
     vm.externalToolRequest?.let { request ->
         top.yukonga.miuix.kmp.window.WindowDialog(
-            show = true, title = "允许调用远程工具？", summary = "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
+            show = true,
+            title = request.title ?: "允许调用远程工具？",
+            summary = "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
             onDismissRequest = { vm.answerExternalTool(false) },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
