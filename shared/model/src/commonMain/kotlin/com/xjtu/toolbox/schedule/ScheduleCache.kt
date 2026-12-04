@@ -2,6 +2,7 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.LocalDate
 
 /**
@@ -10,6 +11,9 @@ import kotlinx.datetime.LocalDate
  * 存进 `start_date_<学期>` 的是 ISO 文本，序列化走 `AppJson` ⇒ 老缓存逐字节可读。
  */
 object ScheduleCache {
+    /** 日程页和首页后台补课表共用，避免原始课表和过滤结果交错写入。 */
+    val courseWriteMutex = Mutex()
+
     /** 学期内数据的 TTL（90 天）。`:app` 的 `DataCache.TERM_TTL_MS` 与它同值。 */
     const val TERM_TTL_MS = 90L * 24 * 60 * 60 * 1000L
     private const val FOREVER = Long.MAX_VALUE

@@ -61,6 +61,41 @@ class ScheduleTermSwitchTest {
     }
 
     @Test
+    fun lateHolidaysUseTheCoursesFetchedWhenReturningToTheCurrentTerm() {
+        val start = LocalDate(2099, 9, 7)
+        val holidayResponse = CompletableDeferred<Map<LocalDate, String>>()
+        val original = CourseItem(courseName = "数学", dayOfWeek = 1, weekBits = "11", location = "教一")
+        val moved = original.copy(location = "教二")
+        var currentCourse = original
+        val source = object : TermSwitchSource() {
+            override suspend fun termStart(term: String) = TermStartData(term, start.toString())
+            override suspend fun schedule(term: String?) =
+                SourceSchedule(if (term == "new") listOf(currentCourse) else emptyList())
+        }
+
+        withSchedule(source, holidayRefresh = { force -> if (force) emptyMap() else holidayResponse.await() }) { vm, cache ->
+            vm.bind()
+            runCurrent()
+            assertEquals(listOf(original), ScheduleCache.readRawCourses(cache, "new"))
+
+            vm.switchTerm("old")
+            runCurrent()
+            currentCourse = moved
+            vm.switchTerm("new")
+            runCurrent()
+            assertEquals(listOf(moved), vm.courses)
+            assertEquals(listOf(moved), ScheduleCache.readRawCourses(cache, "new"))
+
+            holidayResponse.complete(mapOf(start to "假期"))
+            runCurrent()
+
+            val filtered = listOf(moved.copy(weekBits = "01"))
+            assertEquals(filtered, vm.courses)
+            assertEquals(filtered, ScheduleCache.readOptimizedCourses(cache, "new"))
+        }
+    }
+
+    @Test
     fun firstSyncAlsoRefiltersWhenTheHolidayResponseArrivesLast() {
         val start = LocalDate(2025, 9, 1)
         val holidayResponse = CompletableDeferred<Map<LocalDate, String>>()

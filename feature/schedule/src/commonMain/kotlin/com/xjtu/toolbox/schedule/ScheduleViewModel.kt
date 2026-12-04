@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
@@ -57,7 +56,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     private var accountId by mutableStateOf(host.login.accountId)
     // 缓存按账号绑（`:app` 是 DataCache，在构造时就绑好那个账号），切账号后换一份
     private var cache = host.cache(accountId.ifEmpty { null })
-    private val courseCacheMutex = Mutex()
 
     /** 现在绑着的那一个教务取数口。 */
     var activeSource by mutableStateOf<JwxtScheduleSource?>(null); private set
@@ -263,7 +261,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         fun ownsSchedule() = cache === holidayCache && loadedAccount == account &&
             host.login.accountId == account && AccountContext.switchEpoch == epoch
 
-        courseCacheMutex.withLock {
+        ScheduleCache.courseWriteMutex.withLock {
             val viewing = withContext(Dispatchers.Main.immediate) {
                 if (!ownsSchedule()) return@withContext null
                 holidayDates = holidays
@@ -655,7 +653,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         val termListDeferred = async { try { source.termList() } catch (_: Exception) { emptyList() } }
 
         /** 初次加载网络课表时写缓存、通知首页并检查变更。 */
-        suspend fun paintCourses(termCode: String, freshCourses: List<CourseItem>, startDate: LocalDate?) = courseCacheMutex.withLock {
+        suspend fun paintCourses(termCode: String, freshCourses: List<CourseItem>, startDate: LocalDate?) = ScheduleCache.courseWriteMutex.withLock {
             ensureSameAccount()
             val holidays = holidayDates.ifEmpty { host.holidays.peekCached(cache) }
             if (holidays.isNotEmpty()) holidayDates = holidays
@@ -722,7 +720,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val freshCourses = prefetched ?: fetchSchedule(source, viewTerm).courses
             if (prefetched == null) paintCourses(viewTerm, freshCourses, startOfTerm)
             val startDate = startDateDeferred.await() ?: startOfTerm
-            courseCacheMutex.withLock {
+            ScheduleCache.courseWriteMutex.withLock {
                 ensureSameAccount()
                 if (startDate != null) {
                     saveTermStart(source, viewTerm, startDate)
@@ -815,7 +813,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         Log.w(TAG, "refreshSchedule getSchedule failed", e)
                         return@withContext
                     }
-                    courseCacheMutex.withLock {
+                    ScheduleCache.courseWriteMutex.withLock {
                         if (gen != loadGen) return@withLock
                         val start = ScheduleCache.readStartDate(cache, termCode)
                         val holidays = holidayDates.ifEmpty { host.holidays.peekCached(cache) }
@@ -1032,7 +1030,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 emptyMap()
             }
             val freshWeeks = start?.let { source.termWeeksOf(term) }
-            courseCacheMutex.withLock {
+            ScheduleCache.courseWriteMutex.withLock {
                 val holidays = refreshedHolidays.ifEmpty { holidayDates }
                 if (start != null) ScheduleCache.writeStartDate(cache, term, start, freshWeeks)
                 val cachedStart = ScheduleCache.readStartDate(cache, term)
@@ -1044,7 +1042,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     val filtered = ScheduleCache.filterByHolidays(raw, effectiveStart, holidays)
                     if (freshCourses == null) {
                         if (!persistFilteredCourses(cache, term, filtered)) return@let null
-                    } else if (term != currentTermCode) {
+                    } else {
                         ScheduleCache.writeRawCourses(cache, term, raw)
                         ScheduleCache.writeOptimizedCourses(cache, term, filtered)
                     }
