@@ -64,15 +64,24 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private var externalToolAnswer: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
     override fun answerExternalTool(allow: Boolean) { externalToolAnswer?.complete(allow) }
 
-    private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String): Boolean {
+    private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String, title: String? = null): Boolean {
         val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
         externalToolAnswer = answer
-        externalToolRequest = ExternalToolRequest(endpoint, tool, arguments)
+        externalToolRequest = ExternalToolRequest(endpoint, tool, arguments, title)
         return try { answer.await() } finally {
             externalToolRequest = null
             externalToolAnswer = null
         }
     }
+
+    /** 「我的」学生资料（#721）：个人级字段每次读取都要弹窗确认，写清要读哪些字段。 */
+    private suspend fun confirmStudentFields(fields: List<String>): Boolean =
+        confirmExternalTool(
+            endpoint = "「我的」页学生资料",
+            tool = "student_info",
+            arguments = fields.joinToString("、"),
+            title = "允许小岱读取这些个人信息？",
+        )
     companion object {
         /** 流式分片合并写入的间隔：约 3 帧，肉眼仍是连续输出，重组和解析次数降一两个数量级。 */
         private const val STREAM_FLUSH_MS = 50L
@@ -303,9 +312,10 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         val store = store ?: return
         id ?: return
         val stored = messages.map {
+            // 会话存档里个人级学生信息存遮挡值（#721）：明文只在当前对话里活着
             StoredMessage(
                 it.role,
-                it.content,
+                com.xjtu.toolbox.agent.StudentInfoMasking.mask(it.content),
                 it.navSuggestions.map { p -> listOf(p.first, p.second) },
                 it.widgets.map { widget -> widget.toStored() },
                 it.reasoningContent.takeIf { reasoning -> reasoning.isNotBlank() },
@@ -318,7 +328,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         val title = if (store.isLocked(id))
             sessions.firstOrNull { it.id == id }?.title ?: deriveTitle()
         else deriveTitle()
-        val convo = StoredConversation(stored, JsonArray(llmHistory).toString(), lastTotalTokens, contextExhausted)
+        val convo = StoredConversation(stored, com.xjtu.toolbox.agent.StudentInfoMasking.mask(JsonArray(llmHistory).toString()), lastTotalTokens, contextExhausted)
         if (id != AgentPushFocus.SESSION_ID) {
             store.save(id, convo, title)
             refreshSessions()
@@ -495,7 +505,10 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 // `*Api` + Android 能力，桌面交它能取到的那部分。没接的端 `honored` 为空，
                 // 那几档就不会画给模型（见 `AgentCapability`）。
                 val registry = tools ?: CompositeAgentTools(host.interactiveTools(config),
-                    if (config.mcpEnabled && host.supportsMcp) listOf(host.mcpTools(config, ::confirmExternalTool)) else emptyList()
+                    buildList {
+                        if (config.mcpEnabled && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
+                        add(host.studentInfoTools(config, ::confirmStudentFields))
+                    }
                 ).also { tools = it }
                 val runner = AgentRunner(registry, host.transport())
 
