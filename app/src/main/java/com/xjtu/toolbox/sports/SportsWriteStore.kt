@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import com.xjtu.toolbox.fitness.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -107,6 +108,7 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
 
     /** Clear only the exact attempt being acknowledged; never erase a newer unresolved write. */
     fun clear(expected: PendingSportsWrite): Boolean = synchronized(lock) {
+        if (expected.kind == "unknown" && !expected.attempt.startsWith("corrupt:")) return@synchronized false
         if (isExecuting(expected)) return@synchronized false
         if (readUnlocked() != expected) return@synchronized false
         journal.write(Json.encodeToString(null))
@@ -114,7 +116,19 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
     }
 
     private fun readUnlocked(): PendingSportsWrite? = runCatching {
-        executing[journal.coordinationKey] ?: journal.read()?.let { Json.decodeFromString<PendingSportsWrite?>(it) }
+        executing[journal.coordinationKey] ?: journal.read()?.let { text ->
+            val decoded = runCatching { Json.decodeFromString<PendingSportsWrite?>(text) }
+            if (decoded.isSuccess && (decoded.getOrNull() == null ||
+                decoded.getOrNull()?.kind in setOf("favorite", "course", "book", "cancelBooking", "exemption", "cancelExemption"))) {
+                decoded.getOrNull()
+            } else {
+                // Bind recovery to these exact bytes, so an old dialog cannot erase a replacement journal.
+                val snapshot = "${journal.coordinationKey}\u0000$text"
+                val fingerprint = MessageDigest.getInstance("SHA-256").digest(snapshot.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                PendingSportsWrite("unknown", attempt = "corrupt:$fingerprint")
+            }
+        }
     }.getOrElse { PendingSportsWrite("unknown") }
 
     companion object {

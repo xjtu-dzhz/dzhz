@@ -9,8 +9,13 @@ import com.xjtu.toolbox.util.WebViewCleanupUnsupportedException
 import com.xjtu.toolbox.util.WebViewStorageGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,7 +27,164 @@ import org.robolectric.annotation.LooperMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
+@OptIn(ExperimentalCoroutinesApi::class)
 class SportsWebStorageTest {
+    @Test fun ordinaryFirstUseDoesNotStartCleanupButStrictFirstUseAlwaysDoes() = runBlocking {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-first-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier(timeoutMillis = 20) { callbacks.add(it) },
+            browserWaitMillis = 10)
+        assertFalse(guard.awaitReady(requireConfirmed = false))
+        assertTrue(callbacks.isEmpty())
+        // A prior process may have failed to persist required=true over an older false marker.
+        prefs.edit().putBoolean("required", false).commit()
+        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+        assertEquals(1, callbacks.size)
+        assertNotNull(runCatching { guard.awaitReady(requireConfirmed = false) }.exceptionOrNull())
+        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+        assertEquals(1, callbacks.size)
+        callbacks.single()(Result.success(Unit))
+        assertTrue(guard.awaitReady())
+        assertTrue(guard.awaitReady(requireConfirmed = false))
+    }
+
+    @Test fun ordinaryAdmissionKeepsOneTimeoutBudgetAcrossQueuedCleanups() =
+        assertQueuedCleanupsKeepOneBudget(requireConfirmed = false)
+
+    @Test fun strictAdmissionKeepsOneTimeoutBudgetAcrossQueuedCleanups() =
+        assertQueuedCleanupsKeepOneBudget(requireConfirmed = true)
+
+    private fun assertQueuedCleanupsKeepOneBudget(requireConfirmed: Boolean) = runTest {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-budget-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val barrier = WebViewClearBarrier { callbacks.add(it) }
+        val guard = WebViewStorageGuard(prefs, barrier)
+        val budget = if (requireConfirmed) 15_000L else 1_500L
+        guard.clear()
+        val admission = async { runCatching { guard.awaitReady(requireConfirmed) } }
+        runCurrent()
+        advanceTimeBy(budget * 2 / 3)
+        guard.clear()
+        callbacks[0](Result.success(Unit))
+        runCurrent()
+        assertEquals(2, callbacks.size)
+        advanceTimeBy(budget / 3)
+        runCurrent()
+        assertTrue("Queued cleanup must not extend the caller's timeout", admission.isCompleted)
+        val result = admission.await()
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("超时"))
+        assertTrue(barrier.isClearing)
+        assertTrue(prefs.getBoolean("required", false))
+        assertEquals(2, callbacks.size)
+        callbacks[1](Result.success(Unit))
+        assertTrue(guard.awaitReady(requireConfirmed))
+    }
+
+    @Test fun restartCannotSilentlyTrustAMissingOrPreviouslyCompletedMarker() = runBlocking {
+        for (previouslyCompleted in listOf(false, true)) {
+            val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+                "webview-restart-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+            if (previouslyCompleted) prefs.edit().putBoolean("required", false).commit()
+            val failing = object : android.content.SharedPreferences by prefs {
+                override fun edit(): android.content.SharedPreferences.Editor =
+                    throw IllegalStateException("synthetic persistence failure")
+            }
+            val lostCallbacks = mutableListOf<(Result<Unit>) -> Unit>()
+            WebViewStorageGuard(failing, WebViewClearBarrier { lostCallbacks.add(it) }).clear()
+            assertEquals(1, lostCallbacks.size)
+            assertEquals(previouslyCompleted, prefs.contains("required"))
+            assertFalse(prefs.getBoolean("required", false))
+
+            val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+            val resumed = WebViewStorageGuard(prefs, WebViewClearBarrier { callbacks.add(it) })
+            repeat(2) { assertFalse(resumed.awaitReady(requireConfirmed = false)) }
+            assertTrue(callbacks.isEmpty())
+            val strictAdmission = async {
+                resumed.awaitReady(browserRequiresConfirmedStorage(
+                    "https://example.org/", hasAccountSession = true,
+                ))
+            }
+            kotlinx.coroutines.yield()
+            assertEquals(1, callbacks.size)
+            assertFalse(strictAdmission.isCompleted)
+            callbacks.single()(Result.success(Unit))
+            assertTrue(strictAdmission.await())
+            assertTrue(resumed.awaitReady(requireConfirmed = false))
+        }
+    }
+
+    @Test fun ordinaryPageCannotLoadBeforeLateAndQueuedDeletionsFinish() = runTest {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-admission-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val cookies = CookieManager.getInstance()
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier { callbacks.add(it) })
+        guard.clear()
+        guard.clear()
+        var pageLoads = 0
+        val admission = async {
+            runCatching {
+                guard.awaitReady(requireConfirmed = false)
+                pageLoads++
+                cookies.setCookie("https://example.org/", "synthetic=new-session; Path=/; Secure")
+            }
+        }
+        runCurrent()
+        advanceTimeBy(1_500)
+        runCurrent()
+        assertTrue(admission.await().isFailure)
+        assertEquals(0, pageLoads)
+        assertNull(cookies.getCookie("https://example.org/"))
+        assertEquals(1, callbacks.size)
+        callbacks[0](Result.success(Unit))
+        assertEquals(2, callbacks.size)
+        val retry = async { runCatching { guard.awaitReady(requireConfirmed = false) } }
+        runCurrent()
+        advanceTimeBy(1_500)
+        runCurrent()
+        assertTrue(retry.await().isFailure)
+        assertEquals(0, pageLoads)
+        callbacks[1](Result.success(Unit))
+        assertTrue(guard.awaitReady(requireConfirmed = false))
+        cookies.setCookie("https://example.org/", "synthetic=new-session; Path=/; Secure")
+        assertEquals("synthetic=new-session", cookies.getCookie("https://example.org/"))
+        assertEquals(2, callbacks.size)
+    }
+
+    @Test fun failedMarkerPersistenceDoesNotThrowDuringIdentityChangesAndStrictAdmissionStaysBlocked() = runBlocking {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-marker-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        var persist = false
+        val failing = object : android.content.SharedPreferences by prefs {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val editor = prefs.edit()
+                return object : android.content.SharedPreferences.Editor by editor {
+                    override fun putBoolean(key: String?, value: Boolean): android.content.SharedPreferences.Editor {
+                        editor.putBoolean(key, value)
+                        return this
+                    }
+                    override fun commit(): Boolean = if (persist) editor.commit() else false
+                }
+            }
+        }
+        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+        val guard = WebViewStorageGuard(failing, WebViewClearBarrier(timeoutMillis = 20) { callbacks.add(it) },
+            browserWaitMillis = 10)
+        guard.clear()
+        assertEquals(1, callbacks.size)
+        callbacks[0](Result.success(Unit))
+        assertNotNull(runCatching { guard.awaitReady(requireConfirmed = false) }.exceptionOrNull())
+        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+        assertEquals(2, callbacks.size)
+        persist = true
+        callbacks[1](Result.success(Unit))
+        assertTrue(guard.awaitReady())
+        assertFalse(prefs.getBoolean("required", true))
+    }
+
     @Test fun allSportsBrowserLaunchesRequireConfirmedStorageIncludingDeferredDestinations() {
         val module = "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/fitness/homepage/apply.html"
         assertTrue(browserRequiresConfirmedStorage(module))

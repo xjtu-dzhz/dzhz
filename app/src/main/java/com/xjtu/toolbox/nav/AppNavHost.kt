@@ -876,7 +876,7 @@ fun NavEntryBuilder.appPageEntries(
             val url = browser.url
             val host = remember(url) { runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() }
             val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
-            // bare：一个 cookie 都不注入，网页自己走统一认证；WebView 里原有的 cookie 与 UA 照旧，不清不改
+            // bare 不注入原生 Cookie；校园入口仍遵循浏览器的存储清理要求，网页自行登录。
             BrowserScreen(
                 initialUrl = url,
                 thenUrl = browser.then,

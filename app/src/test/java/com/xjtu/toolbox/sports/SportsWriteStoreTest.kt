@@ -12,6 +12,36 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class SportsWriteStoreTest {
+    @Test fun corruptAndUnknownVersionJournalsCanOnlyReleaseTheExactAccountSnapshot() {
+        val firstJournal = SportsWriteJournal().apply { write("synthetic corrupt bytes") }
+        val other = SportsWriteStore(SportsWriteJournal().apply { write("synthetic corrupt bytes") })
+        val first = SportsWriteStore(firstJournal)
+        val snapshot = requireNotNull(first.read())
+        assertEquals("unknown", snapshot.kind)
+        assertTrue(snapshot.attempt.startsWith("corrupt:"))
+        assertFalse(other.clear(snapshot))
+        firstJournal.write("""{"version":99,"kind":"unsupported-operation"}""")
+        assertFalse(first.clear(snapshot))
+        val replacement = requireNotNull(first.read())
+        assertTrue(first.clear(replacement))
+        assertNull(first.read())
+        assertNotNull(other.read())
+    }
+
+    @Test fun unreadableOrUnwritableStorageCannotBeSilentlyReleased() {
+        val unreadable = SportsWriteStore(object : SportsWriteJournal() {
+            override fun read(): String = throw IOException("synthetic read failure")
+        })
+        assertFalse(unreadable.clear(requireNotNull(unreadable.read())))
+        val unwritable = SportsWriteStore(object : SportsWriteJournal() {
+            override fun read(): String = "corrupt bytes"
+            override fun write(text: String) { throw IOException("synthetic write failure") }
+        })
+        val snapshot = requireNotNull(unwritable.read())
+        assertThrows(IOException::class.java) { unwritable.clear(snapshot) }
+        assertEquals(snapshot, unwritable.read())
+    }
+
     @Test fun restoredJournalOnlyOffersManualReviewOnRelevantPages() {
         val journal = SportsWriteJournal()
         val store = SportsWriteStore(journal)
