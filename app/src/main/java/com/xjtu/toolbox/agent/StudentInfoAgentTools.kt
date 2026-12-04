@@ -78,9 +78,12 @@ internal class StudentInfoAgentTools(
         val matched = mutableListOf<Pair<String, com.xjtu.toolbox.profile.StudentInfoField>>()
         val sensitive = mutableListOf<String>()
         for (q in requested) {
-            val hit = all.firstOrNull { f ->
-                f.caption == q || f.caption.contains(q) || q.contains(f.caption) || f.code.equals(q, ignoreCase = true)
-            }
+            // 精确匹配优先（栏目名全等或字段码全等）；都找不到才模糊，且只在唯一命中时采用——
+            // 「姓名」不能因为先扫到「辅导员姓名」就把辅导员的名字当用户的返回
+            val hit = all.firstOrNull { f -> f.caption == q || f.code.equals(q, ignoreCase = true) }
+                ?: all.filter { f -> f.caption.contains(q) || q.contains(f.caption) }
+                    .takeIf { it.size == 1 }
+                    ?.single()
             when {
                 // 学校没返回这个栏目，或认不出：一律按敏感处理，不猜
                 hit == null -> sensitive.add(q)

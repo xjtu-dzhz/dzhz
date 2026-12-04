@@ -34,6 +34,18 @@ class StudentInfoPrivacyTest {
     }
 
     @Test
+    fun `敏感关键词优先于其他关键词`() {
+        // 「父亲姓名」带「姓名」、「家庭联系电话」带「电话」——敏感词先查，复合字段一律从严
+        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("父亲姓名"))
+        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("家庭联系电话"))
+        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("家长手机号"))
+        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("宿舍地址"))
+        // 公开例外：辅导员/班主任的名字与联系方式跟着头衔走
+        assertEquals(StudentFieldLevel.PUBLIC, StudentInfoPrivacy.levelOf("辅导员电话"))
+        assertEquals(StudentFieldLevel.PUBLIC, StudentInfoPrivacy.levelOf("班主任姓名"))
+    }
+
+    @Test
     fun `认不出的字段一律按敏感`() {
         for (caption in listOf("未知的字段", "随机栏目XYZ", "新加的信息")) {
             assertEquals(caption, StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf(caption))
@@ -65,6 +77,17 @@ class StudentInfoPrivacyTest {
     }
 
     @Test
+    fun `带分隔符的号码也逐位遮挡`() {
+        val masked = StudentInfoPrivacy.maskValue("138-1234-5678")
+        // 格式保留、数字按位置打星：不能因为去掉了分隔符就 replace 不到而原样返回
+        assertFalse(masked, masked.contains("1234"))
+        assertFalse(masked, masked.contains("5678"))
+        assertTrue(masked, masked.startsWith("138-"))
+        assertTrue(masked, masked.endsWith("**78"))
+        assertNotEquals("138-1234-5678", masked)
+    }
+
+    @Test
     fun `其他值只留前两位`() {
         val masked = StudentInfoPrivacy.maskValue("陕西省西安市雁塔区某街道")
         assertTrue(masked, masked.startsWith("陕西"))
@@ -89,5 +112,18 @@ class StudentInfoPrivacyTest {
     fun `没登记的文本原样返回`() {
         val text = "普通文本不改动"
         assertEquals(text, StudentInfoMasking.mask(text))
+    }
+
+    @Test
+    fun `长值也登记且长的先替换`() {
+        val short = "西安"
+        val long = "西安市雁塔区某某路 100 号"
+        val shortMasked = StudentInfoPrivacy.maskValue(short)
+        val longMasked = StudentInfoPrivacy.maskValue(long)
+        StudentInfoMasking.record(short, shortMasked)
+        StudentInfoMasking.record(long, longMasked)
+        val saved = StudentInfoMasking.mask("家在 $long 附近")
+        assertFalse(saved, saved.contains(long))
+        assertFalse("短值替换不能把长值截断出残段", saved.contains("雁塔区"))
     }
 }

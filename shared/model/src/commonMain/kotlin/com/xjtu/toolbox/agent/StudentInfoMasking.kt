@@ -13,20 +13,20 @@ object StudentInfoMasking {
     private const val MAX_PAIRS = 256
     private val pairs = mutableListOf<Pair<String, String>>()
 
-    /** 工具层在返回个人级明文前后各记一次：record(raw, masked)。空值与过长的（>64 字符）不记。 */
+    /** 工具层在返回个人级明文前后各记一次：record(raw, masked)。空值与替换前后相同的（无变化）不记；长度不设上限，长值也必须登记，否则存档里就是明文。 */
     fun record(raw: String, masked: String) {
         val r = raw.trim()
-        if (r.isEmpty() || r.length > 64 || r == masked) return
+        if (r.isEmpty() || r == masked) return
         pairs.removeAll { it.first == r }
         pairs.add(r to masked)
         if (pairs.size > MAX_PAIRS) pairs.removeAt(0)
     }
 
-    /** 把文本里出现过的个人级明文换成遮挡值；没有登记过就原样返回。 */
+    /** 把文本里出现过的个人级明文换成遮挡值；没有登记过就原样返回。长的先换——否则短值会把长值截断出残段（「西安」先换掉，「西安市雁塔区」就遮不干净了）。 */
     fun mask(text: String): String {
         if (pairs.isEmpty() || text.isEmpty()) return text
         var out = text
-        for ((raw, masked) in pairs) out = out.replace(raw, masked)
+        for ((raw, masked) in pairs.sortedByDescending { it.first.length }) out = out.replace(raw, masked)
         return out
     }
 }

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.agent
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
@@ -307,6 +309,14 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         sessions.clear(); sessions.addAll(store.list())
     }
 
+    /** llmHistory 存盘前在 JSON 树里逐个遮挡字符串值：值里带换行时序列化成 \n，事后对整串做字面替换会漏掉（#721）。 */
+    private fun maskJsonTree(element: JsonElement): JsonElement = when (element) {
+        is JsonPrimitive -> if (element.isString) JsonPrimitive(StudentInfoMasking.mask(element.content)) else element
+        is JsonArray -> JsonArray(element.map { maskJsonTree(it) })
+        is JsonObject -> JsonObject(element.mapValues { (_, v) -> maskJsonTree(v) })
+        else -> element
+    }
+
     /** 把当前会话写盘。保留 tool_event 工具调用记录（下次进入不丢）；标题已锁定时不自动覆盖。 */
     private fun persist(id: String? = currentSessionId) {
         val store = store ?: return
@@ -328,7 +338,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         val title = if (store.isLocked(id))
             sessions.firstOrNull { it.id == id }?.title ?: deriveTitle()
         else deriveTitle()
-        val convo = StoredConversation(stored, com.xjtu.toolbox.agent.StudentInfoMasking.mask(JsonArray(llmHistory).toString()), lastTotalTokens, contextExhausted)
+        val convo = StoredConversation(stored, maskJsonTree(JsonArray(llmHistory)).toString(), lastTotalTokens, contextExhausted)
         if (id != AgentPushFocus.SESSION_ID) {
             store.save(id, convo, title)
             refreshSessions()

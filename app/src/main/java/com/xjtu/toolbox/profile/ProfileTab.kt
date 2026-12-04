@@ -92,10 +92,12 @@ import com.xjtu.toolbox.nav.AppRoute
  * 学籍档案卡。上半是 hello.xjtu.edu.cn 的学籍结构（字段缺失时整行不渲染——宁可少一行，
  * 也不要出现"专业：—"这种占位），下半是成长支持「基本信息」的分级资料（#721）：
  * 公开直接显示、个人遮挡点开看、敏感要系统验证且 60 秒自动隐藏。
+ * hello 资料取不到时卡片上半不渲染，但成长支持资料仍独立可用——两个站点互不阻断。
  */
 @Composable
 private fun ProfileInfoCard(
-    p: com.xjtu.toolbox.hello.HelloProfile,
+    p: com.xjtu.toolbox.hello.HelloProfile?,
+    accountId: String,
     fetchStudentInfo: suspend () -> StudentInfoDoc?,
     onNavigate: (AppRoute) -> Unit,
     modifier: Modifier = Modifier,
@@ -111,7 +113,7 @@ private fun ProfileInfoCard(
             icon = Icons.Default.School,
             tint = TINT_BLUE,
             title = "学籍信息",
-            subtitle = p.departmentName.takeIf { it.isNotBlank() },
+            subtitle = p?.departmentName?.takeIf { it.isNotBlank() },
             trailingIcon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
             onClick = { expanded = !expanded },
         )
@@ -125,30 +127,32 @@ private fun ProfileInfoCard(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val rows = buildList {
-                    p.departmentName.takeIf { it.isNotBlank() }?.let { add("学院" to it) }
-                    p.academyName.takeIf { it.isNotBlank() }?.let { add("书院" to it) }
-                    p.professionName.takeIf { it.isNotBlank() }?.let { add("专业" to it) }
-                    p.className.takeIf { it.isNotBlank() }?.let { add("班级" to it) }
-                    p.campusName.takeIf { it.isNotBlank() }?.let { add("校区" to it) }
-                    if (p.grade > 0) {
-                        val len = if (p.schoolingLen > 0) "（学制 ${p.schoolingLen} 年）" else ""
-                        add("年级" to "${p.grade} 级$len")
+                if (p != null) {
+                    val rows = buildList {
+                        p.departmentName.takeIf { it.isNotBlank() }?.let { add("学院" to it) }
+                        p.academyName.takeIf { it.isNotBlank() }?.let { add("书院" to it) }
+                        p.professionName.takeIf { it.isNotBlank() }?.let { add("专业" to it) }
+                        p.className.takeIf { it.isNotBlank() }?.let { add("班级" to it) }
+                        p.campusName.takeIf { it.isNotBlank() }?.let { add("校区" to it) }
+                        if (p.grade > 0) {
+                            val len = if (p.schoolingLen > 0) "（学制 ${p.schoolingLen} 年）" else ""
+                            add("年级" to "${p.grade} 级$len")
+                        }
+                        p.enterSchoolDate.takeIf { it.isNotBlank() }?.let { add("入学" to it) }
+                        p.cardId.takeIf { it.isNotBlank() }?.let { add("校园卡号" to it) }
                     }
-                    p.enterSchoolDate.takeIf { it.isNotBlank() }?.let { add("入学" to it) }
-                    p.cardId.takeIf { it.isNotBlank() }?.let { add("校园卡号" to it) }
-                }
-                rows.forEach { (label, value) -> InfoLine(label, value) }
+                    rows.forEach { (label, value) -> InfoLine(label, value) }
 
-                if (p.hasMentor()) {
-                    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        p.counselorName.takeIf { it.isNotBlank() }?.let { MentorLine("辅导员", it, p.counselorPhone) }
-                        p.counselorOffice.takeIf { it.isNotBlank() }?.let { InfoLine("办公室", it) }
-                        p.classTeacherName.takeIf { it.isNotBlank() }?.let { MentorLine("班主任", it, p.classTeacherPhone) }
+                    if (p.hasMentor()) {
+                        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            p.counselorName.takeIf { it.isNotBlank() }?.let { MentorLine("辅导员", it, p.counselorPhone) }
+                            p.counselorOffice.takeIf { it.isNotBlank() }?.let { InfoLine("办公室", it) }
+                            p.classTeacherName.takeIf { it.isNotBlank() }?.let { MentorLine("班主任", it, p.classTeacherPhone) }
+                        }
                     }
                 }
 
-                SsInfoSection(fetchStudentInfo, onNavigate)
+                SsInfoSection(accountId, fetchStudentInfo, onNavigate)
             }
         }
     }
@@ -165,20 +169,22 @@ private fun ProfileInfoCard(
  */
 @Composable
 private fun SsInfoSection(
+    accountId: String,
     fetchStudentInfo: suspend () -> StudentInfoDoc?,
     onNavigate: (AppRoute) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf(false) }
-    var doc by remember { mutableStateOf<StudentInfoDoc?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // 状态全部绑账号：切换账号时销毁重建，旧账号的资料与验证状态不会带过来（#721 CodeRabbit）
+    var loading by remember(accountId) { mutableStateOf(false) }
+    var doc by remember(accountId) { mutableStateOf<StudentInfoDoc?>(null) }
+    var error by remember(accountId) { mutableStateOf<String?>(null) }
     /** 敏感组是否已通过验证并展示；展示期间窗口加 FLAG_SECURE。 */
-    var sensitiveRevealed by remember { mutableStateOf(false) }
+    var sensitiveRevealed by remember(accountId) { mutableStateOf(false) }
     /** 这次展示的锚点：再次验证会更新它，60 秒计时跟着重置。 */
-    var revealedAt by remember { mutableStateOf<Long?>(null) }
+    var revealedAt by remember(accountId) { mutableStateOf<Long?>(null) }
     /** 个人字段里被点开看完整的栏目名。 */
-    var personalShown by remember { mutableStateOf(setOf<String>()) }
+    var personalShown by remember(accountId) { mutableStateOf(setOf<String>()) }
 
     fun load() {
         loading = true; error = null
@@ -196,8 +202,8 @@ private fun SsInfoSection(
         }
     }
 
-    // 每次展开卡片都重新现取：不做任何本地缓存
-    LaunchedEffect(Unit) { load() }
+    // 每次展开卡片 / 切换账号都重新现取：不做任何本地缓存
+    LaunchedEffect(accountId) { load() }
 
     // 敏感字段显示 60 秒后自动隐藏；重新验证会重置计时
     LaunchedEffect(revealedAt) {
@@ -853,15 +859,15 @@ internal fun ProfileTab(
                 }
             } else {
                 // ━━ 已登录 ━━
-                helloProfile?.takeIf { it.hasContent() }?.let { p ->
-                    ProfileInfoCard(
-                        p,
-                        fetchStudentInfo = { StudentInfoSource.fetch(loginState) },
-                        onNavigate = onNavigate,
-                        modifier = Modifier.enterOnce(1),
-                    )
-                    Spacer(Modifier.height(PROFILE_GAP))
-                }
+                // 学籍卡不再依赖 hello 资料加载成功：hello 挂了成长支持资料也要能看（#721 CodeRabbit）
+                ProfileInfoCard(
+                    helloProfile?.takeIf { it.hasContent() },
+                    accountId = loginState.accountId,
+                    fetchStudentInfo = { StudentInfoSource.fetch(loginState) },
+                    onNavigate = onNavigate,
+                    modifier = Modifier.enterOnce(1),
+                )
+                Spacer(Modifier.height(PROFILE_GAP))
 
                 // #720：在读证明收进首页「证明材料」，这里不再单列
 

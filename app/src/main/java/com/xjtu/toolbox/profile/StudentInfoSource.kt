@@ -59,7 +59,9 @@ internal object StudentInfoSource {
 
     private fun mapRow(doc: com.xjtu.toolbox.growth.GrowthRecordDocument, row: kotlinx.serialization.json.JsonObject, levelOf: (String) -> StudentFieldLevel): List<StudentInfoField> =
         doc.fields.filterNot { it.hidden }.mapNotNull { field ->
-            val value = row[field.name]?.growthText()?.trim().orEmpty()
+            // 选择类字段（学院/政治面貌等）原生页优先读 XXX_DISPLAY 的显示值，这里同口径，避免把代码当名称
+            val value = row["${field.name}_DISPLAY"]?.growthText()?.trim().orEmpty()
+                .ifBlank { row[field.name]?.growthText()?.trim().orEmpty() }
             if (value.isEmpty()) return@mapNotNull null
             StudentInfoField(field.caption, field.name, value, levelOf(field.caption))
         }

@@ -25,12 +25,14 @@ enum class StudentInfoPartScope {
 }
 
 /**
- * 字段名 → 分级的匹配表。匹配的是学校表单里配置的栏目名（caption），
- * 关键词按出现顺序先「公开」再「个人」；都没匹配上就落在默认的敏感。
+ * 字段名 → 分级的匹配表。匹配的是学校表单里配置的栏目名（caption）：
+ * 先按敏感关键词从严（「父亲姓名」「家长电话」这类复合字段不管带什么字眼都算敏感），
+ * 再放行「辅导员/班主任」这个公开例外（他们的名字与联系方式跟着头衔走），
+ * 然后才是个人、公开；都没匹配上就落在默认的敏感。
  */
 internal object StudentInfoPrivacy {
 
-    /** 公开字段：学籍结构与人，辅导员/班主任的名字（及其联系方式）跟着头衔走。 */
+    /** 公开字段：学籍结构与人。 */
     private val publicKeywords = listOf(
         "学院", "系别", "专业", "班级", "年级", "书院", "学制", "校区", "入学",
         "辅导员", "班主任", "姓名", "学号", "培养方案",
@@ -54,9 +56,12 @@ internal object StudentInfoPrivacy {
         val text = caption.trim()
         if (text.isEmpty()) return StudentFieldLevel.SENSITIVE
         val lower = text.lowercase()
-        if (publicKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.PUBLIC
-        if (personalKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.PERSONAL
+        // 敏感优先：「父亲姓名」不能因为带「姓名」漏成公开，「家庭联系电话」不能因为带「电话」漏成个人
         if (sensitiveKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.SENSITIVE
+        // 公开例外：辅导员/班主任的名字与联系方式跟着头衔走
+        if ("辅导员" in text || "班主任" in text) return StudentFieldLevel.PUBLIC
+        if (personalKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.PERSONAL
+        if (publicKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.PUBLIC
         return StudentFieldLevel.SENSITIVE
     }
 
@@ -69,14 +74,19 @@ internal object StudentInfoPrivacy {
         if (v.isEmpty()) return v
         val digits = v.filter { it.isDigit() }
         if (digits.length >= 7 && digits.length * 2 >= v.length) {
-            val head = digits.take(3)
-            val tail = digits.takeLast(2)
-            val starCount = (digits.length - 5).coerceAtLeast(4)
-            return v.replace(digits, buildString {
-                append(head)
-                repeat(starCount) { append('*') }
-                append(tail)
-            })
+            // 按「数字在原串里的位置」逐个遮挡：前 3 后 2 保留，中间全打星。
+            // 不能用去空格后的连续数字去 replace——「138-1234-5678」里没有这个连续子串。
+            val maskedDigits = buildString {
+                digits.forEachIndexed { i, c ->
+                    append(if (i < 3 || i >= digits.length - 2) c else '*')
+                }
+            }
+            var di = 0
+            return buildString {
+                v.forEach { ch ->
+                    if (ch.isDigit()) append(maskedDigits[di++]) else append(ch)
+                }
+            }
         }
         val at = v.indexOf('@')
         if (at > 0) {
