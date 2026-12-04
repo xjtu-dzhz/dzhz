@@ -299,7 +299,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
 
     override fun renameSession(id: String, title: String) {
         val store = store ?: return
-        val clean = title.trim().take(40).ifEmpty { return }
+        // 手动改名也先遮挡再截断：标题进会话索引，不能带已登记的个人明文（#721 CodeRabbit）
+        val clean = StudentInfoMasking.mask(title.trim()).take(40).ifEmpty { return }
         store.rename(id, clean)
         refreshSessions()
     }
@@ -347,7 +348,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             )
         }
         val title = if (store.isLocked(id))
-            sessions.firstOrNull { it.id == id }?.title ?: deriveTitle()
+            // 锁定标题可能登记在个人值进遮挡表之前，复用时也要过一遍遮挡（#721 CodeRabbit）
+            sessions.firstOrNull { it.id == id }?.title?.let { StudentInfoMasking.mask(it) } ?: deriveTitle()
         else deriveTitle()
         val convo = StoredConversation(stored, maskJsonTree(JsonArray(llmHistory)).toString(), lastTotalTokens, contextExhausted)
         if (id != AgentPushFocus.SESSION_ID) {
