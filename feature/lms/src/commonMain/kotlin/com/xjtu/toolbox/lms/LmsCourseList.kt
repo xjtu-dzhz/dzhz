@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.foundation.background
@@ -121,18 +123,12 @@ internal fun CourseListPage(
             .sortedBy { pendingByCourse[it.id]?.firstOrNull()?.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE }
     }
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "思源学堂",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+    PageScaffold(
+        title = "思源学堂",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
+        Box(Modifier.fillMaxSize()) {
             when {
                 isLoading && courses.isEmpty() -> LoadingIndicator("加载课程列表…")
                 errorMsg != null && courses.isEmpty() -> ErrorRetry(errorMsg!!) { loadCourses() }
@@ -142,7 +138,7 @@ internal fun CourseListPage(
                     AdaptiveCardGrid(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = glassTop, bottom = 16.dp),
+                        contentPadding = PaddingValues(top = page.top, bottom = 16.dp),
                         spacing = 0.dp,
                         horizontalSpacing = 0.dp,
                     ) {

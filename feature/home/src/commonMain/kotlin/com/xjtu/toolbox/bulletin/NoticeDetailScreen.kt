@@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberPageGlass
@@ -91,25 +91,17 @@ fun NoticeDetailScreen(
     val level = remember(current?.level) { BulletinLevel.parse(current?.level ?: notice.level) }
     val accent = bulletinAccent(level)
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "公告详情",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        },
-    ) { padding ->
+    PageScaffold(
+        title = "公告详情",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)),
         ) {
-            Spacer(Modifier.height(padding.glassTop(glass)))
+            Spacer(Modifier.height(page.top))
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
                 if (current == null) {
                     Card(
