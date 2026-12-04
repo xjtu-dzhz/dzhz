@@ -722,10 +722,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 ensureSameAccount()
                 if (startDate != null) {
                     saveTermStart(source, viewTerm, startDate)
+                    if (ScheduleCache.readStartDate(cache, viewTerm) != startDate) return@withLock
                     // 下拉刷新可能已经写入了比首次请求更新的原始课表。
                     val raw = ScheduleCache.readRawCourses(cache, viewTerm, Long.MAX_VALUE) ?: freshCourses
                     val optimized = ScheduleCache.filterByHolidays(raw, startDate, holidayDates)
                     ScheduleCache.writeOptimizedCourses(cache, viewTerm, optimized)
+                    if (ScheduleCache.readOptimizedCourses(cache, viewTerm, Long.MAX_VALUE) != optimized) return@withLock
                     courses = optimized
                     applyTermStart(startDate)
                     host.onScheduleSynced()
@@ -1031,9 +1033,14 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 val holidays = refreshedHolidays.ifEmpty { holidayDates }
                 val effectiveStart = start ?: ScheduleCache.readStartDate(cache, term)
                 if (start != null) ScheduleCache.writeStartDate(cache, term, start, freshWeeks)
-                val optimized = freshCourses?.let { raw ->
+                val cachedRaw = if (freshCourses == null && effectiveStart != null && holidays.isNotEmpty()) {
+                    ScheduleCache.readRawCourses(cache, term, Long.MAX_VALUE)
+                } else null
+                val optimized = (freshCourses ?: cachedRaw)?.let { raw ->
                     val filtered = ScheduleCache.filterByHolidays(raw, effectiveStart, holidays)
-                    if (term != currentTermCode) {
+                    if (freshCourses == null) {
+                        ScheduleCache.writeOptimizedCourses(cache, term, filtered)
+                    } else if (term != currentTermCode) {
                         ScheduleCache.writeRawCourses(cache, term, raw)
                         ScheduleCache.writeOptimizedCourses(cache, term, filtered)
                     }
@@ -1041,9 +1048,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 }
                 if (freshExams != null) ScheduleCache.writeExams(cache, term, freshExams)
                 withContext(Dispatchers.Main.immediate) {
-                    if (optimized != null) {
-                        courses = optimized
-                    } else {
+                    if (optimized != null) courses = optimized
+                    if (freshCourses == null) {
                         showingStaleData = true
                         send(ScheduleEvent.Message("网络异常，显示缓存数据"))
                     }

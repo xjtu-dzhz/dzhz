@@ -309,6 +309,35 @@ class ScheduleTermSwitchTest {
     }
 
     @Test
+    fun termSwitchFiltersCachedCoursesWhenOnlyTheStartDateLoads() {
+        val start = LocalDate(2025, 9, 1)
+        val oldCourse = CourseItem(courseName = "历史课程", dayOfWeek = 1, weekBits = "11")
+        val source = object : TermSwitchSource() {
+            override suspend fun schedule(term: String?): SourceSchedule {
+                if (term == "old") throw java.io.IOException("课程接口不可用")
+                return SourceSchedule(emptyList())
+            }
+            override suspend fun termStart(term: String) = TermStartData(term, start.toString())
+        }
+        withSchedule(source, holidays = mapOf(start to "假期")) { vm, cache ->
+            vm.bind()
+            runCurrent()
+            ScheduleCache.writeRawCourses(cache, "old", listOf(oldCourse))
+            ScheduleCache.writeOptimizedCourses(cache, "old", listOf(oldCourse))
+
+            vm.switchTerm("old")
+            runCurrent()
+
+            val filtered = listOf(oldCourse.copy(weekBits = "01"))
+            assertEquals(start, vm.startOfTerm)
+            assertEquals(filtered, vm.courses)
+            assertEquals(filtered, ScheduleCache.readOptimizedCourses(cache, "old"))
+            assertEquals(listOf(oldCourse), ScheduleCache.readRawCourses(cache, "old"))
+            assertTrue(vm.showingStaleData)
+        }
+    }
+
+    @Test
     fun lateExamRefreshUpdatesOnlyTheOriginalTermsCache() {
         val oldExam = ExamItem(courseName = "数学", location = "教一")
         val movedExam = oldExam.copy(location = "教二")
