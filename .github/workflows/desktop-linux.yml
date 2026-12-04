@@ -24,9 +24,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # 显式声明权限消掉 missing-workflow-permissions 告警（#734）。
-# 发版时（workflow_call 传 release_tag）job 要 gh release upload，所以 write；
-# permissions 不支持表达式，没法按输入动态收——fork PR 的 GITHUB_TOKEN 本来就会被
-# 强制降为只读，风险面可控。
+# 打包校验只读；只有发布 job 需要写 Release 的 write——PR 校验与发版上传拆成两个
+# job，权限互不沾染（CodeRabbit）。
 permissions:
   contents: read
 
@@ -35,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -89,11 +88,25 @@ jobs:
           # Compose 对宿主不支持的格式会静默 SKIPPED，没产物就当失败
           if-no-files-found: error
 
+  # 只有真正发版才提权：从 package 的 artifact 取产物挂 Release（CodeRabbit：
+  # 别让打包校验的 job 带着写权限跑）
+  publish:
+    needs: package
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xjtu-dzhz-linux
+          path: artifacts
+
       - name: 挂到 Release
-        if: inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh release upload "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --clobber
-          desktop/build/compose/binaries/main/deb/*.deb
-          desktop/build/compose/binaries/main/tar/*.tar.gz
+          artifacts/*.deb
+          artifacts/*.tar.gz

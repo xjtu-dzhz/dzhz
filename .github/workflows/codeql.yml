@@ -39,7 +39,9 @@ jobs:
   analyze:
     name: Analyze (java-kotlin)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 编译只要几分钟，大头是查询评估：冷启动的 java-kotlin 数据库全量跑查询
+    # 30 分钟不够（首跑实测 35 分钟被掐）
+    timeout-minutes: 60
     permissions:
       contents: read
       security-events: write
@@ -69,7 +71,10 @@ jobs:
           build-mode: manual
 
       - name: 编译（CodeQL 抽取数据源）
-        run: ./gradlew :app:compileDebugKotlin :desktop:compileKotlin
+        # --rerun-tasks：抽取靠拦截 Kotlin 编译器调用，任何 UP-TO-DATE 跳过都意味着
+        # 那部分代码进不了数据库（CodeRabbit）；runner 是全新的不会有 UP-TO-DATE，
+        # 但显式强制重跑，把缓存和增量都排除掉
+        run: ./gradlew --rerun-tasks :app:compileDebugKotlin :desktop:compileKotlin
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
