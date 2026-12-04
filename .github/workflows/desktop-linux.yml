@@ -106,7 +106,8 @@ jobs:
       - name: 挂到 Release
         env:
           GH_TOKEN: ${{ github.token }}
+        # 多路径 upload-artifact 会保留 deb / tar 子目录，按子目录分别匹配（CodeRabbit）
         run: >-
           gh release upload "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --clobber
-          artifacts/*.deb
-          artifacts/*.tar.gz
+          artifacts/deb/*.deb
+          artifacts/tar/*.tar.gz

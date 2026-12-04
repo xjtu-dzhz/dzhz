@@ -107,6 +107,8 @@ jobs:
           path: artifacts
 
       - name: 挂到 Release
+        # pwsh 语法（$files / $LASTEXITCODE）在 ubuntu 上得显式指定 shell（CodeRabbit）
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
