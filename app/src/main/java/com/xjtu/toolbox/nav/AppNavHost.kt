@@ -117,6 +117,7 @@ import com.xjtu.toolbox.notification.AppNoticeSource
 import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
+import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
@@ -157,6 +158,11 @@ class AppPageDeps(
     /** WebVPN 转换页「用 WebVPN 打开」。 */
     val onOpenWithWebVpn: (String) -> Unit,
 )
+
+/** 子页返回栈的弹栈回调：预测性返回拦截器（见 [page]）截住返回后仍要走它弹栈。 */
+private val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
+    error("LocalAppNavBack 未提供")
+}
 
 /**
  * 这个路由能不能在一镜到底的独立 Activity 宿主（`SeamlessPageActivity`）里单独画：
@@ -200,9 +206,11 @@ fun AppNavHost(
     val expandTransitions = remember(screenCornerPx) { mutableMapOf<KClass<out AppRoute>, NavTransition>() }
     val back: () -> Unit = deps.router::back
     Box(Modifier.fillMaxSize()) {
-        NavDisplay(backStack = backStack, onBack = back) {
-            entry<AppRoute.Main> { StableNavScope { MainEntry(backStack, mainContent) } }
-            appPageEntries(deps, back) { type -> expandTransitions.getOrPut(type) { expandFromOrigin(type, screenCornerPx) } }
+        androidx.compose.runtime.CompositionLocalProvider(LocalAppNavBack provides back) {
+            NavDisplay(backStack = backStack, onBack = back) {
+                entry<AppRoute.Main> { StableNavScope { MainEntry(backStack, mainContent) } }
+                appPageEntries(deps, back) { type -> expandTransitions.getOrPut(type) { expandFromOrigin(type, screenCornerPx) } }
+            }
         }
         ExpandOriginPopOverlay(screenCornerPx)
     }
@@ -285,6 +293,13 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
     swipeDismiss: NavSwipeDirection? = null,
     noinline content: @Composable (T) -> Unit,
 ) = entry<T>(transition = transition, swipeDismiss = swipeDismiss) { key ->
+    // 预测性返回只给「划入划出」的子页（#736）：从首页卡片放大进来的页跟手缩回卡片观感很差，
+    // 有起点时注册普通 BackHandler 抢在 NavDisplay 的预测式回调前面——返回键照常弹栈，只是不跟手。
+    // 底栏里的页返回归壳级回调管（LocalTabRoot），不在这里截。originOf 是压栈时写、返回时清的
+    // 普通表，页面成为栈顶必然重组，读到的值总与本次进栈方式一致。
+    if (!com.xjtu.toolbox.ui.glass.LocalTabRoot.current && ExpandOrigins.originOf(T::class) != null) {
+        BackHandler(onBack = LocalAppNavBack.current)
+    }
     // 性能探针：这一页的组合耗时（录 trace 时按页面类型归账）
     androidx.compose.ui.util.trace("xjtu:compose:route:${T::class.simpleName}") {
         StableNavScope {
