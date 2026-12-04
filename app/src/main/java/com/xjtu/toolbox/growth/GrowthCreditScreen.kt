@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import android.text.Html
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -44,12 +46,15 @@ internal fun GrowthCreditScreen(api: GrowthCreditApi, item: GrowthBusinessItem, 
     val vm: GrowthCreditViewModel = viewModel(key = "credit_${instanceKey}_$id") { GrowthCreditViewModel(api, id) }
     fun back() { if (trail.size > 1) trail = trail.dropLast(1) else onBack() }
     BackHandler { back() }
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberCouiTopAppBarScrollBehavior()
     val title = creditText(current["KCMC"].growthText()).ifBlank { item.title }
-    Scaffold(topBar = { GlassTopAppBar(title, glass, scroll, ::back) }) { padding ->
-        val top = padding.glassTop(glass)
-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    PageScaffold(
+        title = title,
+        onBack = ::back,
+        scrollBehavior = scroll,
+    ) { page ->
+        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
+            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
             if (vm.busy && vm.detail == null && vm.children.isEmpty()) item { SkeletonList(rows = 3, rowHeight = 90.dp) }
             item { GrowthSection("课程完成情况") {

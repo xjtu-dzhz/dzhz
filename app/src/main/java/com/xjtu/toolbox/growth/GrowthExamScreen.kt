@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import android.os.SystemClock
 import android.text.Html
 import androidx.activity.compose.BackHandler
@@ -96,11 +98,14 @@ internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, inst
     var leave by remember { mutableStateOf(false) }
     fun back() { if (vm.started && vm.result == null) leave = true else onBack() }
     BackHandler { back() }
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-    Scaffold(topBar = { GlassTopAppBar(examText(item.title), glass, scroll, ::back) }) { padding ->
-        val top = padding.glassTop(glass)
-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val scroll = rememberCouiTopAppBarScrollBehavior()
+    PageScaffold(
+        title = examText(item.title),
+        onBack = ::back,
+        scrollBehavior = scroll,
+    ) { page ->
+        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
+            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             vm.error?.let { item { GrowthStatus("请核实学校考试状态", it, true) } }
             if (vm.started && vm.paper == null && !vm.busy) item {
                 TextButton(text = "到学校核实考试记录", onClick = { onOpenWeb(GrowthBusinessType.EXAM.index) }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())

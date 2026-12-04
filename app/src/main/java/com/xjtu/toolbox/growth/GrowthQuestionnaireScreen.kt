@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import android.provider.OpenableColumns
 import android.text.Html
 import androidx.activity.compose.BackHandler
@@ -133,14 +135,17 @@ internal fun GrowthQuestionnaireScreen(api: GrowthSurveySource, item: GrowthBusi
     }
     fun back() { if (vm.dirty && !vm.completed) leave = true else onBack() }
     BackHandler { if (!vm.busy) back() }
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberCouiTopAppBarScrollBehavior()
     val data = vm.survey
     val questionPath = remember(data, vm.values) { runCatching { data?.path(vm.values).orEmpty() } }
     val questions = questionPath.getOrDefault(emptyList())
-    Scaffold(topBar = { GlassTopAppBar(surveyText(data?.title ?: item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-        val top = padding.glassTop(glass)
-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    PageScaffold(
+        title = surveyText(data?.title ?: item.title),
+        onBack = { if (!vm.busy) back() },
+        scrollBehavior = scroll,
+    ) { page ->
+        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
+            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             vm.error?.let { item { GrowthStatus("问卷暂不可填写", it, true) } }
             questionPath.exceptionOrNull()?.let { failure -> item { GrowthStatus("学校问卷跳题配置异常", failure.message.orEmpty(), true) } }
             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }

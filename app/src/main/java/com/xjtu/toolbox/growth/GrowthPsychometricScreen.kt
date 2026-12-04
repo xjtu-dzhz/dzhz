@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import android.text.Html
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -88,11 +90,14 @@ internal fun GrowthPsychometricScreen(api: GrowthPsychometricApi, item: GrowthBu
     var confirm by remember { mutableStateOf(false) }; var leave by remember { mutableStateOf(false) }
     fun back() { if (vm.paper != null && !vm.finished) leave = true else onBack() }
     BackHandler { if (!vm.busy) back() }
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val paper = vm.paper
-    Scaffold(topBar = { GlassTopAppBar(paper?.title ?: "心理普查", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-        val top = padding.glassTop(glass)
-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val scroll = rememberCouiTopAppBarScrollBehavior(); val paper = vm.paper
+    PageScaffold(
+        title = paper?.title ?: "心理普查",
+        onBack = { if (!vm.busy) back() },
+        scrollBehavior = scroll,
+    ) { page ->
+        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
+            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             vm.error?.let { item { GrowthErrorCard(it, { vm.restore() }) } }
             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
             if (vm.busy && paper == null) item { SkeletonList(rows = 3, rowHeight = 90.dp) }

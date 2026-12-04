@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import android.text.Html
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -224,14 +226,16 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
             "survey" -> GrowthQuestionnaireScreen(checkNotNull(povertySurveyApi ?: surveyApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
             "exam" -> GrowthExamScreen(checkNotNull(examApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
             else -> {
-                val glass = rememberPageGlass()
                 val scroll = rememberCouiTopAppBarScrollBehavior()
-                Scaffold(topBar = { GlassTopAppBar(type.title, glass, scroll, onBack) }) { padding ->
-                    val top = padding.glassTop(glass)
-                    AppPullToRefresh(vm.loading && vm.page != null, { vm.load() }, scrollBehavior = scroll, topPadding = top,
-                        modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
+                PageScaffold(
+                    title = type.title,
+                    onBack = onBack,
+                    scrollBehavior = scroll,
+                ) { page ->
+                    AppPullToRefresh(vm.loading && vm.page != null, { vm.load() }, scrollBehavior = scroll, topPadding = page.top,
+                        modifier = Modifier.fillMaxSize()) {
                         LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = businessListState,
-                            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (vm.tabs.size > 1) item { AppChipTabRow(vm.tabs, vm.tab.ifBlank { vm.tabs.first() }, { if (it != vm.tab) { selected = null; vm.load(it) } }, { it }) }
                             item { AppSearchBar(query, { query = it }, label = "搜索已加载记录", modifier = Modifier.fillMaxWidth()) }
                             if (counselingApi != null) item { Button(onClick = { counseling = true; counselingInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("新增心理咨询预约") } }
@@ -296,7 +300,6 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
                             }
                         }
                     }
-
                 }
             }
         }

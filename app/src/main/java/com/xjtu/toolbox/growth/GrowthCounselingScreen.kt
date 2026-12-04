@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import android.text.Html
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -80,11 +82,14 @@ internal fun GrowthCounselingScreen(api: GrowthCounselingApi, instanceKey: Strin
 
         fun back() { if (vm.selected != null) vm.clearTeacher() else onBack() }
         BackHandler { if (!vm.busy) back() }
-        val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-        Scaffold(topBar = { GlassTopAppBar("心理咨询预约", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-            val top = padding.glassTop(glass)
-            LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-                contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val scroll = rememberCouiTopAppBarScrollBehavior()
+        PageScaffold(
+            title = "心理咨询预约",
+            onBack = { if (!vm.busy) back() },
+            scrollBehavior = scroll,
+        ) { page ->
+            LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
+                contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { GrowthActionGroup {
                     AppChipTabRow(listOf("2", "1"), kind, { if (!vm.busy) kind = it }, { if (it == "2") "轻咨询" else "正式咨询" }, containerColor = AppCardColor, bleed = 16.dp)
                     AppChipTabRow(listOf("1", "2"), week, { if (!vm.busy) week = it }, { if (it == "1") "本周" else "下周及以后" }, containerColor = AppCardColor, bleed = 16.dp)

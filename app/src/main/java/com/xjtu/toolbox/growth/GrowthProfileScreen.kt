@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import android.app.DatePickerDialog
 import android.provider.OpenableColumns
 import android.text.Html
@@ -211,13 +213,14 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
     fun back() { if (vm.dirty) leave = true else onBack() }
     fun refresh() { if (vm.dirty) confirm = "refresh" else vm.reload() }
     BackHandler { if (!vm.busy) back() }
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val doc = vm.document
-    Scaffold(topBar = { GlassTopAppBar("个人资料", glass, scroll, { if (!vm.busy) back() }, actions = {
-        IconButton(onClick = ::refresh, enabled = !vm.busy && !vm.loading) { Icon(Icons.Outlined.Refresh, "刷新学校资料") }
-    }) }) { padding ->
-        val top = padding.glassTop(glass)
-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val scroll = rememberCouiTopAppBarScrollBehavior(); val doc = vm.document
+    PageScaffold(
+        title = "个人资料",
+        onBack = { if (!vm.busy) back() },
+        scrollBehavior = scroll,
+    ) { page ->
+        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
+            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (vm.parts.isNotEmpty()) item { AppChipTabRow(vm.parts, vm.parts.firstOrNull { it.first == vm.part } ?: vm.parts.first(), { next ->
                 if (next.first != vm.part && !vm.busy) { if (vm.dirty) { pendingPart = next.first; leave = true } else vm.reload(next.first, refresh = false) }
             }, { it.second }) }
