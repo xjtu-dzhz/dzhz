@@ -246,6 +246,8 @@ fun HomeClassicScreen(
                     dateLabel = host.dateLabel + SolarTerms.today()?.let { " · $it" }.orEmpty(),
                     weekNumber = if (HomeCard.WEEK_NUMBER in honored) host.weekNumber else 0,
                     status = host.statusLine,
+                    channelBadge = host.channelBadge,
+                    onChannelBadgeTap = host.onChannelBadgeTap,
                     ink = pageInk,
                     modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height },
                 )
@@ -378,6 +380,9 @@ private fun EditorialMasthead(
     dateLabel: String,
     weekNumber: Int,
     status: HomeStatusLine?,
+    /** 预览频道版本 Badge（副标题那颗）；null = 不画。 */
+    channelBadge: HomeChannelBadge?,
+    onChannelBadgeTap: () -> Unit,
     ink: Color = MiuixTheme.colorScheme.onSurface,
     modifier: Modifier = Modifier,
 ) {
@@ -415,6 +420,10 @@ private fun EditorialMasthead(
                     Text("第 $weekNumber 周", fontSize = 12.sp,
                         color = if (LocalIsDarkTheme.current) lerp(WeekRed, ink, 0.35f) else WeekRed,
                         maxLines = 1)
+                }
+                if (channelBadge != null) {
+                    Spacer(Modifier.width(6.dp))
+                    HomeChannelBadgePill(channelBadge, onChannelBadgeTap)
                 }
                 if (status != null) {
                     Spacer(Modifier.width(12.dp))

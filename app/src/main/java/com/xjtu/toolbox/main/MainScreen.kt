@@ -119,7 +119,6 @@ import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellAccountBadge
-import com.xjtu.toolbox.shell.ShellChannelBadgeInfo
 import com.xjtu.toolbox.shell.ShellHandles
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTab
@@ -546,12 +545,6 @@ internal fun MainScreen(
         rootModifier = Modifier
             .onGloballyPositioned { overlayOrigin = it.positionInRoot() },
         glassStyle = glassStyle,
-        // 预览包（beta/dev）垫在系统导航栏那一格的全宽频道横幅；stable 或已在设置里隐藏时不画（#723）
-        channelBadge = if (showChannelBanner) {
-            appChannel?.let { ShellChannelBadgeInfo(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME) }
-        } else {
-            null
-        },
         // 系统导航条那一格：玻璃底栏的空隙与浮空占位都按它算（见 ShellLayout）
         bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
         // 窗口 chrome 是各端自己的事：宽屏时起始侧 inset 已被侧栏吃掉，手机则把内容铺到屏幕底边
@@ -736,6 +729,7 @@ internal fun MainScreen(
                         scrollBehavior = null,
                         extraBottomPadding = insets.bottomBarReserve,
                         showQuickActions = showQuickActions,
+                        showChannelBadge = showChannelBanner,
                         bulletins = heroBulletins,
                         onBulletinTap = onHeroBulletinTap,
                         onBulletinDismiss = onHeroBulletinDismiss,

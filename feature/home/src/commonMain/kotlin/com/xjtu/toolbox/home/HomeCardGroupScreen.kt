@@ -1087,6 +1087,8 @@ fun HomeCardGroupScreen(
                         dateLabel = host.dateLabel + SolarTerms.today()?.let { " · $it" }.orEmpty(),
                         weekNumber = if (HomeCard.WEEK_NUMBER in honored) host.weekNumber else 0,
                         status = host.statusLine,
+                        channelBadge = host.channelBadge,
+                        onChannelBadgeTap = host.onChannelBadgeTap,
                         ink = pageInk,
                         modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height }.then(dim),
                     )
@@ -1512,6 +1514,9 @@ private fun EditorialMasthead(
     dateLabel: String,
     weekNumber: Int,
     status: HomeStatusLine?,
+    /** 预览频道版本 Badge（副标题那颗）；null = 不画。 */
+    channelBadge: HomeChannelBadge?,
+    onChannelBadgeTap: () -> Unit,
     /** 自定义壁纸上的白字（与经典分类卡一致，见 HomeClassicScreen 的 pageInk）。 */
     ink: Color = MiuixTheme.colorScheme.onSurface,
     modifier: Modifier = Modifier,
@@ -1557,6 +1562,10 @@ private fun EditorialMasthead(
                         color = if (LocalIsDarkTheme.current) lerp(HomeSeal.Red, ink, 0.35f) else HomeSeal.Red,
                         maxLines = 1,
                     )
+                }
+                if (channelBadge != null) {
+                    Spacer(Modifier.width(6.dp))
+                    HomeChannelBadgePill(channelBadge, onChannelBadgeTap)
                 }
                 if (status != null) {
                     Spacer(Modifier.width(12.dp))

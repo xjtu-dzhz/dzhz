@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,8 +63,6 @@ fun AppShell(
     sheets: (@Composable () -> Unit)? = null,
     restoring: Boolean = false,
     restoreStep: String = "",
-    /** 预览包（beta/dev）垫在系统导航栏那一格的全宽频道横幅（#723）；null = 不画（stable / 已在设置里隐藏）。 */
-    channelBadge: ShellChannelBadgeInfo? = null,
 ) {
     val isWide = isWideLayout()
     val chromeHidden = remember { mutableStateOf(false) }
@@ -75,19 +72,7 @@ fun AppShell(
     val windowSize = if (smallestScreenWidthDp() < 600) WindowSize.Compact else currentWindowSize()
     val form = shellForm(isWide, windowSize, glassStyle)
     val layout = ShellLayout(form, glassStyle, bottomInset)
-    // 频道横幅实测高度（px），绘制时回填；还没量到时预留按 0 算，下一帧补上
-    val badgeHeightPx = remember { mutableStateOf(0) }
-    val effectiveBottomBarReserve = run {
-        // 频道横幅（#723）垫在系统导航栏那一格：导航条那一格玻璃/胶囊底栏的预留已算过（见 ShellLayout），
-        // 页面末尾只补「横幅实测高度 − 导航条」的差值（经典导航键更高时横幅会更高）再加一点呼吸空隙
-        val badgeShown = channelBadge != null && !hideBottomBar && !restoring
-        val badgeReserve = if (badgeShown) {
-            with(LocalDensity.current) { (badgeHeightPx.value.toDp() - bottomInset).coerceAtLeast(0.dp) + 8.dp }
-        } else {
-            0.dp
-        }
-        (if (hideBottomBar) 0.dp else layout.bottomBarReserve) + badgeReserve
-    }
+    val effectiveBottomBarReserve = if (hideBottomBar) 0.dp else layout.bottomBarReserve
 
     // 返回键：只有接了这一档的端才注册（`:app` 的双击退出与关浮层都在这条回调里）
     if (onBack != null) BackHandler(onBack = onBack)
@@ -261,18 +246,6 @@ fun AppShell(
         }
 
         if (isWide) railOverlay?.invoke(handles)
-
-        // 频道横幅（#723）：垫在系统导航栏那一格（小白条 / 经典导航键的高度），全宽，画在壳层之上。
-        // 沉浸模式（底栏被隐藏）与「正在恢复登录」横幅在场时不画，避免叠加遮挡
-        if (channelBadge != null && !hideBottomBar && !restoring) {
-            ShellChannelBadge(
-                info = channelBadge,
-                height = bottomInset.coerceAtLeast(24.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .onSizeChanged { badgeHeightPx.value = it.height },
-            )
-        }
 
         // 盖满整屏的浮层（搜索、扫一扫）放在最外层，不放进 Scaffold 的内容区：
         // 放在内容区里时，Scaffold 把顶栏、底栏画在内容之上，状态栏和小白条那两条被主界面盖住。

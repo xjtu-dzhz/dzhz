@@ -327,8 +327,8 @@ fun SettingsScreen(
             }
             if (showChannelBanner) {
                     SwitchPreference(
-                        title = "频道横幅",
-                        summary = "beta / dev 版垫在系统导航栏处挂一条频道标识",
+                        title = "频道 Badge",
+                        summary = "beta / dev 版在首页副标题挂版本标识",
                         checked = channelBannerOn,
                     startAction = { SettingsIcon(Icons.Default.Flag, cPink) },
                     onCheckedChange = { v ->
