@@ -4,7 +4,6 @@ import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.os.SystemClock
 import android.text.Html
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -38,6 +37,8 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
     private var abandoned = false
     fun stopTimer() { timer?.cancel(); timer = null }
     fun abandon() { abandoned = true; stopTimer() }
+    /** ViewModel 真正销毁才算最终放弃；被盖住离开组合不能走到这里（#751）。 */
+    override fun onCleared() { abandon() }
     fun resumeTimer() {
         if (abandoned || deadline <= 0 || paper == null || result != null || uncertain || timer?.isActive == true) return
         timer = viewModelScope.launch {
@@ -91,10 +92,13 @@ private fun examText(value: String) = Html.fromHtml(value, Html.FROM_HTML_MODE_L
 internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, instanceKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
     val id = item.raw["WJDM"].growthText()
     val vm: GrowthExamViewModel = viewModel(key = "exam_$instanceKey") { GrowthExamViewModel(api, id) }
-    val activity = LocalActivity.current
-    DisposableEffect(vm) { vm.resumeTimer(); onDispose { if (activity?.isChangingConfigurations == true) vm.stopTimer() else vm.abandon() } }
+    // 被盖住离开组合只停 UI 计时：学校按截止时间计时照走，回到栈顶接着算（#751）。
+    // 放弃只发生在用户点「确认离开」和 ViewModel 销毁（onCleared）时。
+    DisposableEffect(vm) { vm.resumeTimer(); onDispose { vm.stopTimer() } }
     var confirm by remember { mutableStateOf(false) }
     var leave by remember { mutableStateOf(false) }
+    // 倒计时归零自动交卷成功后，开着的手动交卷/离开弹窗自己收起（#751）。
+    LaunchedEffect(vm.result) { if (vm.result != null) { confirm = false; leave = false } }
     fun back() { if (vm.started && vm.result == null) leave = true else onBack() }
     BackHandler { back() }
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
