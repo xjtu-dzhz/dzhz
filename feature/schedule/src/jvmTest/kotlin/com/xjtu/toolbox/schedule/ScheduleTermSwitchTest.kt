@@ -314,12 +314,16 @@ class ScheduleTermSwitchTest {
         val oldCourse = CourseItem(courseName = "历史课程", dayOfWeek = 1, weekBits = "11")
         val source = object : TermSwitchSource() {
             override suspend fun schedule(term: String?): SourceSchedule {
-                if (term == "old") throw java.io.IOException("课程接口不可用")
+                if (term != "new") throw java.io.IOException("课程接口不可用")
                 return SourceSchedule(emptyList())
             }
             override suspend fun termStart(term: String) = TermStartData(term, start.toString())
         }
-        withSchedule(source, holidays = mapOf(start to "假期")) { vm, cache ->
+        withSchedule(
+            source,
+            holidays = mapOf(start to "假期"),
+            dropWrite = { it == ScheduleCache.optimizedScheduleKey("failedWrite") },
+        ) { vm, cache ->
             vm.bind()
             runCurrent()
             ScheduleCache.writeRawCourses(cache, "old", listOf(oldCourse))
@@ -333,6 +337,14 @@ class ScheduleTermSwitchTest {
             assertEquals(filtered, vm.courses)
             assertEquals(filtered, ScheduleCache.readOptimizedCourses(cache, "old"))
             assertEquals(listOf(oldCourse), ScheduleCache.readRawCourses(cache, "old"))
+            assertTrue(vm.showingStaleData)
+
+            ScheduleCache.writeRawCourses(cache, "failedWrite", listOf(oldCourse))
+            vm.switchTerm("failedWrite")
+            runCurrent()
+
+            assertEquals(listOf(oldCourse), vm.courses)
+            assertNull(ScheduleCache.readOptimizedCourses(cache, "failedWrite"))
             assertTrue(vm.showingStaleData)
         }
     }

@@ -278,9 +278,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         val raw = ScheduleCache.readRawCourses(holidayCache, term, Long.MAX_VALUE) ?: continue
                         val optimized = ScheduleCache.filterByHolidays(raw, start, holidays)
                         if (optimized == ScheduleCache.readOptimizedCourses(holidayCache, term, Long.MAX_VALUE)) continue
-                        ScheduleCache.writeOptimizedCourses(holidayCache, term, optimized)
-                        // 某些缓存实现会吞掉写入错误，回读确认后再发布。
-                        if (optimized == ScheduleCache.readOptimizedCourses(holidayCache, term, Long.MAX_VALUE)) put(term, optimized)
+                        if (persistFilteredCourses(holidayCache, term, optimized)) put(term, optimized)
                     }
                 }
             }
@@ -290,6 +288,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 host.onScheduleSynced()
             }
         }
+    }
+
+    private fun persistFilteredCourses(cache: ScheduleCacheStore, term: String, courses: List<CourseItem>): Boolean {
+        ScheduleCache.writeOptimizedCourses(cache, term, courses)
+        // 某些缓存实现会吞掉写入错误，回读确认后再发布。
+        return ScheduleCache.readOptimizedCourses(cache, term, Long.MAX_VALUE) == courses
     }
 
     /** 换账号：上一个账号的数据、教材、学期与周次一律清掉，免得新账号看到别人的。 */
@@ -726,8 +730,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     // 下拉刷新可能已经写入了比首次请求更新的原始课表。
                     val raw = ScheduleCache.readRawCourses(cache, viewTerm, Long.MAX_VALUE) ?: freshCourses
                     val optimized = ScheduleCache.filterByHolidays(raw, startDate, holidayDates)
-                    ScheduleCache.writeOptimizedCourses(cache, viewTerm, optimized)
-                    if (ScheduleCache.readOptimizedCourses(cache, viewTerm, Long.MAX_VALUE) != optimized) return@withLock
+                    if (!persistFilteredCourses(cache, viewTerm, optimized)) return@withLock
                     courses = optimized
                     applyTermStart(startDate)
                     host.onScheduleSynced()
@@ -1031,15 +1034,16 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val freshWeeks = start?.let { source.termWeeksOf(term) }
             courseCacheMutex.withLock {
                 val holidays = refreshedHolidays.ifEmpty { holidayDates }
-                val effectiveStart = start ?: ScheduleCache.readStartDate(cache, term)
                 if (start != null) ScheduleCache.writeStartDate(cache, term, start, freshWeeks)
-                val cachedRaw = if (freshCourses == null && effectiveStart != null && holidays.isNotEmpty()) {
+                val cachedStart = ScheduleCache.readStartDate(cache, term)
+                val effectiveStart = start ?: cachedStart
+                val cachedRaw = if (freshCourses == null && cachedStart != null && cachedStart == effectiveStart && holidays.isNotEmpty()) {
                     ScheduleCache.readRawCourses(cache, term, Long.MAX_VALUE)
                 } else null
                 val optimized = (freshCourses ?: cachedRaw)?.let { raw ->
                     val filtered = ScheduleCache.filterByHolidays(raw, effectiveStart, holidays)
                     if (freshCourses == null) {
-                        ScheduleCache.writeOptimizedCourses(cache, term, filtered)
+                        if (!persistFilteredCourses(cache, term, filtered)) return@let null
                     } else if (term != currentTermCode) {
                         ScheduleCache.writeRawCourses(cache, term, raw)
                         ScheduleCache.writeOptimizedCourses(cache, term, filtered)
