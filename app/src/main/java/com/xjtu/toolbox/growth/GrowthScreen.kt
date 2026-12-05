@@ -61,30 +61,8 @@ private fun GrowthFormContent(site: SiteSession, service: GrowthService, instanc
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
     var signatureField by remember { mutableStateOf<GrowthField?>(null) }
-    var uploadField by rememberSaveable { mutableStateOf<String?>(null) }
-    var uploadUri by rememberSaveable { mutableStateOf<String?>(null) }
     var showHousingHelp by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uploadUri = uri?.toString()
-        if (uri == null) uploadField = null
-    }
-    LaunchedEffect(uploadUri, vm.document, vm.loading, vm.busy) {
-        val pending = uploadUri
-        if (pending != null && vm.document != null && !vm.loading && !vm.busy) {
-            val field = vm.document?.fields?.firstOrNull { it.name == uploadField }
-            val uri = android.net.Uri.parse(pending)
-            uploadUri = null; uploadField = null
-            if (field == null || !vm.editing) { vm.notice = "附件字段已变化或当前不可编辑，请重新选择文件"; return@LaunchedEffect }
-            vm.upload(field, name = runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-            } }.getOrNull() ?: "附件", readBytes = {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    readLimitedBytes(input, 10 * 1024 * 1024)
-                } ?: error("无法读取所选文件")
-            })
-        }
-    }
+    val pickAttachment = rememberGrowthAttachmentPicker(vm)
     val doc = vm.document
     val normalized = doc?.let { GrowthRules.normalized(service, vm.values, it.settings) }.orEmpty()
     val visible = doc?.fields.orEmpty().filter { GrowthRules.visible(service, it, normalized) }
@@ -122,7 +100,7 @@ private fun GrowthFormContent(site: SiteSession, service: GrowthService, instanc
                         vm, doc, visible, normalized,
                         onShowHelp = { showHousingHelp = true },
                         onSign = { signatureField = it },
-                        onUpload = { uploadField = it.name; picker.launch(arrayOf("*/*")) },
+                        onUpload = pickAttachment,
                         onOpenWeb = onOpenWeb,
                     )
                     item {
@@ -146,6 +124,37 @@ private fun GrowthFormContent(site: SiteSession, service: GrowthService, instanc
         signatureField?.let { field -> SignatureDialog(onDismiss = { signatureField = null }, onSigned = { bytes ->
             signatureField = null; vm.upload(field, "signature.png", { bytes }, signature = true)
         }) }
+    }
+}
+
+@Composable
+private fun rememberGrowthAttachmentPicker(vm: GrowthViewModel): (GrowthField) -> Unit {
+    var uploadField by rememberSaveable { mutableStateOf<String?>(null) }
+    var uploadUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uploadUri = uri?.toString()
+        if (uri == null) uploadField = null
+    }
+    LaunchedEffect(uploadUri, vm.document, vm.loading, vm.busy) {
+        val pending = uploadUri
+        if (pending != null && vm.document != null && !vm.loading && !vm.busy) {
+            val field = vm.document?.fields?.firstOrNull { it.name == uploadField }
+            val uri = android.net.Uri.parse(pending)
+            uploadUri = null; uploadField = null
+            if (field == null || !vm.editing) { vm.notice = "附件字段已变化或当前不可编辑，请重新选择文件"; return@LaunchedEffect }
+            vm.upload(field, name = runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            } }.getOrNull() ?: "附件", readBytes = {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    readLimitedBytes(input, 10 * 1024 * 1024)
+                } ?: error("无法读取所选文件")
+            })
+        }
+    }
+    return { field ->
+        uploadField = field.name
+        picker.launch(arrayOf("*/*"))
     }
 }
 

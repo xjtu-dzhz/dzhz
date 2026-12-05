@@ -225,22 +225,7 @@ private fun GrowthBusinessContent(app: String, manager: SessionManager, accountK
     GrowthAuthWatch(vm, onBack)
     val profileApi = remember(vm, vm.ready) { vm.profileApi() }
     if (profileApi != null) { GrowthProfileScreen(profileApi, accountKey, onBack, onOpenWeb); return }
-    val context = LocalContext.current
-    val exportScope = rememberCoroutineScope()
-    var exporting by remember { mutableStateOf(false) }
-    var exportData by remember { mutableStateOf<GrowthBusinessPage?>(null) }
-    var exportPending by rememberSaveable { mutableStateOf(false) }
-    val archivePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        val data = exportData; exportData = null
-        if (uri != null && data == null) vm.notice = "导出页面已重新创建，请重新导出成长档案 PDF"
-        exportPending = false
-        if (uri != null && data != null) exportScope.launch {
-            exporting = true
-            try { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { writeGrowthArchive(it, data) } ?: error("无法写入所选位置") }; vm.notice = "成长档案 PDF 已保存到所选位置" }
-            catch (e: Exception) { if (e is CancellationException) throw e; vm.notice = "导出失败：${e.message.orEmpty()}" }
-            finally { exporting = false }
-        }
-    }
+    val archive = rememberGrowthArchiveExport(vm)
     var query by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf<GrowthBusinessItem?>(null) }
     // 子页目标与实例号都要 saveable：被盖住再回栈顶时 miuix-nav 只保留 saveable 状态和 ViewModelStore，
@@ -342,13 +327,40 @@ private fun GrowthBusinessContent(app: String, manager: SessionManager, accountK
                                 TextButton(text = "填写困难认定申请", onClick = { award = GrowthBusinessItem("家庭经济困难学生认定", emptyList(), kotlinx.serialization.json.JsonObject(emptyMap())); awardInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                             } }
                             if (type == GrowthBusinessType.ARCHIVE && vm.page?.sections?.any { it.items.isNotEmpty() } == true) item {
-                                TextButton(text = if (exporting) "正在导出…" else "导出成长档案 PDF", onClick = { exportData = vm.page; exportPending = true; archivePicker.launch("学生成长档案.pdf") },
-                                    enabled = !vm.loading && !exporting && !exportPending, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+                                TextButton(text = if (archive.busy) "正在导出…" else "导出成长档案 PDF", onClick = archive.launch,
+                                    enabled = !vm.loading && !archive.busy && !archive.pending, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                             }
                     growthBusinessRecords(vm, query, ::openItem)
                 }
             }
         }
+    }
+}
+
+private data class GrowthArchiveExport(val busy: Boolean, val pending: Boolean, val launch: () -> Unit)
+
+@Composable
+private fun rememberGrowthArchiveExport(vm: GrowthBusinessViewModel): GrowthArchiveExport {
+    val context = LocalContext.current
+    val exportScope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    var exportData by remember { mutableStateOf<GrowthBusinessPage?>(null) }
+    var exportPending by rememberSaveable { mutableStateOf(false) }
+    val archivePicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val data = exportData; exportData = null
+        if (uri != null && data == null) vm.notice = "导出页面已重新创建，请重新导出成长档案 PDF"
+        exportPending = false
+        if (uri != null && data != null) exportScope.launch {
+            exporting = true
+            try { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { writeGrowthArchive(it, data) } ?: error("无法写入所选位置") }; vm.notice = "成长档案 PDF 已保存到所选位置" }
+            catch (e: Exception) { if (e is CancellationException) throw e; vm.notice = "导出失败：${e.message.orEmpty()}" }
+            finally { exporting = false }
+        }
+    }
+    return GrowthArchiveExport(exporting, exportPending) {
+        exportData = vm.page
+        exportPending = true
+        archivePicker.launch("学生成长档案.pdf")
     }
 }
 
@@ -364,6 +376,14 @@ private fun LazyListScope.growthBusinessRecords(vm: GrowthBusinessViewModel, que
     if (type == GrowthBusinessType.ARCHIVE) vm.page?.let { page -> item {
         GrowthAbilityDashboard(page.sections.filter { it.title == "素养能力" }.flatMap { it.items })
     } }
+    growthBusinessSections(vm, query, openItem)
+    if (vm.page?.sections?.isEmpty() == true && !vm.loading) item { GrowthEmptyState("暂无业务记录", "可下拉刷新学校数据") }
+    if (vm.page?.hasMore == true) item { TextButton(text = if (vm.loading) "正在加载…" else "加载更多", onClick = { vm.load(more = true) },
+        enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
+}
+
+private fun LazyListScope.growthBusinessSections(vm: GrowthBusinessViewModel, query: String, openItem: (GrowthBusinessItem) -> Unit) {
+    val type = vm.type
     vm.page?.sections.orEmpty().forEachIndexed { sectionIndex, section ->
         if (type == GrowthBusinessType.ARCHIVE && section.title == "素养能力") return@forEachIndexed
         val rows = section.items.filter { item -> query.isBlank() || businessText(item.title).contains(query, true) || item.values.any { businessText(it.second).contains(query, true) } }
@@ -379,9 +399,6 @@ private fun LazyListScope.growthBusinessRecords(vm: GrowthBusinessViewModel, que
             SecondaryEntry(Icons.Outlined.Assignment, MiuixTheme.colorScheme.primary, fund?.name ?: businessText(item.title), summary, onClick = { openItem(item) })
         }
     }
-    if (vm.page?.sections?.isEmpty() == true && !vm.loading) item { GrowthEmptyState("暂无业务记录", "可下拉刷新学校数据") }
-    if (vm.page?.hasMore == true) item { TextButton(text = if (vm.loading) "正在加载…" else "加载更多", onClick = { vm.load(more = true) },
-        enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
 }
 
 /** 记录详情整页显示；办理前只弹一个简短确认。 */
