@@ -245,44 +245,32 @@ private fun GrowthBusinessContent(app: String, manager: SessionManager, accountK
     var awardInstance by rememberSaveable { mutableStateOf(0) }
     var counseling by rememberSaveable { mutableStateOf(false) }
     var counselingInstance by rememberSaveable { mutableStateOf(0) }
-    val counselingApi = remember(vm, vm.ready) { vm.counselingApi() }
     var footprint by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
     var footprintInstance by rememberSaveable { mutableStateOf(0) }
-    val footprintApi = remember(vm, vm.ready) { vm.footprintApi() }
-    val povertyApi = remember(vm, vm.ready) { vm.povertyApi() }
-    val povertySurveyApi = remember(povertyApi) { povertyApi?.questionnaire() }
-    val awardApi: GrowthApplicationFormApi? = remember(vm, vm.ready) { vm.awardApi() ?: vm.loanApi() ?: vm.jobApi() ?: vm.hardshipApi() ?: povertyApi }
-    val greenApi = remember(vm, vm.ready) { vm.greenApi() }
-    val learningApi = remember(vm, vm.ready) { vm.learningApi() }
-    val creditApi = remember(vm, vm.ready) { vm.creditApi() }
-    val evaluationApi = remember(vm, vm.ready) { vm.evaluationApi() }
-    val psychometricApi = remember(vm, vm.ready) { vm.psychometricApi() }
-    val surveyApi = remember(vm, vm.ready) { vm.surveyApi() }
-    val examApi = remember(vm, vm.ready) { vm.examApi() }
+    val apis = remember(vm, vm.ready) { GrowthBusinessApis(vm) }
     fun openItem(item: GrowthBusinessItem) {
-        when {
-            footprintApi != null && item.raw["NRDM"].growthText().isNotBlank() && item.raw["SJLY"].growthText().isNotBlank() -> { footprint = item; footprintInstance++ }
-            learningApi != null && item.raw["KCDM"].growthText().isNotBlank() -> { learning = item; learningInstance++ }
-            creditApi != null && item.raw["KCDM"].growthText().isNotBlank() -> { credit = item; creditInstance++ }
-            evaluationApi != null && item.raw["ZGH"].growthText().isNotBlank() -> { evaluation = item; evaluationInstance++ }
-            psychometricApi != null && item.raw["PCDM"].growthText().isNotBlank() -> { psychometric = item; psychometricInstance++ }
-            surveyApi != null && item.raw["WJDM"].growthText().isNotBlank() -> { questionnaire = item; surveyInstance++ }
-            examApi != null && item.raw["WJDM"].growthText().isNotBlank() && item.raw["ISEND"].growthText() != "1" -> { examination = item; examInstance++ }
-            awardApi != null && (vm.tab in setOf("可申请项目", "可申请岗位") || item.raw["_loanKind"].growthText().isNotBlank()) -> { award = item; awardInstance++ }
-            greenApi != null && item.raw["_greenEntry"].growthText() == "1" && GrowthBusinessAction.GREEN_WITHDRAW !in vm.actions(item) -> { award = item; awardInstance++ }
+        when (apis.recordScreen(item) ?: apis.applicationScreen(vm, item)) {
+            "footprint" -> { footprint = item; footprintInstance++ }
+            "learning" -> { learning = item; learningInstance++ }
+            "credit" -> { credit = item; creditInstance++ }
+            "evaluation" -> { evaluation = item; evaluationInstance++ }
+            "psychometric" -> { psychometric = item; psychometricInstance++ }
+            "survey" -> { questionnaire = item; surveyInstance++ }
+            "exam" -> { examination = item; examInstance++ }
+            "award" -> { award = item; awardInstance++ }
             else -> selected = item
         }
     }
     val destination = when {
-        counseling && counselingApi != null -> GrowthDestination("counseling", instance = counselingInstance)
-        footprint != null && footprintApi != null -> GrowthDestination("footprint", footprint, footprintInstance)
-        award != null && (awardApi != null || greenApi != null) -> GrowthDestination("award", award, awardInstance)
-        learning != null && learningApi != null -> GrowthDestination("learning", learning, learningInstance)
-        credit != null && creditApi != null -> GrowthDestination("credit", credit, creditInstance)
-        evaluation != null && evaluationApi != null -> GrowthDestination("evaluation", evaluation, evaluationInstance)
-        psychometric != null && psychometricApi != null -> GrowthDestination("psychometric", psychometric, psychometricInstance)
-        questionnaire != null && (povertySurveyApi != null || surveyApi != null) -> GrowthDestination("survey", questionnaire, surveyInstance)
-        examination != null && examApi != null -> GrowthDestination("exam", examination, examInstance)
+        counseling && apis.counseling != null -> GrowthDestination("counseling", instance = counselingInstance)
+        footprint != null && apis.footprint != null -> GrowthDestination("footprint", footprint, footprintInstance)
+        award != null && apis.hasApplication -> GrowthDestination("award", award, awardInstance)
+        learning != null && apis.learning != null -> GrowthDestination("learning", learning, learningInstance)
+        credit != null && apis.credit != null -> GrowthDestination("credit", credit, creditInstance)
+        evaluation != null && apis.evaluation != null -> GrowthDestination("evaluation", evaluation, evaluationInstance)
+        psychometric != null && apis.psychometric != null -> GrowthDestination("psychometric", psychometric, psychometricInstance)
+        questionnaire != null && apis.questionnaire != null -> GrowthDestination("survey", questionnaire, surveyInstance)
+        examination != null && apis.exam != null -> GrowthDestination("exam", examination, examInstance)
         selected != null -> GrowthDestination("detail", selected)
         else -> GrowthDestination("home")
     }
@@ -300,33 +288,81 @@ private fun GrowthBusinessContent(app: String, manager: SessionManager, accountK
         (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 12 * direction }) togetherWith
             (fadeOut(tween(150)) + slideOutHorizontally(tween(220)) { -it / 12 * direction })
     }, contentKey = { it.screen to it.instance }, label = "growthBusinessPage") { target ->
-        val childKey = "${accountKey}_${type.appName}_${target.instance}"
         when (target.screen) {
-            "counseling" -> GrowthCounselingScreen(checkNotNull(counselingApi), childKey, ::returnToList, onOpenWeb)
-            "footprint" -> GrowthFootprintScreen(checkNotNull(footprintApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
-            "award" -> {
-                val form = greenApi?.form(checkNotNull(target.item)) ?: checkNotNull(awardApi)
-                GrowthAwardScreen(form, checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
-            }
-            "learning" -> GrowthLearningScreen(checkNotNull(learningApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb,
-                onExamination = { onOpenBusiness(GrowthBusinessType.EXAM.appName) })
-            "credit" -> GrowthCreditScreen(checkNotNull(creditApi), checkNotNull(target.item), childKey, ::returnToList)
-            "evaluation" -> GrowthEvaluationScreen(checkNotNull(evaluationApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
-            "psychometric" -> GrowthPsychometricScreen(checkNotNull(psychometricApi), checkNotNull(target.item), childKey, ::returnToList)
-            "survey" -> GrowthQuestionnaireScreen(checkNotNull(povertySurveyApi ?: surveyApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
-            "exam" -> GrowthExamScreen(checkNotNull(examApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
             "detail" -> GrowthBusinessDetail(vm, checkNotNull(target.item), onClose = { selected = null })
-            else -> GrowthListPage(type.title, onBack, vm.loading && vm.page != null, { vm.load() }, state = businessListState) {
+            "home" -> GrowthListPage(type.title, onBack, vm.loading && vm.page != null, { vm.load() }, state = businessListState) {
                 growthBusinessListControls(vm, query, { query = it }, onTabChange = { selected = null; vm.load(it) })
                 growthBusinessEntryActions(
                     vm, archive,
-                    onCounseling = counselingApi?.let { { counseling = true; counselingInstance++ } },
-                    onPovertySurvey = povertyApi?.let { { item -> questionnaire = item; surveyInstance++ } },
+                    onCounseling = apis.counseling?.let { { counseling = true; counselingInstance++ } },
+                    onPovertySurvey = apis.poverty?.let { { item -> questionnaire = item; surveyInstance++ } },
                     onPovertyApplication = { award = it; awardInstance++ },
                 )
                 growthBusinessRecords(vm, query, ::openItem)
             }
+            else -> GrowthBusinessChild(target, apis, "${accountKey}_${type.appName}_${target.instance}", ::returnToList, onOpenWeb,
+                onExamination = { onOpenBusiness(GrowthBusinessType.EXAM.appName) })
         }
+    }
+}
+
+private class GrowthBusinessApis(vm: GrowthBusinessViewModel) {
+    val counseling = vm.counselingApi()
+    val footprint = vm.footprintApi()
+    val poverty = vm.povertyApi()
+    private val award = vm.awardApi() ?: vm.loanApi() ?: vm.jobApi() ?: vm.hardshipApi() ?: poverty
+    private val green = vm.greenApi()
+    val hasApplication = award != null || green != null
+    val learning = vm.learningApi()
+    val credit = vm.creditApi()
+    val evaluation = vm.evaluationApi()
+    val psychometric = vm.psychometricApi()
+    private val survey = vm.surveyApi()
+    val questionnaire = poverty?.questionnaire() ?: survey
+    val exam = vm.examApi()
+
+    fun application(item: GrowthBusinessItem): GrowthApplicationFormApi = green?.form(item) ?: checkNotNull(award)
+
+    fun recordScreen(item: GrowthBusinessItem): String? {
+        fun has(field: String) = item.raw[field].growthText().isNotBlank()
+        return when {
+            footprint != null && has("NRDM") && has("SJLY") -> "footprint"
+            learning != null && has("KCDM") -> "learning"
+            credit != null && has("KCDM") -> "credit"
+            evaluation != null && has("ZGH") -> "evaluation"
+            psychometric != null && has("PCDM") -> "psychometric"
+            survey != null && has("WJDM") -> "survey"
+            exam != null && has("WJDM") && item.raw["ISEND"].growthText() != "1" -> "exam"
+            else -> null
+        }
+    }
+
+    fun applicationScreen(vm: GrowthBusinessViewModel, item: GrowthBusinessItem): String? = when {
+        award != null && (vm.tab in setOf("可申请项目", "可申请岗位") || item.raw["_loanKind"].growthText().isNotBlank()) -> "award"
+        green != null && item.raw["_greenEntry"].growthText() == "1" && GrowthBusinessAction.GREEN_WITHDRAW !in vm.actions(item) -> "award"
+        else -> null
+    }
+}
+
+@Composable
+private fun GrowthBusinessChild(
+    target: GrowthDestination, apis: GrowthBusinessApis, childKey: String, onBack: () -> Unit,
+    onOpenWeb: (String) -> Unit, onExamination: () -> Unit,
+) {
+    if (target.screen == "counseling") {
+        GrowthCounselingScreen(checkNotNull(apis.counseling), childKey, onBack, onOpenWeb)
+        return
+    }
+    val item = checkNotNull(target.item)
+    when (target.screen) {
+        "footprint" -> GrowthFootprintScreen(checkNotNull(apis.footprint), item, childKey, onBack, onOpenWeb)
+        "award" -> GrowthAwardScreen(apis.application(item), item, childKey, onBack, onOpenWeb)
+        "learning" -> GrowthLearningScreen(checkNotNull(apis.learning), item, childKey, onBack, onOpenWeb, onExamination = onExamination)
+        "credit" -> GrowthCreditScreen(checkNotNull(apis.credit), item, childKey, onBack)
+        "evaluation" -> GrowthEvaluationScreen(checkNotNull(apis.evaluation), item, childKey, onBack, onOpenWeb)
+        "psychometric" -> GrowthPsychometricScreen(checkNotNull(apis.psychometric), item, childKey, onBack)
+        "survey" -> GrowthQuestionnaireScreen(checkNotNull(apis.questionnaire), item, childKey, onBack, onOpenWeb)
+        "exam" -> GrowthExamScreen(checkNotNull(apis.exam), item, childKey, onBack, onOpenWeb)
     }
 }
 
