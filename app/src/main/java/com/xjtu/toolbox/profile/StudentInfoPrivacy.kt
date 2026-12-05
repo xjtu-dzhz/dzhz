@@ -15,7 +15,7 @@ enum class StudentFieldLevel {
     SENSITIVE,
 }
 
-/** ss「基本信息」（成长支持）里分栏的口径：家庭成员、教育经历整栏从严。 */
+/** ss「基本信息」里分栏的口径：家庭成员、教育经历整栏从严。 */
 enum class StudentInfoPartScope {
     /** 基本信息栏目：按字段名分级。 */
     BASE,

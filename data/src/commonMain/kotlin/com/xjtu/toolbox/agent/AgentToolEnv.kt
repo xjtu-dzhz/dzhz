@@ -69,9 +69,6 @@ interface AgentToolEnv {
     /** 这一端打不打得开这个页面（打不开的 open_page 当作没有）。 */
     fun canOpen(route: AppRoute): Boolean = true
 
-    /** 移动交大里的服务 → (名称, 要打开的页面)；这一端没有移动交大时 null。 */
-    suspend fun superAppRoute(service: String): Pair<String, AppRoute>? = null
-
     /** 系统日历里 [from]..[to] 的日程；用户没允许小岱读、或这一端没有系统日历时空表。 */
     suspend fun systemCalendar(from: kotlin.time.Instant, to: kotlin.time.Instant): List<com.xjtu.toolbox.schedule.SystemCalendarEvent> = emptyList()
 

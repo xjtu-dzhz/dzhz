@@ -90,16 +90,15 @@ import com.xjtu.toolbox.nav.AppRoute
 
 /**
  * 学籍档案卡。上半是 hello.xjtu.edu.cn 的学籍结构（字段缺失时整行不渲染——宁可少一行，
- * 也不要出现"专业：—"这种占位），下半是成长支持「基本信息」的分级资料（#721）：
+ * 也不要出现"专业：—"这种占位），下半是学工系统「基本信息」的分级资料（#721）：
  * 公开直接显示、个人遮挡点开看、敏感要系统验证且 60 秒自动隐藏。
- * hello 资料取不到时卡片上半不渲染，但成长支持资料仍独立可用——两个站点互不阻断。
+ * hello 资料取不到时卡片上半不渲染，但学工资料仍独立可用——两个站点互不阻断。
  */
 @Composable
 private fun ProfileInfoCard(
     p: com.xjtu.toolbox.hello.HelloProfile?,
     accountId: String,
     fetchStudentInfo: suspend () -> StudentInfoDoc?,
-    onNavigate: (AppRoute) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -152,14 +151,14 @@ private fun ProfileInfoCard(
                     }
                 }
 
-                SsInfoSection(accountId, fetchStudentInfo, onNavigate)
+                SsInfoSection(accountId, fetchStudentInfo)
             }
         }
     }
 }
 
 /**
- * 学籍卡下半：成长支持「基本信息 · 家庭成员 · 教育经历」的分级展示（#721）。
+ * 学籍卡下半：学工系统「基本信息 · 家庭成员 · 教育经历」的分级展示（#721）。
  *
  * - 数据每次展开都现取（敏感字段不写任何本地缓存）；
  * - 公开字段直接显示；个人字段遮挡显示、点一下看完整；
@@ -171,7 +170,6 @@ private fun ProfileInfoCard(
 private fun SsInfoSection(
     accountId: String,
     fetchStudentInfo: suspend () -> StudentInfoDoc?,
-    onNavigate: (AppRoute) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -191,7 +189,7 @@ private fun SsInfoSection(
         scope.launch {
             try {
                 doc = fetchStudentInfo()
-                error = if (doc == null) "暂时取不到成长支持资料，可能没登录统一认证" else null
+                error = if (doc == null) "暂时取不到学工资料，可能没登录统一认证" else null
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -235,7 +233,7 @@ private fun SsInfoSection(
                         sensitiveRevealed = true
                         revealedAt = android.os.SystemClock.elapsedRealtime()
                     } else {
-                        error = "暂时取不到成长支持资料"
+                        error = "暂时取不到学工资料"
                     }
                 } finally {
                     loading = false
@@ -247,24 +245,15 @@ private fun SsInfoSection(
     Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalDivider(thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "成长支持档案",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                "在「基本信息」里修改",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.clickable { onNavigate(AppRoute.GrowthBusiness("jbxxapp")) },
-            )
-        }
+        Text(
+            "学工档案",
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
 
         when {
             loading -> Text(
-                "正在读取成长支持资料…",
+                "正在读取学工资料…",
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -863,12 +852,11 @@ internal fun ProfileTab(
                 }
             } else {
                 // ━━ 已登录 ━━
-                // 学籍卡不再依赖 hello 资料加载成功：hello 挂了成长支持资料也要能看（#721 CodeRabbit）
+                // 学籍卡不依赖 hello 资料加载成功：hello 挂了学工资料也要能看（#721 CodeRabbit）
                 ProfileInfoCard(
                     helloProfile?.takeIf { it.hasContent() },
                     accountId = loginState.accountId,
                     fetchStudentInfo = { StudentInfoSource.fetch(loginState) },
-                    onNavigate = onNavigate,
                     modifier = Modifier.enterOnce(1),
                 )
                 Spacer(Modifier.height(PROFILE_GAP))

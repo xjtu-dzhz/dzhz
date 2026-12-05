@@ -25,7 +25,7 @@ import kotlinx.serialization.json.put
  * 工具描述只写有哪些字段、各属于哪一级，不写使用建议。
  */
 internal class StudentInfoAgentTools(
-    /** 现取 ss 基本信息；null = 未登录成长支持或学校未开放。敏感字段不缓存，每次调用都现取。 */
+    /** 现取 ss 基本信息；null = 未登录或学校未开放。敏感字段不缓存，每次调用都现取。 */
     private val fetch: suspend () -> StudentInfoDoc?,
     /** 个人级字段的逐次确认；false = 用户拒绝。 */
     private val confirm: suspend (fields: List<String>) -> Boolean,
@@ -33,7 +33,7 @@ internal class StudentInfoAgentTools(
 
     /** 纯描述，只列字段与分级，不含任何字段值，也不写使用建议。 */
     private val description: String =
-        "读取用户的学生基本信息（来自学校成长支持）。字段按隐私分三级：" +
+        "读取用户的学生基本信息（来自学校学工系统）。字段按隐私分三级：" +
             "公开：姓名、学号、学院、书院、专业、班级、年级、学制、校区、入学时间、辅导员、班主任，可直接返回；" +
             "个人：手机号、电子邮箱、宿舍、生源地等，每次读取都要用户在弹窗里同意；" +
             "敏感：身份证号、家庭住址、家庭成员的姓名与电话、血型、政治面貌、民族、宗教、教育经历等，以及任何没有列出的字段——永远不返回。"
@@ -72,7 +72,7 @@ internal class StudentInfoAgentTools(
         }.getOrDefault(emptyList())
         if (requested.isEmpty()) return ToolReply.missing("fields")
 
-        val doc = fetch() ?: return ToolReply.failed("student_info", "growth_profile_unavailable")
+        val doc = fetch() ?: return ToolReply.failed("student_info", "profile_unavailable")
         val all = doc.parts.asSequence().flatMap { it.rows.asSequence() }.flatten().toList()
 
         val matched = mutableListOf<Pair<String, com.xjtu.toolbox.profile.StudentInfoField>>()
