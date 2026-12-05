@@ -163,31 +163,60 @@ fun PageScaffold(
                     else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
                 ),
         ) {
-            content(PageContentPadding(top = top, glass = glass, scaffold = padding))
+            // remaining = 还没被外层扣掉的部分。外层扣了「横向 + 底部」（withoutTop），
+            // 所以这里只剩底部要给出去；横向已经从 scaffold 里拿走、也已经被外层应用，
+            // 页面再拿 scaffold 去 padding 就会扣两次。给 0，别让它被二次应用。
+            content(
+                PageContentPadding(
+                    top = top,
+                    glass = glass,
+                    scaffold = padding,
+                    remaining = PaddingValues(
+                        start = 0.dp,
+                        end = 0.dp,
+                        bottom = padding.calculateBottomPadding(),
+                    ),
+                )
+            )
         }
     }
 }
 
 /**
- * 页面正文要用的留白：顶部那一截由骨架按顶栏配好（[top]，玻璃时是「见过的最高顶栏」），
- * 其余沿用 Scaffold 给的。直接拿去填列表的 `contentPadding` 就行。
+ * 页面正文要用的留白。
+ *
+ * **先读这段再用**：骨架已经在正文外层用 `padding.withoutTop(glass)` 把「横向 + 底部」
+ * 扣掉了，正文是从顶栏下面那个 Box 里开始的。所以：
+ *
+ * - [top]：顶部那一截，**还没扣过**，填列表的 `contentPadding.top` 就该用它；
+ * - [remaining]：还没扣过的部分（横向 + 底部），要把某块内容再往里缩时才用；
+ * - [scaffold]：Scaffold 量出来的**原始值**，含已经被外层扣掉的那部分。
+ *   `Modifier.padding(scaffold)` 会让底部避让算两遍（底栏 80dp 就变 160dp），
+ *   除非你确实要「从屏幕边缘算起」的原始测量，否则用 [remaining]。
  */
 class PageContentPadding(
+    /** 正文顶部留白，尚未应用。玻璃时是「见过的最高顶栏」。 */
     val top: Dp,
     /** 采样源；经典风格为 null。极少数页要自己再挂 `glassSource` 时才用得上。 */
     val glass: LayerBackdrop?,
-    /** Scaffold 原始那份（横向与底部安全区都在里面）。 */
+    /** Scaffold 原始那份（含外层已扣掉的横向与底部）。 */
     val scaffold: PaddingValues,
+    /** 还没被外层扣掉的那部分：横向安全区 + 底部（底栏 / 导航条）。 */
+    val remaining: PaddingValues,
 )
 
-/** 顶部换成骨架配好的那一截，其余照 Scaffold 给的来（含横向与底部安全区）。 */
+/**
+ * 顶部换成骨架配好的那一截，其余用**尚未扣过**的部分。
+ *
+ * 别再手动拼 `scaffold`：它含外层已扣掉的横向与底部，直接用会让底部避让翻倍。
+ */
 @Composable
 fun PageContentPadding.toPaddingValues(): PaddingValues {
     val dir = LocalLayoutDirection.current
     return PaddingValues(
-        start = scaffold.calculateStartPadding(dir),
+        start = remaining.calculateStartPadding(dir),
         top = top,
-        end = scaffold.calculateEndPadding(dir),
-        bottom = scaffold.calculateBottomPadding(),
+        end = remaining.calculateEndPadding(dir),
+        bottom = remaining.calculateBottomPadding(),
     )
 }

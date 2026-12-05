@@ -51,6 +51,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * 「允许小岱调用」的二级页：上面一个总开关，下面每个工具一行（长按看 definition）。
@@ -82,7 +83,7 @@ internal fun PluginToolsScreen(
             EmptyState(
                 title = "插件不在了",
                 subtitle = "可能已经卸载了",
-                modifier = Modifier.padding(page.scaffold),
+                modifier = Modifier.padding(page.toPaddingValues()),
             )
             return@PageScaffold
         }

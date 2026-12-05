@@ -109,6 +109,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.SinkFeedback
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /** web 插件徽章色。 */
 private val WebBadgeColor = Color(0xFF3B82F6)
@@ -1126,7 +1127,7 @@ internal fun PluginDetailScreen(
             EmptyState(
                 title = "插件不在了",
                 subtitle = "可能已经卸载了",
-                modifier = Modifier.padding(page.scaffold),
+                modifier = Modifier.padding(page.toPaddingValues()),
             )
         }
         return

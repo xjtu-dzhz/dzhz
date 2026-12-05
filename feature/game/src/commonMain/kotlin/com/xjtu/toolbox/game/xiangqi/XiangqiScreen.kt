@@ -89,6 +89,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * 棋子文字用传统写法：红方「帅仕相」，黑方「将士象」，兵 / 卒也分开。
@@ -165,7 +166,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
         title = "象棋",
         navigationIcon = { LeaveButton(inProgress, leave::request) },
     ) { page ->
-      Column(Modifier.fillMaxSize().padding(page.scaffold)) {
+      Column(Modifier.fillMaxSize().padding(page.toPaddingValues())) {
         // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只剩同屏双人，
         // 单一模式不必占一条切换栏）。
         if (onlineLobby != null) {

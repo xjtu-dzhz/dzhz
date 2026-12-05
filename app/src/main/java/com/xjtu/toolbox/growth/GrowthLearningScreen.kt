@@ -38,6 +38,7 @@ import kotlinx.coroutines.*
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.io.IOException
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 internal class GrowthLearningViewModel(val api: GrowthLearningApi, private val courseId: String) : ViewModel() {
     var course by mutableStateOf<GrowthClassroomCourse?>(null); private set
@@ -223,7 +224,7 @@ private fun GrowthClassroomPlayer(api: GrowthLearningApi, video: GrowthClassroom
         onBack = ::back,
         scrollBehavior = scroll,
     ) { page ->
-        Column(Modifier.fillMaxSize().padding(page.scaffold).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxSize().padding(page.toPaddingValues()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             AndroidView(factory = { PlayerView(it).apply { this.player = player; setShowFastForwardButton(!video.record); setShowNextButton(false); setShowPreviousButton(false) } },
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), update = { it.player = player; it.useController = !blocked })
             GrowthStatus(if (video.record) "按实际播放保存学习进度" else "当前观看不记录新进度", if (video.record) "点击播放开始学习。可回看已观看部分，不能跳过尚未观看的内容。离开或切到后台会暂停。" else "该章节已完成，或课程尚未开始/已经结束。")

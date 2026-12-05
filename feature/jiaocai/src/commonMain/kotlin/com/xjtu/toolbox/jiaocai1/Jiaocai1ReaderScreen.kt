@@ -67,6 +67,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 private const val DEFAULT_ASPECT = 700f / 1050f
 
@@ -131,7 +132,7 @@ private fun ReaderShell(title: String, onBack: () -> Unit, body: @Composable () 
         title = title,
         onBack = onBack,
     ) { page ->
-        Box(Modifier.fillMaxSize().padding(page.scaffold), contentAlignment = Alignment.Center) { body() }
+        Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) { body() }
     }
 }
 

@@ -22,6 +22,7 @@ import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * web 插件的那一页：就是盒子自己的内置浏览器，外面套一层「地址准备」。
@@ -101,7 +102,7 @@ internal fun PluginWebScreen(
                 onBack = onBack,
                 scrollBehavior = scrollBehavior,
             ) { page ->
-                Box(Modifier.fillMaxSize().padding(page.scaffold), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) {
                     if (current is WebState.Error) {
                         EmptyState(title = "打不开这个网页", subtitle = current.message)
                     } else {

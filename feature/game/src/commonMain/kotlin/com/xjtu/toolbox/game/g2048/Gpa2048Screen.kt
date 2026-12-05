@@ -79,6 +79,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * GPA 2048：把经典 2048 的数字换成西交大 4.3 制的绩点等级链（F → A+），规则照搬 2048。
@@ -243,7 +244,7 @@ fun Gpa2048Screen(onBack: () -> Unit) {
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(page.scaffold)
+                .padding(page.toPaddingValues())
                 .readableWidth()
                 .onKeyEvent { event ->
                     val direction = when (event.key) {

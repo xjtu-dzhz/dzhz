@@ -91,6 +91,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * 匹配交友。
@@ -220,7 +221,7 @@ fun MatchScreen(
                     val listPadding = PaddingValues(
                         start = 16.dp, end = 16.dp,
                         top = page.top + 8.dp,
-                        bottom = page.scaffold.calculateBottomPadding() + 24.dp,
+                        bottom = page.remaining.calculateBottomPadding() + 24.dp,
                     )
                     val resultItem: @Composable () -> Unit = {
                         result?.let { r ->

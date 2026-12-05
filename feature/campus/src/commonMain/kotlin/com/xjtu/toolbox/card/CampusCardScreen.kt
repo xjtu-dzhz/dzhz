@@ -265,10 +265,11 @@ fun CampusCardScreen(
             }
         )
         when {
+            // 骨架外层已经扣过「横向 + 底部」，这里只要顶栏那一截，别再 padding(page.scaffold)
             vm.isLoading && cardInfo == null && transactions.isEmpty() ->
-                LoadingState("正在加载校园卡数据…", Modifier.fillMaxSize().padding(page.scaffold))
+                LoadingState("正在加载校园卡数据…", Modifier.fillMaxSize().padding(top = page.top))
             vm.errorMessage != null && transactions.isEmpty() && cardInfo == null ->
-                ErrorState(vm.errorMessage.orEmpty(), { vm.load() }, Modifier.fillMaxSize().padding(page.scaffold))
+                ErrorState(vm.errorMessage.orEmpty(), { vm.load() }, Modifier.fillMaxSize().padding(top = page.top))
             else -> {
                 // 内容改成从顶栏下面穿过：不再用 Scaffold 的 padding 把整页
                 // 往下推，而是让横滑翻页器铺满整个 Box（从 y=0 开始），列表用
@@ -276,9 +277,10 @@ fun CampusCardScreen(
                 // 初始状态和以前看着一样，往上滚动时余额卡才能真的滚到顶栏下面、透出玻璃。
                 // 标签行挂在顶栏里（bottomContent），和顶栏一起是一整块玻璃，
                 // 所以 Scaffold 的 padding 顶部已经连标签行一起算进去了。
-                // 稳定值：顶栏折叠时不跟着每帧变，否则整页每帧重组；位移由骨架的 glassSource 补
-                val stableTop = com.xjtu.toolbox.ui.glass.rememberStableTopPadding(page.scaffold)
-                val topInset = stableTop.value
+                // page.top 就是 glassTop 的结果 —— 骨架里那次 glassTop 返回的是「见过的最高顶栏」
+                // （follow.stable），本身已经是稳定值，折叠时不会每帧变，直接用就行。
+                // 千万别再拿 page.scaffold 去算：那是原始测量值，列表首项会平白多空一段。
+                val topInset = page.top
                 val topContentPadding = topInset
 
                 var isPullRefreshing by remember { mutableStateOf(false) }
