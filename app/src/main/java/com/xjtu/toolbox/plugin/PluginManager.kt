@@ -386,7 +386,10 @@ internal class PluginManager private constructor(private val appContext: Context
      * 单个站点注册失败（清单极端值）只丢它自己，不影响其余。
      */
     private fun syncCasSites() {
-        val mgr = ProcessLoginState.get(appContext).sessionManager ?: return
+        // 只在登录态已存在时同步：不强创建 AppLoginStateViewModel（冷启动时本就没有可注册的会话，
+        // 登录态就绪后插件侧 siteRequest / PluginWebScreen 还会按需补注册），也避免在
+        // 无 UI 环境（如 Robolectric 测试）触发数据平台初始化。
+        val mgr = ProcessLoginState.getOrNull()?.sessionManager ?: return
         val expected = HashMap<String, PluginCasSite>()
         currentRecords().forEach { record ->
             if (!record.enabled) return@forEach
