@@ -50,6 +50,7 @@ class PlanMapTest {
         assertTrue(!PlanShape(r = listOf(1f, 2f, 3f)).isValid)
         assertTrue(!PlanShape(a = listOf(1f, 2f)).isValid)
         assertTrue(!PlanShape(p = listOf(0f, 0f, 1f, 1f)).isValid)
+        assertTrue(!PlanShape(p = listOf(0f, 0f, 100f, 0f, 100f, 100f, 0f)).isValid)
         assertTrue(!PlanShape().isValid)
         for (area in PLAN_MAP_SOURCES.keys) {
             val map = assertNotNull(planMapOf(area))

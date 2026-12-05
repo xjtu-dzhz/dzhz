@@ -74,11 +74,11 @@ internal class PlanShape(
 
     val isRect: Boolean get() = r != null
 
-    /** 坐标个数够画：`r`、`a` 至少 4 个数，`p` 至少 3 个点。 */
+    /** 坐标个数够画：`r`、`a` 至少 4 个数，`p` 至少 3 个完整的点。 */
     val isValid: Boolean
         get() = when {
             r != null -> r.size >= 4
-            p != null -> p.size >= 6
+            p != null -> p.size >= 6 && p.size % 2 == 0
             a != null -> a.size >= 4
             else -> false
         }
