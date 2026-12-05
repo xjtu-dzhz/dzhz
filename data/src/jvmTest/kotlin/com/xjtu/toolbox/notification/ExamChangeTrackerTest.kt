@@ -32,6 +32,11 @@ class ExamChangeTrackerTest {
         fun tracker(): ExamChangeTracker {
             val store = keyValueStore(namespace)
             return ExamChangeTracker(object : KeyValueStore by store {
+                override fun keys(): Set<String> {
+                    check(!rejectSnapshotRead) { "快照暂不可读" }
+                    return store.keys()
+                }
+
                 override fun putStringDurably(key: String, value: String?) {
                     if (failNextWrite) {
                         failNextWrite = false
@@ -49,6 +54,7 @@ class ExamChangeTrackerTest {
         var rejectAcknowledgment = false
         private var failNextWrite = false
         var rejectDisplayCache = false
+        var rejectSnapshotRead = false
         var current = true
         var displayCache = emptyList<ExamItem>()
         var account = "account"
@@ -159,6 +165,20 @@ class ExamChangeTrackerTest {
         assertTrue(h.notifications.isEmpty())
         h.check(listOf(original, other, latestUpcoming))
         assertEquals(listOf("大学物理：考场 A101 → D401"), h.notifications.single().lines)
+    }
+
+    @Test
+    fun unreadableSnapshotStillLetsUpcomingExamUpdate() = runTest {
+        val h = Harness("exam_storage_unreadable")
+        h.check(listOf(original))
+        h.rejectSnapshotRead = true
+        h.check(listOf(updated))
+        assertEquals(listOf(updated), h.displayCache)
+        assertTrue(h.notifications.isEmpty())
+
+        h.rejectSnapshotRead = false
+        h.check(listOf(updated))
+        assertEquals(1, h.notifications.size)
     }
 
     @Test

@@ -163,6 +163,10 @@ internal class JvmFileKeyValueStore(
     override fun contains(key: String): Boolean = synchronized(lock) { props.containsKey(key) }
 
     override fun keys(): Set<String> = synchronized(lock) {
+        if (!retainCorruptCopy && !writable && StoreWriteGate.allowsWrites) {
+            writable = true
+            props = load()
+        }
         check(retainCorruptCopy || writable) { "无法读取或清除损坏的缓存" }
         props.stringPropertyNames().toSet()
     }

@@ -70,20 +70,28 @@ internal class ExamChangeTracker(
             snapshot
         }
 
-        val previous = storage.withLock {
-            // 待投递事件可跨学期重试，也不依赖本轮能否拉到考试表。
-            for (oldKey in store.keys().filter { it.startsWith(prefix) && it != key }) {
+        val baseline = try {
+            Result.success(storage.withLock {
+                // 待投递事件可跨学期重试，也不依赖本轮能否拉到考试表。
+                for (oldKey in store.keys().filter { it.startsWith(prefix) && it != key }) {
+                    if (!isCurrent()) return@checking
+                    load(oldKey)?.let { retryPending(oldKey, it) }
+                }
                 if (!isCurrent()) return@checking
-                load(oldKey)?.let { retryPending(oldKey, it) }
-            }
-            if (!isCurrent()) return@checking
-            load(key)?.let { retryPending(key, it) }
+                load(key)?.let { retryPending(key, it) }
+            })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("ExamChangeTracker", "考试变更快照暂不可读，本轮仍检查临近考试", e)
+            Result.failure(e)
         }
         // 删除账号只等待持久化操作，可以在网络请求尚未返回时完成。
         val exams = fetch() ?: return@checking
         storage.withLock {
             if (!isCurrent()) return@withLock
-            val comparison = ExamCountdown.compare(previous?.exams, exams, now())
+            val previous = baseline.getOrNull()
+            val comparison = if (baseline.isSuccess) ExamCountdown.compare(previous?.exams, exams, now()) else null
             try {
                 // 当前学期的旧消息还没写成功时，保留它和对应基线，下次再比较。
                 if (comparison != null && previous?.pending == null &&

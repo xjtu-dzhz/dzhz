@@ -431,7 +431,9 @@ object InboxStore {
         private set
 
     /** 持久化：`keyValueStore("inbox<账号后缀>")`。 */
-    private fun prefs(account: String?) = keyValueStore("inbox${AccountContext.suffixFor(account)}")
+    fun accountStoreName(account: String?) = "inbox${AccountContext.suffixFor(account)}"
+
+    private fun prefs(account: String?) = keyValueStore(accountStoreName(account))
 
     // `@Synchronized` 是 JVM 专属（默认导入，import 判据抓不到）⇒ 换成 :core 的平台缝：
     // Android/JVM 仍是 `synchronized`（逐字同义），Web 直跑（单线程）。

@@ -9,7 +9,11 @@ import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.keyValueStoreRoot
+import java.io.File
+import java.nio.file.Files
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
@@ -102,7 +106,11 @@ internal class DesktopAccounts(
     }
 
     private suspend fun removeKnownAccount(accountId: String, deleteCache: Boolean): Boolean {
-        if (deleteCache) com.xjtu.toolbox.inbox.InboxStore.clearAccount(accountId)
+        if (deleteCache) {
+            InboxStore.clearAccount(accountId)
+            val quarantined = File(keyValueStoreRoot(), "${InboxStore.accountStoreName(accountId)}.properties.corrupt")
+            Files.deleteIfExists(quarantined.toPath())
+        }
         // 当前账号要先把正在用的会话放掉，否则 debounce 写盘会把 TGC 写回刚清掉的文件
         if (AccountContext.activeAccountId == accountId) {
             auth.sessionManager.clearCredentials()
