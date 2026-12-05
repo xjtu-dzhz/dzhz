@@ -482,8 +482,7 @@ private fun CampusCardResumeRefresh(loginState: AppLoginState) {
                 ?: return@LifecycleEventObserver
             scope.launch {
                 try {
-                    refreshCampusCardCache(context, cardSite)
-                    loginState.campusCardCacheVersion++
+                    if (refreshCampusCardCache(context, cardSite)) loginState.campusCardCacheVersion++
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.demo.DemoFlag
+import com.xjtu.toolbox.demo.DummyStudent
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.platform.Log
@@ -32,6 +34,7 @@ class JwappScoreViewModel(
     private val jwxt: JwxtScoreSupplement?,
     private val cache: JwappScoreCache? = null,
 ) : ViewModel() {
+    private val demoMode = DemoFlag.active
     private val messageChannel = Channel<ScoreMessage>(Channel.BUFFERED)
     val messages = messageChannel.receiveAsFlow()
 
@@ -61,12 +64,25 @@ class JwappScoreViewModel(
         if (silent) isRefreshing = true else { isLoading = true; isRefreshing = false }
         errorMessage = null
         viewModelScope.launch {
+            val session = DemoFlag.session
+            if (demoMode || session.active) {
+                allTermScores = if (demoMode && session.active) DummyStudent.termScores else emptyList()
+                isLoading = false
+                isRefreshing = false
+                return@launch
+            }
             // 先用缓存秒显；未登录时用极长 TTL，保证能看到缓存
             var cachedCount = -1
             val cache = cache
             if (!silent && cache != null) {
                 val ttl = if (source != null) JwappScoreCache.DEFAULT_TTL_MS else Long.MAX_VALUE
-                cache.read(ttl)
+                val cachedGrades = cache.read(ttl)
+                if (DemoFlag.session != session) {
+                    isLoading = false
+                    isRefreshing = false
+                    return@launch
+                }
+                cachedGrades
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { cached ->
                         allTermScores = cached
@@ -83,17 +99,14 @@ class JwappScoreViewModel(
                 return@launch
             }
             try {
-                // 演示模式（#843）：开关在请求发起与完成之间翻转过 → 结果真假口径不明，丢弃
-                val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
+                if (DemoFlag.session != session) return@launch
                 val grades = fetch(source)
-                if (demoAtStart != com.xjtu.toolbox.demo.DemoFlag.active) return@launch
-                // 始终是演示：成绩是假数据，照常发布但绝不写进真实缓存；
-                // 始终是正常：保留原有的发布 + 缓存流程
-                if (!demoAtStart && cache != null) {
+                if (DemoFlag.session != session) return@launch
+                if (cache != null) {
                     runCatching { cache.write(grades) }.onFailure { if (it is CancellationException) throw it }
                 }
                 // 写缓存是挂起调用（切 IO），期间演示开关可能打开：发布前重新核对，真实成绩不上屏
-                if (demoAtStart != com.xjtu.toolbox.demo.DemoFlag.active) return@launch
+                if (DemoFlag.session != session) return@launch
                 allTermScores = grades
                 val freshCount = grades.sumOf { it.scoreList.size }
                 when {
@@ -121,6 +134,7 @@ class JwappScoreViewModel(
 
     /** 错误页重试：先强制重新认证一次。 */
     fun retry() {
+        if (demoMode || DemoFlag.active) { load(); return }
         isLoading = true
         errorMessage = null
         viewModelScope.launch {

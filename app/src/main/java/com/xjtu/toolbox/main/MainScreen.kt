@@ -343,25 +343,32 @@ internal fun MainScreen(
     var agentHeaderNavIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
 
     // 首页数据拉取挂在这里而不是 HomeTab：tab 懒加载，默认启动 tab 不是首页时也要拉
-    LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion) {
+    val demoSession = com.xjtu.toolbox.demo.DemoFlag.session
+    LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion, demoSession) {
         launch {
             HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
             HomeSignals.bumpStatsVersion()
         }
-        if (loginState.accountId.isEmpty()) return@LaunchedEffect
+        if (loginState.accountId.isEmpty() || demoSession.active) return@LaunchedEffect
         // 校内外判定和刷新并行：跟随全局模式的站点在 SessionManager 里等判定落定，直连站点（教务等）不必等
         launch { runCatching { loginState.ensureCampusDetected() } }
         // 装新包会清掉课表缓存：首页「下一项安排」、考试倒计时要靠它，不等用户进日程页
         val manager = loginState.sessionManager
         if (manager != null) withContext(Dispatchers.IO) {
-            val cache = com.xjtu.toolbox.data.DataCache(context)
-            if (com.xjtu.toolbox.schedule.ScheduleCache.isComplete(cache)) return@withContext
+            val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
+            val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+            fun isCurrent() = com.xjtu.toolbox.demo.DemoFlag.session == demoSession &&
+                com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch
+            val cache = com.xjtu.toolbox.data.DataCache(context, account)
+            if (com.xjtu.toolbox.schedule.ScheduleCache.isComplete(cache) || !isCurrent()) return@withContext
             try {
                 val site = manager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, silent = true)
+                if (!isCurrent()) return@withContext
                 com.xjtu.toolbox.schedule.ScheduleSourceRouter.ensureCached(
                     cache, com.xjtu.toolbox.schedule.JwxtScheduleApi(site), manager,
-                    studentId = loginState.activeUsername,
+                    studentId = loginState.activeUsername, isCurrent = ::isCurrent,
                 )
+                if (!isCurrent()) return@withContext
                 HomeSignals.scheduleVersion++
                 com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
                 com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)

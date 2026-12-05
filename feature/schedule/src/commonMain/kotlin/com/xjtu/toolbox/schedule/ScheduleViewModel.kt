@@ -50,6 +50,7 @@ internal sealed interface ScheduleEvent {
  * 构造时不读盘：缓存由 [loadInitialData] 在 IO 线程读出后上屏，此前界面显示加载态而不是空状态。
  */
 internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
+    private val demoMode = com.xjtu.toolbox.demo.DemoFlag.active
     private val eventChannel = Channel<ScheduleEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
 
@@ -73,7 +74,9 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         scope = viewModelScope,
         days = SYSTEM_CALENDAR_DAYS,
         today = { nowOnCampus().date },
-        load = { from, to -> withContext(host.io) { host.systemCalendarEvents(from, to) } },
+        load = { from, to -> withContext(host.io) {
+            if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active) emptyList() else host.systemCalendarEvents(from, to)
+        } },
         onLoaded = { systemCalendarEvents = it; calendarRevision++ },
         onError = { Log.w(TAG, "system calendar read failed: ${it.message}") },
     )
@@ -186,10 +189,16 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     init {
         // 自定义日程订阅：学期或账号一变就换一条订阅
         viewModelScope.launch {
-            snapshotFlow { selectedTermCode to accountId }.distinctUntilChanged().collectLatest { (term, _) ->
-                if (term.isEmpty()) return@collectLatest
-                host.customCourses.observeByTerm(AccountContext.activeAccountId ?: "", term).collect { customCourses = it }
-            }
+            snapshotFlow { Triple(selectedTermCode, accountId, com.xjtu.toolbox.demo.DemoFlag.session) }
+                .collectLatest { (term, account, session) ->
+                    if (demoMode || session.active || term.isEmpty()) {
+                        customCourses = emptyList()
+                        return@collectLatest
+                    }
+                    host.customCourses.observeByTerm(account, term).collect {
+                        if (com.xjtu.toolbox.demo.DemoFlag.session == session) customCourses = it
+                    }
+                }
         }
         // 日程里出现过的课名交给 ScheduleColorSeen：收纳里给自建待办挑色时，列的就是这些课的颜色
         // （自选色 + 按课名哈希的默认色）。教务课由课表缓存的读取顺手记，这里补上「自建日程」那部分。
@@ -242,7 +251,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (_: Exception) {}
             homeworkDue = withContext(host.io) {
-                if (ScheduleCapability.DUE_HOMEWORK in host.honored) {
+                if (!demoMode && !com.xjtu.toolbox.demo.DemoFlag.active && ScheduleCapability.DUE_HOMEWORK in host.honored) {
                     runCatching { host.dueHomeworks(account).filter { !it.exam } }.getOrDefault(emptyList())
                 } else {
                     emptyList()
@@ -356,7 +365,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     /** 没会话但有凭据、网络在线：后台登一次教务。 */
     fun autoLoginIfNeeded() {
-        if (activeSource != null || !host.login.hasCredentials || attemptingAutoLogin) return
+        if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active || activeSource != null || !host.login.hasCredentials || attemptingAutoLogin) return
         // 联网判定走宿主槽位：`:app` 是 ConnectivityManager，桌面端没有这一档（默认视为在线）。
         if (!host.isOnline()) return
         attemptingAutoLogin = true
@@ -382,7 +391,9 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun refreshSystemCalendar(today: LocalDate) = systemCalendar.refresh(today)
 
     /** 日程页在前台时调用：监听系统日历库变化，防抖后重读；调用方取消（退到后台）即注销监听。 */
-    suspend fun watchSystemCalendar() = systemCalendar.watch(host.systemCalendarChanges(), host::onSystemCalendarChanged)
+    suspend fun watchSystemCalendar() {
+        if (!demoMode) systemCalendar.watch(host.systemCalendarChanges(), host::onSystemCalendarChanged)
+    }
 
     /** 把系统日历的一条填进新建日程的草稿；全天的、不在本学期的填不了，返回 false。 */
     fun draftFromCalendar(event: SystemCalendarEvent): Boolean {
@@ -407,6 +418,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     var icsPreview by mutableStateOf<IcsPreview?>(null)
 
     fun previewIcs(text: String) {
+        if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active) return
         viewModelScope.launch {
             val start = startOfTerm
             val term = selectedTermCode
@@ -437,6 +449,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     }
 
     fun importIcs() {
+        if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active) return
         val preview = icsPreview ?: return
         icsPreview = null
         viewModelScope.launch {
@@ -449,6 +462,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     /** 错误页的重试：没会话先登录，有会话强制重新认证一次。 */
     fun retry() {
+        if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active) { loadInitialData(); return }
         val bound = activeSource
         errorMessage = null
         isLoading = true
@@ -553,16 +567,43 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         isSwitching = false
         loadedAt = Clock.System.now().toEpochMilliseconds()
         val source = activeSource
+        val demoSession = com.xjtu.toolbox.demo.DemoFlag.session
         // 切账号时 SessionManager 原地重配，source 背后的站点会换成新账号的会话；
         // 每次联网结果落地前核对账号，变了就按取消处理，既不刷界面也不写缓存
         val jobAccount = AccountContext.activeAccountId
         fun ensureSameAccount() {
-            if (gen != loadGen || AccountContext.activeAccountId != jobAccount) throw CancellationException("schedule load superseded")
+            if (gen != loadGen || AccountContext.activeAccountId != jobAccount ||
+                com.xjtu.toolbox.demo.DemoFlag.session != demoSession || demoSession.active != demoMode
+            ) throw CancellationException("schedule load superseded")
         }
         var suggestion: String? = null
         loadJob = viewModelScope.launch {
             try {
+                if (demoMode) {
+                    ensureSameAccount()
+                    val dummy = com.xjtu.toolbox.demo.DummyStudent
+                    val term = dummy.TERM_CODE
+                    val start = dummy.termStartDate(nowOnCampus().date)
+                    currentTermCode = term
+                    termList = listOf(term)
+                    selectTerm(term)
+                    courses = dummy.schedule.courses
+                    exams = dummy.exams
+                    termWeeks = 20
+                    applyTermStart(start)
+                    withContext(host.io) {
+                        ensureSameAccount()
+                        ScheduleTermStore.merge(cache, mapOf(term to dummy.TERM_NAME))
+                        ScheduleCache.writeStartDate(cache, term, start, termWeeks)
+                        ScheduleCache.writeRawCourses(cache, term, dummy.schedule.courses)
+                        ScheduleCache.writeExams(cache, term, dummy.exams)
+                        ScheduleCache.writeTermList(cache, listOf(term))
+                        ScheduleCache.writeCurrentTerm(cache, term)
+                    }
+                    return@launch
+                }
                 withContext(host.io) {
+                    ensureSameAccount()
                     val cachedTerms = readCachedTerms()
                     if (cachedTerms.isNotEmpty()) termList = cachedTerms
                     val lastTerm = ScheduleCache.readLastTerm(cache) ?: cachedTerms.firstOrNull().orEmpty()
@@ -908,6 +949,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
      * 登录过期也不弹回登录——用户只是点开了一门课。两条路径都先上缓存。
      */
     private fun loadTextbooks(termCode: String, background: Boolean = false) {
+        if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active) {
+            textbooks = emptyList()
+            textbooksLoaded = true
+            return
+        }
         val jw = activeSource
         val blocked = when {
             jw == null -> "尚未登录教务系统"
@@ -1095,6 +1141,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     // 冲突只在周次、星期、时间都重叠时才算，交给用户选：替换 / 都保留 / 取消
 
     fun saveCustomCourse(entity: CustomCourse) {
+        if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active) return
         viewModelScope.launch {
             val accountId = AccountContext.activeAccountId ?: ""
             val withAccount = if (entity.accountId.isBlank()) entity.copy(accountId = accountId) else entity
@@ -1107,6 +1154,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     }
 
     fun commitCustomCourse(entity: CustomCourse, replacing: List<CustomCourse>) {
+        if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active) return
         pendingSave = null
         viewModelScope.launch {
             replacing.forEach { host.customCourses.delete(it) }
@@ -1131,6 +1179,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
      * 课和考试本来就在课表里，不经这里。
      */
     fun addPlanItems(date: LocalDate, items: List<PlanItem>) {
+        if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active) return
         if (items.isEmpty()) return
         viewModelScope.launch {
             val start = startOfTerm
@@ -1169,6 +1218,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     }
 
     fun deleteCustomCourse(entity: CustomCourse) {
+        if (demoMode || com.xjtu.toolbox.demo.DemoFlag.active) return
         viewModelScope.launch {
             host.customCourses.delete(entity)
             customCourses = host.customCourses.getByTerm(AccountContext.activeAccountId ?: "", selectedTermCode)

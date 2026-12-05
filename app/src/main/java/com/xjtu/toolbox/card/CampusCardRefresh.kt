@@ -3,6 +3,7 @@ package com.xjtu.toolbox.card
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.demo.DemoFlag
 import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -18,6 +19,8 @@ suspend fun refreshCampusCardCache(
     context: Context,
     site: SiteSession,
 ): Boolean = withContext(Dispatchers.IO) {
+    val session = DemoFlag.session
+    if (session.active) return@withContext false
     val appContext = context.applicationContext
     // 请求发出前定下账号：结果回来时可能已切到别的账号
     val accountId = AccountContext.activeAccountId
@@ -26,6 +29,7 @@ suspend fun refreshCampusCardCache(
     val tx = async { api.getTransactions(page = 1, pageSize = 50).second }
     val info = api.getCardInfo()
     val recentTx = tx.await()
+    if (DemoFlag.session != session || AccountContext.activeAccountId != accountId) return@withContext false
 
     CampusCardCache.cardPrefs(appContext, accountId).edit()
         .putFloat("card_balance_cache", info.balance.toFloat())
@@ -38,7 +42,7 @@ suspend fun refreshCampusCardCache(
     // 余额与今日消费也进智能卡片的饭点那一屏和钩子：不重画的话，桌上那张卡一直停在旧余额
     com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(appContext)
     // 顺手评估一次低余额提醒（含充回阈值以上后的状态重置），不额外发请求
-    if (AccountContext.activeAccountId == accountId) {
+    if (DemoFlag.session == session && AccountContext.activeAccountId == accountId) {
         runCatching {
             com.xjtu.toolbox.notification.ReminderChecks(
                 com.xjtu.toolbox.notification.AndroidReminderHost(appContext),

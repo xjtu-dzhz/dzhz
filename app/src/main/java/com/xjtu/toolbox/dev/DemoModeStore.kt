@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.dev
 
 import android.content.Context
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.card.CampusCardCache
+import com.xjtu.toolbox.data.SecurePrefs
 import com.xjtu.toolbox.demo.DemoFlag
 
 /**
@@ -12,7 +16,7 @@ import com.xjtu.toolbox.demo.DemoFlag
  *   异常退出（进程被杀）没走到落盘那步 → 主开关保持原值（即"忽略开关的更改"）。
  * - [KEY_DEMO_ACCOUNT]（添加演示用假账号）：**即时落盘生效**，写 [DemoFlag]。
  *
- * 主开关关闭并正常退出时重置子开关 = 把 [KEY_DEMO_ACCOUNT] 关掉并清卡缓存（见 [setDemoAccount]）。
+ * 主开关关闭并正常退出时重置子开关 = 把 [KEY_DEMO_ACCOUNT] 关掉（见 [setDemoAccount]）。
  */
 class DemoModeStore(private val context: Context) {
 
@@ -45,34 +49,39 @@ class DemoModeStore(private val context: Context) {
         if (!masterOn && demoAccountEnabled) setDemoAccount(false)
     }
 
-    /** 演示账号：即时落盘 + 同步 [DemoFlag]。
-     *  开与关都清一次卡缓存：开启时清掉旧的真值（演示期间刷新会写假值），
-     *  关闭时清掉演示期间写进去的假值，下次真实刷新自动回填。 */
+    /** 演示账号：即时落盘 + 同步 [DemoFlag]，新演示会话不再改动真实卡缓存。 */
     fun setDemoAccount(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_DEMO_ACCOUNT, enabled).apply()
-        DemoFlag.set(enabled)
-        clearCardCachePrefs()
+        if (!enabled) clearLegacyCardCacheIfNeeded()
+        prefs.edit().putBoolean(KEY_DEMO_ACCOUNT, enabled).putBoolean(KEY_CARD_CACHE_ISOLATED, true).apply()
         com.xjtu.toolbox.data.DataCache.clearDemoMemory()
+        DemoFlag.set(enabled)
     }
 
-    /** 卡余额/今日消费这些 prefs 键在演示期间会被假数据覆盖，关闭时清掉，等下次刷新回填真值。 */
-    private fun clearCardCachePrefs() {
-        // cardPrefs 不经过 applicationContext，直接用兜底后的 appContext（启动阶段也能用）
-        val p = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(appContext)
+    /** 旧版演示可能已把假值写进真实账号；启动收尾时账号还未恢复，读持久化的激活账号。 */
+    private fun clearLegacyCardCacheIfNeeded() {
+        if (!demoAccountEnabled || prefs.getBoolean(KEY_CARD_CACHE_ISOLATED, false)) return
+        val accountId = AccountContext.activeAccountId
+            ?: SecurePrefs.open(appContext, AccountStore.FILE_NAME).getString("active_account", null)
+        val p = CampusCardCache.cardPrefs(appContext, accountId)
         p.edit()
             .remove("card_balance_cache")
             .remove("card_name_cache")
             .remove("card_today_spend_cache")
             .remove("card_cache_time")
-            .apply()
+            .remove("card_today_breakfast_cache")
+            .remove("card_today_lunch_cache")
+            .remove("card_today_dinner_cache")
+            .remove("card_daily_rate_cache")
+            .commit()
     }
 
     companion object {
         private const val PREFS = "developer_options"
         private const val KEY_MASTER = "dev_master"
         private const val KEY_DEMO_ACCOUNT = "dev_demo_account"
+        private const val KEY_CARD_CACHE_ISOLATED = "demo_card_cache_isolated"
 
-        /** 进程启动时恢复 [DemoFlag]（XjtuApp.onCreate 调）。 */
+        /** 进程启动时恢复 [DemoFlag]（XjtuApp.attachBaseContext 调）。 */
         fun init(appContext: Context) {
             val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             // 收尾部分提交的退出（#843 CodeRabbit）：正常退出先落盘主开关再重置演示，

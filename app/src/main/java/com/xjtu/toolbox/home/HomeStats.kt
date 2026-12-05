@@ -3,6 +3,7 @@ package com.xjtu.toolbox.home
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.demo.DemoFlag
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.GradeCursorStore
 import com.xjtu.toolbox.util.withXianAreaCode
@@ -121,7 +122,7 @@ object HomeStats {
     private const val SNAPSHOT_KEY = "home_stats_snapshot"
 
     /** 读过 / 写过的快照留一份在内存，按账号 + 演示会话认：首页组合时命中它就不必同步读盘解 JSON。 */
-    private class Held(val accountId: String?, val demo: Boolean, val stats: Map<String, HomeStat>)
+    private class Held(val accountId: String?, val session: DemoFlag.Session, val stats: Map<String, HomeStat>)
 
     @Volatile
     private var held: Held? = null
@@ -134,11 +135,12 @@ object HomeStats {
      */
     fun snapshot(context: Context): Map<String, HomeStat> {
         val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
-        val demo = com.xjtu.toolbox.demo.DemoFlag.active
-        held?.takeIf { it.accountId == account && it.demo == demo }?.let { return it.stats }
-        val stats = runCatching { DataCache(context, account).read<Map<String, HomeStat>>(SNAPSHOT_KEY, PUSHED_TTL_MS) }
+        val session = DemoFlag.session
+        held?.takeIf { it.accountId == account && it.session == session }?.let { return it.stats }
+        val stats = runCatching { DataCache(context, account).read<Map<String, HomeStat>>(SNAPSHOT_KEY, PUSHED_TTL_MS, session) }
             .getOrNull().orEmpty()
-        held = Held(account, demo, stats)
+        if (DemoFlag.session != session || AccountContext.activeAccountId != account) return emptyMap()
+        held = Held(account, session, stats)
         return stats
     }
 
@@ -147,12 +149,10 @@ object HomeStats {
         snapshot(context)
     }
 
-    fun saveSnapshot(context: Context, stats: Map<String, HomeStat>) {
-        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
-        // 演示模式（#843）：home_stats_snapshot 在 DataCache 的演示隔离清单里，
-        // 演示期间这份快照只进内存缓存、磁盘真实快照不动，退出演示即恢复
-        runCatching { DataCache(context, account).write(SNAPSHOT_KEY, stats) }
-        held = Held(account, com.xjtu.toolbox.demo.DemoFlag.active, stats)
+    fun saveSnapshot(context: Context, stats: Map<String, HomeStat>, account: String?, session: DemoFlag.Session) {
+        if (DemoFlag.session != session || AccountContext.activeAccountId != account) return
+        runCatching { DataCache(context, account).write(SNAPSHOT_KEY, stats, session) }
+        if (DemoFlag.session == session) held = Held(account, session, stats)
     }
 
     /** 某个功能推送过的摘要（没有或过期返回 null），给功能页顶部的入口卡显示状态。 */
@@ -304,7 +304,7 @@ object HomeStats {
             out.lines(AppRoute.Notification.id, notices.firstOrNull()?.title.orEmpty(), null,
                 notices.map { HomeLine(it.title, it.link) })
         }
-        runCatching {
+        if (!DemoFlag.active) runCatching {
             val books = com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll().first()
                 .sortedByDescending { maxOf(it.lastReadAt, it.addedAt) }
             out.lines(AppRoute.Jiaocai.id, "${books.size} 本", "书架",

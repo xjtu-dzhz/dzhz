@@ -14,8 +14,12 @@ import androidx.compose.runtime.setValue
  */
 object DemoFlag {
 
-    var active: Boolean by androidx.compose.runtime.mutableStateOf(false)
+    data class Session(val active: Boolean, val generation: Long)
+
+    var session by androidx.compose.runtime.mutableStateOf(Session(false, 0))
         private set
+
+    val active: Boolean get() = session.active
 
     private val listeners = mutableListOf<() -> Unit>()
 
@@ -27,7 +31,7 @@ object DemoFlag {
     /** 由 `:app` 的 DemoModeStore 调用；UI 层不要直接 set。 */
     fun set(value: Boolean) {
         if (active == value) return
-        active = value
+        session = Session(value, session.generation + 1)
         listeners.forEach { it() }
     }
 }

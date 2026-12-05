@@ -134,12 +134,13 @@ fun ScheduleScreen(
     val haptics = com.xjtu.toolbox.ui.rememberHaptics()
     // key 带演示状态（#843 CodeRabbit）：开关翻转即换一个 ViewModel 重新加载，
     // 已加载的真实课表不会留在演示页面上（演示下走各源的演示分支）
+    val demoMode = com.xjtu.toolbox.demo.DemoFlag.active
     val vm: ScheduleViewModel = viewModel(
-        key = if (com.xjtu.toolbox.demo.DemoFlag.active) "schedule_demo" else "schedule",
+        key = if (demoMode) "schedule_demo" else "schedule",
     ) { ScheduleViewModel(host) }
-    LaunchedEffect(campusNow.date, vm.startOfTerm, vm.totalWeeks) { vm.refreshClock(campusNow.date) }
+    LaunchedEffect(vm, campusNow.date, vm.startOfTerm, vm.totalWeeks) { vm.refreshClock(campusNow.date) }
     // 系统日历（设置里打开才有）：进页面、跨天时重读；从设置或日历 App 回来时 onResume 也会重读
-    LaunchedEffect(campusNow.date) { vm.refreshSystemCalendar(campusNow.date) }
+    LaunchedEffect(vm, campusNow.date) { vm.refreshSystemCalendar(campusNow.date) }
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(vm) {
         vm.events.collect { event ->
@@ -152,11 +153,11 @@ fun ScheduleScreen(
             }
         }
     }
-    LaunchedEffect(host.login.accountId, host.session.source, host.login.studentId) { vm.bind() }
-    LaunchedEffect(vm.activeSource, host.login.hasCredentials) { vm.autoLoginIfNeeded() }
+    LaunchedEffect(vm, host.login.accountId, host.session.source, host.login.studentId) { vm.bind() }
+    LaunchedEffect(vm, vm.activeSource, host.login.hasCredentials) { vm.autoLoginIfNeeded() }
     // 从设置页回来时检查课表来源有没有换
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, vm) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) vm.onResume()
         }
@@ -164,19 +165,19 @@ fun ScheduleScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     // 系统日历：页面在前台时监听日历库（日历 App 里增删改、账户同步完），变了就重读；退到后台即注销
-    var showCalendarPanel by remember { mutableStateOf(false) }
+    var showCalendarPanel by remember(vm) { mutableStateOf(false) }
     var calendarWatch by remember { mutableIntStateOf(0) }
     LaunchedEffect(vm, lifecycleOwner, calendarWatch) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.watchSystemCalendar() }
     }
-    var openedEvent by remember { mutableStateOf<SystemCalendarEvent?>(null) }
+    var openedEvent by remember(vm) { mutableStateOf<SystemCalendarEvent?>(null) }
 
-    var showAddCourseDialog by remember { mutableStateOf(false) }
-    var editingCourse by remember { mutableStateOf<CustomCourse?>(null) }
+    var showAddCourseDialog by remember(vm) { mutableStateOf(false) }
+    var editingCourse by remember(vm) { mutableStateOf<CustomCourse?>(null) }
     // 默认落在今日（设置里打开「默认打开周视图」则落在周视图，#610）；本次会话里切走再回来还停在自己选的那栏
     var selectedTab by rememberSaveable { mutableIntStateOf(if (host.openWeekViewByDefault) 1 else 0) }
     /** 今日 / 学期两级点课后要弹的详情。周视图有自己那份，见 ScheduleTabContent。 */
-    var unifiedSelectedCourse by remember { mutableStateOf<CourseItem?>(null) }
+    var unifiedSelectedCourse by remember(vm) { mutableStateOf<CourseItem?>(null) }
     /** 今日那一级点课时带上今天；学期那一级说不出是哪一次，保持 null。 */
     var unifiedOccurrence by remember { mutableStateOf<Occurrence?>(null) }
     fun selectCourse(course: CourseItem, occurrence: Occurrence?) {
@@ -361,8 +362,11 @@ fun ScheduleScreen(
         emptyList<com.xjtu.toolbox.social.FriendTimetable>(),
         FriendTimetables.revision,
         host.login.accountId,
-    ) { value = withContext(kotlinx.coroutines.Dispatchers.Default) { FriendTimetables.all() } }
-    val overlayFriend = remember(friends) { FriendTimetables.overlayId?.let { id -> friends.firstOrNull { it.id == id } } }
+        demoMode,
+    ) { value = if (demoMode) emptyList() else withContext(kotlinx.coroutines.Dispatchers.Default) { FriendTimetables.all() } }
+    val overlayFriend = if (demoMode) null else remember(friends) {
+        FriendTimetables.overlayId?.let { id -> friends.firstOrNull { it.id == id } }
+    }
     val friendCourses = remember(overlayFriend, vm.selectedTermCode, vm.startOfTerm, vm.holidayDates) {
         overlayFriend?.takeIf { it.term == vm.selectedTermCode }
             ?.let { ScheduleCache.filterByHolidays(it.courses, vm.startOfTerm, vm.holidayDates) }
@@ -436,7 +440,7 @@ fun ScheduleScreen(
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
         // 添加日程（独立按钮）
-        if (currentContent == "week" && ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored) {
+        if (!demoMode && currentContent == "week" && ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored) {
             // 一直可点。学期代码还没拿到时（教务接口失败、首装无缓存）别灰掉——用户
             // 只看到一个按不动的加号，不知道为什么；先按日期推一个学期，实在推不出再说明。
             CouiToolbarActionButton(
@@ -468,7 +472,7 @@ fun ScheduleScreen(
                 if (wallpaperEditor != null) {
                     option("课表壁纸", icon = Icons.Default.Schedule) { showWallpaper = true }
                 }
-                if (friends.isNotEmpty()) {
+                if (!demoMode && friends.isNotEmpty()) {
                     submenu(title = "好友课表", icon = Icons.Default.Group) {
                         option(text = "不叠加", selected = overlayFriend == null) { FriendTimetables.overlayId = null }
                         friends.forEach { f ->
@@ -480,7 +484,7 @@ fun ScheduleScreen(
                         }
                     }
                 }
-                if (systemCalendarPanel != null) {
+                if (!demoMode && systemCalendarPanel != null) {
                     option("系统日历与导入", icon = Icons.Default.Event) { showCalendarPanel = true }
                 }
                 // 上课自动勿扰：开 / 关直接用菜单项的「选中」样式表示（高亮 + 主题色），

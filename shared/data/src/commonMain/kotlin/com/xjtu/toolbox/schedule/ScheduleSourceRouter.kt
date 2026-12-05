@@ -118,35 +118,38 @@ object ScheduleSourceRouter {
         studentId: String? = null,
         isCurrent: () -> Boolean = { true },
     ) {
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        fun ownsPrefill() = isCurrent() && com.xjtu.toolbox.demo.DemoFlag.session == session
+        if (session.active || !ownsPrefill()) return
         val code = term ?: ScheduleCache.readCurrentTerm(cache) ?: api.currentTerm()
-        if (!isCurrent()) return
+        if (!ownsPrefill()) return
         if (term == null && ScheduleCache.readCurrentTerm(cache) == null) ScheduleCache.writeCurrentTerm(cache, code)
-        if (!isCurrent()) return
+        if (!ownsPrefill()) return
         if (ScheduleCache.readTermList(cache).isEmpty()) ScheduleCache.writeTermList(cache, listOf(code))
         runCatching {
             if (ScheduleTermStore.read(cache).isEmpty()) api.termList()
+            if (!ownsPrefill()) return
             // 先取回来、确认还是同一个账号再合并
             val names = api.termNames()
-            if (isCurrent()) ScheduleTermStore.merge(cache, names)
+            if (ownsPrefill()) ScheduleTermStore.merge(cache, names)
         }
+        if (!ownsPrefill()) return
         if (ScheduleCache.readStartDate(cache, code) == null) {
             val fetched = api.termStartDate(code)
+            if (!ownsPrefill()) return
             val weeks = api.termWeeksOf(code)
             ScheduleCache.courseWriteMutex.withLock {
-                if (!isCurrent()) return
+                if (!ownsPrefill()) return
                 if (ScheduleCache.readStartDate(cache, code) == null) {
                     ScheduleCache.writeStartDate(cache, code, fetched, weeks)
                 }
             }
         }
+        if (!ownsPrefill()) return
         if (ScheduleCache.readCourses(cache, code) == null) {
-            // 演示开关（#843）在取课表期间翻转：这份课表真假口径不明（演示关闭 → 真假混写进
-            // 真实缓存；演示开启 → 真实课表进演示内存缓存），落盘前一并复核，翻转即丢弃
-            val demoAtFetch = com.xjtu.toolbox.demo.DemoFlag.active
-            val fresh = getSchedule(api, code, manager, isCurrent = isCurrent)
+            val fresh = getSchedule(api, code, manager, isCurrent = ::ownsPrefill)
             ScheduleCache.courseWriteMutex.withLock {
-                if (!isCurrent()) return
-                if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtFetch) return
+                if (!ownsPrefill()) return
                 if (ScheduleCache.readCourses(cache, code) == null) {
                     val start = ScheduleCache.readStartDate(cache, code)
                     ScheduleCache.writeRawCourses(cache, code, fresh)
@@ -156,13 +159,15 @@ object ScheduleSourceRouter {
             }
         }
         // 考试、教材是附带的：拉不到不影响课表
+        if (!ownsPrefill()) return
         if (ScheduleCache.readExams(cache, code) == null) {
             val exams = runCatching { api.examSchedule(code) }.getOrNull()
-            if (exams != null && isCurrent()) ScheduleCache.writeExams(cache, code, exams)
+            if (exams != null && ownsPrefill()) ScheduleCache.writeExams(cache, code, exams)
         }
+        if (!ownsPrefill()) return
         if (!studentId.isNullOrBlank() && ScheduleCache.readTextbooks(cache, code, Long.MAX_VALUE) == null) {
             val books = runCatching { api.textbooks(studentId, code) }.getOrNull()
-            if (books != null && isCurrent()) ScheduleCache.writeTextbooks(cache, code, books)
+            if (books != null && ownsPrefill()) ScheduleCache.writeTextbooks(cache, code, books)
         }
     }
 

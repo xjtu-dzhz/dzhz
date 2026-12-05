@@ -132,7 +132,8 @@ internal fun rememberAppHome(
         campusNow.hour,
         campusNow.minute,
     ) {
-        val demoNow = com.xjtu.toolbox.demo.DemoFlag.active
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        val demoNow = session.active
         if (reminderAccount != loginState.accountId || reminderDemo != demoNow) {
             reminderAccount = loginState.accountId
             reminderDemo = demoNow
@@ -141,6 +142,8 @@ internal fun rememberAppHome(
             scheduleDataMissing = false
             mealHint = null
             currentWeekNumber = 0
+            freeGap = null
+            HomeSignals.scheduleReminder = null
         }
         if (loginState.accountId.isEmpty()) return@LaunchedEffect
         // 账号切换：先清旧账号的提醒与校园卡缓存内存态，再从新账号命名空间重读
@@ -156,7 +159,7 @@ internal fun rememberAppHome(
                     ?: return@withContext Triple(null, 0, true)
                 val termCode = schedule.code
                 val apiCourses = schedule.courses
-                val savedCourses = try {
+                val savedCourses = if (demoNow) emptyList() else try {
                     com.xjtu.toolbox.data.AppDatabase.getInstance(context)
                         .customCourseDao().getByTerm(AccountContext.activeAccountId ?: "", termCode)
                         .map { it.toCustomCourse() }
@@ -173,8 +176,10 @@ internal fun rememberAppHome(
                 val holidayDates = HolidayApi.peekCached(dataCache).keys
                 // 系统日历（设置里打开才有）只参与「下一项」，空堂建议仍按课表算
                 val (calendarFrom, calendarTo) = SystemCalendarRules.queryWindow(today, 14)
-                val calendarEvents = com.xjtu.toolbox.calendar.SystemCalendar.events(context, calendarFrom, calendarTo)
-                    .withoutSaved(savedCourses, startDate)
+                val calendarEvents = if (demoNow) emptyList() else {
+                    com.xjtu.toolbox.calendar.SystemCalendar.events(context, calendarFrom, calendarTo)
+                        .withoutSaved(savedCourses, startDate)
+                }
                 val thisWeek = TermWeeks.weekOf(startDate, today)
                 val calendar = if (calendarEvents.isEmpty()) emptyList() else (thisWeek..thisWeek + 2).flatMap { week ->
                     weekCalendar((1..7).map { TermWeeks.dateOf(startDate, week, it) }, week, calendarEvents).slots
@@ -196,13 +201,14 @@ internal fun rememberAppHome(
                 Triple(null, 0, true)
             }
         }
+        if (com.xjtu.toolbox.demo.DemoFlag.session != session) return@LaunchedEffect
         scheduleReminder = loadedFocus.first
         freeGap = gapText
         currentWeekNumber = loadedFocus.second
         scheduleDataMissing = loadedFocus.third
         isScheduleReminderLoaded = true
         // 饭点推荐只读本地校园卡流水，在 IO 线程算好，首页读的是结果
-        mealHint = withContext(Dispatchers.IO) {
+        val loadedMealHint = withContext(Dispatchers.IO) {
             runCatching {
                 CampusCardCache.load(context)?.transactions?.let {
                     com.xjtu.toolbox.card.mealHomeHint(it, com.xjtu.toolbox.util.todayOnCampus(), campusNow.hour)
@@ -210,6 +216,8 @@ internal fun rememberAppHome(
             }.getOrNull()
         }
         // 提醒评估在 MainScreen 层跑，够不到这里的状态，用共享信号带过去。
+        if (com.xjtu.toolbox.demo.DemoFlag.session != session) return@LaunchedEffect
+        mealHint = loadedMealHint
         val focus = loadedFocus.first
         HomeSignals.scheduleReminder = focus?.startAt?.let { HomeSignals.ScheduleFocus(focus.title, it.toJavaTime()) }
     }
@@ -229,13 +237,16 @@ internal fun rememberAppHome(
         campusNow.minute,
         com.xjtu.toolbox.demo.DemoFlag.active,
     ) {
+        val account = AccountContext.activeAccountId
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
         val term = withContext(Dispatchers.IO) {
             runCatching { ScheduleCache.readCurrentTerm(DataCache(context)) }.getOrNull()
         }
         val fresh = HomeStats.collect(context, term)
+        if (com.xjtu.toolbox.demo.DemoFlag.session != session || AccountContext.activeAccountId != account) return@LaunchedEffect
         if (fresh != homeStats) {
             homeStats = fresh
-            withContext(Dispatchers.IO) { HomeStats.saveSnapshot(context, fresh) }
+            withContext(Dispatchers.IO) { HomeStats.saveSnapshot(context, fresh, account, session) }
         }
         // 校园卡由 refresher 写进 CampusCardCache 的 prefs，不经过 homeStats，单独重读一次。
         readCardCache()

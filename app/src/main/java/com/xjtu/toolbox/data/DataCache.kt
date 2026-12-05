@@ -5,6 +5,7 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import android.content.Context
 import android.util.Log
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.demo.DemoFlag
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -31,7 +32,7 @@ private const val TAG = "DataCache"
  */
 class DataCache(
     context: Context,
-    accountId: String? = AccountContext.activeAccountId,
+    private val accountId: String? = AccountContext.activeAccountId,
 ) : ScheduleCacheStore {
     private val appContext = context.applicationContext
     private val dirName = "data_cache${AccountContext.suffixFor(accountId)}"
@@ -56,8 +57,8 @@ class DataCache(
         "home_stat_", "home_stats_snapshot",
     )
 
-    private fun demoMasked(key: String): Boolean =
-        com.xjtu.toolbox.demo.DemoFlag.active && demoMaskedPrefixes.any { key.startsWith(it) }
+    private fun demoKey(key: String, session: DemoFlag.Session = DemoFlag.session): DemoKey? =
+        if (session.active && demoMaskedPrefixes.any { key.startsWith(it) }) DemoKey(accountId, session, key) else null
 
     /** ── [ScheduleCacheStore] 的五个一行转发 ── */
     override fun readJson(key: String, ttlMs: Long): String? = get(key, ttlMs)
@@ -79,11 +80,12 @@ class DataCache(
         private val directoryLocks = ConcurrentHashMap<String, Any>()
 
         /**
-         * 演示模式的课表/成绩内存缓存（#843）：key → (json, 写入时刻)。
+         * 演示模式的课表/成绩内存缓存（#843）：(账号, 演示会话, key) → (json, 写入时刻)。
          * 演示键的读写全部落在这里，不碰磁盘；进程内所有 DataCache 实例共享一份。
          * 关掉演示时 [clearDemoMemory] 清空。
          */
-        private val DEMO_MEMORY = ConcurrentHashMap<String, Pair<String, Long>>()
+        private data class DemoKey(val accountId: String?, val session: DemoFlag.Session, val key: String)
+        private val DEMO_MEMORY = ConcurrentHashMap<DemoKey, Pair<String, Long>>()
 
         /** 演示总闸关闭时清空演示内存缓存（由 DemoModeStore 调）。 */
         fun clearDemoMemory() { DEMO_MEMORY.clear() }
@@ -149,10 +151,11 @@ class DataCache(
      * @param ttlMs 最大有效期（毫秒），超时返回 null
      * @return JSON 字符串，或 null（未缓存/已过期）
      */
-    fun get(key: String, ttlMs: Long = DEFAULT_TTL_MS): String? {
-        if (demoMasked(key)) {
-            val (json, at) = DEMO_MEMORY[key] ?: return null
-            if (System.currentTimeMillis() - at > ttlMs) { DEMO_MEMORY.remove(key); return null }
+    fun get(key: String, ttlMs: Long = DEFAULT_TTL_MS, session: DemoFlag.Session = DemoFlag.session): String? {
+        demoKey(key, session)?.let { cacheKey ->
+            val entry = DEMO_MEMORY[cacheKey] ?: return null
+            val (json, at) = entry
+            if (System.currentTimeMillis() - at > ttlMs) { DEMO_MEMORY.remove(cacheKey, entry); return null }
             return json
         }
         synchronized(lock) {
@@ -180,8 +183,11 @@ class DataCache(
      * @param key 缓存键
      * @param json JSON 字符串
      */
-    fun put(key: String, json: String) {
-        if (demoMasked(key)) { DEMO_MEMORY[key] = json to System.currentTimeMillis(); return }
+    fun put(key: String, json: String, session: DemoFlag.Session = DemoFlag.session) {
+        demoKey(key, session)?.let { cacheKey ->
+            if (DemoFlag.session == session) DEMO_MEMORY[cacheKey] = json to System.currentTimeMillis()
+            return
+        }
         synchronized(lock) {
             try {
                 cacheDir.mkdirs()
@@ -208,17 +214,17 @@ class DataCache(
      * 供调用方（如 Agent）在联网失败回退缓存时如实告知数据新鲜度。
      */
     /** 按类型读缓存；过期、不存在或读不回来（旧格式损坏）都返回 null，调用方重新拉。 */
-    inline fun <reified T> read(key: String, ttlMs: Long = DEFAULT_TTL_MS): T? =
-        get(key, ttlMs)?.let { runCatching { AppJson.decodeFromString<T>(it) }.getOrNull() }
+    inline fun <reified T> read(key: String, ttlMs: Long = DEFAULT_TTL_MS, session: DemoFlag.Session = DemoFlag.session): T? =
+        get(key, ttlMs, session)?.let { runCatching { AppJson.decodeFromString<T>(it) }.getOrNull() }
 
     /** 不看过期时间，网络失败时兜底用。 */
     inline fun <reified T> readStale(key: String): T? =
         getStale(key)?.let { runCatching { AppJson.decodeFromString<T>(it) }.getOrNull() }
 
-    inline fun <reified T> write(key: String, value: T) = put(key, AppJson.encodeToString(value))
+    inline fun <reified T> write(key: String, value: T, session: DemoFlag.Session = DemoFlag.session) = put(key, AppJson.encodeToString(value), session)
 
     fun ageMs(key: String): Long? {
-        if (demoMasked(key)) return DEMO_MEMORY[key]?.second?.let { System.currentTimeMillis() - it }
+        demoKey(key)?.let { return DEMO_MEMORY[it]?.second?.let { at -> System.currentTimeMillis() - at } }
         synchronized(lock) {
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null
@@ -228,7 +234,7 @@ class DataCache(
 
     /** 读取缓存内容，忽略 TTL（只要文件存在就返回）。用于联网失败时的兜底回退。 */
     fun getStale(key: String): String? {
-        if (demoMasked(key)) return DEMO_MEMORY[key]?.first
+        demoKey(key)?.let { return DEMO_MEMORY[it]?.first }
         synchronized(lock) {
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null
@@ -245,7 +251,7 @@ class DataCache(
      * 使指定缓存失效
      */
     fun invalidate(key: String) {
-        if (demoMasked(key)) { DEMO_MEMORY.remove(key); return }
+        demoKey(key)?.let { DEMO_MEMORY.remove(it); return }
         synchronized(lock) {
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (file.exists()) {
@@ -260,8 +266,8 @@ class DataCache(
      */
     fun clearAll() {
         // 演示模式（#843）：真实磁盘缓存一个字节都不动，只清演示自己的内存缓存
-        if (com.xjtu.toolbox.demo.DemoFlag.active) {
-            DEMO_MEMORY.clear()
+        if (DemoFlag.active) {
+            DEMO_MEMORY.keys.removeAll { it.accountId == accountId }
             Log.d(TAG, "clearAll() (demo)")
             return
         }

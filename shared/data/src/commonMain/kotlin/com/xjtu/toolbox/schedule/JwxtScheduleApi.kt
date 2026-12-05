@@ -347,7 +347,10 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
      * @param term 学期代码；为空取当前学期
      */
     override suspend fun textbooks(studentId: String, term: String?): List<TextbookItem> {
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active) return emptyList()
         val termCode = term ?: currentTerm()
+        if (com.xjtu.toolbox.demo.DemoFlag.session != session) return emptyList()
         Log.d(TAG, "textbooks: studentId=$studentId, term=$termCode")
 
         val frUrl = "$BASE_URL/jwapp/sys/frReport2/show.do"

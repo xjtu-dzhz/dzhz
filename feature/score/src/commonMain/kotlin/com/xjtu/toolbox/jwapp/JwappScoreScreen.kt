@@ -103,7 +103,9 @@ fun JwappScoreScreen(
     jwxt: JwxtScoreSupplement? = null,
     cache: JwappScoreCache? = null,
 ) {
-    val vm: JwappScoreViewModel = viewModel {
+    val vm: JwappScoreViewModel = viewModel(
+        key = if (com.xjtu.toolbox.demo.DemoFlag.active) "score_demo" else "score",
+    ) {
         JwappScoreViewModel(source, jwxt, cache)
     }
     // 本端能不能「点开一门课看分项」（见 `JwappScoreSource.canFetchScoreDetail` 的 KDoc）：
