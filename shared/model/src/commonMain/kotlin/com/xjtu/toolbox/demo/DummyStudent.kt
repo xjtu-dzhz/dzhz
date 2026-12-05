@@ -87,45 +87,42 @@ object DummyStudent {
         ExamItem("数据结构", "CS2001X", "2026-01-16", "08:30-10:30", "兴庆校区 软件学院 演播室", "03"),
     )
 
-    /** 第 1 周周一 = 两周前的周一（周一为一周起点）。 */
-    fun termStartDate(today: LocalDate): LocalDate {
-        val daysFromMonday = (today.dayOfWeek.ordinal - 1 + 7) % 7 // ordinal: ISO, MONDAY=1 → 0
-        val thisMonday = today.minus(daysFromMonday, DateTimeUnit.DAY)
-        return thisMonday.minus(14, DateTimeUnit.DAY)
-    }
+    /** 第 1 周周一 = 两周前的周一（kotlinx 的 DayOfWeek 是零基序号，MONDAY.ordinal == 0）。 */
+    fun termStartDate(today: LocalDate): LocalDate =
+        today.minus(today.dayOfWeek.ordinal, DateTimeUnit.DAY).minus(14, DateTimeUnit.DAY)
 
     // ── 成绩（jwapp 粗分 + 教务精确分 + 成绩报表） ───────────────────
 
     private fun score(
-        name: String, code: String, scoreValue: Double, point: Double,
-        term: String = TERM_CODE, group: com.xjtu.toolbox.jwapp.CourseGroup? = null,
+        name: String, code: String, scoreValue: Double, credit: Double, gpa: Double?,
+        term: String = TERM_CODE,
     ) = ScoreItem(
         id = code, termCode = term, courseName = name, score = "${scoreValue.toInt()}",
-        scoreValue = scoreValue, passFlag = true, coursePoint = point, examType = "正常考试",
-        examProp = " normal", gpa = point, source = com.xjtu.toolbox.jwapp.ScoreSource.JWAPP,
-        courseCode = code, courseGroup = group,
+        scoreValue = scoreValue, passFlag = true, coursePoint = credit, examType = "正常考试",
+        examProp = "normal", gpa = gpa, source = com.xjtu.toolbox.jwapp.ScoreSource.JWAPP,
+        courseCode = code,
     )
 
     val termScores: List<TermScore> = listOf(
         TermScore(
             termCode = TERM_CODE, termName = TERM_NAME,
             scoreList = listOf(
-                score("高等数学Ⅱ", "MATH1002X", 91.0, 4.6),
-                score("大学英语Ⅲ", "ENGL1003X", 86.0, 3.7),
-                score("数据结构", "CS2001X", 94.0, 4.9),
-                score("大学物理Ⅱ", "PHYS1002X", 88.0, 4.0),
-                score("线性代数", "MATH1004X", 90.0, 4.5),
-                score("形势与政策", "MARX1010X", 92.0, 1.0),
+                score("高等数学Ⅱ", "MATH1002X", 91.0, credit = 5.0, gpa = 4.6),
+                score("大学英语Ⅲ", "ENGL1003X", 86.0, credit = 3.0, gpa = 3.7),
+                score("数据结构", "CS2001X", 94.0, credit = 4.0, gpa = 4.9),
+                score("大学物理Ⅱ", "PHYS1002X", 88.0, credit = 4.0, gpa = 4.0),
+                score("线性代数", "MATH1004X", 90.0, credit = 3.0, gpa = 4.5),
+                score("形势与政策", "MARX1010X", 92.0, credit = 1.0, gpa = null),
             ),
         ),
         TermScore(
             termCode = "2025-2026-1", termName = "2025-2026学年 第一学期",
             scoreList = listOf(
-                score("高等数学Ⅰ", "MATH1001X", 89.0, 4.3, "2025-2026-1"),
-                score("程序设计基础", "CS1001X", 95.0, 5.0, "2025-2026-1"),
-                score("大学英语Ⅱ", "ENGL1002X", 84.0, 3.5, "2025-2026-1"),
-                score("思想道德与法治", "MARX1001X", 90.0, 3.0, "2025-2026-1"),
-                score("军事理论", "MIL1001X", 88.0, 2.0, "2025-2026-1"),
+                score("高等数学Ⅰ", "MATH1001X", 89.0, credit = 5.0, gpa = 4.3, term = "2025-2026-1"),
+                score("程序设计基础", "CS1001X", 95.0, credit = 4.0, gpa = 5.0, term = "2025-2026-1"),
+                score("大学英语Ⅱ", "ENGL1002X", 84.0, credit = 3.0, gpa = 3.5, term = "2025-2026-1"),
+                score("思想道德与法治", "MARX1001X", 90.0, credit = 3.0, gpa = 4.0, term = "2025-2026-1"),
+                score("军事理论", "MIL1001X", 88.0, credit = 2.0, gpa = null, term = "2025-2026-1"),
             ),
         ),
     )
@@ -141,25 +138,23 @@ object DummyStudent {
         ),
     )
 
-    val preciseScores: List<CjcxScore> = listOf(
+    /** 教务精确分：学分（xf）与绩点（xfjd）取自 termScores 里同名课程，保持口径一致。 */
+    val preciseScores: List<CjcxScore> = termScores.first().scoreList.filter { it.gpa != null }.map { s ->
         CjcxScore(
-            courseName = "高等数学Ⅱ", termCode = TERM_CODE, zcj = 91.0, xfjd = 4.6, xf = 5.0,
-            djcjlxdm = "01", djcjmc = "优秀", pscj = 92.0, pscjxs = null, qmcj = 91.0, qmcjxs = null,
-            kch = "MATH1002X", jxbid = "2025MATH1002X01", passFlag = true, examProp = "正常考试", kclbdm = "",
-        ),
-        CjcxScore(
-            courseName = "数据结构", termCode = TERM_CODE, zcj = 94.0, xfjd = 4.9, xf = 4.0,
-            djcjlxdm = "01", djcjmc = "优秀", pscj = 95.0, pscjxs = null, qmcj = 94.0, qmcjxs = null,
-            kch = "CS2001X", jxbid = "2025CS2001X01", passFlag = true, examProp = "正常考试", kclbdm = "",
-        ),
-    )
+            courseName = s.courseName, termCode = s.termCode, zcj = s.scoreValue ?: 0.0,
+            xfjd = s.gpa ?: 0.0, xf = s.coursePoint,
+            djcjlxdm = "01", djcjmc = "优秀", pscj = s.scoreValue, pscjxs = null,
+            qmcj = s.scoreValue, qmcjxs = null,
+            kch = s.courseCode.orEmpty(), jxbid = "2025${s.courseCode}01",
+            passFlag = true, examProp = s.examType, kclbdm = "",
+        )
+    }
 
     val reportedGrades: List<ReportedGrade> = termScores.flatMap { term ->
         term.scoreList.map { s ->
             ReportedGrade(courseName = s.courseName, coursePoint = s.coursePoint, score = s.score, gpa = s.gpa, term = s.termCode)
         }
     }
-
     // ── 校园卡 ──────────────────────────────────────────────────────
 
     val cardInfo = CardInfo(

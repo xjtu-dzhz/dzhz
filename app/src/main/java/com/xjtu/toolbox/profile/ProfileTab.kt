@@ -536,7 +536,9 @@ internal fun ProfileTab(
     }
 
     val accountId = loginState.accountId
-    LaunchedEffect(accountId, isLoggingIn) {
+    // key 带上演示状态（DemoFlag.active 是 Compose 快照状态，#843）：
+    // 开关演示模式时这里重跑，学籍卡在真档案与「小岱」之间即时切换
+    LaunchedEffect(accountId, isLoggingIn, com.xjtu.toolbox.demo.DemoFlag.active) {
         // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
         if (isLoggingIn || accountId.isBlank()) return@LaunchedEffect
         accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->

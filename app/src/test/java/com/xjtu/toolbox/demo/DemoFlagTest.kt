@@ -52,7 +52,7 @@ class DemoFlagTest {
         val today = LocalDate(2026, 12, 5) // 周六
         val start = DummyStudent.termStartDate(today)
         // kotlinx: Monday.dayOfWeek.ordinal == 1
-        assertEquals(1, start.dayOfWeek.ordinal)
+        assertEquals(0, start.dayOfWeek.ordinal) // kotlinx DayOfWeek 零基，0 = 周一
         // 周一起算第 1 周：两周前的周一 → 当周周六落在第 3 周
         assertEquals(3, DummyStudent.weekOf(today))
     }

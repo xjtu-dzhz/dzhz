@@ -1,23 +1,25 @@
 package com.xjtu.toolbox.demo
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 /**
  * 演示模式总闸（#843）。
  *
- * 只是一个进程内的布尔位：`:app` 在启动时从落盘配置恢复、在开发者选项里切换时更新。
  * shared 层的取数实现（校园卡、成绩、课表）在读数据前查它，命中就返回 [DummyStudent]
  * 的假数据、跳过网络与缓存写入——桌面 / Web 端永远不会置位，行为完全不变。
  *
- * 切换后要刷新界面的地方注册 [listener]（`:app` 的 [com.xjtu.toolbox.dev.DemoModeStore] 负责通知）。
+ * [active] 是 Compose 快照状态（先例：InboxStore.version）：读它的 Composable 在切换时
+ * 自动重组，例如「我的」页 LaunchedEffect 的 key 带上它即可在演示开关变化时重新取数。
  */
 object DemoFlag {
 
-    // 只在主线程写（:app 的 DemoModeStore），多端共用普通 var；@Volatile 是 JVM 注解，wasmJs 没有
-    var active: Boolean = false
+    var active: Boolean by androidx.compose.runtime.mutableStateOf(false)
         private set
 
     private val listeners = mutableListOf<() -> Unit>()
 
-    /** 演示模式变化时收到的回调（主线程语义由调用方保证）。 */
+    /** 演示模式变化时收到的回调（供非 Compose 层使用；主线程语义由调用方保证）。 */
     fun addListener(listener: () -> Unit) {
         listeners += listener
     }
