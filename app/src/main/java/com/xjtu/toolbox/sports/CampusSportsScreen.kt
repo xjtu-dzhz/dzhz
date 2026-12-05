@@ -114,7 +114,7 @@ fun CampusSportsScreen(
         shown.savedStates.SaveableStateProvider(if (shown.liveRun) "live_run" else shown.destination.panelKey()) {
             if (shown.liveRun) {
                 key(accountKey) {
-                    SportsRunWebScreen(source, runningWebSession, runningAccountId, { liveRun = false }, { vm.load(refresh = true) })
+                    SportsRunWebScreen(runningWebSession, runningAccountId) { ran -> liveRun = false; if (ran) vm.load(refresh = true) }
                 }
             } else if (shown.destination == SportsDestination.Fitness) {
                 FitnessScreen(fitnessSource, { vm.back(onBack) }, onScoreLoaded,
