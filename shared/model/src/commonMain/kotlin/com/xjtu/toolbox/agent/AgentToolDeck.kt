@@ -174,9 +174,10 @@ object AgentSchemaCheck {
         }
         if (value is JsonObject) {
             val props = schema["properties"] as? JsonObject ?: JsonObject(emptyMap())
+            // 只看键在不在；值能不能是 null 由属性自己的 schema 判
             (schema["required"] as? JsonArray)?.forEach { r ->
                 val key = (r as? JsonPrimitive)?.content ?: return@forEach
-                if (value[key] == null || value[key] == JsonNull) out += "$path.$key: 必填"
+                if (key !in value) out += "$path.$key: 必填"
             }
             for ((key, v) in value) {
                 val sub = props[key] as? JsonObject
@@ -196,7 +197,7 @@ object AgentSchemaCheck {
             "object" -> value is JsonObject
             "array" -> value is JsonArray
             "string" -> p != null && p.isString
-            // 模型常把数字写成字符串，执行侧按内容解析（argInt），这里一并放行
+            // 模型常把数字写成字符串：[coerce] 先换成原生类型，这里兜底放行
             "integer" -> p != null && p !is JsonNull && (p.longOrNull != null || p.content.toLongOrNull() != null)
             "number" -> p != null && p !is JsonNull && (p.doubleOrNull != null || p.content.toDoubleOrNull() != null)
             "boolean" -> p != null && p !is JsonNull && (p.booleanOrNull != null || p.content.lowercase() in setOf("true", "false"))
@@ -204,6 +205,31 @@ object AgentSchemaCheck {
             else -> true
         }
     }
+
+    /**
+     * 按 schema 把写成字符串的整数、数字、布尔换成原生类型（递归进对象和数组）。插件侧校验不收字符串，
+     * 内置工具用 argInt 等按内容解析，两边都认原生类型。换不了的原样留给 [errors] 报。
+     */
+    fun coerce(schema: JsonObject, value: JsonElement): JsonElement {
+        val type = (schema["type"] as? JsonPrimitive)?.content
+        return when {
+            value is JsonObject -> {
+                val props = schema["properties"] as? JsonObject ?: return value
+                JsonObject(value.mapValues { (k, v) -> (props[k] as? JsonObject)?.let { coerce(it, v) } ?: v })
+            }
+            value is JsonArray -> {
+                val items = schema["items"] as? JsonObject ?: return value
+                JsonArray(value.map { coerce(items, it) })
+            }
+            value !is JsonPrimitive || !value.isString -> value
+            type == "integer" -> value.content.trim().toLongOrNull()?.let(::JsonPrimitive) ?: value
+            type == "number" -> value.content.trim().toDoubleOrNull()?.let(::JsonPrimitive) ?: value
+            type == "boolean" -> value.content.trim().lowercase().toBooleanStrictOrNull()?.let(::JsonPrimitive) ?: value
+            else -> value
+        }
+    }
+
+    fun coerce(schema: JsonObject, value: JsonObject): JsonObject = coerce(schema, value as JsonElement) as JsonObject
 
     fun parseObject(raw: String): JsonObject? =
         runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(raw.ifBlank { "{}" }).jsonObject }.getOrNull()

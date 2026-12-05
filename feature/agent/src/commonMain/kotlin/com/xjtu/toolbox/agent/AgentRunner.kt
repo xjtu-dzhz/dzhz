@@ -295,6 +295,11 @@ class AgentRunner(
                     pauseContinues++
                     continue
                 }
+                // 续了三次仍没跑完：照常收尾，但告诉用户搜索没做完（只提示，不进历史）
+                if (sr.finishReason == "pause_turn") {
+                    messages.add(assistantMsg)
+                    return assembled.append("\n\n[联网搜索未完成]").toString()
+                }
                 // 有正文却被 length 截断时，把已写部分入历史并续写，尽量拿到完整结尾。
                 if (sr.finishReason == "length" && sr.content.isNotBlank() && lengthContinues < 2) {
                     messages.add(assistantMsg)
@@ -430,7 +435,9 @@ class AgentRunner(
                 toolResults.add(buildJsonObject {
                     put("role", "tool")
                     put("tool_call_id", tc.id)
-                    put("content", capToolResult(result, name))
+                    // 检索结果和退回的 schema 不截：截掉 input_schema 或名字行，模型就填不了参数、下一轮也认不回已放出的工具
+                    val keepWhole = name == AgentToolDeck.SEARCH || result.startsWith(AgentToolDeck.NOT_EXECUTED)
+                    put("content", if (keepWhole) result else capToolResult(result, name))
                 })
             }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -493,9 +500,9 @@ class AgentRunner(
      * 参数先按目标工具的 schema 校验，不过关返回出错路径。
      */
     private fun resolveCall(tc: AgentToolCall, deck: AgentToolDeck, surfaced: MutableSet<String>): ResolvedCall {
-        if (tc.name != AgentToolDeck.CALL) return ResolvedCall(tc.name, tc.arguments)
         val obj = AgentSchemaCheck.parseObject(tc.arguments)
             ?: return ResolvedCall(tc.name, tc.arguments, "error: bad_args; reason: 参数须为 JSON 对象")
+        if (tc.name != AgentToolDeck.CALL) return ResolvedCall(tc.name, tc.arguments)
         val target = obj.argStr("name")?.trim()
         if (target.isNullOrEmpty()) return ResolvedCall(tc.name, tc.arguments, ToolReply.missing("name"))
         val def = deck.find(target)
@@ -506,8 +513,10 @@ class AgentRunner(
                 "${AgentToolDeck.NOT_EXECUTED}; reason: 未经 ${AgentToolDeck.SEARCH} 放出，按下面的 input_schema 重新调用\n" +
                     AgentToolDeck.formatResults(listOf(def)))
         }
-        val input = obj["input"] as? JsonObject ?: JsonObject(emptyMap())
-        val errors = AgentSchemaCheck.errors(AgentToolDeck.parametersOf(def), input)
+        // 数字、布尔写成字符串的先按 schema 换成原生类型：插件侧的校验不收字符串
+        val schema = AgentToolDeck.parametersOf(def)
+        val input = AgentSchemaCheck.coerce(schema, obj["input"] as? JsonObject ?: JsonObject(emptyMap()))
+        val errors = AgentSchemaCheck.errors(schema, input)
         if (errors.isNotEmpty()) return ResolvedCall(target, tc.arguments, "error: bad_args\n" + errors.joinToString("\n"))
         return ResolvedCall(target, input.toString())
     }

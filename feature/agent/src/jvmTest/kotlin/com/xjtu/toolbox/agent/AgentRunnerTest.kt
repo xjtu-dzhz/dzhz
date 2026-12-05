@@ -820,7 +820,20 @@ class AgentRunnerTest {
         assertTrue("- name: set_alarm" in history.first { it.role() == "tool" }.jsonObject.text("content"))
         history += buildJsonObject { put("role", "user"); put("content", "定 8 点") }
         AgentRunner(tools, transport).run(history, AgentConfig())
-        assertEquals(listOf("set_alarm" to """{"hour":"8"}"""), tools.calls)
+        // 写成字符串的整数按 schema 换成原生类型再交给工具层（插件侧不收字符串）
+        assertEquals(listOf("set_alarm" to """{"hour":8}"""), tools.calls)
+    }
+
+    @Test fun 截断的直接工具调用返回参数错误且不执行() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("g", "get_grades", """{"term":""")), finish = "length"),
+            reply("请重试"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "unexpected" }
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        assertTrue(tools.calls.isEmpty())
+        assertTrue(history.single { it.role() == "tool" }.jsonObject.text("content").startsWith("error: bad_args"))
     }
 
     @Test fun 展示不存在的结果列出可用ID() = runBlocking {

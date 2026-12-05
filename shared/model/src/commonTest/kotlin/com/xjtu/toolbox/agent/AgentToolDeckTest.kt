@@ -68,4 +68,20 @@ class AgentToolDeckTest {
         assertEquals(listOf("input.x: 不认的字段"), errors("""{"hour":1,"x":1}"""))
         assertEquals(listOf("input.hour: 期望 integer"), errors("""{"hour":"七点"}"""))
     }
+
+    @Test fun 必填只看键在不在() {
+        val schema = AppJson.parseToJsonElement(
+            """{"type":"object","properties":{"v":{"type":"null"},"s":{"type":"string"}},"required":["v"]}""",
+        ).jsonObject
+        assertTrue(AgentSchemaCheck.errors(schema, AppJson.parseToJsonElement("""{"v":null}""")).isEmpty())
+        assertEquals(listOf("input.s: 期望 string"), AgentSchemaCheck.errors(schema, AppJson.parseToJsonElement("""{"v":null,"s":null}""")))
+    }
+
+    @Test fun 字符串数字按schema换成原生类型() {
+        val schema = AppJson.parseToJsonElement(
+            """{"type":"object","properties":{"n":{"type":"integer"},"f":{"type":"number"},"b":{"type":"boolean"},"s":{"type":"string"},"xs":{"type":"array","items":{"type":"integer"}}}}""",
+        ).jsonObject
+        val out = AgentSchemaCheck.coerce(schema, AppJson.parseToJsonElement("""{"n":"8","f":"1.5","b":"true","s":"8","xs":["1",2],"x":"9"}""").jsonObject)
+        assertEquals(AppJson.parseToJsonElement("""{"n":8,"f":1.5,"b":true,"s":"8","xs":[1,2],"x":"9"}"""), out)
+    }
 }

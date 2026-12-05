@@ -111,7 +111,7 @@ object AgentAnthropicFormat {
 
     private fun turnsOf(history: List<JsonElement>): List<Turn> {
         val turns = mutableListOf<Turn>()
-        val searchCalls = HashSet<String>()
+        val searchCalls = HashMap<String, String>()
         fun turn(role: String): Turn =
             turns.lastOrNull()?.takeIf { it.role == role } ?: Turn(role).also { turns += it }
         for (el in history) {
@@ -123,7 +123,10 @@ object AgentAnthropicFormat {
                     val text = textOf(m["content"]).ifBlank { "（空）" }
                     val t = turn("user")
                     t.blocks += toolResult(id, text)
-                    if (id in searchCalls) t.searchResults += text
+                    // 检索结果和退回 schema 的 call_tool 都算放出
+                    if (id in searchCalls && (searchCalls[id] == AgentToolDeck.SEARCH || text.startsWith(AgentToolDeck.NOT_EXECUTED))) {
+                        t.searchResults += text
+                    }
                 }
                 "assistant" -> {
                     searchCalls += searchCallIds(m)
@@ -136,11 +139,13 @@ object AgentAnthropicFormat {
         return turns
     }
 
-    private fun searchCallIds(assistant: JsonObject): List<String> =
+    /** 这条 assistant 里检索、调用目录工具的调用 id → 工具名。 */
+    private fun searchCallIds(assistant: JsonObject): Map<String, String> =
         (assistant["tool_calls"] as? JsonArray).orEmpty().mapNotNull { tc ->
             val call = tc as? JsonObject ?: return@mapNotNull null
-            call.str("id").takeIf { (call["function"] as? JsonObject)?.str("name") == AgentToolDeck.SEARCH }
-        }
+            val name = (call["function"] as? JsonObject)?.str("name")
+            if (name == AgentToolDeck.SEARCH || name == AgentToolDeck.CALL) call.str("id") to name else null
+        }.toMap()
 
     private fun toolResult(id: String, text: String) = buildJsonObject {
         put("type", "tool_result")

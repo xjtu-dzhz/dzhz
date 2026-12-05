@@ -343,42 +343,14 @@ class SseAgentTransport : AgentTransport {
         )
     }
 
-    /**
-     * Anthropic Messages 的流式事件（#790）：按 index 重建每个内容块，原样交回（[AgentStreamResult.nativeContent]），
-     * 下一轮逐字回传。
-     * - `content_block_start`：块的初始形状；服务端工具结果（`*_tool_result`）在这里就是完整的；
-     * - `content_block_delta`：`text_delta` / `thinking_delta` / `signature_delta` / `input_json_delta`；
-     * - `message_delta`：`stop_reason` 与累计 usage；`message_stop` 结束；`error` 直接抛。
-     * 结束原因换算成 Chat 的叫法：max_tokens→length、tool_use→tool_calls、refusal→content_filter，
-     * `pause_turn`（服务端工具还没跑完）原样交给循环续一轮。
-     */
+    /** Anthropic Messages 的流式事件（#790），聚合见 [AnthropicStreamParser]。 */
     private suspend fun readAnthropic(
         source: okio.BufferedSource,
         onDelta: suspend (String) -> Unit,
         onReasoningDelta: suspend (String) -> Unit,
     ): AgentStreamResult {
-        class Block(var obj: JsonObject) {
-            val text = StringBuilder()
-            val signature = StringBuilder()
-            val json = StringBuilder()
-        }
-        val blocks = sortedMapOf<Int, Block>()
-        val contentSb = StringBuilder()
-        val reasoningSb = StringBuilder()
-        var stopReason = "end_turn"
-        var completed = false
-        val usage = mutableMapOf<String, Long>()
-
-        fun JsonObject.str(key: String): String =
-            (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        fun absorbUsage(u: JsonObject?) {
-            u ?: return
-            for (key in listOf("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")) {
-                (u[key] as? JsonPrimitive)?.longOrNull?.let { usage[key] = it }
-            }
-        }
-
-        while (true) {
+        val parser = AnthropicStreamParser()
+        while (!parser.completed) {
             currentCoroutineContext().ensureActive()
             val line = try {
                 source.readUtf8Line()
@@ -386,74 +358,12 @@ class SseAgentTransport : AgentTransport {
                 currentCoroutineContext().ensureActive()
                 throw e
             } ?: break
-            if (!line.startsWith("data:")) continue
-            val ev = runCatching { AppJson.parseToJsonElement(line.substring(5).trim()).jsonObject }.getOrNull() ?: continue
-            val index = (ev["index"] as? JsonPrimitive)?.intOrNull
-            when (ev.str("type")) {
-                "message_start" -> absorbUsage(ev.obj("message")?.obj("usage"))
-                "content_block_start" -> {
-                    val block = ev.obj("content_block") ?: continue
-                    if (index != null) blocks[index] = Block(block)
-                }
-                "content_block_delta" -> {
-                    val b = index?.let { blocks[it] } ?: continue
-                    val delta = ev.obj("delta") ?: continue
-                    when (delta.str("type")) {
-                        "text_delta" -> {
-                            val frag = delta.str("text")
-                            b.text.append(frag)
-                            contentSb.append(frag)
-                            if (frag.isNotEmpty()) withContext(callbackDispatcher) { onDelta(frag) }
-                        }
-                        "thinking_delta" -> {
-                            val frag = delta.str("thinking")
-                            b.text.append(frag)
-                            reasoningSb.append(frag)
-                            if (frag.isNotEmpty()) withContext(callbackDispatcher) { onReasoningDelta(frag) }
-                        }
-                        "signature_delta" -> b.signature.append(delta.str("signature"))
-                        "input_json_delta" -> b.json.append(delta.str("partial_json"))
-                    }
-                }
-                "message_delta" -> {
-                    ev.obj("delta")?.str("stop_reason")?.takeIf { it.isNotBlank() }?.let { stopReason = it }
-                    absorbUsage(ev.obj("usage"))
-                }
-                "message_stop" -> { completed = true; break }
-                "error" -> throw RuntimeException("LLM 请求失败：${ev.obj("error")?.str("message")?.ifBlank { null } ?: "未知错误"}")
-            }
+            val delta = parser.feed(line) ?: continue
+            if (delta.text.isNotEmpty()) withContext(callbackDispatcher) { onDelta(delta.text) }
+            if (delta.reasoning.isNotEmpty()) withContext(callbackDispatcher) { onReasoningDelta(delta.reasoning) }
         }
-        if (!completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
-
-        // 把增量拼回块里：text / thinking 补全文，tool_use / server_tool_use 补 input
-        val native = blocks.values.map { b ->
-            val o = b.obj
-            when (o.str("type")) {
-                "text" -> JsonObject(o + ("text" to JsonPrimitive(o.str("text") + b.text)))
-                "thinking" -> JsonObject(o + ("thinking" to JsonPrimitive(o.str("thinking") + b.text)) +
-                    ("signature" to JsonPrimitive(o.str("signature") + b.signature)))
-                "tool_use", "server_tool_use" -> if (b.json.isEmpty()) o else JsonObject(o + ("input" to
-                    (runCatching { AppJson.parseToJsonElement(b.json.toString()) }.getOrNull() ?: JsonObject(emptyMap()))))
-                else -> o
-            }
-        }
-        val calls = native.filter { (it["type"] as? JsonPrimitive)?.content == "tool_use" }.map {
-            AgentToolCall(it.str("id"), it.str("name"), (it["input"] ?: JsonObject(emptyMap())).toString())
-        }
-        return AgentStreamResult(
-            contentSb.toString(),
-            reasoningSb.toString(),
-            calls,
-            when (stopReason) {
-                "max_tokens", "model_context_window_exceeded" -> "length"
-                "tool_use" -> "tool_calls"
-                "refusal" -> "content_filter"
-                "pause_turn" -> "pause_turn"
-                else -> "stop"
-            },
-            usage.values.sum().takeIf { usage.isNotEmpty() },
-            nativeContent = kotlinx.serialization.json.JsonArray(native),
-        )
+        if (!parser.completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
+        return parser.result()
     }
 
     companion object {
