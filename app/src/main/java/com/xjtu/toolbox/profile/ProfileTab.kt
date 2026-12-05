@@ -187,8 +187,12 @@ private fun SsInfoSection(
     fun load() {
         loading = true; error = null
         scope.launch {
+            // 请求期间演示状态翻转：结果可能是真实资料，丢弃不显示（#843 CodeRabbit）
+            val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
             try {
-                doc = fetchStudentInfo()
+                val fetched = fetchStudentInfo()
+                if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtStart) return@launch
+                doc = fetched
                 error = if (doc == null) "暂时取不到学工资料，可能没登录统一认证" else null
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -471,6 +475,8 @@ internal fun ProfileTab(
      * 抹掉；昵称以前只从一网通办来，而一网通办经常登不上，两头都落空时"我的"页就只剩学号。
      */
     fun rememberRealName(accountId: String, name: String?) {
+        // 演示模式（#843）：假档案的姓名不落昵称存储，避免污染真实账号
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return
         if (name.isNullOrBlank() || name == loginState.cachedNickname) return
         loginState.cachedNickname = name
         credentialStore.saveNickname(name)
@@ -496,6 +502,11 @@ internal fun ProfileTab(
     }
 
     suspend fun refreshHello(activation: AccountActivation, force: Boolean = false) {
+        // 关闭演示的瞬间先摘掉假档案（引用比较，只摘「小岱」单例）：
+        // 真实取数（可能要网络）完成前，页面不能再显示「小岱」的学籍资料（#843 CodeRabbit）
+        if (!com.xjtu.toolbox.demo.DemoFlag.active && helloProfile === com.xjtu.toolbox.demo.DummyProfile.hello) {
+            accountManager.withActivation(activation) { helloProfile = null }
+        }
         val profile = HelloProfileStore.ensure(ctx, accountManager, force = force, expected = activation)
             ?: run {
                 // 拿不到档案时（演示关闭后离线且无真实缓存），不能留着假档案「小岱」：
@@ -504,7 +515,9 @@ internal fun ProfileTab(
                 accountManager.withActivation(activation) { helloProfile = fallback }
                 return
             }
-        val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, activation.accountId) }
+        // 演示模式（#843）：档案用假的，头像不读真实缓存
+        val avatar = if (com.xjtu.toolbox.demo.DemoFlag.active) null
+            else withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, activation.accountId) }
         accountManager.withActivation(activation) {
             helloProfile = profile
             helloAvatar = avatar
@@ -537,7 +550,9 @@ internal fun ProfileTab(
         // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
         if (isLoggingIn || accountId.isBlank()) return@LaunchedEffect
         accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
-            val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
+            // 演示模式（#843）不读真实头像缓存，头像区回默认；否则证件照仍会挂在演示账号下
+            val avatar = if (com.xjtu.toolbox.demo.DemoFlag.active) null
+                else withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
             accountManager.withActivation(initial) {
                 helloAvatar = avatar
                 hasCustomAvatar = HelloProfileStore.hasCustomAvatar(ctx)
@@ -682,8 +697,10 @@ internal fun ProfileTab(
         }
     }
 
-    val displayName = helloProfile?.name?.takeIf { it.isNotBlank() }
-        ?: loginState.ywtbUserInfo?.userName ?: loginState.cachedNickname ?: loginState.activeUsername
+    // 演示模式（#843）：英雄卡姓名/学号用演示值，真实昵称与学号不上屏
+    val displayName = if (com.xjtu.toolbox.demo.DemoFlag.active) com.xjtu.toolbox.demo.DummyStudent.NAME
+        else helloProfile?.name?.takeIf { it.isNotBlank() }
+            ?: loginState.ywtbUserInfo?.userName ?: loginState.cachedNickname ?: loginState.activeUsername
     com.xjtu.toolbox.ui.components.ReportToPidai(
         title = "我的",
         screenshotAllowed = { loginState.isLoggedIn },
@@ -726,8 +743,10 @@ internal fun ProfileTab(
                 isLoggedIn = loginState.isLoggedIn,
                 name = displayName,
                 // 学号和专业各占一行；专业太长时自己吃省略号
-                subtitle = listOfNotNull(loginState.activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
-                    .joinToString("\n"),
+                subtitle = listOfNotNull(
+                    if (com.xjtu.toolbox.demo.DemoFlag.active) com.xjtu.toolbox.demo.DummyStudent.STUDENT_NO else loginState.activeUsername,
+                    helloProfile?.professionName?.takeIf { it.isNotBlank() },
+                ).joinToString("\n"),
                 // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
                 tags = listOfNotNull(
                     helloProfile?.academyName?.takeIf { it.isNotBlank() },

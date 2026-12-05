@@ -31,6 +31,17 @@ class AppCampusCardSource(
         to: LocalDate,
         accountId: String?,
     ): CampusCardSnapshot? {
+        // 演示模式（#843）：读演示快照，不碰真实账号的存储（读与合并都算泄露/污染）
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return CampusCardSnapshot(
+            cardInfo = com.xjtu.toolbox.demo.DummyStudent.cardInfo,
+            transactions = com.xjtu.toolbox.demo.DummyStudent.transactions.filter { tx ->
+                val date = tx.time.take(10)
+                date >= from.toString() && date <= to.toString()
+            },
+            rangeStart = from.toString(),
+            rangeEnd = to.toString(),
+            transactionsComplete = true,
+        )
         val cache = store ?: return null
         val held = withContext(Dispatchers.IO) { cache.load(accountId) } ?: return null
         return held.copy(
@@ -43,6 +54,8 @@ class AppCampusCardSource(
 
     /** 卡面那三个 key：余额先到先显示。 */
     override suspend fun persistCard(card: CardInfo, accountId: String?) {
+        // 演示模式（#843）：吞写，不覆盖真实快照
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return
         val cache = store ?: return
         withContext(Dispatchers.IO) { cache.persistCard(card, accountId) }
     }
@@ -55,6 +68,8 @@ class AppCampusCardSource(
         to: LocalDate,
         accountId: String?,
     ) {
+        // 演示模式（#843）：吞写，不把假流水与真实流水合并落盘
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return
         val cache = store ?: return
         withContext(Dispatchers.IO) { cache.persist(card, transactions, from, to, accountId) }
     }

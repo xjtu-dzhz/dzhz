@@ -48,6 +48,7 @@ class DemoModeStore(private val context: Context) {
         prefs.edit().putBoolean(KEY_DEMO_ACCOUNT, enabled).apply()
         DemoFlag.set(enabled)
         clearCardCachePrefs()
+        com.xjtu.toolbox.data.DataCache.clearDemoMemory()
     }
 
     /** 卡余额/今日消费这些 prefs 键在演示期间会被假数据覆盖，关闭时清掉，等下次刷新回填真值。 */

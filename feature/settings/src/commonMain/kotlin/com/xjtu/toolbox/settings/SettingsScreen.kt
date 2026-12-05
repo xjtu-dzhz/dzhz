@@ -549,14 +549,16 @@ fun SettingsScreen(
         host.noticeSection?.let {
             add(SettingsGroup("通知与提醒", Icons.Default.Notifications, cOrange, it))
         }
-        // 开发者选项（#843）：单独分类，整页打开；主开关关着（或异常退出保持旧值）时整条不出现
-        if (host.developerPage != null && host.developerOptionsEnabled) {
-            add(SettingsGroup("开发者选项", Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
-        }
         host.agentPage?.let {
             add(SettingsGroup("小岱", Icons.Default.SmartToy, cPurple, fullPage = true))
         }
         add(SettingsGroup("关于", Icons.Default.Info, cBlue, aboutGroup))
+        // 开发者选项（#843）放列表**末尾**：解锁时插入到末尾不会挪动已有分类的下标，
+        // page/shownGroup/selectedGroup 按下标保存的选中态不会错位（放中间则全都会指错）。
+        // 主开关关着（或异常退出保持旧值）时整条不出现
+        if (host.developerPage != null && host.developerOptionsEnabled) {
+            add(SettingsGroup("开发者选项", Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
+        }
     }
 
     // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下，

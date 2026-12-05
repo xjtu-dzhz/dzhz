@@ -65,6 +65,9 @@ object ScheduleSourceRouter {
         /** 落盘副作用的账号门禁：后台补课表期间切了账号时，来源与调课记录不写进新账号。 */
         isCurrent: () -> Boolean = { true },
     ): List<CourseItem> {
+        // 演示模式（#843）：所有课表来源（教务/智慧教室/考勤）在这一个入口统一返回假课表，
+        // 不进任何真实源——只拦 JwxtScheduleApi 拦不住智慧教室那条线
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return com.xjtu.toolbox.demo.DummyStudent.schedule.courses
         val source = ScheduleSource.of()
         if (source == ScheduleSource.JWXT || manager == null) return jwxtSchedule(jwxt, termCode, isCurrent)
 

@@ -62,6 +62,9 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 进程里最早的钩子，早于所有 ContentProvider（WorkManager 自动初始化后可能立刻
         // 跑 Worker）和 onCreate。换包后的旧格式缓存必须在任何代码读到它之前清掉，见方法注释。
         com.xjtu.toolbox.data.DataCache.clearIfPackageChanged(base)
+        // 演示总闸必须早于 ContentProvider 恢复：WorkManager 初始化后可能立刻跑 Worker，
+        // 晚恢复的话 Worker 会发出真实请求、把真实键写进 DataCache，破坏演示隔离（#843 CodeRabbit）
+        com.xjtu.toolbox.dev.DemoModeStore.init(base)
         // 首帧 AppLoginStateViewModel 要读账号表、协议版本；趁装 Provider 的空档在后台先解锁
         com.xjtu.toolbox.data.SecurePrefs.prewarm(
             base,
@@ -82,8 +85,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         super.onCreate()
         if (BuildConfig.DEBUG) com.xjtu.toolbox.debug.StateWriteTracer.install()
         com.xjtu.toolbox.platform.initAndroidPlatform(this)
-        // 演示模式（#843）：从开发者选项的落盘配置恢复进程内总闸，任何取数都可能早于 UI 读它
-        com.xjtu.toolbox.dev.DemoModeStore.init(this)
+        // 演示总闸已在 attachBaseContext 恢复（早于 ContentProvider），这里不再重复
         // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
         // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
         com.xjtu.toolbox.platform.initDataPlatform(this)

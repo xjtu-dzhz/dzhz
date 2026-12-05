@@ -13,7 +13,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -50,14 +50,19 @@ fun DeveloperOptionsScreen(
     store: DemoModeStore,
     onBack: () -> Unit,
 ) {
-    // 主开关的工作副本：进页时从落盘值拷贝，退出时按语义提交
-    var masterOn by rememberSaveable { mutableStateOf(store.masterEnabled) }
-    var showDemoDialog by rememberSaveable { mutableStateOf(false) }
+    // 主开关的工作副本：进页时从落盘值拷贝。**不用 rememberSaveable**——进程被杀后
+    // 恢复页内未提交的 false 会违背「异常退出忽略开关更改」的语义，必须回读落盘值；
+    // 配置变更（旋转）同理，回到落盘值是可接受的一致行为（#843 CodeRabbit）
+    var masterOn by remember { mutableStateOf(store.masterEnabled) }
+    var showDemoDialog by remember { mutableStateOf(false) }
 
     fun exit() {
         store.commitMasterOnExit(masterOn)
         onBack()
     }
+
+    // 系统返回键/返回手势与顶栏返回走同一条提交语义（#843 CodeRabbit）
+    androidx.activity.compose.BackHandler { exit() }
 
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()

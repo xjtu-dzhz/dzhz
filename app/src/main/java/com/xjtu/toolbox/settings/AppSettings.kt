@@ -149,9 +149,12 @@ private class AppSettingsHost(
     /** 五击解锁的记号：getter 里读它，解锁后持有本宿主的设置页立即重组出开发者分类。 */
     private var devUnlockTick by androidx.compose.runtime.mutableStateOf(0)
 
-    /** 每次取都读落盘：拨号暗码在宿主之外改了开关，重进设置页也能看到分类。 */
+    /** 每次取都读落盘；读一下 tick 建立快照状态依赖（五击解锁后设置页立即重组），判定只看落盘值。 */
     override val developerOptionsEnabled: Boolean
-        get() = demoModeStore.masterEnabled || devUnlockTick > 0
+        get() {
+            devUnlockTick.let { /* snapshot state read */ }
+            return demoModeStore.masterEnabled
+        }
 
     override val developerPage: (@Composable (onBack: () -> Unit) -> Unit)? = { onBack ->
         com.xjtu.toolbox.dev.DeveloperOptionsScreen(store = demoModeStore, onBack = onBack)

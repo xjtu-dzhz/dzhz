@@ -45,11 +45,14 @@ class DataCache(
     private val lock = directoryLock(cacheDir)
 
     /**
-     * 演示模式（#843）要遮住的缓存键前缀：个人课表（原始/优化/学期/起点/周数/考试/教材）
-     * 与成绩。这些键在演示期间读一律未命中（页面走取数链拿到 [com.xjtu.toolbox.demo.DummyStudent]
-     * 的假数据），写一律吞掉（不污染真账号的缓存，关掉演示后无需清理）。节假日是公共数据，不拦。
+     * 演示模式（#843）要隔离的缓存键前缀：个人课表（原始/优化/学期/起点/周数/考试/教材/未排课）
+     * 与成绩。这些键在演示期间**全部走 [DEMO_MEMORY] 进程内存缓存**：读己之写语义保留
+     * （取数链「写学期起点 → 回读确认」不被打断），磁盘上的真实缓存一个字节都不碰，
+     * 关掉演示即清空。节假日是公共数据，不拦。
      */
-    private val demoMaskedPrefixes = listOf("schedule_", "exams_", "start_date_", "term_weeks_", "score_")
+    private val demoMaskedPrefixes = listOf(
+        "schedule_", "exams_", "start_date_", "term_weeks_", "score_", "unscheduled_",
+    )
 
     private fun demoMasked(key: String): Boolean =
         com.xjtu.toolbox.demo.DemoFlag.active && demoMaskedPrefixes.any { key.startsWith(it) }
@@ -72,6 +75,16 @@ class DataCache(
 
         // 不移除锁：已有 DataCache 实例可能仍持有它。
         private val directoryLocks = ConcurrentHashMap<String, Any>()
+
+        /**
+         * 演示模式的课表/成绩内存缓存（#843）：key → (json, 写入时刻)。
+         * 演示键的读写全部落在这里，不碰磁盘；进程内所有 DataCache 实例共享一份。
+         * 关掉演示时 [clearDemoMemory] 清空。
+         */
+        private val DEMO_MEMORY = ConcurrentHashMap<String, Pair<String, Long>>()
+
+        /** 演示总闸关闭时清空演示内存缓存（由 DemoModeStore 调）。 */
+        fun clearDemoMemory() { DEMO_MEMORY.clear() }
 
         internal fun directoryLock(dir: File): Any =
             directoryLocks.computeIfAbsent(dir.canonicalPath) { Any() }
@@ -135,7 +148,11 @@ class DataCache(
      * @return JSON 字符串，或 null（未缓存/已过期）
      */
     fun get(key: String, ttlMs: Long = DEFAULT_TTL_MS): String? {
-        if (demoMasked(key)) return null
+        if (demoMasked(key)) {
+            val (json, at) = DEMO_MEMORY[key] ?: return null
+            if (System.currentTimeMillis() - at > ttlMs) { DEMO_MEMORY.remove(key); return null }
+            return json
+        }
         synchronized(lock) {
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null
@@ -162,7 +179,7 @@ class DataCache(
      * @param json JSON 字符串
      */
     fun put(key: String, json: String) {
-        if (demoMasked(key)) return
+        if (demoMasked(key)) { DEMO_MEMORY[key] = json to System.currentTimeMillis(); return }
         synchronized(lock) {
             try {
                 cacheDir.mkdirs()
@@ -199,6 +216,7 @@ class DataCache(
     inline fun <reified T> write(key: String, value: T) = put(key, AppJson.encodeToString(value))
 
     fun ageMs(key: String): Long? {
+        if (demoMasked(key)) return DEMO_MEMORY[key]?.second?.let { System.currentTimeMillis() - it }
         synchronized(lock) {
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null
@@ -208,7 +226,7 @@ class DataCache(
 
     /** 读取缓存内容，忽略 TTL（只要文件存在就返回）。用于联网失败时的兜底回退。 */
     fun getStale(key: String): String? {
-        if (demoMasked(key)) return null
+        if (demoMasked(key)) return DEMO_MEMORY[key]?.first
         synchronized(lock) {
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null
@@ -225,6 +243,7 @@ class DataCache(
      * 使指定缓存失效
      */
     fun invalidate(key: String) {
+        if (demoMasked(key)) { DEMO_MEMORY.remove(key); return }
         synchronized(lock) {
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (file.exists()) {

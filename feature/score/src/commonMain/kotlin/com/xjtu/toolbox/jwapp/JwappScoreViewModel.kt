@@ -84,6 +84,8 @@ class JwappScoreViewModel(
             }
             try {
                 val grades = fetch(source)
+                // 演示模式（#843）：请求发起时还没开演示、完成时已开启 → 真实成绩不发布、不入缓存
+                if (com.xjtu.toolbox.demo.DemoFlag.active) return@launch
                 if (cache != null) {
                     runCatching { cache.write(grades) }.onFailure { if (it is CancellationException) throw it }
                 }

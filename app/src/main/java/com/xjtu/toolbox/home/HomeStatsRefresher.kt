@@ -316,6 +316,12 @@ object HomeStatsRefresher {
 
         // 校园卡：30 分钟一次。会主动登录，余额缓存才不会因没进过校园卡页而一直为空。
         Source(AppRoute.CampusCard, 30 * 60 * 1000L, LoginType.CAMPUS_CARD) { ctx, site ->
+            // 演示模式（#843）：不登录、不刷新，直接喂假余额，口径与卡页/小岱一致
+            if (com.xjtu.toolbox.demo.DemoFlag.active) {
+                return@Source com.xjtu.toolbox.demo.DummyStudent.cardInfo.balance.let { balance ->
+                    HomeStat("¥%.2f".format(balance), "余额")
+                }
+            }
             site ?: return@Source null
             withContext(Dispatchers.IO) {
                 val ok = com.xjtu.toolbox.card.refreshCampusCardCache(ctx, site)
@@ -539,7 +545,10 @@ object HomeStatsRefresher {
                 justLoggedIn = siteKey != null
                 try {
                     // silent = true：后台绝不弹 MFA、不发短信，撞上就抛 MfaRequiredException。
-                    val site = siteKey?.let { manager?.ensureSite(it, silent = true) }
+                    // 演示模式（#843）不做站点登录：探活/登录会发真实请求，source 拿到 null site
+                    // 自然返回无数据（campus_card 源已自带演示分支）。
+                    val site = if (com.xjtu.toolbox.demo.DemoFlag.active) null
+                        else siteKey?.let { manager?.ensureSite(it, silent = true) }
                     justLoggedIn = site != null && site.loginEpoch != epochBefore
                     val stat = s.fetch(context, site)
                     if (accountChanged()) {
