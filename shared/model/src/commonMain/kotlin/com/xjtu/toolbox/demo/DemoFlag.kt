@@ -11,7 +11,7 @@ package com.xjtu.toolbox.demo
  */
 object DemoFlag {
 
-    @Volatile
+    // 只在主线程写（:app 的 DemoModeStore），多端共用普通 var；@Volatile 是 JVM 注解，wasmJs 没有
     var active: Boolean = false
         private set
 
