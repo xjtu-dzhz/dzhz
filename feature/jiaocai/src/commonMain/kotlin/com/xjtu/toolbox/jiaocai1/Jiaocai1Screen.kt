@@ -128,25 +128,18 @@ fun Jiaocai1LibraryScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(1) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "教材全文",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
+    PageScaffold(
+        title = "教材全文",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        bottomContent = {
                     com.xjtu.toolbox.ui.components.DockedPageTabs(
                         tabs = listOf("书架", "全文库"),
                         selectedTabIndex = selectedTab,
                         onTabSelected = { selectedTab = it },
                     )
                 },
-            )
-        },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         // 书架 / 全文库
         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
             tabs = listOf("书架", "全文库"),
@@ -156,19 +149,17 @@ fun Jiaocai1LibraryScreen(
         ) {
         Column(
             Modifier
-                .padding(padding.withoutTop(glass))
+                
                 .fillMaxSize()
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
         ) {
             AppTabPager(
                 pageCount = 2,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
                 modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                Box(Modifier.fillMaxSize().padding(top = glassTop)) {
-                    when (page) {
+            ) { tabIndex ->
+                Box(Modifier.fillMaxSize().padding(top = page.top)) {
+                    when (tabIndex) {
                         0 -> Jiaocai1ShelfContent(vm, images, onOpenBook, onImportPdf)
                         else -> Jiaocai1BrowseContent(vm, images, onOpenBook)
                     }
