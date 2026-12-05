@@ -45,6 +45,21 @@ interface CouiTopBarScrollBehavior {
      * 不经过嵌套滚动的程序化滚动（聊天自动滚到底等）由页面用这里补报。
      */
     fun reportScrolled(scrolled: Boolean) {}
+
+    /**
+     * 同 [reportScrolled]，报的是正文滚过的像素：顶栏背景按它跟手淡入，钻进去多少雾就多浓。
+     * 报负数 = 这块正文根本到不了顶栏下面（上面隔着钉住的横幅、自己又裁在视口里），怎么滚、怎么回弹都不起雾。
+     */
+    fun reportScrollOffset(px: Float) {}
+
+    /**
+     * [pulled] 为真时不折叠：下拉刷新已经拉出来了，这时上滑该先把下拉收回去，轮不到顶栏收起。
+     * 传 null 撤掉；[owner] 区分同一顶栏下的几块下拉刷新。
+     */
+    fun holdCollapse(owner: Any, pulled: (() -> Boolean)?) {}
+
+    /** 有页面开始 / 停止往这里报真实位置；挂着上报时连接不再自己估滚动量，撤掉时位置归零。 */
+    fun reporterAttached(attached: Boolean) {}
 }
 
 /** 每页（或每个 tab）一份 COUI 折叠状态；与 COUI `CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior` 等价。 */
@@ -52,7 +67,7 @@ interface CouiTopBarScrollBehavior {
 expect fun rememberCouiTopAppBarScrollBehavior(): CouiTopBarScrollBehavior
 
 /**
- * COUI 顶栏表面：背景铺页面底色渐隐（铺壁纸时是渐进模糊），把录好的表面通过 `LocalCouiToolbarBackdrop`
+ * COUI 顶栏表面：背景铺渐进模糊 + 深灰叠色，把录好的表面通过 `LocalCouiToolbarBackdrop`
  * 交给顶栏按钮采样。
  *
  * 首页那条自定义顶栏（头像 + 三颗按钮）暂时不换成 COUI 的 AppBar 组件，只把背景换成这一层，
@@ -63,6 +78,8 @@ expect fun CouiHomeTopBarSurface(
     pageBackdrop: CouiPageBackdrop?,
     gradientColor: Color,
     modifier: Modifier = Modifier,
+    /** 背景不透明度，绘制阶段读；停在顶部时为 0。 */
+    backgroundAlpha: () -> Float = { 1f },
     content: @Composable () -> Unit,
 )
 

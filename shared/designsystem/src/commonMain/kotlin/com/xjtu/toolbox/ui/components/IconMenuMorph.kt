@@ -46,8 +46,8 @@ internal object IconMenuMorph {
     fun iconAlpha(p: Float): Float = (1f - (p - 0.04f) / 0.08f).coerceIn(0f, 1f)
 
     /**
-     * 收起时面板此刻的矩形：q 由弹簧推着走（0 = 开始收起时的样子 [from]，1 = 按钮 [start]，会略冲过 1）。
-     * 菜单先收成一颗按钮大的圆（尺寸在前 60% 收完），这颗圆再滑回按钮；冲过 1 时圆顺着来路多走一点再回正。
+     * 收起时面板此刻的矩形：q 由弹簧推着走（0 = 开始收起时的样子 [from]，1 = 按钮 [start]）。
+     * 菜单先收成一颗按钮大的圆（尺寸在前 60% 收完），这颗圆再滑回按钮。
      * 尺寸和位置同步收的话，按钮在菜单角上，看着是缩进那个角，或者到了位置才缩成圆。
      */
     fun closeRect(q: Float, from: Rect, start: Rect): Rect {

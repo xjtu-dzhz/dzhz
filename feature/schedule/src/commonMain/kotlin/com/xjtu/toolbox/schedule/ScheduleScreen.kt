@@ -1195,6 +1195,8 @@ private fun ScheduleTabContent(
     val friendBar = friendName?.takeIf { !showAllWeeks }
     val hasBanner = weekNote != null || friendBar != null
     val gridTopPadding = if (hasBanner) 0.dp else topPadding
+    // 各周和全学期共用一份纵向位置：切周、切总览时课表不跳回顶上，顶栏也不跟着展开
+    val gridScroll = rememberScrollState()
     Column(Modifier.fillMaxSize().overScrollVertical()) {
         if (hasBanner && topPadding > 0.dp) Spacer(Modifier.height(topPadding))
         friendBar?.let { FriendOverlayBar(it, friendOtherTerm, onClearFriend) }
@@ -1315,6 +1317,7 @@ private fun ScheduleTabContent(
                             allDayEvents = weekAllDay,
                             bottomPadding = bottomPadding,
                             topPadding = gridTopPadding,
+                            scrollState = gridScroll,
                             slotBadge = { badgeOf(it, weekN) },
                             overlaySlots = weekFriend,
                             onOverlayClick = { c ->
@@ -1367,7 +1370,8 @@ private fun ScheduleTabContent(
                 overviewSlots, allNames,
                 showWeeks = true,
                 bottomPadding = bottomPadding,
-                        topPadding = gridTopPadding,
+                topPadding = gridTopPadding,
+                scrollState = gridScroll,
                 onSlotClick = { item ->
                     val course = item as? CourseItem ?: return@ScheduleGrid
                     if (course.isExam) {

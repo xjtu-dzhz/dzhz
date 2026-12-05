@@ -477,7 +477,7 @@ class AgentRunner(
             if (images.isNotEmpty() && !canSee) {
                 val last = toolResults.last()
                 toolResults[toolResults.lastIndex] = JsonObject(
-                    last + ("content" to JsonPrimitive(last["content"].stringValue + "\n（当前模型不能看图，这些页面没交给你）")),
+                    last + ("content" to JsonPrimitive(last["content"].stringValue + "\n（当前模型不能看图，这些图没交给你）")),
                 )
             }
             messages.add(assistantMsg)
@@ -485,7 +485,7 @@ class AgentRunner(
             if (canSee) messages.add(buildJsonObject {
                 put("role", "user")
                 put("content", buildJsonArray {
-                    add(buildJsonObject { put("type", "text"); put("text", "（系统）上面工具读到的文档页面图：") })
+                    add(buildJsonObject { put("type", "text"); put("text", "（系统）上面工具读到的图：") })
                     images.forEach { uri ->
                         add(buildJsonObject {
                             put("type", "image_url")

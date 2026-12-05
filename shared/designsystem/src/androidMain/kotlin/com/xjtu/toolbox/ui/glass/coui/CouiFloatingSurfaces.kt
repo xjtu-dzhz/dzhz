@@ -38,13 +38,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.glass.coui.CouiCapsuleShape
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.min
@@ -68,6 +68,16 @@ data class CouiFloatingMaterial(
     val edgeWidthDp: Float = 2.5f,
     val innerGlowScale: Float = 1f,
 )
+
+/** 两层混色各按 [factor] 减薄：坐在顶栏渐进模糊上的控件用，让后面那层模糊透出来。 */
+fun CouiFloatingMaterial.thinned(factor: Float): CouiFloatingMaterial = copy(
+    firstColor = firstColor.copy(alpha = firstColor.alpha * factor),
+    secondColor = secondColor.copy(alpha = secondColor.alpha * factor),
+)
+
+/** 顶栏里搜索胶囊、分段条的材质减薄比例；有底雾（压暗的壁纸）时减得少，浅色玻璃才托得住上面的深字。 */
+internal val toolbarControlThin: Float
+    @Composable get() = if (com.xjtu.toolbox.ui.components.LocalWallpaperVeil.current != null) .9f else .55f
 
 /** 长度均为像素; lightZ=0 保留原厂 renderer 默认高度, smoothCorner 对应底栏的 fullsmooth Outline。 */
 data class CouiFloatingShadow(
@@ -226,10 +236,18 @@ private fun Modifier.floatingSurfaces(
     val shadowLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
     val causticLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
     val materialLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
-    // Capsule 轮廓只依赖像素尺寸; 每个槽位仅保留当前轮廓, 不积累动画历史。
-    val capsuleOutlines = remember(renderer) {
-        arrayOfNulls<Pair<Size, Outline>>(renderer.surfaceCount)
+    // 轮廓只依赖形状、像素尺寸和排版方向; 每个槽位仅保留当前轮廓, 不积累动画历史。
+    val outlineCache = remember(renderer, recordingDensity) { arrayOfNulls<CachedOutline>(renderer.surfaceCount) }
+    // 着色器参数只跟主体的尺寸与形变有关：主体只是换了位置（跟着页面滚、跟着顶栏折叠）时，
+    // 上一次建好的效果原样复用，不重设 uniform、不新建 RenderEffect，图层也不会被标脏
+    val materialEffects = remember(renderer, materials, glowOn, density, foregroundComposition, useMenuLightEdge) {
+        Array(renderer.surfaceCount) { EffectMemo() }
     }
+    val causticEffects = remember(renderer, shadows, density, foregroundComposition) {
+        Array(renderer.surfaceCount) { EffectMemo() }
+    }
+    // 屏幕短边只在换屏、折叠时变，不必每次重建都问一遍系统；NaN = 还没取
+    val defaultLightZ = remember(view, density, LocalConfiguration.current) { floatArrayOf(Float.NaN) }
     val materialInputs = remember(materials) {
         materials.map { material ->
             // 顶栏默认半径为零, 仍须保留采样及两层混色。
@@ -257,7 +275,7 @@ private fun Modifier.floatingSurfaces(
             val patches = mutableListOf<FloatingPatch>()
             fun appendPatch(layer: GraphicsLayer, crop: Rect,
                 blendMode: ComposeBlendMode = ComposeBlendMode.Src,
-                includePrefix: Boolean = true, effect: (Rect) -> RenderEffect) {
+                includePrefix: Boolean = true, effect: (Rect) -> androidx.compose.ui.graphics.RenderEffect) {
                 val clipped = crop.intersect(viewport)
                 if (clipped.width <= 0f || clipped.height <= 0f) return
                 val bounds = Rect(floor(clipped.left), floor(clipped.top), ceil(clipped.right), ceil(clipped.bottom))
@@ -265,36 +283,26 @@ private fun Modifier.floatingSurfaces(
                 layer.clip = true
                 // 完整 patch 用 Src; 分离后的透明前景只使用 SrcOver。
                 layer.blendMode = blendMode
-                layer.renderEffect = effect(bounds).asComposeRenderEffect()
+                layer.renderEffect = effect(bounds)
                 patches.add(FloatingPatch(layer, bounds, if (includePrefix) commands.toList() else emptyList()))
                 commands.add(layer)
             }
             val outlines = nodes.mapIndexed { index, node ->
                 val shape = shapes[index]
                 val outlineSize = node.bounds.size
-                if (shape === CouiCapsuleShape) {
-                    val cached = capsuleOutlines[index]
-                    if (cached?.first == outlineSize) {
-                        cached.second
-                    } else {
-                        shape.createOutline(outlineSize, layoutDirection, this).also {
-                            capsuleOutlines[index] = outlineSize to it
-                        }
-                    }
-                } else {
-                    capsuleOutlines[index] = null
-                    shape.createOutline(outlineSize, layoutDirection, this)
-                }
+                outlineCache[index]?.takeIf { it.shape == shape && it.size == outlineSize && it.direction == layoutDirection }
+                    ?: CachedOutline(shape, outlineSize, layoutDirection, shape.createOutline(outlineSize, layoutDirection, this))
+                        .also { outlineCache[index] = it }
             }
-            val beforeClips = if (beforeContent != null) outlines.map { outline ->
-                if (outline is Outline.Generic) outline.path else Path().apply { addOutline(outline) }
-            } else emptyList()
-            val metrics = DisplayMetrics()
-            @Suppress("DEPRECATION")
-            checkNotNull(view.display).getRealMetrics(metrics)
-            // PJZ110 renderer 的默认资源与显示尺寸校准; 不继承其他 OEM 的不同光照主题。
-            val defaultLightZ = 500f * density * (2f + min(metrics.widthPixels, metrics.heightPixels) /
-                (450f * metrics.density)) / 3f
+            val beforeClips = if (beforeContent != null) outlines.map { it.path } else emptyList()
+            if (defaultLightZ[0].isNaN()) {
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                checkNotNull(view.display).getRealMetrics(metrics)
+                // PJZ110 renderer 的默认资源与显示尺寸校准; 不继承其他 OEM 的不同光照主题。
+                defaultLightZ[0] = 500f * density * (2f + min(metrics.widthPixels, metrics.heightPixels) /
+                    (450f * metrics.density)) / 3f
+            }
             val windowOrigin = target.localToWindow(Offset.Zero)
             nodes.forEachIndexed { index, node ->
                 if (!node.visible) return@forEachIndexed
@@ -315,7 +323,7 @@ private fun Modifier.floatingSurfaces(
                     // alpha 不触发按主体尺寸离屏, 避免收放时裁掉外部半影。
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
-                contentLayers[index].setOutline(outlines[index])
+                contentLayers[index].setOutline(outlines[index].outline)
                 contentLayers[index].clip = true
             }
             if (!couiEffectsSupported) {
@@ -329,11 +337,11 @@ private fun Modifier.floatingSurfaces(
                             translate(node.bounds.left, node.bounds.top)
                             scale(node.scaleX, node.scaleY, Offset(node.bounds.width / 2f, node.bounds.height / 2f))
                         }) {
-                            drawOutline(outlines[index], fallbackColor, alpha = node.alpha)
+                            drawOutline(outlines[index].outline, fallbackColor, alpha = node.alpha)
                             // 只叠普通覆盖的着色；中性玻璃的 COLOR_DODGE / OVERLAY 着色按覆盖画会把整块压暗
                             val material = materials[index]
                             if (material.firstBlendMode == android.graphics.BlendMode.SRC_OVER) {
-                                drawOutline(outlines[index], material.firstColor, alpha = node.alpha)
+                                drawOutline(outlines[index].outline, material.firstColor, alpha = node.alpha)
                             }
                         }
                         beforeContent?.invoke(this, index, beforeClips[index])
@@ -359,6 +367,8 @@ private fun Modifier.floatingSurfaces(
                         // 顶栏不回填背景; 默认路径仍保留完整 destination, 不改成 PLUS 光贡献。
                         appendPatch(causticLayers[index], node.mapRect(optical),
                             blendMode = if (foregroundComposition) ComposeBlendMode.SrcOver else ComposeBlendMode.Src) { bounds ->
+                            causticEffects[index].get(floatArrayOf(bounds.left - node.bounds.left, bounds.top - node.bounds.top,
+                                node.scaleX, node.scaleY, node.bounds.width, node.bounds.height, node.resolvedCornerRadius, node.alpha)) {
                             renderer.causticShaders[index].apply {
                                 setIntUniform("u_foregroundComposition", if (foregroundComposition) 1 else 0)
                                 setFloatUniform("u_offset", bounds.left - node.bounds.left, bounds.top - node.bounds.top)
@@ -370,6 +380,7 @@ private fun Modifier.floatingSurfaces(
                                     shadow.layout.right, shadow.layout.bottom, shadow.sdf, shadow.power, shadow.powerMix,
                                     shadow.speed, 0.45f, 0.6f))
                             }.let { RenderEffect.createRuntimeShaderEffect(it, "u_originShader") }
+                            }
                         }
                     }
                 }
@@ -381,6 +392,17 @@ private fun Modifier.floatingSurfaces(
                         includePrefix = !foregroundComposition) { bounds ->
                         val height = bounds.height
                         val origin = bounds.topLeft
+                        // patch 尺寸、自己的透明度、每个主体相对 patch 的位置与形变：下面所有 uniform 都由它们算出
+                        val key = FloatArray(3 + 9 * nodes.size).also { k ->
+                            k[0] = bounds.width
+                            k[1] = height
+                            k[2] = node.alpha
+                            nodes.forEachIndexed { slot, other ->
+                                k[3 + 9 * slot] = if (other.visible) 1f else 0f
+                                other.ball(height, origin).copyInto(k, 4 + 9 * slot)
+                            }
+                        }
+                        materialEffects[index].get(key) {
                         val ball = node.ball(height, origin)
                         val shader = renderer.shaders[if (renderer.standalone) 0 else material.index - 1]
                         val common = floatArrayOf(bounds.width * 0.5f, height * 0.5f, ball[0], ball[1], ball[2],
@@ -427,6 +449,7 @@ private fun Modifier.floatingSurfaces(
                         // shortcut: 采样源不含兄弟前景; 需严格对齐重叠光效时应补全 destination 绘制顺序。
                         if (foregroundComposition) effect else
                             RenderEffect.createBlendModeEffect(renderer.destinationEffect, effect, BlendMode.SRC_OVER)
+                        }
                     }
                     commands.add(contentLayers[index])
                 }
@@ -450,7 +473,7 @@ private fun Modifier.floatingSurfaces(
                                 node.scaleX, node.scaleY, windowOrigin.x + layer.translationX,
                                 windowOrigin.y + layer.translationY, node.alpha, shadows[index].color.toArgb(),
                                 shadows[index].elevation, shadows[index].lightY,
-                                if (shadows[index].lightZ > 0f) shadows[index].lightZ else defaultLightZ,
+                                if (shadows[index].lightZ > 0f) shadows[index].lightZ else defaultLightZ[0],
                                 shadows[index].lightRadius,
                                 if (roundedRect) CouiShadowOutline.RoundRect
                                 else if (shadows[index].smoothCorner) CouiShadowOutline.SmoothCapsule else CouiShadowOutline.Oval,
@@ -476,6 +499,25 @@ private fun Modifier.floatingSurfaces(
             }
         } else {
             onDrawWithContent { drawContent() }
+        }
+    }
+}
+
+/** 一个槽位当前的轮廓；[path] 给 beforeContent 当裁剪用，用到才建。 */
+private class CachedOutline(val shape: Shape, val size: Size, val direction: androidx.compose.ui.unit.LayoutDirection, val outline: Outline) {
+    val path: Path by lazy { if (outline is Outline.Generic) outline.path else Path().apply { addOutline(outline) } }
+}
+
+/** 一块 patch 上一次的着色器参数和建出来的效果。RenderEffect 存的是 uniform 的快照，参数逐项相同就原样复用。 */
+private class EffectMemo {
+    private var key: FloatArray? = null
+    private var effect: androidx.compose.ui.graphics.RenderEffect? = null
+
+    fun get(key: FloatArray, make: () -> RenderEffect): androidx.compose.ui.graphics.RenderEffect {
+        effect?.takeIf { this.key.contentEquals(key) }?.let { return it }
+        return make().asComposeRenderEffect().also {
+            this.key = key
+            effect = it
         }
     }
 }

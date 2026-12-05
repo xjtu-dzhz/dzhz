@@ -217,7 +217,8 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
             if (cards && wallpaper) {
                 SettingsSliderRow(
                     title = "背景不透明度",
-                    valueText = "$opacity%",
+                    // 100 = 遮罩只按壁纸自动算（刚好够看清）；往下拉在自动值上再加
+                    valueText = if (opacity >= HomeLayoutStore.BACKGROUND_OPACITY_MAX) "自动" else "$opacity%",
                     value = opacity.toFloat(),
                     range = HomeLayoutStore.BACKGROUND_OPACITY_MIN.toFloat()..
                         HomeLayoutStore.BACKGROUND_OPACITY_MAX.toFloat(),

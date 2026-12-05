@@ -261,8 +261,9 @@ internal class CouiMenuMorphFrame(
 private const val MorphHandoffMs = 360
 private const val MorphHandoffAt = 0.95f
 
-// 收起：起步平缓、减速落回按钮，冲过头约 2.8% 再回正（阻尼比 0.75）
-private val MorphCloseSpring = spring(dampingRatio = 0.75f, stiffness = 50f, visibilityThreshold = 0.004f)
+// 收起：起步平缓、减速落回按钮，临界阻尼不冲过头。面板快到位时就开始淡出、换回真按钮，
+// 真按钮是不动的：面板要是还带着回弹，淡完那一刻看着就是从冲过头的位置硬切回原位
+private val MorphCloseSpring = spring(dampingRatio = 1f, stiffness = 60f, visibilityThreshold = 0.002f)
 
 /** 保留 Material 的横向与普通锚点定位; 触点菜单纵向只按可见窗口避让。 */
 internal class CouiMenuMotionPositionProvider(

@@ -237,7 +237,7 @@ internal fun AgentRoutePage(
     inHoverPanel: Boolean = false,
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
-    var title by remember { mutableStateOf("小岱") }
+    var title by remember { mutableStateOf("") }
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var navIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     val overlays = remember { AgentOverlays() }
@@ -247,6 +247,7 @@ internal fun AgentRoutePage(
         topBar = { glass ->
             CouiPageTopAppBar(
                 title = title,
+                pinned = title.isBlank(),
                 color = glassBarColor(glass),
                 scrollBehavior = scrollBehavior,
                 pageBackdrop = couiPageBackdropFor(glass),

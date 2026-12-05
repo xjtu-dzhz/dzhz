@@ -131,20 +131,15 @@ fun AgentScreen(
         showConfig = false
         val page = pending.label.takeIf { pending.fromPage }
         val context = pending.snapshot?.let {
-            AgentDraftContext(pending.label ?: "页面内容", it, pending.fromPage, if (pending.attachOnly) pending.images else emptyList())
+            AgentDraftContext(pending.label ?: "页面内容", it, pending.fromPage)
         }
         if (page != null) {
-            // 小岱球带进来的页面：这页 1 小时内聊过就接着那段（提示词缓存还热），否则开新的；当前是空对话就不另开
+            // 页面气泡带进来的页面：这页 1 小时内聊过就接着那段（提示词缓存还热），否则开新的；当前是空对话就不另开
             val reuse = AgentPageSessions.recent(page, vm.sessions, kotlin.time.Clock.System.now().toEpochMilliseconds())
             when {
                 reuse != null -> if (vm.currentSessionId != reuse) vm.switchSession(reuse)
                 vm.messages.isNotEmpty() -> vm.newSession()
             }
-        }
-        if (pending.attachOnly) {
-            // 点小岱球：只把这一页挂到输入框上方（截图进待发图片），用户发下一句时一起带上
-            vm.draftContext = context
-            return@LaunchedEffect
         }
         if (page == null) vm.newSession()
         if (pending.draftOnly || !config.isConfigured) {
@@ -254,9 +249,9 @@ fun AgentScreen(
         }
     }
 
-    // 标题是当前对话的名字；新对话还没名字时用助手名（用户可改名）
+    // 标题是当前对话的名字；新对话还没名字时不写（底栏那一格已经叫小岱，顶上再写一遍只是压在滚上去的内容上）
     val hostTitle = vm.sessions.firstOrNull { it.id == vm.currentSessionId }?.title
-        ?.takeIf { it.isNotBlank() } ?: config.effectiveName
+        ?.takeIf { it.isNotBlank() }.orEmpty()
     LaunchedEffect(hostTitle) { onTitleChange(hostTitle) }
     // 交出去的是固定的转发，画的时候读最新那一版：直接交闭包，宿主拿着的永远是交出那一刻的
     val latestActions by rememberUpdatedState(headerActions)
