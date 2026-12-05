@@ -53,6 +53,9 @@ interface AgentTools {
     /** OpenAI function calling 格式的工具描述（JSON 串，送给模型的那一份）。 */
     val toolDefinitions: String
 
+    /** Local discovery scope for tools whose owner or configuration can change independently of their schema. */
+    fun discoveryScopeOf(toolName: String): String = ""
+
     /** 不再公布给模型、但仍能执行的旧工具名（合并前的名字）：卡片按钮和旧对话里的调用还在用。 */
     val legacyNames: Set<String> get() = emptySet()
 

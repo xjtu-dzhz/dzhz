@@ -52,11 +52,14 @@ class AgentRunnerTest {
     private class FakeTools(
         private val sites: Map<String, String> = emptyMap(),
         override val toolDefinitions: String = """[{"type":"function","function":{"name":"get_grades"}}]""",
+        private val discoveryScope: String = "",
         private val answer: (String, String) -> String,
     ) : AgentTools {
         val calls = mutableListOf<Pair<String, String>>()
 
         override fun rateLimitKeyOf(toolName: String): String? = sites[toolName]
+
+        override fun discoveryScopeOf(toolName: String): String = discoveryScope
 
         override suspend fun execute(name: String, argsJson: String): String {
             calls += name to argsJson
@@ -837,6 +840,56 @@ class AgentRunnerTest {
         AgentRunner(tools, transport).run(history, AgentConfig())
         // 写成字符串的整数按 schema 换成原生类型再交给工具层（插件侧不收字符串）
         assertEquals(listOf("set_alarm" to """{"hour":8}"""), tools.calls)
+    }
+
+    @Test fun sameResponseCannotUseNewDiscoveries() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(
+                call("s", "tool_search", """{"query":"闹钟"}"""),
+                call("early1", "call_tool", """{"name":"set_alarm","input":{"hour":6}}"""),
+                call("early2", "call_tool", """{"name":"set_alarm","input":{"hour":7}}"""),
+            )),
+            reply("", listOf(call("later", "call_tool", """{"name":"set_alarm","input":{"hour":8}}"""))),
+            reply("定好了"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "ok" }
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        assertEquals(listOf("set_alarm" to """{"hour":8}"""), tools.calls)
+        val results = history.filter { it.role() == "tool" }.map { it.jsonObject.text("content") }
+        assertEquals(1, results.count { "input_schema:" in it })
+        assertTrue(results.slice(1..2).all { it.startsWith(AgentToolDeck.NOT_EXECUTED) })
+        assertFalse(transport.bodies.any { AgentToolDeck.DISCOVERY_KEY in it.toString() })
+    }
+
+    @Test fun ownerChangeRequiresRediscoveryEvenForIdenticalSchema() = runBlocking {
+        val history = messages()
+        val old = FakeTools(toolDefinitions = deckTools, discoveryScope = "old") { _, _ -> "ok" }
+        val search = reply("", listOf(call("s", "tool_search", """{"query":"闹钟"}""")))
+        AgentRunner(old, FakeTransport(listOf(search, reply("找到了")))).run(history, AgentConfig())
+        history += buildJsonObject { put("role", "user"); put("content", "定闹钟") }
+        val replacement = FakeTools(toolDefinitions = deckTools, discoveryScope = "replacement") { _, _ -> "ok" }
+        val attempts = FakeTransport(listOf(
+            reply("", listOf(call("old", "call_tool", """{"name":"set_alarm","input":{"hour":6}}"""))),
+            reply("", listOf(call("new", "call_tool", """{"name":"set_alarm","input":{"hour":8}}"""))),
+            reply("定好了"),
+        ))
+        AgentRunner(replacement, attempts).run(history, AgentConfig())
+        assertEquals(listOf("set_alarm" to """{"hour":8}"""), replacement.calls)
+    }
+
+    @Test fun oversizedDefinitionCanBeDiscoveredAndCalled() = runBlocking {
+        val large = "x".repeat(13_000)
+        val definitions = """[{"type":"function","function":{"name":"large_tool","description":"$large","parameters":{"type":"object"}}}]"""
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("first", "call_tool", """{"name":"large_tool","input":{}}"""))),
+            reply("", listOf(call("second", "call_tool", """{"name":"large_tool","input":{}}"""))),
+            reply("完成"),
+        ))
+        val tools = FakeTools(toolDefinitions = definitions) { _, _ -> "ok" }
+        AgentRunner(tools, transport).run(messages(), AgentConfig())
+        assertTrue(transport.bodies[1].toString().contains(large))
+        assertEquals(listOf("large_tool" to "{}"), tools.calls)
     }
 
     @Test fun 截断的直接工具调用返回参数错误且不执行() = runBlocking {

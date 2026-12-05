@@ -38,6 +38,7 @@ class AgentToolDeckTest {
     }
 
     @Test fun 历史里认回放出过的工具() {
+        val discovery = deck.discoveryReply(deck.search("闹钟"), emptySet())
         val history = buildJsonArray {
             add(buildJsonObject {
                 put("role", "assistant")
@@ -50,24 +51,28 @@ class AgentToolDeckTest {
             })
             add(buildJsonObject {
                 put("role", "tool"); put("tool_call_id", "s1")
-                put("content", AgentToolDeck.formatResults(deck.search("闹钟")))
+                put("content", discovery.text)
+                put(AgentToolDeck.DISCOVERY_KEY, discovery.released)
             })
         }
-        assertEquals(setOf("set_alarm"), AgentToolDeck.surfacedIn(history))
+        assertEquals(setOf("set_alarm"), deck.surfacedIn(history))
+        val changedOwner = AgentToolDeck(deck.deferred) { "changed-owner" }
+        val changedSchema = AgentToolDeck(listOf(def("set_alarm", "different", """{"type":"string"}""")))
+        assertTrue(changedOwner.surfacedIn(history).isEmpty())
+        assertTrue(changedSchema.surfacedIn(history).isEmpty())
     }
 
-    @Test fun discoveryDoesNotRepeatSchemasOrReleaseOversizedEntries() {
+    @Test fun discoveryReturnsOneOversizedEntryInFullAndDoesNotRepeatSchemas() {
         val small = def("small-tool", "a small tool")
         val large = def("large-tool", "x".repeat(13_000))
-        val surfaced = mutableSetOf<String>()
         val catalog = AgentToolDeck(listOf(large, small))
-        val first = catalog.discoveryReply(catalog.deferred, surfaced)
-        val repeat = catalog.discoveryReply(listOf(small), surfaced)
-        assertEquals(setOf("small-tool"), surfaced)
-        assertEquals(listOf("small-tool"), AgentToolDeck.surfacedNames(first))
-        assertTrue(first.contains("input_schema:"))
-        assertTrue(repeat.contains("small-tool"))
-        assertTrue(!repeat.contains("input_schema:") && AgentToolDeck.surfacedNames(repeat).isEmpty())
+        val first = catalog.discoveryReply(catalog.deferred, emptySet())
+        val repeat = catalog.discoveryReply(listOf(large), first.released.keys)
+        assertEquals(setOf("large-tool"), first.released.keys)
+        assertTrue(first.text.contains("x".repeat(13_000)))
+        assertTrue(first.text.contains("input_schema:"))
+        assertTrue(repeat.text.contains("large-tool"))
+        assertTrue(!repeat.text.contains("input_schema:") && repeat.released.isEmpty())
     }
 
     @Test fun coercedNumbersMatchNumberEnumsByValue() {

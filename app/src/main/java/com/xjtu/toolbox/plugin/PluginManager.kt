@@ -295,6 +295,9 @@ internal class PluginManager private constructor(private val appContext: Context
     fun toolDefinitions(): String =
         JsonArray(currentRecords().registeredTools().map { it.definition() }.toList()).toString()
 
+    fun toolDiscoveryScope(name: String): String = currentRecords().registeredTools()
+        .firstOrNull { it.name == name }?.record?.let { "${it.id}:${it.versionCode}:${it.installedAt}:${it.signerSha256}" }.orEmpty()
+
     fun executeTool(name: String, argsJson: String): String {
         val registered = currentRecords().registeredTools().firstOrNull { it.name == name }
             ?: return "error: not_found; tool: $name"

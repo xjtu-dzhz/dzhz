@@ -51,7 +51,7 @@ class AgentAnthropicFormatTest {
             json("""{"role":"assistant","content":"答","${AgentAnthropicFormat.NATIVE_KEY}":$native}"""),
             json("""{"role":"user","content":"再说"}"""),
         )
-        val msgs = AgentAnthropicFormat.messages(history, emptySet())
+        val msgs = AgentAnthropicFormat.messages(history, AgentToolDeck(emptyList()))
         assertEquals(json(native), msgs[1].o["content"])
     }
 
@@ -65,23 +65,26 @@ class AgentAnthropicFormatTest {
     }
 
     @Test fun 检索命中后放出延迟工具() {
-        val result = AgentToolDeck.formatResults(listOf(def("set_alarm")))
+        val definition = def("set_alarm")
+        val deck = AgentToolDeck(listOf(definition)) { "old-owner" }
+        val result = deck.discoveryReply(listOf(definition), emptySet())
         val history = listOf(
             json("""{"role":"user","content":"定个闹钟"}"""),
             json("""{"role":"assistant","content":"","tool_calls":[{"id":"s1","type":"function","function":{"name":"tool_search","arguments":"{\"query\":\"闹钟\"}"}}]}"""),
             JsonObject(mapOf(
                 "role" to kotlinx.serialization.json.JsonPrimitive("tool"),
                 "tool_call_id" to kotlinx.serialization.json.JsonPrimitive("s1"),
-                "content" to kotlinx.serialization.json.JsonPrimitive(result),
+                "content" to kotlinx.serialization.json.JsonPrimitive(result.text),
+                AgentToolDeck.DISCOVERY_KEY to result.released,
             )),
         )
-        val msgs = AgentAnthropicFormat.messages(history, setOf("set_alarm"))
+        val msgs = AgentAnthropicFormat.messages(history, deck)
         val addition = msgs.last().o
         assertEquals("system", addition.s("role"))
         val block = (addition["content"] as JsonArray).single().o
         assertEquals("tool_addition", block.s("type"))
         assertEquals("set_alarm", block["tool"]!!.o.s("name"))
         // 不在延迟表里的名字不放（引用表里没有的名字会 400）
-        assertEquals(3, AgentAnthropicFormat.messages(history, emptySet()).size)
+        assertEquals(3, AgentAnthropicFormat.messages(history, AgentToolDeck(listOf(definition)) { "new-owner" }).size)
     }
 }

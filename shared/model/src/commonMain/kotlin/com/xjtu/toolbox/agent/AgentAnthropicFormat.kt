@@ -41,11 +41,12 @@ object AgentAnthropicFormat {
         deferred: List<JsonObject>,
         serverSearch: Boolean,
         allowTools: Boolean,
+        deck: AgentToolDeck = AgentToolDeck(deferred),
     ): JsonObject = buildJsonObject {
         put("model", config.effectiveModel)
         put("max_tokens", maxTokens(config))
         systemOf(messages)?.let { put("system", it) }
-        put("messages", messages(messages, deferred.mapNotNull { AgentToolDeck.nameOf(it) }.toSet()))
+        put("messages", messages(messages, deck))
         put("stream", true)
         put("thinking", buildJsonObject { put("type", if (config.thinkingEnabled) "enabled" else "disabled") })
         if (config.thinkingEnabled && config.reasoningEffort != AgentConfig.REASONING_AUTO) {
@@ -93,14 +94,14 @@ object AgentAnthropicFormat {
         messages.mapNotNull { it as? JsonObject }.filter { it.str("role") == "system" }
             .joinToString("\n\n") { textOf(it["content"]) }.ifBlank { null }
 
-    /** 一个回合：同角色相邻消息合并后的块；[searchResults] 是其中 tool_search 的结果原文。 */
+    /** 一个回合：同角色相邻消息合并后的块，以及其中本轮放出的工具。 */
     private class Turn(val role: String) {
         val blocks = mutableListOf<JsonElement>()
-        val searchResults = mutableListOf<String>()
+        val releasedNames = linkedSetOf<String>()
     }
 
-    fun messages(history: List<JsonElement>, deferredNames: Set<String>): JsonArray {
-        val turns = turnsOf(history)
+    fun messages(history: List<JsonElement>, deck: AgentToolDeck): JsonArray {
+        val turns = turnsOf(history, deck)
         return buildJsonArray {
             val released = HashSet<String>()
             turns.forEachIndexed { i, turn ->
@@ -108,15 +109,14 @@ object AgentAnthropicFormat {
                 // tool_addition 必须紧跟 user 回合，后面接 assistant 或到末尾
                 val next = turns.getOrNull(i + 1)?.role
                 if (turn.role == "user" && (next == null || next == "assistant")) {
-                    toolAddition(turn, deferredNames, released)?.let(::add)
+                    toolAddition(turn, released)?.let(::add)
                 }
             }
         }
     }
 
-    private fun turnsOf(history: List<JsonElement>): List<Turn> {
+    private fun turnsOf(history: List<JsonElement>, deck: AgentToolDeck): List<Turn> {
         val turns = mutableListOf<Turn>()
-        val searchCalls = HashMap<String, String>()
         fun turn(role: String): Turn =
             turns.lastOrNull()?.takeIf { it.role == role } ?: Turn(role).also { turns += it }
         for (el in history) {
@@ -128,13 +128,9 @@ object AgentAnthropicFormat {
                     val text = textOf(m["content"]).ifBlank { "（空）" }
                     val t = turn("user")
                     t.blocks += toolResult(id, text)
-                    // 检索结果和退回 schema 的 call_tool 都算放出
-                    if (id in searchCalls && (searchCalls[id] == AgentToolDeck.SEARCH || text.startsWith(AgentToolDeck.NOT_EXECUTED))) {
-                        t.searchResults += text
-                    }
+                    t.releasedNames += deck.releasedBy(m)
                 }
                 "assistant" -> {
-                    searchCalls += searchCallIds(m)
                     turn("assistant").blocks += (m[NATIVE_KEY] as? JsonArray)?.takeIf { it.isNotEmpty() }
                         ?: assistantBlocks(m).ifEmpty { listOf(text("…")) }
                 }
@@ -144,14 +140,6 @@ object AgentAnthropicFormat {
         return turns
     }
 
-    /** 这条 assistant 里检索、调用目录工具的调用 id → 工具名。 */
-    private fun searchCallIds(assistant: JsonObject): Map<String, String> =
-        (assistant["tool_calls"] as? JsonArray).orEmpty().mapNotNull { tc ->
-            val call = tc as? JsonObject ?: return@mapNotNull null
-            val name = (call["function"] as? JsonObject)?.str("name")
-            if (name == AgentToolDeck.SEARCH || name == AgentToolDeck.CALL) call.str("id") to name else null
-        }.toMap()
-
     private fun toolResult(id: String, text: String) = buildJsonObject {
         put("type", "tool_result")
         put("tool_use_id", id)
@@ -159,9 +147,8 @@ object AgentAnthropicFormat {
     }
 
     /** 这个回合里检索命中、还没放出过的延迟工具，放成一条 system 消息。 */
-    private fun toolAddition(turn: Turn, deferredNames: Set<String>, released: MutableSet<String>): JsonObject? {
-        val names = turn.searchResults.flatMap { AgentToolDeck.surfacedNames(it) }
-            .filter { it in deferredNames && released.add(it) }
+    private fun toolAddition(turn: Turn, released: MutableSet<String>): JsonObject? {
+        val names = turn.releasedNames.filter { released.add(it) }
         if (names.isEmpty()) return null
         return buildJsonObject {
             put("role", "system")

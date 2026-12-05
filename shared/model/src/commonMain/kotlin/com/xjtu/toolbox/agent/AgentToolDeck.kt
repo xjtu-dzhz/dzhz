@@ -14,40 +14,64 @@ import kotlinx.serialization.json.longOrNull
  * 工具分两层（#749）：常驻工具每次请求都带，其余（低频内置、插件、MCP）进可检索目录，
  * 模型用 [SEARCH] 找到 schema，再用 [CALL] 调用。插件和 MCP 变化只改目录，不改工具表，前缀缓存不断。
  */
-class AgentToolDeck(definitions: List<JsonObject>) {
+class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String = { "" }) {
 
     val resident: List<JsonObject>
     val deferred: List<JsonObject>
     private val byName: Map<String, JsonObject>
+    private val scopes: Map<String, String>
 
     init {
         val (hot, cold) = definitions.partition { nameOf(it) in RESIDENT }
         resident = hot
         deferred = cold.filter { nameOf(it) != null }
         byName = definitions.mapNotNull { d -> nameOf(d)?.let { it to d } }.toMap()
+        scopes = deferred.associate { d -> nameOf(d)!!.let { it to scopeOf(it) } }
     }
 
     fun find(name: String): JsonObject? = byName[name]
 
     fun isDeferred(name: String): Boolean = name in byName && name !in RESIDENT
 
-    /** Repeated matches are name references. Never tell the runner a partial schema was released. */
-    fun discoveryReply(found: List<JsonObject>, surfaced: MutableSet<String>): String {
-        if (found.isEmpty()) return formatResults(found)
+    class DiscoveryReply(val text: String, val released: JsonObject = JsonObject(emptyMap()))
+
+    /** The first new definition is always returned whole, even if it exceeds the combined budget. */
+    fun discoveryReply(found: List<JsonObject>, surfaced: Set<String>): DiscoveryReply {
+        if (found.isEmpty()) return DiscoveryReply(formatResults(found))
         val lines = mutableListOf<String>()
+        val released = linkedMapOf<String, JsonPrimitive>()
         var used = 0
         var omitted = 0
         for (definition in found) {
             val name = nameOf(definition) ?: continue
-            val entry = if (name in surfaced) "$NAME_LINE$name$REFERENCE_SUFFIX" else formatDefinition(definition)
-            if (used + entry.length + 1 > DISCOVERY_BODY_CHARS) { omitted++; continue }
+            val known = name in surfaced
+            val entry = if (known) "$NAME_LINE$name$REFERENCE_SUFFIX" else formatDefinition(definition)
+            if (used + entry.length + 1 > DISCOVERY_BODY_CHARS && (known || released.isNotEmpty())) { omitted++; continue }
             lines += entry
             used += entry.length + 1
-            surfaced += name
+            if (!known) released[name] = JsonPrimitive(scopes.getValue(name))
         }
-        return (listOf("tools: ${lines.size}") + lines +
+        val text = (listOf("tools: ${lines.size}") + lines +
             listOfNotNull("$omitted 个工具未放出，请用更具体的关键词检索。".takeIf { omitted > 0 })).joinToString("\n")
+        return DiscoveryReply(text, JsonObject(released))
     }
+
+    /** Require both the local owner scope and the exact schema text originally sent to the model. */
+    fun releasedBy(message: JsonObject): Set<String> {
+        if ((message["role"] as? JsonPrimitive)?.content != "tool") return emptySet()
+        val record = message[DISCOVERY_KEY] as? JsonObject ?: return emptySet()
+        val text = (message["content"] as? JsonPrimitive)?.content ?: return emptySet()
+        val entries = text.lineSequence().windowed(3).filter { it.first().startsWith(NAME_LINE) }
+            .associate { it.first().removePrefix(NAME_LINE) to it.joinToString("\n") }
+        return record.keys.filterTo(linkedSetOf()) { name ->
+            val scope = scopes[name] ?: return@filterTo false
+            (record[name] as? JsonPrimitive)?.content == scope &&
+                byName[name]?.let(::formatDefinition) == entries[name]
+        }
+    }
+
+    fun surfacedIn(messages: List<JsonElement>): Set<String> =
+        messages.filterIsInstance<JsonObject>().flatMapTo(linkedSetOf(), ::releasedBy)
 
     /**
      * 按工具名、描述做关键词匹配：查询词按非字母数字切开，连续汉字另取相邻两字，统一小写。
@@ -66,6 +90,7 @@ class AgentToolDeck(definitions: List<JsonObject>) {
     companion object {
         const val SEARCH = "tool_search"
         const val CALL = "call_tool"
+        const val DISCOVERY_KEY = "local_tool_discovery"
         private const val SEARCH_LIMIT = 5
         private const val DISCOVERY_BODY_CHARS = 12_000
         private const val NAME_LINE = "- name: "
@@ -113,28 +138,6 @@ class AgentToolDeck(definitions: List<JsonObject>) {
 
         /** 退回 schema、没执行的 [CALL] 结果以它开头；这种结果也算放出过。 */
         const val NOT_EXECUTED = "status: not_executed"
-
-        /** 历史里放出过的工具名（[SEARCH] 的结果和退回 schema 的 [CALL]），整段会话有效。 */
-        fun surfacedIn(messages: List<JsonElement>): Set<String> {
-            val ids = HashMap<String, String>()
-            val out = LinkedHashSet<String>()
-            for (el in messages) {
-                val m = el as? JsonObject ?: continue
-                when ((m["role"] as? JsonPrimitive)?.content) {
-                    "assistant" -> (m["tool_calls"] as? JsonArray)?.forEach { tc ->
-                        val call = tc as? JsonObject ?: return@forEach
-                        val name = ((call["function"] as? JsonObject)?.get("name") as? JsonPrimitive)?.content
-                        if (name == SEARCH || name == CALL) (call["id"] as? JsonPrimitive)?.content?.let { ids[it] = name }
-                    }
-                    "tool" -> {
-                        val kind = ids[(m["tool_call_id"] as? JsonPrimitive)?.content] ?: continue
-                        val content = (m["content"] as? JsonPrimitive)?.content.orEmpty()
-                        if (kind == SEARCH || content.startsWith(NOT_EXECUTED)) out += surfacedNames(content)
-                    }
-                }
-            }
-            return out
-        }
 
         fun searchDefinition(): JsonObject = function(SEARCH,
             "检索常驻工具之外的工具：低频校园功能、已安装插件、MCP 服务。返回命中工具的名字、描述和 input_schema；" +

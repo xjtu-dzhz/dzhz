@@ -166,7 +166,7 @@ class AgentRunner(
         // 其余进 deck 的检索目录；present_result 从第一个请求起就在，结果 ID 到执行时再核对。
         val hostDefs = AppJson.parseToJsonElement(tools.toolDefinitions).jsonArray
             .map { AgentWidgetPresentation.queryDefinition(it.jsonObject) }
-        val deck = AgentToolDeck(hostDefs)
+        val deck = AgentToolDeck(hostDefs, tools::discoveryScopeOf)
         val residentDefs = buildList {
             addAll(deck.resident)
             if (hostDefs.any { AgentWidgetPresentation.supportsResult(AgentToolDeck.nameOf(it).orEmpty()) }) add(AgentWidgetPresentation.toolDefinition())
@@ -179,7 +179,6 @@ class AgentRunner(
             }
         }
         val toolDefs = JsonArray(residentDefs)
-        val surfaced = AgentToolDeck.surfacedIn(messages).toMutableSet()
         data class Snapshot(val tool: String, val widgets: List<AgentWidget>)
         val snapshots = linkedMapOf<String, Snapshot>()
         val displayedSnapshots = mutableMapOf<String, List<AgentWidget>>()
@@ -195,6 +194,8 @@ class AgentRunner(
         var pauseContinues = 0
 
         while (true) {
+            // Only results available in this request can authorize wrapped calls in its response.
+            val surfaced = deck.surfacedIn(messages)
             // 保险丝烧了，这一轮不带 tools，逼模型直接作答
             val allowTools = toolCallCount < TOOL_CALL_FUSE && toolDefs.isNotEmpty()
             val reqBody = if (config.effectiveApiFormat == AgentConfig.API_RESPONSES) {
@@ -204,7 +205,7 @@ class AgentRunner(
                 // DeepSeek 的 Anthropic 兼容线（#790）：延迟工具原生放出，联网搜索走服务端
                 AgentAnthropicFormat.request(
                     config, messages, residentDefs, deck.deferred,
-                    serverSearch = deck.find("web_search") != null, allowTools = allowTools,
+                    serverSearch = deck.find("web_search") != null, allowTools = allowTools, deck = deck,
                 )
             } else buildJsonObject {
                 put("model", config.effectiveModel)
@@ -319,6 +320,8 @@ class AgentRunner(
             // 原子提交：先把所有 tool 结果算好，再「assistant(tool_calls) + 全部 tool」一起入历史。
             // 若中途被取消/抛会话失效，则什么都不写——历史不会留下"有 tool_calls 却没 tool 回应"的残体，
             val toolResults = ArrayList<JsonObject>(sr.toolCalls.size)
+            // Avoid resending schemas within this response without granting same-batch access.
+            val attached = surfaced.toMutableSet()
             var activeCallIndex = 0
             var executingCall = false
             // 整轮只有展示类调用且正文已写好：不触发工具气泡（界面不拆气泡），成功就直接收尾
@@ -340,9 +343,10 @@ class AgentRunner(
                     continue
                 }
                 // call_tool 先解包成真实工具：权限、确认卡、日志、限流都按真实名字走
-                val call = resolveCall(tc, deck, surfaced)
+                val call = resolveCall(tc, deck, surfaced, attached)
                 val name = call.name
                 val args = call.arguments
+                var released = call.released
                 if (!displayBatch) onToolCall(name)
                 // 限流按站点算，不同系统互不等待；登录侧防刷由 CasGate 负责
                 if (call.early == null) tools.rateLimitKeyOf(name)?.let { site ->
@@ -358,7 +362,10 @@ class AgentRunner(
                     if (call.early != null) call.early
                     else if (name == AgentToolDeck.SEARCH) {
                         val found = deck.search(AgentSchemaCheck.parseObject(args)?.argStr("query").orEmpty())
-                        deck.discoveryReply(found, surfaced)
+                        deck.discoveryReply(found, attached).let { reply ->
+                            released = reply.released
+                            reply.text
+                        }
                     } else if (name == AgentWidgetPresentation.TOOL) {
                         val parsed = AppJson.parseToJsonElement(args).jsonObject
                         val id = parsed.argStr("result_id") ?: error("缺少 result_id")
@@ -430,6 +437,7 @@ class AgentRunner(
                     onToolCall(name)
                     onToolResult(name, false, toolErrorMsg)
                 }
+                attached += released.keys
                 toolCallCount++
                 toolResults.add(buildJsonObject {
                     put("role", "tool")
@@ -437,6 +445,7 @@ class AgentRunner(
                     // 检索结果和退回的 schema 不截：截掉 input_schema 或名字行，模型就填不了参数、下一轮也认不回已放出的工具
                     val keepWhole = name == AgentToolDeck.SEARCH || result.startsWith(AgentToolDeck.NOT_EXECUTED)
                     put("content", if (keepWhole) result else capToolResult(result, name))
+                    if (released.isNotEmpty()) put(AgentToolDeck.DISCOVERY_KEY, released)
                 })
             }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -492,13 +501,18 @@ class AgentRunner(
     }
 
     /** 解包后的一次调用：[early] 非空时不执行，直接把它作为结果交回模型。 */
-    private class ResolvedCall(val name: String, val arguments: String, val early: String? = null)
+    private class ResolvedCall(
+        val name: String,
+        val arguments: String,
+        val early: String? = null,
+        val released: JsonObject = JsonObject(emptyMap()),
+    )
 
     /**
      * [AgentToolDeck.CALL] 解包成真实工具。目录里的工具没经检索放出过（本会话），不执行，返回它的 schema 让模型照着重调；
      * 参数先按目标工具的 schema 校验，不过关返回出错路径。
      */
-    private fun resolveCall(tc: AgentToolCall, deck: AgentToolDeck, surfaced: MutableSet<String>): ResolvedCall {
+    private fun resolveCall(tc: AgentToolCall, deck: AgentToolDeck, surfaced: Set<String>, attached: Set<String>): ResolvedCall {
         val obj = AgentSchemaCheck.parseObject(tc.arguments)
             ?: return ResolvedCall(tc.name, tc.arguments, "error: bad_args; reason: 参数须为 JSON 对象")
         if (tc.name != AgentToolDeck.CALL) return ResolvedCall(tc.name, tc.arguments)
@@ -507,9 +521,9 @@ class AgentRunner(
         val def = deck.find(target)
             ?: return ResolvedCall(target, tc.arguments, "error: not_found; tool: $target; 先用 ${AgentToolDeck.SEARCH} 检索")
         if (deck.isDeferred(target) && target !in surfaced) {
-            val discovery = deck.discoveryReply(listOf(def), surfaced)
+            val discovery = deck.discoveryReply(listOf(def), attached)
             return ResolvedCall(target, tc.arguments,
-                "${AgentToolDeck.NOT_EXECUTED}; reason: 未经 ${AgentToolDeck.SEARCH} 放出\n$discovery")
+                "${AgentToolDeck.NOT_EXECUTED}; reason: 未经 ${AgentToolDeck.SEARCH} 放出\n${discovery.text}", discovery.released)
         }
         // 数字、布尔写成字符串的先按 schema 换成原生类型：插件侧的校验不收字符串
         val schema = AgentToolDeck.parametersOf(def)
@@ -532,6 +546,7 @@ class AgentRunner(
     private fun messagesForProvider(messages: List<JsonElement>, config: AgentConfig): JsonArray {
         val drop = buildSet {
             add(AgentAnthropicFormat.NATIVE_KEY)
+            add(AgentToolDeck.DISCOVERY_KEY)
             if (config.provider == AgentConfig.PROVIDER_OPENAI) add("reasoning_content")
         }
         return JsonArray(messages.map { el ->
