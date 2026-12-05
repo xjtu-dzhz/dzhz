@@ -248,6 +248,13 @@ abstract class SiteSession(
                     runLogin(username, password)
                 }
                 if (switched()) throw AccountSwitchedException(siteName)
+                // 注销发生在登录途中：这轮登录结果作废，不能置 hasLogin，否则已注销
+                // 会话会带着新登录态继续被使用（CodeRabbit 六轮 #5657）
+                if (unregistered) {
+                    forget()
+                    Log.d(TAG, "[$siteKey] login finished after unregister, dropped")
+                    return
+                }
                 if (rebound()) {
                     // 登录途中切了网：这轮会话属于换绑前那一边，这边不认，下次按这边的快照来
                     forget()
@@ -379,6 +386,8 @@ abstract class SiteSession(
          */
         accountEpoch: Long? = null,
     ): Response {
+        // 已注销的会话不再执行任何请求：unregister 后残留的运行时调用直接报失效
+        if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
         if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
             throw AccountSwitchedException(siteName)
         }
@@ -428,8 +437,12 @@ abstract class SiteSession(
             "[$siteKey] 失效页正文：${AuthTrace.redact(pageText, 400)} | 响应头：${response.headers.names().joinToString(",")}",
         )
         withContext(Dispatchers.IO) { response.close() }
-        // 被网关打回登录前页：网关会话死了，重登前得先让网关续上，不能再信它的新鲜窗口
-        if (WebVpnUtil.isLoginLanding(response.request.url)) backend?.markWebVpnStale()
+        // 被网关打回登录前页：网关会话死了，重登前得先让网关续上，不能再信它的新鲜窗口。
+        // 不跟随重定向的调用（插件 siteRequest）里，网关登录页在 Location 上而不是
+        // response.request.url（那是业务站），两处都要查，否则网关新鲜窗口盖住死会话。
+        val gatewayLanding = WebVpnUtil.isLoginLanding(response.request.url) ||
+            response.headers["Location"]?.let { WebVpnUtil.isLoginLanding(it) } == true
+        if (gatewayLanding) backend?.markWebVpnStale()
         if (retried) throw AuthExpiredException(siteName, "$siteName 登录态已失效")
         Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")
         manager?.recordDiagnostic("WARN", siteKey, "业务请求认证失效，准备重认证并重放请求")

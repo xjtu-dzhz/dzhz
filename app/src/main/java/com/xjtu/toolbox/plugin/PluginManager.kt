@@ -67,6 +67,24 @@ internal class PluginManager private constructor(private val appContext: Context
 
     private val lock = Any()
     private val mutationLock = Mutex()
+
+    /**
+     * 插件 CAS 会话注册闸门（#631，CodeRabbit 六轮）：在生命周期互斥锁内确认插件可用后
+     * 执行 [block]，检查与注册对卸载/停用原子——卸载/停用/卸载记录写入与 [block] 在
+     * 同一把 [mutationLock] 上排队，不会插到检查与注册之间。
+     *
+     * - 记录尚未加载（进程冷启动、首次 refresh 前）：放行，保留启动阶段按需补注册路径；
+     * - 记录已加载但插件不存在（已卸载）或未启用（已停用）：拒绝，返回 [SiteRegistrationGate.Denied]。
+     */
+    suspend fun <T> gateSiteRegistration(pluginId: String, block: () -> T): SiteRegistrationGate<T> =
+        mutationLock.withLock {
+            val loaded = synchronized(lock) { cachedRecords != null }
+            if (loaded) {
+                val record = currentRecords().firstOrNull { it.id == pluginId }
+                if (record == null || !record.enabled) return@withLock SiteRegistrationGate.Denied
+            }
+            SiteRegistrationGate.Allowed(block())
+        }
     private val loaded = HashMap<String, LoadedPlugin>()
     private var cachedRecords: List<PluginRecord>? = null
 
@@ -465,4 +483,10 @@ internal fun pluginShouldStartEnabled(manifest: PluginManifest, previous: Plugin
         previous.manifest.webUiTarget == manifest.webUiTarget && previous.enabled
     previous?.manifest?.isWebUi == true -> false
     else -> true
+}
+
+/** [gateSiteRegistration] 的结果：[Denied] = 插件已卸载/停用（记录已加载）；[Allowed] = 闸门放行并携带 [block] 结果。 */
+sealed interface SiteRegistrationGate<out T> {
+    data class Allowed<T>(val value: T) : SiteRegistrationGate<T>
+    data object Denied : SiteRegistrationGate<Nothing>
 }

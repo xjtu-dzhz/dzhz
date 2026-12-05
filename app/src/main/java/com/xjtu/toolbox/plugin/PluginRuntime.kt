@@ -186,20 +186,23 @@ internal class PluginRuntime(
         }
 
         val mgr = loginState.sessionManager ?: return siteErrorJson("unavailable")
-        // 补注册前确认插件仍处于启用状态（CodeRabbit 六轮）：停用/卸载后残留的运行时
-        // （如后台协程）不得重新创建会话并登录。records 还没加载时放行，保留启动阶段
-        // （首次 syncCasSites 完成前）的补注册路径。
-        val record = PluginManager.get(appContext).records.firstOrNull { it.id == pluginId }
-        if (record != null && !record.enabled) return siteErrorJson("plugin_disabled")
-        val session = mgr.getSiteOrNull(pluginSiteKey(pluginId, site.id))?.let { it as? PluginCasSiteSession }
-            ?: runCatching {
-                mgr.register(PluginCasSiteSession(pluginSiteKey(pluginId, site.id), site.id, site.entryUrl, site.mustUseWebVpn))
-            }.getOrNull()
-            ?: return siteErrorJson("unavailable")
-
         val silent = agentToolCall
         return try {
             runBlocking<String> {
+                // 注册闸门（CodeRabbit 六轮）：在插件生命周期互斥锁内确认可用后注册，检查与注册
+                // 对卸载/停用原子——已卸载（记录已加载但不存在）和已停用都被拒绝；记录尚未加载
+                // （进程冷启动、首次 syncCasSites 完成前）放行，保留启动阶段按需补注册路径。
+                val session = when (
+                    val gate = PluginManager.get(appContext).gateSiteRegistration(pluginId) {
+                        mgr.getSiteOrNull(pluginSiteKey(pluginId, site.id))?.let { it as? PluginCasSiteSession }
+                            ?: runCatching {
+                                mgr.register(PluginCasSiteSession(pluginSiteKey(pluginId, site.id), site.id, site.entryUrl, site.mustUseWebVpn))
+                            }.getOrNull()
+                    }
+                ) {
+                    is SiteRegistrationGate.Allowed -> gate.value ?: return@runBlocking siteErrorJson("unavailable")
+                    SiteRegistrationGate.Denied -> return@runBlocking siteErrorJson("plugin_disabled")
+                }
                 session.requestMutex.withLock {
                     session.reAuthSilent = silent
                     try {

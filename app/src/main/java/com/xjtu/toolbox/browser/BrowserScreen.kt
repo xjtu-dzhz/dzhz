@@ -132,7 +132,9 @@ internal fun syncCookiesToWebView(
                 for (cookie in cookies) {
                     val cookieStr = buildString {
                         append("${cookie.name}=${cookie.value}")
-                        append("; Domain=${cookie.domain}")
+                        // host-only cookie 不带 Domain：统一注入 Domain 会把它扩到子域（CodeRabbit 六轮），
+                        // 不带时 WebView 按注入 URL 的 host 记为仅该主机可见
+                        if (!cookie.hostOnly) append("; Domain=${cookie.domain}")
                         append("; Path=${cookie.path}")
                         // 带上到期时间，否则注进 WebView 会退化成会话 cookie，进程一死就没了
                         if (cookie.persistent) {

@@ -1,27 +1,42 @@
 package com.xjtu.toolbox.auth
 
 import java.io.IOException
+import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 
 /**
  * `requireHttpsCredentials`（插件站点专用）的逐跳明文拦截（CodeRabbit 七轮 Major）：
  * 凭据 POST 自身的 307/308 降级跳转会保留请求体，网络拦截器在任何明文跳转的请求字节发出前直接失败。
- * 用本地监听 socket 保证连接可建立（网络拦截器在连接之后、发送之前运行）：
- * 开启时连接成功但请求不会发出（消息含 cleartext hop）；关闭时请求正常到达对端。
+ *
+ * 动态验证覆盖三个方向：
+ * 1. 首跳明文：连接建立（本地监听 socket）但服务端收到 **0 字节**请求；
+ * 2. https 上 307 跳明文：首跳到达，降级跳转的请求字节没有发出；
+ * 3. 默认关闭（非插件站点）：307 正常跟随，明文跳转发出去（原有行为不变）。
  */
 class RequireHttpsCredentialsTest {
 
     @Test
     fun 开启后明文请求在发出前被拦截() {
         ServerSocket(0).use { server ->
-            // 接受连接即可；拦截器开启时请求字节根本不会写过来
+            val receivedBytes = AtomicInteger(0)
             Thread {
-                runCatching { server.accept().use { it.getInputStream().readNBytes(16) } }
+                runCatching {
+                    server.accept().use { s ->
+                        receivedBytes.addAndGet(s.getInputStream().readNBytes(64).size)
+                    }
+                }
             }.apply { isDaemon = true }.start()
 
             val login = XJTULogin("https://cas.xjtu.edu.cn/cas/login", requireHttpsCredentials = true)
@@ -33,27 +48,81 @@ class RequireHttpsCredentialsTest {
                 e is IOException && e.message.orEmpty().contains("cleartext hop"),
                 "期望拦截器抛 cleartext hop，实际：${e::class.simpleName}: ${e.message}",
             )
+            assertEquals(0, receivedBytes.get(), "服务端不应收到任何请求字节")
         }
     }
 
     @Test
-    fun 默认关闭时明文请求正常发出() {
-        ServerSocket(0).use { server ->
-            val received = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun 开启后https上的307降级跳转不发出() {
+        // 明文落点必须可连接（真实降级场景里攻击方服务器当然开着）——网络拦截器在连接
+        // 建立之后、请求字节写出之前运行，目标不可连只会得到 ConnectException
+        ServerSocket(0).use { victim ->
+            val receivedBytes = AtomicInteger(0)
             Thread {
                 runCatching {
-                    server.accept().use { s ->
-                        s.getInputStream().readNBytes(64)
-                        received.set(true)
+                    victim.accept().use { s ->
+                        receivedBytes.addAndGet(s.getInputStream().readNBytes(64).size)
                     }
                 }
             }.apply { isDaemon = true }.start()
 
-            val login = XJTULogin("https://cas.xjtu.edu.cn/cas/login")
-            runCatching {
-                login.client.newCall(Request.Builder().url("http://127.0.0.1:${server.localPort}/x").build()).execute()
+            val serverCert = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
+            val serverCerts = HandshakeCertificates.Builder().heldCertificate(serverCert).build()
+            val server = MockWebServer()
+            server.useHttps(serverCerts.sslSocketFactory())
+            server.enqueue(MockResponse.Builder().code(307).setHeader("Location", "http://127.0.0.1:${victim.localPort}/x").build())
+            server.start(InetAddress.getByName("127.0.0.1"), 0)
+            try {
+                // 信任自签证书的 client 作为 existingClient 注入，复用 XJTULogin 真实的拦截器装配
+                val trust = HandshakeCertificates.Builder().addTrustedCertificate(serverCert.certificate).build()
+                val trusting = OkHttpClient.Builder()
+                    .sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
+                    .build()
+                val login = XJTULogin(
+                    "https://cas.xjtu.edu.cn/cas/login",
+                    existingClient = trusting,
+                    requireHttpsCredentials = true,
+                )
+                val e = runCatching {
+                    login.client.newCall(Request.Builder().url(server.url("/a")).build()).execute()
+                }.exceptionOrNull()
+                assertNotNull(e, "307 跳明文应失败")
+                assertTrue(
+                    e is IOException && e.message.orEmpty().contains("cleartext hop"),
+                    "期望降级跳转被拦截，实际：${e::class.simpleName}: ${e.message}",
+                )
+                assertEquals(0, receivedBytes.get(), "明文落点不应收到任何请求字节")
+                // 只有首跳到达服务器；307 的明文跳转没有发出
+                assertNotNull(server.takeRequest(500, TimeUnit.MILLISECONDS), "首跳应到达")
+                assertEquals(null, server.takeRequest(500, TimeUnit.MILLISECONDS), "降级跳转不应发出")
+            } finally {
+                server.close()
             }
-            assertTrue(received.get(), "默认（非插件站点）不应有明文拦截")
+        }
+    }
+
+    @Test
+    fun 默认关闭时307正常跟随明文跳转() {
+        val serverCert = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
+        val serverCerts = HandshakeCertificates.Builder().heldCertificate(serverCert).build()
+        val server = MockWebServer()
+        server.useHttps(serverCerts.sslSocketFactory())
+        server.enqueue(MockResponse.Builder().code(307).setHeader("Location", "http://127.0.0.1:9/x").build())
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
+        try {
+            val trust = HandshakeCertificates.Builder().addTrustedCertificate(serverCert.certificate).build()
+            val trusting = OkHttpClient.Builder()
+                .sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
+                .build()
+            val login = XJTULogin("https://cas.xjtu.edu.cn/cas/login", existingClient = trusting)
+            val e = runCatching {
+                login.client.newCall(Request.Builder().url(server.url("/a")).build()).execute()
+            }.exceptionOrNull()
+            // 降级跳转发出去了，连不上 127.0.0.1:9 才失败——失败原因绝不是 cleartext 拦截
+            assertTrue(e == null || !e.message.orEmpty().contains("cleartext hop"), "默认（非插件站点）不应有明文拦截")
+            assertNotNull(server.takeRequest(500, TimeUnit.MILLISECONDS), "首跳应到达")
+        } finally {
+            server.close()
         }
     }
 }
