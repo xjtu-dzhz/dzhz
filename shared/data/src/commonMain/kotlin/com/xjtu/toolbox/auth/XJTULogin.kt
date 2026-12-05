@@ -273,15 +273,30 @@ open class XJTULogin(
     }
 
     // OkHttp 客户端（带 Cookie 管理和重定向）
-    val client: OkHttpClient = existingClient ?: HttpClients.base.newBuilder()
-        .addInterceptor(BrotliInterceptor)
-        .cookieJar(cookieJar ?: JavaNetCookieJar(cookieManager))
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
+    val client: OkHttpClient = run {
+        val base = existingClient ?: HttpClients.base.newBuilder()
+            .addInterceptor(BrotliInterceptor)
+            .cookieJar(cookieJar ?: JavaNetCookieJar(cookieManager))
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        if (!requireHttpsCredentials) base else
+            // requireHttpsCredentials 时不只校验落点：凭据 POST 自身的 307/308 降级跳转会保留请求体，
+            // 落到 http 就是明文。网络拦截器逐跳生效，任何明文跳转在发送前直接失败（CodeRabbit 七轮）。
+            base.newBuilder()
+                .addNetworkInterceptor { chain ->
+                    val url = chain.request().url
+                    if (!url.isHttps) {
+                        Log.w("XJTULogin", "blocked cleartext hop in credentials flow: ${url.host}")
+                        throw java.io.IOException("credentials flow refuses cleartext hop: ${url.host}")
+                    }
+                    chain.proceed(chain.request())
+                }
+                .build()
+    }
 
     // 登录提交的 URL
     private var postUrl: String = ""

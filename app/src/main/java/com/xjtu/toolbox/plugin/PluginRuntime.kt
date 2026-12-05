@@ -220,6 +220,10 @@ internal class PluginRuntime(
                             val bytes = source.readByteArray(minOf(source.buffer.size, SITE_RESPONSE_MAX_BYTES.toLong()))
                             resp.code to String(bytes, Charsets.UTF_8)
                         }
+                        // 正文读取也可能横跨切号：返回前最后校验一次，旧账号的响应绝不交给插件（CodeRabbit 七轮）
+                        if (com.xjtu.toolbox.account.AccountContext.switchEpoch != accountEpoch) {
+                            throw AccountSwitchedException(site.id)
+                        }
                         buildJsonObject {
                             put("ok", true)
                             put("status", status)
