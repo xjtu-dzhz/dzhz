@@ -90,12 +90,7 @@ enum class AudioSource(val label: String) {
 @OptIn(UnstableApi::class)
 @Composable
 fun DirectVideoPlayerScreen(
-    instructorUrl: String?,
-    encoderUrl: String?,
-    title: String,
-    headers: Map<String, String> = emptyMap(),
-    isLive: Boolean = false,
-    startInDual: Boolean = false,
+    request: VideoPlayRequest,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -114,7 +109,7 @@ fun DirectVideoPlayerScreen(
 
     BackHandler { onBack() }
 
-    if (instructorUrl == null && encoderUrl == null) {
+    if (request.instructorUrl == null && request.encoderUrl == null) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("没有可用的视频流", color = Color(0xFFEF5350), fontSize = 15.sp)
@@ -125,15 +120,7 @@ fun DirectVideoPlayerScreen(
         return
     }
 
-    DualVideoPlayer(
-        instructorUrl = instructorUrl,
-        encoderUrl = encoderUrl,
-        title = title,
-        headers = headers,
-        isLive = isLive,
-        startInDual = startInDual,
-        onBack = onBack
-    )
+    DualVideoPlayer(request, onBack)
 }
 
 // ════════════════════════════════════════
@@ -143,14 +130,10 @@ fun DirectVideoPlayerScreen(
 @OptIn(UnstableApi::class)
 @Composable
 private fun DualVideoPlayer(
-    instructorUrl: String?,
-    encoderUrl: String?,
-    title: String,
-    headers: Map<String, String> = emptyMap(),
-    isLive: Boolean = false,
-    startInDual: Boolean = false,
+    request: VideoPlayRequest,
     onBack: () -> Unit
 ) {
+    val (title, instructorUrl, encoderUrl, isLive, headers, startInDual) = request
     val context = LocalContext.current
     val activity = context as? Activity
     val config = LocalConfiguration.current
@@ -163,19 +146,8 @@ private fun DualVideoPlayer(
         onDispose {}
     }
 
-    // 构建带请求头的 MediaItem
-    fun buildMediaItem(url: String): MediaItem {
-        return if (headers.isNotEmpty()) {
-            MediaItem.Builder()
-                .setUri(url)
-                .setRequestMetadata(
-                    MediaItem.RequestMetadata.Builder().build()
-                )
-                .build()
-        } else {
-            MediaItem.fromUri(url)
-        }
-    }
+    fun buildMediaItem(url: String, mimeType: String?): MediaItem =
+        MediaItem.Builder().setUri(url).setMimeType(mimeType).build()
 
     // 构建带请求头的 DataSource.Factory
     val dataSourceFactory = remember(headers) {
@@ -195,7 +167,7 @@ private fun DualVideoPlayer(
                 builder.setMediaSourceFactory(mediaSourceFactory)
             }
             builder.build().apply {
-                setMediaItem(buildMediaItem(url))
+                setMediaItem(buildMediaItem(url, request.instructorMimeType))
                 prepare()
             }
         }
@@ -208,7 +180,7 @@ private fun DualVideoPlayer(
                 builder.setMediaSourceFactory(mediaSourceFactory)
             }
             builder.build().apply {
-                setMediaItem(buildMediaItem(url))
+                setMediaItem(buildMediaItem(url, request.encoderMimeType))
                 prepare()
             }
         }

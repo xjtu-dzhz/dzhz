@@ -195,13 +195,8 @@ private sealed class LmsPage {
     data class ForumTopicDetail(val course: LmsCourseSummary, val activity: LmsActivity, val topic: LmsForumTopic) : LmsPage()
     /** 视频播放器页面（直播 HLS 或录播） */
     data class VideoPlayer(
-        val title: String,
-        val instructorUrl: String?,
-        val encoderUrl: String?,
-        val isLive: Boolean,
+        val request: VideoPlayRequest,
         val returnPage: LmsPage,
-        val headers: Map<String, String> = emptyMap(),
-        val startInDual: Boolean = false,
     ) : LmsPage()
 }
 
@@ -344,14 +339,7 @@ fun LmsScreen(
     // 视频播放器独立渲染（全屏，不参与 AnimatedContent）；没有播放器槽位时给一句如实说明
     val videoPage = currentPage as? LmsPage.VideoPlayer
     if (videoPage != null) {
-        val request = VideoPlayRequest(
-            title = videoPage.title,
-            instructorUrl = videoPage.instructorUrl,
-            encoderUrl = videoPage.encoderUrl,
-            isLive = videoPage.isLive,
-            headers = videoPage.headers,
-            startInDual = videoPage.startInDual,
-        )
+        val request = videoPage.request
         val close = { currentPage = videoPage.returnPage }
         if (videoPlayer != null) {
             videoPlayer.Play(request, close)
@@ -422,15 +410,10 @@ fun LmsScreen(
                 onAskAgent = onAskAgent,
                 onOpenUrl = onOpenUrl,
                 files = files,
-                onPlayVideo = { title, instrUrl, encUrl, isLive, headers, startInDual ->
+                onPlayVideo = { request ->
                     currentPage = LmsPage.VideoPlayer(
-                        title = title,
-                        instructorUrl = instrUrl,
-                        encoderUrl = encUrl,
-                        isLive = isLive,
+                        request = request,
                         returnPage = LmsPage.ActivityDetail(page.course, page.activity),
-                        headers = headers,
-                        startInDual = startInDual,
                     )
                 }
             )
@@ -664,6 +647,6 @@ private fun lmsSnapshot(page: LmsPage, cache: LmsPageCache, opening: Boolean): S
             append(plain(page.topic.content, 600)).append('\n')
             cache.topicReplies[page.topic.id].orEmpty().take(10).forEach { append("- 回复：${plain(it.content, 120)}\n") }
         }
-        is LmsPage.VideoPlayer -> append("正在看视频：${page.title}${if (page.isLive) "（直播）" else ""}")
+        is LmsPage.VideoPlayer -> append("正在看视频：${page.request.title}${if (page.request.isLive) "（直播）" else ""}")
     }
 }
