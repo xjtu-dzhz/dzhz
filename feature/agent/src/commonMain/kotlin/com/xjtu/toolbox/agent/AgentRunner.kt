@@ -358,8 +358,7 @@ class AgentRunner(
                     if (call.early != null) call.early
                     else if (name == AgentToolDeck.SEARCH) {
                         val found = deck.search(AgentSchemaCheck.parseObject(args)?.argStr("query").orEmpty())
-                        found.mapNotNullTo(surfaced) { AgentToolDeck.nameOf(it) }
-                        AgentToolDeck.formatResults(found)
+                        deck.discoveryReply(found, surfaced)
                     } else if (name == AgentWidgetPresentation.TOOL) {
                         val parsed = AppJson.parseToJsonElement(args).jsonObject
                         val id = parsed.argStr("result_id") ?: error("缺少 result_id")
@@ -398,7 +397,7 @@ class AgentRunner(
                 val toolErrorMsg: String?
                 if (toolResult.isSuccess) {
                     result = toolResult.getOrThrow() as String
-                    toolErrorMsg = null
+                    toolErrorMsg = call.early?.takeUnless { it.startsWith(AgentToolDeck.NOT_EXECUTED) }
                     val executed = call.early == null && name != AgentWidgetPresentation.TOOL
                     if (executed && (made.isNotEmpty() || AgentWidgetPresentation.supportsResult(name))) {
                         snapshots[tc.id] = Snapshot(name, made)
@@ -508,10 +507,9 @@ class AgentRunner(
         val def = deck.find(target)
             ?: return ResolvedCall(target, tc.arguments, "error: not_found; tool: $target; 先用 ${AgentToolDeck.SEARCH} 检索")
         if (deck.isDeferred(target) && target !in surfaced) {
-            surfaced += target
+            val discovery = deck.discoveryReply(listOf(def), surfaced)
             return ResolvedCall(target, tc.arguments,
-                "${AgentToolDeck.NOT_EXECUTED}; reason: 未经 ${AgentToolDeck.SEARCH} 放出，按下面的 input_schema 重新调用\n" +
-                    AgentToolDeck.formatResults(listOf(def)))
+                "${AgentToolDeck.NOT_EXECUTED}; reason: 未经 ${AgentToolDeck.SEARCH} 放出\n$discovery")
         }
         // 数字、布尔写成字符串的先按 schema 换成原生类型：插件侧的校验不收字符串
         val schema = AgentToolDeck.parametersOf(def)

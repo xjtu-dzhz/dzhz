@@ -553,6 +553,21 @@ class AgentRunnerTest {
         assertEquals(listOf(false), toolResults)
     }
 
+    @Test fun 展示参数不是JSON时让模型修正() = runBlocking {
+        val history = messages()
+        val transport = FakeTransport(listOf(
+            reply("稍等，我来展示", listOf(call("show", "present_result", "{\"result_id\":")), finish = "stop"),
+            reply("暂时没有可展示的结果。"),
+        ))
+        val successes = mutableListOf<Boolean>()
+        val out = AgentRunner(FakeTools { _, _ -> error("Must not execute") }, transport)
+            .run(history, AgentConfig(), onToolResult = { _, ok, _ -> successes += ok })
+        assertEquals("暂时没有可展示的结果。", out)
+        assertEquals(2, transport.bodies.size)
+        assertEquals(listOf(false), successes)
+        assertTrue(transport.bodies.last().toString().contains("bad_args"))
+    }
+
     @Test fun 改标题加预告不会提前结束() = runBlocking {
         val transport = FakeTransport(listOf(
             reply("我先查一下成绩", listOf(call("t", AgentRetitle.TOOL, """{"title":"查成绩"}""")), finish = "tool_calls"),

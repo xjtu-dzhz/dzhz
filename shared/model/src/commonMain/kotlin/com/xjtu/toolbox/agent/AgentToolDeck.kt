@@ -31,6 +31,24 @@ class AgentToolDeck(definitions: List<JsonObject>) {
 
     fun isDeferred(name: String): Boolean = name in byName && name !in RESIDENT
 
+    /** Repeated matches are name references. Never tell the runner a partial schema was released. */
+    fun discoveryReply(found: List<JsonObject>, surfaced: MutableSet<String>): String {
+        if (found.isEmpty()) return formatResults(found)
+        val lines = mutableListOf<String>()
+        var used = 0
+        var omitted = 0
+        for (definition in found) {
+            val name = nameOf(definition) ?: continue
+            val entry = if (name in surfaced) "$NAME_LINE$name$REFERENCE_SUFFIX" else formatDefinition(definition)
+            if (used + entry.length + 1 > DISCOVERY_BODY_CHARS) { omitted++; continue }
+            lines += entry
+            used += entry.length + 1
+            surfaced += name
+        }
+        return (listOf("tools: ${lines.size}") + lines +
+            listOfNotNull("$omitted 个工具未放出，请用更具体的关键词检索。".takeIf { omitted > 0 })).joinToString("\n")
+    }
+
     /**
      * 按工具名、描述做关键词匹配：查询词按非字母数字切开，连续汉字另取相邻两字，统一小写。
      * 名字命中计 3 分，描述命中计 1 分，取前 [SEARCH_LIMIT] 个。
@@ -49,7 +67,9 @@ class AgentToolDeck(definitions: List<JsonObject>) {
         const val SEARCH = "tool_search"
         const val CALL = "call_tool"
         private const val SEARCH_LIMIT = 5
+        private const val DISCOVERY_BODY_CHARS = 12_000
         private const val NAME_LINE = "- name: "
+        private const val REFERENCE_SUFFIX = " (见前文 input_schema)"
 
         /** 每次请求都带的工具：高频校园查询、联网、偏好。其余一律进检索目录。 */
         val RESIDENT = setOf(
@@ -82,12 +102,14 @@ class AgentToolDeck(definitions: List<JsonObject>) {
         /** 检索结果：每个工具一段，首行 `- name: x`，[surfacedNames] 据此从历史里认回已放出的工具。 */
         fun formatResults(found: List<JsonObject>): String =
             if (found.isEmpty()) "tools: 0; 换个关键词再试。"
-            else "tools: ${found.size}\n" + found.joinToString("\n") { d ->
-                "$NAME_LINE${nameOf(d)}\n  description: ${descriptionOf(d)}\n  input_schema: ${parametersOf(d)}"
-            }
+            else "tools: ${found.size}\n" + found.joinToString("\n", transform = ::formatDefinition)
+
+        private fun formatDefinition(d: JsonObject): String =
+            "$NAME_LINE${nameOf(d)}\n  description: ${descriptionOf(d).lineSequence().joinToString(" ")}\n  input_schema: ${parametersOf(d)}"
 
         fun surfacedNames(result: String): List<String> =
-            result.lineSequence().filter { it.startsWith(NAME_LINE) }.map { it.removePrefix(NAME_LINE).trim() }.toList()
+            result.lineSequence().filter { it.startsWith(NAME_LINE) && !it.endsWith(REFERENCE_SUFFIX) }
+                .map { it.removePrefix(NAME_LINE).trim() }.toList()
 
         /** 退回 schema、没执行的 [CALL] 结果以它开头；这种结果也算放出过。 */
         const val NOT_EXECUTED = "status: not_executed"
@@ -168,7 +190,7 @@ object AgentSchemaCheck {
             return
         }
         (schema["enum"] as? JsonArray)?.let { allowed ->
-            if (allowed.none { it == value || (it as? JsonPrimitive)?.content == (value as? JsonPrimitive)?.content }) {
+            if (allowed.none { enumMatches(type, it, value) }) {
                 out += "$path: 取值须为 ${allowed.joinToString("/") { (it as? JsonPrimitive)?.content ?: it.toString() }}"
             }
         }
@@ -189,6 +211,16 @@ object AgentSchemaCheck {
             val items = schema["items"] as? JsonObject ?: return
             value.forEachIndexed { i, v -> check(items, v, "$path[$i]", out) }
         }
+    }
+
+    private fun enumMatches(type: String?, allowed: JsonElement, value: JsonElement): Boolean {
+        if (allowed == value) return true
+        val expected = allowed as? JsonPrimitive ?: return false
+        val actual = value as? JsonPrimitive ?: return false
+        if (expected.content == actual.content) return true
+        if (type != "number" || expected.isString) return false
+        val number = expected.doubleOrNull?.takeIf { it.isFinite() } ?: return false
+        return number == actual.doubleOrNull
     }
 
     private fun matches(type: String, value: JsonElement): Boolean {

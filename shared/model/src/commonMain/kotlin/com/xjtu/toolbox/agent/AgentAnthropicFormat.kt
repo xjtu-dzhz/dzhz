@@ -29,6 +29,11 @@ object AgentAnthropicFormat {
     const val SERVER_SEARCH = "web_search_20260209"
     const val TOOL_ADDITION_BETA = "mid-conversation-tool-changes-2026-07-01"
 
+    /** Signed provider blocks are live-only. Rebuild archived turns from masked text and tool calls. */
+    fun withoutNativeHistory(history: List<JsonElement>): JsonArray = JsonArray(history.map { entry ->
+        if (entry is JsonObject && NATIVE_KEY in entry) JsonObject(entry - NATIVE_KEY) else entry
+    })
+
     fun request(
         config: AgentConfig,
         messages: List<JsonElement>,

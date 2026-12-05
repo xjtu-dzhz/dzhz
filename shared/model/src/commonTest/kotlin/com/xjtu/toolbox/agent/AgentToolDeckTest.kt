@@ -56,6 +56,33 @@ class AgentToolDeckTest {
         assertEquals(setOf("set_alarm"), AgentToolDeck.surfacedIn(history))
     }
 
+    @Test fun discoveryDoesNotRepeatSchemasOrReleaseOversizedEntries() {
+        val small = def("small-tool", "a small tool")
+        val large = def("large-tool", "x".repeat(13_000))
+        val surfaced = mutableSetOf<String>()
+        val catalog = AgentToolDeck(listOf(large, small))
+        val first = catalog.discoveryReply(catalog.deferred, surfaced)
+        val repeat = catalog.discoveryReply(listOf(small), surfaced)
+        assertEquals(setOf("small-tool"), surfaced)
+        assertEquals(listOf("small-tool"), AgentToolDeck.surfacedNames(first))
+        assertTrue(first.contains("input_schema:"))
+        assertTrue(repeat.contains("small-tool"))
+        assertTrue(!repeat.contains("input_schema:") && AgentToolDeck.surfacedNames(repeat).isEmpty())
+    }
+
+    @Test fun coercedNumbersMatchNumberEnumsByValue() {
+        val schema = AppJson.parseToJsonElement(
+            """{"properties":{"rate":{"type":"number","enum":[1,2]}}}""",
+        ).jsonObject
+        for (x in listOf("1", "1.0", "\"1\"")) {
+            val input = AppJson.parseToJsonElement("""{"rate":$x}""").jsonObject
+            assertTrue(AgentSchemaCheck.errors(schema, input).isEmpty())
+            assertTrue(AgentSchemaCheck.errors(schema, AgentSchemaCheck.coerce(schema, input)).isEmpty())
+        }
+        val invalid = AppJson.parseToJsonElement("""{"rate":"1.5"}""").jsonObject
+        assertTrue(AgentSchemaCheck.errors(schema, AgentSchemaCheck.coerce(schema, invalid)).isNotEmpty())
+    }
+
     @Test fun schema校验报路径() {
         val schema = AppJson.parseToJsonElement(
             """{"type":"object","properties":{"hour":{"type":"integer"},"mode":{"type":"string","enum":["a","b"]}},"required":["hour"],"additionalProperties":false}""",
