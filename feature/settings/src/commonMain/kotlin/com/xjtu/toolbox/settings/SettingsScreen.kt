@@ -561,13 +561,15 @@ fun SettingsScreen(
         }
     }
 
-    // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下，
+    // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下,
     // 返回时滚动位置也还在。以前只有一层、直接换内容，那一层一直可见，AnimatedVisibility 不会触发（#356）
+    // 返回目标按「关于」分类自己的位置定：开发者选项追加到末尾后，groups.lastIndex 可能指向它（#843 CodeRabbit）
     val backToAbout = !com.xjtu.toolbox.ui.isWideLayout()
+    val aboutGroupIndex = groups.indexOfFirst { it.title == "关于" }.coerceAtLeast(0)
     val aboutChild = page in ABOUT_CHILD_PAGES
     val groupPage = when {
         page >= 0 -> page
-        aboutChild && backToAbout -> groups.lastIndex
+        aboutChild && backToAbout -> aboutGroupIndex
         else -> NO_PAGE
     }
     // 退场滑出时 page 已经换掉，画的仍是刚才那页

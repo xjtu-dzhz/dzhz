@@ -118,8 +118,10 @@ internal class CampusCardViewModel(
             // 缓存覆盖的区间可能比当前范围宽：先裁到当前范围，首屏与网络结果一致，不会闪一下多出来的面板
             //（裁剪由端口做：`snapshot(from, to)` 返回的就是这一段）
             val (start, end) = range
+            // 演示模式（#843）：快照取回后演示状态翻转过 → 内容真假口径不明，不发布
+            val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
             val cached = source.snapshot(start, end)
-            if (cached != null) {
+            if (cached != null && demoAtStart == com.xjtu.toolbox.demo.DemoFlag.active) {
                 cardInfo = cached.cardInfo
                 show(cached.transactions)
                 isLoading = false

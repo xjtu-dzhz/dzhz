@@ -173,16 +173,18 @@ private fun SsInfoSection(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // 状态全部绑账号：切换账号时销毁重建，旧账号的资料与验证状态不会带过来（#721 CodeRabbit）
-    var loading by remember(accountId) { mutableStateOf(false) }
-    var doc by remember(accountId) { mutableStateOf<StudentInfoDoc?>(null) }
-    var error by remember(accountId) { mutableStateOf<String?>(null) }
+    // 状态全部绑账号 + 演示会话：切换账号或演示开关翻转时销毁重建，旧会话的资料与验证状态
+    // 不会带过来（#721 / #843 CodeRabbit；DemoFlag.active 是 Compose 快照状态，可直接作 key）
+    val demoSession = com.xjtu.toolbox.demo.DemoFlag.active
+    var loading by remember(accountId, demoSession) { mutableStateOf(false) }
+    var doc by remember(accountId, demoSession) { mutableStateOf<StudentInfoDoc?>(null) }
+    var error by remember(accountId, demoSession) { mutableStateOf<String?>(null) }
     /** 敏感组是否已通过验证并展示；展示期间窗口加 FLAG_SECURE。 */
-    var sensitiveRevealed by remember(accountId) { mutableStateOf(false) }
+    var sensitiveRevealed by remember(accountId, demoSession) { mutableStateOf(false) }
     /** 这次展示的锚点：再次验证会更新它，60 秒计时跟着重置。 */
-    var revealedAt by remember(accountId) { mutableStateOf<Long?>(null) }
+    var revealedAt by remember(accountId, demoSession) { mutableStateOf<Long?>(null) }
     /** 个人字段里被点开看完整的栏目名。 */
-    var personalShown by remember(accountId) { mutableStateOf(setOf<String>()) }
+    var personalShown by remember(accountId, demoSession) { mutableStateOf(setOf<String>()) }
 
     fun load() {
         loading = true; error = null
@@ -204,8 +206,8 @@ private fun SsInfoSection(
         }
     }
 
-    // 每次展开卡片 / 切换账号都重新现取：不做任何本地缓存
-    LaunchedEffect(accountId) { load() }
+    // 每次展开卡片 / 切换账号 / 演示开关翻转都重新现取：不做任何本地缓存
+    LaunchedEffect(accountId, demoSession) { load() }
 
     // 敏感字段显示 60 秒后自动隐藏；重新验证会重置计时
     LaunchedEffect(revealedAt) {
@@ -232,7 +234,11 @@ private fun SsInfoSection(
             scope.launch {
                 loading = true
                 try {
-                    doc = fetchStudentInfo()
+                    // 取数期间演示状态翻转：结果可能是真实资料，丢弃不显示（#843 CodeRabbit）
+                    val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
+                    val fetched = fetchStudentInfo()
+                    if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtStart) return@launch
+                    doc = fetched
                     if (doc != null) {
                         sensitiveRevealed = true
                         revealedAt = android.os.SystemClock.elapsedRealtime()

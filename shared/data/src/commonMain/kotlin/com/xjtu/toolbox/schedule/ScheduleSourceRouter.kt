@@ -140,9 +140,13 @@ object ScheduleSourceRouter {
             }
         }
         if (ScheduleCache.readCourses(cache, code) == null) {
+            // 演示开关（#843）在取课表期间翻转：这份课表真假口径不明（演示关闭 → 真假混写进
+            // 真实缓存；演示开启 → 真实课表进演示内存缓存），落盘前一并复核，翻转即丢弃
+            val demoAtFetch = com.xjtu.toolbox.demo.DemoFlag.active
             val fresh = getSchedule(api, code, manager, isCurrent = isCurrent)
             ScheduleCache.courseWriteMutex.withLock {
                 if (!isCurrent()) return
+                if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtFetch) return
                 if (ScheduleCache.readCourses(cache, code) == null) {
                     val start = ScheduleCache.readStartDate(cache, code)
                     ScheduleCache.writeRawCourses(cache, code, fresh)

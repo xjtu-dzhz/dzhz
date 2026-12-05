@@ -613,6 +613,9 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
      * 返回要自动切过去的学期（当前学期没课、按日期推算的学期有课时），否则 null。
      */
     private suspend fun loadOnline(source: JwxtScheduleSource, lastTerm: String, ensureSameAccount: () -> Unit): String? = supervisorScope {
+        // 演示模式（#843）：记下请求发起时的演示状态，paintCourses 落盘前复核——
+        // 开关在请求期间翻转过的话，这份课表真假口径不明，不写缓存也不动 UI
+        val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
         val termDeferred = async {
             try {
                 source.currentTerm()
@@ -655,6 +658,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         /** 初次加载网络课表时写缓存、通知首页并检查变更。 */
         suspend fun paintCourses(termCode: String, freshCourses: List<CourseItem>, startDate: LocalDate?) = ScheduleCache.courseWriteMutex.withLock {
             ensureSameAccount()
+            // 演示开关在请求发起后翻转：丢弃整份结果（#843），只把加载态收掉，等演示切换触发的重组重新取数
+            if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtStart) {
+                isLoading = false
+                isRefreshingFromNetwork = false
+                return@withLock
+            }
             val holidays = holidayDates.ifEmpty { host.holidays.peekCached(cache) }
             if (holidays.isNotEmpty()) holidayDates = holidays
             val optimized = ScheduleCache.filterByHolidays(freshCourses, startDate, holidays)

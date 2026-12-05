@@ -257,6 +257,12 @@ class DataCache(
      * 清除所有缓存
      */
     fun clearAll() {
+        // 演示模式（#843）：真实磁盘缓存一个字节都不动，只清演示自己的内存缓存
+        if (com.xjtu.toolbox.demo.DemoFlag.active) {
+            DEMO_MEMORY.clear()
+            Log.d(TAG, "clearAll() (demo)")
+            return
+        }
         synchronized(lock) {
             cacheDir.listFiles()?.forEach { it.delete() }
             Log.d(TAG, "clearAll()")

@@ -70,6 +70,13 @@ class DemoModeStore(private val context: Context) {
         /** 进程启动时恢复 [DemoFlag]（XjtuApp.onCreate 调）。 */
         fun init(appContext: Context) {
             val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            // 收尾部分提交的退出（#843 CodeRabbit）：正常退出先落盘主开关再重置演示，
+            // 进程在两次写之间被杀的话，启动会看到「主开关已关、演示还开着」——
+            // 开发者选项入口已隐藏而演示仍生效，且不会再有人来重置。按关到底收尾。
+            if (!prefs.getBoolean(KEY_MASTER, false) && prefs.getBoolean(KEY_DEMO_ACCOUNT, false)) {
+                DemoModeStore(appContext).setDemoAccount(false)
+                return
+            }
             DemoFlag.set(prefs.getBoolean(KEY_DEMO_ACCOUNT, false))
         }
     }

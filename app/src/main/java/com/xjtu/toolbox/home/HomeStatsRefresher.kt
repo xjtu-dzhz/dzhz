@@ -315,13 +315,9 @@ object HomeStatsRefresher {
         },
 
         // 校园卡：30 分钟一次。会主动登录，余额缓存才不会因没进过校园卡页而一直为空。
+        // 演示模式（#843）整条源被跳过（见 refreshDue）：首页余额走 HomeStats.collect →
+        // CampusCardCache.load 的演示分支，不在这里另喂一份摘要、也不写刷新戳。
         Source(AppRoute.CampusCard, 30 * 60 * 1000L, LoginType.CAMPUS_CARD) { ctx, site ->
-            // 演示模式（#843）：不登录、不刷新，直接喂假余额，口径与卡页/小岱一致
-            if (com.xjtu.toolbox.demo.DemoFlag.active) {
-                return@Source com.xjtu.toolbox.demo.DummyStudent.cardInfo.balance.let { balance ->
-                    HomeStat("¥%.2f".format(balance), "余额")
-                }
-            }
             site ?: return@Source null
             withContext(Dispatchers.IO) {
                 val ok = com.xjtu.toolbox.card.refreshCampusCardCache(ctx, site)
@@ -524,6 +520,10 @@ object HomeStatsRefresher {
             Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)")
             for (s in sources(manager).sortedWith(compareBy<Source> { it.loginType != null }.thenBy { runOrder.indexOf(it.route).let { i -> if (i < 0) Int.MAX_VALUE else i } })) {
                 if (s.loginType != null && !canLogin) continue
+                // 演示模式（#843）：要登录的源整条跳过——不发真实请求、不写摘要、不写退避/成功戳
+                // （时间戳落在真实账号的缓存里，会拖延关掉演示后的首次真实刷新）；
+                // 首页要显示的演示数据由 HomeStats.collect 读各缓存的演示分支给。
+                if (com.xjtu.toolbox.demo.DemoFlag.active && s.loginType != null) continue
                 if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
                 val last = stamps[s.route.id] ?: 0L
                 val hasContent = s.route.id in existing
@@ -590,8 +590,9 @@ object HomeStatsRefresher {
                 }
             }
             // 学校消息、事务中心待办、预约：都挂在一网通办上，30 分钟一次
+            // 演示模式（#843）：收件箱刷新会真实登录一网通办并写入真实待办，整段跳过
             val inboxSource = com.xjtu.toolbox.inbox.AppInboxSource(manager, silent = true)
-            if (!accountChanged() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
+            if (!accountChanged() && canLogin && !com.xjtu.toolbox.demo.DemoFlag.active && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
                 try {
                     inboxSource.refresh(roundAccount)
                 } catch (e: kotlinx.coroutines.CancellationException) {
