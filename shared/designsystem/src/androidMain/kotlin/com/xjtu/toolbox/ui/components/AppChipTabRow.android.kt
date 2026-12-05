@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.glass.androidBackdrop
 import com.xjtu.toolbox.ui.glass.coui.couiEffectsSupported
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -29,9 +30,12 @@ internal actual fun <K : Any> PlatformChipTabRow(
     if (!couiEffectsSupported) return FilterChipRow(options, selected, onSelect, label, modifier, multi)
     val labels = options.map(label)
     val items = remember(options, labels) { options.zip(labels) { key, text -> CouiChipTabItem(key, text) } }
-    // 顶栏里采顶栏那层模糊；页面里自己垫一条底色——不采整页，页面采样源里也录着这排胶囊自己
+    // 顶栏里采顶栏那层模糊；页面里自己垫一条底色——不采整页，页面采样源里也录着这排胶囊自己。
+    // 有壁纸时底色是透明的（#847，不再挡住全局背景），玻璃要盖住的底由壁纸采样源当父源垫进来，
+    // 不然透明的采样层盖不住底下的正文，字会清清楚楚透上来
     val toolbar = LocalCouiToolbarBackdrop.current
-    val own = if (toolbar == null) rememberCouiBackdrop() else null
+    val wallpaper = LocalWallpaperBackdrop.current
+    val own = if (toolbar == null) rememberCouiBackdrop(parent = wallpaper.androidBackdrop()) else null
     Box(modifier) {
         if (own != null) Box(Modifier.matchParentSize().couiBackdrop(own).background(containerColor))
         ChipTabRow(
