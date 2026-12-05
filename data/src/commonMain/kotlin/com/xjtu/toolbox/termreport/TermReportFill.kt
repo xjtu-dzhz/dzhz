@@ -12,6 +12,7 @@ import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.fitness.FitnessApi
+import com.xjtu.toolbox.fitness.FitnessYear
 import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.home.fitnessHomeStat
@@ -76,16 +77,27 @@ internal fun termFitnessSummary(env: TermReportEnv, account: String?, code: Stri
  * 判断体测年份标签（如「2025-2026学年」「2025年」「2025-2026」）是否属于指定学期码（如「2025-2026-1」）。
  * 学年制体测通常在秋季学期开展，整个学年（秋/春）共享同一份学年体测；小学期（-3）不强行归属。
  */
+private val fitnessYearRange = Regex("""(?<!\d)(20\d{2})\s*(?:[-–—－~/～至到]|年)\s*(20\d{2})(?!\d)""")
+private val fitnessSingleYear = Regex("""(?<!\d)20\d{2}(?!\d)""")
+
 fun matchesAcademicYear(yearLabel: String?, termCode: String): Boolean {
     if (yearLabel.isNullOrBlank()) return false
-    val parts = termCode.split('-')
-    val startYear = parts.getOrNull(0)?.takeIf { it.length == 4 } ?: return false
-    val endYear = parts.getOrNull(1)?.takeIf { it.length == 4 }
-    if (endYear != null && "$startYear-$endYear" in yearLabel) return true
+    val (startYear, endYear, term) = termCode.split('-').takeIf { it.size == 3 } ?: return false
+    if (term == "3" || !fitnessSingleYear.matches(startYear) || !fitnessSingleYear.matches(endYear)) return false
+    fitnessYearRange.find(yearLabel)?.let { return it.groupValues[1] == startYear && it.groupValues[2] == endYear }
     // 若体测接口只返回单年份（如「2025」），只认学年起始年（例如 2025-2026 学年对应 2025 年秋季体测）
-    val years = Regex("""\b(20\d{2})\b""").findAll(yearLabel).map { it.groupValues[1] }.toList()
+    val years = fitnessSingleYear.findAll(yearLabel).map { it.value }.toList()
     return years.size == 1 && years[0] == startYear
 }
+
+/** Explicitly selected historical terms must not be filtered out by the sports page's current-year cutoff. */
+internal fun matchingTermFitnessYears(years: List<FitnessYear>, termCode: String): List<FitnessYear> = years.filter { year ->
+    val key = year.yearNum.trim()
+    when {
+        fitnessYearRange.matches(key) || fitnessSingleYear.matches(key) -> matchesAcademicYear(key, termCode)
+        else -> matchesAcademicYear(year.name, termCode)
+    }
+}.distinctBy { it.yearNum }
 
 /**
  * 学期总结生成前，把本机不全的几块用 App 现成的取数接口补上：课表、考勤（整学期）、成绩、
@@ -94,6 +106,7 @@ fun matchesAcademicYear(yearLabel: String?, termCode: String): Boolean {
  */
 class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) {
     private val account = AccountContext.activeAccountId
+    private val accountEpoch = AccountContext.switchEpoch
     private val cache = env.cache(account)
     /** 学期最后一天结束的时刻：整学期考勤要在这之后全量扫过才算全。 */
     private val termOverMillis = term.endDate.plus(1, DateTimeUnit.DAY).atStartOfDayIn(CampusTimeZone).toEpochMilliseconds()
@@ -185,17 +198,20 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
     }
 
     /** 后台补齐期间切了账号：结果只对发起时那个账号有效。 */
-    private fun accountChanged() = AccountContext.activeAccountId != account
+    private fun accountChanged() = AccountContext.activeAccountId != account || AccountContext.switchEpoch != accountEpoch
 
     private fun switchedAccount() = FillState.SKIPPED to "账号已切换，本轮跳过"
 
     private suspend fun fetchFitness(): Pair<FillState, String> {
+        if (accountChanged()) return switchedAccount()
         val site = env.site(LoginType.FITNESS) ?: return notLoggedIn()
         val api = FitnessApi(site)
-        val years = orderedFitnessYears(api.years())
-        val matched = years.filter { matchesAcademicYear(it.name, term.code) }
+        if (accountChanged()) return switchedAccount()
+        val years = api.years()
+        val matched = matchingTermFitnessYears(years, term.code)
         var failed = false
         val picked = matched.firstNotNullOfOrNull { y ->
+            if (accountChanged()) return switchedAccount()
             val score = try {
                 api.score(y.yearNum)
             } catch (e: CancellationException) {
@@ -204,7 +220,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
                 failed = true
                 null
             }
-            score?.takeIf { it.hasResults() }?.let { y.name to it }
+            score?.takeIf { it.hasResults() }?.let { y to it }
         }
         if (picked == null) {
             // 网络失败 / 超时不能当成「这学年没有体测成绩」：UNAVAILABLE 会被记进
@@ -216,12 +232,14 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             }
         }
         if (accountChanged()) return switchedAccount()
-        val stat = fitnessHomeStat(picked.first, picked.second)
+        val (year, score) = picked
+        val label = year.name.takeIf { matchesAcademicYear(it, term.code) } ?: "${term.code.substringBeforeLast('-')}学年"
+        val stat = fitnessHomeStat(label, score)
         val summary = listOfNotNull(stat.value.ifBlank { null }, stat.detail?.ifBlank { null }).joinToString(" · ")
         if (summary.isNotBlank()) cache.writeAs(fitnessKey(term.code), summary)
         // 若刚好是最新的有成绩学年，顺手更新首页摘要
-        if (years.firstOrNull()?.name == picked.first) env.saveFitness(stat, account)
-        return FillState.DONE to picked.first
+        if (orderedFitnessYears(years).firstOrNull()?.yearNum == year.yearNum) env.saveFitness(stat, account)
+        return FillState.DONE to label
     }
 
     private fun notLoggedIn() = FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
