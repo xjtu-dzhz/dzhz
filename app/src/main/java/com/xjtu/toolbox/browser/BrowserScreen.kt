@@ -230,12 +230,16 @@ fun BrowserScreen(
     val currentUrlState = rememberUpdatedState(currentUrl)
 
     val saveHttpDownload = rememberUpdatedState { url: String, fallbackName: String, userAgent: String? ->
+        if (policy?.active?.invoke() == false) return@rememberUpdatedState
         if (!url.startsWith("http://") && !url.startsWith("https://")) return@rememberUpdatedState
-        val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
         val referer = currentUrlState.value.ifBlank { url }
         scope.launch {
+            if (policy?.active?.invoke() == false) return@launch
             Toast.makeText(context, "开始下载 ${fallbackName.ifBlank { "文件" }}", Toast.LENGTH_SHORT).show()
             val ok = withContext(Dispatchers.IO) {
+                if (policy?.active?.invoke() == false) return@withContext null
+                val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+                if (policy?.active?.invoke() == false) return@withContext null
                 ZyxfDownloader.download(
                     saver = AndroidZyxfSaver(context, LmsDownloadStore.CATEGORY_OTHER),
                     url = url,
@@ -511,10 +515,10 @@ fun BrowserScreen(
                     settings.userAgentString = APP_UA
                     // 教务处附件是 target="_blank"。不开的话点击会被吞掉；开了必须自己接 onCreateWindow。
                     settings.setSupportMultipleWindows(true)
-                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.javaScriptCanOpenWindowsAutomatically = policy == null
                     settings.setGeolocationEnabled(policy?.location == true)
 
-                    android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, policy == null)
 
                     webViewClient = object : WebViewClient() {
                         /** 自动跳过 WebVPN 登录前页的次数上限：统一认证失败时网关会再把人送回来，别来回兜圈。 */
@@ -640,6 +644,8 @@ fun BrowserScreen(
                             isUserGesture: Boolean,
                             resultMsg: android.os.Message?
                         ): Boolean {
+                            // Reject popups explicitly so target=_blank cannot replace the run page.
+                            if (policy != null) return false
                             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                             val parent = view ?: return false
                             val tmp = WebView(parent.context)
