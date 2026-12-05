@@ -497,7 +497,13 @@ internal fun ProfileTab(
 
     suspend fun refreshHello(activation: AccountActivation, force: Boolean = false) {
         val profile = HelloProfileStore.ensure(ctx, accountManager, force = force, expected = activation)
-            ?: return
+            ?: run {
+                // 拿不到档案时（演示关闭后离线且无真实缓存），不能留着假档案「小岱」：
+                // 回退到磁盘上的真实缓存，连缓存都没有就清空，卡片不渲染（#843 CodeRabbit）
+                val fallback = withContext(Dispatchers.IO) { HelloProfileStore.cached(ctx, activation.accountId) }
+                accountManager.withActivation(activation) { helloProfile = fallback }
+                return
+            }
         val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, activation.accountId) }
         accountManager.withActivation(activation) {
             helloProfile = profile
