@@ -47,9 +47,14 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.io.ByteArrayOutputStream
 
 @Composable
-fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
-    // 放进底栏后切账号不重建页面，key 带上会话标识才会换成新账号的 ViewModel。
-    val vm: GrowthViewModel = viewModel(key = "growth_${service.siteKey}_${System.identityHashCode(site)}") { GrowthViewModel(site, service) }
+fun GrowthScreen(site: SiteSession, service: GrowthService, accountId: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+    val instanceKey = "growth_${service.siteKey}_${System.identityHashCode(site)}_$accountId"
+    key(instanceKey) { GrowthFormContent(site, service, instanceKey, onBack, onOpenWeb) }
+}
+
+@Composable
+private fun GrowthFormContent(site: SiteSession, service: GrowthService, instanceKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+    val vm: GrowthViewModel = viewModel(key = instanceKey) { GrowthViewModel(site, service) }
     GrowthAuthWatch(vm, onBack, if (service == GrowthService.HOLIDAY) AppRoute.HolidayRegistration else AppRoute.OffCampusHousing)
     BackHandler(vm.historyOpen) { vm.backFromHistory() }
     val glass = rememberPageGlass()
@@ -198,6 +203,9 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
     val field = vm.optionField ?: return
     var query by remember(field.name, vm.optionPath.toList()) { mutableStateOf("") }
     val filtered = vm.options.filter { it.label.contains(query, ignoreCase = true) }
+    val multi = field.kind in growthMultiOptionKinds
+    val current = vm.values[field.name].orEmpty()
+    val selected = if (multi) growthOptionIds(current).toSet() else setOf(current)
     GrowthOptionSheet(title = field.caption, onDismissRequest = vm::closeOptions) {
             AppSearchBar(query = query, onQueryChange = { query = it }, label = "搜索选项", modifier = Modifier.fillMaxWidth())
             if (vm.optionPath.isNotEmpty()) {
@@ -212,11 +220,12 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                     filtered.forEach { option ->
                         CouiPreferenceItem(title = option.label, showChevron = option.parent, onClick = { vm.choose(option) },
                             trailing = {
-                                if (!option.parent && vm.values[field.name] == option.id) Icon(Icons.Outlined.Check, "已选择", tint = MiuixTheme.colorScheme.primary)
+                                if (!option.parent && option.id in selected) Icon(Icons.Outlined.Check, "已选择", tint = MiuixTheme.colorScheme.primary)
                             })
                     }
                 }
             }
+        if (multi) TextButton(text = "完成", onClick = vm::closeOptions, colors = appTonalTextButtonColors())
     }
 }
 

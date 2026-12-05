@@ -491,13 +491,13 @@ fun NavEntryBuilder.appPageEntries(
         }
         page<AppRoute.HolidayRegistration>(transition = expand(AppRoute.HolidayRegistration::class)) {
             WithSite("ss_holiday") {
-                com.xjtu.toolbox.growth.GrowthScreen(it, com.xjtu.toolbox.growth.GrowthService.HOLIDAY, back,
+                com.xjtu.toolbox.growth.GrowthScreen(it, com.xjtu.toolbox.growth.GrowthService.HOLIDAY, loginState.accountId, back,
                     onOpenWeb = { url -> router.open(AppRoute.Browser(url)) })
             }
         }
         page<AppRoute.OffCampusHousing>(transition = expand(AppRoute.OffCampusHousing::class)) {
             WithSite("ss_housing") {
-                com.xjtu.toolbox.growth.GrowthScreen(it, com.xjtu.toolbox.growth.GrowthService.HOUSING, back,
+                com.xjtu.toolbox.growth.GrowthScreen(it, com.xjtu.toolbox.growth.GrowthService.HOUSING, loginState.accountId, back,
                     onOpenWeb = { url -> router.open(AppRoute.Browser(url)) })
             }
         }

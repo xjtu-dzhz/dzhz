@@ -148,7 +148,25 @@ private fun businessText(value: String): String = Html.fromHtml(value, Html.FROM
 
 @Composable
 fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit, onOpenBusiness: (String) -> Unit) {
-    CompositionLocalProvider(LocalGrowthRoute provides AppRoute.GrowthBusiness(app)) {
+    val siteKey = if (app == "publicspace") "ss_growth_space" else GrowthBusinessType.entries.firstOrNull { it.appName == app }?.siteKey
+    val recover: suspend () -> Unit = remember(manager, siteKey, accountKey) {
+        {
+            // Stay on the reporting page: renewing auth must not replay a write or discard its warning.
+            if (siteKey != null) manager.getSiteOrNull(siteKey)?.let { site ->
+                try {
+                    withContext(Dispatchers.IO) {
+                        site.invalidateLogin()
+                        manager.ensureSite(siteKey, userInitiated = true)
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    // The page already shows the original failure and its retry or verification action.
+                }
+            }
+            Unit
+        }
+    }
+    CompositionLocalProvider(LocalGrowthRoute provides AppRoute.GrowthBusiness(app), LocalGrowthSessionRecovery provides recover) {
         if (app == "publicspace") GrowthSpaceScreen(manager, accountKey, onBack)
         else GrowthBusinessContent(app, manager, accountKey, onBack, onOpenWeb, onOpenBusiness)
     }
@@ -268,7 +286,7 @@ private fun GrowthBusinessContent(app: String, manager: SessionManager, accountK
             "psychometric" -> GrowthPsychometricScreen(checkNotNull(psychometricApi), checkNotNull(target.item), childKey, ::returnToList)
             "survey" -> GrowthQuestionnaireScreen(checkNotNull(povertySurveyApi ?: surveyApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
             "exam" -> GrowthExamScreen(checkNotNull(examApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
-            "detail" -> GrowthBusinessDetail(vm, checkNotNull(target.item), { if (!vm.busy) selected = null })
+            "detail" -> GrowthBusinessDetail(vm, checkNotNull(target.item), onClose = { selected = null })
             else -> {
                 GrowthListPage(type.title, onBack, vm.loading && vm.page != null, { vm.load() }, state = businessListState) {
                             if (vm.tabs.size > 1) item { AppChipTabRow(vm.tabs, vm.tab.ifBlank { vm.tabs.first() }, { if (it != vm.tab) { selected = null; vm.load(it) } }, { it }) }
@@ -320,7 +338,7 @@ private fun GrowthBusinessContent(app: String, manager: SessionManager, accountK
 @Composable
 private fun GrowthBusinessDetail(vm: GrowthBusinessViewModel, item: GrowthBusinessItem, onClose: () -> Unit) {
     var action by remember(item) { mutableStateOf<GrowthBusinessAction?>(null) }
-    GrowthListPage(businessText(item.title), onClose, content = {
+    GrowthListPage(businessText(item.title), { if (!vm.busy) onClose() }, content = {
         vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
         if (vm.uncertain) item { GrowthStatus("请先核实办理记录", "上次操作结果尚未确认，刷新成功后才能继续操作。", true) }
         item { GrowthCard {
@@ -333,6 +351,7 @@ private fun GrowthBusinessDetail(vm: GrowthBusinessViewModel, item: GrowthBusine
         GrowthDialog(show = action != null, title = action?.title.orEmpty(), onDismissRequest = { if (!vm.busy) action = null }) {
             action?.let { current -> Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("将向学校提交「${current.title}」，请核对记录后确认。")
+                vm.notice?.takeIf { vm.uncertain }?.let { Text(it, color = MiuixTheme.colorScheme.error) }
                 Button(onClick = { vm.perform(current, item) { action = null; onClose() } }, enabled = !vm.loading && !vm.busy && !vm.uncertain,
                     modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (vm.busy) "正在提交…" else "确认提交学校") }
             } }

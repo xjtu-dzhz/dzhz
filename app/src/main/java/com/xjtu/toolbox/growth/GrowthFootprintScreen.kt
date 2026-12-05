@@ -91,10 +91,13 @@ internal fun GrowthFootprintScreen(api: GrowthFootprintApi, item: GrowthBusiness
         GrowthListPage("记录详情", vm::dismiss, content = {
             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
             item { GrowthSection("记录内容") { GrowthFields(shown(selected)) } }
-            if (vm.history.isNotEmpty()) item { GrowthSection("审核流程") { GrowthTimeline(vm.history.map { step ->
-                val opinion = (step["SHYJ"] as? kotlinx.serialization.json.JsonArray)?.filterIsInstance<JsonObject>()?.lastOrNull()
-                GrowthStep(footprintText(step["DQZTDM_DISPLAY"].growthText()).ifBlank { "审核环节" }, opinion?.get("SHSJ").growthText(),
-                    listOfNotNull(opinion?.get("SHR").growthText()?.takeIf(String::isNotBlank), opinion?.get("SHYJ").growthText()?.takeIf(String::isNotBlank)?.let(::footprintText)).joinToString(" · "))
+            if (vm.history.isNotEmpty()) item { GrowthSection("审核流程") { GrowthTimeline(vm.history.flatMap { step ->
+                val title = footprintText(step["DQZTDM_DISPLAY"].growthText()).ifBlank { "审核环节" }
+                val opinions = (step["SHYJ"] as? kotlinx.serialization.json.JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+                if (opinions.isEmpty()) listOf(GrowthStep(title)) else opinions.map { opinion ->
+                    GrowthStep(title, opinion["SHSJ"].growthText(),
+                        listOf(opinion["SHR"].growthText(), footprintText(opinion["SHYJ"].growthText())).filter(String::isNotBlank).joinToString(" · "))
+                }
             }) } }
             if (vm.busy) item { LoadingState("正在读取办理信息…", Modifier.fillMaxWidth()) }
             item { GrowthActionGroup {

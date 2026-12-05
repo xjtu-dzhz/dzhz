@@ -24,9 +24,15 @@ internal abstract class GrowthPageViewModel(private val fallback: String) : View
 
 /** 子页所在的路由，重新认证后回到这里。 */
 internal val LocalGrowthRoute = staticCompositionLocalOf<AppRoute> { AppRoute.GrowthServices }
+internal val LocalGrowthSessionRecovery = staticCompositionLocalOf<(suspend () -> Unit)?> { null }
 
 @Composable
 internal fun GrowthAuthWatch(vm: GrowthPageViewModel, onBack: () -> Unit, route: AppRoute = LocalGrowthRoute.current) {
     val expiry = LocalAuthExpiry.current
-    LaunchedEffect(vm, route) { vm.authExpired.collect { expiry.onAuthExpired(route, onBack) } }
+    val recover = LocalGrowthSessionRecovery.current
+    LaunchedEffect(vm, route, recover) {
+        vm.authExpired.collect {
+            if (recover == null) expiry.onAuthExpired(route, onBack) else recover()
+        }
+    }
 }

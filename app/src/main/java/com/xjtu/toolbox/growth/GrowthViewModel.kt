@@ -182,6 +182,10 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
     fun choose(option: GrowthOption) {
         val field = optionField ?: return
         if (field.kind == "tree" && option.parent) { optionPath = optionPath + option; loadOptions() }
+        else if (field.kind in growthMultiOptionKinds) {
+            val (value, display) = toggleGrowthOption(values[field.name].orEmpty(), values["${field.name}_DISPLAY"].orEmpty(), options, option)
+            update(field, value, display)
+        }
         else { update(field, option.id, (optionPath.map { it.label } + option.label).joinToString("/")); closeOptions() }
     }
 

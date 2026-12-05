@@ -153,7 +153,7 @@ class GrowthApi(private val site: SiteSession, val service: GrowthService) {
         val normalized = GrowthRules.normalized(service, values, document.settings)
         // 仅校验用户可编辑的日期字段，隐藏或只读字段保留学校原值。
         document.fields.filter { it.kind.startsWith("date") && !it.hidden && !it.readOnly && !normalized[it.name].isNullOrBlank() }.forEach {
-            require(runCatching { LocalDate.parse(normalized.getValue(it.name)) }.isSuccess) { "${it.caption}应为有效日期（yyyy-MM-dd）" }
+            growthDateError(it, normalized.getValue(it.name).trim())?.let { message -> throw IllegalArgumentException(message) }
         }
         require(service != GrowthService.HOUSING || normalized["SJH"].isNullOrBlank() || normalized["SJH"] != normalized["BZ2"]) { "个人手机号和紧急联系人电话不能相同" }
         if (!draft) require(GrowthRules.errors(service, document.fields, normalized).isEmpty()) { "请完善必填信息后再提交" }

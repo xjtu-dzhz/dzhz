@@ -40,6 +40,7 @@ internal fun GrowthCreditScreen(api: GrowthCreditApi, item: GrowthBusinessItem, 
     var trail by remember { mutableStateOf(listOf(item.raw)) }
     val current = trail.last(); val id = current["KCDM"].growthText()
     val vm: GrowthCreditViewModel = viewModel(key = "credit_${instanceKey}_$id") { GrowthCreditViewModel(api, id) }
+    GrowthAuthWatch(vm, onBack)
     fun back() { if (trail.size > 1) trail = trail.dropLast(1) else onBack() }
     BackHandler { back() }
     val title = creditText(current["KCMC"].growthText()).ifBlank { item.title }

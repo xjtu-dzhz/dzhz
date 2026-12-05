@@ -236,7 +236,7 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
                                 if (readOnly) GrowthFields(run.map { profileText(it.caption) to profileText(growthDisplay(it, row)) })
                                 else run.forEachIndexed { fieldIndex, field ->
                                     if (fieldIndex > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                                    NativeRecordField(field, row, !vm.busy && !vm.loading && !vm.uncertain,
+                                    NativeRecordField(field, row, doc.writable && !vm.busy && !vm.loading && !vm.uncertain,
                                         onChange = { vm.set(index, field, it) }, onOptions = { vm.openOptions(index, field) },
                                         onUpload = { upload = index to field; picker.launch(arrayOf("*/*")) }, onFiles = vm::showFiles)
                                 }

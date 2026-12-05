@@ -3,6 +3,7 @@ package com.xjtu.toolbox.growth
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** 两个独立的 EMAP 应用分别建立会话，不借用活动报名的角色。 */
 enum class GrowthService(val appName: String, val siteKey: String, val title: String, val probe: String) {
@@ -13,6 +14,16 @@ enum class GrowthService(val appName: String, val siteKey: String, val title: St
 }
 
 internal val growthJson = Json { ignoreUnknownKeys = true }
+
+internal fun growthDateError(field: GrowthField, value: String): String? {
+    val monthOnly = field.kind == "date-ym"
+    val valid = runCatching { if (monthOnly) YearMonth.parse(value) else LocalDate.parse(value) }.isSuccess
+    return if (valid) null else "${field.caption}应为有效${if (monthOnly) "年月（yyyy-MM）" else "日期（yyyy-MM-dd）"}"
+}
+
+private fun growthDateForComparison(value: String, kind: String?): LocalDate? = runCatching {
+    if (kind == "date-ym") YearMonth.parse(value).atDay(1) else LocalDate.parse(value)
+}.getOrNull()
 fun JsonElement?.growthText(): String = (this as? JsonPrimitive)?.contentOrNull.orEmpty()
 internal fun JsonObject.text(name: String) = get(name).growthText()
 internal fun JsonObject.flag(name: String) = text(name) in setOf("true", "1")
@@ -115,14 +126,14 @@ object GrowthRules {
             val max = field.maxLength
             if (value.isNotBlank() && max != null && field.kind in setOf("text", "textarea") && value.toByteArray(Charsets.UTF_8).size > max) add("${field.caption}内容过长")
             if (value.isNotBlank() && !field.readOnly && field.kind.startsWith("date")) {
-                if (runCatching { LocalDate.parse(values[field.name]) }.isFailure) add("${field.caption}应为有效日期（yyyy-MM-dd）")
+                growthDateError(field, value)?.let(::add)
             }
             val check = field.property("checkType")
             if (value.isNotBlank() && (check.contains("phone") || check.contains("tel")) && !value.matches(Regex("[+0-9()\\- ]{6,25}"))) add("请检查${field.caption}")
             val after = if (check.startsWith("after@")) check.substringAfter('@') else Regex("after=\\[([^]]+)]").find(check)?.groupValues?.get(1)
             if (after != null && value.isNotBlank() && !values[after].isNullOrBlank()) {
-                val start = runCatching { LocalDate.parse(values.getValue(after)) }.getOrNull()
-                val end = runCatching { LocalDate.parse(values.getValue(field.name)) }.getOrNull()
+                val start = growthDateForComparison(values.getValue(after), fields.firstOrNull { it.name == after }?.kind)
+                val end = growthDateForComparison(value, field.kind)
                 if (start != null && end != null && end < start) add("${field.caption}不能早于开始日期")
             }
         }
