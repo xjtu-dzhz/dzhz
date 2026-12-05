@@ -132,12 +132,28 @@ internal fun RunRecordItem(record: SportsRunRecord, onDetail: () -> Unit) {
 @Composable
 internal fun RunInformationFields(fields: List<SportsField>, title: String = "") {
     val stacked = LocalDensity.current.fontScale > 1.3f
+    // 名称和值都短的（次数、分数、时长）两两并排成网格，不再一项占一整行
+    fun short(field: SportsField) = !stacked && field.label.length <= 6 && field.value.length <= 10 && '\n' !in field.value
+    val rows = fields.fold(mutableListOf<MutableList<SportsField>>()) { acc, field ->
+        val last = acc.lastOrNull()
+        if (short(field) && last != null && last.size == 1 && short(last[0])) last += field else acc += mutableListOf(field)
+        acc
+    }
     Column(Modifier.fillMaxWidth()) {
         if (title.isNotBlank()) Text(title, Modifier.padding(top = 12.dp, bottom = 8.dp),
             style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
-        fields.forEachIndexed { index, field ->
+        rows.forEachIndexed { index, row ->
             if (index > 0) HorizontalDivider()
-            if (stacked || field.value.length > 24 || '\n' in field.value) {
+            val field = row.first()
+            if (row.size == 2 || short(field)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    row.forEach { cell -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(cell.label, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(cell.value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    } }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            } else if (stacked || field.value.length > 24 || '\n' in field.value) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(field.label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     Text(field.value, style = MiuixTheme.textStyles.body2)
