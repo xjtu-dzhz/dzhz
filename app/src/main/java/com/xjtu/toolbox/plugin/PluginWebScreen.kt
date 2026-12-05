@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import android.util.Log
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.PluginCasSiteSession
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.LoadingState
@@ -22,6 +24,8 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /**
@@ -67,11 +71,67 @@ internal fun PluginWebScreen(
         }
 
         val useVpn = record.webVpnEnabled()
+
+        // 关联的统一认证站点（#631）：打开页面前先替用户把登录备好（会弹 MFA，用户在场正合适）。
+        // 会话 cookie 不在这里手动注入——交给 BrowserScreen 的统一同步：它在网页存储清理屏障
+        // （WebViewAccountStorage.awaitReady）完成之后、首载之前注入，按 loadAllForHost 取整主机
+        // 的 cookie，并带全 Domain / Path / Expires / Secure 属性；手动注入会被清理流程删掉。
+        // 直连与 WebVPN 各有一份 cookie 仓库，声明的站点分布两边时逐个 client 都要同步。
+        var cookieClients: List<OkHttpClient> = emptyList()
+        var cookieHosts: List<String> = emptyList()
+        var cookieAccountEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        if (manifest.webCasSites.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                val sm = loginState.sessionManager
+                // 凭据与代数取原子快照（CodeRabbit 五轮）：必然同属一个账号，不会有「旧凭据 + 新代数」
+                val snapshot = sm?.credentialsWithEpoch()
+                val creds = snapshot?.first
+                // 收集 client 的瞬间记下账号代数：BrowserScreen 的存储屏障用它做校验，
+                // 收集之后到屏障完成之间切了账号，旧账号的 cookie 不许进新账号的存储（CodeRabbit 三轮）
+                val epochAtCollect = snapshot?.second ?: com.xjtu.toolbox.account.AccountContext.switchEpoch
+                val sessions = manifest.casSites.filter { it.id in manifest.webCasSites }.mapNotNull { site ->
+                    val key = pluginSiteKey(pluginId, site.id)
+                    val session = sm?.getSiteOrNull(key)?.let { it as? PluginCasSiteSession }
+                        ?: runCatching {
+                            sm?.register(PluginCasSiteSession(key, site.id, site.entryUrl, site.mustUseWebVpn))
+                        }.getOrNull()
+                    if (session == null) return@mapNotNull null
+                    if (creds != null) {
+                        // runCatching 会吞掉协程取消（CancellationException 也是 Exception），
+                        // 页面离开时得让取消继续传播（CodeRabbit 四轮）
+                        try {
+                            session.ensureLogin(
+                                creds.first, creds.second,
+                                userInitiated = true,
+                                accountEpoch = epochAtCollect,
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w("PluginWeb", "插件站点 ${site.id} 登录失败：${e.message}")
+                        }
+                    }
+                    session
+                }
+                cookieClients = sessions.map { it.client }.distinctBy { it.cookieJar }
+                cookieHosts = manifest.casSites
+                    .filter { it.id in manifest.webCasSites }
+                    .flatMap { site ->
+                        site.domains.ifEmpty { listOfNotNull(site.entryUrl.toHttpUrlOrNull()?.host) }
+                    }
+                    .distinct()
+                cookieAccountEpoch = epochAtCollect
+            }
+        }
+
         if (!useVpn) {
             state = WebState.Ready(
                 url = startUrl,
                 origins = manifest.webOrigins,
                 allowSubdomains = manifest.webAllowSubdomains,
+                cookieClients = cookieClients,
+                cookieHosts = cookieHosts,
+                accountEpoch = cookieAccountEpoch,
             )
             return@LaunchedEffect
         }
@@ -87,6 +147,9 @@ internal fun PluginWebScreen(
                 url = WebVpnUtil.getVpnUrl(startUrl),
                 origins = listOf(WebVpnUtil.GATEWAY_ORIGIN),
                 allowSubdomains = true,
+                cookieClients = cookieClients,
+                cookieHosts = cookieHosts,
+                accountEpoch = cookieAccountEpoch,
             )
         } else {
             WebState.Error("WebVPN 没登录上，校园账号可能过期了")
@@ -122,6 +185,10 @@ internal fun PluginWebScreen(
             initialUrl = current.url,
             allowedOrigins = current.origins,
             allowSubdomains = current.allowSubdomains,
+            cookieClient = current.cookieClients.firstOrNull(),
+            extraCookieClients = current.cookieClients.drop(1),
+            extraCookieDomains = current.cookieHosts,
+            expectedAccountEpoch = current.accountEpoch,
             onBack = onBack,
         )
     }
@@ -135,6 +202,12 @@ private sealed interface WebState {
         val url: String,
         val origins: List<String>,
         val allowSubdomains: Boolean,
+        /** 关联统一认证站点（#631）的会话 client（按 cookie 仓库去重）：BrowserScreen 在存储屏障后逐个同步。 */
+        val cookieClients: List<OkHttpClient>,
+        /** 站点域名清单（含入口主机），cookie 同步按这些主机取。 */
+        val cookieHosts: List<String>,
+        /** 收集上面 client 时的账号代数：交给 BrowserScreen 的存储屏障做同源校验。 */
+        val accountEpoch: Long,
     ) : WebState
 
     data class Error(val message: String) : WebState

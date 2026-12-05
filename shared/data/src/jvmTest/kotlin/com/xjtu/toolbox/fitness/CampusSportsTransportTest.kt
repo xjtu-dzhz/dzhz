@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.fitness
 
+import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.FakeCampusProxy
 import com.xjtu.toolbox.FakeUpstreamProxySelector
 import com.sun.net.httpserver.HttpServer
@@ -55,7 +56,7 @@ class CampusSportsTransportTest {
     private fun site(handler: (Interceptor.Chain) -> Response): SiteSession {
         FakeCampusProxy.installFakeUpstreams()
         val site = object : SiteSession("fitness-test", "校园体育", mustUseWebVpn = false) {
-            override suspend fun runLogin(username: String, password: String) = Unit
+            override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
         }
         site.bind(SessionBackend(
             AccessMode.NORMAL, PersistentCookieJar("sports-test-${UUID.randomUUID()}"),

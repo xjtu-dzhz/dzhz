@@ -103,17 +103,28 @@ class SessionManager {
             Log.i(TAG, "AccessMode changed: ${old.key} -> ${newMode.key}")
             recordDiagnostic("INFO", "network", "访问模式切换：${old.key} -> ${newMode.key}")
             _currentAccessMode.value = newMode
-            sites.values.forEach { it.bind(backendFor(it)) }
+            // 与 register 同锁：换绑遍历不能漏掉正在注册的站点，也不与「bind + 入表」交错
+            synchronized(sitesLock) { sites.values.forEach { it.bind(backendFor(it)) } }
         }
         settleAccessMode()
     }
 
     private val sites: MutableMap<String, SiteSession> = ConcurrentHashMap()
 
-    fun register(site: SiteSession): SiteSession {
+    /**
+     * 站点表结构变更与重绑遍历的互斥（CodeRabbit 八轮）：[register] 的「bind + 入表」必须在
+     * 同一临界区完成，[reconfigureForAccount] 的重绑遍历也持这把锁。否则「bind 到账号 A 的
+     * backend」与「入表」之间插进一次切号，重绑遍历看不到这个站点，它就一直绑着旧账号的
+     * backend——之后请求会拿新账号凭据配上旧账号的 Cookie 仓库。
+     */
+    private val sitesLock = Any()
+
+    fun <T : SiteSession> register(site: T): T {
         site.manager = this
-        site.bind(backendFor(site))
-        sites[site.siteKey] = site
+        synchronized(sitesLock) {
+            site.bind(backendFor(site))
+            sites[site.siteKey] = site
+        }
         return site
     }
 
@@ -131,6 +142,23 @@ class SessionManager {
         sites[siteKey] ?: error("SiteSession[$siteKey] not registered")
 
     fun getSiteOrNull(siteKey: String): SiteSession? = sites[siteKey]
+
+    /** 当前注册的站点 key 快照；插件站点回收时对照用。 */
+    fun registeredSiteKeys(): Set<String> = sites.keys.toSet()
+
+    /**
+     * 注销站点并清掉它在当前账号两个 backend 上的会话快照（插件站点停用/卸载时用，#631；
+     * 内置站点常驻不注销）。其它账号命名空间里的快照不动：切回那个账号时站点多半已注销，
+     * 届时的 [unregister] 会再清一遍。
+     */
+    fun unregister(siteKey: String) {
+        val site = sites.remove(siteKey) ?: return
+        // 先置位再清：在途的登录结束时不能再把快照写回（CodeRabbit #9）
+        site.markUnregistered()
+        site.forget()
+        backends.values.forEach { runCatching { it.snapshots.remove(siteKey) } }
+        recordDiagnostic("INFO", siteKey, "站点已注销，会话快照已清除")
+    }
 
     /** 清掉所有站点的内存会话状态，落盘的 cookie 和快照不动（切账号前用，切回来还能复用）。 */
     fun forgetAllSites() {
@@ -158,23 +186,41 @@ class SessionManager {
     }
 
     // ── 凭据 ────────────────────────────────────────────
+    /**
+     * 账号状态锁（CodeRabbit 五轮）：[credentials] 的每次写入与 [AccountContext.switchEpoch]
+     * 的推进都在这把锁内成对完成，[credentialsWithEpoch] 才能在同一把锁里读到必然同源的
+     * (凭据, 代数) 快照——不会出现「旧凭据 + 新代数」的错配组合。
+     */
+    private val accountStateLock = Any()
+
     @Volatile var credentials: Pair<String, String>? = null
         private set
     @Volatile var accountType: XJTULogin.AccountType = XJTULogin.AccountType.UNDERGRADUATE
 
     fun setCredentials(username: String, password: String) {
-        val old = credentials
-        credentials = username to password
-        // 凭据变更视为用户已知晓并响应，清除密码失效状态
-        if (old != null && old != credentials && _passwordInvalidated.value) {
-            _passwordInvalidated.value = false
-            _passwordInvalidatedSite.value = ""
-            Log.i(TAG, "Credentials updated, password invalidation cleared")
+        synchronized(accountStateLock) {
+            val old = credentials
+            credentials = username to password
+            // 凭据变更视为用户已知晓并响应，清除密码失效状态
+            if (old != null && old != credentials && _passwordInvalidated.value) {
+                _passwordInvalidated.value = false
+                _passwordInvalidatedSite.value = ""
+                Log.i(TAG, "Credentials updated, password invalidation cleared")
+            }
         }
     }
 
+    /**
+     * 凭据与其所属账号代数的原子快照：读到的代数一定是这份凭据所属账号的代数。
+     * 拿它传给 [SiteSession.ensureLogin] / [SiteSession.executeWithReAuth] 的
+     * `accountEpoch`，就能保证凭据只可能登进它所属账号的会话。无凭据时返回 null。
+     */
+    fun credentialsWithEpoch(): Pair<Pair<String, String>, Long>? = synchronized(accountStateLock) {
+        credentials?.let { it to AccountContext.switchEpoch }
+    }
+
     fun clearCredentials() {
-        credentials = null
+        synchronized(accountStateLock) { credentials = null }
         _passwordInvalidated.value = false
         _passwordInvalidatedSite.value = ""
         backends.values.forEach { it.clearAuth() }
@@ -445,7 +491,14 @@ class SessionManager {
      * @param accountSuffix 命名空间后缀（形如 "_学号"），由 [com.xjtu.toolbox.account.AccountContext.suffixFor] 派生
      */
     fun reconfigureForAccount(accountSuffix: String) {
-        AccountContext.switchEpoch++
+        // 代数推进与旧凭据清除必须在账号状态锁内成对出现（CodeRabbit 五轮）：
+        // credentialsWithEpoch() 的读者拿到的 (凭据, 代数) 才不会跨账号错配
+        synchronized(accountStateLock) {
+            // 前台与 headless 两个实例都会走到这里：递增必须走全局原子入口，
+            // 各自实例锁护不住跨实例的读改写（CodeRabbit 八轮）
+            AccountContext.advanceSwitchEpoch()
+            credentials = null
+        }
         // 真换了账号才让宿主丢掉它自己那份与账号绑定的缓存（`:app` = 一网通办令牌
         // CampusProbe.ywtbToken）；冷启动从匿名恢复到当前账号不算。
         if (backendSuffix != null && backendSuffix != accountSuffix) onAccountSwitched?.invoke()
@@ -458,10 +511,10 @@ class SessionManager {
             backends.values.forEach { runCatching { it.client.connectionPool.evictAll() } }
             backends = buildBackends(accountSuffix)
         }
-        // 重新绑定每个 site 到新 backend（恢复该账号的站点快照）；mustUseWebVpn=false 的 site 永远绑 NORMAL
-        sites.values.forEach { it.bind(backendFor(it)) }
-        // 清空账号相关共享状态
-        credentials = null
+        // 重新绑定每个 site 到新 backend（恢复该账号的站点快照）；mustUseWebVpn=false 的 site 永远绑 NORMAL。
+        // 与 register 同锁（sitesLock）：这里不能漏绑正在注册的站点，也不能与「bind + 入表」交错
+        synchronized(sitesLock) { sites.values.forEach { it.bind(backendFor(it)) } }
+        // 清空账号相关共享状态（凭据已在上方与代数推进一起清掉）
         fpVisitorId = null
         cachedRsaKey = null
         _passwordInvalidated.value = false

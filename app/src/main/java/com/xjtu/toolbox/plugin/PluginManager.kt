@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.BuildConfig
+import com.xjtu.toolbox.auth.PluginCasSiteSession
 import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.plugin.api.Plugin
 import com.xjtu.toolbox.plugin.api.PluginEntry
@@ -66,6 +67,24 @@ internal class PluginManager private constructor(private val appContext: Context
 
     private val lock = Any()
     private val mutationLock = Mutex()
+
+    /**
+     * 插件 CAS 会话注册闸门（#631，CodeRabbit 六轮）：在生命周期互斥锁内确认插件可用后
+     * 执行 [block]，检查与注册对卸载/停用原子——卸载/停用/卸载记录写入与 [block] 在
+     * 同一把 [mutationLock] 上排队，不会插到检查与注册之间。
+     *
+     * - 记录尚未加载（进程冷启动、首次 refresh 前）：放行，保留启动阶段按需补注册路径；
+     * - 记录已加载但插件不存在（已卸载）或未启用（已停用）：拒绝，返回 [SiteRegistrationGate.Denied]。
+     */
+    suspend fun <T> gateSiteRegistration(pluginId: String, block: () -> T): SiteRegistrationGate<T> =
+        mutationLock.withLock {
+            val loaded = synchronized(lock) { cachedRecords != null }
+            if (loaded) {
+                val record = currentRecords().firstOrNull { it.id == pluginId }
+                if (record == null || !record.enabled) return@withLock SiteRegistrationGate.Denied
+            }
+            SiteRegistrationGate.Allowed(block())
+        }
     private val loaded = HashMap<String, LoadedPlugin>()
     private var cachedRecords: List<PluginRecord>? = null
 
@@ -84,6 +103,7 @@ internal class PluginManager private constructor(private val appContext: Context
                 record.root.isNotBlank() && PluginRegistry.packageDir(appContext, record).isDirectory
             }.map { it.id }.toSet()
         }
+        withContext(Dispatchers.IO) { syncCasSites() }
         withContext(Dispatchers.Main) {
             records = list
             brokenIds = broken
@@ -207,6 +227,7 @@ internal class PluginManager private constructor(private val appContext: Context
             cachedRecords = next
             loaded.remove(record.id)
         }
+        withContext(Dispatchers.IO) { syncCasSites() }
         // 新版本落定后再清旧版本目录，失败也不影响新版本
         pluginDir.listFiles { f -> f.isDirectory && f.name != target.name }?.forEach { old ->
             runCatching { old.deleteRecursively() }
@@ -224,6 +245,9 @@ internal class PluginManager private constructor(private val appContext: Context
 
     suspend fun setEnabled(id: String, enabled: Boolean) = mutate {
         saveRecords(currentRecords().withPluginEnabled(id, enabled), id)
+        // 开关影响 casSites 会话注册（CodeRabbit 七轮核）：停用要立即注销该插件的站点会话
+        // （含快照），不能等下次 refresh/commit；启用则补注册。
+        syncCasSites()
     }
 
     suspend fun sportsRunUi(): PluginWebUi? = withContext(Dispatchers.IO) {
@@ -248,6 +272,7 @@ internal class PluginManager private constructor(private val appContext: Context
         mutate {
             val next = currentRecords().map { if (it.id == id) transform(it) else it }
             saveRecords(next, id)
+            syncCasSites()
         }
 
     private suspend fun saveRecords(next: List<PluginRecord>, id: String) {
@@ -269,6 +294,7 @@ internal class PluginManager private constructor(private val appContext: Context
             cachedRecords = next
             loaded.remove(id)
         }
+        withContext(Dispatchers.IO) { syncCasSites() }
         if (PluginOverlay.current?.pluginId == id) PluginOverlay.close()
         withContext(Dispatchers.Main) {
             records = next
@@ -309,6 +335,8 @@ internal class PluginManager private constructor(private val appContext: Context
             } ?: return@execute "error: plugin_unavailable; id: ${registered.record.id}"
             val tool = runCatching { loaded.plugin.tools().firstOrNull { it.name() == registered.tool.name } }.getOrNull()
                 ?: return@execute "error: not_found; tool: $name"
+            // 小岱工具发起的调用期间打上标记：插件的 siteRequest 走静默路径（#631）
+            loaded.runtime.agentToolCall = true
             try {
                 tool.execute(validatedArgs).take(MAX_TOOL_RESULT)
             } catch (e: VirtualMachineError) {
@@ -316,6 +344,8 @@ internal class PluginManager private constructor(private val appContext: Context
             } catch (t: Throwable) {
                 "error: plugin_failed; tool: $name; reason: " +
                     (t.message?.take(120) ?: t.javaClass.simpleName)
+            } finally {
+                loaded.runtime.agentToolCall = false
             }
         }
     }
@@ -353,6 +383,7 @@ internal class PluginManager private constructor(private val appContext: Context
                 loginState = ProcessLoginState.get(appContext).loginState,
                 apkFile = apk,
                 packageDir = PluginRegistry.packageDir(appContext, record),
+                casSites = record.manifest.casSites,
             )
             val plugin: Plugin = entry.create(runtime)
             LoadedPlugin(record, loader, plugin, runtime).also { loaded[id] = it }
@@ -368,6 +399,40 @@ internal class PluginManager private constructor(private val appContext: Context
 
     private suspend fun <T> mutate(block: suspend () -> T): T = withContext(Dispatchers.IO) {
         mutationLock.withLock { block() }
+    }
+
+    /**
+     * 把启用插件声明的统一认证站点注册进 [SessionManager]，回收停用/卸载/更新后不再声明的（#631）。
+     * refresh / commit / 开关 / 卸载后各跑一遍；入口地址或 WebVPN 策略变了就注销重建。
+     * 单个站点注册失败（清单极端值）只丢它自己，不影响其余。
+     */
+    private fun syncCasSites() {
+        // 只在登录态已存在时同步：不强创建 AppLoginStateViewModel（冷启动时本就没有可注册的会话，
+        // 登录态就绪后插件侧 siteRequest / PluginWebScreen 还会按需补注册），也避免在
+        // 无 UI 环境（如 Robolectric 测试）触发数据平台初始化。
+        val mgr = ProcessLoginState.getOrNull()?.sessionManager ?: return
+        val expected = HashMap<String, PluginCasSite>()
+        currentRecords().forEach { record ->
+            if (!record.enabled) return@forEach
+            record.manifest.casSites.forEach { site ->
+                expected[pluginSiteKey(record.id, site.id)] = site
+            }
+        }
+        expected.forEach { (key, site) ->
+            val existing = mgr.getSiteOrNull(key) as? PluginCasSiteSession
+            if (existing != null && existing.entryUrl == site.entryUrl &&
+                existing.mustUseWebVpn == site.mustUseWebVpn
+            ) {
+                return@forEach
+            }
+            if (existing != null) mgr.unregister(key)
+            runCatching {
+                mgr.register(PluginCasSiteSession(key, site.id, site.entryUrl, site.mustUseWebVpn))
+            }.onFailure { Log.w(TAG, "插件站点 $key 注册失败：${it.message}") }
+        }
+        mgr.registeredSiteKeys()
+            .filter { it.startsWith("plugin:") && it !in expected.keys }
+            .forEach { mgr.unregister(it) }
     }
 
     private fun currentRecords(): List<PluginRecord> = synchronized(lock) {
@@ -421,4 +486,10 @@ internal fun pluginShouldStartEnabled(manifest: PluginManifest, previous: Plugin
         previous.manifest.webUiTarget == manifest.webUiTarget && previous.enabled
     previous?.manifest?.isWebUi == true -> false
     else -> true
+}
+
+/** [gateSiteRegistration] 的结果：[Denied] = 插件已卸载/停用（记录已加载）；[Allowed] = 闸门放行并携带 [block] 结果。 */
+sealed interface SiteRegistrationGate<out T> {
+    data class Allowed<T>(val value: T) : SiteRegistrationGate<T>
+    data object Denied : SiteRegistrationGate<Nothing>
 }

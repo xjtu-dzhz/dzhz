@@ -6,6 +6,7 @@ import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * 插件包的清单 `dzhz.plugin.json`（包里根目录那份）。
@@ -37,6 +38,8 @@ internal data class PluginPackageManifest(
     val dex: PluginDexPart? = null,
     val web: PluginWebPart? = null,
     val webUi: PluginWebUiPart? = null,
+    /** 插件要借宿主身份访问的统一认证站点（#631），经 [PluginContext.siteRequest] 使用。 */
+    val casSites: List<PluginCasSite> = emptyList(),
     val files: List<PluginFileEntry> = emptyList(),
     /** 签名公钥（ECDSA P-256，SPKI DER 的 Base64）。 */
     val pubkey: String = "",
@@ -68,6 +71,11 @@ internal data class PluginWebPart(
     /** 宿主能给网页的能力，目前只认 `theme`。 */
     val capabilities: List<String> = emptyList(),
     /**
+     * 关联的统一认证站点，引用顶层 [PluginPackageManifest.casSites] 的 `id`（#631）。
+     * 打开页面前宿主先替用户完成登录，再把会话 cookie 同步给 WebView（仅直连模式）。
+     */
+    val casSites: List<String> = emptyList(),
+    /**
      * WebVPN 策略，四个取值：
      * - `required`：必须走 VPN，用户不能关；
      * - `optional_on`：可选，默认开；
@@ -82,6 +90,22 @@ internal data class PluginWebPart(
 internal data class PluginWebUiPart(
     val target: String,
     val script: String,
+)
+
+/**
+ * 插件声明的统一认证站点（#631）。宿主为每个声明维护一个 [com.xjtu.toolbox.auth.CasSiteSession]，
+ * 插件经 `PluginContext.siteRequest(siteId, …)` 借用会话发请求；cookie 不对插件开放。
+ */
+@Serializable
+internal data class PluginCasSite(
+    /** 站点标识；`siteRequest` 的 `siteId`。插件内唯一。 */
+    val id: String,
+    /** 入口地址：宿主从这里跟完 CAS 跳转落到本站，即算登录成功。 */
+    val entryUrl: String,
+    /** 请求允许落在这上面的域名（小写主机名）。空 = 只允许入口地址的主机。 */
+    val domains: List<String> = emptyList(),
+    /** 域名是否必须经 WebVPN 才可达（校外直连不通就填 true，跟随全局校内外判定）。 */
+    val mustUseWebVpn: Boolean = true,
 )
 
 @Serializable
@@ -188,6 +212,10 @@ internal data class PluginManifest(
     val webVpn: String = "off",
     val webUiTarget: String = "",
     val webUiScript: PluginFileEntry? = null,
+    /** 声明的统一认证站点（#631），dex 与 web 都可有。 */
+    val casSites: List<PluginCasSite> = emptyList(),
+    /** web 插件关联的统一认证站点 id（引用 [casSites]）。 */
+    val webCasSites: List<String> = emptyList(),
 ) {
     val isWeb: Boolean get() = type == "web"
     val isWebUi: Boolean get() = type == "web-ui"
@@ -200,6 +228,13 @@ internal val ID_PATTERN = Regex("^[a-z][a-z0-9_.]{1,31}$")
 internal val PAGE_ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,32}$")
 internal val TOOL_NAME_PATTERN = Regex("^[A-Za-z0-9_-]{1,20}$")
 internal val HEX_SHA256_PATTERN = Regex("^[0-9a-f]{64}$")
+/** 小写主机名（至少一个点，如 `yjs.xjtu.edu.cn`）。 */
+internal val DOMAIN_PATTERN = Regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+
+/** casSites 数量上限（#631）：每个站点一个 CAS 会话，多了登录排队会拖累全局。 */
+internal const val CAS_SITE_MAX = 4
+/** 每个 casSite 的域名白名单上限。 */
+internal const val CAS_SITE_DOMAIN_MAX = 8
 
 /**
  * 把包里那份清单拍成运行时形态。两套字段之间的一致性由 [validatePackageManifest] 保证。
@@ -224,6 +259,7 @@ internal fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (t
             pages = part.pages,
             tools = part.tools,
             dexApk = part.apk,
+            casSites = casSites,
         )
     }
     "web" -> {
@@ -244,6 +280,8 @@ internal fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (t
             webOrigins = part.origins,
             webAllowSubdomains = part.allowSubdomains,
             webVpn = part.vpn,
+            casSites = casSites,
+            webCasSites = part.casSites,
         )
     }
     "web-ui" -> {
@@ -322,6 +360,28 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
         }
     }
 
+    // casSites（#631）：dex / web 通用
+    require(manifest.casSites.size <= CAS_SITE_MAX) { "casSites 最多 $CAS_SITE_MAX 个" }
+    require(manifest.casSites.map { it.id }.toSet().size == manifest.casSites.size) { "casSites[].id 有重复" }
+    manifest.casSites.forEach { site ->
+        require(PAGE_ID_PATTERN.matches(site.id)) { "casSites[].id 不合法（字母、数字、_、-，1–32 位）：${site.id}" }
+        require(site.entryUrl.startsWith("https://")) { "casSites[].entryUrl 必须是 https 地址：${site.id}" }
+        val entry = site.entryUrl.toHttpUrlOrNull()
+        require(entry != null) { "casSites[].entryUrl 不合法：${site.id}" }
+        require(entry.encodedPath == "/") {
+            "casSites[].entryUrl 不带路径（站点入口，不是接口）：${site.id}"
+        }
+        require(site.domains.size <= CAS_SITE_DOMAIN_MAX) {
+            "casSites[].domains 最多 $CAS_SITE_DOMAIN_MAX 个：${site.id}"
+        }
+        require(site.domains.toSet().size == site.domains.size) { "casSites[].domains 有重复：${site.id}" }
+        site.domains.forEach { domain ->
+            require(DOMAIN_PATTERN.matches(domain)) {
+                "casSites[].domains 只能是小写主机名：$domain"
+            }
+        }
+    }
+
     when (manifest.type) {
         "dex" -> {
             val error = pluginApiVersionError(manifest.apiVersion)
@@ -360,6 +420,11 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
             part.origins.forEach { origin ->
                 require(Regex("^https://[a-z0-9.-]+(:\\d+)?$").matches(origin)) {
                     "web.origins 只能是 https + 域名：$origin"
+                }
+            }
+            part.casSites.forEach { ref ->
+                require(manifest.casSites.any { it.id == ref }) {
+                    "web.casSites 引用了未声明的站点：$ref"
                 }
             }
         }

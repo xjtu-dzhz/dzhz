@@ -262,7 +262,9 @@ open class XJTULogin(
     existingClient: OkHttpClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null,
-    cookieJar: okhttp3.CookieJar? = null
+    cookieJar: okhttp3.CookieJar? = null,
+    /** 密码提交落点是否强制 https（CodeRabbit 六轮）：插件站点入口可由清单指定，开启后降级重定向 fail-closed。 */
+    private val requireHttpsCredentials: Boolean = false,
 ) {
     // Cookie 管理器（internal 供应用内浏览器同步 cookies 到 WebView）
     // 如果提供了自定义 CookieJar（如 PersistentCookieJar），则 cookieManager 仅作为兼容保留
@@ -271,15 +273,30 @@ open class XJTULogin(
     }
 
     // OkHttp 客户端（带 Cookie 管理和重定向）
-    val client: OkHttpClient = existingClient ?: HttpClients.base.newBuilder()
-        .addInterceptor(BrotliInterceptor)
-        .cookieJar(cookieJar ?: JavaNetCookieJar(cookieManager))
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
+    val client: OkHttpClient = run {
+        val base = existingClient ?: HttpClients.base.newBuilder()
+            .addInterceptor(BrotliInterceptor)
+            .cookieJar(cookieJar ?: JavaNetCookieJar(cookieManager))
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        if (!requireHttpsCredentials) base else
+            // requireHttpsCredentials 时不只校验落点：凭据 POST 自身的 307/308 降级跳转会保留请求体，
+            // 落到 http 就是明文。网络拦截器逐跳生效，任何明文跳转在发送前直接失败（CodeRabbit 七轮）。
+            base.newBuilder()
+                .addNetworkInterceptor { chain ->
+                    val url = chain.request().url
+                    if (!url.isHttps) {
+                        Log.w("XJTULogin", "blocked cleartext hop in credentials flow: ${url.host}")
+                        throw java.io.IOException("credentials flow refuses cleartext hop: ${url.host}")
+                    }
+                    chain.proceed(chain.request())
+                }
+                .build()
+    }
 
     // 登录提交的 URL
     private var postUrl: String = ""
@@ -532,9 +549,11 @@ open class XJTULogin(
             return processLoginResponse(safetyResp, body)
         }
 
-        // 密码只交给统一认证。postUrl 是 init 跟完跳转的落点，不在统一认证上就说明没有登录表单
-        if (postUrl.toHttpUrlOrNull()?.let(::casPath) == null) {
-            Log.w("XJTULogin", "login: landing is not CAS, refusing to post credentials: ${postUrl.redactUrl()}")
+        // 密码只交给统一认证。postUrl 是 init 跟完跳转的落点，不在统一认证上就说明没有登录表单。
+        // requireHttpsCredentials 时只认 https 的 CAS（CodeRabbit 六轮）：强制凭据提交路径全程 HTTPS。
+        val postTarget = postUrl.toHttpUrlOrNull()?.takeIf { !requireHttpsCredentials || it.isHttps }
+        if (postTarget?.let(::casPath) == null) {
+            Log.w("XJTULogin", "login: landing is not CAS${if (requireHttpsCredentials) " over HTTPS" else ""}, refusing to post credentials: ${postUrl.redactUrl()}")
             return LoginResult(LoginState.FAIL, "没有打开统一认证登录页，请稍后重试")
         }
 
