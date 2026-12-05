@@ -45,6 +45,37 @@ class PlanMapTest {
     }
 
     @Test
+    fun shortGeometryIsInvalid() {
+        assertTrue(PlanShape(r = listOf(1f, 2f, 3f, 4f)).isValid)
+        assertTrue(!PlanShape(r = listOf(1f, 2f, 3f)).isValid)
+        assertTrue(!PlanShape(a = listOf(1f, 2f)).isValid)
+        assertTrue(!PlanShape(p = listOf(0f, 0f, 1f, 1f)).isValid)
+        assertTrue(!PlanShape().isValid)
+        for (area in PLAN_MAP_SOURCES.keys) {
+            val map = assertNotNull(planMapOf(area))
+            assertTrue((map.tables + map.objects).all { it.isValid }, "$area 有坐标不全的形状")
+        }
+    }
+
+    @Test
+    fun turningKeepsZoomedView() {
+        val t = PlanTransform()
+        t.updateViewport(IntSize(400, 800))
+        t.bind("a", 1366, 768, Rect(40f, 100f, 1300f, 700f), 0, clipToHome = true)
+        t.zoomAround(t.homeScale * 3f, Offset(200f, 400f))
+        val center = t.viewCenterInImage
+        val scale = t.scale
+        t.bind("a", 1366, 768, Rect(40f, 100f, 1300f, 700f), 1, clipToHome = true)
+        assertEquals(1, t.quarterTurns)
+        assertEquals(scale, t.scale)
+        val after = t.viewCenterInImage
+        assertTrue(abs(after.x - center.x) < 1f && abs(after.y - center.y) < 1f, "$center -> $after")
+        // 换区域仍回到全览
+        t.bind("b", 1366, 768, Rect(40f, 100f, 1300f, 700f), 1, clipToHome = true)
+        assertTrue(!t.zoomedIn)
+    }
+
+    @Test
     fun wideContentRotatesOnPortraitViewport() {
         val layout = SeatLayout(listOf(seat("D001", 80f, 510f), seat("E006", 80f, 160f), seat("D168", 1140f, 650f)))
         val scene = assertNotNull(planSceneOf("north2east", layout, null))

@@ -73,6 +73,15 @@ internal class PlanShape(
     }
 
     val isRect: Boolean get() = r != null
+
+    /** 坐标个数够画：`r`、`a` 至少 4 个数，`p` 至少 3 个点。 */
+    val isValid: Boolean
+        get() = when {
+            r != null -> r.size >= 4
+            p != null -> p.size >= 6
+            a != null -> a.size >= 4
+            else -> false
+        }
 }
 
 @Serializable
@@ -99,10 +108,11 @@ internal fun planMapOf(area: String): PlanMap? = parsedMaps.getOrPut(area) {
 
 /**
  * 区域有标注、且和学校当前的底图对得上才重绘；否则返回 null，调用方退回原图。
- * 对不上的情形：学校换了底图（尺寸变了），或座位落在标注房间外面太多（布局改了）。
+ * 对不上的情形：学校换了底图（尺寸变了），或座位落在标注房间外面太多（布局改了）。标注里有坐标不全的形状也退回原图。
  */
 internal fun planSceneOf(area: String, layout: SeatLayout, images: PlanImages?): PlanScene? {
     val map = planMapOf(area) ?: return null
+    if (!(map.tables + map.objects).all { it.isValid }) return null
     if (images != null && (images.origWidth != map.w || images.origHeight != map.h)) return null
     val seats = layout.seats.filter { it.width > 0f && it.height > 0f }
     if (seats.isEmpty()) return null

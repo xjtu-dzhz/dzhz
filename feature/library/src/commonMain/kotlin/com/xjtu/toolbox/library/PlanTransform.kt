@@ -66,17 +66,24 @@ internal class PlanTransform {
         get() = if (!ready) homeImage.center else toImage(Offset(viewport.width / 2f, viewport.height / 2f))
 
     /**
-     * 绑定一张平面图：同一张图重复调用不重置视野；换区域（[key] 变化）或换朝向时重置为默认全览。
+     * 绑定一张平面图：同一张图重复调用不重置视野；只换朝向时保留已放大的视野；换区域（[key] 变化）重置为默认全览。
      */
     fun bind(key: Any, imageW: Int, imageH: Int, home: Rect, quarterTurns: Int = 0, clipToHome: Boolean = false) {
         // 用内容相等而不是引用相等：绑定键是区域码（String），同一区域同一张图重复绑定要保留视野
-        if (boundKey == key && initialized && this.imageW == imageW && this.imageH == imageH && homeImage == home &&
-            this.quarterTurns == quarterTurns && this.clipToHome == clipToHome
-        ) {
-            return
-        }
+        val sameMap = boundKey == key && initialized && this.imageW == imageW && this.imageH == imageH &&
+            homeImage == home && this.clipToHome == clipToHome
+        if (sameMap && this.quarterTurns == quarterTurns) return
+        // 转 90° 不改变像素到屏幕的比例：记下视口中心对着的图像点和缩放，换朝向后照原样摆回去
+        val keep = if (sameMap && zoomedIn) viewCenterInImage to scale else null
         boundKey = key
         reset(imageW, imageH, home, quarterTurns, clipToHome)
+        if (keep == null || !initialized) return
+        val (center, s) = keep
+        scale = s.coerceIn(minScale, maxScale)
+        val v = toView(center)
+        offsetX = viewport.width / 2f - v.x * scale
+        offsetY = viewport.height / 2f - v.y * scale
+        clamp()
     }
 
     fun reset(imageW: Int, imageH: Int, homeRect: Rect, quarterTurns: Int = 0, clipToHome: Boolean = false) {
@@ -224,18 +231,18 @@ internal class PlanTransform {
         animateTo(toS, toX, toY)
     }
 
-    /** 双击：放大着就回到 home，没放大就在 [c] 处放大。 */
-    suspend fun toggleZoom(c: Offset) {
+    /** 双击：[startScale]（第一下点按前的缩放）已放大就回到 home，否则在 [c] 处放大。 */
+    suspend fun toggleZoom(c: Offset, startScale: Float = scale) {
         if (!ready) return
         val toS: Float
         val toX: Float
         val toY: Float
-        if (scale > homeScale * 1.3f) {
+        if (startScale > homeScale * 1.3f) {
             toS = homeScale
             toX = viewport.width / 2f - home.center.x * homeScale
             toY = viewport.height / 2f - home.center.y * homeScale
         } else {
-            toS = (scale * 2.5f).coerceAtMost(maxScale)
+            toS = (startScale * 2.5f).coerceAtMost(maxScale).coerceAtLeast(scale)
             val rawX = c.x - (c.x - offsetX) * (toS / scale)
             val rawY = c.y - (c.y - offsetY) * (toS / scale)
             toX = clampAxis(rawX, extent.left, extent.right, viewport.width, toS)

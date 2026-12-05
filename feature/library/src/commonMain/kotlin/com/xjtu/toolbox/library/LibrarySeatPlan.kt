@@ -193,6 +193,7 @@ private fun Modifier.planGesturesInput(
     val longPressMs = viewConfiguration.longPressTimeoutMillis
     var lastTapAt = 0L
     var lastTapPos = Offset.Zero
+    var lastTapScale = 1f
     coroutineScope {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -239,10 +240,12 @@ private fun Modifier.planGesturesInput(
             val p = down.position
             if (now - lastTapAt < 300 && hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) < slop * 4) {
                 lastTapAt = 0L
-                launch { t.toggleZoom(p) }
+                // 第一下可能已启动聚焦动画：放大还是复位按第一下之前的缩放判断
+                launch { t.toggleZoom(p, lastTapScale) }
             } else {
                 lastTapAt = now
                 lastTapPos = p
+                lastTapScale = t.scale
                 tapOf()(p)
             }
         }
