@@ -298,7 +298,9 @@ fun BrowserScreen(
     }
 
     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
-    var initialLoaded by remember { mutableStateOf(initialUrl.isNotBlank() && policy == null) }
+    var initialLoaded by remember(requireConfirmedStorage, site, cookieClient) {
+        mutableStateOf(initialUrl.isNotBlank() && policy == null)
+    }
     LaunchedEffect(initialUrl, webViewRef, storageReady) {
         if (!storageReady) return@LaunchedEffect
         val web = webViewRef ?: return@LaunchedEffect
