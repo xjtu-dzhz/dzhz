@@ -710,7 +710,10 @@ fun ScheduleScreen(
                 }
             }
             if (vm.isLoading) {
-                SkeletonList(Modifier.fillMaxSize().semantics { contentDescription = "正在加载日程" })
+                // 和真实列表一样让出玻璃顶栏（#845）：骨架屏以前直接铺满，画到了标题和导航栏底下
+                SkeletonList(
+                    Modifier.fillMaxSize().padding(top = listTopPadding).semantics { contentDescription = "正在加载日程" },
+                )
             } else if (vm.errorMessage != null) {
                 ErrorState(
                     message = vm.errorMessage!!,
