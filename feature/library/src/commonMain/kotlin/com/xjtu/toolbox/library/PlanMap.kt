@@ -226,7 +226,9 @@ internal fun inPolygon(p: Offset, poly: List<Offset>): Boolean {
     for (i in poly.indices) {
         val a = poly[i]
         val b = poly[j]
-        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside
+        val aAbove = a.y > p.y
+        val bAbove = b.y > p.y
+        if (aAbove != bAbove && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside
         j = i
     }
     return inside

@@ -86,12 +86,14 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -353,79 +355,9 @@ private fun SeatPlanView(
         if (!transform.ready) return@Canvas
         val s = transform.scale
         withTransform({ transform.applyTo(this) }) {
-            drawImage(
-                images.base,
-                srcOffset = IntOffset.Zero,
-                srcSize = IntSize(images.base.width, images.base.height),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(images.origWidth, images.origHeight),
-                colorFilter = dim,
-                filterQuality = FilterQuality.Medium,
-            )
-            for (seat in layout.seats) {
-                val topLeft = Offset(seat.left, seat.top)
-                val size = Size(seat.width, seat.height)
-                if (seat.available) {
-                    // 底图上空座本来就是绿色，不再叠色；收藏的空座描一圈，好在一片绿里找到它
-                    if (seat.seatId in favorites) drawRect(favColor, topLeft, size, style = Stroke(2.dp.toPx() / s))
-                    continue
-                }
-                val tile = images.tiles[seat.status]
-                if (tile != null) {
-                    val k = tile.width.toFloat() / images.origWidth
-                    val sx = (seat.left * k).toInt().coerceIn(0, tile.width - 1)
-                    val sy = (seat.top * k).toInt().coerceIn(0, tile.height - 1)
-                    val sw = (seat.width * k).toInt().coerceIn(1, tile.width - sx)
-                    val sh = (seat.height * k).toInt().coerceIn(1, tile.height - sy)
-                    drawImage(
-                        tile,
-                        srcOffset = IntOffset(sx, sy), srcSize = IntSize(sw, sh),
-                        dstOffset = IntOffset(seat.left.toInt(), seat.top.toInt()),
-                        dstSize = IntSize(seat.width.toInt().coerceAtLeast(1), seat.height.toInt().coerceAtLeast(1)),
-                        colorFilter = dim,
-                        filterQuality = FilterQuality.Medium,
-                    )
-                } else {
-                    drawRect(fallbackColor(seat.status).copy(alpha = 0.4f), topLeft, size)
-                }
-            }
-            if (heat != null) {
-                // 底层：按片铺上座率（越满越红），座位再密也看得出哪片空
-                val radius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx() / s)
-                heat.zones.forEach { z ->
-                    val color = androidx.compose.ui.graphics.lerp(HEAT_GOOD, HEAT_WARM, z.ratio)
-                    drawRoundRect(
-                        color.copy(alpha = 0.10f + 0.16f * z.ratio),
-                        Offset(z.left, z.top), Size(z.right - z.left, z.bottom - z.top), radius,
-                    )
-                }
-                // 上层只标空座：描边颜色是好坐程度，不填底，座位号不被盖住
-                val edge = 1.6.dp.toPx() / s
-                for (seat in layout.seats) {
-                    if (!seat.available) continue
-                    val score = heat.comfort[seat.seatId]?.score ?: continue
-                    val color = androidx.compose.ui.graphics.lerp(HEAT_POOR, HEAT_GOOD, score)
-                    drawRect(color, Offset(seat.left, seat.top), Size(seat.width, seat.height), style = Stroke(edge))
-                }
-                // 推荐座位：主色粗框 + 序号角标
-                val pad = 3.dp.toPx() / s
-                val badge = 8.dp.toPx() / s
-                heat.picks.forEachIndexed { i, seat ->
-                    drawRect(
-                        primary,
-                        Offset(seat.left - pad, seat.top - pad),
-                        Size(seat.width + pad * 2, seat.height + pad * 2),
-                        style = Stroke(3.dp.toPx() / s),
-                    )
-                    val c = Offset(seat.right + pad, seat.top - pad)
-                    drawCircle(Color.White, badge + 1.5.dp.toPx() / s, c)
-                    drawCircle(primary, badge, c)
-                    val label = measurer.measure("${i + 1}", androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
-                    withTransform({ scale(1f / s, 1f / s, pivot = c) }) {
-                        drawText(label, topLeft = Offset(c.x - label.size.width / 2f, c.y - label.size.height / 2f))
-                    }
-                }
-            }
+            drawPlanBitmap(images, dim)
+            drawBitmapSeatStates(layout, images, dim, favorites, favColor, s)
+            if (heat != null) drawBitmapHeat(layout, heat, primary, measurer, s)
             layout.seats.firstOrNull { it.seatId == selectedSeatId }?.let { seat ->
                 val pad = 2.dp.toPx() / s
                 drawRect(
@@ -435,6 +367,90 @@ private fun SeatPlanView(
                     style = Stroke(2.5.dp.toPx() / s),
                 )
             }
+        }
+    }
+}
+
+private fun DrawScope.drawPlanBitmap(images: PlanImages, dim: ColorFilter?) {
+    drawImage(
+        images.base,
+        srcOffset = IntOffset.Zero,
+        srcSize = IntSize(images.base.width, images.base.height),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(images.origWidth, images.origHeight),
+        colorFilter = dim,
+        filterQuality = FilterQuality.Medium,
+    )
+}
+
+private fun DrawScope.drawBitmapSeatStates(
+    layout: SeatLayout, images: PlanImages, dim: ColorFilter?, favorites: Set<String>, favColor: Color, s: Float,
+) {
+    for (seat in layout.seats) {
+        val topLeft = Offset(seat.left, seat.top)
+        val size = Size(seat.width, seat.height)
+        if (seat.available) {
+            // 底图上空座本来就是绿色，不再叠色；收藏的空座描一圈，好在一片绿里找到它
+            if (seat.seatId in favorites) drawRect(favColor, topLeft, size, style = Stroke(2.dp.toPx() / s))
+            continue
+        }
+        val tile = images.tiles[seat.status]
+        if (tile != null) {
+            val k = tile.width.toFloat() / images.origWidth
+            val sx = (seat.left * k).toInt().coerceIn(0, tile.width - 1)
+            val sy = (seat.top * k).toInt().coerceIn(0, tile.height - 1)
+            val sw = (seat.width * k).toInt().coerceIn(1, tile.width - sx)
+            val sh = (seat.height * k).toInt().coerceIn(1, tile.height - sy)
+            drawImage(
+                tile,
+                srcOffset = IntOffset(sx, sy), srcSize = IntSize(sw, sh),
+                dstOffset = IntOffset(seat.left.toInt(), seat.top.toInt()),
+                dstSize = IntSize(seat.width.toInt().coerceAtLeast(1), seat.height.toInt().coerceAtLeast(1)),
+                colorFilter = dim,
+                filterQuality = FilterQuality.Medium,
+            )
+        } else {
+            drawRect(fallbackColor(seat.status).copy(alpha = 0.4f), topLeft, size)
+        }
+    }
+}
+
+private fun DrawScope.drawBitmapHeat(
+    layout: SeatLayout, heat: SeatHeat, primary: Color, measurer: TextMeasurer, s: Float,
+) {
+    // 底层：按片铺上座率（越满越红），座位再密也看得出哪片空
+    val radius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx() / s)
+    heat.zones.forEach { z ->
+        val color = androidx.compose.ui.graphics.lerp(HEAT_GOOD, HEAT_WARM, z.ratio)
+        drawRoundRect(
+            color.copy(alpha = 0.10f + 0.16f * z.ratio),
+            Offset(z.left, z.top), Size(z.right - z.left, z.bottom - z.top), radius,
+        )
+    }
+    // 上层只标空座：描边颜色是好坐程度，不填底，座位号不被盖住
+    val edge = 1.6.dp.toPx() / s
+    for (seat in layout.seats) {
+        if (!seat.available) continue
+        val score = heat.comfort[seat.seatId]?.score ?: continue
+        val color = androidx.compose.ui.graphics.lerp(HEAT_POOR, HEAT_GOOD, score)
+        drawRect(color, Offset(seat.left, seat.top), Size(seat.width, seat.height), style = Stroke(edge))
+    }
+    // 推荐座位：主色粗框 + 序号角标
+    val pad = 3.dp.toPx() / s
+    val badge = 8.dp.toPx() / s
+    heat.picks.forEachIndexed { i, seat ->
+        drawRect(
+            primary,
+            Offset(seat.left - pad, seat.top - pad),
+            Size(seat.width + pad * 2, seat.height + pad * 2),
+            style = Stroke(3.dp.toPx() / s),
+        )
+        val c = Offset(seat.right + pad, seat.top - pad)
+        drawCircle(Color.White, badge + 1.5.dp.toPx() / s, c)
+        drawCircle(primary, badge, c)
+        val label = measurer.measure("${i + 1}", androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+        withTransform({ scale(1f / s, 1f / s, pivot = c) }) {
+            drawText(label, topLeft = Offset(c.x - label.size.width / 2f, c.y - label.size.height / 2f))
         }
     }
 }

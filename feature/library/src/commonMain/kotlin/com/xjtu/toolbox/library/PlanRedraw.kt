@@ -149,64 +149,82 @@ internal fun DrawScope.drawRedrawnPlan(
 ) {
     drawRect(pal.outside)
     if (!t.ready) return
-    val s = t.scale
-    val px = 1f / s
-    val lod = scene.lodAt(s, density)
-    val u = scene.unit
-
+    val px = 1f / t.scale
+    val lod = scene.lodAt(t.scale, density)
     withTransform({ t.applyTo(this) }) {
-        for (room in scene.rooms) {
-            val path = room.toPath()
-            drawPath(path, pal.room)
-            drawPath(path, pal.roomLine, style = Stroke(1.5f * density * px, join = StrokeJoin.Round))
+        drawPlanStructure(scene, pal, px)
+        drawPlanFurniture(scene, pal, lod, px)
+        drawPlanSeats(scene, pal, lod, px, selectedSeatId)
+    }
+    drawPlanLabels(scene, t, pal, lod, measurer, selectedSeatId)
+    drawPlanMarkers(scene, t, pal, lod, icons, measurer, selectedSeatId, favorites, picks)
+}
+
+private fun DrawScope.drawPlanStructure(scene: PlanScene, pal: PlanPalette, px: Float) {
+    for (room in scene.rooms) {
+        val path = room.toPath()
+        drawPath(path, pal.room)
+        drawPath(path, pal.roomLine, style = Stroke(1.5f * density * px, join = StrokeJoin.Round))
+    }
+    for (v in scene.voids) drawPath(v.toPath(), pal.voidFill)
+    for (w in scene.map.windows) if (w.size >= 4) {
+        drawLine(pal.window, Offset(w[0], w[1]), Offset(w[2], w[3]), 3f * density * px, StrokeCap.Round)
+    }
+    for (w in scene.map.walls) {
+        val pts = w.chunked(2).filter { it.size == 2 }.map { (x, y) -> Offset(x, y) }
+        for (i in 0 until pts.size - 1) drawLine(pal.wall, pts[i], pts[i + 1], 2.5f * density * px, StrokeCap.Round)
+    }
+}
+
+private fun DrawScope.drawPlanFurniture(scene: PlanScene, pal: PlanPalette, lod: PlanLod, px: Float) {
+    scene.map.objects.forEachIndexed { i, o ->
+        val poly = scene.objects[i]
+        if (poly.size < 3) return@forEachIndexed
+        val (fill, line) = when (o.k) {
+            "pillar" -> pal.pillar to pal.pillar
+            "sofa" -> pal.sofa to pal.sofaLine
+            else -> pal.shelf to pal.shelfLine
         }
-        for (v in scene.voids) drawPath(v.toPath(), pal.voidFill)
-        for (w in scene.map.windows) if (w.size >= 4) {
-            drawLine(pal.window, Offset(w[0], w[1]), Offset(w[2], w[3]), 3f * density * px, StrokeCap.Round)
-        }
-        for (w in scene.map.walls) {
-            val pts = w.chunked(2).filter { it.size == 2 }.map { (x, y) -> Offset(x, y) }
-            for (i in 0 until pts.size - 1) drawLine(pal.wall, pts[i], pts[i + 1], 2.5f * density * px, StrokeCap.Round)
-        }
-        scene.map.objects.forEachIndexed { i, o ->
-            val poly = scene.objects[i]
-            if (poly.size < 3) return@forEachIndexed
-            val (fill, line) = when (o.k) {
-                "pillar" -> pal.pillar to pal.pillar
-                "sofa" -> pal.sofa to pal.sofaLine
-                else -> pal.shelf to pal.shelfLine
-            }
-            val path = poly.toPath()
-            drawPath(path, fill)
-            drawPath(path, line, style = Stroke(1f * density * px, join = StrokeJoin.Round))
-        }
-        // 桌子：细看时统一木色，远看按上座率从绿到红，哪片空一眼就知道
-        scene.tables.forEachIndexed { i, poly ->
-            if (poly.size < 3) return@forEachIndexed
-            val path = poly.toPath()
-            val fill = if (lod == PlanLod.Detail) pal.table else lerp(pal.heatLow, pal.heatHigh, scene.occupancy(i))
-            drawPath(path, fill)
-            if (lod == PlanLod.Detail) drawPath(path, pal.tableLine, style = Stroke(1f * density * px, join = StrokeJoin.Round))
-        }
-        for (seat in scene.seats) {
-            val c = seat.center
-            val selected = seat.seatId == selectedSeatId
-            val side = if (lod == PlanLod.Overview) u * 0.5f else u * 0.8f
-            val corner = CornerRadius(if (lod == PlanLod.Overview) side / 2 else side * 0.28f)
-            drawSeatMark(
-                if (selected) null else seat.status, Offset(c.x - side / 2, c.y - side / 2), Size(side, side), corner,
-                density * px, pal, cross = lod != PlanLod.Overview,
-            )
-            // 椅背：背离桌子一侧的短横条，看得出朝哪边坐
-            if (lod == PlanLod.Detail) scene.backrest[seat.seatId]?.let { b ->
-                val bc = c + b * (side * 0.64f)
-                val n = Offset(-b.y, b.x) * (side * 0.32f)
-                val col = if (selected) pal.primary else if (seat.status == PlanSeat.FREE) pal.free else if (seat.status == PlanSeat.BOOKED) pal.booked else pal.used
-                drawLine(col.copy(alpha = 0.55f), bc - n, bc + n, side * 0.16f, StrokeCap.Round)
-            }
+        val path = poly.toPath()
+        drawPath(path, fill)
+        drawPath(path, line, style = Stroke(1f * density * px, join = StrokeJoin.Round))
+    }
+    // 桌子：细看时统一木色，远看按上座率从绿到红，哪片空一眼就知道
+    scene.tables.forEachIndexed { i, poly ->
+        if (poly.size < 3) return@forEachIndexed
+        val path = poly.toPath()
+        val fill = if (lod == PlanLod.Detail) pal.table else lerp(pal.heatLow, pal.heatHigh, scene.occupancy(i))
+        drawPath(path, fill)
+        if (lod == PlanLod.Detail) drawPath(path, pal.tableLine, style = Stroke(1f * density * px, join = StrokeJoin.Round))
+    }
+}
+
+private fun DrawScope.drawPlanSeats(scene: PlanScene, pal: PlanPalette, lod: PlanLod, px: Float, selectedSeatId: String?) {
+    val u = scene.unit
+    for (seat in scene.seats) {
+        val c = seat.center
+        val selected = seat.seatId == selectedSeatId
+        val side = if (lod == PlanLod.Overview) u * 0.5f else u * 0.8f
+        val corner = CornerRadius(if (lod == PlanLod.Overview) side / 2 else side * 0.28f)
+        drawSeatMark(
+            if (selected) null else seat.status, Offset(c.x - side / 2, c.y - side / 2), Size(side, side), corner,
+            density * px, pal, cross = lod != PlanLod.Overview,
+        )
+        // 椅背：背离桌子一侧的短横条，看得出朝哪边坐
+        if (lod == PlanLod.Detail) scene.backrest[seat.seatId]?.let { b ->
+            val bc = c + b * (side * 0.64f)
+            val n = Offset(-b.y, b.x) * (side * 0.32f)
+            val col = if (selected) pal.primary else if (seat.status == PlanSeat.FREE) pal.free else if (seat.status == PlanSeat.BOOKED) pal.booked else pal.used
+            drawLine(col.copy(alpha = 0.55f), bc - n, bc + n, side * 0.16f, StrokeCap.Round)
         }
     }
+}
 
+private fun DrawScope.drawPlanLabels(
+    scene: PlanScene, t: PlanTransform, pal: PlanPalette, lod: PlanLod, measurer: TextMeasurer, selectedSeatId: String?,
+) {
+    val s = t.scale
+    val u = scene.unit
     // ── 屏幕空间 ──
     val view = Rect(0f, 0f, size.width, size.height)
     val labelStyle = TextStyle(fontWeight = FontWeight.SemiBold)
@@ -237,6 +255,14 @@ internal fun DrawScope.drawRedrawnPlan(
             shape.socketAnchors(u).forEach { a -> drawSocket(t.toScreen(a), pal) }
         }
     }
+}
+
+private fun DrawScope.drawPlanMarkers(
+    scene: PlanScene, t: PlanTransform, pal: PlanPalette, lod: PlanLod, icons: PlanIcons,
+    measurer: TextMeasurer, selectedSeatId: String?, favorites: Set<String>, picks: List<PlanSeat>,
+) {
+    val s = t.scale
+    val u = scene.unit
     if (lod != PlanLod.Overview) {
         val side = u * 0.8f * s
         for (seat in scene.seats) if (seat.seatId in favorites) {
