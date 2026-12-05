@@ -23,7 +23,7 @@ suspend fun <T> withExamReminderCacheCleared(account: String, remove: suspend ()
 
 /** 提醒基线由后台检查独占，日程页等展示缓存的读写不会推进它。 */
 internal class ExamChangeTracker(
-    private val store: KeyValueStore = keyValueStore("exam_change_watch"),
+    private val store: KeyValueStore = keyValueStore("exam_change_watch", retainCorruptCopy = false),
 ) {
     @Serializable
     private data class Snapshot(val exams: List<ExamItem>, val pending: Change? = null)

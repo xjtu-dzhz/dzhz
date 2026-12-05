@@ -70,4 +70,4 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     }
 }
 
-actual fun keyValueStore(name: String): KeyValueStore = AndroidKeyValueStore(name)
+actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = AndroidKeyValueStore(name)

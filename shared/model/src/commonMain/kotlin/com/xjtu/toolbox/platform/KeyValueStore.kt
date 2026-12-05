@@ -35,5 +35,5 @@ interface KeyValueStore {
     fun clear()
 }
 
-/** 建一个具名存储。同一 `name` 多次调用应得到同一份数据。 */
-expect fun keyValueStore(name: String): KeyValueStore
+/** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */
+expect fun keyValueStore(name: String, retainCorruptCopy: Boolean = true): KeyValueStore
