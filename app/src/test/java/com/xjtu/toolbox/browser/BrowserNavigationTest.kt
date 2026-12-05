@@ -6,6 +6,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserNavigationTest {
+    @Test fun locationRequiresTheSameAllowedOriginAsTheCurrentPage() {
+        val origin = "https://tyxylp.xjtu.edu.cn"
+        val allowed = listOf(origin)
+        assertTrue(browserLocationOriginAllowed(origin, "$origin:443/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed("$origin:8443", "$origin:8443/run", allowed, false))
+        val http = origin.replace("https://", "http://")
+        assertFalse(browserLocationOriginAllowed(http, "$http/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed(origin, "$origin:8443/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed("$origin:8443", "$origin/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed(origin, null, allowed, false))
+        assertFalse(browserLocationOriginAllowed(origin, "$origin/run", emptyList(), false))
+    }
+
+    @Test fun locationSubdomainOptionDoesNotAllowCrossOriginFrames() {
+        val allowed = listOf("https://example.org")
+        val subdomain = "https://run.example.org"
+        assertTrue(browserLocationOriginAllowed(subdomain, "$subdomain/run", allowed, true))
+        assertFalse(browserLocationOriginAllowed(subdomain, "$subdomain/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed(subdomain, "https://example.org/run", allowed, true))
+    }
+
     @Test fun campusAndNativeSessionEntriesRequireConfirmedCleanup() {
         listOf(
             "https://tyxylp.xjtu.edu.cn/",

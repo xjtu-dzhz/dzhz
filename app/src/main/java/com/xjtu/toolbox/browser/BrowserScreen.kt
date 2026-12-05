@@ -203,19 +203,27 @@ fun BrowserScreen(
         isLoading = true
         progress = 10f
         val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        var preparationStarted = false
         try {
             // Native sessions and campus entries must not mix credentials with an unconfirmed profile.
             if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
                 storageWarning = "网页存储清理未确认，当前网页可能保留旧登录状态。校园业务请从应用对应入口重新打开。"
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
-            policy?.prepare?.invoke()
+            if (policy != null) {
+                preparationStarted = true
+                policy.prepare()
+            }
             check(policy?.active?.invoke() != false) { "账号已切换，请重新打开网页。" }
             storageReady = true
+            // Hold the lease even if the WebView has not entered composition yet.
+            if (policy != null) kotlinx.coroutines.awaitCancellation()
         } catch (error: kotlinx.coroutines.CancellationException) { throw error
         } catch (error: Exception) {
             isLoading = false
             storageError = error.message ?: "网页会话准备失败，请重试。"
+        } finally {
+            if (preparationStarted && policy != null && policy.active()) policy.release()
         }
     }
     val scope = rememberCoroutineScope()
@@ -316,14 +324,20 @@ fun BrowserScreen(
     fun guarded(leave: () -> Unit) {
         val guard = policy?.leaveGuard
         val web = webViewRef
-        if (policy == null || guard == null || web == null || !policy.busy(currentUrl)) return leave()
+        if (policy == null || !policy.busy(web?.url ?: currentUrl)) return leave()
+        if (guard == null || web == null) {
+            confirmLeave = leave
+            return
+        }
         web.evaluateJavascript(guard) { result -> if (result == "false") leave() else confirmLeave = leave }
     }
     BackHandler { guarded { navigateBack(1) } }
     val pageScript = rememberUpdatedState(policy?.pageScript)
     val locationRequest = remember { mutableStateOf<Pair<String, GeolocationPermissions.Callback>?>(null) }
+    fun canGrantLocation(origin: String): Boolean = policy?.location == true && policy.active() &&
+        browserLocationOriginAllowed(origin, webViewRef?.url, allowedOrigins, allowSubdomains)
     fun answerLocation(granted: Boolean) {
-        locationRequest.value?.let { (origin, callback) -> callback.invoke(origin, granted && policy?.active?.invoke() != false, false) }
+        locationRequest.value?.let { (origin, callback) -> callback.invoke(origin, granted && canGrantLocation(origin), false) }
         locationRequest.value = null
     }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -401,14 +415,16 @@ fun BrowserScreen(
                             ) {
                                 val isWeb = currentUrl.startsWith("http")
                                 // 点任一项都由菜单自己先收起，再走动作
-                                option("刷新", icon = Icons.Default.Refresh) { webViewRef?.reload() }
+                                option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
                                 option(
                                     if (desktop) "切回手机版" else "桌面版",
                                     icon = Icons.Default.DesktopWindows,
                                 ) {
-                                    desktop = !desktop
-                                    // 关掉要重载才能拿回页面原来的 viewport
-                                    webViewRef?.let { if (desktop) it.evaluateJavascript(DESKTOP_VIEWPORT_JS, null) else it.reload() }
+                                    guarded {
+                                        desktop = !desktop
+                                        // 关掉要重载才能拿回页面原来的 viewport
+                                        webViewRef?.let { if (desktop) it.evaluateJavascript(DESKTOP_VIEWPORT_JS, null) else it.reload() }
+                                    }
                                 }
                                 // 深色下才有意义；登录 / 验证码页本来就不变暗，不给开关
                                 if (isWeb && isDark && !WebViewNightMode.shouldSkip(currentUrl)) {
@@ -605,8 +621,7 @@ fun BrowserScreen(
 
                         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
                             answerLocation(false)
-                            if (policy?.location != true || policy.active() == false || !isOriginAllowed(origin, allowedOrigins, allowSubdomains) ||
-                                !isOriginAllowed(currentUrl, allowedOrigins, allowSubdomains)) {
+                            if (!canGrantLocation(origin)) {
                                 callback.invoke(origin, false, false); return
                             }
                             locationRequest.value = origin to callback
@@ -714,7 +729,6 @@ fun BrowserScreen(
                 if (webViewRef === view) webViewRef = null
                 answerLocation(false)
                 view.keepScreenOn = false
-                if (policy?.active?.invoke() != false) policy?.release?.invoke()
                 // 关页面时还挂着一个没回来的选择器回调就作废它，别留悬空引用
                 pendingFilePick.value?.onReceiveValue(null)
                 pendingFilePick.value = null
@@ -970,6 +984,19 @@ private fun isOriginAllowed(url: String, origins: List<String>, allowSubdomains:
     return origins.any { origin ->
         val originHost = hostOf(origin)?.lowercase()
         originHost != null && (host == originHost || (allowSubdomains && host.endsWith(".$originHost")))
+    }
+}
+
+internal fun browserLocationOriginAllowed(
+    origin: String, pageUrl: String?, origins: List<String>, allowSubdomains: Boolean,
+): Boolean {
+    val request = origin.toHttpUrlOrNull() ?: return false
+    val page = pageUrl?.toHttpUrlOrNull() ?: return false
+    if (request.scheme != page.scheme || request.host != page.host || request.port != page.port) return false
+    return origins.any { entry ->
+        val allowed = entry.toHttpUrlOrNull() ?: return@any false
+        request.scheme == allowed.scheme && request.port == allowed.port &&
+            (request.host == allowed.host || allowSubdomains && request.host.endsWith(".${allowed.host}"))
     }
 }
 
