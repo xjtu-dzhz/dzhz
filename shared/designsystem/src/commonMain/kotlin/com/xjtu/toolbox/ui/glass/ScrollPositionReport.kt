@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -35,54 +34,60 @@ val LocalCouiScrollReporter = staticCompositionLocalOf<CouiTopBarScrollBehavior?
  */
 val LocalScrollReportActive = compositionLocalOf { true }
 
-/** 正文滚过这么多才算压到顶栏下面。 */
-private val ScrolledUnderThreshold = 24.dp
+/** 正文滚过这么多才算压到顶栏下面（按钮轮廓、折叠状态按它切）。 */
+internal val ScrolledUnderThreshold = 24.dp
 
-/** 把 [scrolled]（正文是否已压到顶栏下面）报给 [behavior]，值变了才报。 */
+/** 把 [scrolled]（正文是否已压到顶栏下面）报给 [behavior]，值变了才报。拿得到像素的列表用 [ReportScrollOffset]。 */
 @Composable
 fun ReportScrollPosition(
     scrolled: () -> Boolean,
     behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current,
-) {
+) = ReportScroll(scrolled, behavior) { reportScrolled(it) }
+
+/** 把正文滚过的像素报给 [behavior]；滚出第一项之后报 [Float.MAX_VALUE] 即可，到不了顶栏下面的正文报负数。 */
+@Composable
+fun ReportScrollOffset(
+    offset: () -> Float,
+    behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current,
+) = ReportScroll(offset, behavior) { reportScrollOffset(it) }
+
+@Composable
+private fun <T> ReportScroll(value: () -> T, behavior: CouiTopBarScrollBehavior?, report: CouiTopBarScrollBehavior.(T) -> Unit) {
     if (behavior == null) return
     val active = LocalScrollReportActive.current
-    val latest by rememberUpdatedState(scrolled)
+    val latest by rememberUpdatedState(value)
     LaunchedEffect(behavior, active) {
         if (!active) return@LaunchedEffect
-        snapshotFlow { latest() }.distinctUntilChanged().collect { behavior.reportScrolled(it) }
+        snapshotFlow { latest() }.distinctUntilChanged().collect { behavior.report(it) }
     }
-    // 这一屏不再是看得见的那页（切到别的分栏、换成加载中 / 空白）：先把顶栏摆回「在顶部」。
-    // onDispose 在组合提交时同步执行，早于接手那一页的上报协程，所以接手的列表报的位置一定后到、以它为准；
-    // 接手的是没有列表的状态（加载中、空白、没接上报的页）时，顶栏就停在顶部，不会留着上一页的轮廓。
+    // 这一屏不再是看得见的那页（切到别的分栏、换成加载中 / 空白）：撤掉上报，顶栏背景随之收起。
+    // onDispose 在组合提交时同步执行，早于接手那一页的上报协程，所以接手的列表报的位置一定后到、以它为准。
     if (active) {
         DisposableEffect(behavior) {
-            onDispose { behavior.reportScrolled(false) }
+            behavior.reporterAttached(true)
+            onDispose { behavior.reporterAttached(false) }
         }
     }
 }
 
 @Composable
 fun ReportScrollPosition(state: LazyListState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    val px = with(LocalDensity.current) { ScrolledUnderThreshold.toPx() }
-    ReportScrollPosition({ state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > px }, behavior)
+    ReportScrollOffset({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior)
 }
 
 @Composable
 fun ReportScrollPosition(state: LazyGridState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    val px = with(LocalDensity.current) { ScrolledUnderThreshold.toPx() }
-    ReportScrollPosition({ state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > px }, behavior)
+    ReportScrollOffset({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior)
 }
 
 @Composable
 fun ReportScrollPosition(state: LazyStaggeredGridState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    val px = with(LocalDensity.current) { ScrolledUnderThreshold.toPx() }
-    ReportScrollPosition({ state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > px }, behavior)
+    ReportScrollOffset({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior)
 }
 
 @Composable
 fun ReportScrollPosition(state: ScrollState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    val px = with(LocalDensity.current) { ScrolledUnderThreshold.toPx() }
-    ReportScrollPosition({ state.value > px }, behavior)
+    ReportScrollOffset({ state.value.toFloat() }, behavior)
 }
 
 /** 页面正文用的滚动状态，位置顺手报给顶栏 [behavior]；等价于 `rememberScrollState()` + [ReportScrollPosition]。 */

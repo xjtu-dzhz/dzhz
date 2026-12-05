@@ -3,6 +3,7 @@ package com.xjtu.toolbox.main
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.fadeIn
@@ -143,6 +144,7 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
+import com.xjtu.toolbox.ui.glass.backgroundAlphaState
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.couiContentTrack
 import com.xjtu.toolbox.ui.isWideLayout
@@ -202,7 +204,7 @@ internal fun MainScreen(
     val pidaiInBar = bar.any { it.core == BottomTab.PIDAI }
     LaunchedEffect(bar) { tabs.bar = bar }
 
-    // 各页的小岱卡（通知精选、荐座……）都走这一个入口；「接着问小岱」切到小岱 tab
+    // 各页的小岱卡（通知精选、今天吃啥……）都走这一个入口；「接着问小岱」切到小岱 tab
     remember(loginState) {
         AgentInsightHub.insights = AgentInsightEngine(AndroidAgentHost(context.applicationContext, loginState)) { prompt, snapshot ->
             AgentPendingPrompt.set(prompt, snapshot)
@@ -337,7 +339,7 @@ internal fun MainScreen(
     var courseHeaderBottomContent by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
 
     // PIDAI tab 的标题与顶栏按钮，由小岱页反向送上来
-    var agentTitle by remember { mutableStateOf("小岱") }
+    var agentTitle by remember { mutableStateOf("") }
     val agentOverlays = remember { AgentOverlays() }
     var agentHeaderActions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var agentHeaderNavIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
@@ -484,11 +486,12 @@ internal fun MainScreen(
 
     // 小岱提醒气泡，底栏版和侧栏版共用这一份，各自只管定位。玻璃采样层从共享壳手里拿
     // （见 `ShellHandles` 与 `LocalCouiGlassBarBackdrop`）：COUI 面板采的就是页面内容那层。
-    val bubbleView: @Composable (ShellHandles, ProactiveMessage, Dp) -> Unit =
-        { handles, msg, maxWidth ->
+    val bubbleView: @Composable (ShellHandles, ProactiveMessage, Dp, TransformOrigin) -> Unit =
+        { handles, msg, maxWidth, pivot ->
             ProactiveBubbleView(
                 message = msg,
                 maxWidth = maxWidth,
+                pivot = pivot,
                 pageBackdrop = if (handles.glassBarPresent) {
                     LocalCouiGlassBarBackdrop.current?.asPageBackdrop()
                 } else {
@@ -560,22 +563,15 @@ internal fun MainScreen(
                 .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         },
         tabArt = tabArt,
-        // 小岱球：玻璃 / 悬浮胶囊右边一颗圆盘，经典栏最右一格，侧栏最底下（#557）
+        // 小岱球：玻璃胶囊右边一块玻璃、悬浮胶囊右边一颗圆盘，经典栏最右一格，侧栏最底下（#557）
         barAccessory = { form ->
             // 搜索打开时收起：占位留着，免得底栏胶囊跟着变宽
-            val shown by androidx.compose.animation.core.animateFloatAsState(if (homeSearchExpanded) 0f else 1f, label = "orbShown")
+            val shown = androidx.compose.animation.core.animateFloatAsState(if (homeSearchExpanded) 0f else 1f, label = "orbShown")
             com.xjtu.toolbox.agent.PidaiOrb(
-                modifier = Modifier
-                    .graphicsLayer {
-                        alpha = shown
-                        scaleX = 0.6f + 0.4f * shown
-                        scaleY = 0.6f + 0.4f * shown
-                    }
-                    .then(
-                        if (homeSearchExpanded) Modifier.pointerInput(Unit) {
-                            awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
-                        } else Modifier,
-                    ),
+                modifier = if (homeSearchExpanded) Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
+                } else Modifier,
+                shown = { shown.value },
                 form = form,
                 voice = pidaiStage.voice,
                 onTap = onPidaiTap,
@@ -632,9 +628,9 @@ internal fun MainScreen(
             val msg = ProactiveBubbleHost.message
             if (msg != null && selectedTab() != BottomTab.PIDAI) {
                 val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-                // 气泡对准小岱球（它常驻在底栏右边）
-                BarBubbleSlot(anchorX = (pidaiStage.barOrb ?: pidaiAnchor)?.center?.x) {
-                    bubbleView(handles, msg, (screenWidth - 32.dp).coerceAtLeast(200.dp))
+                // 气泡对准小岱球（它常驻在底栏右边），从球那一点吐出来
+                BarBubbleSlot(anchorX = (pidaiStage.barOrb ?: pidaiAnchor)?.center?.x) { pivot ->
+                    bubbleView(handles, msg, (screenWidth - 32.dp).coerceAtLeast(200.dp), pivot)
                 }
             }
         },
@@ -643,7 +639,7 @@ internal fun MainScreen(
             RailProactiveBubble(
                 anchor = { pidaiAnchor },
                 overlayOrigin = { overlayOrigin },
-                bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth) },
+                bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth, TransformOrigin(0.5f, 1f)) },
             )
         },
         // 搜索、扫一扫是盖满整屏的浮层：共享壳把它们放在最外层，不放进 Scaffold 的内容区
@@ -1059,6 +1055,8 @@ private fun MainTopBar(
     if (selectedTab == BottomTab.PIDAI) {
         CouiPageTopAppBar(
             title = agentTitle,
+            // 没有标题（新对话）时钉成收起态：大标题那一行是空的，展开只是多一行空白
+            pinned = agentTitle.isBlank(),
             scrollBehavior = couiScrollBehavior,
             color = color,
             pageBackdrop = LocalCouiPageBackdrop.current,
@@ -1078,6 +1076,15 @@ private fun MainTopBar(
         val pageBackdrop = LocalCouiPageBackdrop.current.androidBackdrop()
         // 经典风格没有页面采样源：录一层实色底给顶栏渐变和搜索胶囊取样
         val solid = if (pageBackdrop == null) rememberCouiBackdrop() else null
+        val backgroundAlphaState = couiScrollBehavior.backgroundAlphaState()
+        val backgroundAlpha by backgroundAlphaState
+        val veil = com.xjtu.toolbox.ui.components.LocalWallpaperVeil.current.takeIf { pageBackdrop != null }
+        if (veil != null) {
+            androidx.compose.runtime.DisposableEffect(veil, backgroundAlphaState) {
+                veil.fog = { backgroundAlphaState.value }
+                onDispose { veil.fog = { 0f } }
+            }
+        }
         Box(Modifier.fillMaxWidth().couiContentTrack(toolsAppBarState)) {
             if (solid != null) {
                 // 经典风格 = 兜底：纯白 / 纯黑实底
@@ -1090,11 +1097,12 @@ private fun MainTopBar(
                 modifier = Modifier.fillMaxWidth(),
                 state = toolsAppBarState,
                 title = title,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = if (veil != null) Color.White else MiuixTheme.colorScheme.onSurface,
                 backdrop = pageBackdrop ?: solid!!,
                 dark = LocalIsDarkTheme.current,
                 searchBar = toolsSearchBar,
                 titleModifier = titleSwipe,
+                backgroundAlpha = { backgroundAlpha },
             )
         }
         return

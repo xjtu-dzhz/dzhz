@@ -239,8 +239,9 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
     }
     if (AgentCapability.PAGE_CONTEXT in honored) {
         arr.add(agentTool("read_current_page",
-            "用户此刻正在看的 App 页面上显示的内容：页名、筛选条件、列表和数字，现读现取。没有页面在显示时返回空。",
-            agentParams()))
+            "用户此刻正在看的 App 页面上显示的内容：页名、筛选条件、列表和数字，现读现取。没有页面在显示时返回空。" +
+                "结果末尾的 screenshot 一行是这页有没有截图。",
+            agentParams("screenshot" to agentBoolProp("为 true 时附上用户叫出小岱那一刻的页面截图。"))))
     }
     arr.add(agentTool("calculate",
         "计算算术表达式，支持 + - * / ^ 和括号。",

@@ -42,7 +42,10 @@ import com.xjtu.toolbox.util.singletonState
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
 import kotlin.reflect.KClass
+import kotlin.math.PI
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * 首页格子 → 功能页的「从那一格放大出来」转场（plan2 PR V）。
@@ -192,13 +195,13 @@ object ExpandOrigins {
         // 按窗口长到几成定时（见 ButtonZoom.grown），换放大曲线也不会错位
         val g = ButtonZoom.grown(progress)
         val t = if (popping) ((g - 0.42f) / 0.48f).coerceIn(0f, 1f)
-        else ((g - 0.14f) / 0.41f).coerceIn(0f, 1f)
+        else ((g - 0.14f) / 0.52f).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }
 
     /** 按和转场完全相同的公式算返回窗口，保证叠加层和页面裁剪严丝合缝。 */
     fun windowOf(origin: Origin, progress: Float, full: Size): Window =
-        windowAt(origin, progress.coerceIn(0f, 1f), full)
+        windowAt(origin, progress.coerceAtMost(1f), full)
 
     /** 窗口在长大进度 [grow] 时的矩形；[grow] 可以略大于 1（打开时的回弹）。 */
     internal fun windowAt(origin: Origin, grow: Float, full: Size): Window {
@@ -284,7 +287,15 @@ object ButtonZoom {
      * （那样前半程只是一小块在挪，打开显得慢）。尺寸是两条曲线叠加，交接处速度连续，高度比宽度晚一点撑开。
      */
     fun window(from: Rect, full: Size, u: Float, risesFromBottom: Boolean = false): Rect {
-        val p = u.coerceIn(0f, 1f)
+        // 返回落地的惯性（见 popProgress）：进度短暂小于 0 时在原位绕中心缩到比原件略小
+        if (u < 0f) {
+            val k = 1f + u
+            return Rect(
+                from.center.x - from.width * k / 2f, from.center.y - from.height * k / 2f,
+                from.center.x + from.width * k / 2f, from.center.y + from.height * k / 2f,
+            )
+        }
+        val p = u.coerceAtMost(1f)
         // 起步就有速度（减速曲线）：松手那一刻卡片就开始飞，不先停在原地等按压回弹，
         // 按下时的缩小和打开是同时发生的，而不是先缩、再开
         val flight = easeOut(p / FLIGHT_END)
@@ -318,6 +329,23 @@ object ButtonZoom {
 
     /** 面板底色从按钮那种半透明长成实底，起步时看起来还是那颗按钮。 */
     fun coverFill(u: Float): Float = 0.55f + 0.45f * smoothStep(grown(u) / 0.09f)
+
+    /**
+     * 返回时的进度重映射（出栈才用，跟手和松手落定走同一条）。倒放打开的曲线会把位移和缩小挤在最后，
+     * 收起显得急：这里前段先快收、飞回原位时速度归零；剩下 [POP_SETTLE] 这一段进度短暂小于 0，
+     * 在原位轻轻缩一下再回正（起止速度都是 0），是落回去的惯性。
+     */
+    fun popProgress(p: Float): Float {
+        if (p >= POP_SETTLE) return ((p - POP_SETTLE) / (1f - POP_SETTLE)).pow(1.8f)
+        val s = sin(PI.toFloat() * p / POP_SETTLE)
+        return -POP_SQUASH * s * s
+    }
+
+    /** 返回时最后这一段进度留给落地的惯性。 */
+    internal const val POP_SETTLE = 0.18f
+
+    /** 落地时最多缩到原件的 97%。 */
+    internal const val POP_SQUASH = 0.03f
 
     /** 窗口宽度长到了几成（0 = 按钮，1 = 全屏）：交叉淡化按它定时，换放大曲线也不会错位。 */
     internal fun grown(u: Float): Float {
@@ -363,7 +391,8 @@ object ButtonZoom {
         risesFromBottom: Boolean = false,
     ) = with(scope) {
         val u = progress.coerceIn(0f, 1f)
-        val win = window(from, full, u, risesFromBottom)
+        // 窗口吃原值：返回落地时进度会短暂小于 0（见 popProgress）
+        val win = window(from, full, progress.coerceAtMost(1f), risesFromBottom)
         val width = win.width.coerceAtLeast(1f)
         val height = win.height.coerceAtLeast(1f)
         val s = maxOf(width / full.width, height / full.height).coerceIn(0.01f, 1f)
@@ -550,11 +579,11 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
             translationX = kotlin.math.round((if (rtl) -1f else 1f) * offset * width)
             return@navGraphicsTransition
         }
-        val p = (1f + d).coerceIn(0f, 1f) // 0 = 还在那一格里，1 = 全屏
+        val isPop = scope.change is NavChange.Pop
+        // 0 = 还在那一格里，1 = 全屏；返回另走一条节奏（见 popProgress）
+        val p = (1f + d).coerceIn(0f, 1f).let { if (isPop) ButtonZoom.popProgress(it) else it }
         val full = Size(width, scope.layoutSize.height.toFloat())
         if (full.width <= 0f || full.height <= 0f) return@navGraphicsTransition
-
-        val isPop = scope.change is NavChange.Pop
 
         // 登记进度：叠加层和「藏原件」都读它；收尾那一帧的跳变和残帧在 report 里按结束处理
         val frame = ExpandOrigins.report(origin, p, full, isPop, running = scope.isRunning, held = scope.gesture != null)
@@ -641,7 +670,7 @@ object AppPageMotion {
     val Easing: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 }
 
-/** 格子放大 / 缩回的节奏，不回弹。返回手势松手后的落定（完成或反悔）也一样。 */
+/** 格子放大 / 缩回的时钟。返回手势松手后的落定（完成或反悔）也一样；返回的节奏与落地惯性在 [ButtonZoom.popProgress]。 */
 private val ExpandMotion = top.yukonga.miuix.kmp.nav.transition.NavMotion(
     commit = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Tween(
         durationMillis = GESTURE_SETTLE_MS,
@@ -657,8 +686,8 @@ private val ExpandMotion = top.yukonga.miuix.kmp.nav.transition.NavMotion(
     ),
 )
 
-private const val EXPAND_DURATION_MS = 380
-private const val GESTURE_SETTLE_MS = 340
+private const val EXPAND_DURATION_MS = 500
+private const val GESTURE_SETTLE_MS = 400
 
 /** 裁剪用的形状：页面上的一块圆角矩形，[radius] 是缩放前的像素半径。 */
 private class PixelRoundRectShape(private val rect: Rect, private val radius: Float) : Shape {

@@ -45,6 +45,8 @@ fun CollapsingTopAppBar(
      * `Modifier.titleSwipeToSwitch`）。挂在标题节点上，搜索框、圆钮的手势不受影响。
      */
     titleModifier: Modifier = Modifier,
+    /** 顶栏背景的不透明度（绘制阶段读）；搜索展开时恒为 1。 */
+    backgroundAlpha: () -> Float = { 1f },
 ) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -84,12 +86,7 @@ fun CollapsingTopAppBar(
     }
     CouiTopAppBarSurface(modifier.fillMaxWidth(), backdrop,
         referenceBlurRadius = with(density) { CouiCollapsingAppBarDefaults.referenceBlurRadiusPx.toDp() },
-        bottomExtension = if (hasSearchBar) CouiCollapsingAppBarDefaults.searchBlurExtension
-            else CouiCollapsingAppBarDefaults.titleOnlyBlurExtension,
-        gradientSpeed = 3f,
-        // 正文直接跟随已接受的滚动，标题保留弹簧跟随；模糊不能等标题追上后才补亮。
-        backgroundAlpha = if (!hasSearchBar || searchActive) 1f else
-            (state.contentOffsetPx / (30 * density.density)).coerceIn(0f, 1f),
+        backgroundAlpha = { if (searchActive) 1f else backgroundAlpha() },
         topExtension = { with(density) { offset.toDp() } }) {
         Layout(modifier = Modifier.statusBarsPadding(), content = {
             BasicText(title, titleModifier.semantics { heading() }.graphicsLayer {

@@ -586,8 +586,11 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                         if (retitleTitle == null) tag else tag.removeSuffix("]") + AgentRetitle.tag(retitleTitle) + "]"
                     })
                     append('\n')
-                    if (!llmAnnex.isNullOrBlank()) {
-                        append(llmAnnex.trim())
+                    // 没带快照的消息只交代用户在哪一页，内容由模型自己用 read_current_page 取
+                    val annex = llmAnnex?.takeIf { it.isNotBlank() }
+                        ?: com.xjtu.toolbox.ui.components.PidaiPageContext.title()?.let(AgentAnnex::where)
+                    if (annex != null) {
+                        append(annex.trim())
                         append("\n\n")
                     }
                     append(userText.ifBlank { "（见图）" })

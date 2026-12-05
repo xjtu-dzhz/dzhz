@@ -235,6 +235,7 @@ fun ProfileMenuRow(
     titleColor: Color = MiuixTheme.colorScheme.onSurface,
     trailingIcon: ImageVector? = Icons.AutoMirrored.Filled.KeyboardArrowRight,
     route: AppRoute? = null,
+    subtitleMaxLines: Int = 1,
 ) {
     val origin = rememberSeamlessOrigin(16.dp, composeFallback = false)
     Row(
@@ -268,7 +269,7 @@ fun ProfileMenuRow(
                     subtitle,
                     fontSize = CouiPreferenceSpec.summarySize,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
+                    maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

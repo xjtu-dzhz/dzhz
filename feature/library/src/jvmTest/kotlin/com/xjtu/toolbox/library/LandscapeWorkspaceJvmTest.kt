@@ -53,7 +53,7 @@ class LandscapeWorkspaceJvmTest {
                         layout = SeatLayout(seats),
                         images = remember { PlanImages(ImageBitmap(960, 540), 960, 540, emptyMap()) },
                         loading = false, error = null, onRetry = {}, onShowList = {}, favorites = emptySet(),
-                        onToggleFavorite = {}, agentPicks = emptyList(), canBook = true, hasExistingBooking = false,
+                        onToggleFavorite = {}, canBook = true, hasExistingBooking = false,
                         isBooking = false, onBook = {}, onExitLandscape = {},
                         // 刷新、扫码、菜单三颗 48dp 圆钮
                         sidebarHeaderActions = { repeat(3) { Box(Modifier.size(48.dp).background(Color.LightGray)) } },

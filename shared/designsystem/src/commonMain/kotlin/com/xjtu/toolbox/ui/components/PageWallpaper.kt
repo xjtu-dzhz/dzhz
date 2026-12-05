@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -62,6 +63,8 @@ fun PageWallpaperHost(
     modifier: Modifier = Modifier,
     frostCards: Boolean = false,
     backdrop: CouiPageBackdrop? = rememberWallpaperBackdrop(wallpaper),
+    /** 顶栏画在宿主外面时（底栏页）由外面建好传进来，两边用同一份。 */
+    veil: WallpaperVeilState = remember { WallpaperVeilState() },
     content: @Composable () -> Unit,
 ) {
     val sampleCards = frostCards && wallpaper != null && !wallpaper.system &&
@@ -89,8 +92,13 @@ fun PageWallpaperHost(
         LocalWallpaperBackdrop provides backdrop,
         LocalFrostedWallpaper provides frost,
         LocalWallpaperGlass provides glass,
+        LocalWallpaperInkSource provides glass,
+        LocalWallpaperVeil provides veil.takeIf { wallpaper != null && !wallpaper.system },
     ) {
+        if (wallpaper != null && !wallpaper.system) LightStatusBarIcons()
         val surface = MiuixTheme.colorScheme.surface
+        // 壁纸原样铺：不自动盖遮罩、不自动加模糊，只认用户调的模糊和遮罩滑条
+        val cover = extraCoverOf(wallpaper?.imageOpacity ?: 100)
         Box(modifier.then(if (wallpaper != null) Modifier.clipToBounds().background(if (wallpaper.system) Color.Transparent else surface) else Modifier)) {
             if (wallpaper?.system == true) {
                 Box(Modifier.matchParentSize().then(backdrop?.recordInto(Modifier) ?: Modifier).background(surface.copy(alpha = 0.80f)))
@@ -106,8 +114,8 @@ fun PageWallpaperHost(
                         .background(surface),
                 ) {
                     HeroCustomBackground(wallpaper.image, Modifier.matchParentSize(), blur = wallpaper.blur)
-                    val cover = if (frostCards) (100 - wallpaper.imageOpacity) / 100f else 0.80f
                     if (cover > 0f) Box(Modifier.matchParentSize().background(surface.copy(alpha = cover)))
+                    WallpaperTopVeil(wallpaper.image, veil)
                 }
             }
             content()

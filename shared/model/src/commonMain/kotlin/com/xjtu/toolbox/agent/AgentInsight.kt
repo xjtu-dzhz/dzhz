@@ -10,7 +10,6 @@ enum class PidaiCard(val label: String) {
     NOTICE("通知 · 小岱精选"),
     LMS("思源学堂 · 待办"),
     MEAL("校园卡 · 今天吃啥"),
-    LIBRARY("图书馆 · 小岱荐座"),
     DAY_PLAN("日程 · 小岱排日程"),
     ZYXF("学辅资料 · 为你找资料"),
 }

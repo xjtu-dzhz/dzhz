@@ -172,7 +172,7 @@ fun GlassTopAppBar(
 /** 顶栏底色：COUI 顶栏自己画背景，玻璃时透明；经典风格是纯白 / 纯黑（与所有兜底表面一致）。 */
 @Composable
 fun glassBarColor(backdrop: LayerBackdrop?): Color =
-    // COUI 的折叠顶栏由 CouiTopAppBarSurface 铺模糊（渐隐色那层已去掉），底色必须透出来；
+    // COUI 的折叠顶栏由 CouiTopAppBarSurface 自己铺底色渐隐，这里必须透明；
     // 经典风格（没有采样源）用兜底那套纯白 / 纯黑。
     if (backdrop != null) Color.Transparent
     else if (LocalIsDarkTheme.current) Color.Black else Color.White

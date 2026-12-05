@@ -164,13 +164,14 @@ internal fun <T> CouiMenuWithSubMenu(
     headerText: String?,
     headerTextAlign: TextAlign,
     themeTintEnabled: Boolean,
+    trigger: (@Composable () -> Unit)? = null,
 ) {
     val state = remember { SubMenuState<T>() }
     val mainScroll = rememberScrollState()
     val childScroll = rememberScrollState()
     val main = remember { CouiMenuPanel<T>(mainScroll) }
     val child = remember { CouiMenuPanel<T>(childScroll) }
-    val motion = rememberCouiMenuMotion(expanded)
+    val motion = rememberCouiMenuMotion(expanded, morph = placement == CouiMenuPlacement.FromElement)
     val mainTouch = rememberCouiTouchMotion(expanded)
     val childTouch = rememberCouiTouchMotion(expanded)
     val density = LocalDensity.current
@@ -622,7 +623,7 @@ internal fun <T> CouiMenuWithSubMenu(
                                     val frame = motion.frame
                                     // ParentInfluenceUnit 持续承接父矩阵; 子 unit 的 scale 偏移相加, 不重复缩小父行。
                                     val parentSx = frame.scale * mainTouch.scaleX.value
-                                    val parentSy = frame.scale * mainTouch.scaleY.value
+                                    val parentSy = frame.scaleY * mainTouch.scaleY.value
                                     val sx = parentSx + childTouch.scaleX.value - 1f
                                     val sy = parentSy + childTouch.scaleY.value - 1f
                                     val initialScale = if (compact) 1f else p
@@ -686,6 +687,7 @@ internal fun <T> CouiMenuWithSubMenu(
         scrollState = mainScroll,
         scrollBar = main.scrollBar,
         scrollEnabled = expanded && !visible,
+        trigger = trigger,
     ) { scroll ->
         CouiMenuList(
             // COUI MainUpdate 只淡化列表内容, 材质与模糊仍使用菜单整体进出透明度。

@@ -123,11 +123,14 @@ fun ScheduleGrid(
     /** 叠加对比的好友课：只画不参与冲突分组，见下面「好友课」两层。 */
     overlaySlots: List<CourseItem> = emptyList(),
     onOverlayClick: (CourseItem) -> Unit = {},
+    /** 纵向滚动位置。各周和全学期共用一份时，切周不会跳回顶上。 */
+    scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     onSlotClick: (ScheduleSlot) -> Unit = {}
 ) {
-    val scrollState = rememberScrollState()
-    // 周网格按实际滚动位置告诉顶栏要不要铺毛玻璃：内容不满一屏时上滑只是回弹，不算压到顶栏下面
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(scrollState)
+    // 周网格按实际滚动位置告诉顶栏要不要起雾。顶部留白为 0 = 网格上面隔着钉住的横幅、自己裁在视口里，
+    // 根本到不了顶栏下面：报负数，滚动和回弹都不起雾
+    val underBar = topPadding > 0.dp
+    com.xjtu.toolbox.ui.glass.ReportScrollOffset({ if (underBar) scrollState.value.toFloat() else -1f })
     val courseColors = rememberCourseColors(allCourseNames)
     // 左轴标哪一套作息：默认跟这一周自己的令时；这一周跨了令时切换（5/1 起夏秋、10/1 起冬春）就按
     // "今天"所在令时标，另一套时间不同的节次在下面补一行。课块各按自己那天的作息对齐（见 WeekGridLayout）。
@@ -400,8 +403,8 @@ fun ScheduleGrid(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(yOf(placed.end) - yOf(placed.start))
                                 .offset(y = yOf(placed.start) - topOffset)
+                                .height(yOf(placed.end) - yOf(placed.start) - CELL_GAP * 2)
                         ) {
                             CourseCell(
                                 name = slot.slotName,
@@ -556,8 +559,8 @@ private fun FlippableCourseCell(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(yOf(placed.end) - yOf(placed.start))
                         .offset(y = yOf(placed.start) - groupY)
+                        .height(yOf(placed.end) - yOf(placed.start) - CELL_GAP * 2)
                 ) {
                     CourseCell(
                         name = slot.slotName,
@@ -573,7 +576,10 @@ private fun FlippableCourseCell(
             }
         }
 
-        // 翻页指示器
+        // 翻页指示器：贴着当前这门课的下沿。同组的课长短不一时钉在整组底下，会离课块很远
+        val current = slots[pagerState.currentPage.coerceIn(0, slots.lastIndex)]
+        val currentBottom by animateDpAsState(yOf(current.end) - groupY - CELL_GAP * 2, label = "flipDots")
+        Box(Modifier.fillMaxWidth().height(currentBottom)) {
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -593,6 +599,7 @@ private fun FlippableCourseCell(
                         )
                 )
             }
+        }
         }
     }
 }
