@@ -32,6 +32,25 @@ internal fun GrowthField.section(): String = when {
     else -> "登记信息"
 }
 
+/** 字段的展示值：学校给了 `_DISPLAY` 就用它，否则原值。 */
+internal fun growthDisplay(field: GrowthField, values: Map<String, String>): String =
+    values["${field.name}_DISPLAY"].orEmpty().ifBlank { values[field.name].orEmpty() }
+
+/** 本页当前不可编辑的字段（不随提交中的 busy 变，免得排版来回跳）。 */
+internal fun growthFormReadOnly(vm: GrowthViewModel, field: GrowthField) = !vm.editing || field.readOnly ||
+    (vm.service == GrowthService.HOUSING && field.name in GrowthRules.housingLocked)
+
+/** 签名、承诺、附件有自己的排法，不进只读网格。 */
+internal fun growthFormSpecial(field: GrowthField) = field.name in setOf("BRCN", "BRQM") || field.kind == "cache-upload"
+
+/** 按原顺序把相邻、[readOnly] 相同的字段分段。 */
+internal fun <T> growthEditRuns(fields: List<T>, readOnly: (T) -> Boolean): List<Pair<Boolean, List<T>>> =
+    fields.fold(mutableListOf<Pair<Boolean, MutableList<T>>>()) { runs, field ->
+        val flag = readOnly(field)
+        if (runs.lastOrNull()?.first == flag) runs.last().second += field else runs += flag to mutableListOf(field)
+        runs
+    }
+
 @Composable
 internal fun GrowthFormField(
     field: GrowthField,
@@ -41,13 +60,10 @@ internal fun GrowthFormField(
     onUpload: () -> Unit,
     onOpenWeb: (String) -> Unit,
 ) {
-    val readOnly = !vm.editing || field.readOnly || vm.busy || vm.loading || vm.uncertain ||
-        (vm.service == GrowthService.HOUSING && field.name in GrowthRules.housingLocked)
+    val readOnly = growthFormReadOnly(vm, field) || vm.busy || vm.loading || vm.uncertain
     val required = GrowthRules.required(vm.service, field, values)
     val label = field.caption + if (required && !readOnly) " *" else ""
     val value = values[field.name].orEmpty()
-    val display = values["${field.name}_DISPLAY"].orEmpty().ifBlank { value }
-    val context = LocalContext.current
     when {
         field.name == "BRCN" -> GrowthReadRow(field.caption, "提交前请阅读并确认完整承诺书。本人须确保材料真实，遵守法律及校规，注意校外人身财产安全。")
         field.name == "BRQM" || field.kind == "cache-upload" -> {
@@ -73,33 +89,35 @@ internal fun GrowthFormField(
                 }
             }
         }
-        readOnly -> GrowthReadRow(label, display)
-        field.kind in setOf("select", "select2", "radiolist", "tree") ->
-            ArrowPreference(title = label, summary = display.ifBlank { "请选择" }, onClick = { vm.openOptions(field) })
-        field.kind.startsWith("date") -> ArrowPreference(title = label, summary = value.ifBlank { "请选择日期" }, onClick = {
-            val date = runCatching { LocalDate.parse(value.take(10)) }.getOrElse { LocalDate.now() }
-            DatePickerDialog(context, { _, year, month, day -> vm.update(field, LocalDate.of(year, month + 1, day).toString()) }, date.year, date.monthValue - 1, date.dayOfMonth).show()
-        })
-        field.kind in setOf("text", "textarea") -> TextField(value = value, onValueChange = { vm.update(field, it) }, label = label,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), singleLine = field.kind != "textarea")
-        else -> GrowthReadRow(label, "学校新增了暂不支持的字段，请使用原系统办理")
+        else -> NativeRecordField(field, values, editable = !readOnly, onChange = { vm.update(field, it) }, onOptions = { vm.openOptions(field) },
+            onUpload = onUpload, onFiles = {}, required = required)
     }
 }
+
+/** 必填、未填且本应用填不了的字段：只能去原系统补。选填的不挡提交，原值照旧带回。 */
+internal fun growthBlockingFields(fields: List<GrowthField>, values: Map<String, String>, required: (GrowthField) -> Boolean = { it.required }) =
+    fields.filter { !it.hidden && !it.readOnly && it.name !in setOf("BRQM", "BRCN") && !nativeRecordFieldSupported(it) && required(it) && values[it.name].isNullOrBlank() }
 
 @Composable
 internal fun GrowthActions(vm: GrowthViewModel, visible: List<GrowthField>) {
     val doc = vm.document ?: return
     if (vm.historyOpen || visible.isEmpty()) return
     if (!vm.uncertain && !vm.editing && !(doc.isUpdate && doc.writable)) return
-    val unsupported = visible.any { !it.readOnly && it.name !in setOf("BRQM", "BRCN") &&
-        it.kind !in setOf("text", "textarea", "select", "select2", "radiolist", "tree", "cache-upload", "date-local", "date-full") }
+    val values = GrowthRules.normalized(vm.service, vm.values, doc.settings)
+    val required: (GrowthField) -> Boolean = { GrowthRules.required(vm.service, it, values) }
+    val unsupported = growthBlockingFields(visible, values, required).isNotEmpty()
+    val missing = visible.count { !growthFormReadOnly(vm, it) && required(it) && values[it.name].isNullOrBlank() }
     Column(Modifier.fillMaxWidth().background(AppCardColor).imePadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val enabled = !vm.busy && !vm.loading
         when {
             vm.uncertain -> Button(onClick = vm::reload, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("刷新并核实结果") }
             !vm.editing -> Button(onClick = vm::edit, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("变更登记信息") }
             else -> {
-                Text("带 * 的项目为必填，提交前可再次核对", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(when {
+                    unsupported -> "有必填项需在学校原系统填写，填好后刷新再提交"
+                    missing > 0 -> "还差 $missing 项必填（带 *）"
+                    else -> "必填项已填完，提交前可再次核对"
+                }, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (vm.service == GrowthService.HOUSING) Button(onClick = { vm.prepare(true) }, enabled = enabled && !unsupported,
                         modifier = Modifier.weight(1f), colors = appTonalButtonColors()) { Text("保存草稿") }

@@ -12,7 +12,7 @@ import kotlinx.serialization.json.*
 
 internal data class GrowthConfirmation(val draft: Boolean, val commitment: JsonObject?, val texts: List<String>, val seconds: Int, val values: Map<String, String>)
 
-internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : ViewModel() {
+internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : GrowthPageViewModel("学校系统暂时无法访问") {
     val api = GrowthApi(site, service)
     var document by mutableStateOf<GrowthDocument?>(null); private set
     val values = mutableStateMapOf<String, String>()
@@ -28,6 +28,8 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
     var historyPage by mutableIntStateOf(0); private set
     var historyEnd by mutableStateOf(false); private set
     var historyDetail by mutableStateOf<GrowthDocument?>(null); private set
+    /** 登记历史的报错单独放，回到主表单时不会冒出来，主表单的「重试」也就不会清掉草稿。 */
+    var historyError by mutableStateOf<String?>(null); private set
     private var detailRequested: String? = null
     val files = mutableStateMapOf<String, List<GrowthAttachment>>()
     var optionField by mutableStateOf<GrowthField?>(null); private set
@@ -36,16 +38,8 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
     var optionsError by mutableStateOf<String?>(null); private set
     var optionPath by mutableStateOf<List<GrowthOption>>(emptyList()); private set
     private var optionJob: Job? = null
-    private val expired = Channel<Unit>(Channel.CONFLATED)
-    val authExpired = expired.receiveAsFlow()
 
     init { reload() }
-
-    private fun failure(e: Throwable): String {
-        if (e is CancellationException) throw e
-        if (e is AuthExpiredException) expired.trySend(Unit)
-        return e.message?.takeIf { it.isNotBlank() } ?: "学校系统暂时无法访问"
-    }
 
     fun reload() {
         if (busy || loading) return
@@ -127,6 +121,7 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
                 withContext(Dispatchers.IO) { api.submit(doc, snapshot, ready.draft, ready.commitment, onWriteStarted = { sent = true }) }
                 notice = if (ready.draft) "草稿已保存" else "提交成功"
                 editing = false; completed = true
+                history = emptyList(); historyPage = 0; historyEnd = false
             } catch (e: Exception) {
                 uncertain = sent
                 notice = if (sent) "操作结果尚未确认，请先刷新核实学校记录。\n${failure(e)}" else failure(e)
@@ -138,18 +133,19 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
     fun openHistory() { historyOpen = true; historyDetail = null; detailRequested = null; if (historyPage == 0) loadHistory() }
     fun backFromHistory(): Boolean {
         if (!historyOpen) return false
-        if (historyDetail != null || detailRequested != null) { historyDetail = null; detailRequested = null; error = null } else historyOpen = false
+        if (historyDetail != null || detailRequested != null) { historyDetail = null; detailRequested = null } else historyOpen = false
+        historyError = null
         return true
     }
     fun loadHistory() {
         if (busy || historyEnd) return
         viewModelScope.launch {
-            busy = true; error = null
+            busy = true; historyError = null
             try {
                 val rows = withContext(Dispatchers.IO) { api.history(historyPage + 1) }
                 history = (history + rows).distinctBy { it["WID"].growthText() }; historyPage++
                 historyEnd = rows.size < 20
-            } catch (e: Exception) { error = failure(e) }
+            } catch (e: Exception) { historyError = failure(e) }
             finally { busy = false }
         }
     }
@@ -158,14 +154,14 @@ internal class GrowthViewModel(site: SiteSession, val service: GrowthService) : 
         if (busy || wid.isBlank()) return
         detailRequested = wid
         viewModelScope.launch {
-            busy = true; error = null
+            busy = true; historyError = null
             try {
                 val loaded = withContext(Dispatchers.IO) { api.holidayDetail(wid) }
                 // 返回历史列表后丢弃已取消选择的旧请求，避免把用户重新拉回详情页。
                 if (historyOpen && detailRequested == wid) historyDetail = loaded
             } catch (e: Exception) {
                 val message = failure(e)
-                if (historyOpen && detailRequested == wid) error = message
+                if (historyOpen && detailRequested == wid) historyError = message
             } finally { busy = false }
         }
     }

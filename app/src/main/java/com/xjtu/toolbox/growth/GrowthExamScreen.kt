@@ -23,7 +23,7 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-internal class GrowthExamViewModel(private val api: GrowthExamApi, private val id: String) : ViewModel() {
+internal class GrowthExamViewModel(private val api: GrowthExamApi, private val id: String) : GrowthPageViewModel("考试服务暂不可用") {
     var paper by mutableStateOf<GrowthExamPaper?>(null); private set
     var answers by mutableStateOf<Map<String, String>>(emptyMap()); private set
     var result by mutableStateOf<GrowthExamResult?>(null); private set
@@ -74,7 +74,6 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
             finally { busy = false }
         }
     }
-    private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "考试服务暂不可用" }
     fun answer(question: GrowthExamQuestion, value: String) {
         if (busy || result != null || uncertain || abandoned || deadline > 0 && SystemClock.elapsedRealtime() >= deadline) return
         if (question.kind == 3 && value.length > 450) return
@@ -109,18 +108,15 @@ internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, inst
     LaunchedEffect(vm.result) { if (vm.result != null) { confirm = false; leave = false } }
     fun back() { if (vm.started && vm.result == null) leave = true else onBack() }
     BackHandler { back() }
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-    AppPageScaffold(topBar = { GlassTopAppBar(examText(item.title), glass, scroll, ::back) }) { padding ->
-        val top = padding.glassTop(glass)
-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    GrowthAuthWatch(vm, onBack)
+    GrowthListPage(examText(item.title), ::back, content = {
             vm.error?.let { item { GrowthStatus("请核实学校考试状态", it, true) } }
             if (vm.started && vm.paper == null && !vm.busy) item {
                 TextButton(text = "到学校核实考试记录", onClick = { onOpenWeb(GrowthBusinessType.EXAM.index) }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
             }
             if (!vm.started) {
                 item { GrowthStatus("开始后可能立即计时", "点击开始将向学校获取试卷并启动本次作答。正式考试次数及截止时间由学校控制；到时将按原站规则自动交卷。") }
-                item { GrowthCard { item.values.forEach { (caption, value) -> GrowthReadRow(examText(caption), examText(value)) } } }
+                item { GrowthCard { GrowthFields(item.values.map { (caption, value) -> examText(caption) to examText(value) }) } }
                 item { Button(onClick = vm::start, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("确认开始本次作答") } }
             }
             if (vm.busy && vm.paper == null) item { SkeletonList(rows = 3, rowHeight = 100.dp) }
@@ -150,7 +146,7 @@ internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, inst
                 }
                 item { Button(onClick = { confirm = true }, enabled = !vm.busy && !vm.uncertain, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (vm.busy) "正在交卷…" else "核对并交卷") } }
             }
-        }
+    }, overlay = {
         GrowthDialog(show = confirm, title = "确认交卷", onDismissRequest = { if (!vm.busy) confirm = false }) {
             Column(Modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 val unanswered = vm.paper?.questions.orEmpty().count { vm.answers[it.id].isNullOrBlank() }
@@ -165,5 +161,5 @@ internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, inst
                 TextButton(text = "确认离开", onClick = { vm.abandon(); onBack() }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
             }
         }
-    }
+    })
 }

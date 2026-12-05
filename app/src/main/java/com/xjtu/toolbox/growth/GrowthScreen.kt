@@ -48,10 +48,9 @@ import java.io.ByteArrayOutputStream
 
 @Composable
 fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
-    val vm: GrowthViewModel = viewModel(key = "growth_${service.siteKey}") { GrowthViewModel(site, service) }
-    val route = if (service == GrowthService.HOLIDAY) AppRoute.HolidayRegistration else AppRoute.OffCampusHousing
-    val authExpiry = LocalAuthExpiry.current
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(route, onBack) } }
+    // 放进底栏后切账号不重建页面，key 带上会话标识才会换成新账号的 ViewModel。
+    val vm: GrowthViewModel = viewModel(key = "growth_${service.siteKey}_${System.identityHashCode(site)}") { GrowthViewModel(site, service) }
+    GrowthAuthWatch(vm, onBack, if (service == GrowthService.HOLIDAY) AppRoute.HolidayRegistration else AppRoute.OffCampusHousing)
     BackHandler(vm.historyOpen) { vm.backFromHistory() }
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
@@ -103,7 +102,7 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (vm.loading && doc == null) item { SkeletonList(rows = 4, rowHeight = 96.dp) }
-                vm.error?.let { message -> item {
+                (if (vm.historyOpen) vm.historyError else vm.error)?.let { message -> item {
                     GrowthErrorCard(message, onRetry = { if (vm.historyOpen) vm.retryHistory() else vm.reload() })
                 } }
                 vm.notice?.let { message -> item {
@@ -115,15 +114,12 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                     if (detail != null) {
                         detail.fields.filter { GrowthRules.visible(service, it, detail.values) }.groupBy { it.section() }.forEach { (group, fields) ->
                             item(key = "detail_$group") {
-                                GrowthSection(group) { fields.forEachIndexed { index, field ->
-                                    if (index > 0) CouiSectionDivider(startInset = 16.dp)
-                                    GrowthReadRow(field.caption, detail.values["${field.name}_DISPLAY"].orEmpty().ifBlank { detail.values[field.name].orEmpty() })
-                                } }
+                                GrowthSection(group) { GrowthFields(fields.map { it.caption to growthDisplay(it, detail.values) }) }
                             }
                         }
                         item { TextButton(text = "返回记录列表", onClick = { vm.backFromHistory() }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
                     } else {
-                        if (vm.history.isEmpty() && !vm.busy && vm.error == null) item {
+                        if (vm.history.isEmpty() && !vm.busy && vm.historyError == null) item {
                             GrowthEmptyState(title = "暂无登记历史", subtitle = "完成假期登记后，可在这里查看记录", icon = Icons.Outlined.History)
                         }
                         items(vm.history, key = { it["WID"].growthText() }) { row ->
@@ -160,10 +156,15 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                         visible.groupBy { it.section() }.forEach { (group, fields) ->
                             item(key = "form_$group") {
                                 GrowthSection(group) {
-                                    fields.forEachIndexed { index, field ->
+                                    // 只读字段并成紧凑网格，可编辑的仍逐项一行
+                                    growthEditRuns(fields) { growthFormReadOnly(vm, it) && !growthFormSpecial(it) }.forEachIndexed { index, (readOnly, run) ->
                                         if (index > 0) CouiSectionDivider(startInset = 16.dp)
-                                        GrowthFormField(field, vm, normalized, onSign = { signatureField = field },
-                                            onUpload = { uploadField = field.name; picker.launch(arrayOf("*/*")) }, onOpenWeb = onOpenWeb)
+                                        if (readOnly) GrowthFields(run.map { it.caption to growthDisplay(it, normalized) })
+                                        else run.forEachIndexed { i, field ->
+                                            if (i > 0) CouiSectionDivider(startInset = 16.dp)
+                                            GrowthFormField(field, vm, normalized, onSign = { signatureField = field },
+                                                onUpload = { uploadField = field.name; picker.launch(arrayOf("*/*")) }, onOpenWeb = onOpenWeb)
+                                        }
                                     }
                                 }
                             }
@@ -197,8 +198,7 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
     val field = vm.optionField ?: return
     var query by remember(field.name, vm.optionPath.toList()) { mutableStateOf("") }
     val filtered = vm.options.filter { it.label.contains(query, ignoreCase = true) }
-    GrowthDialog(show = true, title = field.caption, onDismissRequest = vm::closeOptions) {
-        Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    GrowthOptionSheet(title = field.caption, onDismissRequest = vm::closeOptions) {
             AppSearchBar(query = query, onQueryChange = { query = it }, label = "搜索选项", modifier = Modifier.fillMaxWidth())
             if (vm.optionPath.isNotEmpty()) {
                 Text(vm.optionPath.joinToString(" / ") { it.label }, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -217,7 +217,6 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                     }
                 }
             }
-        }
     }
 }
 
@@ -233,10 +232,9 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                     style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 val doc = vm.document
                 val values = doc?.let { GrowthRules.normalized(vm.service, vm.values, it.settings) }.orEmpty()
-                doc?.fields?.filter { it.name !in setOf("BRCN", "BRQM") && GrowthRules.visible(vm.service, it, values) }?.forEach { field ->
-                    val value = values["${field.name}_DISPLAY"].orEmpty().ifBlank { values[field.name].orEmpty() }
-                    if (value.isNotBlank()) GrowthReadRow(field.caption, if (field.kind == "cache-upload") "已上传附件" else value)
-                }
+                GrowthFields(doc?.fields.orEmpty().filter { it.name !in setOf("BRCN", "BRQM") && GrowthRules.visible(vm.service, it, values) }.mapNotNull { field ->
+                    growthDisplay(field, values).takeIf(String::isNotBlank)?.let { field.caption to if (field.kind == "cache-upload") "已上传附件" else it }
+                })
                 ready.texts.forEach {
                     Text("本人承诺", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString(), style = MiuixTheme.textStyles.body2)

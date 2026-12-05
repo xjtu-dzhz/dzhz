@@ -31,10 +31,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item: GrowthBusinessItem) : ViewModel() {
+internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item: GrowthBusinessItem) : GrowthPageViewModel("学校申请服务暂不可用") {
     var application by mutableStateOf<GrowthAwardApplication?>(null); private set
     var values by mutableStateOf<Map<String, List<Map<String, String>>>>(emptyMap()); private set
     var selections by mutableStateOf<Map<String, Set<String>>>(emptyMap()); private set
@@ -52,7 +53,6 @@ internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item:
     var signature by mutableStateOf<Pair<GrowthAwardGroup, GrowthSignatureRequest>?>(null); private set
     private var optionsVersion = 0
     init { load() }
-    private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "学校申请服务暂不可用" }
     fun load() {
         if (busy) return
         viewModelScope.launch { busy = true; error = null
@@ -94,7 +94,9 @@ internal class GrowthAwardViewModel(val api: GrowthApplicationFormApi, val item:
         return try {
             val data = checkNotNull(application)
             require(data.groups.filter { it.mode == "consent" }.all { it.consentText.isNotBlank() }) { "学校未返回完整承诺正文" }
-            data.groups.filter { !it.readOnly && it.mode !in setOf("consent", "selection", "signature") }.forEach { group -> values[group.id].orEmpty().forEach { row -> require(api.fields(group, row).none { !it.hidden && !it.readOnly && !nativeRecordFieldSupported(it) }) { "${group.title}存在尚未适配的学校字段" } } }
+            data.groups.filter { !it.readOnly && it.mode !in setOf("consent", "selection", "signature") }.forEach { group -> values[group.id].orEmpty().forEach { row ->
+                growthBlockingFields(api.fields(group, row), row).firstOrNull()?.let { error("${group.title}的「${it.caption}」需在学校原系统填写") }
+            } }
             api.validate(data, values, selections, consents); true
         } catch (e: Exception) { notice = failure(e); false }
     }
@@ -195,18 +197,16 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
     fun back() { if (vm.dirty && !vm.complete) leave = true else onBack() }
     BackHandler { if (!vm.busy) back() }
     val data = vm.application; val enabled = !vm.busy && !vm.uncertain && !vm.complete && !api.readOnly
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-    AppPageScaffold(topBar = { GlassTopAppBar(awardText(item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-        val top = padding.glassTop(glass)
-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    fun rowFields(fields: List<GrowthField>, row: Map<String, String>) = fields.filter { !it.hidden }.map { awardText(it.caption) to awardText(growthDisplay(it, row)) }
+    GrowthAuthWatch(vm, onBack)
+    GrowthListPage(awardText(item.title), { if (!vm.busy) back() }, content = {
             vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
             if (vm.busy && data == null) item { SkeletonList(rows = 4, rowHeight = 100.dp) }
             if (vm.complete) item { GrowthStatus(api.completedMessage, "可返回学校记录查看进度。") }
             else if (data != null) {
                 item { GrowthStatus(if (api.readOnly) "学校记录" else "填写本人资料", api.introduction) }
-                item { GrowthSection("项目资料") { item.values.forEach { GrowthReadRow(awardText(it.first), awardText(it.second)) } } }
+                item { GrowthSection("项目资料") { GrowthFields(item.values.map { awardText(it.first) to awardText(it.second) }) } }
                 items(data.groups, key = { it.id }) { group -> GrowthSection(awardText(group.title)) {
                     when (group.mode) {
                         "consent" -> {
@@ -224,8 +224,8 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
                                 val id = row["WID"].growthText()
                                 if (!group.readOnly && id.isNotBlank()) Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Checkbox(state = if (id in vm.selections[group.id].orEmpty()) ToggleableState.On else ToggleableState.Off, onClick = { vm.select(group, id) }, enabled = enabled)
-                                    Column(Modifier.weight(1f)) { group.fields.filter { !it.hidden }.forEach { GrowthReadRow(awardText(it.caption), awardText(row["${it.name}_DISPLAY"].growthText().ifBlank { row[it.name].growthText() })) } }
-                                } else group.fields.filter { !it.hidden }.forEach { GrowthReadRow(awardText(it.caption), awardText(row["${it.name}_DISPLAY"].growthText().ifBlank { row[it.name].growthText() })) }
+                                    GrowthFields(rowFields(group.fields, growthValues(row)), Modifier.weight(1f))
+                                } else GrowthFields(rowFields(group.fields, growthValues(row)))
                             }
                         }
                         "signature" -> {
@@ -237,9 +237,13 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
                         else -> {
                             vm.values[group.id].orEmpty().forEachIndexed { index, row ->
                                 if (group.mode in setOf("multiple", "language")) GrowthReadRow("记录", "第 ${index + 1} 条")
-                                api.fields(group, row).filter { !it.hidden }.forEach { field -> NativeRecordField(field, row, enabled && !group.readOnly && !(group.mode == "language" && field.name == "YY" && row["LX"] in setOf("1", "2")),
-                                    onChange = { vm.set(group, index, field, it) }, onOptions = { vm.openOptions(group.id, index, field) },
-                                    onUpload = { upload = Triple(group, index, field); picker.launch(arrayOf("*/*")) }, onFiles = vm::showFiles) }
+                                val editable = { field: GrowthField -> !api.readOnly && !group.readOnly && !field.readOnly && !(group.mode == "language" && field.name == "YY" && row["LX"] in setOf("1", "2")) }
+                                growthEditRuns(api.fields(group, row).filter { !it.hidden }) { !editable(it) && it.kind != "cache-upload" }.forEach { (readOnly, run) ->
+                                    if (readOnly) GrowthFields(rowFields(run, row))
+                                    else run.forEach { field -> NativeRecordField(field, row, enabled && editable(field),
+                                        onChange = { vm.set(group, index, field, it) }, onOptions = { vm.openOptions(group.id, index, field) },
+                                        onUpload = { upload = Triple(group, index, field); picker.launch(arrayOf("*/*")) }, onFiles = vm::showFiles) }
+                                }
                                 if (!group.fixedRows && group.mode in setOf("multiple", "language") && !(group.mode == "language" && row["LX"] in setOf("1", "2")) && api.canRemove(group, index, vm.values[group.id].orEmpty()))
                                     TextButton(text = "移除此条资料", onClick = { deletion = group to index }, enabled = enabled && !group.readOnly, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                             }
@@ -251,15 +255,17 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
                 if (!api.readOnly) item { Button(onClick = { if (vm.validate()) confirm = true }, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (vm.busy) "正在处理…" else api.actionTitle) } }
             }
             if (vm.uncertain) item { GrowthStatus("请返回学校记录核实", "上次操作结果未确认，已停止继续写入。", true) }
-        }
+    }, overlay = {
         GrowthDialog(show = confirm, title = api.actionTitle, onDismissRequest = { if (!vm.busy) confirm = false }) {
             Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(api.confirmation)
                 data?.groups.orEmpty().forEach { group ->
-                    GrowthReadRow("资料栏目", awardText(group.title))
-                    if (group.mode == "consent") GrowthReadRow("承诺", "本人已同意学校完整承诺书")
-                    else if (group.mode == "selection") GrowthReadRow("关联记录", "已选择 ${vm.selections[group.id].orEmpty().size} 条")
-                    else vm.values[group.id].orEmpty().forEach { row -> api.fields(group, row).filter { !it.hidden }.forEach { field -> GrowthReadRow(awardText(field.caption), if (field.kind in setOf("signature", "cache-upload")) { if (row[field.name].isNullOrBlank()) "无附件" else "已关联学校附件" } else awardText(row["${field.name}_DISPLAY"].orEmpty().ifBlank { row[field.name].orEmpty() })) } }
+                    Text(awardText(group.title), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                    if (group.mode == "consent") Text("本人已同意学校完整承诺书", style = MiuixTheme.textStyles.body2)
+                    else if (group.mode == "selection") Text("已选择 ${vm.selections[group.id].orEmpty().size} 条", style = MiuixTheme.textStyles.body2)
+                    else vm.values[group.id].orEmpty().forEach { row -> GrowthFields(api.fields(group, row).filter { !it.hidden }.map { field ->
+                        awardText(field.caption) to if (field.kind in setOf("signature", "cache-upload")) { if (row[field.name].isNullOrBlank()) "无附件" else "已关联学校附件" } else awardText(growthDisplay(field, row))
+                    }) }
                 }
                 Button(onClick = { confirm = false; vm.submit() }, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("确认保存资料并提交学校") }
             }
@@ -277,8 +283,8 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
                 TextButton(text = "确认离开", onClick = onBack, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
             }
         }
-        GrowthDialog(show = vm.optionsFor != null, title = vm.optionsFor?.third?.caption.orEmpty(), onDismissRequest = vm::closeOptions) {
-            Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (vm.optionsFor != null) GrowthOptionSheet(title = vm.optionsFor?.third?.caption.orEmpty(), onDismissRequest = vm::closeOptions) {
+            Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (vm.parents.isNotEmpty()) TextButton(text = "返回上一级", onClick = { vm.optionsFor?.let { vm.openOptions(it.first, it.second, it.third, vm.parents.dropLast(1)) } }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                 if (vm.options.isEmpty()) Text("暂无可选项")
                 vm.options.forEach { option -> GrowthChoiceRow(option.label, { vm.choose(option) }, enabled = enabled, summary = if (option.parent) "选择下一级" else "") }
@@ -300,5 +306,5 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
                 }
             }
         }
-    }
+    })
 }

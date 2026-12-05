@@ -29,7 +29,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.io.ByteArrayOutputStream
 
-internal class GrowthSurveyViewModel(val api: GrowthSurveySource, item: GrowthBusinessItem) : ViewModel() {
+internal class GrowthSurveyViewModel(val api: GrowthSurveySource, item: GrowthBusinessItem) : GrowthPageViewModel("问卷服务暂不可用") {
     var survey by mutableStateOf<GrowthSurvey?>(null); private set
     var values by mutableStateOf<Map<String, String>>(emptyMap()); private set
     var busy by mutableStateOf(true); private set
@@ -48,7 +48,6 @@ internal class GrowthSurveyViewModel(val api: GrowthSurveySource, item: GrowthBu
         catch (e: Exception) { error = failure(e) }
         finally { busy = false }
     } }
-    private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "问卷服务暂不可用" }
     fun set(key: String, value: String) { if (!busy && !uncertain && !completed && survey?.readOnly != true) { values = values + (key to value); dirty = true } }
     fun closeFiles() { shownFiles = null }
     fun openFiles(token: String) {
@@ -134,25 +133,22 @@ internal fun GrowthQuestionnaireScreen(api: GrowthSurveySource, item: GrowthBusi
     }
     fun back() { if (vm.dirty && !vm.completed) leave = true else onBack() }
     BackHandler { if (!vm.busy) back() }
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
     val data = vm.survey
     val questionPath = remember(data, vm.values) { runCatching { data?.path(vm.values).orEmpty() } }
     val questions = questionPath.getOrDefault(emptyList())
-    AppPageScaffold(topBar = { GlassTopAppBar(surveyText(data?.title ?: item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-        val top = padding.glassTop(glass)
-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    GrowthAuthWatch(vm, onBack)
+    GrowthListPage(surveyText(data?.title ?: item.title), { if (!vm.busy) back() }, content = {
             vm.error?.let { item { GrowthStatus("问卷暂不可填写", it, true) } }
             questionPath.exceptionOrNull()?.let { failure -> item { GrowthStatus("学校问卷跳题配置异常", failure.message.orEmpty(), true) } }
             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
             if (vm.busy && data == null) item { SkeletonList(rows = 4, rowHeight = 100.dp) }
             if (data != null) {
-                if (data.introduction.isNotBlank()) item { GrowthCard { GrowthReadRow("填写说明", surveyText(data.introduction)) } }
+                if (data.introduction.isNotBlank()) item { GrowthCard { GrowthFields(listOf("填写说明" to surveyText(data.introduction))) } }
                 if (vm.completed) item { GrowthStatus("学校已确认保存", surveyText(data.finish).ifBlank { "可返回列表查看问卷状态" }) }
                 else {
                     items(questions, key = { it.id }) { q ->
                         GrowthSection("第 ${data.questions.indexOf(q) + 1} 题${if (q.required) " · 必填" else ""}") {
-                            GrowthReadRow("题目", surveyText(q.title))
+                            Text(surveyText(q.title), Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp), style = MiuixTheme.textStyles.body1)
                             SurveyQuestion(q, vm, enabled = !vm.busy && !vm.uncertain && !data.readOnly, onUpload = { upload = q; picker.launch(arrayOf(if (q.raw["SCWJLX"].growthText() == "1") "image/*" else "*/*")) })
                         }
                     }
@@ -164,7 +160,7 @@ internal fun GrowthQuestionnaireScreen(api: GrowthSurveySource, item: GrowthBusi
                     } }
                 }
             }
-        }
+    }, overlay = {
         GrowthDialog(show = confirm != null, title = if (confirm == true) "确认保存草稿" else "确认提交问卷", onDismissRequest = { if (!vm.busy) confirm = null }) {
             Column(Modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("将把当前填写的问卷${if (confirm == true) "草稿" else "答案"}发送给学校。请确认填写真实、完整。")
@@ -179,8 +175,8 @@ internal fun GrowthQuestionnaireScreen(api: GrowthSurveySource, item: GrowthBusi
                 TextButton(text = "确认离开", onClick = onBack, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
             }
         }
-        GrowthDialog(show = vm.optionQuestion != null, title = "选择学校选项", onDismissRequest = vm::closeOptions) {
-            Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (vm.optionQuestion != null) GrowthOptionSheet(title = "选择学校选项", onDismissRequest = vm::closeOptions) {
+            Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (vm.optionParents.isNotEmpty()) TextButton(text = "返回上一级", onClick = { vm.optionQuestion?.let { vm.openOptions(it, vm.optionParents.dropLast(1)) } },
                     enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                 if (vm.options.isEmpty()) Text("暂无可选项")
@@ -192,7 +188,7 @@ internal fun GrowthQuestionnaireScreen(api: GrowthSurveySource, item: GrowthBusi
                 GrowthAttachmentList(vm.shownFiles.orEmpty(), onOpenWeb)
             }
         }
-    }
+    })
 }
 
 @Composable
