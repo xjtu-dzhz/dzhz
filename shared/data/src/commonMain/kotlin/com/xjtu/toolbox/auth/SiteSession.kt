@@ -135,7 +135,7 @@ abstract class SiteSession(
      * 调用 [SessionManager.verifyMfaWithUser] 等待 UI 输入。
      */
     @Throws(IOException::class)
-    protected abstract suspend fun runLogin(username: String, password: String)
+    protected abstract suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?)
 
     /**
      * 用轻量接口探测当前会话有效性。
@@ -238,31 +238,50 @@ abstract class SiteSession(
             // 登录途中切了账号，这轮登录属于旧账号：token 不能留给新账号，失败也不能记到新账号头上
             val epoch = AccountContext.switchEpoch
             fun switched() = AccountContext.switchEpoch != epoch
-            // 探活/排队期间也可能切号：runLogin 前再校验一次，凭据与账号必须同源（CodeRabbit 三轮）
+            // 先捕获 backend 再校验代数，两者一致才允许 runLogin 用这份 backend（CodeRabbit 七轮核）：
+            // 若先校验后捕获，切号（reconfigureForAccount 会 bind 新账号的 backend）可能插进中间，
+            // A 的凭据就会落在 B 的 backend 上；先捕获的话，切号要么让校验拒绝，要么 runLogin
+            // 仍然用捕获时的旧账号 backend，凭据与 backend 必然同源。
+            val boundBackend = backend
             if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
                 throw AccountSwitchedException(siteName)
             }
             try {
                 silentLogin = silent
                 withContext(Dispatchers.IO) {
-                    runLogin(username, password)
+                    runLogin(username, password, boundBackend)
                 }
                 if (switched()) throw AccountSwitchedException(siteName)
-                // 注销发生在登录途中：这轮登录结果作废，不能置 hasLogin，否则已注销
-                // 会话会带着新登录态继续被使用（CodeRabbit 六轮 #5657）
-                if (unregistered) {
-                    forget()
+                // 注销检查与登录状态提交放在与 markUnregistered 相同的 stateLock 内一次完成
+                // （CodeRabbit 七轮核 #5657）：注销先完成则提交看到置位并丢弃；提交先完成则
+                // 注销在其后，入口检查与快照屏障兜底——「检查通过后注销再提交」的窗口不存在。
+                // rebound 的检查也一并入锁，与 bind()（持同一把锁）严格互斥。
+                val denied = synchronized(stateLock) {
+                    when {
+                        unregistered -> {
+                            forget()   // stateLock 重入
+                            "unregistered"
+                        }
+                        rebound() -> {
+                            // 登录途中切了网：这轮会话属于换绑前那一边，这边不认，下次按这边的快照来
+                            forget()
+                            "rebound"
+                        }
+                        else -> {
+                            hasLogin = true
+                            loginEpoch++
+                            null
+                        }
+                    }
+                }
+                if (denied == "unregistered") {
                     Log.d(TAG, "[$siteKey] login finished after unregister, dropped")
                     return
                 }
-                if (rebound()) {
-                    // 登录途中切了网：这轮会话属于换绑前那一边，这边不认，下次按这边的快照来
-                    forget()
+                if (denied == "rebound") {
                     Log.d(TAG, "[$siteKey] login finished after rebind, dropped")
                     return
                 }
-                hasLogin = true
-                loginEpoch++
                 lastValidatedAt = elapsedRealtimeMs()
                 saveSnapshot(bound)
                 manager?.clearLoginFailure(siteKey)
@@ -439,9 +458,11 @@ abstract class SiteSession(
         withContext(Dispatchers.IO) { response.close() }
         // 被网关打回登录前页：网关会话死了，重登前得先让网关续上，不能再信它的新鲜窗口。
         // 不跟随重定向的调用（插件 siteRequest）里，网关登录页在 Location 上而不是
-        // response.request.url（那是业务站），两处都要查，否则网关新鲜窗口盖住死会话。
+        // response.request.url（那是业务站），两处都要查；相对 Location（如 "/login"）
+        // 要先按请求 URL 解析成绝对地址再判，否则匹配不上网关主机（CodeRabbit 七轮核）。
         val gatewayLanding = WebVpnUtil.isLoginLanding(response.request.url) ||
-            response.headers["Location"]?.let { WebVpnUtil.isLoginLanding(it) } == true
+            response.headers["Location"]?.let { response.request.url.resolve(it) }
+                ?.let { WebVpnUtil.isLoginLanding(it) } == true
         if (gatewayLanding) backend?.markWebVpnStale()
         if (retried) throw AuthExpiredException(siteName, "$siteName 登录态已失效")
         Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")

@@ -9,46 +9,67 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 
 /**
- * `requireHttpsCredentials`（插件站点专用）的逐跳明文拦截（CodeRabbit 七轮 Major）：
+ * `requireHttpsCredentials`（插件站点专用）的逐跳明文拦截（CodeRabbit 七轮 Major / 七轮核）：
  * 凭据 POST 自身的 307/308 降级跳转会保留请求体，网络拦截器在任何明文跳转的请求字节发出前直接失败。
  *
- * 动态验证覆盖三个方向：
- * 1. 首跳明文：连接建立（本地监听 socket）但服务端收到 **0 字节**请求；
+ * 动态验证覆盖三个方向（全部用 POST 带凭据形状的请求体）：
+ * 1. 首跳明文：连接建立（本地监听 socket）但服务端收到 **0 字节**请求（接收线程 join 后断言）；
  * 2. https 上 307 跳明文：首跳到达，降级跳转的请求字节没有发出；
  * 3. 默认关闭（非插件站点）：307 正常跟随，明文跳转发出去（原有行为不变）。
  */
 class RequireHttpsCredentialsTest {
 
+    /** 凭据形状的 POST 请求（先设 URL 再 post，OkHttp 要求）：307/308 会原样保留请求体，降级跳转发出去即明文凭据泄露。 */
+    private fun credentialsPost(url: okhttp3.HttpUrl): Request = Request.Builder()
+        .url(url)
+        .post("username=alice&password=hunter2".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+        .build()
+
+    /** 本地监听 socket 的明文落点：返回 (socket, 接收线程, 收到字节数)——join 后断言零字节才可信。 */
+    private fun startVictim(): Triple<ServerSocket, Thread, AtomicInteger> {
+        val victim = ServerSocket(0)
+        val receivedBytes = AtomicInteger(0)
+        val thread = Thread {
+            runCatching {
+                victim.accept().use { s ->
+                    receivedBytes.addAndGet(s.getInputStream().readNBytes(4096).size)
+                }
+            }
+        }.apply { isDaemon = true }
+        thread.start()
+        return Triple(victim, thread, receivedBytes)
+    }
+
     @Test
     fun 开启后明文请求在发出前被拦截() {
-        ServerSocket(0).use { server ->
-            val receivedBytes = AtomicInteger(0)
-            Thread {
-                runCatching {
-                    server.accept().use { s ->
-                        receivedBytes.addAndGet(s.getInputStream().readNBytes(64).size)
-                    }
-                }
-            }.apply { isDaemon = true }.start()
-
+        val (server, receiver, receivedBytes) = startVictim()
+        try {
             val login = XJTULogin("https://cas.xjtu.edu.cn/cas/login", requireHttpsCredentials = true)
             val e = runCatching {
-                login.client.newCall(Request.Builder().url("http://127.0.0.1:${server.localPort}/x").build()).execute()
+                login.client.newCall(
+                    credentialsPost("http://127.0.0.1:${server.localPort}/x".toHttpUrl()),
+                ).execute()
             }.exceptionOrNull()
             assertNotNull(e, "明文请求应失败")
             assertTrue(
                 e is IOException && e.message.orEmpty().contains("cleartext hop"),
                 "期望拦截器抛 cleartext hop，实际：${e::class.simpleName}: ${e.message}",
             )
+            receiver.join(2000)
             assertEquals(0, receivedBytes.get(), "服务端不应收到任何请求字节")
+        } finally {
+            server.close()
         }
     }
 
@@ -56,16 +77,8 @@ class RequireHttpsCredentialsTest {
     fun 开启后https上的307降级跳转不发出() {
         // 明文落点必须可连接（真实降级场景里攻击方服务器当然开着）——网络拦截器在连接
         // 建立之后、请求字节写出之前运行，目标不可连只会得到 ConnectException
-        ServerSocket(0).use { victim ->
-            val receivedBytes = AtomicInteger(0)
-            Thread {
-                runCatching {
-                    victim.accept().use { s ->
-                        receivedBytes.addAndGet(s.getInputStream().readNBytes(64).size)
-                    }
-                }
-            }.apply { isDaemon = true }.start()
-
+        val (victim, receiver, receivedBytes) = startVictim()
+        try {
             val serverCert = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
             val serverCerts = HandshakeCertificates.Builder().heldCertificate(serverCert).build()
             val server = MockWebServer()
@@ -85,16 +98,17 @@ class RequireHttpsCredentialsTest {
                 )
                 val e = runCatching {
                     login.client.newCall(
-                    // server.url() 的 host 是 localhost：Linux 解析成 ::1 连不上只听 127.0.0.1 的服务器，
-                    // 显式改写 host（证书 SAN 也是 127.0.0.1）
-                    Request.Builder().url(server.url("/a").newBuilder().host("127.0.0.1").build()).build(),
-                ).execute()
+                        // server.url() 的 host 是 localhost：Linux 解析成 ::1 连不上只听 127.0.0.1 的服务器，
+                        // 显式改写 host（证书 SAN 也是 127.0.0.1）
+                        credentialsPost(server.url("/a").newBuilder().host("127.0.0.1").build()),
+                    ).execute()
                 }.exceptionOrNull()
                 assertNotNull(e, "307 跳明文应失败")
                 assertTrue(
                     e is IOException && e.message.orEmpty().contains("cleartext hop"),
                     "期望降级跳转被拦截，实际：${e::class.simpleName}: ${e.message}",
                 )
+                receiver.join(2000)
                 assertEquals(0, receivedBytes.get(), "明文落点不应收到任何请求字节")
                 // 只有首跳到达服务器；307 的明文跳转没有发出
                 assertNotNull(server.takeRequest(500, TimeUnit.MILLISECONDS), "首跳应到达")
@@ -102,6 +116,8 @@ class RequireHttpsCredentialsTest {
             } finally {
                 server.close()
             }
+        } finally {
+            victim.close()
         }
     }
 
@@ -121,9 +137,7 @@ class RequireHttpsCredentialsTest {
             val login = XJTULogin("https://cas.xjtu.edu.cn/cas/login", existingClient = trusting)
             val e = runCatching {
                 login.client.newCall(
-                    // server.url() 的 host 是 localhost：Linux 解析成 ::1 连不上只听 127.0.0.1 的服务器，
-                    // 显式改写 host（证书 SAN 也是 127.0.0.1）
-                    Request.Builder().url(server.url("/a").newBuilder().host("127.0.0.1").build()).build(),
+                    credentialsPost(server.url("/a").newBuilder().host("127.0.0.1").build()),
                 ).execute()
             }.exceptionOrNull()
             // 降级跳转发出去了，连不上 127.0.0.1:9 才失败——失败原因绝不是 cleartext 拦截

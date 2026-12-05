@@ -96,6 +96,28 @@ private fun httpDate(epochMillis: Long): String =
         .apply { timeZone = java.util.TimeZone.getTimeZone("GMT") }
         .format(java.util.Date(epochMillis))
 
+/**
+ * 把 OkHttp cookie 序列化成 [android.webkit.CookieManager] 的 Set-Cookie 值（#631）。
+ *
+ * 属性语义（CodeRabbit 六轮 #5632 / 七轮核）：
+ * - host-only cookie（无 Domain 属性获取而来）**不带** Domain——统一注入 Domain 会把
+ *   它扩到子域；不带时 WebView 按注入 URL 的 host 记为仅该主机可见；
+ * - 域 cookie 保留 Domain，按其原本的作用范围（含子域）发送；
+ * - Path / Expires / Secure / HttpOnly 全保留，丢失会话 cookie 或被脚本读取都是漏洞。
+ */
+internal fun serializeCookieForWebView(cookie: okhttp3.Cookie): String = buildString {
+    append("${cookie.name}=${cookie.value}")
+    if (!cookie.hostOnly) append("; Domain=${cookie.domain}")
+    append("; Path=${cookie.path}")
+    // 带上到期时间，否则注进 WebView 会退化成会话 cookie，进程一死就没了
+    if (cookie.persistent) {
+        append("; Expires=${httpDate(cookie.expiresAt)}")
+    }
+    if (cookie.secure) append("; Secure")
+    // 保留 HttpOnly：丢了它页面脚本就能用 document.cookie 读到会话值（CodeRabbit #631）
+    if (cookie.httpOnly) append("; HttpOnly")
+}
+
 internal fun syncCookiesToWebView(
     site: SiteSession?,
     extraDomains: List<String> = emptyList()
@@ -130,20 +152,7 @@ internal fun syncCookiesToWebView(
                 // 使用）被静默丢弃——注入看着成功，实际残缺。详见 PersistentCookieJar 里的说明。
                 val cookies = jar.loadAllForHost(domain)
                 for (cookie in cookies) {
-                    val cookieStr = buildString {
-                        append("${cookie.name}=${cookie.value}")
-                        // host-only cookie 不带 Domain：统一注入 Domain 会把它扩到子域（CodeRabbit 六轮），
-                        // 不带时 WebView 按注入 URL 的 host 记为仅该主机可见
-                        if (!cookie.hostOnly) append("; Domain=${cookie.domain}")
-                        append("; Path=${cookie.path}")
-                        // 带上到期时间，否则注进 WebView 会退化成会话 cookie，进程一死就没了
-                        if (cookie.persistent) {
-                            append("; Expires=${httpDate(cookie.expiresAt)}")
-                        }
-                        if (cookie.secure) append("; Secure")
-                        // 保留 HttpOnly：丢了它页面脚本就能用 document.cookie 读到会话值（CodeRabbit #631）
-                        if (cookie.httpOnly) append("; HttpOnly")
-                    }
+                    val cookieStr = serializeCookieForWebView(cookie)
                     webCookieManager.setCookie("https://$domain/", cookieStr)
                     if (!cookie.secure) webCookieManager.setCookie("http://$domain/", cookieStr)
                     count++

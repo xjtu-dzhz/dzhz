@@ -245,6 +245,9 @@ internal class PluginManager private constructor(private val appContext: Context
 
     suspend fun setEnabled(id: String, enabled: Boolean) = mutate {
         saveRecords(currentRecords().withPluginEnabled(id, enabled), id)
+        // 开关影响 casSites 会话注册（CodeRabbit 七轮核）：停用要立即注销该插件的站点会话
+        // （含快照），不能等下次 refresh/commit；启用则补注册。
+        syncCasSites()
     }
 
     suspend fun sportsRunUi(): PluginWebUi? = withContext(Dispatchers.IO) {
