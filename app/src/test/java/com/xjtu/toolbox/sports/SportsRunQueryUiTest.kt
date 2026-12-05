@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.sports
 
-import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +17,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import java.io.File
@@ -35,7 +35,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+@Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class SportsRunQueryUiTest {

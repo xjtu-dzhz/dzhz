@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.main
 
-import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +35,7 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabs
 import com.xjtu.toolbox.shell.ShellTarget
+import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.ui.glass.GLASS_BAR_HEIGHT
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -50,7 +50,7 @@ import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w700dp-h1100dp")
+@Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w700dp-h1100dp")
 @LooperMode(LooperMode.Mode.PAUSED)
 class FloatingPidaiBarTest {
     @get:Rule val compose = createComposeRule()

@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.sports
 
-import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,6 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.SportsTerm
+import com.xjtu.toolbox.testing.ComposeTestApplication
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -27,7 +27,7 @@ import org.robolectric.annotation.LooperMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+@Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class SportsSelectorRenderingTest {

@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.sports
 
-import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -19,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.testing.ComposeTestApplication
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,7 +33,7 @@ import org.robolectric.annotation.LooperMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+@Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
 @LooperMode(LooperMode.Mode.PAUSED)
 class CampusSportsUiTest {
     @get:Rule val compose = createComposeRule()

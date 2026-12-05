@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.plugin
 
-import android.app.Application
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -16,7 +16,7 @@ import org.robolectric.annotation.LooperMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+@Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
 @LooperMode(LooperMode.Mode.PAUSED)
 class PluginWebUiConsentTest {
     @get:Rule val compose = createComposeRule()

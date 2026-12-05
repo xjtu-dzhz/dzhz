@@ -322,7 +322,6 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     robolectricAndroidAll("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
     debugImplementation(libs.androidx.ui.tooling)
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
     // 组合追踪：广播 androidx.tracing.perfetto.action.ENABLE_TRACING 后，Perfetto 的 track_event 里有每个重组的组件名
     debugImplementation(libs.androidx.compose.runtime.tracing)
     debugImplementation(libs.androidx.tracing.perfetto)
