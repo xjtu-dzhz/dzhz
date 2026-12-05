@@ -120,20 +120,26 @@ object HomeStats {
 
     private const val SNAPSHOT_KEY = "home_stats_snapshot"
 
-    /** 读过 / 写过的快照留一份在内存，按账号认：首页组合时命中它就不必同步读盘解 JSON。 */
-    private class Held(val accountId: String?, val stats: Map<String, HomeStat>)
+    /** 读过 / 写过的快照留一份在内存，按账号 + 演示会话认：首页组合时命中它就不必同步读盘解 JSON。 */
+    private class Held(val accountId: String?, val demo: Boolean, val stats: Map<String, HomeStat>)
 
     @Volatile
     private var held: Held? = null
 
-    /** 上次 [collect] 的完整结果，冷启动首帧直接显示。内存里有当前账号的就不读盘。 */
+    /**
+     * 上次 [collect] 的完整结果，冷启动首帧直接显示。内存里有当前账号、同一演示会话的就不读盘。
+     * held 带上演示状态（#843 CodeRabbit）：开关翻转必然失配——演示开 → 重新读走
+     * [DataCache] 的演示内存缓存（真实摘要一个都不进来）；演示关 → 重新读磁盘真实快照
+     * （演示期间 [saveSnapshot] 只落在内存缓存，磁盘未被污染）。
+     */
     fun snapshot(context: Context): Map<String, HomeStat> {
         val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
-        held?.takeIf { it.accountId == account }?.let { return it.stats.withoutRealCampusCard() }
+        val demo = com.xjtu.toolbox.demo.DemoFlag.active
+        held?.takeIf { it.accountId == account && it.demo == demo }?.let { return it.stats }
         val stats = runCatching { DataCache(context, account).read<Map<String, HomeStat>>(SNAPSHOT_KEY, PUSHED_TTL_MS) }
             .getOrNull().orEmpty()
-        held = Held(account, stats)
-        return stats.withoutRealCampusCard()
+        held = Held(account, demo, stats)
+        return stats
     }
 
     /** 冷启动时在后台线程先读进内存，首页第一次组合就不卡在读盘上。 */
@@ -143,19 +149,11 @@ object HomeStats {
 
     fun saveSnapshot(context: Context, stats: Map<String, HomeStat>) {
         val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
-        // 演示模式（#843）：演示期间的校园卡摘要不落盘，退出演示后快照不残留假余额；
-        // 内存 held 保留完整集合，本会话内照常显示
-        val toPersist = if (com.xjtu.toolbox.demo.DemoFlag.active) stats.filterKeys { it != "campus_card" } else stats
-        runCatching { DataCache(context, account).write(SNAPSHOT_KEY, toPersist) }
-        held = Held(account, stats)
+        // 演示模式（#843）：home_stats_snapshot 在 DataCache 的演示隔离清单里，
+        // 演示期间这份快照只进内存缓存、磁盘真实快照不动，退出演示即恢复
+        runCatching { DataCache(context, account).write(SNAPSHOT_KEY, stats) }
+        held = Held(account, com.xjtu.toolbox.demo.DemoFlag.active, stats)
     }
-
-    /**
-     * 演示模式（#843）：快照按账号缓存、不区分演示会话，里面的真实校园卡摘要
-     * 不能当首帧显示——摘掉它，[collect] 的演示分支（CampusCardCache.load）马上补上假值。
-     */
-    private fun Map<String, HomeStat>.withoutRealCampusCard(): Map<String, HomeStat> =
-        if (!com.xjtu.toolbox.demo.DemoFlag.active) this else filterKeys { it != "campus_card" }
 
     /** 某个功能推送过的摘要（没有或过期返回 null），给功能页顶部的入口卡显示状态。 */
     fun pushed(context: Context, route: AppRoute, account: String? = AccountContext.activeAccountId): HomeStat? =

@@ -92,6 +92,8 @@ class JwappScoreViewModel(
                 if (!demoAtStart && cache != null) {
                     runCatching { cache.write(grades) }.onFailure { if (it is CancellationException) throw it }
                 }
+                // 写缓存是挂起调用（切 IO），期间演示开关可能打开：发布前重新核对，真实成绩不上屏
+                if (demoAtStart != com.xjtu.toolbox.demo.DemoFlag.active) return@launch
                 allTermScores = grades
                 val freshCount = grades.sumOf { it.scoreList.size }
                 when {

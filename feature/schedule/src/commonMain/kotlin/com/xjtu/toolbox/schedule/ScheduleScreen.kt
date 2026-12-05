@@ -132,7 +132,11 @@ fun ScheduleScreen(
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val scope = rememberCoroutineScope()
     val haptics = com.xjtu.toolbox.ui.rememberHaptics()
-    val vm: ScheduleViewModel = viewModel(key = "schedule") { ScheduleViewModel(host) }
+    // key 带演示状态（#843 CodeRabbit）：开关翻转即换一个 ViewModel 重新加载，
+    // 已加载的真实课表不会留在演示页面上（演示下走各源的演示分支）
+    val vm: ScheduleViewModel = viewModel(
+        key = if (com.xjtu.toolbox.demo.DemoFlag.active) "schedule_demo" else "schedule",
+    ) { ScheduleViewModel(host) }
     LaunchedEffect(campusNow.date, vm.startOfTerm, vm.totalWeeks) { vm.refreshClock(campusNow.date) }
     // 系统日历（设置里打开才有）：进页面、跨天时重读；从设置或日历 App 回来时 onResume 也会重读
     LaunchedEffect(campusNow.date) { vm.refreshSystemCalendar(campusNow.date) }

@@ -46,12 +46,14 @@ class DataCache(
 
     /**
      * 演示模式（#843）要隔离的缓存键前缀：个人课表（原始/优化/学期/起点/周数/考试/教材/未排课）
-     * 与成绩。这些键在演示期间**全部走 [DEMO_MEMORY] 进程内存缓存**：读己之写语义保留
-     * （取数链「写学期起点 → 回读确认」不被打断），磁盘上的真实缓存一个字节都不碰，
-     * 关掉演示即清空。节假日是公共数据，不拦。
+     * 与成绩，以及首页摘要（`home_stat_*`、刷新戳 `home_stat_at4_*`）与首页快照
+     * `home_stats_snapshot`——这些键在演示期间**全部走 [DEMO_MEMORY] 进程内存缓存**：
+     * 读己之写语义保留（取数链「写学期起点 → 回读确认」不被打断），磁盘上的真实缓存
+     * 一个字节都不碰，关掉演示即清空。节假日是公共数据，不拦。
      */
     private val demoMaskedPrefixes = listOf(
         "schedule_", "exams_", "start_date_", "term_weeks_", "score_", "unscheduled_",
+        "home_stat_", "home_stats_snapshot",
     )
 
     private fun demoMasked(key: String): Boolean =

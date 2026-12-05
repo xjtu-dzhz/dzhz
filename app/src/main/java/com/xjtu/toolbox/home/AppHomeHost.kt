@@ -96,15 +96,16 @@ internal fun rememberAppHome(
     var freeGap by remember { mutableStateOf<String?>(null) }
     var currentWeekNumber by remember { mutableIntStateOf(0) }
     val cardPrefs = remember(AccountContext.activeAccountId) { CampusCardCache.cardPrefs(context) }
-    // 余额速览的读法（#843 CodeRabbit）：演示模式喂假余额、不碰真实 prefs；
-    // DemoFlag.active 是 Compose 快照状态，作 key 即可随演示开关重组重读
-    var cachedBalance by remember(com.xjtu.toolbox.demo.DemoFlag.active) {
+    // 余额速览的读法（#843 CodeRabbit）：演示模式喂假余额、不碰真实 prefs。
+    // remember 不带演示 key：state 对象保持稳定，host.glances 捕获的委托不换，
+    // 演示开关翻转由下面的 LaunchedEffect 驱动 readCardCache() 写回同一份 state
+    var cachedBalance by remember {
         mutableStateOf(
             if (com.xjtu.toolbox.demo.DemoFlag.active) com.xjtu.toolbox.demo.DummyStudent.cardInfo.balance.toFloat()
             else cardPrefs.getFloat("card_balance_cache", -1f),
         )
     }
-    var cachedDailyRate by remember(com.xjtu.toolbox.demo.DemoFlag.active) {
+    var cachedDailyRate by remember {
         mutableStateOf(if (com.xjtu.toolbox.demo.DemoFlag.active) -1f else cardPrefs.getFloat("card_daily_rate_cache", -1f))
     }
     fun readCardCache() {
@@ -120,9 +121,21 @@ internal fun rememberAppHome(
 
     // key 上 HomeSignals.scheduleVersion：日程页同步/下拉刷新落了新课后会 bump 它，
     // 这里跟着重读课表缓存，Hero 的「下一项安排」不用退出重登才更新。
-    LaunchedEffect(loginState.accountId, HomeSignals.scheduleVersion, campusNow.date, campusNow.hour, campusNow.minute) {
-        if (reminderAccount != loginState.accountId) {
+    // key 上演示状态（#843 CodeRabbit）：开关翻转即重启 effect 并清空旧提醒——
+    // 切到演示时不能继续显示真实账号的下一节课。
+    var reminderDemo by remember { mutableStateOf(com.xjtu.toolbox.demo.DemoFlag.active) }
+    LaunchedEffect(
+        loginState.accountId,
+        com.xjtu.toolbox.demo.DemoFlag.active,
+        HomeSignals.scheduleVersion,
+        campusNow.date,
+        campusNow.hour,
+        campusNow.minute,
+    ) {
+        val demoNow = com.xjtu.toolbox.demo.DemoFlag.active
+        if (reminderAccount != loginState.accountId || reminderDemo != demoNow) {
             reminderAccount = loginState.accountId
+            reminderDemo = demoNow
             isScheduleReminderLoaded = false
             scheduleReminder = null
             scheduleDataMissing = false

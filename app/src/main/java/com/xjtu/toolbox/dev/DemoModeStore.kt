@@ -16,7 +16,11 @@ import com.xjtu.toolbox.demo.DemoFlag
  */
 class DemoModeStore(private val context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    // attachBaseContext 阶段（init 收尾）传入的 base context 其 applicationContext 还是 null，
+    // 与 DataCache.clearIfPackageChanged 一样按「?: context」兜底
+    private val appContext: Context = context.applicationContext ?: context
+
+    private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** 主开关当前落盘值。 */
     val masterEnabled: Boolean
@@ -53,7 +57,8 @@ class DemoModeStore(private val context: Context) {
 
     /** 卡余额/今日消费这些 prefs 键在演示期间会被假数据覆盖，关闭时清掉，等下次刷新回填真值。 */
     private fun clearCardCachePrefs() {
-        val p = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context.applicationContext)
+        // cardPrefs 不经过 applicationContext，直接用兜底后的 appContext（启动阶段也能用）
+        val p = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(appContext)
         p.edit()
             .remove("card_balance_cache")
             .remove("card_name_cache")

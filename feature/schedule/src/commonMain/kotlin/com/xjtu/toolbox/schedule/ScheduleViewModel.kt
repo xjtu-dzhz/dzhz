@@ -658,7 +658,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         /** 初次加载网络课表时写缓存、通知首页并检查变更。 */
         suspend fun paintCourses(termCode: String, freshCourses: List<CourseItem>, startDate: LocalDate?) = ScheduleCache.courseWriteMutex.withLock {
             ensureSameAccount()
-            // 演示开关在请求发起后翻转：丢弃整份结果（#843），只把加载态收掉，等演示切换触发的重组重新取数
+            // 演示开关在请求发起后翻转：丢弃整份结果（#843），只把加载态收掉；
+            // 日程页的 viewModel key 带演示状态，翻转即换新 ViewModel 重新取数
             if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtStart) {
                 isLoading = false
                 isRefreshingFromNetwork = false

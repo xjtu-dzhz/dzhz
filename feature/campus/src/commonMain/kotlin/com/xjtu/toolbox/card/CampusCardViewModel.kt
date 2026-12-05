@@ -193,6 +193,9 @@ internal class CampusCardViewModel(
         val accountId = AccountContext.activeAccountId
         fun switched() = AccountContext.activeAccountId != accountId
         val (start, end) = range
+        // 演示模式（#843 CodeRabbit）：请求开始时记下模式，fetchRange 会把真实缓存流水
+        // 合进结果，中途开关翻转的话真假口径不明，整份丢弃
+        val demoAtLoad = com.xjtu.toolbox.demo.DemoFlag.active
         viewModelScope.launch {
             try {
                 // 卡信息和流水互不依赖，一起发；余额先到先显示
@@ -200,7 +203,7 @@ internal class CampusCardViewModel(
                     // 阻塞式 IO 由端口实现自己包，这里只剩合并/去重/排序的纯计算。
                     val txs = async(Dispatchers.Default) { fetchRange(start, end, accountId) }
                     val info = source.card()
-                    if (!switched()) {
+                    if (!switched() && demoAtLoad == com.xjtu.toolbox.demo.DemoFlag.active) {
                         cardInfo = info
                         // 余额先写：流水失败时它照样落盘。
                         source.persistCard(info, accountId)
@@ -208,6 +211,7 @@ internal class CampusCardViewModel(
                     info to txs.await()
                 }
                 if (mine != generation || switched()) return@launch
+                if (demoAtLoad != com.xjtu.toolbox.demo.DemoFlag.active) return@launch
                 show(all, accountId, cardToPersist = info)
                 eventChannel.send(CampusCardEvent.CacheUpdated)
             } catch (e: CancellationException) {
