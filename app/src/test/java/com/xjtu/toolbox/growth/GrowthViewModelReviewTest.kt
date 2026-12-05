@@ -5,6 +5,8 @@ import android.os.Looper
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.network.PersistentCookieJar
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.initAndroidPlatform
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -12,6 +14,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
@@ -27,6 +30,30 @@ import java.util.concurrent.atomic.AtomicInteger
 @Config(manifest = Config.NONE, sdk = [35], application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class GrowthViewModelReviewTest {
+    @Test fun explicitReloginWithoutEpochDoesNotReuseFreshLogin() = runBlocking {
+        checkExplicitRelogin(failedEpochKnown = false, expectedLogins = 2)
+    }
+
+    @Test fun explicitReloginReusesAlreadyReplacedEpoch() = runBlocking {
+        checkExplicitRelogin(failedEpochKnown = true, expectedLogins = 1)
+    }
+
+    private suspend fun checkExplicitRelogin(failedEpochKnown: Boolean, expectedLogins: Int) {
+        initAndroidPlatform(RuntimeEnvironment.getApplication())
+        val manager = SessionManager().apply { setCredentials("student", "test") }
+        val logins = AtomicInteger()
+        val site = object : SiteSession("growth-auth-${UUID.randomUUID()}", "测试", mustUseWebVpn = false) {
+            override suspend fun runLogin(username: String, password: String) {
+                logins.incrementAndGet()
+            }
+        }
+        manager.register(site)
+        val failedEpoch = site.loginEpoch.takeIf { failedEpochKnown }
+        site.ensureLogin("student", "test")
+        renewGrowthBusinessSession(manager, site.siteKey, AuthExpiredException(site.siteName, failedLoginEpoch = failedEpoch))
+        assertEquals(expectedLogins, logins.get())
+    }
+
     private fun obj(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { it.first to JsonPrimitive(it.second) })
     private val item = GrowthBusinessItem("测试", emptyList(), obj("WJDM" to "paper"))
     private fun unusedSite() = object : SiteSession("unused", "测试", mustUseWebVpn = false) {

@@ -209,12 +209,11 @@ private fun GrowthBusinessSessionRecovery(
     }
 }
 
-private suspend fun renewGrowthBusinessSession(manager: SessionManager, siteKey: String, failure: AuthExpiredException) {
+internal suspend fun renewGrowthBusinessSession(manager: SessionManager, siteKey: String, failure: AuthExpiredException) {
     val site = manager.getSite(siteKey)
     val (username, password) = manager.credentials ?: throw AuthExpiredException(site.siteName)
-    val failedEpoch = failure.failedLoginEpoch
-    // Let the site's lock decide whether the failed session has already been replaced.
-    site.ensureLogin(username, password, force = failedEpoch != null, staleEpoch = failedEpoch ?: -1L, userInitiated = true)
+    // An explicit retry must reauthenticate even if the failed session has no recorded epoch.
+    site.ensureLogin(username, password, force = true, staleEpoch = failure.failedLoginEpoch ?: -1L, userInitiated = true)
 }
 
 @Composable
@@ -317,27 +316,57 @@ private fun GrowthBusinessContent(app: String, manager: SessionManager, accountK
             "survey" -> GrowthQuestionnaireScreen(checkNotNull(povertySurveyApi ?: surveyApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
             "exam" -> GrowthExamScreen(checkNotNull(examApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
             "detail" -> GrowthBusinessDetail(vm, checkNotNull(target.item), onClose = { selected = null })
-            else -> {
-                GrowthListPage(type.title, onBack, vm.loading && vm.page != null, { vm.load() }, state = businessListState) {
-                            if (vm.tabs.size > 1) item { AppChipTabRow(vm.tabs, vm.tab.ifBlank { vm.tabs.first() }, { if (it != vm.tab) { selected = null; vm.load(it) } }, { it }) }
-                            item { AppSearchBar(query, { query = it }, label = "搜索已加载记录", modifier = Modifier.fillMaxWidth()) }
-                            if (counselingApi != null) item { Button(onClick = { counseling = true; counselingInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("新增心理咨询预约") } }
-                            if (povertyApi != null) item { GrowthActionGroup {
-                                TextButton(text = "填写学校经济调查问卷", onClick = { questionnaire = GrowthBusinessItem("经济调查问卷", emptyList(), kotlinx.serialization.json.JsonObject(emptyMap())); surveyInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
-                                TextButton(text = "填写困难认定申请", onClick = { award = GrowthBusinessItem("家庭经济困难学生认定", emptyList(), kotlinx.serialization.json.JsonObject(emptyMap())); awardInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
-                            } }
-                            if (type == GrowthBusinessType.ARCHIVE && vm.page?.sections?.any { it.items.isNotEmpty() } == true) item {
-                                TextButton(text = if (archive.busy) "正在导出…" else "导出成长档案 PDF", onClick = archive.launch,
-                                    enabled = !vm.loading && !archive.busy && !archive.pending, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
-                            }
-                    growthBusinessRecords(vm, query, ::openItem)
-                }
+            else -> GrowthListPage(type.title, onBack, vm.loading && vm.page != null, { vm.load() }, state = businessListState) {
+                growthBusinessListControls(vm, query, { query = it }, onTabChange = { selected = null; vm.load(it) })
+                growthBusinessEntryActions(
+                    vm, archive,
+                    onCounseling = counselingApi?.let { { counseling = true; counselingInstance++ } },
+                    onPovertySurvey = povertyApi?.let { { item -> questionnaire = item; surveyInstance++ } },
+                    onPovertyApplication = { award = it; awardInstance++ },
+                )
+                growthBusinessRecords(vm, query, ::openItem)
             }
         }
     }
 }
 
 private data class GrowthArchiveExport(val busy: Boolean, val pending: Boolean, val launch: () -> Unit)
+
+private fun LazyListScope.growthBusinessListControls(
+    vm: GrowthBusinessViewModel, query: String, onQueryChange: (String) -> Unit, onTabChange: (String) -> Unit,
+) {
+    if (vm.tabs.size > 1) item {
+        AppChipTabRow(vm.tabs, vm.tab.ifBlank { vm.tabs.first() }, { if (it != vm.tab) onTabChange(it) }, { it })
+    }
+    item { AppSearchBar(query, onQueryChange, label = "搜索已加载记录", modifier = Modifier.fillMaxWidth()) }
+}
+
+private fun LazyListScope.growthBusinessEntryActions(
+    vm: GrowthBusinessViewModel,
+    archive: GrowthArchiveExport,
+    onCounseling: (() -> Unit)?,
+    onPovertySurvey: ((GrowthBusinessItem) -> Unit)?,
+    onPovertyApplication: (GrowthBusinessItem) -> Unit,
+) {
+    val canStart = !vm.loading && !vm.busy
+    onCounseling?.let { open -> item {
+        Button(onClick = open, enabled = canStart, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
+            Text("新增心理咨询预约")
+        }
+    } }
+    onPovertySurvey?.let { open -> item {
+        GrowthActionGroup {
+            TextButton(text = "填写学校经济调查问卷", onClick = { open(GrowthBusinessItem("经济调查问卷", emptyList(), JsonObject(emptyMap()))) },
+                enabled = canStart, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+            TextButton(text = "填写困难认定申请", onClick = { onPovertyApplication(GrowthBusinessItem("家庭经济困难学生认定", emptyList(), JsonObject(emptyMap()))) },
+                enabled = canStart, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+        }
+    } }
+    if (vm.type == GrowthBusinessType.ARCHIVE && vm.page?.sections?.any { it.items.isNotEmpty() } == true) item {
+        TextButton(text = if (archive.busy) "正在导出…" else "导出成长档案 PDF", onClick = archive.launch,
+            enabled = !vm.loading && !archive.busy && !archive.pending, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+    }
+}
 
 @Composable
 private fun rememberGrowthArchiveExport(vm: GrowthBusinessViewModel): GrowthArchiveExport {
@@ -386,7 +415,7 @@ private fun LazyListScope.growthBusinessSections(vm: GrowthBusinessViewModel, qu
     val type = vm.type
     vm.page?.sections.orEmpty().forEachIndexed { sectionIndex, section ->
         if (type == GrowthBusinessType.ARCHIVE && section.title == "素养能力") return@forEachIndexed
-        val rows = section.items.filter { item -> query.isBlank() || businessText(item.title).contains(query, true) || item.values.any { businessText(it.second).contains(query, true) } }
+        val rows = section.items.filter { it.matchesBusinessQuery(query) }
         // 整个区块里每条都一样的列（本人学号、姓名之类）不进摘要，摘要只留能区分记录的两项
         val constant = if (section.items.size > 1) section.items.first().values.filter { pair -> section.items.all { pair in it.values } }.toSet() else emptySet()
         item(key = "section_$sectionIndex") { Text(section.title, style = MiuixTheme.textStyles.footnote1,
@@ -394,12 +423,19 @@ private fun LazyListScope.growthBusinessSections(vm: GrowthBusinessViewModel, qu
         if (rows.isEmpty() && !vm.loading) item { GrowthEmptyState(if (query.isBlank()) section.empty else "没有匹配记录", "可下拉刷新学校数据") }
         itemsIndexed(rows, key = { index, _ -> "${vm.tab}_${sectionIndex}_$index" }) { _, item ->
             val fund = if (type == GrowthBusinessType.FUNDS && section.title == "发放记录") growthFund(item.raw) else null
-            val summary = if (fund != null) "${fund.year} · ${fund.paid?.let { "实发 ¥${growthMoney(it)}" } ?: "实发金额未提供"} · ${fund.status}" else
-                item.values.filter { it !in constant && businessText(it.second) != businessText(item.title) }.take(2).joinToString(" · ") { businessText(it.second) }
+            val summary = fund?.let { "${it.year} · ${it.paid?.let { paid -> "实发 ¥${growthMoney(paid)}" } ?: "实发金额未提供"} · ${it.status}" }
+                ?: item.businessRecordSummary(constant)
             SecondaryEntry(Icons.Outlined.Assignment, MiuixTheme.colorScheme.primary, fund?.name ?: businessText(item.title), summary, onClick = { openItem(item) })
         }
     }
 }
+
+private fun GrowthBusinessItem.matchesBusinessQuery(query: String): Boolean =
+    query.isBlank() || businessText(title).contains(query, true) || values.any { businessText(it.second).contains(query, true) }
+
+private fun GrowthBusinessItem.businessRecordSummary(constant: Set<Pair<String, String>>): String =
+    values.filter { it !in constant && businessText(it.second) != businessText(title) }.take(2)
+        .joinToString(" · ") { businessText(it.second) }
 
 /** 记录详情整页显示；办理前只弹一个简短确认。 */
 @Composable

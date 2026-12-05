@@ -85,14 +85,7 @@ private fun GrowthFormContent(site: SiteSession, service: GrowthService, instanc
             LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (vm.loading && doc == null) item { SkeletonList(rows = 4, rowHeight = 96.dp) }
-                (if (vm.historyOpen) vm.historyError else vm.error)?.let { message -> item {
-                    GrowthErrorCard(message, onRetry = { if (vm.historyOpen) vm.retryHistory() else vm.reload() })
-                } }
-                vm.notice?.let { message -> item {
-                    DismissibleTipBanner(visible = true, text = message, onDismiss = { vm.notice = null }, title = "操作提示")
-                } }
-                if (vm.busy) item { LoadingState("正在处理，请稍候…", Modifier.fillMaxWidth()) }
+                growthFormFeedback(vm)
                 if (vm.historyOpen) {
                     growthRegistrationHistory(vm)
                 } else {
@@ -111,19 +104,36 @@ private fun GrowthFormContent(site: SiteSession, service: GrowthService, instanc
         }
         OptionsSheet(vm)
         ConfirmationSheet(vm)
-        GrowthDialog(show = showHousingHelp, title = "申请须知", onDismissRequest = { showHousingHelp = false }) {
-            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Column(Modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    GrowthHelpStep("1", "准备申请材料", "家长签字的知情同意书与保险凭证。可先下载下方模板。")
-                    GrowthHelpStep("2", "核对住宿与联系信息", "住宿地址详细到门牌号，确认本人电话与紧急联系人信息准确。")
-                    GrowthHelpStep("3", "上传并核对提交", "选择附件或确认签名后会立即上传。上传完成后，仍需单独确认提交申请。")
-                }
-                Button(onClick = { onOpenWeb(vm.api.housingTemplate) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("下载家长知情同意书模板") }
-            }
-        }
+        GrowthHousingHelp(showHousingHelp, onDismiss = { showHousingHelp = false }, onTemplate = { onOpenWeb(vm.api.housingTemplate) })
         signatureField?.let { field -> SignatureDialog(onDismiss = { signatureField = null }, onSigned = { bytes ->
             signatureField = null; vm.upload(field, "signature.png", { bytes }, signature = true)
         }) }
+    }
+}
+
+private fun LazyListScope.growthFormFeedback(vm: GrowthViewModel) {
+    if (vm.loading && vm.document == null) item { SkeletonList(rows = 4, rowHeight = 96.dp) }
+    val error = if (vm.historyOpen) vm.historyError else vm.error
+    error?.let { message -> item {
+        GrowthErrorCard(message, onRetry = { if (vm.historyOpen) vm.retryHistory() else vm.reload() })
+    } }
+    vm.notice?.let { message -> item {
+        DismissibleTipBanner(visible = true, text = message, onDismiss = { vm.notice = null }, title = "操作提示")
+    } }
+    if (vm.busy) item { LoadingState("正在处理，请稍候…", Modifier.fillMaxWidth()) }
+}
+
+@Composable
+private fun GrowthHousingHelp(show: Boolean, onDismiss: () -> Unit, onTemplate: () -> Unit) {
+    GrowthDialog(show = show, title = "申请须知", onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(Modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                GrowthHelpStep("1", "准备申请材料", "家长签字的知情同意书与保险凭证。可先下载下方模板。")
+                GrowthHelpStep("2", "核对住宿与联系信息", "住宿地址详细到门牌号，确认本人电话与紧急联系人信息准确。")
+                GrowthHelpStep("3", "上传并核对提交", "选择附件或确认签名后会立即上传。上传完成后，仍需单独确认提交申请。")
+            }
+            Button(onClick = onTemplate, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("下载家长知情同意书模板") }
+        }
     }
 }
 
