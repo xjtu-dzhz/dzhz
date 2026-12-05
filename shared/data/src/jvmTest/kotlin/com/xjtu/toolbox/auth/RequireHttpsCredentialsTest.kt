@@ -84,7 +84,11 @@ class RequireHttpsCredentialsTest {
                     requireHttpsCredentials = true,
                 )
                 val e = runCatching {
-                    login.client.newCall(Request.Builder().url(server.url("/a")).build()).execute()
+                    login.client.newCall(
+                    // server.url() 的 host 是 localhost：Linux 解析成 ::1 连不上只听 127.0.0.1 的服务器，
+                    // 显式改写 host（证书 SAN 也是 127.0.0.1）
+                    Request.Builder().url(server.url("/a").newBuilder().host("127.0.0.1").build()).build(),
+                ).execute()
                 }.exceptionOrNull()
                 assertNotNull(e, "307 跳明文应失败")
                 assertTrue(
@@ -116,7 +120,11 @@ class RequireHttpsCredentialsTest {
                 .build()
             val login = XJTULogin("https://cas.xjtu.edu.cn/cas/login", existingClient = trusting)
             val e = runCatching {
-                login.client.newCall(Request.Builder().url(server.url("/a")).build()).execute()
+                login.client.newCall(
+                    // server.url() 的 host 是 localhost：Linux 解析成 ::1 连不上只听 127.0.0.1 的服务器，
+                    // 显式改写 host（证书 SAN 也是 127.0.0.1）
+                    Request.Builder().url(server.url("/a").newBuilder().host("127.0.0.1").build()).build(),
+                ).execute()
             }.exceptionOrNull()
             // 降级跳转发出去了，连不上 127.0.0.1:9 才失败——失败原因绝不是 cleartext 拦截
             assertTrue(e == null || !e.message.orEmpty().contains("cleartext hop"), "默认（非插件站点）不应有明文拦截")
