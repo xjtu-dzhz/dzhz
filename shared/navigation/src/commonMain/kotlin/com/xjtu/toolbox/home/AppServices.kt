@@ -77,8 +77,7 @@ object AppServices {
         AppService(AppRoute.Jiaocai1, "教材全文", "教材全文库", ServiceCategory.STUDY, listOf("全文", "电子书", "在线阅读"), showOnHome = false),
         AppService(AppRoute.Library, "图书馆", "借阅与座位", ServiceCategory.STUDY, listOf("图书", "借书", "座位", "自习室"),
             features = listOf(
-                "座位热力图：按区域看拥挤程度，找好坐的空座",
-                "小岱荐座：按偏好挑座位，仅供参考",
+                "座位热力图：按区域看拥挤程度，按评分标出最好坐的空座",
                 "收藏座位：长按座位收藏",
             )),
         AppService(AppRoute.Zyxf, "学辅资料", "历年卷与复习资料", ServiceCategory.STUDY, listOf("学辅", "仲英学辅", "历年卷", "真题", "复习资料", "课件", "笔记"),

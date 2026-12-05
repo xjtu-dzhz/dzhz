@@ -202,7 +202,7 @@ internal fun MainScreen(
     val pidaiInBar = bar.any { it.core == BottomTab.PIDAI }
     LaunchedEffect(bar) { tabs.bar = bar }
 
-    // 各页的小岱卡（通知精选、荐座……）都走这一个入口；「接着问小岱」切到小岱 tab
+    // 各页的小岱卡（通知精选、今天吃啥……）都走这一个入口；「接着问小岱」切到小岱 tab
     remember(loginState) {
         AgentInsightHub.insights = AgentInsightEngine(AndroidAgentHost(context.applicationContext, loginState)) { prompt, snapshot ->
             AgentPendingPrompt.set(prompt, snapshot)

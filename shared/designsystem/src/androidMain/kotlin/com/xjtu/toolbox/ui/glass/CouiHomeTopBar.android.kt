@@ -20,9 +20,9 @@ import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
- * 首页自定义顶栏（头像 + 三颗按钮）的 COUI 渐变模糊底。
+ * 首页自定义顶栏（头像 + 三颗按钮）的 COUI 顶栏底。
  *
- * 语义和 COUI `TopAppBarSurface` 一样：把「模糊 + 渐隐色」录一层，按钮通过
+ * 语义和 COUI `TopAppBarSurface` 一样：把底色渐隐（铺壁纸时是渐进模糊）录一层，按钮通过
  * `LocalCouiToolbarBackdrop` 采它。与 COUI 的区别只在内容槽——首页那排不是 COUI 的 AppBar
  * 版式，所以在外面单独包一层，暂时不换组件本身。
  *

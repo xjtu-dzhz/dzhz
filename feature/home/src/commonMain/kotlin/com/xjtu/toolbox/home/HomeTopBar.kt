@@ -52,9 +52,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 编辑态左边是「编辑主页」，右边齿轮 + 对勾。
  *
  * **经典分类卡与卡片组共用这一份**，切换「功能区」时顶栏不该跟着变；背景从改造前的
- * `progressiveBlurBar` 换成了 COUI 的渐变模糊（[CouiHomeTopBarSurface]），三颗宿主按钮
+ * 背景是 COUI 顶栏表面（[CouiHomeTopBarSurface]，底色渐隐），三颗宿主按钮
  * 走 COUI `TopAppBarButton`（采样同一层表面）。首页这条自定义版式（头像 + 上滑出现的小图标）
- * 暂时不换成 COUI AppBar 组件，只换模糊。
+ * 暂时不换成 COUI AppBar 组件，只换背景。
  */
 @Composable
 internal fun HomeTopBar(
@@ -62,7 +62,7 @@ internal fun HomeTopBar(
     progress: () -> Float,
     /** 状态栏高度：顶栏内容从它下面开始。 */
     topInset: Dp,
-    /** 本页正文采样源（背景 + 滚动内容），交给 COUI 渐变模糊；null = 没有可糊的东西，实色底。 */
+    /** 本页正文采样源（背景 + 滚动内容），交给顶栏按钮采样；null = 经典风格，实色底。 */
     pageBackdrop: CouiPageBackdrop?,
     onTapCollapsed: () -> Unit,
     /** 右上角那一排宿主按钮（`:app` 是搜索、通知）。null = 这一端没有这排按钮。 */

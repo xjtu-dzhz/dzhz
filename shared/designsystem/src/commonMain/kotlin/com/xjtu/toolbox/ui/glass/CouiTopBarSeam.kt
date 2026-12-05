@@ -52,10 +52,10 @@ interface CouiTopBarScrollBehavior {
 expect fun rememberCouiTopAppBarScrollBehavior(): CouiTopBarScrollBehavior
 
 /**
- * COUI 渐变模糊顶栏表面：背景铺「模糊 + 渐隐色」，把录好的表面通过 `LocalCouiToolbarBackdrop`
+ * COUI 顶栏表面：背景铺页面底色渐隐（铺壁纸时是渐进模糊），把录好的表面通过 `LocalCouiToolbarBackdrop`
  * 交给顶栏按钮采样。
  *
- * 首页那条自定义顶栏（头像 + 三颗按钮）暂时不换成 COUI 的 AppBar 组件，只把模糊换成这一层，
+ * 首页那条自定义顶栏（头像 + 三颗按钮）暂时不换成 COUI 的 AppBar 组件，只把背景换成这一层，
  * 所以单独开一个入口；[pageBackdrop] 为 null 时只是实色底，内容原样画。
  */
 @Composable

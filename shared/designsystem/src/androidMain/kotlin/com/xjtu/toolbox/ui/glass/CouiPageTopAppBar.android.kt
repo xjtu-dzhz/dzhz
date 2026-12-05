@@ -118,13 +118,13 @@ fun Modifier.couiContentTrack(state: CouiCollapsingAppBarState?): Modifier =
  * 就是 COUI-Kit 的组件本身，没有一行自写版式或弹簧：
  * - `pinned = true` → 原版 `TopAppBar`（52dp 小标题）；
  * - 否则 → 原版 `LargeTopAppBar`（110dp → 52dp、原版 `AppBarLayout` 测量 + 原版
- *   `CouiTopAppBarSurface` 渐变模糊 + `CouiCollapsingAppBarState` 弹簧）；
+ *   `CouiTopAppBarSurface` 底色渐隐 + `CouiCollapsingAppBarState` 弹簧）；
  * - 折叠进度由 [CouiTopBarScrollBehavior] 驱动，页面把它接到滚动容器祖先的 `nestedScroll`。
  *
  * 集成侧的三个包装：
  * - `bottomContent`：COUI 顶栏没有底部槽位，集成侧给原版组件加了一个，排在标题行下面、同一块表面里；
  * - `subtitle`：COUI 没有副标题槽位，放进 `title` 槽、在原版标题下面多渲一行小字；
- * - `color`：玻璃页传进来的是 Transparent（表面自己铺模糊），用页面底色当原版渐隐色；
+ * - `color`：玻璃页传进来的是 Transparent（表面自己铺页面底色渐隐）；
  *   经典风格传进来的是不透明底色，正好就是它的背景色。
  *
  * [pageBackdrop] 为 null（经典风格 / 非玻璃）时保留实色底兜底：COUI 组件照原版排版，
@@ -245,8 +245,8 @@ private fun CouiPageBar(
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
 ) {
-    // bottomContent（分段控件、分类胶囊）放进 COUI 表面里：模糊和渐隐从标题一直铺到它下沿再淡出，
-    // 它采的是顶栏那层模糊（和顶栏圆钮同一个源），和标题是一整块。放在表面外面的话，
+    // bottomContent（分段控件、分类胶囊）放进 COUI 表面里：底色从标题一直铺到它下沿再淡出，
+    // 它采的是顶栏那层背景（和顶栏圆钮同一个源），和标题是一整块。放在表面外面的话，
     // 渐隐在标题行下沿就到头了，切换条底下直接是清晰的正文，像单独浮着的一块。
     if (pinned) {
         TopAppBar(
