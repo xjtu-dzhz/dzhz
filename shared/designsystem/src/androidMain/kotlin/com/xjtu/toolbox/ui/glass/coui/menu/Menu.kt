@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
@@ -614,11 +615,17 @@ internal fun CouiMenuPopup(
     }
 }
 
-/** 按钮变形时的菜单内容：先是一块干净的面板，撑开后才由模糊变清晰地显出来。 */
-private fun Modifier.couiMenuMorphContent(motion: CouiMenuMotion): Modifier = graphicsLayer {
-    val p = motion.morphFrame?.progress ?: 1f
-    alpha = IconMenuMorph.contentAlpha(p)
-    val blur = IconMenuMorph.CONTENT_BLUR.toPx() * IconMenuMorph.contentBlur(p)
+/**
+ * 按钮变形时的菜单内容：先是一块干净的面板，撑开后才由模糊变清晰地显出来。
+ * 顺带回报面板定位后画出的第一帧（只读定位，变形途中不会逐帧重录内容）。
+ */
+private fun Modifier.couiMenuMorphContent(motion: CouiMenuMotion): Modifier = drawWithContent {
+    if (motion.morphBounds != null) motion.morphDrawn = true
+    drawContent()
+}.graphicsLayer {
+    val morph = motion.morphFrame
+    alpha = morph?.contentAlpha ?: 1f
+    val blur = IconMenuMorph.CONTENT_BLUR.toPx() * (morph?.contentBlur ?: 0f)
     renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
 }
 
@@ -630,7 +637,7 @@ private fun CouiMenuMorphIcon(motion: CouiMenuMotion, icon: @Composable () -> Un
             .clearAndSetSemantics {}
             .graphicsLayer {
                 val morph = motion.morphFrame
-                alpha = if (morph == null) 0f else IconMenuMorph.iconAlpha(morph.progress) * morph.alpha
+                alpha = if (morph == null) 0f else morph.iconAlpha * morph.alpha
                 if (morph != null) {
                     translationX = morph.rect.center.x - size.width / 2f
                     translationY = morph.rect.center.y - size.height / 2f

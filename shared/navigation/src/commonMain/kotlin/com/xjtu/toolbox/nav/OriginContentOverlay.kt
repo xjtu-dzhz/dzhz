@@ -58,7 +58,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: androidx.compose.ui
             translationY = window.top
             shape = ContentWindowShape(
                 Size(window.width, window.height),
-                lerp(origin.cornerPx, screenCornerPx, p),
+                lerp(origin.cornerPx, screenCornerPx, p.coerceIn(0f, 1f)),
             )
             clip = true
             // 整个卡面先合成再淡出，文字、玻璃高光与底色不会各自叠加变深。
@@ -161,8 +161,8 @@ private fun ButtonLayer(
             val u = progress()
             val window = ButtonZoom.window(from, size, u)
             val s = maxOf(window.width / size.width, window.height / size.height).coerceIn(0.01f, 1f)
-            // 铺满：按窗口长边放大，四周不留缝（多出的部分由外层的窗口形状裁掉）
-            val grow = if (fillWindow) maxOf(window.width / from.width, window.height / from.height, 1f) else 1f
+            // 铺满：按窗口长边放大，四周不留缝（多出的部分由外层的窗口形状裁掉）；返回落地时窗口比按钮小，跟着缩
+            val grow = if (fillWindow) maxOf(window.width / from.width, window.height / from.height) else 1f
             val k = nearButton(u)
             alpha = if (fillWindow) 1f - k else k
             transformOrigin = TransformOrigin(0.5f, 0.5f)

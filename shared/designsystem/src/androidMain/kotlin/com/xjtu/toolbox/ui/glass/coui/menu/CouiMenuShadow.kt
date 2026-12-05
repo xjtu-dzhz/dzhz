@@ -64,13 +64,13 @@ internal fun rememberCouiMenuShadow(
             touchMotion.translationY.value + (parentTouchMotion?.translationY?.value ?: 0f),
         )
         transitionProgress?.invoke()
-        // 按钮变形：投影跟着面板此刻的轮廓，随尺寸展开逐渐加深
-        val morph = if (child) null else motion.morphFrame
-        val alpha = nodeAlpha().coerceIn(0f, 1f) * outlineAlpha().coerceIn(0f, 1f) * (morph?.sizeProgress ?: 1f)
+        // 按钮变形：投影仍用整块面板的几何，网格只随缩放分档重建；面板快撑满时才淡入。
+        // 此前面板一直被裁着，投影要跟着裁就得每帧重新剖分网格
+        val morphFade = if (child) 1f else motion.morphFrame?.let { ((it.sizeProgress - 0.6f) / 0.4f).coerceIn(0f, 1f) } ?: 1f
+        val alpha = nodeAlpha().coerceIn(0f, 1f) * outlineAlpha().coerceIn(0f, 1f) * morphFade * morphFade
         val from = outer
         val target = surface
-        val height = min(size.height, morph?.clipHeight ?: clipHeight).coerceAtLeast(0f)
-        val outlineRadius = morph?.let { it.radius(radius) * 2f / (it.scaleX + it.scaleY) } ?: radius
+        val height = min(size.height, clipHeight).coerceAtLeast(0f)
         if (from != null && from.isAttached && target != null && target.isAttached &&
             scaleX > 0f && scaleY > 0f && translation.isFinite && size.width > 0f && height > 0f
         ) {
@@ -85,7 +85,7 @@ internal fun rememberCouiMenuShadow(
                 native.translate(origin.x, origin.y)
                 renderer.draw(native, 0, size.width, height, sx, sy, window.x, window.y,
                     alpha, color, elevation, lightY - clipTop, lightZ, lightRadius,
-                    CouiShadowOutline.RoundRect, outlineRadius, clipping = false)
+                    CouiShadowOutline.RoundRect, radius, clipping = false)
                 native.restore()
             }
         }
