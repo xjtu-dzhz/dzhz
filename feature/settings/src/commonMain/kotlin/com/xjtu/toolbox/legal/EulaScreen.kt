@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
@@ -50,24 +50,16 @@ fun EulaScreen(onAccept: () -> Unit) {
 
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = com.xjtu.toolbox.ui.glass.rememberPageGlass()
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = "用户协议与免责声明",
-                largeTitle = "用户协议与免责声明",
-                color = com.xjtu.toolbox.ui.glass.glassBarColor(glass),
-                pageBackdrop = com.xjtu.toolbox.ui.glass.couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-            )
-        }
-    ) { padding ->
+    PageScaffold(
+        title = "用户协议与免责声明",
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         // 宽屏上一行正文横跨整个平板宽度没法读，限宽居中；手机窄于 720dp，布局不变。
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass),
+                
+                ,
             contentAlignment = Alignment.TopCenter,
         ) {
         Column(
@@ -79,7 +71,7 @@ fun EulaScreen(onAccept: () -> Unit) {
                 .verticalScroll(scrollState).tabContentBottomPadding()
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(Modifier.height(8.dp + padding.glassTop(glass)))
+            Spacer(Modifier.height(8.dp + page.top))
             Text(
                 "请仔细阅读以下条款。继续使用本应用即表示您同意以下全部内容。",
                 style = MiuixTheme.textStyles.body2,

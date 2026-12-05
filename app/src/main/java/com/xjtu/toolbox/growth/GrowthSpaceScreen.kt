@@ -162,17 +162,19 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
     var cancel by remember { mutableStateOf<GrowthSpaceReservation?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var accepted by remember(vm.draft?.resource, vm.draft?.id) { mutableStateOf(false) }
-    val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
     fun pickDate(value: LocalDate, apply: (LocalDate) -> Unit) {
         DatePickerDialog(context, { _, y, m, d -> apply(LocalDate.of(y, m + 1, d)) }, value.year, value.monthValue - 1, value.dayOfMonth).show()
     }
-    Scaffold(topBar = { GlassTopAppBar("公共空间申请", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
-        val top = padding.glassTop(glass)
-        AppPullToRefresh(vm.loading && vm.resources.isNotEmpty(), vm::refresh, scrollBehavior = scroll, topPadding = top,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
+    PageScaffold(
+        title = "公共空间申请",
+        onBack = onBack,
+        scrollBehavior = scroll,
+    ) { page ->
+        AppPullToRefresh(vm.loading && vm.resources.isNotEmpty(), vm::refresh, scrollBehavior = scroll, topPadding = page.top,
+            modifier = Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
-                contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { AppChipTabRow(listOf("场地", "物资", "我的申请"), tab, { tab = it }, label = { it }) }
                 vm.error?.let { item { GrowthErrorCard(it, vm::refresh) } }
                 vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
