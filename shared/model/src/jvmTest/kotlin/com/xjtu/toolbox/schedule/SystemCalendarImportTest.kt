@@ -91,10 +91,20 @@ class SystemCalendarImportTest {
     }
 
     @Test
-    fun 只限制窗口内的候选次数并在上限内处理排除() {
+    fun 改成全天的有效场次替换原时段() {
+        val list = parse(
+            "UID:weekly\r\nDTSTART:20260907T090000\r\nRRULE:FREQ=WEEKLY;COUNT=1",
+            "UID:weekly\r\nRECURRENCE-ID:20260907T090000\r\nDTSTART;VALUE=DATE:20260908",
+        )
+        assertEquals(at("2026-09-08T00:00"), list.single().begin)
+        assertTrue(list.single().allDay)
+    }
+
+    @Test
+    fun 排除场次不占窗口内的导入上限() {
         val rule = "DTSTART:20200101T090000\r\nRRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20260907"
         val list = assertNotNull(IcsImport.parse(ics(rule), start, LocalDate(2030, 1, 1)))
-        assertEquals(999, list.size)
+        assertEquals(1000, list.size)
         assertEquals(at("2026-09-08T09:00"), list.first().begin)
     }
 

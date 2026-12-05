@@ -30,7 +30,7 @@ object IcsImport {
     private const val MAX_OCCURRENCES = 1000
     private val WEEKDAYS = listOf("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 
-    private data class Prop(val params: Map<String, String>, val value: String)
+    private class Prop(val params: Map<String, String>, val value: String)
 
     /** 不是日历文件时返回 null。 */
     fun parse(
@@ -41,8 +41,25 @@ object IcsImport {
     ): List<SystemCalendarEvent>? {
         val lines = unfold(text)
         if (lines.none { it.trim().equals("BEGIN:VCALENDAR", ignoreCase = true) }) return null
-        // 完全相同的主事件只展开一次，保留同 UID 下内容不同的记录。
-        val events = linkedSetOf<Map<String, List<Prop>>>()
+        // 先索引改期和取消，再逐条展开。重复主事件的相同结果在输出时去重。
+        val replacements = events(lines).mapNotNull { props ->
+            val original = props["RECURRENCE-ID"]?.firstOrNull() ?: return@mapNotNull null
+            val uid = props["UID"]?.firstOrNull()?.value?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            // 有效改期会替换原场次，即使新的时间不在导入窗口内。
+            if (!props.isCancelled() && props.start(zone) == null) return@mapNotNull null
+            val stamp = stamp(original, zone) ?: return@mapNotNull null
+            uid to stamp
+        }.groupBy({ it.first }, { it.second })
+            .mapValues { (_, stamps) -> Exclusions(stamps) }
+        val windowStart = from.atStartOfDayIn(zone)
+        val windowEnd = to.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
+        return events(lines).flatMap { props ->
+            val uid = props["UID"]?.firstOrNull()?.value?.trim().orEmpty()
+            expand(props, replacements[uid], windowStart, windowEnd, zone)
+        }.distinct().sortedBy { it.begin }.toList()
+    }
+
+    private fun events(lines: List<String>): Sequence<Map<String, List<Prop>>> = sequence {
         var current: MutableMap<String, MutableList<Prop>>? = null
         // VEVENT 里还会套 VALARM，里头的 DESCRIPTION、DTSTART 不是日程的
         var nested = 0
@@ -51,7 +68,7 @@ object IcsImport {
             when {
                 upper == "BEGIN:VEVENT" -> { current = mutableMapOf(); nested = 0 }
                 upper == "END:VEVENT" -> {
-                    current?.let { events += it }
+                    current?.let { yield(it) }
                     current = null
                 }
                 current != null && upper.startsWith("BEGIN:") -> nested++
@@ -59,21 +76,6 @@ object IcsImport {
                 current != null && nested == 0 -> property(line)?.let { (name, prop) -> current.getOrPut(name) { mutableListOf() } += prop }
             }
         }
-        // 改期或取消可以写在主事件前面，也可以移到导入窗口外。
-        val replacements = events.mapNotNull { props ->
-            val uid = props["UID"]?.firstOrNull()?.value?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            val original = props["RECURRENCE-ID"]?.firstOrNull() ?: return@mapNotNull null
-            if (!props.isCancelled() && props.start(zone) == null) return@mapNotNull null
-            val stamp = stamp(original, zone) ?: return@mapNotNull null
-            uid to stamp
-        }.groupBy({ it.first }, { it.second })
-            .mapValues { (_, stamps) -> Exclusions(stamps) }
-        val windowStart = from.atStartOfDayIn(zone)
-        val windowEnd = to.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
-        return events.flatMap { props ->
-            val uid = props["UID"]?.firstOrNull()?.value?.trim().orEmpty()
-            expand(props, replacements[uid], windowStart, windowEnd, zone)
-        }.distinct().sortedBy { it.begin }
     }
 
     /** 续行：下一行以空格或 Tab 开头的接在上一行后面。 */
@@ -162,8 +164,8 @@ object IcsImport {
         val rule = if (isOverride) "" else text("RRULE")
         return occurrences(start, rule, windowStart - length, windowEnd, zone)
             .filter { it < windowEnd && (it >= windowStart || it + length > windowStart) }
-            .take(MAX_OCCURRENCES)
             .filterNot { excluded.excludes(it, start.zone) || overridden?.excludes(it, start.zone) == true }
+            .take(MAX_OCCURRENCES)
             .map { begin ->
                 SystemCalendarEvent(
                     title = text("SUMMARY").ifEmpty { "（无标题）" },
