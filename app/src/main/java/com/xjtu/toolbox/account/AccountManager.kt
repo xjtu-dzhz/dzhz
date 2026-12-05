@@ -292,6 +292,16 @@ class AccountManager(
 
     private suspend fun removeAccountLocked(accountId: String, deleteCache: Boolean): Boolean {
         val account = accountStore.get(accountId) ?: return false
+        return if (deleteCache) {
+            com.xjtu.toolbox.notification.withExamReminderCacheCleared(accountId) { removeKnownAccount(account, true) }
+        } else {
+            removeKnownAccount(account, false)
+        }
+    }
+
+    private suspend fun removeKnownAccount(account: Account, deleteCache: Boolean): Boolean {
+        val accountId = account.accountId
+        if (deleteCache) com.xjtu.toolbox.inbox.InboxStore.clearAccount(accountId)
         val retainedSportsWrite = deleteCache &&
             com.xjtu.toolbox.sports.SportsWriteStore.forAccount(context, accountId).read() != null
 
