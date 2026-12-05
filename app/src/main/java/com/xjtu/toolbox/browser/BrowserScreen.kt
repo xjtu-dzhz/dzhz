@@ -181,7 +181,7 @@ fun BrowserScreen(
     var progress by remember { mutableFloatStateOf(if (waiting) 10f else 0f) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
-    PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
+    if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
     // 桌面版：只改写 viewport、不换 UA（统一认证登录态绑定 UA）
     var desktop by remember { mutableStateOf(DESKTOP_HOSTS.any { hostOf(initialUrl)?.endsWith(it) == true }) }
     val desktopState = rememberUpdatedState(desktop)
@@ -333,7 +333,9 @@ fun BrowserScreen(
         }
         web.evaluateJavascript(guard) { result -> if (result == "false") leave() else confirmLeave = leave }
     }
-    BackHandler { guarded { navigateBack(1) } }
+    val guardedNavigateBack = rememberUpdatedState<(Int) -> Unit> { steps -> guarded { navigateBack(steps) } }
+    val guardedClose = rememberUpdatedState<() -> Unit> { guarded { onBackState.value() } }
+    BackHandler { guardedNavigateBack.value(1) }
     val pageScript = rememberUpdatedState(policy?.pageScript)
     val locationRequest = remember { mutableStateOf<Pair<String, GeolocationPermissions.Callback>?>(null) }
     fun canGrantLocation(origin: String): Boolean = policy?.location == true && policy.active() &&
@@ -456,7 +458,7 @@ fun BrowserScreen(
                                         } ?: send("")
                                     }
                                     // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
-                                    if (!WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
+                                    if (policy == null && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
                                         webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
                                     }
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
@@ -667,7 +669,7 @@ fun BrowserScreen(
 
                         /** 网页自己调 `window.close()`（「关闭」「完成」一类按钮）：照着关掉浏览器。 */
                         override fun onCloseWindow(window: WebView?) {
-                            if (window === webViewRef) onBackState.value()
+                            if (window === webViewRef) guardedClose.value()
                         }
 
                         /**
@@ -700,7 +702,9 @@ fun BrowserScreen(
                     }
 
                     webViewRef = this
-                    addJavascriptInterface(WebBackBridge(this, navigateBack), WebBackBridge.NAME)
+                    addJavascriptInterface(WebBackBridge(this) { steps ->
+                        if (webViewRef === this) guardedNavigateBack.value(steps)
+                    }, WebBackBridge.NAME)
 
                     setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                         if (url.startsWith("blob:")) {
