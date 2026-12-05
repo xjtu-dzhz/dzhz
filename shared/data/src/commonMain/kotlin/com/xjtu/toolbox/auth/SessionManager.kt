@@ -103,17 +103,28 @@ class SessionManager {
             Log.i(TAG, "AccessMode changed: ${old.key} -> ${newMode.key}")
             recordDiagnostic("INFO", "network", "访问模式切换：${old.key} -> ${newMode.key}")
             _currentAccessMode.value = newMode
-            sites.values.forEach { it.bind(backendFor(it)) }
+            // 与 register 同锁：换绑遍历不能漏掉正在注册的站点，也不与「bind + 入表」交错
+            synchronized(sitesLock) { sites.values.forEach { it.bind(backendFor(it)) } }
         }
         settleAccessMode()
     }
 
     private val sites: MutableMap<String, SiteSession> = ConcurrentHashMap()
 
+    /**
+     * 站点表结构变更与重绑遍历的互斥（CodeRabbit 八轮）：[register] 的「bind + 入表」必须在
+     * 同一临界区完成，[reconfigureForAccount] 的重绑遍历也持这把锁。否则「bind 到账号 A 的
+     * backend」与「入表」之间插进一次切号，重绑遍历看不到这个站点，它就一直绑着旧账号的
+     * backend——之后请求会拿新账号凭据配上旧账号的 Cookie 仓库。
+     */
+    private val sitesLock = Any()
+
     fun <T : SiteSession> register(site: T): T {
         site.manager = this
-        site.bind(backendFor(site))
-        sites[site.siteKey] = site
+        synchronized(sitesLock) {
+            site.bind(backendFor(site))
+            sites[site.siteKey] = site
+        }
         return site
     }
 
@@ -483,7 +494,9 @@ class SessionManager {
         // 代数推进与旧凭据清除必须在账号状态锁内成对出现（CodeRabbit 五轮）：
         // credentialsWithEpoch() 的读者拿到的 (凭据, 代数) 才不会跨账号错配
         synchronized(accountStateLock) {
-            AccountContext.switchEpoch++
+            // 前台与 headless 两个实例都会走到这里：递增必须走全局原子入口，
+            // 各自实例锁护不住跨实例的读改写（CodeRabbit 八轮）
+            AccountContext.advanceSwitchEpoch()
             credentials = null
         }
         // 真换了账号才让宿主丢掉它自己那份与账号绑定的缓存（`:app` = 一网通办令牌
@@ -498,8 +511,9 @@ class SessionManager {
             backends.values.forEach { runCatching { it.client.connectionPool.evictAll() } }
             backends = buildBackends(accountSuffix)
         }
-        // 重新绑定每个 site 到新 backend（恢复该账号的站点快照）；mustUseWebVpn=false 的 site 永远绑 NORMAL
-        sites.values.forEach { it.bind(backendFor(it)) }
+        // 重新绑定每个 site 到新 backend（恢复该账号的站点快照）；mustUseWebVpn=false 的 site 永远绑 NORMAL。
+        // 与 register 同锁（sitesLock）：这里不能漏绑正在注册的站点，也不能与「bind + 入表」交错
+        synchronized(sitesLock) { sites.values.forEach { it.bind(backendFor(it)) } }
         // 清空账号相关共享状态（凭据已在上方与代数推进一起清掉）
         fpVisitorId = null
         cachedRsaKey = null

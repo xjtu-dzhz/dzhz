@@ -6,7 +6,10 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.util.redactBody
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.webvpn.WebVpnUtil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -73,6 +76,49 @@ abstract class SiteSession(
      * 重新启用插件的新实例又能从快照复活，违背「卸载后清除会话」。
      */
     @Volatile internal var unregistered: Boolean = false
+
+    /**
+     * 会话生命周期（CodeRabbit 八轮）：[markUnregistered] 时取消。登录流程经 [withLifecycle]
+     * 派发——注销后登录流程在下一个挂起点被协作式取消，而不是让它跑完再把结果丢弃。
+     */
+    private val lifecycle = Job()
+
+    /**
+     * 在途业务请求登记表（CodeRabbit 八轮）：注销时统一 [okhttp3.Call.cancel]，
+     * 正阻塞在 socket 上的请求会被 OkHttp 立即中止，而不是等响应回来才发现会话已注销。
+     * 登记（含注销检查）在 [stateLock] 内一次完成，与置位严格互斥：要么登记前看到置位被拒，
+     * 要么登记后必被 sweep 扫到——「检查通过后注销再派发」的窗口不存在。
+     */
+    private val inFlightCalls = ConcurrentHashMap<okhttp3.Call, Unit>()
+
+    /**
+     * 在 [lifecycle] 下执行会话网络工作（目前用于登录流程）：注销后调用立即失败，
+     * 执行中被注销则在下一个挂起点取消。取消一律映射成 [AuthExpiredException]——对调用方
+     * 语义是「站点已注销」，不是协程取消；调用方自身的取消照常传播（未注销时原样抛出）。
+     *
+     * 双向取消的实现：包裹任务的 job 既挂调用方（coroutineScope 的结构化父子），
+     * 又经 [Job.invokeOnCompletion] 挂 [lifecycle]——任一侧取消都会中止块内执行。
+     */
+    private suspend fun <T> withLifecycle(block: suspend () -> T): T =
+        try {
+            coroutineScope {
+                val self = coroutineContext[Job]!!
+                val watcher = lifecycle.invokeOnCompletion { cause ->
+                    self.cancel(
+                        cause as? CancellationException
+                            ?: CancellationException("SiteSession lifecycle cancelled", cause),
+                    )
+                }
+                try {
+                    withContext(Dispatchers.IO) { block() }
+                } finally {
+                    watcher.dispose()
+                }
+            }
+        } catch (e: CancellationException) {
+            if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+            throw e
+        }
 
     /** 同站点串行保护：同一时刻仅一个 ensureLogin 流程进行。 */
     private val loginLock = Mutex()
@@ -248,7 +294,13 @@ abstract class SiteSession(
             }
             try {
                 silentLogin = silent
-                withContext(Dispatchers.IO) {
+                // 注销后不再启动登录（CodeRabbit 八轮）：与 markUnregistered 同锁互斥的检查
+                // 紧贴派发；检查后到 runLogin 首个网络调用之间若发生注销，withLifecycle
+                // 会在下一个挂起点取消整个登录流程，而不是让它跑完再丢弃结果。
+                withLifecycle {
+                    synchronized(stateLock) {
+                        if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+                    }
                     runLogin(username, password, boundBackend)
                 }
                 if (switched()) throw AccountSwitchedException(siteName)
@@ -293,6 +345,8 @@ abstract class SiteSession(
                     manager?.recordDiagnostic("INFO", siteKey, "登录途中切换了账号，本次登录作废")
                     throw e as? AccountSwitchedException ?: AccountSwitchedException(siteName)
                 }
+                // 会话被注销掐掉的登录不算登录失败：不进冷却、不上报（withLifecycle 的取消映射）
+                if (e is AuthExpiredException) throw e
                 if (e is PasswordInvalidatedException) {
                     manager?.reportPasswordInvalidated(siteKey, siteName)
                     throw e
@@ -379,9 +433,15 @@ abstract class SiteSession(
         }
     }
 
-    /** 注销置位：在 [stateLock] 内完成，之后的快照写回不再生效（见 [unregistered] KDoc）。 */
+    /**
+     * 注销置位：先在 [stateLock] 内置位（之后的快照写回、请求登记、登录启动都不再生效），
+     * 再取消生命周期（掐掉登录流程）并 sweep 在途请求（[okhttp3.Call.cancel] 中止阻塞中的
+     * socket 读写）。置位必须先行：sweep 与登记不共锁，后登记的调用靠置位检查拒绝。
+     */
     internal fun markUnregistered() {
         synchronized(stateLock) { unregistered = true }
+        lifecycle.cancel()
+        inFlightCalls.keys.forEach { runCatching { it.cancel() } }
     }
 
     /**
@@ -411,13 +471,32 @@ abstract class SiteSession(
             throw AccountSwitchedException(siteName)
         }
         val epochBefore = loginEpoch
-        val response = withContext(Dispatchers.IO) {
-            val finalRequest = decorateRequest(request.newBuilder()).build()
-            val callClient = if (followRedirects) client else client.newBuilder()
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .build()
-            callClient.newCall(finalRequest).execute()
+        val response = try {
+            withContext(Dispatchers.IO) {
+                val finalRequest = decorateRequest(request.newBuilder()).build()
+                val callClient = if (followRedirects) client else client.newBuilder()
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .build()
+                val call = callClient.newCall(finalRequest)
+                // 登记与注销检查在同一把 stateLock 内一次完成（CodeRabbit 八轮）：入口检查
+                // 通过后、真正派出请求前，可能发生注销——在这里（持锁）复查并登记。
+                // markUnregistered 先持锁置位再 sweep 登记表：登记后注销必被 cancel，
+                // 注销后登记必先被置位拒绝，两端不会漏。
+                synchronized(stateLock) {
+                    if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+                    inFlightCalls[call] = Unit
+                }
+                try {
+                    call.execute()
+                } finally {
+                    inFlightCalls.remove(call)
+                }
+            }
+        } catch (e: IOException) {
+            // 在途请求被注销 sweep 掐掉时 execute 抛 IOException("Canceled")：映射回注销语义
+            if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+            throw e
         }
 
         // 只对文本类响应做预览。二进制流（PDF/图片/附件下载）不可能是 CAS 登录页，
@@ -460,9 +539,7 @@ abstract class SiteSession(
         // 不跟随重定向的调用（插件 siteRequest）里，网关登录页在 Location 上而不是
         // response.request.url（那是业务站），两处都要查；相对 Location（如 "/login"）
         // 要先按请求 URL 解析成绝对地址再判，否则匹配不上网关主机（CodeRabbit 七轮核）。
-        val gatewayLanding = WebVpnUtil.isLoginLanding(response.request.url) ||
-            response.headers["Location"]?.let { response.request.url.resolve(it) }
-                ?.let { WebVpnUtil.isLoginLanding(it) } == true
+        val gatewayLanding = isGatewayLanding(response.request.url, response.headers["Location"])
         if (gatewayLanding) backend?.markWebVpnStale()
         if (retried) throw AuthExpiredException(siteName, "$siteName 登录态已失效")
         Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")
@@ -540,6 +617,15 @@ abstract class SiteSession(
         return "json" in ct || "html" in ct || "text" in ct || "xml" in ct || "javascript" in ct
     }
 
+    /**
+     * 判「这次响应是不是网关打回登录前页」：
+     * 响应 URL 本身是网关登录页，或 Location 头指向网关登录页——相对地址（如 "/login"）
+     * 先按请求 URL resolve 成绝对地址再判（CodeRabbit 七轮核）。判据本体在文件顶层
+     * [isGatewayLanding]，jvmTest 直测。
+     */
+    private fun gatewayLanding(response: Response): Boolean =
+        isGatewayLanding(response.request.url, response.headers["Location"])
+
     companion object {
         private const val TAG = "SiteSession"
 
@@ -550,6 +636,15 @@ abstract class SiteSession(
         private const val VALIDATE_TTL_MS = 5 * 60_000L
     }
 }
+
+/**
+ * 判「响应是不是网关打回登录前页」（纯判据，jvmTest 直测）：
+ * 响应 URL 本身是网关登录页，或 Location 头指向网关登录页——相对地址（如 "/login"）
+ * 先按请求 URL resolve 成绝对地址再判，否则匹配不上网关主机（CodeRabbit 七轮核）。
+ */
+internal fun isGatewayLanding(requestUrl: okhttp3.HttpUrl, locationHeader: String?): Boolean =
+    WebVpnUtil.isLoginLanding(requestUrl) ||
+        locationHeader?.let { requestUrl.resolve(it) }?.let { WebVpnUtil.isLoginLanding(it) } == true
 
 /**
  * 本账号凭据明确无效时抛出。

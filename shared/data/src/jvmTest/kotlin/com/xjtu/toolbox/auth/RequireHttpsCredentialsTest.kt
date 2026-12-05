@@ -127,7 +127,15 @@ class RequireHttpsCredentialsTest {
         val serverCerts = HandshakeCertificates.Builder().heldCertificate(serverCert).build()
         val server = MockWebServer()
         server.useHttps(serverCerts.sslSocketFactory())
-        server.enqueue(MockResponse.Builder().code(307).setHeader("Location", "http://127.0.0.1:9/x").build())
+        // 降级跳转的明文落点用真实可应答的服务器：验证重定向后的 POST（含凭据请求体）确实到达目标
+        val victim = MockWebServer()
+        victim.start(InetAddress.getByName("127.0.0.1"), 0)
+        victim.enqueue(MockResponse.Builder().code(200).build())
+        server.enqueue(
+            MockResponse.Builder().code(307)
+                .setHeader("Location", "http://127.0.0.1:${victim.url("/x").port}/x")
+                .build(),
+        )
         server.start(InetAddress.getByName("127.0.0.1"), 0)
         try {
             val trust = HandshakeCertificates.Builder().addTrustedCertificate(serverCert.certificate).build()
@@ -135,16 +143,24 @@ class RequireHttpsCredentialsTest {
                 .sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
                 .build()
             val login = XJTULogin("https://cas.xjtu.edu.cn/cas/login", existingClient = trusting)
-            val e = runCatching {
-                login.client.newCall(
-                    credentialsPost(server.url("/a").newBuilder().host("127.0.0.1").build()),
-                ).execute()
-            }.exceptionOrNull()
-            // 降级跳转发出去了，连不上 127.0.0.1:9 才失败——失败原因绝不是 cleartext 拦截
-            assertTrue(e == null || !e.message.orEmpty().contains("cleartext hop"), "默认（非插件站点）不应有明文拦截")
+            val response = login.client.newCall(
+                credentialsPost(server.url("/a").newBuilder().host("127.0.0.1").build()),
+            ).execute()
+            response.use { assertEquals(200, it.code, "307 应正常跟随并拿到落点响应") }
+            // 首跳到达 https 服务器
             assertNotNull(server.takeRequest(500, TimeUnit.MILLISECONDS), "首跳应到达")
+            // 明文落点收到的是 307 保留下来的 POST（凭据请求体原样转发）
+            val forwarded = victim.takeRequest(500, TimeUnit.MILLISECONDS)
+            assertNotNull(forwarded, "明文落点应收到重定向后的请求")
+            assertEquals("POST", forwarded.method, "307 重定向应保留 POST 方法")
+            assertEquals(
+                "username=alice&password=hunter2",
+                forwarded.body?.utf8() ?: "",
+                "重定向后的 POST 应携带原凭据请求体（这正是默认明文转发、插件侧需要拦截的原因）",
+            )
         } finally {
             server.close()
+            victim.close()
         }
     }
 }
