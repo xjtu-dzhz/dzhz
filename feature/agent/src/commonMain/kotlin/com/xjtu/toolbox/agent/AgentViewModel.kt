@@ -269,7 +269,9 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 contextLabel = m.contextLabel,
             ))
         }
-        llmHistory = runCatching { AppJson.parseToJsonElement(convo.llmHistory).jsonArray.toMutableList() }.getOrDefault(mutableListOf())
+        llmHistory = runCatching {
+            AgentAnthropicFormat.withoutNativeHistory(AppJson.parseToJsonElement(convo.llmHistory).jsonArray).toMutableList()
+        }.getOrDefault(mutableListOf())
         lastTotalTokens = convo.lastTotalTokens
         contextExhausted = convo.contextExhausted
         contextExhaustedJustTriggered = false
@@ -351,7 +353,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             // 锁定标题可能登记在个人值进遮挡表之前，复用时也要过一遍遮挡（#721 CodeRabbit）
             sessions.firstOrNull { it.id == id }?.title?.let { StudentInfoMasking.mask(it) } ?: deriveTitle()
         else deriveTitle()
-        val convo = StoredConversation(stored, maskJsonTree(JsonArray(llmHistory)).toString(), lastTotalTokens, contextExhausted)
+        val archivedHistory = AgentAnthropicFormat.withoutNativeHistory(llmHistory)
+        val convo = StoredConversation(stored, maskJsonTree(archivedHistory).toString(), lastTotalTokens, contextExhausted)
         if (id != AgentPushFocus.SESSION_ID) {
             store.save(id, convo, title)
             refreshSessions()

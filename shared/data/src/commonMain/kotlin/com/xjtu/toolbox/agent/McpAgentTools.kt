@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.AppJson
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -32,6 +33,10 @@ class McpAgentTools(
     private var initialized = false
     private var nextId = 0
     private var available = emptySet<String>()
+
+    // A replacement registry must be discovered again even if it advertises the same wrapper schema.
+    private val discoveryScope = UUID.randomUUID().toString()
+    override fun discoveryScopeOf(toolName: String): String = discoveryScope
 
     override fun rateLimitKeyOf(toolName: String) = "mcp"
 

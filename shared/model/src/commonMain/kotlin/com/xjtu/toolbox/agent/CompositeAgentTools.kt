@@ -53,6 +53,9 @@ class CompositeAgentTools(
 
     override val toolDefinitions: String get() = catalog().definitions
 
+    override fun discoveryScopeOf(toolName: String): String =
+        (catalog().owners[toolName] ?: primary).discoveryScopeOf(toolName)
+
     override fun rateLimitKeyOf(toolName: String): String? = (catalog().owners[toolName] ?: primary).rateLimitKeyOf(toolName)
 
     override suspend fun execute(name: String, argsJson: String): String =
