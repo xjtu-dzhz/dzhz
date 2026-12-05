@@ -907,16 +907,17 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         val gen = loadGen
         val account = AccountContext.activeAccountId
         val epoch = AccountContext.switchEpoch
-        fun isCurrent() = gen == loadGen && selectedTermCode == term &&
-            AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account &&
+        fun canWriteCache() = AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account &&
             com.xjtu.toolbox.demo.DemoFlag.session == session
+        fun isCurrent() = gen == loadGen && selectedTermCode == term && canWriteCache()
         viewModelScope.launch {
             try {
                 val fresh = withContext(host.io) {
                     if (!isCurrent()) return@withContext null
                     val result = if (session.active) com.xjtu.toolbox.demo.DummyStudent.exams
                         else source?.examSchedule(term) ?: return@withContext null
-                    if (!isCurrent()) return@withContext null
+                    // 切学期只影响上屏；未切账号或演示会话时仍更新原学期缓存。
+                    if (!canWriteCache()) return@withContext null
                     host.sessionCache(account, session)?.let { ScheduleCache.writeExams(it, term, result) }
                     result
                 } ?: return@launch
