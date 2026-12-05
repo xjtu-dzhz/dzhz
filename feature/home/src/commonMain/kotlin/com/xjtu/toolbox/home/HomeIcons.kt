@@ -127,12 +127,6 @@ object HomeIcons {
         AppRoute.JwappScore -> Icons.Default.Leaderboard
         AppRoute.Judge -> Icons.Default.RateReview
         AppRoute.SsActivity -> Icons.Default.Celebration
-        AppRoute.StudentGrowth -> Icons.Default.School
-        AppRoute.GrowthMessages -> Icons.Default.Notifications
-        AppRoute.GrowthServices -> Icons.Default.Apps
-        is AppRoute.GrowthBusiness -> Icons.Default.Apps
-        AppRoute.HolidayRegistration -> Icons.Default.CalendarMonth
-        AppRoute.OffCampusHousing -> Icons.Default.MeetingRoom
         AppRoute.TermReport -> Icons.Default.AutoAwesome
         AppRoute.Jiaocai -> Icons.AutoMirrored.Filled.MenuBook
         AppRoute.Jiaocai1 -> Icons.Default.FolderSpecial
@@ -150,7 +144,6 @@ object HomeIcons {
         AppRoute.Fitness -> Icons.AutoMirrored.Filled.DirectionsRun
         AppRoute.YellowPage -> Icons.Default.ContactPhone
         AppRoute.CampusBus -> Icons.Default.DirectionsBus
-        AppRoute.SuperApp -> Icons.Default.Apps
         AppRoute.DegreeProgress -> Icons.Default.Timeline
         AppRoute.WebVpnConverter -> Icons.Default.VpnKey
         AppRoute.Agent -> Icons.Default.SmartToy

@@ -580,7 +580,7 @@ object HomeStatsRefresher {
                     Log.w(TAG, "${s.route.id} refresh failed (retry in 30min): ${e.message}")
                 }
             }
-            // 统一刷新学校消息、成长支持事务、事务中心待办和预约，30 分钟一次。
+            // 学校消息、事务中心待办、预约：都挂在一网通办上，30 分钟一次
             val inboxSource = com.xjtu.toolbox.inbox.AppInboxSource(manager, silent = true)
             if (!accountChanged() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
                 try {

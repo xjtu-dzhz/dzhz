@@ -66,8 +66,8 @@ class DesktopShellJvmTest {
         val custom = desktopTabs("library,schedule,zyxf")
         assertEquals(listOf("HOME", "library", "PIDAI", "COURSES", "TOOLS", "PROFILE"), custom.ids)
         assertEquals(ShellTarget.App(AppRoute.Library), custom.byId("library")?.target)
-        // 扫一扫、移动交大这一端不做 ⇒ 存盘里有也被滤掉，一格不剩回默认
-        assertEquals(desktopTabs().ids, desktopTabs("${AppRoute.QrScan.id},${AppRoute.SuperApp.id}").ids)
+        // 扫一扫这一端不做 ⇒ 存盘里有也被滤掉，一格不剩回默认
+        assertEquals(desktopTabs().ids, desktopTabs(AppRoute.QrScan.id).ids)
     }
 
     @Test
