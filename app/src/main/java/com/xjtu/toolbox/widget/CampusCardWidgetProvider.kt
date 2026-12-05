@@ -18,6 +18,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 
 object CampusCardWidgetUpdater {
+    private val publishLock = Any()
     fun requestUpdate(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(
@@ -33,7 +34,8 @@ object CampusCardWidgetUpdater {
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
         com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
-        val demo = DemoFlag.active
+        val session = DemoFlag.session
+        val demo = session.active
         val prefs = if (demo) null else com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context)
         val demoSpend = if (demo) todaySummaryOf(DummyStudent.transactions) else null
         val balance = if (demo) DummyStudent.cardInfo.balance.toFloat() else prefs?.getFloat("card_balance_cache", -1f) ?: -1f
@@ -69,7 +71,10 @@ object CampusCardWidgetUpdater {
             views.setTextViewText(R.id.widget_card_dinner, dinnerText)
             views.setTextViewText(R.id.widget_card_update_time, updateTimeText)
             views.setOnClickPendingIntent(R.id.widget_card_root, pendingIntent)
-            appWidgetManager.updateAppWidget(id, views)
+            synchronized(publishLock) {
+                if (DemoFlag.session != session) return
+                appWidgetManager.updateAppWidget(id, views)
+            }
         }
     }
 

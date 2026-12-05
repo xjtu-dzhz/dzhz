@@ -101,6 +101,7 @@ internal object AttendanceWidgetSync {
      * 用 KEEP 而不是 REPLACE：连点两下也只排一个任务；[RAPID_TAP_MS] 内重复点直接忽略。
      */
     fun requestSync(context: Context) {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return
         val now = System.currentTimeMillis()
         if (now - lastCheckAt(context) < RAPID_TAP_MS && isQuerying(context)) return
         syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
@@ -114,6 +115,7 @@ internal object AttendanceWidgetSync {
      * 否则每次重画（闹钟、划屏、换包）都会排一个注定失败的任务。
      */
     fun requestAutoSync(context: Context) {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return
         val now = System.currentTimeMillis()
         if (now - syncPrefs(context).getLong(KEY_LAST_ATTEMPT, 0L) < AUTO_RETRY_MS) return
         syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
@@ -121,6 +123,7 @@ internal object AttendanceWidgetSync {
     }
 
     private fun enqueue(context: Context) {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return
         runCatching {
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 "attendance_widget_sync",
@@ -132,6 +135,7 @@ internal object AttendanceWidgetSync {
 
     /** 点了刷新按钮：先把「正在查询」挂上，卡片立刻能看到反馈。 */
     internal fun markQuerying(context: Context) {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return
         syncPrefs(context).edit()
             .putLong(KEY_QUERYING_UNTIL, System.currentTimeMillis() + QUERYING_WINDOW_MS)
             .apply()
@@ -159,6 +163,9 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
     }
 
     private suspend fun sync(): Result {
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        fun isCurrent() = !session.active && com.xjtu.toolbox.demo.DemoFlag.session == session
+        if (!isCurrent()) return Result.success()
         val context = applicationContext
         AccountContext.restoreIfNeeded()
         // 没配账号 / 没密码就别折腾：后台没法弹登录
@@ -169,11 +176,13 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE) }.getOrNull()
             ?: return Result.success()
 
+        if (!isCurrent()) return Result.success()
         // 刷卡流水：实时，这就是「刷上了没有」的第一手信号
         val streams = runCatching { AttendanceApi(site).getStreams(day, day) }
             .onFailure { Log.d(TAG, "刷卡流水拉取失败：${it.message}") }
             .getOrNull() ?: return Result.success()
 
+        if (!isCurrent()) return Result.success()
         val effective = streams.filter { it.effective }
         val latest = effective.maxByOrNull { it.collectTime }
 
@@ -193,7 +202,7 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         Log.d(TAG, "刷新完成：今日有效刷卡 ${effective.size} 条，最新 ${latest?.collectTime}")
 
         // 顺手把今天的考勤结果补一次：结算出来了就让卡片换成「已打卡 · 正常/迟到」
-        refreshTodayResult(site, day)
+        refreshTodayResult(site, day, ::isCurrent)
         // 查完立刻重画，用户下一刻看桌面就是新的
         SmartWidgetUpdater.requestUpdate(context)
         return Result.success()
@@ -205,14 +214,17 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
      * 只拉今天（不是整学期）：卡片要的就是这一格，`merge` 会按 `sbh` 新盖旧，
      * 不动整学期那份的其余记录。
      */
-    private suspend fun refreshTodayResult(site: SiteSession, day: String) {
+    private suspend fun refreshTodayResult(site: SiteSession, day: String, isCurrent: () -> Boolean) {
         runCatching {
+            if (!isCurrent()) return
             val api = AttendanceApi(site)
             val bh = api.getTermBh()
+            if (!isCurrent()) return
             val terms = runCatching { api.getTermList() }.getOrDefault(emptyList())
+            if (!isCurrent()) return
             val termCode = AttendanceRecordStore.termCodeOf(terms, bh) ?: return
             val fresh = api.getWaterRecords(bh, day, day)
-            if (fresh.isEmpty()) return
+            if (!isCurrent() || fresh.isEmpty()) return
 
             val account = AccountContext.activeAccountId ?: AccountStore().activeAccountId()
             val postgraduate = runCatching {

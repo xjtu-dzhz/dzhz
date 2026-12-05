@@ -64,6 +64,7 @@ import kotlin.math.roundToInt
  * 无课日一次都没有（§6.3）。
  */
 object SmartWidgetUpdater {
+    private val publishLock = Any()
     const val ACTION_REFRESH = "com.xjtu.toolbox.widget.ACTION_REFRESH_SMART_WIDGET"
 
     /** 用户点了卡片上的「刷新」：立刻去问一次学校，不等该问的那个时刻。 */
@@ -86,9 +87,11 @@ object SmartWidgetUpdater {
         if (ids.isEmpty()) return
         com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
         val now = LocalDateTime.now(CampusZoneId)
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
         val facts = factsOf(context, now)
         val card = SmartArbiter.card(facts)
-        for (id in ids) render(context, manager, id, card)
+        for (id in ids) render(context, manager, id, card, session)
+        if (com.xjtu.toolbox.demo.DemoFlag.session != session) return
         scheduleNext(context, facts, now)
         // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
         if (SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
@@ -190,7 +193,10 @@ object SmartWidgetUpdater {
      * 每个尺寸各排一份，交给 `RemoteViews(Map<SizeF, RemoteViews>)` 由桌面按当下尺寸挑；
      * 拿不到尺寸列表时退回最小宽高排一份。
      */
-    private fun render(context: Context, manager: AppWidgetManager, id: Int, card: SmartCard) {
+    private fun render(
+        context: Context, manager: AppWidgetManager, id: Int, card: SmartCard,
+        session: com.xjtu.toolbox.demo.DemoFlag.Session,
+    ) {
         val options = runCatching { manager.getAppWidgetOptions(id) }.getOrNull()
         val sizes = options
             ?.let { BundleCompat.getParcelableArrayList(it, AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java) }
@@ -204,7 +210,10 @@ object SmartWidgetUpdater {
         } else {
             RemoteViews(sizes.associateWith { build(context, id, card, it.width.toInt(), it.height.toInt()) })
         }
-        manager.updateAppWidget(id, views)
+        synchronized(publishLock) {
+            if (com.xjtu.toolbox.demo.DemoFlag.session != session) return
+            manager.updateAppWidget(id, views)
+        }
     }
 
     /** `RemoteViews(Map)` 最多收 16 个尺寸。 */

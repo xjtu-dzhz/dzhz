@@ -56,9 +56,13 @@ fun DeveloperOptionsScreen(
     var masterOn by remember { mutableStateOf(store.masterEnabled) }
     var showDemoDialog by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    fun showCleanupError() {
+        android.widget.Toast.makeText(context, "未能保存校园卡缓存清理结果，请重试", android.widget.Toast.LENGTH_SHORT).show()
+    }
     fun exit() {
-        store.commitMasterOnExit(masterOn)
-        onBack()
+        if (store.commitMasterOnExit(masterOn)) onBack()
+        else showCleanupError()
     }
 
     // 系统返回键/返回手势与顶栏返回走同一条提交语义（#843 CodeRabbit）
@@ -104,12 +108,11 @@ fun DeveloperOptionsScreen(
     }
 
     if (showDemoDialog) {
-        val context = LocalContext.current
         OverlayDialog(
             show = true,
             title = "添加演示用假账号「小岱」？",
             summary = "激活后，学籍卡、成长支持资料、校园卡余额与流水、成绩、课表、考试安排等页面将显示演示账号「小岱」（学号 8073686573）的一套假信息，真实数据不再出现在界面上。\n\n" +
-                "假数据只在演示期间生效：不发请求、不写真实缓存，关闭开关即恢复；演示期间卡余额等缓存会被假值覆盖，关闭时自动清除，下次刷新回填。\n\n" +
+                "假数据只在演示期间生效：不发请求、不写真实缓存，关闭开关即恢复；关闭后重新显示原有缓存。\n\n" +
                 "注意：演示期间请勿进行会产生真实记录的操作（如借书、缴费）。",
             onDismissRequest = { showDemoDialog = false },
         ) {
@@ -123,9 +126,10 @@ fun DeveloperOptionsScreen(
                 TextButton(
                     text = "激活演示",
                     onClick = {
-                        showDemoDialog = false
-                        store.setDemoAccount(true)
-                        android.widget.Toast.makeText(context, "演示账号「小岱」已激活", android.widget.Toast.LENGTH_SHORT).show()
+                        if (store.setDemoAccount(true)) {
+                            showDemoDialog = false
+                            android.widget.Toast.makeText(context, "演示账号「小岱」已激活", android.widget.Toast.LENGTH_SHORT).show()
+                        } else showCleanupError()
                     },
                     modifier = Modifier.weight(1f),
                 )

@@ -45,24 +45,31 @@ class DemoModeStore(private val context: Context) {
      * - 离开时主开关关着 → 落盘 false 并重置全部子开关；
      * - 主开关开着 → 只落盘 true（子开关本来就是即时落盘的，不动）。
      */
-    fun commitMasterOnExit(masterOn: Boolean) {
-        setMaster(masterOn)
-        if (!masterOn && demoAccountEnabled) setDemoAccount(false)
+    fun commitMasterOnExit(masterOn: Boolean): Boolean {
+        if (!masterOn && demoAccountEnabled) {
+            if (!updateDemoAccount(enabled = false, masterOn = false)) return false
+            CampusCardWidgetUpdater.requestUpdate(appContext)
+        } else {
+            setMaster(masterOn)
+        }
+        return true
     }
 
     /** 演示账号：即时落盘 + 同步 [DemoFlag]，新演示会话不再改动真实卡缓存。 */
-    fun setDemoAccount(enabled: Boolean) {
-        updateDemoAccount(enabled)
+    fun setDemoAccount(enabled: Boolean): Boolean {
+        if (!updateDemoAccount(enabled)) return false
         CampusCardWidgetUpdater.requestUpdate(appContext)
+        return true
     }
 
-    private fun updateDemoAccount(enabled: Boolean) {
-        val isolated = clearLegacyCardCacheIfNeeded()
-        // 清理失败时保留旧演示标记，下次启动或切换还能重试。
-        if (!isolated) return
-        prefs.edit().putBoolean(KEY_DEMO_ACCOUNT, enabled).putBoolean(KEY_CARD_CACHE_ISOLATED, true).apply()
+    private fun updateDemoAccount(enabled: Boolean, masterOn: Boolean? = null): Boolean {
+        if (!clearLegacyCardCacheIfNeeded()) return false
+        val edit = prefs.edit().putBoolean(KEY_DEMO_ACCOUNT, enabled).putBoolean(KEY_CARD_CACHE_ISOLATED, true)
+        if (masterOn != null) edit.putBoolean(KEY_MASTER, masterOn)
+        edit.apply()
         com.xjtu.toolbox.data.DataCache.clearDemoMemory()
         DemoFlag.set(enabled)
+        return true
     }
 
     /** 旧版演示可能已把假值写进真实账号；启动收尾时账号还未恢复，读持久化的激活账号。 */
@@ -92,12 +99,10 @@ class DemoModeStore(private val context: Context) {
         /** 进程启动时恢复 [DemoFlag]（XjtuApp.attachBaseContext 调）。 */
         fun init(appContext: Context) {
             val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            // 收尾部分提交的退出（#843 CodeRabbit）：正常退出先落盘主开关再重置演示，
-            // 进程在两次写之间被杀的话，启动会看到「主开关已关、演示还开着」——
-            // 开发者选项入口已隐藏而演示仍生效，且不会再有人来重置。按关到底收尾。
+            // 收尾旧版的部分提交；清理失败就恢复入口，让用户还能重试。
             if (!prefs.getBoolean(KEY_MASTER, false) && prefs.getBoolean(KEY_DEMO_ACCOUNT, false)) {
-                DemoModeStore(appContext).updateDemoAccount(false)
-                return
+                val store = DemoModeStore(appContext)
+                if (!store.updateDemoAccount(false)) store.setMaster(true)
             }
             DemoFlag.set(prefs.getBoolean(KEY_DEMO_ACCOUNT, false))
         }

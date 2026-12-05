@@ -33,10 +33,10 @@ internal class AppScheduleHost(
 
     override fun cache(accountId: String?): ScheduleCacheStore = DataCache(app, accountId)
 
-    override fun demoCache(accountId: String?, session: com.xjtu.toolbox.demo.DemoFlag.Session): ScheduleCacheStore {
-        require(session.active)
+    override fun sessionCache(accountId: String?, session: com.xjtu.toolbox.demo.DemoFlag.Session): ScheduleCacheStore {
         val cache = DataCache(app, accountId)
         return object : ScheduleCacheStore by cache {
+            override fun readJson(key: String, ttlMs: Long): String? = cache.get(key, ttlMs, session)
             override fun writeJson(key: String, json: String) = cache.put(key, json, session)
         }
     }

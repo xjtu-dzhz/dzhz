@@ -188,8 +188,8 @@ class DataCache(
             if (DemoFlag.session == session) DEMO_MEMORY[cacheKey] = json to System.currentTimeMillis()
             return
         }
-        if (session.active && session != DemoFlag.session) return
         synchronized(lock) {
+            if (session != DemoFlag.session) return
             try {
                 cacheDir.mkdirs()
                 val file = File(cacheDir, "${key.sanitize()}.json")

@@ -593,7 +593,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     applyTermStart(start)
                     withContext(host.io) {
                         ensureSameAccount()
-                        val demoCache = host.demoCache(jobAccount, demoSession) ?: return@withContext
+                        val demoCache = host.sessionCache(jobAccount, demoSession) ?: return@withContext
                         ScheduleTermStore.merge(demoCache, mapOf(term to dummy.TERM_NAME))
                         ScheduleCache.writeStartDate(demoCache, term, start, termWeeks)
                         ScheduleCache.writeRawCourses(demoCache, term, dummy.schedule.courses)
@@ -897,24 +897,37 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     }
 
     fun refreshExams() {
-        val source = activeSource ?: return
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active != demoMode) return
+        val source = activeSource
+        if (!session.active && source == null) return
         val term = selectedTermCode
         if (term.isEmpty() || examsRefreshing) return
         examsRefreshing = true
         val gen = loadGen
-        val cache = this.cache
+        val account = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
+        fun isCurrent() = gen == loadGen && selectedTermCode == term &&
+            AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account &&
+            com.xjtu.toolbox.demo.DemoFlag.session == session
         viewModelScope.launch {
             try {
                 val fresh = withContext(host.io) {
-                    source.examSchedule(term).also { ScheduleCache.writeExams(cache, term, it) }
-                }
-                if (gen == loadGen && selectedTermCode == term) {
+                    if (!isCurrent()) return@withContext null
+                    val result = if (session.active) com.xjtu.toolbox.demo.DummyStudent.exams
+                        else source?.examSchedule(term) ?: return@withContext null
+                    if (!isCurrent()) return@withContext null
+                    host.sessionCache(account, session)?.let { ScheduleCache.writeExams(it, term, result) }
+                    result
+                } ?: return@launch
+                if (isCurrent()) {
                     exams = fresh
                     if (currentTermCode.isEmpty() || term == currentTermCode) host.onScheduleSynced()
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isCurrent()) return@launch
                 if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
                 else eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, "刷新考试")))
             } finally {
@@ -976,29 +989,35 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             if (textbooksLoaded) textbooksRefreshing = true else textbooksLoading = true
             textbooksError = null
         }
-        val cache = this.cache
         val jobAccount = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
         val demoSession = com.xjtu.toolbox.demo.DemoFlag.session
+        val cache = host.sessionCache(jobAccount, demoSession) ?: this.cache
+        fun isCurrent() = AccountContext.activeAccountId == jobAccount && AccountContext.switchEpoch == epoch &&
+            selectedTermCode == termCode && !demoSession.active && com.xjtu.toolbox.demo.DemoFlag.session == demoSession
         viewModelScope.launch {
             try {
-                withContext(host.io) {
-                    if (com.xjtu.toolbox.demo.DemoFlag.session != demoSession || demoSession.active) return@withContext
-                    ScheduleCache.readTextbooks(cache, termCode, Long.MAX_VALUE)?.let { cached ->
+                val fresh = withContext(host.io) {
+                    if (!isCurrent()) return@withContext null
+                    ScheduleCache.readTextbooks(cache, termCode, Long.MAX_VALUE)?.takeIf { isCurrent() }?.let { cached ->
                         textbooks = cached.sortedBy { if (it.hasSubstantiveTextbook) 0 else 1 }
                         textbooksLoaded = true
                     }
                     // 有教材的在前
                     val fresh = jw.textbooks(studentId, termCode).sortedBy { if (it.hasSubstantiveTextbook) 0 else 1 }
                     // 请求期间换了账号：结果属于上一个人，不上屏也不写缓存
-                    if (AccountContext.activeAccountId != jobAccount || com.xjtu.toolbox.demo.DemoFlag.session != demoSession) return@withContext
-                    textbooks = fresh
+                    if (!isCurrent()) return@withContext null
                     ScheduleCache.writeTextbooks(cache, termCode, fresh)
-                }
-                textbooksLoaded = AccountContext.activeAccountId == jobAccount
+                    fresh
+                } ?: return@launch
+                if (!isCurrent()) return@launch
+                textbooks = fresh
+                textbooksLoaded = true
                 if (background) textbooksBackgroundError = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isCurrent()) return@launch
                 if (e is SessionExpiredFailure) {
                     if (background) textbooksBackgroundError = "教务登录已过期，去教材页刷新一次"
                     else eventChannel.send(ScheduleEvent.AuthExpired)

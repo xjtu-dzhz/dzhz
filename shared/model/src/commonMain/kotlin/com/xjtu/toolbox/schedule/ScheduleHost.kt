@@ -83,8 +83,9 @@ interface ScheduleHost {
     /** 按账号开一份课表族缓存。 */
     fun cache(accountId: String?): ScheduleCacheStore
 
-    /** 可选的演示缓存。写入必须绑定会话，不能回退到真实缓存。 */
-    fun demoCache(accountId: String?, session: com.xjtu.toolbox.demo.DemoFlag.Session): ScheduleCacheStore? = null
+    /** 绑定会话的课表缓存；不支持演示的端可以沿用普通缓存。 */
+    fun sessionCache(accountId: String?, session: com.xjtu.toolbox.demo.DemoFlag.Session): ScheduleCacheStore? =
+        if (session.active) null else cache(accountId)
 
     /** 自建日程那张表（见 [CustomCourseStore]）：`:app` = Room，桌面 = 键值文件。 */
     val customCourses: CustomCourseStore

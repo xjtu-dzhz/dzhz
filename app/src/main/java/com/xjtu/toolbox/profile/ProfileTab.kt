@@ -696,6 +696,7 @@ internal fun ProfileTab(
     }
 
     // 演示模式（#843）：英雄卡姓名/学号用演示值，真实昵称与学号不上屏
+    val showProfile = demoMode || loginState.isLoggedIn
     val displayProfile = if (demoMode) com.xjtu.toolbox.demo.DummyProfile.hello else helloProfile
     val displayName = if (demoMode) com.xjtu.toolbox.demo.DummyStudent.NAME
         else helloProfile?.name?.takeIf { it.isNotBlank() }
@@ -740,7 +741,7 @@ internal fun ProfileTab(
                 .padding(top = 8.dp),
         ) {
             ProfileHeroCard(
-                isLoggedIn = loginState.isLoggedIn,
+                isLoggedIn = showProfile,
                 name = displayName,
                 // 学号和专业各占一行；专业太长时自己吃省略号
                 subtitle = listOfNotNull(
@@ -754,7 +755,7 @@ internal fun ProfileTab(
                 ),
                 avatar = if (demoMode) null else remember(helloAvatar) { helloAvatar?.asImageBitmap() },
                 avatarVersion = avatarVersion,
-                onAvatarClick = {
+                onAvatarClick = if (demoMode) null else fun() {
                     if (hasCustomAvatar) showAvatarSheet = true
                     else avatarPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -765,7 +766,7 @@ internal fun ProfileTab(
             )
             Spacer(Modifier.height(PROFILE_GAP))
 
-            if (!loginState.isLoggedIn) {
+            if (!showProfile) {
                 // ━━ 未登录 → 登录表单 ━━
                 Column(
                     Modifier
@@ -922,7 +923,7 @@ internal fun ProfileTab(
 
                 // 退出登录单独一张：危险操作不和日常入口挤在一组里
                 val showLogoutDialog = remember { mutableStateOf(false) }
-                ProfileMenuGroup(Modifier.enterOnce(5)) {
+                if (loginState.isLoggedIn) ProfileMenuGroup(Modifier.enterOnce(5)) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -948,7 +949,7 @@ internal fun ProfileTab(
                     }
                 }
 
-                if (showLogoutDialog.value) {
+                if (loginState.isLoggedIn && showLogoutDialog.value) {
                     BackHandler { showLogoutDialog.value = false }
                     OverlayDialog(
                         show = showLogoutDialog.value,
