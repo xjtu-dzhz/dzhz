@@ -43,6 +43,17 @@ class DataCache(
     private val cacheDir: File = File(appContext.cacheDir, dirName)
 
     private val lock = directoryLock(cacheDir)
+
+    /**
+     * 演示模式（#843）要遮住的缓存键前缀：个人课表（原始/优化/学期/起点/周数/考试/教材）
+     * 与成绩。这些键在演示期间读一律未命中（页面走取数链拿到 [com.xjtu.toolbox.demo.DummyStudent]
+     * 的假数据），写一律吞掉（不污染真账号的缓存，关掉演示后无需清理）。节假日是公共数据，不拦。
+     */
+    private val demoMaskedPrefixes = listOf("schedule_", "exams_", "start_date_", "term_weeks_", "score_")
+
+    private fun demoMasked(key: String): Boolean =
+        com.xjtu.toolbox.demo.DemoFlag.active && demoMaskedPrefixes.any { key.startsWith(it) }
+
     /** ── [ScheduleCacheStore] 的五个一行转发 ── */
     override fun readJson(key: String, ttlMs: Long): String? = get(key, ttlMs)
 
@@ -124,6 +135,7 @@ class DataCache(
      * @return JSON 字符串，或 null（未缓存/已过期）
      */
     fun get(key: String, ttlMs: Long = DEFAULT_TTL_MS): String? {
+        if (demoMasked(key)) return null
         synchronized(lock) {
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null
@@ -150,6 +162,7 @@ class DataCache(
      * @param json JSON 字符串
      */
     fun put(key: String, json: String) {
+        if (demoMasked(key)) return
         synchronized(lock) {
             try {
                 cacheDir.mkdirs()
@@ -195,6 +208,7 @@ class DataCache(
 
     /** 读取缓存内容，忽略 TTL（只要文件存在就返回）。用于联网失败时的兜底回退。 */
     fun getStale(key: String): String? {
+        if (demoMasked(key)) return null
         synchronized(lock) {
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null

@@ -1,20 +1,34 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.demo.DemoFlag
+import com.xjtu.toolbox.demo.DummyStudent
 
 /** :core 的 [SchoolCourseSource] 的实现 —— 包住 [SchoolCourseApi]。 */
 class AppSchoolCourseSource(private val api: SchoolCourseApi) : SchoolCourseSource {
 
     constructor(site: SiteSession) : this(SchoolCourseApi(site))
 
-    override suspend fun terms(): List<TermOption> = api.getTermList()
+    override suspend fun terms(): List<TermOption> {
+        // 演示模式（#843）：固定假学期
+        if (DemoFlag.active) return DummyStudent.terms
+        return api.getTermList()
+    }
 
-    override suspend fun currentTerm(): String = api.getCurrentTerm()
+    override suspend fun currentTerm(): String {
+        if (DemoFlag.active) return DummyStudent.TERM_CODE
+        return api.getCurrentTerm()
+    }
 
-    override suspend fun departments(): List<DepartmentOption> = api.getDepartments()
+    override suspend fun departments(): List<DepartmentOption> {
+        if (DemoFlag.active) return DummyStudent.departments
+        return api.getDepartments()
+    }
 
-    override suspend fun query(query: SchoolCourseQuery, page: Int, pageSize: Int): SchoolCourseResult =
-        api.queryCourses(
+    override suspend fun query(query: SchoolCourseQuery, page: Int, pageSize: Int): SchoolCourseResult {
+        // 演示模式（#843）：任何筛选都回那一门假课
+        if (DemoFlag.active) return DummyStudent.schoolCourseResult(page, pageSize)
+        return api.queryCourses(
             termCode = query.termCode,
             courseName = query.courseName.ifBlank { null },
             courseCode = query.courseCode.ifBlank { null },
@@ -30,4 +44,5 @@ class AppSchoolCourseSource(private val api: SchoolCourseApi) : SchoolCourseSour
             pageSize = pageSize,
             pageNumber = page,
         )
+    }
 }

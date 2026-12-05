@@ -143,6 +143,26 @@ private class AppSettingsHost(
 
     override val projectStoryPage: @Composable () -> Unit = { com.xjtu.toolbox.termreport.ProjectStoryBody(openUri) }
 
+    // ── 开发者选项（#843） ────────────────────────────────────────────
+    private val demoModeStore = com.xjtu.toolbox.dev.DemoModeStore(context)
+
+    /** 五击解锁的记号：getter 里读它，解锁后持有本宿主的设置页立即重组出开发者分类。 */
+    private var devUnlockTick by androidx.compose.runtime.mutableStateOf(0)
+
+    /** 每次取都读落盘：拨号暗码在宿主之外改了开关，重进设置页也能看到分类。 */
+    override val developerOptionsEnabled: Boolean
+        get() = demoModeStore.masterEnabled || devUnlockTick > 0
+
+    override val developerPage: (@Composable (onBack: () -> Unit) -> Unit)? = { onBack ->
+        com.xjtu.toolbox.dev.DeveloperOptionsScreen(store = demoModeStore, onBack = onBack)
+    }
+
+    override val onDevOptionsUnlocked: (() -> Unit)? = {
+        demoModeStore.setMaster(true)
+        devUnlockTick++
+        android.widget.Toast.makeText(context, "开发者选项已打开", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     override val versionText: String =
         "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) "（预览版）" else ""}"
 

@@ -863,6 +863,16 @@ internal fun ProfileTab(
                 }
             } else {
                 // ━━ 已登录 ━━
+                // 演示模式（#843）：明确告知当前看到的是假账号「小岱」的数据，避免误当真
+                if (com.xjtu.toolbox.demo.DemoFlag.active) {
+                    Text(
+                        "演示模式：页面数据为演示账号「小岱」（8073686573）",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = TINT_ORANGE,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    )
+                    Spacer(Modifier.height(PROFILE_GAP))
+                }
                 // 学籍卡不再依赖 hello 资料加载成功：hello 挂了成长支持资料也要能看（#721 CodeRabbit）
                 ProfileInfoCard(
                     helloProfile?.takeIf { it.hasContent() },

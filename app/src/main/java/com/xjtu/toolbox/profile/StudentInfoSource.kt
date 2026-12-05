@@ -39,6 +39,8 @@ internal object StudentInfoSource {
 
     /** 未登录统一认证或成长支持不可用时返回 null；学校拒绝的栏目按缺省跳过。 */
     suspend fun fetch(loginState: AppLoginState): StudentInfoDoc? = withContext(Dispatchers.IO) {
+        // 演示模式（#843）：学籍卡 ss 区与小岱 student_info 工具统一返回假资料
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return@withContext com.xjtu.toolbox.demo.DummyProfile.studentInfo
         val manager = loginState.sessionManager ?: return@withContext null
         val site = try {
             // 用户展开卡片才算主动看资料；撞上短信验证时静默退出，不发短信不弹窗

@@ -186,6 +186,16 @@
                 android:resource="@xml/schedule_widget_2x2_info" />
         </receiver>
 
+        <!-- 拨号暗码 *#*#3949338#*#*：直接打开开发者选项（#843）。部分国产 ROM 不触发时用五击版本号兜底。 -->
+        <receiver
+            android:name=".dev.SecretCodeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SECRET_CODE" />
+                <data android:scheme="android_secret_code" android:host="3949338" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".widget.ScheduleWidget4x2Provider"
             android:exported="true">

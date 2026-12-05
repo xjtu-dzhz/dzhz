@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Flag
@@ -478,11 +479,26 @@ fun SettingsScreen(
         val copy = rememberCopyText()
         SmallTitle("关于")
         SettingsCard {
+            // 五击版本号解锁开发者选项（#843），与系统进入开发者选项的节奏一致：
+            // 2 秒内点满 5 次触发；没有开发者选项的端（host.onDevOptionsUnlocked == null）不计数
+            var devTaps by remember { mutableIntStateOf(0) }
+            var devLastMark by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
             BasicComponent(
                 modifier = Modifier.copyOnLongPress(versionText, copy),
                 title = "版本号",
                 summary = versionText,
-                startAction = { SettingsIcon(Icons.Default.Info, cGreen) }
+                startAction = { SettingsIcon(Icons.Default.Info, cGreen) },
+                onClick = {
+                    if (host.onDevOptionsUnlocked == null) return@BasicComponent
+                    val mark = kotlin.time.TimeSource.Monotonic.markNow()
+                    val fresh = devLastMark?.elapsedNow()?.inWholeMilliseconds?.let { it > 2000 } ?: true
+                    devTaps = if (fresh) 1 else devTaps + 1
+                    devLastMark = mark
+                    if (devTaps >= 5) {
+                        devTaps = 0
+                        host.onDevOptionsUnlocked?.invoke()
+                    }
+                }
             )
             if (host.changelog.isNotEmpty()) {
                 ArrowPreference(
@@ -532,6 +548,10 @@ fun SettingsScreen(
         }
         host.noticeSection?.let {
             add(SettingsGroup("通知与提醒", Icons.Default.Notifications, cOrange, it))
+        }
+        // 开发者选项（#843）：单独分类，整页打开；主开关关着（或异常退出保持旧值）时整条不出现
+        if (host.developerPage != null && host.developerOptionsEnabled) {
+            add(SettingsGroup("开发者选项", Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
         }
         host.agentPage?.let {
             add(SettingsGroup("小岱", Icons.Default.SmartToy, cPurple, fullPage = true))
@@ -644,6 +664,19 @@ fun SettingsScreen(
         ) {
             BackHandler(enabled = page == PLUGINS_PAGE) { page = NO_PAGE }
             host.pluginsPage?.invoke({ page = NO_PAGE })
+        }
+        // 开发者选项整页（#843）：Android 才有；页内退出语义（关主开关重置子开关）由页自己提交
+        AnimatedVisibility(
+            visible = page == DEVELOPER_PAGE,
+            enter = slideInHorizontally(
+                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
+            ) { if (rtl) -it else it },
+            exit = slideOutHorizontally(
+                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
+            ) { if (rtl) -it else it },
+        ) {
+            BackHandler(enabled = page == DEVELOPER_PAGE) { page = NO_PAGE }
+            host.developerPage?.invoke({ page = NO_PAGE })
         }
     }
 }
@@ -800,6 +833,8 @@ private const val EULA_PAGE = -4
 private const val AGENT_PAGE = -5
 private const val STORY_PAGE = -6
 private const val PLUGINS_PAGE = -7
+/** 开发者选项整页（#843）：host.developerPage 接了才有。 */
+private const val DEVELOPER_PAGE = -8
 
 private const val STORY_TITLE = "岱宗盒子的故事"
 

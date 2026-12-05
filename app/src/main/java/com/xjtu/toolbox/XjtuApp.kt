@@ -82,6 +82,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         super.onCreate()
         if (BuildConfig.DEBUG) com.xjtu.toolbox.debug.StateWriteTracer.install()
         com.xjtu.toolbox.platform.initAndroidPlatform(this)
+        // 演示模式（#843）：从开发者选项的落盘配置恢复进程内总闸，任何取数都可能早于 UI 读它
+        com.xjtu.toolbox.dev.DemoModeStore.init(this)
         // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
         // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
         com.xjtu.toolbox.platform.initDataPlatform(this)
