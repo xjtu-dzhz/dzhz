@@ -34,18 +34,23 @@ jobs:
           MERGED: ${{ github.event.pull_request.merged }}
           BASE: ${{ github.event.pull_request.base.ref }}
           REPO: ${{ github.repository }}
+          # runner 上没有 git 仓库上下文，gh 靠它定位仓库；GraphQL 查询仍显式传 owner/name
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
 
-          # 关联的 issue：closingIssuesReferences 按正文关键字算（与合并提交信息无关），正则兜底
+          # 关联的 issue：closingIssuesReferences 按正文关键字算（与合并提交信息无关），正则兜底。
+          # 跨仓引用（Fixes other/repo#N）按 nameWithOwner 过滤，防止编号串到本仓库同名 issue 上
           linked=$(gh api graphql -f owner="${REPO%%/*}" -f name="${REPO#*/}" -F pr="$PR" -f query='
             query($owner:String! $name:String! $pr:Int!){
               repository(owner:$owner name:$name){
                 pullRequest(number:$pr){
-                  closingIssuesReferences(first:20){ nodes{ number state } }
+                  closingIssuesReferences(first:20){ nodes{ number state repository{ nameWithOwner } } }
                 }
               }
-            }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[] | "\(.number) \(.state)"' || true)
+            }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[]
+                     | select(.repository.nameWithOwner == "'"$REPO"'")
+                     | "\(.number) \(.state)"' || true)
           body=$(gh pr view "$PR" --json body --jq .body || true)
           extra=$(printf '%s' "$body" \
             | grep -oiE '(close[sd]?|fix(e[sd]?)?|resolv(e[sd]?|es))[: \t,，；]*#[0-9]+' \
@@ -65,27 +70,33 @@ jobs:
           fi
           echo "事件=$ACTION merged=$MERGED → $TARGET；关联 issue：$(echo "$issues" | tr '\n' ' ')"
 
-          for n in $issues; do
+          # 单个 issue 的写入失败只记日志继续，不中断其余 issue（不用 set -e 放大故障）
+          while IFS= read -r n; do
             state=$(gh issue view "$n" --json state --jq .state 2>/dev/null || echo MISSING)
             if [ "$state" != "OPEN" ]; then
               echo "#$n 已是 $state，跳过"
               continue
             fi
-            # 清掉所有 State:*，再挂目标标签
-            for l in $(gh issue view "$n" --json labels --jq '.labels[].name' | grep 'State:' || true); do
-              gh issue edit "$n" --remove-label "$l" >/dev/null
-            done
+            # 清掉所有 State:*，再挂目标标签。标签名带空格（🔍 State:In Review），必须逐行读
+            while IFS= read -r l; do
+              [ -n "$l" ] || continue
+              gh issue edit "$n" --remove-label "$l" >/dev/null || echo "#$n 移除标签「$l」失败，继续"
+            done < <(gh issue view "$n" --json labels --jq '.labels[].name' | grep 'State:' || true)
             case "$TARGET" in
               completed)
-                gh issue edit "$n" --add-label "✅ State:Completed" >/dev/null
-                gh issue close "$n" --comment "已在 PR #$PR「$TITLE」修复并合入 $BASE。"
+                gh issue edit "$n" --add-label "✅ State:Completed" >/dev/null \
+                  || echo "#$n 挂 Completed 标签失败，继续"
+                gh issue close "$n" --comment "已在 PR #$PR「$TITLE」修复并合入 $BASE。" \
+                  || echo "#$n 关闭失败，继续"
                 ;;
               review)
-                gh issue edit "$n" --add-label "🔍 State:In Review" >/dev/null
+                gh issue edit "$n" --add-label "🔍 State:In Review" >/dev/null \
+                  || echo "#$n 挂 In Review 标签失败，继续"
                 ;;
               revert)
-                gh issue edit "$n" --add-label "🔧 State:In Progress" >/dev/null
+                gh issue edit "$n" --add-label "🔧 State:In Progress" >/dev/null \
+                  || echo "#$n 回退 In Progress 标签失败，继续"
                 ;;
             esac
             echo "#$n → $TARGET"
-          done
+          done <<< "$issues"
