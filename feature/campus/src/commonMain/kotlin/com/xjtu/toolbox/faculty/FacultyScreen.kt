@@ -121,29 +121,22 @@ fun FacultyScreen(
     }
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
     Box(Modifier.fillMaxSize()) {
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "教师主页",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
+    PageScaffold(
+        title = "教师主页",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         // 宽屏：左栏检索 + 列表，右栏常驻详情（点左边的老师直接换右边的内容，不再弹底部弹窗）。
         // 以前宽屏只是把整页限宽 720dp 居中，列表窄窄一条，两边空着。
         val isWide = com.xjtu.toolbox.ui.isWideLayout()
         Row(
             Modifier
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
+                
+                
                 .fillMaxSize()
                 // 少了这一句 largeTitle 不会随滚动折叠——scrollBehavior 只是被创建、
                 // 没有任何滚动源喂给它。项目里其他页面都是挂在内容顶层 Column 上。
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
         ) {
         Column(
             Modifier
@@ -212,7 +205,7 @@ fun FacultyScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = padding.glassTop(glass), bottom = 24.dp)),
+                contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp)),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "search") { searchBar() }
@@ -267,7 +260,7 @@ fun FacultyScreen(
                             vm = vm,
                             onOpenUrl = onOpenUrl,
                             avatar = avatar,
-                            topPadding = padding.glassTop(glass),
+                            topPadding = page.top,
                         )
                     }
                 } else {
@@ -276,7 +269,7 @@ fun FacultyScreen(
                         title = "选一位老师",
                         subtitle = "点左边任一位老师查看详情",
                         icon = Icons.Outlined.PersonSearch,
-                        modifier = Modifier.padding(top = padding.glassTop(glass)),
+                        modifier = Modifier.padding(top = page.top),
                     )
                 }
             }
@@ -417,12 +410,13 @@ private fun FacultyDetailPage(
 ) {
     var homepage by remember(member.teacherId) { mutableStateOf(vm.cachedHomepage(member)) }
     LaunchedEffect(member.teacherId) { homepage = vm.homepage(member) }
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val scroll = rememberScrollState()
-    Scaffold(
-        topBar = { GlassTopAppBar(title = member.name, glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
-    ) { padding ->
+    PageScaffold(
+        title = member.name,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         FacultyDetailBody(
             shown = member,
             homepage = homepage,
@@ -433,10 +427,10 @@ private fun FacultyDetailPage(
                 .reportScrollToTopBar(scroll, scrollBehavior)
                 .verticalScroll(scroll)
                 .overScrollVertical()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
+                
+                
                 .padding(horizontal = 16.dp)
-                .padding(top = padding.glassTop(glass) + 8.dp, bottom = 24.dp)
+                .padding(top = page.top + 8.dp, bottom = 24.dp)
                 .navigationBarsPadding(),
         )
     }

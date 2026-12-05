@@ -55,12 +55,11 @@ import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.components.HeroMesh
 import com.xjtu.toolbox.ui.components.RollingNumberText
 import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
 import com.xjtu.toolbox.ui.glass.glassBarColor
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.util.todayOnCampus
@@ -111,7 +110,6 @@ fun SchoolCalendarScreen(
     val scrollState = rememberLazyListState()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
 
     LaunchedEffect(source) {
         isLoading = true
@@ -127,49 +125,40 @@ fun SchoolCalendarScreen(
         isLoading = false
     }
 
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = "校历",
-                // 学期切换收进右上角了，当前是哪个学期写在这里
-                subtitle = terms.getOrNull(selectedTermIndex)?.termName.orEmpty(),
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                actions = {
-                    if (terms.size > 1) {
-                        var termMenuOpen by remember { mutableStateOf(false) }
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                            expanded = termMenuOpen,
-                            onExpandedChange = { termMenuOpen = it },
-                            icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
-                        ) {
-                            terms.forEachIndexed { index, term ->
-                                option(term.termName, selected = index == selectedTermIndex) {
-                                    selectedTermIndex = index
-                                }
-                            }
+    PageScaffold(
+        title = "校历",
+        subtitle = terms.getOrNull(selectedTermIndex)?.termName.orEmpty(),
+        navigationIcon = {
+            BackButton(onBack)
+        },
+        actions = {
+            if (terms.size > 1) {
+                var termMenuOpen by remember { mutableStateOf(false) }
+                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                    expanded = termMenuOpen,
+                    onExpandedChange = { termMenuOpen = it },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
+                ) {
+                    terms.forEachIndexed { index, term ->
+                        option(term.termName, selected = index == selectedTermIndex) {
+                            selectedTermIndex = index
                         }
                     }
-                },
-                navigationIcon = {
-                    // COUI 顶栏自己按 12dp 排导航槽，圆钮视觉边正好落在内容的 16dp 上，不用再补 padding
-                    BackButton(onBack)
-                },
-                scrollBehavior = scrollBehavior
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize()) {
+                }
+            }
+        },
+        scrollBehavior = scrollBehavior,
+    ) { page ->
+        Box(Modifier.fillMaxSize()) {
             when {
                 isLoading -> SkeletonList(
-                    Modifier.fillMaxSize().padding(top = glassTop)
+                    Modifier.fillMaxSize().padding(top = page.top)
                         .semantics { contentDescription = "正在加载校历" },
                     rowHeight = 80.dp,
                 )
                 errorMessage != null -> {
                     Column(
-                        Modifier.fillMaxSize().padding(top = glassTop).padding(32.dp),
+                        Modifier.fillMaxSize().padding(top = page.top).padding(32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -187,7 +176,7 @@ fun SchoolCalendarScreen(
                     }
                 }
                 terms.isEmpty() -> {
-                    Box(Modifier.fillMaxSize().padding(top = glassTop), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().padding(top = page.top), contentAlignment = Alignment.Center) {
                         Text("暂无校历数据", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
                 }
@@ -198,7 +187,7 @@ fun SchoolCalendarScreen(
                         today = today,
                         listState = scrollState,
                         scrollBehavior = scrollBehavior,
-                        glassTop = glassTop,
+                        glassTop = page.top,
                         calendarImage = calendarImage,
                     )
                 }

@@ -47,10 +47,9 @@ import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.MeshBackground
 import com.xjtu.toolbox.ui.components.RollingNumberText
 import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -184,52 +183,28 @@ fun FitnessScreen(
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "体测查询",
-                // 学年切换收在右上角，当前是哪个学年写在这里
-                subtitle = selectedYear?.name,
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    if (years.size > 1) {
-                        var yearMenuOpen by remember { mutableStateOf(false) }
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                            expanded = yearMenuOpen,
-                            onExpandedChange = { yearMenuOpen = it },
-                            icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学年") },
-                        ) {
-                            years.forEach { year ->
-                                option(year.name, selected = year == selectedYear) {
-                                    scope.launch { selectYear(year) }
-                                }
-                            }
-                        }
-                    }
-                },
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "体测查询",
+        subtitle = selectedYear?.name,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         AppPullToRefresh(
             isRefreshing = isRefreshing,
             onRefresh = { scope.launch { refreshCurrent() } },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
             when {
-                loading && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                loading && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                     LoadingState("正在读取体测成绩…", Modifier.fillMaxSize())
                 }
-                years.isEmpty() && error != null && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                years.isEmpty() && error != null && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                     ErrorState("查询失败：$error", onRetry = { scope.launch { loadYears() } }, modifier = Modifier.fillMaxSize())
                 }
-                years.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                years.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                     EmptyState("暂无可查询的体测学年", modifier = Modifier.fillMaxSize())
                 }
                 else -> {
@@ -269,7 +244,7 @@ fun FitnessScreen(
                                 .then(if (wide) Modifier.width(460.dp) else Modifier.weight(1f))
                                 .fillMaxHeight()
                                 .overScrollVertical(),
-                            contentPadding = tabContentPadding(PaddingValues(top = glassTop + 16.dp, bottom = 28.dp)),
+                            contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             score?.let { result ->
@@ -289,7 +264,7 @@ fun FitnessScreen(
                         if (wide) {
                             LazyColumn(
                                 modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
-                                contentPadding = tabContentPadding(PaddingValues(top = glassTop + 16.dp, bottom = 28.dp)),
+                                contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 itemsCard()

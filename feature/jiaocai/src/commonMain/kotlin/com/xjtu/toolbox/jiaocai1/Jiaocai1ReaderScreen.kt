@@ -2,6 +2,7 @@ package com.xjtu.toolbox.jiaocai1
 
 
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.components.BackButton
@@ -126,19 +127,11 @@ fun Jiaocai1ReaderScreen(
 
 @Composable
 private fun ReaderShell(title: String, onBack: () -> Unit, body: @Composable () -> Unit) {
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = title,
-                color = MiuixTheme.colorScheme.surface,
-                pinned = true,
-                navigationIcon = {
-                    BackButton(onBack)
-                }
-            )
-        }
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { body() }
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+    ) { page ->
+        Box(Modifier.fillMaxSize().padding(page.scaffold), contentAlignment = Alignment.Center) { body() }
     }
 }
 

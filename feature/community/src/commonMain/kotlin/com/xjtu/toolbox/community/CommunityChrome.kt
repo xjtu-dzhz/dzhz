@@ -47,11 +47,10 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import top.yukonga.miuix.kmp.basic.Icon
@@ -82,33 +81,21 @@ fun CommunityPage(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (top: Dp) -> Unit,
 ) {
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    Scaffold(
-        topBar = {
-            CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
-                GlassTopAppBar(
-                    title = title,
-                    glass = glass,
-                    scrollBehavior = scrollBehavior,
-                    onBack = onBack,
-                    actions = actions,
-                )
-            }
-        },
-        bottomBar = bottomBar,
-        floatingActionButton = floatingActionButton,
-    ) { padding ->
-        val top = padding.glassTop(glass)
-        val handled = padding.withoutTop(glass)
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+        actions = actions,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
+        val top = page.top
+        val handled = page.scaffold
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(handled)
                 // 垫过的声明消费：页里的 imePadding 才不会把底栏 / 导航条再算一遍
                 .consumeWindowInsets(handled)
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
         ) {
             CompositionLocalProvider(
                 LocalCommunityBarScroll provides scrollBehavior,
