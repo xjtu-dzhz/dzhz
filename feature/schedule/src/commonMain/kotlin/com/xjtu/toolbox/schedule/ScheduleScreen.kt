@@ -1474,13 +1474,6 @@ private fun WeekPickerMenu(
     val overview = selectedWeek == null
     Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
         WeekPickerAction(Icons.Default.GridView, "全学期总览", overview, Modifier.fillMaxWidth(), onOverview)
-        if (thisWeek != null && thisWeek != selectedWeek) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                com.xjtu.toolbox.ui.components.TextLink(text = "回本周", onClick = {
-                    onPickWeek(thisWeek)
-                })
-            }
-        }
         Spacer(Modifier.height(8.dp))
         for (row in (1..totalWeeks).chunked(6)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
