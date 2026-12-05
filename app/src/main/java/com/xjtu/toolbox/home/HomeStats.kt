@@ -129,11 +129,11 @@ object HomeStats {
     /** 上次 [collect] 的完整结果，冷启动首帧直接显示。内存里有当前账号的就不读盘。 */
     fun snapshot(context: Context): Map<String, HomeStat> {
         val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
-        held?.takeIf { it.accountId == account }?.let { return it.stats }
+        held?.takeIf { it.accountId == account }?.let { return it.stats.withoutRealCampusCard() }
         val stats = runCatching { DataCache(context, account).read<Map<String, HomeStat>>(SNAPSHOT_KEY, PUSHED_TTL_MS) }
             .getOrNull().orEmpty()
         held = Held(account, stats)
-        return stats
+        return stats.withoutRealCampusCard()
     }
 
     /** 冷启动时在后台线程先读进内存，首页第一次组合就不卡在读盘上。 */
@@ -143,9 +143,19 @@ object HomeStats {
 
     fun saveSnapshot(context: Context, stats: Map<String, HomeStat>) {
         val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
-        runCatching { DataCache(context, account).write(SNAPSHOT_KEY, stats) }
+        // 演示模式（#843）：演示期间的校园卡摘要不落盘，退出演示后快照不残留假余额；
+        // 内存 held 保留完整集合，本会话内照常显示
+        val toPersist = if (com.xjtu.toolbox.demo.DemoFlag.active) stats.filterKeys { it != "campus_card" } else stats
+        runCatching { DataCache(context, account).write(SNAPSHOT_KEY, toPersist) }
         held = Held(account, stats)
     }
+
+    /**
+     * 演示模式（#843）：快照按账号缓存、不区分演示会话，里面的真实校园卡摘要
+     * 不能当首帧显示——摘掉它，[collect] 的演示分支（CampusCardCache.load）马上补上假值。
+     */
+    private fun Map<String, HomeStat>.withoutRealCampusCard(): Map<String, HomeStat> =
+        if (!com.xjtu.toolbox.demo.DemoFlag.active) this else filterKeys { it != "campus_card" }
 
     /** 某个功能推送过的摘要（没有或过期返回 null），给功能页顶部的入口卡显示状态。 */
     fun pushed(context: Context, route: AppRoute, account: String? = AccountContext.activeAccountId): HomeStat? =

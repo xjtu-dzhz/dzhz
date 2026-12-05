@@ -632,7 +632,7 @@ fun SettingsScreen(
             ) { if (rtl) -it else it },
         ) {
             // 窄屏是从「关于」二级页进来的，返回时退回「关于」
-            val close = { page = if (backToAbout) groups.lastIndex else NO_PAGE }
+            val close = { page = if (backToAbout) aboutGroupIndex else NO_PAGE }
             BackHandler(enabled = aboutChild) { close() }
             when (shownAboutChild) {
                 CHANGELOG_PAGE -> SettingsSubPage(title = "更新日志", onBack = close) { ChangelogBody(host.changelog) }

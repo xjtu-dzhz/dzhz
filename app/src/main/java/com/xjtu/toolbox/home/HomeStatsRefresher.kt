@@ -540,6 +540,9 @@ object HomeStatsRefresher {
                     Log.d(TAG, "abort round: account switched")
                     return
                 }
+                // delay 挂起期间演示开关可能打开：需登录的源这一轮直接放弃（#843 CodeRabbit），
+                // 不让 fetch 拿 manager 发真实请求
+                if (com.xjtu.toolbox.demo.DemoFlag.active && s.loginType != null) continue
                 val siteKey = s.loginType?.siteKey()
                 val epochBefore = siteKey?.let { manager?.getSiteOrNull(it)?.loginEpoch }
                 justLoggedIn = siteKey != null
@@ -551,6 +554,11 @@ object HomeStatsRefresher {
                         else siteKey?.let { manager?.ensureSite(it, silent = true) }
                     justLoggedIn = site != null && site.loginEpoch != epochBefore
                     val stat = s.fetch(context, site)
+                    // fetch 期间演示开关打开：真实结果既不发布也不写戳，直接丢弃（#843 CodeRabbit）
+                    if (com.xjtu.toolbox.demo.DemoFlag.active && s.loginType != null) {
+                        Log.d(TAG, "${s.route.id}: demo enabled during refresh, discard")
+                        continue
+                    }
                     if (accountChanged()) {
                         Log.d(TAG, "abort round: account switched during ${s.route.id}")
                         return

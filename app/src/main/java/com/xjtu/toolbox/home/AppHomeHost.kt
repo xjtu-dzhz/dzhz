@@ -96,13 +96,27 @@ internal fun rememberAppHome(
     var freeGap by remember { mutableStateOf<String?>(null) }
     var currentWeekNumber by remember { mutableIntStateOf(0) }
     val cardPrefs = remember(AccountContext.activeAccountId) { CampusCardCache.cardPrefs(context) }
-    var cachedBalance by remember { mutableStateOf(cardPrefs.getFloat("card_balance_cache", -1f)) }
-    var cachedDailyRate by remember { mutableStateOf(cardPrefs.getFloat("card_daily_rate_cache", -1f)) }
-
-    LaunchedEffect(loginState.campusCardCacheVersion) {
-        cachedBalance = cardPrefs.getFloat("card_balance_cache", -1f)
-        cachedDailyRate = cardPrefs.getFloat("card_daily_rate_cache", -1f)
+    // 余额速览的读法（#843 CodeRabbit）：演示模式喂假余额、不碰真实 prefs；
+    // DemoFlag.active 是 Compose 快照状态，作 key 即可随演示开关重组重读
+    var cachedBalance by remember(com.xjtu.toolbox.demo.DemoFlag.active) {
+        mutableStateOf(
+            if (com.xjtu.toolbox.demo.DemoFlag.active) com.xjtu.toolbox.demo.DummyStudent.cardInfo.balance.toFloat()
+            else cardPrefs.getFloat("card_balance_cache", -1f),
+        )
     }
+    var cachedDailyRate by remember(com.xjtu.toolbox.demo.DemoFlag.active) {
+        mutableStateOf(if (com.xjtu.toolbox.demo.DemoFlag.active) -1f else cardPrefs.getFloat("card_daily_rate_cache", -1f))
+    }
+    fun readCardCache() {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) {
+            cachedBalance = com.xjtu.toolbox.demo.DummyStudent.cardInfo.balance.toFloat()
+            cachedDailyRate = -1f
+        } else {
+            cachedBalance = cardPrefs.getFloat("card_balance_cache", -1f)
+            cachedDailyRate = cardPrefs.getFloat("card_daily_rate_cache", -1f)
+        }
+    }
+    LaunchedEffect(loginState.campusCardCacheVersion, com.xjtu.toolbox.demo.DemoFlag.active) { readCardCache() }
 
     // key 上 HomeSignals.scheduleVersion：日程页同步/下拉刷新落了新课后会 bump 它，
     // 这里跟着重读课表缓存，Hero 的「下一项安排」不用退出重登才更新。
@@ -117,8 +131,7 @@ internal fun rememberAppHome(
         }
         if (loginState.accountId.isEmpty()) return@LaunchedEffect
         // 账号切换：先清旧账号的提醒与校园卡缓存内存态，再从新账号命名空间重读
-        cachedBalance = cardPrefs.getFloat("card_balance_cache", -1f)
-        cachedDailyRate = cardPrefs.getFloat("card_daily_rate_cache", -1f)
+        readCardCache()
         // 返回 Triple(下一项安排, 当前周次, 课表数据是否不可用)。第三位 true 时
         // Hero 卡显示「课表还没同步」而不是「接下来两周没有安排」，见 scheduleDataMissing。
         var gapText: String? = null
@@ -189,7 +202,10 @@ internal fun rememberAppHome(
     }
 
     // 首帧就显示上次的内容，不从空白跳过来；冷启动时已在后台读进内存（见 HomeStats.preloadSnapshot）
-    var homeStats by remember(loginState.accountId) { mutableStateOf(HomeStats.snapshot(context)) }
+    // key 带演示状态（#843）：开关翻转时重取快照（snapshot 会摘掉真实校园卡摘要）
+    var homeStats by remember(loginState.accountId, com.xjtu.toolbox.demo.DemoFlag.active) {
+        mutableStateOf(HomeStats.snapshot(context))
+    }
     LaunchedEffect(
         loginState.accountId,
         loginState.campusCardCacheVersion,
@@ -198,6 +214,7 @@ internal fun rememberAppHome(
         campusNow.date,
         campusNow.hour,
         campusNow.minute,
+        com.xjtu.toolbox.demo.DemoFlag.active,
     ) {
         val term = withContext(Dispatchers.IO) {
             runCatching { ScheduleCache.readCurrentTerm(DataCache(context)) }.getOrNull()
@@ -208,8 +225,7 @@ internal fun rememberAppHome(
             withContext(Dispatchers.IO) { HomeStats.saveSnapshot(context, fresh) }
         }
         // 校园卡由 refresher 写进 CampusCardCache 的 prefs，不经过 homeStats，单独重读一次。
-        cachedBalance = cardPrefs.getFloat("card_balance_cache", -1f)
-        cachedDailyRate = cardPrefs.getFloat("card_daily_rate_cache", -1f)
+        readCardCache()
     }
 
     val audience = loginState.accountType

@@ -153,8 +153,11 @@ internal class CampusCardViewModel(
         accountId: String? = AccountContext.activeAccountId,
         cardToPersist: CardInfo? = null,
     ) {
+        val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
         val (start, end) = range
         val computed = withContext(Dispatchers.Default) { computeStats(all, start, end) }
+        // 后台算统计期间演示开关翻转：旧口径的流水不再发布（#843 CodeRabbit）
+        if (demoAtStart != com.xjtu.toolbox.demo.DemoFlag.active) return
         transactions = all
         stats = computed
         if (cardToPersist != null) {

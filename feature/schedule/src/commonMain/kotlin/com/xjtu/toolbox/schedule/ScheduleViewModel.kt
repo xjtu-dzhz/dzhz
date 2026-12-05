@@ -715,11 +715,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val freshCourses = fetchSchedule(source, termCode).courses
             val startDate = try { source.termStartDate(termCode) } catch (_: Exception) { startOfTerm }
             paintCourses(termCode, freshCourses, startDate)
+            // 演示开关在请求期间翻转：真实开学日期与考试不写缓存、不上屏（#843 CodeRabbit）
+            if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtStart) return@supervisorScope null
             if (startDate != null) applyTermStart(startDate)
             val freshExams = try { source.examSchedule(termCode) } catch (_: Exception) { null }
             ensureSameAccount()
             // 成功就写，空列表也写：否则撤销的考试还留在缓存里，小组件照样显示
-            if (freshExams != null) {
+            if (freshExams != null && com.xjtu.toolbox.demo.DemoFlag.active == demoAtStart) {
                 exams = freshExams
                 ScheduleCache.writeExams(cache, termCode, freshExams)
             }
@@ -731,6 +733,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val startDate = startDateDeferred.await() ?: startOfTerm
             ScheduleCache.courseWriteMutex.withLock {
                 ensureSameAccount()
+                // 演示开关在请求期间翻转：开学日期/原始课表真假口径不明，不写缓存也不上屏（#843 CodeRabbit）
+                if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtStart) return@withLock
                 if (startDate != null) {
                     saveTermStart(source, viewTerm, startDate)
                     if (ScheduleCache.readStartDate(cache, viewTerm) != startDate) return@withLock
@@ -745,7 +749,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             }
             val freshExams = examsDeferred.await()
             ensureSameAccount()
-            if (freshExams != null) {
+            if (freshExams != null && com.xjtu.toolbox.demo.DemoFlag.active == demoAtStart) {
                 exams = freshExams
                 ScheduleCache.writeExams(cache, viewTerm, freshExams)
             }
