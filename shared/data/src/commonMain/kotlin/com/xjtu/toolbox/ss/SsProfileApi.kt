@@ -3,6 +3,7 @@ package com.xjtu.toolbox.ss
 import com.xjtu.toolbox.auth.SafetyVerifyRequiredException
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.XJTULogin
+import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -37,18 +38,24 @@ class SsProfileApi(private val site: SiteSession) {
     /** 每个栏目的记录（基本信息一条，其余多条）；学校拒绝的栏目不出现在结果里。 */
     suspend fun load(parts: List<Part>): Map<Part, List<List<Field>>> = withContext(Dispatchers.IO) {
         val student = enter()
+        // 字段配置取不到 ≠ 没有配置：取不到时基本信息、家庭成员整栏不出，免得学校隐藏的字段露出来
         val fieldSet = runCatching { call("modules/infoStudent/getStuFieldSet.do", student) as? JsonObject }.getOrNull()
-        parts.mapNotNull { part -> runCatching { part to records(part, student, fieldSet) }.getOrNull() }.toMap()
+        parts.mapNotNull { part ->
+            if (fieldSet == null && part != Part.EDUCATION) null
+            else runCatching { part to records(part, student, fieldSet) }.getOrNull()
+        }.toMap()
     }
 
     private fun records(part: Part, student: String, fieldSet: JsonObject?): List<List<Field>> {
         val rules = (fieldSet?.get(if (part == Part.BASE) "JBXX" else "JTCY") as? JsonArray)
             ?.filterIsInstance<JsonObject>().orEmpty()
             .takeIf { part != Part.EDUCATION }.orEmpty()
+        // 学校有字段配置时以它为准（会把模型里默认隐藏的字段放出来），没有才看模型自己的 hidden
         val fields = controls(part).filter { field ->
             val name = field.text("name")
-            name.isNotBlank() && name != "XSZP" && field.prop("hidden") !in setOf("true", "1") &&
-                (rules.isEmpty() || rules.firstOrNull { it.text("ZDDM") == name }?.text("SFYC")?.let { it != "1" } == true)
+            val visible = if (rules.isEmpty()) field.prop("hidden") !in setOf("true", "1")
+            else rules.firstOrNull { it.text("ZDDM") == name }?.text("SFYC")?.let { it != "1" } == true
+            name.isNotBlank() && name != "XSZP" && visible
         }
         val data = call("modules/infoStudent/${part.path}.do", student, part.extend)
         val rows = when (data) {
@@ -77,7 +84,7 @@ class SsProfileApi(private val site: SiteSession) {
         val page = site.client.newCall(Request.Builder().url(INDEX).build()).execute().use {
             val html = it.body.string()
             if (XJTULogin.isSafetyVerifyPage(html)) throw SafetyVerifyRequiredException(it, html)
-            if (!it.isSuccessful || it.request.url.host != HOST) throw IOException("学工系统登录没有完成")
+            if (!it.isSuccessful || !WebVpnUtil.isAtTargetSite(it.request.url.toString(), HOST)) throw IOException("学工系统登录没有完成")
             html
         }
         val appId = Regex("""APPID\s*:\s*["'](\d+)["']""").find(page)?.groupValues?.get(1)
