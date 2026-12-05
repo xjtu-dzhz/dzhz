@@ -232,13 +232,12 @@ fun BrowserScreen(
     val saveHttpDownload = rememberUpdatedState { url: String, fallbackName: String, userAgent: String? ->
         if (policy?.active?.invoke() == false) return@rememberUpdatedState
         if (!url.startsWith("http://") && !url.startsWith("https://")) return@rememberUpdatedState
+        val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
         val referer = currentUrlState.value.ifBlank { url }
         scope.launch {
             if (policy?.active?.invoke() == false) return@launch
             Toast.makeText(context, "开始下载 ${fallbackName.ifBlank { "文件" }}", Toast.LENGTH_SHORT).show()
             val ok = withContext(Dispatchers.IO) {
-                if (policy?.active?.invoke() == false) return@withContext null
-                val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
                 if (policy?.active?.invoke() == false) return@withContext null
                 ZyxfDownloader.download(
                     saver = AndroidZyxfSaver(context, LmsDownloadStore.CATEGORY_OTHER),
@@ -566,7 +565,7 @@ fun BrowserScreen(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             isLoading = false
-                            view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
+                            if (policy == null) view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
                             url?.let { currentUrl = it }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
                             if (desktopState.value && url != null && !isAuthHop(url)) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
@@ -675,7 +674,7 @@ fun BrowserScreen(
 
                         /** 网页自己调 `window.close()`（「关闭」「完成」一类按钮）：照着关掉浏览器。 */
                         override fun onCloseWindow(window: WebView?) {
-                            if (window === webViewRef) guardedClose.value()
+                            if (policy == null && window === webViewRef) guardedClose.value()
                         }
 
                         /**
@@ -708,9 +707,12 @@ fun BrowserScreen(
                     }
 
                     webViewRef = this
-                    addJavascriptInterface(WebBackBridge(this) { steps ->
-                        if (webViewRef === this) guardedNavigateBack.value(steps)
-                    }, WebBackBridge.NAME)
+                    // Android exposes JavaScript interfaces to every frame, including embedded origins.
+                    if (policy == null) {
+                        addJavascriptInterface(WebBackBridge(this) { steps ->
+                            if (webViewRef === this) guardedNavigateBack.value(steps)
+                        }, WebBackBridge.NAME)
+                    }
 
                     setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                         if (url.startsWith("blob:")) {
