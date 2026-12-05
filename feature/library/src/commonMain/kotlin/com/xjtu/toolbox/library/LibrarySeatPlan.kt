@@ -313,16 +313,8 @@ private fun SeatPlanView(
         )
     }
 
-    fun seatAt(p: Offset): PlanSeat? {
-        val (ix, iy) = transform.toImage(p)
-        layout.seats.firstOrNull { ix >= it.left && ix <= it.right && iy >= it.top && iy <= it.bottom }?.let { return it }
-        // 没正中也找最近的：手指比座位粗，差一点就落空太挫败。容差按屏幕 18dp 折算。
-        val tol = with(density) { 18.dp.toPx() } / transform.scale
-        return layout.seats
-            .map { it to hypot(ix - (it.left + it.width / 2), iy - (it.top + it.height / 2)) }
-            .filter { (seat, d) -> d <= tol + max(seat.width, seat.height) / 2 }
-            .minByOrNull { it.second }?.first
-    }
+    val touchRadiusPx = with(density) { 18.dp.toPx() }
+    fun seatAt(p: Offset) = findSeatAt(layout, transform.toImage(p), touchRadiusPx / transform.scale)
 
     Canvas(
         modifier
@@ -341,10 +333,9 @@ private fun SeatPlanView(
             ) { p ->
                 val seat = seatAt(p)
                 // 重绘全景下座位只有几 px，点一下先放大到那张桌子，进了细看再选座；已放到最大就直接选
-                if (scene != null && seat != null && !transform.atMaxZoom &&
-                    scene.lodAt(transform.scale, density.density) == PlanLod.Overview
-                ) {
-                    scope.launch { transform.focusOn(seat.center, scene.detailScale(density.density) / transform.homeScale) }
+                val zoom = scene?.overviewTapZoom(transform, density.density)
+                if (seat != null && zoom != null) {
+                    scope.launch { transform.focusOn(seat.center, zoom) }
                 } else onSelect(seat)
             },
     ) {
@@ -369,6 +360,21 @@ private fun SeatPlanView(
             }
         }
     }
+}
+
+private fun findSeatAt(layout: SeatLayout, imagePoint: Offset, tolerance: Float): PlanSeat? {
+    val (ix, iy) = imagePoint
+    layout.seats.firstOrNull { ix >= it.left && ix <= it.right && iy >= it.top && iy <= it.bottom }?.let { return it }
+    // 手指比座位粗，没点正也在容差内找最近的座位。
+    return layout.seats
+        .map { it to hypot(ix - (it.left + it.width / 2), iy - (it.top + it.height / 2)) }
+        .filter { (seat, d) -> d <= tolerance + max(seat.width, seat.height) / 2 }
+        .minByOrNull { it.second }?.first
+}
+
+private fun PlanScene.overviewTapZoom(transform: PlanTransform, density: Float): Float? {
+    if (transform.atMaxZoom || lodAt(transform.scale, density) != PlanLod.Overview) return null
+    return detailScale(density) / transform.homeScale
 }
 
 private fun DrawScope.drawPlanBitmap(images: PlanImages, dim: ColorFilter?) {
