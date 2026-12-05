@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -147,29 +148,73 @@ private val growthItemSaver = Saver<GrowthBusinessItem?, String>(
 private fun businessText(value: String): String = Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
 @Composable
-fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit, onOpenBusiness: (String) -> Unit) {
+fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit, onOpenBusiness: (String) -> Unit, onOpenAccounts: () -> Unit) {
     val siteKey = if (app == "publicspace") "ss_growth_space" else GrowthBusinessType.entries.firstOrNull { it.appName == app }?.siteKey
-    val recover: suspend () -> Unit = remember(manager, siteKey, accountKey) {
-        {
-            // Stay on the reporting page: renewing auth must not replay a write or discard its warning.
-            if (siteKey != null) manager.getSiteOrNull(siteKey)?.let { site ->
-                try {
-                    withContext(Dispatchers.IO) {
-                        site.invalidateLogin()
-                        manager.ensureSite(siteKey, userInitiated = true)
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    // The page already shows the original failure and its retry or verification action.
-                }
-            }
-            Unit
-        }
-    }
-    CompositionLocalProvider(LocalGrowthRoute provides AppRoute.GrowthBusiness(app), LocalGrowthSessionRecovery provides recover) {
+    GrowthBusinessSessionRecovery(manager, siteKey, accountKey, onOpenAccounts) {
         if (app == "publicspace") GrowthSpaceScreen(manager, accountKey, onBack)
         else GrowthBusinessContent(app, manager, accountKey, onBack, onOpenWeb, onOpenBusiness)
     }
+}
+
+@Composable
+private fun GrowthBusinessSessionRecovery(
+    manager: SessionManager,
+    siteKey: String?,
+    accountKey: String,
+    onOpenAccounts: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    var expired by remember(manager, siteKey, accountKey) { mutableStateOf<AuthExpiredException?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var needsAccount by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val reportExpiry: (AuthExpiredException) -> Unit = remember(manager, siteKey, accountKey) {
+        { failure -> expired = failure; needsAccount = manager.credentials == null; error = null }
+    }
+    CompositionLocalProvider(LocalGrowthSessionRecovery provides reportExpiry, content = content)
+    val failure = expired ?: return
+    GrowthDialog(show = true, title = "学校会话已失效", onDismissRequest = { if (!busy) expired = null }) {
+        Text(error ?: "重新登录后请刷新学校记录，核实上次操作结果。草稿会留在当前页。")
+        TextButton(text = "稍后", onClick = { expired = null }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+        TextButton(
+            text = if (busy) "正在重新登录…" else if (needsAccount) "去登录校园账号" else "重新登录",
+            enabled = !busy && siteKey != null,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+            onClick = {
+                if (needsAccount) {
+                    expired = null
+                    onOpenAccounts()
+                } else if (!busy && siteKey != null) {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            renewGrowthBusinessSession(manager, siteKey, failure)
+                            expired = null
+                        } catch (e: AuthExpiredException) {
+                            needsAccount = true
+                            error = "请先重新登录校园账号，再回到这里核实学校记录。"
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            error = e.message ?: "学校登录失败，请重试。"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+private suspend fun renewGrowthBusinessSession(manager: SessionManager, siteKey: String, failure: AuthExpiredException) {
+    val site = manager.getSite(siteKey)
+    val (username, password) = manager.credentials ?: throw AuthExpiredException(site.siteName)
+    val failedEpoch = failure.failedLoginEpoch
+    // Let the site's lock decide whether the failed session has already been replaced.
+    site.ensureLogin(username, password, force = failedEpoch != null, staleEpoch = failedEpoch ?: -1L, userInitiated = true)
 }
 
 @Composable
@@ -300,38 +345,43 @@ private fun GrowthBusinessContent(app: String, manager: SessionManager, accountK
                                 TextButton(text = if (exporting) "正在导出…" else "导出成长档案 PDF", onClick = { exportData = vm.page; exportPending = true; archivePicker.launch("学生成长档案.pdf") },
                                     enabled = !vm.loading && !exporting && !exportPending, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                             }
-                            if (vm.loading && vm.page == null) item { SkeletonList(rows = 4, rowHeight = 88.dp) }
-                            vm.error?.let { item { GrowthErrorCard(it, { vm.load() }) } }
-                            vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
-                            if (vm.uncertain) item { GrowthStatus("请先核实办理记录", "上次操作结果尚未确认，刷新成功后才能继续操作。", true) }
-                            if (type == GrowthBusinessType.FUNDS) vm.page?.let { page -> item {
-                                GrowthFundsDashboard(page.sections.firstOrNull { it.title == "发放记录" }?.items.orEmpty(), page.hasMore)
-                            } }
-                            if (type == GrowthBusinessType.ARCHIVE) vm.page?.let { page -> item {
-                                GrowthAbilityDashboard(page.sections.filter { it.title == "素养能力" }.flatMap { it.items })
-                            } }
-                            vm.page?.sections.orEmpty().forEachIndexed { sectionIndex, section ->
-                                if (type == GrowthBusinessType.ARCHIVE && section.title == "素养能力") return@forEachIndexed
-                                val rows = section.items.filter { item -> query.isBlank() || businessText(item.title).contains(query, true) || item.values.any { businessText(it.second).contains(query, true) } }
-                                // 整个区块里每条都一样的列（本人学号、姓名之类）不进摘要，摘要只留能区分记录的两项
-                                val constant = if (section.items.size > 1) section.items.first().values.filter { pair -> section.items.all { pair in it.values } }.toSet() else emptySet()
-                                item(key = "section_$sectionIndex") { Text(section.title, style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) }
-                                if (rows.isEmpty() && !vm.loading) item { GrowthEmptyState(if (query.isBlank()) section.empty else "没有匹配记录", "可下拉刷新学校数据") }
-                                itemsIndexed(rows, key = { index, _ -> "${vm.tab}_${sectionIndex}_$index" }) { _, item ->
-                                    val fund = if (type == GrowthBusinessType.FUNDS && section.title == "发放记录") growthFund(item.raw) else null
-                                    val summary = if (fund != null) "${fund.year} · ${fund.paid?.let { "实发 ¥${growthMoney(it)}" } ?: "实发金额未提供"} · ${fund.status}" else
-                                        item.values.filter { it !in constant && businessText(it.second) != businessText(item.title) }.take(2).joinToString(" · ") { businessText(it.second) }
-                                    SecondaryEntry(Icons.Outlined.Assignment, MiuixTheme.colorScheme.primary, fund?.name ?: businessText(item.title), summary, onClick = { openItem(item) })
-                                }
-                            }
-                            if (vm.page?.sections?.isEmpty() == true && !vm.loading) item { GrowthEmptyState("暂无业务记录", "可下拉刷新学校数据") }
-                            if (vm.page?.hasMore == true) item { TextButton(text = if (vm.loading) "正在加载…" else "加载更多", onClick = { vm.load(more = true) },
-                                enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
+                    growthBusinessRecords(vm, query, ::openItem)
                 }
             }
         }
     }
+}
+
+private fun LazyListScope.growthBusinessRecords(vm: GrowthBusinessViewModel, query: String, openItem: (GrowthBusinessItem) -> Unit) {
+    val type = vm.type
+    if (vm.loading && vm.page == null) item { SkeletonList(rows = 4, rowHeight = 88.dp) }
+    vm.error?.let { item { GrowthErrorCard(it, { vm.load() }) } }
+    vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
+    if (vm.uncertain) item { GrowthStatus("请先核实办理记录", "上次操作结果尚未确认，刷新成功后才能继续操作。", true) }
+    if (type == GrowthBusinessType.FUNDS) vm.page?.let { page -> item {
+        GrowthFundsDashboard(page.sections.firstOrNull { it.title == "发放记录" }?.items.orEmpty(), page.hasMore)
+    } }
+    if (type == GrowthBusinessType.ARCHIVE) vm.page?.let { page -> item {
+        GrowthAbilityDashboard(page.sections.filter { it.title == "素养能力" }.flatMap { it.items })
+    } }
+    vm.page?.sections.orEmpty().forEachIndexed { sectionIndex, section ->
+        if (type == GrowthBusinessType.ARCHIVE && section.title == "素养能力") return@forEachIndexed
+        val rows = section.items.filter { item -> query.isBlank() || businessText(item.title).contains(query, true) || item.values.any { businessText(it.second).contains(query, true) } }
+        // 整个区块里每条都一样的列（本人学号、姓名之类）不进摘要，摘要只留能区分记录的两项
+        val constant = if (section.items.size > 1) section.items.first().values.filter { pair -> section.items.all { pair in it.values } }.toSet() else emptySet()
+        item(key = "section_$sectionIndex") { Text(section.title, style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) }
+        if (rows.isEmpty() && !vm.loading) item { GrowthEmptyState(if (query.isBlank()) section.empty else "没有匹配记录", "可下拉刷新学校数据") }
+        itemsIndexed(rows, key = { index, _ -> "${vm.tab}_${sectionIndex}_$index" }) { _, item ->
+            val fund = if (type == GrowthBusinessType.FUNDS && section.title == "发放记录") growthFund(item.raw) else null
+            val summary = if (fund != null) "${fund.year} · ${fund.paid?.let { "实发 ¥${growthMoney(it)}" } ?: "实发金额未提供"} · ${fund.status}" else
+                item.values.filter { it !in constant && businessText(it.second) != businessText(item.title) }.take(2).joinToString(" · ") { businessText(it.second) }
+            SecondaryEntry(Icons.Outlined.Assignment, MiuixTheme.colorScheme.primary, fund?.name ?: businessText(item.title), summary, onClick = { openItem(item) })
+        }
+    }
+    if (vm.page?.sections?.isEmpty() == true && !vm.loading) item { GrowthEmptyState("暂无业务记录", "可下拉刷新学校数据") }
+    if (vm.page?.hasMore == true) item { TextButton(text = if (vm.loading) "正在加载…" else "加载更多", onClick = { vm.load(more = true) },
+        enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
 }
 
 /** 记录详情整页显示；办理前只弹一个简短确认。 */

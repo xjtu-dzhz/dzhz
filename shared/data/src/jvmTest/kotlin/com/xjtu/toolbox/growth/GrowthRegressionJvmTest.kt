@@ -80,16 +80,17 @@ class GrowthRegressionJvmTest {
             when (request.url.encodedPath.substringAfterLast('/')) {
                 "ffjl.do" -> {
                     metadataCalls++
-                    """{"models":[{"name":"cxffjlbg","controls":[{"name":"FFJE","caption":"实际发放"},{"name":"XMMC","caption":"内部项目","hidden":true}]},{"name":"cxzzffglbd","controls":[{"name":"FFJE","caption":"计划发放"}]}]}"""
+                    """{"models":[{"name":"cxffjlbg","controls":[{"name":"FFJE","caption":"实际发放"},{"name":"XMMC","caption":"内部项目","hidden":true}]},{"name":"cxzzffglbd","controls":[{"name":"FFJE","caption":"计划发放"},{"name":"XMMC","caption":"内部项目","hidden":true}]}]}"""
                 }
                 "cxffjlbg.do" -> """{"datas":{"cxffjlbg":{"rows":[{"FFJE":"12","FFJE_DISPLAY":"12元","XMMC":"内部名称"}],"totalSize":1}}}"""
-                "getSetInfo.do" -> """{"code":"0","data":[{"FFJE":"30","FFSBNR":"学校发放说明"}]}"""
+                "getSetInfo.do" -> """{"code":"0","data":[{"FFJE":"30","FFSBNR":"学校发放说明","XMMC":"内部编号","XMMC_DISPLAY":"内部名称"}]}"""
                 else -> error("unexpected request ${request.url.encodedPath}")
             }
         }
         val sections = api.load().sections
         assertEquals("12元", sections[0].items.single().title)
         assertEquals(listOf("实际发放" to "12元"), sections[0].items.single().values)
+        assertEquals("30", sections[1].items.single().title)
         assertEquals(listOf("计划发放" to "30", "发放说明" to "学校发放说明"), sections[1].items.single().values)
         api.load()
         assertEquals(1, metadataCalls)

@@ -486,7 +486,8 @@ fun NavEntryBuilder.appPageEntries(
         page<AppRoute.GrowthBusiness>(transition = expand(AppRoute.GrowthBusiness::class)) { route ->
             val manager = loginState.sessionManager
             if (manager != null) com.xjtu.toolbox.growth.GrowthBusinessScreen(route.app, manager, loginState.accountId, back,
-                onOpenWeb = { url -> router.open(AppRoute.Browser(url)) }, onOpenBusiness = { app -> router.open(AppRoute.GrowthBusiness(app)) })
+                onOpenWeb = { url -> router.open(AppRoute.Browser(url)) }, onOpenBusiness = { app -> router.open(AppRoute.GrowthBusiness(app)) },
+                onOpenAccounts = { router.openAsPage(AppRoute.Accounts) })
             else LaunchedEffect(Unit) { back() }
         }
         page<AppRoute.HolidayRegistration>(transition = expand(AppRoute.HolidayRegistration::class)) {

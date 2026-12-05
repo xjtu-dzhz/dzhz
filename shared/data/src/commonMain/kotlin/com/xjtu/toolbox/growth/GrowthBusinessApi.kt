@@ -92,15 +92,16 @@ class GrowthBusinessApi(private val site: SiteSession, val type: GrowthBusinessT
         require(!path.startsWith('/') && !path.contains(":") && !path.contains(".."))
         val req = Request.Builder().url("https://ss.xjtu.edu.cn/xsfw/sys/$appName/$path").header("Referer", type.index).header("X-Requested-With", "XMLHttpRequest")
             .post(FormBody.Builder().apply { params.forEach { (k, v) -> add(k, v) } }.build().let { if (write) it.growthOneShot() else it }).build()
+        val loginEpoch = site.loginEpoch
         val reply = if (write) site.client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
             else if (reauth) site.executeWithReAuth(req, followRedirects = false) else site.client.newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
         reply.use {
             val text = it.body.string()
-            if (site.isAuthFailureResponse(it, text.take(8192))) throw AuthExpiredException(type.title)
+            if (site.isAuthFailureResponse(it, text.take(8192))) throw AuthExpiredException(type.title, failedLoginEpoch = loginEpoch)
             if (!it.isSuccessful) throw IOException("${type.title}返回 HTTP ${it.code}")
             val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: throw IOException("学校没有返回有效业务数据")
             if (root is JsonObject) {
-                if (root["loginURL"] != null) throw AuthExpiredException(type.title)
+                if (root["loginURL"] != null) throw AuthExpiredException(type.title, failedLoginEpoch = loginEpoch)
                 if (root["code"] != null && root.text("code") != "0") throw IOException(root.text("msg").ifBlank { "学校业务请求失败" })
                 if (root["success"] != null && !root.flag("success")) throw IOException(root.text("msg").ifBlank { "学校未确认业务结果" })
                 if (root["resultCode"] != null && root.text("resultCode") != "00000") throw IOException(root.text("msg").ifBlank { "学校旧版业务请求失败" })
@@ -148,12 +149,13 @@ class GrowthBusinessApi(private val site: SiteSession, val type: GrowthBusinessT
         val allowed = if (preserveLegacy) visible + legacyGrowthCaptions.filterKeys { key ->
             model.none { it.name == key || it.name == "${key}_DISPLAY" }
         } else visible
-        return businessSection(title, rows, allowed, allowRawTitles = preserveLegacy)
+        val hidden = model.filter { it.hidden }.mapTo(HashSet()) { it.name.removeSuffix("_DISPLAY") }
+        return businessSection(title, rows, allowed, allowRawTitles = preserveLegacy, hiddenTitles = hidden)
     }
     private fun section(title: String, rows: List<JsonObject>, captions: Map<String, String> = emptyMap(), empty: String = "暂无记录") =
         businessSection(title, rows, captions + legacyGrowthCaptions.filterKeys { it !in captions }, empty, allowRawTitles = true)
 
-    private fun businessSection(title: String, rows: List<JsonObject>, captions: Map<String, String>, empty: String = "暂无记录", allowRawTitles: Boolean): GrowthBusinessSection {
+    private fun businessSection(title: String, rows: List<JsonObject>, captions: Map<String, String>, empty: String = "暂无记录", allowRawTitles: Boolean, hiddenTitles: Set<String> = emptySet()): GrowthBusinessSection {
         val prepared = rows.map { row -> captions.mapNotNull { (key, caption) ->
             displayValue(row, key).takeIf(String::isNotBlank)?.let { Triple(key, caption, it) }
         }.distinctBy { it.second } }
@@ -163,11 +165,14 @@ class GrowthBusinessApi(private val site: SiteSession, val type: GrowthBusinessT
             GrowthBusinessType.ARCHIVE -> listOf("MC", "JXJMC", "RYCHMC", "HDMC", "LWTM", "ZLMC", "BY12", "XSZZ")
             else -> emptyList()
         } + listOf("TITLE", "JXJMC", "ZXJMC", "RYCHMC", "KNBZMC", "GWMC", "KCMC", "WJMC", "DSXM", "ZXSXM", "NRMC", "XM", "NRFLMC")
+        val visibleTitles = titleKeys.filter { key ->
+            val baseKey = key.removeSuffix("_DISPLAY")
+            baseKey !in hiddenTitles && (allowRawTitles || key in captions || baseKey in captions)
+        }
         return GrowthBusinessSection(title, rows.mapIndexed { index, row ->
             val fields = prepared[index]
-            val name = titleKeys.firstNotNullOfOrNull { key ->
-                if (allowRawTitles || key in captions || key.removeSuffix("_DISPLAY") in captions) displayValue(row, key).takeIf(String::isNotBlank) else null
-            } ?: fields.firstOrNull { it.first !in constant && it.first !in setOf("XH", "XSBH") }?.third ?: title
+            val name = visibleTitles.firstNotNullOfOrNull { displayValue(row, it).takeIf(String::isNotBlank) }
+                ?: fields.firstOrNull { it.first !in constant && it.first !in setOf("XH", "XSBH") }?.third ?: title
             GrowthBusinessItem(name, fields.map { it.second to it.third }, row)
         }, empty)
     }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -115,66 +116,15 @@ private fun GrowthFormContent(site: SiteSession, service: GrowthService, instanc
                 } }
                 if (vm.busy) item { LoadingState("正在处理，请稍候…", Modifier.fillMaxWidth()) }
                 if (vm.historyOpen) {
-                    val detail = vm.historyDetail
-                    if (detail != null) {
-                        detail.fields.filter { GrowthRules.visible(service, it, detail.values) }.groupBy { it.section() }.forEach { (group, fields) ->
-                            item(key = "detail_$group") {
-                                GrowthSection(group) { GrowthFields(fields.map { it.caption to growthDisplay(it, detail.values) }) }
-                            }
-                        }
-                        item { TextButton(text = "返回记录列表", onClick = { vm.backFromHistory() }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
-                    } else {
-                        if (vm.history.isEmpty() && !vm.busy && vm.historyError == null) item {
-                            GrowthEmptyState(title = "暂无登记历史", subtitle = "完成假期登记后，可在这里查看记录", icon = Icons.Outlined.History)
-                        }
-                        items(vm.history, key = { it["WID"].growthText() }) { row ->
-                            SecondaryEntry(icon = Icons.Outlined.CalendarMonth, color = MiuixTheme.colorScheme.primary,
-                                title = row["JJRDM_DISPLAY"].growthText().ifBlank { "假期登记" },
-                                summary = row["DJRQ"].growthText().ifBlank { "查看登记详情" },
-                                status = row["SHZT_DISPLAY"].growthText().takeIf { it.isNotBlank() },
-                                onClick = { if (!vm.busy) vm.detail(row["WID"].growthText()) })
-                        }
-                        if (!vm.historyEnd && vm.history.isNotEmpty()) item {
-                            TextButton(text = "加载更多", onClick = vm::loadHistory, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
-                        }
-                    }
+                    growthRegistrationHistory(vm)
                 } else {
-                    if (doc != null) {
-                        item {
-                            val title = when {
-                                vm.uncertain -> "请先核实操作结果"
-                                service == GrowthService.HOUSING -> doc.values["SHZT_DISPLAY"].orEmpty().ifBlank { if (vm.editing) "填写住宿申请" else "申请状态" }
-                                doc.isUpdate -> "已完成登记"
-                                visible.isEmpty() -> "当前无需登记"
-                                else -> "填写假期去向"
-                            }
-                            GrowthStatus(title, if (vm.uncertain) "上次操作结果尚未确认，请刷新学校记录后再操作。" else doc.message,
-                                warning = vm.uncertain, icon = if (doc.isUpdate) Icons.Outlined.CheckCircle else Icons.Outlined.Info)
-                        }
-                        item {
-                            GrowthCard {
-                                if (service == GrowthService.HOLIDAY) ArrowPreference(title = "登记历史", summary = "查看以往假期去向与登记详情",
-                                    enabled = !vm.busy, onClick = vm::openHistory)
-                                else ArrowPreference(title = "申请须知与材料模板", summary = "家长知情同意书、保险凭证及填写要求", onClick = { showHousingHelp = true })
-                            }
-                        }
-                        visible.groupBy { it.section() }.forEach { (group, fields) ->
-                            item(key = "form_$group") {
-                                GrowthSection(group) {
-                                    // 只读字段并成紧凑网格，可编辑的仍逐项一行
-                                    growthEditRuns(fields) { growthFormReadOnly(vm, it) && !growthFormSpecial(it) }.forEachIndexed { index, (readOnly, run) ->
-                                        if (index > 0) CouiSectionDivider(startInset = 16.dp)
-                                        if (readOnly) GrowthFields(run.map { it.caption to growthDisplay(it, normalized) })
-                                        else run.forEachIndexed { i, field ->
-                                            if (i > 0) CouiSectionDivider(startInset = 16.dp)
-                                            GrowthFormField(field, vm, normalized, onSign = { signatureField = field },
-                                                onUpload = { uploadField = field.name; picker.launch(arrayOf("*/*")) }, onOpenWeb = onOpenWeb)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    if (doc != null) growthRegistrationForm(
+                        vm, doc, visible, normalized,
+                        onShowHelp = { showHousingHelp = true },
+                        onSign = { signatureField = it },
+                        onUpload = { uploadField = it.name; picker.launch(arrayOf("*/*")) },
+                        onOpenWeb = onOpenWeb,
+                    )
                     item {
                         GrowthCard { ArrowPreference(title = "学校原系统", summary = "查看学校页面或办理更多事项", onClick = { onOpenWeb(service.index) }) }
                     }
@@ -196,6 +146,80 @@ private fun GrowthFormContent(site: SiteSession, service: GrowthService, instanc
         signatureField?.let { field -> SignatureDialog(onDismiss = { signatureField = null }, onSigned = { bytes ->
             signatureField = null; vm.upload(field, "signature.png", { bytes }, signature = true)
         }) }
+    }
+}
+
+private fun LazyListScope.growthRegistrationHistory(vm: GrowthViewModel) {
+    val service = vm.service
+    val detail = vm.historyDetail
+    if (detail != null) {
+        detail.fields.filter { GrowthRules.visible(service, it, detail.values) }.groupBy { it.section() }.forEach { (group, fields) ->
+            item(key = "detail_$group") {
+                GrowthSection(group) { GrowthFields(fields.map { it.caption to growthDisplay(it, detail.values) }) }
+            }
+        }
+        item { TextButton(text = "返回记录列表", onClick = { vm.backFromHistory() }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
+    } else {
+        if (vm.history.isEmpty() && !vm.busy && vm.historyError == null) item {
+            GrowthEmptyState(title = "暂无登记历史", subtitle = "完成假期登记后，可在这里查看记录", icon = Icons.Outlined.History)
+        }
+        items(vm.history, key = { it["WID"].growthText() }) { row ->
+            SecondaryEntry(icon = Icons.Outlined.CalendarMonth, color = MiuixTheme.colorScheme.primary,
+                title = row["JJRDM_DISPLAY"].growthText().ifBlank { "假期登记" },
+                summary = row["DJRQ"].growthText().ifBlank { "查看登记详情" },
+                status = row["SHZT_DISPLAY"].growthText().takeIf { it.isNotBlank() },
+                onClick = { if (!vm.busy) vm.detail(row["WID"].growthText()) })
+        }
+        if (!vm.historyEnd && vm.history.isNotEmpty()) item {
+            TextButton(text = "加载更多", onClick = vm::loadHistory, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+        }
+    }
+}
+
+private fun LazyListScope.growthRegistrationForm(
+    vm: GrowthViewModel,
+    doc: GrowthDocument,
+    visible: List<GrowthField>,
+    normalized: Map<String, String>,
+    onShowHelp: () -> Unit,
+    onSign: (GrowthField) -> Unit,
+    onUpload: (GrowthField) -> Unit,
+    onOpenWeb: (String) -> Unit,
+) {
+    val service = vm.service
+    item {
+        val title = when {
+            vm.uncertain -> "请先核实操作结果"
+            service == GrowthService.HOUSING -> doc.values["SHZT_DISPLAY"].orEmpty().ifBlank { if (vm.editing) "填写住宿申请" else "申请状态" }
+            doc.isUpdate -> "已完成登记"
+            visible.isEmpty() -> "当前无需登记"
+            else -> "填写假期去向"
+        }
+        GrowthStatus(title, if (vm.uncertain) "上次操作结果尚未确认，请刷新学校记录后再操作。" else doc.message,
+            warning = vm.uncertain, icon = if (doc.isUpdate) Icons.Outlined.CheckCircle else Icons.Outlined.Info)
+    }
+    item {
+        GrowthCard {
+            if (service == GrowthService.HOLIDAY) ArrowPreference(title = "登记历史", summary = "查看以往假期去向与登记详情",
+                enabled = !vm.busy, onClick = vm::openHistory)
+            else ArrowPreference(title = "申请须知与材料模板", summary = "家长知情同意书、保险凭证及填写要求", onClick = onShowHelp)
+        }
+    }
+    visible.groupBy { it.section() }.forEach { (group, fields) ->
+        item(key = "form_$group") {
+            GrowthSection(group) {
+                // 只读字段并成紧凑网格，可编辑的仍逐项一行
+                growthEditRuns(fields) { growthFormReadOnly(vm, it) && !growthFormSpecial(it) }.forEachIndexed { index, (readOnly, run) ->
+                    if (index > 0) CouiSectionDivider(startInset = 16.dp)
+                    if (readOnly) GrowthFields(run.map { it.caption to growthDisplay(it, normalized) })
+                    else run.forEachIndexed { i, field ->
+                        if (i > 0) CouiSectionDivider(startInset = 16.dp)
+                        GrowthFormField(field, vm, normalized, onSign = { onSign(field) },
+                            onUpload = { onUpload(field) }, onOpenWeb = onOpenWeb)
+                    }
+                }
+            }
+        }
     }
 }
 
