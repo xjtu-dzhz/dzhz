@@ -74,6 +74,42 @@ class GrowthRegressionJvmTest {
         assertTrue(api.load("申请记录").sections.single().items.isEmpty())
     }
 
+    @Test fun 发放记录使用对应模型且不显示隐藏字段() = runBlocking<Unit> {
+        var metadataCalls = 0
+        val api = api(GrowthBusinessType.FUNDS) { request ->
+            when (request.url.encodedPath.substringAfterLast('/')) {
+                "ffjl.do" -> {
+                    metadataCalls++
+                    """{"models":[{"name":"cxffjlbg","controls":[{"name":"FFJE","caption":"实际发放"},{"name":"XMMC","caption":"内部项目","hidden":true}]},{"name":"cxzzffglbd","controls":[{"name":"FFJE","caption":"计划发放"}]}]}"""
+                }
+                "cxffjlbg.do" -> """{"datas":{"cxffjlbg":{"rows":[{"FFJE":"12","FFJE_DISPLAY":"12元","XMMC":"内部名称"}],"totalSize":1}}}"""
+                "getSetInfo.do" -> """{"code":"0","data":[{"FFJE":"30","FFSBNR":"学校发放说明"}]}"""
+                else -> error("unexpected request ${request.url.encodedPath}")
+            }
+        }
+        val sections = api.load().sections
+        assertEquals("12元", sections[0].items.single().title)
+        assertEquals(listOf("实际发放" to "12元"), sections[0].items.single().values)
+        assertEquals(listOf("计划发放" to "30", "发放说明" to "学校发放说明"), sections[1].items.single().values)
+        api.load()
+        assertEquals(1, metadataCalls)
+    }
+
+    @Test fun 成长档案没有EMAP时保留原有字段与记录标题() = runBlocking<Unit> {
+        val api = api(GrowthBusinessType.ARCHIVE) { request ->
+            when (request.url.encodedPath.substringAfterLast('/')) {
+                "index.do" -> "<html><script>window.xsbh = 'own-student';</script></html>"
+                "getBaseInfo.do" -> """{"code":"0","data":[{"XM":"示例学生","DWDM_DISPLAY":"示例学院","jxjList":[{"JXJMC":"优秀奖学金","PDXN_DISPLAY":"2025-2026"}]}]}"""
+                else -> error("unexpected request ${request.url.encodedPath}")
+            }
+        }
+        val sections = api.load().sections
+        assertEquals("示例学生", sections[0].items.single().title)
+        assertTrue("学院" to "示例学院" in sections[0].items.single().values)
+        assertEquals("优秀奖学金", sections[1].items.single().title)
+        assertTrue("评定学年" to "2025-2026" in sections[1].items.single().values)
+    }
+
     @Test fun 咨询支持学校同步成功但无data及无预选校区() = runBlocking<Unit> {
         val api = GrowthCounselingApi(api(GrowthBusinessType.COUNSELING) { req ->
             when (req.url.encodedPath.substringAfterLast('/')) {
