@@ -79,12 +79,11 @@ import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.ReportScrollPosition
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.withoutTop
@@ -142,7 +141,6 @@ internal fun PluginsPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val manager = remember { PluginManager.get(context) }
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -166,32 +164,26 @@ internal fun PluginsPage(
     if (!demo) LaunchedEffect(Unit) { manager.refresh() }
 
     // ── 列表页 ────────────────────────────────────────────────────────────
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "插件",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    CouiToolbarActionButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Default.Tune, contentDescription = "插件设置")
-                    }
-                },
-                bottomContent = {
-                    Column {
-                        TypeLegend()
-                        DockedPageTabs(
-                            tabs = listOf("已安装", "在线市场"),
-                            selectedTabIndex = tab,
-                            onTabSelected = { tab = it },
-                        )
-                    }
-                },
-            )
+    PageScaffold(
+        title = "插件",
+        onBack = onBack,
+        actions = {
+            CouiToolbarActionButton(onClick = { showSettings = true }) {
+                Icon(Icons.Default.Tune, contentDescription = "插件设置")
+            }
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+        bottomContent = {
+            Column {
+                TypeLegend()
+                DockedPageTabs(
+                    tabs = listOf("已安装", "在线市场"),
+                    selectedTabIndex = tab,
+                    onTabSelected = { tab = it },
+                )
+            }
+        },
+        scrollBehavior = scrollBehavior,
+    ) { page ->
 
         // 用翻页器而不是 AnimatedContent：两页各自保留滚动状态，切换时顶栏
         // 和右上角按钮不会跟着内容重建（消息界面也是这套）。左右滑关掉——市场里有横滑的精选行。
@@ -202,8 +194,8 @@ internal fun PluginsPage(
             onTabSelected = { tab = it },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass),
+                
+                ,
             swipeEnabled = false,
             keepNeighbors = true,
         ) { current ->
@@ -214,7 +206,7 @@ internal fun PluginsPage(
                 // 大标题要靠 nestedScroll 才收得起来（ReportScrollPosition 只管「压到栏下面」那层状态）
                 modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
                 state = listState,
-                contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
+                contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 24.dp)),
             ) {
                 if (records.isEmpty()) {
                     item(key = "empty") {
@@ -268,7 +260,7 @@ internal fun PluginsPage(
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
-                glassTop = glassTop,
+                glassTop = page.top,
                 scrollBehavior = scrollBehavior,
             )
         }
@@ -1116,7 +1108,6 @@ internal fun PluginDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val manager = remember { PluginManager.get(context) }
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
 
     val records = if (demo) demoRecords() else manager.records
@@ -1127,20 +1118,15 @@ internal fun PluginDetailScreen(
     val record = records.firstOrNull { it.id == pluginId }
     if (record == null) {
         // 冷启动直接深链进来时列表还没读完，先给一屏「不在」，读完会自己重组出来
-        Scaffold(
-            topBar = {
-                GlassTopAppBar(
-                    title = "插件",
-                    glass = glass,
-                    scrollBehavior = scrollBehavior,
-                    onBack = onBack,
-                )
-            },
-        ) { padding ->
+        PageScaffold(
+            title = "插件",
+            onBack = onBack,
+            scrollBehavior = scrollBehavior,
+        ) { page ->
             EmptyState(
                 title = "插件不在了",
                 subtitle = "可能已经卸载了",
-                modifier = Modifier.padding(padding),
+                modifier = Modifier.padding(page.scaffold),
             )
         }
         return
@@ -1194,34 +1180,27 @@ private fun DetailPage(
     onOpenTools: () -> Unit,
     onUninstall: () -> Unit,
 ) {
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val uriHandler = LocalUriHandler.current
     val scrollState = rememberScrollState()
     var confirm by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = record.manifest.name,
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = record.manifest.name,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         Column(
             Modifier
                 .fillMaxSize()
                 // 只在内容真的能滚时才把滚动量报给顶栏：内容不够一屏时上拉只是回弹，不该折叠
                 .reportScrollToTopBar(scrollState, scrollBehavior)
                 .verticalScroll(scrollState)
-                .padding(padding.withoutTop(glass))
+                
                 // 顶栏的毛玻璃要采样正文，不挂这个就只有实色底
-                .glassSource(glass)
+                
                 .padding(horizontal = 16.dp)
-                .padding(top = glassTop, bottom = 24.dp),
+                .padding(top = page.top, bottom = 24.dp),
         ) {
             // 大标题下面先空一段，不然徽章那行贴在标题底边上
             Spacer(Modifier.height(10.dp))
