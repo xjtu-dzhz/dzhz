@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -23,6 +26,23 @@ import com.xjtu.toolbox.ui.components.AppPageScaffold
 
 /** 顶栏那几个槽里判断「这一页是玻璃吗」用的（正文拿 `page.glass`，槽里读这个）。 */
 val LocalPageGlassPresent = staticCompositionLocalOf { false }
+
+/**
+ * [PageScaffold] 正文的默认要让出的窗格。
+ *
+ * - **推入页面**（不在壳里）：系统栏加挖孔。这类页上面没有别人替它让，
+ *   不设的话列表最后一项会压到导航条底下、横屏时压到挖孔里。
+ * - **壳里的底栏页**：传零。底部由壳的底栏自己垫（`ShellBarPage` / `AppShell` 已经把
+ *   insets 算进 `bottomInset` 了），这里再来一次就多重一截导航栏；
+ *   玻璃底栏模式下壳传给标签页的底部留白本来就是零，恢复成非零会改变这些页的观感。
+ *
+ * 判据用 [LocalTabRoot] —— 壳的底栏根页会提供 `true`，往里走的那几层被摘成 `false`
+ * （见 `CommunityPage`、`LmsScreen` 的覆盖），所以推入页仍然拿到真正的 insets。
+ */
+private val DefaultPageWindowInsets: WindowInsets
+    @Composable get() =
+        if (LocalTabRoot.current) WindowInsets(0, 0, 0, 0)
+        else WindowInsets.systemBars.union(WindowInsets.displayCutout)
 
 /**
  * 一页顶栏要画什么。**只有 [ShellTopBar] 读它**，页面通过 [PageScaffold] 的参数间接交上来。
@@ -115,7 +135,12 @@ fun PageScaffold(
     bottomBar: (@Composable () -> Unit)? = null,
     /// 浮在正文右下角的按钮。
     floatingActionButton: (@Composable () -> Unit)? = null,
-    contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    /// 正文要让出的系统窗格。
+    ///
+    /// 默认是「状态栏 / 导航栏 / 挖孔」那一套：**推入页面**（不在壳里、上面没有别人替它让）
+    /// 靠它避开导航栏和挖孔，不设就的话列表最后一项会压到导航条底下。
+    /// 壳里的底栏页会显式传零——那边底部由壳的底栏自己垫，这里再来一次就多重了。
+    contentWindowInsets: WindowInsets = DefaultPageWindowInsets,
     content: @Composable (PageContentPadding) -> Unit,
 ) {
     val glass = if (showTopBar) rememberPageGlass() else null

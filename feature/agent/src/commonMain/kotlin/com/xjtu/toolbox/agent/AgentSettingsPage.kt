@@ -72,6 +72,10 @@ internal fun AgentSettingsPage(
     PageScaffold(
         title = SETTINGS_TITLE,
         largeTitle = SETTINGS_TITLE,
+        // 吃掉整页的点击，免得穿到下面的聊天。这一层原来挂在 AppPageScaffold 的 modifier 上，
+        // 迁到 PageScaffold 时丢了：骨架自己不加拦截，只靠 ConfigPanel 的滚动区不够，
+        // 顶栏空白处和状态栏那一带的触摸会漏下去点到聊天。
+        modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {},
         navigationIcon = {
             CouiToolbarActionButton(onClick = onBack) {
                 Icon(MiuixIcons.Back, contentDescription = "返回")

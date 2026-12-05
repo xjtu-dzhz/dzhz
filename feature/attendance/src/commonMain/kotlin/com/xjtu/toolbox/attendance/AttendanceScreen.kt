@@ -177,7 +177,8 @@ fun AttendanceScreen(
             )
         },
         scrollBehavior = scrollBehavior,
-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
+        // 底部让位骨架统一加过了，这里再加一次会让提示条在底栏之上再多抬一段
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
     ) { page ->
         // 内容铺到顶栏下面；各列表自己把 page.top 放进 contentPadding
         when {
