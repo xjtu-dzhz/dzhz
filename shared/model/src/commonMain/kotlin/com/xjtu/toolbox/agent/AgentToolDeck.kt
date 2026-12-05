@@ -12,7 +12,7 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * 工具分两层（#749）：常驻工具每次请求都带，其余（低频内置、插件、MCP）进可检索目录，
- * 模型用 [SEARCH] 找到 schema，再用 [CALL] 调用。插件和 MCP 变化只改目录，不改工具表，前缀缓存不断。
+ * 模型用 [SEARCH] 找到 schema，再用 [CALL] 调用（Anthropic 线原生放出后按名字直调）。插件和 MCP 变化只改目录，不改工具表，前缀缓存不断。
  */
 class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String = { "" }) {
 
@@ -132,6 +132,26 @@ class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String =
         private fun formatDefinition(d: JsonObject): String =
             "$NAME_LINE${nameOf(d)}\n  description: ${descriptionOf(d).lineSequence().joinToString(" ")}\n  input_schema: ${parametersOf(d)}"
 
+        /**
+         * Anthropic 线发请求时：[names] 已经由 tool_addition 原生放出，结果里它们的 description / input_schema
+         * 两行去掉，只留名字，免得同一份 schema 发两遍。历史原文不动，[releasedBy] 仍按原文核对。
+         */
+        fun withoutReleasedSchemas(text: String, names: Set<String>): String {
+            if (names.isEmpty()) return text
+            val out = mutableListOf<String>()
+            var skip = 0
+            for (line in text.lines()) {
+                if (skip > 0) { skip--; continue }
+                if (line.startsWith(NAME_LINE) && line.removePrefix(NAME_LINE) in names) {
+                    out += "$line$RELEASED_SUFFIX"
+                    skip = 2
+                } else out += line
+            }
+            return out.joinToString("\n")
+        }
+
+        private const val RELEASED_SUFFIX = " (已放出，按名字直接调用)"
+
         fun surfacedNames(result: String): List<String> =
             result.lineSequence().filter { it.startsWith(NAME_LINE) && !it.endsWith(REFERENCE_SUFFIX) }
                 .map { it.removePrefix(NAME_LINE).trim() }.toList()
@@ -139,9 +159,10 @@ class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String =
         /** 退回 schema、没执行的 [CALL] 结果以它开头；这种结果也算放出过。 */
         const val NOT_EXECUTED = "status: not_executed"
 
-        fun searchDefinition(): JsonObject = function(SEARCH,
+        /** [direct]：Anthropic 线检索后原生放出、按真实名字调用，没有 [CALL]。 */
+        fun searchDefinition(direct: Boolean = false): JsonObject = function(SEARCH,
             "检索常驻工具之外的工具：低频校园功能、已安装插件、MCP 服务。返回命中工具的名字、描述和 input_schema；" +
-                "检索到的工具经 $CALL 调用。",
+                if (direct) "检索到的工具按名字直接调用。" else "检索到的工具经 $CALL 调用。",
             properties = mapOf("query" to prop("string", "关键词，空格分隔，如「体测 成绩」「闹钟」「插件名」。")),
             required = listOf("query"),
         )

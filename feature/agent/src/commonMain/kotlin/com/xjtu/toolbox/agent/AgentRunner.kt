@@ -174,8 +174,10 @@ class AgentRunner(
             if (deck.find("add_schedule_event") != null) add(AgentPlanCard.definition())
             if (retitle != null) add(AgentRetitle.definition())
             if (hostDefs.isNotEmpty()) {
-                add(AgentToolDeck.searchDefinition())
-                add(AgentToolDeck.callDefinition())
+                // Anthropic 线经 tool_addition 原生放出，模型按真实名字调，不给 call_tool（#835）
+                val native = config.effectiveApiFormat == AgentConfig.API_ANTHROPIC
+                add(AgentToolDeck.searchDefinition(direct = native))
+                if (!native) add(AgentToolDeck.callDefinition())
             }
         }
         val toolDefs = JsonArray(residentDefs)
@@ -509,14 +511,16 @@ class AgentRunner(
     )
 
     /**
-     * [AgentToolDeck.CALL] 解包成真实工具。目录里的工具没经检索放出过（本会话），不执行，返回它的 schema 让模型照着重调；
+     * [AgentToolDeck.CALL] 解包成真实工具；按名字直调的目录工具（Anthropic 线）走同一套检查。
+     * 目录里的工具没经检索放出过（本会话），不执行，返回它的 schema 让模型照着重调；
      * 参数先按目标工具的 schema 校验，不过关返回出错路径。
      */
     private fun resolveCall(tc: AgentToolCall, deck: AgentToolDeck, surfaced: Set<String>, attached: Set<String>): ResolvedCall {
         val obj = AgentSchemaCheck.parseObject(tc.arguments)
             ?: return ResolvedCall(tc.name, tc.arguments, "error: bad_args; reason: 参数须为 JSON 对象")
-        if (tc.name != AgentToolDeck.CALL) return ResolvedCall(tc.name, tc.arguments)
-        val target = obj.argStr("name")?.trim()
+        val wrapped = tc.name == AgentToolDeck.CALL
+        if (!wrapped && !deck.isDeferred(tc.name)) return ResolvedCall(tc.name, tc.arguments)
+        val target = if (wrapped) obj.argStr("name")?.trim() else tc.name
         if (target.isNullOrEmpty()) return ResolvedCall(tc.name, tc.arguments, ToolReply.missing("name"))
         val def = deck.find(target)
             ?: return ResolvedCall(target, tc.arguments, "error: not_found; tool: $target; 先用 ${AgentToolDeck.SEARCH} 检索")
@@ -527,7 +531,8 @@ class AgentRunner(
         }
         // 数字、布尔写成字符串的先按 schema 换成原生类型：插件侧的校验不收字符串
         val schema = AgentToolDeck.parametersOf(def)
-        val input = AgentSchemaCheck.coerce(schema, obj["input"] as? JsonObject ?: JsonObject(emptyMap()))
+        val raw = if (wrapped) obj["input"] as? JsonObject ?: JsonObject(emptyMap()) else obj
+        val input = AgentSchemaCheck.coerce(schema, raw)
         val errors = AgentSchemaCheck.errors(schema, input)
         if (errors.isNotEmpty()) return ResolvedCall(target, tc.arguments, "error: bad_args\n" + errors.joinToString("\n"))
         return ResolvedCall(target, input.toString())
