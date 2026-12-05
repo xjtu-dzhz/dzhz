@@ -80,30 +80,6 @@ sealed interface AppRoute : NavKey {
         override val id get() = "ss_activity"
         override val loginType get() = LoginType.SS
     }
-    /** Android 学生成长支持服务目录；办理时各业务仍独立登录和初始化角色。 */
-    @Serializable data object StudentGrowth : AppRoute {
-        override val id get() = "student_growth"
-        override val loginType get() = LoginType.SS_GROWTH
-    }
-    @Serializable data object GrowthMessages : AppRoute {
-        override val id get() = "growth_messages"
-    }
-    @Serializable data object GrowthServices : AppRoute {
-        override val id get() = "growth_services"
-        override val loginType get() = LoginType.SS_GROWTH
-    }
-    @Serializable data class GrowthBusiness(val app: String) : AppRoute {
-        override val id get() = "growth_business/${encode(app)}"
-        override val loginType get() = LoginType.SS_GROWTH
-    }
-    @Serializable data object HolidayRegistration : AppRoute {
-        override val id get() = "holiday_registration"
-        override val loginType get() = LoginType.SS_HOLIDAY
-    }
-    @Serializable data object OffCampusHousing : AppRoute {
-        override val id get() = "off_campus_housing"
-        override val loginType get() = LoginType.SS_HOUSING
-    }
     /** 学期总结，只读本机缓存。 */
     @Serializable data object TermReport : AppRoute { override val id get() = "term_report" }
     @Serializable data object JwappScore : AppRoute {
@@ -191,19 +167,10 @@ sealed interface AppRoute : NavKey {
         override val id get() = "iclassface"
         override val loginType get() = LoginType.ICLASSFACE
     }
-    /**
-     * [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。
-     * [bare]：不注入 App 的任何登录态，网页自己走统一认证与回调（移动交大的子服务）。
-     */
-    @Serializable data class Browser(val url: String = "", val then: String = "", val bare: Boolean = false) : AppRoute {
-        override val id get() = "browser?url=${encode(url)}" +
-            (if (then.isEmpty()) "" else "&then=${encode(then)}") + (if (bare) "&bare=1" else "")
-        override val loginType get() = LoginType.DZPZ.takeIf { !bare && url.startsWith("https://dzpz.xjtu.edu.cn/") }
-    }
-    /** 移动交大：学校服务大厅的分类与服务列表（一网通办 `portal-api`）。 */
-    @Serializable data object SuperApp : AppRoute {
-        override val id get() = "superapp"
-        override val loginType get() = LoginType.YWTB
+    /** [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。 */
+    @Serializable data class Browser(val url: String = "", val then: String = "") : AppRoute {
+        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}")
+        override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith("https://dzpz.xjtu.edu.cn/") }
     }
     /**
      * 插件自己的一级公开页（`page` 空串 = 清单里的第一页）。
@@ -307,9 +274,8 @@ sealed interface AppRoute : NavKey {
 private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
-    AppRoute.StudentGrowth, AppRoute.GrowthMessages, AppRoute.GrowthServices, AppRoute.HolidayRegistration, AppRoute.OffCampusHousing,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
-    AppRoute.Transcript, AppRoute.Certificates, AppRoute.Venue, AppRoute.DownloadManager(), AppRoute.SuperApp,
+    AppRoute.Transcript, AppRoute.Certificates, AppRoute.Venue, AppRoute.DownloadManager(),
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
@@ -331,19 +297,11 @@ fun appRouteOf(id: String): AppRoute? {
         ?.substringAfter('=', missingDelimiterValue = "")
         ?.let { raw -> decodeUrlComponentOrNull(raw) ?: raw }
     return when {
-        path.startsWith("growth_business/") -> path.removePrefix("growth_business/")
-            .let { decodeUrlComponentOrNull(it) }
-            ?.takeIf { it.matches(Regex("[a-z][a-z0-9_]{0,39}")) }
-            ?.let(AppRoute::GrowthBusiness)
         path == "lms" -> AppRoute.Lms(
             param("courseId")?.toIntOrNull()?.takeIf { it > 0 },
             param("activityId")?.toIntOrNull()?.takeIf { it > 0 },
         )
-        path == "browser" -> AppRoute.Browser(
-            param("url").orEmpty(),
-            param("then").orEmpty(),
-            bare = param("bare") == "1",
-        )
+        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty())
         path == "plugins" -> AppRoute.Plugins
         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
             .takeIf { it.isNotBlank() }

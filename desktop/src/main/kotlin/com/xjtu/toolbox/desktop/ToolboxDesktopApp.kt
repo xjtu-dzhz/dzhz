@@ -927,7 +927,6 @@ private fun DesktopPage(
             onRoute = { onNavigate(DesktopTarget.App(it)) },
             openableRouteIds = DESKTOP_OPENABLE_ROUTE_IDS,
         )
-        // 活动报名、学期总结、移动交大的屏都在 :app（安卓专属），桌面端没有。
         AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, "智慧社区") { site ->
             SsActivityScreen(
                 site = site,
@@ -936,13 +935,6 @@ private fun DesktopPage(
             )
         }
         AppRoute.TermReport -> DesktopTermReportScreen(auth, back)
-        AppRoute.GrowthMessages -> NotPortedScreen(onNavigate)
-        AppRoute.GrowthServices -> NotPortedScreen(onNavigate)
-        is AppRoute.GrowthBusiness -> NotPortedScreen(onNavigate)
-        AppRoute.StudentGrowth -> NotPortedScreen(onNavigate)
-        AppRoute.HolidayRegistration -> NotPortedScreen(onNavigate)
-        AppRoute.OffCampusHousing -> NotPortedScreen(onNavigate)
-        AppRoute.SuperApp -> NotPortedScreen(onNavigate)
 
         // 插件系统整块在 :app：dex 加载、内置浏览器、本机文件与通知都是安卓专属，桌面端没有这一套。
         AppRoute.Plugins -> NotPortedScreen(onNavigate)

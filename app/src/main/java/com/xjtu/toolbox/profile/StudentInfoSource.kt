@@ -1,14 +1,9 @@
 package com.xjtu.toolbox.profile
 
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.ensureSite
-import com.xjtu.toolbox.growth.GrowthBusinessApi
-import com.xjtu.toolbox.growth.GrowthBusinessType
-import com.xjtu.toolbox.growth.GrowthProfileApi
-import com.xjtu.toolbox.growth.GrowthProfilePart
-import com.xjtu.toolbox.growth.growthText
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.ss.SsProfileApi
 
 /** 「我的」页学籍卡要展示的一条 ss 资料字段。 */
 internal data class StudentInfoField(
@@ -32,56 +27,32 @@ internal data class StudentInfoPart(
 internal data class StudentInfoDoc(val parts: List<StudentInfoPart>)
 
 /**
- * 成长支持「基本信息」的取数口：基本信息栏目、家庭成员、教育经历，全部现取。
+ * 学工系统「基本信息」的取数口：基本信息、家庭成员、教育经历，全部现取，借智慧社区的会话。
  * 这里是敏感字段唯一的取数路径——不落盘、不进 DataCache、不打日志，取完只活在内存里。
  */
 internal object StudentInfoSource {
 
-    /** 未登录统一认证或成长支持不可用时返回 null；学校拒绝的栏目按缺省跳过。 */
-    suspend fun fetch(loginState: AppLoginState): StudentInfoDoc? = withContext(Dispatchers.IO) {
+    /** 未登录统一认证或学工系统不可用时返回 null；学校拒绝的栏目按缺省跳过。 */
+    suspend fun fetch(loginState: AppLoginState): StudentInfoDoc? {
         // 演示模式（#843）：学籍卡 ss 区与小岱 student_info 工具统一返回假资料
-        if (com.xjtu.toolbox.demo.DemoFlag.active) return@withContext com.xjtu.toolbox.demo.DummyProfile.studentInfo
-        val manager = loginState.sessionManager ?: return@withContext null
-        val site = try {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return com.xjtu.toolbox.demo.DummyProfile.studentInfo
+        val manager = loginState.sessionManager ?: return null
+        val loaded = try {
             // 用户展开卡片才算主动看资料；撞上短信验证时静默退出，不发短信不弹窗
-            manager.ensureSite(GrowthBusinessType.PROFILE.siteKey, userInitiated = true, silent = true)
+            val site = manager.ensureSite(LoginType.SS, userInitiated = true, silent = true)
+            SsProfileApi(site).load(SsProfileApi.Part.entries)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            return@withContext null
+            return null
         }
-        val api = GrowthProfileApi(GrowthBusinessApi(site, GrowthBusinessType.PROFILE))
-        val parts = buildList {
-            basePart(api)?.let { add(it) }
-            restrictedPart(api, GrowthProfilePart.FAMILY, "家庭成员")?.let { add(it) }
-            restrictedPart(api, GrowthProfilePart.EDUCATION, "教育经历")?.let { add(it) }
+        val parts = SsProfileApi.Part.entries.mapNotNull { part ->
+            val restricted = part != SsProfileApi.Part.BASE
+            val rows = loaded[part].orEmpty().map { row ->
+                row.map { StudentInfoField(it.caption, it.code, it.value, if (restricted) StudentFieldLevel.SENSITIVE else StudentInfoPrivacy.levelOf(it.caption)) }
+            }
+            rows.takeIf { it.isNotEmpty() }?.let { StudentInfoPart(part.title, it, restricted) }
         }
-        if (parts.all { it.rows.isEmpty() }) null else StudentInfoDoc(parts)
-    }
-
-    private fun mapRow(doc: com.xjtu.toolbox.growth.GrowthRecordDocument, row: kotlinx.serialization.json.JsonObject, levelOf: (String) -> StudentFieldLevel): List<StudentInfoField> =
-        doc.fields.filterNot { it.hidden }.mapNotNull { field ->
-            // 选择类字段（学院/政治面貌等）原生页优先读 XXX_DISPLAY 的显示值，这里同口径，避免把代码当名称
-            val value = row["${field.name}_DISPLAY"]?.growthText()?.trim().orEmpty()
-                .ifBlank { row[field.name]?.growthText()?.trim().orEmpty() }
-            if (value.isEmpty()) return@mapNotNull null
-            StudentInfoField(field.caption, field.name, value, levelOf(field.caption))
-        }
-
-    /** 基本信息栏目：按字段名分级。 */
-    private suspend fun basePart(api: GrowthProfileApi): StudentInfoPart? {
-        val doc = runCatching { api.load(GrowthProfilePart.BASE) }.getOrNull() ?: return null
-        val row = doc.rows.firstOrNull() ?: return null
-        val fields = mapRow(doc, row) { StudentInfoPrivacy.levelOf(it) }
-        if (fields.isEmpty()) return null
-        return StudentInfoPart("基本信息", listOf(fields), restricted = false)
-    }
-
-    /** 家庭成员 / 教育经历：整栏从严，每行每个字段都按敏感处理。 */
-    private suspend fun restrictedPart(api: GrowthProfileApi, part: GrowthProfilePart, title: String): StudentInfoPart? {
-        val doc = runCatching { api.load(part) }.getOrNull() ?: return null
-        val rows = doc.rows.map { mapRow(doc, it) { StudentFieldLevel.SENSITIVE } }.filter { it.isNotEmpty() }
-        if (rows.isEmpty()) return null
-        return StudentInfoPart(title, rows, restricted = true)
+        return parts.takeIf { it.isNotEmpty() }?.let(::StudentInfoDoc)
     }
 }
