@@ -41,17 +41,13 @@ class DemoModeStore(private val context: Context) {
         if (!masterOn && demoAccountEnabled) setDemoAccount(false)
     }
 
-    /** 演示账号：即时落盘 + 同步 [DemoFlag]。开启时清一次卡缓存（假余额先落进 prefs，关掉时要清掉）。 */
+    /** 演示账号：即时落盘 + 同步 [DemoFlag]。
+     *  开与关都清一次卡缓存：开启时清掉旧的真值（演示期间刷新会写假值），
+     *  关闭时清掉演示期间写进去的假值，下次真实刷新自动回填。 */
     fun setDemoAccount(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DEMO_ACCOUNT, enabled).apply()
         DemoFlag.set(enabled)
-        if (enabled) {
-            // 演示期间卡刷新会把假余额写进 prefs（首页卡片读 prefs）；先清一次旧的真值
-            clearCardCachePrefs()
-        } else {
-            // 关闭：清掉演示期间写进去的假余额，下次真实刷新自动重建
-            clearCardCachePrefs()
-        }
+        clearCardCachePrefs()
     }
 
     /** 卡余额/今日消费这些 prefs 键在演示期间会被假数据覆盖，关闭时清掉，等下次刷新回填真值。 */
