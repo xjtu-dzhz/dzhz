@@ -29,6 +29,15 @@ object CampusCardCache {
         PREFS_PREFIX + AccountContext.suffixFor(accountId)
 
     fun load(context: Context, accountId: String? = AccountContext.activeAccountId): CampusCardSnapshot? {
+        // 演示模式（#843）：读演示快照（首页卡片组/经典首页都经这里），
+        // 真实缓存原样保留，退出演示后自动恢复
+        if (com.xjtu.toolbox.demo.DemoFlag.active) {
+            return CampusCardSnapshot(
+                cardInfo = com.xjtu.toolbox.demo.DummyStudent.cardInfo,
+                transactions = com.xjtu.toolbox.demo.DummyStudent.transactions,
+                transactionsComplete = true,
+            )
+        }
         val raw = context.getSharedPreferences(prefsName(accountId), Context.MODE_PRIVATE)
             .getString(KEY, null) ?: return null
         return runCatching { AppJson.decodeFromString<CampusCardSnapshot>(raw) }.getOrNull()

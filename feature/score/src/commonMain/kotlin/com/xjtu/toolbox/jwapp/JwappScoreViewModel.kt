@@ -83,10 +83,17 @@ class JwappScoreViewModel(
                 return@launch
             }
             try {
+                // 演示模式（#843）：开关在请求发起与完成之间翻转过 → 结果真假口径不明，丢弃
+                val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
                 val grades = fetch(source)
-                if (cache != null) {
+                if (demoAtStart != com.xjtu.toolbox.demo.DemoFlag.active) return@launch
+                // 始终是演示：成绩是假数据，照常发布但绝不写进真实缓存；
+                // 始终是正常：保留原有的发布 + 缓存流程
+                if (!demoAtStart && cache != null) {
                     runCatching { cache.write(grades) }.onFailure { if (it is CancellationException) throw it }
                 }
+                // 写缓存是挂起调用（切 IO），期间演示开关可能打开：发布前重新核对，真实成绩不上屏
+                if (demoAtStart != com.xjtu.toolbox.demo.DemoFlag.active) return@launch
                 allTermScores = grades
                 val freshCount = grades.sumOf { it.scoreList.size }
                 when {

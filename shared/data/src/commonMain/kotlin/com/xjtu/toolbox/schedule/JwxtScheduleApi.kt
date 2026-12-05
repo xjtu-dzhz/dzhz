@@ -16,6 +16,8 @@ import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.stringValue
+import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.demo.DummyStudent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -71,10 +73,17 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     private val termNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val termWeeksCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    override fun termNames(): Map<String, String> = termNameCache.toMap()
+    override fun termNames(): Map<String, String> {
+        // 演示模式（#843）：学期名固定一套假数据
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return mapOf(DummyStudent.TERM_CODE to DummyStudent.TERM_NAME)
+        return termNameCache.toMap()
+    }
 
     /** [termStart] 顺带拿到的学期总周数（教务 `ZZC`，含考试周），没查过为 null。 */
-    override fun termWeeksOf(term: String): Int? = termWeeksCache[term]
+    override fun termWeeksOf(term: String): Int? {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return if (term == DummyStudent.TERM_CODE) 20 else null
+        return termWeeksCache[term]
+    }
 
     private fun rememberTermName(code: String, row: JsonObject) {
         val mc = ScheduleTermStore.usableName(code, row.get("MC")?.stringValue)
@@ -89,6 +98,8 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
 
     /** 当前学期号（`dqxnxq.do`）。 */
     override suspend fun currentTerm(): String {
+        // 演示模式（#843）：固定假学期
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return DummyStudent.TERM_CODE
         cachedTermCode?.let { return it }
         val request = Request.Builder()
             .url("$BASE_URL/jwapp/sys/wdkb/modules/jshkcb/dqxnxq.do")
@@ -113,7 +124,13 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     }
 
     /** 整学期课表，调课、停课、补课已合进去（见 [JwxtChanges]）。 */
-    override suspend fun schedule(term: String?): SourceSchedule = coroutineScope {
+    override suspend fun schedule(term: String?): SourceSchedule {
+        // 演示模式（#843）：固定假课表，不发请求
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return DummyStudent.schedule
+        return scheduleReal(term)
+    }
+
+    private suspend fun scheduleReal(term: String?): SourceSchedule = coroutineScope {
         val termCode = term ?: currentTerm()
         val changes = async { rawChanges(termCode) }
         val rows = wdkbRows("xskcb/xskcb.do", "xskcb", termCode).map { obj ->
@@ -141,11 +158,17 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     }
 
     /** 这学期最近一次拉到的调课/停课/补课记录，形状是给人看的那一种（[ScheduleChangeEvent]）。 */
-    override suspend fun changes(term: String): List<ScheduleChangeEvent> =
-        JwxtChanges.apply(emptyList(), rawChanges(term)).changes
+    override suspend fun changes(term: String): List<ScheduleChangeEvent> {
+        // 演示模式（#843）：假课表没有调停课
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return emptyList()
+        return JwxtChanges.apply(emptyList(), rawChanges(term)).changes
+    }
 
-    override suspend fun unscheduled(term: String): List<UnscheduledCourse> =
-        wdkbRows("xskcb/xswpkc.do", "xswpkc", term).mapNotNull(UnscheduledCourse::of)
+    override suspend fun unscheduled(term: String): List<UnscheduledCourse> {
+        // 演示模式（#843）：没有未排课
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return emptyList()
+        return wdkbRows("xskcb/xswpkc.do", "xswpkc", term).mapNotNull(UnscheduledCourse::of)
+    }
 
     /** 调停课记录。拿不到就当没有：课表照原样给，比整张课表出不来强。 */
     private suspend fun rawChanges(term: String): List<JwxtChange> = try {
@@ -197,6 +220,10 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
      * 抛错条件全部冻结。
      */
     override suspend fun termStart(term: String): TermStartData {
+        // 演示模式（#843）：学期起点动态取「两周前的周一」，课表永远显示第 3 周附近
+        if (com.xjtu.toolbox.demo.DemoFlag.active && term == DummyStudent.TERM_CODE) {
+            return TermStartData(term = term, startDate = DummyStudent.termStartDate(todayOnCampus()).toString(), totalWeeks = 20)
+        }
         if (!isTermCode(term)) throw IllegalStateException("学期号形状不对：$term")
         val parts = term.split("-")
         val request = Request.Builder()
@@ -221,6 +248,8 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     }
 
     override suspend fun examSchedule(term: String?): List<ExamItem> {
+        // 演示模式（#843）：固定三场假考试
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return DummyStudent.exams
         val termCode = term ?: currentTerm()
         val formBody = FormBody.Builder()
             .add("XNXQDM", termCode)
@@ -266,17 +295,21 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     }
 
     /** 可选学期，新的在前，如 ["2025-2026-2", "2025-2026-1", ...]。 */
-    override suspend fun termList(): List<String> = try {
-        val terms = SchoolCourseApi(site).getTermList()
-            .filter { TERM_CODE.matches(it.code) }
-            .take(MAX_TERMS)
-        terms.forEach { t -> ScheduleTermStore.usableName(t.code, t.name)?.let { termNameCache[t.code] = it } }
-        terms.map { it.code }.ifEmpty { generateRecentTerms() }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "termList failed, fallback generated: ${e.message}")
-        generateRecentTerms()
+    override suspend fun termList(): List<String> {
+        // 演示模式（#843）：只有假学期
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return listOf(DummyStudent.TERM_CODE)
+        return try {
+            val terms = SchoolCourseApi(site).getTermList()
+                .filter { TERM_CODE.matches(it.code) }
+                .take(MAX_TERMS)
+            terms.forEach { t -> ScheduleTermStore.usableName(t.code, t.name)?.let { termNameCache[t.code] = it } }
+            terms.map { it.code }.ifEmpty { generateRecentTerms() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "termList failed, fallback generated: ${e.message}")
+            generateRecentTerms()
+        }
     }
 
     /** 基于当前学期生成最近 8 个学期；网络拿不到当前学期时按本地日期推算，保证永不为空。 */

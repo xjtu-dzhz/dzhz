@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.demo.DummyStudent
 import com.xjtu.toolbox.util.safeParseJsonObject
 import okhttp3.Request
 import com.xjtu.toolbox.util.todayOnCampus
@@ -31,6 +32,8 @@ class CampusCardApi(private val site: SiteSession) {
 
     /** 获取校园卡信息（余额、状态等） */
     suspend fun getCardInfo(): CardInfo {
+        // 演示模式（#843）：返回假卡面，不发请求。首页卡片/刷新链/小岱卡工具都经这里，口径一致。
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return com.xjtu.toolbox.demo.DummyStudent.cardInfo
         return getCardInfoInternal(allowRetry = true)
     }
 
@@ -114,7 +117,13 @@ class CampusCardApi(private val site: SiteSession) {
         endDate: LocalDate = todayOnCampus(),
         page: Int = 1,
         pageSize: Int = 30
-    ): Pair<Int, List<Transaction>> = getTransactionsInternal(startDate, endDate, page, pageSize, allowRetry = true)
+    ): Pair<Int, List<Transaction>> {
+        // 演示模式（#843）：固定返回那套假流水；分页只回第一页。
+        if (com.xjtu.toolbox.demo.DemoFlag.active) {
+            return if (page <= 1) DummyStudent.transactions.size to DummyStudent.transactions else 0 to emptyList()
+        }
+        return getTransactionsInternal(startDate, endDate, page, pageSize, allowRetry = true)
+    }
 
     private suspend fun getTransactionsInternal(
         startDate: LocalDate,

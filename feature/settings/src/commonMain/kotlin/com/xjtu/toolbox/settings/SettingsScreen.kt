@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Flag
@@ -478,11 +479,26 @@ fun SettingsScreen(
         val copy = rememberCopyText()
         SmallTitle("关于")
         SettingsCard {
+            // 五击版本号解锁开发者选项（#843），与系统进入开发者选项的节奏一致：
+            // 2 秒内点满 5 次触发；没有开发者选项的端（host.onDevOptionsUnlocked == null）不计数
+            var devTaps by remember { mutableIntStateOf(0) }
+            var devLastMark by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
             BasicComponent(
                 modifier = Modifier.copyOnLongPress(versionText, copy),
                 title = "版本号",
                 summary = versionText,
-                startAction = { SettingsIcon(Icons.Default.Info, cGreen) }
+                startAction = { SettingsIcon(Icons.Default.Info, cGreen) },
+                onClick = {
+                    if (host.onDevOptionsUnlocked == null) return@BasicComponent
+                    val mark = kotlin.time.TimeSource.Monotonic.markNow()
+                    val fresh = devLastMark?.elapsedNow()?.inWholeMilliseconds?.let { it > 2000 } ?: true
+                    devTaps = if (fresh) 1 else devTaps + 1
+                    devLastMark = mark
+                    if (devTaps >= 5) {
+                        devTaps = 0
+                        host.onDevOptionsUnlocked?.invoke()
+                    }
+                }
             )
             if (host.changelog.isNotEmpty()) {
                 ArrowPreference(
@@ -537,15 +553,23 @@ fun SettingsScreen(
             add(SettingsGroup("小岱", Icons.Default.SmartToy, cPurple, fullPage = true))
         }
         add(SettingsGroup("关于", Icons.Default.Info, cBlue, aboutGroup))
+        // 开发者选项（#843）放列表**末尾**：解锁时插入到末尾不会挪动已有分类的下标，
+        // page/shownGroup/selectedGroup 按下标保存的选中态不会错位（放中间则全都会指错）。
+        // 主开关关着（或异常退出保持旧值）时整条不出现
+        if (host.developerPage != null && host.developerOptionsEnabled) {
+            add(SettingsGroup("开发者选项", Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
+        }
     }
 
-    // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下，
+    // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下,
     // 返回时滚动位置也还在。以前只有一层、直接换内容，那一层一直可见，AnimatedVisibility 不会触发（#356）
+    // 返回目标按「关于」分类自己的位置定：开发者选项追加到末尾后，groups.lastIndex 可能指向它（#843 CodeRabbit）
     val backToAbout = !com.xjtu.toolbox.ui.isWideLayout()
+    val aboutGroupIndex = groups.indexOfFirst { it.title == "关于" }.coerceAtLeast(0)
     val aboutChild = page in ABOUT_CHILD_PAGES
     val groupPage = when {
         page >= 0 -> page
-        aboutChild && backToAbout -> groups.lastIndex
+        aboutChild && backToAbout -> aboutGroupIndex
         else -> NO_PAGE
     }
     // 退场滑出时 page 已经换掉，画的仍是刚才那页
@@ -608,7 +632,7 @@ fun SettingsScreen(
             ) { if (rtl) -it else it },
         ) {
             // 窄屏是从「关于」二级页进来的，返回时退回「关于」
-            val close = { page = if (backToAbout) groups.lastIndex else NO_PAGE }
+            val close = { page = if (backToAbout) aboutGroupIndex else NO_PAGE }
             BackHandler(enabled = aboutChild) { close() }
             when (shownAboutChild) {
                 CHANGELOG_PAGE -> SettingsSubPage(title = "更新日志", onBack = close) { ChangelogBody(host.changelog) }
@@ -644,6 +668,19 @@ fun SettingsScreen(
         ) {
             BackHandler(enabled = page == PLUGINS_PAGE) { page = NO_PAGE }
             host.pluginsPage?.invoke({ page = NO_PAGE })
+        }
+        // 开发者选项整页（#843）：Android 才有；页内退出语义（关主开关重置子开关）由页自己提交
+        AnimatedVisibility(
+            visible = page == DEVELOPER_PAGE,
+            enter = slideInHorizontally(
+                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
+            ) { if (rtl) -it else it },
+            exit = slideOutHorizontally(
+                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
+            ) { if (rtl) -it else it },
+        ) {
+            BackHandler(enabled = page == DEVELOPER_PAGE) { page = NO_PAGE }
+            host.developerPage?.invoke({ page = NO_PAGE })
         }
     }
 }
@@ -800,6 +837,8 @@ private const val EULA_PAGE = -4
 private const val AGENT_PAGE = -5
 private const val STORY_PAGE = -6
 private const val PLUGINS_PAGE = -7
+/** 开发者选项整页（#843）：host.developerPage 接了才有。 */
+private const val DEVELOPER_PAGE = -8
 
 private const val STORY_TITLE = "岱宗盒子的故事"
 

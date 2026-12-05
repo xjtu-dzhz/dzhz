@@ -80,6 +80,8 @@ object HelloProfileStore {
         silent: Boolean = false,
         expected: AccountActivation? = null,
     ): HelloProfile? = withContext(Dispatchers.IO) {
+        // 演示模式（#843）：学籍卡返回假档案「小岱」，不发请求、不写缓存
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return@withContext com.xjtu.toolbox.demo.DummyProfile.hello
         val activation = expected ?: accounts.captureActivation() ?: return@withContext null
         val manager = accounts.sessionManager
         val account = activation.accountId

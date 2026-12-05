@@ -113,6 +113,18 @@ interface SettingsHost {
     /** 「插件」整页管理；只有能加载 dex 的端（Android）接，桌面 / Web 为 null，整条不出现。 */
     val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
 
+    /**
+     * 「开发者选项」整页（#843）；Android 才有，其他端为 null ⇒ 分类不出现、版本号五击不计数。
+     * 分类本身只在 [developerOptionsEnabled] 时出现在设置列表里。
+     */
+    val developerPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
+
+    /** 开发者选项主开关的当前落盘值（可观察：解锁后分类立即出现）。 */
+    val developerOptionsEnabled: Boolean get() = false
+
+    /** 五击版本号解锁的回调；null = 本端没有开发者选项，版本号不计数。 */
+    val onDevOptionsUnlocked: (() -> Unit)? get() = null
+
     /** 「关于 → 岱宗盒子的故事」的正文（外壳与顶栏由设置页给）；没有项目数据的端为 null，整条不出现。 */
     val projectStoryPage: (@Composable () -> Unit)? get() = null
 }
