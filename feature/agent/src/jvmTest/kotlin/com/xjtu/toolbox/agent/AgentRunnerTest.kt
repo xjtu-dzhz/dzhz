@@ -51,9 +51,9 @@ class AgentRunnerTest {
     /** 假的工具表：`sites` 决定限流分组（空 = 纯本地工具，不等），[answer] 是执行结果。 */
     private class FakeTools(
         private val sites: Map<String, String> = emptyMap(),
+        override val toolDefinitions: String = """[{"type":"function","function":{"name":"get_grades"}}]""",
         private val answer: (String, String) -> String,
     ) : AgentTools {
-        override val toolDefinitions: String = """[{"type":"function","function":{"name":"get_grades"}}]"""
         val calls = mutableListOf<Pair<String, String>>()
 
         override fun rateLimitKeyOf(toolName: String): String? = sites[toolName]
@@ -759,5 +759,94 @@ class AgentRunnerTest {
             AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "sk-fake-runner-031", model = "gpt-6-luna", thinkingEnabled = false, apiFormat = AgentConfig.API_RESPONSES),
         )
         assertNull(responses.bodies[0]["reasoning"])
+    }
+
+    private val deckTools = """[
+        {"type":"function","function":{"name":"get_grades","description":"成绩","parameters":{"type":"object","properties":{}}}},
+        {"type":"function","function":{"name":"set_alarm","description":"设一个系统闹钟","parameters":{"type":"object","properties":{"hour":{"type":"integer"}},"required":["hour"]}}}
+    ]"""
+
+    @Test fun 工具表在查询前后和跨消息都逐字节相同() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("g", "get_grades")), finish = "tool_calls"),
+            reply("", listOf(call("p", "present_result", """{"result_id":"g"}""")), finish = "tool_calls"),
+            reply("好了"),
+            reply("第二条"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "高数 90" }
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        history += buildJsonObject { put("role", "user"); put("content", "再说") }
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        val tables = transport.bodies.map { it["tools"].toString() }
+        assertEquals(4, tables.size)
+        assertEquals(1, tables.toSet().size)
+        // 目录工具不进表；检索、调用、展示常驻
+        val names = transport.bodies[0]["tools"]!!.jsonArray.map { it.jsonObject["function"]!!.jsonObject.text("name") }
+        assertFalse("set_alarm" in names)
+        assertTrue(listOf("get_grades", "present_result", "tool_search", "call_tool").all { it in names })
+    }
+
+    @Test fun 未检索的目录工具先退回schema检索后才执行() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("c1", "call_tool", """{"name":"set_alarm","input":{"hour":7}}""")), finish = "tool_calls"),
+            reply("", listOf(call("c2", "call_tool", """{"name":"set_alarm","input":{}}""")), finish = "tool_calls"),
+            reply("", listOf(call("c3", "call_tool", """{"name":"set_alarm","input":{"hour":7}}""")), finish = "tool_calls"),
+            reply("定好了"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "ok" }
+        val started = mutableListOf<String>()
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig(), onToolCall = { started += it })
+        val results = history.filter { it.role() == "tool" }.map { it.jsonObject.text("content") }
+        assertTrue(results[0].startsWith(AgentToolDeck.NOT_EXECUTED) && "- name: set_alarm" in results[0])
+        assertTrue(results[1].startsWith("error: bad_args") && "input.hour: 必填" in results[1])
+        assertEquals("ok", results[2])
+        // 只执行了一次，按真实名字和解包后的参数；气泡也显示真实工具
+        assertEquals(listOf("set_alarm" to """{"hour":7}"""), tools.calls)
+        assertEquals(listOf("set_alarm", "set_alarm", "set_alarm"), started)
+    }
+
+    @Test fun 工具检索放出后跨消息仍可调用() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("s", "tool_search", """{"query":"闹钟"}""")), finish = "tool_calls"),
+            reply("找到了"),
+            reply("", listOf(call("c", "call_tool", """{"name":"set_alarm","input":{"hour":"8"}}""")), finish = "tool_calls"),
+            reply("定好了"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "ok" }
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        assertTrue("- name: set_alarm" in history.first { it.role() == "tool" }.jsonObject.text("content"))
+        history += buildJsonObject { put("role", "user"); put("content", "定 8 点") }
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        assertEquals(listOf("set_alarm" to """{"hour":"8"}"""), tools.calls)
+    }
+
+    @Test fun 展示不存在的结果列出可用ID() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("g", "get_grades")), finish = "tool_calls"),
+            reply("", listOf(call("p", "present_result", """{"result_id":"nope"}""")), finish = "tool_calls"),
+            reply("好"),
+        ))
+        val history = messages()
+        AgentRunner(FakeTools { _, _ -> "高数 90" }, transport).run(history, AgentConfig())
+        val shown = history.last { it.role() == "tool" }.jsonObject.text("content")
+        assertTrue("本轮可用：g" in shown, shown)
+    }
+
+    @Test fun Anthropic线存原始块且Chat线不带() = runBlocking {
+        val native = com.xjtu.toolbox.util.AppJson.parseToJsonElement("""[{"type":"text","text":"你好"}]""").jsonArray
+        val anthropic = FakeTransport(listOf(AgentStreamResult("你好", "", emptyList(), "stop", null, nativeContent = native)))
+        val history = messages()
+        val config = AgentConfig(apiFormat = AgentConfig.API_ANTHROPIC)
+        AgentRunner(FakeTools { _, _ -> "" }, anthropic).run(history, config)
+        assertEquals(native, history.last().jsonObject[AgentAnthropicFormat.NATIVE_KEY])
+        assertTrue(anthropic.bodies[0]["max_tokens"] != null)
+
+        history += buildJsonObject { put("role", "user"); put("content", "再说") }
+        val chat = FakeTransport(listOf(reply("好")))
+        AgentRunner(FakeTools { _, _ -> "" }, chat).run(history, AgentConfig())
+        assertFalse(AgentAnthropicFormat.NATIVE_KEY in chat.bodies[0]["messages"].toString())
     }
 }

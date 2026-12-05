@@ -1,0 +1,71 @@
+package com.xjtu.toolbox.agent
+
+import com.xjtu.toolbox.util.AppJson
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+class AgentToolDeckTest {
+
+    private fun def(name: String, description: String, params: String = """{"type":"object","properties":{}}""") =
+        AppJson.parseToJsonElement(
+            """{"type":"function","function":{"name":"$name","description":"$description","parameters":$params}}""",
+        ).jsonObject
+
+    private val deck = AgentToolDeck(listOf(
+        def("get_grades", "本人成绩"),
+        def("get_fitness_score", "体测成绩与各项得分"),
+        def("set_alarm", "设一个系统闹钟"),
+        def("plugin_weather__now", "插件：天气预报"),
+    ))
+
+    @Test fun 常驻与目录按名单分开() {
+        assertEquals(listOf("get_grades"), deck.resident.map { AgentToolDeck.nameOf(it) })
+        assertEquals(listOf("get_fitness_score", "set_alarm", "plugin_weather__now"), deck.deferred.map { AgentToolDeck.nameOf(it) })
+        assertTrue(deck.isDeferred("set_alarm"))
+        assertTrue(!deck.isDeferred("get_grades"))
+    }
+
+    @Test fun 中文按相邻两字检索() {
+        assertEquals("get_fitness_score", AgentToolDeck.nameOf(deck.search("体测成绩").first()))
+        assertEquals("set_alarm", AgentToolDeck.nameOf(deck.search("闹钟").single()))
+        assertEquals("plugin_weather__now", AgentToolDeck.nameOf(deck.search("weather").single()))
+        assertTrue(deck.search("  ").isEmpty())
+    }
+
+    @Test fun 历史里认回放出过的工具() {
+        val history = buildJsonArray {
+            add(buildJsonObject {
+                put("role", "assistant")
+                put("tool_calls", buildJsonArray {
+                    add(buildJsonObject {
+                        put("id", "s1"); put("type", "function")
+                        put("function", buildJsonObject { put("name", AgentToolDeck.SEARCH); put("arguments", "{}") })
+                    })
+                })
+            })
+            add(buildJsonObject {
+                put("role", "tool"); put("tool_call_id", "s1")
+                put("content", AgentToolDeck.formatResults(deck.search("闹钟")))
+            })
+        }
+        assertEquals(setOf("set_alarm"), AgentToolDeck.surfacedIn(history))
+    }
+
+    @Test fun schema校验报路径() {
+        val schema = AppJson.parseToJsonElement(
+            """{"type":"object","properties":{"hour":{"type":"integer"},"mode":{"type":"string","enum":["a","b"]}},"required":["hour"],"additionalProperties":false}""",
+        ).jsonObject
+        fun errors(input: String) = AgentSchemaCheck.errors(schema, AppJson.parseToJsonElement(input))
+        assertTrue(errors("""{"hour":7}""").isEmpty())
+        assertTrue(errors("""{"hour":"7"}""").isEmpty(), "数字写成字符串放行")
+        assertEquals(listOf("input.hour: 必填"), errors("""{}"""))
+        assertEquals(listOf("input.mode: 取值须为 a/b"), errors("""{"hour":1,"mode":"c"}"""))
+        assertEquals(listOf("input.x: 不认的字段"), errors("""{"hour":1,"x":1}"""))
+        assertEquals(listOf("input.hour: 期望 integer"), errors("""{"hour":"七点"}"""))
+    }
+}

@@ -260,17 +260,19 @@ internal fun ConfigPanel(
                             }
                         )
                     }
-                    if (provider != AgentConfig.PROVIDER_DEEPSEEK) {
-                        // 接口格式（#427）：OpenAI 默认 Responses；中转大多只有 Chat Completions，支持 /responses 的可切过去
+                    run {
+                        // 接口格式：OpenAI 默认 Responses，中转大多只有 Chat Completions（#427）；
+                        // DeepSeek 可切到 Anthropic 兼容线，联网搜索走服务端、不按次计费（#790）
+                        val formats = AgentConfig.apiFormatsFor(provider)
                         val effectiveFormat = AgentConfig(provider = provider, apiFormat = apiFormat).effectiveApiFormat
-                        val formatIdx = AgentConfig.API_FORMATS.indexOf(effectiveFormat).coerceAtLeast(0)
+                        val formatIdx = formats.indexOf(effectiveFormat).coerceAtLeast(0)
                         com.xjtu.toolbox.ui.components.AppDropdownPreference(
                             title = "接口格式",
                             summary = AgentConfig.apiFormatLabel(effectiveFormat),
-                            items = AgentConfig.API_FORMATS.map { AgentConfig.apiFormatLabel(it) },
+                            items = formats.map { AgentConfig.apiFormatLabel(it) },
                             selectedIndex = formatIdx,
                             onSelectedIndexChange = {
-                                apiFormat = AgentConfig.API_FORMATS[it]
+                                apiFormat = formats[it]
                                 saveNow()
                             }
                         )

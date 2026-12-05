@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /** 模型下发的一次工具调用。 */
@@ -16,6 +17,8 @@ class AgentStreamResult(
     val toolCalls: List<AgentToolCall>,
     val finishReason: String,
     val totalTokens: Long?,
+    /** Anthropic 线的原始内容块（思考、服务端工具结果含加密字段），下一轮要逐字回传。其他线为 null。 */
+    val nativeContent: JsonArray? = null,
 )
 
 /** 「把一次 chat/completions 请求发出去、按 SSE 增量收回来」这一格缝。 */

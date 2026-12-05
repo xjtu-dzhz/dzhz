@@ -1,0 +1,210 @@
+package com.xjtu.toolbox.agent
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
+
+/**
+ * 工具分两层（#749）：常驻工具每次请求都带，其余（低频内置、插件、MCP）进可检索目录，
+ * 模型用 [SEARCH] 找到 schema，再用 [CALL] 调用。插件和 MCP 变化只改目录，不改工具表，前缀缓存不断。
+ */
+class AgentToolDeck(definitions: List<JsonObject>) {
+
+    val resident: List<JsonObject>
+    val deferred: List<JsonObject>
+    private val byName: Map<String, JsonObject>
+
+    init {
+        val (hot, cold) = definitions.partition { nameOf(it) in RESIDENT }
+        resident = hot
+        deferred = cold.filter { nameOf(it) != null }
+        byName = definitions.mapNotNull { d -> nameOf(d)?.let { it to d } }.toMap()
+    }
+
+    fun find(name: String): JsonObject? = byName[name]
+
+    fun isDeferred(name: String): Boolean = name in byName && name !in RESIDENT
+
+    /**
+     * 按工具名、描述做关键词匹配：查询词按非字母数字切开，连续汉字另取相邻两字，统一小写。
+     * 名字命中计 3 分，描述命中计 1 分，取前 [SEARCH_LIMIT] 个。
+     */
+    fun search(query: String): List<JsonObject> {
+        val terms = termsOf(query)
+        if (terms.isEmpty()) return emptyList()
+        return deferred.map { d ->
+            val name = nameOf(d).orEmpty().lowercase()
+            val desc = descriptionOf(d).lowercase()
+            d to terms.sumOf { t -> (if (t in name) 3 else 0) + (if (t in desc) 1 else 0) }
+        }.filter { it.second > 0 }.sortedByDescending { it.second }.take(SEARCH_LIMIT).map { it.first }
+    }
+
+    companion object {
+        const val SEARCH = "tool_search"
+        const val CALL = "call_tool"
+        private const val SEARCH_LIMIT = 5
+        private const val NAME_LINE = "- name: "
+
+        /** 每次请求都带的工具：高频校园查询、联网、偏好。其余一律进检索目录。 */
+        val RESIDENT = setOf(
+            "get_calendar", "get_schedule", "get_exam_schedule", "get_empty_rooms", "get_grades",
+            "get_notifications", "get_library", "get_card_info", "get_attendance", "search_school_courses",
+            "get_campus_bus", "campus_map", "add_schedule_event", "todo", "preference",
+            "web_search", "web_fetch", "calculate", "open_page", "app_guide", "search_campus_guide",
+        )
+
+        fun nameOf(definition: JsonObject): String? =
+            ((definition["function"] as? JsonObject)?.get("name") as? JsonPrimitive)?.content
+
+        fun descriptionOf(definition: JsonObject): String =
+            ((definition["function"] as? JsonObject)?.get("description") as? JsonPrimitive)?.content.orEmpty()
+
+        fun parametersOf(definition: JsonObject): JsonObject =
+            (definition["function"] as? JsonObject)?.get("parameters") as? JsonObject ?: JsonObject(emptyMap())
+
+        fun termsOf(query: String): List<String> {
+            val out = LinkedHashSet<String>()
+            for (word in query.lowercase().split(Regex("[^\\p{L}\\p{N}_]+"))) {
+                if (word.isEmpty()) continue
+                out += word
+                val han = word.filter { it.code in 0x4E00..0x9FFF }
+                if (han.length > 2) han.windowed(2).forEach { out += it }
+            }
+            return out.toList()
+        }
+
+        /** 检索结果：每个工具一段，首行 `- name: x`，[surfacedNames] 据此从历史里认回已放出的工具。 */
+        fun formatResults(found: List<JsonObject>): String =
+            if (found.isEmpty()) "tools: 0; 换个关键词再试。"
+            else "tools: ${found.size}\n" + found.joinToString("\n") { d ->
+                "$NAME_LINE${nameOf(d)}\n  description: ${descriptionOf(d)}\n  input_schema: ${parametersOf(d)}"
+            }
+
+        fun surfacedNames(result: String): List<String> =
+            result.lineSequence().filter { it.startsWith(NAME_LINE) }.map { it.removePrefix(NAME_LINE).trim() }.toList()
+
+        /** 退回 schema、没执行的 [CALL] 结果以它开头；这种结果也算放出过。 */
+        const val NOT_EXECUTED = "status: not_executed"
+
+        /** 历史里放出过的工具名（[SEARCH] 的结果和退回 schema 的 [CALL]），整段会话有效。 */
+        fun surfacedIn(messages: List<JsonElement>): Set<String> {
+            val ids = HashMap<String, String>()
+            val out = LinkedHashSet<String>()
+            for (el in messages) {
+                val m = el as? JsonObject ?: continue
+                when ((m["role"] as? JsonPrimitive)?.content) {
+                    "assistant" -> (m["tool_calls"] as? JsonArray)?.forEach { tc ->
+                        val call = tc as? JsonObject ?: return@forEach
+                        val name = ((call["function"] as? JsonObject)?.get("name") as? JsonPrimitive)?.content
+                        if (name == SEARCH || name == CALL) (call["id"] as? JsonPrimitive)?.content?.let { ids[it] = name }
+                    }
+                    "tool" -> {
+                        val kind = ids[(m["tool_call_id"] as? JsonPrimitive)?.content] ?: continue
+                        val content = (m["content"] as? JsonPrimitive)?.content.orEmpty()
+                        if (kind == SEARCH || content.startsWith(NOT_EXECUTED)) out += surfacedNames(content)
+                    }
+                }
+            }
+            return out
+        }
+
+        fun searchDefinition(): JsonObject = function(SEARCH,
+            "检索常驻工具之外的工具：低频校园功能、已安装插件、MCP 服务。返回命中工具的名字、描述和 input_schema；" +
+                "检索到的工具经 $CALL 调用。",
+            properties = mapOf("query" to prop("string", "关键词，空格分隔，如「体测 成绩」「闹钟」「插件名」。")),
+            required = listOf("query"),
+        )
+
+        fun callDefinition(): JsonObject = function(CALL,
+            "调用经 $SEARCH 检索到的工具。input 按该工具的 input_schema 填。",
+            properties = mapOf(
+                "name" to prop("string", "工具名，取自 $SEARCH 的结果。"),
+                "input" to JsonObject(mapOf("type" to JsonPrimitive("object"), "description" to JsonPrimitive("该工具的参数。"))),
+            ),
+            required = listOf("name"),
+        )
+
+        private fun prop(type: String, description: String) =
+            JsonObject(mapOf("type" to JsonPrimitive(type), "description" to JsonPrimitive(description)))
+
+        private fun function(name: String, description: String, properties: Map<String, JsonObject>, required: List<String>) =
+            JsonObject(mapOf(
+                "type" to JsonPrimitive("function"),
+                "function" to JsonObject(mapOf(
+                    "name" to JsonPrimitive(name),
+                    "description" to JsonPrimitive(description),
+                    "parameters" to JsonObject(mapOf(
+                        "type" to JsonPrimitive("object"),
+                        "properties" to JsonObject(properties),
+                        "required" to JsonArray(required.map { JsonPrimitive(it) }),
+                    )),
+                )),
+            ))
+    }
+}
+
+/**
+ * 按 JSON Schema 的常用子集校验参数：type、required、enum、properties、additionalProperties: false、items。
+ * 返回出错的路径和期望值，空表示通过。
+ */
+object AgentSchemaCheck {
+
+    fun errors(schema: JsonObject, value: JsonElement, path: String = "input"): List<String> {
+        val out = mutableListOf<String>()
+        check(schema, value, path, out)
+        return out
+    }
+
+    private fun check(schema: JsonObject, value: JsonElement, path: String, out: MutableList<String>) {
+        val type = (schema["type"] as? JsonPrimitive)?.content
+        if (type != null && !matches(type, value)) {
+            out += "$path: 期望 $type"
+            return
+        }
+        (schema["enum"] as? JsonArray)?.let { allowed ->
+            if (allowed.none { it == value || (it as? JsonPrimitive)?.content == (value as? JsonPrimitive)?.content }) {
+                out += "$path: 取值须为 ${allowed.joinToString("/") { (it as? JsonPrimitive)?.content ?: it.toString() }}"
+            }
+        }
+        if (value is JsonObject) {
+            val props = schema["properties"] as? JsonObject ?: JsonObject(emptyMap())
+            (schema["required"] as? JsonArray)?.forEach { r ->
+                val key = (r as? JsonPrimitive)?.content ?: return@forEach
+                if (value[key] == null || value[key] == JsonNull) out += "$path.$key: 必填"
+            }
+            for ((key, v) in value) {
+                val sub = props[key] as? JsonObject
+                if (sub != null) check(sub, v, "$path.$key", out)
+                else if ((schema["additionalProperties"] as? JsonPrimitive)?.booleanOrNull == false) out += "$path.$key: 不认的字段"
+            }
+        }
+        if (value is JsonArray) {
+            val items = schema["items"] as? JsonObject ?: return
+            value.forEachIndexed { i, v -> check(items, v, "$path[$i]", out) }
+        }
+    }
+
+    private fun matches(type: String, value: JsonElement): Boolean {
+        val p = value as? JsonPrimitive
+        return when (type) {
+            "object" -> value is JsonObject
+            "array" -> value is JsonArray
+            "string" -> p != null && p.isString
+            // 模型常把数字写成字符串，执行侧按内容解析（argInt），这里一并放行
+            "integer" -> p != null && p !is JsonNull && (p.longOrNull != null || p.content.toLongOrNull() != null)
+            "number" -> p != null && p !is JsonNull && (p.doubleOrNull != null || p.content.toDoubleOrNull() != null)
+            "boolean" -> p != null && p !is JsonNull && (p.booleanOrNull != null || p.content.lowercase() in setOf("true", "false"))
+            "null" -> value is JsonNull
+            else -> true
+        }
+    }
+
+    fun parseObject(raw: String): JsonObject? =
+        runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(raw.ifBlank { "{}" }).jsonObject }.getOrNull()
+}
