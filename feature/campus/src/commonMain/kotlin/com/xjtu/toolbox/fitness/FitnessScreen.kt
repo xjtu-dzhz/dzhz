@@ -189,6 +189,24 @@ fun FitnessScreen(
         subtitle = selectedYear?.name,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        // 多个学年时要有切换入口：refreshCurrent() 只刷当前那一个，
+        // 没这个菜单就只能看默认选中的学年，别的查不到。
+        actions = {
+            if (years.size > 1) {
+                var yearMenuOpen by remember { mutableStateOf(false) }
+                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                    expanded = yearMenuOpen,
+                    onExpandedChange = { yearMenuOpen = it },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学年") },
+                ) {
+                    years.forEach { year ->
+                        option(year.name, selected = year == selectedYear) {
+                            scope.launch { selectYear(year) }
+                        }
+                    }
+                }
+            }
+        },
     ) { page ->
         AppPullToRefresh(
             isRefreshing = isRefreshing,

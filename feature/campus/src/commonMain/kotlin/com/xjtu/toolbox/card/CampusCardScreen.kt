@@ -54,7 +54,6 @@ import com.xjtu.toolbox.ui.components.MeshBackground
 import com.xjtu.toolbox.ui.components.appCardShadow
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.followTopBar
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.math.abs
@@ -277,7 +276,7 @@ fun CampusCardScreen(
                 // 初始状态和以前看着一样，往上滚动时余额卡才能真的滚到顶栏下面、透出玻璃。
                 // 标签行挂在顶栏里（bottomContent），和顶栏一起是一整块玻璃，
                 // 所以 Scaffold 的 padding 顶部已经连标签行一起算进去了。
-                // 稳定值：顶栏折叠时不跟着每帧变，否则整页每帧重组；差额由下面的 followTopBar 补位移
+                // 稳定值：顶栏折叠时不跟着每帧变，否则整页每帧重组；位移由骨架的 glassSource 补
                 val stableTop = com.xjtu.toolbox.ui.glass.rememberStableTopPadding(page.scaffold)
                 val topInset = stableTop.value
                 val topContentPadding = topInset
@@ -315,7 +314,10 @@ fun CampusCardScreen(
                         topPadding = topContentPadding,
                         // 采样层和页面底色挂在刷新层外面：挂在内容上的话，内容排在刷新头后面、
                         // 底色会把刷新头盖住，只从顶栏下沿露出一截。
-                        modifier = Modifier.fillMaxSize().then(pageSource).followTopBar({ stableTop.value }, page.scaffold),
+                        // **不要在这里再挂 followTopBar**：正文按 stableTop 排版，
+                        // 「顶栏矮多少往上挪多少」已经由骨架的 glassSource 在布局阶段补过了，
+                        // 这里再补一次就是两倍位移，折叠后内容会顶到顶栏底下。
+                        modifier = Modifier.fillMaxSize().then(pageSource),
                     ) {
                         // 横滑切栏（概览/流水/分析），用契约组件 AppTabPager；标签行仍由下面的
                         // AppSegmentedTabs 负责点击切换，两者共用同一个 selectedTab。

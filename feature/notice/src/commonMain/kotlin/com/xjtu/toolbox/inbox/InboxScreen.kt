@@ -292,6 +292,9 @@ fun InboxScreen(
         title = "消息",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        // 删除 / 忽略 / 清除之后都会给一个「撤销」，没有宿主这个提示就弹不出来，
+        // 用户也就点不到撤销。底部让位骨架会加，这里只管把宿主交上去。
+        snackbarHost = { AppSnackbarHost(snackbar) },
         actions = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),

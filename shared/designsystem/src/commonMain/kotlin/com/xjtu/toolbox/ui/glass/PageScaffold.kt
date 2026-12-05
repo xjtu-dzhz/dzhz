@@ -88,8 +88,8 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: LayerBackdrop?) {
  *   **折不折叠只有这一个判据，没有开关、没有第二种版式**——棋牌、阅读器那些钉住的页不传它。
  *
  * 玻璃这一层也在这里配平：顶栏采的是正文这层（[glassSource]），正文的顶部留白按「见过的最高顶栏」
- * 给（[glassTop]），折叠时用 [followTopBar] 在布局阶段补位移。这三件事本来是一对，
- * 分开写必然对不上，所以只在这里做一次。
+ * 给（[glassTop]），折叠时在布局阶段补位移。这三件事本来是一对，分开写必然对不上，所以只在这里做一次。
+ * 位移只由 [glassSource] 内部那一份补，页面不必再挂 `followTopBar`（挂了就是两倍，见正文里的注释）。
  *
  * 首页那行问候是唯一自绘例外：它不是顶栏，用不上这里。
  */
@@ -108,6 +108,12 @@ fun PageScaffold(
     /// 页面自己的 snackbar 宿主。底部让位由骨架统一加（见 tabContentBottomPadding），
     /// 迁移时把页面里那份让位 modifier 删掉，避免叠加。
     snackbarHost: (@Composable () -> Unit)? = null,
+    /// 贴在页面底部、占掉正文高度的常驻操作区（回帖输入框、批量删除条、表单提交按钮）。
+    /// 和 [bottomContent] 不是一回事：那个在**顶栏**里，跟着顶栏折叠；这个在屏幕底部。
+    /// 骨架会把它让出的高度自动算进正文，页面不必再自己避让。
+    bottomBar: (@Composable () -> Unit)? = null,
+    /// 浮在正文右下角的按钮。
+    floatingActionButton: (@Composable () -> Unit)? = null,
     contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
     content: @Composable (PageContentPadding) -> Unit,
 ) {
@@ -136,6 +142,10 @@ fun PageScaffold(
                 ShellTopBar(spec, glass)
             }
         },
+        // 这两个槽必须原样转发：MIUIX Scaffold 会把 bottomBar 占的高度算进正文的 padding，
+        // 收了不传 = 按钮画不出来、正文还当它不存在。
+        bottomBar = { bottomBar?.invoke() },
+        floatingActionButton = { floatingActionButton?.invoke() },
     ) { padding ->
         val top = padding.glassTop(glass)
         Box(
@@ -144,16 +154,13 @@ fun PageScaffold(
                 .padding(padding.withoutTop(glass))
                 .glassSource(glass)
                 .then(
-                    if (scrollBehavior == null) {
-                        Modifier
-                    } else if (glass != null) {
-                        // 玻璃：正文跟着顶栏的可见高度走，只在布局阶段读
-                        Modifier
-                            .nestedScroll(scrollBehavior.nestedScrollConnection)
-                            .followTopBar({ top }, padding)
-                    } else {
-                        Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
-                    },
+                    // 折叠行为一律要接，否则大标题收不起来。
+                    // **玻璃时的位移补偿不要在这里再加一次**：glassSource 内部已经
+                    // shiftUpBy(stable - current)，那个位移就是「按见过最高的顶栏排版、
+                    // 顶栏矮多少往上挪多少」，和 followTopBar 算的是同一个值，两处都挂会叠成两倍
+                    // （正文比顶栏高出一个折叠量，折叠后内容顶到顶栏底下）。
+                    if (scrollBehavior == null) Modifier
+                    else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
                 ),
         ) {
             content(PageContentPadding(top = top, glass = glass, scaffold = padding))

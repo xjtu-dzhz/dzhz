@@ -87,6 +87,10 @@ fun CommunityPage(
         onBack = onBack,
         actions = actions,
         scrollBehavior = scrollBehavior,
+        // 这两个槽原来收了不往下传：详情页的回帖输入框在 bottomBar 里，
+        // 发帖按钮在 floatingActionButton 里，漏传就是整块入口消失。
+        bottomBar = bottomBar,
+        floatingActionButton = floatingActionButton,
     ) { page ->
         val top = page.top
         val handled = page.scaffold

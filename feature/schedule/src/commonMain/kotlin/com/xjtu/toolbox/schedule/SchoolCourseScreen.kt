@@ -139,6 +139,8 @@ fun SchoolCourseScreen(
         title = "全校课程查询",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        // 收藏 / 加入课表的提示靠它弹出来
+        snackbarHost = { AppSnackbarHost(snackbarState) },
     ) { page ->
         if (vm.isInitializing) {
             LoadingState("正在加载课程查询…", Modifier.fillMaxSize().padding(top = page.top))

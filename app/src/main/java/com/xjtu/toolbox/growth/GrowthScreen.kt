@@ -103,6 +103,9 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                 Icon(Icons.Outlined.Refresh, "刷新学校记录")
             }
         },
+        // 核对与提交入口：假期登记、校外住宿申请填完要点这里才提交，
+        // 已有登记的「变更登记信息」也在这里。迁移时漏传过，整页就只剩表单没有提交按钮。
+        bottomBar = { GrowthActions(vm, visible) },
     ) { page ->
         val top = page.top
         AppPullToRefresh(isRefreshing = vm.loading && doc != null, onRefresh = { if (!vm.historyOpen) vm.reload() },

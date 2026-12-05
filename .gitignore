@@ -66,5 +66,9 @@ plan.md
 # 示例插件的签名私钥（演示用，不进仓库）
 plugin/sample/signing/
 
-# ��ʱǨ�ƽű���ֻ�ڱ����ã�
+# 临时迁移脚本（只在本地用）
 /.migrate/
+
+# SearchDeadCode 的缓存（可达 170MB，只在本机用）
+/.searchdeadcode-cache.json
+

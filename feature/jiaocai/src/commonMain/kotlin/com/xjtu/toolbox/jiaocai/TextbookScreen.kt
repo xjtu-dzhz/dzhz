@@ -149,6 +149,8 @@ fun TextbookScreen(
         title = "教材",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        // 导入 / 删除书架的提示靠它弹出来
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         bottomContent = {
             com.xjtu.toolbox.ui.components.DockedPageTabs(
                 tabs = tabs,

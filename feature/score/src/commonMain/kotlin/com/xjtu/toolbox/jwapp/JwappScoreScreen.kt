@@ -244,6 +244,8 @@ fun JwappScoreScreen(
             }
             },
         scrollBehavior = scrollBehavior,
+        // 算 GPA / 复制的提示都靠它弹出来
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         actions = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
