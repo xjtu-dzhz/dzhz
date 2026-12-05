@@ -57,6 +57,8 @@ internal class PlanTransform {
     private var animationToken = 0
 
     val zoomedIn: Boolean get() = ready && scale > homeScale * 1.02f
+    val maxScale: Float get() = homeScale * 8f
+    val atMaxZoom: Boolean get() = scale >= maxScale * 0.98f
     val ready: Boolean get() = viewport.width > 0 && viewport.height > 0 && home.width > 0f && initialized
 
     /** 当前视口正中心对应的图像原始像素坐标。 */
@@ -194,7 +196,7 @@ internal class PlanTransform {
     /** 以屏幕点 [c] 为中心缩放到 [target]。 */
     fun zoomAround(target: Float, c: Offset) {
         if (!ready) return
-        val to = target.coerceIn(minScale, homeScale * 8f)
+        val to = target.coerceIn(minScale, maxScale)
         offsetX = c.x - (c.x - offsetX) * (to / scale)
         offsetY = c.y - (c.y - offsetY) * (to / scale)
         scale = to
@@ -214,7 +216,7 @@ internal class PlanTransform {
     suspend fun focusOn(imagePoint: Offset, minZoomFactor: Float = 2.2f) {
         if (!ready) return
         val v = toView(imagePoint)
-        val toS = max(scale, (homeScale * minZoomFactor).coerceAtMost(homeScale * 8f))
+        val toS = max(scale, (homeScale * minZoomFactor).coerceAtMost(maxScale))
         val rawX = viewport.width / 2f - v.x * toS
         val rawY = viewport.height / 2f - v.y * toS
         val toX = clampAxis(rawX, extent.left, extent.right, viewport.width, toS)
@@ -233,7 +235,7 @@ internal class PlanTransform {
             toX = viewport.width / 2f - home.center.x * homeScale
             toY = viewport.height / 2f - home.center.y * homeScale
         } else {
-            toS = (scale * 2.5f).coerceAtMost(homeScale * 8f)
+            toS = (scale * 2.5f).coerceAtMost(maxScale)
             val rawX = c.x - (c.x - offsetX) * (toS / scale)
             val rawY = c.y - (c.y - offsetY) * (toS / scale)
             toX = clampAxis(rawX, extent.left, extent.right, viewport.width, toS)

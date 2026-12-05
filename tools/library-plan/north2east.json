@@ -45,6 +45,7 @@
     {"k": "stairs", "r": [1265, 221, 32, 192, 0], "label": "楼梯"}
   ],
   "pois": [
-    {"k": "entrance", "x": 62, "y": 432, "dir": "left", "main": true}
+    {"k": "entrance", "x": 62, "y": 432, "dir": "left", "main": true},
+    {"k": "stairs", "x": 1265, "y": 221, "dir": "left"}
   ]
 }

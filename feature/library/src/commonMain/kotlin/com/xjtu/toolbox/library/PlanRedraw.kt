@@ -1,9 +1,8 @@
 package com.xjtu.toolbox.library
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -189,27 +188,15 @@ internal fun DrawScope.drawRedrawnPlan(
             drawPath(path, fill)
             if (lod == PlanLod.Detail) drawPath(path, pal.tableLine, style = Stroke(1f * density * px, join = StrokeJoin.Round))
         }
-        val dash = PathEffect.dashPathEffect(floatArrayOf(3f * density * px, 2f * density * px))
         for (seat in scene.seats) {
             val c = seat.center
             val selected = seat.seatId == selectedSeatId
             val side = if (lod == PlanLod.Overview) u * 0.5f else u * 0.8f
-            val tl = Offset(c.x - side / 2, c.y - side / 2)
-            val sz = Size(side, side)
             val corner = CornerRadius(if (lod == PlanLod.Overview) side / 2 else side * 0.28f)
-            val base = when {
-                selected -> pal.primary
-                seat.status == PlanSeat.FREE -> pal.free
-                seat.status == PlanSeat.BOOKED -> pal.bookedFill
-                seat.status == PlanSeat.CANCELLED -> pal.used.copy(alpha = 0.45f)
-                else -> pal.used
-            }
-            drawRoundRect(base, tl, sz, corner)
-            if (!selected) when (seat.status) {
-                PlanSeat.BOOKED -> drawRoundRect(pal.booked, tl, sz, corner, style = Stroke(1.4f * density * px))
-                // 暂离：虚线描边，和在用的实心灰分开
-                PlanSeat.LEAVE -> drawRoundRect(pal.booked, tl, sz, corner, style = Stroke(1.4f * density * px, pathEffect = dash))
-            }
+            drawSeatMark(
+                if (selected) null else seat.status, Offset(c.x - side / 2, c.y - side / 2), Size(side, side), corner,
+                density * px, pal, cross = lod != PlanLod.Overview,
+            )
             // 椅背：背离桌子一侧的短横条，看得出朝哪边坐
             if (lod == PlanLod.Detail) scene.backrest[seat.seatId]?.let { b ->
                 val bc = c + b * (side * 0.64f)
@@ -264,6 +251,34 @@ internal fun DrawScope.drawRedrawnPlan(
     }
     for (poi in scene.map.pois) drawPoi(poi, t, pal, icons, measurer)
     picks.forEachIndexed { i, seat -> drawPin(t.toScreen(seat.center), i + 1, pal, measurer) }
+}
+
+/**
+ * 一个座位的状态标记，地图和图例共用：[status] 为 null 表示选中。[k] 是线宽单位（屏幕上 1dp 对应的绘制长度）。
+ * 预约实线描边、暂离虚线描边、不可用淡灰加 ×（[cross] 为假时不画，全景点太小）。
+ */
+private fun DrawScope.drawSeatMark(status: Int?, tl: Offset, sz: Size, corner: CornerRadius, k: Float, pal: PlanPalette, cross: Boolean) {
+    val base = when (status) {
+        null -> pal.primary
+        PlanSeat.FREE -> pal.free
+        PlanSeat.BOOKED -> pal.bookedFill
+        PlanSeat.CANCELLED -> pal.used.copy(alpha = 0.45f)
+        else -> pal.used
+    }
+    drawRoundRect(base, tl, sz, corner)
+    when (status) {
+        PlanSeat.BOOKED -> drawRoundRect(pal.booked, tl, sz, corner, style = Stroke(1.4f * k))
+        PlanSeat.LEAVE -> drawRoundRect(
+            pal.booked, tl, sz, corner,
+            style = Stroke(1.4f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f * k, 2f * k))),
+        )
+        PlanSeat.CANCELLED -> if (cross) {
+            val i = sz.minDimension * 0.25f
+            val br = Offset(tl.x + sz.width, tl.y + sz.height)
+            drawLine(pal.used, Offset(tl.x + i, tl.y + i), Offset(br.x - i, br.y - i), 1.4f * k, StrokeCap.Round)
+            drawLine(pal.used, Offset(br.x - i, tl.y + i), Offset(tl.x + i, br.y - i), 1.4f * k, StrokeCap.Round)
+        }
+    }
 }
 
 private fun List<Offset>.toPath() = Path().apply {
@@ -337,8 +352,13 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
         val m = measurer.measure("$arrow ${poi.label ?: ""}".trim(), TextStyle(color = pal.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
         val w = m.size.width + 20f * k
         val h = 26f * k
-        // 顶上留出地图角按钮那一行
-        c = Offset(c.x.coerceIn(w / 2 + 6f * k, size.width - w / 2 - 6f * k), c.y.coerceIn(h / 2 + 52f * k, size.height - h / 2 - 6f * k))
+        // 顶上留出地图角按钮那一行；视口放不下就不画
+        val minX = w / 2 + 6f * k
+        val maxX = size.width - w / 2 - 6f * k
+        val minY = h / 2 + 52f * k
+        val maxY = size.height - h / 2 - 6f * k
+        if (minX > maxX || minY > maxY) return
+        c = Offset(c.x.coerceIn(minX, maxX), c.y.coerceIn(minY, maxY))
         val tl = Offset(c.x - w / 2, c.y - h / 2)
         drawRoundRect(pal.badge, tl, Size(w, h), CornerRadius(h / 2))
         drawRoundRect(pal.primary.copy(alpha = 0.35f), tl, Size(w, h), CornerRadius(h / 2), style = Stroke(1f * k))
@@ -377,21 +397,21 @@ internal fun PlanLegend(pal: PlanPalette, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LegendItem("空闲", pal) { Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(pal.free)) }
-        LegendItem("在用", pal) { Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(pal.used)) }
-        LegendItem("预约", pal) {
-            Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(pal.bookedFill).border(1.dp, pal.booked, RoundedCornerShape(3.dp)))
-        }
-        LegendItem("暂离", pal) {
-            Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(pal.used).border(1.dp, pal.booked.copy(alpha = 0.7f), RoundedCornerShape(3.dp)))
-        }
+        LegendItem("空闲", PlanSeat.FREE, pal)
+        LegendItem("在用", PlanSeat.INSIDE, pal)
+        LegendItem("预约", PlanSeat.BOOKED, pal)
+        LegendItem("暂离", PlanSeat.LEAVE, pal)
+        LegendItem("不可用", PlanSeat.CANCELLED, pal)
     }
 }
 
 @Composable
-private fun LegendItem(label: String, pal: PlanPalette, swatch: @Composable () -> Unit) {
+private fun LegendItem(label: String, status: Int, pal: PlanPalette) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        swatch()
+        Canvas(Modifier.size(11.dp)) {
+            val k = density
+            drawSeatMark(status, Offset(k, k), Size(size.width - 2 * k, size.height - 2 * k), CornerRadius(3f * k), k, pal, cross = true)
+        }
         Spacer(Modifier.size(3.dp))
         Text(label, fontSize = 10.sp, color = pal.muted)
     }

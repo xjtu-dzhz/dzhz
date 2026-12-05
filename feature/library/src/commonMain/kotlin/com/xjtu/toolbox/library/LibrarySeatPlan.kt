@@ -335,8 +335,10 @@ private fun SeatPlanView(
                 },
             ) { p ->
                 val seat = seatAt(p)
-                // 重绘全景下座位只有几 px，点一下先放大到那张桌子，进了细看再选座
-                if (scene != null && seat != null && scene.lodAt(transform.scale, density.density) == PlanLod.Overview) {
+                // 重绘全景下座位只有几 px，点一下先放大到那张桌子，进了细看再选座；已放到最大就直接选
+                if (scene != null && seat != null && !transform.atMaxZoom &&
+                    scene.lodAt(transform.scale, density.density) == PlanLod.Overview
+                ) {
                     scope.launch { transform.focusOn(seat.center, scene.detailScale(density.density) / transform.homeScale) }
                 } else onSelect(seat)
             },
