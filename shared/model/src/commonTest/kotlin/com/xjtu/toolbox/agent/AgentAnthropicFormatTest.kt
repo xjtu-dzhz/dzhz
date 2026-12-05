@@ -85,7 +85,7 @@ class AgentAnthropicFormatTest {
         assertEquals("tool_addition", block.s("type"))
         assertEquals("set_alarm", block["tool"]!!.o.s("name"))
         // 已放出的工具在 tool_result 里只留名字，schema 不重复发（#835）
-        val sent = (msgs[2].o["content"] as JsonArray).single().o.s("content")
+        val sent = (msgs[2].o["content"] as JsonArray).single().o.s("content").orEmpty()
         kotlin.test.assertTrue("- name: set_alarm" in sent && "input_schema" !in sent)
         // 不在延迟表里的名字不放（引用表里没有的名字会 400）
         assertEquals(3, AgentAnthropicFormat.messages(history, AgentToolDeck(listOf(definition)) { "new-owner" }).size)

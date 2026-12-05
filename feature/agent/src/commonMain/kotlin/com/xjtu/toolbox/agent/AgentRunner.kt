@@ -167,6 +167,7 @@ class AgentRunner(
         val hostDefs = AppJson.parseToJsonElement(tools.toolDefinitions).jsonArray
             .map { AgentWidgetPresentation.queryDefinition(it.jsonObject) }
         val deck = AgentToolDeck(hostDefs, tools::discoveryScopeOf)
+        val native = config.effectiveApiFormat == AgentConfig.API_ANTHROPIC
         val residentDefs = buildList {
             addAll(deck.resident)
             if (hostDefs.any { AgentWidgetPresentation.supportsResult(AgentToolDeck.nameOf(it).orEmpty()) }) add(AgentWidgetPresentation.toolDefinition())
@@ -175,7 +176,6 @@ class AgentRunner(
             if (retitle != null) add(AgentRetitle.definition())
             if (hostDefs.isNotEmpty()) {
                 // Anthropic 线经 tool_addition 原生放出，模型按真实名字调，不给 call_tool（#835）
-                val native = config.effectiveApiFormat == AgentConfig.API_ANTHROPIC
                 add(AgentToolDeck.searchDefinition(direct = native))
                 if (!native) add(AgentToolDeck.callDefinition())
             }
@@ -345,7 +345,7 @@ class AgentRunner(
                     continue
                 }
                 // call_tool 先解包成真实工具：权限、确认卡、日志、限流都按真实名字走
-                val call = resolveCall(tc, deck, surfaced, attached)
+                val call = resolveCall(tc, deck, surfaced, attached, native)
                 val name = call.name
                 val args = call.arguments
                 var released = call.released
@@ -511,15 +511,15 @@ class AgentRunner(
     )
 
     /**
-     * [AgentToolDeck.CALL] 解包成真实工具；按名字直调的目录工具（Anthropic 线）走同一套检查。
+     * [AgentToolDeck.CALL] 解包成真实工具；[native]（Anthropic 线）按名字直调的目录工具走同一套检查。
      * 目录里的工具没经检索放出过（本会话），不执行，返回它的 schema 让模型照着重调；
      * 参数先按目标工具的 schema 校验，不过关返回出错路径。
      */
-    private fun resolveCall(tc: AgentToolCall, deck: AgentToolDeck, surfaced: Set<String>, attached: Set<String>): ResolvedCall {
+    private fun resolveCall(tc: AgentToolCall, deck: AgentToolDeck, surfaced: Set<String>, attached: Set<String>, native: Boolean): ResolvedCall {
         val obj = AgentSchemaCheck.parseObject(tc.arguments)
             ?: return ResolvedCall(tc.name, tc.arguments, "error: bad_args; reason: 参数须为 JSON 对象")
         val wrapped = tc.name == AgentToolDeck.CALL
-        if (!wrapped && !deck.isDeferred(tc.name)) return ResolvedCall(tc.name, tc.arguments)
+        if (!wrapped && !(native && deck.isDeferred(tc.name))) return ResolvedCall(tc.name, tc.arguments)
         val target = if (wrapped) obj.argStr("name")?.trim() else tc.name
         if (target.isNullOrEmpty()) return ResolvedCall(tc.name, tc.arguments, ToolReply.missing("name"))
         val def = deck.find(target)
