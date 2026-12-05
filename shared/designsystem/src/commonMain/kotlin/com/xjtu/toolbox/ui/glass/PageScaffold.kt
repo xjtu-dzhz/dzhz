@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.xjtu.toolbox.ui.components.BackButton
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 
 /** 顶栏那几个槽里判断「这一页是玻璃吗」用的（正文拿 `page.glass`，槽里读这个）。 */
 val LocalPageGlassPresent = staticCompositionLocalOf { false }
@@ -105,6 +105,7 @@ fun PageScaffold(
     bottomContent: (@Composable () -> Unit)? = null,
     scrollBehavior: CouiTopBarScrollBehavior? = null,
     titleSize: TextUnit? = null,
+    showTopBar: Boolean = true,
     /// 页面自己的 snackbar 宿主。底部让位由骨架统一加（见 tabContentBottomPadding），
     /// 迁移时把页面里那份让位 modifier 删掉，避免叠加。
     snackbarHost: (@Composable () -> Unit)? = null,
@@ -117,7 +118,7 @@ fun PageScaffold(
     contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
     content: @Composable (PageContentPadding) -> Unit,
 ) {
-    val glass = rememberPageGlass()
+    val glass = if (showTopBar) rememberPageGlass() else null
     // 顶栏那几个槽（尤其是 bottomContent）要在正文的 `page ->` 作用域外面求值，
     // 拿不到 page.glass，所以玻璃有没有也走 Local：槽里要按玻璃与否调整观感时读它。
     val spec = PageTopBarSpec(
@@ -131,15 +132,17 @@ fun PageScaffold(
         scrollBehavior = scrollBehavior,
         titleSize = titleSize,
     )
-    Scaffold(
+    AppPageScaffold(
         modifier = modifier,
         contentWindowInsets = contentWindowInsets,
         // 底部让位在这里加一次：页面原来各自写 Modifier.tabContentBottomPadding()，
         // 收进骨架后页面那份要删掉，免得叠成两倍。
         snackbarHost = { Box(Modifier.tabContentBottomPadding()) { snackbarHost?.invoke() } },
         topBar = {
-            CompositionLocalProvider(LocalPageGlassPresent provides (glass != null)) {
-                ShellTopBar(spec, glass)
+            if (showTopBar) {
+                CompositionLocalProvider(LocalPageGlassPresent provides (glass != null)) {
+                    ShellTopBar(spec, glass)
+                }
             }
         },
         // 这两个槽必须原样转发：MIUIX Scaffold 会把 bottomBar 占的高度算进正文的 padding，

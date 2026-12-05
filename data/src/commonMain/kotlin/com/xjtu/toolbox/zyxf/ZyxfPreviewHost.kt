@@ -14,7 +14,8 @@ interface ZyxfPreviewHost {
         file: ZyxfApi.Entry?,
         onDismiss: () -> Unit,
         onDownload: (ZyxfApi.Entry) -> Unit,
-        downloadState: (Int) -> String?,
+        downloadState: (ZyxfApi.Entry) -> String?,
+        locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
     )
 
     /** 宽屏右栏里直接嵌着的预览。 */
@@ -24,5 +25,6 @@ interface ZyxfPreviewHost {
         onBack: () -> Unit,
         onDownload: () -> Unit,
         downloadState: String?,
+        onLocateDownload: (() -> Unit)?,
     )
 }

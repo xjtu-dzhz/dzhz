@@ -4,6 +4,9 @@ on:
   push:
     branches: [ announce ]
 
+# 只用 OSS 密钥（secrets.*），GITHUB_TOKEN 什么都不需要（#734）
+permissions: {}
+
 jobs:
   sync:
     runs-on: ubuntu-latest

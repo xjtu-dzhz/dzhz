@@ -46,7 +46,10 @@ internal data class MarketEntry(
     /** 这一版的更新说明（纯文本）与原文链接，没有就是空串。 */
     val notes: String = "",
     val notesUrl: String = "",
-)
+    val isWebUi: Boolean = false,
+) {
+    val type: String get() = if (isWebUi) "web-ui" else if (isWeb) "web" else "dex"
+}
 
 internal data class MarketIndex(
     val schema: Int,
@@ -80,12 +83,13 @@ internal object MarketIndexParser {
         val name = o.str("name")
         val type = o.str("type")
         val download = o.str("download")
-        if (id.isBlank() || name.isBlank() || type !in setOf("dex", "web") || !download.startsWith("https://")) return null
+        if (id.isBlank() || name.isBlank() || type !in setOf("dex", "web", "web-ui") || !download.startsWith("https://")) return null
         return MarketEntry(
             id = id,
             name = name,
             summary = o.str("summary"),
             isWeb = type == "web",
+            isWebUi = type == "web-ui",
             version = o.str("version"),
             author = o.str("author"),
             versionCode = o.int("versionCode") ?: 0,

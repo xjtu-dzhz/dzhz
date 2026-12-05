@@ -30,6 +30,7 @@ import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -74,13 +75,54 @@ data class TermReport(
 
     /** 本机没缓存到的几块，以及去哪一页加载一次就能补上。 */
     val missing: List<Pair<String, AppRoute>>
-        get() = listOfNotNull(
-            ("课表" to AppRoute.Schedule).takeIf { courses == null },
-            ("考勤" to AppRoute.Attendance).takeIf { attendance == null },
-            ("成绩" to AppRoute.JwappScore).takeIf { grades == null },
-            ("校园卡" to AppRoute.CampusCard).takeIf { card == null },
-            ("体测" to AppRoute.Fitness).takeIf { fitness == null && !term.code.endsWith("-3") },
-        )
+        get() = reportBlocks(term).filter { (_, route) ->
+            when (route) {
+                AppRoute.Schedule -> courses == null
+                AppRoute.Attendance -> attendance == null
+                AppRoute.JwappScore -> grades == null
+                AppRoute.CampusCard -> card == null
+                AppRoute.Fitness -> fitness == null
+                else -> false
+            }
+        }
+}
+
+private fun reportBlocks(term: KnownTerm): List<Pair<String, AppRoute>> = listOfNotNull(
+    "课表" to AppRoute.Schedule,
+    "考勤" to AppRoute.Attendance,
+    "成绩" to AppRoute.JwappScore,
+    "校园卡" to AppRoute.CampusCard,
+    ("体测" to AppRoute.Fitness).takeUnless { term.code.endsWith("-3") },
+)
+
+/** 回顾存档时从本机数据判断缺项，保留存档原本的页面和内容。 */
+suspend fun cachedReportMissing(env: TermReportEnv, term: KnownTerm): List<Pair<String, AppRoute>> = withContext(Dispatchers.IO) {
+    val account = AccountContext.activeAccountId
+    val unavailable = unavailableBlocks(account, term.code)
+    reportBlocks(term).filter { (label, route) ->
+        MISSING_LABEL_KEYS[label] !in unavailable && !hasCachedReportBlock(env, term, route, account)
+    }
+}
+
+suspend fun cachedReportHasBlock(env: TermReportEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean =
+    withContext(Dispatchers.IO) { hasCachedReportBlock(env, term, route, account) }
+
+private suspend fun hasCachedReportBlock(env: TermReportEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean {
+    val code = term.code
+    return try {
+        when (route) {
+            AppRoute.Schedule -> courseStats(env, account, code, term.weeks) != null
+            AppRoute.Attendance -> attendanceStats(account, code) != null
+            AppRoute.JwappScore -> gradeStats(env, account, code) != null
+            AppRoute.CampusCard -> cardStats(env, account, code, term.startDate, term.endDate) != null
+            AppRoute.Fitness -> fitnessStats(env, account, code) != null
+            else -> false
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
 }
 
 /** 跨模块交叉洞察：图标名、短标题、一句话具体数字发现。 */
@@ -283,11 +325,18 @@ data class TermStatus(
 
 private val termMemory get() = keyValueStore("term_report_terms")
 
+private fun rememberedTerms(): List<KnownTerm> = runCatching {
+    AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
+}.getOrDefault(emptyList())
+
+/** 优先恢复已经见过的学期，回顾本地存档时无需再请求校历。 */
+suspend fun cachedReportTerm(code: String): KnownTerm? = withContext(Dispatchers.IO) {
+    rememberedTerms().firstOrNull { it.code == code }
+}
+
 /** 拉校历并和本机记过的合并；拉不到就只用记过的。 */
 suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
-    val remembered = runCatching {
-        AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
-    }.getOrDefault(emptyList())
+    val remembered = rememberedTerms()
     val fetched = runCatching { SchoolCalendarApi().terms() }.getOrDefault(emptyList()).mapNotNull { t ->
         val code = TermCodeMapper.termCodeOf(t.yearName, t.termName).ifBlank { return@mapNotNull null }
         val weeksEnd = t.startDate.plus(t.totalWeeks * 7 - 1, DateTimeUnit.DAY)
@@ -310,7 +359,7 @@ suspend fun termStatus(today: LocalDate = todayOnCampus()): TermStatus {
 }
 
 /** 按日期范围逐块读缓存，所以学期结束后过一阵再生成也一样准（成绩出得晚，刷新一下就有）。 */
-suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm): TermReport = withContext(Dispatchers.IO) {
+suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectStory: Boolean = true): TermReport = withContext(Dispatchers.IO) {
     val account = AccountContext.activeAccountId
     val start = term.startDate
     val end = term.endDate
@@ -334,7 +383,7 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm): TermReport = wi
         usage = runCatching { usageStats(start, end) }.getOrNull(),
         seed = "${term.code}:${account.orEmpty()}",
         daily = runCatching { dailyActivity(env, account, term.code, start, end) }.getOrDefault(emptyList()),
-        project = runCatching { loadProjectStory() }.getOrNull(),
+        project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
         installedOn = env.installDate(),
         library = library,
         study = study,
@@ -354,9 +403,7 @@ private fun fitnessStats(env: TermReportEnv, account: String?, code: String): St
 
 /** 归到本学期的专业变化：上一学期结束之后、本学期结束之前第一次见到新专业（暑假里转的算进秋季学期）。 */
 private fun majorChange(env: TermReportEnv, account: String?, term: KnownTerm): MajorChange? {
-    val remembered = runCatching {
-        AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
-    }.getOrDefault(emptyList())
+    val remembered = rememberedTerms()
     val after = remembered.filter { it.endDate < term.startDate }.maxOfOrNull { it.endDate }
         ?: term.startDate.plus(-100, DateTimeUnit.DAY)
     return env.majorHistory(account).zipWithNext().lastOrNull { (_, b) ->

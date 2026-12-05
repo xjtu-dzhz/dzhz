@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.agent
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
@@ -64,15 +66,24 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private var externalToolAnswer: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
     override fun answerExternalTool(allow: Boolean) { externalToolAnswer?.complete(allow) }
 
-    private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String): Boolean {
+    private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String, title: String? = null): Boolean {
         val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
         externalToolAnswer = answer
-        externalToolRequest = ExternalToolRequest(endpoint, tool, arguments)
+        externalToolRequest = ExternalToolRequest(endpoint, tool, arguments, title)
         return try { answer.await() } finally {
             externalToolRequest = null
             externalToolAnswer = null
         }
     }
+
+    /** 「我的」学生资料（#721）：个人级字段每次读取都要弹窗确认，写清要读哪些字段。 */
+    private suspend fun confirmStudentFields(fields: List<String>): Boolean =
+        confirmExternalTool(
+            endpoint = "「我的」页学生资料",
+            tool = "student_info",
+            arguments = fields.joinToString("、"),
+            title = "允许小岱读取这些个人信息？",
+        )
     companion object {
         /** 流式分片合并写入的间隔：约 3 帧，肉眼仍是连续输出，重组和解析次数降一两个数量级。 */
         private const val STREAM_FLUSH_MS = 50L
@@ -258,7 +269,9 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 contextLabel = m.contextLabel,
             ))
         }
-        llmHistory = runCatching { AppJson.parseToJsonElement(convo.llmHistory).jsonArray.toMutableList() }.getOrDefault(mutableListOf())
+        llmHistory = runCatching {
+            AgentAnthropicFormat.withoutNativeHistory(AppJson.parseToJsonElement(convo.llmHistory).jsonArray).toMutableList()
+        }.getOrDefault(mutableListOf())
         lastTotalTokens = convo.lastTotalTokens
         contextExhausted = convo.contextExhausted
         contextExhaustedJustTriggered = false
@@ -288,7 +301,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
 
     override fun renameSession(id: String, title: String) {
         val store = store ?: return
-        val clean = title.trim().take(40).ifEmpty { return }
+        // 手动改名也先遮挡再截断：标题进会话索引，不能带已登记的个人明文（#721 CodeRabbit）
+        val clean = StudentInfoMasking.mask(title.trim()).take(40).ifEmpty { return }
         store.rename(id, clean)
         refreshSessions()
     }
@@ -298,17 +312,37 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         sessions.clear(); sessions.addAll(store.list())
     }
 
+    /** llmHistory 存盘前在 JSON 树里逐个遮挡字符串值：值里带换行时序列化成 \n，事后对整串做字面替换会漏掉（#721）。 */
+    private fun maskJsonTree(element: JsonElement): JsonElement = when (element) {
+        is JsonPrimitive -> when {
+            !element.isString -> element
+            else -> {
+                val masked = StudentInfoMasking.mask(element.content)
+                // 工具调用的 arguments 本身是内嵌 JSON 字符串：里面的值带着转义引号，
+                // 解析出来逐节点遮挡，字面替换够不到转义形态
+                val embedded = runCatching { AppJson.parseToJsonElement(masked) }.getOrNull()
+                if (embedded is JsonObject || embedded is JsonArray) JsonPrimitive(maskJsonTree(embedded).toString())
+                else JsonPrimitive(masked)
+            }
+        }
+        is JsonArray -> JsonArray(element.map { maskJsonTree(it) })
+        is JsonObject -> JsonObject(element.mapValues { (_, v) -> maskJsonTree(v) })
+        else -> element
+    }
+
     /** 把当前会话写盘。保留 tool_event 工具调用记录（下次进入不丢）；标题已锁定时不自动覆盖。 */
     private fun persist(id: String? = currentSessionId) {
         val store = store ?: return
         id ?: return
         val stored = messages.map {
+            // 会话存档里个人级学生信息存遮挡值（#721）：明文只在当前对话里活着
             StoredMessage(
                 it.role,
-                it.content,
+                com.xjtu.toolbox.agent.StudentInfoMasking.mask(it.content),
                 it.navSuggestions.map { p -> listOf(p.first, p.second) },
                 it.widgets.map { widget -> widget.toStored() },
-                it.reasoningContent.takeIf { reasoning -> reasoning.isNotBlank() },
+                it.reasoningContent.takeIf { reasoning -> reasoning.isNotBlank() }
+                    ?.let { reasoning -> StudentInfoMasking.mask(reasoning) },
                 it.timestamp,
                 it.toolError,
                 it.images.takeIf { images -> images.isNotEmpty() },
@@ -316,9 +350,11 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             )
         }
         val title = if (store.isLocked(id))
-            sessions.firstOrNull { it.id == id }?.title ?: deriveTitle()
+            // 锁定标题可能登记在个人值进遮挡表之前，复用时也要过一遍遮挡（#721 CodeRabbit）
+            sessions.firstOrNull { it.id == id }?.title?.let { StudentInfoMasking.mask(it) } ?: deriveTitle()
         else deriveTitle()
-        val convo = StoredConversation(stored, JsonArray(llmHistory).toString(), lastTotalTokens, contextExhausted)
+        val archivedHistory = AgentAnthropicFormat.withoutNativeHistory(llmHistory)
+        val convo = StoredConversation(stored, maskJsonTree(archivedHistory).toString(), lastTotalTokens, contextExhausted)
         if (id != AgentPushFocus.SESSION_ID) {
             store.save(id, convo, title)
             refreshSessions()
@@ -363,7 +399,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 val title = host.generateTitle(config, firstUser, "")?.takeIf { it.isNotBlank() }
                     ?: return@launch
                 if (!store.isLocked(id)) {           // 期间用户可能已手动改名
-                    store.rename(id, title, lock = true, ai = true)
+                    store.rename(id, StudentInfoMasking.mask(title), lock = true, ai = true)
                     refreshSessions()
                 }
             } finally {
@@ -379,18 +415,19 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private fun retitleSession(id: String, raw: String, byUser: Boolean): String {
         val store = store ?: return ToolReply.failed("rename", "no_store")
         if (!byUser && !store.canAiRetitle(id)) return "error: user_renamed; 用户改过标题，不要自己改；用户明确要求时再改"
-        val title = sanitizeAgentTitle(raw.trim(), "", AGENT_TITLE_MAX_CHARS).ifBlank { return ToolReply.missing("title") }
+        // 先遮挡再截断：11 位手机号截成前 10 位就匹配不上登记表了（#721 CodeRabbit）
+        val title = sanitizeAgentTitle(StudentInfoMasking.mask(raw.trim()), "", AGENT_TITLE_MAX_CHARS).ifBlank { return ToolReply.missing("title") }
         store.rename(id, title, lock = true, ai = !byUser)
         refreshSessions()
         return "ok: renamed; title: $title"
     }
 
-    /** 标题取首条用户消息（按会话标题的上限截断），无则默认。 */
+    /** 标题取首条用户消息（按会话标题的上限截断），无则默认。首条消息里可能带个人值，写索引前先遮挡。 */
     private fun deriveTitle(): String {
         val firstUser = messages.firstOrNull { it.role == "user" }?.content?.trim().orEmpty()
         return when {
             firstUser.isBlank() -> AGENT_SESSION_DEFAULT_TITLE
-            else -> sanitizeAgentTitle(firstUser, AGENT_SESSION_DEFAULT_TITLE, AGENT_TITLE_MAX_CHARS)
+            else -> sanitizeAgentTitle(StudentInfoMasking.mask(firstUser), AGENT_SESSION_DEFAULT_TITLE, AGENT_TITLE_MAX_CHARS)
         }
     }
 
@@ -495,7 +532,10 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 // `*Api` + Android 能力，桌面交它能取到的那部分。没接的端 `honored` 为空，
                 // 那几档就不会画给模型（见 `AgentCapability`）。
                 val registry = tools ?: CompositeAgentTools(host.interactiveTools(config),
-                    if (config.mcpEnabled && host.supportsMcp) listOf(host.mcpTools(config, ::confirmExternalTool)) else emptyList()
+                    buildList {
+                        if (config.mcpEnabled && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
+                        add(host.studentInfoTools(config, ::confirmStudentFields))
+                    }
                 ).also { tools = it }
                 val runner = AgentRunner(registry, host.transport())
 

@@ -108,12 +108,24 @@ class SseAgentTransport : AgentTransport {
         onReasoningDelta: suspend (String) -> Unit,
     ): AgentStreamResult = withContext(Dispatchers.IO) {
         val responses = config.effectiveApiFormat == AgentConfig.API_RESPONSES
+        val anthropic = config.effectiveApiFormat == AgentConfig.API_ANTHROPIC
+        val path = when {
+            anthropic -> "/anthropic/v1/messages"
+            responses -> "/responses"
+            else -> "/chat/completions"
+        }
         val call = httpClient.newCall(
             Request.Builder()
-                .url("${config.effectiveBaseUrl}${if (responses) "/responses" else "/chat/completions"}")
+                .url("${config.effectiveBaseUrl}$path")
                 .header("Authorization", "Bearer ${config.apiKey}")
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
+                .apply {
+                    if (anthropic) {
+                        header("anthropic-version", "2023-06-01")
+                        if (AgentAnthropicFormat.usesToolAddition(reqBody)) header("anthropic-beta", AgentAnthropicFormat.TOOL_ADDITION_BETA)
+                    }
+                }
                 .post(reqBody.toString().toRequestBody(JSON))
                 .build()
         )
@@ -147,6 +159,7 @@ class SseAgentTransport : AgentTransport {
                 }
                 val source = resp.body?.source() ?: throw RuntimeException("LLM 响应为空")
                 if (responses) return@withContext readResponses(source, onDelta, onReasoningDelta)
+                if (anthropic) return@withContext readAnthropic(source, onDelta, onReasoningDelta)
                 val contentSb = StringBuilder()
                 val reasoningSb = StringBuilder()
                 val toolMap = sortedMapOf<Int, ToolCallAcc>()
@@ -328,6 +341,29 @@ class SseAgentTransport : AgentTransport {
             finishReason,
             totalTokens,
         )
+    }
+
+    /** Anthropic Messages 的流式事件（#790），聚合见 [AnthropicStreamParser]。 */
+    private suspend fun readAnthropic(
+        source: okio.BufferedSource,
+        onDelta: suspend (String) -> Unit,
+        onReasoningDelta: suspend (String) -> Unit,
+    ): AgentStreamResult {
+        val parser = AnthropicStreamParser()
+        while (!parser.completed) {
+            currentCoroutineContext().ensureActive()
+            val line = try {
+                source.readUtf8Line()
+            } catch (e: java.io.IOException) {
+                currentCoroutineContext().ensureActive()
+                throw e
+            } ?: break
+            val delta = parser.feed(line) ?: continue
+            if (delta.text.isNotEmpty()) withContext(callbackDispatcher) { onDelta(delta.text) }
+            if (delta.reasoning.isNotEmpty()) withContext(callbackDispatcher) { onReasoningDelta(delta.reasoning) }
+        }
+        if (!parser.completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
+        return parser.result()
     }
 
     companion object {

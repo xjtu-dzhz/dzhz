@@ -9,12 +9,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
@@ -45,6 +47,25 @@ internal class NotificationViewModel(
         ruleStore.save(newRules)
         rules = newRules.filterValues { !it.isEmpty }
         tagPagesLoaded = 0
+    }
+
+    fun blockWords(source: NotificationSource, words: List<String>): NoticeBlockAddition? {
+        val saved = ruleStore.load()
+        val current = saved[source] ?: NoticeRule()
+        val addition = current.addBlockedWords(source, words) ?: return null
+        saveRules(saved + (source to current.copy(block = addition.updated)))
+        return addition
+    }
+
+    fun undoBlockedWords(addition: NoticeBlockAddition) {
+        val saved = ruleStore.load()
+        val current = saved[addition.source] ?: return
+        saveRules(saved + (addition.source to addition.undo(current)))
+    }
+
+    suspend fun keywordSuggestions(title: String): List<String> {
+        val cachedTitles = cache.values.flatten().map { it.title } + searchResults.orEmpty().map { it.title }
+        return withContext(Dispatchers.Default) { suggestNoticeKeywords(title, cachedTitles) }
     }
 
     /**

@@ -9,9 +9,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppSnackbarHost
+import com.xjtu.toolbox.ui.components.showReplacing
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.SnackbarDuration
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.basic.SnackbarResult
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -37,6 +41,7 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
+import kotlinx.coroutines.launch
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
@@ -45,7 +50,7 @@ fun NotificationScreen(
     source: NoticeSource,
     onBack: () -> Unit,
     onNavigate: (AppRoute) -> Unit = {},
-    /** 长按一条弹菜单，点「问小岱」转过去。没接小岱的端传 null，长按不响应。 */
+    /** 接入小岱的端在长按菜单里提供「问小岱」。 */
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
 ) {
     // 与 :app 同一个 ViewModel（只是取数换成了端口）；两端都用 androidx.lifecycle 的
@@ -55,9 +60,17 @@ fun NotificationScreen(
     val searching = vm.searching
     var showSourceSheet by remember { mutableStateOf(false) }
     var showRuleSheet by remember { mutableStateOf(false) }
+    var showBlockWordSheet by remember { mutableStateOf(false) }
+    var blockWordNotice by remember { mutableStateOf<Notification?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    BackHandler(enabled = pageVisible.value && (showSourceSheet || showRuleSheet)) {
-        if (showRuleSheet) showRuleSheet = false else showSourceSheet = false
+    BackHandler(enabled = pageVisible.value && (showSourceSheet || showRuleSheet || showBlockWordSheet)) {
+        when {
+            showBlockWordSheet -> showBlockWordSheet = false
+            showRuleSheet -> showRuleSheet = false
+            else -> showSourceSheet = false
+        }
     }
     val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
 
@@ -107,6 +120,7 @@ fun NotificationScreen(
     // 当前来源写在大标题下面，右上角一颗按钮换来源：不再在正文里放一条来源横幅
     val sources = vm.selectedSources
     PageScaffold(
+        snackbarHost = { AppSnackbarHost(snackbar) },
         title = "通知公告",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
@@ -144,6 +158,30 @@ fun NotificationScreen(
             onDismiss = { showRuleSheet = false },
             onSave = vm::saveRules,
         )
+        blockWordNotice?.let { notice ->
+            NoticeBlockWordSheet(
+                show = showBlockWordSheet,
+                notice = notice,
+                suggestions = vm::keywordSuggestions,
+                onDismiss = { showBlockWordSheet = false },
+                onConfirm = { words ->
+                    showBlockWordSheet = false
+                    val addition = vm.blockWords(notice.source, words)
+                    scope.launch {
+                        if (addition == null) {
+                            snackbar.showReplacing("这些词已在屏蔽列表中", duration = SnackbarDuration.Short)
+                        } else {
+                            val result = snackbar.showReplacing(
+                                "已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词",
+                                actionLabel = "撤销",
+                                duration = SnackbarDuration.Short,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) vm.undoBlockedWords(addition)
+                        }
+                    }
+                },
+            )
+        }
         // 内容铺到顶栏下面。宽屏不再限宽 720：下面的卡片分列铺开，来源入口跟着占满。
         Column(
             modifier = Modifier
@@ -350,6 +388,10 @@ fun NotificationScreen(
                         NotificationCard(
                             notification = notification,
                             showSource = vm.selectedSources.size > 1 && vm.focusedSource == null,
+                            onBlockWords = {
+                                blockWordNotice = notification
+                                showBlockWordSheet = true
+                            },
                             onAskAgent = onAskAgent?.let { ask ->
                                 { ask(com.xjtu.toolbox.agent.AgentForward.notice(notification)) }
                             },
@@ -430,6 +472,7 @@ private fun NotificationCard(
     notification: Notification,
     showSource: Boolean = false,
     onAskAgent: (() -> Unit)? = null,
+    onBlockWords: () -> Unit,
     onClick: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -438,28 +481,33 @@ private fun NotificationCard(
         NotificationCardBody(
             notification = notification,
             showSource = showSource,
-            onLongPress = onAskAgent?.let {
-                {
-            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-            menuOpen = true
-                }
+            onLongPress = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                menuOpen = true
             },
             onClick = onClick,
         )
-        if (onAskAgent != null) {
-            com.xjtu.toolbox.ui.components.AppDropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
-            ) {
+        com.xjtu.toolbox.ui.components.AppDropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
+        ) {
+            if (onAskAgent != null) {
                 com.xjtu.toolbox.ui.components.AppDropdownMenuItem(
-            text = { Text("问小岱") },
-            onClick = {
-                menuOpen = false
-                onAskAgent()
-            },
+                    text = { Text("问小岱") },
+                    onClick = {
+                        menuOpen = false
+                        onAskAgent()
+                    },
                 )
             }
+            com.xjtu.toolbox.ui.components.AppDropdownMenuItem(
+                text = { Text("屏蔽词…") },
+                onClick = {
+                    menuOpen = false
+                    onBlockWords()
+                },
+            )
         }
     }
 }
@@ -499,46 +547,46 @@ private fun NotificationCardBody(
             ) {
                 // 左边这组让出右边的来源和日期：标签多了自己截断，不把右边挤出卡片
                 Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                 ) {
-            // 合并模式下显示来源标签
-            if (showSource) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
-                ) {
-                    Text(
-                        notification.source.displayName,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.primary
-                    )
-                }
-            }
-            // 标签只是说明，不能点：写成和右边来源、日期同一种小字。
-            // 以前套的是可点的 AppSuggestionChip，还把高度硬压到 24dp，比组件自己要的矮，字被上下切掉。
-            notification.tags.forEach { tag ->
-                Text(
-                    tag,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
-            }
+                    // 合并模式下显示来源标签
+                    if (showSource) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+                        ) {
+                            Text(
+                                notification.source.displayName,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MiuixTheme.textStyles.footnote1,
+                                fontWeight = FontWeight.Bold,
+                                color = MiuixTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    // 标签只是说明，不能点：写成和右边来源、日期同一种小字。
+                    // 以前套的是可点的 AppSuggestionChip，还把高度硬压到 24dp，比组件自己要的矮，字被上下切掉。
+                    notification.tags.forEach { tag ->
+                        Text(
+                            tag,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                        )
+                    }
                 }
 
                 Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-            Text(
-                text = formatRelativeDate(notification.date),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-            )
+                    Text(
+                        text = formatRelativeDate(notification.date),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
                 }
             }
         }

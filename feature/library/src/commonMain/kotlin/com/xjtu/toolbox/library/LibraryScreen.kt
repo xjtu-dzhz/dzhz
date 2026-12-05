@@ -20,7 +20,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -200,10 +199,7 @@ fun LibraryScreen(
         }
         val bookedArea = booking.area
         if (source.isForeignArea(bookedArea)) {
-            confirmDialog = (
-                "你在「$bookedArea」有预约（$existing），不在${campus.displayName}。\n" +
-                    "跨校区不能直接换座，需要先取消原预约。\n是否现在取消？"
-            ) to {
+            confirmDialog = "你在「$bookedArea」有预约（$existing），不在${campus.displayName}。\n跨校区不能直接换座，需要先取消原预约。\n是否现在取消？" to {
                 val cancelUrl = vm.myBooking?.actionUrls?.get("取消预约")
                 if (cancelUrl != null) vm.executeAction("取消预约", cancelUrl)
                 else vm.bookingResult = BookResult(false, "没找到取消入口，请到「我的预约」里手动取消")
@@ -341,6 +337,7 @@ fun LibraryScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     PageScaffold(
         title = "${campus.displayName}图书馆",
+        showTopBar = !planLandscape,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {

@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,8 @@ import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.OnboardingStore
 import com.xjtu.toolbox.pay.PaymentCodeDialog
+import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
+import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.MorphingLoader
@@ -159,16 +162,6 @@ fun AppRoot(
         router.open(route)
     }
 
-    // 缓存一网通办姓名，下次启动秒显示
-    LaunchedEffect(loginState.ywtbUserInfo) {
-        val name = loginState.ywtbUserInfo?.userName
-        if (name.isNullOrBlank()) return@LaunchedEffect
-        loginState.cachedNickname = name
-        credentialStore.saveNickname(name)
-        val id = loginState.accountId
-        if (id.isNotEmpty()) viewModel.accountManager.updateNickname(id, name)
-    }
-
     CampusCardResumeRefresh(loginState)
     NetworkChangeWatcher(loginState, navigator)
 
@@ -220,6 +213,11 @@ fun AppRoot(
     CompositionLocalProvider(
         LocalAppLoginState provides loginState,
         com.xjtu.toolbox.nav.LocalSeamlessOpener provides seamlessOpen,
+        com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
+            // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再走小岱；子页上会弹大半屏
+            com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+            router.open(AppRoute.Agent)
+        },
         com.xjtu.toolbox.auth.LocalAuthExpiry provides com.xjtu.toolbox.auth.AuthExpiryHandler { route, onBack ->
             loginState.handleAuthExpired(route, onBack)
         },
@@ -247,6 +245,8 @@ fun AppRoot(
             // 首页上点球是直接进小岱页，不挂「首页」这个空标签
             tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME }?.label },
         )
+        val qrLoginOverlay = remember { mutableStateOf(false) }
+        MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
         // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
         androidx.compose.runtime.SideEffect {
             router.pidaiOverlay = {
@@ -263,6 +263,7 @@ fun AppRoot(
             MainScreen(
                 router = router,
                 tabs = tabs,
+                onQrLoginOverlayChanged = { qrLoginOverlay.value = it },
                 pageDeps = pageDeps,
                 loginState = loginState,
                 credentialStore = credentialStore,
@@ -317,6 +318,28 @@ fun AppRoot(
             }
         }
     }
+}
+
+@Composable
+private fun MainWallpaperEffect(
+    tabs: MainTabState,
+    topRoute: AppRoute?,
+    pidaiStage: PidaiStage,
+    qrLoginOverlay: androidx.compose.runtime.State<Boolean>,
+) {
+    val window = LocalActivity.current?.window ?: return
+    val shared = rememberSharedPageWallpaper()
+    val selectedTab = tabs.bar.firstOrNull { it.id == tabs.selectedId } ?: tabs.bar.firstOrNull()
+    val pageUsesWallpaper = if (topRoute != null) {
+        shared.forRoute(topRoute)?.system == true
+    } else {
+        selectedTab?.core == BottomTab.HOME ||
+            selectedTab != null && shared.forRoute(selectedTab.route)?.system == true
+    }
+    val hover = pidaiStage.hoverVisibility
+    val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
+        (qrLoginOverlay.value || hover.targetState || hover.currentState || !hover.isIdle)
+    ApplySystemWallpaper(window, pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null)
 }
 
 /** 「自动登录中」，独立窗口，子页面也看得见。 */

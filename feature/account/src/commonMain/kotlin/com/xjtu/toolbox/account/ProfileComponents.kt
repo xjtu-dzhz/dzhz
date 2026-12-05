@@ -308,9 +308,9 @@ fun ProfileAccountsRow(tint: Color, accountCount: Int, onNavigate: (AppRoute) ->
 fun ProfileDownloadsRow(tint: Color, summary: String?, onNavigate: (AppRoute) -> Unit) =
     ProfileMenuRow(
         Icons.Default.Download, tint, "下载管理",
-        onClick = { onNavigate(AppRoute.DownloadManager) },
+        onClick = { onNavigate(AppRoute.DownloadManager()) },
         subtitle = summary ?: "查看下载进度和记录",
-        route = AppRoute.DownloadManager,
+        route = AppRoute.DownloadManager(),
     )
 
 @Composable

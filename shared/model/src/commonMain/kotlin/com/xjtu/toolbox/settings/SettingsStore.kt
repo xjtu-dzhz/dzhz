@@ -96,6 +96,11 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean(KEY_SHOW_QUICK_ACTIONS, true)
         set(value) = store.putBoolean(KEY_SHOW_QUICK_ACTIONS, value)
 
+    /** 预览包（beta/dev）底部的频道横幅；stable 版没有横幅，此项无效果。 */
+    var showChannelBanner: Boolean
+        get() = store.getBoolean(KEY_SHOW_CHANNEL_BANNER, true)
+        set(value) = store.putBoolean(KEY_SHOW_CHANNEL_BANNER, value)
+
     /** 用户置顶的常用功能（路由 id，按显示顺序）；null = 没编辑过，按使用频率挑。 */
     var pinnedQuickRoutes: List<String>?
         get() = store.getString("pinned_quick_routes")?.split('\n')?.filter { it.isNotBlank() }
@@ -190,6 +195,15 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         }
         set(value) = store.putString("home_background", value)
 
+    /** 允许其他页面复用首页背景图。 */
+    var shareHomeWallpaper: Boolean
+        get() = store.getBoolean("share_home_wallpaper", false)
+        set(value) = store.putBoolean("share_home_wallpaper", value)
+
+    var colorFromHomeWallpaper: Boolean
+        get() = store.getBoolean("color_from_home_wallpaper", false)
+        set(value) = store.putBoolean("color_from_home_wallpaper", value)
+
     /** 首页自定义背景，WebP Base64。 */
     var homeWallpaperImage: String
         get() = store.getString("home_wallpaper_image").orEmpty()
@@ -280,6 +294,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private const val KEY_BOTTOM_BAR = "bottom_bar_tabs"
         private const val KEY_NETWORK_MODE = "network_mode"
         private const val KEY_SHOW_QUICK_ACTIONS = "show_quick_actions"
+        private const val KEY_SHOW_CHANNEL_BANNER = "show_channel_banner"
         private const val KEY_SCHEDULE_ATTENDANCE_BADGE = "schedule_attendance_badge"
         private const val KEY_SCHEDULE_OPEN_WEEK_VIEW = "schedule_open_week_view"
         private const val KEY_EULA_VERSION = "eula_accepted_version"

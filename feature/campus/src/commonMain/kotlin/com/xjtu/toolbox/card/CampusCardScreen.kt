@@ -54,7 +54,6 @@ import com.xjtu.toolbox.ui.components.MeshBackground
 import com.xjtu.toolbox.ui.components.appCardShadow
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.math.abs
 import kotlin.time.Clock
@@ -73,7 +72,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -184,14 +182,6 @@ fun CampusCardScreen(
     } else {
         "近${vm.timeRange.label}"
     }
-    // 这一页自己的采样源：顶栏的 COUI 渐变模糊采它，不用全局的 LocalAppBackdrop
-    // （这是二级页，有自己的 Scaffold / 顶栏）。其它平台没有 COUI，返回 null。
-    val pageBackdrop = rememberCouiPageBackdrop()
-    // 采样本页正文：玻璃风格时才录，经典风格顶栏是实色。
-    val pageSource = if (glass) {
-        // 垫页面底色：录下来透明的地方顶栏模糊会直接放行（见 glassSource）
-        (pageBackdrop?.recordInto(Modifier) ?: Modifier).background(MiuixTheme.colorScheme.surface)
-    } else Modifier
     // 宽屏「流水 / 分析」两栏的选中项。标签行在顶栏里，所以提到 Scaffold 外面
     val isWideTop = com.xjtu.toolbox.ui.isWideLayout()
     var wideTab by rememberSaveable { mutableIntStateOf(0) }
@@ -251,7 +241,7 @@ fun CampusCardScreen(
             }
         },
         scrollBehavior = scrollBehavior,
-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
     ) { page ->
         val rangeDates = vm.range
         CustomRangeDialog(
@@ -319,7 +309,7 @@ fun CampusCardScreen(
                         // **不要在这里再挂 followTopBar**：正文按 stableTop 排版，
                         // 「顶栏矮多少往上挪多少」已经由骨架的 glassSource 在布局阶段补过了，
                         // 这里再补一次就是两倍位移，折叠后内容会顶到顶栏底下。
-                        modifier = Modifier.fillMaxSize().then(pageSource),
+                        modifier = Modifier.fillMaxSize(),
                     ) {
                         // 横滑切栏（概览/流水/分析），用契约组件 AppTabPager；标签行仍由下面的
                         // AppSegmentedTabs 负责点击切换，两者共用同一个 selectedTab。

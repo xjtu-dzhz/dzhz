@@ -51,8 +51,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 正文从此不再录进采样层，顶栏就没有模糊。
  */
 @Composable
-actual fun rememberCouiPageBackdrop(): CouiPageBackdrop? {
-    val backdrop = rememberCouiBackdrop()
+actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? {
+    val backdrop = rememberCouiBackdrop(parent = parent.androidBackdrop())
     return remember(backdrop) { AndroidCouiPageBackdrop(backdrop) }
 }
 
@@ -142,6 +142,7 @@ actual fun CouiPageTopAppBar(
     subtitle: String?,
     titleColor: Color,
     pinned: Boolean,
+    titleModifier: Modifier,
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
@@ -160,7 +161,7 @@ actual fun CouiPageTopAppBar(
     val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
     // 底栏上那一格才挂标题手势（判据见 `Modifier.tabTitleSwipe`）：原生四格与用户从首页挑进底栏的
     // 任意子页都走同一个顶栏，所以这一条写在组件内部，调用方不必（也无法）逐个记得接。
-    val resolvedTitleModifier = Modifier.tabTitleSwipe()
+    val resolvedTitleModifier = titleModifier.tabTitleSwipe()
     val subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     // 顶栏底色：玻璃页传进来的 color 是 Transparent，经典风格是不透明底色。
     // 渐隐色层已从 CouiTopAppBarSurface 摘掉，这里只算给经典风格的实底兜底用。

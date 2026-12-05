@@ -3,6 +3,8 @@
 package com.xjtu.toolbox.faculty
 
 
+import androidx.compose.ui.graphics.graphicsLayer
+import com.xjtu.toolbox.ui.components.coveredPage
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
@@ -66,7 +68,6 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
@@ -121,8 +122,13 @@ fun FacultyScreen(
     }
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
+    val narrowDetail = vm.detail.takeIf { !com.xjtu.toolbox.ui.isWideLayout() }
+    val listAlpha by androidx.compose.animation.core.animateFloatAsState(
+        if (narrowDetail == null) 1f else 0f, label = "facultyListAlpha",
+    )
     Box(Modifier.fillMaxSize()) {
     PageScaffold(
+        modifier = Modifier.coveredPage(narrowDetail != null).graphicsLayer { alpha = listAlpha },
         title = "教师主页",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
@@ -313,7 +319,6 @@ fun FacultyScreen(
 
     // 窄屏的详情是一层子页面：从右侧滑入，返回回到列表原位——列表一直留在下面，滚动位置不动（#550）。
     // 宽屏详情在右栏，不走这里。
-    val narrowDetail = vm.detail.takeIf { !com.xjtu.toolbox.ui.isWideLayout() }
     var lastDetail by remember { mutableStateOf<FacultyMember?>(null) }
     if (narrowDetail != null) lastDetail = narrowDetail
     com.xjtu.toolbox.platform.BackHandler(enabled = narrowDetail != null) { vm.detail = null }

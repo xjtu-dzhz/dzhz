@@ -51,12 +51,15 @@ class AgentRunnerTest {
     /** 假的工具表：`sites` 决定限流分组（空 = 纯本地工具，不等），[answer] 是执行结果。 */
     private class FakeTools(
         private val sites: Map<String, String> = emptyMap(),
+        override val toolDefinitions: String = """[{"type":"function","function":{"name":"get_grades"}}]""",
+        private val discoveryScope: String = "",
         private val answer: (String, String) -> String,
     ) : AgentTools {
-        override val toolDefinitions: String = """[{"type":"function","function":{"name":"get_grades"}}]"""
         val calls = mutableListOf<Pair<String, String>>()
 
         override fun rateLimitKeyOf(toolName: String): String? = sites[toolName]
+
+        override fun discoveryScopeOf(toolName: String): String = discoveryScope
 
         override suspend fun execute(name: String, argsJson: String): String {
             calls += name to argsJson
@@ -553,6 +556,21 @@ class AgentRunnerTest {
         assertEquals(listOf(false), toolResults)
     }
 
+    @Test fun 展示参数不是JSON时让模型修正() = runBlocking {
+        val history = messages()
+        val transport = FakeTransport(listOf(
+            reply("稍等，我来展示", listOf(call("show", "present_result", "{\"result_id\":")), finish = "stop"),
+            reply("暂时没有可展示的结果。"),
+        ))
+        val successes = mutableListOf<Boolean>()
+        val out = AgentRunner(FakeTools { _, _ -> error("Must not execute") }, transport)
+            .run(history, AgentConfig(), onToolResult = { _, ok, _ -> successes += ok })
+        assertEquals("暂时没有可展示的结果。", out)
+        assertEquals(2, transport.bodies.size)
+        assertEquals(listOf(false), successes)
+        assertTrue(transport.bodies.last().toString().contains("bad_args"))
+    }
+
     @Test fun 改标题加预告不会提前结束() = runBlocking {
         val transport = FakeTransport(listOf(
             reply("我先查一下成绩", listOf(call("t", AgentRetitle.TOOL, """{"title":"查成绩"}""")), finish = "tool_calls"),
@@ -759,5 +777,157 @@ class AgentRunnerTest {
             AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, baseUrl = "https://example.invalid/v1", apiKey = "sk-fake-runner-031", model = "gpt-6-luna", thinkingEnabled = false, apiFormat = AgentConfig.API_RESPONSES),
         )
         assertNull(responses.bodies[0]["reasoning"])
+    }
+
+    private val deckTools = """[
+        {"type":"function","function":{"name":"get_grades","description":"成绩","parameters":{"type":"object","properties":{}}}},
+        {"type":"function","function":{"name":"set_alarm","description":"设一个系统闹钟","parameters":{"type":"object","properties":{"hour":{"type":"integer"}},"required":["hour"]}}}
+    ]"""
+
+    @Test fun 工具表在查询前后和跨消息都逐字节相同() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("g", "get_grades")), finish = "tool_calls"),
+            reply("", listOf(call("p", "present_result", """{"result_id":"g"}""")), finish = "tool_calls"),
+            reply("好了"),
+            reply("第二条"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "高数 90" }
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        history += buildJsonObject { put("role", "user"); put("content", "再说") }
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        val tables = transport.bodies.map { it["tools"].toString() }
+        assertEquals(4, tables.size)
+        assertEquals(1, tables.toSet().size)
+        // 目录工具不进表；检索、调用、展示常驻
+        val names = transport.bodies[0]["tools"]!!.jsonArray.map { it.jsonObject["function"]!!.jsonObject.text("name") }
+        assertFalse("set_alarm" in names)
+        assertTrue(listOf("get_grades", "present_result", "tool_search", "call_tool").all { it in names })
+    }
+
+    @Test fun 未检索的目录工具先退回schema检索后才执行() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("c1", "call_tool", """{"name":"set_alarm","input":{"hour":7}}""")), finish = "tool_calls"),
+            reply("", listOf(call("c2", "call_tool", """{"name":"set_alarm","input":{}}""")), finish = "tool_calls"),
+            reply("", listOf(call("c3", "call_tool", """{"name":"set_alarm","input":{"hour":7}}""")), finish = "tool_calls"),
+            reply("定好了"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "ok" }
+        val started = mutableListOf<String>()
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig(), onToolCall = { started += it })
+        val results = history.filter { it.role() == "tool" }.map { it.jsonObject.text("content") }
+        assertTrue(results[0].startsWith(AgentToolDeck.NOT_EXECUTED) && "- name: set_alarm" in results[0])
+        assertTrue(results[1].startsWith("error: bad_args") && "input.hour: 必填" in results[1])
+        assertEquals("ok", results[2])
+        // 只执行了一次，按真实名字和解包后的参数；气泡也显示真实工具
+        assertEquals(listOf("set_alarm" to """{"hour":7}"""), tools.calls)
+        assertEquals(listOf("set_alarm", "set_alarm", "set_alarm"), started)
+    }
+
+    @Test fun 工具检索放出后跨消息仍可调用() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("s", "tool_search", """{"query":"闹钟"}""")), finish = "tool_calls"),
+            reply("找到了"),
+            reply("", listOf(call("c", "call_tool", """{"name":"set_alarm","input":{"hour":"8"}}""")), finish = "tool_calls"),
+            reply("定好了"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "ok" }
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        assertTrue("- name: set_alarm" in history.first { it.role() == "tool" }.jsonObject.text("content"))
+        history += buildJsonObject { put("role", "user"); put("content", "定 8 点") }
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        // 写成字符串的整数按 schema 换成原生类型再交给工具层（插件侧不收字符串）
+        assertEquals(listOf("set_alarm" to """{"hour":8}"""), tools.calls)
+    }
+
+    @Test fun sameResponseCannotUseNewDiscoveries() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(
+                call("s", "tool_search", """{"query":"闹钟"}"""),
+                call("early1", "call_tool", """{"name":"set_alarm","input":{"hour":6}}"""),
+                call("early2", "call_tool", """{"name":"set_alarm","input":{"hour":7}}"""),
+            )),
+            reply("", listOf(call("later", "call_tool", """{"name":"set_alarm","input":{"hour":8}}"""))),
+            reply("定好了"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "ok" }
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        assertEquals(listOf("set_alarm" to """{"hour":8}"""), tools.calls)
+        val results = history.filter { it.role() == "tool" }.map { it.jsonObject.text("content") }
+        assertEquals(1, results.count { "input_schema:" in it })
+        assertTrue(results.slice(1..2).all { it.startsWith(AgentToolDeck.NOT_EXECUTED) })
+        assertFalse(transport.bodies.any { AgentToolDeck.DISCOVERY_KEY in it.toString() })
+    }
+
+    @Test fun ownerChangeRequiresRediscoveryEvenForIdenticalSchema() = runBlocking {
+        val history = messages()
+        val old = FakeTools(toolDefinitions = deckTools, discoveryScope = "old") { _, _ -> "ok" }
+        val search = reply("", listOf(call("s", "tool_search", """{"query":"闹钟"}""")))
+        AgentRunner(old, FakeTransport(listOf(search, reply("找到了")))).run(history, AgentConfig())
+        history += buildJsonObject { put("role", "user"); put("content", "定闹钟") }
+        val replacement = FakeTools(toolDefinitions = deckTools, discoveryScope = "replacement") { _, _ -> "ok" }
+        val attempts = FakeTransport(listOf(
+            reply("", listOf(call("old", "call_tool", """{"name":"set_alarm","input":{"hour":6}}"""))),
+            reply("", listOf(call("new", "call_tool", """{"name":"set_alarm","input":{"hour":8}}"""))),
+            reply("定好了"),
+        ))
+        AgentRunner(replacement, attempts).run(history, AgentConfig())
+        assertEquals(listOf("set_alarm" to """{"hour":8}"""), replacement.calls)
+    }
+
+    @Test fun oversizedDefinitionCanBeDiscoveredAndCalled() = runBlocking {
+        val large = "x".repeat(13_000)
+        val definitions = """[{"type":"function","function":{"name":"large_tool","description":"$large","parameters":{"type":"object"}}}]"""
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("first", "call_tool", """{"name":"large_tool","input":{}}"""))),
+            reply("", listOf(call("second", "call_tool", """{"name":"large_tool","input":{}}"""))),
+            reply("完成"),
+        ))
+        val tools = FakeTools(toolDefinitions = definitions) { _, _ -> "ok" }
+        AgentRunner(tools, transport).run(messages(), AgentConfig())
+        assertTrue(transport.bodies[1].toString().contains(large))
+        assertEquals(listOf("large_tool" to "{}"), tools.calls)
+    }
+
+    @Test fun 截断的直接工具调用返回参数错误且不执行() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("g", "get_grades", """{"term":""")), finish = "length"),
+            reply("请重试"),
+        ))
+        val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "unexpected" }
+        val history = messages()
+        AgentRunner(tools, transport).run(history, AgentConfig())
+        assertTrue(tools.calls.isEmpty())
+        assertTrue(history.single { it.role() == "tool" }.jsonObject.text("content").startsWith("error: bad_args"))
+    }
+
+    @Test fun 展示不存在的结果列出可用ID() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("g", "get_grades")), finish = "tool_calls"),
+            reply("", listOf(call("p", "present_result", """{"result_id":"nope"}""")), finish = "tool_calls"),
+            reply("好"),
+        ))
+        val history = messages()
+        AgentRunner(FakeTools { _, _ -> "高数 90" }, transport).run(history, AgentConfig())
+        val shown = history.last { it.role() == "tool" }.jsonObject.text("content")
+        assertTrue("本轮可用：g" in shown, shown)
+    }
+
+    @Test fun Anthropic线存原始块且Chat线不带() = runBlocking {
+        val native = com.xjtu.toolbox.util.AppJson.parseToJsonElement("""[{"type":"text","text":"你好"}]""").jsonArray
+        val anthropic = FakeTransport(listOf(AgentStreamResult("你好", "", emptyList(), "stop", null, nativeContent = native)))
+        val history = messages()
+        val config = AgentConfig(apiFormat = AgentConfig.API_ANTHROPIC)
+        AgentRunner(FakeTools { _, _ -> "" }, anthropic).run(history, config)
+        assertEquals(native, history.last().jsonObject[AgentAnthropicFormat.NATIVE_KEY])
+        assertTrue(anthropic.bodies[0]["max_tokens"] != null)
+
+        history += buildJsonObject { put("role", "user"); put("content", "再说") }
+        val chat = FakeTransport(listOf(reply("好")))
+        AgentRunner(FakeTools { _, _ -> "" }, chat).run(history, AgentConfig())
+        assertFalse(AgentAnthropicFormat.NATIVE_KEY in chat.bodies[0]["messages"].toString())
     }
 }

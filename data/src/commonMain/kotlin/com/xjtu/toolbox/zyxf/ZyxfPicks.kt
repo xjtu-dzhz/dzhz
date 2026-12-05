@@ -73,7 +73,8 @@ internal fun ZyxfPicksCard(
     cache: ScheduleCacheStore,
     onPreview: (ZyxfApi.Entry) -> Unit,
     onDownload: (ZyxfApi.Entry) -> Unit,
-    downloadState: (Int) -> String?,
+    downloadState: (ZyxfApi.Entry) -> String?,
+    locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val input = remember(cache) { zyxfPicksInput(cache) }
@@ -99,7 +100,7 @@ internal fun ZyxfPicksCard(
                 detail = item["why"].safeStringOrNull().orEmpty(),
                 onClick = { onPreview(entry) },
                 leading = { FileIcon(entry, MiuixTheme.colorScheme.primary) },
-                trailing = { DownloadAction(entry, onDownload, downloadState) },
+                trailing = { DownloadAction(entry, onDownload, downloadState(entry), locateDownload(entry)) },
             )
         }
         PidaiList(list.drop(1)) { (item, entry) ->
@@ -110,7 +111,7 @@ internal fun ZyxfPicksCard(
                 onClick = { onPreview(entry) },
                 leading = { FileIcon(entry, MiuixTheme.colorScheme.onSurfaceVariantSummary) },
                 trailing = {
-                    DownloadAction(entry, onDownload, downloadState)
+                    DownloadAction(entry, onDownload, downloadState(entry), locateDownload(entry))
                     PidaiIconAction(Icons.AutoMirrored.Filled.Chat, "让小岱讲", onClick = { explain(entry) })
                 },
             )
@@ -143,11 +144,21 @@ private fun FileIcon(entry: ZyxfApi.Entry, tint: androidx.compose.ui.graphics.Co
 
 /** 下载：进行中 / 已下载时换成状态字。 */
 @Composable
-private fun DownloadAction(entry: ZyxfApi.Entry, onDownload: (ZyxfApi.Entry) -> Unit, downloadState: (Int) -> String?) {
-    val status = downloadState(entry.id)
-    if (status != null) {
+private fun DownloadAction(
+    entry: ZyxfApi.Entry,
+    onDownload: (ZyxfApi.Entry) -> Unit,
+    status: String?,
+    onLocateDownload: (() -> Unit)?,
+) {
+    if (onLocateDownload != null && status != DOWNLOADING) {
+        ZyxfLocateDownloadButton(onLocateDownload)
+    } else if (status != null && status != ZYXF_DOWNLOAD_FAILED) {
         Text(status, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
     } else {
-        PidaiIconAction(Icons.Filled.Download, "下载", onClick = { onDownload(entry) })
+        PidaiIconAction(
+            Icons.Filled.Download,
+            if (status == ZYXF_DOWNLOAD_FAILED) "下载失败，重试" else "下载",
+            onClick = { onDownload(entry) },
+        )
     }
 }

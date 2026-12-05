@@ -49,13 +49,13 @@ import coil3.request.crossfade
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.components.LocalShellTabPage
 import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
@@ -86,7 +86,10 @@ fun CommunityPage(
     // 社区搁在底栏上时，RouteTabPage 会给 LocalTabRoot=true。进到帖子 / 发帖 / 编辑
     // 这些往里走的页面仍然带着它，顶栏就会以为「我就是根」而不画返回键。
     // 所以子页(root=false)把它摘掉，只有社区首页本身保留。
-    CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
+    CompositionLocalProvider(
+        LocalTabRoot provides (root && LocalTabRoot.current),
+        LocalShellTabPage provides (root && LocalShellTabPage.current),
+    ) {
         PageScaffold(
             title = title,
             onBack = onBack,
@@ -98,17 +101,10 @@ fun CommunityPage(
             floatingActionButton = floatingActionButton,
         ) { page ->
             val top = page.top
-            // 骨架外层已经把「横向 + 底部」扣掉了（withoutTop）。
-            // 这里再 padding(page.scaffold) 就是扣第二遍：帖子详情会在回帖栏上方多出
-            // 一整块跟输入框等高的空白，经典风格下顶部也会再叠一次。
-            // 只留底边（IME / 导航条那点），横向别再动。
-            val bottomOnly = PaddingValues(bottom = page.remaining.calculateBottomPadding())
             Box(
                 Modifier
                     .fillMaxSize()
-                    .padding(bottomOnly)
-                    // 垫过的声明消费：页里的 imePadding 才不会把底栏 / 导航条再算一遍
-                    .consumeWindowInsets(bottomOnly)
+                    .consumeWindowInsets(page.scaffold.withoutTop(page.glass))
             ) {
                 CompositionLocalProvider(
                     LocalCommunityBarScroll provides scrollBehavior,
@@ -271,6 +267,13 @@ fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable
 fun AdminTag() = CommunityTag("管理员", Color(0xFFE5484D))
+
+/** 标题右侧尾随的灰色编号，方便引用。 */
+@Composable
+fun DiscussionNumber(number: Int) {
+    Spacer(Modifier.width(6.dp))
+    Text("#$number", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+}
 
 /** 帖子、楼层底部的小动作：点赞、回复、采纳…… */
 @Composable

@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.growth
 
-import com.xjtu.toolbox.ui.glass.PageScaffold
-
 import android.text.Html
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -20,9 +18,9 @@ import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal class GrowthPsychometricViewModel(val api: GrowthPsychometricApi, val batch: String) : ViewModel() {
+internal class GrowthPsychometricViewModel(val api: GrowthPsychometricApi, val batch: String) : GrowthPageViewModel("学校测评服务暂不可用") {
     var scales by mutableStateOf<List<GrowthPsychometricScale>>(emptyList()); private set
     var paper by mutableStateOf<GrowthPsychometricPaper?>(null); private set
     var answers by mutableStateOf<Map<String, GrowthPsychometricAnswer>>(emptyMap()); private set
@@ -35,7 +33,6 @@ internal class GrowthPsychometricViewModel(val api: GrowthPsychometricApi, val b
     var error by mutableStateOf<String?>(null); private set
     private var scale: GrowthPsychometricScale? = null
     init { reload() }
-    private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "学校测评服务暂不可用" }
     fun reload() {
         if (busy) return
         viewModelScope.launch { busy = true; error = null
@@ -90,14 +87,9 @@ internal fun GrowthPsychometricScreen(api: GrowthPsychometricApi, item: GrowthBu
     var confirm by remember { mutableStateOf(false) }; var leave by remember { mutableStateOf(false) }
     fun back() { if (vm.paper != null && !vm.finished) leave = true else onBack() }
     BackHandler { if (!vm.busy) back() }
-    val scroll = rememberCouiTopAppBarScrollBehavior(); val paper = vm.paper
-    PageScaffold(
-        title = paper?.title ?: "心理普查",
-        onBack = { if (!vm.busy) back() },
-        scrollBehavior = scroll,
-    ) { page ->
-        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val paper = vm.paper
+    GrowthAuthWatch(vm, onBack)
+    GrowthListPage(paper?.title ?: "心理普查", { if (!vm.busy) back() }, content = {
             vm.error?.let { item { GrowthErrorCard(it, { vm.restore() }) } }
             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
             if (vm.busy && paper == null) item { SkeletonList(rows = 3, rowHeight = 90.dp) }
@@ -116,7 +108,7 @@ internal fun GrowthPsychometricScreen(api: GrowthPsychometricApi, item: GrowthBu
                 item { GrowthStatus("第 ${vm.position + 1} / ${paper.questions.size} 题", "学校已保存 ${vm.answers.size} 题。选择答案后，点击保存才会发送给学校。") }
                 val question = paper.questions[vm.position]
                 item { GrowthSection("本人作答") {
-                    GrowthReadRow("题目", psychometricText(question.title))
+                    Text(psychometricText(question.title), Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp), style = MiuixTheme.textStyles.body1)
                     question.options.forEach { option ->
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             RadioButton(selected = vm.chosen.option == option.id, onClick = { vm.choose(option.id) }, enabled = !vm.busy && !vm.uncertain)
@@ -139,13 +131,13 @@ internal fun GrowthPsychometricScreen(api: GrowthPsychometricApi, item: GrowthBu
                     TextButton(text = "读取学校草稿", onClick = vm::restore, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                     TextButton(text = "返回普查列表核实", onClick = vm::reload, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
             }
-        }
+    }, overlay = {
         GrowthDialog(show = confirm, title = "确认提交心理普查", onDismissRequest = { if (!vm.busy) confirm = false }) {
             Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("请核对本人填写的答案。确认后将发送全部答案，由学校系统完成本次测评。")
-                paper?.questions.orEmpty().forEach { q -> val answer = vm.answers[q.id]
-                    GrowthReadRow(psychometricText(q.title), psychometricText(q.options.firstOrNull { it.id == answer?.option }?.title.orEmpty()) + answer?.other.orEmpty().takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty())
-                }
+                GrowthFields(paper?.questions.orEmpty().map { q -> val answer = vm.answers[q.id]
+                    psychometricText(q.title) to psychometricText(q.options.firstOrNull { it.id == answer?.option }?.title.orEmpty()) + answer?.other.orEmpty().takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+                })
                 Button(onClick = { confirm = false; vm.submit() }, enabled = !vm.busy && !vm.uncertain, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("确认提交学校") }
             }
         }
@@ -156,5 +148,5 @@ internal fun GrowthPsychometricScreen(api: GrowthPsychometricApi, item: GrowthBu
                 TextButton(text = "确认离开", onClick = onBack, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
             }
         }
-    }
+    })
 }

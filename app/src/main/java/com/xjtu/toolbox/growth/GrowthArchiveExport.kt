@@ -36,7 +36,15 @@ internal fun writeGrowthArchive(output: OutputStream, data: GrowthBusinessPage) 
                 y += 12; text(section.title, bold = true, size = 14f)
                 section.items.forEachIndexed { index, item ->
                     if (section.items.size > 1) text("${index + 1}. ${item.title}", bold = true)
-                    item.values.forEach { (caption, value) -> text("$caption：$value") }
+                    // 分级按字段名从严（#721）：敏感字段不进导出，个人级字段遮挡后再保存
+                    item.values.forEach { (caption, value) ->
+                        when (com.xjtu.toolbox.profile.StudentInfoPrivacy.levelOf(caption)) {
+                            com.xjtu.toolbox.profile.StudentFieldLevel.SENSITIVE -> {}
+                            com.xjtu.toolbox.profile.StudentFieldLevel.PERSONAL ->
+                                text("$caption：${com.xjtu.toolbox.profile.StudentInfoPrivacy.maskValue(value)}")
+                            com.xjtu.toolbox.profile.StudentFieldLevel.PUBLIC -> text("$caption：$value")
+                        }
+                    }
                     y += 7
                 }
             }

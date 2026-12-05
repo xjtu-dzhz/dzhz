@@ -30,7 +30,6 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.basic.Scaffold
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import com.xjtu.toolbox.nav.AppRoute

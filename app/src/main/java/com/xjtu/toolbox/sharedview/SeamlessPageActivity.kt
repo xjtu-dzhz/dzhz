@@ -50,6 +50,9 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.AwaitSite
 import com.xjtu.toolbox.nav.ExpandOriginPopOverlay
 import com.xjtu.toolbox.nav.appPageEntries
+import com.xjtu.toolbox.main.ApplySystemWallpaper
+import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
+import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.expandFromOrigin
 import com.xjtu.toolbox.pay.PaymentCodeDialog
@@ -97,12 +100,15 @@ class SeamlessPageActivity : ComponentActivity() {
             val customColorHex by appearance.customColorHex.collectAsStateWithLifecycle()
             val customDarkColorHex by appearance.customDarkColorHex.collectAsStateWithLifecycle()
             XJTUToolBoxTheme(
+                useHomeWallpaperSeed = true,
                 darkModeOverride = darkMode,
                 dynamicColor = dynamicColor,
                 customColorHex = customColorHex,
                 customDarkColorHex = customDarkColorHex,
             ) {
-                SeamlessPageHost(initialRoute = route) { finish() }
+                com.xjtu.toolbox.main.SystemWallpaperWindow {
+                    SeamlessPageHost(initialRoute = route) { finish() }
+                }
             }
         }
     }
@@ -194,6 +200,12 @@ private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
     BackHandler(enabled = !ready) { onExit() }
 
     val backStack = rememberNavBackStack<AppRoute>(initialRoute)
+    val window = androidx.activity.compose.LocalActivity.current?.window
+    if (window != null) {
+        val route = backStack.lastOrNull() as? AppRoute
+        val wallpaper = rememberSharedPageWallpaper().forRoute(route)
+        ApplySystemWallpaper(window, ready && route != null && wallpaper?.system == true)
+    }
     val hostView = androidx.compose.ui.platform.LocalView.current
     val navigator = remember(backStack, hostView) { AppNavigator(backStack, hostView) }
     val tabs = remember { MainTabState(BottomTab.HOME.name) }

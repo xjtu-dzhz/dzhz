@@ -1,10 +1,51 @@
 package com.xjtu.toolbox.browser
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserNavigationTest {
+    @Test fun locationRequiresTheSameAllowedOriginAsTheCurrentPage() {
+        val origin = "https://tyxylp.xjtu.edu.cn"
+        val allowed = listOf(origin)
+        assertTrue(browserLocationOriginAllowed(origin, "$origin:443/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed("$origin:8443", "$origin:8443/run", allowed, false))
+        val http = origin.replace("https://", "http://")
+        assertFalse(browserLocationOriginAllowed(http, "$http/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed(origin, "$origin:8443/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed("$origin:8443", "$origin/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed(origin, null, allowed, false))
+        assertFalse(browserLocationOriginAllowed(origin, "$origin/run", emptyList(), false))
+    }
+
+    @Test fun locationSubdomainOptionDoesNotAllowCrossOriginFrames() {
+        val allowed = listOf("https://example.org")
+        val subdomain = "https://run.example.org"
+        assertTrue(browserLocationOriginAllowed(subdomain, "$subdomain/run", allowed, true))
+        assertFalse(browserLocationOriginAllowed(subdomain, "$subdomain/run", allowed, false))
+        assertFalse(browserLocationOriginAllowed(subdomain, "https://example.org/run", allowed, true))
+    }
+
+    @Test fun campusAndNativeSessionEntriesRequireConfirmedCleanup() {
+        listOf(
+            "https://tyxylp.xjtu.edu.cn/",
+            "https://login.xjtu.edu.cn/cas/login",
+            "https://webvpn.xjtu.edu.cn/login",
+            "https://xjtu.edu.cn/",
+            "jwxt.xjtu.edu.cn/",
+        ).forEach { url ->
+            assertTrue(url, browserRequiresConfirmedStorage(url))
+            assertTrue(url, browserRequiresConfirmedStorage("", thenUrl = url))
+        }
+        assertTrue(browserRequiresConfirmedStorage("https://example.org/", hasAccountSession = true))
+        assertTrue(browserRequiresConfirmedStorage("", hasAccountSession = true))
+        assertFalse(browserRequiresConfirmedStorage("https://example.org/"))
+        assertFalse(browserRequiresConfirmedStorage("https://xjtu.edu.cn.example.org/"))
+        assertFalse(browserRequiresConfirmedStorage("https://notxjtu.edu.cn/"))
+        assertFalse(browserRequiresConfirmedStorage("https://example.org/?next=https://login.xjtu.edu.cn/"))
+    }
+
     @Test fun paymentWaitsForAllAuthenticationHops() {
         assertTrue(isAuthHop("https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1659"))
         assertTrue(isAuthHop("https://login.xjtu.edu.cn/cas/login?service=venue"))
@@ -39,5 +80,16 @@ class BrowserNavigationTest {
             "https://reservation.xjtu.edu.cn/h5/pages/index/homeCenter?serviceId=1",
             "https://www.example.com/castle/blog?code=promo",
         ).forEach { assertFalse(it, isAuthHop(it)) }
+    }
+
+    @Test fun sportsActionLinksNeverForwardLaunchCredentials() {
+        val url = "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/index.html?" +
+            "uid=synthetic&school_id=1&token=synthetic-token&sign=synthetic-sign&term_id=42#/pages/run/index"
+        assertEquals(
+            "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/index.html?term_id=42#/pages/run/index",
+            browserActionUrl(url),
+        )
+        val ordinary = "https://example.com/page?token=not-a-sports-launch"
+        assertEquals(ordinary, browserActionUrl(ordinary))
     }
 }

@@ -51,6 +51,108 @@ class SystemCalendarImportTest {
     }
 
     @Test
+    fun 改期只替换相同UID的原始场次() {
+        val master = "UID:weekly\r\nSUMMARY:组会\r\nDTSTART;TZID=Asia/Shanghai:20260907T140000\r\nRRULE:FREQ=WEEKLY;COUNT=3"
+        val list = parse(
+            "UID:weekly\r\nSUMMARY:改期\r\nRECURRENCE-ID:20260914T060000Z\r\nDTSTART:20260915T160000",
+            master,
+            master,
+            "UID:other\r\nSUMMARY:另一场会议\r\nDTSTART:20260914T140000",
+        )
+        assertEquals(
+            listOf(
+                "组会" to at("2026-09-07T14:00"),
+                "另一场会议" to at("2026-09-14T14:00"),
+                "改期" to at("2026-09-15T16:00"),
+                "组会" to at("2026-09-21T14:00"),
+            ),
+            list.map { it.title to it.begin },
+        )
+    }
+
+    @Test
+    fun 取消和移出学期的场次仍替换原场次() {
+        val list = parse(
+            "UID:weekly\r\nDTSTART;VALUE=DATE:20260907\r\nRRULE:FREQ=WEEKLY;COUNT=3",
+            "UID:weekly\r\nRECURRENCE-ID;VALUE=DATE:20260914\r\nSTATUS:CANCELLED",
+            "UID:weekly\r\nRECURRENCE-ID;VALUE=DATE:20260921\r\nDTSTART;VALUE=DATE:20270301",
+        )
+        assertEquals(at("2026-09-07T00:00"), list.single().begin)
+    }
+
+    @Test
+    fun 无效的改期记录保留原场次() {
+        val list = parse(
+            "UID:weekly\r\nDTSTART:20260907T090000\r\nRRULE:FREQ=WEEKLY;COUNT=2",
+            "UID:weekly\r\nRECURRENCE-ID:20260907T090000",
+            "UID:weekly\r\nRECURRENCE-ID:20260914T090000\r\nDTSTART:invalid",
+        )
+        assertEquals(listOf(at("2026-09-07T09:00"), at("2026-09-14T09:00")), list.map { it.begin })
+    }
+
+    @Test
+    fun 改成全天的有效场次替换原时段() {
+        val list = parse(
+            "UID:weekly\r\nDTSTART:20260907T090000\r\nRRULE:FREQ=WEEKLY;COUNT=1",
+            "UID:weekly\r\nRECURRENCE-ID:20260907T090000\r\nDTSTART;VALUE=DATE:20260908",
+        )
+        assertEquals(at("2026-09-08T00:00"), list.single().begin)
+        assertTrue(list.single().allDay)
+    }
+
+    @Test
+    fun 排除场次不占窗口内的导入上限() {
+        val rule = "DTSTART:20200101T090000\r\nRRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20260907"
+        val list = assertNotNull(IcsImport.parse(ics(rule), start, LocalDate(2030, 1, 1)))
+        assertEquals(1000, list.size)
+        assertEquals(at("2026-09-08T09:00"), list.first().begin)
+    }
+
+    @Test
+    fun 三年前开始的每日重复仍导入本学期且次数从起始日算() {
+        val daily = "DTSTART:20230907T073000\r\nRRULE:FREQ=DAILY"
+        val open = parse(daily)
+        assertEquals(133, open.size)
+        assertEquals(at("2026-09-07T07:30"), open.first().begin)
+        assertEquals(at("2027-01-17T07:30"), open.last().begin)
+        assertEquals(
+            listOf(at("2026-09-07T07:30"), at("2026-09-08T07:30")),
+            parse("$daily;COUNT=1098").map { it.begin },
+        )
+    }
+
+    @Test
+    fun 跳到学期时保留双周相位和首日重叠日程() {
+        val list = parse("DTSTART:20230910T230000\r\nDURATION:PT2H\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20260920")
+        assertEquals(listOf(at("2026-09-06T23:00"), at("2026-09-20T23:00")), list.map { it.begin })
+        assertEquals(at("2026-09-07T01:00"), list.first().end)
+    }
+
+    @Test
+    fun 仅日期的排除按日程所在时区匹配且可和时刻排除并用() {
+        val list = parse(
+            "DTSTART;TZID=America/New_York:20260907T220000\r\nRRULE:FREQ=DAILY;COUNT=4\r\n" +
+                "EXDATE;VALUE=DATE:20260908,20260910\r\nEXDATE:20260910T020000Z",
+        )
+        assertEquals(at("2026-09-08T10:00"), list.single().begin)
+    }
+
+    @Test
+    fun 未指定时区的排除时刻使用导入时区() {
+        val list = parse("DTSTART:20260907T010000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\nEXDATE:20260908T090000")
+        assertEquals(listOf(at("2026-09-07T09:00"), at("2026-09-09T09:00")), list.map { it.begin })
+    }
+
+    @Test
+    fun 跳过窗口前的带星期条件场次仍计入次数() {
+        val expected = listOf(at("2026-09-07T09:00"), at("2026-09-09T09:00"))
+        val daily = parse("DTSTART:20260824T090000\r\nRRULE:FREQ=DAILY;INTERVAL=2;BYDAY=MO,WE,FR;COUNT=5")
+        val weekly = parse("DTSTART:20260812T090000\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=5")
+        assertEquals(expected, daily.map { it.begin })
+        assertEquals(expected, weekly.map { it.begin })
+    }
+
+    @Test
     fun 截止日期算在内且学期外的不要() {
         val daily = parse("SUMMARY:早读\r\nDTSTART:20260907T073000\r\nDTEND:20260907T080000\r\nRRULE:FREQ=DAILY;INTERVAL=2;UNTIL=20260911")
         assertEquals(listOf(7, 9, 11), daily.map { (it.begin - at("2026-09-07T07:30")).inWholeDays.toInt() + 7 })

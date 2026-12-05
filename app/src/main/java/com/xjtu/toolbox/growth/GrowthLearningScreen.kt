@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.growth
 
 import com.xjtu.toolbox.ui.glass.PageScaffold
-
 import android.net.Uri
 import android.os.SystemClock
 import android.text.Html
@@ -35,12 +34,13 @@ import androidx.media3.ui.PlayerView
 import com.xjtu.toolbox.ui.components.*
 import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PlayCircle
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.IOException
-import com.xjtu.toolbox.ui.glass.toPaddingValues
 
-internal class GrowthLearningViewModel(val api: GrowthLearningApi, private val courseId: String) : ViewModel() {
+internal class GrowthLearningViewModel(val api: GrowthLearningApi, private val courseId: String) : GrowthPageViewModel("学校课程服务暂不可用") {
     var course by mutableStateOf<GrowthClassroomCourse?>(null); private set
     var video by mutableStateOf<GrowthClassroomVideo?>(null); private set
     var busy by mutableStateOf(false); private set
@@ -51,8 +51,11 @@ internal class GrowthLearningViewModel(val api: GrowthLearningApi, private val c
     private var recording: Job? = null
     private var recorded = 0.0
     private var pendingSeconds = 0.0
+    /** 本章已上报或待上报的最大进度。播放器重建（改字号、重进子页）时从这里接着算，不退回进入章节时的值。 */
+    val watchedSeconds get() = maxOf(recorded, pendingSeconds)
+    /** 最近一次播放到的位置（秒），重建后续播用。 */
+    var position = 0.0
     init { load() }
-    private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "学校课程服务暂不可用" }
     fun load() {
         if (busy) return
         viewModelScope.launch { busy = true; error = null
@@ -68,7 +71,7 @@ internal class GrowthLearningViewModel(val api: GrowthLearningApi, private val c
             try {
                 video = api.chapter(current, id)
                 recorded = checkNotNull(video).maximumWatchedSeconds
-                pendingSeconds = recorded
+                pendingSeconds = recorded; position = recorded
             }
             catch (e: Exception) { error = failure(e) }
             finally { busy = false }
@@ -112,39 +115,33 @@ private fun learningText(value: String) = Html.fromHtml(value, Html.FROM_HTML_MO
 @Composable
 internal fun GrowthLearningScreen(api: GrowthLearningApi, item: GrowthBusinessItem, instanceKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit, onExamination: () -> Unit) {
     val vm: GrowthLearningViewModel = viewModel(key = "learning_$instanceKey") { GrowthLearningViewModel(api, item.raw["KCDM"].growthText()) }
+    GrowthAuthWatch(vm, onBack)
     val current = vm.video
     if (current != null) {
-        GrowthClassroomPlayer(api, current, vm.uncertain || vm.busy, vm.notice, vm::progress, vm::closeVideo)
+        GrowthClassroomPlayer(api, current, vm.watchedSeconds, vm.position, vm.uncertain || vm.busy, vm.notice, vm::progress, { vm.position = it }, vm::closeVideo)
         return
     }
-    val scroll = rememberCouiTopAppBarScrollBehavior()
-    PageScaffold(
-        title = learningText(item.title),
-        onBack = onBack,
-        scrollBehavior = scroll,
-    ) { page ->
-        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
-            vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
-            if (vm.busy && vm.course == null) item { SkeletonList(rows = 3, rowHeight = 100.dp) }
-            vm.course?.let { course ->
-                item { GrowthSection("课程信息") {
-                    listOf("KCMC" to "课程名称", "KCJS" to "课程介绍", "XSXZ" to "学生须知", "KSSJ" to "开始时间", "JSSJ" to "结束时间", "XXJD_DISPLAY" to "学习状态").forEach { (key, label) ->
-                        val value = course.details[key].growthText(); if (value.isNotBlank()) GrowthReadRow(label, learningText(value))
-                    }
-                    if (course.details["KCZT"].growthText() in setOf("0", "2")) GrowthReadRow("进度说明", "课程未开始或已结束时，学校不再记录新的学习进度。")
-                } }
-                if (vm.attachments.isNotEmpty()) item { GrowthSection("学习资料") { vm.attachments.forEach { file -> ArrowPreference(title = file.name, onClick = { onOpenWeb(file.url) }) } } }
-                items(course.chapters, key = { it["ZJDM"].growthText() }) { chapter -> GrowthCard {
-                    GrowthReadRow(learningText(chapter["ZJMC"].growthText()).ifBlank { "课程章节" }, listOf("SC" to "总时长（分钟）", "WCSC" to "已完成（分钟）", "XXJD_DISPLAY" to "状态")
-                        .mapNotNull { (key, caption) -> chapter[key].growthText().takeIf { it.isNotBlank() }?.let { "$caption：$it" } }.joinToString("\n"))
-                    TextButton(text = "进入在线学习", onClick = { vm.play(chapter["ZJDM"].growthText()) }, enabled = !vm.busy && !vm.uncertain,
-                        modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
-                } }
-                item { TextButton(text = "进入在线考试服务", onClick = onExamination, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
-                item { TextButton(text = "刷新学校课程", onClick = vm::load, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
+    GrowthListPage(learningText(item.title), onBack, vm.busy && vm.course != null, vm::load) {
+        vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
+        if (vm.uncertain) item { GrowthActionGroup {
+            GrowthStatus("学习进度待核实", vm.notice ?: "学校尚未确认上次的学习进度，刷新核实后才能继续学习。", true)
+            TextButton(text = "刷新核实", onClick = vm::load, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+        } } else vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
+        if (vm.busy && vm.course == null) item { SkeletonList(rows = 3, rowHeight = 100.dp) }
+        vm.course?.let { course ->
+            item { GrowthSection("课程信息") {
+                GrowthFields(listOf("KCMC" to "课程名称", "XXJD_DISPLAY" to "学习状态", "KSSJ" to "开始时间", "JSSJ" to "结束时间", "KCJS" to "课程介绍", "XSXZ" to "学生须知")
+                    .mapNotNull { (key, label) -> course.details[key].growthText().takeIf(String::isNotBlank)?.let { label to learningText(it) } } +
+                    listOfNotNull(("进度说明" to "课程未开始或已结束时，学校不再记录新的学习进度。").takeIf { course.details["KCZT"].growthText() in setOf("0", "2") }))
+            } }
+            if (vm.attachments.isNotEmpty()) item { GrowthSection("学习资料") { vm.attachments.forEach { file -> ArrowPreference(title = file.name, onClick = { onOpenWeb(file.url) }) } } }
+            items(course.chapters, key = { it["ZJDM"].growthText() }) { chapter ->
+                SecondaryEntry(Icons.Outlined.PlayCircle, MiuixTheme.colorScheme.primary, learningText(chapter["ZJMC"].growthText()).ifBlank { "课程章节" },
+                    listOf("WCSC" to "已学", "SC" to "共").mapNotNull { (key, caption) -> chapter[key].growthText().takeIf(String::isNotBlank)?.let { "$caption $it 分钟" } }.joinToString(" · "),
+                    status = chapter["XXJD_DISPLAY"].growthText().ifBlank { null },
+                    onClick = { if (!vm.busy && !vm.uncertain) vm.play(chapter["ZJDM"].growthText()) })
             }
+            item { TextButton(text = "进入在线考试服务", onClick = onExamination, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
         }
     }
 }
@@ -173,17 +170,20 @@ private class GrowthVideoDataSource(private val api: GrowthLearningApi, private 
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun GrowthClassroomPlayer(api: GrowthLearningApi, video: GrowthClassroomVideo, blocked: Boolean, notice: String?, onProgress: (GrowthClassroomVideo, Double) -> Unit, onBack: (Double) -> Unit) {
+private fun GrowthClassroomPlayer(api: GrowthLearningApi, video: GrowthClassroomVideo, resume: Double, start: Double, blocked: Boolean, notice: String?,
+    onProgress: (GrowthClassroomVideo, Double) -> Unit, onPosition: (Double) -> Unit, onBack: (Double) -> Unit) {
     val context = LocalContext.current; val lifecycle = LocalLifecycleOwner.current
-    var watched by remember(video) { mutableDoubleStateOf(video.maximumWatchedSeconds) }
+    // 已看进度和续播位置都从 ViewModel 取：播放器重建后不回退，看过的部分也不会被防快进挡住
+    var watched by remember(video) { mutableDoubleStateOf(maxOf(resume, video.maximumWatchedSeconds)) }
     var playbackError by remember(video) { mutableStateOf<String?>(null) }
-    val progress = remember(video) { GrowthPlaybackProgress(video.maximumWatchedSeconds, video.totalSeconds) }
+    val progress = remember(video) { GrowthPlaybackProgress(watched, video.totalSeconds) }
     val latestProgress by rememberUpdatedState(onProgress)
+    val latestPosition by rememberUpdatedState(onPosition)
     val latestBlocked by rememberUpdatedState(blocked)
     val player = remember(video) { ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { GrowthVideoDataSource(api, video) })).build().apply {
-        setMediaItem(MediaItem.fromUri("growth://current-video")); prepare(); seekTo((watched * 1000).toLong()); playWhenReady = false
+        setMediaItem(MediaItem.fromUri("growth://current-video")); prepare(); seekTo((start.coerceIn(0.0, watched) * 1000).toLong()); playWhenReady = false
     } }
-    fun settle() { watched = progress.sample(player.currentPosition, SystemClock.elapsedRealtime(), player.isPlaying) }
+    fun settle() { watched = progress.sample(player.currentPosition, SystemClock.elapsedRealtime(), player.isPlaying); latestPosition(player.currentPosition / 1000.0) }
     fun back() { settle(); player.pause(); onBack(watched.coerceAtMost(video.totalSeconds)) }
     BackHandler { back() }
     DisposableEffect(player, lifecycle) {

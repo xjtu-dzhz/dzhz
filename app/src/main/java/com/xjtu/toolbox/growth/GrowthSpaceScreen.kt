@@ -28,7 +28,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.time.*
 
-internal class GrowthSpaceViewModel(private val manager: SessionManager) : ViewModel() {
+internal class GrowthSpaceViewModel(private val manager: SessionManager) : GrowthPageViewModel("公共资源服务暂不可用") {
     private var api: GrowthSpaceApi? = null
     var resources by mutableStateOf<List<GrowthSpaceResource>>(emptyList()); private set
     var places by mutableStateOf<List<GrowthSpacePlace>>(emptyList()); private set
@@ -45,10 +45,6 @@ internal class GrowthSpaceViewModel(private val manager: SessionManager) : ViewM
     var hasMore by mutableStateOf(false); private set
     private var page = 0
     init { refresh() }
-    private fun failure(e: Exception): String {
-        if (e is CancellationException) throw e
-        return e.message ?: "公共资源服务暂不可用"
-    }
     private suspend fun connected(): GrowthSpaceApi {
         synchronized(manager) {
             if (manager.getSiteOrNull("ss_growth_space") == null) manager.register(GrowthSpaceSession())
@@ -162,19 +158,11 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
     var cancel by remember { mutableStateOf<GrowthSpaceReservation?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var accepted by remember(vm.draft?.resource, vm.draft?.id) { mutableStateOf(false) }
-    val scroll = rememberCouiTopAppBarScrollBehavior()
     fun pickDate(value: LocalDate, apply: (LocalDate) -> Unit) {
         DatePickerDialog(context, { _, y, m, d -> apply(LocalDate.of(y, m + 1, d)) }, value.year, value.monthValue - 1, value.dayOfMonth).show()
     }
-    PageScaffold(
-        title = "公共空间申请",
-        onBack = onBack,
-        scrollBehavior = scroll,
-    ) { page ->
-        AppPullToRefresh(vm.loading && vm.resources.isNotEmpty(), vm::refresh, scrollBehavior = scroll, topPadding = page.top,
-            modifier = Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
-                contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    GrowthAuthWatch(vm, onBack)
+    GrowthListPage("公共空间申请", onBack, vm.loading && vm.resources.isNotEmpty(), vm::refresh, content = {
                 item { AppChipTabRow(listOf("场地", "物资", "我的申请"), tab, { tab = it }, label = { it }) }
                 vm.error?.let { item { GrowthErrorCard(it, vm::refresh) } }
                 vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
@@ -203,24 +191,21 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
                             "${vm.places.firstOrNull { it.id == resource.place }?.title.orEmpty()} · ${resource.startHour}:00–${resource.endHour}:00",
                             onClick = { if (!vm.loading && !vm.busy) { vm.select(resource); resourceDetails = true } })
                     }
-
                 }
-            }
-        }
+    }, overlay = {
         GrowthDialog(resourceDetails && vm.selected != null, title = "资源详情与时段", onDismissRequest = { resourceDetails = false }) {
             vm.selected?.let { resource ->
                 Column(Modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(resource.title, style = MiuixTheme.textStyles.title3)
-                        GrowthReadRow("预约日期", vm.date.toString())
-                        GrowthReadRow("开放时间", "${resource.startHour}:00 — ${resource.endHour}:00")
-                        if (resource.notice.isNotBlank()) GrowthReadRow("使用要求", spaceText(resource.notice))
+                        GrowthFields(listOfNotNull("预约日期" to vm.date.toString(), "开放时间" to "${resource.startHour}:00—${resource.endHour}:00",
+                            resource.notice.takeIf(String::isNotBlank)?.let { "使用要求" to spaceText(it) }))
                         Text("已占用时段", style = MiuixTheme.textStyles.body1)
                         when {
                             vm.loading -> Text("正在读取学校排班…")
                             vm.error != null -> GrowthErrorCard(vm.error.orEmpty(), { vm.select(resource) })
                             vm.slots.isEmpty() -> Text("当日暂无占用记录，可填写申请。", style = MiuixTheme.textStyles.body2)
-                            else -> vm.slots.forEach { GrowthReadRow(vm.date.toString(), "${it.start.toLocalTime()} — ${it.end.toLocalTime()}") }
+                            else -> Text(vm.slots.joinToString("\n") { "${it.start.toLocalTime()} — ${it.end.toLocalTime()}" }, style = MiuixTheme.textStyles.body2)
                         }
                     }
                     Button(onClick = { resourceDetails = false; vm.edit() }, enabled = !vm.loading && !vm.busy && !vm.uncertain && vm.error == null,
@@ -231,10 +216,8 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
         GrowthDialog(record != null, title = "申请详情", onDismissRequest = { record = null }) {
             record?.let { row ->
                 Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GrowthReadRow("活动名称", row.activity); GrowthReadRow("申请组织", row.organization)
-                    GrowthReadRow("活动人数", row.scale); GrowthReadRow("联系电话", row.phone)
-                    GrowthReadRow("时间", "${row.start} — ${row.end}"); GrowthReadRow("状态", spaceStatus(row.status))
-                    if (row.reason.isNotBlank()) GrowthReadRow("审核原因", row.reason)
+                    GrowthFields(listOfNotNull("状态" to spaceStatus(row.status), "活动人数" to row.scale, "活动名称" to row.activity, "申请组织" to row.organization,
+                        "联系电话" to row.phone, "时间" to "${row.start} — ${row.end}", row.reason.takeIf(String::isNotBlank)?.let { "审核原因" to it }))
                     if (row.status != 0) TextButton("修改申请", { record = null; vm.edit(row) }, enabled = !vm.busy && !vm.loading && !vm.uncertain,
                         modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                     if (row.status in setOf(1, 2)) TextButton("撤销申请", { record = null; cancel = row }, enabled = !vm.busy && !vm.loading && !vm.uncertain,
@@ -272,9 +255,8 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
             vm.draft?.let { draft ->
                 Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("将向学校提交以下${if (draft.id == null) "申请" else "修改"}，请确认信息和资源使用要求。")
-                    GrowthReadRow("活动 / 组织", "${draft.activity}\n${draft.organization}")
-                    GrowthReadRow("日期与时段", "${draft.date} ${draft.start}–${draft.end}")
-                    GrowthReadRow("人数 / 联系电话", "${draft.scale} 人\n${draft.phone}")
+                    GrowthFields(listOf("活动" to draft.activity, "组织" to draft.organization, "人数" to "${draft.scale} 人", "电话" to draft.phone,
+                        "日期与时段" to "${draft.date} ${draft.start}–${draft.end}"))
                     vm.notice?.let { Text(it, color = MiuixTheme.colorScheme.error) }
                     if (vm.uncertain) TextButton("刷新并核实学校记录", { confirm = false; vm.refresh() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                     Button({ vm.save(accepted) { confirm = false } }, enabled = !vm.busy && !vm.uncertain, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (vm.busy) "正在提交…" else "确认提交学校") }
@@ -288,5 +270,5 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
                 Button({ cancel = null; vm.cancel(row) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("确认撤销") }
             } }
         }
-    }
+    })
 }

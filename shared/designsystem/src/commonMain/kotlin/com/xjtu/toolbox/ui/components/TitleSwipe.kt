@@ -66,6 +66,7 @@ fun Modifier.tabTitleSwipe(): Modifier =
  * 纵向完全不碰，页面该怎么滚还怎么滚。
  *
  * 底栏上该不该挂，用 [tabTitleSwipe] 判，别直接用它。
+ * 只在 Android 上生效：桌面 / Web 的侧栏与标签栏不提供 [LocalTitleSwipeStep]。
  */
 @Composable
 fun Modifier.titleSwipeToSwitch(): Modifier {

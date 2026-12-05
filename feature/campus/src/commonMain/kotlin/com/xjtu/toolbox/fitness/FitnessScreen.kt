@@ -28,12 +28,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.auth.LocalAuthExpiry
@@ -44,7 +44,6 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.MeshBackground
 import com.xjtu.toolbox.ui.components.RollingNumberText
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.PageScaffold
@@ -60,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -71,13 +69,15 @@ fun FitnessScreen(
     source: FitnessSource,
     onBack: () -> Unit,
     onScoreLoaded: (FitnessYear, FitnessScore) -> Unit = { _, _ -> },
+    onItemClick: ((FitnessYear, Int) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
     var years by remember { mutableStateOf<List<FitnessYear>>(emptyList()) }
-    var selectedYear by remember { mutableStateOf<FitnessYear?>(null) }
+    var selectedYearId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedYear = years.firstOrNull { it.yearNum == selectedYearId }
     var score by remember { mutableStateOf<FitnessScore?>(null) }
-    var latestYear by remember { mutableStateOf<String?>(null) }
+    var latestYear by rememberSaveable { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -87,13 +87,21 @@ fun FitnessScreen(
         error = null
         try {
             years = source.years()
+            val restored = years.firstOrNull { it.yearNum == selectedYearId }
+            if (restored != null) {
+                score = source.score(restored.yearNum)
+                if (restored.yearNum == latestYear) score?.let { onScoreLoaded(restored, it) }
+                return
+            }
             // 不要信服务端 checked，也不要 years.first()：列表常把还没开测的下一学年排在最前。
             val candidates = orderedFitnessYears(years)
             var picked: Pair<FitnessYear, FitnessScore>? = null
             var fallback: Pair<FitnessYear, FitnessScore>? = null
             var lastError: String? = null
             for (year in candidates.take(3)) {
-                val result = runCatching { source.score(year.yearNum) }
+                val result = try { Result.success(source.score(year.yearNum)) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { if (e.isAuthExpiry()) throw e else Result.failure(e) }
                 val s = result.getOrNull()
                 if (s == null) {
                     lastError = result.exceptionOrNull()?.let { FriendlyError.of(it, "查询体测") }
@@ -108,16 +116,17 @@ fun FitnessScreen(
             }
             val chosen = picked ?: fallback
             if (chosen != null) {
-                selectedYear = chosen.first
+                selectedYearId = chosen.first.yearNum
                 score = chosen.second
                 latestYear = chosen.first.yearNum
                 onScoreLoaded(chosen.first, chosen.second)
                 error = null
             } else {
-                selectedYear = candidates.firstOrNull()
+                selectedYearId = candidates.firstOrNull()?.yearNum
                 score = null
                 error = lastError ?: "该学年暂无体测数据"
             }
+        } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
                 authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
@@ -130,12 +139,13 @@ fun FitnessScreen(
     }
 
     suspend fun selectYear(year: FitnessYear) {
-        selectedYear = year
+        selectedYearId = year.yearNum
         loading = true
         error = null
         try {
             score = source.score(year.yearNum)
             if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
+        } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
                 authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
@@ -156,6 +166,7 @@ fun FitnessScreen(
                 try {
                     score = source.score(year.yearNum)
                     if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
+                } catch (e: CancellationException) { throw e
                 } catch (e: Exception) {
                     if (e.isAuthExpiry()) {
                         authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
@@ -201,7 +212,7 @@ fun FitnessScreen(
                 ) {
                     years.forEach { year ->
                         option(year.name, selected = year == selectedYear) {
-                            scope.launch { selectYear(year) }
+                            if (!loading && !isRefreshing && year != selectedYear) scope.launch { selectYear(year) }
                         }
                     }
                 }
@@ -232,22 +243,27 @@ fun FitnessScreen(
                             if (result.items.isNotEmpty()) {
                                 item {
                                     Card(
-                                        modifier = Modifier.enterOnce(2).fillMaxWidth().padding(horizontal = 16.dp),
+                                        modifier = Modifier.enterOnce(2).fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
+                                        cornerRadius = 24.dp,
                                         colors = CardDefaults.defaultColors(
-                                            color = MiuixTheme.colorScheme.surfaceVariant
+                                            color = com.xjtu.toolbox.ui.components.AppCardColor
                                         )
                                     ) {
                                         Column {
                                             Text(
                                                 "项目成绩",
-                                                style = MiuixTheme.textStyles.title2,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+                                                style = MiuixTheme.textStyles.body1,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                                             )
                                             // 卡片落位后，各项目再一行行跟上
                                             result.items.forEachIndexed { i, item ->
                                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                                                Box(Modifier.enterOnce(i + 3)) { FitnessItemRow(item) }
+                                                Box(Modifier.enterOnce(i + 3).then(
+                                                    if (onItemClick != null && selectedYear != null)
+                                                        Modifier.clickable(enabled = !loading && !isRefreshing) { selectedYear?.let { onItemClick(it, i + 1) } }
+                                                    else Modifier,
+                                                )) { FitnessItemRow(item) }
                                             }
                                         }
                                     }
@@ -301,104 +317,42 @@ private fun Throwable.isAuthExpiry(): Boolean =
 
 @Composable
 private fun ScoreHero(score: FitnessScore) {
+    val primary = MiuixTheme.colorScheme.primary
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        colors = CardDefaults.defaultColors(color = Color.Transparent)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
+        cornerRadius = 24.dp,
+        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
     ) {
         Box(Modifier.fillMaxWidth()) {
-            MeshBackground(
-                modifier = Modifier.matchParentSize(),
-                lightVertexColors = FitnessHeroMesh,
-                darkVertexColors = FitnessHeroMesh,
-                runForMillis = 6_000L,
+            com.xjtu.toolbox.ui.components.HeroMesh(
+                base = com.xjtu.toolbox.ui.components.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),
             )
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    Modifier.size(50.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.DirectionsRun,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        score.studentName.ifBlank { "体测成绩" },
-                        color = Color.White,
-                        style = MiuixTheme.textStyles.title2,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        listOf(score.sex, score.grade)
-                            .filter { it.isNotBlank() }.joinToString(" · "),
-                        color = Color.White.copy(alpha = 0.78f),
-                        style = MiuixTheme.textStyles.footnote1,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        score.reportStatus.ifBlank { score.reportType },
-                        color = Color.White.copy(alpha = 0.88f),
-                        style = MiuixTheme.textStyles.body2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Column(
-                    modifier = Modifier.width(86.dp),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    // 总分是数字就从 0 滚上来；「未测」这类文字照原样
-                    val total = score.totalScore.trim().toDoubleOrNull()
-                    if (total != null) {
-                        RollingNumberText(
-                            value = total,
-                            format = { if (score.totalScore.contains('.')) oneDecimal(it) else int0(it) },
-                            color = Color.White,
-                            style = MiuixTheme.textStyles.title1,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    } else {
-                        Text(
-                            score.totalScore,
-                            color = Color.White,
-                            style = MiuixTheme.textStyles.title1,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip
-                        )
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(primary.copy(alpha = .12f)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Filled.DirectionsRun, null, tint = primary, modifier = Modifier.size(22.dp))
                     }
-                    Text(
-                        score.totalGrade,
-                        color = Color.White.copy(alpha = 0.85f),
-                        style = MiuixTheme.textStyles.footnote1,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(score.studentName.ifBlank { "体测成绩" }, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                        val student = listOf(score.sex, score.grade).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (student.isNotBlank()) Text(student, color = summary, style = MiuixTheme.textStyles.footnote1)
+                    }
                 }
+                Text("体测总分", color = summary, style = MiuixTheme.textStyles.footnote1)
+                val total = score.totalScore.trim().toDoubleOrNull()
+                if (total != null) {
+                    RollingNumberText(value = total,
+                        format = { if (score.totalScore.contains('.')) oneDecimal(it) else int0(it) },
+                        color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
+                } else Text(score.totalScore, color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
+                val status = listOf(score.totalGrade, score.reportStatus.ifBlank { score.reportType }).filter { it.isNotBlank() }.joinToString(" · ")
+                if (status.isNotBlank()) Text(status, style = MiuixTheme.textStyles.body2)
             }
         }
     }
 }
-
-private val FitnessHeroMesh = listOf(
-    listOf(Color(0xFF1565C0), Color(0xFF1B6FC4), Color(0xFF1E88A8)),
-    listOf(Color(0xFF1662B8), Color(0xFF0F7D9E), Color(0xFF00897B)),
-    listOf(Color(0xFF136AAE), Color(0xFF0B8C8A), Color(0xFF00796B)),
-)
-
 @Composable
 private fun FitnessItemRow(item: FitnessItem) {
     val accent = when (item.tone.lowercase()) {
@@ -407,7 +361,7 @@ private fun FitnessItemRow(item: FitnessItem) {
         else -> MiuixTheme.colorScheme.primary
     }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -417,19 +371,19 @@ private fun FitnessItemRow(item: FitnessItem) {
         Text(
             item.name,
             modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.body1,
+            style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium
         )
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 item.value,
-                style = MiuixTheme.textStyles.body1,
+                style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 item.grade,
                 color = accent,
-                style = MiuixTheme.textStyles.footnote2
+                style = MiuixTheme.textStyles.footnote1
             )
         }
     }

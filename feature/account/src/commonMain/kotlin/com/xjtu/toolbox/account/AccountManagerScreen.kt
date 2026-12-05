@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -64,7 +65,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
@@ -160,7 +160,7 @@ fun AccountManagerScreen(
                 // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
 
                 // 页面是 surface 灰底，卡片（AppCardColor）才看得出边界；用 background 就和白卡同色
-                .background(MiuixTheme.colorScheme.surface)
+                .background(pageBackgroundColor)
                 .overScrollVertical()
                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
 

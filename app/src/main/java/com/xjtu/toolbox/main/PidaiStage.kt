@@ -91,7 +91,10 @@ internal class PidaiStage(
         main.postDelayed(open, com.xjtu.toolbox.agent.HANDOFF_OPEN_MS.toLong())
     }
 
-    var hover by mutableStateOf(false)
+    val hoverVisibility = androidx.compose.animation.core.MutableTransitionState(false)
+    var hover: Boolean
+        get() = hoverVisibility.targetState
+        set(value) { hoverVisibility.targetState = value }
     private var capturing = false
 
     /** 「这一页交给小岱」转场的序号，每交一次加一（见 [PidaiHandoffFx]）。 */
@@ -99,7 +102,7 @@ internal class PidaiStage(
         private set
 
     /** 两颗球各自的位置：转场往当前看得见的那颗里收。 */
-    var barOrb: Rect? = null
+    var barOrb by mutableStateOf<Rect?>(null)
     var floatingOrb: Rect? = null
 
     /** 没登记的页最近一次从界面读到的文字：(页名, 文字)。工具在后台线程重读这页时用它。 */
@@ -303,7 +306,7 @@ internal fun PidaiStageHost(
     ) {
         FloatingOrb(stage, bottomClearance = bottomClearance) { stage.hover = true }
     }
-    PidaiHoverPanel(visible = stage.hover, onDismiss = { stage.hover = false }) {
+    PidaiHoverPanel(visibility = stage.hoverVisibility, onDismiss = { stage.hover = false }) {
         AgentRoutePage(
             loginState = loginState,
             onNavigate = { route ->

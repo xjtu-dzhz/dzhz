@@ -111,7 +111,7 @@ internal fun DynamicSchedulePreference() {
     CouiSettingsCard {
             SwitchPreference(
                 title = "上课、在馆时自动开启勿扰",
-                summary = if (dndGranted) "课前 3 分钟到课后 3 分钟和图书馆入座期间自动切到仅优先，结束后恢复，手动改过的不会还原"
+                summary = if (dndGranted) "课前 3 分钟到课后 3 分钟和图书馆入座期间自动切到仅优先，结束后恢复，手动改过的不会还原；亮屏使用手机时暂不切换，熄屏后才生效"
                     else "要先在系统里允许勿扰模式访问，应用只会切换勿扰，不读取通知内容",
                 checked = dndOn,
                 startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Purple) },

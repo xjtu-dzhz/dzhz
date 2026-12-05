@@ -2,6 +2,7 @@
 build/
 .gradle/
 /.gradle-user-home/
+.gradle-cache/
 .kotlin/
 /captures
 .externalNativeBuild
@@ -62,6 +63,8 @@ plan.md
 /tools/*
 !/tools/gen-qr-charset-tables.java
 !/tools/gen-campus-map.py
+!/tools/gen-library-plan.py
+!/tools/library-plan/
 
 # 示例插件的签名私钥（演示用，不进仓库）
 plugin/sample/signing/

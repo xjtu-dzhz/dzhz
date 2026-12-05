@@ -13,6 +13,8 @@ import com.xjtu.toolbox.notification.Notification
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 /** 我们自己的提醒转成收纳条目，调用方一行搞定。 */
 object OwnInbox {
@@ -31,13 +33,14 @@ object OwnInbox {
     )
 
     /** 校园卡余额不足三顿饭钱（#606）。 */
-    fun campusCardLow(detail: String) = InboxItem(
-        id = "campus_card_low:${todayOnCampus()}",
+    @OptIn(ExperimentalUuidApi::class)
+    fun campusCardLow(detail: String, now: Instant = Clock.System.now()) = InboxItem(
+        id = "campus_card_low:${Uuid.random()}",
         category = InboxCategories.CAMPUS_CARD,
         source = "校园卡",
         title = "校园卡余额不足",
         body = detail,
-        time = Clock.System.now().toEpochMilliseconds(),
+        time = now.toEpochMilliseconds(),
         route = AppRoute.CampusCard.id,
     )
 
@@ -46,9 +49,9 @@ object OwnInbox {
         title = "课表有变动", body = text, time = Clock.System.now().toEpochMilliseconds(), route = "schedule",
     )
 
-    fun examChange(text: String) = InboxItem(
-        id = "exam_change:${todayOnCampus()}:${text.hashCode()}", category = InboxCategories.SCHEDULE, source = "考试",
-        title = "考试安排有变", body = text, time = Clock.System.now().toEpochMilliseconds(), route = "schedule",
+    fun examChange(changeId: String, text: String, now: Instant = Clock.System.now()) = InboxItem(
+        id = "exam_change:$changeId", category = InboxCategories.SCHEDULE, source = "考试",
+        title = "考试安排有变", body = text, time = now.toEpochMilliseconds(), route = "schedule",
     )
 
     fun notice(n: Notification) = InboxItem(

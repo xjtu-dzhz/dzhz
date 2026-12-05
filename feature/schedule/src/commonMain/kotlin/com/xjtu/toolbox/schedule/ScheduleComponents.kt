@@ -1,5 +1,18 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
+import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import com.xjtu.toolbox.ui.components.frostedCardFinish
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
+import com.xjtu.toolbox.ui.components.liquidGlass
+import com.xjtu.toolbox.ui.components.softGlass
+import com.xjtu.toolbox.ui.components.rememberWallpaperGlassLight
+import com.xjtu.toolbox.ui.components.wallpaperGlassFill
+import com.xjtu.toolbox.ui.components.wallpaperGlassRimAlpha
+import com.xjtu.toolbox.ui.components.wallpaperGlassSupported
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.LocalDate
 
@@ -24,10 +37,15 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -187,6 +205,7 @@ fun ScheduleGrid(
     }
 
     val timeLineColor = SemanticColors.current.danger.foreground
+    val dayHighlight = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     // 当前时间线位置计算（仅在当前周激活），每分钟及恢复前台时校准。
     val timeLineInfo = if (isCurrentWeek) {
@@ -213,6 +232,8 @@ fun ScheduleGrid(
                 Column(
                     Modifier
                         .weight(1f)
+                        .padding(horizontal = 2.dp)
+                        .background(if (isToday) dayHighlight else Color.Transparent, RoundedCornerShape(8.dp))
                         .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -598,21 +619,55 @@ fun CourseCell(
     onClick: () -> Unit = {}
 ) {
     val isDark = LocalIsDarkTheme.current
-    val shape = RoundedCornerShape(12.dp)
-    val fillColor = color.copy(alpha = 0.85f)
-    val effectiveBg = fillColor.compositeOver(MiuixTheme.colorScheme.surface)
-    val textColor = readableOn(effectiveBg, preferred = Color.White)
+    val radius = 12.dp
+    val shape = RoundedCornerShape(radius)
+    val colors = MiuixTheme.colorScheme
+    val wallpaper = LocalPageWallpaper.current
+    val reducedEffects = LocalReducedEffects.current
+    val frost = LocalFrostedWallpaper.current
+    val glass = LocalWallpaperGlass.current
+    val customWallpaper = wallpaper != null && !wallpaper.system
+    val refraction = customWallpaper && wallpaper?.cardRefraction == true && !reducedEffects &&
+        frost != null && glass != null && glass.ready && wallpaperGlassSupported
+    val glassFill = if (frost != null) wallpaperGlassFill(isDark) else Color.Transparent
+    val courseTint = color.copy(alpha = if (isDark) 0.24f else 0.19f)
+    val fillColor = when {
+        wallpaper == null -> color.copy(alpha = 0.85f)
+        customWallpaper -> courseTint
+        else -> lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
+    }
+    val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(colors.surface))
+    // 文字块在壁纸上的位置。衬底在绘制期现取现画（见文字 Column 的 drawBehind）：
+    // 位置每帧变、颜色同帧就换，滚动时不再拖一帧（#737）。文字颜色还是组合期的值，
+    // 但包一层派生状态：滚动时 ink 不翻转就不重组。
+    var textBounds by remember(glass) { mutableStateOf<Rect?>(null) }
+    val ink = if (customWallpaper) {
+        remember(glass, courseTint, glassFill, refraction, reducedEffects) {
+            derivedStateOf {
+                val bounds = textBounds ?: return@derivedStateOf null
+                courseGlassInk(glass?.sampleColors(bounds).orEmpty(), courseTint, glassFill, softLight = !refraction && !reducedEffects).ink
+            }
+        }.value
+    } else null
+    val textColor = ink ?: readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
+    val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
+    val backing = when {
+        refraction -> Modifier.liquidGlass(requireNotNull(glass), radius, glassFill, wallpaperGlassRimAlpha(isDark))
+        customWallpaper -> Modifier.softGlass(
+            frost, radius, glassFill, rememberWallpaperGlassLight(isDark), isDark, reducedEffects,
+        )
+        wallpaper != null && !reducedEffects -> Modifier.frostedCardFinish(radius, fillColor, rememberWallpaperGlassLight(isDark), isDark)
+        else -> null
+    }
     val interaction = remember { MutableInteractionSource() }
-    // 周课表一屏有几十个课格，背后也只是纯色底，不用逐格开 AGSL 离屏玻璃层；
-    // 用圆角色块 + 细描边 + 按压缩放保持层次与反馈。
+    // 玻璃单独重画，滚动时可以复用课格的文字层。
     Box(
         Modifier
             .fillMaxSize()
             .pressScale(interaction, pressed = 0.96f)
             .clip(shape)
-            .background(fillColor)
-            .border(0.5.dp, borderColor, shape)
+            .then(if (backing == null) flat else Modifier)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -620,67 +675,78 @@ fun CourseCell(
                 onClick = onClick,
             ),
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = 4.dp, vertical = 3.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (!tag.isNullOrBlank()) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(textColor.copy(alpha = 0.2f))
-                        .padding(horizontal = 4.dp, vertical = 0.5.dp),
-                ) {
+        if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
+        if (customWallpaper) Spacer(Modifier.matchParentSize().background(courseTint))
+        Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth().then(if (glass != null) {
+                    Modifier.onGloballyPositioned { textBounds = glass.backgroundBoundsOf(it) }
+                } else Modifier).then(if (customWallpaper) Modifier.drawBehind {
+                    // 画的时候现取现算：textBounds 是本帧布局刚写的，衬底颜色不落后于位置。
+                    val bounds = textBounds ?: return@drawBehind
+                    val samples = glass?.sampleColors(bounds).orEmpty()
+                    val result = courseGlassInk(samples, courseTint, glassFill, softLight = !refraction && !reducedEffects)
+                    if (result.scrim.alpha > 0f) {
+                        drawRoundRect(result.scrim, cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+                    }
+                } else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (!tag.isNullOrBlank()) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(textColor.copy(alpha = 0.2f))
+                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                    ) {
+                        Text(
+                            tag,
+                            fontSize = CompactTypography.fontSize,
+                            lineHeight = CompactTypography.lineHeight,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.height(1.dp))
+                }
+                Text(
+                    name,
+                    fontSize = CompactTypography.fontSize,
+                    lineHeight = CompactTypography.lineHeight,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = when {
+                        spanSections >= 4 -> 5
+                        spanSections >= 3 -> 4
+                        else -> 2
+                    },
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (spanSections >= 2 && location.isNotEmpty()) {
+                    Spacer(Modifier.height(1.dp))
                     Text(
-                        tag,
+                        "@$location",
                         fontSize = CompactTypography.fontSize,
                         lineHeight = CompactTypography.lineHeight,
-                        fontWeight = FontWeight.Bold,
-                        color = textColor,
-                        maxLines = 1,
+                        color = if (customWallpaper) textColor else textColor.copy(alpha = 0.85f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(1.dp))
-            }
-            Text(
-                name,
-                fontSize = CompactTypography.fontSize,
-                lineHeight = CompactTypography.lineHeight,
-                fontWeight = FontWeight.Bold,
-                color = textColor,
-                textAlign = TextAlign.Center,
-                maxLines = when {
-                    spanSections >= 4 -> 5
-                    spanSections >= 3 -> 4
-                    else -> 2
-                },
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (spanSections >= 2 && location.isNotEmpty()) {
-                Spacer(Modifier.height(1.dp))
-                Text(
-                    "@$location",
-                    fontSize = CompactTypography.fontSize,
-                    lineHeight = CompactTypography.lineHeight,
-                    color = textColor.copy(alpha = 0.85f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (weekInfo.isNotEmpty() && spanSections >= 2) {
-                Text(
-                    weekInfo,
-                    fontSize = CompactTypography.fontSize,
-                    lineHeight = CompactTypography.lineHeight,
-                    color = textColor.copy(alpha = 0.72f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (weekInfo.isNotEmpty() && spanSections >= 2) {
+                    Text(
+                        weekInfo,
+                        fontSize = CompactTypography.fontSize,
+                        lineHeight = CompactTypography.lineHeight,
+                        color = if (customWallpaper) textColor else textColor.copy(alpha = 0.72f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         // 叠在最上层不占布局，格子已经很挤。描一圈免得跟课程色撞在一起。
@@ -704,6 +770,29 @@ fun CourseCell(
             )
         }
     }
+}
+
+private data class CourseGlassInk(val ink: Color, val scrim: Color)
+
+private fun courseGlassInk(samples: List<Color>, tint: Color, fill: Color, softLight: Boolean): CourseGlassInk {
+    // Include both ends of the soft highlight so it cannot wash out light lettering.
+    val backgrounds = if (samples.isEmpty()) listOf(Color.Black, Color.White) else samples.flatMap { sample ->
+        val base = fill.compositeOver(sample)
+        val plain = tint.compositeOver(base)
+        if (softLight) listOf(plain, tint.compositeOver(Color.White.copy(alpha = 0.26f).compositeOver(base)))
+        else listOf(plain)
+    }
+    val lightest = backgrounds.maxOf { it.luminance() }
+    val darkest = backgrounds.minOf { it.luminance() }
+    val ink = if ((darkest + 0.05f) / 0.05f >= 1.05f / (lightest + 0.05f)) Color.Black else Color.White
+    val scrimColor = if (ink == Color.Black) Color.White else Color.Black
+    val alpha = (0..16).first { step ->
+        backgrounds.all { background ->
+            val luminance = scrimColor.copy(alpha = step / 16f).compositeOver(background).luminance()
+            if (ink == Color.Black) (luminance + 0.05f) / 0.05f >= 4.5f else 1.05f / (luminance + 0.05f) >= 4.5f
+        }
+    } / 16f
+    return CourseGlassInk(ink, scrimColor.copy(alpha = alpha))
 }
 
 /** 全天日程在周里的一根横条：[start]..[end] 是周内列号（含两端），[lane] 是第几行。 */

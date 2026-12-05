@@ -335,7 +335,16 @@ private fun OriginalPost(
         insideMargin = PaddingValues(16.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {
-        Text(discussion.title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                discussion.title,
+                style = MiuixTheme.textStyles.title3,
+                fontWeight = FontWeight.Bold,
+                // 编号贴在标题右侧；标题过长时给编号留位
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            DiscussionNumber(discussion.number)
+        }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp)

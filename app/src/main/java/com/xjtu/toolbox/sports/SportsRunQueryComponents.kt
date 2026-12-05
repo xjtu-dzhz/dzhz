@@ -1,0 +1,187 @@
+package com.xjtu.toolbox.sports
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.fitness.*
+import com.xjtu.toolbox.ui.theme.SemanticColors
+import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowDialog
+
+@Composable
+internal fun RunQueryToolbar(terms: List<SportsTerm>, selected: String, onSelectTerm: (String) -> Unit, onRules: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        RunOptionPicker(terms.firstOrNull { it.id == selected }?.name ?: "学期",
+            "选择学期", terms.map { it.id to it.name }, selected, onSelectTerm, Modifier.weight(1f), leadingCalendar = true)
+        IconButton(onClick = onRules, modifier = Modifier.size(48.dp).semantics { contentDescription = "学校乐跑规则" }) {
+            Icon(Icons.Outlined.Info, null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+    }
+}
+
+@Composable
+internal fun RunOptionPicker(
+    label: String, title: String, options: List<Pair<String, String>>, selected: String,
+    onSelect: (String) -> Unit, modifier: Modifier = Modifier, leadingCalendar: Boolean = false,
+) {
+    var show by remember { mutableStateOf(false) }
+    Row(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+        .clickable(enabled = options.isNotEmpty(), role = Role.Button) { show = true }
+        .padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (leadingCalendar) Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(20.dp),
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text(label, if (leadingCalendar) Modifier.weight(1f) else Modifier,
+            style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    }
+    WindowDialog(show = show, title = title, onDismissRequest = { show = false }) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                options.forEach { (value, name) ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.RadioButton) { show = false; if (selected != value) onSelect(value) }
+                        .padding(horizontal = 12.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f), style = MiuixTheme.textStyles.body2,
+                            color = if (value == selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface)
+                        if (value == selected) Icon(Icons.Outlined.Check, "当前选择", Modifier.size(20.dp),
+                            tint = MiuixTheme.colorScheme.primary)
+                    }
+                }
+            }
+            TextButton("关闭", { show = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+        }
+    }
+}
+
+@Composable
+internal fun RunQueryNotice(title: String, message: String, onRetry: () -> Unit) {
+    val tone = SemanticColors.current.warning
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(tone.container).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Info, null, Modifier.size(20.dp), tint = tone.foreground)
+            Text(title, style = MiuixTheme.textStyles.body2, color = tone.foreground, fontWeight = FontWeight.SemiBold)
+        }
+        Text(message, style = MiuixTheme.textStyles.footnote1, color = tone.foreground)
+        TextButton("重试", onRetry, modifier = Modifier.align(Alignment.End))
+    }
+}
+
+@Composable
+internal fun RunClassLabel(kind: SportsRunKind?, modifier: Modifier = Modifier) {
+    val color = when (kind) {
+        SportsRunKind.A -> MiuixTheme.colorScheme.primary
+        SportsRunKind.B -> SemanticColors.current.success.foreground
+        null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+    }
+    Box(modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = .1f)),
+        contentAlignment = Alignment.Center) {
+        Text(kind?.name ?: "—", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = color)
+    }
+}
+
+@Composable
+internal fun RunRecordItem(record: SportsRunRecord, onDetail: () -> Unit) {
+    var summary by remember(record) { mutableStateOf(false) }
+    val remote = record.detailAvailable && record.id.isNotBlank() && record.year.isNotBlank()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+        .clickable(role = Role.Button) { if (remote) onDetail() else summary = true }) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            RunClassLabel(record.kind)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(record.dayLabel.ifBlank { record.title }, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                val details = record.fields.filter { it.label != "类型" }.joinToString(" · ") { it.value }
+                if (details.isNotBlank()) Text(details, style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+        HorizontalDivider(Modifier.padding(start = 56.dp))
+    }
+    WindowDialog(show = summary, title = "记录摘要", onDismissRequest = { summary = false }) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                RunInformationFields(listOf(SportsField("日期",
+                    record.title.ifBlank { "${record.monthLabel} ${record.dayLabel}".trim() })) + record.fields)
+            }
+            TextButton("关闭", { summary = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+        }
+    }
+}
+
+@Composable
+internal fun RunInformationFields(fields: List<SportsField>, title: String = "") {
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    // 名称和值都短的（次数、分数、时长）两两并排成网格，不再一项占一整行
+    fun short(field: SportsField) = !stacked && field.label.length <= 6 && field.value.length <= 10 && '\n' !in field.value
+    val rows = fields.fold(mutableListOf<MutableList<SportsField>>()) { acc, field ->
+        val last = acc.lastOrNull()
+        if (short(field) && last != null && last.size == 1 && short(last[0])) last += field else acc += mutableListOf(field)
+        acc
+    }
+    Column(Modifier.fillMaxWidth()) {
+        if (title.isNotBlank()) Text(title, Modifier.padding(top = 12.dp, bottom = 8.dp),
+            style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+        rows.forEachIndexed { index, row ->
+            if (index > 0) HorizontalDivider()
+            val field = row.first()
+            if (row.size == 2 || short(field)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    row.forEach { cell -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(cell.label, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(cell.value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    } }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            } else if (stacked || field.value.length > 24 || '\n' in field.value) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(field.label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(field.value, style = MiuixTheme.textStyles.body2)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(field.label, Modifier.weight(1f), style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(field.value, Modifier.weight(1f), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(vertical = 16.dp),
+            style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    }
+}
+
+@Composable
+internal fun RunInformation(information: SportsInformation, rules: Boolean) {
+    val notes = information.fields.filter { it.label in setOf("跑步须知", "跑步提示") }
+    val data = information.fields - notes.toSet()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        RunInformationFields(data, if (rules) "计次与进度" else "本次运动")
+        notes.forEach { field ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(field.label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+                Text(field.value, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+        }
+    }
+}

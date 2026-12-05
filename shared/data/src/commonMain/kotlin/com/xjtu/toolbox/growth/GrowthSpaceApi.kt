@@ -56,11 +56,12 @@ class GrowthSpaceApi(private val site: SiteSession) {
         if (method != "GET") builder.method(method,
             (if (method == "DELETE") "" else (data ?: JsonObject(emptyMap())).toString()).toRequestBody("application/json".toMediaType()).growthOneShot())
         val req = builder.build()
+        val loginEpoch = site.loginEpoch
         val reply = if (method == "GET") site.executeWithReAuth(req, followRedirects = false) else site.client.newBuilder()
             .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
         reply.use {
             val text = it.body.string()
-            if (it.code in setOf(401, 403) || site.isAuthFailureResponse(it, text.take(4096))) throw AuthExpiredException("公共空间申请")
+            if (it.code in setOf(401, 403) || site.isAuthFailureResponse(it, text.take(4096))) throw AuthExpiredException("公共空间申请", failedLoginEpoch = loginEpoch)
             if (!it.isSuccessful) throw IOException("公共资源服务返回 HTTP ${it.code}")
             val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: throw IOException("公共资源服务没有返回有效数据")
             if (root["success"].growthText() != "true") throw IOException(root["message"].growthText().ifBlank { "学校未确认操作结果" })

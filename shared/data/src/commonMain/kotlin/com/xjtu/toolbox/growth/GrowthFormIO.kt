@@ -16,12 +16,13 @@ import java.util.UUID
 class GrowthFormIO(private val site: SiteSession, private val referer: String) {
     private suspend fun request(path: String, body: RequestBody, write: Boolean = false, onWriteStarted: () -> Unit = {}): JsonObject = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(growthUrl(path)).header("Referer", referer).header("X-Requested-With", "XMLHttpRequest").post(if (write) body.growthOneShot() else body).build()
+        val loginEpoch = site.loginEpoch
         if (write) onWriteStarted()
         val reply = if (write) site.client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
             else site.executeWithReAuth(req, followRedirects = false)
         reply.use {
             val text = it.body.string()
-            if (site.isAuthFailureResponse(it, text.take(4096))) throw AuthExpiredException("成长支持")
+            if (site.isAuthFailureResponse(it, text.take(4096))) throw AuthExpiredException("成长支持", failedLoginEpoch = loginEpoch)
             if (!it.isSuccessful) throw IOException("学校表单服务返回 HTTP ${it.code}")
             val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: throw IOException("学校表单服务未返回有效数据")
             if (root["code"] != null && root.text("code") != "0") throw IOException(root.text("msg").ifBlank { "学校表单请求失败" })

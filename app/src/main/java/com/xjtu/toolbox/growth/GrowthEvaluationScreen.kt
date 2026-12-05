@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.growth
 
-import com.xjtu.toolbox.ui.glass.PageScaffold
-
 import android.provider.OpenableColumns
 import android.text.Html
 import androidx.activity.compose.BackHandler
@@ -26,9 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal class GrowthEvaluationViewModel(val api: GrowthEvaluationApi, val item: GrowthBusinessItem) : ViewModel() {
+internal class GrowthEvaluationViewModel(val api: GrowthEvaluationApi, val item: GrowthBusinessItem) : GrowthPageViewModel("学校评价暂不可用") {
     var evaluation by mutableStateOf<GrowthEvaluation?>(null); private set
     var values by mutableStateOf<Map<String, String>>(emptyMap()); private set
     var busy by mutableStateOf(false); private set
@@ -39,7 +37,6 @@ internal class GrowthEvaluationViewModel(val api: GrowthEvaluationApi, val item:
     var error by mutableStateOf<String?>(null); private set
     var files by mutableStateOf<List<GrowthAttachment>?>(null); private set
     init { load() }
-    private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "学校评价暂不可用" }
     fun load() {
         if (busy) return
         viewModelScope.launch { busy = true; error = null
@@ -98,15 +95,9 @@ internal fun GrowthEvaluationScreen(api: GrowthEvaluationApi, item: GrowthBusine
     fun back() { if (vm.dirty && !vm.completed) leave = true else onBack() }
     BackHandler { if (!vm.busy) back() }
     val data = vm.evaluation; val enabled = data?.readOnly == false && !vm.busy && !vm.uncertain && !vm.completed
-    val scroll = rememberCouiTopAppBarScrollBehavior()
-    PageScaffold(
-        title = "辅导员评价",
-        onBack = { if (!vm.busy) back() },
-        scrollBehavior = scroll,
-    ) { page ->
-        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { GrowthCard { GrowthReadRow("被评价人", evaluationText(item.title)) } }
+    GrowthAuthWatch(vm, onBack)
+    GrowthListPage("辅导员评价", { if (!vm.busy) back() }, content = {
+            item { GrowthCard { GrowthFields(listOf("被评价人" to evaluationText(item.title))) } }
             vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
             if (vm.busy && data == null) item { SkeletonList(rows = 3, rowHeight = 100.dp) }
@@ -127,7 +118,7 @@ internal fun GrowthEvaluationScreen(api: GrowthEvaluationApi, item: GrowthBusine
                     "2", "3" -> TextField(value = vm.values[q.id].orEmpty(), onValueChange = { vm.set(q.id, it) },
                         label = if (q.kind == "2") "评分（最高 ${q.raw["FZ"].growthText()}）" else "本人评价", enabled = enabled, modifier = Modifier.fillMaxWidth().padding(12.dp))
                     "4" -> q.options.forEach { sub ->
-                        GrowthReadRow("分项指标", evaluationText(sub.title))
+                        Text(evaluationText(sub.title), Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), style = MiuixTheme.textStyles.body2)
                         TextField(value = vm.values["${q.id}:${sub.id}"].orEmpty(), onValueChange = { vm.set("${q.id}:${sub.id}", it) }, label = "评分（最高 ${sub.raw["MAXFZ"].growthText()}）", enabled = enabled, modifier = Modifier.fillMaxWidth().padding(12.dp))
                         if (sub.raw["SFSCFJ"].growthText() in setOf("1", "true")) EvaluationFile("${q.id}:${sub.id}:file", vm, enabled) { key -> upload = key; picker.launch(arrayOf("*/*")) }
                     }
@@ -137,14 +128,14 @@ internal fun GrowthEvaluationScreen(api: GrowthEvaluationApi, item: GrowthBusine
             if (data?.readOnly == false && !vm.completed) item { Button(onClick = { if (vm.validate()) confirm = true }, enabled = enabled,
                 modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(if (vm.busy) "正在处理…" else "核对并提交评价") } }
             if (vm.uncertain) item { GrowthStatus("请返回列表核实评价状态", "操作结果未确认，暂不能继续提交。", true) }
-        }
+    }, overlay = {
         GrowthDialog(show = confirm, title = "确认提交辅导员评价", onDismissRequest = { if (!vm.busy) confirm = false }) {
             Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("将向学校提交本次评价。请核对所填评分、文字和材料。")
-                data?.questions.orEmpty().forEach { q ->
-                    if (q.kind == "4") q.options.forEach { sub -> GrowthReadRow(evaluationText(sub.title), vm.values["${q.id}:${sub.id}"].orEmpty()) }
-                    else GrowthReadRow(evaluationText(q.title), when (q.kind) { "1" -> evaluationText(q.options.firstOrNull { it.id == vm.values[q.id] }?.title.orEmpty()) + "：" + api.optionScore(q, vm.values); "5" -> "已上传材料"; else -> vm.values[q.id].orEmpty() })
-                }
+                GrowthFields(data?.questions.orEmpty().flatMap { q ->
+                    if (q.kind == "4") q.options.map { sub -> evaluationText(sub.title) to vm.values["${q.id}:${sub.id}"].orEmpty() }
+                    else listOf(evaluationText(q.title) to when (q.kind) { "1" -> evaluationText(q.options.firstOrNull { it.id == vm.values[q.id] }?.title.orEmpty()) + "：" + api.optionScore(q, vm.values); "5" -> "已上传材料"; else -> vm.values[q.id].orEmpty() })
+                })
                 Button(onClick = { confirm = false; vm.submit() }, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("确认提交学校") }
             }
         }
@@ -161,7 +152,7 @@ internal fun GrowthEvaluationScreen(api: GrowthEvaluationApi, item: GrowthBusine
                 GrowthAttachmentList(vm.files.orEmpty(), onOpenWeb)
             }
         }
-    }
+    })
 }
 
 @Composable private fun EvaluationFile(key: String, vm: GrowthEvaluationViewModel, enabled: Boolean, onUpload: (String) -> Unit) {

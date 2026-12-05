@@ -169,6 +169,7 @@ import java.time.LocalDateTime
 internal fun MainScreen(
     router: AppRouter,
     tabs: MainTabState,
+    onQrLoginOverlayChanged: (Boolean) -> Unit,
     /** 放到底栏上的子页用它画（见 AppPageAsTab）。 */
     pageDeps: AppPageDeps,
     loginState: AppLoginState,
@@ -188,6 +189,7 @@ internal fun MainScreen(
     val appearance = AppearanceSettings.get(context)
     val navBarStyle by appearance.navBarStyle.collectAsStateWithLifecycle()
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
+    val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
     val bar = remember(barIds) { BarTab.barOf(barIds) }
     val shellTabs = remember(bar) { androidShellTabs(bar) }
@@ -624,7 +626,7 @@ internal fun MainScreen(
             if (msg != null && selectedTab() != BottomTab.PIDAI) {
                 val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
                 // 气泡对准小岱球（它常驻在底栏右边）
-                BarBubbleSlot(anchorX = pidaiAnchor?.center?.x) {
+                BarBubbleSlot(anchorX = (pidaiStage.barOrb ?: pidaiAnchor)?.center?.x) {
                     bubbleView(handles, msg, (screenWidth - 32.dp).coerceAtLeast(200.dp))
                 }
             }
@@ -646,6 +648,11 @@ internal fun MainScreen(
                 source = revealSource,
                 progress = qrReveal,
             ) {
+                // 浮层退出动画播完才离开组合，期间继续暂停旧版系统壁纸。
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onQrLoginOverlayChanged(true)
+                    onDispose { onQrLoginOverlayChanged(false) }
+                }
                 QrLoginScreen(
                     sessionManager = accountManager.sessionManager,
                     onBack = { showQrLogin = false },
@@ -721,6 +728,7 @@ internal fun MainScreen(
                         scrollBehavior = null,
                         extraBottomPadding = insets.bottomBarReserve,
                         showQuickActions = showQuickActions,
+                        showChannelBadge = showChannelBanner,
                         bulletins = heroBulletins,
                         onBulletinTap = onHeroBulletinTap,
                         onBulletinDismiss = onHeroBulletinDismiss,
@@ -797,6 +805,7 @@ internal fun MainScreen(
                         scrollBehavior = toolsScrollBehavior,
                         contentTopPadding = insets.contentTopPadding,
                         searchInTopBar = true,
+                        onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) },
                     )
 
                     BottomTab.PROFILE.name -> ProfileTab(

@@ -67,14 +67,14 @@ data class AgentConfig(
 
     /**
      * 实际走哪种接口：OpenAI 官方默认走 Responses（o1-pro、o3-pro、codex 系列只在这上面提供，
-     * 也只有它返回推理摘要），可以手动切回 Chat；DeepSeek 只有 Chat Completions；
+     * 也只有它返回推理摘要），可以手动切回 Chat；DeepSeek 默认 Chat，可切到 Anthropic 兼容线；
      * 自定义默认 Chat，可以手动切到 Responses。
      */
     val effectiveApiFormat: String
         get() = when (provider) {
             PROVIDER_OPENAI -> if (apiFormat == API_CHAT) API_CHAT else API_RESPONSES
             PROVIDER_CUSTOM -> if (apiFormat == API_RESPONSES) API_RESPONSES else API_CHAT
-            else -> API_CHAT
+            else -> if (apiFormat == API_ANTHROPIC) API_ANTHROPIC else API_CHAT
         }
 
     val effectiveModel: String
@@ -122,10 +122,17 @@ data class AgentConfig(
         const val API_CHAT = "chat"
         /** OpenAI Responses API（`/responses`）。 */
         const val API_RESPONSES = "responses"
-        val API_FORMATS = listOf(API_CHAT, API_RESPONSES)
+        /** DeepSeek 官方的 Anthropic 兼容线（`/anthropic/v1/messages`）：延迟加载工具、服务端搜索按 token 计费（#790）。 */
+        const val API_ANTHROPIC = "anthropic"
+        val API_FORMATS = listOf(API_CHAT, API_RESPONSES, API_ANTHROPIC)
+
+        /** 设置页里这个服务商可选的接口格式。 */
+        fun apiFormatsFor(provider: String): List<String> =
+            if (provider == PROVIDER_DEEPSEEK) listOf(API_CHAT, API_ANTHROPIC) else listOf(API_CHAT, API_RESPONSES)
 
         fun apiFormatLabel(format: String) = when (format) {
             API_RESPONSES -> "Responses"
+            API_ANTHROPIC -> "Anthropic 兼容"
             else -> "Chat Completions"
         }
         /**

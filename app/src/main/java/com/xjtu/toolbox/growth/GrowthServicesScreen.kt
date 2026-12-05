@@ -24,27 +24,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-internal class GrowthServicesViewModel(site: SiteSession) : ViewModel() {
+internal class GrowthServicesViewModel(site: SiteSession) : GrowthPageViewModel("学校服务暂不可用") {
     private val api = GrowthPortalApi(site)
     var directory by mutableStateOf<GrowthDirectory?>(null); private set
     var loading by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var notice by mutableStateOf<String?>(null)
-    private val expired = Channel<Unit>(Channel.CONFLATED)
-    val authExpired = expired.receiveAsFlow()
 
     init { refresh() }
-    private fun failure(e: Exception): String {
-        if (e is CancellationException) throw e
-        if (e is AuthExpiredException) expired.trySend(Unit)
-        return e.message ?: "学校服务暂不可用"
-    }
     fun refresh() {
         if (loading || busy) return
         viewModelScope.launch {
@@ -86,10 +78,9 @@ fun GrowthServicesScreen(
     route: AppRoute = AppRoute.GrowthServices,
 ) {
     val vm: GrowthServicesViewModel = viewModel(key = "growth_directory_${System.identityHashCode(site)}") { GrowthServicesViewModel(site) }
-    val expiry = LocalAuthExpiry.current
     val context = LocalContext.current
     LaunchedEffect(vm.notice) { vm.notice?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); vm.notice = null } }
-    LaunchedEffect(vm, route) { vm.authExpired.collect { expiry.onAuthExpired(route, onBack) } }
+    GrowthAuthWatch(vm, onBack, route)
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf("全部") }
     val directory = vm.directory

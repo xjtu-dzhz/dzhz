@@ -16,6 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -49,6 +50,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.DownloadedFilesHost
+import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 private const val TAG = "LmsScreen"
@@ -80,7 +82,7 @@ internal fun ActivityDetailPage(
      * `null` = 本端没有登记表（serve 形态）⇒ 与以前一样：点了就下。
      */
     files: DownloadedFilesHost? = null,
-    onPlayVideo: (title: String, instructorUrl: String?, encoderUrl: String?, isLive: Boolean, headers: Map<String, String>, startInDual: Boolean) -> Unit
+    onPlayVideo: (VideoPlayRequest) -> Unit
 ) {
     val authExpiry = LocalAuthExpiry.current
     // 本端能不能把附件落下来（见 `LmsSource.supportsDownload` 的 KDoc）：serve 形态的附件只有
@@ -307,57 +309,7 @@ internal fun ActivityDetailPage(
                         if (d.type == LmsActivityType.LESSON && d.replayVideos.isNotEmpty()) {
                             item(key = "replay_header") { SectionHeader("课堂回放 (${d.replayVideos.size})") }
 
-                            // 多机位播放器入口按钮
-                            if (d.replayVideos.size >= 2) {
-                                item(key = "replay_play_btn") {
-                                    val instrVideo = d.replayVideos.find {
-                                        it.label.contains("instructor", true) || it.readableLabel == "教师画面"
-                                    }
-                                    val encVideo = d.replayVideos.find {
-                                        it.label.contains("encoder", true) || it.label.contains("screen", true)
-                                            || it.readableLabel == "电脑屏幕"
-                                    }
-                                    Button(
-                                        onClick = {
-                                            onPlayVideo(
-                                                d.title,
-                                                instrVideo?.downloadUrl,
-                                                encVideo?.downloadUrl ?: d.replayVideos.first().downloadUrl,
-                                                false,
-                                                lmsVideoHeaders,
-                                                true,
-                                            )
-                                        },
-                                        colors = ButtonDefaults.buttonColorsPrimary(),
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                                    ) {
-                                        Icon(Icons.Default.PlayCircle, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("多机位播放器", color = MiuixTheme.colorScheme.onPrimary)
-                                    }
-                                }
-                            }
-
-                            items(d.replayVideos, key = { "replay_${it.id}" }) { video ->
-                                ReplayVideoCard(
-                                    video,
-                                    downloadState = replayStates[replayDownloadKey(video.downloadUrl)],
-                                    onDownload = { enqueueDownload(video, d.title) },
-                                ) {
-                                    // 单机位播放
-                                    if (video.downloadUrl.isNotEmpty()) {
-                                        val isInstr = video.label.contains("instructor", true)
-                                        onPlayVideo(
-                                            "${d.title} - ${video.readableLabel}",
-                                            if (isInstr) video.downloadUrl else null,
-                                            if (!isInstr) video.downloadUrl else null,
-                                            false,
-                                            lmsVideoHeaders,
-                                            false,
-                                        )
-                                    }
-                                }
-                            }
+                            replayItems("replay", d.title, d.replayVideos, lmsVideoHeaders, replayStates, ::enqueueDownload, onPlayVideo)
                         }
 
                         // 直播/录播信息 (LECTURE_LIVE 类型)
@@ -372,14 +324,14 @@ internal fun ActivityDetailPage(
                                     val encStream = d.liveStreams.find { it.isEncoder }
                                     Button(
                                         onClick = {
-                                            onPlayVideo(
-                                                d.title,
-                                                instrStream?.src,
-                                                encStream?.src ?: d.liveStreams.first().src,
-                                                true,
-                                                lmsVideoHeaders,
-                                                true,
-                                            )
+                                            onPlayVideo(VideoPlayRequest(
+                                                title = d.title,
+                                                instructorUrl = instrStream?.src,
+                                                encoderUrl = encStream?.src ?: d.liveStreams.first().src,
+                                                isLive = true,
+                                                headers = lmsVideoHeaders,
+                                                startInDual = true,
+                                            ))
                                         },
                                         colors = ButtonDefaults.buttonColorsPrimary(),
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
@@ -392,14 +344,13 @@ internal fun ActivityDetailPage(
                                 // 单独的流列表
                                 items(d.liveStreams, key = { "stream_${it.label}" }) { stream ->
                                     LiveStreamCard(stream) {
-                                        onPlayVideo(
-                                            "${d.title} - ${stream.readableLabel}",
-                                            if (stream.isInstructor) stream.src else null,
-                                            if (!stream.isInstructor) stream.src else null,
-                                            true,
-                                            lmsVideoHeaders,
-                                            false,
-                                        )
+                                        onPlayVideo(VideoPlayRequest(
+                                            title = "${d.title} - ${stream.readableLabel}",
+                                            instructorUrl = stream.src.takeIf { stream.isInstructor },
+                                            encoderUrl = stream.src.takeUnless { stream.isInstructor },
+                                            isLive = true,
+                                            headers = lmsVideoHeaders,
+                                        ))
                                     }
                                 }
                             }
@@ -408,57 +359,7 @@ internal fun ActivityDetailPage(
                             if (d.liveReplayVideos.isNotEmpty()) {
                                 item(key = "live_replay_header") { SectionHeader("课堂录播 (${d.liveReplayVideos.size})") }
 
-                                if (d.liveReplayVideos.size >= 2) {
-                                    item(key = "live_replay_play_btn") {
-                                        val instrVideo = d.liveReplayVideos.find {
-                                            it.label.contains("instructor", true) || it.readableLabel == "教师画面"
-                                        }
-                                        val encVideo = d.liveReplayVideos.find {
-                                            it.label.contains("encoder", true) || it.label.contains("screen", true)
-                                                || it.readableLabel == "电脑屏幕"
-                                        }
-                                        Button(
-                                            onClick = {
-                                                onPlayVideo(
-                                                    d.title,
-                                                    instrVideo?.downloadUrl,
-                                                    encVideo?.downloadUrl ?: d.liveReplayVideos.first().downloadUrl,
-                                                    false,
-                                                    lmsVideoHeaders,
-                                                    true,
-                                                )
-                                            },
-                                            colors = ButtonDefaults.buttonColorsPrimary(),
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                                        ) {
-                                            Icon(Icons.Default.PlayCircle, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("多机位播放器", color = MiuixTheme.colorScheme.onPrimary)
-                                        }
-                                    }
-                                }
-
-                                d.liveReplayVideos.forEachIndexed { idx, video ->
-                                    item(key = "live_replay_${idx}_${video.id}") {
-                                        ReplayVideoCard(
-                                            video,
-                                            downloadState = replayStates[replayDownloadKey(video.downloadUrl)],
-                                            onDownload = { enqueueDownload(video, d.title) },
-                                        ) {
-                                            if (video.downloadUrl.isNotEmpty()) {
-                                                val isInstr = video.label.contains("instructor", true)
-                                                onPlayVideo(
-                                                    "${d.title} - ${video.readableLabel}",
-                                                    if (isInstr) video.downloadUrl else null,
-                                                    if (!isInstr) video.downloadUrl else null,
-                                                    false,
-                                                    lmsVideoHeaders,
-                                                    false,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                replayItems("live_replay", d.title, d.liveReplayVideos, lmsVideoHeaders, replayStates, ::enqueueDownload, onPlayVideo)
                             }
                         }
 
@@ -973,6 +874,42 @@ private fun SubmissionCard(
 
 /** 下载队列里「还没下完」的状态（等待、下载中、暂停）。 */
 private val ReplayActiveStates = setOf("pending", "downloading", "paused")
+
+private fun LazyListScope.replayItems(
+    keyPrefix: String,
+    title: String,
+    videos: List<LmsReplayVideo>,
+    headers: Map<String, String>,
+    downloadStates: Map<String, String>,
+    enqueueDownload: (LmsReplayVideo, String) -> Unit,
+    onPlayVideo: (VideoPlayRequest) -> Unit,
+) {
+    LmsReplayPlayback.dual(title, videos, headers)?.let { playback ->
+        item(key = "${keyPrefix}_play_btn") {
+            Button(
+                onClick = { onPlayVideo(playback) },
+                colors = ButtonDefaults.buttonColorsPrimary(),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                Icon(Icons.Default.PlayCircle, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
+                Spacer(Modifier.width(6.dp))
+                Text("多机位播放器", color = MiuixTheme.colorScheme.onPrimary)
+            }
+        }
+    }
+    videos.forEachIndexed { index, video ->
+        item(key = "${keyPrefix}_${index}_${video.id}") {
+            ReplayVideoCard(
+                video,
+                downloadState = downloadStates[replayDownloadKey(video.downloadUrl)],
+                onDownload = { enqueueDownload(video, title) },
+            ) {
+                val playback = LmsReplayPlayback.single(title, video, headers)
+                if (playback != null) onPlayVideo(playback) else showBriefMessage("暂无可播放的回放地址")
+            }
+        }
+    }
+}
 
 @Composable
 private fun ReplayVideoCard(

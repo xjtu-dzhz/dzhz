@@ -128,7 +128,12 @@ class AppRouter(
      */
     var pidaiOverlay: (() -> Boolean)? = null
 
-    fun open(route: AppRoute) {
+    fun open(route: AppRoute) = open(route, asPage = false)
+
+    /** 从某个子页借用功能时，保留来路，哪怕该功能也在底栏。 */
+    fun openAsPage(route: AppRoute) = open(route, asPage = true)
+
+    private fun open(route: AppRoute, asPage: Boolean) {
         if (route is AppRoute.Agent && pidaiOverlay?.invoke() == true) return
         maintenanceRoutes[route]?.let { label ->
             notify("$label 学校系统维护中，暂不可用")
@@ -138,9 +143,9 @@ class AppRouter(
         if (route.id.none { it == '?' || it == '/' }) com.xjtu.toolbox.termreport.AppUsage.add("open:${route.id}")
         val type = route.loginType
         when {
-            type != null -> openWithLogin(route, type)
+            type != null -> openWithLogin(route, type, asPage)
             route.needsNetwork && !isOnline() -> notify("该功能需要联网使用，请检查网络连接")
-            else -> go(route)
+            else -> go(route, asPage)
         }
     }
 
@@ -172,22 +177,22 @@ class AppRouter(
     }
 
     /** 真正落地：底栏上有它就切 tab，付款码开覆盖层，其余压栈。 */
-    private fun go(route: AppRoute) {
+    private fun go(route: AppRoute, asPage: Boolean) {
         com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
         val tab = tabs.bar.firstOrNull { it.route == route }
         when {
             route == AppRoute.Main -> selectBarTab(tabs.selectedId)
-            tab != null -> selectBarTab(tab.id)
+            tab != null && !asPage -> selectBarTab(tab.id)
             route == AppRoute.PaymentCode -> showPaymentCode = true
             else -> navigator.navigate(route)
         }
     }
 
-    private fun openWithLogin(route: AppRoute, type: LoginType) {
+    private fun openWithLogin(route: AppRoute, type: LoginType, asPage: Boolean) {
         runCatching { credentialStore.recordSiteUse(type.siteKey()) } // 会话预热据此挑站点
         if (!isOnline()) {
             if (route.offlineCapable) {
-                go(route)
+                go(route, asPage)
                 notify("无网络连接，展示已缓存数据")
             } else {
                 notify("该功能需要联网使用，请检查网络连接")
@@ -195,23 +200,23 @@ class AppRouter(
             return
         }
         if (loginState.sessionManager?.getSiteOrNull(type.siteKey())?.hasLogin == true) {
-            go(route)
+            go(route, asPage)
             return
         }
         if (!loginState.hasCredentials) {
-            if (route.usableWithoutAccount) go(route) else notify("请先登录后使用${type.label}")
+            if (route.usableWithoutAccount) go(route, asPage) else notify("请先登录后使用${type.label}")
             return
         }
         // 思源学堂有落盘缓存：先开页面显示上次的内容，登录交给页面第一次取数时在后台做
         if (route is AppRoute.Lms) {
-            go(route)
+            go(route, asPage)
             return
         }
         cancelAutoLogin()
-        autoLoginJob = scope.launch { autoLogin(route, type, retried = false) }
+        autoLoginJob = scope.launch { autoLogin(route, type, asPage, retried = false) }
     }
 
-    private suspend fun autoLogin(route: AppRoute, type: LoginType, retried: Boolean) {
+    private suspend fun autoLogin(route: AppRoute, type: LoginType, asPage: Boolean, retried: Boolean) {
         autoLoginMessage = if (retried) "正在重新登录${type.label}…" else "正在连接${type.label}…"
         try {
             val site = withTimeoutOrNull(autoLoginTimeoutMs(type)) {
@@ -220,10 +225,10 @@ class AppRouter(
             }
             autoLoginMessage = null
             when {
-                site != null -> go(route)
+                site != null -> go(route, asPage)
                 retried -> notify("${type.label}暂未就绪")
                 route.offlineCapable -> {
-                    go(route)
+                    go(route, asPage)
                     notify("${type.label}暂未连通，展示已缓存数据")
                 }
                 else -> notify("${type.label}连接超时，请稍后重试")
@@ -240,10 +245,10 @@ class AppRouter(
                 e is AuthExpiredException -> {
                     Log.w(TAG, "AuthExpired for $type, retrying full SiteSession login")
                     loginState.sessionManager?.getSiteOrNull(type.siteKey())?.invalidateLogin()
-                    autoLogin(route, type, retried = true)
+                    autoLogin(route, type, asPage, retried = true)
                 }
                 route.offlineCapable -> {
-                    go(route)
+                    go(route, asPage)
                     notify("网络不佳，展示已缓存数据")
                 }
                 else -> {

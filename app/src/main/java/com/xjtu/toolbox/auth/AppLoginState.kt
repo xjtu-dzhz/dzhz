@@ -247,7 +247,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
 
     /**
      * 把一次登录尝试的凭据交给会话层，但不把 UI 提前切成“已登录”。
-     * 认证成功后由 [saveCredentials] 提交身份；失败必须调 [discardPreparedCredentials]。
+     * 认证成功后载入已提交的账号并调用 [finishPreparedLogin]；失败调用 [discardPreparedCredentials]。
      */
     fun prepareCredentialsForLogin(username: String, password: String) {
         sessionManager?.let { credentialsBeforeAttempt = it.credentials to it.accountType }
@@ -286,14 +286,10 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         sm.accountType = previousType
     }
 
-    fun saveCredentials(username: String, password: String) {
-        prepareCredentialsForLogin(username, password)
+    internal fun finishPreparedLogin() {
         credentialsBeforeAttempt = null
         attemptedCredentials = null
         rejectedCredentials = null
-        savedUsername = username
-        savedPassword = password
-        activeUsername = username
     }
 
     /** 清除指定子系统的会话（用于 reAuth 失败后强制 full login）。 */
