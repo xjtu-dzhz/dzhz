@@ -30,7 +30,7 @@ object IcsImport {
     private const val MAX_OCCURRENCES = 1000
     private val WEEKDAYS = listOf("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 
-    private class Prop(val params: Map<String, String>, val value: String)
+    private data class Prop(val params: Map<String, String>, val value: String)
 
     /** 不是日历文件时返回 null。 */
     fun parse(
@@ -41,7 +41,8 @@ object IcsImport {
     ): List<SystemCalendarEvent>? {
         val lines = unfold(text)
         if (lines.none { it.trim().equals("BEGIN:VCALENDAR", ignoreCase = true) }) return null
-        val events = mutableListOf<Map<String, List<Prop>>>()
+        // 完全相同的主事件只展开一次，保留同 UID 下内容不同的记录。
+        val events = linkedSetOf<Map<String, List<Prop>>>()
         var current: MutableMap<String, MutableList<Prop>>? = null
         // VEVENT 里还会套 VALARM，里头的 DESCRIPTION、DTSTART 不是日程的
         var nested = 0
@@ -62,13 +63,15 @@ object IcsImport {
         val replacements = events.mapNotNull { props ->
             val uid = props["UID"]?.firstOrNull()?.value?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val original = props["RECURRENCE-ID"]?.firstOrNull() ?: return@mapNotNull null
-            uid to original
+            val stamp = stamp(original, zone) ?: return@mapNotNull null
+            uid to stamp
         }.groupBy({ it.first }, { it.second })
+            .mapValues { (_, stamps) -> Exclusions(stamps) }
         val windowStart = from.atStartOfDayIn(zone)
         val windowEnd = to.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
         return events.flatMap { props ->
             val uid = props["UID"]?.firstOrNull()?.value?.trim().orEmpty()
-            expand(props, replacements[uid].orEmpty(), windowStart, windowEnd, zone)
+            expand(props, replacements[uid], windowStart, windowEnd, zone)
         }.distinct().sortedBy { it.begin }
     }
 
@@ -101,6 +104,14 @@ object IcsImport {
         val instant: Instant get() = at.toInstant(zone)
     }
 
+    private class Exclusions(stamps: List<Stamp>) {
+        private val dates = stamps.filter { it.dateOnly }.map { it.at.date }.toSet()
+        private val instants = stamps.filterNot { it.dateOnly }.map { it.instant }.toSet()
+
+        fun excludes(start: Instant, eventZone: TimeZone): Boolean =
+            start in instants || (dates.isNotEmpty() && start.toLocalDateTime(eventZone).date in dates)
+    }
+
     private fun stamp(prop: Prop, zone: TimeZone): Stamp? {
         val v = prop.value.trim()
         val date = runCatching { LocalDate(v.substring(0, 4).toInt(), v.substring(4, 6).toInt(), v.substring(6, 8).toInt()) }.getOrNull() ?: return null
@@ -122,7 +133,7 @@ object IcsImport {
 
     private fun expand(
         props: Map<String, List<Prop>>,
-        replacements: List<Prop>,
+        replacements: Exclusions?,
         windowStart: Instant,
         windowEnd: Instant,
         zone: TimeZone,
@@ -137,14 +148,14 @@ object IcsImport {
             else -> text("DURATION").takeIf { it.isNotEmpty() }?.let(::duration) ?: if (start.dateOnly) 1.days else Duration.ZERO
         }.coerceAtLeast(Duration.ZERO)
         val isOverride = "RECURRENCE-ID" in props
-        val exdates = props["EXDATE"].orEmpty().flatMap { p -> p.value.split(',').map { Prop(p.params, it) } }
-        val skipped = (if (isOverride) exdates else exdates + replacements).mapNotNull { stamp(it, start.zone) }
-        val skippedDates = skipped.filter { it.dateOnly }.map { it.at.date }.toSet()
-        val skippedInstants = skipped.filterNot { it.dateOnly }.map { it.instant }.toSet()
+        val excluded = Exclusions(props["EXDATE"].orEmpty().flatMap { p ->
+            p.value.split(',').mapNotNull { stamp(Prop(p.params, it), zone) }
+        })
+        val overridden = replacements.takeUnless { isOverride }
         val rule = if (isOverride) "" else text("RRULE")
         return occurrences(start, rule, windowStart - length, windowEnd, zone)
             .filter { it < windowEnd && (it >= windowStart || it + length > windowStart) }
-            .filter { it !in skippedInstants && (skippedDates.isEmpty() || it.toLocalDateTime(start.zone).date !in skippedDates) }
+            .filterNot { excluded.excludes(it, start.zone) || overridden?.excludes(it, start.zone) == true }
             .take(MAX_OCCURRENCES)
             .map { begin ->
                 SystemCalendarEvent(
@@ -175,30 +186,43 @@ object IcsImport {
         val byDay = parts["BYDAY"]?.split(',')?.mapNotNull { d -> WEEKDAYS.indexOf(d.trim().takeLast(2).uppercase()).takeIf { it >= 0 } }?.toSet()
         val first = start.at.date
         val last = windowEnd.toLocalDateTime(start.zone).date
-        // COUNT 从 DTSTART 起算。没有 COUNT 时直接跳到窗口附近，并保留首日仍在进行的事件。
-        val nearWindow = if (count == null && earliestStart > start.instant) {
-            earliestStart.toLocalDateTime(start.zone).date
+        // 跳到窗口附近，并保留首日仍在进行的事件。COUNT 仍包含跳过的场次。
+        val nearWindow = if (earliestStart > start.instant) {
+            maxOf(first, earliestStart.toLocalDateTime(start.zone).date)
         } else {
             first
         }
         if (nearWindow > last) return emptySequence()
-        val days: Sequence<LocalDate> = if (freq == "DAILY") {
-            val initial = first.plus(first.daysUntil(nearWindow) / interval * interval, DateTimeUnit.DAY)
-            generateSequence(initial) { date ->
+        val (days, skipped) = if (freq == "DAILY") {
+            val steps = first.daysUntil(nearWindow) / interval
+            val initial = first.plus(steps * interval, DateTimeUnit.DAY)
+            val dates = generateSequence(initial) { date ->
                 date.takeIf { it.daysUntil(last) >= interval }?.plus(interval, DateTimeUnit.DAY)
             }.filter { byDay == null || it.dayOfWeek.ordinal in byDay }
+            dates to countSkippedDays(first, interval, steps, byDay)
         } else {
             val monday = first.minus(first.dayOfWeek.ordinal, DateTimeUnit.DAY)
             val wanted = (byDay ?: setOf(first.dayOfWeek.ordinal)).sorted()
-            val initial = monday.plus(monday.daysUntil(nearWindow) / 7 / interval * interval, DateTimeUnit.WEEK)
-            generateSequence(initial) { week ->
+            val weeks = monday.daysUntil(nearWindow) / 7 / interval
+            val initial = monday.plus(weeks * interval, DateTimeUnit.WEEK)
+            val dates = generateSequence(initial) { week ->
                 week.takeIf { it.daysUntil(last) / 7 >= interval }?.plus(interval, DateTimeUnit.WEEK)
             }
                 .flatMap { week -> wanted.asSequence().map { week.plus(it, DateTimeUnit.DAY) } }
                 .filter { it >= first }
+            val beforeStart = wanted.count { it < first.dayOfWeek.ordinal }
+            dates to (weeks * wanted.size - beforeStart).coerceAtLeast(0)
         }
         val candidates = days.map { LocalDateTime(it, start.at.time).toInstant(start.zone) }
             .takeWhile { it < windowEnd && (until == null || it <= until) }
-        return if (count == null) candidates else candidates.take(count)
+        return if (count == null) candidates else candidates.take((count - skipped).coerceAtLeast(0))
+    }
+
+    private fun countSkippedDays(first: LocalDate, interval: Int, steps: Int, byDay: Set<Int>?): Int {
+        if (byDay == null) return steps
+        // 每 7 个间隔回到同一星期几；只需数一个周期和余下的几天。
+        val weekdayStep = interval % 7
+        val matchingSteps = (0 until 7).filter { (first.dayOfWeek.ordinal + it * weekdayStep) % 7 in byDay }
+        return steps / 7 * matchingSteps.size + matchingSteps.count { it < steps % 7 }
     }
 }

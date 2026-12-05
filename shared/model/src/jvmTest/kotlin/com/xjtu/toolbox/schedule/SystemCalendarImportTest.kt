@@ -52,9 +52,11 @@ class SystemCalendarImportTest {
 
     @Test
     fun 改期只替换相同UID的原始场次() {
+        val master = "UID:weekly\r\nSUMMARY:组会\r\nDTSTART;TZID=Asia/Shanghai:20260907T140000\r\nRRULE:FREQ=WEEKLY;COUNT=3"
         val list = parse(
             "UID:weekly\r\nSUMMARY:改期\r\nRECURRENCE-ID:20260914T060000Z\r\nDTSTART:20260915T160000",
-            "UID:weekly\r\nSUMMARY:组会\r\nDTSTART;TZID=Asia/Shanghai:20260907T140000\r\nRRULE:FREQ=WEEKLY;COUNT=3",
+            master,
+            master,
             "UID:other\r\nSUMMARY:另一场会议\r\nDTSTART:20260914T140000",
         )
         assertEquals(
@@ -105,6 +107,21 @@ class SystemCalendarImportTest {
                 "EXDATE;VALUE=DATE:20260908,20260910\r\nEXDATE:20260910T020000Z",
         )
         assertEquals(at("2026-09-08T10:00"), list.single().begin)
+    }
+
+    @Test
+    fun 未指定时区的排除时刻使用导入时区() {
+        val list = parse("DTSTART:20260907T010000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\nEXDATE:20260908T090000")
+        assertEquals(listOf(at("2026-09-07T09:00"), at("2026-09-09T09:00")), list.map { it.begin })
+    }
+
+    @Test
+    fun 跳过窗口前的带星期条件场次仍计入次数() {
+        val expected = listOf(at("2026-09-07T09:00"), at("2026-09-09T09:00"))
+        val daily = parse("DTSTART:20260824T090000\r\nRRULE:FREQ=DAILY;INTERVAL=2;BYDAY=MO,WE,FR;COUNT=5")
+        val weekly = parse("DTSTART:20260812T090000\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=5")
+        assertEquals(expected, daily.map { it.begin })
+        assertEquals(expected, weekly.map { it.begin })
     }
 
     @Test
