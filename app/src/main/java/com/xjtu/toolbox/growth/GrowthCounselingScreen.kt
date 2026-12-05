@@ -24,7 +24,7 @@ import kotlinx.serialization.json.JsonObject
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-internal class GrowthCounselingViewModel(val api: GrowthCounselingApi) : ViewModel() {
+internal class GrowthCounselingViewModel(val api: GrowthCounselingApi) : GrowthPageViewModel("学校心理咨询服务暂不可用") {
     var search by mutableStateOf<GrowthCounselingSearch?>(null); private set
     var date by mutableStateOf(""); private set
     var teachers by mutableStateOf<List<JsonObject>>(emptyList()); private set
@@ -33,7 +33,6 @@ internal class GrowthCounselingViewModel(val api: GrowthCounselingApi) : ViewMod
     var slotError by mutableStateOf<String?>(null); private set
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
-    private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "学校心理咨询服务暂不可用" }
     fun begin(kind: String, week: String) {
         if (busy) return
         viewModelScope.launch { busy = true; error = null; search = null; selected = null; teachers = emptyList(); slots = emptyList()
@@ -81,11 +80,8 @@ internal fun GrowthCounselingScreen(api: GrowthCounselingApi, instanceKey: Strin
 
         fun back() { if (vm.selected != null) vm.clearTeacher() else onBack() }
         BackHandler { if (!vm.busy) back() }
-        val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-        AppPageScaffold(topBar = { GlassTopAppBar("心理咨询预约", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-            val top = padding.glassTop(glass)
-            LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-                contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GrowthAuthWatch(vm, onBack)
+        GrowthListPage("心理咨询预约", { if (!vm.busy) back() }, content = {
                 item { GrowthActionGroup {
                     AppChipTabRow(listOf("2", "1"), kind, { if (!vm.busy) kind = it }, { if (it == "2") "轻咨询" else "正式咨询" }, containerColor = AppCardColor, bleed = 16.dp)
                     AppChipTabRow(listOf("1", "2"), week, { if (!vm.busy) week = it }, { if (it == "1") "本周" else "下周及以后" }, containerColor = AppCardColor, bleed = 16.dp)
@@ -95,17 +91,17 @@ internal fun GrowthCounselingScreen(api: GrowthCounselingApi, instanceKey: Strin
                 if (vm.busy) item { SkeletonList(rows = 3, rowHeight = 90.dp) }
                 vm.search?.let { search ->
                     item { GrowthSection("选择日期与咨询师") {
-                        GrowthReadRow("当前查询", "${if (search.kind == "2") "轻咨询" else "正式咨询"} · ${if (search.week == "1") "本周" else "下周及以后"}")
-                        GrowthReadRow("预约日期", vm.date.ifBlank { "当前没有开放日期" })
+                        GrowthFields(listOf("当前查询" to "${if (search.kind == "2") "轻咨询" else "正式咨询"} · ${if (search.week == "1") "本周" else "下周及以后"}",
+                            "预约日期" to vm.date.ifBlank { "当前没有开放日期" }))
                         TextButton(text = "选择预约日期", onClick = { dates = true }, enabled = !vm.busy && search.dates.isNotEmpty(), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(), colors = appTonalTextButtonColors())
                     } }
                     if (!vm.busy && vm.teachers.isEmpty()) item { GrowthEmptyState("当日暂无可选咨询师", "可切换日期或咨询类型查询") }
                     itemsIndexed(vm.teachers, key = { index, teacher -> teacher["ZGH"].growthText().ifBlank { "$index" } }) { _, teacher -> GrowthSection(counselingText(teacher["XM"].growthText().ifBlank { teacher["ZXSXM"].growthText() }).ifBlank { "学校咨询师" }) {
-                        listOf("XBDM_DISPLAY" to "性别", "XQDM_DISPLAY" to "校区", "SCFX" to "擅长方向", "GRJJ" to "个人介绍", "ZXSJJ" to "咨询师介绍").forEach { (key, caption) -> val value = teacher[key].growthText(); if (value.isNotBlank()) GrowthReadRow(caption, counselingText(value)) }
+                        listOf("XBDM_DISPLAY" to "性别", "XQDM_DISPLAY" to "校区", "SCFX" to "擅长方向", "GRJJ" to "个人介绍", "ZXSJJ" to "咨询师介绍").mapNotNull { (key, caption) -> teacher[key].growthText().takeIf(String::isNotBlank)?.let { caption to counselingText(it) } }.let { GrowthFields(it) }
                         TextButton(text = "查看可约时段", onClick = { vm.teacher(teacher) }, enabled = !vm.busy, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(), colors = appTonalTextButtonColors())
                     } }
                 }
-            }
+        }, overlay = {
             GrowthDialog(show = dates, title = "学校开放预约日期", onDismissRequest = { dates = false }) {
                 Column(Modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) { vm.search?.dates.orEmpty().forEach { date -> TextButton(text = date, onClick = { dates = false; vm.chooseDate(date) }, enabled = !vm.busy, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(), colors = appTonalTextButtonColors()) } }
             }
@@ -115,12 +111,12 @@ internal fun GrowthCounselingScreen(api: GrowthCounselingApi, instanceKey: Strin
                     else if (vm.slotError != null) GrowthErrorCard(checkNotNull(vm.slotError), { vm.selected?.let(vm::teacher) })
                     else if (vm.slots.isEmpty()) Text("该咨询师当日暂无可预约时段，请尝试其他日期或咨询师。")
                     vm.slots.forEach { slot ->
-                        GrowthReadRow(counselingText(slot.campus["XQMC"].growthText()), "${vm.date} · ${counselingText(slot.time["SDMC"].growthText())} · ${counselingText(slot.time["DDMC"].growthText())}")
+                        GrowthFields(listOf(counselingText(slot.campus["XQMC"].growthText()) to "${vm.date} · ${counselingText(slot.time["SDMC"].growthText())} · ${counselingText(slot.time["DDMC"].growthText())}"))
                         TextButton(text = "选择并填写本人登记资料", onClick = { val search = vm.search; val teacher = vm.selected; if (search != null && teacher != null) { form = api.form(search, teacher, vm.date, slot); instance++ } }, enabled = !vm.busy, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(), colors = appTonalTextButtonColors())
                     }
                 }
             }
-        }
+        })
         }
     }
 }

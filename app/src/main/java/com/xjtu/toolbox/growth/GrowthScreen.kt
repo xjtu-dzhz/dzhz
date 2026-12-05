@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,39 +48,21 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.io.ByteArrayOutputStream
 
 @Composable
-fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
-    val vm: GrowthViewModel = viewModel(key = "growth_${service.siteKey}") { GrowthViewModel(site, service) }
-    val route = if (service == GrowthService.HOLIDAY) AppRoute.HolidayRegistration else AppRoute.OffCampusHousing
-    val authExpiry = LocalAuthExpiry.current
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(route, onBack) } }
+fun GrowthScreen(site: SiteSession, service: GrowthService, accountId: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+    val instanceKey = "growth_${service.siteKey}_${System.identityHashCode(site)}_$accountId"
+    key(instanceKey) { GrowthFormContent(site, service, instanceKey, onBack, onOpenWeb) }
+}
+
+@Composable
+private fun GrowthFormContent(site: SiteSession, service: GrowthService, instanceKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+    val vm: GrowthViewModel = viewModel(key = instanceKey) { GrowthViewModel(site, service) }
+    GrowthAuthWatch(vm, onBack, if (service == GrowthService.HOLIDAY) AppRoute.HolidayRegistration else AppRoute.OffCampusHousing)
     BackHandler(vm.historyOpen) { vm.backFromHistory() }
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
     var signatureField by remember { mutableStateOf<GrowthField?>(null) }
-    var uploadField by rememberSaveable { mutableStateOf<String?>(null) }
-    var uploadUri by rememberSaveable { mutableStateOf<String?>(null) }
     var showHousingHelp by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uploadUri = uri?.toString()
-        if (uri == null) uploadField = null
-    }
-    LaunchedEffect(uploadUri, vm.document, vm.loading, vm.busy) {
-        val pending = uploadUri
-        if (pending != null && vm.document != null && !vm.loading && !vm.busy) {
-            val field = vm.document?.fields?.firstOrNull { it.name == uploadField }
-            val uri = android.net.Uri.parse(pending)
-            uploadUri = null; uploadField = null
-            if (field == null || !vm.editing) { vm.notice = "附件字段已变化或当前不可编辑，请重新选择文件"; return@LaunchedEffect }
-            vm.upload(field, name = runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-            } }.getOrNull() ?: "附件", readBytes = {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    readLimitedBytes(input, 10 * 1024 * 1024)
-                } ?: error("无法读取所选文件")
-            })
-        }
-    }
+    val pickAttachment = rememberGrowthAttachmentPicker(vm)
     val doc = vm.document
     val normalized = doc?.let { GrowthRules.normalized(service, vm.values, it.settings) }.orEmpty()
     val visible = doc?.fields.orEmpty().filter { GrowthRules.visible(service, it, normalized) }
@@ -102,73 +85,17 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
             LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (vm.loading && doc == null) item { SkeletonList(rows = 4, rowHeight = 96.dp) }
-                vm.error?.let { message -> item {
-                    GrowthErrorCard(message, onRetry = { if (vm.historyOpen) vm.retryHistory() else vm.reload() })
-                } }
-                vm.notice?.let { message -> item {
-                    DismissibleTipBanner(visible = true, text = message, onDismiss = { vm.notice = null }, title = "操作提示")
-                } }
-                if (vm.busy) item { LoadingState("正在处理，请稍候…", Modifier.fillMaxWidth()) }
+                growthFormFeedback(vm)
                 if (vm.historyOpen) {
-                    val detail = vm.historyDetail
-                    if (detail != null) {
-                        detail.fields.filter { GrowthRules.visible(service, it, detail.values) }.groupBy { it.section() }.forEach { (group, fields) ->
-                            item(key = "detail_$group") {
-                                GrowthSection(group) { fields.forEachIndexed { index, field ->
-                                    if (index > 0) CouiSectionDivider(startInset = 16.dp)
-                                    GrowthReadRow(field.caption, detail.values["${field.name}_DISPLAY"].orEmpty().ifBlank { detail.values[field.name].orEmpty() })
-                                } }
-                            }
-                        }
-                        item { TextButton(text = "返回记录列表", onClick = { vm.backFromHistory() }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
-                    } else {
-                        if (vm.history.isEmpty() && !vm.busy && vm.error == null) item {
-                            GrowthEmptyState(title = "暂无登记历史", subtitle = "完成假期登记后，可在这里查看记录", icon = Icons.Outlined.History)
-                        }
-                        items(vm.history, key = { it["WID"].growthText() }) { row ->
-                            SecondaryEntry(icon = Icons.Outlined.CalendarMonth, color = MiuixTheme.colorScheme.primary,
-                                title = row["JJRDM_DISPLAY"].growthText().ifBlank { "假期登记" },
-                                summary = row["DJRQ"].growthText().ifBlank { "查看登记详情" },
-                                status = row["SHZT_DISPLAY"].growthText().takeIf { it.isNotBlank() },
-                                onClick = { if (!vm.busy) vm.detail(row["WID"].growthText()) })
-                        }
-                        if (!vm.historyEnd && vm.history.isNotEmpty()) item {
-                            TextButton(text = "加载更多", onClick = vm::loadHistory, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
-                        }
-                    }
+                    growthRegistrationHistory(vm)
                 } else {
-                    if (doc != null) {
-                        item {
-                            val title = when {
-                                vm.uncertain -> "请先核实操作结果"
-                                service == GrowthService.HOUSING -> doc.values["SHZT_DISPLAY"].orEmpty().ifBlank { if (vm.editing) "填写住宿申请" else "申请状态" }
-                                doc.isUpdate -> "已完成登记"
-                                visible.isEmpty() -> "当前无需登记"
-                                else -> "填写假期去向"
-                            }
-                            GrowthStatus(title, if (vm.uncertain) "上次操作结果尚未确认，请刷新学校记录后再操作。" else doc.message,
-                                warning = vm.uncertain, icon = if (doc.isUpdate) Icons.Outlined.CheckCircle else Icons.Outlined.Info)
-                        }
-                        item {
-                            GrowthCard {
-                                if (service == GrowthService.HOLIDAY) ArrowPreference(title = "登记历史", summary = "查看以往假期去向与登记详情",
-                                    enabled = !vm.busy, onClick = vm::openHistory)
-                                else ArrowPreference(title = "申请须知与材料模板", summary = "家长知情同意书、保险凭证及填写要求", onClick = { showHousingHelp = true })
-                            }
-                        }
-                        visible.groupBy { it.section() }.forEach { (group, fields) ->
-                            item(key = "form_$group") {
-                                GrowthSection(group) {
-                                    fields.forEachIndexed { index, field ->
-                                        if (index > 0) CouiSectionDivider(startInset = 16.dp)
-                                        GrowthFormField(field, vm, normalized, onSign = { signatureField = field },
-                                            onUpload = { uploadField = field.name; picker.launch(arrayOf("*/*")) }, onOpenWeb = onOpenWeb)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    if (doc != null) growthRegistrationForm(
+                        vm, doc, visible, normalized,
+                        onShowHelp = { showHousingHelp = true },
+                        onSign = { signatureField = it },
+                        onUpload = pickAttachment,
+                        onOpenWeb = onOpenWeb,
+                    )
                     item {
                         GrowthCard { ArrowPreference(title = "学校原系统", summary = "查看学校页面或办理更多事项", onClick = { onOpenWeb(service.index) }) }
                     }
@@ -177,19 +104,141 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
         }
         OptionsSheet(vm)
         ConfirmationSheet(vm)
-        GrowthDialog(show = showHousingHelp, title = "申请须知", onDismissRequest = { showHousingHelp = false }) {
-            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Column(Modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    GrowthHelpStep("1", "准备申请材料", "家长签字的知情同意书与保险凭证。可先下载下方模板。")
-                    GrowthHelpStep("2", "核对住宿与联系信息", "住宿地址详细到门牌号，确认本人电话与紧急联系人信息准确。")
-                    GrowthHelpStep("3", "上传并核对提交", "选择附件或确认签名后会立即上传。上传完成后，仍需单独确认提交申请。")
-                }
-                Button(onClick = { onOpenWeb(vm.api.housingTemplate) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("下载家长知情同意书模板") }
-            }
-        }
+        GrowthHousingHelp(showHousingHelp, onDismiss = { showHousingHelp = false }, onTemplate = { onOpenWeb(vm.api.housingTemplate) })
         signatureField?.let { field -> SignatureDialog(onDismiss = { signatureField = null }, onSigned = { bytes ->
             signatureField = null; vm.upload(field, "signature.png", { bytes }, signature = true)
         }) }
+    }
+}
+
+private fun LazyListScope.growthFormFeedback(vm: GrowthViewModel) {
+    if (vm.loading && vm.document == null) item { SkeletonList(rows = 4, rowHeight = 96.dp) }
+    val error = if (vm.historyOpen) vm.historyError else vm.error
+    error?.let { message -> item {
+        GrowthErrorCard(message, onRetry = { if (vm.historyOpen) vm.retryHistory() else vm.reload() })
+    } }
+    vm.notice?.let { message -> item {
+        DismissibleTipBanner(visible = true, text = message, onDismiss = { vm.notice = null }, title = "操作提示")
+    } }
+    if (vm.busy) item { LoadingState("正在处理，请稍候…", Modifier.fillMaxWidth()) }
+}
+
+@Composable
+private fun GrowthHousingHelp(show: Boolean, onDismiss: () -> Unit, onTemplate: () -> Unit) {
+    GrowthDialog(show = show, title = "申请须知", onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(Modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                GrowthHelpStep("1", "准备申请材料", "家长签字的知情同意书与保险凭证。可先下载下方模板。")
+                GrowthHelpStep("2", "核对住宿与联系信息", "住宿地址详细到门牌号，确认本人电话与紧急联系人信息准确。")
+                GrowthHelpStep("3", "上传并核对提交", "选择附件或确认签名后会立即上传。上传完成后，仍需单独确认提交申请。")
+            }
+            Button(onClick = onTemplate, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("下载家长知情同意书模板") }
+        }
+    }
+}
+
+@Composable
+private fun rememberGrowthAttachmentPicker(vm: GrowthViewModel): (GrowthField) -> Unit {
+    var uploadField by rememberSaveable { mutableStateOf<String?>(null) }
+    var uploadUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uploadUri = uri?.toString()
+        if (uri == null) uploadField = null
+    }
+    LaunchedEffect(uploadUri, vm.document, vm.loading, vm.busy) {
+        val pending = uploadUri
+        if (pending != null && vm.document != null && !vm.loading && !vm.busy) {
+            val field = vm.document?.fields?.firstOrNull { it.name == uploadField }
+            val uri = android.net.Uri.parse(pending)
+            uploadUri = null; uploadField = null
+            if (field == null || !vm.editing) { vm.notice = "附件字段已变化或当前不可编辑，请重新选择文件"; return@LaunchedEffect }
+            vm.upload(field, name = runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            } }.getOrNull() ?: "附件", readBytes = {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    readLimitedBytes(input, 10 * 1024 * 1024)
+                } ?: error("无法读取所选文件")
+            })
+        }
+    }
+    return { field ->
+        uploadField = field.name
+        picker.launch(arrayOf("*/*"))
+    }
+}
+
+private fun LazyListScope.growthRegistrationHistory(vm: GrowthViewModel) {
+    val service = vm.service
+    val detail = vm.historyDetail
+    if (detail != null) {
+        detail.fields.filter { GrowthRules.visible(service, it, detail.values) }.groupBy { it.section() }.forEach { (group, fields) ->
+            item(key = "detail_$group") {
+                GrowthSection(group) { GrowthFields(fields.map { it.caption to growthDisplay(it, detail.values) }) }
+            }
+        }
+        item { TextButton(text = "返回记录列表", onClick = { vm.backFromHistory() }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
+    } else {
+        if (vm.history.isEmpty() && !vm.busy && vm.historyError == null) item {
+            GrowthEmptyState(title = "暂无登记历史", subtitle = "完成假期登记后，可在这里查看记录", icon = Icons.Outlined.History)
+        }
+        items(vm.history, key = { it["WID"].growthText() }) { row ->
+            SecondaryEntry(icon = Icons.Outlined.CalendarMonth, color = MiuixTheme.colorScheme.primary,
+                title = row["JJRDM_DISPLAY"].growthText().ifBlank { "假期登记" },
+                summary = row["DJRQ"].growthText().ifBlank { "查看登记详情" },
+                status = row["SHZT_DISPLAY"].growthText().takeIf { it.isNotBlank() },
+                onClick = { if (!vm.busy) vm.detail(row["WID"].growthText()) })
+        }
+        if (!vm.historyEnd && vm.history.isNotEmpty()) item {
+            TextButton(text = "加载更多", onClick = vm::loadHistory, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+        }
+    }
+}
+
+private fun LazyListScope.growthRegistrationForm(
+    vm: GrowthViewModel,
+    doc: GrowthDocument,
+    visible: List<GrowthField>,
+    normalized: Map<String, String>,
+    onShowHelp: () -> Unit,
+    onSign: (GrowthField) -> Unit,
+    onUpload: (GrowthField) -> Unit,
+    onOpenWeb: (String) -> Unit,
+) {
+    val service = vm.service
+    item {
+        val title = when {
+            vm.uncertain -> "请先核实操作结果"
+            service == GrowthService.HOUSING -> doc.values["SHZT_DISPLAY"].orEmpty().ifBlank { if (vm.editing) "填写住宿申请" else "申请状态" }
+            doc.isUpdate -> "已完成登记"
+            visible.isEmpty() -> "当前无需登记"
+            else -> "填写假期去向"
+        }
+        GrowthStatus(title, if (vm.uncertain) "上次操作结果尚未确认，请刷新学校记录后再操作。" else doc.message,
+            warning = vm.uncertain, icon = if (doc.isUpdate) Icons.Outlined.CheckCircle else Icons.Outlined.Info)
+    }
+    item {
+        GrowthCard {
+            if (service == GrowthService.HOLIDAY) ArrowPreference(title = "登记历史", summary = "查看以往假期去向与登记详情",
+                enabled = !vm.busy, onClick = vm::openHistory)
+            else ArrowPreference(title = "申请须知与材料模板", summary = "家长知情同意书、保险凭证及填写要求", onClick = onShowHelp)
+        }
+    }
+    visible.groupBy { it.section() }.forEach { (group, fields) ->
+        item(key = "form_$group") {
+            GrowthSection(group) {
+                // 只读字段并成紧凑网格，可编辑的仍逐项一行
+                growthEditRuns(fields) { growthFormReadOnly(vm, it) && !growthFormSpecial(it) }.forEachIndexed { index, (readOnly, run) ->
+                    if (index > 0) CouiSectionDivider(startInset = 16.dp)
+                    if (readOnly) GrowthFields(run.map { it.caption to growthDisplay(it, normalized) })
+                    else run.forEachIndexed { i, field ->
+                        if (i > 0) CouiSectionDivider(startInset = 16.dp)
+                        GrowthFormField(field, vm, normalized, onSign = { onSign(field) },
+                            onUpload = { onUpload(field) }, onOpenWeb = onOpenWeb)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -197,8 +246,10 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
     val field = vm.optionField ?: return
     var query by remember(field.name, vm.optionPath.toList()) { mutableStateOf("") }
     val filtered = vm.options.filter { it.label.contains(query, ignoreCase = true) }
-    GrowthDialog(show = true, title = field.caption, onDismissRequest = vm::closeOptions) {
-        Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val multi = field.kind in growthMultiOptionKinds
+    val current = vm.values[field.name].orEmpty()
+    val selected = if (multi) growthOptionIds(current).toSet() else setOf(current)
+    GrowthOptionSheet(title = field.caption, onDismissRequest = vm::closeOptions) {
             AppSearchBar(query = query, onQueryChange = { query = it }, label = "搜索选项", modifier = Modifier.fillMaxWidth())
             if (vm.optionPath.isNotEmpty()) {
                 Text(vm.optionPath.joinToString(" / ") { it.label }, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -212,12 +263,12 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                     filtered.forEach { option ->
                         CouiPreferenceItem(title = option.label, showChevron = option.parent, onClick = { vm.choose(option) },
                             trailing = {
-                                if (!option.parent && vm.values[field.name] == option.id) Icon(Icons.Outlined.Check, "已选择", tint = MiuixTheme.colorScheme.primary)
+                                if (!option.parent && option.id in selected) Icon(Icons.Outlined.Check, "已选择", tint = MiuixTheme.colorScheme.primary)
                             })
                     }
                 }
             }
-        }
+        if (multi) TextButton(text = "完成", onClick = vm::closeOptions, colors = appTonalTextButtonColors())
     }
 }
 
@@ -233,10 +284,9 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                     style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 val doc = vm.document
                 val values = doc?.let { GrowthRules.normalized(vm.service, vm.values, it.settings) }.orEmpty()
-                doc?.fields?.filter { it.name !in setOf("BRCN", "BRQM") && GrowthRules.visible(vm.service, it, values) }?.forEach { field ->
-                    val value = values["${field.name}_DISPLAY"].orEmpty().ifBlank { values[field.name].orEmpty() }
-                    if (value.isNotBlank()) GrowthReadRow(field.caption, if (field.kind == "cache-upload") "已上传附件" else value)
-                }
+                GrowthFields(doc?.fields.orEmpty().filter { it.name !in setOf("BRCN", "BRQM") && GrowthRules.visible(vm.service, it, values) }.mapNotNull { field ->
+                    growthDisplay(field, values).takeIf(String::isNotBlank)?.let { field.caption to if (field.kind == "cache-upload") "已上传附件" else it }
+                })
                 ready.texts.forEach {
                     Text("本人承诺", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString(), style = MiuixTheme.textStyles.body2)

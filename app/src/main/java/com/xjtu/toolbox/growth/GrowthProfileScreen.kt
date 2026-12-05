@@ -34,7 +34,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.time.LocalDate
 
-internal class GrowthProfileViewModel(val api: GrowthProfileApi) : ViewModel() {
+internal class GrowthProfileViewModel(val api: GrowthProfileApi) : GrowthPageViewModel("学校资料服务暂不可用") {
     var parts by mutableStateOf<List<Pair<GrowthProfilePart, String>>>(emptyList()); private set
     var part by mutableStateOf<GrowthProfilePart?>(null); private set
     var document by mutableStateOf<GrowthRecordDocument?>(null); private set
@@ -56,7 +56,6 @@ internal class GrowthProfileViewModel(val api: GrowthProfileApi) : ViewModel() {
     private var loadJob: Job? = null
     private var prefetchJob: Job? = null
     init { reload(refresh = false) }
-    private fun failure(e: Exception): String { if (e is CancellationException) throw e; return e.message ?: "学校资料服务暂不可用" }
     private fun display(target: GrowthProfilePart, result: GrowthRecordDocument?) {
         part = target; document = result; values = result?.rows.orEmpty().map(::growthValues)
         deleted = emptySet(); dirty = false
@@ -113,7 +112,7 @@ internal class GrowthProfileViewModel(val api: GrowthProfileApi) : ViewModel() {
         val active = values.filterIndexed { i, _ -> i !in deleted }
         val errors = growthFormErrors(doc.fields, active).toMutableList()
         if (active.size < doc.minimum) errors.add("请至少填写 ${doc.minimum} 条${doc.title}")
-        if (doc.fields.any { !it.hidden && !it.readOnly && !nativeRecordFieldSupported(it) }) errors.add("学校新增了尚未适配的字段，请先使用原系统办理此栏目")
+        active.flatMap { growthBlockingFields(doc.fields, it) }.distinctBy { it.name }.forEach { errors.add("「${it.caption}」需在学校原系统填写") }
         notice = errors.takeIf { it.isNotEmpty() }?.joinToString("\n")
         return errors.isEmpty()
     }
@@ -212,20 +211,15 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
     fun back() { if (vm.dirty) leave = true else onBack() }
     fun refresh() { if (vm.dirty) confirm = "refresh" else vm.reload() }
     BackHandler { if (!vm.busy) back() }
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val doc = vm.document
-    AppPageScaffold(topBar = { GlassTopAppBar("个人资料", glass, scroll, { if (!vm.busy) back() }, actions = {
-        IconButton(onClick = ::refresh, enabled = !vm.busy && !vm.loading) { Icon(Icons.Outlined.Refresh, "刷新学校资料") }
-    }) }) { padding ->
-        val top = padding.glassTop(glass)
-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val doc = vm.document
+    GrowthAuthWatch(vm, onBack)
+    GrowthListPage("个人资料", { if (!vm.busy) back() }, vm.loading && doc != null, ::refresh, content = {
             if (vm.parts.isNotEmpty()) item { AppChipTabRow(vm.parts, vm.parts.firstOrNull { it.first == vm.part } ?: vm.parts.first(), { next ->
                 if (next.first != vm.part && !vm.busy) { if (vm.dirty) { pendingPart = next.first; leave = true } else vm.reload(next.first, refresh = false) }
             }, { it.second }) }
             vm.error?.let { item { GrowthErrorCard(it, ::refresh) } }
             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
             if (vm.loading && doc == null) item { SkeletonList(rows = 4, rowHeight = 100.dp) }
-            if (vm.loading && doc != null) item { Text("正在刷新学校资料…", style = MiuixTheme.textStyles.footnote1) }
             if (doc != null) {
                 item { GrowthStatus(doc.title, doc.explanation, !doc.writable) }
                 if (vm.uncertain) item { GrowthStatus("请先核实学校资料", "保存结果不确定，刷新成功后才可继续修改。", true) }
@@ -234,12 +228,18 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
                         TextButton(text = "撤销删除", onClick = { vm.undo(index) }, enabled = !vm.busy && !vm.uncertain, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
                     else Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (doc.multiple) Text("${doc.title} · ${index + 1}", style = MiuixTheme.textStyles.title3)
+                        val row = vm.values[index]
                         growthProfileGroups(doc.fields).forEach { (group, fields) -> GrowthSection(group) {
-                            fields.forEachIndexed { fieldIndex, field ->
-                                if (fieldIndex > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                                NativeRecordField(field, vm.values[index], doc.writable && !vm.busy && !vm.loading && !vm.uncertain,
-                                    onChange = { vm.set(index, field, it) }, onOptions = { vm.openOptions(index, field) },
-                                    onUpload = { upload = index to field; picker.launch(arrayOf("*/*")) }, onFiles = vm::showFiles)
+                            // 学号、性别、生日这类不可改的字段排成网格，可编辑的逐项一行
+                            growthEditRuns(fields) { (!doc.writable || it.readOnly) && it.kind != "cache-upload" }.forEachIndexed { runIndex, (readOnly, run) ->
+                                if (runIndex > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                                if (readOnly) GrowthFields(run.map { profileText(it.caption) to profileText(growthDisplay(it, row)) })
+                                else run.forEachIndexed { fieldIndex, field ->
+                                    if (fieldIndex > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                                    NativeRecordField(field, row, doc.writable && !vm.busy && !vm.loading && !vm.uncertain,
+                                        onChange = { vm.set(index, field, it) }, onOptions = { vm.openOptions(index, field) },
+                                        onUpload = { upload = index to field; picker.launch(arrayOf("*/*")) }, onFiles = vm::showFiles)
+                                }
                             }
                         } }
                         if (doc.multiple && doc.writable) TextButton(text = "删除此条", onClick = { delete = index }, enabled = !vm.busy && !vm.loading && !vm.uncertain,
@@ -253,16 +253,14 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
                     if (doc.requiresReview) item { TextButton(text = "提交本次资料修改审核", onClick = { confirm = "review" }, enabled = !vm.busy && !vm.loading && !vm.dirty,
                         modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
                 }
-                item { TextButton(text = "刷新学校资料", onClick = { if (vm.dirty) { confirm = "refresh" } else vm.reload() }, enabled = !vm.busy,
-                    modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors()) }
             }
-        }
+    }, overlay = {
         GrowthDialog(show = confirm != null, title = when (confirm) { "review" -> "提交资料审核"; "refresh" -> "放弃修改并刷新"; else -> "确认保存学校资料" }, onDismissRequest = { if (!vm.busy) confirm = null }) {
             Column(Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(when (confirm) { "review" -> "将把所有已保存栏目提交给学校审核。"; "refresh" -> "本页未保存的修改将被学校当前资料替换。"; else -> "将保存以下资料；已标记删除的记录也会同步处理。学校逐项保存，已确认的删除和保存不会因后续失败自动撤销；失败后须刷新核对，必要时重新添加记录。${doc?.explanation.orEmpty()}" })
                 if (confirm == "save") vm.values.forEachIndexed { i, row -> if (i !in vm.deleted) {
                     if (doc?.multiple == true) Text("第 ${i + 1} 条", style = MiuixTheme.textStyles.title3)
-                    doc?.fields.orEmpty().filter { !it.hidden && !it.readOnly }.forEach { GrowthReadRow(profileText(it.caption), row["${it.name}_DISPLAY"].orEmpty().ifBlank { row[it.name].orEmpty() }) }
+                    GrowthFields(doc?.fields.orEmpty().filter { !it.hidden && !it.readOnly }.map { profileText(it.caption) to profileText(growthDisplay(it, row)) })
                 } }
                 Button(onClick = { val action = confirm; confirm = null; if (action == "refresh") vm.reload() else vm.save(action == "review") }, enabled = !vm.busy && (!vm.uncertain || confirm == "refresh"),
                     modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("确认") }
@@ -281,8 +279,8 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
                 TextButton(text = "放弃修改并离开", onClick = { leave = false; val next = pendingPart; pendingPart = null; if (next != null) vm.reload(next, refresh = false) else onBack() }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
             }
         }
-        GrowthDialog(show = vm.option != null, title = vm.option?.second?.caption.orEmpty(), onDismissRequest = vm::closeOptions) {
-            Column(Modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (vm.option != null) GrowthOptionSheet(title = vm.option?.second?.caption.orEmpty(), onDismissRequest = vm::closeOptions) {
+            Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (vm.parents.isNotEmpty()) TextButton(text = "返回上一级", onClick = { vm.option?.let { vm.openOptions(it.first, it.second, vm.parents.dropLast(1)) } }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
                 if (vm.options.isEmpty()) Text("暂无可选项")
                 vm.options.forEach { value -> GrowthChoiceRow(value.label, { vm.choose(value) }, enabled = !vm.busy && !vm.uncertain, summary = if (value.parent) "选择下一级" else "") }
@@ -293,13 +291,14 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
                 GrowthAttachmentList(vm.files.orEmpty(), onOpenWeb)
             }
         }
-    }
+    })
 }
 
 @Composable
-internal fun NativeRecordField(field: GrowthField, values: Map<String, String>, editable: Boolean, onChange: (String) -> Unit, onOptions: () -> Unit, onUpload: () -> Unit, onFiles: (String) -> Unit) {
-    val value = values[field.name].orEmpty(); val display = values["${field.name}_DISPLAY"].orEmpty().ifBlank { value }
-    val enabled = editable && !field.readOnly; val title = profileText(field.caption) + if (enabled && field.required) " *" else ""
+internal fun NativeRecordField(field: GrowthField, values: Map<String, String>, editable: Boolean, onChange: (String) -> Unit, onOptions: () -> Unit, onUpload: () -> Unit, onFiles: (String) -> Unit,
+    required: Boolean = field.required) {
+    val value = values[field.name].orEmpty(); val display = growthDisplay(field, values)
+    val enabled = editable && !field.readOnly; val title = profileText(field.caption) + if (enabled && required) " *" else ""
     val context = LocalContext.current
     when {
         field.kind == "cache-upload" -> Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -315,6 +314,7 @@ internal fun NativeRecordField(field: GrowthField, values: Map<String, String>, 
             DatePickerDialog(context, { _, y, m, d -> val result = LocalDate.of(y, m + 1, d).toString(); onChange(if (field.kind == "date-ym") result.take(7) else result) }, date.year, date.monthValue - 1, date.dayOfMonth).show()
         })
         field.kind in setOf("text", "textarea", "number", "numberbox") -> TextField(value = value, onValueChange = onChange, label = title, singleLine = field.kind != "textarea", modifier = Modifier.fillMaxWidth().padding(12.dp))
-        else -> GrowthReadRow(title, "学校新增字段暂未适配，请使用原系统办理此栏目")
+        // 未适配的题型只影响自己：有值照原样带回，必填且空着时提示去原系统补
+        else -> GrowthReadRow(title, profileText(display).ifBlank { if (required) "此项需在学校原系统填写" else "未填写" })
     }
 }

@@ -46,6 +46,17 @@ class GrowthProtocolJvmTest {
         assertTrue(GrowthRules.errors(GrowthService.HOUSING, listOf(field), mapOf("KSRQ" to "2026-12-10", "JSRQ" to "2026-12-01")).isNotEmpty())
     }
 
+    @Test fun 年月字段接受有效年月但完整日期仍需要日() {
+        val start = field("KSNY", type = "date-ym")
+        val end = field("JSNY", type = "date-ym", check = "after@KSNY")
+        assertNull(growthDateError(start, "2026-02"))
+        assertNotNull(growthDateError(start, "2026-02-01"))
+        assertNotNull(growthDateError(start, "2026-13"))
+        assertNotNull(growthDateError(field("RQ", type = "date-local"), "2026-02"))
+        assertTrue(GrowthRules.errors(GrowthService.HOUSING, listOf(start, end), mapOf("KSNY" to "2026-02", "JSNY" to "2026-12")).isEmpty())
+        assertEquals(listOf("JSNY不能早于开始日期"), GrowthRules.errors(GrowthService.HOUSING, listOf(start, end), mapOf("KSNY" to "2026-02", "JSNY" to "2026-01")))
+    }
+
     @Test fun 模型选用form覆盖属性并且不执行脚本配置() {
         val meta = growthJson.parseToJsonElement("""{"models":[{"name":"xssqbd","controls":[{"name":"SZDQ","caption":"地区","xtype":"tree","hidden":true,"form.hidden":false,"JSONParam":"{'parentNodeSelectable':false}"}]}]}""") as JsonObject
         val field = growthFields(meta, "xssqbd").single()

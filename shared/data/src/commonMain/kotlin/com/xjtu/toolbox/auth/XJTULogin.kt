@@ -43,7 +43,8 @@ import com.xjtu.toolbox.error.UserFacingFailure
  */
 class AuthExpiredException(
     siteName: String = "",
-    message: String = if (siteName.isEmpty()) "登录态已失效" else "${siteName}登录态已失效"
+    message: String = if (siteName.isEmpty()) "登录态已失效" else "${siteName}登录态已失效",
+    val failedLoginEpoch: Long? = null,
 ) : com.xjtu.toolbox.auth.SessionExpiredException(siteName, message)
 
 /**
