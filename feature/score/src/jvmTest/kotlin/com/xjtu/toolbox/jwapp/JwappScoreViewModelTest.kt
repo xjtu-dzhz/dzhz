@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -82,6 +83,26 @@ class JwappScoreViewModelTest {
         assertEquals(1, source.gradeCalls)
         assertEquals(1, jwxt.preciseCalls)
         assertNull(source.lastTermCode, "整表拉取就是 termCode = null（搬迁前的 body 也是 *）")
+    }
+
+    @Test
+    fun `成绩缓存写完后才展示新成绩`() {
+        val writeStarted = CompletableDeferred<Unit>()
+        val allowWrite = CompletableDeferred<Unit>()
+        val cache = object : JwappScoreCache {
+            override suspend fun read(maxAgeMs: Long): List<TermScore>? = null
+            override suspend fun write(scores: List<TermScore>) {
+                writeStarted.complete(Unit)
+                allowWrite.await()
+            }
+        }
+        val vm = JwappScoreViewModel(FakeJwappScoreSource(grades = listOf(coarseGrade)), jwxt = null, cache = cache)
+
+        assertTrue(writeStarted.isCompleted)
+        assertTrue(vm.allTermScores.isEmpty())
+        allowWrite.complete(Unit)
+        assertTrue(awaitIdle(vm))
+        assertEquals(listOf(coarseGrade), vm.allTermScores)
     }
 
     @Test

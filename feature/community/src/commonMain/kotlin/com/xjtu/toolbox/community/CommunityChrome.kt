@@ -55,7 +55,7 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
@@ -84,7 +84,7 @@ fun CommunityPage(
 ) {
     val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
                 GlassTopAppBar(
@@ -270,6 +270,13 @@ fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable
 fun AdminTag() = CommunityTag("管理员", Color(0xFFE5484D))
+
+/** 标题右侧尾随的灰色编号，方便引用。 */
+@Composable
+fun DiscussionNumber(number: Int) {
+    Spacer(Modifier.width(6.dp))
+    Text("#$number", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+}
 
 /** 帖子、楼层底部的小动作：点赞、回复、采纳…… */
 @Composable

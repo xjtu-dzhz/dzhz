@@ -69,9 +69,9 @@ class DesktopSettingsJvmTest {
         val host = DesktopSettingsHost(notifyAppearanceChanged = { ticked++ }, notifyNetworkModeChanged = { networkChanged++ })
 
         assertEquals(
-            SettingsRow.entries.toSet() - SettingsRow.HAPTICS - SettingsRow.BROWSER_DARK,
+            SettingsRow.entries.toSet() - SettingsRow.HAPTICS - SettingsRow.BROWSER_DARK - SettingsRow.CHANNEL_BANNER,
             host.honoredRows,
-            "只有触感反馈与内置浏览器深色在桌面没有载体",
+            "只有触感反馈、内置浏览器深色与预览频道横幅在桌面没有载体",
         )
         assertNotNull(host.noticeSection, "桌面有系统通知通道与进程内排程（DesktopNoticeSection），整组要画")
         assertTrue("提醒" !in host.gapNote, "提醒已接上，不该再出现在「桌面缺哪些设置」里")

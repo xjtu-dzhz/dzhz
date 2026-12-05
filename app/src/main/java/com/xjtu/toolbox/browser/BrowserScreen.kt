@@ -7,6 +7,7 @@ import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
+import com.xjtu.toolbox.util.WebViewAccountStorage
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.TextField
@@ -186,6 +187,33 @@ fun BrowserScreen(
     val isDark = LocalIsDarkTheme.current
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
+    val requireConfirmedStorage = browserRequiresConfirmedStorage(
+        initialUrl, thenUrl, hasAccountSession = site != null || cookieClient != null,
+    )
+    var storageReady by remember(requireConfirmedStorage, site, cookieClient) { mutableStateOf(false) }
+    var storageError by remember { mutableStateOf<String?>(null) }
+    var storageWarning by remember { mutableStateOf<String?>(null) }
+    var storageAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(storageAttempt, requireConfirmedStorage, site, cookieClient) {
+        storageReady = false
+        storageError = null
+        storageWarning = null
+        isLoading = true
+        progress = 10f
+        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        try {
+            // Native sessions and campus entries must not mix credentials with an unconfirmed profile.
+            if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
+                storageWarning = "网页存储清理未确认，当前网页可能保留旧登录状态。校园业务请从应用对应入口重新打开。"
+            }
+            check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
+            storageReady = true
+        } catch (error: kotlinx.coroutines.CancellationException) { throw error
+        } catch (error: Exception) {
+            isLoading = false
+            storageError = error.message ?: "网页会话准备失败，请重试。"
+        }
+    }
     val scope = rememberCoroutineScope()
     val currentUrlState = rememberUpdatedState(currentUrl)
 
@@ -251,14 +279,16 @@ fun BrowserScreen(
         (extraCookieDomains + listOfNotNull(initialHost)).distinct()
     }
 
-    LaunchedEffect(site, cookieClient, cookieDomains) {
+    LaunchedEffect(site, cookieClient, cookieDomains, storageReady) {
+        if (!storageReady) return@LaunchedEffect
         syncCookiesToWebView(site, cookieDomains)
         syncCookiesToWebView(cookieClient, cookieDomains)
     }
 
     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
     var initialLoaded by remember { mutableStateOf(initialUrl.isNotBlank()) }
-    LaunchedEffect(initialUrl, webViewRef) {
+    LaunchedEffect(initialUrl, webViewRef, storageReady) {
+        if (!storageReady) return@LaunchedEffect
         val web = webViewRef ?: return@LaunchedEffect
         if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
         initialLoaded = true
@@ -364,10 +394,12 @@ fun BrowserScreen(
                                 }
                                 if (isWeb) {
                                     // 分享：纯文字「网页标题 + 链接」，走系统分享面板
-                                    option("分享", icon = Icons.Default.Share) { shareWebPage(context, pageTitle, currentUrl) }
+                                    option("分享", icon = Icons.Default.Share) {
+                                        shareWebPage(context, pageTitle, browserActionUrl(currentUrl))
+                                    }
                                     if (onAskAgent != null) option("问小岱", icon = Icons.Default.SmartToy) {
                                         val title = pageTitle
-                                        val link = shareableUrl(currentUrl, WebVpnUtil)
+                                        val link = browserActionUrl(currentUrl)
                                         val needsLogin = WebVpnUtil.isWebVpnUrl(currentUrl)
                                         val send = { text: String -> onAskAgent(com.xjtu.toolbox.agent.AgentForward.webPage(title, link, text, needsLogin)) }
                                         // 带上页面上显示的文字：链接要登录或走 WebVPN 时小岱自己打不开。
@@ -378,11 +410,12 @@ fun BrowserScreen(
                                     }
                                     // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                     if (!WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
-                                        webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(currentUrl))
+                                        webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
                                     }
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
                                         runCatching {
-                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(shareableUrl(currentUrl, WebVpnUtil))))
+                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(browserActionUrl(currentUrl))))
                                         }.onFailure { Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show() }
                                     }
                                 }
@@ -404,7 +437,12 @@ fun BrowserScreen(
             }
         },
     ) { padding ->
-        AndroidView(
+        if (!storageReady) {
+            val message = storageError
+            if (message != null) com.xjtu.toolbox.ui.components.ErrorState(message, { storageAttempt++ },
+                modifier = Modifier.fillMaxSize().padding(padding))
+        } else Box(Modifier.fillMaxSize()) {
+            AndroidView(
             factory = { context ->
                 WebView(context).apply {
                     layoutParams = ViewGroup.LayoutParams(
@@ -629,7 +667,22 @@ fun BrowserScreen(
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .imePadding()
-        )
+            )
+            storageWarning?.let { message ->
+                Surface(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(padding).padding(12.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                ) {
+                    Text(
+                        text = message,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -743,7 +796,7 @@ private fun displayHost(url: String): String {
  * 扩展名原样塞进 `EXTRA_MIME_TYPES` 会让选择器一个文件都不显示，所以统一折成 MIME；
  * 折不出来就退回不限类型——让用户至少能选到，比点了没反应好。
  */
-private fun webFileChooserIntent(params: WebChromeClient.FileChooserParams?): android.content.Intent {
+internal fun webFileChooserIntent(params: WebChromeClient.FileChooserParams?): android.content.Intent {
     val mimes = acceptTypesToMimeTypes(params?.acceptTypes)
     return android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
         addCategory(android.content.Intent.CATEGORY_OPENABLE)
@@ -814,6 +867,32 @@ internal fun shareWebPage(context: android.content.Context, title: String, url: 
     }
     runCatching { context.startActivity(android.content.Intent.createChooser(send, "分享网页")) }
         .onFailure { Toast.makeText(context, "没有可以分享到的应用", Toast.LENGTH_SHORT).show() }
+}
+
+internal fun browserRequiresConfirmedStorage(
+    initialUrl: String,
+    thenUrl: String = "",
+    hasAccountSession: Boolean = false,
+): Boolean =
+    hasAccountSession || listOf(initialUrl, thenUrl).any { url ->
+        listOf(url, shareableUrl(url, WebVpnUtil)).any { target ->
+            val host = hostOf(target)
+            host == "xjtu.edu.cn" || host?.endsWith(".xjtu.edu.cn") == true
+        }
+    }
+
+/** Sports module launches put session identifiers in the query; downstream actions must not forward them. */
+internal fun browserActionUrl(url: String): String {
+    val shareable = shareableUrl(url, WebVpnUtil)
+    val parsed = shareable.toHttpUrlOrNull() ?: return shareable
+    if (parsed.host != "tyxylp.xjtu.edu.cn" ||
+        (!parsed.encodedPath.startsWith("/bdlp_h5_fitness_test/") && !parsed.encodedPath.startsWith("/v3/index.php/"))) {
+        return shareable
+    }
+    val builder = parsed.newBuilder()
+    listOf("timestamp", "nonce", "uid", "card_id", "login_type", "school_id", "student_num", "user_type", "token", "sign")
+        .forEach { key -> builder.removeAllQueryParameters(key) }
+    return builder.build().toString()
 }
 
 /** 读当前页显示的文字。多取一些留给 [com.xjtu.toolbox.agent.AgentForward.webPage] 判断是否截断。 */

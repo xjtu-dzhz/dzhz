@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.os.SystemClock
 import android.text.Html
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,10 +35,16 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
     private var deadline = 0L
     private var timer: Job? = null
     private var abandoned = false
+    /** 截止自动交卷由「可见的作答尝试」负责：页面在栈顶组合中才计时，被盖住时停表等回来再续。 */
+    private var uiActive = false
     fun stopTimer() { timer?.cancel(); timer = null }
     fun abandon() { abandoned = true; stopTimer() }
+    /** ViewModel 真正销毁才算最终放弃；被盖住离开组合不能走到这里（#751）。 */
+    override fun onCleared() { abandon() }
+    fun onScreenShown() { uiActive = true; resumeTimer() }
+    fun onScreenHidden() { uiActive = false; stopTimer() }
     fun resumeTimer() {
-        if (abandoned || deadline <= 0 || paper == null || result != null || uncertain || timer?.isActive == true) return
+        if (!uiActive || abandoned || deadline <= 0 || paper == null || result != null || uncertain || timer?.isActive == true) return
         timer = viewModelScope.launch {
             while (result == null && !uncertain && !abandoned) {
                 val now = SystemClock.elapsedRealtime()
@@ -60,6 +66,8 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
                 if (loaded.minutes > 0) {
                     deadline = begin + loaded.minutes * 60_000L
                     seconds = loaded.minutes * 60
+                    // 卷子在页面被盖住后才到达时不启动计时（uiActive=false 拦下），
+                    // 回栈顶 onScreenShown 续上，截止已过则当场补交，不在暗处代交（#816 审查）。
                     resumeTimer()
                 }
             } catch (e: Exception) { uncertain = true; error = "本次考试可能已开始，不能再次取卷。请到学校考试记录核实。${failure(e)}" }
@@ -90,14 +98,19 @@ private fun examText(value: String) = Html.fromHtml(value, Html.FROM_HTML_MODE_L
 internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, instanceKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
     val id = item.raw["WJDM"].growthText()
     val vm: GrowthExamViewModel = viewModel(key = "exam_$instanceKey") { GrowthExamViewModel(api, id) }
-    val activity = LocalActivity.current
-    DisposableEffect(vm) { vm.resumeTimer(); onDispose { if (activity?.isChangingConfigurations == true) vm.stopTimer() else vm.abandon() } }
+    // 被盖住离开组合只停 UI 计时：学校按截止时间计时照走，回到栈顶接着算（#751）。
+    // 截止自动交卷只在页面可见时进行——卷子晚到、页面被盖住时不会在暗处代交，
+    // 回到栈顶若截止已过则当场补交，用户在场看到结果（#816 审查）。
+    // 放弃只发生在用户点「确认离开」和 ViewModel 销毁（onCleared）时。
+    DisposableEffect(vm) { vm.onScreenShown(); onDispose { vm.onScreenHidden() } }
     var confirm by remember { mutableStateOf(false) }
     var leave by remember { mutableStateOf(false) }
+    // 倒计时归零自动交卷成功后，开着的手动交卷/离开弹窗自己收起（#751）。
+    LaunchedEffect(vm.result) { if (vm.result != null) { confirm = false; leave = false } }
     fun back() { if (vm.started && vm.result == null) leave = true else onBack() }
     BackHandler { back() }
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-    Scaffold(topBar = { GlassTopAppBar(examText(item.title), glass, scroll, ::back) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar(examText(item.title), glass, scroll, ::back) }) { padding ->
         val top = padding.glassTop(glass)
         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

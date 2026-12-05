@@ -70,6 +70,8 @@ object Tips {
             "图书馆座位列表里长按座位就能收藏；在座位图上先点选中再长按。", AppRoute.Library),
         Tip("home-edit", TipKind.FEATURE, "首页卡片可以挪位置",
             "卡片组布局下，长按首页空白处进入编辑，拖动卡片调整位置。"),
+        Tip("home-group-title", TipKind.FEATURE, "首页卡片组可以隐藏标题",
+            "长按首页空白处进入编辑，点组名打开「分组设置」。清空「分组名称」，点「确定」并退出编辑，标题行就会收起，给卡片留出更多空间。"),
         Tip("pidai-proactive", TipKind.FEATURE, "小岱的提醒气泡可以调",
             "小岱球头上的提醒气泡（上课、余额、考试、新成绩等）嫌多，可以在小岱页右上角设置的「主动提醒」里调频率或关掉。",
             AppRoute.Agent, agentSettings = true, androidOnly = true),

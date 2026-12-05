@@ -98,6 +98,7 @@ internal fun FileLine(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onDownload: () -> Unit,
+    onLocateDownload: (() -> Unit)?,
 ) {
     val (tone, label) = extTone(entry.ext)
     val color = Color(tone)
@@ -147,7 +148,8 @@ internal fun FileLine(
             Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                 when {
                     state == DOWNLOADING -> CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp, progress = null)
-                    else -> IconButton(onClick = onDownload, enabled = state == null, modifier = Modifier.size(34.dp)) {
+                    onLocateDownload != null -> ZyxfLocateDownloadButton(onLocateDownload)
+                    else -> IconButton(onClick = onDownload, enabled = state != ZYXF_DOWNLOADED, modifier = Modifier.size(34.dp)) {
                         Icon(
                             Icons.Default.Download,
                             contentDescription = state ?: "下载",
@@ -159,6 +161,18 @@ internal fun FileLine(
             }
         }
         if (!last) GroupDivider(50.dp)
+    }
+}
+
+@Composable
+fun ZyxfLocateDownloadButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Icon(
+            Icons.Default.Folder,
+            contentDescription = "在下载管理中定位",
+            tint = MiuixTheme.colorScheme.primary,
+            modifier = Modifier.size(19.dp),
+        )
     }
 }
 
@@ -183,6 +197,7 @@ internal fun ZyxfEntrySheet(
     location: String,
     onTodo: () -> Unit,
     onDownload: () -> Unit,
+    onLocateDownload: (() -> Unit)?,
     /** null = 这一端没有系统分享，不画这一行。 */
     onShare: (() -> Unit)?,
     onAsk: () -> Unit,
@@ -203,7 +218,17 @@ internal fun ZyxfEntrySheet(
             Spacer(Modifier.height(10.dp))
             SheetAction(Icons.AutoMirrored.Filled.EventNote, "加入待办", onTodo)
             if (!e.isFolder) {
-                SheetAction(Icons.Filled.Download, downloadState ?: "下载", onDownload, enabled = downloadState == null)
+                if (onLocateDownload != null && downloadState != DOWNLOADING) {
+                    SheetAction(Icons.Filled.Folder, "在下载管理中定位", onLocateDownload)
+                } else {
+                    val retrying = downloadState == ZYXF_DOWNLOAD_FAILED
+                    SheetAction(
+                        Icons.Filled.Download,
+                        if (retrying) "下载失败，重试" else downloadState ?: "下载",
+                        onDownload,
+                        enabled = downloadState == null || retrying,
+                    )
+                }
                 if (onShare != null) SheetAction(Icons.Filled.Share, "分享", onShare, enabled = downloadState != DOWNLOADING)
             }
             SheetAction(Icons.AutoMirrored.Filled.Chat, "小岱解读", onAsk)

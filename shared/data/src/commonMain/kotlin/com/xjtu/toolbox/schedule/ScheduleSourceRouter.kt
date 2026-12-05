@@ -16,6 +16,7 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val TAG = "ScheduleSource"
@@ -125,20 +126,27 @@ object ScheduleSourceRouter {
             val names = api.termNames()
             if (isCurrent()) ScheduleTermStore.merge(cache, names)
         }
-        var start = ScheduleCache.readStartDate(cache, code)
-        if (start == null) {
+        if (ScheduleCache.readStartDate(cache, code) == null) {
             val fetched = api.termStartDate(code)
             val weeks = api.termWeeksOf(code)
-            if (!isCurrent()) return
-            ScheduleCache.writeStartDate(cache, code, fetched, weeks)
-            start = fetched
+            ScheduleCache.courseWriteMutex.withLock {
+                if (!isCurrent()) return
+                if (ScheduleCache.readStartDate(cache, code) == null) {
+                    ScheduleCache.writeStartDate(cache, code, fetched, weeks)
+                }
+            }
         }
         if (ScheduleCache.readCourses(cache, code) == null) {
             val fresh = getSchedule(api, code, manager, isCurrent = isCurrent)
-            if (!isCurrent()) return
-            ScheduleCache.writeRawCourses(cache, code, fresh)
-            // 和日程页一样剔除节假日，否则它下次落地会误报「日程有更新」
-            ScheduleCache.writeOptimizedCourses(cache, code, ScheduleCache.filterByHolidays(fresh, start, HolidayApi.peekCached(cache)))
+            ScheduleCache.courseWriteMutex.withLock {
+                if (!isCurrent()) return
+                if (ScheduleCache.readCourses(cache, code) == null) {
+                    val start = ScheduleCache.readStartDate(cache, code)
+                    ScheduleCache.writeRawCourses(cache, code, fresh)
+                    // 和日程页一样剔除节假日，否则它下次落地会误报「日程有更新」
+                    ScheduleCache.writeOptimizedCourses(cache, code, ScheduleCache.filterByHolidays(fresh, start, HolidayApi.peekCached(cache)))
+                }
+            }
         }
         // 考试、教材是附带的：拉不到不影响课表
         if (ScheduleCache.readExams(cache, code) == null) {

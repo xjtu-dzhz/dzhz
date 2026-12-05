@@ -73,29 +73,20 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 自定义背景裁出来固定按头牌的宽高比，卡片再用 Crop 吃掉不同屏幕的细微差异。 */
 internal const val HERO_CROP_ASPECT = 2.5f
 
-/**
- * 已解码的背景图，只留最近一张。
- *
- * 键用数据串的哈希：整串 base64 可能有几百 KB，每次组合都全串比较不划算，
- * 哈希碰撞的代价只是「多信一次缓存、显示旧图」，而这里同一时刻只有一张图在轮换。
- * 不放进 Compose 状态：它的作用是省一次解码，读它的地方（[HeroCustomBackground] 里那个
- * `remember(哈希)` 的初值）本来就会随 imageData 重组。
- */
+/** 只缓存最近一张图，以原始数据区分不同图片。 */
 private object HeroImageCache {
-    private var key = 0
-    private var bitmap: ImageBitmap? = null
-    private var shown: ImageBitmap? = null
+    private class Entry(val data: String, val bitmap: ImageBitmap, val shown: ImageBitmap)
+
+    private var entry: Entry? = null
 
     /** 解码出的原图：算磨砂底要在软件画布上读它。 */
-    operator fun get(data: String): ImageBitmap? = if (data.isNotEmpty() && data.hashCode() == key) bitmap else null
+    operator fun get(data: String): ImageBitmap? = entry?.takeIf { it.data == data }?.bitmap
 
     /** 显示用的那份（见 [toDisplayBitmap]）。 */
-    fun display(data: String): ImageBitmap? = if (data.isNotEmpty() && data.hashCode() == key) shown else null
+    fun display(data: String): ImageBitmap? = entry?.takeIf { it.data == data }?.shown
 
     fun put(data: String, value: ImageBitmap, display: ImageBitmap) {
-        key = data.hashCode()
-        bitmap = value
-        shown = display
+        entry = Entry(data, value, display)
     }
 }
 
@@ -106,11 +97,12 @@ private object HeroImageCache {
 @OptIn(ExperimentalEncodingApi::class)
 @Composable
 fun rememberFrostedImage(imageData: String): ImageBitmap? {
-    var frosted by remember(imageData.hashCode()) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(imageData.hashCode()) {
+    var frosted by remember(imageData) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(imageData) {
         if (imageData.isEmpty()) return@LaunchedEffect
+        val cached = HeroImageCache[imageData]
         frosted = withContext(Dispatchers.Default) {
-            val full = HeroImageCache[imageData]
+            val full = cached
                 ?: runCatching { decodeImageFull(Base64.Default.decode(imageData)) }.getOrNull()
             full?.let(::frost)
         }
@@ -157,19 +149,9 @@ fun HeroCustomBackground(
 ) {
     // 解码放到后台：base64 解开 + 整图解码有几十毫秒，以前是在组合期同步做的，
     // 于是「进首页 / 开抽屉看到头卡」那一帧直接被它拖住（壁纸越大越明显）。
-    // 缓存按数据串的哈希记最后一张：首页背景层与头卡可能同时用同一张图，
-    // 返回上一页再进来也不该重解一次（命中缓存时首帧就有图，不闪）。
-    // key 用哈希而不是数据串本身：几百 KB 的 base64 当 remember key，每次重组都要全串
-    // 比较一次（JVM 的 String.hashCode 算过一次就缓存，equals 没有）。碰撞只是「不重解、
-    // 显示上一张」，与缓存的判据完全一致。
-    //
-    // 这里是 `remember(哈希)` + `LaunchedEffect(哈希)`，**不是 `produceState(key1 = 哈希)`**：
-    // produceState 里面那层 state 是 `remember { mutableStateOf(initialValue) }`（不带 key），
-    // key 变了只重启 effect、旧值还留在里面，于是 `value != null` 的守卫会让新图永远不解码——
-    // 表现就是「换完壁纸没反应，重启应用才生效」（2026-11 实测，改法的原因就这一条）。
-    // 画的是显存里的那份：整屏大图在转场里不会因纹理缓存被挤掉而逐帧重新上传
-    var decoded by remember(imageData.hashCode()) { mutableStateOf(HeroImageCache.display(imageData)) }
-    LaunchedEffect(imageData.hashCode()) {
+    // 图片更换时同时重置显示状态并重启解码；缓存命中时可直接显示。
+    var decoded by remember(imageData) { mutableStateOf(HeroImageCache.display(imageData)) }
+    LaunchedEffect(imageData) {
         if (imageData.isEmpty() || decoded != null) return@LaunchedEffect
         val full = withContext(Dispatchers.Default) {
             runCatching { decodeImageFull(Base64.Default.decode(imageData)) }.getOrNull()

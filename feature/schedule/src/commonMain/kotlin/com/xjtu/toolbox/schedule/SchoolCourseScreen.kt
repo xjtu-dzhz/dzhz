@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.*
@@ -133,7 +134,7 @@ fun SchoolCourseScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = "全校课程查询",
@@ -147,12 +148,12 @@ fun SchoolCourseScreen(
         val glassTop = padding.glassTop(glass)
         if (vm.isInitializing) {
             LoadingState("正在加载课程查询…", Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop))
-            return@Scaffold
+            return@AppPageScaffold
         }
 
         if (vm.initError != null) {
             ErrorState(vm.initError.orEmpty(), onRetry = vm::loadOptions, modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop))
-            return@Scaffold
+            return@AppPageScaffold
         }
 
         val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()

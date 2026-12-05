@@ -50,8 +50,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 正文从此不再录进采样层，顶栏就没有模糊。
  */
 @Composable
-actual fun rememberCouiPageBackdrop(): CouiPageBackdrop? {
-    val backdrop = rememberCouiBackdrop()
+actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? {
+    val backdrop = rememberCouiBackdrop(parent = parent.androidBackdrop())
     return remember(backdrop) { AndroidCouiPageBackdrop(backdrop) }
 }
 
@@ -141,6 +141,7 @@ actual fun CouiPageTopAppBar(
     subtitle: String?,
     titleColor: Color,
     pinned: Boolean,
+    titleModifier: Modifier,
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
@@ -172,6 +173,7 @@ actual fun CouiPageTopAppBar(
             subtitleColor = subtitleColor,
             fontSize = titleSize,
             collapsedFraction = { if (pinned) 0f else behavior?.state?.collapsedFraction ?: 0f },
+            modifier = titleModifier,
         )
     }
     // 副标题在大标题下面占一行：展开高度跟着加高，不然会压到正文上
@@ -290,6 +292,8 @@ private fun CouiPageTitle(
     fontSize: TextUnit? = null,
     /** 顶栏折叠进度：副标题随它淡出并收起高度，收起后只剩居中的小标题（布局阶段读）。 */
     collapsedFraction: () -> Float = { 0f },
+    /** 挂在这一块标题上的手势（主界面「标题上左右滑切模块」），默认不动 → 版式与从前一致。 */
+    modifier: Modifier = Modifier,
 ) {
     // 覆盖字号时按 COUI 的 HomeTitle 排版重新算一遍（字号变了行高要跟着变），
     // 这样和「大标题收起后」的标题字形、字重完全一致。
@@ -321,10 +325,12 @@ private fun CouiPageTitle(
         )
     }
     if (subtitle == null) {
-        titleText()
+        // 手势挂在这一层、并且铺满顶栏分给标题的那一条：划的落点和看得见的标题对得上，
+        // 也不至于只剩一个字的宽度能划到（外层的测量只按标题区给约束，不会变宽）
+        Box(Modifier.then(modifier).fillMaxWidth()) { titleText() }
         return
     }
-    Column {
+    Column(Modifier.then(modifier)) {
         titleText()
         // 副标题不跟着标题一起缩小（那样收起后是一行看不清的小字）：折叠前半程淡掉，高度同步收起
         Box(

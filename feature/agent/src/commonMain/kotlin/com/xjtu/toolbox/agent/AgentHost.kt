@@ -54,6 +54,12 @@ interface AgentHost {
     fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools = AgentTools.None
     suspend fun testMcp(config: AgentConfig): String = "此端暂不支持 MCP"
 
+    /**
+     * 「我的」学生资料工具（#721）：公开字段直接读，个人级每次调用要 [confirm]（弹窗写清字段），
+     * 敏感级永远不返回。没接学生资料的端（桌面、web）保持 None。
+     */
+    fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools = AgentTools.None
+
     /** 这一端的「发一次请求」：`:app` 与桌面都交 `:data` 的 `SseAgentTransport`。 */
     fun transport(): AgentTransport = AgentTransport.None
 

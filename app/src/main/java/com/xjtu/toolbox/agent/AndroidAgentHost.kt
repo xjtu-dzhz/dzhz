@@ -88,6 +88,13 @@ internal class AndroidAgentHost(
     override suspend fun testMcp(config: AgentConfig): String =
         com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
 
+    /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */
+    override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools =
+        StudentInfoAgentTools(
+            fetch = { com.xjtu.toolbox.profile.StudentInfoSource.fetch(loginState) },
+            confirm = confirm,
+        )
+
     override fun transport(): AgentTransport = SseAgentTransport()
 
     // ── 登录态 ────────────────────────────────────────────────────────────────

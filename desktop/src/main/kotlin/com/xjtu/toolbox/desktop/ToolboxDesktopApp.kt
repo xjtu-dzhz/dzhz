@@ -209,6 +209,7 @@ internal fun ToolboxDesktopApp(
     val customColorHex = remember(appearanceTick) { desktopSettings.themeSeedHex(dark = false) }
     val customDarkColorHex = remember(appearanceTick) { desktopSettings.themeSeedHex(dark = true) }
     XJTUToolBoxTheme(
+        useHomeWallpaperSeed = true,
         darkModeOverride = darkModeOverride,
         dynamicColor = dynamicColor,
         customColorHex = customColorHex,
@@ -297,7 +298,15 @@ internal fun ToolboxDesktopApp(
         // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
         // 判据就是 `:core` 那条 `calculateIsWideLayout` —— 与 Android 在宽屏 / 折叠屏上同一套。
             val wideLayout = calculateIsWideLayout()
-            CompositionLocalProvider(LocalIsWideLayout provides wideLayout, LocalAuthExpiry provides authExpiry) {
+            CompositionLocalProvider(
+                LocalIsWideLayout provides wideLayout,
+                LocalAuthExpiry provides authExpiry,
+                com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
+                    // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
+                    com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+                    target = DesktopTarget.App(AppRoute.Agent)
+                },
+            ) {
             AppShell(
                 nav = navState,
                 // 这一端的导航模型是**路由表**⇒ 只画当前这一页，
@@ -380,7 +389,7 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
     AppRoute.Transcript to "电子成绩单",
     AppRoute.Coupon to "加餐券",
 
-    AppRoute.DownloadManager to "下载管理",
+    AppRoute.DownloadManager() to "下载管理",
 
     AppRoute.Attendance to "考勤",
     // `Lms` 是带 `courseId` 的 data class（其余多数是 data object）⇒ 这一栏要用**默认实例**
@@ -685,6 +694,8 @@ private fun DesktopPage(
                 saveSink = DesktopTranscriptSaver,
             )
         }
+        // #720：证明材料聚合页在 `:app`（安卓专属），桌面端暂无对应屏
+        AppRoute.Certificates -> NotPortedScreen(onNavigate)
 
 
         // 考勤：有自己的独立登录入口，会话进门时才建。请假附件走系统文件对话框
@@ -809,13 +820,14 @@ private fun DesktopPage(
                 onBack = back,
             )
         }
-        AppRoute.DownloadManager -> DownloadManagerScreen(
-                host = DesktopDownloads.manager,
+        is AppRoute.DownloadManager -> DownloadManagerScreen(
+            host = DesktopDownloads.manager,
             onBack = back,
             dirInfo = DesktopDownloads.dirInfo,
             // 文件那一组：桌面的「登记表」就是 ~/Downloads 这个目录本身（见那个 object 的 KDoc）
             files = DesktopDownloadedFilesHost,
             onPlayTask = { task -> DesktopDownloads.openDownloadedFile(task.filePath) },
+            focusFileUri = route.focusFileUri,
         )
         // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
         AppRoute.Settings -> SettingsScreen(

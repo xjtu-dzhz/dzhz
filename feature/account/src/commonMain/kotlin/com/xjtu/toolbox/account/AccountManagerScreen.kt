@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.adaptive.readableWidth
@@ -62,7 +63,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
@@ -133,7 +134,7 @@ fun AccountManagerScreen(
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             CouiPageTopAppBar(
                 title = "账号管理",
@@ -165,7 +166,7 @@ fun AccountManagerScreen(
                 // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
                 .glassSource(glass)
                 // 页面是 surface 灰底，卡片（AppCardColor）才看得出边界；用 background 就和白卡同色
-                .background(MiuixTheme.colorScheme.surface)
+                .background(pageBackgroundColor)
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .overScrollVertical()
                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()

@@ -46,7 +46,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
@@ -138,7 +138,7 @@ fun TipsScreen(onBack: () -> Unit, onRoute: (AppRoute) -> Unit, openableRouteIds
     val revision = TipsStore.revision
     val enabled = remember(revision) { TipsStore.enabled }
     val dismissed = remember(revision) { TipsStore.dismissedCount }
-    Scaffold(
+    AppPageScaffold(
         topBar = { GlassTopAppBar(title = "小贴士与常见问题", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
     ) { padding ->
         Column(

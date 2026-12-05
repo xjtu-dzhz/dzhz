@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -91,6 +93,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
 import com.xjtu.toolbox.ui.components.appCardShadow
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.components.rememberLiquidMood
+import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.theme.Editorial
 import com.xjtu.toolbox.ui.theme.EditorialRule
@@ -245,6 +248,8 @@ fun HomeClassicScreen(
                     dateLabel = host.dateLabel + SolarTerms.today()?.let { " · $it" }.orEmpty(),
                     weekNumber = if (HomeCard.WEEK_NUMBER in honored) host.weekNumber else 0,
                     status = host.statusLine,
+                    channelBadge = host.channelBadge,
+                    onChannelBadgeTap = host.onChannelBadgeTap,
                     ink = pageInk,
                     modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height },
                 )
@@ -371,12 +376,16 @@ private fun Modifier.liquidPaper(radius: Dp = EDITORIAL_RADIUS): Modifier =
 
 /** 刊头：问候与名字合成一行大字（与操作钮同高），下行日期、教学周与连接状态。 */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun EditorialMasthead(
     greeting: String,
     name: String,
     dateLabel: String,
     weekNumber: Int,
     status: HomeStatusLine?,
+    /** 预览频道版本 Badge（副标题那颗）；null = 不画。 */
+    channelBadge: HomeChannelBadge?,
+    onChannelBadgeTap: () -> Unit,
     ink: Color = MiuixTheme.colorScheme.onSurface,
     modifier: Modifier = Modifier,
 ) {
@@ -384,6 +393,9 @@ private fun EditorialMasthead(
     val headline = if (name.isBlank()) greeting else "$greeting，$name"
     Row(
         modifier.fillMaxWidth()
+            // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
+            // （内容区里那些横划各有各的主人，见 `Modifier.titleSwipeToSwitch` 的说明）
+            .titleSwipeToSwitch()
             .padding(horizontal = 20.dp)
             .padding(top = 8.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -404,17 +416,33 @@ private fun EditorialMasthead(
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
-                if (weekNumber in 1..MAX_TEACHING_WEEK) {
-                    Text("  ", fontSize = 12.sp, color = muted.copy(alpha = 0.5f))
-                    Text("第 $weekNumber 周", fontSize = 12.sp,
-                        color = if (LocalIsDarkTheme.current) lerp(WeekRed, ink, 0.35f) else WeekRed,
-                        maxLines = 1)
+            // 右侧状态行先分宽度（固定在首行），左侧日期 / 教学周 / Badge 用剩余宽度自动换行：
+            // 大字号窄屏下状态不再被挤成 0 宽（#723 讨论）
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
+                    if (weekNumber in 1..MAX_TEACHING_WEEK) {
+                        Text("第 $weekNumber 周", fontSize = 12.sp,
+                            color = if (LocalIsDarkTheme.current) lerp(WeekRed, ink, 0.35f) else WeekRed,
+                            maxLines = 1)
+                    }
+                    if (channelBadge != null) {
+                        HomeChannelBadgePill(channelBadge, onChannelBadgeTap)
+                    }
                 }
                 if (status != null) {
                     Spacer(Modifier.width(12.dp))
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    Box(
+                        modifier = Modifier.heightIn(min = 20.dp).align(Alignment.Top),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
                         HeroStatusLine(status)
                     }
                 }

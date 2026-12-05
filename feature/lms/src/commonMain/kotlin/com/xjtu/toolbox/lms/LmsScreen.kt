@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.html.renderer.HtmlImageLoader
 
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
@@ -363,7 +364,7 @@ fun LmsScreen(
     // 前后两页同时淡入淡出，中途都是半透明——没有底色时会透出导航栈底下的主页。
     AnimatedContent(
         targetState = currentPage,
-        modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxSize().background(pageBackgroundColor),
         transitionSpec = {
             val forward = when {
                 targetState is LmsPage.ActivityList && initialState is LmsPage.CourseList -> true

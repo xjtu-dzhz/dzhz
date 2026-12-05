@@ -245,7 +245,8 @@ object ExpandOrigins {
         coveredFromOriginState.value = false
     }
 
-    internal fun originOf(type: KClass<out AppRoute>): Origin? = byType[type]
+    /** 本次进栈有没有起点（决定该不该给这页预测式返回，#736；:app 也要读，故公开）。 */
+    fun originOf(type: KClass<out AppRoute>): Origin? = byType[type]
 }
 
 /**

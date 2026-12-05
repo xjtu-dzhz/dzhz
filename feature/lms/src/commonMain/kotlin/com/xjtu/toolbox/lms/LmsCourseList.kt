@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.lms
 
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -121,7 +122,7 @@ internal fun CourseListPage(
             .sortedBy { pendingByCourse[it.id]?.firstOrNull()?.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE }
     }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(
                 title = "思源学堂",

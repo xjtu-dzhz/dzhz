@@ -14,6 +14,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.LibraryApi
 import com.xjtu.toolbox.library.MyBookingInfo
+import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -95,6 +96,20 @@ object LibraryReminderScheduler {
 
     internal const val RETURN_INTERVAL_MINUTES = 20L
 
+    /** 饭点窗口（校园时间），与智能卡片的饭点口径一致，别一处一个说法。 */
+    private val MEAL_WINDOWS = listOf(11 * 60 to 13 * 60 + 30, 17 * 60 to 19 * 60 + 30)
+
+    /** 饭点的回馆提示推迟这么久。 */
+    private const val MEAL_RETURN_EXTRA_MINUTES = 30L
+
+    internal fun isMealTime(minuteOfDay: Int): Boolean =
+        MEAL_WINDOWS.any { (from, to) -> minuteOfDay in from until to }
+
+    internal fun returnDelayMinutes(minuteOfDay: Int): Long =
+        if (isMealTime(minuteOfDay)) RETURN_INTERVAL_MINUTES + MEAL_RETURN_EXTRA_MINUTES else RETURN_INTERVAL_MINUTES
+
+    private fun campusMinuteOfDay(): Int = nowOnCampus().let { it.hour * 60 + it.minute }
+
     fun sync(context: Context, booking: MyBookingInfo?) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
@@ -123,10 +138,12 @@ object LibraryReminderScheduler {
         }
 
         if (LibraryReminderWorker.ACTION_RETURN in pending) {
+            // #730：饭点暂离多半是去吃饭，第一次回馆提示推迟半小时再叫；
+            // 暂离窗口有 60 分钟，50 分钟叫人仍赶得上回去
             wm.enqueueUniqueWork(
                 UNIQUE_RETURN,
                 ExistingWorkPolicy.KEEP,
-                request(LibraryReminderWorker.ACTION_RETURN, 1, RETURN_INTERVAL_MINUTES),
+                request(LibraryReminderWorker.ACTION_RETURN, 1, returnDelayMinutes(campusMinuteOfDay())),
             )
         } else {
             wm.cancelUniqueWork(UNIQUE_RETURN)

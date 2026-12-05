@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.app.DatePickerDialog
 import android.provider.OpenableColumns
 import android.text.Html
@@ -212,7 +213,7 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
     fun refresh() { if (vm.dirty) confirm = "refresh" else vm.reload() }
     BackHandler { if (!vm.busy) back() }
     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val doc = vm.document
-    Scaffold(topBar = { GlassTopAppBar("个人资料", glass, scroll, { if (!vm.busy) back() }, actions = {
+    AppPageScaffold(topBar = { GlassTopAppBar("个人资料", glass, scroll, { if (!vm.busy) back() }, actions = {
         IconButton(onClick = ::refresh, enabled = !vm.busy && !vm.loading) { Icon(Icons.Outlined.Refresh, "刷新学校资料") }
     }) }) { padding ->
         val top = padding.glassTop(glass)

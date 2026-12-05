@@ -15,19 +15,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.*
+import com.xjtu.toolbox.util.readLimitedBytes
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.LocalDate
 import java.io.InputStream
-import java.io.ByteArrayOutputStream
 
 /** 不依赖较新 Android 的 InputStream.readNBytes，并在读入内存前限制附件大小。 */
-internal fun readGrowthFile(input: InputStream, maximum: Int): ByteArray {
-    val out = ByteArrayOutputStream(); val buffer = ByteArray(8192); var size = 0
-    while (true) { val count = input.read(buffer); if (count < 0) break
-        size += count; require(size <= maximum) { "附件超过允许的大小" }; out.write(buffer, 0, count) }
-    return out.toByteArray()
-}
+internal fun readGrowthFile(input: InputStream, maximum: Int): ByteArray = readLimitedBytes(input, maximum)
 
 internal fun GrowthField.section(): String = when {
     name in setOf("BRCN", "BRQM") || kind == "cache-upload" -> "申请材料与承诺"

@@ -81,7 +81,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -201,7 +201,7 @@ fun MatchScreen(
     // 扫码取景（ScannerOverlay）是相机预览，采不到像素，不做玻璃。
     val glass = rememberPageGlass()
     Box(Modifier.fillMaxSize()) {
-        Scaffold(
+        AppPageScaffold(
             topBar = {
                 CouiPageTopAppBar(
                     title = "匹配交友",

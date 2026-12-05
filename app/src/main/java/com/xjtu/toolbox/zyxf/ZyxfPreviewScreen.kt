@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,7 +96,8 @@ fun ZyxfPreviewSheet(
     file: ZyxfApi.Entry?,
     onDismiss: () -> Unit,
     onDownload: (ZyxfApi.Entry) -> Unit,
-    downloadState: (Int) -> String? = { null },
+    downloadState: (ZyxfApi.Entry) -> String?,
+    locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
 ) {
     var last by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<ZyxfApi.Entry?>(null) }
     if (file != null) last = file
@@ -119,7 +119,8 @@ fun ZyxfPreviewSheet(
                     sizeBytes = shown.sizeBytes,
                     onBack = onDismiss,
                     onDownload = { onDownload(shown) },
-                    downloadState = downloadState(shown.id),
+                    downloadState = downloadState(shown),
+                    onLocateDownload = locateDownload(shown),
                     embedded = true,
                     showClose = false,
                 )
@@ -144,6 +145,7 @@ internal fun PreviewContent(
     onBack: () -> Unit,
     onDownload: () -> Unit,
     downloadState: String? = null,
+    onLocateDownload: (() -> Unit)? = null,
     embedded: Boolean = false,
     showClose: Boolean = true,
 ) {
@@ -264,17 +266,17 @@ internal fun PreviewContent(
                     }
                 }
             }
-            PreviewDownloadBar(downloadState, onDownload)
+            PreviewDownloadBar(downloadState, onDownload, onLocateDownload)
         }
     }
 }
 
 /** 在预览所在层显示持久反馈，弹窗不会把列表里的下载结果盖住。 */
 @Composable
-private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit) {
+private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit, onLocateDownload: (() -> Unit)?) {
     val downloading = state == DOWNLOADING
     val failed = state == "下载失败"
-    val saved = state != null && !downloading && !failed
+    val saved = state == ZYXF_DOWNLOADED && onLocateDownload != null
     HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.5f))
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -288,7 +290,7 @@ private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit) {
             Text(
                 when {
                     downloading -> "正在下载原文件…"
-                    saved -> "下载成功"
+                    saved -> ZYXF_DOWNLOADED
                     failed -> "下载失败，请重试"
                     else -> "下载原文件"
                 },
@@ -306,7 +308,9 @@ private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit) {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-        Button(
+        if (saved && onLocateDownload != null) {
+            ZyxfLocateDownloadButton(onLocateDownload)
+        } else Button(
             onClick = onDownload,
             enabled = !downloading,
             colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
@@ -316,7 +320,7 @@ private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit) {
                     CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
                 } else {
                     Icon(
-                        if (saved) Icons.Default.CheckCircle else Icons.Default.Download,
+                        Icons.Default.Download,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp),
@@ -325,7 +329,6 @@ private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit) {
                 Text(
                     when {
                         downloading -> "下载中"
-                        saved -> "重新下载"
                         failed -> "重试"
                         else -> "下载"
                     },

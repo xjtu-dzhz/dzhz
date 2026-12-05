@@ -29,6 +29,7 @@ fun XJTUToolBoxTheme(
     customColorHex: String = "",
     customDarkColorHex: String = "",
     applySystemBars: Boolean = true,
+    useHomeWallpaperSeed: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -45,14 +46,15 @@ fun XJTUToolBoxTheme(
         val hex = if (darkTheme) dark.ifEmpty { light } else light.ifEmpty { dark }
         hex.takeIf { it.isNotEmpty() }?.removePrefix("#")?.toLong(16)?.let { Color(0xFF000000 or it) }
     }
-    val monet = dynamicColor || seed != null
+    val wallpaperSeed = rememberHomeWallpaperSeed(useHomeWallpaperSeed && seed == null)
+    val monet = dynamicColor || seed != null || wallpaperSeed != null
     val mode = when {
         monet && darkTheme -> ColorSchemeMode.MonetDark
         monet -> ColorSchemeMode.MonetLight
         darkTheme -> ColorSchemeMode.Dark
         else -> ColorSchemeMode.Light
     }
-    val controller = remember(mode, seed) { ThemeController(colorSchemeMode = mode, keyColor = seed) }
+    val controller = remember(mode, seed, wallpaperSeed) { ThemeController(colorSchemeMode = mode, keyColor = seed ?: wallpaperSeed) }
     if (applySystemBars) PlatformSystemBars(darkTheme)
     val platformHaptics = LocalHapticFeedback.current
     val gatedHaptics = remember(platformHaptics) { GatedHapticFeedback(platformHaptics) }

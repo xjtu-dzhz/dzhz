@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.shell
 
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.background
+import com.xjtu.toolbox.ui.components.PageWallpaperHost
+import com.xjtu.toolbox.ui.components.PageWallpaper
+import com.xjtu.toolbox.ui.components.rememberWallpaperBackdrop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -39,38 +44,48 @@ internal fun ShellBarPage(
     statusTop: Dp,
     bar: (@Composable () -> Unit)?,
     seed: BarHeightSeed,
+    wallpaper: PageWallpaper?,
+    solidBehindPage: Boolean,
+    frostCards: Boolean,
     page: @Composable (contentTop: Dp, contentShift: () -> Dp) -> Unit,
 ) {
     val density = LocalDensity.current
-    // 这一页正文的 COUI 采样源；非 Android 平台、经典风格（顶栏实色）都不建
-    val couiPageBackdrop = if (glass) rememberCouiPageBackdrop() else null
-    val couiGlass = glass && bar != null
+    // 这一页正文的 COUI 采样源；非 Android 平台、经典风格（顶栏实色）都不建。
+    // 采样父源挂宿主壁纸层：壁纸和遮罩先被叠加进采样，正文录在自己的子树里，顶栏本身不在采样源内。
+    val wallpaperBackdrop = rememberWallpaperBackdrop(wallpaper)
+    val couiPageBackdrop = if (glass && bar != null) rememberCouiPageBackdrop(wallpaperBackdrop) else null
     val statusTopPx = with(density) { statusTop.roundToPx() }
     // 没有顶栏时留白就是状态栏高度，组合时就是准的；有顶栏时先按壳里记住的估
     val heights = remember { BarHeights(if (bar != null) maxOf(seed.withBar, statusTopPx) else statusTopPx) }
     val underTop = glass || ownTopBar
-    val pageModifier = Modifier
-        .fillMaxSize()
-        .then(if (couiGlass) couiPageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
+    val pageModifier = Modifier.fillMaxSize()
+    val contentModifier = Modifier.fillMaxSize().then(couiPageBackdrop?.recordInto(Modifier) ?: Modifier)
     val shift: () -> Dp = { with(density) { (heights.stable - heights.actual).toDp() } }
 
     Layout(
         contents = listOf(
             {
-                Box(pageModifier) {
-                    if (underTop) {
-                        val top = heights.stable
-                        heights.composed = top
-                        page(with(density) { top.toDp() }, shift)
-                    } else {
-                        page(0.dp) { 0.dp }
+                PageWallpaperHost(
+                    wallpaper,
+                    if (solidBehindPage && wallpaper == null) pageModifier.background(MiuixTheme.colorScheme.surface) else pageModifier,
+                    frostCards = frostCards,
+                    backdrop = wallpaperBackdrop,
+                ) {
+                    Box(contentModifier) {
+                        if (underTop) {
+                            val top = heights.stable
+                            heights.composed = top
+                            page(with(density) { top.toDp() }, shift)
+                        } else {
+                            page(0.dp) { 0.dp }
+                        }
                     }
                 }
             },
             {
                 if (bar != null) {
                     CompositionLocalProvider(
-                        LocalCouiPageBackdrop provides if (couiGlass) couiPageBackdrop else null,
+                        LocalCouiPageBackdrop provides couiPageBackdrop,
                     ) {
                         bar()
                     }

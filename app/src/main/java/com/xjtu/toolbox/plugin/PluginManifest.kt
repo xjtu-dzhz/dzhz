@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.plugin.api.PluginApi
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.SerialName
@@ -29,12 +30,13 @@ internal data class PluginPackageManifest(
     val projectUrl: String = "",
     /** 插件图标在包内的路径（可选）。 */
     val icon: String = "",
-    /** `dex` / `web` / `declarative`。 */
+    /** `dex` / `web` / `web-ui` / `declarative`。 */
     val type: String = "dex",
     /** dex 插件的插件 API 版本，必须等于 PluginApi.VERSION。 */
     val apiVersion: Int = 0,
     val dex: PluginDexPart? = null,
     val web: PluginWebPart? = null,
+    val webUi: PluginWebUiPart? = null,
     val files: List<PluginFileEntry> = emptyList(),
     /** 签名公钥（ECDSA P-256，SPKI DER 的 Base64）。 */
     val pubkey: String = "",
@@ -73,6 +75,13 @@ internal data class PluginWebPart(
      * - `off`：必须直连，用户不能开。
      */
     val vpn: String = "off",
+)
+
+/** 本地签名脚本，只能扩展宿主明确开放的学校页面。 */
+@Serializable
+internal data class PluginWebUiPart(
+    val target: String,
+    val script: String,
 )
 
 @Serializable
@@ -156,7 +165,7 @@ internal data class PluginManifest(
     val id: String,
     val name: String,
     val summary: String = "",
-    /** `dex` 或 `web`。 */
+    /** `dex` / `web` / `web-ui`。 */
     val type: String = "dex",
     val author: String = "",
     val authorUrl: String = "",
@@ -177,8 +186,11 @@ internal data class PluginManifest(
     val webAllowSubdomains: Boolean = false,
     /** web 插件的 WebVPN 策略原值（见 [PluginWebPart.vpn]）。 */
     val webVpn: String = "off",
+    val webUiTarget: String = "",
+    val webUiScript: PluginFileEntry? = null,
 ) {
     val isWeb: Boolean get() = type == "web"
+    val isWebUi: Boolean get() = type == "web-ui"
 
     fun pageTitle(pageId: String): String =
         pages.firstOrNull { it.id == pageId }?.title?.takeIf { it.isNotBlank() } ?: name
@@ -234,6 +246,17 @@ internal fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (t
             webVpn = part.vpn,
         )
     }
+    "web-ui" -> {
+        val part = requireNotNull(webUi) { "type 是 web-ui，但没有 webUi 段" }
+        PluginManifest(
+            id = id, name = name, summary = summary, type = type,
+            author = author.name, authorUrl = author.url, authorAvatar = authorAvatar,
+            projectUrl = projectUrl, version = version, versionCode = versionCode,
+            minAppVersionCode = minAppVersionCode,
+            webUiTarget = part.target,
+            webUiScript = files.single { it.path == part.script },
+        )
+    }
     "declarative" -> throw IllegalArgumentException("声明式插件当前版本还不支持")
     else -> throw IllegalArgumentException("未知的插件类型：$type")
 }
@@ -250,7 +273,21 @@ private fun pluginApiVersionError(apiVersion: Int): String? =
     if (apiVersion == PluginApi.VERSION) null
     else "插件 API 版本 $apiVersion 与宿主支持的版本 ${PluginApi.VERSION} 不兼容"
 
-internal fun PluginManifest.apiVersionError(): String? = if (isWeb) null else pluginApiVersionError(apiVersion)
+internal fun PluginManifest.apiVersionError(): String? =
+    if (isWeb || isWebUi) null else pluginApiVersionError(apiVersion)
+
+/**
+ * 清单要求的最低宿主版本高于当前宿主时的错误。
+ *
+ * 安装时会拦一次，但宿主回滚到旧版本后包还留在设备上——加载前必须再核一次，
+ * 否则插件调只存在于新宿主的 API 时会在链接期炸掉，而不是给出可降级的错误。
+ */
+internal fun PluginManifest.hostVersionError(): String? =
+    if (minAppVersionCode > BuildConfig.VERSION_CODE) {
+        "这个插件要求 App 版本 $minAppVersionCode+，当前 ${BuildConfig.VERSION_CODE}"
+    } else {
+        null
+    }
 
 /** 元数据那一层的规则：不管 dex 还是 web 都要过。 */
 internal fun validatePackageManifest(manifest: PluginPackageManifest) {
@@ -324,6 +361,18 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
                 require(Regex("^https://[a-z0-9.-]+(:\\d+)?$").matches(origin)) {
                     "web.origins 只能是 https + 域名：$origin"
                 }
+            }
+        }
+        "web-ui" -> {
+            val part = requireNotNull(manifest.webUi) { "type 是 web-ui，但没有 webUi 段" }
+            require(part.target == WEB_UI_SPORTS_RUN) { "不支持的网页界面扩展目标：${part.target}" }
+            require(manifest.dex == null && manifest.web == null) { "网页界面扩展不能同时声明 dex 或 web" }
+            require(PluginPackages.isSafePath(part.script) && part.script.endsWith(".js")) {
+                "webUi.script 必须是包内的 .js 文件"
+            }
+            val script = manifest.files.singleOrNull { it.path == part.script }
+            require(script != null && script.size in 1..MAX_WEB_UI_SCRIPT_BYTES) {
+                "webUi.script 必须在 files 中声明，且大小为 1–512 KB"
             }
         }
         "declarative" -> Unit

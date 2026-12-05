@@ -79,7 +79,7 @@ import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -271,7 +271,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
     }
 
     Box(Modifier.fillMaxSize()) {
-        Scaffold(
+        AppPageScaffold(
             topBar = {
                 GlassTopAppBar(
                     title = title,

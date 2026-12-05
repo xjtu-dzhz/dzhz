@@ -260,13 +260,18 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
             CommunityTag(discussion.category.name)
         }
         Spacer(Modifier.height(10.dp))
-        Text(
-            discussion.title,
-            style = MiuixTheme.textStyles.title4,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                discussion.title,
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                // 编号贴在标题右侧；标题占满两行时给编号留位
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            DiscussionNumber(discussion.number)
+        }
         if (summary.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(

@@ -109,6 +109,7 @@ data class DownloadedFile(
      * 只比大小又认不出改过名的同一份。两个一起比才是「文件相同」。
      */
     val size: Long = 0,
+    val zyxfFileId: Int? = null,
 ) {
     /** 屏上分组用的一行小字。 */
     val categoryLabel: String

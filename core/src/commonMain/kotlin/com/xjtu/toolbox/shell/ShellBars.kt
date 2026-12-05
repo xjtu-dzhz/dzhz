@@ -5,11 +5,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -179,6 +183,8 @@ fun GlassBottomBar(
     }
 }
 
+private val FloatingPillCenter = HorizontalAlignmentLine(::minOf)
+
 /** 平板竖屏的悬浮胶囊（miuix FloatingNavigationBar）。 */
 @Composable
 fun FloatingBottomBar(
@@ -189,40 +195,54 @@ fun FloatingBottomBar(
     tabArt: ShellTabArt = ShellTabArt.None,
     accessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
 ) {
-    Column(Modifier.offset(y = offsetY)) {
+    Column(Modifier.offset(y = offsetY), horizontalAlignment = Alignment.CenterHorizontally) {
         bubble()
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-        FloatingNavigationBar(
-            color = MiuixTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.clip(RoundedCornerShape(50)),
-        ) {
-            nav.tabs.tabs.forEach { tab ->
-                if (tabArt.handles(tab)) {
-                    tabArt.barTab(
-                        current = nav.selected,
-                        tab = tab,
-                        selected = nav.selected?.id == tab.id,
-                        variant = ShellTabVariant(
-                            diameter = 40.dp,
-                            paper = MiuixTheme.colorScheme.surfaceContainerHigh,
-                            onClick = { nav.onSelect(tab) },
-                        ),
-                    )
-                } else {
-                    FloatingNavigationBarItem(
-                        selected = nav.selected?.id == tab.id,
-                        onClick = { nav.onSelect(tab) },
-                        icon = tab.icon,
-                        label = tab.label,
-                        colors = colors,
-                        badge = nav.badge(tab),
-                    )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // miuix 的外层会占满可用宽度。先量右边的球，再按胶囊内容宽度量本体。
+            val pillSlot = if (accessory == null) Modifier else {
+                Modifier.weight(1f, fill = false).width(IntrinsicSize.Max).alignBy(FloatingPillCenter)
+            }
+            Box(pillSlot) {
+                FloatingNavigationBar(
+                    color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).layout { measurable, constraints ->
+                        val pill = measurable.measure(constraints)
+                        // 对齐胶囊表面，排除 miuix 自带的底部避让。
+                        layout(pill.width, pill.height, mapOf(FloatingPillCenter to pill.height / 2)) {
+                            pill.place(0, 0)
+                        }
+                    },
+                ) {
+                    nav.tabs.tabs.forEach { tab ->
+                        if (tabArt.handles(tab)) {
+                            tabArt.barTab(
+                                current = nav.selected,
+                                tab = tab,
+                                selected = nav.selected?.id == tab.id,
+                                variant = ShellTabVariant(
+                                    diameter = 40.dp,
+                                    paper = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                    onClick = { nav.onSelect(tab) },
+                                ),
+                            )
+                        } else {
+                            FloatingNavigationBarItem(
+                                selected = nav.selected?.id == tab.id,
+                                onClick = { nav.onSelect(tab) },
+                                icon = tab.icon,
+                                label = tab.label,
+                                colors = colors,
+                                badge = nav.badge(tab),
+                            )
+                        }
+                    }
                 }
             }
-        }
-        if (accessory != null) {
-            Box(Modifier.padding(start = 12.dp)) { accessory(ShellBarAccessoryForm.FLOATING) }
-        }
+            if (accessory != null) {
+                Box(Modifier.alignBy { it.measuredHeight / 2 }.padding(start = 12.dp)) {
+                    accessory(ShellBarAccessoryForm.FLOATING)
+                }
+            }
         }
     }
 }

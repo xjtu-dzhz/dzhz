@@ -9,7 +9,11 @@ import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.keyValueStoreRoot
+import java.io.File
+import java.nio.file.Files
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
@@ -94,7 +98,19 @@ internal class DesktopAccounts(
 
     override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = switchLock.withLock {
         if (store.get(accountId) == null) return@withLock false
+        if (deleteCache) {
+            com.xjtu.toolbox.notification.withExamReminderCacheCleared(accountId) { removeKnownAccount(accountId, true) }
+        } else {
+            removeKnownAccount(accountId, false)
+        }
+    }
 
+    private suspend fun removeKnownAccount(accountId: String, deleteCache: Boolean): Boolean {
+        if (deleteCache) {
+            InboxStore.clearAccount(accountId)
+            val quarantined = File(keyValueStoreRoot(), "${InboxStore.accountStoreName(accountId)}.properties.corrupt")
+            Files.deleteIfExists(quarantined.toPath())
+        }
         // 当前账号要先把正在用的会话放掉，否则 debounce 写盘会把 TGC 写回刚清掉的文件
         if (AccountContext.activeAccountId == accountId) {
             auth.sessionManager.clearCredentials()
@@ -116,7 +132,7 @@ internal class DesktopAccounts(
                 store.clearActive()
             }
         }
-        true
+        return true
     }
 
     /** 新增失败后回到原账号；没有原账号（或它已经不在了）就回匿名。 */

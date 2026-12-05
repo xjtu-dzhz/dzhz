@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
@@ -36,6 +37,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.util.readLimitedBytes
 import com.xjtu.toolbox.ui.components.*
 import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.delay
@@ -73,18 +75,7 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
                 if (it.moveToFirst()) it.getString(0) else null
             } }.getOrNull() ?: "附件", readBytes = {
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    // readNBytes 在部分 Android 12 设备不可用；同时限制读取量。
-                    val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    var total = 0
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        total += read
-                        require(total <= 10 * 1024 * 1024) { "文件须在 10 MB 以内" }
-                        output.write(buffer, 0, read)
-                    }
-                    output.toByteArray()
+                    readLimitedBytes(input, 10 * 1024 * 1024)
                 } ?: error("无法读取所选文件")
             })
         }
@@ -93,7 +84,7 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit, 
     val normalized = doc?.let { GrowthRules.normalized(service, vm.values, it.settings) }.orEmpty()
     val visible = doc?.fields.orEmpty().filter { GrowthRules.visible(service, it, normalized) }
     val listState = key(vm.historyOpen, vm.historyDetail != null) { rememberReportedLazyListState(scroll) }
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             GlassTopAppBar(title = if (vm.historyOpen) "登记历史" else service.title, glass = glass, scrollBehavior = scroll,
                 onBack = { if (!vm.backFromHistory()) onBack() }, actions = {

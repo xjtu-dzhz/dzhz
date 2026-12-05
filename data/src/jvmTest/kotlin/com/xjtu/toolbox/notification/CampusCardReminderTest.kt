@@ -5,6 +5,8 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.dailySpendRate
+import com.xjtu.toolbox.inbox.InboxCategories
+import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
@@ -15,6 +17,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 
 class CampusCardReminderTest {
 
@@ -42,16 +46,51 @@ class CampusCardReminderTest {
         var allowDeliver: Boolean = true,
     ) : ReminderHost {
         val delivered = mutableListOf<ReminderMessage>()
+        var deliveryAttempts = 0
+            private set
         override suspend fun site(type: LoginType): SiteSession? = null
         override suspend fun manager(): SessionManager? = null
         override val cache: ScheduleCacheStore
             get() = error("unused in campus card test")
 
         override fun deliver(message: ReminderMessage): Boolean {
+            deliveryAttempts++
             if (!allowDeliver) return false
             delivered.add(message)
             return true
         }
+    }
+
+    @Test
+    fun deniedNotificationsDoNotRepeatAnInboxMessageAcrossDays() {
+        val store = MemoryStore()
+        val state = ReminderState(store)
+        val host = FakeHost(account = "campus-card-denied-test", allowDeliver = false)
+        val now = Clock.System.now()
+        val first = ReminderChecks(host, state, clock = { now })
+        val nextDay = ReminderChecks(host, ReminderState(store), clock = { now + 1.days })
+        fun messages() = InboxStore.load(host.account).messages.filter { it.category == InboxCategories.CAMPUS_CARD }
+        state.setEnabled(ReminderKind.CAMPUS_CARD, true)
+
+        first.checkCampusCardBalance(balance = 25.0)
+        val initial = messages().single()
+        nextDay.checkCampusCardBalance(balance = 20.0)
+        nextDay.checkCampusCardBalance(balance = Double.NaN)
+        nextDay.checkCampusCardBalance(balance = 15.0)
+        assertEquals(listOf(initial), messages())
+        assertEquals(1, host.deliveryAttempts)
+
+        nextDay.checkCampusCardBalance(balance = 100.0)
+        nextDay.checkCampusCardBalance(balance = 25.0)
+        assertEquals(2, messages().size)
+        assertEquals(2, host.deliveryAttempts)
+
+        // 同一天充值后再跌破也属于新一轮。
+        nextDay.checkCampusCardBalance(balance = 100.0)
+        nextDay.checkCampusCardBalance(balance = 25.0)
+        assertEquals(3, messages().map { it.id }.distinct().size)
+        assertEquals(3, host.deliveryAttempts)
+        assertTrue(host.delivered.isEmpty())
     }
 
     private fun recentSpends(days: Int = 8, dailyAmount: Double = 20.0): List<Transaction> {
