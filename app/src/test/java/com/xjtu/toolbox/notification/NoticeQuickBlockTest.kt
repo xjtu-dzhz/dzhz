@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.notification
 
-import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
@@ -11,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.xjtu.toolbox.platform.initAndroidPlatform
+import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import org.junit.Rule
 import org.junit.Test
@@ -23,7 +23,7 @@ import org.robolectric.annotation.LooperMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+@Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NoticeQuickBlockTest {

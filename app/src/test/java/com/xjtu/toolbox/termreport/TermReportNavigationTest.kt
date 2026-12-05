@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.termreport
 
-import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.Modifier
@@ -18,6 +17,7 @@ import com.xjtu.toolbox.jwapp.TermScore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -34,7 +34,7 @@ import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+@Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
 @LooperMode(LooperMode.Mode.PAUSED)
 class TermReportNavigationTest {
     @get:Rule val compose = createComposeRule()
