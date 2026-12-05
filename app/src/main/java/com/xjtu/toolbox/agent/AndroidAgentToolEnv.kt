@@ -7,8 +7,6 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.YwtbSession
-import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.card.CampusCardStore
 import com.xjtu.toolbox.card.CardInfo
@@ -21,13 +19,9 @@ import com.xjtu.toolbox.emptyroom.EmptyRoomStore
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.library.PlanImageDiskCache
-import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.RoomCustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.superapp.SuperAppApi
-import com.xjtu.toolbox.superapp.SuperAppService
-import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import com.xjtu.toolbox.yellowpage.appYellowPageApi
 import com.xjtu.toolbox.ywtb.YwtbApi
@@ -104,26 +98,6 @@ class AndroidAgentToolEnv(
 
     override suspend fun planImage(name: String, download: suspend (String) -> ByteArray?): ByteArray? =
         PlanImageDiskCache.get(context, name, download)
-
-    /** 先用服务页留下的缓存，没有再现拉一次；精确同名优先，其次点击量最高的模糊匹配。 */
-    override suspend fun superAppRoute(service: String): Pair<String, AppRoute>? {
-        val hit = findSuperAppService(service) ?: return null
-        val offCampus = sessionManager?.currentAccessMode?.value == com.xjtu.toolbox.auth.AccessMode.WEBVPN
-        val url = if (hit.campusOnly && offCampus) WebVpnUtil.toVpnUrl(hit.url) else hit.url
-        return "移动交大·${hit.name}" to AppRoute.Browser(url, bare = true)
-    }
-
-    private suspend fun findSuperAppService(query: String): SuperAppService? {
-        val api = SuperAppApi
-        val raw = cache.readJsonStale(api.CACHE_KEY)
-            ?: runCatching { sessionManager?.ensureSite(YwtbSession.SITE_KEY, silent = false, userInitiated = true) }.getOrNull()?.let { site ->
-                runCatching { SuperAppApi(site).fetchRaw() }.getOrNull()
-                    ?.also { if (api.parse(it).isNotEmpty()) cache.writeJson(api.CACHE_KEY, it) }
-            }
-            ?: return null
-        val all = api.parse(raw).flatMap { c -> c.services.flatMap { listOf(it) + it.children } }.filter { !it.isZone && it.url.isNotBlank() }
-        return all.firstOrNull { it.name == query } ?: all.filter { it.matches(query) }.maxByOrNull { it.clicks }
-    }
 
     override suspend fun systemCalendar(from: kotlin.time.Instant, to: kotlin.time.Instant) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

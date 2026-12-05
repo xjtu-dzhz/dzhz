@@ -56,9 +56,8 @@ class HomeCardTintTest {
         for (dark in listOf(false, true)) {
             val academicColors = academicKeys.map { homeCardVividColor(it, fallback, dark) }
             assertEquals(academicKeys.size, academicColors.toSet().size, "教务与课程组内不应撞色 (dark=$dark)")
-            // 确认考勤、移动交大、WebVPN 命中了色板而非回落到 fallback
+            // 确认考勤、WebVPN 命中了色板而非回落到 fallback
             assertNotEquals(fallback, homeCardVividColor(AppRoute.Attendance.id, fallback, dark))
-            assertNotEquals(fallback, homeCardVividColor(AppRoute.SuperApp.id, fallback, dark))
             assertNotEquals(fallback, homeCardVividColor(AppRoute.WebVpnConverter.id, fallback, dark))
 
             val studyColors = studyKeys.map { homeCardVividColor(it, fallback, dark) }

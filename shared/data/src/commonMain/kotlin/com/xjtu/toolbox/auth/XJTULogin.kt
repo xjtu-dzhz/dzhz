@@ -421,7 +421,7 @@ open class XJTULogin(
             // 必须校验 response.code < 400——"无登录表单"不等于"跳转成功"：目标服务
             // 域名不可达/挂了时同样会返回一个无表单的 404/5xx 错误页，若不check状态码，
             // 会被误判为 SSO 成功，postUrl（即这个错误页地址）会被当作登录终点返回给
-            // 上层（如移动交大 WebView 直接加载这个 404 页面）。
+            // 上层（如 WebView 直接加载这个 404 页面）。
             hasLogin = true
             mfaEnabled = false
             try {

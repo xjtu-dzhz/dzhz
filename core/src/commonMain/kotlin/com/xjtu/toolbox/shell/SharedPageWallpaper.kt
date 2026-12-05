@@ -38,7 +38,7 @@ fun PageWallpaper?.forRoute(route: AppRoute?): PageWallpaper? {
 }
 
 fun AppRoute.usesSharedPageWallpaper(): Boolean = when (this) {
-    AppRoute.Main, is AppRoute.Browser, AppRoute.SuperApp, is AppRoute.Jiaocai1Reader,
+    AppRoute.Main, is AppRoute.Browser, is AppRoute.Jiaocai1Reader,
     AppRoute.QrScan, AppRoute.TermReport, AppRoute.Game2048, AppRoute.GameMerge,
     AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo,
     AppRoute.GameXiangqi -> false

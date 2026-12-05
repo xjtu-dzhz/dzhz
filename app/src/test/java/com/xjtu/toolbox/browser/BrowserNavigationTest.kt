@@ -55,8 +55,8 @@ class BrowserNavigationTest {
         assertFalse(isAuthHop("http://202.117.17.144:8080/web/pay/show.html?id=order"))
     }
 
-    /** 移动交大子服务各自的登录入口与回调（地址取自服务列表）：后退要跳过，免得重放一次性凭据。 */
-    @Test fun superAppServiceAuthHops() {
+    /** 各校内服务的登录入口与回调：后退要跳过，免得重放一次性凭据。 */
+    @Test fun campusServiceAuthHops() {
         listOf(
             "https://webvpn.xjtu.edu.cn/login",
             "https://dzpz.xjtu.edu.cn/wui/cas-entrance.jsp?path=%2Fspa%2Fworkflow",

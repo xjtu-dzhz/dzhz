@@ -232,10 +232,9 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
         )))
     if (AgentCapability.OPEN_PAGE in honored) {
         arr.add(agentTool("open_page",
-            "跳到本 App 的功能页，或打开移动交大里的一项服务。page 与 service 二选一。",
+            "跳到本 App 的功能页。",
             agentParams(
                 "page" to agentEnumProp("本 App 的功能页。", *agentOpenablePages.map { it.title }.distinct().toTypedArray()),
-                "service" to agentStrProp("移动交大服务名，模糊，如 校医院、宿舍报修、请假。"),
             )))
     }
     if (AgentCapability.PAGE_CONTEXT in honored) {
