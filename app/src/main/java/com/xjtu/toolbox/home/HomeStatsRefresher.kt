@@ -553,6 +553,12 @@ object HomeStatsRefresher {
                     val site = if (com.xjtu.toolbox.demo.DemoFlag.active) null
                         else siteKey?.let { manager?.ensureSite(it, silent = true) }
                     justLoggedIn = site != null && site.loginEpoch != epochBefore
+                    // ensureSite 挂起期间演示开关可能打开：不再进 fetch——学业进度这类
+                    // 不经过 site 参数、直接拿 manager 的源会照发真实请求（#843 CodeRabbit）
+                    if (com.xjtu.toolbox.demo.DemoFlag.active && s.loginType != null) {
+                        Log.d(TAG, "${s.route.id}: demo enabled during ensureSite, skip")
+                        continue
+                    }
                     val stat = s.fetch(context, site)
                     // fetch 期间演示开关打开：真实结果既不发布也不写戳，直接丢弃（#843 CodeRabbit）
                     if (com.xjtu.toolbox.demo.DemoFlag.active && s.loginType != null) {
