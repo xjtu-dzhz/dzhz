@@ -20,6 +20,12 @@ permissions:
   issues: write
   pull-requests: read
 
+# 同一 PR 的事件（opened 与 closed）可能几乎同时到，按 PR 编号串行执行，
+# 后跑的读到的才是最新标签状态；不取消在跑的（事件语义都该落地）
+concurrency:
+  group: issue-lifecycle-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -77,17 +83,28 @@ jobs:
               echo "#$n 已是 $state，跳过"
               continue
             fi
-            # 清掉所有 State:*，再挂目标标签。标签名带空格（🔍 State:In Review），必须逐行读
+            # 清掉所有 State:*，再挂目标标签。标签名带空格（🔍 State:In Review），必须逐行读。
+            # 任一删除失败就跳过这个 issue：不然旧状态标签还挂着，新状态又叠上去，两个 State 并存
+            failed=0
             while IFS= read -r l; do
               [ -n "$l" ] || continue
-              gh issue edit "$n" --remove-label "$l" >/dev/null || echo "#$n 移除标签「$l」失败，继续"
+              if ! gh issue edit "$n" --remove-label "$l" >/dev/null; then
+                echo "#$n 移除标签「$l」失败，跳过该 issue"
+                failed=1
+              fi
             done < <(gh issue view "$n" --json labels --jq '.labels[].name' | grep 'State:' || true)
+            if [ "$failed" = 1 ]; then continue; fi
             case "$TARGET" in
               completed)
-                gh issue edit "$n" --add-label "✅ State:Completed" >/dev/null \
-                  || echo "#$n 挂 Completed 标签失败，继续"
-                gh issue close "$n" --comment "已在 PR #$PR「$TITLE」修复并合入 $BASE。" \
-                  || echo "#$n 关闭失败，继续"
+                # 先挂 Completed 再关闭：挂标签失败时留在 OPEN，下个事件还能补齐；
+                # 关了却没标签的话，这个脚本对已关闭 issue 直接跳过，永远补不回来
+                if gh issue edit "$n" --add-label "✅ State:Completed" >/dev/null; then
+                  gh issue close "$n" --comment "已在 PR #$PR「$TITLE」修复并合入 $BASE。" \
+                    || echo "#$n 关闭失败（标签已挂好），继续"
+                else
+                  echo "#$n 挂 Completed 标签失败，保持 OPEN，继续"
+                  continue
+                fi
                 ;;
               review)
                 gh issue edit "$n" --add-label "🔍 State:In Review" >/dev/null \
