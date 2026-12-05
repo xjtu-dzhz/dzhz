@@ -41,7 +41,7 @@ class AgentToolDeck(definitions: List<JsonObject>) {
         return deferred.map { d ->
             val name = nameOf(d).orEmpty().lowercase()
             val desc = descriptionOf(d).lowercase()
-            d to terms.sumOf { t -> (if (t in name) 3 else 0) + (if (t in desc) 1 else 0) }
+            d to terms.sumOf { t -> (if (t in name) 3 else 0) + if (t in desc) 1 else 0 }
         }.filter { it.second > 0 }.sortedByDescending { it.second }.take(SEARCH_LIMIT).map { it.first }
     }
 

@@ -88,18 +88,32 @@ object AgentAnthropicFormat {
         messages.mapNotNull { it as? JsonObject }.filter { it.str("role") == "system" }
             .joinToString("\n\n") { textOf(it["content"]) }.ifBlank { null }
 
+    /** 一个回合：同角色相邻消息合并后的块；[searchResults] 是其中 tool_search 的结果原文。 */
+    private class Turn(val role: String) {
+        val blocks = mutableListOf<JsonElement>()
+        val searchResults = mutableListOf<String>()
+    }
+
     fun messages(history: List<JsonElement>, deferredNames: Set<String>): JsonArray {
-        data class Turn(val role: String, val blocks: MutableList<JsonElement>, val searchIds: MutableSet<String> = mutableSetOf())
+        val turns = turnsOf(history)
+        return buildJsonArray {
+            val released = HashSet<String>()
+            turns.forEachIndexed { i, turn ->
+                add(buildJsonObject { put("role", turn.role); put("content", JsonArray(turn.blocks)) })
+                // tool_addition 必须紧跟 user 回合，后面接 assistant 或到末尾
+                val next = turns.getOrNull(i + 1)?.role
+                if (turn.role == "user" && (next == null || next == "assistant")) {
+                    toolAddition(turn, deferredNames, released)?.let(::add)
+                }
+            }
+        }
+    }
+
+    private fun turnsOf(history: List<JsonElement>): List<Turn> {
         val turns = mutableListOf<Turn>()
         val searchCalls = HashSet<String>()
-        fun push(role: String, blocks: List<JsonElement>, searchId: String? = null) {
-            if (blocks.isEmpty()) return
-            val last = turns.lastOrNull()
-            val turn = if (last != null && last.role == role) last else Turn(role, mutableListOf()).also { turns += it }
-            turn.blocks += blocks
-            searchId?.let { turn.searchIds += it }
-        }
-        val searchResults = HashMap<String, String>()
+        fun turn(role: String): Turn =
+            turns.lastOrNull()?.takeIf { it.role == role } ?: Turn(role).also { turns += it }
         for (el in history) {
             val m = el as? JsonObject ?: continue
             when (m.str("role")) {
@@ -107,46 +121,46 @@ object AgentAnthropicFormat {
                 "tool" -> {
                     val id = m.str("tool_call_id")
                     val text = textOf(m["content"]).ifBlank { "（空）" }
-                    if (id in searchCalls) searchResults[id] = text
-                    push("user", listOf(buildJsonObject {
-                        put("type", "tool_result")
-                        put("tool_use_id", id)
-                        put("content", text)
-                    }), searchId = id.takeIf { it in searchCalls })
+                    val t = turn("user")
+                    t.blocks += toolResult(id, text)
+                    if (id in searchCalls) t.searchResults += text
                 }
                 "assistant" -> {
-                    (m["tool_calls"] as? JsonArray)?.forEach { tc ->
-                        val call = tc as? JsonObject ?: return@forEach
-                        if ((call["function"] as? JsonObject)?.str("name") == AgentToolDeck.SEARCH) searchCalls += call.str("id")
-                    }
-                    val native = m[NATIVE_KEY] as? JsonArray
-                    push("assistant", native?.toList() ?: assistantBlocks(m).ifEmpty { listOf(text("…")) })
+                    searchCalls += searchCallIds(m)
+                    turn("assistant").blocks += (m[NATIVE_KEY] as? JsonArray)?.takeIf { it.isNotEmpty() }
+                        ?: assistantBlocks(m).ifEmpty { listOf(text("…")) }
                 }
-                else -> push("user", userBlocks(m["content"]))
+                else -> userBlocks(m["content"]).takeIf { it.isNotEmpty() }?.let { turn("user").blocks += it }
             }
         }
-        return buildJsonArray {
-            val released = HashSet<String>()
-            turns.forEachIndexed { i, turn ->
-                add(buildJsonObject { put("role", turn.role); put("content", JsonArray(turn.blocks)) })
-                if (turn.role != "user" || turn.searchIds.isEmpty()) return@forEachIndexed
-                // tool_addition 必须紧跟 user 回合，后面接 assistant 或到末尾
-                if (turns.getOrNull(i + 1)?.role.let { it != null && it != "assistant" }) return@forEachIndexed
-                val names = turn.searchIds.flatMap { AgentToolDeck.surfacedNames(searchResults[it].orEmpty()) }
-                    .filter { it in deferredNames && released.add(it) }
-                if (names.isEmpty()) return@forEachIndexed
-                add(buildJsonObject {
-                    put("role", "system")
-                    put("content", buildJsonArray {
-                        names.forEach { n ->
-                            add(buildJsonObject {
-                                put("type", "tool_addition")
-                                put("tool", buildJsonObject { put("type", "tool_reference"); put("name", n) })
-                            })
-                        }
-                    })
-                })
-            }
+        return turns
+    }
+
+    private fun searchCallIds(assistant: JsonObject): List<String> =
+        (assistant["tool_calls"] as? JsonArray).orEmpty().mapNotNull { tc ->
+            val call = tc as? JsonObject ?: return@mapNotNull null
+            call.str("id").takeIf { (call["function"] as? JsonObject)?.str("name") == AgentToolDeck.SEARCH }
+        }
+
+    private fun toolResult(id: String, text: String) = buildJsonObject {
+        put("type", "tool_result")
+        put("tool_use_id", id)
+        put("content", text)
+    }
+
+    /** 这个回合里检索命中、还没放出过的延迟工具，放成一条 system 消息。 */
+    private fun toolAddition(turn: Turn, deferredNames: Set<String>, released: MutableSet<String>): JsonObject? {
+        val names = turn.searchResults.flatMap { AgentToolDeck.surfacedNames(it) }
+            .filter { it in deferredNames && released.add(it) }
+        if (names.isEmpty()) return null
+        return buildJsonObject {
+            put("role", "system")
+            put("content", JsonArray(names.map { n ->
+                buildJsonObject {
+                    put("type", "tool_addition")
+                    put("tool", buildJsonObject { put("type", "tool_reference"); put("name", n) })
+                }
+            }))
         }
     }
 
