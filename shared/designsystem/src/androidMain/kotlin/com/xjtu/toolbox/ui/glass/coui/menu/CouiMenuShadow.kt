@@ -57,17 +57,20 @@ internal fun rememberCouiMenuShadow(
         val frame = motion.frame
         val scaleX = if (parentTouchMotion == null) frame.scale * touchMotion.scaleX.value else
             frame.scale * parentTouchMotion.scaleX.value + touchMotion.scaleX.value - 1f
-        val scaleY = if (parentTouchMotion == null) frame.scale * touchMotion.scaleY.value else
-            frame.scale * parentTouchMotion.scaleY.value + touchMotion.scaleY.value - 1f
+        val scaleY = if (parentTouchMotion == null) frame.scaleY * touchMotion.scaleY.value else
+            frame.scaleY * parentTouchMotion.scaleY.value + touchMotion.scaleY.value - 1f
         val translation = frame.translation + Offset(
             touchMotion.translationX.value + (parentTouchMotion?.translationX?.value ?: 0f),
             touchMotion.translationY.value + (parentTouchMotion?.translationY?.value ?: 0f),
         )
         transitionProgress?.invoke()
-        val alpha = nodeAlpha().coerceIn(0f, 1f) * outlineAlpha().coerceIn(0f, 1f)
+        // 按钮变形：投影跟着面板此刻的轮廓，随尺寸展开逐渐加深
+        val morph = if (child) null else motion.morphFrame
+        val alpha = nodeAlpha().coerceIn(0f, 1f) * outlineAlpha().coerceIn(0f, 1f) * (morph?.sizeProgress ?: 1f)
         val from = outer
         val target = surface
-        val height = min(size.height, clipHeight).coerceAtLeast(0f)
+        val height = min(size.height, morph?.clipHeight ?: clipHeight).coerceAtLeast(0f)
+        val outlineRadius = morph?.let { it.radius(radius) * 2f / (it.scaleX + it.scaleY) } ?: radius
         if (from != null && from.isAttached && target != null && target.isAttached &&
             scaleX > 0f && scaleY > 0f && translation.isFinite && size.width > 0f && height > 0f
         ) {
@@ -82,7 +85,7 @@ internal fun rememberCouiMenuShadow(
                 native.translate(origin.x, origin.y)
                 renderer.draw(native, 0, size.width, height, sx, sy, window.x, window.y,
                     alpha, color, elevation, lightY - clipTop, lightZ, lightRadius,
-                    CouiShadowOutline.RoundRect, radius, clipping = false)
+                    CouiShadowOutline.RoundRect, outlineRadius, clipping = false)
                 native.restore()
             }
         }

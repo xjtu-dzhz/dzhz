@@ -50,10 +50,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -67,19 +75,26 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import com.xjtu.toolbox.ui.components.IconMenuMorph
 import com.xjtu.toolbox.ui.glass.coui.Checkbox
+import com.xjtu.toolbox.ui.glass.coui.CouiCornerWeight
+import com.xjtu.toolbox.ui.glass.coui.CouiShape
 import com.xjtu.toolbox.ui.glass.coui.CouiStateProgress
 import com.xjtu.toolbox.ui.glass.coui.SpotlightDiagnostic
 import com.xjtu.toolbox.ui.glass.coui.isCouiTouchCancelled
@@ -154,11 +169,12 @@ private fun <T> CouiMenuContent(
     properties: PopupProperties = PopupProperties(focusable = true),
     anchor: CouiMenuAnchor? = null,
     placement: CouiMenuPlacement = CouiMenuPlacement.Touch,
-    /** 贴元素展开时，可见边缘相对布局边缘的内缩（触控区比可见圆钮大一圈时用）。 */
+    /** 按钮变形时，可见边缘相对布局边缘的内缩（触控区比可见圆钮大一圈时用）。 */
     anchorInset: DpOffset = DpOffset.Zero,
     headerText: String? = null,
     headerTextAlign: TextAlign = TextAlign.Center,
     themeTintEnabled: Boolean = true,
+    trigger: (@Composable () -> Unit)? = null,
 ) {
     require(items.all { item -> item.children.all { it.children.isEmpty() } }) {
         "Menu 只支持两级菜单"
@@ -166,12 +182,12 @@ private fun <T> CouiMenuContent(
     if (items.any { it.children.isNotEmpty() }) {
         CouiMenuWithSubMenu(
             expanded, onDismissRequest, items, onItemClick, modifier, offset, properties,
-            anchor, placement, anchorInset, headerText, headerTextAlign, themeTintEnabled,
+            anchor, placement, anchorInset, headerText, headerTextAlign, themeTintEnabled, trigger,
         )
         return
     }
     val selection = remember { CouiMenuSelection() }
-    val motion = rememberCouiMenuMotion(expanded)
+    val motion = rememberCouiMenuMotion(expanded, morph = placement == CouiMenuPlacement.FromElement)
     val touchMotion = rememberCouiTouchMotion(expanded)
     val menuShape = LocalCouiMenuStyle.current.shape
     val menuBackdrop = LocalCouiMenuBackdrop.current
@@ -201,6 +217,7 @@ private fun <T> CouiMenuContent(
         modifier = modifier.then(material.drawing).then(material.input)
             .widthIn(min = CouiMenuMinWidth, max = CouiMenuMaxWidth),
         properties = properties,
+        trigger = trigger,
     ) { scrollState ->
         CouiMenuList(items = items, expanded = expanded, onItemClick = onItemClick,
             selection = selection, scrollState = scrollState, headerText = headerText, headerTextAlign = headerTextAlign)
@@ -473,12 +490,20 @@ internal fun CouiMenuPopup(
     scrollState: ScrollState = rememberScrollState(),
     scrollBar: CouiMenuScrollBar = remember(scrollState) { CouiMenuScrollBar(scrollState) },
     scrollEnabled: Boolean = true,
+    /** 按钮变形时按钮里的图标：由面板带着走，在小面板上和内容交接。 */
+    trigger: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.(ScrollState) -> Unit,
 ) {
     LaunchedEffect(expanded, scrollState) {
         if (expanded) {
             scrollState.stopScroll(MutatePriority.PreventUserInput)
             scrollState.scrollTo(0)
+        }
+    }
+    if (anchor != null && motion.morph) {
+        DisposableEffect(anchor, motion) {
+            anchor.morphingMotion = motion
+            onDispose { if (anchor.morphingMotion === motion) anchor.morphingMotion = null }
         }
     }
     if (!expanded && !motion.visible) return
@@ -488,12 +513,10 @@ internal fun CouiMenuPopup(
     val materialPositionProvider = remember(offset, density) { CouiMenuPositionProvider(offset, density) }
     val touchOffsetY = with(LocalDensity.current) { offset.y.roundToPx() }
     val marginPx = with(density) { 8.dp.roundToPx() }
-    // 贴元素下沿时留一点缝，别让面板直接压住按钮的投影
-    val gapPx = touchOffsetY + with(density) { 4.dp.roundToPx() }
     val insetX = with(density) { anchorInset.x.roundToPx() }
     val insetY = with(density) { anchorInset.y.roundToPx() }
     val positionProvider = remember(
-        materialPositionProvider, motion, anchor, touchOffsetY, placement, marginPx, gapPx, insetX, insetY,
+        materialPositionProvider, motion, anchor, touchOffsetY, placement, marginPx, insetX, insetY,
     ) {
         CouiMenuMotionPositionProvider(
             materialPositionProvider, motion,
@@ -501,15 +524,16 @@ internal fun CouiMenuPopup(
             visibleWindowBounds = { anchor?.visibleWindowBounds },
             touchOffsetY = touchOffsetY,
             elementBounds = { anchor?.boundsInWindow },
-            belowElement = placement == CouiMenuPlacement.BelowElement,
+            placement = placement,
             horizontalMarginPx = marginPx,
-            gapPx = gapPx,
             elementInsetX = insetX,
             elementInsetY = insetY,
         )
     }
     val currentOnOutsideRequest by rememberUpdatedState(onOutsideRequest)
     val hostView = LocalView.current
+    val menuStyle = LocalCouiMenuStyle.current
+    val morphWeight = (menuStyle.shape as? CouiShape)?.cornerWeight ?: CouiCornerWeight
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,
@@ -554,12 +578,18 @@ internal fun CouiMenuPopup(
                         .graphicsLayer {
                             val frame = motion.frame
                             scaleX = frame.scale * touchMotion.scaleX.value
-                            scaleY = frame.scale * touchMotion.scaleY.value
+                            scaleY = frame.scaleY * touchMotion.scaleY.value
                             translationX = frame.translation.x + touchMotion.translationX.value
                             translationY = frame.translation.y + touchMotion.translationY.value
                             alpha = frame.alpha
                             transformOrigin = TransformOrigin.Center
                             compositingStrategy = CompositingStrategy.ModulateAlpha
+                            // 按钮变形：外框裁到此刻的轮廓
+                            val morph = motion.morphFrame
+                            clip = morph != null
+                            this.shape = if (morph != null) {
+                                CouiMenuMorphShape(morph, menuStyle.resolvedRadius.toPx(), morphWeight)
+                            } else RectangleShape
                         }
                         .then(mainTransition)
                         .then(shadow.surface)
@@ -568,6 +598,7 @@ internal fun CouiMenuPopup(
                         .background(containerColor, shape)
                         .clip(shape)
                         .then(modifier)
+                        .then(if (motion.morph) Modifier.couiMenuMorphContent(motion) else Modifier)
                         .width(IntrinsicSize.Max)
                         .then(couiMenuScrollBar(scrollBar, expanded, scrollEnabled,
                             dark = LocalCouiMenuStyle.current.isDark,
@@ -577,8 +608,54 @@ internal fun CouiMenuPopup(
                     content = { content(scrollState) },
                 )
             }
+            if (trigger != null) CouiMenuMorphIcon(motion, trigger)
             overlay(positionProvider)
         }
+    }
+}
+
+/** 按钮变形时的菜单内容：先是一块干净的面板，撑开后才由模糊变清晰地显出来。 */
+private fun Modifier.couiMenuMorphContent(motion: CouiMenuMotion): Modifier = graphicsLayer {
+    val p = motion.morphFrame?.progress ?: 1f
+    alpha = IconMenuMorph.contentAlpha(p)
+    val blur = IconMenuMorph.CONTENT_BLUR.toPx() * IconMenuMorph.contentBlur(p)
+    renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
+}
+
+/** 按钮的图标：跟着面板走，在小面板上和内容交接；落回原位后随面板一起淡出。 */
+@Composable
+private fun CouiMenuMorphIcon(motion: CouiMenuMotion, icon: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .clearAndSetSemantics {}
+            .graphicsLayer {
+                val morph = motion.morphFrame
+                alpha = if (morph == null) 0f else IconMenuMorph.iconAlpha(morph.progress) * morph.alpha
+                if (morph != null) {
+                    translationX = morph.rect.center.x - size.width / 2f
+                    translationY = morph.rect.center.y - size.height / 2f
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) { icon() }
+}
+
+/**
+ * 按钮变形中的面板轮廓：屏幕上是此刻的圆角矩形，圆角和圆角形状从按钮的正圆过渡到菜单的，
+ * 再换回面板自身（缩放前）的坐标。
+ */
+private class CouiMenuMorphShape(
+    private val frame: CouiMenuMorphFrame,
+    private val endRadius: Float,
+    private val endWeight: Float,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val radius = frame.radius(endRadius) / density.density
+        val weight = lerp(2f, endWeight, frame.sizeProgress).coerceAtLeast(2f)
+        val path = Path()
+        path.addOutline(CouiShape(radius.dp, weight).createOutline(frame.rect.size, layoutDirection, density))
+        path.transform(Matrix().apply { scale(1f / frame.scaleX, 1f / frame.scaleY) })
+        return Outline.Generic(path)
     }
 }
 
@@ -790,13 +867,15 @@ fun <T> Menu(
     offset: DpOffset = DpOffset.Zero,
     properties: PopupProperties = PopupProperties(focusable = true),
     anchor: CouiMenuAnchor? = null,
-    /** 贴元素下沿展开（[CouiMenuPlacement.BelowElement]）还是从触点长出来。 */
+    /** 从触点长出来，还是按钮本身变成菜单（[CouiMenuPlacement.FromElement]）。 */
     placement: CouiMenuPlacement = CouiMenuPlacement.Touch,
-    /** 贴元素展开时，可见边缘相对布局边缘的内缩（触控区比可见圆钮大一圈时用）。 */
+    /** 按钮变形时，可见边缘相对布局边缘的内缩（触控区比可见圆钮大一圈时用）。 */
     anchorInset: DpOffset = DpOffset.Zero,
     headerText: String? = null,
     headerTextAlign: TextAlign = TextAlign.Center,
     onSpotlightDiagnostic: ((SpotlightDiagnostic) -> Unit)? = null,
+    /** [CouiMenuPlacement.FromElement] 时按钮里的图标：变形时由面板带着走。 */
+    trigger: (@Composable () -> Unit)? = null,
 ) {
     CompositionLocalProvider(
         LocalCouiMenuStyle provides style,
@@ -805,7 +884,7 @@ fun <T> Menu(
         CouiMenuContent(
             expanded, onDismissRequest, items, onItemClick, modifier,
             offset, properties, anchor, placement, anchorInset, headerText, headerTextAlign,
-            style.themeTint.alpha > 0f,
+            style.themeTint.alpha > 0f, trigger,
         )
     }
 }

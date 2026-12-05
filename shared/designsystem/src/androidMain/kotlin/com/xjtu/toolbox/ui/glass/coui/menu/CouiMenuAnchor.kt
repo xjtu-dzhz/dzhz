@@ -27,9 +27,10 @@ import kotlin.math.roundToInt
  * 菜单出现的位置。
  *
  * - [Touch]：从按下的触点长出来（原厂行为，适合设置行、长按菜单这类「点哪从哪展开」）。
- * - [BelowElement]：贴在有锚点的那块元素下沿、右边缘与元素右边缘对齐（顶栏圆钮、设置里的下拉行）。
+ * - [FromElement]：元素本身变成菜单（顶栏圆钮）：面板从元素的可见轮廓长出来、全程盖住它，
+ *   收起时缩回原位再交还；元素在 [CouiMenuAnchor.covered] 期间要藏起来。
  */
-enum class CouiMenuPlacement { Touch, BelowElement }
+enum class CouiMenuPlacement { Touch, FromElement }
 
 /** 设置行与其菜单共用的触点锚点, 定位时再转换坐标以跟随滚动和布局变化。 */
 @Stable
@@ -37,6 +38,13 @@ class CouiMenuAnchor internal constructor(private val view: View) {
     internal var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
     internal var pendingTouchPosition: Offset? = null
     private var clickPosition: Offset? by mutableStateOf(null)
+
+    /** 正从这个元素变出来的菜单（[CouiMenuPlacement.FromElement]）。 */
+    internal var morphingMotion: CouiMenuMotion? by mutableStateOf(null)
+
+    /** 菜单正替这个元素画着它：元素自己藏起来，免得和变形中的面板叠成两个。 */
+    internal val covered: Boolean
+        get() = morphingMotion?.coversElement == true
 
     internal val positionInWindow: Offset?
         get() {
@@ -47,7 +55,7 @@ class CouiMenuAnchor internal constructor(private val view: View) {
             }
         }
 
-    /** 锚点元素的窗口坐标矩形：[CouiMenuPlacement.BelowElement] 用它定位。 */
+    /** 锚点元素的窗口坐标矩形：[CouiMenuPlacement.FromElement] 用它定位。 */
     internal val boundsInWindow: IntRect?
         get() {
             val layout = coordinates?.takeIf { it.isAttached } ?: return null
