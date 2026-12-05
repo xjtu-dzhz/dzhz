@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
+
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.adaptive.readableWidth
@@ -63,7 +65,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
@@ -133,46 +134,38 @@ fun AccountManagerScreen(
     }
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = "账号管理",
-                largeTitle = "账号管理",
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    CouiToolbarActionButton(onClick = onBack) {
-                        Icon(MiuixIcons.Back, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    CouiToolbarActionButton(
-                        onClick = { showAddSheet = true },
-                        enabled = !pageBusy,
-                    ) {
-                        Icon(MiuixIcons.Add, contentDescription = "新增账号")
-                    }
-                }
-            )
-        }
-    ) { padding ->
+    PageScaffold(
+        title = "账号管理",
+        largeTitle = "账号管理",
+        navigationIcon = {
+            CouiToolbarActionButton(onClick = onBack) {
+                Icon(MiuixIcons.Back, contentDescription = "返回")
+            }
+            },
+        scrollBehavior = scrollBehavior,
+        actions = {
+            CouiToolbarActionButton(
+                onClick = { showAddSheet = true },
+                enabled = !pageBusy,
+            ) {
+                Icon(MiuixIcons.Add, contentDescription = "新增账号")
+            }
+        },
+    ) { page ->
         Column(
             modifier = Modifier
                 .readableWidth()
                 .fillMaxSize()
                 // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                 // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
-                .glassSource(glass)
+
                 // 页面是 surface 灰底，卡片（AppCardColor）才看得出边界；用 background 就和白卡同色
                 .background(pageBackgroundColor)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .overScrollVertical()
                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
-                .padding(padding.withoutTop(glass))
+
         ) {
-            Spacer(Modifier.height(padding.glassTop(glass)))
+            Spacer(Modifier.height(page.top))
             ActiveAccountPanel(
                 account = activeAccount,
                 accountCount = accounts.size,

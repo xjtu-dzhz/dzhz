@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -62,7 +64,6 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
@@ -135,74 +136,61 @@ fun AttendanceScreen(
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-        topBar = {
-            GlassTopAppBar(
-                title = "考勤",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                // 页面放在 App 底栏上时分栏回到顶栏下沿（不在底部叠两排胶囊）
-                bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = listOf("流水", "打卡流水", "统计", "请假"),
-                        selectedTabIndex = selectedTab,
-                        onTabSelected = { selectedTab = it },
-                        visible = state.hasData || !(state.loading || state.error != null),
-                    )
-                },
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+    PageScaffold(
+        title = "考勤",
+        onBack = onBack,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                onOpenIclassface?.let { open ->
+                    CouiToolbarActionButton(onClick = open) {
+                        Icon(Icons.Default.Face, contentDescription = "快速考勤流水（电子班牌刷卡、人脸签到）")
+                    }
+                }
+                if (selectedTab == 3 && source.capabilities.leave) {
+                    CouiToolbarActionButton(onClick = { showForm = true }) {
+                        Icon(Icons.Default.Add, contentDescription = "新建请假")
+                    }
+                }
+                if (state.terms.size > 1 && selectedTab != 3) {
+                    var termMenuOpen by remember { mutableStateOf(false) }
+                    com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        expanded = termMenuOpen,
+                        onExpandedChange = { termMenuOpen = it },
+                        icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
                     ) {
-                        // 快速考勤流水（电子班牌刷卡、人脸签到）：另一个系统的打卡记录，
-                        // 首页不再单独放入口，改从这里进去，做法照搬成绩页右上角的「成绩报表」。
-                        // 少了这一档（`onOpenIclassface == null`）就不画这个图标：点了会落到降级页的
-                        // 按钮不摆出来（见那个参数的 KDoc）。
-                        onOpenIclassface?.let { open ->
-                            CouiToolbarActionButton(onClick = open) {
-                                Icon(Icons.Default.Face, contentDescription = "快速考勤流水（电子班牌刷卡、人脸签到）")
-                            }
-                        }
-                        if (selectedTab == 3 && source.capabilities.leave) {
-                            CouiToolbarActionButton(onClick = { showForm = true }) {
-                                Icon(Icons.Default.Add, contentDescription = "新建请假")
-                            }
-                        }
-                        // 学期在右上角切一次，四个分栏共用；请假不分学期，那一栏不摆
-                        if (state.terms.size > 1 && selectedTab != 3) {
-                            var termMenuOpen by remember { mutableStateOf(false) }
-                            com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                                expanded = termMenuOpen,
-                                onExpandedChange = { termMenuOpen = it },
-                                icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
-                            ) {
-                                state.terms.forEach { term ->
-                                    option(term.name, selected = term.bh == state.termBh) { vm.selectTerm(term.bh) }
-                                }
-                            }
+                        state.terms.forEach { term ->
+                            option(term.name, selected = term.bh == state.termBh) { vm.selectTerm(term.bh) }
                         }
                     }
-                },
+                }
+            }
+        },
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = listOf("流水", "打卡流水", "统计", "请假"),
+                selectedTabIndex = selectedTab,
+                onTabSelected = { selectedTab = it },
+                visible = state.hasData || !(state.loading || state.error != null),
             )
-        }
-    ) { padding ->
-        // 内容铺到顶栏下面；各列表自己把 glassTop 放进 contentPadding
-        val glassTop = padding.glassTop(glass)
+        },
+        scrollBehavior = scrollBehavior,
+        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
+    ) { page ->
+        // 内容铺到顶栏下面；各列表自己把 page.top 放进 contentPadding
         when {
             state.loading && !state.hasData && state.error == null -> {
                 FullPageState(
-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
-                    contentPadding = PaddingValues(top = glassTop)
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = page.top)
                 ) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp) }
             }
             state.error != null && !state.hasData -> {
                 FullPageState(
-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
-                    contentPadding = PaddingValues(top = glassTop)
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = page.top)
                 ) { ErrorState(message = state.error.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
             }
             else -> com.xjtu.toolbox.ui.components.PageBottomTabsHost(
@@ -215,8 +203,8 @@ fun AttendanceScreen(
                     isRefreshing = state.refreshing,
                     onRefresh = { vm.load(fromPull = true) },
                     scrollBehavior = scrollBehavior,
-                    topPadding = glassTop,
-                    modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+                    topPadding = page.top,
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     // 宽屏记录分两三列铺开（见 AdaptiveCardGrid）
                     AppTabPager(
@@ -226,9 +214,9 @@ fun AttendanceScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) { tab ->
                         when (tab) {
-                            0 -> RecordList(state.records, glassTop)
-                            1 -> StreamList(state.streams, source.capabilities.streams, glassTop)
-                            2 -> StatList(state.stats, source.capabilities.stats, glassTop)
+                            0 -> RecordList(state.records, page.top)
+                            1 -> StreamList(state.streams, source.capabilities.streams, page.top)
+                            2 -> StatList(state.stats, source.capabilities.stats, page.top)
                             else -> LeaveList(
                                 leaves = state.leaves,
                                 error = state.leaveError,
@@ -236,7 +224,7 @@ fun AttendanceScreen(
                                 onOpen = { detail = it },
                                 onWithdraw = { pendingAction = LeaveAction.WITHDRAW to it },
                                 onCancel = { pendingAction = LeaveAction.CANCEL to it },
-                                topPadding = glassTop,
+                                topPadding = page.top,
                             )
                         }
                     }

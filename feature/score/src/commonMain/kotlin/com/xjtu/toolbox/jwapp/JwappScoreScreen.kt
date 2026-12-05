@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -19,7 +21,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
@@ -226,61 +227,55 @@ fun JwappScoreScreen(
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-        topBar = {
-            CouiPageTopAppBar(
-                title = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
-                largeTitle = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    // 放在底栏上时没有上一级，只在选课模式下留「关闭」
-                    if (gpaSelectMode || !com.xjtu.toolbox.ui.glass.LocalTabRoot.current) CouiToolbarActionButton(onClick = {
-                        if (gpaSelectMode) { gpaSelectMode = false; selectedCourseIds = emptySet() }
-                        else onBack()
+    PageScaffold(
+        title = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
+        largeTitle = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
+        navigationIcon = {
+            // 放在底栏上时没有上一级，只在选课模式下留「关闭」
+            if (gpaSelectMode || !com.xjtu.toolbox.ui.glass.LocalTabRoot.current) CouiToolbarActionButton(onClick = {
+                if (gpaSelectMode) { gpaSelectMode = false; selectedCourseIds = emptySet() }
+                else onBack()
+            }) {
+                Icon(
+                    if (gpaSelectMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回"
+                )
+            }
+            },
+        scrollBehavior = scrollBehavior,
+        // 算 GPA / 复制的提示都靠它弹出来
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // GPA 映射表
+                CouiToolbarActionButton(onClick = { showGpaTips.value = true }) {
+                    Icon(Icons.Default.Info, contentDescription = "GPA 映射")
+                }
+                // 选课算 GPA 切换
+                if (!gpaSelectMode) {
+                    CouiToolbarActionButton(onClick = {
+                        gpaSelectMode = true
+                        // 默认全选当前学期
+                        selectedCourseIds = currentTermScores.map { it.id }.toSet()
                     }) {
-                        Icon(
-                            if (gpaSelectMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
-                        )
+                        Icon(Icons.Default.Calculate, contentDescription = "选课算GPA")
                     }
-                },
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // GPA 映射表
-                        CouiToolbarActionButton(onClick = { showGpaTips.value = true }) {
-                            Icon(Icons.Default.Info, contentDescription = "GPA 映射")
-                        }
-                        // 选课算 GPA 切换
-                        if (!gpaSelectMode) {
-                            CouiToolbarActionButton(onClick = {
-                                gpaSelectMode = true
-                                // 默认全选当前学期
-                                selectedCourseIds = currentTermScores.map { it.id }.toSet()
-                            }) {
-                                Icon(Icons.Default.Calculate, contentDescription = "选课算GPA")
-                            }
-                        } else {
-                            // 全选/取消当前筛选范围内的课程
-                            CouiToolbarActionButton(onClick = {
-                                val filteredIds = filteredScores.map { it.id }.toSet()
-                                val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedCourseIds }
-                                selectedCourseIds = if (allFilteredSelected) selectedCourseIds - filteredIds else selectedCourseIds + filteredIds
-                            }) {
-                                Icon(Icons.Default.SelectAll, contentDescription = "全选当前")
-                            }
-                        }
+                } else {
+                    // 全选/取消当前筛选范围内的课程
+                    CouiToolbarActionButton(onClick = {
+                        val filteredIds = filteredScores.map { it.id }.toSet()
+                        val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedCourseIds }
+                        selectedCourseIds = if (allFilteredSelected) selectedCourseIds - filteredIds else selectedCourseIds + filteredIds
+                    }) {
+                        Icon(Icons.Default.SelectAll, contentDescription = "全选当前")
                     }
                 }
-            )
-        }
-    ) { padding ->
+            }
+        },
+    ) { page ->
         // GPA 映射表弹窗
         GpaMappingDialog(show = showGpaTips)
         // miuix 的抽屉要挂在 Scaffold 底下才画得出来
@@ -296,19 +291,18 @@ fun JwappScoreScreen(
         )
 
         // 内容铺到顶栏下面，顶部留白放进各个列表里；下拉指示器也从顶栏下面出来
-        val glassTop = padding.glassTop(glass)
         when {
             vm.isLoading -> {
                 FullPageState(
-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
-                    contentPadding = PaddingValues(top = glassTop),
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = page.top),
                 ) { LoadingState(message = "正在加载成绩数据…", modifier = Modifier.fillMaxSize()) }
             }
 
             vm.errorMessage != null -> {
                 FullPageState(
-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
-                    contentPadding = PaddingValues(top = glassTop),
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = page.top),
                 ) {
                     ErrorState(
                         message = vm.errorMessage.orEmpty(),
@@ -323,8 +317,8 @@ fun JwappScoreScreen(
                     isRefreshing = vm.isRefreshing,
                     onRefresh = { if (vm.canRefresh) vm.load(silent = true) },
                     scrollBehavior = scrollBehavior,
-                    topPadding = glassTop,
-                    modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+                    topPadding = page.top,
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     // 宽屏：GPA、筛选、学期标题横跨全宽，一门门课分两三列排（见 AdaptiveRowGrid：卡片会竖着展开，按行对齐，展开一张别的卡不挪位置）。
                     // 以前整页限宽 720 居中，平板横屏两边各空一大块。
@@ -332,7 +326,7 @@ fun JwappScoreScreen(
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
                         spacing = 10.dp,
                         contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
-                            PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 8.dp, bottom = 8.dp)
+                            PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 8.dp, bottom = 8.dp)
                         ),
                     ) {
                     // 整页依次登场：GPA 卡 → 筛选 → 成绩列表第一屏

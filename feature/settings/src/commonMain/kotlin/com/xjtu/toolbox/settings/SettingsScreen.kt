@@ -98,7 +98,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
@@ -657,26 +656,12 @@ private fun SettingsHome(
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    AppPageScaffold(
+    PageScaffold(
         modifier = modifier,
-        topBar = {
-            CouiPageTopAppBar(
-                title = "设置",
-                largeTitle = "设置",
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    CouiToolbarActionButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+        title = "设置",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
 
         // 宽屏：左栏组名列表 + 右栏选中组。选中项 rememberSaveable，跨旋转不丢。
         var selectedGroup by rememberSaveable { mutableIntStateOf(0) }
@@ -685,8 +670,8 @@ private fun SettingsHome(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(pageBackgroundColor)
-                    .padding(padding.withoutTop(glass))
-                    .glassSource(glass),
+                    
+                    ,
                 listWidth = 240.dp,
                 list = {
                     Column(
@@ -695,7 +680,7 @@ private fun SettingsHome(
                             .overScrollVertical()
                             .verticalScroll(rememberScrollState()).tabContentBottomPadding()
                     ) {
-                        Spacer(Modifier.height(glassTop + 8.dp))
+                        Spacer(Modifier.height(page.top + 8.dp))
                         SettingsCard {
                             groups.forEachIndexed { i, group ->
                                 BasicComponent(
@@ -713,11 +698,10 @@ private fun SettingsHome(
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection)
                             .overScrollVertical()
                             .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                     ) {
-                        Spacer(Modifier.height(glassTop))
+                        Spacer(Modifier.height(page.top))
                         groups[selectedGroup.coerceIn(groups.indices)].body()
                         Spacer(Modifier.height(16.dp))
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -730,14 +714,13 @@ private fun SettingsHome(
                     .fillMaxSize()
                     // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                     // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
-                    .glassSource(glass)
+                    
                     .background(pageBackgroundColor)
-                    .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .overScrollVertical()
                     .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
-                    .padding(padding.withoutTop(glass))
+                    
             ) {
-                Spacer(Modifier.height(glassTop + 8.dp))
+                Spacer(Modifier.height(page.top + 8.dp))
                 SettingsCard {
                     groups.forEachIndexed { i, group ->
                         ArrowPreference(
@@ -758,34 +741,19 @@ private fun SettingsHome(
 @Composable
 private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = title,
-                largeTitle = title,
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    CouiToolbarActionButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) { padding ->
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .glassSource(glass)
                 .background(pageBackgroundColor)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .overScrollVertical()
                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior))
-                .padding(padding.withoutTop(glass))
         ) {
-            Spacer(Modifier.height(padding.glassTop(glass)))
+            Spacer(Modifier.height(page.top))
             content()
             Spacer(Modifier.height(16.dp))
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))

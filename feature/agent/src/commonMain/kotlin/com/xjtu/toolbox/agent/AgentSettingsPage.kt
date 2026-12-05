@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,11 +19,10 @@ import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
 import com.xjtu.toolbox.ui.glass.glassBarColor
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.AppPageScaffold
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -68,25 +69,16 @@ internal fun AgentSettingsPage(
     memorySection: (@Composable () -> Unit)? = null,
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        // 吃掉点击，免得穿到下面的聊天
-        modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {},
-        topBar = {
-            CouiPageTopAppBar(
-                title = SETTINGS_TITLE,
-                largeTitle = SETTINGS_TITLE,
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    CouiToolbarActionButton(onClick = onBack) {
-                        Icon(MiuixIcons.Back, contentDescription = "返回")
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    PageScaffold(
+        title = SETTINGS_TITLE,
+        largeTitle = SETTINGS_TITLE,
+        navigationIcon = {
+            CouiToolbarActionButton(onClick = onBack) {
+                Icon(MiuixIcons.Back, contentDescription = "返回")
+            }
+            },
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         ConfigPanel(
             config = config,
             host = host,
@@ -97,10 +89,10 @@ internal fun AgentSettingsPage(
             onSave = onSave,
             modifier = Modifier
                 .fillMaxSize()
-                .glassSource(glass)
+
                 .background(MiuixTheme.colorScheme.surface)
-                .padding(padding.withoutTop(glass)),
-            listTopPadding = padding.glassTop(glass),
+                ,
+            listTopPadding = page.top,
         )
     }
 }

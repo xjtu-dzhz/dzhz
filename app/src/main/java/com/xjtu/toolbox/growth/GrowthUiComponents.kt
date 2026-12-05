@@ -69,17 +69,15 @@ internal fun GrowthListPage(
     overlay: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberCouiTopAppBarScrollBehavior()
     ReportScrollPosition(state, scroll)
-    AppPageScaffold(topBar = { GlassTopAppBar(title, glass, scroll, onBack, actions = actions) }, bottomBar = bottomBar) { padding ->
-        val top = padding.glassTop(glass)
-        val frame = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)
-        val list = @Composable { modifier: Modifier ->
-            LazyColumn(modifier.fillMaxSize().overScrollVertical(), state = state, contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp),
+    PageScaffold(title = title, onBack = onBack, scrollBehavior = scroll, actions = actions, bottomBar = bottomBar) { page ->
+        val list = @Composable {
+            LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = state, contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
-        if (onRefresh != null) AppPullToRefresh(refreshing, onRefresh, frame, scroll, top) { list(Modifier) }
-        else list(frame.nestedScroll(scroll.nestedScrollConnection))
+        if (onRefresh != null) AppPullToRefresh(refreshing, onRefresh, Modifier.fillMaxSize(), scroll, page.top) { list() }
+        else list()
         overlay()
     }
 }

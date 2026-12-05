@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.growth
 
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.graphics.Bitmap
 import android.provider.OpenableColumns
 import android.text.Html

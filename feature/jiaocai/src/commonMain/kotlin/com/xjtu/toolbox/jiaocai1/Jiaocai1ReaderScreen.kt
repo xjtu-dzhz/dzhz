@@ -2,6 +2,7 @@ package com.xjtu.toolbox.jiaocai1
 
 
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.components.BackButton
@@ -66,6 +67,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 private const val DEFAULT_ASPECT = 700f / 1050f
 
@@ -126,19 +128,11 @@ fun Jiaocai1ReaderScreen(
 
 @Composable
 private fun ReaderShell(title: String, onBack: () -> Unit, body: @Composable () -> Unit) {
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = title,
-                color = MiuixTheme.colorScheme.surface,
-                pinned = true,
-                navigationIcon = {
-                    BackButton(onBack)
-                }
-            )
-        }
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { body() }
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+    ) { page ->
+        Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) { body() }
     }
 }
 

@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.growth
 
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.text.Html

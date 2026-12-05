@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.growth
 
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import android.text.Html
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween

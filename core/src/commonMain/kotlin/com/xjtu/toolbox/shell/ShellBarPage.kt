@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.LocalShellTabPage
 import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 
@@ -72,12 +73,14 @@ internal fun ShellBarPage(
                     backdrop = wallpaperBackdrop,
                 ) {
                     Box(contentModifier) {
-                        if (underTop) {
-                            val top = heights.stable
-                            heights.composed = top
-                            page(with(density) { top.toDp() }, shift)
-                        } else {
-                            page(0.dp) { 0.dp }
+                        CompositionLocalProvider(LocalShellTabPage provides ownTopBar) {
+                            if (underTop) {
+                                val top = heights.stable
+                                heights.composed = top
+                                page(with(density) { top.toDp() }, shift)
+                            } else {
+                                page(0.dp) { 0.dp }
+                            }
                         }
                     }
                 }
@@ -86,6 +89,7 @@ internal fun ShellBarPage(
                 if (bar != null) {
                     CompositionLocalProvider(
                         LocalCouiPageBackdrop provides couiPageBackdrop,
+                        LocalShellTabPage provides true,
                     ) {
                         bar()
                     }

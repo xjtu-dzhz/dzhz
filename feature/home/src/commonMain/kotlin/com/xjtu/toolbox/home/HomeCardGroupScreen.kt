@@ -136,7 +136,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.components.rememberLiquidMood
-import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
+import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.ui.theme.Editorial
@@ -1537,8 +1537,9 @@ private fun EditorialMasthead(
     Row(
         modifier.fillMaxWidth()
             // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
-            // （内容区里那些横划各有各的主人，见 `Modifier.titleSwipeToSwitch` 的说明）
-            .titleSwipeToSwitch()
+            // （内容区里那些横划各有各的主人，见 `Modifier.tabTitleSwipe` 的说明）。
+            // 走统一入口：只有首页作为底栏上的一格时才挂
+            .tabTitleSwipe()
             .padding(horizontal = 20.dp)
             .padding(top = 8.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,

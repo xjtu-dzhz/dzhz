@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.growth
 
-import com.xjtu.toolbox.ui.components.AppPageScaffold
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import android.net.Uri
 import android.os.SystemClock
 import android.text.Html
@@ -218,9 +218,13 @@ private fun GrowthClassroomPlayer(api: GrowthLearningApi, video: GrowthClassroom
             }
         }
     }
-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
-    AppPageScaffold(topBar = { GlassTopAppBar("在线学习", glass, scroll, ::back) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val scroll = rememberCouiTopAppBarScrollBehavior()
+    PageScaffold(
+        title = "在线学习",
+        onBack = ::back,
+        scrollBehavior = scroll,
+    ) { page ->
+        Column(Modifier.fillMaxSize().padding(page.toPaddingValues()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             AndroidView(factory = { PlayerView(it).apply { this.player = player; setShowFastForwardButton(!video.record); setShowNextButton(false); setShowPreviousButton(false) } },
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), update = { it.player = player; it.useController = !blocked })
             GrowthStatus(if (video.record) "按实际播放保存学习进度" else "当前观看不记录新进度", if (video.record) "点击播放开始学习。可回看已观看部分，不能跳过尚未观看的内容。离开或切到后台会暂停。" else "该章节已完成，或课程尚未开始/已经结束。")

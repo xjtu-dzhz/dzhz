@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.growth
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,7 +24,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -93,12 +94,15 @@ fun GrowthServicesScreen(
         val native = nativeGrowthRoute(app)
         if (native != null) onNavigate(native) else onOpenWeb(app.launchUrl)
     }
-    val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
-    AppPageScaffold(topBar = { GlassTopAppBar(title = "成长支持", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
-        val top = padding.glassTop(glass)
+    PageScaffold(
+        title = "成长支持",
+        onBack = onBack,
+        scrollBehavior = scroll,
+    ) { page ->
+        val top = page.top
         AppPullToRefresh(isRefreshing = vm.loading && directory != null, onRefresh = vm::refresh, scrollBehavior = scroll, topPadding = top,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
+            modifier = Modifier.fillMaxSize()) {
             val state = rememberReportedLazyListState()
             LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = state,
                 contentPadding = PaddingValues(top = top + 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

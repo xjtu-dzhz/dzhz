@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jiaocai
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.adaptive.readableWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +30,6 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import com.xjtu.toolbox.nav.AppRoute
@@ -143,27 +144,21 @@ fun TextbookScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-        topBar = {
-            GlassTopAppBar(
-                title = "教材",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = tabs,
-                        selectedTabIndex = selectedTab,
-                        onTabSelected = { selectedTab = it },
-                        visible = tabs.size > 1,
-                    )
-                },
+    PageScaffold(
+        title = "教材",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        // 导入 / 删除书架的提示靠它弹出来
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = tabs,
+                selectedTabIndex = selectedTab,
+                onTabSelected = { selectedTab = it },
+                visible = tabs.size > 1,
             )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+        },
+    ) { page ->
         // 只有一栏（没有全文库）时不挂分栏
         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
             tabs = tabs,
@@ -175,10 +170,9 @@ fun TextbookScreen(
         // 宽屏不再整页限宽 720：三栏里的书目卡片分列铺开
         Column(
             Modifier
-                .padding(padding.withoutTop(glass))
+
                 .fillMaxSize()
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+
         ) {
             // 三栏顶上都是不滚动的检索框 / 分类条，整栏让出顶栏高度，不压到玻璃后面
             AppTabPager(
@@ -186,9 +180,9 @@ fun TextbookScreen(
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
                 modifier = Modifier.fillMaxSize(),
-            ) { page ->
-              Box(Modifier.fillMaxSize().padding(top = glassTop)) {
-                when (page) {
+            ) { tabIndex ->
+              Box(Modifier.fillMaxSize().padding(top = page.top)) {
+                when (tabIndex) {
                     0 -> JiaocaiSearchContent(
                         source = source,
                         termTextbooks = termTextbooks,

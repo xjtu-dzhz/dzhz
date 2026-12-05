@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,7 +47,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.community.LocalCommunityDiagnostics
@@ -206,17 +207,11 @@ fun FeedbackScreen(
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
-    AppPageScaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "反馈与投票",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "反馈与投票",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         AppPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = {
@@ -228,8 +223,8 @@ fun FeedbackScreen(
                 }
             },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
         Column(
             Modifier
@@ -241,7 +236,7 @@ fun FeedbackScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Spacer(Modifier.height(glassTop))
+            Spacer(Modifier.height(page.top))
             // 三档，各不相同（不能混成一句）：
             //  ① 后端配全了、但**本端不能写**（serve 契约 §5.7 不端 `submit` 那个写路径）⇒ 只读说明；
             //  ② 后端配全了、也能写（Android / 桌面）⇒ 原样的表单；

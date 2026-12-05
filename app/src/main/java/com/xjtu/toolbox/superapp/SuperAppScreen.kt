@@ -64,7 +64,7 @@ import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -119,27 +119,28 @@ fun SuperAppScreen(site: SiteSession, onBack: () -> Unit, onOpen: (String) -> Un
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
-    Scaffold(
-        topBar = { GlassTopAppBar(title = "移动交大", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "移动交大",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         AppPullToRefresh(
             isRefreshing = vm.refreshing,
             onRefresh = vm::refresh,
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
             when {
-                categories == null && vm.error != null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                categories == null && vm.error != null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                     ErrorState(vm.error.orEmpty(), onRetry = vm::refresh, modifier = Modifier.fillMaxSize())
                 }
-                categories == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                categories == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                     SkeletonList(Modifier.fillMaxSize(), rows = 5, rowHeight = 120.dp)
                 }
                 else -> LazyColumn(
                     Modifier.fillMaxSize().overScrollVertical(),
-                    contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(top = page.top + 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item(key = "search") {

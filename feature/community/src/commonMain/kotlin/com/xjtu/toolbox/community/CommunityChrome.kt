@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -47,15 +48,14 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.components.LocalShellTabPage
 import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
@@ -82,39 +82,36 @@ fun CommunityPage(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (top: Dp) -> Unit,
 ) {
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    AppPageScaffold(
-        topBar = {
-            CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
-                GlassTopAppBar(
-                    title = title,
-                    glass = glass,
-                    scrollBehavior = scrollBehavior,
-                    onBack = onBack,
-                    actions = actions,
-                )
-            }
-        },
-        bottomBar = bottomBar,
-        floatingActionButton = floatingActionButton,
-    ) { padding ->
-        val top = padding.glassTop(glass)
-        val handled = padding.withoutTop(glass)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(handled)
-                // 垫过的声明消费：页里的 imePadding 才不会把底栏 / 导航条再算一遍
-                .consumeWindowInsets(handled)
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-        ) {
-            CompositionLocalProvider(
-                LocalCommunityBarScroll provides scrollBehavior,
-                com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides scrollBehavior,
+    // 社区搁在底栏上时，RouteTabPage 会给 LocalTabRoot=true。进到帖子 / 发帖 / 编辑
+    // 这些往里走的页面仍然带着它，顶栏就会以为「我就是根」而不画返回键。
+    // 所以子页(root=false)把它摘掉，只有社区首页本身保留。
+    CompositionLocalProvider(
+        LocalTabRoot provides (root && LocalTabRoot.current),
+        LocalShellTabPage provides (root && LocalShellTabPage.current),
+    ) {
+        PageScaffold(
+            title = title,
+            onBack = onBack,
+            actions = actions,
+            scrollBehavior = scrollBehavior,
+            // 这两个槽原来收了不往下传：详情页的回帖输入框在 bottomBar 里，
+            // 发帖按钮在 floatingActionButton 里，漏传就是整块入口消失。
+            bottomBar = bottomBar,
+            floatingActionButton = floatingActionButton,
+        ) { page ->
+            val top = page.top
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .consumeWindowInsets(page.scaffold.withoutTop(page.glass))
             ) {
-                content(top)
+                CompositionLocalProvider(
+                    LocalCommunityBarScroll provides scrollBehavior,
+                    com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides scrollBehavior,
+                ) {
+                    content(top)
+                }
             }
         }
     }
