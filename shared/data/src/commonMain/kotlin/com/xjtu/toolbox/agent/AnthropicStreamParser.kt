@@ -96,7 +96,7 @@ class AnthropicStreamParser {
             val o = b.obj
             when (o.str("type")) {
                 "text" -> JsonObject(o + ("text" to JsonPrimitive(o.str("text") + b.text)) +
-                    if (b.citations.isEmpty()) emptyMap() else mapOf("citations" to JsonArray(((o["citations"] as? JsonArray).orEmpty()) + b.citations)))
+                    if (b.citations.isEmpty()) emptyMap() else mapOf("citations" to JsonArray((o["citations"] as? JsonArray).orEmpty() + b.citations)))
                 "thinking" -> JsonObject(o + ("thinking" to JsonPrimitive(o.str("thinking") + b.text)) +
                     ("signature" to JsonPrimitive(o.str("signature") + b.signature)))
                 "tool_use", "server_tool_use" -> {
