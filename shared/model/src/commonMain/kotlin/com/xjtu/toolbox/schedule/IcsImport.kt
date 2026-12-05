@@ -63,6 +63,7 @@ object IcsImport {
         val replacements = events.mapNotNull { props ->
             val uid = props["UID"]?.firstOrNull()?.value?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val original = props["RECURRENCE-ID"]?.firstOrNull() ?: return@mapNotNull null
+            if (!props.isCancelled() && props.start(zone) == null) return@mapNotNull null
             val stamp = stamp(original, zone) ?: return@mapNotNull null
             uid to stamp
         }.groupBy({ it.first }, { it.second })
@@ -124,6 +125,12 @@ object IcsImport {
         return Stamp(LocalDateTime(date, time), own, dateOnly = false)
     }
 
+    private fun Map<String, List<Prop>>.isCancelled(): Boolean =
+        this["STATUS"]?.firstOrNull()?.value?.trim().equals("CANCELLED", ignoreCase = true)
+
+    private fun Map<String, List<Prop>>.start(zone: TimeZone): Stamp? =
+        this["DTSTART"]?.firstOrNull()?.let { stamp(it, zone) }
+
     /** `PT1H30M`、`P1D`、`P2W`。 */
     private fun duration(text: String): Duration? {
         val m = Regex("""P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?)?""").matchEntire(text.trim()) ?: return null
@@ -139,9 +146,9 @@ object IcsImport {
         zone: TimeZone,
     ): List<SystemCalendarEvent> {
         fun text(name: String) = props[name]?.firstOrNull()?.let { unescape(it.value) }.orEmpty()
-        if (text("STATUS").equals("CANCELLED", ignoreCase = true)) return emptyList()
+        if (props.isCancelled()) return emptyList()
         if (text("UID").endsWith(SystemCalendarRules.OWN_UID_SUFFIX)) return emptyList()
-        val start = props["DTSTART"]?.firstOrNull()?.let { stamp(it, zone) } ?: return emptyList()
+        val start = props.start(zone) ?: return emptyList()
         val end = props["DTEND"]?.firstOrNull()?.let { stamp(it, zone) }
         val length = when {
             end != null -> end.instant - start.instant
@@ -155,8 +162,8 @@ object IcsImport {
         val rule = if (isOverride) "" else text("RRULE")
         return occurrences(start, rule, windowStart - length, windowEnd, zone)
             .filter { it < windowEnd && (it >= windowStart || it + length > windowStart) }
-            .filterNot { excluded.excludes(it, start.zone) || overridden?.excludes(it, start.zone) == true }
             .take(MAX_OCCURRENCES)
+            .filterNot { excluded.excludes(it, start.zone) || overridden?.excludes(it, start.zone) == true }
             .map { begin ->
                 SystemCalendarEvent(
                     title = text("SUMMARY").ifEmpty { "（无标题）" },

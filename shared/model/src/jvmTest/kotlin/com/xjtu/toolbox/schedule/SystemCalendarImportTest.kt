@@ -81,6 +81,24 @@ class SystemCalendarImportTest {
     }
 
     @Test
+    fun 无效的改期记录保留原场次() {
+        val list = parse(
+            "UID:weekly\r\nDTSTART:20260907T090000\r\nRRULE:FREQ=WEEKLY;COUNT=2",
+            "UID:weekly\r\nRECURRENCE-ID:20260907T090000",
+            "UID:weekly\r\nRECURRENCE-ID:20260914T090000\r\nDTSTART:invalid",
+        )
+        assertEquals(listOf(at("2026-09-07T09:00"), at("2026-09-14T09:00")), list.map { it.begin })
+    }
+
+    @Test
+    fun 只限制窗口内的候选次数并在上限内处理排除() {
+        val rule = "DTSTART:20200101T090000\r\nRRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20260907"
+        val list = assertNotNull(IcsImport.parse(ics(rule), start, LocalDate(2030, 1, 1)))
+        assertEquals(999, list.size)
+        assertEquals(at("2026-09-08T09:00"), list.first().begin)
+    }
+
+    @Test
     fun 三年前开始的每日重复仍导入本学期且次数从起始日算() {
         val daily = "DTSTART:20230907T073000\r\nRRULE:FREQ=DAILY"
         val open = parse(daily)
