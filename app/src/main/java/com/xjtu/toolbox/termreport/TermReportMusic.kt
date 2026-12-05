@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -76,7 +77,12 @@ internal fun BackgroundMusic(
         if (!playing || prepared || loading) return@LaunchedEffect
         loading = true
         onStateChange(MusicState.LOADING)
-        val url = resolveSongUrl()
+        val url = try {
+            resolveSongUrl()
+        } catch (e: CancellationException) {
+            loading = false
+            throw e
+        }
         if (url == null) {
             loading = false
             onStateChange(MusicState.OFF)

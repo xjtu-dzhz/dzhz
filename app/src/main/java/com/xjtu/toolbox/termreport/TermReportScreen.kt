@@ -5,7 +5,6 @@ import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,7 +52,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -80,9 +82,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 正在看的那份总结。[termCode] 非空表示支持随时按最新缓存刷新重算（包括往期补分）。 */
 private data class Viewing(
@@ -114,7 +121,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
     // 把原生状态栏 + 顶栏按钮高度折算成 CSS 像素传给 HTML，避免顶部内容被原生控件遮挡
     val statusBarDp = with(density) { WindowInsets.statusBars.getTop(density).toDp().value }
     val navBarDp = with(density) { WindowInsets.navigationBars.getBottom(density).toDp().value }
-    val htmlTopInset = (statusBarDp + 64f).toInt().coerceAtLeast(80)
+    val htmlTopInset = (statusBarDp + 72f).toInt().coerceAtLeast(80)
     val htmlBottomInset = (navBarDp + 52f).toInt().coerceAtLeast(52)
 
     var status by remember { mutableStateOf<TermStatus?>(null) }
@@ -185,7 +192,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                 val term = resolve() ?: run {
                     if (viewer.viewing == null) display(null)
                     error = "没找到这个学期"
-                    // 查看器（刷新路径）里没有错误位：至少给一句提示，别只让转圈停下
+                    // 查看器（刷新路径）里没有错误位，单独提示失败原因。
                     showBriefMessage("没找到这个学期，暂时无法刷新")
                     return@launch
                 }
@@ -339,7 +346,10 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                 },
             )
         } else if (viewedCode != null && busy) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp))
+            Column(Modifier.align(Alignment.Center).padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Body("正在恢复报告…")
+                ReportProgress()
+            }
         } else {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding()
@@ -380,10 +390,9 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when {
-                        s == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(22.dp))
-                            Spacer(Modifier.size(12.dp))
+                        s == null -> {
                             Body("正在查校历…")
+                            ReportProgress()
                         }
                         ended == null -> {
                             Big("还没到时候")
@@ -401,14 +410,14 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                             }
                             Body("随时可按最新缓存刷新重算，成绩出得晚也能补上。")
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Pill(if (busy) "正在整理…" else "查看总结") { openArchived(ended.code) }
-                                Pill("重新计算", filled = false) { show(ended) }
+                                Pill("查看总结", enabled = !busy) { openArchived(ended.code) }
+                                Pill("重新计算", filled = false, enabled = !busy) { show(ended) }
                             }
                         }
                         else -> {
                             Big("${ended.name}\n结束啦")
                             Body("汇总手机里本学期的课表、考勤、成绩、图书馆、作业考试、校园卡、体测与使用记录，生成一份可永久回顾的个人报告。")
-                            Pill(if (busy) "正在整理…" else "开始回顾") { show(ended) }
+                            Pill("开始回顾", enabled = !busy) { show(ended) }
                             Small("没准备好也没关系，想看的时候再来")
                         }
                     }
@@ -421,7 +430,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(Color(0xFFA5B4FC).copy(alpha = 0.14f))
-                                .clickable { show(t, archive = false) }
+                                .clickable(enabled = !busy, role = Role.Button) { show(t, archive = false) }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -436,16 +445,21 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                     }
                 }
 
+                if (busy && fillSteps == null) {
+                    Body("正在整理报告…")
+                    ReportProgress()
+                }
+
                 error?.let { Body(it, color = Color(0xFFFFB4A9)) }
 
                 // 调试版专用：示例数据预览 + 指定学期真实数据
                 if (com.xjtu.toolbox.BuildConfig.DEBUG) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("示例数据预览（调试）", filled = false) {
+                        Pill("示例数据预览（调试）", filled = false, enabled = !busy) {
                             val demo = demoTermReport()
                             display(Viewing(demo.toHtml(htmlTopInset, htmlBottomInset), demo.agentSnapshot(), null, null, archive = false))
                         }
-                        Pill(if (busy) "正在整理…" else "$DEBUG_TERM 真实数据（调试）", filled = false) {
+                        Pill("$DEBUG_TERM 真实数据（调试）", filled = false, enabled = !busy) {
                             show(archive = false) { resolveTerm(env, DEBUG_TERM) }
                         }
                     }
@@ -470,7 +484,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(Color.White.copy(alpha = if (isSaved) 0.11f else 0.06f))
                                 .border(1.dp, Color.White.copy(alpha = if (isSaved) 0.14f else 0.08f), RoundedCornerShape(18.dp))
-                                .clickable {
+                                .clickable(enabled = !busy, role = Role.Button) {
                                     if (isSaved) openArchived(code)
                                     else if (known != null) show(known, archive = true)
                                     else show(archive = true) { resolveTerm(env, code) }
@@ -517,56 +531,73 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
 
 private const val DEBUG_TERM = "2025-2026-2"
 
-/** 补数据的加载窗：盖住整页、吃掉点击，逐项显示进度；可跳过（用已有的生成）或取消。 */
 @Composable
-private fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, onCancel: () -> Unit) {
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f))
-            .pointerInput(Unit) { detectTapGestures { } }
-            .navigationBarsPadding().statusBarsPadding().padding(24.dp),
-        contentAlignment = Alignment.Center,
+internal fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, onCancel: () -> Unit) {
+    val finished = steps.count { it.state != FillState.WAITING && it.state != FillState.RUNNING }
+    val active = steps.firstOrNull { it.state == FillState.RUNNING }
+    val status = when {
+        skipping || finished == steps.size -> "正在整理报告…"
+        active == null -> "正在准备…"
+        else -> "正在读取${active.label}…"
+    }
+    WindowDialog(
+        show = true,
+        title = "正在补齐学期数据",
+        onDismissRequest = onCancel,
     ) {
-        Column(
-            Modifier.fillMaxWidth().widthIn(max = 420.dp).clip(RoundedCornerShape(24.dp))
-                .background(Color(0xFF232849)).padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text("正在补齐这学期的数据", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Small("本机缺的部分从学校系统拉一次，只存在这台手机上")
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("$status  $finished/${steps.size}", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (skipping || finished == steps.size) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            else LinearProgressIndicator(progress = finished.toFloat() / steps.size.coerceAtLeast(1), modifier = Modifier.fillMaxWidth())
+            Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             steps.forEach { s ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                    val colors = MiuixTheme.colorScheme
+                    Icon(
                         when (s.state) {
-                            FillState.RUNNING -> CircularProgressIndicator(Modifier.size(20.dp))
-                            FillState.WAITING -> Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f)))
-                            else -> Icon(
-                                when (s.state) {
-                                    FillState.DONE -> Icons.Default.Check
-                                    FillState.SKIPPED, FillState.UNAVAILABLE -> Icons.Default.Remove
-                                    else -> Icons.Default.ErrorOutline
-                                },
-                                contentDescription = null,
-                                tint = when (s.state) {
-                                    FillState.DONE -> Color(0xFF86EFAC)
-                                    FillState.SKIPPED, FillState.UNAVAILABLE -> Color.White.copy(alpha = 0.5f)
-                                    else -> Color(0xFFFDBA74)
-                                },
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+                            FillState.DONE -> Icons.Default.Check
+                            FillState.FAILED -> Icons.Default.ErrorOutline
+                            FillState.RUNNING -> Icons.Default.ChevronRight
+                            else -> Icons.Default.Remove
+                        },
+                        contentDescription = when (s.state) {
+                            FillState.DONE -> "已完成"
+                            FillState.FAILED -> "读取失败"
+                            FillState.RUNNING -> "正在读取"
+                            FillState.WAITING -> "等待"
+                            else -> "已跳过"
+                        },
+                        tint = when (s.state) {
+                            FillState.DONE, FillState.RUNNING -> colors.primary
+                            FillState.FAILED -> colors.error
+                            else -> colors.onSurfaceVariantSummary
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
                     Column(Modifier.weight(1f)) {
-                        Text(s.label, color = Color.White.copy(alpha = if (s.state == FillState.WAITING) 0.55f else 1f), fontSize = 15.sp)
-                        if (s.note.isNotBlank()) Text(s.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 2)
+                        Text(s.label, fontSize = 15.sp)
+                        if (s.note.isNotBlank()) Text(s.note, color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                Pill("取消", filled = false, onClick = onCancel)
-                Pill(if (skipping) "正在生成…" else "跳过，用已有的", onClick = onSkip)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton("取消", onCancel, modifier = Modifier.weight(1f))
+                TextButton("跳过补齐", onSkip, enabled = !skipping && finished < steps.size, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary())
             }
         }
     }
+}
+
+@Composable
+private fun ReportProgress(modifier: Modifier = Modifier) {
+    LinearProgressIndicator(
+        modifier = modifier.fillMaxWidth(), height = 2.dp,
+        colors = ProgressIndicatorDefaults.progressIndicatorColors(
+            foregroundColor = Color(0xFFC7D2FE), backgroundColor = Color.White.copy(alpha = 0.12f),
+        ),
+    )
 }
 
 /** 存下来的 HTML 用 WebView 原样展示；右上角收进单个胶囊操作条，小岱问答统一交给悬浮球；缺数据时底部给去加载的入口。 */
@@ -591,14 +622,20 @@ private fun ReportViewer(
             playing = musicOn,
             onStateChange = { musicState = it },
             onFailed = {
+                if (musicOn) showBriefMessage("背景音乐加载失败，请稍后重试")
                 musicOn = false
                 musicState = MusicState.OFF
-                showBriefMessage("背景音乐加载失败，请稍后重试")
             },
         )
     }
     var hintClosed by remember(v.html) { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    val loadingMusic = musicOn && musicState == MusicState.LOADING
+    val toolbarStatus = listOfNotNull(
+        "正在刷新报告".takeIf { busy },
+        "正在加载音乐".takeIf { loadingMusic },
+        "正在准备分享".takeIf { sharing },
+    ).joinToString(" · ")
     val missing = v.missing.orEmpty()
     val missingVisible = missing.isNotEmpty() && !hintClosed
     LaunchedEffect(missingVisible) { onMissingBarVisibleChange(missingVisible) }
@@ -636,38 +673,35 @@ private fun ReportViewer(
                 onRelease = { it.destroy() },
                 modifier = Modifier.fillMaxSize(),
             )
-            Row(
+            Column(
                 Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
-                    .padding(12.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF101426).copy(alpha = 0.56f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (v.term != null || v.termCode != null) {
-                    if (busy) Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp)) }
-                    else ToolbarIconButton(Icons.Default.Refresh, "按最新数据刷新", onClick = onRefresh)
-                }
-                if (musicState == MusicState.LOADING) {
-                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp)) }
-                } else {
+                Row(
+                    Modifier.clip(CircleShape)
+                        .background(Color(0xFF101426).copy(alpha = 0.56f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (v.term != null || v.termCode != null) {
+                        ToolbarIconButton(Icons.Default.Refresh, "按最新数据刷新", enabled = !busy && !sharing, onClick = onRefresh)
+                    }
                     ToolbarIconButton(
-                        icon = if (musicState == MusicState.PLAYING) Icons.Default.MusicNote else Icons.Default.MusicOff,
+                        icon = if (musicOn) Icons.Default.MusicNote else Icons.Default.MusicOff,
                         label = if (musicOn) "关闭背景音乐" else "打开背景音乐",
                         tint = if (musicState == MusicState.PLAYING) Color(0xFFFDE68A) else Color.White,
                     ) {
                         musicUsed = true
                         musicOn = !musicOn
                     }
-                }
-                if (sharing) {
-                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp)) }
-                } else {
-                    ToolbarIconButton(Icons.Default.Share, "截这一页分享") {
+                    ToolbarIconButton(Icons.Default.Share, "截这一页分享", enabled = webView != null && !busy && !sharing) {
+                        if (sharing || busy) return@ToolbarIconButton
                         val w = webView ?: return@ToolbarIconButton
                         sharing = true
                         scope.launch {
@@ -684,6 +718,15 @@ private fun ReportViewer(
                             }
                         }
                     }
+                }
+                if (toolbarStatus.isNotEmpty()) {
+                    Text(
+                        "$toolbarStatus…", color = Color.White, fontSize = 12.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF101426).copy(alpha = 0.85f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
             }
         }
@@ -704,7 +747,7 @@ private fun ReportViewer(
                     ) { Icon(Icons.Default.Close, contentDescription = "关闭提示", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    missing.forEach { (name, route) -> Pill("去加载$name", filled = false) { onLoad(route) } }
+                    missing.forEach { (name, route) -> Pill("去加载$name", filled = false, enabled = !busy) { onLoad(route) } }
                 }
             }
         }
@@ -712,11 +755,11 @@ private fun ReportViewer(
 }
 
 @Composable
-private fun ToolbarIconButton(icon: ImageVector, label: String, tint: Color = Color.White, onClick: () -> Unit) {
+private fun ToolbarIconButton(icon: ImageVector, label: String, tint: Color = Color.White, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onClick),
+        Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp)) }
+    ) { Icon(icon, contentDescription = label, tint = tint.copy(alpha = if (enabled) 1f else 0.45f), modifier = Modifier.size(20.dp)) }
 }
 
 @Composable
@@ -751,15 +794,19 @@ private fun Body(text: String, color: Color = Color.White.copy(alpha = 0.9f)) =
 private fun Small(text: String) = Text(text, color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp)
 
 @Composable
-private fun Pill(text: String, filled: Boolean = true, onClick: () -> Unit) {
+private fun Pill(text: String, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
     Text(
         text,
-        color = if (filled) Color(0xFF1B1F4B) else Color.White,
+        color = when {
+            !enabled -> Color.White.copy(alpha = 0.55f)
+            filled -> Color(0xFF1B1F4B)
+            else -> Color.White
+        },
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.clip(CircleShape)
-            .background(if (filled) Color.White else Color.White.copy(alpha = 0.15f))
-            .clickable(onClick = onClick)
+            .background(if (enabled && filled) Color.White else Color.White.copy(alpha = if (enabled) 0.15f else 0.08f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 11.dp),
     )
 }
