@@ -114,8 +114,10 @@ object SmartWidgetUpdater {
         val lastCheck = runCatching { AttendanceWidgetSync.lastCheckAt(context) }.getOrDefault(0L)
         val checked = lastCheck.takeIf { it > 0L }
 
-        val cardPrefs = runCatching { CampusCardCache.cardPrefs(context) }.getOrNull()
-        val balanceRaw = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
+        val demo = com.xjtu.toolbox.demo.DemoFlag.active
+        val cardPrefs = if (demo) null else runCatching { CampusCardCache.cardPrefs(context) }.getOrNull()
+        val balanceRaw = if (demo) com.xjtu.toolbox.demo.DummyStudent.cardInfo.balance.toFloat()
+            else cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
         val balanceAt = cardPrefs?.getLong("card_cache_time", 0L) ?: 0L
         val spend = cardPrefs?.getFloat("card_today_spend_cache", -1f) ?: -1f
 

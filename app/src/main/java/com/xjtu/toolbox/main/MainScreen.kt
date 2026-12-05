@@ -1158,7 +1158,12 @@ private fun MainTopBar(
 @Composable
 private fun ProactiveReminderLoop(loginState: AppLoginState) {
     val context = LocalContext.current
-    LaunchedEffect(loginState.accountId, loginState.isLoggedIn) {
+    val demoSession = com.xjtu.toolbox.demo.DemoFlag.session
+    LaunchedEffect(loginState.accountId, loginState.isLoggedIn, demoSession) {
+        if (demoSession.active) {
+            if (ProactiveBubbleHost.message?.id == "balance") ProactiveBubbleHost.clear()
+            return@LaunchedEffect
+        }
         delay(ProactiveRules.FIRST_DELAY_MS)
         val cardPrefs = CampusCardCache.cardPrefs(context)
         while (true) {
@@ -1170,6 +1175,7 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
             val unseenNoticeLink = HomeStats.unseenNoticeLink(context)
             val libraryTodo = HomeSignals.libraryUrgentAction
             val nextExam = withContext(Dispatchers.IO) { cachedNextExam(com.xjtu.toolbox.data.DataCache(context)) }
+            if (com.xjtu.toolbox.demo.DemoFlag.session != demoSession) return@LaunchedEffect
             val msg = ProactiveRules.pick(
                 ctx = context,
                 balance = balance,

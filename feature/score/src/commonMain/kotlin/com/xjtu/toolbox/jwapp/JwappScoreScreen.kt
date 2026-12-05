@@ -103,8 +103,9 @@ fun JwappScoreScreen(
     jwxt: JwxtScoreSupplement? = null,
     cache: JwappScoreCache? = null,
 ) {
+    val demoMode = com.xjtu.toolbox.demo.DemoFlag.active
     val vm: JwappScoreViewModel = viewModel(
-        key = if (com.xjtu.toolbox.demo.DemoFlag.active) "score_demo" else "score",
+        key = if (demoMode) "score_demo" else "score",
     ) {
         JwappScoreViewModel(source, jwxt, cache)
     }
@@ -121,12 +122,12 @@ fun JwappScoreScreen(
     val allTermScores = vm.allTermScores
     val termList = vm.termList
 
-    var selectedTermIndex by rememberSaveable { mutableIntStateOf(0) }
-    var expandedCourseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedTermIndex by rememberSaveable(demoMode) { mutableIntStateOf(0) }
+    var expandedCourseId by rememberSaveable(demoMode) { mutableStateOf<String?>(null) }
 
     // GPA 选课计算模式
-    var gpaSelectMode by rememberSaveable { mutableStateOf(false) }
-    var selectedCourseIds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    var gpaSelectMode by rememberSaveable(demoMode) { mutableStateOf(false) }
+    var selectedCourseIds by rememberSaveable(demoMode) { mutableStateOf<Set<String>>(emptySet()) }
     // 选择态下返回只退出选择，和顶栏的关闭按钮一样，不离开页面
     // 成绩页可以放在底栏：切到别的 tab 时不拦
     com.xjtu.toolbox.platform.BackHandler(enabled = gpaSelectMode && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) {
@@ -136,8 +137,8 @@ fun JwappScoreScreen(
     val showGpaTips = remember { mutableStateOf(false) }
 
     // 搜索 & 过滤
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedGroups by rememberSaveable { mutableStateOf<Set<CourseGroup>>(emptySet()) }
+    var searchQuery by rememberSaveable(demoMode) { mutableStateOf("") }
+    var selectedGroups by rememberSaveable(demoMode) { mutableStateOf<Set<CourseGroup>>(emptySet()) }
 
     // GPA 精度（点击循环 2→3→4→2）
     var gpaPrecision by rememberSaveable { mutableIntStateOf(2) }

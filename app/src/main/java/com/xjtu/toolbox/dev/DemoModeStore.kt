@@ -6,6 +6,7 @@ import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.data.SecurePrefs
 import com.xjtu.toolbox.demo.DemoFlag
+import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
 
 /**
  * 开发者选项与演示模式的落盘存储（#843）。
@@ -51,19 +52,26 @@ class DemoModeStore(private val context: Context) {
 
     /** 演示账号：即时落盘 + 同步 [DemoFlag]，新演示会话不再改动真实卡缓存。 */
     fun setDemoAccount(enabled: Boolean) {
-        if (!enabled) clearLegacyCardCacheIfNeeded()
+        updateDemoAccount(enabled)
+        CampusCardWidgetUpdater.requestUpdate(appContext)
+    }
+
+    private fun updateDemoAccount(enabled: Boolean) {
+        val isolated = clearLegacyCardCacheIfNeeded()
+        // 清理失败时保留旧演示标记，下次启动或切换还能重试。
+        if (!isolated) return
         prefs.edit().putBoolean(KEY_DEMO_ACCOUNT, enabled).putBoolean(KEY_CARD_CACHE_ISOLATED, true).apply()
         com.xjtu.toolbox.data.DataCache.clearDemoMemory()
         DemoFlag.set(enabled)
     }
 
     /** 旧版演示可能已把假值写进真实账号；启动收尾时账号还未恢复，读持久化的激活账号。 */
-    private fun clearLegacyCardCacheIfNeeded() {
-        if (!demoAccountEnabled || prefs.getBoolean(KEY_CARD_CACHE_ISOLATED, false)) return
+    private fun clearLegacyCardCacheIfNeeded(): Boolean {
+        if (!demoAccountEnabled || prefs.getBoolean(KEY_CARD_CACHE_ISOLATED, false)) return true
         val accountId = AccountContext.activeAccountId
             ?: SecurePrefs.open(appContext, AccountStore.FILE_NAME).getString("active_account", null)
         val p = CampusCardCache.cardPrefs(appContext, accountId)
-        p.edit()
+        return p.edit()
             .remove("card_balance_cache")
             .remove("card_name_cache")
             .remove("card_today_spend_cache")
@@ -88,7 +96,7 @@ class DemoModeStore(private val context: Context) {
             // 进程在两次写之间被杀的话，启动会看到「主开关已关、演示还开着」——
             // 开发者选项入口已隐藏而演示仍生效，且不会再有人来重置。按关到底收尾。
             if (!prefs.getBoolean(KEY_MASTER, false) && prefs.getBoolean(KEY_DEMO_ACCOUNT, false)) {
-                DemoModeStore(appContext).setDemoAccount(false)
+                DemoModeStore(appContext).updateDemoAccount(false)
                 return
             }
             DemoFlag.set(prefs.getBoolean(KEY_DEMO_ACCOUNT, false))

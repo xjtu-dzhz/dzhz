@@ -593,12 +593,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     applyTermStart(start)
                     withContext(host.io) {
                         ensureSameAccount()
-                        ScheduleTermStore.merge(cache, mapOf(term to dummy.TERM_NAME))
-                        ScheduleCache.writeStartDate(cache, term, start, termWeeks)
-                        ScheduleCache.writeRawCourses(cache, term, dummy.schedule.courses)
-                        ScheduleCache.writeExams(cache, term, dummy.exams)
-                        ScheduleCache.writeTermList(cache, listOf(term))
-                        ScheduleCache.writeCurrentTerm(cache, term)
+                        val demoCache = host.demoCache(jobAccount, demoSession) ?: return@withContext
+                        ScheduleTermStore.merge(demoCache, mapOf(term to dummy.TERM_NAME))
+                        ScheduleCache.writeStartDate(demoCache, term, start, termWeeks)
+                        ScheduleCache.writeRawCourses(demoCache, term, dummy.schedule.courses)
+                        ScheduleCache.writeExams(demoCache, term, dummy.exams)
+                        ScheduleCache.writeTermList(demoCache, listOf(term))
+                        ScheduleCache.writeCurrentTerm(demoCache, term)
                     }
                     return@launch
                 }
@@ -977,9 +978,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         }
         val cache = this.cache
         val jobAccount = AccountContext.activeAccountId
+        val demoSession = com.xjtu.toolbox.demo.DemoFlag.session
         viewModelScope.launch {
             try {
                 withContext(host.io) {
+                    if (com.xjtu.toolbox.demo.DemoFlag.session != demoSession || demoSession.active) return@withContext
                     ScheduleCache.readTextbooks(cache, termCode, Long.MAX_VALUE)?.let { cached ->
                         textbooks = cached.sortedBy { if (it.hasSubstantiveTextbook) 0 else 1 }
                         textbooksLoaded = true
@@ -987,7 +990,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     // 有教材的在前
                     val fresh = jw.textbooks(studentId, termCode).sortedBy { if (it.hasSubstantiveTextbook) 0 else 1 }
                     // 请求期间换了账号：结果属于上一个人，不上屏也不写缓存
-                    if (AccountContext.activeAccountId != jobAccount) return@withContext
+                    if (AccountContext.activeAccountId != jobAccount || com.xjtu.toolbox.demo.DemoFlag.session != demoSession) return@withContext
                     textbooks = fresh
                     ScheduleCache.writeTextbooks(cache, termCode, fresh)
                 }

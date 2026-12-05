@@ -470,11 +470,12 @@ internal fun ProfileTab(
     val ctx = LocalContext.current
     // 只在副作用里等它变真，组合里不读（读了整页每次切底栏都重组）
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    var helloProfile by remember(loginState.accountId) {
-        mutableStateOf(loginState.accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
+    val demoMode = com.xjtu.toolbox.demo.DemoFlag.active
+    var helloProfile by remember(loginState.accountId, demoMode) {
+        mutableStateOf(loginState.accountId.takeUnless { demoMode }?.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
     }
     // 头像在下面的 LaunchedEffect 里于 IO 线程解码，组合时不读盘
-    var helloAvatar by remember(loginState.accountId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var helloAvatar by remember(loginState.accountId, demoMode) { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     /**
      * 学工档案拿到的姓名同时记成账号昵称。档案缓存在 cacheDir，会被系统清理、升级清缓存
@@ -508,36 +509,29 @@ internal fun ProfileTab(
     }
 
     suspend fun refreshHello(activation: AccountActivation, force: Boolean = false) {
-        // 关闭演示的瞬间先摘掉假档案（引用比较，只摘「小岱」单例）：
-        // 真实取数（可能要网络）完成前，页面不能再显示「小岱」的学籍资料（#843 CodeRabbit）
-        if (!com.xjtu.toolbox.demo.DemoFlag.active && helloProfile === com.xjtu.toolbox.demo.DummyProfile.hello) {
-            accountManager.withActivation(activation) { helloProfile = null }
-        }
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active) return
         val profile = HelloProfileStore.ensure(ctx, accountManager, force = force, expected = activation)
-            ?: run {
-                // 拿不到档案时（演示关闭后离线且无真实缓存），不能留着假档案「小岱」：
-                // 回退到磁盘上的真实缓存，连缓存都没有就清空，卡片不渲染（#843 CodeRabbit）
-                val fallback = withContext(Dispatchers.IO) { HelloProfileStore.cached(ctx, activation.accountId) }
-                accountManager.withActivation(activation) { helloProfile = fallback }
-                return
-            }
-        // 演示模式（#843）：档案用假的，头像不读真实缓存
-        val avatar = if (com.xjtu.toolbox.demo.DemoFlag.active) null
-            else withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, activation.accountId) }
+            ?: withContext(Dispatchers.IO) { HelloProfileStore.cached(ctx, activation.accountId) }
+        if (com.xjtu.toolbox.demo.DemoFlag.session != session) return
+        val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, activation.accountId) }
         accountManager.withActivation(activation) {
+            if (com.xjtu.toolbox.demo.DemoFlag.session != session) return@withActivation
             helloProfile = profile
             helloAvatar = avatar
-            rememberRealName(activation.accountId, profile.name)
+            rememberRealName(activation.accountId, profile?.name)
         }
     }
 
     suspend fun refreshYwtb(activation: AccountActivation) = withContext<Unit>(Dispatchers.IO) {
-        if (loginState.ywtbUserInfo != null || !accountManager.isCurrentActivation(activation)) return@withContext
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active || loginState.ywtbUserInfo != null || !accountManager.isCurrentActivation(activation)) return@withContext
         try {
             val site = accountManager.sessionManager.ensureSite(LoginType.YWTB)
+            if (com.xjtu.toolbox.demo.DemoFlag.session != session || !accountManager.isCurrentActivation(activation)) return@withContext
             val info = YwtbApi(site).getUserInfo()
             accountManager.withActivation(activation) {
-                if (loginState.ywtbUserInfo != null) return@withActivation
+                if (com.xjtu.toolbox.demo.DemoFlag.session != session || loginState.ywtbUserInfo != null) return@withActivation
                 loginState.ywtbUserInfo = info
                 rememberRealName(activation.accountId, info.userName)
                 applyDetectedAccountType(ctx, loginState, activation.accountId, info.identityTypeName)
@@ -554,11 +548,9 @@ internal fun ProfileTab(
     // 开关演示模式时这里重跑，学籍卡在真档案与「小岱」之间即时切换
     LaunchedEffect(accountId, isLoggingIn, com.xjtu.toolbox.demo.DemoFlag.active) {
         // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
-        if (isLoggingIn || accountId.isBlank()) return@LaunchedEffect
+        if (demoMode || isLoggingIn || accountId.isBlank()) return@LaunchedEffect
         accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
-            // 演示模式（#843）不读真实头像缓存，头像区回默认；否则证件照仍会挂在演示账号下
-            val avatar = if (com.xjtu.toolbox.demo.DemoFlag.active) null
-                else withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
+            val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
             accountManager.withActivation(initial) {
                 helloAvatar = avatar
                 hasCustomAvatar = HelloProfileStore.hasCustomAvatar(ctx)
@@ -704,13 +696,15 @@ internal fun ProfileTab(
     }
 
     // 演示模式（#843）：英雄卡姓名/学号用演示值，真实昵称与学号不上屏
-    val displayName = if (com.xjtu.toolbox.demo.DemoFlag.active) com.xjtu.toolbox.demo.DummyStudent.NAME
+    val displayProfile = if (demoMode) com.xjtu.toolbox.demo.DummyProfile.hello else helloProfile
+    val displayName = if (demoMode) com.xjtu.toolbox.demo.DummyStudent.NAME
         else helloProfile?.name?.takeIf { it.isNotBlank() }
             ?: loginState.ywtbUserInfo?.userName ?: loginState.cachedNickname ?: loginState.activeUsername
     com.xjtu.toolbox.ui.components.ReportToPidai(
         title = "我的",
-        screenshotAllowed = { loginState.isLoggedIn },
+        screenshotAllowed = { loginState.isLoggedIn && !com.xjtu.toolbox.demo.DemoFlag.active },
     ) {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return@ReportToPidai "正在展示演示账号小岱。"
         if (!loginState.isLoggedIn) return@ReportToPidai "未登录统一身份认证，页面上有账号密码输入框。"
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             note("已登录：$displayName（${loginState.activeUsername}，${loginState.accountType.displayName}）")
@@ -750,15 +744,15 @@ internal fun ProfileTab(
                 name = displayName,
                 // 学号和专业各占一行；专业太长时自己吃省略号
                 subtitle = listOfNotNull(
-                    if (com.xjtu.toolbox.demo.DemoFlag.active) com.xjtu.toolbox.demo.DummyStudent.STUDENT_NO else loginState.activeUsername,
-                    helloProfile?.professionName?.takeIf { it.isNotBlank() },
+                    if (demoMode) com.xjtu.toolbox.demo.DummyStudent.STUDENT_NO else loginState.activeUsername,
+                    displayProfile?.professionName?.takeIf { it.isNotBlank() },
                 ).joinToString("\n"),
                 // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
                 tags = listOfNotNull(
-                    helloProfile?.academyName?.takeIf { it.isNotBlank() },
-                    helloProfile?.className?.takeIf { it.isNotBlank() },
+                    displayProfile?.academyName?.takeIf { it.isNotBlank() },
+                    displayProfile?.className?.takeIf { it.isNotBlank() },
                 ),
-                avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
+                avatar = if (demoMode) null else remember(helloAvatar) { helloAvatar?.asImageBitmap() },
                 avatarVersion = avatarVersion,
                 onAvatarClick = {
                     if (hasCustomAvatar) showAvatarSheet = true
@@ -897,7 +891,7 @@ internal fun ProfileTab(
                 }
                 // 学籍卡不依赖 hello 资料加载成功：hello 挂了学工资料也要能看（#721 CodeRabbit）
                 ProfileInfoCard(
-                    helloProfile?.takeIf { it.hasContent() },
+                    displayProfile?.takeIf { it.hasContent() },
                     accountId = loginState.accountId,
                     fetchStudentInfo = { StudentInfoSource.fetch(loginState) },
                     modifier = Modifier.enterOnce(1),

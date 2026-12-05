@@ -11,6 +11,9 @@ import android.content.Intent
 import android.widget.RemoteViews
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
+import com.xjtu.toolbox.card.todaySummaryOf
+import com.xjtu.toolbox.demo.DemoFlag
+import com.xjtu.toolbox.demo.DummyStudent
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 
@@ -30,13 +33,15 @@ object CampusCardWidgetUpdater {
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
         com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
-        val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context)
-        val balance = prefs.getFloat("card_balance_cache", -1f)
-        val todaySpend = prefs.getFloat("card_today_spend_cache", -1f)
-        val breakfast = prefs.getFloat("card_today_breakfast_cache", -1f)
-        val lunch = prefs.getFloat("card_today_lunch_cache", -1f)
-        val dinner = prefs.getFloat("card_today_dinner_cache", -1f)
-        val cacheTime = prefs.getLong("card_cache_time", 0L)
+        val demo = DemoFlag.active
+        val prefs = if (demo) null else com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context)
+        val demoSpend = if (demo) todaySummaryOf(DummyStudent.transactions) else null
+        val balance = if (demo) DummyStudent.cardInfo.balance.toFloat() else prefs?.getFloat("card_balance_cache", -1f) ?: -1f
+        val todaySpend = demoSpend?.total?.toFloat() ?: prefs?.getFloat("card_today_spend_cache", -1f) ?: -1f
+        val breakfast = demoSpend?.breakfast?.toFloat() ?: prefs?.getFloat("card_today_breakfast_cache", -1f) ?: -1f
+        val lunch = demoSpend?.lunch?.toFloat() ?: prefs?.getFloat("card_today_lunch_cache", -1f) ?: -1f
+        val dinner = demoSpend?.dinner?.toFloat() ?: prefs?.getFloat("card_today_dinner_cache", -1f) ?: -1f
+        val cacheTime = prefs?.getLong("card_cache_time", 0L) ?: 0L
 
         val balanceText = formatMoney(balance)
         val todayText = formatMoney(todaySpend)

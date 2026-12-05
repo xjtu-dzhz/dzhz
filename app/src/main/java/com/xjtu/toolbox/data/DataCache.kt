@@ -188,6 +188,7 @@ class DataCache(
             if (DemoFlag.session == session) DEMO_MEMORY[cacheKey] = json to System.currentTimeMillis()
             return
         }
+        if (session.active && session != DemoFlag.session) return
         synchronized(lock) {
             try {
                 cacheDir.mkdirs()

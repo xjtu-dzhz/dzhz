@@ -348,9 +348,10 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
      */
     override suspend fun textbooks(studentId: String, term: String?): List<TextbookItem> {
         val session = com.xjtu.toolbox.demo.DemoFlag.session
-        if (session.active) return emptyList()
+        fun isCurrent() = !session.active && com.xjtu.toolbox.demo.DemoFlag.session == session
+        if (!isCurrent()) return emptyList()
         val termCode = term ?: currentTerm()
-        if (com.xjtu.toolbox.demo.DemoFlag.session != session) return emptyList()
+        if (!isCurrent()) return emptyList()
         Log.d(TAG, "textbooks: studentId=$studentId, term=$termCode")
 
         val frUrl = "$BASE_URL/jwapp/sys/frReport2/show.do"
@@ -366,10 +367,12 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             .post(initBody)
             .header("Referer", "$frUrl?__cumulatepagenumber__=false")
             .build()
+        if (!isCurrent()) return emptyList()
         var html = site.executeWithReAuth(initRequest).use { resp ->
             Log.d(TAG, "textbooks: init code=${resp.code}, url=${resp.request.url.redactUrl()}")
             resp.body?.string() ?: ""
         }
+        if (!isCurrent()) return emptyList()
         Log.d(TAG, "textbooks: init response len=${html.length}, preview=${html.redactBody(500)}")
 
         // Step 2: 检测 JS 自动提交表单 → 手动提取并重新 POST
@@ -394,10 +397,12 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
                 .post(formBuilder.build())
                 .header("Referer", "$frUrl?__cumulatepagenumber__=false")
                 .build()
+            if (!isCurrent()) return emptyList()
             html = site.executeWithReAuth(resubmitRequest).use { resp ->
                 Log.d(TAG, "textbooks: resubmit code=${resp.code}, url=${resp.request.url.redactUrl()}")
                 resp.body?.string() ?: ""
             }
+            if (!isCurrent()) return emptyList()
             Log.d(TAG, "textbooks: resubmit response len=${html.length}, preview=${html.redactBody(500)}")
         }
 
@@ -417,7 +422,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
         val inlineResult = parseTextbookTable(html)
         if (inlineResult.isNotEmpty()) {
             Log.d(TAG, "textbooks: parsed ${inlineResult.size} items from HTML (inline)")
-            return inlineResult
+            return inlineResult.takeIf { isCurrent() }.orEmpty()
         }
 
         // Step 4: 提取 FR Session ID → 走 page_content 流程
@@ -429,7 +434,8 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
         Log.d(TAG, "textbooks: sessionId=$sessionId")
 
         // Step 5: 获取报表内容页
-        val result = fetchAndParseContent(sessionId)
+        val result = fetchAndParseContent(sessionId, ::isCurrent)
+        if (!isCurrent()) return emptyList()
 
         // 如果 page_content 返回了 FineReport 错误页，告知用户
         if (result.isEmpty()) {
@@ -485,7 +491,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
         return pattern.find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 1
     }
 
-    private suspend fun fetchAndParseContent(sessionId: String): List<TextbookItem> {
+    private suspend fun fetchAndParseContent(sessionId: String, isCurrent: () -> Boolean): List<TextbookItem> {
         val frUrl = "$BASE_URL/jwapp/sys/frReport2/show.do"
         // 获取第一页（需要 X-Requested-With + Referer 模拟 AJAX 请求，否则 FR 返回错误页）
         val firstPageUrl = "$frUrl?_=${System.currentTimeMillis()}&__boxModel__=true&op=page_content&sessionID=$sessionId&pn=1"
@@ -495,7 +501,9 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             .header("X-Requested-With", "XMLHttpRequest")
             .header("Referer", frUrl)
             .build()
+        if (!isCurrent()) return emptyList()
         val firstPageHtml = site.executeWithReAuth(firstPageReq).use { it.body?.string() ?: "" }
+        if (!isCurrent()) return emptyList()
         Log.d(TAG, "textbooks: page 1 len=${firstPageHtml.length}, preview=${firstPageHtml.redactBody(300)}")
 
         // 检测 FineReport 错误页
@@ -519,7 +527,9 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
                 .header("X-Requested-With", "XMLHttpRequest")
                 .header("Referer", frUrl)
                 .build()
+            if (!isCurrent()) return emptyList()
             val pageHtml = site.executeWithReAuth(pageReq).use { it.body?.string() ?: "" }
+            if (!isCurrent()) return emptyList()
             Log.d(TAG, "textbooks: page $pn len=${pageHtml.length}")
             allItems.addAll(parseTextbookTable(pageHtml))
         }
