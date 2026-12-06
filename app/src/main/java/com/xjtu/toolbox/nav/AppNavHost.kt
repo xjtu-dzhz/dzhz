@@ -541,10 +541,13 @@ fun NavEntryBuilder.appPageEntries(
             }
         }
         page<AppRoute.CampusCard>(transition = expand(AppRoute.CampusCard::class)) {
-            AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
+            val demoMode = com.xjtu.toolbox.demo.DemoFlag.active
+            val cardPage: @Composable (com.xjtu.toolbox.auth.SiteSession?) -> Unit = { site ->
                 val cardContext = LocalContext.current
                 CampusCardScreen(
-                    source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
+                    source = remember(site) {
+                        if (site == null) AppCampusCardSource.demo else AppCampusCardSource(site, appCampusCardStore(cardContext))
+                    },
                     onBack = back,
                     // 跟着设置实时变：直接读存储只在进页那一刻读一次，页面开着时切风格不会跟过来
                     glass = com.xjtu.toolbox.ui.glass.LocalGlassStyle.current,
@@ -555,7 +558,7 @@ fun NavEntryBuilder.appPageEntries(
                         com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(cardContext)
                     },
                     couponStat = {
-                        withContext(Dispatchers.IO) {
+                        if (com.xjtu.toolbox.demo.DemoFlag.active) null else withContext(Dispatchers.IO) {
                             HomeStats.pushed(cardContext, AppRoute.Coupon)?.let { stat ->
                                 CouponEntryStat(stat.value, stat.detail, stat.count ?: 0)
                             }
@@ -564,6 +567,7 @@ fun NavEntryBuilder.appPageEntries(
                     savedState = { createSavedStateHandle() },
                 )
             }
+            if (demoMode) cardPage(null) else AwaitSite(loginState, "campus_card", onTimeout = back) { cardPage(it) }
         }
         page<AppRoute.Coupon>(transition = expand(AppRoute.Coupon::class)) {
             val couponContext = LocalContext.current
@@ -727,7 +731,7 @@ fun NavEntryBuilder.appPageEntries(
             if (source == null) {
                 LaunchedEffect(Unit) { back() }
             } else {
-                androidx.compose.runtime.key(session) { SchoolCourseScreen(source = source, onBack = back) }
+                SchoolCourseScreen(source = source, onBack = back)
             }
         }
         page<AppRoute.SchoolCalendar>(transition = expand(AppRoute.SchoolCalendar::class)) {

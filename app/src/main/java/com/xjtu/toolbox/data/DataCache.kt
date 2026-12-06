@@ -70,6 +70,15 @@ class DataCache(
     override fun dropJson(key: String) { invalidate(key) }
 
     override fun ageMsOfJson(key: String): Long? = ageMs(key)
+    internal fun forScheduleSession(session: DemoFlag.Session): ScheduleCacheStore =
+        object : ScheduleCacheStore by this {
+            override fun readJson(key: String, ttlMs: Long) = get(key, ttlMs, session)
+            override fun writeJson(key: String, json: String) = put(key, json, session)
+            override fun readJsonStale(key: String) = getStale(key, session)
+            override fun dropJson(key: String) = invalidate(key, session)
+            override fun ageMsOfJson(key: String) = ageMs(key, session)
+        }
+
     companion object {
         /** 默认 TTL: 7 天（日程/成绩在学期内基本稳定） */
         const val DEFAULT_TTL_MS = 7L * 24 * 60 * 60 * 1000L

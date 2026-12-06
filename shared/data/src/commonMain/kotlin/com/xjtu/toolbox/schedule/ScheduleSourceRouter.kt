@@ -246,7 +246,7 @@ object ScheduleSourceRouter {
         val site = manager.siteOrNull(LoginType.ATTENDANCE.siteKey(), userInitiated)
             ?: throw java.io.IOException("考勤系统登录不上")
         if (!sameSession()) return null
-        val sides = KqPortal.currentSemester(site).filter { sameTerm(it.termCode, termCode) }
+        val sides = KqPortal.currentSemester(site, sameSession).filter { sameTerm(it.termCode, termCode) }
         if (sides.isEmpty()) {
             Log.d(TAG, "考勤门户的当前学期不是 $termCode，走教务")
             return null

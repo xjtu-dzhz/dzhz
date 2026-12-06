@@ -59,7 +59,9 @@ fun SchoolCourseScreen(
 ) {
     val authExpiry = LocalAuthExpiry.current
 
-    val vm: SchoolCourseViewModel = viewModel { SchoolCourseViewModel(source) }
+    val vm: SchoolCourseViewModel = viewModel(key = "school_course_${com.xjtu.toolbox.demo.DemoFlag.session.generation}") {
+        SchoolCourseViewModel(source)
+    }
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SchoolCourse, onBack) } }
 
 

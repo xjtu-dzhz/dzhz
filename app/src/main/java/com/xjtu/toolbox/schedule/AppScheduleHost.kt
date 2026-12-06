@@ -33,16 +33,8 @@ internal class AppScheduleHost(
 
     override fun cache(accountId: String?): ScheduleCacheStore = DataCache(app, accountId)
 
-    override fun sessionCache(accountId: String?, session: com.xjtu.toolbox.demo.DemoFlag.Session): ScheduleCacheStore {
-        val cache = DataCache(app, accountId)
-        return object : ScheduleCacheStore by cache {
-            override fun readJson(key: String, ttlMs: Long): String? = cache.get(key, ttlMs, session)
-            override fun writeJson(key: String, json: String) = cache.put(key, json, session)
-            override fun readJsonStale(key: String): String? = cache.getStale(key, session)
-            override fun dropJson(key: String) = cache.invalidate(key, session)
-            override fun ageMsOfJson(key: String): Long? = cache.ageMs(key, session)
-        }
-    }
+    override fun sessionCache(accountId: String?, session: com.xjtu.toolbox.demo.DemoFlag.Session): ScheduleCacheStore =
+        DataCache(app, accountId).forScheduleSession(session)
 
     override val customCourses: CustomCourseStore =
         RoomCustomCourseStore(AppDatabase.getInstance(app).customCourseDao())

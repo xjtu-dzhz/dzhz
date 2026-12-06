@@ -126,7 +126,7 @@ object HomeStatsRefresher {
      * 首页各卡片的状态源。`manager` 只在需要「整条会话」的源里用（学业进度要按培养方案取一遍），
      * 所以这张表按轮次构造而不是写成常量表。
      */
-    private fun sources(manager: SessionManager?): List<Source> = listOf(
+    private fun sources(manager: SessionManager?, canUseAccount: () -> Boolean): List<Source> = listOf(
         // 校车：下一班 + 余座。10 分钟一刷够用（班次表本身是按点走的），不登录取公开信息。
         Source(AppRoute.CampusBus, 10 * 60 * 1000L, null) { _, _ ->
             withContext(Dispatchers.IO) {
@@ -152,7 +152,8 @@ object HomeStatsRefresher {
         Source(AppRoute.DegreeProgress, 1 * DAY, LoginType.JWXT) { ctx, _ ->
             val m = manager ?: return@Source null
             withContext(Dispatchers.IO) {
-                val raw = runCatching { com.xjtu.toolbox.degree.appDegreeSource(ctx, m).fetch() }.getOrNull()
+                val raw = runCatching { com.xjtu.toolbox.degree.appDegreeSource(ctx, m, canUseAccount).fetch() }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
                     ?: return@withContext null
                 // 同一门课重修只算一次、只算通过的：这是「已修学分」的通用口径。
                 // 字面用「112/160」而不是「112 / 160」：卡片把 ≤8 字的短值排成大字，多两个
@@ -510,7 +511,12 @@ object HomeStatsRefresher {
             val roundAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
             this.roundAccount = roundAccount
             fun accountChanged() = !roundIsCurrent()
-            val stamps = HomeStats.stamps(context, sources(manager).map { it.route }, roundAccount)
+            val roundSession = com.xjtu.toolbox.demo.DemoFlag.session
+            val roundEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+            fun canUseAccount() = !roundSession.active && com.xjtu.toolbox.demo.DemoFlag.session == roundSession &&
+                !accountChanged() && com.xjtu.toolbox.account.AccountContext.switchEpoch == roundEpoch
+            val sources = sources(manager, ::canUseAccount)
+            val stamps = HomeStats.stamps(context, sources.map { it.route }, roundAccount)
             val now = System.currentTimeMillis()
             // 上一个源是否可能刚和统一认证打过交道（登录成功算；取站点出异常时保守地也算），是的话下一个源前留间隔
             var justLoggedIn = false
@@ -518,12 +524,12 @@ object HomeStatsRefresher {
             firstRunInProcess = false
             val existing = HomeStats.collect(context, null).keys
             Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)")
-            for (s in sources(manager).sortedWith(compareBy<Source> { it.loginType != null }.thenBy { runOrder.indexOf(it.route).let { i -> if (i < 0) Int.MAX_VALUE else i } })) {
+            for (s in sources.sortedWith(compareBy<Source> { it.loginType != null }.thenBy { runOrder.indexOf(it.route).let { i -> if (i < 0) Int.MAX_VALUE else i } })) {
                 if (s.loginType != null && !canLogin) continue
                 // 演示模式（#843）：要登录的源整条跳过——不发真实请求、不写摘要、不写退避/成功戳
                 // （时间戳落在真实账号的缓存里，会拖延关掉演示后的首次真实刷新）；
                 // 首页要显示的演示数据由 HomeStats.collect 读各缓存的演示分支给。
-                if (com.xjtu.toolbox.demo.DemoFlag.active && s.loginType != null) continue
+                if (s.loginType != null && !canUseAccount()) continue
                 if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
                 val last = stamps[s.route.id] ?: 0L
                 val hasContent = s.route.id in existing
@@ -542,7 +548,7 @@ object HomeStatsRefresher {
                 }
                 // delay 挂起期间演示开关可能打开：需登录的源这一轮直接放弃（#843 CodeRabbit），
                 // 不让 fetch 拿 manager 发真实请求
-                if (com.xjtu.toolbox.demo.DemoFlag.active && s.loginType != null) continue
+                if (s.loginType != null && !canUseAccount()) continue
                 val siteKey = s.loginType?.siteKey()
                 val epochBefore = siteKey?.let { manager?.getSiteOrNull(it)?.loginEpoch }
                 justLoggedIn = siteKey != null
@@ -550,18 +556,17 @@ object HomeStatsRefresher {
                     // silent = true：后台绝不弹 MFA、不发短信，撞上就抛 MfaRequiredException。
                     // 演示模式（#843）不做站点登录：探活/登录会发真实请求，source 拿到 null site
                     // 自然返回无数据（campus_card 源已自带演示分支）。
-                    val site = if (com.xjtu.toolbox.demo.DemoFlag.active) null
-                        else siteKey?.let { manager?.ensureSite(it, silent = true) }
+                    val site = siteKey?.let { manager?.ensureSite(it, silent = true) }
                     justLoggedIn = site != null && site.loginEpoch != epochBefore
                     // ensureSite 挂起期间演示开关可能打开：不再进 fetch——学业进度这类
                     // 不经过 site 参数、直接拿 manager 的源会照发真实请求（#843 CodeRabbit）
-                    if (com.xjtu.toolbox.demo.DemoFlag.active && s.loginType != null) {
+                    if (s.loginType != null && !canUseAccount()) {
                         Log.d(TAG, "${s.route.id}: demo enabled during ensureSite, skip")
                         continue
                     }
                     val stat = s.fetch(context, site)
                     // fetch 期间演示开关打开：真实结果既不发布也不写戳，直接丢弃（#843 CodeRabbit）
-                    if (com.xjtu.toolbox.demo.DemoFlag.active && s.loginType != null) {
+                    if (s.loginType != null && !canUseAccount()) {
                         Log.d(TAG, "${s.route.id}: demo enabled during refresh, discard")
                         continue
                     }
@@ -599,14 +604,14 @@ object HomeStatsRefresher {
                     }
                     // 半小时后重试，不按正常 TTL 锁死——故障多是暂时的（网关抖动、系统维护），
                     // 按 2 天/7 天锁住会让"修好了却还是不显示"。
-                    if (!accountChanged()) HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
+                    if (!accountChanged() && (s.loginType == null || canUseAccount())) HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
                     Log.w(TAG, "${s.route.id} refresh failed (retry in 30min): ${e.message}")
                 }
             }
             // 学校消息、事务中心待办、预约：都挂在一网通办上，30 分钟一次
             // 演示模式（#843）：收件箱刷新会真实登录一网通办并写入真实待办，整段跳过
-            val inboxSource = com.xjtu.toolbox.inbox.AppInboxSource(manager, silent = true)
-            if (!accountChanged() && canLogin && !com.xjtu.toolbox.demo.DemoFlag.active && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
+            val inboxSource = com.xjtu.toolbox.inbox.AppInboxSource(manager, silent = true, isCurrent = ::canUseAccount)
+            if (canUseAccount() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
                 try {
                     inboxSource.refresh(roundAccount)
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -616,7 +621,7 @@ object HomeStatsRefresher {
                 }
             }
             // 学籍档案：缓存新鲜时不发请求
-            if (!accountChanged() && canLogin) {
+            if (canUseAccount() && canLogin) {
                 val accounts = com.xjtu.toolbox.auth.ProcessLoginState.get(context).accountManager
                 val activation = accounts.captureActivation()
                 if (manager === accounts.sessionManager && activation != null && activation.accountId == roundAccount) {

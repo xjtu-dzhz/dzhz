@@ -223,13 +223,14 @@ internal fun MainScreen(
     // 底栏上要登站点的子页（校园卡等）：后台静默续上会话（只续已有统一认证票据的，不弹登录、不输密码）。
     // 后台预组合到这一格时 TabLoginGate 就直接放行，切过来是现成的页面，而不是先转圈等登录
     val barSites = remember(bar) { bar.mapNotNull { it.route?.loginType?.siteKey() }.distinct() }
-    LaunchedEffect(barSites, loginState.accountId) {
-        if (barSites.isEmpty()) return@LaunchedEffect
+    val demoSession = com.xjtu.toolbox.demo.DemoFlag.session
+    LaunchedEffect(barSites, loginState.accountId, demoSession) {
+        if (demoSession.active || barSites.isEmpty()) return@LaunchedEffect
         // 恢复身份时 accountId 先于凭据和 manager 写入，这两样不可观察：短轮询等它们到位，最多 10 秒
         repeat(34) {
             val manager = loginState.sessionManager
             if (manager != null && loginState.hasCredentials) {
-                manager.warmUp(barSites)
+                manager.warmUp(barSites) { com.xjtu.toolbox.demo.DemoFlag.session == demoSession }
                 return@LaunchedEffect
             }
             kotlinx.coroutines.delay(300)
@@ -343,7 +344,6 @@ internal fun MainScreen(
     var agentHeaderNavIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
 
     // 首页数据拉取挂在这里而不是 HomeTab：tab 懒加载，默认启动 tab 不是首页时也要拉
-    val demoSession = com.xjtu.toolbox.demo.DemoFlag.session
     LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion, demoSession) {
         launch {
             HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
@@ -359,7 +359,7 @@ internal fun MainScreen(
             val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
             fun isCurrent() = com.xjtu.toolbox.demo.DemoFlag.session == demoSession &&
                 com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch
-            val cache = com.xjtu.toolbox.data.DataCache(context, account)
+            val cache = com.xjtu.toolbox.data.DataCache(context, account).forScheduleSession(demoSession)
             if (com.xjtu.toolbox.schedule.ScheduleCache.isComplete(cache) || !isCurrent()) return@withContext
             try {
                 val site = manager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, silent = true)

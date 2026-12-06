@@ -126,13 +126,22 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     /** 整学期课表，调课、停课、补课已合进去（见 [JwxtChanges]）。 */
     override suspend fun schedule(term: String?): SourceSchedule {
         // 演示模式（#843）：固定假课表，不发请求
-        if (com.xjtu.toolbox.demo.DemoFlag.active) return DummyStudent.schedule
-        return scheduleReal(term)
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active) return DummyStudent.schedule
+        return scheduleReal(term) { com.xjtu.toolbox.demo.DemoFlag.session == session }
     }
 
-    private suspend fun scheduleReal(term: String?): SourceSchedule = coroutineScope {
+    private suspend fun scheduleReal(term: String?, isCurrent: () -> Boolean): SourceSchedule = coroutineScope {
         val termCode = term ?: currentTerm()
-        val changes = async { rawChanges(termCode) }
+        fun checkSession() {
+            if (!isCurrent()) throw CancellationException("课表查询的演示会话已切换")
+        }
+        checkSession()
+        val changes = async {
+            checkSession()
+            rawChanges(termCode)
+        }
+        checkSession()
         val rows = wdkbRows("xskcb/xskcb.do", "xskcb", termCode).map { obj ->
             val courseType = obj.get("KCXZMC").safeString().ifEmpty {
                 obj.get("KCXZDM_DISPLAY").safeString().ifEmpty {
@@ -350,9 +359,9 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     override suspend fun textbooks(studentId: String, term: String?): List<TextbookItem> {
         val session = com.xjtu.toolbox.demo.DemoFlag.session
         fun isCurrent() = !session.active && com.xjtu.toolbox.demo.DemoFlag.session == session
-        if (!isCurrent()) return emptyList()
+        if (session.active) return emptyList()
         val termCode = term ?: currentTerm()
-        if (!isCurrent()) return emptyList()
+        if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
         Log.d(TAG, "textbooks: studentId=$studentId, term=$termCode")
 
         val frUrl = "$BASE_URL/jwapp/sys/frReport2/show.do"
@@ -368,12 +377,12 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             .post(initBody)
             .header("Referer", "$frUrl?__cumulatepagenumber__=false")
             .build()
-        if (!isCurrent()) return emptyList()
+        if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
         var html = site.executeWithReAuth(initRequest).use { resp ->
             Log.d(TAG, "textbooks: init code=${resp.code}, url=${resp.request.url.redactUrl()}")
             resp.body?.string() ?: ""
         }
-        if (!isCurrent()) return emptyList()
+        if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
         Log.d(TAG, "textbooks: init response len=${html.length}, preview=${html.redactBody(500)}")
 
         // Step 2: 检测 JS 自动提交表单 → 手动提取并重新 POST
@@ -398,12 +407,12 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
                 .post(formBuilder.build())
                 .header("Referer", "$frUrl?__cumulatepagenumber__=false")
                 .build()
-            if (!isCurrent()) return emptyList()
+            if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
             html = site.executeWithReAuth(resubmitRequest).use { resp ->
                 Log.d(TAG, "textbooks: resubmit code=${resp.code}, url=${resp.request.url.redactUrl()}")
                 resp.body?.string() ?: ""
             }
-            if (!isCurrent()) return emptyList()
+            if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
             Log.d(TAG, "textbooks: resubmit response len=${html.length}, preview=${html.redactBody(500)}")
         }
 
@@ -436,7 +445,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
 
         // Step 5: 获取报表内容页
         val result = fetchAndParseContent(sessionId, ::isCurrent)
-        if (!isCurrent()) return emptyList()
+        if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
 
         // 如果 page_content 返回了 FineReport 错误页，告知用户
         if (result.isEmpty()) {
@@ -502,9 +511,9 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             .header("X-Requested-With", "XMLHttpRequest")
             .header("Referer", frUrl)
             .build()
-        if (!isCurrent()) return emptyList()
+        if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
         val firstPageHtml = site.executeWithReAuth(firstPageReq).use { it.body?.string() ?: "" }
-        if (!isCurrent()) return emptyList()
+        if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
         Log.d(TAG, "textbooks: page 1 len=${firstPageHtml.length}, preview=${firstPageHtml.redactBody(300)}")
 
         // 检测 FineReport 错误页
@@ -528,9 +537,9 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
                 .header("X-Requested-With", "XMLHttpRequest")
                 .header("Referer", frUrl)
                 .build()
-            if (!isCurrent()) return emptyList()
+            if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
             val pageHtml = site.executeWithReAuth(pageReq).use { it.body?.string() ?: "" }
-            if (!isCurrent()) return emptyList()
+            if (!isCurrent()) throw CancellationException("教材查询的演示会话已切换")
             Log.d(TAG, "textbooks: page $pn len=${pageHtml.length}")
             allItems.addAll(parseTextbookTable(pageHtml))
         }

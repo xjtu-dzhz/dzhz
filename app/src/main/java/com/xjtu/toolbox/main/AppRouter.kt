@@ -148,7 +148,7 @@ class AppRouter(
         val type = route.loginType
         when {
             demoMode && route == AppRoute.PaymentCode -> notify("演示模式下不提供付款码")
-            demoMode && route == AppRoute.SchoolCourse -> go(route, asPage)
+            demoMode && route.hasDemoContent() -> go(route, asPage)
             type != null -> openWithLogin(route, type, asPage)
             route.needsNetwork && !isOnline() -> notify("该功能需要联网使用，请检查网络连接")
             else -> go(route, asPage)

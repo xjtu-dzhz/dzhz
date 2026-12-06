@@ -1547,6 +1547,13 @@ class AgentToolRegistry(
     }
 
     private suspend fun getTextbooks(course: String?, term: String?): String {
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active) return ToolReply.empty("textbooks")
+        fun checkSession() {
+            if (com.xjtu.toolbox.demo.DemoFlag.session != session) {
+                throw kotlinx.coroutines.CancellationException("教材查询的演示会话已切换")
+            }
+        }
         val requestedTerm = term?.takeIf { it.isNotBlank() } ?: cachedTermCode()
         val cacheTermForFallback = requestedTerm.orEmpty()
         fun formatTextbooks(termCode: String, items: List<com.xjtu.toolbox.schedule.TextbookItem>, cached: Boolean): String {
@@ -1588,16 +1595,25 @@ class AgentToolRegistry(
             ?: return loginHint(LoginType.JWXT)
         return try {
             val api = JwxtScheduleApi(site)
+            checkSession()
             val termCode = requestedTerm ?: api.currentTerm()
-            runCatching { com.xjtu.toolbox.schedule.ScheduleTermStore.merge(dataCache, api.termNames()) }
+            checkSession()
+            val termNames = runCatching { api.termNames() }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+            checkSession()
+            if (termNames != null) com.xjtu.toolbox.schedule.ScheduleTermStore.merge(dataCache, termNames)
             val studentId = env.activeUsername
             if (studentId.isBlank()) return ToolReply.failed("lookup", "no_student_id")
             val books = api.textbooks(studentId, termCode)
+            checkSession()
             ScheduleCache.writeTextbooks(dataCache, termCode, books)
             formatTextbooks(termCode, books, cached = false)
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
+            checkSession()
             if (cacheTermForFallback.isNotBlank()) {
                 ScheduleCache.readTextbooks(dataCache, cacheTermForFallback)
                     ?.let { return formatTextbooks(cacheTermForFallback, it, cached = true) }

@@ -44,25 +44,37 @@ object SchoolInbox {
         now - InboxStore.load(account).schoolFetchedAt >= TTL_MS
 
     /** 拉一轮；各接口互不影响，失败的保留上次结果。 */
-    suspend fun refresh(site: SiteSession, account: String?) = withContext(Dispatchers.IO) {
-        runCatching { InboxStore.post(parseMessages(get(site, MESSAGES)), account) }
-            .onFailure { Log.w(TAG, "messages: ${it.message}") }
-            .onSuccess { InboxStore.setSchoolFetchedAt(System.currentTimeMillis(), account) }
-        runCatching { InboxStore.setTodos(InboxCategories.SCHOOL_TODO, parseTodos(get(site, TODOS)), account) }
-            .onFailure { Log.w(TAG, "todos: ${it.message}") }
-        val bookings = listOf(BOOKINGS to "预约中心", BUS to "校车").map { (url, name) ->
-            runCatching { bookingTodo(get(site, url), name) }.onFailure { Log.w(TAG, "$name: ${it.message}") }
+    suspend fun refresh(site: SiteSession, account: String?, isCurrent: () -> Boolean = { true }) = withContext(Dispatchers.IO) {
+        if (!isCurrent()) return@withContext
+        fetch("messages") { parseMessages(get(site, MESSAGES)) }?.let {
+            if (!isCurrent()) return@withContext
+            InboxStore.post(it, account)
+            InboxStore.setSchoolFetchedAt(System.currentTimeMillis(), account)
         }
-        if (bookings.any { it.isSuccess }) {
-            InboxStore.setTodos(InboxCategories.BOOKING, bookings.mapNotNull { it.getOrNull() }, account)
+        refreshTodos(site, account, isCurrent)
+        val bookings = listOf(BOOKINGS to "预约中心", BUS to "校车").mapNotNull { (url, name) ->
+            if (!isCurrent()) return@withContext
+            fetch(name) { listOfNotNull(bookingTodo(get(site, url), name)) }
+        }
+        if (isCurrent() && bookings.isNotEmpty()) {
+            InboxStore.setTodos(InboxCategories.BOOKING, bookings.flatten(), account)
         }
     }
 
     /** 只重拉事务中心待办。失败保留上次结果。 */
-    suspend fun refreshTodos(site: SiteSession, account: String?) = withContext(Dispatchers.IO) {
-        runCatching { InboxStore.setTodos(InboxCategories.SCHOOL_TODO, parseTodos(get(site, TODOS)), account) }
-            .onFailure { Log.w(TAG, "todos: ${it.message}") }
-        Unit
+    suspend fun refreshTodos(site: SiteSession, account: String?, isCurrent: () -> Boolean = { true }): Unit = withContext(Dispatchers.IO) {
+        if (!isCurrent()) return@withContext
+        val todos = fetch("todos") { parseTodos(get(site, TODOS)) } ?: return@withContext
+        if (isCurrent()) InboxStore.setTodos(InboxCategories.SCHOOL_TODO, todos, account)
+    }
+
+    private suspend fun <T> fetch(label: String, block: suspend () -> T): T? = try {
+        block()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "$label: ${e.message}")
+        null
     }
 
     private suspend fun get(site: SiteSession, url: String): JsonObject =

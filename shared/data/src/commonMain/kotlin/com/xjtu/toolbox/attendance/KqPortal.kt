@@ -32,12 +32,13 @@ object KqPortal {
     /** 一侧（scope 为 BK 本科 / YJS 研究生）的当前学期课表。 */
     data class Side(val scope: String, val termCode: String, val rows: List<KqTimetableRow>)
 
-    suspend fun currentSemester(site: SiteSession): List<Side> = withContext(Dispatchers.IO) {
+    suspend fun currentSemester(site: SiteSession, isCurrent: () -> Boolean = { true }): List<Side> = withContext(Dispatchers.IO) {
+        if (!isCurrent()) return@withContext emptyList()
         val data = fetchSemester(site) ?: run {
-            openSession(site)
+            if (!isCurrent() || !openSession(site, isCurrent) || !isCurrent()) return@withContext emptyList()
             fetchSemester(site)
         } ?: throw IOException("考勤门户建立会话后仍读不到课表")
-        parse(data)
+        if (isCurrent()) parse(data) else emptyList()
     }
 
     /** 本科、研究生两侧里可用的那些；某侧没上线、没开通就不在结果里。 */
@@ -64,7 +65,7 @@ object KqPortal {
         }
     }
 
-    private fun openSession(site: SiteSession) {
+    private fun openSession(site: SiteSession, isCurrent: () -> Boolean): Boolean {
         val landing = site.client.newCall(
             Request.Builder().url(AttendanceLogin.LOGIN_URL).get().build(),
         ).execute().use { it.request.url }
@@ -76,12 +77,14 @@ object KqPortal {
             put("loginRequestId", requestId)
             put("ticket", ticket)
         }
+        if (!isCurrent()) return false
         site.client.newCall(
             portalRequest("auth/cas/exchange").post(payload.toString().toRequestBody(JSON)).build(),
         ).execute().use { resp ->
             val json = runCatching { resp.body.string().safeParseJsonObject() }.getOrNull()
             if (!resp.isSuccessful || json?.codeIsZero() != true) throw IOException("考勤门户换票失败 (HTTP ${resp.code})")
         }
+        return true
     }
 
     /** 原始域名即可，校外由 [SiteSession.client] 上的网关拦截器改写。 */

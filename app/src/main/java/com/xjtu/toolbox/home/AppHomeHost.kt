@@ -123,10 +123,10 @@ internal fun rememberAppHome(
     // 这里跟着重读课表缓存，Hero 的「下一项安排」不用退出重登才更新。
     // key 上演示状态（#843 CodeRabbit）：开关翻转即重启 effect 并清空旧提醒——
     // 切到演示时不能继续显示真实账号的下一节课。
-    var reminderDemo by remember { mutableStateOf(com.xjtu.toolbox.demo.DemoFlag.active) }
+    var reminderSession by remember { mutableStateOf(com.xjtu.toolbox.demo.DemoFlag.session) }
     LaunchedEffect(
         loginState.accountId,
-        com.xjtu.toolbox.demo.DemoFlag.active,
+        com.xjtu.toolbox.demo.DemoFlag.session,
         HomeSignals.scheduleVersion,
         campusNow.date,
         campusNow.hour,
@@ -134,9 +134,9 @@ internal fun rememberAppHome(
     ) {
         val session = com.xjtu.toolbox.demo.DemoFlag.session
         val demoNow = session.active
-        if (reminderAccount != loginState.accountId || reminderDemo != demoNow) {
+        if (reminderAccount != loginState.accountId || reminderSession != session) {
             reminderAccount = loginState.accountId
-            reminderDemo = demoNow
+            reminderSession = session
             isScheduleReminderLoaded = false
             scheduleReminder = null
             scheduleDataMissing = false
@@ -153,7 +153,7 @@ internal fun rememberAppHome(
         var gapText: String? = null
         val loadedFocus = withContext(Dispatchers.IO) {
             try {
-                val dataCache = DataCache(context)
+                val dataCache = DataCache(context).forScheduleSession(session)
                 // 本学期统一认 readCurrentTerm：学期列表第一个可能是教务已挂出的下学期
                 val schedule = ScheduleCache.readCurrentTermSchedule(dataCache)
                     ?: return@withContext Triple(null, 0, true)
@@ -372,30 +372,33 @@ internal fun rememberAppHome(
         }
 
         override val nextUp: HomeNextUp?
-            get() = withHomeHints(context, scheduleReminder ?: when {
-                !loggedInNow.value -> HomeNextUp(
-                    icon = HomeHero.LOGIN_ICON,
-                    title = "登录后查看课表和余额",
-                )
-                !isScheduleReminderLoaded -> HomeNextUp(
-                    icon = HomeHero.LOADING_ICON,
-                    title = "正在读取今日安排…",
-                )
-                // 学期代码 / 开学日期缺失或缓存读挂了，和「真没课」不是一回事：
-                // 这里说「去同步」，真空着才说「接下来两周没有安排」。点击都是进课表页。
-                scheduleDataMissing -> HomeNextUp(
-                    icon = HomeHero.MISSING_ICON,
-                    title = "课表还没同步",
-                    detail = "点这里去同步",
-                    route = AppRoute.Schedule,
-                )
-                else -> HomeNextUp(
-                    icon = HomeHero.EMPTY_ICON,
-                    title = HomeHero.NOTHING_TITLE,
-                    detail = "问问小岱怎么安排",
-                    route = AppRoute.Schedule,
-                )
-            }, mealHint, freeGap)
+            get() {
+                val current = reminderSession == com.xjtu.toolbox.demo.DemoFlag.session
+                return withHomeHints(context, scheduleReminder.takeIf { current } ?: when {
+                    !loggedInNow.value -> HomeNextUp(
+                        icon = HomeHero.LOGIN_ICON,
+                        title = "登录后查看课表和余额",
+                    )
+                    !current || !isScheduleReminderLoaded -> HomeNextUp(
+                        icon = HomeHero.LOADING_ICON,
+                        title = "正在读取今日安排…",
+                    )
+                    // 学期代码 / 开学日期缺失或缓存读挂了，和「真没课」不是一回事：
+                    // 这里说「去同步」，真空着才说「接下来两周没有安排」。点击都是进课表页。
+                    scheduleDataMissing -> HomeNextUp(
+                        icon = HomeHero.MISSING_ICON,
+                        title = "课表还没同步",
+                        detail = "点这里去同步",
+                        route = AppRoute.Schedule,
+                    )
+                    else -> HomeNextUp(
+                        icon = HomeHero.EMPTY_ICON,
+                        title = HomeHero.NOTHING_TITLE,
+                        detail = "问问小岱怎么安排",
+                        route = AppRoute.Schedule,
+                    )
+                }, mealHint.takeIf { current }, freeGap.takeIf { current })
+            }
 
         override val glances: List<HomeGlanceItem>
             get() {

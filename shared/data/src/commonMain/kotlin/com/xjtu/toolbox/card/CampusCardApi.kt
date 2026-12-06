@@ -119,15 +119,7 @@ class CampusCardApi(private val site: SiteSession) {
         pageSize: Int = 30
     ): Pair<Int, List<Transaction>> {
         // 演示模式（#843）：按查询范围和页码返回样例流水。
-        if (com.xjtu.toolbox.demo.DemoFlag.active) {
-            val matching = DummyStudent.transactionsOn(todayOnCampus()).filter { tx ->
-                LocalDate.parse(tx.time.substringBefore(' ')) in startDate..endDate
-            }
-            if (page < 1 || pageSize < 1) return matching.size to emptyList()
-            val offset = (page - 1L) * pageSize
-            return matching.size to if (offset >= matching.size) emptyList()
-                else matching.drop(offset.toInt()).take(pageSize)
-        }
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return demoCardTransactions(startDate, endDate, page, pageSize)
         return getTransactionsInternal(startDate, endDate, page, pageSize, allowRetry = true)
     }
 
@@ -198,4 +190,14 @@ class CampusCardApi(private val site: SiteSession) {
         if (raw.length != 8) return raw
         return "${raw.substring(0, 4)}-${raw.substring(4, 6)}-${raw.substring(6, 8)}"
     }
+}
+
+internal fun demoCardTransactions(startDate: LocalDate, endDate: LocalDate, page: Int, pageSize: Int): Pair<Int, List<Transaction>> {
+    val matching = DummyStudent.transactionsOn(todayOnCampus()).filter { tx ->
+        LocalDate.parse(tx.time.substringBefore(' ')) in startDate..endDate
+    }
+    if (page < 1 || pageSize < 1) return matching.size to emptyList()
+    val offset = (page - 1L) * pageSize
+    val transactions = if (offset >= matching.size) emptyList() else matching.drop(offset.toInt()).take(pageSize)
+    return matching.size to transactions
 }

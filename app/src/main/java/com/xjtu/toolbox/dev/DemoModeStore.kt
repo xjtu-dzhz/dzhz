@@ -68,6 +68,7 @@ class DemoModeStore(private val context: Context) {
     private fun updateDemoAccount(enabled: Boolean, masterOn: Boolean? = null): Boolean {
         if (!clearLegacyCardCacheIfNeeded()) return false
         val edit = prefs.edit().putBoolean(KEY_DEMO_ACCOUNT, enabled).putBoolean(KEY_CARD_CACHE_ISOLATED, true)
+        if (demoAccountEnabled != enabled) edit.putBoolean(KEY_WIDGET_RECOVERY, !enabled)
         if (masterOn != null) edit.putBoolean(KEY_MASTER, masterOn)
         edit.apply()
         if (masterOn != null) masterChanges++
@@ -99,6 +100,20 @@ class DemoModeStore(private val context: Context) {
             private set
 
         private const val PREFS = "developer_options"
+        private const val KEY_WIDGET_RECOVERY = "demo_widget_recovery_pending"
+
+        internal fun needsWidgetRecovery(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_WIDGET_RECOVERY, false)
+
+        internal fun finishWidgetRecovery(context: Context, session: DemoFlag.Session) {
+            // 与设置页的模式切换在主线程串行，避免清掉下一次退出写入的标记。
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!session.active && DemoFlag.session == session) {
+                    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_WIDGET_RECOVERY).apply()
+                }
+            }
+        }
+
         private const val KEY_MASTER = "dev_master"
         private const val KEY_DEMO_ACCOUNT = "dev_demo_account"
         private const val KEY_CARD_CACHE_ISOLATED = "demo_card_cache_isolated"

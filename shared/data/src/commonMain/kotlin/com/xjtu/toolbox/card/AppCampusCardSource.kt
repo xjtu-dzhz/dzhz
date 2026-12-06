@@ -12,6 +12,25 @@ class AppCampusCardSource(
     private val store: CampusCardStore? = null,
 ) : CampusCardSource {
 
+    companion object {
+        val demo: CampusCardSource = object : CampusCardSource {
+            override suspend fun card() = com.xjtu.toolbox.demo.DummyStudent.cardInfo
+
+            override suspend fun transactions(from: LocalDate, to: LocalDate, page: Int, pageSize: Int) =
+                demoCardTransactions(from, to, page, pageSize)
+
+            override suspend fun snapshot(from: LocalDate, to: LocalDate, accountId: String?): CampusCardSnapshot {
+                val (_, transactions) = demoCardTransactions(from, to, 1, Int.MAX_VALUE)
+                return CampusCardSnapshot(card(), transactions, rangeStart = from.toString(),
+                    rangeEnd = to.toString(), transactionsComplete = true)
+            }
+
+            override suspend fun persistCard(card: CardInfo, accountId: String?) = Unit
+
+            override suspend fun persist(card: CardInfo, transactions: List<Transaction>, from: LocalDate, to: LocalDate, accountId: String?) = Unit
+        }
+    }
+
     private val api = CampusCardApi(site)
 
     override suspend fun card(): CardInfo = withContext(Dispatchers.IO) { api.getCardInfo() }
@@ -32,16 +51,7 @@ class AppCampusCardSource(
         accountId: String?,
     ): CampusCardSnapshot? {
         // 演示模式（#843）：读演示快照，不碰真实账号的存储（读与合并都算泄露/污染）
-        if (com.xjtu.toolbox.demo.DemoFlag.active) return CampusCardSnapshot(
-            cardInfo = com.xjtu.toolbox.demo.DummyStudent.cardInfo,
-            transactions = com.xjtu.toolbox.demo.DummyStudent.transactionsOn(com.xjtu.toolbox.util.todayOnCampus()).filter { tx ->
-                val date = tx.time.take(10)
-                date >= from.toString() && date <= to.toString()
-            },
-            rangeStart = from.toString(),
-            rangeEnd = to.toString(),
-            transactionsComplete = true,
-        )
+        if (com.xjtu.toolbox.demo.DemoFlag.active) return demo.snapshot(from, to, accountId)
         val cache = store ?: return null
         val held = withContext(Dispatchers.IO) { cache.load(accountId) } ?: return null
         return held.copy(

@@ -335,12 +335,14 @@ class SessionManager {
      * 网关票据）就不碰，不在后台替用户首次登录；登录过而统一认证也过期了，照常补登一次。
      * 失败静默吞掉，最多回到「点开时再登」。
      */
-    suspend fun warmUp(siteKeys: List<String>) = withContext(Dispatchers.IO) {
+    suspend fun warmUp(siteKeys: List<String>, isCurrent: () -> Boolean = { true }) = withContext(Dispatchers.IO) {
         val creds = credentials ?: return@withContext
         if (_passwordInvalidated.value) return@withContext
         for (key in siteKeys) {
+            if (!isCurrent()) return@withContext
             val site = sites[key] ?: continue
             if (site.mustUseWebVpn) awaitAccessMode()
+            if (!isCurrent()) return@withContext
             if (!hasSessionHint(site)) continue
             try {
                 site.ensureLogin(creds.first, creds.second, silent = true)
@@ -351,7 +353,9 @@ class SessionManager {
             }
         }
         // 常用站点可能都能直连，校外时就没人碰网关；闲置过期后，第一次开经网关的站点得先重登它
+        if (!isCurrent()) return@withContext
         awaitAccessMode()
+        if (!isCurrent()) return@withContext
         if (_currentAccessMode.value == AccessMode.WEBVPN && hasLiveWebVpnTicket(backend(AccessMode.WEBVPN))) {
             try {
                 ensureWebVpnLoginOnIo(foreground = false)

@@ -31,13 +31,19 @@ import okhttp3.Request
  */
 class AppDegreeSource(
     private val sessionManager: SessionManager,
+    private val isCurrent: () -> Boolean = { true },
     /** 最近两个有课学期的课表。课表缓存在各端自己那层，拿不到也不影响其他。 */
     private val currentCourses: suspend () -> List<DegreeCurrentCourse> = { emptyList() },
 ) : DegreeSource {
 
     private data class Plan(val code: String, val name: String, val required: Double?, val grade: String?, val studentId: String, val studentName: String)
 
+    private fun checkSession() {
+        if (!isCurrent()) throw CancellationException("学业进度刷新会话已切换")
+    }
+
     private suspend fun site(): SiteSession = try {
+        checkSession()
         sessionManager.ensureSite(JWXT, silent = true)
     } catch (e: Exception) {
         if (e !is CancellationException) AuthTrace.error("[degree] ensureSite(jwxt, silent)", e)
@@ -46,7 +52,12 @@ class AppDegreeSource(
 
     /** 请求出错时把是哪一步记进 [AuthTrace]，用户反馈时有据可查。 */
     private suspend fun <T> traced(site: SiteSession, label: String, request: Request, read: (okhttp3.Response, String) -> T): T = try {
-        site.executeWithReAuth(request).use { response -> read(response, response.body?.string().orEmpty()) }
+        checkSession()
+        site.executeWithReAuth(request).use { response ->
+            val body = response.body?.string().orEmpty()
+            checkSession()
+            read(response, body)
+        }
     } catch (e: Exception) {
         if (e !is CancellationException) AuthTrace.error("[degree] $label", e)
         throw e
@@ -80,7 +91,7 @@ class AppDegreeSource(
                 val groups = text.safeParseJsonObject()["datas"]?.jsonObject?.get("userGroups") as? JsonArray
                 groups?.map { it.jsonObject }?.firstOrNull { it["roleName"].safeStringOrNull() == "学生" }
             }
-        }.getOrNull()
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
         val roleId = student?.get("roleId").safeStringOrNull()
         if (roleId != null && student?.get("currentRole")?.toString() != "true") {
             AuthTrace.write("INFO", "[degree] 当前身份不是「学生」，切回去")
@@ -231,7 +242,9 @@ class AppDegreeSource(
     }
 
     private suspend fun grades(): List<DegreeGrade> {
+        checkSession()
         val site = sessionManager.ensureSite(JWAPP, silent = true)
+        checkSession()
         return JwappApi(site).getGrade(null).flatMap { term ->
             term.scoreList.map { s ->
                 DegreeGrade(

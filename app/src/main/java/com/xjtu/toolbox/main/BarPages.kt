@@ -115,7 +115,7 @@ internal fun RouteTabPage(
             LocalTabBottomPadding provides if (insets.bottomBarReserve > 0.dp) insets.bottomBarReserve + 12.dp else 0.dp,
         ) {
             val type = route.loginType
-            if (type == null) content() else TabLoginGate(type, BottomBarTabs.label(route),
+            if (type == null || (com.xjtu.toolbox.demo.DemoFlag.active && route.hasDemoContent())) content() else TabLoginGate(type, BottomBarTabs.label(route),
                 // 没账号时，按账号存的缓存（成绩）没什么可看，只放行不归账号的本地内容
                 if (loginState.hasCredentials) route.offlineCapable else route.usableWithoutAccount, loginState, content)
         }
