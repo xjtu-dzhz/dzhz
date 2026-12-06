@@ -464,8 +464,6 @@ internal fun ConfigPanel(
                 }
             }
         }
-        // 页面上的小岱卡只有挂了小岱的端才有（见 AgentInsightHub）
-        if (AgentInsightHub.insights.available) item { PidaiCardsSection() }
         // 形象选择：形状 + 颜色。即时生效、设备级持久化，不参与 AgentConfig 的存取
         //（见 `PidaiAppearanceHost`）。**只有有形象的端才画**：`:app` 交 `PidaiAppearancePanel`，
         // 桌面没有形象设置那一档 ⇒ 这里什么都不出（见 [AgentScreen] 的 `appearanceSection`）。
@@ -477,31 +475,6 @@ internal fun ConfigPanel(
             if (memorySection != null) memorySection() else AgentMemorySection()
         }
         // 所有配置已改为即时保存，无需底部按钮
-    }
-}
-
-/** 各页面小岱卡的开关，见 [PidaiCards]。 */
-@Composable
-private fun PidaiCardsSection() {
-    val off by PidaiCards.off.collectAsState()
-    Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
-        Column(Modifier.padding(vertical = 16.dp)) {
-            Text("页面里的小岱卡", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 16.dp))
-            Text(
-                "关掉的卡不再出现，也不会调用模型。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-            PidaiCard.entries.forEach { card ->
-                top.yukonga.miuix.kmp.preference.SwitchPreference(
-                    title = card.label,
-                    checked = card !in off,
-                    onCheckedChange = { PidaiCards.set(card, it) },
-                )
-            }
-        }
     }
 }
 

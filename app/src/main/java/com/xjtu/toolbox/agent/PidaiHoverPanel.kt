@@ -83,7 +83,8 @@ internal fun PidaiHoverPanel(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.86f)
+                    // 上面留出的一截要够放下页面的大标题：再高一点，标题就只露出上半截字
+                    .fillMaxHeight(0.80f)
                     .offset { IntOffset(0, drag.value.roundToInt()) }
                     .shadow(24.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))

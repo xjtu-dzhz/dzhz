@@ -39,6 +39,9 @@ object AgentPendingPrompt {
         generation++
     }
 
+    /** 有一句等着发（页面气泡、按住说话带来的）：这次打开小岱直接进对话，不先出面板。 */
+    val waiting: Boolean get() = pending != null
+
     fun consume(): Pending? {
         val v = pending
         pending = null

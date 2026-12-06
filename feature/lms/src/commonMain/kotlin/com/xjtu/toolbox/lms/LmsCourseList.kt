@@ -168,21 +168,17 @@ internal fun CourseListPage(
                                 )
                             }
                         }
-                        // 本学期的待交：接了屁岱就让它排先后，否则给本地的一览
+                        // 本学期的待交一览
                         if (semester == currentSemester) {
                             val cardPadding = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)
                             fullLineItem(key = "todos") {
-                                if (com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
-                                    LmsTodoCard(source, courses, cache, onCourseSelected, cardPadding.enterOnce(0))
-                                } else {
-                                    DueOverviewCard(
-                                        scanned = cache.openHomework != null,
-                                        pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
-                                            .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
-                                        onOpenCourse = onCourseSelected,
-                                        modifier = cardPadding.enterOnce(0),
-                                    )
-                                }
+                                DueOverviewCard(
+                                    scanned = cache.openHomework != null,
+                                    pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
+                                        .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
+                                    onOpenCourse = onCourseSelected,
+                                    modifier = cardPadding.enterOnce(0),
+                                )
                             }
                         }
                         itemsIndexed(filtered, key = { _, it -> it.id }) { index, course ->

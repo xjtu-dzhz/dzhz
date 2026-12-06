@@ -50,7 +50,7 @@ fun agentToolLabel(name: String): String = when (name) {
     "save_file"             -> "存进下载…"
     "my_location"           -> "定位…"
     "find_faculty"          -> "查询教师…"
-    "preference"            -> "记下偏好…"
+    "preference"            -> "读取 / 修改偏好…"
     "app_setting"           -> "读取 / 修改设置…"
     "open_page"             -> "打开页面…"
     "calculate"             -> "计算…"
