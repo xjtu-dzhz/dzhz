@@ -180,6 +180,13 @@ private fun <T> CouiMenuContent(
     require(items.all { item -> item.children.all { it.children.isEmpty() } }) {
         "Menu 只支持两级菜单"
     }
+    // 菜单所在的页面被切走（换了底栏页、被别的页盖住）：菜单连同它的动画状态整个移出组合，不演收起。
+    // 弹层是独立的窗口，页面走了它不会跟着走；留着演完收起，就是一块按钮大小的东西挂在别的页面上。
+    // 移出组合后按钮也立刻放回来（见 CouiMenuAnchor.covered），页面回来时是干净的
+    if (!com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) {
+        if (expanded) LaunchedEffect(Unit) { onDismissRequest() }
+        return
+    }
     if (items.any { it.children.isNotEmpty() }) {
         CouiMenuWithSubMenu(
             expanded, onDismissRequest, items, onItemClick, modifier, offset, properties,

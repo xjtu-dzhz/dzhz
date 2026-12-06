@@ -2,10 +2,12 @@ package com.xjtu.toolbox.nav
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -17,7 +19,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -27,6 +31,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.drawscope.draw
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
@@ -62,7 +67,8 @@ object ExpandOrigins {
 
     /** 起点：格子在根布局里的矩形（px）、圆角半径（px），以及返回时画在窗口里的源元素快照。 */
     data class Origin(
-        val bounds: Rect,
+        /** 点开那一刻的位置。读位置一律用 [bounds]。 */
+        private val armedBounds: Rect,
         val cornerPx: Float,
         val snapshot: (@Composable (Modifier) -> Unit)? = null,
         /** 被点的那个元素：转场期间藏起来，飞走的是它自己，原地不留一份。 */
@@ -73,13 +79,113 @@ object ExpandOrigins {
          */
         val restFill: androidx.compose.ui.graphics.Color? = null,
         val restShadow: Boolean = true,
-    )
+        /** 点开那一刻被按下去的程度：内缩的比例、压暗的透明度。打开从这个样子出发（见 [CardZoom]）。 */
+        val pressShrink: Float = 0f,
+        val pressDim: Float = 0f,
+        /** 起点是一颗圆钮（走 [ButtonZoom] 的容器变形），不是卡片。由登记的地方明说，不按尺寸猜。 */
+        val round: Boolean = false,
+    ) {
+        /**
+         * 起点此刻在哪：每次现读被点的那个元素。首页滚动、重排之后它不在点开时的位置了，
+         * 飞回去要落在它现在的位置上。元素已经不在了才退回点开那一刻记下的矩形。
+         */
+        val bounds: Rect get() = if (round) armedBounds else source?.liveBounds() ?: armedBounds
+
+        // 圆钮不现读：点开之后它不会挪位置，而返回途中它所在的那一页正缩着，现读到的是缩小后的位置，
+        // 面板会朝偏的地方收、转场一结束再跳回去
+
+        /** 这一页已经退回去了：导航库事后再让它画，一律不画（见 [ExpandOrigins.atRest]）。 */
+        internal var gone = false
+    }
 
     /** 一次内容交接。进度仅在图层读，逐帧更新不重组源卡片。 */
-    class ContentTransition(val origin: Origin, progress: Float, full: Size, val popping: Boolean) {
+    class ContentTransition(
+        val origin: Origin, progress: Float, full: Size, val popping: Boolean,
+        /** 卡片窗口的弹簧；圆钮没有（按进度走 [ButtonZoom] 的曲线）。 */
+        internal val motion: CardMotion? = null,
+    ) {
         var progress by mutableFloatStateOf(progress)
             internal set
         var full by mutableStateOf(full)
+            internal set
+
+        // 弹簧每走一步加一：读 [window] / [grown] 的图层跟着重画
+        private var tick by mutableIntStateOf(0)
+        private var ticks = 0
+
+        /** 卡片窗口此刻的矩形（绘制阶段读）。 */
+        val window: Rect
+            get() {
+                tick
+                return motion?.rect ?: origin.bounds
+            }
+
+        /** 窗口长到了几成（0 = 卡片，1 = 全屏）：圆角、内容交接、底下那页退多深都按它走。 */
+        val grown: Float
+            get() {
+                tick
+                return motion?.grown(origin.bounds, full) ?: progress
+            }
+
+        val depth: Float get() = grown
+
+        /** 卡面还在动（返回落位、回弹没停稳）。 */
+        internal val moving: Boolean get() = motion?.settled == false
+
+        /** 飞着的那一块此刻的矩形：卡片是弹簧给的，圆钮按进度走 [ButtonZoom] 的曲线。 */
+        internal val flight: Rect
+            get() = if (motion != null) window else ButtonZoom.window(origin.bounds, full, progress)
+
+        /**
+         * 返回时飞着的那一块离原位还有多远：1 以上 = 还远，0 = 就在原位。大小差到 [NEAR_SIZE]、位置差到短边的 [NEAR_SHIFT] 各算 1，取大的。
+         * 小于 1 起由真元素自己接着飞（见 [ExpandOrigins.takeover]），叠加层的替身同时淡出。
+         */
+        internal val away: Float
+            get() {
+                if (!popping || held) return Float.MAX_VALUE
+                val at = flight
+                val anchor = origin.bounds
+                val size = maxOf(
+                    kotlin.math.abs(at.width / anchor.width.coerceAtLeast(1f) - 1f),
+                    kotlin.math.abs(at.height / anchor.height.coerceAtLeast(1f) - 1f),
+                ) / NEAR_SIZE
+                val shift = (at.center - anchor.center).getDistance() / (anchor.minDimension.coerceAtLeast(1f) * NEAR_SHIFT)
+                return maxOf(size, shift)
+            }
+
+        /** 叠加层的替身还剩几成：真卡片接手后在它上面淡掉，贴近原位之前就退完。 */
+        internal val standIn: Float
+            get() {
+                val t = ((away - STAND_IN_GONE) / (1f - STAND_IN_GONE)).coerceIn(0f, 1f)
+                return t * t * (3f - 2f * t)
+            }
+
+        private var waits = 0
+
+        /**
+         * 弹簧走到此刻。由叠加层在每帧开头（绘制之前）调一次，导航库收尾之后也接着走（返回的落位和回弹常常比它晚停）。
+         * 叠加层能画之前不走：开头组合新页面、叠加层那一两帧里卡片原地不动，画面恢复后从头演起。
+         */
+        internal fun advance() {
+            val m = motion ?: return
+            if (origin.snapshot != null && !overlayReady && waits++ < READY_WAIT_FRAMES) return
+            val anchor = origin.bounds
+            val whole = Rect(0f, 0f, full.width, full.height)
+            when {
+                !popping -> m.advance(nowNanos(), whole, CardMotion.Mode.Open)
+                // 返回手势按着：窗口跟着手指的进度在全屏和原卡之间走
+                held -> m.advance(nowNanos(), mix(anchor, whole, progress), CardMotion.Mode.Held)
+                // 松手或按返回键：追原卡此刻的真实位置
+                else -> m.advance(nowNanos(), anchor, CardMotion.Mode.Pop)
+            }
+            tick = ++ticks
+        }
+
+        /**
+         * 叠加层已经组合、摆好过一帧，这一帧起可以画了。原卡等它为真才藏，叠加层等它为真才画：
+         * 两边在同一帧换手。不等的话原卡先藏、叠加层的卡面晚一两帧才画得出来，点下去那一刻卡片会空一下。
+         */
+        var overlayReady by mutableStateOf(false)
             internal set
 
         /** 转场已结束：原卡放出来、叠加层同一帧不画，再留两帧才撤（见 [finishContent]）。 */
@@ -98,13 +204,13 @@ object ExpandOrigins {
 
         /** 距上次上报过了几帧：叠加层每帧加一，上报时清零（见 [OriginContentOverlay]）。 */
         internal var framesSinceReport = 0
+
+        internal var lastRaw = 0f
     }
 
     /** 转场每帧上报后，这一帧页面怎么画。 */
     internal enum class Frame { Draw, Hide }
 
-    /** 返回窗口：屏幕坐标里的矩形，以及窗口从格子长到全屏的进度（0 = 格子，1 = 全屏）。 */
-    data class Window(val bounds: Rect, val grow: Float)
 
     private val contentState = singletonState { mutableStateOf<ContentTransition?>(null) }
 
@@ -117,10 +223,42 @@ object ExpandOrigins {
     fun isHidden(source: ExpandOriginSource): Boolean {
         val transition = contentState.value ?: return false
         if (transition.origin.source !== source || transition.ending) return false
-        // 有叠加层的（卡片、圆钮）：整段都「挪进叠加层」由它实时画（见 expandOriginSource），
-        // 结束那一帧换回原位，前后是同一份画面。
         // 没有叠加层的：页面自己缩回原处并淡出，最后一小段露出原件
-        return transition.origin.snapshot != null || transition.progress > SOURCE_HANDOFF
+        if (transition.origin.snapshot == null) return transition.progress > SOURCE_HANDOFF
+        // 返回飞到原位附近时真元素自己接手，不再藏。圆钮一开始就藏；卡片等叠加层就绪、两边同一帧换手
+        return (ButtonZoom.isCircle(transition.origin) || transition.overlayReady) && transition.away >= 1f
+    }
+
+    /** 真元素相对它自己原位的偏移与缩放。[shift] 的单位：[rootUnits] 为真是此刻的根坐标，否则是它本地的像素。 */
+    class Takeover(val shift: Offset, val scaleX: Float, val scaleY: Float, val rootUnits: Boolean)
+
+    /**
+     * 返回的最后一段由真元素自己飞：给出它相对原位该怎么画，不在这一段返回 null。
+     * 真元素在它自己那一页里——压在顶栏下面、跟着页面滚动和缩放，气泡、投影这些旁边的东西也都是真的。
+     * 飞行前半程用叠加层的替身（它得盖在一切之上），接近原位时换成真的，替身在上面淡掉：被顶栏盖着的看起来
+     * 是钻到了栏下，没被盖的看不出交接；落地时它本来就是它，没有换人那一下。
+     */
+    fun takeover(source: ExpandOriginSource): Takeover? {
+        val transition = contentState.value ?: return null
+        if (transition.origin.source !== source || transition.ending || !transition.overlayReady) return null
+        if (transition.away >= 1f) return null
+        val at = transition.flight
+        val rest = transition.origin.bounds
+        // 圆钮的原位是点开那一刻记下的（那时页面没缩放，根坐标就是本地像素）；卡片的是此刻现读的根坐标
+        return Takeover(
+            at.topLeft - rest.topLeft, at.width / rest.width.coerceAtLeast(1f), at.height / rest.height.coerceAtLeast(1f),
+            rootUnits = !ButtonZoom.isCircle(transition.origin),
+        )
+    }
+
+    /**
+     * 原件旁边跟着它一起藏的东西（角标气泡）该显示几成：飞行中为 0，真元素接手后随替身淡出而浮现，
+     * 不在落地那一帧突然冒出来。绘制阶段读。
+     */
+    fun presence(source: ExpandOriginSource): Float {
+        val transition = contentState.value ?: return 1f
+        if (transition.origin.source !== source || transition.ending) return 1f
+        return 1f - transition.standIn
     }
 
     /** 紧贴主界面的那一页是从起点放大出来的：主界面被它盖住时才压暗（默认转场不压）。 */
@@ -128,30 +266,57 @@ object ExpandOrigins {
 
     val contentTransition: State<ContentTransition?> get() = contentState
 
-    /** 最近一次结束的转场，用来认出它结束后退场页多画的那一帧。 */
-    private var lastEnded: ContentTransition? = null
+    /** 有转场正在跑：这时不该再从别的卡片发起一次（全局只有这一份转场状态）。 */
+    val busy: Boolean get() = contentState.value?.let { !it.ending && !it.endRequested } == true
 
-    /**
-     * 转场每帧上报（绘制阶段）。同一起点的进度一帧跳过半程不可能是动画：出栈收尾时导航库会再报一帧深度 0
-     *（≈0 跳回 1，isRunning 还是 true，change 也可能已不是 Pop），转场结束后退场页也可能多画一帧。
-     * 都按结束处理，不能拿它续上或重开转场——重开了没人再报结束，原卡一直藏着、原处留一块空白。
-     * 刚结束的是出栈时返回 [Frame.Hide]：退场页这一帧不能按 p=1 整页画出来。
+    /*
+     * 谁在转场不靠猜，由页面自己的位置定（见 expandFromOrigin）：只有正在进出的那一页（−1 < d < 0）在转场，
+     * 返回栈里同一时刻至多一页。它每帧调 [report]；停稳在栈顶的调 [atRest]，已经出屏的调 [offScreen]。
+     * 别的页在动时，停着的、被盖住的、出了屏的页都不会登记转场，也顶不掉正在跑的那次。
      */
-    internal fun report(origin: Origin, progress: Float, full: Size, popping: Boolean, running: Boolean, held: Boolean): Frame {
-        val current = contentState.value
-        // 也比对刚结束的那次：新转场已经开始时，上一页的残帧不能把它顶掉
-        val reference = if (current?.origin === origin) current else lastEnded?.takeIf { it.origin === origin }
-        if (reference != null && kotlin.math.abs(progress - reference.progress) > 0.5f) {
-            if (reference === current) clearContent()
-            return if (reference.popping) Frame.Hide else Frame.Draw
+
+    /** 这一页停稳在栈顶（d = 0）：它的转场到此结束。 */
+    internal fun atRest(origin: Origin): Frame {
+        if (origin.gone) return Frame.Hide
+        val current = contentState.value?.takeIf { it.origin === origin } ?: return Frame.Draw
+        clearContent()
+        // 返回演过半程却回到了「停稳」：是出栈收尾时导航库多报的一帧，这一页其实已经走了，不能整页画出来
+        if (current.popping && current.lastRaw < 0.5f) {
+            origin.gone = true
+            return Frame.Hide
         }
+        return Frame.Draw
+    }
+
+    /** 这一页在屏幕外（d ≤ −1）：返回演完了，或打开还没开始。 */
+    internal fun offScreen(origin: Origin) {
+        val current = contentState.value?.takeIf { it.origin === origin } ?: return
+        clearContent()
+        if (current.popping) origin.gone = true
+    }
+
+    /** 正在进出的那一页每帧上报（绘制阶段）。 */
+    internal fun report(origin: Origin, progress: Float, full: Size, popping: Boolean, running: Boolean, held: Boolean): Frame {
+        if (origin.gone) return Frame.Hide
+        val current = contentState.value
         if (!running) {
-            // 只收自己这一次：别的起点的转场由它自己或叠加层的残留检测收尾
             if (current?.origin === origin) clearContent()
             return Frame.Draw
         }
         val live = if (current?.origin !== origin || current.popping != popping || current.ending) {
-            ContentTransition(origin, progress, full, popping).also { contentState.value = it }
+            // 同一个起点换了方向（打开到一半就返回）：弹簧接着用，位置和速度都不断。
+            // 别的起点那次到这儿必然已经不在动了（同一时刻只有一页在进出），直接换掉
+            val carried = current?.takeIf { it.origin === origin && !it.ending }
+            val motion = when {
+                ButtonZoom.isCircle(origin) -> null
+                carried?.motion != null -> carried.motion
+                popping -> CardMotion(Rect(0f, 0f, full.width, full.height))
+                else -> CardMotion(pressed(origin))
+            }
+            ContentTransition(origin, progress, full, popping, motion).also {
+                if (carried != null) it.overlayReady = carried.overlayReady
+                contentState.value = it
+            }
         } else {
             current.progress = progress
             current.full = full
@@ -159,10 +324,30 @@ object ExpandOrigins {
             current.endRequested = false
             current
         }
+        live.lastRaw = progress
         live.held = held
         live.framesSinceReport = 0
+        // 弹簧不在这里推：这里是绘制阶段，推一步就要改状态，而读这个状态的正是当前这一层——
+        // 它会被立刻判成要重画、重画又推一步，同一帧里没完没了。弹簧只由叠加层在每帧开头推（见 OriginContentOverlay）
         return Frame.Draw
     }
+
+    /** 点开那一刻卡片被按下去的样子：打开从它出发，不跳回原大。 */
+    private fun pressed(origin: Origin): Rect {
+        val from = origin.bounds
+        val k = 1f - origin.pressShrink
+        return Rect(
+            from.center.x - from.width * k / 2f, from.center.y - from.height * k / 2f,
+            from.center.x + from.width * k / 2f, from.center.y + from.height * k / 2f,
+        )
+    }
+
+    internal fun mix(a: Rect, b: Rect, t: Float): Rect = Rect(
+        lerp(a.left, b.left, t), lerp(a.top, b.top, t), lerp(a.right, b.right, t), lerp(a.bottom, b.bottom, t),
+    )
+
+    private val clock = kotlin.time.TimeSource.Monotonic.markNow()
+    internal fun nowNanos(): Long = clock.elapsedNow().inWholeNanoseconds
 
     /**
      * 转场结束。不直接置空，也不当场切 [ContentTransition.ending]：这个调用常发生在绘制阶段，
@@ -172,7 +357,6 @@ object ExpandOrigins {
     internal fun clearContent() {
         val current = contentState.value ?: return
         if (current.origin.snapshot == null) {
-            lastEnded = current
             contentState.value = null
         } else {
             current.endRequested = true
@@ -181,32 +365,15 @@ object ExpandOrigins {
 
     /** 叠加层收尾：只撤自己那一次，期间若已开始新的转场就不动。 */
     internal fun finishContent(transition: ContentTransition) {
-        if (contentState.value === transition) {
-            lastEnded = transition
-            contentState.value = null
-        }
+        if (contentState.value === transition) contentState.value = null
     }
 
-    /**
-     * 页面内容占多少（1 = 全是页面，0 = 全是卡片）。打开时到中央前后才交接成页面；
-     * 返回时页面一开始缩就换回卡片，看到的是卡片飞回去。
-     */
-    fun pageContentAlpha(progress: Float, popping: Boolean = false): Float {
-        // 按窗口长到几成定时（见 ButtonZoom.grown），换放大曲线也不会错位
-        val g = ButtonZoom.grown(progress)
-        val t = if (popping) ((g - 0.42f) / 0.48f).coerceIn(0f, 1f)
-        else ((g - 0.14f) / 0.52f).coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
-    }
+    /** 返回的卡面大小差到这么多以内、位置差到短边的这么多以内，才交给真卡片。 */
+    private const val NEAR_SIZE = 0.14f
+    private const val NEAR_SHIFT = 0.6f
 
-    /** 按和转场完全相同的公式算返回窗口，保证叠加层和页面裁剪严丝合缝。 */
-    fun windowOf(origin: Origin, progress: Float, full: Size): Window =
-        windowAt(origin, progress.coerceAtMost(1f), full)
-
-    /** 窗口在长大进度 [grow] 时的矩形；[grow] 可以略大于 1（打开时的回弹）。 */
-    internal fun windowAt(origin: Origin, grow: Float, full: Size): Window {
-        return Window(bounds = ButtonZoom.window(origin.bounds, full, grow), grow = grow)
-    }
+    /** 离原位近到这个程度时，替身已经退完。 */
+    private const val STAND_IN_GONE = 0.3f
 
     private var armed: Pair<String, Origin>? = null
 
@@ -227,7 +394,7 @@ object ExpandOrigins {
      * 上一次转场还挂着就当场收掉（不在绘制阶段，不必等下一帧换手），不和新转场交错。
      */
     fun onPush(route: AppRoute, aboveRoot: Boolean) {
-        contentState.value?.let { lastEnded = it; contentState.value = null }
+        contentState.value = null
         val a = armed
         armed = null
         val fromOrigin = a != null && a.first == route.id
@@ -244,7 +411,6 @@ object ExpandOrigins {
         armed = null
         byType.clear()
         contentState.value = null
-        lastEnded = null
         coveredFromOriginState.value = false
     }
 
@@ -269,7 +435,18 @@ object ButtonZoom {
      */
     fun recedeDepth(navDepth: Float): Float {
         val t = ExpandOrigins.contentTransition.value ?: return navDepth
-        return if (t.ending) 0f else minOf(navDepth, t.progress)
+        if (t.ending) return 0f
+        // 卡片：跟窗口看得见的大小走，略慢半拍。按时钟走的话卡片还没动、甚至开头卡住时，底下就先暗了
+        if (!isCircle(t.origin)) return t.depth.pow(1.5f)
+        return minOf(navDepth, t.depth)
+    }
+
+    /** 底下那页糊到几成：跟窗口大小走、前段快（窗口长到三成时已糊了一半）。 */
+    fun blurDepth(navDepth: Float): Float {
+        val t = ExpandOrigins.contentTransition.value ?: return navDepth.coerceIn(0f, 1f)
+        if (t.ending) return 0f
+        val left = 1f - t.depth.coerceIn(0f, 1f)
+        return 1f - left * left
     }
 
     /** 底下那页压暗的最大程度。 */
@@ -278,9 +455,8 @@ object ButtonZoom {
     /** 接近匀速的时钟：节奏都在 [window] 的分段曲线里，这里不再叠一层减速。 */
     val Easing: Easing = CubicBezierEasing(0.3f, 0.15f, 0.6f, 0.95f)
 
-    /** 起点是不是一颗圆（圆角达到短边一半）：圆钮和卡片共用几何，内容交接各自处理。 */
-    fun isCircle(origin: ExpandOrigins.Origin): Boolean =
-        origin.cornerPx * 2f >= origin.bounds.minDimension * 0.95f
+    /** 起点是不是圆钮：圆钮和卡片共用几何，内容交接各自处理。 */
+    fun isCircle(origin: ExpandOrigins.Origin): Boolean = origin.round
 
     /**
      * 移动和放大重叠进行：飞向屏幕中央的同时就开始铺开，不再「先飞到中央、再原地放大」排成两段
@@ -474,6 +650,11 @@ class ExpandOriginSource internal constructor(private val layer: GraphicsLayer) 
         /** 圆钮自己的底色与投影，见 [ExpandOrigins.Origin.restFill]。 */
         restFill: androidx.compose.ui.graphics.Color? = null,
         restShadow: Boolean = true,
+        /** 此刻被按下去的程度，见 [ExpandOrigins.Origin.pressShrink]。 */
+        pressShrink: Float = 0f,
+        pressDim: Float = 0f,
+        /** 这是一颗圆钮，见 [ExpandOrigins.Origin.round]。 */
+        round: Boolean = false,
     ) {
         val c = coordinates?.takeIf { it.isAttached } ?: return
         val bounds = c.boundsInRoot()
@@ -484,7 +665,8 @@ class ExpandOriginSource internal constructor(private val layer: GraphicsLayer) 
             routeId,
             ExpandOrigins.Origin(
                 bounds, with(density) { cornerRadius.toPx() }, snapshot ?: capturedContent, this,
-                restFill = restFill, restShadow = restShadow,
+                restFill = restFill, restShadow = restShadow, pressShrink = pressShrink, pressDim = pressDim,
+                round = round,
             ),
         )
     }
@@ -495,6 +677,14 @@ class ExpandOriginSource internal constructor(private val layer: GraphicsLayer) 
      * 格子已脱离布局时返回 null，调用方回落普通 Compose 转场。
      */
     fun boundsInWindow(): Rect? = coordinates?.takeIf { it.isAttached }?.boundsInWindow()
+
+    /** 这个元素此刻在根布局里的矩形，不按屏幕裁（滚出屏幕也照实给）；已脱离布局返回 null。 */
+    internal fun liveBounds(): Rect? {
+        val c = coordinates?.takeIf { it.isAttached } ?: return null
+        val topLeft = c.localToRoot(Offset.Zero)
+        val bottomRight = c.localToRoot(Offset(c.size.width.toFloat(), c.size.height.toFloat()))
+        return Rect(topLeft, bottomRight).takeIf { it.width > 0f && it.height > 0f }
+    }
 }
 
 @Composable
@@ -511,8 +701,19 @@ fun rememberExpandOriginSource(): ExpandOriginSource {
 fun Modifier.expandOriginSource(source: ExpandOriginSource): Modifier =
     onGloballyPositioned { source.coordinates = it }
         .drawWithContent {
+            val flying = ExpandOrigins.takeover(source)
             when {
                 source.captureRequested -> source.capture(this)
+                // 返回的最后一段：真元素自己画在飞行中的位置上。偏移是相对它自己原位的，页面在滚、在缩都跟着
+                flying != null -> {
+                    // 这一页此刻被缩放到的比例：根坐标的位移要换回本地
+                    val page = if (!flying.rootUnits) 1f else
+                        ((source.liveBounds()?.width ?: size.width) / size.width).takeIf { it > 0f } ?: 1f
+                    withTransform({
+                        translate(flying.shift.x / page, flying.shift.y / page)
+                        scale(flying.scaleX, flying.scaleY, Offset.Zero)
+                    }) { this@drawWithContent.drawContent() }
+                }
                 // 叠加层画的是自绘卡面：原位藏起来就行，不逐帧重录一份没人用的图层
                 ExpandOrigins.isHidden(source) && source.ownSnapshot -> Unit
                 ExpandOrigins.isHidden(source) -> {
@@ -566,6 +767,9 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
                     lerp(0f, screenCornerPx, depth),
                 )
                 clip = true
+                // 退到后面的同时糊掉，和上面那页拉开层次。比压暗来得早：窗口一开始长就看得出糊，退回原位时正好清晰
+                val blur = RECEDE_BLUR.toPx() * ButtonZoom.blurDepth(d)
+                renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Clamp) else null
             }
             // 完全被盖住：这一页不用画了
             if (d >= 1f) alpha = 0f
@@ -579,13 +783,33 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
             translationX = kotlin.math.round((if (rtl) -1f else 1f) * offset * width)
             return@navGraphicsTransition
         }
+        // 停稳在栈顶：在动的是别的页（上面刚压进来或刚退走一页），这一页原样画
+        if (d >= 0f) {
+            if (ExpandOrigins.atRest(origin) == ExpandOrigins.Frame.Hide) alpha = 0f
+            return@navGraphicsTransition
+        }
+        // 已经出屏
+        if (d <= -1f) {
+            ExpandOrigins.offScreen(origin)
+            alpha = 0f
+            return@navGraphicsTransition
+        }
         val isPop = scope.change is NavChange.Pop
-        // 0 = 还在那一格里，1 = 全屏；返回另走一条节奏（见 popProgress）
-        val p = (1f + d).coerceIn(0f, 1f).let { if (isPop) ButtonZoom.popProgress(it) else it }
+        // 0 = 还在那一格里，1 = 全屏。时钟是线性的：卡片的节奏全在 CardZoom 的弹簧里
+        val u = (1f + d).coerceIn(0f, 1f)
+        // 圆钮沿用自己的分段曲线：补回那层接近匀速的时钟（跟手时不叠），返回另走一条节奏（见 popProgress）
+        val p = if (!ButtonZoom.isCircle(origin)) u else {
+            val eased = when {
+                scope.gesture != null -> u
+                isPop -> 1f - ButtonZoom.Easing.transform(1f - u)
+                else -> ButtonZoom.Easing.transform(u)
+            }
+            if (isPop) ButtonZoom.popProgress(eased) else eased
+        }
         val full = Size(width, scope.layoutSize.height.toFloat())
         if (full.width <= 0f || full.height <= 0f) return@navGraphicsTransition
 
-        // 登记进度：叠加层和「藏原件」都读它；收尾那一帧的跳变和残帧在 report 里按结束处理
+        // 登记进度：叠加层和「藏原件」都读它
         val frame = ExpandOrigins.report(origin, p, full, isPop, running = scope.isRunning, held = scope.gesture != null)
         if (frame == ExpandOrigins.Frame.Hide) {
             alpha = 0f
@@ -604,34 +828,31 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
         // 窗口在屏幕坐标里从被点的格子长到全屏。起始帧的窗口就是那一格的尺寸，
         // 页面按「铺满窗口」等比缩放，所以不会出现一张小页面浮在格子中间。
         // 内容交接和展开同时开始，不单独停在起点等待淡入。
-        val win = ExpandOrigins.windowOf(origin, p, full)
-        val winWidth = win.bounds.width.coerceAtLeast(1f)
-        val winHeight = win.bounds.height.coerceAtLeast(1f)
+        // 卡片的窗口由这一次转场自己的弹簧给（和叠加层读的是同一份）；没登记上（另一张卡正在飞）就按进度直线走
+        val live = ExpandOrigins.contentTransition.value?.takeIf { it.origin === origin && it.motion != null }
+        val window = live?.window ?: ExpandOrigins.mix(origin.bounds, Rect(0f, 0f, full.width, full.height), p)
+        val grown = live?.grown ?: p
+        val winWidth = window.width.coerceAtLeast(1f)
+        val winHeight = window.height.coerceAtLeast(1f)
         val s = maxOf(winWidth / full.width, winHeight / full.height).coerceIn(0.05f, 1.06f)
 
         // 页面左上角贴着窗口左上角；以左上角为轴缩放，窗口长大时页面跟着长。
         transformOrigin = TransformOrigin(0f, 0f)
         scaleX = s
         scaleY = s
-        translationX = win.bounds.left
-        translationY = win.bounds.top
+        translationX = window.left
+        translationY = window.top
 
         // 裁剪形状定义在缩放前的页面坐标里：窗口换算回页面坐标后就是左上角的一块。
-        val radius = lerp(origin.cornerPx, screenCornerPx, win.grow.coerceIn(0f, 1f)) / s
+        val radius = lerp(origin.cornerPx, screenCornerPx, grown) / s
         shape = PixelRoundRectShape(Rect(0f, 0f, winWidth / s, winHeight / s), radius)
         clip = true
         // 在展开初段淡入页面内容，中段之前页面就已经完全显出来。
         // 返回时页面一直保持不透明，缩到格子前最后一刻才淡出；中段的内容交接由叠加层完成。
         // 逐条绘制指令调透明度，避免整页先进离屏缓冲再合成。
         alpha = if (origin.snapshot != null) {
-            if (isPop) {
-                // 返回：卡片接手过半后页面跟着淡掉，不能一直垫在下面——卡片落地时是透明玻璃，会把页面透出来
-                (ExpandOrigins.pageContentAlpha(p, popping = true) * 2.5f).coerceIn(0f, 1f)
-            } else {
-                // 打开：卡片起步时是透明玻璃，页面先不出现；卡面底色铺满后（0.2，见叠加层）、开始交接前页面才垫上来
-                val t = ((ButtonZoom.grown(p) - 0.086f) / 0.057f).coerceIn(0f, 1f)
-                t * t * (3f - 2f * t)
-            }
+            // 卡片贴近原位时是透明玻璃，页面不能垫在下面透出来：面板底色铺满后才出现（见 CardZoom）
+            CardZoom.pageAlpha(grown, isPop)
         } else if (isPop) {
             ((p - POP_FADE_END) / (POP_FADE_START - POP_FADE_END)).coerceIn(0f, 1f)
         } else {
@@ -648,6 +869,12 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
  */
 private fun modulateUnlessHidden(alpha: Float): CompositingStrategy =
     if (alpha <= 0f) CompositingStrategy.Auto else CompositingStrategy.ModulateAlpha
+
+/** 叠加层最多等这么多帧：迟迟不来也照常演，不能卡死在起点。 */
+private const val READY_WAIT_FRAMES = 10
+
+/** 底下那页退到最深时糊多少。 */
+private val RECEDE_BLUR = 30.dp
 
 /** 进度低于它时原件显示，高于它时藏起来，和叠加层的淡入淡出同一段。 */
 private const val SOURCE_HANDOFF = 0.05f
@@ -670,23 +897,23 @@ object AppPageMotion {
     val Easing: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 }
 
-/** 格子放大 / 缩回的时钟。返回手势松手后的落定（完成或反悔）也一样；返回的节奏与落地惯性在 [ButtonZoom.popProgress]。 */
+/** 格子放大 / 缩回的时钟，匀速：节奏在 [CardZoom]（卡片）和 [ButtonZoom]（圆钮）里。返回手势松手后的落定也一样。 */
 private val ExpandMotion = top.yukonga.miuix.kmp.nav.transition.NavMotion(
     commit = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Tween(
         durationMillis = GESTURE_SETTLE_MS,
-        easing = ButtonZoom.Easing,
+        easing = LinearEasing,
     ),
     cancel = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Tween(
         durationMillis = GESTURE_SETTLE_MS,
-        easing = ButtonZoom.Easing,
+        easing = LinearEasing,
     ),
     programmatic = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Tween(
         durationMillis = EXPAND_DURATION_MS,
-        easing = ButtonZoom.Easing,
+        easing = LinearEasing,
     ),
 )
 
-private const val EXPAND_DURATION_MS = 500
+private const val EXPAND_DURATION_MS = 460
 private const val GESTURE_SETTLE_MS = 400
 
 /** 裁剪用的形状：页面上的一块圆角矩形，[radius] 是缩放前的像素半径。 */
