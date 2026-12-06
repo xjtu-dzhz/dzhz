@@ -168,8 +168,8 @@ private fun AppSessionContent(
     }
 
     val restore = rememberSessionRestore(loginState, demo, onReady)
-    SessionLaunchEffects(loginState, navigator, router, tabs, restore, demo != null,
-        initialRoute, onInitialRouteConsumed, initialTab, onInitialTabConsumed)
+    SessionLaunchEffects(loginState, navigator, router, demo != null, initialTab, onInitialTabConsumed)
+    LaunchRouteEffect(initialRoute, restore.gateReady, router, onInitialRouteConsumed)
 
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
@@ -325,11 +325,7 @@ private fun SessionLaunchEffects(
     loginState: AppLoginState,
     navigator: AppNavigator,
     router: AppRouter,
-    tabs: MainTabState,
-    restore: SessionRestore,
     demo: Boolean,
-    initialRoute: AppRoute?,
-    onInitialRouteConsumed: () -> Unit,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
 ) {
@@ -341,23 +337,6 @@ private fun SessionLaunchEffects(
         onInitialTabConsumed()
         if (!demo && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
     }
-    // 等登录恢复完再打开：要登录的页面在会话未就绪时会立刻退回
-    var pendingLaunchRoute by remember { mutableStateOf<AppRoute?>(null) }
-    LaunchedEffect(initialRoute) {
-        val route = initialRoute ?: return@LaunchedEffect
-        // 日程在底栏上就先切过去；不在的话等登录恢复后由 pendingLaunchRoute 压栈
-        if (route == AppRoute.Schedule && tabs.bar.any { it.core == BottomTab.COURSES }) router.selectTab(BottomTab.COURSES)
-        if (route != AppRoute.Main) pendingLaunchRoute = route
-        onInitialRouteConsumed()
-    }
-
-    LaunchedEffect(pendingLaunchRoute, restore.gateReady) {
-        if (!restore.gateReady) return@LaunchedEffect
-        val route = pendingLaunchRoute ?: return@LaunchedEffect
-        pendingLaunchRoute = null
-        router.open(route)
-    }
-
     // 页面登录过期已自行退回（handleAuthExpired），等退场动画走完重新打开它
     LaunchedEffect(loginState.pendingRetry) {
         if (demo) return@LaunchedEffect
@@ -379,6 +358,21 @@ private fun SessionLaunchEffects(
             runCatching { loginState.ensureCampusDetected() }
                 .onFailure { Log.w("Campus", "login campus detect failed", it) }
         }
+    }
+}
+
+@Composable
+private fun LaunchRouteEffect(
+    initialRoute: AppRoute?,
+    gateReady: Boolean,
+    router: AppRouter,
+    onConsumed: () -> Unit,
+) {
+    // 登录恢复前由 Activity 保有请求，避免切号重建页面时丢掉尚未处理的跳转。
+    LaunchedEffect(initialRoute, gateReady) {
+        if (!gateReady || initialRoute == null) return@LaunchedEffect
+        if (initialRoute != AppRoute.Main) router.open(initialRoute)
+        onConsumed()
     }
 }
 

@@ -64,9 +64,12 @@ class AccountManager(
         private set
 
     // 账号页随会话重建，事务及清理必须由进程级账号管理器持有。
-    private suspend fun <T> changeIdentity(block: suspend () -> T): T = transactionScope.async {
+    private suspend fun <T> changeIdentity(
+        changesActiveIdentity: () -> Boolean = { true },
+        block: suspend () -> T,
+    ): T = transactionScope.async {
         switchLock.withLock {
-            identityChanging = true
+            identityChanging = changesActiveIdentity()
             try {
                 block()
             } finally {
@@ -333,7 +336,9 @@ class AccountManager(
      * 删除账号：清除凭据及缓存；未核对的体育办理保护单独保留，重新添加同一账号仍生效。
      * @param deleteCache true=同时删除本地缓存（课表/成绩/对话）；false=仅删凭据与 cookies。
      */
-    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = changeIdentity {
+    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = changeIdentity(
+        changesActiveIdentity = { AccountContext.activeAccountId == accountId },
+    ) {
         withContext(Dispatchers.IO) { removeAccountLocked(accountId, deleteCache) }
     }
 

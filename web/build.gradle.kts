@@ -58,6 +58,8 @@ kotlin {
 
     sourceSets {
         wasmJsMain.dependencies {
+            // kotlinx-datetime 的 Wasm 实现在 webpack 产物里直接 import 该 npm 包。
+            implementation(npm("@js-joda/core", "3.2.0"))
             implementation(project(":core"))
             implementation(compose.runtime)
             implementation(compose.foundation)

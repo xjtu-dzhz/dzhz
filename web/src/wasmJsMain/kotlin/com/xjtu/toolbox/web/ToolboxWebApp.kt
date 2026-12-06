@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -191,7 +190,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         }
     }
 
-    key(demo) { WebRouteHistory(target, ::tryNavigate) }
+    WebRouteHistory(target, ::tryNavigate)
 
     // 用户协议：没同意过当前版本先看协议（与 App 首启同一份），同意后才进外壳
     var eulaAccepted by remember { mutableStateOf(shellSettings.eulaAccepted) }
@@ -373,32 +372,47 @@ private fun WebCustomPage(
 
 @Composable
 private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Boolean) {
-    // 浏览器历史：切页写一条 `?route=`，返回键 / 前进键把它读回来
     var poppedTarget by remember { mutableStateOf<WebTarget?>(null) }
+    var currentIndex by remember { mutableIntStateOf(-1) }
     var historyStarted by remember { mutableStateOf(false) }
-    LaunchedEffect(target) {
-        val route = target.routeParam()
+    var restoring by remember { mutableStateOf(false) }
+    LaunchedEffect(target, restoring) {
+        if (restoring) return@LaunchedEffect
         when {
-            !historyStarted -> { browserReplaceRoute(route); historyStarted = true }
+            !historyStarted -> {
+                browserReplaceRoute(target.routeParam())
+                historyStarted = true
+            }
             poppedTarget == target -> poppedTarget = null
-            else -> browserPushRoute(route)
+            else -> {
+                poppedTarget = null
+                browserPushRoute(target.routeParam())
+            }
         }
+        currentIndex = browserRouteIndex()
     }
     val navigate by rememberUpdatedState(onNavigate)
     val currentTarget by rememberUpdatedState(target)
     DisposableEffect(Unit) {
-        browserListenPopState { raw ->
-            val popped = webTargetOf(raw.ifEmpty { null })
-            if (!navigate(popped)) {
-                poppedTarget = null
-                browserReplaceRoute(currentTarget.routeParam())
-            } else {
-                poppedTarget = popped.takeUnless { it == currentTarget }
+        browserListenPopState { raw, index ->
+            if (restoring && index == currentIndex) {
+                restoring = false
+                return@browserListenPopState
             }
+            val popped = webTargetOf(raw.ifEmpty { null })
+            if (navigate(popped)) {
+                restoring = false
+                currentIndex = index
+                poppedTarget = popped.takeUnless { it == currentTarget }
+            } else if (index >= 0 && currentIndex >= 0 && index != currentIndex) {
+                // 退回上一个被接受的位置，而不是覆盖刚碰到的历史项。
+                restoring = true
+                browserGo(currentIndex - index)
+            }
+            // 旧版无索引历史项不猜方向，也不覆盖原地址。
         }
         onDispose { browserListenPopState(null) }
     }
-
 }
 
 private class WebBackendState {
