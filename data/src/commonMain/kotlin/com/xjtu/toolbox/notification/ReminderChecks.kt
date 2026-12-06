@@ -67,6 +67,8 @@ interface ReminderHost {
     /** 当前账号（切账号后与启动时不同，检查就不再落盘）。 */
     val account: String?
 
+    fun isCurrent(): Boolean = true
+
     /** 已登录的站点；要短信验证 / 密码失效 / 没账号时为 null（直接放弃这一轮，不重试）。 */
     suspend fun site(type: LoginType): SiteSession?
 
@@ -215,26 +217,29 @@ class ReminderChecks(
 
     /** 课表被改、考试表被改、考试临近。 */
     suspend fun schedule() {
-        if (!state.isEnabled(ReminderKind.SCHEDULE)) return
+        if (!host.isCurrent() || !state.isEnabled(ReminderKind.SCHEDULE)) return
         val account = host.account
         val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.JWXT) ?: return
+        fun isCurrent() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
+        if (!isCurrent()) return
         val api = JwxtScheduleApi(site)
         val term = api.currentTerm()
-        scheduleChange(api, term, account)
-        upcomingExam(api, term, account, epoch)
+        if (!isCurrent()) return
+        scheduleChange(api, term, ::isCurrent)
+        if (isCurrent()) upcomingExam(api, term, account, epoch)
     }
 
     /**
      * [ScheduleDiff.diffAndStore] 比完就把快照推进了，所以变更只报一次。发不出通知时写 pending，
      * 让屁岱气泡接手——总不能两边都不说。
      *
-     * [account] 是发起请求时的账号：拉课表期间切了账号，这份结果不能写进新账号的快照。
+     * 切换账号或演示会话后，丢弃此前请求的结果。
      */
-    private suspend fun scheduleChange(api: JwxtScheduleApi, term: String, account: String?) {
-        val courses = ScheduleSourceRouter.getSchedule(jwxt = api, termCode = term, manager = host.manager())
+    private suspend fun scheduleChange(api: JwxtScheduleApi, term: String, isCurrent: () -> Boolean) {
+        val courses = ScheduleSourceRouter.getSchedule(jwxt = api, termCode = term, manager = host.manager(), isCurrent = isCurrent)
         if (courses.isEmpty()) return
-        if (host.account != account) return
+        if (!isCurrent()) return
         val diff = ScheduleDiff.diffAndStore(scheduleDiffStore(), term, courses, ScheduleSourceRouter.servedSource().key)
         val summary = ScheduleDiff.summarize(diff) ?: return
         InboxStore.post(OwnInbox.scheduleChange(summary))
@@ -247,11 +252,11 @@ class ReminderChecks(
         examChanges.check(
             account = account,
             term = term,
-            isCurrent = { host.account == account && AccountContext.switchEpoch == epoch },
+            isCurrent = { host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch },
             now = { clock().toLocalDateTime(CampusTimeZone) },
             fetch = {
                 try {
-                    api.examSchedule(term)
+                    if (host.isCurrent()) api.examSchedule(term) else null
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
