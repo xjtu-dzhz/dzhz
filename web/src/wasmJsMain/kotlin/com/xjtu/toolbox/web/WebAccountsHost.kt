@@ -22,6 +22,8 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** 账号管理（`AppRoute.Accounts`）在浏览器这一端的宿主（`/api/accounts`）。 */
 internal class WebAccountsController(private val api: CampusAccountsApi) : AccountsController {
@@ -45,10 +47,13 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
     /** 刚删掉当前账号、serve 已退出登录：页顶提示去切换。 */
     private var loggedOutAfterDelete by mutableStateOf(false)
 
+    // 同一客户端的读取和修改共用一把锁，旧响应无法覆盖随后提交的账号快照。
+    private val requests = Mutex()
+
     private var rows by mutableStateOf<List<Account>>(emptyList())
 
     /** 打一次 `GET /api/accounts`。幂等，屏可在重试时反复调。 */
-    suspend fun load() {
+    suspend fun load() = requests.withLock {
         loading = true
         errorMessage = null
         try {
@@ -68,7 +73,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
     /** 已加载的那一份（共享屏是**同步**读它：先 `load()`，再组合这一屏）。 */
     override fun accountList(): List<Account> = rows
 
-    override suspend fun switchTo(accountId: String): Account? {
+    override suspend fun switchTo(accountId: String): Account? = requests.withLock {
         loggedOutAfterDelete = false
         if (readOnly) {
             applySnapshot(api.accounts())
@@ -76,21 +81,25 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
                 // 明文 Serve 只能回到服务端当前账号，必须先确认它仍是目标。
                 if (accountId != activeAccountId) ensureWritable()
                 clearAccountCaches()
-                return rows.firstOrNull { it.accountId == accountId }
+                return@withLock rows.firstOrNull { it.accountId == accountId }
             }
         }
         val result = requireOk(api.switchAccount(accountId), "切换账号")
         applySnapshot(result.snapshot ?: api.accounts())
         clearAccountCaches()
         if (activeAccountId != accountId) throw WebAccountsNotWritable("当前账号已变化，请重试切换")
-        return rows.firstOrNull { it.accountId == accountId }
+        rows.firstOrNull { it.accountId == accountId }
     }
 
     override suspend fun addAccount(
         username: String,
         password: String,
         accountType: AccountType,
-    ): Result<Account> = try {
+    ): Result<Account> = requests.withLock {
+        addAccountLocked(username, password, accountType)
+    }
+
+    private suspend fun addAccountLocked(username: String, password: String, accountType: AccountType): Result<Account> = try {
         ensureWritable()
         loggedOutAfterDelete = false
         // activate=true：与安卓 / 桌面「添加后切过去」一致。serve 不探活。
@@ -107,13 +116,13 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         Result.failure(e.toUserFacing("添加账号"))
     }
 
-    override suspend fun updatePassword(accountId: String, newPassword: String) {
+    override suspend fun updatePassword(accountId: String, newPassword: String): Unit = requests.withLock {
         ensureWritable()
         val result = requireOk(api.updatePassword(accountId, newPassword), "更新密码")
         result.snapshot?.let(::applySnapshot)
     }
 
-    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean {
+    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = requests.withLock {
         ensureWritable()
         val wasActive = accountId == activeAccountId
         // serve 一律清会话缓存；[deleteCache] 这一端没有本机课表缓存可清。
@@ -122,7 +131,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         // 与 serve 一致：删的是当前账号 ⇒ 退出登录，不自动切到下一条，页顶请用户再切。
         loggedOutAfterDelete = wasActive && activeAccountId == null
         if (wasActive) clearAccountCaches()
-        return true
+        true
     }
 
     /**

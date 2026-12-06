@@ -120,7 +120,7 @@ fun WebServeSessionScreen(
     ) {
         Row {
             Text("登录", color = colors.onSurface, fontSize = 18.sp, modifier = Modifier.weight(1f))
-            TextLink(text = "返回", onClick = onBack, chevron = true)
+            TextLink(text = "返回", onClick = onBack, chevron = true, enabled = !busy)
             if (!busy) {
                 TextLink(text = "设置", onClick = onOpenSettings)
                 TextLink(text = "账号管理", onClick = onOpenAccounts)
@@ -143,7 +143,17 @@ fun WebServeSessionScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             Button(
-                onClick = { session.setToken(tokenInput); scope.launch { refresh() } },
+                onClick = {
+                    busy = true
+                    session.setToken(tokenInput)
+                    scope.launch {
+                        try {
+                            refresh()
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
                 enabled = tokenInput.isNotBlank() && !busy,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColorsPrimary(),
