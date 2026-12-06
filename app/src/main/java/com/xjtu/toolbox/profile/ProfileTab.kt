@@ -309,7 +309,7 @@ private fun SsInfoSection(
                     ) {
                         Icon(Icons.Default.Lock, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(14.dp))
                         Text(
-                            "敏感信息 · 点击验证后查看",
+                            "验证后查看",
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier.padding(start = 6.dp),
@@ -871,7 +871,7 @@ internal fun ProfileTab(
                     ProfileMenuRow(
                         Icons.Default.Extension, TINT_TEAL, "插件",
                         onClick = { onNavigate(AppRoute.Plugins) },
-                        subtitle = "给盒子加功能的小包",
+                        subtitle = "安装与管理功能扩展",
                         route = AppRoute.Plugins,
                     )
                     MenuDivider()

@@ -327,7 +327,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Text(
-                    "自定义的分组、标题、颜色、组件大小与位置都会清掉，换回默认分组和布局。这一步没法撤销。",
+                    "将恢复默认分组与排版，当前自定义布局会被清除且无法恢复。",
                     style = MiuixTheme.textStyles.body2,
                 )
                 Spacer(Modifier.height(16.dp))
@@ -363,7 +363,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                 Text(
                     "文件里有 ${imported.groups.size} 组 · " +
                         "${imported.groups.sumOf { group -> group.tiles.size }} 个组件。" +
-                        "导入会覆盖当前的分组与摆放，这一步没法撤销。",
+                        "导入将覆盖当前首页排版，操作无法恢复。",
                     style = MiuixTheme.textStyles.body2,
                 )
                 Spacer(Modifier.height(16.dp))

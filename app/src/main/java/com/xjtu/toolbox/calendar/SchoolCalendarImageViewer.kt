@@ -82,7 +82,7 @@ fun SchoolCalendarImageCard(
                 Column(Modifier.weight(1f)) {
                     Text(image.label, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
                     Text(
-                        if (loaded != null) "教务处发布 · 点击放大、保存" else "教务处发布 · 正在加载原图…",
+                        if (loaded != null) "教务处发布" else "教务处发布 · 正在加载原图…",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )

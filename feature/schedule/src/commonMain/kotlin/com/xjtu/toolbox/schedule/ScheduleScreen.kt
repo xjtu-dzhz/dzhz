@@ -1232,7 +1232,7 @@ private fun ScheduleTabContent(
             com.xjtu.toolbox.ui.glass.ReportScrollPosition(emptyScroll)
             EmptyState(
                 title = "本学期没有课程",
-                subtitle = "可下拉刷新、在「更多」里切换学期，或点 + 添加日程",
+                subtitle = "下拉刷新，或点击右上角切换学期",
                 modifier = Modifier.fillMaxSize().verticalScroll(emptyScroll).padding(top = gridTopPadding, bottom = bottomPadding)
             )
             return@Column

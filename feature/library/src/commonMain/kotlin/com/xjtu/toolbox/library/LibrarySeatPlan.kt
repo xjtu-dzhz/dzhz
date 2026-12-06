@@ -1182,7 +1182,7 @@ fun SeatPlanLandscapeWorkspace(
                                 if (hasExistingBooking && seat.available && canBook) {
                                     val bookedSeat = myBooking?.seatId
                                     Text(
-                                        if (bookedSeat != null) "当前已约 $bookedSeat，点击下方按钮将换座" else "当前已有预约，点击下方按钮将换座",
+                                        if (bookedSeat != null) "当前已预约 $bookedSeat" else "当前已有预约",
                                         style = MiuixTheme.textStyles.footnote2,
                                         color = muted,
                                     )

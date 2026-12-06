@@ -921,7 +921,7 @@ private fun DeleteConfirmDialog(
         show = true,
         title = "删除账号",
         summary = if (target.isDemoAccount) "将从本机移除小岱。" else "将从本机移除 ${target.accountId} 的账号和登录信息。" +
-            if (deleteCache) "同时删除它的课表、成绩、对话等缓存。" else "保留其本地缓存。",
+            if (deleteCache) "同时清除该账号的课表、成绩等缓存数据。" else "保留其本地缓存。",
         onDismissRequest = onDismiss
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {

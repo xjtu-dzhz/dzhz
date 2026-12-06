@@ -319,7 +319,7 @@ internal fun rememberAppHome(
                 null
             }
         override val onChannelBadgeTap: () -> Unit
-            get() = { Toast.makeText(context, "版本 Badge 可以在 外观 | 频道 Badge 中关闭", Toast.LENGTH_SHORT).show() }
+            get() = { Toast.makeText(context, "可在「设置 › 外观」中关闭版本角标", Toast.LENGTH_SHORT).show() }
         override val bulletins: List<Bulletin> get() = bulletinsNow.value
         override val stats: Map<String, HomeStat> get() = statsNow.value
         override val quickRoutes: List<AppRoute> get() = quickNow.value

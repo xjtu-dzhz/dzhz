@@ -58,7 +58,7 @@ internal fun LauncherShortcutPreference() {
             if (pinDenied) {
                 ArrowPreference(
                     title = "未开启「桌面快捷方式」权限",
-                    summary = "开启后才能把功能放到桌面，点此前往",
+                    summary = "需开启桌面快捷方式权限",
                     onClick = { LauncherShortcuts.openPermissionSettings(context) },
                 )
             }

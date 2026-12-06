@@ -483,7 +483,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
         )
         SwitchPreference(
             title = "桌面小组件显示考场与座位号",
-            summary = "关闭时课表小组件只显示考试名称和时间；桌面谁都看得见，按需打开",
+            summary = "关闭时小组件仅显示考试名称与时间",
             checked = widgetExamPlace,
             startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
             onCheckedChange = {
@@ -493,7 +493,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
         )
         ArrowPreference(
             title = "导出数据存档",
-            summary = "把本机数据导出成一份 zip（不含密码等凭据），同时在本机留一份目录副本",
+            summary = "导出为 ZIP 压缩包（不含登录密码）",
             startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
             onClick = {
                 scope.launch {
@@ -871,8 +871,8 @@ private fun NoticeSourceSheet(
             )
             SwitchPreference(
                 title = "小岱给推送加标签",
-                summary = if (agentConfigured) "标出与你相关、要报名、可忽略。每批新通知调用一次你配置的模型，会消耗额度；通知标题和你的身份信息会发给模型"
-                else "要用小岱的模型来判断，还没配置",
+                summary = if (agentConfigured) "由 AI 标注通知重要性（会发送通知标题与身份信息给所选模型，消耗额度）"
+                else "需先配置小岱模型",
                 checked = aiTags && agentConfigured,
                 onCheckedChange = { aiTags = it },
                 enabled = agentConfigured,

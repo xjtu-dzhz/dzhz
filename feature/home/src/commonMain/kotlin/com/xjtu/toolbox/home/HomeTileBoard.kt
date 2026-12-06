@@ -419,7 +419,7 @@ internal fun HomeGroupSection(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "这一组还是空的，点这里添加功能",
+                            "点击添加功能",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
