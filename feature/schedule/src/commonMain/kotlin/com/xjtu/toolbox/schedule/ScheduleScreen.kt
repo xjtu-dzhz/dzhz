@@ -58,7 +58,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Group
-import com.xjtu.toolbox.social.FriendTimetables
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.CloudOff
@@ -353,12 +352,13 @@ fun ScheduleScreen(
 
     // 好友课表（匹配页存下的）：周视图可以挑一位叠上去，只叠同一学期的
     // 读存储 + 反序列化全部好友课表放到后台：日程常是启动页，不该在首次组合里同步做
+    val friendStore = host.friendTimetables
     val friends by androidx.compose.runtime.produceState(
         emptyList<com.xjtu.toolbox.social.FriendTimetable>(),
-        FriendTimetables.revision,
+        friendStore?.revision,
         host.login.accountId,
-    ) { value = withContext(kotlinx.coroutines.Dispatchers.Default) { FriendTimetables.all() } }
-    val overlayFriend = remember(friends) { FriendTimetables.overlayId?.let { id -> friends.firstOrNull { it.id == id } } }
+    ) { value = withContext(kotlinx.coroutines.Dispatchers.Default) { friendStore?.all().orEmpty() } }
+    val overlayFriend = remember(friends, friendStore?.overlayId) { friendStore?.overlayId?.let { id -> friends.firstOrNull { it.id == id } } }
     val friendCourses = remember(overlayFriend, vm.selectedTermCode, vm.startOfTerm, vm.holidayDates) {
         overlayFriend?.takeIf { it.term == vm.selectedTermCode }
             ?.let { ScheduleCache.filterByHolidays(it.courses, vm.startOfTerm, vm.holidayDates) }
@@ -466,11 +466,11 @@ fun ScheduleScreen(
                 }
                 if (friends.isNotEmpty()) {
                     submenu(title = "好友课表", icon = Icons.Default.Group) {
-                        option(text = "不叠加", selected = overlayFriend == null) { FriendTimetables.overlayId = null }
+                        option(text = "不叠加", selected = overlayFriend == null) { friendStore?.overlayId = null }
                         friends.forEach { f ->
                             val label = if (f.term == vm.selectedTermCode) f.name else "${f.name}（${vm.termLabel(f.term)}）"
                             option(text = label, selected = f.id == overlayFriend?.id) {
-                                FriendTimetables.overlayId = f.id
+                                friendStore?.overlayId = f.id
                                 selectedTab = 1
                             }
                         }
@@ -800,7 +800,7 @@ fun ScheduleScreen(
                                     friendName = overlayFriend?.name,
                                     friendCourses = friendCourses,
                                     friendOtherTerm = overlayFriend != null && overlayFriend.term != vm.selectedTermCode,
-                                    onClearFriend = { FriendTimetables.overlayId = null },
+                                    onClearFriend = { friendStore?.overlayId = null },
                                     onEditCustomCourse = { editingCourse = it },
                                     bottomPadding = contentBottomPadding,
                                     topPadding = weekTopPadding,
@@ -1646,7 +1646,7 @@ private fun CourseDetailContent(
                             .size(26.dp)
                             .clip(CircleShape)
                             .background(color)
-                            .clickable { pickColor = true }
+                            .then(if (host.rememberCourseNames) Modifier.clickable { pickColor = true } else Modifier)
                     )
                     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
                 }
@@ -1660,34 +1660,47 @@ private fun CourseDetailContent(
                 }
             }
             // 压成两行：谁在哪、什么时候。原来五行图标各占一行，一加下钻区就爆。
-            val dayName = when (course.dayOfWeek) {
-                1 -> "一"; 2 -> "二"; 3 -> "三"; 4 -> "四"
-                5 -> "五"; 6 -> "六"; 7 -> "日"; else -> "?"
+            CourseDetailMetadata(course, occurrence, isAgenda, seatCount)
+            // 座位数是信息卡里的一行，不是下钻项：没这一档就在卡片下面交代一句。
+            if (ScheduleCapability.SEAT_COUNT !in host.honored) {
+                host.gapNote(ScheduleCapability.SEAT_COUNT)?.let { GapNote(it) }
             }
-            val timeText = if (isAgenda) {
-                val summer = XjtuTime.isSummerTime((occurrence?.date ?: todayOnCampus()).monthNumber)
-                val (start, end) = course.clockMinutes(summer)
-                "星期$dayName ${formatTwoDigits(start / 60)}:${formatTwoDigits(start % 60)}-${formatTwoDigits(end / 60)}:${formatTwoDigits(end % 60)}"
-            } else {
-                "星期$dayName 第${course.startSection}-${course.endSection}节"
-            }
-            // 具体到某一次时直接报日期，比让人自己数第几周有用。
-            val dateText = occurrence?.let {
-                "${it.date.monthNumber}/${it.date.dayOfMonth} · 第${it.week}周"
-            } ?: course.getWeeks().takeIf { it.isNotEmpty() }?.let { "${TermWeeks.formatRanges(it, sep = ", ")}周" }
+            // 下钻区：教材 → 全文、思源学堂、课程回放、本课考勤。见 CourseLinkSections。
+            CourseLinkSections(
+                host = host,
+                course = course,
+                textbooks = textbooks,
+                textbooksProblem = textbooksProblem,
+                termCode = termCode,
+                occurrence = occurrence,
+                onRequestTextbooks = onRequestTextbooks,
+                onNavigate = onNavigate,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+}
 
-            // 两行元信息合进一张卡：它们回答的是同一个问题（这门课在哪、什么时候），
-            // 裸排在弹窗底色上时和下面的下钻入口分不开。
-            // 底色不能用 surfaceVariant：miuix 深色主题里它和弹窗底色同为 #242424，卡片等于隐形。
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 14.dp,
-                colors = CardDefaults.defaultColors(color = courseDetailTileColor()),
-            ) {
-            Column(
-                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
+@Composable
+private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, isAgenda: Boolean, seatCount: Int?) {
+    val timeText = courseDetailTime(course, occurrence, isAgenda)
+    // 具体到某一次时直接报日期，比让人自己数第几周有用。
+    val dateText = occurrence?.let {
+        "${it.date.monthNumber}/${it.date.dayOfMonth} · 第${it.week}周"
+    } ?: course.getWeeks().takeIf { it.isNotEmpty() }?.let { "${TermWeeks.formatRanges(it, sep = ", ")}周" }
+
+    // 两行元信息合进一张卡：它们回答的是同一个问题（这门课在哪、什么时候），
+    // 裸排在弹窗底色上时和下面的下钻入口分不开。
+    // 底色不能用 surfaceVariant：miuix 深色主题里它和弹窗底色同为 #242424，卡片等于隐形。
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 14.dp,
+        colors = CardDefaults.defaultColors(color = courseDetailTileColor()),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
             if (course.teacher.isNotEmpty() || course.location.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -1731,26 +1744,22 @@ private fun CourseDetailContent(
                     style = MiuixTheme.textStyles.body2,
                 )
             }
-            }
-            }
-            // 座位数是信息卡里的一行，不是下钻项：没这一档就在卡片下面交代一句。
-            if (ScheduleCapability.SEAT_COUNT !in host.honored) {
-                host.gapNote(ScheduleCapability.SEAT_COUNT)?.let { GapNote(it) }
-            }
-            // 下钻区：教材 → 全文、思源学堂、课程回放、本课考勤。见 CourseLinkSections。
-            CourseLinkSections(
-                host = host,
-                course = course,
-                textbooks = textbooks,
-                textbooksProblem = textbooksProblem,
-                termCode = termCode,
-                occurrence = occurrence,
-                onRequestTextbooks = onRequestTextbooks,
-                onNavigate = onNavigate,
-            )
         }
-        Spacer(Modifier.height(16.dp))
-        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+    }
+}
+
+private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgenda: Boolean): String {
+    val dayName = when (course.dayOfWeek) {
+        1 -> "一"; 2 -> "二"; 3 -> "三"; 4 -> "四"
+        5 -> "五"; 6 -> "六"; 7 -> "日"; else -> "?"
+    }
+    return if (isAgenda) {
+        val summer = XjtuTime.isSummerTime((occurrence?.date ?: todayOnCampus()).monthNumber)
+        val (start, end) = course.clockMinutes(summer)
+        "星期$dayName ${formatTwoDigits(start / 60)}:${formatTwoDigits(start % 60)}-${formatTwoDigits(end / 60)}:${formatTwoDigits(end % 60)}"
+    } else {
+        "星期$dayName 第${course.startSection}-${course.endSection}节"
+    }
 }
 
 @Composable

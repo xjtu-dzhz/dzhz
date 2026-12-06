@@ -53,6 +53,8 @@ fun LoginScreen(
     /** 身份（本科 / 研究生）：给了 [onAccountTypeChange] 才画选择条。 */
     accountType: AccountType = AccountType.UNDERGRADUATE,
     onAccountTypeChange: ((AccountType) -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenAccounts: (() -> Unit)? = null,
 ) {
     val cs = MiuixTheme.colorScheme
     val busy = state is LoginUiState.Submitting
@@ -135,6 +137,9 @@ fun LoginScreen(
                     Text("登录", color = cs.onPrimary)
                 }
             }
+
+            onOpenSettings?.let { TextButton(text = "设置", onClick = it, enabled = !busy) }
+            onOpenAccounts?.let { TextButton(text = "账号管理", onClick = it, enabled = !busy) }
 
             footer?.let {
                 Spacer(Modifier.height(4.dp))

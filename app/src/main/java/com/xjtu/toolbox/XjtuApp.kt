@@ -59,6 +59,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        com.xjtu.toolbox.dev.DemoOptions.restore(base)
         // 进程里最早的钩子，早于所有 ContentProvider（WorkManager 自动初始化后可能立刻
         // 跑 Worker）和 onCreate。换包后的旧格式缓存必须在任何代码读到它之前清掉，见方法注释。
         com.xjtu.toolbox.data.DataCache.clearIfPackageChanged(base)
@@ -114,6 +115,14 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         applicationScope.launch { CrashReporter.uploadPending(this@XjtuApp) }
         applicationScope.launch { removeRetiredFeatureData() }
         AppNotificationChannels.ensureChannels(this)
+        applicationScope.launch {
+            val app = this@XjtuApp
+            val options = com.xjtu.toolbox.dev.DemoOptions
+            options.publishIfCurrent(options.generation) {
+                if (options.isActive()) com.xjtu.toolbox.notification.ReminderNotifier.clearForDemo(app)
+            }
+            options.refreshWidgets(app, redrawOnly = true)
+        }
         // 后台调度要读账号（AccountStore → 加密存储首次打开要走 keystore），不占主线程。
         // 顺带预热了 SecurePrefs 的缓存，首帧里界面再取账号时直接命中。
         applicationScope.launch {

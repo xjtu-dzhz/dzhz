@@ -109,6 +109,7 @@ class McpAgentTools(
     }
 
     private suspend fun send(payload: JsonObject, id: Int?): JsonObject? {
+        com.xjtu.toolbox.auth.checkSessionGuard()
         val url = config.mcpEndpoint.trim().toHttpUrl()
         require(url.isHttps || url.host in setOf("localhost", "127.0.0.1", "::1")) { "MCP 地址需要 HTTPS，本机回环地址可使用 HTTP" }
         require(url.username.isEmpty() && url.password.isEmpty() && url.fragment == null) { "地址不能包含用户名、密码或片段" }

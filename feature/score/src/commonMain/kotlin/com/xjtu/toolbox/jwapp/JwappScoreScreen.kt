@@ -102,6 +102,7 @@ fun JwappScoreScreen(
     onOpenTranscript: (() -> Unit)? = null,
     jwxt: JwxtScoreSupplement? = null,
     cache: JwappScoreCache? = null,
+    sampleReport: Boolean = false,
 ) {
     val vm: JwappScoreViewModel = viewModel {
         JwappScoreViewModel(source, jwxt, cache)
@@ -369,6 +370,16 @@ fun JwappScoreScreen(
                             androidx.compose.material.icons.Icons.Default.Description, com.xjtu.toolbox.ui.theme.serviceColor(com.xjtu.toolbox.nav.AppRoute.Transcript.id),
                             "电子成绩单", "官方签章 PDF，升学求职可直接提交", onClick = open,
                         ) }
+                    }
+
+                    if (sampleReport) fullLineItem {
+                        com.xjtu.toolbox.ui.components.SecondaryEntry(
+                            Icons.Default.Description,
+                            com.xjtu.toolbox.ui.theme.serviceColor(com.xjtu.toolbox.nav.AppRoute.JwappScore.id),
+                            "样例成绩报表",
+                            "查看本地样例成绩",
+                            onClick = { showReport = true; vm.loadReport() },
+                        )
                     }
 
                     fullLineItem {

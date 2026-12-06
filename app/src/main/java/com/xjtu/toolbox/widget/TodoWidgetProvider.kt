@@ -65,10 +65,12 @@ object TodoWidgetUpdater {
 
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
-        com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        val demo = com.xjtu.toolbox.dev.DemoOptions.isActive()
+        if (!demo) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
 
         val now = System.currentTimeMillis()
-        val todos = InboxRules.todos(InboxStore.load(), now)
+        val todos = if (demo) emptyList() else InboxRules.todos(InboxStore.load(), now)
         val courseColors = courseColorMap(todos.mapNotNull { it.colorCourse })
         // 思源学堂作业和自建作业按课程上色，自建待办用自己挑的色，其余按分类
         fun accent(item: InboxItem) = item.colorCourse?.let { courseColors.colorOf(it).toArgb() }
@@ -77,44 +79,51 @@ object TodoWidgetUpdater {
         val launchIntent = MainActivity.internalLaunchIntent(context, AppRoute.Inbox.id)
         val pendingIntent = PendingIntent.getActivity(context, RequestCodes.TODO_WIDGET,launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-        for (id in appWidgetIds) {
-            runCatching {
-                val views = RemoteViews(context.packageName, R.layout.widget_todo)
-                views.setTextViewText(R.id.widget_todo_count, if (todos.isEmpty()) "" else "${todos.size} 项")
-                // 行数不够时空行只隐藏不收起，剩下的几条仍按行高排在上面
-                ROWS.forEachIndexed { i, r ->
-                    val item = todos.getOrNull(i)
-                    views.setViewVisibility(r.row, if (item == null) View.INVISIBLE else View.VISIBLE)
-                    if (item == null) return@forEachIndexed
-                    views.setInt(r.accent, "setColorFilter", accent(item))
-                    views.setTextViewText(r.source, item.source)
-                    // 学校不少待办的标题就是系统名，这时拿正文当标题
-                    views.setTextViewText(r.title, if (item.title == item.source && item.body.isNotBlank()) item.body else item.title)
-                    views.setTextViewText(r.due, dueLabel(item.expiresAt, now))
-                    // 点单条直接进它自己的页面，没有专属页面的回收纳箱
-                    views.setOnClickPendingIntent(
-                        r.row,
-                        PendingIntent.getActivity(
-                            context,
-                            RequestCodes.TODO_WIDGET_ROW + i,
-                            MainActivity.internalLaunchIntent(context, item.route ?: AppRoute.Inbox.id),
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                        ),
-                    )
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+            for (id in appWidgetIds) {
+                runCatching {
+                    val views = RemoteViews(context.packageName, R.layout.widget_todo)
+                    views.setTextViewText(R.id.widget_todo_count, if (todos.isEmpty()) "" else "${todos.size} 项")
+                    bindRows(context, views, todos, now, ::accent)
+                    val empty = todos.isEmpty()
+                    views.setViewVisibility(R.id.widget_todo_list, if (empty) View.GONE else View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_todo_empty, if (empty) View.VISIBLE else View.GONE)
+                    views.setOnClickPendingIntent(R.id.widget_todo_root, pendingIntent)
+                    appWidgetManager.updateAppWidget(id, views)
+                }.onFailure {
+                    val fallback = RemoteViews(context.packageName, R.layout.widget_fallback)
+                    fallback.setTextViewText(R.id.widget_fallback_text, todos.firstOrNull()?.title ?: context.getString(R.string.todo_widget_name))
+                    fallback.setOnClickPendingIntent(R.id.widget_fallback_root, pendingIntent)
+                    appWidgetManager.updateAppWidget(id, fallback)
                 }
-                val empty = todos.isEmpty()
-                views.setViewVisibility(R.id.widget_todo_list, if (empty) View.GONE else View.VISIBLE)
-                views.setViewVisibility(R.id.widget_todo_empty, if (empty) View.VISIBLE else View.GONE)
-                views.setOnClickPendingIntent(R.id.widget_todo_root, pendingIntent)
-                appWidgetManager.updateAppWidget(id, views)
-            }.onFailure {
-                val fallback = RemoteViews(context.packageName, R.layout.widget_fallback)
-                fallback.setTextViewText(R.id.widget_fallback_text, todos.firstOrNull()?.title ?: context.getString(R.string.todo_widget_name))
-                fallback.setOnClickPendingIntent(R.id.widget_fallback_root, pendingIntent)
-                appWidgetManager.updateAppWidget(id, fallback)
             }
         }
     }
+
+    private fun bindRows(context: Context, views: RemoteViews, todos: List<InboxItem>, now: Long, accent: (InboxItem) -> Int) {
+        // 行数不够时空行只隐藏不收起，剩下的几条仍按行高排在上面
+        ROWS.forEachIndexed { i, r ->
+            val item = todos.getOrNull(i)
+            views.setViewVisibility(r.row, if (item == null) View.INVISIBLE else View.VISIBLE)
+            if (item == null) return@forEachIndexed
+            views.setInt(r.accent, "setColorFilter", accent(item))
+            views.setTextViewText(r.source, item.source)
+            // 学校不少待办的标题就是系统名，这时拿正文当标题
+            views.setTextViewText(r.title, if (item.title == item.source && item.body.isNotBlank()) item.body else item.title)
+            views.setTextViewText(r.due, dueLabel(item.expiresAt, now))
+            // 点单条直接进它自己的页面，没有专属页面的回收纳箱
+            views.setOnClickPendingIntent(
+                r.row,
+                PendingIntent.getActivity(
+                    context,
+                    RequestCodes.TODO_WIDGET_ROW + i,
+                    MainActivity.internalLaunchIntent(context, item.route ?: AppRoute.Inbox.id),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+        }
+    }
+
 }
 
 class TodoWidgetProvider : AppWidgetProvider() {

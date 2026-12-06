@@ -40,6 +40,7 @@ import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.LoginScreen
+import com.xjtu.toolbox.demo.*
 import com.xjtu.toolbox.auth.MfaCodeDialog
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.SiteSession
@@ -180,13 +181,17 @@ internal fun ToolboxDesktopApp(
     activationRoute: AppRoute? = null,
     onActivationConsumed: () -> Unit = {},
 ) {
+    val options = remember { LocalDemoAccountSettings() }
+    val demo = options.demo
+    val realAccounts = rememberDesktopAccounts(auth)
+    val accounts = remember(options, realAccounts) { options.accounts(realAccounts) }
     var target by remember { mutableStateOf(initialTarget) }
     var backTarget: DesktopTarget by remember { mutableStateOf(DesktopTarget.App(AppRoute.Main)) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(activationRoute, auth.loggedIn) {
+    LaunchedEffect(activationRoute, auth.loggedIn, demo) {
         val route = activationRoute ?: return@LaunchedEffect
-        if (!auth.loggedIn) return@LaunchedEffect
+        if (!auth.loggedIn || demo) return@LaunchedEffect
         target = DesktopTarget.App(route)
         onActivationConsumed()
     }
@@ -196,7 +201,7 @@ internal fun ToolboxDesktopApp(
 
 
     val bulletins = remember { DesktopBulletins(scope, fetch = bulletinFetch) }
-    LaunchedEffect(bulletins) { bulletins.check() }
+    LaunchedEffect(bulletins, demo) { if (!demo) bulletins.check() }
 
     var appearanceTick by remember { mutableIntStateOf(0) }
     // 小岱改了设置（深色、底栏……）：外壳照设置页同一条路重读
@@ -230,50 +235,22 @@ internal fun ToolboxDesktopApp(
         readOnlyReason?.let { DesktopReadOnlyBar(it) }
 
     // 冷启动：有落盘凭据就直接进主界面（幂等，重复组合无害）
-    LaunchedEffect(auth) { auth.restore() }
+    LaunchedEffect(auth, demo) { if (!demo) auth.restore() }
 
     if (!eulaAccepted) {
         EulaScreen(onAccept = {
             desktopSettings.eulaAccepted = true
             eulaAccepted = true
         })
+    } else if (demo) {
+        val host = remember { DemoScheduleHost() }
+        CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
+            DemoAccountShell(host, options, realAccounts, "v${DesktopBuildConfig.VERSION_NAME} (desktop)", onAppearanceChanged = { appearanceTick++ })
+        }
     } else if (!auth.loggedIn) {
-        LoginScreen(
-            title = "岱宗盒子",
-            subtitle = "使用统一身份认证账号登录",
-            username = auth.username,
-            onUsernameChange = { auth.username = it; auth.onLoginInputChanged() },
-            password = auth.password,
-            onPasswordChange = { auth.password = it; auth.onLoginInputChanged() },
-            state = auth.loginState,
-            onSubmit = { scope.launch { auth.login() } },
-            accountType = auth.loginAccountType,
-            onAccountTypeChange = { auth.loginAccountType = it },
-        )
+        DesktopGuestContent(auth, options, accounts) { appearanceTick++ }
     } else {
-        // 页面判定登录失效：作废该站点的登录、退回首页，再重新打开它（进门时 DesktopSiteGate 重登，
-        // 要短信验证就弹 MFA）。同一页在 AUTH_RETRY_WINDOW_MS 内只自动重开一次，重登后仍失效就停在首页。
-        var retryRoute by remember { mutableStateOf<AppRoute?>(null) }
-        val lastRetryAt = remember { mutableMapOf<String, Long>() }
-        val authExpiry = remember(auth) {
-            AuthExpiryHandler { route, onBack ->
-                route.loginType?.let { auth.sessionManager.getSiteOrNull(it.siteKey())?.invalidateLogin() }
-                onBack()
-                val now = System.currentTimeMillis()
-                if (now - (lastRetryAt[route.id] ?: 0L) > AUTH_RETRY_WINDOW_MS) {
-                    lastRetryAt[route.id] = now
-                    retryRoute = route
-                }
-            }
-        }
-        LaunchedEffect(retryRoute) {
-            val route = retryRoute ?: return@LaunchedEffect
-            retryRoute = null
-            // 先让首页落一帧：旧页面整个拆掉，重开时站点闸门与 ViewModel 才是新的
-            withFrameNanos { }
-            withFrameNanos { }
-            target = DesktopTarget.App(route)
-        }
+        val authExpiry = rememberDesktopAuthExpiry(auth) { target = DesktopTarget.App(it) }
 
         // 共享壳（`:core` 的 AppShell）：底栏 / 侧栏 / 当前页那一层 / 形态学全在它里面，
         // 与 `:app` 是同一份代码。这一端只交三样：五格、当前页、以及「留下谁」那一档。
@@ -321,6 +298,7 @@ internal fun ToolboxDesktopApp(
                     when (val destination = opened.target.toDesktop()) {
                         is DesktopTarget.App -> DesktopPage(
                             auth = auth,
+                            options = options,
                             route = destination.route,
                             bulletins = bulletins,
                             agentHost = agent,
@@ -367,6 +345,69 @@ internal fun ToolboxDesktopApp(
 }
 }
 
+
+@Composable
+private fun rememberDesktopAuthExpiry(auth: DesktopAuth, reopen: (AppRoute) -> Unit): AuthExpiryHandler {
+    // 页面判定登录失效：作废该站点的登录、退回首页，再重新打开它（进门时 DesktopSiteGate 重登，
+    // 要短信验证就弹 MFA）。同一页在 AUTH_RETRY_WINDOW_MS 内只自动重开一次，重登后仍失效就停在首页。
+    var retryRoute by remember { mutableStateOf<AppRoute?>(null) }
+    val lastRetryAt = remember { mutableMapOf<String, Long>() }
+    val authExpiry = remember(auth) {
+        AuthExpiryHandler { route, onBack ->
+            route.loginType?.let { auth.sessionManager.getSiteOrNull(it.siteKey())?.invalidateLogin() }
+            onBack()
+            val now = System.currentTimeMillis()
+            if (now - (lastRetryAt[route.id] ?: 0L) > AUTH_RETRY_WINDOW_MS) {
+                lastRetryAt[route.id] = now
+                retryRoute = route
+            }
+        }
+    }
+    LaunchedEffect(retryRoute) {
+        val route = retryRoute ?: return@LaunchedEffect
+        retryRoute = null
+        // 先让首页落一帧：旧页面整个拆掉，重开时站点闸门与 ViewModel 才是新的
+        withFrameNanos { }
+        withFrameNanos { }
+        reopen(route)
+    }
+    return authExpiry
+}
+
+@Composable
+private fun DesktopGuestContent(
+    auth: DesktopAuth,
+    options: DemoAccountSettings,
+    accounts: com.xjtu.toolbox.account.AccountsController,
+    onAppearanceChanged: () -> Unit,
+) {
+    var guestSettingsFromAccounts by remember { mutableStateOf(false) }
+    var guestRoute by remember { mutableStateOf<AppRoute?>(null) }
+    val scope = rememberCoroutineScope()
+    val back = {
+        guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null
+    }
+    when (guestRoute) {
+        AppRoute.Settings -> SettingsScreen(desktopSettings,
+            rememberGuestSettingsHost("v${DesktopBuildConfig.VERSION_NAME} (desktop)", onAppearanceChanged).withDeveloperOptions(options), onBack = back)
+        AppRoute.Accounts -> AccountManagerScreen(accounts, auth.activeAccountId,
+            accountsRevision = options.added, onOpenSettings = { guestSettingsFromAccounts = true; guestRoute = AppRoute.Settings }, onBack = back)
+        else -> LoginScreen(
+            title = "岱宗盒子",
+            subtitle = "使用统一身份认证账号登录",
+            username = auth.username,
+            onUsernameChange = { auth.username = it; auth.onLoginInputChanged() },
+            password = auth.password,
+            onPasswordChange = { auth.password = it; auth.onLoginInputChanged() },
+            state = auth.loginState,
+            onSubmit = { scope.launch { auth.login() } },
+            accountType = auth.loginAccountType,
+            onAccountTypeChange = { auth.loginAccountType = it },
+            onOpenSettings = { guestSettingsFromAccounts = false; guestRoute = AppRoute.Settings },
+            onOpenAccounts = { guestRoute = AppRoute.Accounts },
+        )
+    }
+}
 
 /** 这一端真能画的路由（`:core` 里有屏 + 取数在 `:data`，两者缺一不可）。 */
 internal val DESKTOP_SUPPORTED_ROUTES = listOf(
@@ -497,6 +538,7 @@ private fun DesktopSiteGate(
 @Composable
 private fun DesktopPage(
     auth: DesktopAuth,
+    options: DemoAccountSettings,
     route: AppRoute,
     /** 公告宿主面（只有首页用得上：顶部那条堆叠条）。 */
     bulletins: DesktopBulletins,
@@ -836,12 +878,13 @@ private fun DesktopPage(
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
-                )
+                ).withDeveloperOptions(options)
             },
             onBack = back,
         )
         AppRoute.Accounts -> AccountManagerScreen(
-            accountManager = rememberDesktopAccounts(auth),
+            accountManager = options.accounts(rememberDesktopAccounts(auth)),
+            accountsRevision = options.added,
             activeAccountId = auth.activeAccountId,
             onBack = back,
         )

@@ -249,11 +249,15 @@ class SessionManager {
     suspend fun ensureWebVpnLogin(foreground: Boolean = true) = withContext(Dispatchers.IO) { ensureWebVpnLoginOnIo(foreground) }
 
     private suspend fun ensureWebVpnLoginOnIo(foreground: Boolean) {
+        checkSessionGuard()
         val backend = backend(AccessMode.WEBVPN)
         if (isWebVpnGatewayFresh(backend)) return
         backend.loginGate.withLock(foreground) {
+            checkSessionGuard()
             if (isWebVpnGatewayFresh(backend)) return@withLock
-            if (resumeWebVpnGateway(backend)) {
+            val resumed = resumeWebVpnGateway(backend)
+            checkSessionGuard()
+            if (resumed) {
                 backend.markWebVpnReady()
                 return@withLock
             }
@@ -273,6 +277,7 @@ class SessionManager {
             )
             var result = login.login(creds.first, creds.second)
             while (true) {
+                checkSessionGuard()
                 when (result.state) {
                     LoginState.SUCCESS -> {
                         adoptFromLogin(login)
@@ -315,6 +320,7 @@ class SessionManager {
                         if (!foreground) throw MfaRequiredException("WebVPN")
                         if (ctx.flow == MFAFlow.MFA_DETECT) ctx.sendVerifyCode()
                         if (!verifyMfaWithUser("webvpn", "WebVPN（非校园网接入）", ctx)) throw MfaCancelledException("WebVPN")
+                        checkSessionGuard()
                         result = login.login()
                     }
                     LoginState.REQUIRE_CAPTCHA -> throw IOException("WebVPN 需要图形验证码")

@@ -451,13 +451,15 @@ object InboxStore {
         return data
     }
 
-    private fun update(account: String?, durable: Boolean = false, block: (InboxData) -> InboxData) = synchronizedBlock(lock) {
-        val next = block(load(account))
-        val data = AppJson.encodeToString(next)
-        val store = prefs(account)
-        if (durable) store.putStringDurably("data", data) else store.putString("data", data)
-        cached = AccountContext.suffixFor(account) to next
-        version++
+    private fun update(account: String?, durable: Boolean = false, block: (InboxData) -> InboxData) {
+        synchronizedBlock(lock) {
+            val next = block(loadLocked(account))
+            val data = AppJson.encodeToString(next)
+            val store = prefs(account)
+            if (durable) store.putStringDurably("data", data) else store.putString("data", data)
+            cached = AccountContext.suffixFor(account) to next
+            version++
+        }
         // 当前账号的待办变了就重画桌面小组件（宿主槽位见 [InboxWidgetHook]）
         if (AccountContext.suffixFor(account) == AccountContext.safeSuffix()) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
     }
