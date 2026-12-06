@@ -68,7 +68,7 @@ internal fun DynamicSchedulePreference() {
     CouiSettingsCard {
             SwitchPreference(
                 title = "动态课程与日程通知",
-                summary = "显示今天正在上的或下一节安排和倒计时，要先同步课表，安排结束后自动收起",
+                summary = "在通知栏显示当前或下节日程倒计时",
                 checked = enabled,
                 startAction = { SettingsIcon(Icons.Default.EventNote, SettingsColors.Blue) },
                 onCheckedChange = { on ->
@@ -111,8 +111,8 @@ internal fun DynamicSchedulePreference() {
     CouiSettingsCard {
             SwitchPreference(
                 title = "上课、在馆时自动开启勿扰",
-                summary = if (dndGranted) "课前 3 分钟到课后 3 分钟和图书馆入座期间自动切到仅优先，结束后恢复，手动改过的不会还原；亮屏使用手机时暂不切换，熄屏后才生效"
-                    else "要先在系统里允许勿扰模式访问，应用只会切换勿扰，不读取通知内容",
+                summary = if (dndGranted) "上课及图书馆入座期间自动勿扰（亮屏时延后开启）"
+                    else "需在系统设置中授予勿扰权限（不读取通知内容）",
                 checked = dndOn,
                 startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Purple) },
                 onCheckedChange = { on ->

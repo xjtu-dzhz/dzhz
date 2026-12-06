@@ -390,7 +390,7 @@ internal fun HomeGroupSection(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "这一组还是空的，点这里添加功能",
+                            "点击添加功能",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -560,10 +560,10 @@ private fun GroupHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box {
-                GroupRoundButton(Icons.Default.Add, "往这一组添加功能", MiuixTheme.colorScheme.primary, liquid, buttonBackdrop, editing, onAddTile)
+                GroupRoundButton(Icons.Default.Add, "添加功能", MiuixTheme.colorScheme.primary, liquid, buttonBackdrop, editing, onAddTile)
                 addTileMenu()
             }
-            GroupRoundButton(Icons.Default.Close, "删除这一组", MiuixTheme.colorScheme.error, liquid, buttonBackdrop, editing, onDeleteGroup)
+            GroupRoundButton(Icons.Default.Close, "删除分组", MiuixTheme.colorScheme.error, liquid, buttonBackdrop, editing, onDeleteGroup)
         }
     }
 }

@@ -258,7 +258,7 @@ fun SettingsScreen(
                 if (SettingsRow.BROWSER_DARK in host.honoredRows && darkMode != SettingsStore.DARK_MODE_LIGHT) {
                     SwitchPreference(
                         title = "网页跟随深色模式",
-                        summary = "内置浏览器里的网页一起变暗；显示错乱的网站可在浏览器菜单里单独关掉",
+                        summary = "内置网页跟随深色模式（可在网页菜单中单站关闭）",
                         checked = browserFollowDark,
                         startAction = { SettingsIcon(Icons.Default.Language, cPurple) },
                         onCheckedChange = { v ->
@@ -349,7 +349,7 @@ fun SettingsScreen(
             if (showChannelBanner) {
                     SwitchPreference(
                         title = "频道 Badge",
-                        summary = "beta / dev 版在首页副标题挂版本标识",
+                        summary = "预览版在首页显示版本角标",
                         checked = channelBannerOn,
                     startAction = { SettingsIcon(Icons.Default.Flag, cPink) },
                     onCheckedChange = { v ->
@@ -517,7 +517,7 @@ fun SettingsScreen(
             if (host.changelog.isNotEmpty()) {
                 ArrowPreference(
                     title = "更新日志",
-                    summary = "查看历史版本变化",
+                    summary = null,
                     startAction = { SettingsIcon(Icons.Default.History, cTeal) },
                     onClick = { page = CHANGELOG_PAGE }
                 )
@@ -531,7 +531,7 @@ fun SettingsScreen(
             if (host.projectStoryPage != null) {
                 ArrowPreference(
                     title = STORY_TITLE,
-                    summary = "它的来历、星星和一起做它的人",
+                    summary = "缘起、星标与同行的人",
                     startAction = { SettingsIcon(Icons.Default.AutoStories, cOrange) },
                     onClick = { page = STORY_PAGE }
                 )
@@ -940,7 +940,7 @@ private fun CreditsScreen(host: SettingsHost, onBack: () -> Unit) {
         SettingsCard {
             ArrowPreference(
                 title = "项目贡献者",
-                summary = "GitHub 上的贡献者列表",
+                summary = null,
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz/graphs/contributors") }
             )

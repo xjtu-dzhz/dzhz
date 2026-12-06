@@ -85,7 +85,7 @@ internal fun PluginToolsScreen(
     ) { padding ->
         if (record == null) {
             EmptyState(
-                title = "插件不在了",
+                title = "插件已移除",
                 subtitle = "可能已经卸载了",
                 modifier = Modifier.padding(padding),
             )
