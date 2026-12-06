@@ -5,6 +5,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.data.AppDatabase
@@ -48,7 +49,15 @@ class AndroidTermReportEnv(context: Context) : TermReportEnv {
 
     override suspend fun cardSnapshot(account: String?): CampusCardSnapshot? = appCampusCardStore(context).load(account)
 
-    override suspend fun site(type: LoginType): SiteSession? = HeadlessSessions.site(type)
+    override suspend fun site(type: LoginType): SiteSession? {
+        // Report generation is user-initiated. Use the same foreground fitness session as the sports page.
+        if (type == LoginType.FITNESS) {
+            val manager = SessionManager.active ?: return null
+            if (manager.credentials == null) return null
+            return manager.ensureSite(type, userInitiated = true)
+        }
+        return HeadlessSessions.site(type)
+    }
 
     override suspend fun manager(): SessionManager? = HeadlessSessions.manager()
 }
