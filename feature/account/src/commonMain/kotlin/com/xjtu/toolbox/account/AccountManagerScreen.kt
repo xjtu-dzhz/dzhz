@@ -101,6 +101,7 @@ fun AccountManagerScreen(
     accountsRevision: Any? = null,
     canManageRealAccounts: Boolean = true,
     notice: String? = null,
+    onRetryNotice: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -184,13 +185,13 @@ fun AccountManagerScreen(
                 .padding(padding.withoutTop(glass))
         ) {
             Spacer(Modifier.height(padding.glassTop(glass)))
-            notice?.let { StatusNotice(it) }
+            notice?.let { StatusNotice(it, onRetryNotice) }
             ActiveAccountPanel(
                 account = activeAccount,
                 accountCount = accounts.size,
                 busy = pageBusy,
                 accountPhoto = accountPhoto,
-                onAdd = if (canAddAccount) ({ if (!pageBusy) showAddSheet = true }) else null
+                onAdd = if (canAddAccount) { { if (!pageBusy) showAddSheet = true } } else null
             )
 
             if (accounts.isEmpty() && canAddAccount) {
@@ -746,7 +747,7 @@ private fun AccountIconAction(
 }
 
 @Composable
-private fun StatusNotice(text: String) {
+private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -761,6 +762,7 @@ private fun StatusNotice(text: String) {
             color = MiuixTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
         )
+        onRetry?.let { TextButton(text = "重试", onClick = it, modifier = Modifier.padding(horizontal = 16.dp)) }
     }
 }
 

@@ -1026,7 +1026,7 @@ fun NavEntryBuilder.appPageEntries(
             AccountManagerScreen(
                 accountManager = remember(options, accountManager) { options.accounts(accountManager) },
                 accountsRevision = options.added,
-                onOpenSettings = if (!loginState.hasCredentials) ({ router.open(AppRoute.Settings) }) else null,
+                onOpenSettings = if (!loginState.hasCredentials) { { router.open(AppRoute.Settings) } } else null,
                 activeAccountId = loginState.accountId,
                 accountPhoto = AppAccountPhotoSource,
                 onBack = back,

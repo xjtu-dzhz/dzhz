@@ -16,6 +16,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.Text
@@ -120,7 +128,11 @@ fun AppRoot(
         } else {
             CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
                 DemoAccountShell(checkNotNull(com.xjtu.toolbox.dev.DemoOptions.schedule), options,
-                viewModel.accountManager, "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}", initialRoute, onInitialRouteConsumed)
+                    viewModel.accountManager, "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}", initialRoute, onInitialRouteConsumed,
+                    contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                )
             }
         }
         return

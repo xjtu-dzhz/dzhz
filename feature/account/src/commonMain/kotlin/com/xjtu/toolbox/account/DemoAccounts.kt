@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.error.UserFacingFailure
 
 /** A local row handle. It is never written to the campus account store or sent to a server. */
 const val DEMO_ACCOUNT_ID = "local:demo-student"
@@ -19,9 +20,13 @@ class DemoAccountsController(
     override fun accountList(): List<Account> = real?.accountList().orEmpty() + listOfNotNull(demo.takeIf { isAdded() })
 
     override suspend fun switchTo(accountId: String): Account? {
-        if (accountId == DEMO_ACCOUNT_ID) return demo.takeIf { isAdded() && onSelect() }
+        if (accountId == DEMO_ACCOUNT_ID) {
+            if (!isAdded()) return null
+            if (!onSelect()) throw DemoAccountSaveFailure()
+            return demo
+        }
         val switched = real?.switchTo(accountId) ?: return null
-        if (isSelected()) check(onLeave()) { "保存失败，请重试" }
+        if (isSelected() && !onLeave()) throw DemoAccountSaveFailure()
         return switched
     }
 
@@ -35,6 +40,12 @@ class DemoAccountsController(
         if (accountId != DEMO_ACCOUNT_ID) real?.updatePassword(accountId, newPassword)
     }
 
-    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean =
-        if (accountId == DEMO_ACCOUNT_ID) onRemove() else real?.removeAccount(accountId, deleteCache) == true
+    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean {
+        if (accountId != DEMO_ACCOUNT_ID) return real?.removeAccount(accountId, deleteCache) == true
+        if (!isAdded()) return false
+        if (!onRemove()) throw DemoAccountSaveFailure()
+        return true
+    }
 }
+
+private class DemoAccountSaveFailure : IllegalStateException("保存失败，请重试"), UserFacingFailure

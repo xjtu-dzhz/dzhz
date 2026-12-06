@@ -1,6 +1,15 @@
 package com.xjtu.toolbox.web
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import com.xjtu.toolbox.account.AccountManagerScreen
+import com.xjtu.toolbox.core.net.ApiMode
+import com.xjtu.toolbox.demo.DemoAccountSettings
+import com.xjtu.toolbox.demo.accounts
+import io.ktor.client.HttpClient
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.Account
@@ -60,14 +69,21 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
     override fun accountList(): List<Account> = rows
 
     override suspend fun switchTo(accountId: String): Account? {
-        if (accountId == activeAccountId) return rows.firstOrNull { it.accountId == accountId }
-        ensureWritable()
         loggedOutAfterDelete = false
-        val previous = activeAccountId
+        if (readOnly) {
+            applySnapshot(api.accounts())
+            if (readOnly) {
+                // 明文 Serve 只能回到服务端当前账号，必须先确认它仍是目标。
+                if (accountId != activeAccountId) ensureWritable()
+                clearAccountCaches()
+                return rows.firstOrNull { it.accountId == accountId }
+            }
+        }
         val result = requireOk(api.switchAccount(accountId), "切换账号")
-        result.snapshot?.let(::applySnapshot)
-        if (activeAccountId != previous) clearAccountCaches()
-        return rows.firstOrNull { it.accountId == accountId } ?: rows.firstOrNull { it.accountId == activeAccountId }
+        applySnapshot(result.snapshot ?: api.accounts())
+        clearAccountCaches()
+        if (activeAccountId != accountId) throw WebAccountsNotWritable("当前账号已变化，请重试切换")
+        return rows.firstOrNull { it.accountId == accountId }
     }
 
     override suspend fun addAccount(
@@ -160,3 +176,40 @@ private class WebAccountsNotWritable(message: String) : IllegalStateException(me
 
 private const val HTTPS_REQUIRED_HINT =
     "当前是明文 HTTP，账号改动需要先开启 HTTPS（给 serve 加上 --https）。"
+
+internal class WebAccountPages(
+    val real: WebAccountsController?,
+    private val options: DemoAccountSettings,
+    private val authorized: Boolean,
+    val retryLoad: () -> Unit,
+) {
+    val available get() = real?.takeIf { authorized && it.errorMessage == null }
+    val retry get() = retryLoad.takeIf { authorized && real?.errorMessage != null }
+    val notice get() = real?.takeIf { authorized }?.let {
+        it.errorMessage ?: if (it.loading) "正在加载真实账号…" else it.gapNote().takeIf(String::isNotBlank)
+    }
+
+    @Composable
+    fun Content(onBack: () -> Unit, onOpenSettings: () -> Unit) {
+        val accounts = available
+        val writable = accounts?.readOnly == false
+        AccountManagerScreen(options.accounts(accounts), accounts?.activeAccountId,
+            canAddAccount = writable, canManageRealAccounts = writable, onOpenSettings = onOpenSettings,
+            accountsRevision = options.added to accounts?.accountList(), notice = notice, onRetryNotice = retry, onBack = onBack)
+    }
+}
+
+@Composable
+internal fun rememberWebAccounts(
+    client: HttpClient, mode: ApiMode?, options: DemoAccountSettings,
+    authorized: Boolean, load: Boolean,
+): WebAccountPages {
+    val real = remember(client, mode) {
+        if (mode == ApiMode.SERVE) WebAccountsController(CampusAccountsApi(client, API_BASE, mode)) else null
+    }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(real, load, authorized, attempt) {
+        if (authorized && load) real?.load()
+    }
+    return WebAccountPages(real, options, authorized) { attempt++ }
+}

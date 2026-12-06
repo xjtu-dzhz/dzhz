@@ -183,8 +183,6 @@ internal fun ToolboxDesktopApp(
 ) {
     val options = remember { LocalDemoAccountSettings() }
     val demo = options.demo
-    var guestSettingsFromAccounts by remember { mutableStateOf(false) }
-    var guestRoute by remember { mutableStateOf<AppRoute?>(null) }
     val realAccounts = rememberDesktopAccounts(auth)
     val accounts = remember(options, realAccounts) { options.accounts(realAccounts) }
     var target by remember { mutableStateOf(initialTarget) }
@@ -250,53 +248,9 @@ internal fun ToolboxDesktopApp(
             DemoAccountShell(host, options, realAccounts, "v${DesktopBuildConfig.VERSION_NAME} (desktop)", onAppearanceChanged = { appearanceTick++ })
         }
     } else if (!auth.loggedIn) {
-        val back = {
-            guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null
-        }
-        when (guestRoute) {
-            AppRoute.Settings -> SettingsScreen(desktopSettings,
-                rememberGuestSettingsHost("v${DesktopBuildConfig.VERSION_NAME} (desktop)") { appearanceTick++ }.withDeveloperOptions(options), onBack = back)
-            AppRoute.Accounts -> AccountManagerScreen(accounts, auth.activeAccountId,
-                accountsRevision = options.added, onOpenSettings = { guestSettingsFromAccounts = true; guestRoute = AppRoute.Settings }, onBack = back)
-            else -> LoginScreen(
-                title = "岱宗盒子",
-                subtitle = "使用统一身份认证账号登录",
-                username = auth.username,
-                onUsernameChange = { auth.username = it; auth.onLoginInputChanged() },
-                password = auth.password,
-                onPasswordChange = { auth.password = it; auth.onLoginInputChanged() },
-                state = auth.loginState,
-                onSubmit = { scope.launch { auth.login() } },
-                accountType = auth.loginAccountType,
-                onAccountTypeChange = { auth.loginAccountType = it },
-                onOpenSettings = { guestSettingsFromAccounts = false; guestRoute = AppRoute.Settings },
-                onOpenAccounts = { guestRoute = AppRoute.Accounts },
-            )
-        }
+        DesktopGuestContent(auth, options, accounts) { appearanceTick++ }
     } else {
-        // 页面判定登录失效：作废该站点的登录、退回首页，再重新打开它（进门时 DesktopSiteGate 重登，
-        // 要短信验证就弹 MFA）。同一页在 AUTH_RETRY_WINDOW_MS 内只自动重开一次，重登后仍失效就停在首页。
-        var retryRoute by remember { mutableStateOf<AppRoute?>(null) }
-        val lastRetryAt = remember { mutableMapOf<String, Long>() }
-        val authExpiry = remember(auth) {
-            AuthExpiryHandler { route, onBack ->
-                route.loginType?.let { auth.sessionManager.getSiteOrNull(it.siteKey())?.invalidateLogin() }
-                onBack()
-                val now = System.currentTimeMillis()
-                if (now - (lastRetryAt[route.id] ?: 0L) > AUTH_RETRY_WINDOW_MS) {
-                    lastRetryAt[route.id] = now
-                    retryRoute = route
-                }
-            }
-        }
-        LaunchedEffect(retryRoute) {
-            val route = retryRoute ?: return@LaunchedEffect
-            retryRoute = null
-            // 先让首页落一帧：旧页面整个拆掉，重开时站点闸门与 ViewModel 才是新的
-            withFrameNanos { }
-            withFrameNanos { }
-            target = DesktopTarget.App(route)
-        }
+        val authExpiry = rememberDesktopAuthExpiry(auth) { target = DesktopTarget.App(it) }
 
         // 共享壳（`:core` 的 AppShell）：底栏 / 侧栏 / 当前页那一层 / 形态学全在它里面，
         // 与 `:app` 是同一份代码。这一端只交三样：五格、当前页、以及「留下谁」那一档。
@@ -391,6 +345,69 @@ internal fun ToolboxDesktopApp(
 }
 }
 
+
+@Composable
+private fun rememberDesktopAuthExpiry(auth: DesktopAuth, reopen: (AppRoute) -> Unit): AuthExpiryHandler {
+    // 页面判定登录失效：作废该站点的登录、退回首页，再重新打开它（进门时 DesktopSiteGate 重登，
+    // 要短信验证就弹 MFA）。同一页在 AUTH_RETRY_WINDOW_MS 内只自动重开一次，重登后仍失效就停在首页。
+    var retryRoute by remember { mutableStateOf<AppRoute?>(null) }
+    val lastRetryAt = remember { mutableMapOf<String, Long>() }
+    val authExpiry = remember(auth) {
+        AuthExpiryHandler { route, onBack ->
+            route.loginType?.let { auth.sessionManager.getSiteOrNull(it.siteKey())?.invalidateLogin() }
+            onBack()
+            val now = System.currentTimeMillis()
+            if (now - (lastRetryAt[route.id] ?: 0L) > AUTH_RETRY_WINDOW_MS) {
+                lastRetryAt[route.id] = now
+                retryRoute = route
+            }
+        }
+    }
+    LaunchedEffect(retryRoute) {
+        val route = retryRoute ?: return@LaunchedEffect
+        retryRoute = null
+        // 先让首页落一帧：旧页面整个拆掉，重开时站点闸门与 ViewModel 才是新的
+        withFrameNanos { }
+        withFrameNanos { }
+        reopen(route)
+    }
+    return authExpiry
+}
+
+@Composable
+private fun DesktopGuestContent(
+    auth: DesktopAuth,
+    options: DemoAccountSettings,
+    accounts: com.xjtu.toolbox.account.AccountsController,
+    onAppearanceChanged: () -> Unit,
+) {
+    var guestSettingsFromAccounts by remember { mutableStateOf(false) }
+    var guestRoute by remember { mutableStateOf<AppRoute?>(null) }
+    val scope = rememberCoroutineScope()
+    val back = {
+        guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null
+    }
+    when (guestRoute) {
+        AppRoute.Settings -> SettingsScreen(desktopSettings,
+            rememberGuestSettingsHost("v${DesktopBuildConfig.VERSION_NAME} (desktop)", onAppearanceChanged).withDeveloperOptions(options), onBack = back)
+        AppRoute.Accounts -> AccountManagerScreen(accounts, auth.activeAccountId,
+            accountsRevision = options.added, onOpenSettings = { guestSettingsFromAccounts = true; guestRoute = AppRoute.Settings }, onBack = back)
+        else -> LoginScreen(
+            title = "岱宗盒子",
+            subtitle = "使用统一身份认证账号登录",
+            username = auth.username,
+            onUsernameChange = { auth.username = it; auth.onLoginInputChanged() },
+            password = auth.password,
+            onPasswordChange = { auth.password = it; auth.onLoginInputChanged() },
+            state = auth.loginState,
+            onSubmit = { scope.launch { auth.login() } },
+            accountType = auth.loginAccountType,
+            onAccountTypeChange = { auth.loginAccountType = it },
+            onOpenSettings = { guestSettingsFromAccounts = false; guestRoute = AppRoute.Settings },
+            onOpenAccounts = { guestRoute = AppRoute.Accounts },
+        )
+    }
+}
 
 /** 这一端真能画的路由（`:core` 里有屏 + 取数在 `:data`，两者缺一不可）。 */
 internal val DESKTOP_SUPPORTED_ROUTES = listOf(

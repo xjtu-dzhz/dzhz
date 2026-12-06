@@ -342,6 +342,7 @@ fun AccountProfileContent(
     accountCount: Int,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onNavigate: (AppRoute) -> Unit,
+    topPadding: androidx.compose.ui.unit.Dp = 0.dp,
     extra: @Composable ColumnScope.() -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -350,7 +351,7 @@ fun AccountProfileContent(
                 .readableWidth()
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = bottomPadding + 12.dp),
+                .padding(start = 16.dp, top = topPadding + 12.dp, end = 16.dp, bottom = bottomPadding + 12.dp),
             verticalArrangement = Arrangement.spacedBy(PROFILE_GAP),
         ) {
             ProfileHeroCard(

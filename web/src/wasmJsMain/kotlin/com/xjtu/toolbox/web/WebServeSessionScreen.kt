@@ -36,7 +36,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** serve 模式的会话屏：登录 / 短信二验 / 登出。 */
 @Composable
-fun WebServeSessionScreen(session: WebServeSession, onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit, onBack: () -> Unit) {
+fun WebServeSessionScreen(
+    session: WebServeSession,
+    onOpenSettings: () -> Unit,
+    onOpenAccounts: () -> Unit,
+    onAuthorizationChanged: (Boolean) -> Unit,
+    onBack: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
 
@@ -53,7 +59,9 @@ fun WebServeSessionScreen(session: WebServeSession, onOpenSettings: () -> Unit, 
     var sessionFailed by remember { mutableStateOf(false) }
 
     suspend fun refresh() {
-        session.sessionState().fold(
+        val result = session.sessionState()
+        onAuthorizationChanged(result.isSuccess)
+        result.fold(
             onSuccess = { authenticated = it; error = null; sessionFailed = false },
             onFailure = {
                 authenticated = false
@@ -80,6 +88,7 @@ fun WebServeSessionScreen(session: WebServeSession, onOpenSettings: () -> Unit, 
             }
             login.await().fold(
                 onSuccess = {
+                    onAuthorizationChanged(true)
                     authenticated = true
                     mfa = null
                     password = ""

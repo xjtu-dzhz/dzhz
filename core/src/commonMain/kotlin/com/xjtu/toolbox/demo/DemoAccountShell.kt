@@ -13,6 +13,7 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import com.xjtu.toolbox.ui.glass.glassNavStyle
@@ -47,6 +48,10 @@ fun DemoAccountShell(
     accountsRevision: Any? = null,
     forcedDeveloperOptions: Boolean? = null,
     onAppearanceChanged: () -> Unit = {},
+    contentWindowInsets: WindowInsets = WindowInsets(0),
+    bottomInset: Dp = 0.dp,
+    accountNotice: String? = null,
+    onRetryAccounts: (() -> Unit)? = null,
 ) {
     val home = ShellTarget.App(AppRoute.Main)
     val profile = ShellTarget.Custom("profile")
@@ -91,21 +96,23 @@ fun DemoAccountShell(
     AppShell(
         nav = nav,
         pageHost = ShellPageHost.CURRENT_ONLY,
-        contentWindowInsets = WindowInsets(0),
-        bottomInset = 0.dp,
+        contentWindowInsets = contentWindowInsets,
+        bottomInset = bottomInset,
         glassStyle = glassNavStyle(settings.navBarStyle, isWideLayout()),
         onBack = if (target == home) null else back,
         page = { page, insets ->
             when (val destination = page.target) {
                 is ShellTarget.App -> when (destination.route) {
                     AppRoute.Accounts -> AccountManagerScreen(controller, DEMO_ACCOUNT_ID,
-                        canAddAccount = false, canManageRealAccounts = false, accountsRevision = accountsRevision, onBack = back)
+                        canAddAccount = false, canManageRealAccounts = false, accountsRevision = accountsRevision,
+                        notice = accountNotice, onRetryNotice = onRetryAccounts, onBack = back)
                     AppRoute.Settings -> SettingsScreen(settings, settingsHost, onBack = back)
-                    else -> DemoDestination(host, destination.route, open, back, insets.bottomBarReserve)
+                    else -> DemoDestination(host, destination.route, open, back, insets)
                 }
                 profile -> AccountProfileContent(
                     host.student.name, host.student.studentId, host.student.department,
                     controller.accountList().size, insets.bottomBarReserve, open,
+                    topPadding = insets.contentTopPadding,
                 )
                 else -> Unit
             }
@@ -115,7 +122,7 @@ fun DemoAccountShell(
 
 @Composable
 private fun DemoDestination(host: DemoScheduleHost, route: AppRoute, open: (AppRoute) -> Unit, back: () -> Unit,
-    bottomPadding: androidx.compose.ui.unit.Dp,
+    insets: ShellPageInsets,
 ) {
     val owner = remember(host, route) {
         object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
@@ -125,7 +132,7 @@ private fun DemoDestination(host: DemoScheduleHost, route: AppRoute, open: (AppR
         LocalReportToPidaiEnabled provides false) {
         val student = host.student
         when (route) {
-            AppRoute.Main -> DemoHome(host, open, bottomPadding)
+            AppRoute.Main -> DemoHome(host, open, insets)
             AppRoute.Schedule -> DemoScheduleScreen(host, onExit = back)
             AppRoute.JwappScore -> {
                 val supplement = remember(student) {
@@ -163,7 +170,7 @@ private fun DemoDestination(host: DemoScheduleHost, route: AppRoute, open: (AppR
 }
 
 @Composable
-private fun DemoHome(host: DemoScheduleHost, open: (AppRoute) -> Unit, bottomPadding: androidx.compose.ui.unit.Dp) {
+private fun DemoHome(host: DemoScheduleHost, open: (AppRoute) -> Unit, insets: ShellPageInsets) {
     val now = rememberCampusNow()
     val schedule = remember(host) { host.currentSchedule() }
     val student = host.student
@@ -183,5 +190,6 @@ private fun DemoHome(host: DemoScheduleHost, open: (AppRoute) -> Unit, bottomPad
         override fun onRoute(route: AppRoute) = open(route)
         override fun onProfile() = open(AppRoute.Accounts)
     }
-    HomeScreen(home, extraBottomPadding = bottomPadding, useSavedLayout = false)
+    HomeScreen(home, extraBottomPadding = insets.bottomBarReserve, contentTopPadding = insets.contentTopPadding,
+        contentTopShift = insets.contentTopShift, useSavedLayout = false)
 }
