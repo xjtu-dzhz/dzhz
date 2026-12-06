@@ -197,10 +197,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
-            launchRoute.value = if (intent?.takeIf(::isInternalLaunchIntent)
-                    ?.getStringExtra(EXTRA_LAUNCH_TAB) == BottomTab.COURSES.name) AppRoute.Schedule
-                else internalRoute?.let(::appRouteOf)
-            launchTab.value = null
+            val extras = intent?.takeIf(::isInternalLaunchIntent)
+            launchRoute.value = intent?.let(DeepLinkRouter::resolve)?.route ?: internalRoute?.let(::appRouteOf)
+            launchTab.value = extras?.getStringExtra(EXTRA_LAUNCH_TAB)
+                ?.let { name -> BottomTab.entries.firstOrNull { it.name == name } }
             return
         }
         if (BuildConfig.DEBUG) consumePluginDebugIntent(intent)

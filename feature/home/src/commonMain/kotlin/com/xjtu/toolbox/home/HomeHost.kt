@@ -93,8 +93,6 @@ interface HomeHost {
     /** 这一端**真会照着办**的那些块（见 [HomeCard]）。 */
     val honoredCards: Set<HomeCard>
 
-    val useSavedAppearance: Boolean get() = true
-
     /**
      * 首页底部那一句「这一端首页缺了哪几块」的汇总说明（`null` = 不画，也是默认值 ⇒ 不填的端行为不变）。
      *

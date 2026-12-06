@@ -319,6 +319,10 @@ class DesktopAuth(
     /** 账号表。 */
     internal val accountStore = AccountStore()
 
+    internal val accountTransactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val accountSwitchLock = kotlinx.coroutines.sync.Mutex()
+    internal var addingAccount by mutableStateOf(false)
+
     /** 「当前账号」的可观察镜像。 */
     var activeAccountId by mutableStateOf<String?>(null)
         private set

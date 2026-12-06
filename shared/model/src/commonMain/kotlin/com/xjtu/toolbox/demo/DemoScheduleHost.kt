@@ -1,10 +1,12 @@
 package com.xjtu.toolbox.demo
 
 import com.xjtu.toolbox.schedule.CourseLinkAccess
-import com.xjtu.toolbox.schedule.CustomCourse
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.HolidaySource
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
+import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleCapability
 import com.xjtu.toolbox.schedule.ScheduleHost
@@ -12,9 +14,11 @@ import com.xjtu.toolbox.schedule.ScheduleLogin
 import com.xjtu.toolbox.schedule.ScheduleSession
 import com.xjtu.toolbox.schedule.ServedSchedule
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.datetime.LocalDate
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import kotlin.time.Clock
 
 /** 每次进入演示新建一份。构造参数不包含真实宿主或任何平台存储。 */
@@ -22,12 +26,20 @@ class DemoScheduleHost(clock: Clock = Clock.System) : ScheduleHost {
     private val source = DemoScheduleSource(clock)
     val student = DemoStudent(source, clock)
     private val cache = DemoScheduleCache(clock)
-    override val honored: Set<ScheduleCapability> = emptySet()
+    init {
+        val schedule = source.currentSchedule()
+        ScheduleCache.writeCurrentTerm(cache, schedule.term)
+        ScheduleCache.writeStartDate(cache, schedule.term, schedule.start, schedule.weeks)
+        ScheduleCache.writeRawCourses(cache, schedule.term, schedule.courses)
+        ScheduleCache.writeExams(cache, schedule.term, schedule.exams)
+    }
+
+    override val honored = setOf(ScheduleCapability.CUSTOM_COURSE_EDIT)
     override val friendTimetables = null
     override val rememberCourseNames: Boolean get() = false
     override val trackScheduleSource: Boolean get() = false
     override val courseLinks: CourseLinkAccess? = null
-    override val customCourses: CustomCourseStore = NoCustomCourses
+    override val customCourses: CustomCourseStore = KeyValueCustomCourseStore(DemoCoursePreferences())
     override val login: ScheduleLogin = object : ScheduleLogin {
         override val accountId = DemoScheduleSource.STUDENT_ID
         override val studentId = DemoScheduleSource.STUDENT_ID
@@ -45,6 +57,11 @@ class DemoScheduleHost(clock: Clock = Clock.System) : ScheduleHost {
         override fun peekCached(cache: ScheduleCacheStore): Map<LocalDate, String> = emptyMap()
         override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean): Map<LocalDate, String> = emptyMap()
     }
+
+    var scheduleRevision by mutableIntStateOf(0)
+        private set
+
+    override fun onScheduleSynced() { scheduleRevision++ }
 
     fun currentSchedule() = source.currentSchedule()
 
@@ -72,17 +89,24 @@ private class DemoScheduleCache(private val clock: Clock) : ScheduleCacheStore {
     override fun ageMsOfJson(key: String): Long? = entries.value[key]?.let { clock.now().toEpochMilliseconds() - it.timeMs }
 }
 
-private object NoCustomCourses : CustomCourseStore {
-    override fun observeByTerm(accountId: String, termCode: String) = flowOf(emptyList<CustomCourse>())
-    override suspend fun getByTerm(accountId: String, termCode: String): List<CustomCourse> = emptyList()
-    override suspend fun getConflicts(
-        accountId: String, termCode: String, dayOfWeek: Int, startSection: Int, endSection: Int,
-    ): List<CustomCourse> = emptyList()
-    override suspend fun getAll(accountId: String): List<CustomCourse> = emptyList()
-    override suspend fun insert(course: CustomCourse): Long = unsupported()
-    override suspend fun update(course: CustomCourse): Unit = unsupported()
-    override suspend fun delete(course: CustomCourse): Unit = unsupported()
-    override suspend fun deleteByAccount(accountId: String): Unit = unsupported()
+private class DemoCoursePreferences : KeyValueStore {
+    private val entries = MutableStateFlow<Map<String, Any>>(emptyMap())
 
-    private fun unsupported(): Nothing = error("演示会话不支持编辑自建日程")
+    override fun getString(key: String) = entries.value[key] as? String
+    override fun putString(key: String, value: String?) {
+        if (value == null) remove(key) else put(key, value)
+    }
+    override fun getBoolean(key: String, default: Boolean) = entries.value[key] as? Boolean ?: default
+    override fun putBoolean(key: String, value: Boolean) = put(key, value)
+    override fun getInt(key: String, default: Int) = entries.value[key] as? Int ?: default
+    override fun putInt(key: String, value: Int) = put(key, value)
+    @Suppress("UNCHECKED_CAST")
+    override fun getStringSet(key: String) = entries.value[key] as? Set<String>
+    override fun putStringSet(key: String, value: Set<String>) = put(key, value.toSet())
+    override fun contains(key: String) = key in entries.value
+    override fun keys() = entries.value.keys
+    override fun remove(key: String) { entries.update { it - key } }
+    override fun clear() { entries.value = emptyMap() }
+
+    private fun put(key: String, value: Any) { entries.update { it + (key to value) } }
 }
