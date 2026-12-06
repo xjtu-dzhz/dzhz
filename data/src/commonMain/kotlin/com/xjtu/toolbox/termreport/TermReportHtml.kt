@@ -165,8 +165,8 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52): String {
                     })
                 } else {
                     g.heaviest?.let { h ->
-                        note("star", "学分最重的是「${h.courseName}」（%s 学分），拿了 ${scoreLabel(h)}".format(
-                            if (h.coursePoint % 1.0 == 0.0) h.coursePoint.toInt().toString() else "%.1f".format(h.coursePoint)))
+                        val credits = if (h.coursePoint % 1.0 == 0.0) h.coursePoint.toInt().toString() else "%.1f".format(h.coursePoint)
+                        note("star", "学分最重的是「${h.courseName}」（$credits 学分），拿了 ${scoreLabel(h)}")
                     }
                 }
                 quote(copy.pick("gpa2-end", "成绩不是全部，但这几行数字是你一门门考出来的", "这张成绩单背后有多少个 DDL，只有你知道"))
@@ -1117,9 +1117,12 @@ document.addEventListener('keydown',function(e){
     return;
   }
   var isInteractive=e.target&&e.target.closest&&e.target.closest('button,a,input,textarea,select,[role="button"],[contenteditable]');
+  var rect=secs[cur]?secs[cur].getBoundingClientRect():null;
   if(e.key==='ArrowDown'||e.key==='PageDown'||(e.key===' '&&!isInteractive)){
+    if(rect&&rect.bottom>window.innerHeight+2)return;
     if(cur<secs.length-1){e.preventDefault();secs[cur+1].scrollIntoView({behavior:'smooth'});}
   }else if(e.key==='ArrowUp'||e.key==='PageUp'){
+    if(rect&&rect.top<-2)return;
     if(cur>0){e.preventDefault();secs[cur-1].scrollIntoView({behavior:'smooth'});}
   }
 });
