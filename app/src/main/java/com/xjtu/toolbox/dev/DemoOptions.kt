@@ -22,13 +22,17 @@ internal object DemoOptions {
     val demo get() = state.demo
     fun isActive() = schedule != null
 
-    suspend fun <T> normalOperation(block: suspend () -> T): T {
+    @Synchronized
+    fun captureNormalSession(): () -> Boolean {
         val expected = generation
         val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-        return com.xjtu.toolbox.auth.withSessionGuard({
+        return {
             !isActive() && generation == expected && com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch
-        }, block)
+        }
     }
+
+    suspend fun <T> normalOperation(block: suspend () -> T): T =
+        com.xjtu.toolbox.auth.withSessionGuard(captureNormalSession(), block)
 
     @Synchronized
     fun restore(context: Context) {

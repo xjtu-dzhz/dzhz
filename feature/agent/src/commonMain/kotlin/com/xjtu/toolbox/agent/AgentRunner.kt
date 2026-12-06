@@ -194,6 +194,7 @@ class AgentRunner(
         var pauseContinues = 0
 
         while (true) {
+            com.xjtu.toolbox.auth.checkSessionGuard()
             // Only results available in this request can authorize wrapped calls in its response.
             val surfaced = deck.surfacedIn(messages)
             // 保险丝烧了，这一轮不带 tools，逼模型直接作答
@@ -357,6 +358,7 @@ class AgentRunner(
                     }
                     lastCallAt[site] = Clock.System.now().toEpochMilliseconds()
                 }
+                com.xjtu.toolbox.auth.checkSessionGuard()
                 executingCall = true
                 val toolResult = runCatching {
                     if (call.early != null) call.early
@@ -449,6 +451,7 @@ class AgentRunner(
                 })
             }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                val reason = if (cancelled is com.xjtu.toolbox.auth.StaleSessionOperation) "session_changed" else "user_interrupt"
                 val completedIds = toolResults.map { it["tool_call_id"]?.stringValue }.toSet()
                 for ((index, pending) in sr.toolCalls.withIndex()) {
                     if (pending.id in completedIds) continue
@@ -456,13 +459,13 @@ class AgentRunner(
                         put("role", "tool")
                         put("tool_call_id", pending.id)
                         put("content", if (index == activeCallIndex && executingCall)
-                            "status: interrupted; reason: user_interrupt; execution: unknown" else
-                            "status: not_started; reason: user_interrupt")
+                            "status: interrupted; reason: $reason; execution: unknown" else
+                            "status: not_started; reason: $reason")
                     })
                 }
                 messages.add(assistantMsg)
                 messages.addAll(toolResults)
-                messages.add(buildJsonObject { put("role", "assistant"); put("content", "[用户打断]") })
+                messages.add(buildJsonObject { put("role", "assistant"); put("content", if (reason == "session_changed") "[会话已切换]" else "[用户打断]") })
                 throw cancelled
             }
             remainingToolHint(toolCallCount)?.let { hint ->

@@ -18,6 +18,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.serialization.json.JsonArray
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.auth.checkSessionGuard
+import com.xjtu.toolbox.auth.withSessionGuard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.isoDayNumber
@@ -393,12 +397,14 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         if (messages.count { it.role == "user" } != 1) return
         val firstUser = messages.firstOrNull { it.role == "user" }?.content?.trim().orEmpty()
         if (firstUser.isBlank()) return
+        val current = host.captureSession()
         titling += id
         viewModelScope.launch {
             try {
-                val title = host.generateTitle(config, firstUser, "")?.takeIf { it.isNotBlank() }
+                val title = withSessionGuard(current) { host.generateTitle(config, firstUser, "") }
+                    ?.takeIf { it.isNotBlank() }
                     ?: return@launch
-                if (!store.isLocked(id)) {           // 期间用户可能已手动改名
+                if (current() && this@AgentViewModel.store === store && !store.isLocked(id)) { // 期间用户可能已手动改名
                     store.rename(id, StudentInfoMasking.mask(title), lock = true, ai = true)
                     refreshSessions()
                 }
@@ -440,6 +446,9 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         images: List<String>,
         contextLabel: String?,
     ) {
+        val current = host.captureSession()
+        if (!current()) return
+        val accountEpoch = AccountContext.switchEpoch
         // 只发图不打字是合理的（「这是什么」），所以有图时允许正文为空。
         if (userText.isBlank() && images.isEmpty()) return
         if (isLoading) {
@@ -478,7 +487,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             flushJob = null
             if (pendingContent.isEmpty() && pendingReasoning.isEmpty()) return
             // 被新一轮顶掉后 streamIdx 可能已指向新一轮的气泡，残留分片直接丢掉
-            if (currentSessionId == turnSid && isLatestTurn() && streamIdx in messages.indices) {
+            if (current() && currentSessionId == turnSid && isLatestTurn() && streamIdx in messages.indices) {
                 val m = messages[streamIdx]
                 messages[streamIdx] = m.copy(
                     content = m.content + pendingContent,
@@ -519,6 +528,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         currentJob = viewModelScope.launch {
             var mfaJob: kotlinx.coroutines.Job? = null
             try {
+                if (!current()) throw StaleSessionOperation()
                 // 首次调用时初始化，此后复用（loginFailedAt 冷却状态得以保留）
                 val accountNow = com.xjtu.toolbox.account.AccountContext.activeAccountId
                 val mcpConfig = Triple(config.mcpEnabled, config.mcpEndpoint, config.mcpToken)
@@ -553,7 +563,9 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                     if (allowProfileNetwork) userContextProbe = loginKey
                     val systemPrompt = AgentPrompt.build(
                         assistantName = config.effectiveName,
-                        userContext = registry.userContext(allowNetwork = allowProfileNetwork),
+                        userContext = withSessionGuard(current) {
+                            registry.userContext(allowNetwork = allowProfileNetwork).also { checkSessionGuard() }
+                        },
                         memoryBlock = registry.memoryBlock(),
                         persona = host.personaPrompt(),
                     )
@@ -631,7 +643,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                     }
                 }
 
-                val reply = runner.run(
+                val reply = withSessionGuard(current) { runner.run(
                     messages = llmHistory,
                     config = config,
                     onDelta = { frag ->
@@ -679,7 +691,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                         }
                     },
                     retitle = retitle,
-                )
+                ) }
+                if (!current()) throw StaleSessionOperation()
 
                 toolBubbleIndices.forEach { settleToolAt(it, true, null) }
                 toolBubbleIndices.clear()
@@ -707,8 +720,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             } catch (e: kotlinx.coroutines.CancellationException) {
                 flushStream()
                 // 被新一轮顶掉时，旧这一轮已经从 messages / llmHistory 里撤掉了，再标记会标到新一轮头上
-                if (!isLatestTurn()) throw e
-                markInterrupted("[用户打断]")
+                if (!isLatestTurn() || AccountContext.switchEpoch != accountEpoch) throw e
+                markInterrupted(if (e is StaleSessionOperation) "[会话已切换]" else "[用户打断]")
                 if (currentSessionId == turnSid) {
                     toolBubbleIndices.forEach { settleToolAt(it, false, "已中断") }
                     toolBubbleIndices.clear()
@@ -716,7 +729,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 throw e
             } catch (e: Exception) {
                 // 被新一轮顶掉后才冒出来的普通异常：别给新一轮标中断、写 errorMessage
-                if (isLatestTurn()) {
+                if (current() && isLatestTurn()) {
                     if (currentSessionId == turnSid) {
                         toolBubbleIndices.forEach { settleToolAt(it, false, e.message ?: "调用已结束，请重试") }
                         toolBubbleIndices.clear()
@@ -749,8 +762,10 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                         settleToolAt(index, false, "调用已结束")
                     }
                     applyLoading(false)
-                    persist(turnSid)   // 仅当仍在本会话才落盘，避免把新会话内容写到旧 id
+                    // Keep completed tool receipts in the original real chat only, never under a switched account.
+                    if (AccountContext.switchEpoch == accountEpoch) persist(turnSid)
                     currentJob = null
+                    if (!current()) pendingInputs.clear()
                     pendingInputs.removeFirstOrNull()?.let { next ->
                         sendMessage(next.text, next.config, next.annex, next.images, next.contextLabel)
                     }

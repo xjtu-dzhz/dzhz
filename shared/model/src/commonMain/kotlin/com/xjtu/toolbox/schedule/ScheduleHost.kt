@@ -60,6 +60,9 @@ interface AutoDndAccess {
 /** 日程页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface ScheduleHost {
 
+    /** Capture ownership before launching work, not after the coroutine resumes. */
+    fun captureSession(): () -> Boolean = { true }
+
     /** 这一端**真会照着办**的那些能力（见 [ScheduleCapability]）。 */
     val honored: Set<ScheduleCapability>
 
