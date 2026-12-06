@@ -237,6 +237,10 @@ internal object ReminderNotifier {
         var posted = false
         options.publishIfCurrent(generation) {
             if (!options.isActive()) {
+                val manager = context.getSystemService(android.app.NotificationManager::class.java)
+                if (id != NoticeNotifier.NOTIFICATION_ID && manager.activeNotifications.any {
+                    it.id == id && it.tag == null && it.notification.channelId == channel
+                }) manager.cancel(id)
                 NotificationManagerCompat.from(context).notify(TAG_PERSONAL, id, builder.build())
                 posted = true
             }

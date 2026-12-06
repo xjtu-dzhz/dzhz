@@ -42,6 +42,8 @@ private const val KEY_REQUEST_ACCOUNT = "request_account"
 private const val KEY_REQUEST_TIME = "request_time"
 private val attendanceCheckLock = kotlinx.coroutines.sync.Mutex()
 private const val KEY_LAST_CHECK = "last_check_at"
+private const val KEY_LAST_CHECK_ACCOUNT = "last_check_account"
+private const val KEY_QUERY_STARTED_AT = "query_started_at"
 private const val KEY_LAST_ATTEMPT = "last_attempt_at"
 private const val KEY_QUERYING_UNTIL = "querying_until"
 private const val KEY_SWIPE_DAY = "swipe_day"
@@ -204,10 +206,7 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         // 没配账号 / 没密码就别折腾：后台没法弹登录
         if (!HeadlessSessions.hasAccount()) return Result.success()
 
-        val prefs = syncPrefs(context)
-        val requestTime = inputData.getLong(KEY_REQUEST_TIME, Long.MAX_VALUE)
-        if (prefs.getString("last_check_account", null) == account &&
-            prefs.getLong(KEY_LAST_CHECK, 0L) >= requestTime) return Result.success()
+        if (alreadyChecked(account)) return Result.success()
         val epoch = AccountContext.switchEpoch
         fun current() = !DemoOptions.isActive() && DemoOptions.generation == generation &&
             AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account
@@ -221,6 +220,7 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
 
         if (!current()) return obsoleteResult()
         // 刷卡流水：实时，这就是「刷上了没有」的第一手信号
+        val queryStartedAt = System.currentTimeMillis()
         val streams = runCatching { AttendanceApi(site).getStreams(day, day) }
             .onFailure {
                 if (it is CancellationException) throw it
@@ -228,31 +228,7 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
             }
             .getOrNull() ?: return obsoleteResult()
 
-        if (!current()) return obsoleteResult()
-        val effective = streams.filter { it.effective }
-        val latest = effective.maxByOrNull { it.collectTime }
-
-        val p = syncPrefs(context)
-        val editor = p.edit()
-        if (latest != null) {
-            editor.putString(KEY_SWIPE_DAY, day)
-            editor.putInt(KEY_SWIPE_MINUTE, minuteOfDay(latest.collectTime) ?: 0)
-            editor.putString(KEY_SWIPE_LOCATION, latest.location)
-        } else {
-            // 今天还没刷上：清掉上一次的（跨天 / 补刷失败留下的旧结论不能拿来显示）
-            editor.remove(KEY_SWIPE_DAY).remove(KEY_SWIPE_MINUTE).remove(KEY_SWIPE_LOCATION)
-        }
-        // 只有真的问到了才推进这个时刻：拉取失败时卡片不该显示「刚刚查过」
-        var committed = false
-        DemoOptions.publishIfCurrent(generation) {
-            if (current()) {
-                editor.putLong(KEY_LAST_CHECK, System.currentTimeMillis()).putString("last_check_account", account).apply()
-                committed = true
-            }
-        }
-        if (!committed) return obsoleteResult()
-
-        Log.d(TAG, "刷新完成：今日有效刷卡 ${effective.size} 条，最新 ${latest?.collectTime}")
+        if (!saveStreams(generation, account, day, queryStartedAt, streams, ::current)) return obsoleteResult()
 
         // 顺手把今天的考勤结果补一次：结算出来了就让卡片换成「已打卡 · 正常/迟到」
         if (current()) {
@@ -265,6 +241,48 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         // 查完立刻重画，用户下一刻看桌面就是新的
         SmartWidgetUpdater.requestUpdate(context)
         return Result.success()
+    }
+
+    private fun alreadyChecked(account: String): Boolean {
+        val prefs = syncPrefs(applicationContext)
+        val requestTime = inputData.getLong(KEY_REQUEST_TIME, Long.MAX_VALUE)
+        // 旧缓存没有请求开始时间，不能用它证明较新的请求已经满足。
+        return prefs.getString(KEY_LAST_CHECK_ACCOUNT, null) == account &&
+            prefs.getLong(KEY_QUERY_STARTED_AT, 0L) >= requestTime
+    }
+
+    private fun saveStreams(
+        generation: Long,
+        account: String,
+        day: String,
+        queryStartedAt: Long,
+        streams: List<com.xjtu.toolbox.attendance.AttendanceStream>,
+        current: () -> Boolean,
+    ): Boolean {
+        val effective = streams.filter { it.effective }
+        val latest = effective.maxByOrNull { it.collectTime }
+
+        val editor = syncPrefs(applicationContext).edit()
+        if (latest != null) {
+            editor.putString(KEY_SWIPE_DAY, day)
+            editor.putInt(KEY_SWIPE_MINUTE, minuteOfDay(latest.collectTime) ?: 0)
+            editor.putString(KEY_SWIPE_LOCATION, latest.location)
+        } else {
+            // 今天还没刷上：清掉上一次的（跨天 / 补刷失败留下的旧结论不能拿来显示）
+            editor.remove(KEY_SWIPE_DAY).remove(KEY_SWIPE_MINUTE).remove(KEY_SWIPE_LOCATION)
+        }
+        // 只有真的问到了才推进这个时刻：拉取失败时卡片不该显示「刚刚查过」
+        var committed = false
+        DemoOptions.publishIfCurrent(generation) {
+            if (current()) {
+                editor.putLong(KEY_LAST_CHECK, queryStartedAt)
+                    .putLong(KEY_QUERY_STARTED_AT, queryStartedAt)
+                    .putString(KEY_LAST_CHECK_ACCOUNT, account)
+                    .apply()
+                committed = true
+            }
+        }
+        return committed
     }
 
     /**

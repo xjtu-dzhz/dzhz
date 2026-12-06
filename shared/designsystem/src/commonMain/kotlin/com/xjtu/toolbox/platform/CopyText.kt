@@ -37,7 +37,7 @@ fun Modifier.copyOnLongPress(text: String, copy: (String) -> Unit, onTap: (() ->
         if (onTap != null) onClick { tap.value?.invoke(); true }
     }
         .pointerInput(text, copy, onTap != null) {
-            detectTapGestures(onTap = if (onTap != null) ({ tap.value?.invoke() }) else null, onLongPress = {
+            detectTapGestures(onTap = if (onTap != null) { _ -> tap.value?.invoke() } else null, onLongPress = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 copy(text)
             })
