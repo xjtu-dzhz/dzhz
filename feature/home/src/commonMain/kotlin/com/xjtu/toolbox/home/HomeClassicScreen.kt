@@ -193,8 +193,6 @@ fun HomeClassicScreen(
     val background = remember(HomeLayoutRevision.current) { layoutStore?.homeBackground.orEmpty() }
     val wallpaper = remember(HomeLayoutRevision.current) { layoutStore?.homeWallpaperImage.takeIf { background == "image" }.orEmpty() }
     val wallpaperBlur = remember(HomeLayoutRevision.current) { layoutStore?.homeWallpaperBlur ?: 0 }
-    // 自定义图片上用白字；渐变很浅，照常用正文色
-    val pageInk = if (wallpaper.isNotEmpty()) Color.White else MiuixTheme.colorScheme.onSurface
     val frontInbox = host.inbox.takeIf { HomeCard.INBOX in honored }
 
     // 功能状态就地附在分类行里，不另设展示区。
@@ -230,6 +228,7 @@ fun HomeClassicScreen(
             background, wallpaper,
             Modifier.matchParentSize(),
             blur = wallpaperBlur,
+            opacity = remember(HomeLayoutRevision.current, com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().backgroundOpacity },
         )
         Column(
             Modifier
@@ -250,7 +249,6 @@ fun HomeClassicScreen(
                     status = host.statusLine,
                     channelBadge = host.channelBadge,
                     onChannelBadgeTap = host.onChannelBadgeTap,
-                    ink = pageInk,
                     modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height },
                 )
             } else if (collapsible) {
