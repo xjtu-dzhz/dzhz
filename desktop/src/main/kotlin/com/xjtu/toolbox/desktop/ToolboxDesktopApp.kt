@@ -187,8 +187,7 @@ internal fun ToolboxDesktopApp(
     val realAccounts = rememberDesktopAccounts(auth)
     val accounts = remember(options, realAccounts) { options.accounts(realAccounts) }
     val audience = if (demo == null) AccountContext.activeAccountType else AccountType.UNDERGRADUATE
-    val start = if (demo == null) initialTarget else desktopStartTarget(desktopSettings.defaultTab, desktopTabs(desktopSettings.bottomBar, audience))
-        .takeIf { it !is DesktopTarget.App || it.route.isAvailableInDemo() } ?: DesktopTarget.App(AppRoute.Main)
+    val start = if (demo == null) initialTarget else desktopDemoStartTarget(audience)
     var target by remember(account) { mutableStateOf(start) }
     var backTarget: DesktopTarget by remember(account) { mutableStateOf(DesktopTarget.App(AppRoute.Main)) }
     val scope = rememberCoroutineScope()
@@ -241,6 +240,7 @@ internal fun ToolboxDesktopApp(
         onDispose { JvmBriefMessages.sink = null }
     }
     var eulaAccepted by remember { mutableStateOf(desktopSettings.eulaAccepted) }
+    val guestRoute = remember(auth, demo, auth.loggedIn) { mutableStateOf<AppRoute?>(null) }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
@@ -258,20 +258,34 @@ internal fun ToolboxDesktopApp(
     } else if (demo == null && auth.addingAccount) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     } else if (demo == null && !auth.loggedIn) {
-        DesktopGuestContent(auth, options, accounts) { appearanceTick++ }
+        DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
     } else AccountPageScope(account, demo != null) {
         DesktopMainShell(auth, options, demo, audience, appearanceTick, navBarStyle, target, backTarget,
             bulletins, agent, { appearanceTick++ }, ::navigate, { target = it })
     }
 
+    if (demo == null) DesktopSessionDialogs(auth, bulletins)
+    }
+    SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+}
+
+
+private fun desktopDemoStartTarget(audience: AccountType): DesktopTarget =
+    desktopStartTarget(desktopSettings.defaultTab, desktopTabs(desktopSettings.bottomBar, audience))
+        .takeIf { it !is DesktopTarget.App || it.route.isAvailableInDemo() } ?: DesktopTarget.App(AppRoute.Main)
+
+@Composable
+private fun DesktopSessionDialogs(auth: DesktopAuth, bulletins: DesktopBulletins) {
     // 登录页与主界面都要挂：登录本身就可能要短信二验
-    if (demo == null) DesktopMfaDialog(auth)
+    DesktopMfaDialog(auth)
 
     // 小游戏排行榜的弹窗（榜单、改名），同 MFA 一样挂在壳上；上榜询问由各游戏页自己挂
-    if (demo == null) com.xjtu.toolbox.game.board.LeaderboardHost()
+    com.xjtu.toolbox.game.board.LeaderboardHost()
 
     // 冷启动公告挂在壳上（登录页与主界面都要能弹）；⚠️ 它是独立 AWT 窗口，离屏证据图里画不到。
-    bulletins.launchBulletin?.takeIf { demo == null }?.let { bulletin ->
+    bulletins.launchBulletin?.let { bulletin ->
         BulletinLaunchDialog(
             bulletin = bulletin,
             show = bulletins.showLaunchDialog,
@@ -280,12 +294,7 @@ internal fun ToolboxDesktopApp(
             onSubmitPoll = { bulletins.submitPoll(bulletin, it) },
         )
     }
-    }
-    SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
-    }
 }
-}
-
 
 @Composable
 private fun DesktopMainShell(
@@ -412,10 +421,11 @@ private fun DesktopGuestContent(
     auth: DesktopAuth,
     options: DemoAccountSettings,
     accounts: com.xjtu.toolbox.account.AccountsController,
+    route: androidx.compose.runtime.MutableState<AppRoute?>,
     onAppearanceChanged: () -> Unit,
 ) {
     var guestSettingsFromAccounts by remember { mutableStateOf(false) }
-    var guestRoute by remember { mutableStateOf<AppRoute?>(null) }
+    var guestRoute by route
     val scope = rememberCoroutineScope()
     val back = {
         guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null

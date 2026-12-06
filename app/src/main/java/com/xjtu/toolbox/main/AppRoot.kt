@@ -152,16 +152,7 @@ private fun AppSessionContent(
     else remember { top.yukonga.miuix.kmp.nav.core.navBackStackOf(AppRoute.Main) }
     val hostView = LocalView.current
     val navigator = remember(backStack, hostView) { AppNavigator(backStack, hostView) }
-    val tabs = if (demo == null) rememberSaveable(saver = MainTabState.Saver) {
-        MainTabState(credentialStore.defaultTab)
-    } else remember {
-        MainTabState(credentialStore.defaultTab).apply {
-            val tab = BarTab.barOf(credentialStore.bottomTabs).firstOrNull { it.id == selectedId }
-            if (!isDemoTabAvailable(tab)) jumpHome()
-        }
-    }
-    // 启动意图在 MainScreen 收集设置之前就要按底栏分流，这里先填一次
-    remember(tabs) { tabs.bar = BarTab.barOf(credentialStore.bottomTabs) }
+    val tabs = rememberSessionTabs(credentialStore, demo != null)
 
     val router = remember(navigator, tabs) {
         AppRouter(navigator, tabs, loginState, credentialStore, context.applicationContext, scope, demo = demo != null)
@@ -181,26 +172,12 @@ private fun AppSessionContent(
         return
     }
 
-    // 首启直接送新用户去登录；等 gateReady 免得把老用户误判成新用户
-    LaunchedEffect(restore.gateReady) {
-        if (demo != null || !restore.gateReady || !OnboardingStore.needsFirstRunLogin(context)) return@LaunchedEffect
-        OnboardingStore.markDone(context)
-        if (!loginState.hasCredentials) router.open(AppRoute.Accounts)
-    }
+    if (demo == null) FirstRunLogin(restore.gateReady, loginState, router)
 
     val notices = if (demo == null) rememberLaunchNotices(credentialStore) else null
     if (notices != null) LaunchNoticeDialogs(notices)
 
-    // 「用 WebVPN 打开」：先探活，失效就在 App 内重登，免得网页里让用户输密码
-    var webVpnJob by remember { mutableStateOf<Job?>(null) }
-    val openWithWebVpn: (String) -> Unit = { url ->
-        if (router.canOpen(AppRoute.Browser(url))) {
-            webVpnJob?.cancel()
-            webVpnJob = scope.launch {
-                if (loginState.ensureWebVpnClient() != null) router.open(AppRoute.Browser(url))
-            }
-        }
-    }
+    val openWithWebVpn = rememberWebVpnOpener(loginState, router)
 
     // 宽屏判断在根部算一次往下传，保证同一帧各处结论一致
     val navStyle by AppearanceSettings.get(context).navBarStyle.collectAsStateWithLifecycle()
@@ -289,6 +266,47 @@ private fun AppSessionContent(
         PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
         }
         SessionOverlays(router, loginState)
+    }
+}
+
+@Composable
+private fun rememberSessionTabs(credentialStore: CredentialStore, demo: Boolean): MainTabState {
+    val tabs = if (!demo) rememberSaveable(saver = MainTabState.Saver) {
+        MainTabState(credentialStore.defaultTab)
+    } else remember {
+        MainTabState(credentialStore.defaultTab).apply {
+            val tab = BarTab.barOf(credentialStore.bottomTabs).firstOrNull { it.id == selectedId }
+            if (!isDemoTabAvailable(tab)) jumpHome()
+        }
+    }
+    // 启动意图在 MainScreen 收集设置之前就要按底栏分流，这里先填一次
+    remember(tabs) { tabs.bar = BarTab.barOf(credentialStore.bottomTabs) }
+    return tabs
+}
+
+@Composable
+private fun FirstRunLogin(gateReady: Boolean, loginState: AppLoginState, router: AppRouter) {
+    val context = LocalContext.current
+    // 首启直接送新用户去登录；等 gateReady 免得把老用户误判成新用户
+    LaunchedEffect(gateReady) {
+        if (!gateReady || !OnboardingStore.needsFirstRunLogin(context)) return@LaunchedEffect
+        OnboardingStore.markDone(context)
+        if (!loginState.hasCredentials) router.open(AppRoute.Accounts)
+    }
+}
+
+@Composable
+private fun rememberWebVpnOpener(loginState: AppLoginState, router: AppRouter): (String) -> Unit {
+    val scope = rememberCoroutineScope()
+    // 「用 WebVPN 打开」：先探活，失效就在 App 内重登，免得网页里让用户输密码
+    var webVpnJob by remember { mutableStateOf<Job?>(null) }
+    return { url ->
+        if (router.canOpen(AppRoute.Browser(url))) {
+            webVpnJob?.cancel()
+            webVpnJob = scope.launch {
+                if (loginState.ensureWebVpnClient() != null) router.open(AppRoute.Browser(url))
+            }
+        }
     }
 }
 

@@ -375,7 +375,7 @@ private fun WebCustomPage(
 private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Boolean) {
     var poppedTarget by remember { mutableStateOf<WebTarget?>(null) }
     var currentIndex by remember { mutableIntStateOf(-1) }
-    var historyStarted by remember { mutableStateOf(false) }
+    var syncedTarget by remember { mutableStateOf<WebTarget?>(null) }
     var restoring by remember { mutableStateOf(false) }
     LaunchedEffect(restoring) {
         if (restoring) {
@@ -387,16 +387,16 @@ private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Boolea
     LaunchedEffect(target, restoring) {
         if (restoring) return@LaunchedEffect
         when {
-            !historyStarted -> {
-                browserReplaceRoute(target.routeParam())
-                historyStarted = true
-            }
+            syncedTarget == null -> browserReplaceRoute(target.routeParam())
             poppedTarget == target -> poppedTarget = null
+            // 仅解除恢复等待时不写历史，避免从被拒的旧位置截断前进记录。
+            syncedTarget == target -> return@LaunchedEffect
             else -> {
                 poppedTarget = null
                 browserPushRoute(target.routeParam())
             }
         }
+        syncedTarget = target
         currentIndex = browserRouteIndex()
     }
     val navigate by rememberUpdatedState(onNavigate)
