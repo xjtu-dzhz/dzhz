@@ -112,6 +112,7 @@ object LibraryReminderScheduler {
 
     private const val UNIQUE_CHECK_IN = "library_check_in"
     private const val UNIQUE_RETURN = "library_return"
+    private const val WORK_TAG = "library_reminders"
 
     /** 学校给 30 分钟签到，提前几分钟叫，留出走到图书馆的时间。 */
     private const val CHECK_IN_DELAY_MINUTES = 25L
@@ -132,17 +133,20 @@ object LibraryReminderScheduler {
 
     private fun campusMinuteOfDay(): Int = nowOnCampus().let { it.hour * 60 + it.minute }
 
-    fun sync(context: Context, booking: MyBookingInfo?) {
+    fun sync(context: Context, booking: MyBookingInfo?, owner: String? = AccountStore().activeAccountId()) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
         if (!ReminderStore.isEnabled(app, ReminderKind.LIBRARY)) {
+            wm.cancelAllWorkByTag(WORK_TAG)
             wm.cancelUniqueWork(UNIQUE_CHECK_IN)
             wm.cancelUniqueWork(UNIQUE_RETURN)
             ReminderNotifier.cancelLibrary(app)
             return
         }
 
-        val owner = AccountStore().activeAccountId()
+        if (owner == null || owner != AccountStore().activeAccountId()) return
+        val checkInWork = "$UNIQUE_CHECK_IN:$owner"
+        val returnWork = "$UNIQUE_RETURN:$owner"
         val pending = booking?.actionUrls?.keys.orEmpty()
         // #203：已无待签项，撤掉提醒
         if (LibraryReminderWorker.ACTION_CHECK_IN !in pending && LibraryReminderWorker.ACTION_RETURN !in pending) {
@@ -152,37 +156,38 @@ object LibraryReminderScheduler {
             // KEEP 而不是 REPLACE：30 分钟是从预约那一刻起算的，页面每刷新一次就把
             // 倒计时重置一次，等于永远叫不响。
             wm.enqueueUniqueWork(
-                UNIQUE_CHECK_IN,
+                checkInWork,
                 ExistingWorkPolicy.KEEP,
                 request(LibraryReminderWorker.ACTION_CHECK_IN, 1, CHECK_IN_DELAY_MINUTES, owner),
             )
         } else {
-            wm.cancelUniqueWork(UNIQUE_CHECK_IN)
+            wm.cancelUniqueWork(checkInWork)
         }
 
         if (LibraryReminderWorker.ACTION_RETURN in pending) {
             // #730：饭点暂离多半是去吃饭，第一次回馆提示推迟半小时再叫；
             // 暂离窗口有 60 分钟，50 分钟叫人仍赶得上回去
             wm.enqueueUniqueWork(
-                UNIQUE_RETURN,
+                returnWork,
                 ExistingWorkPolicy.KEEP,
                 request(LibraryReminderWorker.ACTION_RETURN, 1, returnDelayMinutes(campusMinuteOfDay()), owner),
             )
         } else {
-            wm.cancelUniqueWork(UNIQUE_RETURN)
+            wm.cancelUniqueWork(returnWork)
         }
     }
 
     internal fun scheduleReturnCheck(context: Context, attempt: Int, owner: String) {
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-            UNIQUE_RETURN,
+            "$UNIQUE_RETURN:$owner",
             ExistingWorkPolicy.REPLACE,
             request(LibraryReminderWorker.ACTION_RETURN, attempt, RETURN_INTERVAL_MINUTES, owner),
         )
     }
 
-    private fun request(action: String, attempt: Int, delayMinutes: Long, owner: String?) =
+    private fun request(action: String, attempt: Int, delayMinutes: Long, owner: String) =
         OneTimeWorkRequestBuilder<LibraryReminderWorker>()
+            .addTag(WORK_TAG)
             .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
             .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
             .setInputData(
