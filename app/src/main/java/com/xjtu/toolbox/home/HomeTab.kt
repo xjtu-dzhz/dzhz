@@ -11,6 +11,7 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 @Composable
 internal fun HomeTab(
     loginState: AppLoginState,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
     isRestoring: Boolean = false,
     /** 打开某个功能，登录拦截等由 [com.xjtu.toolbox.main.AppRouter.open] 处理。 */
     onNavigate: (AppRoute) -> Unit,
@@ -38,6 +39,7 @@ internal fun HomeTab(
 ) {
     val home = rememberAppHome(
         loginState = loginState,
+        demo = demo,
         isRestoring = isRestoring,
         showQuickActions = showQuickActions,
         showChannelBadge = showChannelBadge,

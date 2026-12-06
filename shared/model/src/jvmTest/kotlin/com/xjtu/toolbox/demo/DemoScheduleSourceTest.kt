@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import com.xjtu.toolbox.schedule.ScheduleCapability
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -50,17 +50,19 @@ class DemoScheduleSourceTest {
     }
 
     @Test
-    fun newDemoHostStartsWithAnEmptyCacheAndNeedsNoCredentials() = runTest {
+    fun eachDemoHostSeedsItsOwnCacheAndNeedsNoCredentials() = runTest {
         val clock = fixedClock()
         val first = DemoScheduleHost(clock)
         val second = DemoScheduleHost(clock)
         val cache = first.cache(null)
         val term = first.session.ensureLogin().currentTerm()
-        ScheduleCache.writeCurrentTerm(cache, term)
         assertEquals(term, ScheduleCache.readCurrentTerm(cache))
-        assertNull(ScheduleCache.readCurrentTerm(second.cache(null)))
+        assertEquals(first.currentSchedule().courses, ScheduleCache.readCourses(cache, term))
+        cache.writeJson("sample-only", "{}")
+        assertEquals(null, second.cache(null).readJsonStale("sample-only"))
+        assertEquals(term, ScheduleCache.readCurrentTerm(second.cache(null)))
         assertFalse(first.login.hasCredentials)
-        assertTrue(first.honored.isEmpty())
+        assertEquals(setOf(ScheduleCapability.CUSTOM_COURSE_EDIT), first.honored)
         assertFalse(first.trackScheduleSource)
         assertTrue(first.customCourses.getAll(first.login.accountId).isEmpty())
     }

@@ -123,6 +123,10 @@ class SeamlessPageActivity : ComponentActivity() {
 
 @Composable
 private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
+    if (com.xjtu.toolbox.dev.DemoOptions.demo) {
+        LaunchedEffect(Unit) { onExit() }
+        return
+    }
     val context = LocalContext.current
     val appContext = context.applicationContext
     val viewModel = remember { ProcessLoginState.get(context) }

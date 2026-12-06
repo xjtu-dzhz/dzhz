@@ -68,6 +68,7 @@ fun TextbookScreen(
     onImportPdf: (() -> Unit)? = null,
     /** 全文库来源换了（登录、退出）就换一个值：ViewModel 认建它时的来源，不换会一直用旧的。 */
     libraryKey: String = "",
+    onUnavailableLibrary: (() -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     val jiaocaiVm: JiaocaiViewModel = viewModel { JiaocaiViewModel() }
@@ -82,8 +83,12 @@ fun TextbookScreen(
     jiaocai1Vm?.bind()
     val jiaocai1Images = lib?.let { (libSource, _) -> remember(libSource) { Jiaocai1PageImages(libSource) } }
 
-    val tabs = if (lib != null) listOf("查教材", "书架", "全文库") else listOf("查教材")
+    val tabs = if (lib != null || onUnavailableLibrary != null) listOf("查教材", "书架", "全文库") else listOf("查教材")
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, tabs.lastIndex)) }
+    val selectTab: (Int) -> Unit = { index ->
+        if (index > 0 && onUnavailableLibrary != null) onUnavailableLibrary()
+        else selectedTab = index
+    }
     // 全文库使用声明：只有真正切到「书架 / 全文库」时才确认，不挡住默认入口「查教材」。
     if (lib != null && selectedTab > 0) {
         Jiaocai1UsageNotice(onDecline = { if (initialTab > 0) onBack() else selectedTab = 0 })
@@ -156,7 +161,7 @@ fun TextbookScreen(
                     com.xjtu.toolbox.ui.components.DockedPageTabs(
                         tabs = tabs,
                         selectedTabIndex = selectedTab,
-                        onTabSelected = { selectedTab = it },
+                        onTabSelected = selectTab,
                         visible = tabs.size > 1,
                     )
                 },
@@ -168,7 +173,7 @@ fun TextbookScreen(
         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
             tabs = tabs,
             selectedTabIndex = selectedTab,
-            onTabSelected = { selectedTab = it },
+            onTabSelected = selectTab,
             visible = tabs.size > 1,
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -182,7 +187,7 @@ fun TextbookScreen(
         ) {
             // 三栏顶上都是不滚动的检索框 / 分类条，整栏让出顶栏高度，不压到玻璃后面
             AppTabPager(
-                pageCount = tabs.size,
+                pageCount = if (lib != null) tabs.size else 1,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
                 modifier = Modifier.fillMaxSize(),

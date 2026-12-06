@@ -38,20 +38,21 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun DesktopProfileScreen(
     auth: DesktopAuth,
+    demo: com.xjtu.toolbox.demo.DemoStudent? = null,
     bottomPadding: Dp,
     onNavigate: (AppRoute) -> Unit,
     onLogout: () -> Unit,
 ) {
-    val accountId = auth.activeAccountId.orEmpty()
-    val account = remember(accountId) { auth.accountStore.get(accountId) }
-    val accountCount = remember(accountId) { auth.accountStore.list().size }
-    val name = account?.nickname?.takeIf { it.isNotBlank() } ?: accountId
+    val accountId = demo?.studentId ?: auth.activeAccountId.orEmpty()
+    val account = remember(accountId) { if (demo == null) auth.accountStore.get(accountId) else null }
+    val accountCount = remember(accountId, demo) { auth.accountStore.list().size + if (demo != null) 1 else 0 }
+    val name = demo?.name ?: account?.nickname?.takeIf { it.isNotBlank() } ?: accountId
     var confirmingLogout by remember { mutableStateOf(false) }
 
     AccountProfileContent(
         name = name,
         accountId = accountId,
-        subtitle = account?.accountType?.displayName,
+        subtitle = demo?.department ?: account?.accountType?.displayName,
         accountCount = accountCount,
         bottomPadding = bottomPadding,
         onNavigate = onNavigate,
@@ -87,7 +88,8 @@ internal fun DesktopProfileScreen(
         OverlayDialog(
             show = true,
             title = "退出当前账号？",
-            summary = "本机保存的密码和登录状态会被删除；还有其他账号时会自动切换过去。",
+            summary = if (demo != null) "演示账号会保留，之后可在「账号管理」中切回。"
+                else "本机保存的密码和登录状态会被删除；还有其他账号时会自动切换过去。",
             onDismissRequest = { confirmingLogout = false },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

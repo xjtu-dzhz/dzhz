@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -113,8 +115,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val options = remember { LocalDemoAccountSettings() }
-    val demo = options.demo
-    var guestRoute by remember { mutableStateOf<AppRoute?>(null) }
+    val demo = remember(options.demo) { if (options.demo) DemoScheduleHost() else null }
+    var guestRoute by remember(demo) { mutableStateOf<AppRoute?>(null) }
+    var openServeAfterDemo by remember { mutableStateOf(false) }
     var serveAuthorized by remember { mutableStateOf(false) }
     val client = remember { toolboxWebClient() }
     val session = remember { WebGithubSession(client) }
@@ -123,12 +126,29 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     // 后端模式：探测完成前**不起任何屏** —— 取数装配要按模式选实现，猜错了就是一批白打的请求
     val backendState = rememberWebBackend(client, serveSession)
     val mode = backendState.mode
-    val initial = remember { initialWebTarget() }
-    var target: WebTarget by remember { mutableStateOf(initial) }
+    var firstSession by remember { mutableStateOf(true) }
+    var target: WebTarget by remember(demo) {
+        val start = when {
+            demo == null && openServeAfterDemo && mode == ApiMode.SERVE -> WebTarget.Serve
+            firstSession -> initialWebTarget()
+            else -> webStartTarget(SettingsStore().defaultTab)
+        }
+        mutableStateOf(if (demo == null || isDemoTargetAvailable(start)) start else WebTarget.App(AppRoute.Main))
+    }
+    androidx.compose.runtime.SideEffect {
+        firstSession = false
+        if (demo == null) openServeAfterDemo = false
+    }
+    val navigate: (WebTarget) -> Unit = { destination ->
+        if (options.demo == (demo != null)) {
+            if (demo != null && !isDemoTargetAvailable(destination)) showBriefMessage(DEMO_UNAVAILABLE)
+            else target = destination
+        }
+    }
     val archiveActions = remember { WebArchiveActions() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var afterLogin by remember { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
+    var afterLogin by remember(demo) { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
     // 界面风格（`nav_bar_style`）：与深色模式同一条路——外壳自己读一次，设置页改完回调捅一下重读。
     // 宽屏时期壳走侧栏，玻璃底栏不会出现，判据见 `:shared:designsystem` 的 `glassNavStyle`。
     val shellSettings = remember { SettingsStore() }
@@ -145,7 +165,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     DisposableEffect(mode, demo) {
         WebAuthEvents.onUnauthorized = {
             serveAuthorized = false
-            if (!demo && mode == ApiMode.SERVE && target != WebTarget.Serve) {
+            if (!options.demo && mode == ApiMode.SERVE && target != WebTarget.Serve) {
                 afterLogin = target
                 target = WebTarget.Serve
                 showBriefMessage("需要重新登录（或重新输入访问令牌）")
@@ -153,20 +173,21 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         }
         onDispose { WebAuthEvents.onUnauthorized = null }
     }
-    LaunchedEffect(mode) {
+    val checkingSession = demo == null || target == WebTarget.App(AppRoute.Accounts)
+    LaunchedEffect(mode, demo, checkingSession) {
         // serve 模式：过不了闸门（没令牌 / 令牌不对）就直接落到「会话」屏去贴令牌。
-        if (mode != ApiMode.SERVE) return@LaunchedEffect
+        if (!checkingSession || mode != ApiMode.SERVE) return@LaunchedEffect
         val revision = serveSession.tokenRevision
         val authorized = serveSession.sessionState().isSuccess
-        if (revision != serveSession.tokenRevision) return@LaunchedEffect
+        if (options.demo != (demo != null) || revision != serveSession.tokenRevision) return@LaunchedEffect
         serveAuthorized = authorized
-        if (!serveAuthorized) {
+        if (demo == null && !serveAuthorized) {
             afterLogin = target
             target = WebTarget.Serve
         }
     }
 
-    WebRouteHistory(target) { target = it }
+    key(demo) { WebRouteHistory(target, navigate) }
 
     // 用户协议：没同意过当前版本先看协议（与 App 首启同一份），同意后才进外壳
     var eulaAccepted by remember { mutableStateOf(shellSettings.eulaAccepted) }
@@ -181,7 +202,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val backend = mode
     // 后端未确认时仍可使用已保存的演示账号，新增入口等能力探测结束后开放。
     val forced = if (backend == null) false else backendState.developerOptions
-    var guestSettingsFromAccounts by remember { mutableStateOf(false) }
+    var guestSettingsFromAccounts by remember(demo) { mutableStateOf(false) }
     val openGuestSettings = {
         guestSettingsFromAccounts = guestRoute == AppRoute.Accounts
         guestRoute = AppRoute.Settings
@@ -192,7 +213,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     val guestSettings = rememberGuestSettingsHost("Web 构建（wasm）", notifyShellAppearance)
     val accountsState = rememberWebAccounts(client, backend, options, serveAuthorized,
-        demo || guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts))
+        guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts))
     val webOptions = remember(options, backend, accountsState.real) {
         object : DemoAccountSettings by options {
             private fun clearScheduleAfterDemo(wasSelected: Boolean) {
@@ -210,32 +231,33 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                 if (!options.remove()) return false
                 clearScheduleAfterDemo(wasSelected)
                 if (wasSelected && backend == ApiMode.SERVE && accountsState.real?.activeAccountId == null) {
-                    guestRoute = null
-                    target = WebTarget.Serve
+                    openServeAfterDemo = true
                 }
                 return true
             }
         }
     }
-    if (demo || guestRoute != null || backend == null) {
-        WebLocalPage(guestRoute, webOptions, accountsState, shellSettings,
-            guestSettings.withDeveloperOptions(options, forced), forced,
-            backendState, snackbar, notifyShellAppearance, openGuestSettings, openGuestAccounts, closeGuest)
+    if (demo == null && (guestRoute != null || backend == null)) {
+        WebLocalPage(guestRoute, accountsState, shellSettings,
+            guestSettings.withDeveloperOptions(options, forced),
+            backendState, snackbar, openGuestSettings, openGuestAccounts, closeGuest)
         return
     }
-    val settingsHost = remember(guestSettings, backend, serveAuthorized, forced, options) {
-        (if (backend == ApiMode.SERVE && !serveAuthorized) guestSettings
-        else WebSettingsHost(notifyShellAppearance, archiveActions, serveMode = backend == ApiMode.SERVE))
-            .withDeveloperOptions(options, forced)
+    // Offline samples use the same sidebar and routes as a Serve-backed installation.
+    val pageMode = backend ?: ApiMode.SERVE
+    val settingsHost = remember(guestSettings, pageMode, serveAuthorized, forced, options, demo) {
+        val host = if (demo == null && pageMode == ApiMode.SERVE && !serveAuthorized) guestSettings
+        else WebSettingsHost(notifyShellAppearance, archiveActions, serveMode = pageMode == ApiMode.SERVE)
+        host.withDeveloperOptions(options, forced).let { if (demo != null) it.withDemoCapabilities() else it }
     }
 
     // 当前页交给共享壳的导航模型：五格 + 当前页 + 「点了哪一格」。
     val navState = ShellNavState(
-        tabs = webTabs(serveMode = backend != ApiMode.CAMPUS_API),
+        tabs = webTabs(serveMode = pageMode != ApiMode.CAMPUS_API),
         target = target.toShell(),
         onSelect = { tab ->
             // 五格里每一格都有对应的一档；映射不出来就不动（不假装能去）—— 与桌面同一条写法。
-            tab.target.toWeb()?.let { target = it }
+            tab.target.toWeb()?.let(navigate)
         },
         // 账号角标：这一端没有账号（凭据在 campus-api / serve 进程里）⇒ 内容恒为 null
         // ⇒ 壳一个角标都不画（`ShellNavState.badge` 的判据）。不是"藏起来"，是真没有数字可写。
@@ -248,11 +270,13 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         LocalIsWideLayout provides wideLayout,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
-            com.xjtu.toolbox.nav.AgentSettingsRequest.request()
-            ShellTarget.App(AppRoute.Agent).toWeb()?.let { target = it }
+            if (demo == null) com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+            navigate(WebTarget.App(AppRoute.Agent))
         },
     ) {
       Box(Modifier.fillMaxSize()) {
+        val sessionKey = demo ?: accountsState.real?.activeAccountId
+        AccountPageScope(sessionKey, demo != null) {
         AppShell(
             nav = navState,
             // 这一端的导航模型是**路由表**（`:core` 的路由里多数不属于底栏任何一格）⇒ 只画当前这一页，
@@ -267,26 +291,31 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                     is ShellTarget.App -> AppPage(
                         route = t.route,
                         client = client,
-                        mode = backend,
+                        mode = pageMode,
+                        demo = demo,
                         session = session,
                         insets = insets,
-                        accountsPage = { accountsState.Content(onBack = { target = WebTarget.Profile }, onOpenSettings = openGuestSettings) },
+                        accountsPage = { accountsState.Content(
+                            onBack = { target = WebTarget.Profile },
+                            onOpenSettings = { navigate(WebTarget.App(AppRoute.Settings)) },
+                            selection = webOptions,
+                        ) },
                         settingsPage = { SettingsScreen(shellSettings, settingsHost, onBack = { target = WebTarget.Profile }) },
-                        onNavigate = { target = it },
+                        onNavigate = navigate,
                     )
 
                     // 这一端没有「全部页面」那一档（底栏里也不会长出那一格）—— 落到本端能力页，不白屏。
                     ShellTarget.AllPages -> WebServicesScreen(
-                        serveMode = backend == ApiMode.SERVE,
-                        onNavigate = { target = it },
+                        serveMode = pageMode == ApiMode.SERVE,
+                        onNavigate = navigate,
                     )
 
                     is ShellTarget.Custom -> WebCustomPage(
                         id = t.id,
                         settings = shellSettings,
                         settingsHost = settingsHost,
-                        serveMode = backend == ApiMode.SERVE,
-                        onNavigate = { target = it },
+                        serveMode = pageMode == ApiMode.SERVE,
+                        onNavigate = navigate,
                         servePage = {
                             WebServeSessionScreen(
                                 session = serveSession,
@@ -303,6 +332,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                 }
             },
         )
+        }
         SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
       }
     }
@@ -345,11 +375,12 @@ private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Unit) 
             else -> browserPushRoute(route)
         }
     }
+    val navigate by rememberUpdatedState(onNavigate)
     DisposableEffect(Unit) {
         browserListenPopState { raw ->
             val popped = webTargetOf(raw.ifEmpty { null })
             poppedTarget = popped
-            onNavigate(popped)
+            navigate(popped)
         }
         onDispose { browserListenPopState(null) }
     }
@@ -389,17 +420,14 @@ private fun rememberWebBackend(client: HttpClient, session: WebServeSession): We
 
 @Composable
 private fun WebLocalPage(
-    route: AppRoute?, options: DemoAccountSettings, accounts: WebAccountPages,
-    settings: SettingsStore, settingsHost: com.xjtu.toolbox.settings.SettingsHost, forced: Boolean?,
-    backend: WebBackendState, snackbar: SnackbarHostState, onAppearanceChanged: () -> Unit,
+    route: AppRoute?, accounts: WebAccountPages,
+    settings: SettingsStore, settingsHost: com.xjtu.toolbox.settings.SettingsHost,
+    backend: WebBackendState, snackbar: SnackbarHostState,
     onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit, onBack: () -> Unit,
 ) {
     CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
         Box(Modifier.fillMaxSize()) {
             when {
-                options.demo -> DemoAccountShell(remember { DemoScheduleHost() }, options, accounts.available, settingsHost.versionText,
-                    accountsRevision = accounts.available?.accountList(), forcedDeveloperOptions = forced,
-                    onAppearanceChanged = onAppearanceChanged, accountNotice = accounts.notice, onRetryAccounts = accounts.retry)
                 route == AppRoute.Settings -> SettingsScreen(settings, settingsHost, onOpenAccounts = onOpenAccounts, onBack = onBack)
                 route == AppRoute.Accounts -> accounts.Content(onBack, onOpenSettings)
                 else -> WebConnectionScreen(backend.failed, onRetry = { backend.attempt++ }, onOpenSettings, onOpenAccounts)
@@ -451,6 +479,12 @@ internal fun webTargetOf(raw: String?): WebTarget = when (raw) {
 }
 
 /** 这一页写进地址栏的 `?route=` 值（[webTargetOf] 的反向）。 */
+private fun isDemoTargetAvailable(target: WebTarget): Boolean = when (target) {
+    is WebTarget.App -> target.route.isAvailableInDemo()
+    WebTarget.Profile, WebTarget.Services -> true
+    else -> false
+}
+
 internal fun WebTarget.routeParam(): String = when (this) {
     is WebTarget.App -> route.id
     WebTarget.Probe -> WebRoutes.PROBE
@@ -467,6 +501,7 @@ private fun AppPage(
     client: HttpClient,
     /** 这一份 `:web` 在对谁说话（见 [ApiMode]）：所有 `Campus*Api` 都按它选解析形状与基址。 */
     mode: ApiMode,
+    demo: DemoScheduleHost?,
     session: WebGithubSession,
     /** 壳算给当前页的留白（经典 / 侧栏形态下都是 0，见 `ShellPageInsets`）。 */
     insets: ShellPageInsets,
@@ -479,10 +514,10 @@ private fun AppPage(
         AppRoute.Accounts -> accountsPage()
         AppRoute.Settings -> settingsPage()
         AppRoute.Schedule -> Column(Modifier.fillMaxSize()) {
-            WebScheduleGapNote(mode)
+            if (demo == null) WebScheduleGapNote(mode)
             Box(Modifier.weight(1f)) {
                 ScheduleScreen(
-                    host = remember(client, mode) { WebScheduleHost(client, mode) },
+                    host = demo ?: remember(client, mode) { WebScheduleHost(client, mode) },
                     // 这一屏在底栏第二格（不是压栈进来的）⇒ 与 `:app` 同一写法：不画返回动作。
                     onBack = {},
                     contentBottomPadding = insets.bottomBarReserve,
@@ -490,7 +525,8 @@ private fun AppPage(
                         when (r) {
                             // 只认 url：then 这一端丢掉（没有内置浏览器那层就做不了第二跳）——
                             // 见 `WebSupport` 文件头那条「如实说明」。
-                            is AppRoute.Browser -> if (r.url.isNotBlank()) navigateSameTab(r.url)
+                            is AppRoute.Browser -> if (demo != null) onNavigate(WebTarget.App(r))
+                                else if (r.url.isNotBlank()) navigateSameTab(r.url)
                             else -> onNavigate(WebTarget.App(r))
                         }
                     },
@@ -501,6 +537,7 @@ private fun AppPage(
         AppRoute.Main -> WebHomeScreen(
             client = client,
             mode = mode,
+            demo = demo,
             insets = insets,
             onNavigate = onNavigate,
         )
@@ -600,7 +637,7 @@ private fun AppPage(
             onOpenUrl = { openInNewTab(it) },
         )
         AppRoute.SchoolCourse -> SchoolCourseScreen(
-            source = remember(client, mode) { CampusSchoolCourseApi(client, API_BASE, mode) },
+            source = demo?.student?.schoolCourses ?: remember(client, mode) { CampusSchoolCourseApi(client, API_BASE, mode) },
             onBack = back,
         )
         AppRoute.Judge -> WebJudgeScreen(client, mode, onBack = back)
@@ -626,7 +663,7 @@ private fun AppPage(
             )
         }
         AppRoute.CampusCard -> CampusCardScreen(
-            source = remember(client, mode) { CampusCardNetApi(client, API_BASE, mode) },
+            source = demo?.student?.campusCard ?: remember(client, mode) { CampusCardNetApi(client, API_BASE, mode) },
             onBack = back,
         )
         // 体育场馆：campus-api 只读；serve 下能下单，滑块在本端画，自动识别在 wasm 上没有。
@@ -660,14 +697,14 @@ private fun AppPage(
             }
         }
 
-        AppRoute.Attendance -> if (mode != ApiMode.SERVE) {
+        AppRoute.Attendance -> if (demo == null && mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "考勤")
         } else {
             // 契约不投影流水里的上课教师名与本人姓名（隐私红线）
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     AttendanceScreen(
-                        source = remember(client, mode) { CampusAttendanceApi(client, API_BASE, mode) },
+                        source = demo?.student?.attendance ?: remember(client, mode) { CampusAttendanceApi(client, API_BASE, mode) },
                         onBack = back,
                         onOpenIclassface = null,
                     )
@@ -721,7 +758,14 @@ private fun AppPage(
             }
         }
 
-        AppRoute.Jiaocai -> if (mode != ApiMode.SERVE) {
+        AppRoute.Jiaocai -> if (demo != null) {
+            val textbooks = remember(demo) { DemoTextbooks(demo) }
+            TextbookScreen(
+                source = textbooks, termTextbooks = textbooks, onBack = back,
+                onOpenBook = { ssno, title -> onNavigate(WebTarget.App(AppRoute.Jiaocai1Reader(ssno, title))) },
+                onUnavailableLibrary = { showBriefMessage(DEMO_UNAVAILABLE) },
+            )
+        } else if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "教材查询")
         } else {
             // 检索只有关键词、没有翻页；页图与封面逐张同源 fetch（见 `WebJiaocai1Source`）
@@ -780,22 +824,23 @@ private fun AppPage(
             )
         }
 
-        AppRoute.JwappScore -> if (mode != ApiMode.SERVE) {
+        AppRoute.JwappScore -> if (demo == null && mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "成绩")
         } else {
             // 移动教务粗分 + 教务精确成绩两份拼；后者拿不到时只出前一份。未评教名单不调
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
-                    val scoreSource = remember(client, mode) { CampusJwappScoreApi(client, API_BASE, mode) }
+                    val scoreSource = if (demo == null) remember(client, mode) { CampusJwappScoreApi(client, API_BASE, mode) } else null
                     JwappScoreScreen(
-                        source = scoreSource,
+                        source = demo?.student?.scores ?: scoreSource,
                         onBack = back,
                         // 成绩单只有本科生的流程，而「是不是本科生」要身份才知道（本端没有那条链）
                         // ⇒ 不画那个入口（成绩单在首页宫格里本来就有入口，见 WebSupport）。
                         onOpenTranscript = null,
                         // 第二、三条上游在**教务**那一站：同一个实例把两个端口都实现了
                         // （与 `:data` 的 `AppJwappScoreSource` 同一条分工）。
-                        jwxt = scoreSource,
+                        jwxt = if (demo != null) remember(demo) { DemoScoreSupplement(demo.student) } else scoreSource,
+                        sampleReport = demo != null,
                         // 落盘缓存不传：浏览器这边没有 `DataCache` 的等价物（不假装有首屏秒开）
                         cache = null,
                     )

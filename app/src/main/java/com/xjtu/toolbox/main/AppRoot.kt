@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.main
 
-import com.xjtu.toolbox.demo.DemoAccountShell
+import com.xjtu.toolbox.demo.AccountPageScope
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.dev.DemoOptions
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -16,14 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.Text
@@ -114,51 +108,57 @@ fun AppRoot(
     val context = LocalContext.current
     val viewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(context)
     val loginState = viewModel.loginState
-    val credentialStore = viewModel.credentialStore
-    if (com.xjtu.toolbox.dev.DemoOptions.demo) {
-        val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
-        LaunchedEffect(Unit) {
-            com.xjtu.toolbox.dev.DemoOptions.refreshWidgets(context)
-            onReady()
-        }
-        val developer = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage
-        if (developer) {
-            com.xjtu.toolbox.dev.DeveloperOptionsScreen {
-                com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false
-            }
-        } else {
-            CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
-                DemoAccountShell(checkNotNull(com.xjtu.toolbox.dev.DemoOptions.schedule), options,
-                    viewModel.accountManager, "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}", initialRoute, onInitialRouteConsumed,
-                    contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                    bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-                )
-            }
-        }
-        return
+    val demo = if (DemoOptions.demo) checkNotNull(DemoOptions.schedule) else null
+    val session = demo ?: loginState.accountId
+    AccountPageScope(session, demo != null) {
+        AppSessionContent(viewModel, demo, initialRoute, onInitialRouteConsumed, initialTab, onInitialTabConsumed, onReady)
     }
+}
+
+@Composable
+private fun AppSessionContent(
+    viewModel: AppLoginStateViewModel,
+    demo: DemoScheduleHost?,
+    initialRoute: AppRoute?,
+    onInitialRouteConsumed: () -> Unit,
+    initialTab: BottomTab?,
+    onInitialTabConsumed: () -> Unit,
+    onReady: () -> Unit,
+) {
+    val context = LocalContext.current
+    val loginState = viewModel.loginState
+    val credentialStore = viewModel.credentialStore
     val scope = rememberCoroutineScope()
 
     // 切号、退出时立即撤掉上一账号的内容，再从持久化激活指针读取新账号。
     LaunchedEffect(loginState.accountId) {
         // 插件页可能显示上一账号的校园数据：切号先关掉，避免串号
         com.xjtu.toolbox.plugin.PluginOverlay.close()
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(context)
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        com.xjtu.toolbox.nav.ExpandOrigins.clear()
+        if (demo == null) {
+            com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(context)
+            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        }
     }
 
     // 类型参数必须写父类型，否则推断成 AppRoute.Main，存盘时序列化失败
-    val backStack = rememberNavBackStack<AppRoute>(AppRoute.Main)
-    val hostView = androidx.compose.ui.platform.LocalView.current
+    val backStack = if (demo == null) rememberNavBackStack<AppRoute>(AppRoute.Main)
+    else remember { top.yukonga.miuix.kmp.nav.core.navBackStackOf(AppRoute.Main) }
+    val hostView = LocalView.current
     val navigator = remember(backStack, hostView) { AppNavigator(backStack, hostView) }
-    val tabs = rememberSaveable(saver = MainTabState.Saver) {
+    val tabs = if (demo == null) rememberSaveable(saver = MainTabState.Saver) {
         MainTabState(credentialStore.defaultTab)
+    } else remember {
+        MainTabState(credentialStore.defaultTab).apply {
+            val tab = BarTab.barOf(credentialStore.bottomTabs).firstOrNull { it.id == selectedId }
+            if (!isDemoTabAvailable(tab)) jumpHome()
+        }
     }
     // 启动意图在 MainScreen 收集设置之前就要按底栏分流，这里先填一次
     remember(tabs) { tabs.bar = BarTab.barOf(credentialStore.bottomTabs) }
+
     val router = remember(navigator, tabs) {
-        AppRouter(navigator, tabs, loginState, credentialStore, context.applicationContext, scope)
+        AppRouter(navigator, tabs, loginState, credentialStore, context.applicationContext, scope, demo = demo != null)
     }
 
     // ── 启动意图 ──
@@ -166,7 +166,7 @@ fun AppRoot(
         initialTab ?: return@LaunchedEffect
         router.selectTab(initialTab)
         onInitialTabConsumed()
-        if (initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
+        if (demo == null && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
     }
     // 等登录恢复完再打开：要登录的页面在会话未就绪时会立刻退回
     var pendingLaunchRoute by remember { mutableStateOf<AppRoute?>(null) }
@@ -178,7 +178,7 @@ fun AppRoot(
         onInitialRouteConsumed()
     }
 
-    val restore = rememberSessionRestore(loginState, onReady)
+    val restore = rememberSessionRestore(loginState, demo, onReady)
     LaunchedEffect(pendingLaunchRoute, restore.gateReady) {
         if (!restore.gateReady) return@LaunchedEffect
         val route = pendingLaunchRoute ?: return@LaunchedEffect
@@ -188,18 +188,21 @@ fun AppRoot(
 
     // 页面登录过期已自行退回（handleAuthExpired），等退场动画走完重新打开它
     LaunchedEffect(loginState.pendingRetry) {
+        if (demo != null) return@LaunchedEffect
         val route = loginState.pendingRetry ?: return@LaunchedEffect
         loginState.pendingRetry = null
         delay(200)
         router.open(route)
     }
 
-    CampusCardResumeRefresh(loginState)
-    NetworkChangeWatcher(loginState, navigator)
+    if (demo == null) {
+        CampusCardResumeRefresh(loginState)
+        NetworkChangeWatcher(loginState, navigator)
+    }
 
     // 首次登录 / 切账号后校园网状态可能还没探过，补探一次
     LaunchedEffect(loginState.isLoggedIn, loginState.accountId) {
-        if (!loginState.isLoggedIn || loginState.isOnCampus != null) return@LaunchedEffect
+        if (demo != null || !loginState.isLoggedIn || loginState.isOnCampus != null) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             runCatching { loginState.ensureCampusDetected() }
                 .onFailure { Log.w("Campus", "login campus detect failed", it) }
@@ -218,20 +221,22 @@ fun AppRoot(
 
     // 首启直接送新用户去登录；等 gateReady 免得把老用户误判成新用户
     LaunchedEffect(restore.gateReady) {
-        if (!restore.gateReady || !OnboardingStore.needsFirstRunLogin(context)) return@LaunchedEffect
+        if (demo != null || !restore.gateReady || !OnboardingStore.needsFirstRunLogin(context)) return@LaunchedEffect
         OnboardingStore.markDone(context)
         if (!loginState.hasCredentials) router.open(AppRoute.Accounts)
     }
 
-    val notices = rememberLaunchNotices(credentialStore)
-    LaunchNoticeDialogs(notices)
+    val notices = if (demo == null) rememberLaunchNotices(credentialStore) else null
+    if (notices != null) LaunchNoticeDialogs(notices)
 
     // 「用 WebVPN 打开」：先探活，失效就在 App 内重登，免得网页里让用户输密码
     var webVpnJob by remember { mutableStateOf<Job?>(null) }
     val openWithWebVpn: (String) -> Unit = { url ->
-        webVpnJob?.cancel()
-        webVpnJob = scope.launch {
-            if (loginState.ensureWebVpnClient() != null) router.open(AppRoute.Browser(url))
+        if (router.canOpen(AppRoute.Browser(url))) {
+            webVpnJob?.cancel()
+            webVpnJob = scope.launch {
+                if (loginState.ensureWebVpnClient() != null) router.open(AppRoute.Browser(url))
+            }
         }
     }
 
@@ -247,8 +252,10 @@ fun AppRoot(
         com.xjtu.toolbox.nav.LocalSeamlessOpener provides seamlessOpen,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再走小岱；子页上会弹大半屏
-            com.xjtu.toolbox.nav.AgentSettingsRequest.request()
-            router.open(AppRoute.Agent)
+            if (router.canOpen(AppRoute.Agent)) {
+                com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+                router.open(AppRoute.Agent)
+            }
         },
         com.xjtu.toolbox.auth.LocalAuthExpiry provides com.xjtu.toolbox.auth.AuthExpiryHandler { route, onBack ->
             loginState.handleAuthExpired(route, onBack)
@@ -258,17 +265,20 @@ fun AppRoot(
         com.xjtu.toolbox.ui.components.LocalReducedEffects provides reducedEffects,
     ) {
         // 全应用唯一的 MFA 弹窗，放导航外层才能覆盖所有页面
-        MfaDialogHost(loginState.sessionManager)
+        if (demo == null) MfaDialogHost(loginState.sessionManager)
 
         // 小游戏排行榜的弹窗（上榜询问、榜单），同理挂在导航外层
-        LeaderboardHost()
+        if (demo == null) LeaderboardHost()
 
         // 子页的依赖只建一次：底栏格按它缓存页面条目
         val currentOpenWithWebVpn by rememberUpdatedState(openWithWebVpn)
         val pageDeps = remember(router, loginState, credentialStore) {
-            AppPageDeps(router, loginState, credentialStore, viewModel.accountManager) { currentOpenWithWebVpn(it) }
+            AppPageDeps(router, loginState, credentialStore, viewModel.accountManager, demo = demo) { currentOpenWithWebVpn(it) }
         }
         // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
+        LaunchedEffect(DemoOptions.openDeveloperPage) {
+            if (demo != null && DemoOptions.openDeveloperPage) router.open(AppRoute.Settings)
+        }
         val topRoute by remember(backStack) {
             androidx.compose.runtime.derivedStateOf { (backStack.lastOrNull() as? AppRoute)?.takeIf { it != AppRoute.Main } }
         }
@@ -307,17 +317,17 @@ fun AppRoot(
                 isRestoring = restore.isRestoring,
                 restoreStep = restore.step,
                 onWarmupRequest = { restore.warmup(force = true) },
-                heroBulletins = notices.heroBulletins,
-                onHeroBulletinTap = notices::onHeroTap,
-                onHeroBulletinDismiss = notices::dismissHero,
+                heroBulletins = notices?.heroBulletins.orEmpty(),
+                onHeroBulletinTap = { notices?.onHeroTap(it) },
+                onHeroBulletinDismiss = { notices?.dismissHero(it) },
             )
         }
         // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉
-        com.xjtu.toolbox.plugin.PluginPageOverlayHost()
+        if (demo == null) com.xjtu.toolbox.plugin.PluginPageOverlayHost()
         }
 
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
-        PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open)
+        PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
         }
         // 插件管理页（列表 / 详情）在导航栈里：有人点「插件」就开一层路由
         if (com.xjtu.toolbox.plugin.PluginOverlay.listOpen) {
@@ -442,7 +452,7 @@ private class SessionRestore(
 }
 
 @Composable
-private fun rememberSessionRestore(loginState: AppLoginState, onReady: () -> Unit): SessionRestore {
+private fun rememberSessionRestore(loginState: AppLoginState, demo: DemoScheduleHost?, onReady: () -> Unit): SessionRestore {
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -450,6 +460,12 @@ private fun rememberSessionRestore(loginState: AppLoginState, onReady: () -> Uni
     LaunchedEffect(Unit) {
         // 首帧真正画出后再撤 Splash，免得白屏一闪
         suspendCancellableCoroutine { cont -> view.post { cont.resume(Unit) } }
+        if (demo != null) {
+            DemoOptions.refreshWidgets(context)
+            restore.gateReady = true
+            onReady()
+            return@LaunchedEffect
+        }
         // 升级后旧的小组件实例点击行为滞后，重建一次
         runCatching {
             ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)

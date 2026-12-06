@@ -18,6 +18,9 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
     val name = DemoScheduleSource.NAME
     val studentId = DemoScheduleSource.STUDENT_ID
     val department = "计算机学院"
+    val major = "计算机科学与技术"
+    val className = "计科 2501"
+    val academy = "示例书院"
     val cardInfo = CardInfo(account = studentId, name = name, studentNo = studentId,
         balance = 128.56, pendingAmount = 0.0, lostFlag = false, frozenFlag = false,
         expireDate = "${today.year + 3}-07-15", cardType = "校园卡", department = department)

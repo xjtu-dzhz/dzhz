@@ -2,6 +2,10 @@ package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.main.showsBeforeLogin
 import com.xjtu.toolbox.sharedview.isOnline
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.demo.DemoScoreSupplement
+import com.xjtu.toolbox.demo.withDemoCapabilities
 import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.demo.rememberGuestSettingsHost
 import com.xjtu.toolbox.demo.withDeveloperOptions
@@ -158,6 +162,7 @@ class AppPageDeps(
     val loginState: AppLoginState,
     val credentialStore: CredentialStore,
     val accountManager: AccountManager,
+    val demo: DemoScheduleHost? = null,
     /** WebVPN 转换页「用 WebVPN 打开」。 */
     val onOpenWithWebVpn: (String) -> Unit,
 )
@@ -325,7 +330,7 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
                 val back = LocalAppNavBack.current
                 val gateContext = androidx.compose.ui.platform.LocalContext.current
                 // 要登录的页面先进、在页面里等登录（底栏上的那几格由壳统一套门禁；思源学堂自己在第一次取数时登）
-                val body: @Composable () -> Unit = if (type == null || tabRoot || key is AppRoute.Lms) {
+                val body: @Composable () -> Unit = if (com.xjtu.toolbox.dev.DemoOptions.demo || type == null || tabRoot || key is AppRoute.Lms) {
                     { content(key) }
                 } else {
                     {
@@ -392,6 +397,7 @@ fun NavEntryBuilder.appPageEntries(
     back: () -> Unit,
     expand: (KClass<out AppRoute>) -> NavTransition,
 ) {
+    val demo = deps.demo
     val router = deps.router
     val loginState = deps.loginState
     val credentialStore = deps.credentialStore
@@ -438,7 +444,7 @@ fun NavEntryBuilder.appPageEntries(
     run {
         // 底栏那几格被用户移出底栏后，作为普通页压栈
         page<AppRoute.Schedule>(transition = expand(AppRoute.Schedule::class)) {
-            ScheduleRoutePage(loginState, onNavigate = router::open, onBack = back)
+            ScheduleRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
         }
         page<AppRoute.Agent>(transition = expand(AppRoute.Agent::class)) {
             AgentRoutePage(loginState, onNavigate = router::open, onBack = back)
@@ -467,7 +473,14 @@ fun NavEntryBuilder.appPageEntries(
         }
         page<AppRoute.Attendance>(transition = expand(AppRoute.Attendance::class)) {
             val attendanceContext = LocalContext.current
-            WithSite("new_attendance") { site ->
+            if (demo != null) {
+                AttendanceScreen(
+                    source = demo.student.attendance,
+                    onBack = back,
+                    onOpenIclassface = { router.open(AppRoute.Iclassface) },
+                    savedState = { createSavedStateHandle() },
+                )
+            } else WithSite("new_attendance") { site ->
                 AttendanceScreen(
                     // 包一层：这一页每次现拉的流水要顺手落盘、并重画智能卡片。
                     // 不包的话卡片只能等日程页的考勤角标去写缓存，页面对了卡片还错（见那个类的注释）。
@@ -485,18 +498,19 @@ fun NavEntryBuilder.appPageEntries(
         }
         page<AppRoute.JwappScore>(transition = expand(AppRoute.JwappScore::class)) {
             val scoreContext = LocalContext.current
-            val scoreSource = remember(loginState.sessionManager) {
+            val scoreSource = if (demo == null) remember(loginState.sessionManager) {
                 loginState.sessionManager?.let { AppJwappScoreSource(it) { loginState.activeUsername } }
-            }
+            } else null
             JwappScoreScreen(
-                source = scoreSource,
+                source = demo?.student?.scores ?: scoreSource,
                 onBack = back,
                 // 成绩单只有本科生的流程，研究生不显示入口
-                onOpenTranscript = if (loginState.accountType == AccountType.UNDERGRADUATE) { { router.open(AppRoute.Transcript) } } else null,
-                jwxt = scoreSource,
-                cache = remember(scoreContext, loginState.accountId) {
+                onOpenTranscript = if (demo != null || loginState.accountType == AccountType.UNDERGRADUATE) { { router.open(AppRoute.Transcript) } } else null,
+                jwxt = if (demo != null) remember(demo) { DemoScoreSupplement(demo.student) } else scoreSource,
+                sampleReport = demo != null,
+                cache = if (demo == null) remember(scoreContext, loginState.accountId) {
                     appJwappScoreCache(scoreContext, loginState.accountId)
-                },
+                } else null,
             )
         }
         page<AppRoute.Judge>(transition = expand(AppRoute.Judge::class)) {
@@ -587,7 +601,16 @@ fun NavEntryBuilder.appPageEntries(
             }
         }
         page<AppRoute.CampusCard>(transition = expand(AppRoute.CampusCard::class)) {
-            AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
+            if (demo != null) {
+                CampusCardScreen(
+                    source = demo.student.campusCard,
+                    onBack = back,
+                    glass = com.xjtu.toolbox.ui.glass.LocalGlassStyle.current,
+                    onOpenCoupon = { router.open(AppRoute.Coupon) },
+                    couponStat = { null },
+                    savedState = { createSavedStateHandle() },
+                )
+            } else AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
                 val cardContext = LocalContext.current
                 CampusCardScreen(
                     source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
@@ -713,10 +736,11 @@ fun NavEntryBuilder.appPageEntries(
         }
         page<AppRoute.Jiaocai>(transition = expand(AppRoute.Jiaocai::class)) {
             AppJiaocaiScreen(
-                site = jiaocaiSite(loginState),
+                site = if (demo == null) jiaocaiSite(loginState) else null,
+                demo = demo,
                 onBack = back,
                 onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                initialTab = if (loginState.hasCredentials) 0 else 1,
+                initialTab = if (demo != null || loginState.hasCredentials) 0 else 1,
                 authExpiredRoute = AppRoute.Jiaocai,
             )
         }
@@ -767,11 +791,11 @@ fun NavEntryBuilder.appPageEntries(
         page<AppRoute.SchoolCourse>(transition = expand(AppRoute.SchoolCourse::class)) {
             // 没会话就直接退回。
             val jwxtSite = loginState.sessionManager?.getSiteOrNull("jwxt")
-            if (jwxtSite == null) {
+            if (demo == null && jwxtSite == null) {
                 LaunchedEffect(Unit) { back() }
             } else {
                 SchoolCourseScreen(
-                    source = remember(jwxtSite) { AppSchoolCourseSource(jwxtSite) },
+                    source = demo?.student?.schoolCourses ?: remember(jwxtSite) { AppSchoolCourseSource(checkNotNull(jwxtSite)) },
                     onBack = back,
                 )
             }
@@ -913,7 +937,7 @@ fun NavEntryBuilder.appPageEntries(
                 openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
                 onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
-                host = if (!loginState.hasCredentials) guest.withDeveloperOptions(options) else rememberAppSettingsHost(
+                host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(options) else rememberAppSettingsHost(
                     credentialStore = credentialStore,
                     onNetworkModeChanged = { loginState.onNetworkChanged() },
                     agentPage = { onAgentBack ->
@@ -926,7 +950,7 @@ fun NavEntryBuilder.appPageEntries(
                             appearanceSection = { com.xjtu.toolbox.agent.PidaiAppearancePanel() },
                         )
                     },
-                ),
+                ).let { if (demo != null) it.withDemoCapabilities() else it },
                 onBack = back,
             )
         }
@@ -1070,8 +1094,10 @@ fun NavEntryBuilder.appPageEntries(
                 accountManager = remember(options, accountManager) { options.accounts(accountManager) },
                 accountsRevision = options.added,
                 onOpenSettings = if (!loginState.hasCredentials) { { router.open(AppRoute.Settings) } } else null,
-                activeAccountId = loginState.accountId,
-                accountPhoto = AppAccountPhotoSource,
+                activeAccountId = if (demo != null) DEMO_ACCOUNT_ID else loginState.accountId,
+                canAddAccount = demo == null,
+                canManageRealAccounts = demo == null,
+                accountPhoto = if (demo == null) AppAccountPhotoSource else null,
                 onBack = back,
             )
         }

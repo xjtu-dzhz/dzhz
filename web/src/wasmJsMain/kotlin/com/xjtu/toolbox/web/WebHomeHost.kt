@@ -22,6 +22,8 @@ import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
@@ -36,13 +38,14 @@ import kotlin.time.Clock
 internal fun WebHomeScreen(
     client: HttpClient,
     mode: ApiMode,
+    demo: DemoScheduleHost? = null,
     insets: ShellPageInsets,
     onNavigate: (WebTarget) -> Unit,
 ) {
     // 课表族那一份缓存：与日程屏**同一个宿主实现、同一组键**（`schedule_cache` 命名空间）。
     // 首页与日程读的是同一份 localStorage，所以日程同步过之后首页立刻算得出「下一项安排」。
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
-    val scheduleHost = remember(client, mode) { WebScheduleHost(client, mode) }
+    val scheduleHost = demo ?: remember(client, mode) { WebScheduleHost(client, mode) }
     val cache = remember(scheduleHost) { scheduleHost.cache(null) }
     val state = remember { WebHomeState() }
 
@@ -65,18 +68,18 @@ internal fun WebHomeScreen(
         state.scheduleDataMissing = missing
         state.weekNumber = HomeHero.weekNumber(start, today)
         // 各功能此刻的状态：本端只有「课表族缓存本地推算」那几格（见文件头那张表）
-        state.stats = HomeScheduleStats.of(cache, term, today)
+        state.stats = demo?.homeStats() ?: HomeScheduleStats.of(cache, term, today)
         state.isLoaded = true
     }
 
     val inboxVersion = InboxStore.version
-    val inbox = remember(inboxVersion) {
+    val inbox = if (demo == null) remember(inboxVersion) {
         HomeCards.inboxSummary(InboxStore.load(), Clock.System.now().toEpochMilliseconds())
             .takeUnless { it.isEmpty }
-    }
+    } else null
 
     // 见文件头第 1 条：只在「该刷了」时发一发，而且失败**不算错**（那一格不画就是了）。
-    LaunchedEffect(mode) {
+    if (demo == null) LaunchedEffect(mode) {
         val account = AccountContext.activeAccountId
         val source = CampusInboxApi(client, API_BASE, mode)
         val now = Clock.System.now().toEpochMilliseconds()
@@ -88,6 +91,7 @@ internal fun WebHomeScreen(
         host = WebHomeHost(
             serveMode = mode == ApiMode.SERVE,
             state = state,
+            greetingName = demo?.student?.name.orEmpty(),
             inboxSummary = inbox,
             // 「今天」每次重组现取：跨零点还开着的页面，日期那一行自己就跟上了
             today = { todayOnCampus() },
@@ -127,6 +131,7 @@ internal class WebHomeHost(
     private val inboxSummary: HomeInboxSummary?,
     private val today: () -> LocalDate,
     private val onNavigate: (WebTarget) -> Unit,
+    override val greetingName: String = "",
 ) : HomeHost {
 
     /** 六块（九块里不列 `BULLETIN_BAR` / `GLANCE` / `QUICK_ACTIONS`）。 */
@@ -151,7 +156,6 @@ internal class WebHomeHost(
 
 
     /** 问候里不写名字：本端没有账号与昵称这回事（`:app` 那一位来自登录态）。 */
-    override val greetingName: String = ""
 
     override val dateLabel: String get() = dateLabel(today())
 

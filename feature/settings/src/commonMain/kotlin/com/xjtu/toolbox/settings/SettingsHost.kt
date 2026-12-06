@@ -3,6 +3,7 @@ package com.xjtu.toolbox.settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.home.BottomBarRules
+import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 
 /** 设置页里那些只有某些端才真会照着办的行。 */
@@ -61,6 +62,8 @@ data class ScheduleSourceOption(val key: String, val label: String)
 
 /** 设置页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface SettingsHost {
+
+    val accountType: AccountType get() = com.xjtu.toolbox.account.AccountContext.activeAccountType
 
     /** 版本号那一行的文本（`:app` = `BuildConfig.VERSION_NAME (VERSION_CODE)`；桌面 = 桌面包的版本）。 */
     val versionText: String

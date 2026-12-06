@@ -83,6 +83,7 @@ internal class PidaiStage(
     /** 此刻这页不许截图（账号页这类）。 */
     private val noScreenshot: () -> Boolean,
 ) {
+    private val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val shotDir = java.io.File(context.cacheDir, "pidai_page")
 
@@ -135,12 +136,13 @@ internal class PidaiStage(
 
     /** 点球：只打开小岱（[open] 由调用方决定进小岱页还是弹大半屏）。 */
     fun tap(open: () -> Unit) {
-        if (hover || capturing) return
+        if (!isCurrent() || hover || capturing) return
         shoot(open)
     }
 
     /** 点了页面气泡里的提议：带着这一页把这句直接问出去。 */
     fun ask(text: String, open: () -> Unit) {
+        if (!isCurrent()) return
         val here = page() ?: return
         AgentPendingPrompt.fromPage(here.first, here.second, asUserRequest(text))
         shoot(open)
@@ -163,6 +165,7 @@ internal class PidaiStage(
         capturing = true
         captureWindow { shot ->
             capturing = false
+            if (!isCurrent()) return@captureWindow
             PidaiPageContext.screenshot = shot
             then()
         }
@@ -188,7 +191,7 @@ internal class PidaiStage(
         val full = android.graphics.Bitmap.createBitmap(decor.width, decor.height, android.graphics.Bitmap.Config.ARGB_8888)
         runCatching {
             android.view.PixelCopy.request(win, full, { result ->
-                val path = if (result != android.view.PixelCopy.SUCCESS) null else runCatching {
+                val path = if (!isCurrent() || result != android.view.PixelCopy.SUCCESS) null else runCatching {
                     val scale = (720f / full.width).coerceAtMost(1f)
                     val small = android.graphics.Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true)
                     shotDir.mkdirs()
@@ -208,6 +211,7 @@ internal class PidaiStage(
 
     /** 按住：开始听；松手转写后开新对话直接发。这一页只截图留着，不随消息带上。 */
     fun holdStart(open: () -> Unit) {
+        if (!isCurrent()) return
         val key = runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load().deepSeekToolKey }.getOrDefault("")
         if (key.isBlank()) {
             Toast.makeText(context, "语音要用 DeepSeek Key：在小岱设置里填上就能按住说话", Toast.LENGTH_SHORT).show()
@@ -217,6 +221,7 @@ internal class PidaiStage(
         // 按下那一刻的页面：说话期间页面可能还在变，以开口时看到的为准
         shoot {}
         voice.begin(key) { text ->
+            if (!isCurrent()) return@begin
             AgentPendingPrompt.set(text)
             open()
         }
@@ -323,6 +328,7 @@ internal fun PidaiStageHost(
     /** 导航内容那层的采样源：子页悬浮球拿它做玻璃；null 时球是实心圆盘。 */
     backdrop: CouiBackdrop?,
     open: (AppRoute) -> Unit,
+    demo: Boolean = false,
 ) {
     val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val bottomClearance = PidaiPageContext.current()?.orbBottomClearance() ?: 0.dp
@@ -357,10 +363,11 @@ internal fun PidaiStageHost(
         enter = if (track.fromHome && follow) androidx.compose.animation.EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.6f),
         exit = if (top == null && follow) androidx.compose.animation.ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.6f),
     ) {
-        FloatingOrb(stage, backdrop, bottomClearance = bottomClearance, dock = dock, travel = travel, lift = lift.takeIf { follow }) {
-            stage.hover = true
+        FloatingOrb(stage, backdrop, bottomClearance = bottomClearance, dock = dock, travel = travel, lift = lift.takeIf { follow }, allowVoice = !demo) {
+            if (demo) open(AppRoute.Agent) else stage.hover = true
         }
     }
+    if (demo) return
     // 打开的那一刻定下这次先出哪个：这一页登记了面板（通知盘点、排今天…）就先出面板，否则直接对话。
     // 有一句等着发的（页面气泡、按住说话）直接进对话。收起的动画里还是那一个，不半路换
     val session = remember { PanelSession() }
@@ -424,6 +431,7 @@ private fun FloatingOrb(
     travel: () -> Float = { 1f },
     /** 和底栏那颗交接时的不透明度；null = 不交接。 */
     lift: (() -> Float)? = null,
+    allowVoice: Boolean = true,
     onOpen: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -518,8 +526,8 @@ private fun FloatingOrb(
             PidaiOrb(
                 form = ShellBarAccessoryForm.FLOATING,
                 voice = stage.voice,
-                onTap = { stage.tap(onOpen) },
-                onHoldStart = { stage.holdStart(onOpen) },
+                onTap = { if (allowVoice) stage.tap(onOpen) else onOpen() },
+                onHoldStart = { if (allowVoice) stage.holdStart(onOpen) else onOpen() },
                 onHoldEnd = stage::holdEnd,
                 onBoundsChange = {},
                 backdrop = backdrop,

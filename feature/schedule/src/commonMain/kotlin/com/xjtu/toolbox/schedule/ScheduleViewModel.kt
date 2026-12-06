@@ -423,7 +423,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 return@launch
             }
             val weeks = editableWeeks()
-            val account = AccountContext.activeAccountId ?: ""
+            val account = accountId
             val events = withContext(Dispatchers.Default) {
                 IcsImport.parse(text, TermWeeks.dateOf(start, 1, 1), TermWeeks.dateOf(start, weeks, 7))
             }
@@ -449,7 +449,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         icsPreview = null
         viewModelScope.launch {
             preview.courses.forEach { host.customCourses.insert(it) }
-            customCourses = host.customCourses.getByTerm(AccountContext.activeAccountId ?: "", selectedTermCode)
+            customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
             host.onScheduleSynced()
             eventChannel.send(ScheduleEvent.Message("已导入 ${preview.courses.size} 条日程"))
         }
@@ -1156,7 +1156,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     fun saveCustomCourse(entity: CustomCourse) {
         viewModelScope.launch {
-            val accountId = AccountContext.activeAccountId ?: ""
             val withAccount = if (entity.accountId.isBlank()) entity.copy(accountId = accountId) else entity
             // DAO 只按星期和节次粗筛，周次与分钟级时间在这里精判
             val conflicts = host.customCourses
@@ -1201,7 +1200,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 eventChannel.send(ScheduleEvent.Message("这一天不在当前学期里，没法加进日程"))
                 return@launch
             }
-            val account = AccountContext.activeAccountId ?: ""
+            val account = accountId
             val summer = XjtuTime.isSummerTime(date.monthNumber)
             items.forEach { item ->
                 val startSection = kotlin.math.floor(XjtuTime.sectionScaleOf(item.startMinute, summer)).toInt().coerceIn(1, MAX_SECTIONS)
@@ -1231,7 +1230,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun deleteCustomCourse(entity: CustomCourse) {
         viewModelScope.launch {
             host.customCourses.delete(entity)
-            customCourses = host.customCourses.getByTerm(AccountContext.activeAccountId ?: "", selectedTermCode)
+            customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
             host.onScheduleSynced()
             eventChannel.send(ScheduleEvent.Message("已删除「${entity.courseName}」"))
         }

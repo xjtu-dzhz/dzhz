@@ -26,6 +26,8 @@ import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -41,12 +43,13 @@ import kotlin.time.Clock
 @Composable
 internal fun DesktopHomeScreen(
     auth: DesktopAuth,
+    demo: DemoScheduleHost? = null,
     bulletins: DesktopBulletins,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
-    val accountId = AccountContext.activeAccountId
-    val host = remember(auth) { DesktopScheduleHost(auth) }
+    val accountId = if (demo == null) AccountContext.activeAccountId else demo.student.studentId
+    val host = demo ?: remember(auth) { DesktopScheduleHost(auth) }
     val cache: ScheduleCacheStore = remember(accountId) { host.cache(accountId) }
     val state = remember(accountId) { DesktopHomeState().also { it.pinnedQuick = desktopSettings.pinnedQuickRoutes } }
 
@@ -71,7 +74,7 @@ internal fun DesktopHomeScreen(
                 scheduleDataMissing = missing,
                 weekNumber = HomeHero.weekNumber(start, today),
                 // 各功能此刻的状态：本端只有「课表族缓存本地推算」那几格（见文件头那张表）
-                stats = HomeScheduleStats.of(cache, term, today),
+                stats = demo?.homeStats() ?: HomeScheduleStats.of(cache, term, today),
             )
         }
         state.nextUp = data.nextUp
@@ -82,14 +85,15 @@ internal fun DesktopHomeScreen(
     }
 
     val inboxVersion = InboxStore.version
-    val inbox = remember(inboxVersion, accountId) {
+    val inbox = if (demo == null) remember(inboxVersion, accountId) {
         HomeCards.inboxSummary(InboxStore.load(accountId), Clock.System.now().toEpochMilliseconds())
             .takeUnless { it.isEmpty }
-    }
+    } else null
 
     HomeScreen(
         host = DesktopHomeHost(
             bulletinHost = bulletins,
+            demo = demo,
             state = state,
             inboxSummary = inbox,
             // 「今天」每次重组现取：跨零点还开着的窗口，日期那一行自己就跟上了
@@ -136,6 +140,7 @@ internal class DesktopHomeHost(
     private val showQuickActions: Boolean = true,
     /** 用户在首页上改了常用入口：落盘（路由 id，按显示顺序）。 */
     private val onPinQuick: (List<String>) -> Unit = {},
+    private val demo: DemoScheduleHost? = null,
 ) : HomeHost {
 
     /**
@@ -160,16 +165,16 @@ internal class DesktopHomeHost(
         onPinQuick(ids)
     }
 
-    override val audience: AccountType = AccountContext.activeAccountType
+    override val audience: AccountType = if (demo == null) AccountContext.activeAccountType else AccountType.UNDERGRADUATE
 
 
-    override val greetingName: String = ""
+    override val greetingName: String = demo?.student?.name.orEmpty()
 
     override val dateLabel: String get() = dateLabel(today())
 
     override val weekNumber: Int get() = state.weekNumber
 
-    override val bulletins: List<Bulletin> get() = bulletinHost.heroBulletins
+    override val bulletins: List<Bulletin> get() = if (demo == null) bulletinHost.heroBulletins else emptyList()
 
     override val nextUp: HomeNextUp?
         get() = state.nextUp ?: when {

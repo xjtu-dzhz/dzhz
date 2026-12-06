@@ -151,7 +151,7 @@ fun SettingsScreen(
     var customDarkHex by remember { mutableStateOf(store.customColorHex(dark = true)) }
     var showThemeColor by remember { mutableStateOf(false) }
     var showHomeHeroDialog by remember { mutableStateOf(false) }
-    val accountType = com.xjtu.toolbox.account.AccountContext.activeAccountType
+    val accountType = host.accountType
     val barRules = host.bottomBarRules
     var bottomTabs by remember { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType, barRules)) }
     var defaultTab by remember { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
