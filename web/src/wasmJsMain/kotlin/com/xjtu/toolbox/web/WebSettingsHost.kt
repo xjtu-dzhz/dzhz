@@ -40,7 +40,6 @@ internal class WebSettingsHost(
     private val archive: WebArchiveActions,
     /** serve 形态下日程有考勤角标（取数在 serve），那一行才有意义。 */
     private val serveMode: Boolean = false,
-    override val onOpenDemo: (() -> Unit)? = null,
 ) : SettingsHost {
 
     override val versionText: String = "Web 构建（wasm）"

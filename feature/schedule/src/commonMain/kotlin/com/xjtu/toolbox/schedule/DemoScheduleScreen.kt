@@ -16,14 +16,13 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.demo.DemoScheduleHost
-import com.xjtu.toolbox.demo.DemoScheduleSource
 import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.glass.GlassTopAppBar
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /** 每次进入时拥有独立的 ViewModelStore，退回后连同样例状态一起释放。 */
 @Composable
-fun DemoScheduleScreen(host: DemoScheduleHost, onExit: () -> Unit, nextUp: String? = null) {
+fun DemoScheduleScreen(host: DemoScheduleHost, onExit: () -> Unit) {
     val owner = remember(host) {
         object : ViewModelStoreOwner {
             override val viewModelStore = ViewModelStore()
@@ -35,8 +34,7 @@ fun DemoScheduleScreen(host: DemoScheduleHost, onExit: () -> Unit, nextUp: Strin
     val scroll = rememberCouiTopAppBarScrollBehavior()
     AppPageScaffold(topBar = {
         GlassTopAppBar(
-            title = "演示课表",
-            subtitle = listOfNotNull("${DemoScheduleSource.NAME} · ${DemoScheduleSource.STUDENT_ID}", nextUp).joinToString(" · "),
+            title = "日程",
             glass = null,
             scrollBehavior = scroll,
             onBack = onExit,

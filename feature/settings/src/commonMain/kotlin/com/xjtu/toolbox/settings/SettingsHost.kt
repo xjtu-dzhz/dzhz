@@ -114,11 +114,9 @@ interface SettingsHost {
     val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
 
     /**
-     * 「开发者选项」整页（#843）；Android 才有，其他端为 null ⇒ 分类不出现、版本号五击不计数。
+     * 「开发者选项」整页（#843）；未提供宿主时，分类不出现、版本号五击不计数。
      * 分类本身只在 [developerOptionsEnabled] 时出现在设置列表里。
      */
-    val onOpenDemo: (() -> Unit)? get() = null
-
     val developerPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
 
     /** 开发者选项主开关的当前落盘值（可观察：解锁后分类立即出现）。 */

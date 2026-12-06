@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.demo.DemoAccountShell
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -15,6 +16,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.Text
@@ -101,32 +110,33 @@ fun AppRoot(
     onInitialTabConsumed: () -> Unit,
     onReady: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val viewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(context)
+    val loginState = viewModel.loginState
+    val credentialStore = viewModel.credentialStore
     if (com.xjtu.toolbox.dev.DemoOptions.demo) {
-        val context = LocalContext.current
-        val host = checkNotNull(com.xjtu.toolbox.dev.DemoOptions.schedule)
-        val exit = {
-            if (!com.xjtu.toolbox.dev.DemoOptions.exit(context)) {
-                android.widget.Toast.makeText(context, "保存失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
+        val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
         LaunchedEffect(Unit) {
             com.xjtu.toolbox.dev.DemoOptions.refreshWidgets(context)
             onReady()
         }
-        if (com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage) {
+        val developer = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage
+        if (developer) {
             com.xjtu.toolbox.dev.DeveloperOptionsScreen {
                 com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false
             }
         } else {
-            com.xjtu.toolbox.demo.DemoApp(host, onExit = exit, requestedRoute = initialRoute, onRouteConsumed = onInitialRouteConsumed)
+            CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
+                DemoAccountShell(checkNotNull(com.xjtu.toolbox.dev.DemoOptions.schedule), options,
+                    viewModel.accountManager, "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}", initialRoute, onInitialRouteConsumed,
+                    contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                )
+            }
         }
         return
     }
-    // 进程级唯一一份：一镜到底的独立页面宿主（SeamlessPageActivity）也用它，不能再 viewModel() 出第二份会话。
-    val viewModel: AppLoginStateViewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(LocalContext.current)
-    val loginState = viewModel.loginState
-    val credentialStore = viewModel.credentialStore
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     // 切号、退出时立即撤掉上一账号的内容，再从持久化激活指针读取新账号。
