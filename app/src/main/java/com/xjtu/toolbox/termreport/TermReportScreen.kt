@@ -432,7 +432,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFFC7D2FE), modifier = Modifier.size(20.dp))
                         }
                     } else if (current != null && ended != null) {
-                        Small("${current.first.name}进行到第 ${current.second}/${current.first.weeks} 周，结束后再来生成它的正式总结")
+                        Small("${current.first.name}还在进行中（第 ${current.second}/${current.first.weeks} 周），学期结束后再来揭晓正式总结")
                     }
                 }
 
@@ -486,8 +486,8 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                                         Text("「${meta.title}」", color = Color(0xFFFDE68A), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                         if (meta.summary.isNotBlank()) Text(meta.summary, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
                                     }
-                                    isSaved -> Small("已存档 · 点击回顾")
-                                    else -> Small("尚未生成 · 点击按缓存/学校数据补生成")
+                                    isSaved -> Small("已生成 · 随时回看")
+                                    else -> Small("尚未生成 · 整理这学期的记录")
                                 }
                             }
                             if (!isSaved) Badge("生成")
@@ -667,7 +667,7 @@ private fun ReportViewer(
                 if (sharing) {
                     Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp)) }
                 } else {
-                    ToolbarIconButton(Icons.Default.Share, "截这一页分享") {
+                    ToolbarIconButton(Icons.Default.Share, "截图分享") {
                         val w = webView ?: return@ToolbarIconButton
                         sharing = true
                         scope.launch {

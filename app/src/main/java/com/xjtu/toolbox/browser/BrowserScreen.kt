@@ -221,7 +221,7 @@ fun BrowserScreen(
         } catch (error: kotlinx.coroutines.CancellationException) { throw error
         } catch (error: Exception) {
             isLoading = false
-            storageError = error.message ?: "网页会话准备失败，请重试。"
+            storageError = error.message ?: "网页加载失败，请重试"
         } finally {
             if (preparationStarted && policy != null && policy.active()) policy.release()
         }

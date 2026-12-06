@@ -2151,7 +2151,7 @@ private fun DeleteGroupDialog(group: HomeGroup, kept: List<String>, intoTitle: S
     WindowDialog(show = true, title = "删除分组", onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth()) {
             Text(
-                "「${group.title.ifBlank { "未命名分组" }}」和里面的 ${group.tiles.size} 个组件都会一起删掉，这一步没法撤销。",
+                "「${group.title.ifBlank { "未命名分组" }}」和里面的 ${group.tiles.size} 个组件将被一并删除，操作无法恢复。",
                 style = MiuixTheme.textStyles.body2,
             )
             if (kept.isNotEmpty() && intoTitle != null) {

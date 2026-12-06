@@ -222,7 +222,7 @@ internal fun PluginsPage(
                         Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             EmptyState(
                                 title = "还没有装插件",
-                                subtitle = "插件是同学们做的扩展，web 插件打开网页，dex 插件能做原生界面。",
+                                subtitle = "由同学开发的功能扩展，可按需安装",
                             )
                             Row {
                                 TextLink(text = "去在线市场", onClick = { tab = 1 })
@@ -1184,7 +1184,7 @@ internal fun PluginDetailScreen(
             },
         ) { padding ->
             EmptyState(
-                title = "插件不在了",
+                title = "插件已移除",
                 subtitle = "可能已经卸载了",
                 modifier = Modifier.padding(padding),
             )
@@ -1368,7 +1368,7 @@ internal fun DetailPage(
             Spacer(Modifier.height(14.dp))
             when {
                 record.manifest.isWebUi -> Text(
-                    text = "扩展与学校实时乐跑网页具有相同权限，可读取登录数据并以当前账号执行网页操作。请只启用信任来源的扩展；启用或关闭后都必须重启应用，重启后再进入实时乐跑。",
+                    text = "扩展可读取登录数据、站点存储与网页请求，并以当前账号执行学校网页操作。请仅启用可信来源，修改后需重启应用生效。",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1461,7 +1461,7 @@ internal fun DetailPage(
                 }
             }
             Text(
-                text = "会删除插件包与它的数据目录。",
+                text = "卸载后将清除插件及本地数据（网页登录态会保留）。",
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
@@ -1473,7 +1473,7 @@ internal fun DetailPage(
             if (confirm) {
                 com.xjtu.toolbox.community.ConfirmDialog(
                     title = "卸载「${record.manifest.name}」？",
-                    summary = "会删掉插件包和它自己的数据目录，这个插件的页面和小岱工具立刻失效。\n\n已经产生的本地数据不能恢复。",
+                    summary = "卸载后将清除插件及本地数据，相关页面和小岱工具立即停用且无法恢复（网页登录态会保留）。",
                     confirm = "卸载",
                     onConfirm = {
                         confirm = false
@@ -1486,7 +1486,7 @@ internal fun DetailPage(
             if (confirmWebUi) {
                 com.xjtu.toolbox.community.ConfirmDialog(
                     title = "启用「${record.manifest.name}」？",
-                    summary = "扩展与学校网页具有相同权限，可读取登录数据、站点存储及请求，并以当前账号执行学校网页操作。\n\n请只启用信任来源的扩展。启用后必须重启应用，重启后再进入实时乐跑。",
+                    summary = "扩展可读取登录数据、站点存储与网页请求，并以当前账号执行学校网页操作。\n\n请仅启用可信来源，启用后需重启应用生效。",
                     confirm = "信任并启用",
                     onConfirm = { confirmWebUi = false; saveEnabled(true) },
                     onDismiss = { confirmWebUi = false },
