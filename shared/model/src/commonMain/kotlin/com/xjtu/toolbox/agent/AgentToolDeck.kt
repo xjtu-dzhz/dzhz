@@ -286,15 +286,36 @@ object AgentSchemaCheck {
         }
     }
 
-    /** 将整数或无小数部分的浮点表示（如 7.0、"7.0"）转为 Long，拒绝含小数部分或超出精确整数范围的值。 */
+    /** 将整数或无非零小数部分的十进制表示（如 7.0、"7.0"、1e2）转为 Long，拒绝含非零小数部分或溢出的值。 */
     private fun JsonPrimitive.toExactLongOrNull(): Long? {
         if (this is JsonNull) return null
         if (!isString) longOrNull?.let { return it }
         val raw = content.trim()
         raw.toLongOrNull()?.let { return it }
-        val d = raw.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
-        if (d % 1.0 != 0.0 || d < -9007199254740991.0 || d > 9007199254740991.0) return null
-        return d.toLong()
+        if (raw.isEmpty()) return null
+        val sign = if (raw[0] == '-') "-" else ""
+        val body = if (raw[0] == '-' || raw[0] == '+') raw.substring(1) else raw
+        val expIdx = body.indexOfAny(charArrayOf('e', 'E'))
+        val mantissa = if (expIdx >= 0) body.substring(0, expIdx) else body
+        val exp = if (expIdx >= 0) body.substring(expIdx + 1).toIntOrNull() ?: return null else 0
+        val dotIdx = mantissa.indexOf('.')
+        if (dotIdx >= 0 && mantissa.indexOf('.', dotIdx + 1) >= 0) return null
+        val intPart = if (dotIdx >= 0) mantissa.substring(0, dotIdx) else mantissa
+        val fracPart = if (dotIdx >= 0) mantissa.substring(dotIdx + 1) else ""
+        if ((intPart.isEmpty() && fracPart.isEmpty()) ||
+            !intPart.all { it in '0'..'9' } ||
+            !fracPart.all { it in '0'..'9' }
+        ) return null
+        val digits = (intPart + fracPart).trimStart('0')
+        if (digits.isEmpty()) return 0L
+        val shift = exp - fracPart.length
+        if (shift < 0) {
+            val cut = digits.length + shift
+            if (cut <= 0 || digits.substring(cut).any { it != '0' }) return null
+            return (sign + digits.substring(0, cut)).toLongOrNull()
+        }
+        if (shift > 19) return null
+        return (sign + digits + "0".repeat(shift)).toLongOrNull()
     }
 
     fun coerce(schema: JsonObject, value: JsonObject): JsonObject = coerce(schema, value as JsonElement) as JsonObject

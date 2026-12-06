@@ -377,7 +377,7 @@ class AgentRunner(
                             if (snapshots.isEmpty()) "本轮还没有查询结果，请先查询"
                             else "没有这个 result_id；本轮可用：${snapshots.keys.joinToString(", ")}"
                         )
-                        val display = AgentWidgetPresentation.options(args)
+                        val display = AgentWidgetPresentation.normalize(snapshot.tool, AgentWidgetPresentation.options(args))
                         AgentWidgetPresentation.displayErrors(snapshot.tool, display).takeIf { it.isNotEmpty() }
                             ?.let { error("display 参数不对：" + it.joinToString("；")) }
                         val selected = AgentWidgetPresentation.apply(snapshot.widgets, display)
@@ -417,7 +417,9 @@ class AgentRunner(
                     }
                     // 兼容旧历史中的 show 参数；新工具表只提供后置展示。
                     if (executed && ToolShow.requested(args)) {
-                        val presentation = runCatching { AgentWidgetPresentation.apply(made, AgentWidgetPresentation.options(args)) }
+                        val presentation = runCatching {
+                            AgentWidgetPresentation.apply(made, AgentWidgetPresentation.normalize(name, AgentWidgetPresentation.options(args)))
+                        }
                         if (presentation.isSuccess) {
                             if (made.isNotEmpty()) {
                                 present(tc.id, presentation.getOrThrow())
