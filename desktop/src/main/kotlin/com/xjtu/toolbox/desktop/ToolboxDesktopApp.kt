@@ -753,8 +753,7 @@ private fun DesktopPage(
         AppRoute.Certificates -> NotPortedScreen(onNavigate)
 
 
-        // 考勤：有自己的独立登录入口，会话进门时才建。请假附件走系统文件对话框
-        // （`DesktopFileDialogs.pickEvidenceFiles`，与 `:app` 的 SAF 那一格同语义：取消 = 空表）。
+        // 考勤：有自己的独立登录入口，会话进门时才建
         AppRoute.Attendance -> DesktopAttendancePage(auth, demo, back, onNavigate)
 
         is AppRoute.Lms -> DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
@@ -1044,7 +1043,6 @@ private fun DesktopAttendancePage(
             onBack = back,
             onOpenIclassface = { onNavigate(DesktopTarget.App(AppRoute.Iclassface)) },
             // FileDialog 是**阻塞**的，不在 UI 线程上弹（主线程那侧会卡住整张画面）
-            pickEvidenceFiles = { withContext(Dispatchers.IO) { DesktopFileDialogs.pickEvidenceFiles() } },
         )
     }
 
