@@ -194,7 +194,10 @@ class MainActivity : ComponentActivity() {
         val extras = intent?.takeIf(::isInternalLaunchIntent)
         launchRoute.value = deepLink?.route
             ?: extras?.getStringExtra(EXTRA_LAUNCH_ROUTE)?.let { id ->
-                if (id == AppRoute.DeveloperOptions.id) AppRoute.DeveloperOptions else appRouteOf(id)
+                if (id == com.xjtu.toolbox.dev.DemoModeStore.DEVELOPER_OPTIONS_LAUNCH_ID) {
+                    com.xjtu.toolbox.dev.DemoModeStore.requestDeveloperPage()
+                    AppRoute.Settings
+                } else appRouteOf(id)
             }
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
         launchRoute.value?.takeIf { extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->

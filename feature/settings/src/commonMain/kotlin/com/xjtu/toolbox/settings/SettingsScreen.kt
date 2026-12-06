@@ -78,6 +78,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -117,6 +118,8 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 fun SettingsScreen(
     store: SettingsStore,
     host: SettingsHost,
+    openDeveloperPage: Boolean = false,
+    onDeveloperPageOpened: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val showDarkMode = SettingsRow.DARK_MODE in host.honoredRows
@@ -159,6 +162,12 @@ fun SettingsScreen(
     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
     // 二级页：NO_PAGE、CREDITS_PAGE 或 groups 下标
     var page by rememberSaveable { mutableIntStateOf(NO_PAGE) }
+    LaunchedEffect(openDeveloperPage, host.developerOptionsEnabled) {
+        if (openDeveloperPage && host.developerOptionsEnabled && host.developerPage != null) {
+            page = DEVELOPER_PAGE
+            onDeveloperPageOpened()
+        }
+    }
     if (showThemeColor) {
         ThemeColorDialog(
             initialLightHex = customLightHex,

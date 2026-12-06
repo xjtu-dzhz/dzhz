@@ -102,6 +102,14 @@ class DemoModeStore(private val context: Context) {
     }
 
     companion object {
+        internal const val DEVELOPER_OPTIONS_LAUNCH_ID = "developer_options"
+
+        internal var developerPageRequested by androidx.compose.runtime.mutableStateOf(false)
+            private set
+
+        internal fun requestDeveloperPage() { developerPageRequested = true }
+        internal fun consumeDeveloperPageRequest() { developerPageRequested = false }
+
         internal var masterChanges by androidx.compose.runtime.mutableIntStateOf(0)
             private set
 

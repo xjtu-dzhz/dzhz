@@ -36,7 +36,7 @@ class ServeAgentToolCopyDriftTest {
     private val seams = listOf(
         // 1. 会话那一格：data 从宿主拿 `SessionManager`，serve 的会话在内核里
         Seam(
-            listOf("env.sessionManager?.ensureSite(type, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)"),
+            listOf("env.sessionManager?.ensureSite(type, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin, isCurrent = isCurrent)"),
             listOf("session.sessionManager.ensureSite(type, silent = true)"),
         ),
         Seam(
@@ -106,6 +106,69 @@ class ServeAgentToolCopyDriftTest {
                 "if (weekCourses.isEmpty()) return \"第\${weekNum}周没有课。\" + calendarNote.ifNotEmpty { \"\\n\$it\" }",
             ),
             listOf("if (weekCourses.isEmpty()) return \"第\${weekNum}周没有课。\""),
+        ),
+        // 7. 演示账号由 App 工具处理，serve 维持真实账号行为。
+        Seam(
+            listOf("private suspend fun ensureSite(type: LoginType, isCurrent: () -> Boolean = { true }): SiteSession? = try {"),
+            listOf("private suspend fun ensureSite(type: LoginType): SiteSession? = try {"),
+        ),
+        Seam(
+            listOf(
+                "val session = DemoFlag.session",
+                "val requested = term?.takeIf { it.isNotBlank() }",
+            ),
+            listOf("val requested = term?.takeIf { it.isNotBlank() }"),
+        ),
+        Seam(
+            listOf(
+                "if (session.active) {",
+                "val today = LocalDate.now(CampusZoneId)",
+                "val start = DummyStudent.termStartDate(today.toKx())",
+                "val target = dateStr?.let { runCatching { LocalDate.parse(it) }.getOrNull() }",
+                "val week = com.xjtu.toolbox.schedule.TermWeeks.weekOf(start, (target ?: today).toKx())",
+                "val courses = DummyStudent.schedule.courses.filter {",
+                "it.isInWeek(week) && (target == null || it.dayOfWeek == target.dayOfWeek.value)",
+                "}",
+                "if (courses.isNotEmpty()) pendingWidgets.add(ScheduleWidget(\"演示课表 · 第\${week}周\", courses))",
+                "return buildString {",
+                "append(\"\${DummyStudent.TERM_CODE}学期（演示），开学 \$start，第\${week}周\\n\")",
+                "if (courses.isEmpty()) append(\"无课\")",
+                "courses.forEach { append(agentCourseLine(it, XjtuTime.isSummerTime(today.monthValue), withTeacher = true)).append('\\n') }",
+                "}.trimEnd()",
+                "}",
+            ),
+            emptyList(),
+        ),
+        Seam(
+            listOf(
+                "val session = DemoFlag.session",
+                "val epoch = AccountContext.switchEpoch",
+                "fun isCurrent() = DemoFlag.session == session && AccountContext.switchEpoch == epoch",
+                "return try {",
+                "val exams = if (session.active) DummyStudent.exams else {",
+                "val site = ensureSite(LoginType.JWXT, ::isCurrent) ?: return loginHint(LoginType.JWXT)",
+                "JwxtScheduleApi(site).realExams(isCurrent = ::isCurrent)",
+                "}",
+                "if (!isCurrent()) return ToolReply.failed(\"get_exam_schedule\", \"会话已切换\")",
+            ),
+            listOf(
+                "val site = ensureSite(LoginType.JWXT)",
+                "?: return loginHint(LoginType.JWXT)",
+                "return try {",
+                "val exams = JwxtScheduleApi(site).examSchedule()",
+            ),
+        ),
+        Seam(
+            listOf("if (!session.active && isCurrent()) dataCache.writeJson(\"agent_exam\", text)"),
+            listOf("dataCache.writeJson(\"agent_exam\", text)"),
+        ),
+        Seam(
+            listOf(
+                "if (e is CancellationException) throw e",
+                "val failure = ToolReply.failed(\"get_exam_schedule\", e.message)",
+                "if (!session.active && isCurrent()) agentStaleFallback(dataCache, \"agent_exam\", failure) else failure",
+            ),
+            listOf("agentStaleFallback(dataCache, \"agent_exam\", ToolReply.failed(\"get_exam_schedule\", e.message))"),
         ),
     )
 

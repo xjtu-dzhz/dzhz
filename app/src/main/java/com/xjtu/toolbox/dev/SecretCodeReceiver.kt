@@ -21,6 +21,6 @@ class SecretCodeReceiver : BroadcastReceiver() {
         Toast.makeText(context, "开发者选项已打开", Toast.LENGTH_SHORT).show()
         // 必须走不导出的内部启动别名，显式指向 MainActivity 的 Intent 不被信任，
         // EXTRA_LAUNCH_ROUTE 会被忽略（#843 CodeRabbit）。
-        context.startActivity(MainActivity.internalLaunchIntent(context, com.xjtu.toolbox.nav.AppRoute.DeveloperOptions.id))
+        context.startActivity(MainActivity.internalLaunchIntent(context, DemoModeStore.DEVELOPER_OPTIONS_LAUNCH_ID))
     }
 }

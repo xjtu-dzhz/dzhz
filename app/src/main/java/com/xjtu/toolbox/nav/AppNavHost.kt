@@ -863,13 +863,10 @@ fun NavEntryBuilder.appPageEntries(
                 onBack = back,
             )
         }
-        page<AppRoute.DeveloperOptions>(transition = expand(AppRoute.DeveloperOptions::class)) {
-            val context = LocalContext.current
-            val store = remember(context) { com.xjtu.toolbox.dev.DemoModeStore(context) }
-            com.xjtu.toolbox.dev.DeveloperOptionsScreen(store = store, onBack = back)
-        }
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
             SettingsScreen(
+                openDeveloperPage = com.xjtu.toolbox.dev.DemoModeStore.developerPageRequested,
+                onDeveloperPageOpened = com.xjtu.toolbox.dev.DemoModeStore::consumeDeveloperPageRequest,
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
                 host = rememberAppSettingsHost(
                     credentialStore = credentialStore,
