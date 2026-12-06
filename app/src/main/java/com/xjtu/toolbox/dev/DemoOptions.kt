@@ -22,6 +22,14 @@ internal object DemoOptions {
     val demo get() = state.demo
     fun isActive() = schedule != null
 
+    suspend fun <T> normalOperation(block: suspend () -> T): T {
+        val expected = generation
+        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        return com.xjtu.toolbox.auth.withSessionGuard({
+            !isActive() && generation == expected && com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch
+        }, block)
+    }
+
     @Synchronized
     fun restore(context: Context) {
         if (restored) return
@@ -53,6 +61,8 @@ internal object DemoOptions {
             val app = context.applicationContext
             com.xjtu.toolbox.plugin.PluginOverlay.close()
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(app)
+            if (next.demo) com.xjtu.toolbox.widget.AttendanceWidgetSync.suspendForDemo(app)
+            else com.xjtu.toolbox.widget.AttendanceWidgetSync.resumeAfterDemo(app)
             refreshWidgets(app)
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(app)
         }

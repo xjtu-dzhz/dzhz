@@ -7,7 +7,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.attendance.AttendanceApi
 import com.xjtu.toolbox.attendance.AttendanceRecordStore
@@ -15,6 +14,8 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.notification.HeadlessSessions
+import com.xjtu.toolbox.dev.DemoOptions
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.todayOnCampus
 
@@ -36,6 +37,7 @@ private const val AUTO_RETRY_MS = 5 * 60_000L
 private const val QUERYING_WINDOW_MS = 90_000L
 
 private const val PREFS = "attendance_widget_sync"
+private const val KEY_RESUME_PENDING = "resume_pending"
 private const val KEY_LAST_CHECK = "last_check_at"
 private const val KEY_LAST_ATTEMPT = "last_attempt_at"
 private const val KEY_QUERYING_UNTIL = "querying_until"
@@ -101,6 +103,7 @@ internal object AttendanceWidgetSync {
      * 用 KEEP 而不是 REPLACE：连点两下也只排一个任务；[RAPID_TAP_MS] 内重复点直接忽略。
      */
     fun requestSync(context: Context) {
+        if (DemoOptions.isActive()) return
         val now = System.currentTimeMillis()
         if (now - lastCheckAt(context) < RAPID_TAP_MS && isQuerying(context)) return
         syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
@@ -114,17 +117,27 @@ internal object AttendanceWidgetSync {
      * 否则每次重画（闹钟、划屏、换包）都会排一个注定失败的任务。
      */
     fun requestAutoSync(context: Context) {
+        if (DemoOptions.isActive()) return
         val now = System.currentTimeMillis()
         if (now - syncPrefs(context).getLong(KEY_LAST_ATTEMPT, 0L) < AUTO_RETRY_MS) return
         syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
         enqueue(context)
     }
 
-    private fun enqueue(context: Context) {
+    internal fun suspendForDemo(context: Context) {
+        syncPrefs(context).edit().putBoolean(KEY_RESUME_PENDING, true).remove(KEY_QUERYING_UNTIL).commit()
+        WorkManager.getInstance(context).cancelUniqueWork("attendance_widget_sync")
+    }
+
+    internal fun resumeAfterDemo(context: Context) {
+        if (!DemoOptions.isActive() && syncPrefs(context).getBoolean(KEY_RESUME_PENDING, false)) enqueue(context, replace = true)
+    }
+
+    private fun enqueue(context: Context, replace: Boolean = false) {
         runCatching {
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 "attendance_widget_sync",
-                ExistingWorkPolicy.KEEP,
+                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<AttendanceSyncWorker>().build(),
             )
         }.onFailure { Log.w(TAG, "排不上自查任务", it) }
@@ -132,6 +145,7 @@ internal object AttendanceWidgetSync {
 
     /** 点了刷新按钮：先把「正在查询」挂上，卡片立刻能看到反馈。 */
     internal fun markQuerying(context: Context) {
+        if (DemoOptions.isActive()) return
         syncPrefs(context).edit()
             .putLong(KEY_QUERYING_UNTIL, System.currentTimeMillis() + QUERYING_WINDOW_MS)
             .apply()
@@ -150,30 +164,47 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        val generation = DemoOptions.generation
+        if (DemoOptions.isActive()) return Result.success()
         try {
-            return sync()
+            return DemoOptions.normalOperation { sync(generation) }
+        } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+            return Result.success()
         } finally {
             // 无论成功、失败还是被系统掐断，都别让卡片永远停在「正在查询…」
-            AttendanceWidgetSync.clearQuerying(applicationContext)
+            DemoOptions.publishIfCurrent(generation) { AttendanceWidgetSync.clearQuerying(applicationContext) }
         }
     }
 
-    private suspend fun sync(): Result {
+    private suspend fun sync(generation: Long): Result {
         val context = applicationContext
         AccountContext.restoreIfNeeded()
         // 没配账号 / 没密码就别折腾：后台没法弹登录
         if (!HeadlessSessions.hasAccount()) return Result.success()
 
+        val account = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
+        val postgraduate = AccountContext.activeAccountType == AccountType.POSTGRADUATE
+        fun current() = !DemoOptions.isActive() && DemoOptions.generation == generation &&
+            AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account
+        fun failed() = if (current() && syncPrefs(context).getBoolean(KEY_RESUME_PENDING, false)) {
+            Result.retry()
+        } else Result.success()
         val now = System.currentTimeMillis()
         val day = todayOnCampus().toString()
-        val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE) }.getOrNull()
-            ?: return Result.success()
+        val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            ?: return failed()
 
+        if (!current()) return Result.success()
         // 刷卡流水：实时，这就是「刷上了没有」的第一手信号
         val streams = runCatching { AttendanceApi(site).getStreams(day, day) }
-            .onFailure { Log.d(TAG, "刷卡流水拉取失败：${it.message}") }
-            .getOrNull() ?: return Result.success()
+            .onFailure {
+                if (it is CancellationException) throw it
+                Log.d(TAG, "刷卡流水拉取失败：${it.message}")
+            }
+            .getOrNull() ?: return failed()
 
+        if (!current()) return Result.success()
         val effective = streams.filter { it.effective }
         val latest = effective.maxByOrNull { it.collectTime }
 
@@ -188,12 +219,14 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
             editor.remove(KEY_SWIPE_DAY).remove(KEY_SWIPE_MINUTE).remove(KEY_SWIPE_LOCATION)
         }
         // 只有真的问到了才推进这个时刻：拉取失败时卡片不该显示「刚刚查过」
-        editor.putLong(KEY_LAST_CHECK, now).apply()
+        DemoOptions.publishIfCurrent(generation) {
+            if (current()) editor.putLong(KEY_LAST_CHECK, now).remove(KEY_RESUME_PENDING).apply()
+        }
 
         Log.d(TAG, "刷新完成：今日有效刷卡 ${effective.size} 条，最新 ${latest?.collectTime}")
 
         // 顺手把今天的考勤结果补一次：结算出来了就让卡片换成「已打卡 · 正常/迟到」
-        refreshTodayResult(site, day)
+        if (current()) refreshTodayResult(site, day, account, postgraduate, generation, ::current)
         // 查完立刻重画，用户下一刻看桌面就是新的
         SmartWidgetUpdater.requestUpdate(context)
         return Result.success()
@@ -205,34 +238,39 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
      * 只拉今天（不是整学期）：卡片要的就是这一格，`merge` 会按 `sbh` 新盖旧，
      * 不动整学期那份的其余记录。
      */
-    private suspend fun refreshTodayResult(site: SiteSession, day: String) {
+    private suspend fun refreshTodayResult(
+        site: SiteSession, day: String, account: String?, postgraduate: Boolean, generation: Long, current: () -> Boolean,
+    ) {
         runCatching {
             val api = AttendanceApi(site)
             val bh = api.getTermBh()
+            if (!current()) return
             val terms = runCatching { api.getTermList() }.getOrDefault(emptyList())
             val termCode = AttendanceRecordStore.termCodeOf(terms, bh) ?: return
+            if (!current()) return
             val fresh = api.getWaterRecords(bh, day, day)
             if (fresh.isEmpty()) return
 
-            val account = AccountContext.activeAccountId ?: AccountStore().activeAccountId()
-            val postgraduate = runCatching {
-                AccountStore().activeAccount()?.accountType == AccountType.POSTGRADUATE
-            }.getOrDefault(AccountContext.activeAccountType == AccountType.POSTGRADUATE)
             val cached = AttendanceRecordStore.load(postgraduate, termCode, account)
-            AttendanceRecordStore.save(
-                postgraduate,
-                AttendanceRecordStore.mergedShard(
-                    termCode = termCode,
-                    fresh = fresh,
-                    cached = cached,
-                    // 只拉了今天，**不是**整学期：绝不能让 fullScanAt 前进，
-                    // 否则老师期末补的早期考勤永远等不到那次全量重扫。
-                    fullScan = false,
-                    now = System.currentTimeMillis(),
-                ),
-                account,
-            )
-        }.onFailure { Log.d(TAG, "补今天考勤结果失败：${it.message}") }
+            DemoOptions.publishIfCurrent(generation) {
+                if (current()) AttendanceRecordStore.save(
+                    postgraduate,
+                    AttendanceRecordStore.mergedShard(
+                        termCode = termCode,
+                        fresh = fresh,
+                        cached = cached,
+                        // 只拉了今天，**不是**整学期：绝不能让 fullScanAt 前进，
+                        // 否则老师期末补的早期考勤永远等不到那次全量重扫。
+                        fullScan = false,
+                        now = System.currentTimeMillis(),
+                    ),
+                    account,
+                )
+            }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Log.d(TAG, "补今天考勤结果失败：${it.message}")
+        }
     }
 }
 

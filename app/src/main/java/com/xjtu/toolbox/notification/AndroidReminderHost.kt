@@ -17,6 +17,10 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
 
     override fun isCurrent(): Boolean = generation == DemoOptions.generation && !DemoOptions.isActive()
 
+    override fun publishIfCurrent(publish: () -> Unit) = DemoOptions.publishIfCurrent(generation) {
+        if (isCurrent()) publish()
+    }
+
     override val account: String? get() = AccountContext.activeAccountId
 
     override suspend fun site(type: LoginType): SiteSession? = if (isCurrent()) HeadlessSessions.site(type)?.takeIf { isCurrent() } else null

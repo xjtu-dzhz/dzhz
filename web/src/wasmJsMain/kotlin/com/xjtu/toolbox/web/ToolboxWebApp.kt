@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.web
 
 import com.xjtu.toolbox.demo.DemoScheduleHost
-import com.xjtu.toolbox.schedule.DemoScheduleScreen
+import com.xjtu.toolbox.demo.DemoApp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -205,7 +205,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
 
     demo?.let { host ->
-        DemoScheduleScreen(host, onExit = { demo = null })
+        DemoApp(host, onExit = { demo = null })
         return
     }
 
@@ -292,7 +292,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         WebRoutes.PROFILE -> SettingsScreen(
                             store = remember { SettingsStore() },
                             host = remember(onAppearanceChanged, backend) {
-                                WebSettingsHost(onAppearanceChanged, archiveActions, serveMode = backend == ApiMode.SERVE)
+                                WebSettingsHost(onAppearanceChanged, archiveActions, serveMode = backend == ApiMode.SERVE, onOpenDemo = { demo = DemoScheduleHost() })
                             },
                             onBack = { target = WebTarget.App(AppRoute.Schedule) },
                         )

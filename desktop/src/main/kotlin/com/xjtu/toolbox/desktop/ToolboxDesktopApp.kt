@@ -41,7 +41,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.LoginScreen
 import com.xjtu.toolbox.demo.DemoScheduleHost
-import com.xjtu.toolbox.schedule.DemoScheduleScreen
+import com.xjtu.toolbox.demo.DemoApp
 import com.xjtu.toolbox.auth.MfaCodeDialog
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.SiteSession
@@ -220,7 +220,7 @@ internal fun ToolboxDesktopApp(
     ) {
 
     demo?.let { host ->
-        DemoScheduleScreen(host, onExit = { demo = null })
+        DemoApp(host, onExit = { demo = null })
         return@XJTUToolBoxTheme
     }
 
@@ -346,6 +346,7 @@ internal fun ToolboxDesktopApp(
                                 target = DesktopTarget.App(it)
                             },
                             onLogout = { auth.logout() },
+                            onOpenDemo = { demo = DemoScheduleHost() },
                         )
                         null -> Unit
                     }

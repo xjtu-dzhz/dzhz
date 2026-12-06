@@ -49,7 +49,14 @@ object HomeStatsRefresher {
     private var roundAccount: String? = null
 
     /** 这一轮拉数据期间没有切过账号。 */
-    private fun roundIsCurrent() = com.xjtu.toolbox.account.AccountContext.activeAccountId == roundAccount
+    private var roundEpoch = 0L
+    private var roundGeneration = 0L
+
+    private fun roundIsCurrent() =
+        com.xjtu.toolbox.account.AccountContext.activeAccountId == roundAccount &&
+            com.xjtu.toolbox.account.AccountContext.switchEpoch == roundEpoch &&
+            com.xjtu.toolbox.dev.DemoOptions.generation == roundGeneration &&
+            !com.xjtu.toolbox.dev.DemoOptions.isActive()
 
     /**
      * 本进程是否还没跑过刷新。冷启动后的第一轮里，**对当前一条内容都没有的源忽略退避**
@@ -440,9 +447,9 @@ object HomeStatsRefresher {
         val inTerm = newestTermCourses(courses)
         Log.d(TAG, "lms: 最新学期 ${inTerm.firstOrNull()?.semester?.code}，取 ${inTerm.size} 门：${inTerm.map { it.name }}")
 
-        val perCourse = com.xjtu.toolbox.lms.LmsDueCollector.activities(api, inTerm)
+        val perCourse = com.xjtu.toolbox.lms.LmsDueCollector.activities(api, inTerm, ::roundIsCurrent)
         // 待办和日程页「接下来」读的截止缓存（LmsDueStore）也从这一轮写，它们自己从不发请求
-        com.xjtu.toolbox.lms.LmsDueCollector.collect(api, perCourse, roundAccount.orEmpty(), ::roundIsCurrent)
+        com.xjtu.toolbox.lms.LmsDueCollector.collect(api, perCourse, roundAccount.orEmpty(), isCurrent = ::roundIsCurrent)
 
         val wanted = setOf(
             com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK,
@@ -507,6 +514,9 @@ object HomeStatsRefresher {
             // 一轮十几秒里若切了账号，后面拉到的是新账号的数据；此时整轮作废、什么都不写。
             val roundAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
             this.roundAccount = roundAccount
+            roundEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+            roundGeneration = com.xjtu.toolbox.dev.DemoOptions.generation
+            if (!roundIsCurrent()) return
             fun accountChanged() = !roundIsCurrent()
             val stamps = HomeStats.stamps(context, sources(manager).map { it.route }, roundAccount)
             val now = System.currentTimeMillis()
@@ -539,9 +549,11 @@ object HomeStatsRefresher {
                 justLoggedIn = siteKey != null
                 try {
                     // silent = true：后台绝不弹 MFA、不发短信，撞上就抛 MfaRequiredException。
-                    val site = siteKey?.let { manager?.ensureSite(it, silent = true) }
+                    val site = siteKey?.let { key ->
+                        com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { manager?.ensureSite(key, silent = true) }
+                    }
                     justLoggedIn = site != null && site.loginEpoch != epochBefore
-                    val stat = s.fetch(context, site)
+                    val stat = com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { s.fetch(context, site) }
                     if (accountChanged()) {
                         Log.d(TAG, "abort round: account switched during ${s.route.id}")
                         return
@@ -551,6 +563,8 @@ object HomeStatsRefresher {
                     else HomeStats.markFetched(context, s.route, roundAccount)
                     HomeSignals.bumpStatsVersion()
                     Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}")
+                } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+                    return
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     // 发起这轮的页面没了，不是源的问题，别写失败戳
                     throw e

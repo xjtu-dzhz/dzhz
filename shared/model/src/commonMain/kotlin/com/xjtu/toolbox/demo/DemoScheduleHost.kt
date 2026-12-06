@@ -20,6 +20,7 @@ import kotlin.time.Clock
 /** 每次进入演示新建一份。构造参数不包含真实宿主或任何平台存储。 */
 class DemoScheduleHost(clock: Clock = Clock.System) : ScheduleHost {
     private val source = DemoScheduleSource(clock)
+    val student = DemoStudent(source, clock)
     private val cache = DemoScheduleCache(clock)
     override val honored: Set<ScheduleCapability> = emptySet()
     override val rememberCourseNames: Boolean get() = false

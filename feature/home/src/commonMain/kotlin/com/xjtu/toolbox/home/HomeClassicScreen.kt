@@ -189,10 +189,10 @@ fun HomeClassicScreen(
             }
         } else null
     val groups = HomeCards.groups(host.audience, host.stats, host.openableRouteIds, host.extraServices)
-    val layoutStore = remember { SettingsStore() }
-    val background = remember(HomeLayoutRevision.current) { layoutStore.homeBackground }
-    val wallpaper = remember(HomeLayoutRevision.current) { layoutStore.homeWallpaperImage.takeIf { background == "image" }.orEmpty() }
-    val wallpaperBlur = remember(HomeLayoutRevision.current) { layoutStore.homeWallpaperBlur }
+    val layoutStore = if (host.useSavedAppearance) remember { SettingsStore() } else null
+    val background = remember(HomeLayoutRevision.current) { layoutStore?.homeBackground.orEmpty() }
+    val wallpaper = remember(HomeLayoutRevision.current) { layoutStore?.homeWallpaperImage.takeIf { background == "image" }.orEmpty() }
+    val wallpaperBlur = remember(HomeLayoutRevision.current) { layoutStore?.homeWallpaperBlur ?: 0 }
     // 自定义图片上用白字；渐变很浅，照常用正文色
     val pageInk = if (wallpaper.isNotEmpty()) Color.White else MiuixTheme.colorScheme.onSurface
     val frontInbox = host.inbox.takeIf { HomeCard.INBOX in honored }
@@ -471,12 +471,12 @@ private fun EditorialFrontPage(
     if (nextUp == null && inbox == null && exam == null && quick == null) return
 
     val hasLead = nextUp != null || exam != null || inbox != null
-    val appearanceStore = remember { SettingsStore() }
+    val appearanceStore = if (host.useSavedAppearance) remember { SettingsStore() } else null
     val dark = LocalIsDarkTheme.current
     // 设置页与首页各读一份；靠 revision / 深浅模式在别处改完之后重新读盘。
-    val appearance = remember(HeroAppearanceRevision.current, dark) { HeroAppearance.read(appearanceStore, dark) }
+    val appearance = remember(HeroAppearanceRevision.current, dark) { appearanceStore?.let { HeroAppearance.read(it, dark) } ?: HeroAppearance() }
     var showAppearance by remember { mutableStateOf(false) }
-    val configure = { showAppearance = true }
+    val configure = { if (appearanceStore != null) showAppearance = true }
     // 纯色模式没挑过色时铺的就是主题色，所以字色也得按「实际那个底」算
     val heroPrimary = MiuixTheme.colorScheme.primary
     val ink = appearance.contentColorOn(heroPrimary)
@@ -544,7 +544,7 @@ private fun EditorialFrontPage(
             examSoon = exam != null,
             onDismiss = { showAppearance = false },
             onApply = {
-                it.save(appearanceStore, dark)
+                appearanceStore?.let { store -> it.save(store, dark) }
                 showAppearance = false
             },
             // 经典布局没有长按进主页设置的入口，从这里转过去（#434）：这边立刻关，那边立刻开

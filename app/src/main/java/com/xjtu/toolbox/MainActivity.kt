@@ -196,7 +196,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
-            launchRoute.value = null
+            launchRoute.value = if (intent?.takeIf(::isInternalLaunchIntent)
+                    ?.getStringExtra(EXTRA_LAUNCH_TAB) == BottomTab.COURSES.name) AppRoute.Schedule
+                else internalRoute?.let(::appRouteOf)
             launchTab.value = null
             return
         }
@@ -282,6 +284,8 @@ class MainActivity : ComponentActivity() {
 
     private fun importSharedMaterial(target: DeepLinkRouter.DeepLinkTarget) {
         val account = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
         incomingImages = lifecycleScope.launch {
             var imported: com.xjtu.toolbox.agent.ImportedAgentShare? = null
             var delivered = false
@@ -289,7 +293,8 @@ class MainActivity : ComponentActivity() {
                 val material = com.xjtu.toolbox.agent.importAgentShare(this@MainActivity, target.prompt.orEmpty(), target.imageUris, target.mimeType)
                 imported = material
                 ensureActive()
-                if (account != AccountContext.activeAccountId) return@launch
+                if (account != AccountContext.activeAccountId || epoch != AccountContext.switchEpoch ||
+                    generation != com.xjtu.toolbox.dev.DemoOptions.generation || com.xjtu.toolbox.dev.DemoOptions.isActive()) return@launch
                 if (material.text.isNotBlank() || material.images.isNotEmpty()) {
                     com.xjtu.toolbox.agent.receiveAgentShare(material.text, material.images)
                     delivered = true
@@ -308,6 +313,8 @@ class MainActivity : ComponentActivity() {
 
     private fun importSharedImages(target: DeepLinkRouter.DeepLinkTarget) {
         val account = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
         incomingImages = lifecycleScope.launch {
             val paths = mutableListOf<String>()
             var delivered = false
@@ -319,7 +326,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 ensureActive()
-                if (account != AccountContext.activeAccountId) return@launch
+                if (account != AccountContext.activeAccountId || epoch != AccountContext.switchEpoch ||
+                    generation != com.xjtu.toolbox.dev.DemoOptions.generation || com.xjtu.toolbox.dev.DemoOptions.isActive()) return@launch
                 if (paths.isEmpty()) {
                     Toast.makeText(this@MainActivity, "图片读取失败，请重新分享", Toast.LENGTH_SHORT).show()
                 } else {

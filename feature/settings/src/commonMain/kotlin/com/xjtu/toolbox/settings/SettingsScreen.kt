@@ -510,6 +510,7 @@ fun SettingsScreen(
                     }
                 }
             )
+            host.onOpenDemo?.let { ArrowPreference(title = "体验演示账号", onClick = it) }
             if (host.changelog.isNotEmpty()) {
                 ArrowPreference(
                     title = "更新日志",

@@ -95,7 +95,28 @@ internal class AndroidAgentHost(
             confirm = confirm,
         )
 
-    override fun transport(): AgentTransport = SseAgentTransport()
+    override fun transport(): AgentTransport {
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        val delegate = SseAgentTransport()
+        fun ensureCurrent() {
+            if (com.xjtu.toolbox.dev.DemoOptions.isActive() || generation != com.xjtu.toolbox.dev.DemoOptions.generation ||
+                epoch != com.xjtu.toolbox.account.AccountContext.switchEpoch) throw com.xjtu.toolbox.auth.StaleSessionOperation()
+        }
+        return object : AgentTransport {
+            override suspend fun stream(
+                config: AgentConfig,
+                reqBody: kotlinx.serialization.json.JsonObject,
+                onDelta: suspend (String) -> Unit,
+                onReasoningDelta: suspend (String) -> Unit,
+            ): com.xjtu.toolbox.agent.AgentStreamResult {
+                ensureCurrent()
+                return delegate.stream(config, reqBody,
+                    { ensureCurrent(); onDelta(it) }, { ensureCurrent(); onReasoningDelta(it) },
+                ).also { ensureCurrent() }
+            }
+        }
+    }
 
     // ── 登录态 ────────────────────────────────────────────────────────────────
 

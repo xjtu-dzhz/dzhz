@@ -55,6 +55,8 @@ object PidaiPageContext {
     internal fun remove(e: Entry) { entries = entries - e }
 }
 
+val LocalReportToPidaiEnabled = androidx.compose.runtime.staticCompositionLocalOf { true }
+
 /**
  * 把这页登记给小岱。放在页面算完要显示的列表**之后**，[snapshot] 读的就是用户此刻看到的那几份
  * （筛选条件、各段列表），而不是 ViewModel 里另拼一份——页内现算的筛选只有这里看得到。
@@ -69,6 +71,7 @@ fun ReportToPidai(
     orbBottomClearance: () -> Dp = { 0.dp },
     snapshot: () -> String?,
 ) {
+    if (!LocalReportToPidaiEnabled.current) return
     val visible = LocalPageVisible.current
     val read by rememberUpdatedState(snapshot)
     val shootable by rememberUpdatedState(screenshotAllowed)

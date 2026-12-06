@@ -409,7 +409,13 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
 
         // 保活：定期预热常用站点，让服务端会话别因闲置被回收
         com.xjtu.toolbox.auth.SessionKeepAlive.sessionRefresher = {
-            if (!com.xjtu.toolbox.dev.DemoOptions.isActive()) sessionManager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+            try {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                    sessionManager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+                }
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+                // 下一轮保活仍继续。
+            }
         }
 
         // 一次性迁移旧单账号数据 → 首个 Account 命名空间

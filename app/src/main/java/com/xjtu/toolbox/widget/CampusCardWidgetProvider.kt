@@ -30,10 +30,10 @@ object CampusCardWidgetUpdater {
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
         val generation = com.xjtu.toolbox.dev.DemoOptions.generation
-        val demo = com.xjtu.toolbox.dev.DemoOptions.isActive()
-        if (!demo) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
-        val prefs = if (demo) null else com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context)
-        val balance = prefs?.getFloat("card_balance_cache", -1f) ?: -1f
+        val demo = com.xjtu.toolbox.dev.DemoOptions.schedule
+        if (demo == null) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+        val prefs = if (demo != null) null else com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context)
+        val balance = demo?.student?.cardInfo?.balance?.toFloat() ?: prefs?.getFloat("card_balance_cache", -1f) ?: -1f
         val todaySpend = prefs?.getFloat("card_today_spend_cache", -1f) ?: -1f
         val breakfast = prefs?.getFloat("card_today_breakfast_cache", -1f) ?: -1f
         val lunch = prefs?.getFloat("card_today_lunch_cache", -1f) ?: -1f

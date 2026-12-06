@@ -112,8 +112,9 @@ object SmartWidgetUpdater {
         val nowMinute = now.hour * 60 + now.minute
         val today = now.toLocalDate().toString()
         val courses = runCatching { ScheduleWidgetUpdater.todayCourses(context, includeExams = false) }.getOrDefault(emptyList())
-        com.xjtu.toolbox.dev.DemoOptions.schedule?.currentSchedule()?.let { demo ->
-            return SmartFacts(nowMinute = nowMinute, nowMs = nowMs, date = today, courses = courses, exam = ExamCountdown.next(demo.exams))
+        com.xjtu.toolbox.dev.DemoOptions.schedule?.let { demo ->
+            return SmartFacts(nowMinute = nowMinute, nowMs = nowMs, date = today, courses = courses,
+                balance = "¥%.2f".format(demo.student.cardInfo.balance), exam = ExamCountdown.next(demo.currentSchedule().exams))
         }
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
         val swipe = runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()

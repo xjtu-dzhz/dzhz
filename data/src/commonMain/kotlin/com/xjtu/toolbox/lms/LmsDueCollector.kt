@@ -27,8 +27,9 @@ object LmsDueCollector {
     private val lastRefresh = HashMap<String, Long>()
 
     /** 逐门课拉活动，串行。单门课失败（课程归档偶发 403 等）只记日志，不毁整轮。 */
-    suspend fun activities(api: LmsApi, courses: List<LmsCourseSummary>): List<Pair<LmsCourseSummary, List<LmsActivity>>> =
-        courses.map { c ->
+    suspend fun activities(api: LmsApi, courses: List<LmsCourseSummary>, isCurrent: () -> Boolean = { true }): List<Pair<LmsCourseSummary, List<LmsActivity>>> =
+        courses.mapNotNull { c ->
+            if (!isCurrent()) return@mapNotNull null
             c to runCatching { api.getCourseActivities(c.id) }
                 .onFailure { Log.w(TAG, "课程 ${c.name} 活动拉取失败：${it.message}") }
                 .getOrDefault(emptyList())
@@ -44,12 +45,15 @@ object LmsDueCollector {
         api: LmsApi,
         perCourse: List<Pair<LmsCourseSummary, List<LmsActivity>>>,
         account: String,
+        publish: (() -> Unit) -> Unit = { it() },
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
+        if (!isCurrent()) return emptyList()
         val now = Instant.now()
         val stored = LmsDueStore.load(account)
         val known = stored.filter { it.submitted && !it.exam }.mapTo(HashSet()) { it.courseId to it.activityId }
         val items = dueItems(perCourse, System.currentTimeMillis()).map { d ->
+            if (!isCurrent()) return emptyList()
             when {
                 d.courseId to d.activityId in known -> d.copy(submitted = true)
                 !checksSubmission(d, now) -> d
@@ -59,8 +63,9 @@ object LmsDueCollector {
             }
         }
         Log.d(TAG, "作业 ${items.size} 条，未交未截止 ${items.count { !it.submitted && !isPast(it, now) }} 条")
+        if (!isCurrent()) return emptyList()
         val exams = examDues(api, perCourse, stored)
-        if (isCurrent()) LmsDueStore.save(items + exams, account)
+        publish { if (isCurrent()) LmsDueStore.save(items + exams, account) }
         return items
     }
 
@@ -84,8 +89,8 @@ object LmsDueCollector {
             lastRefresh[account] = now
             try {
                 val api = LmsApi(site())
-                val perCourse = activities(api, newestTermCourses(api.getMyCourses()))
-                collect(api, perCourse, account, isCurrent)
+                val perCourse = activities(api, newestTermCourses(api.getMyCourses()), isCurrent)
+                collect(api, perCourse, account, isCurrent = isCurrent)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

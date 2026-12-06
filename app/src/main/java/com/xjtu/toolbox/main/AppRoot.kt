@@ -118,16 +118,7 @@ fun AppRoot(
                 com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false
             }
         } else {
-            androidx.activity.compose.BackHandler(onBack = exit)
-            val schedule = remember(host) { host.currentSchedule() }
-            val now = com.xjtu.toolbox.ui.rememberCampusNow()
-            val next = remember(schedule, now) {
-                com.xjtu.toolbox.home.HomeHero.find(schedule.courses, schedule.start, now = now)
-            }
-            com.xjtu.toolbox.schedule.DemoScheduleScreen(
-                host, onExit = exit,
-                nextUp = next?.let { "下一节 ${it.timeLabel} ${it.title}" },
-            )
+            com.xjtu.toolbox.demo.DemoApp(host, onExit = exit, requestedRoute = initialRoute, onRouteConsumed = onInitialRouteConsumed)
         }
         return
     }
@@ -416,8 +407,16 @@ private class SessionRestore(
         lastWarmupAt = now
         val manager = loginState.sessionManager ?: return
         scope.launch(Dispatchers.IO) {
-            runCatching { manager.ensureSite(LoginType.JWXT) }
-            manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+            try {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                    try {
+                        manager.ensureSite(LoginType.JWXT)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) { }
+                    manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+                }
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) { }
         }
     }
 
@@ -440,7 +439,7 @@ private class SessionRestore(
                 try {
                     val startTime = System.currentTimeMillis()
                     step = "正在认证…"
-                    val jwxt = loginState.sessionManager?.ensureSite(LoginType.JWXT)
+                    val jwxt = com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
                     Log.d("Restore", "完成 ${System.currentTimeMillis() - startTime}ms: JWXT=${jwxt != null}, campus=${loginState.isOnCampus}")
                 } catch (e: Exception) {
                     Log.e("Restore", "恢复失败", e)
@@ -483,7 +482,9 @@ private suspend fun prewarmJwxt(context: Context, loginState: AppLoginState) {
     if (!online) return
     try {
         withTimeoutOrNull(10_000L) {
-            withContext(Dispatchers.IO) { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
+            withContext(Dispatchers.IO) {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
+            }
         }
     } catch (e: CancellationException) {
         throw e
