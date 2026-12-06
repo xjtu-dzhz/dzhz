@@ -35,12 +35,13 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Web 这一端做不到的那几格的落点，以及「学辅」那一格自己的页。 */
 
 @Composable
-internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit) {
+internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenDemo: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Box(
         modifier = Modifier.fillMaxSize().background(colors.surface).padding(24.dp),
@@ -59,6 +60,7 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit) {
                 style = MiuixTheme.textStyles.title3,
                 textAlign = TextAlign.Center,
             )
+            TextButton(text = "体验演示课表", onClick = onOpenDemo)
             if (failed) {
                 Text(
                     "请检查网络，或确认服务器已经启动。",

@@ -143,6 +143,17 @@ private class AppSettingsHost(
 
     override val projectStoryPage: @Composable () -> Unit = { com.xjtu.toolbox.termreport.ProjectStoryBody(openUri) }
 
+    override val developerOptionsEnabled: Boolean get() = com.xjtu.toolbox.dev.DemoOptions.enabled
+
+    override val developerPage: @Composable (() -> Unit) -> Unit = { onBack ->
+        com.xjtu.toolbox.dev.DeveloperOptionsScreen(onBack)
+    }
+
+    override val onDevOptionsUnlocked: () -> Unit = {
+        val message = if (com.xjtu.toolbox.dev.DemoOptions.unlock(context)) "开发者选项已打开" else "保存失败，请重试"
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     override val versionText: String =
         "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) "（预览版）" else ""}"
 

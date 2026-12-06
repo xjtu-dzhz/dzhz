@@ -55,6 +55,7 @@ internal fun DesktopProfileScreen(
     bottomPadding: Dp,
     onNavigate: (AppRoute) -> Unit,
     onLogout: () -> Unit,
+    onOpenDemo: (() -> Unit)? = null,
 ) {
     val accountId = auth.activeAccountId.orEmpty()
     val account = remember(accountId) { auth.accountStore.get(accountId) }
@@ -101,6 +102,7 @@ internal fun DesktopProfileScreen(
                     onClick = { onNavigate(AppRoute.Settings) }, route = AppRoute.Settings,
                 )
             }
+            onOpenDemo?.let { TextButton(text = "体验演示账号", onClick = it) }
             // 退出登录单独一张：危险操作不和日常入口挤在一组里
             ProfileMenuGroup {
                 Box(

@@ -44,6 +44,8 @@ internal class AndroidAgentHost(
     private val loginState: AppLoginState,
 ) : AgentHost {
 
+    override fun captureSession(): () -> Boolean = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
+
     override val honored: Set<AgentCapability> = AgentCapability.entries.toSet()
 
     /** 阻塞 IO 走 `Dispatchers.IO`（`:core` 的默认值是 `Dispatchers.Default`）。 */
@@ -86,7 +88,10 @@ internal class AndroidAgentHost(
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
         com.xjtu.toolbox.agent.McpAgentTools(config, confirm)
     override suspend fun testMcp(config: AgentConfig): String =
-        com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+        com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+            com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+                .also { com.xjtu.toolbox.auth.checkSessionGuard() }
+        }
 
     /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */
     override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools =
@@ -95,7 +100,27 @@ internal class AndroidAgentHost(
             confirm = confirm,
         )
 
-    override fun transport(): AgentTransport = SseAgentTransport()
+    override fun transport(): AgentTransport {
+        val current = captureSession()
+        val delegate = SseAgentTransport()
+        suspend fun ensureCurrent() {
+            com.xjtu.toolbox.auth.checkSessionGuard()
+            if (!current()) throw com.xjtu.toolbox.auth.StaleSessionOperation()
+        }
+        return object : AgentTransport {
+            override suspend fun stream(
+                config: AgentConfig,
+                reqBody: kotlinx.serialization.json.JsonObject,
+                onDelta: suspend (String) -> Unit,
+                onReasoningDelta: suspend (String) -> Unit,
+            ): com.xjtu.toolbox.agent.AgentStreamResult {
+                ensureCurrent()
+                return delegate.stream(config, reqBody,
+                    { ensureCurrent(); onDelta(it) }, { ensureCurrent(); onReasoningDelta(it) },
+                ).also { ensureCurrent() }
+            }
+        }
+    }
 
     // ── 登录态 ────────────────────────────────────────────────────────────────
 
@@ -265,10 +290,15 @@ internal class AndroidAgentHost(
 
     override fun saveConfig(config: AgentConfig) = configStore.save(config)
 
-    override suspend fun fetchModels(config: AgentConfig): List<String> = AgentModelFetcher.fetch(config)
+    override suspend fun fetchModels(config: AgentConfig): List<String> =
+        com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+            AgentModelFetcher.fetch(config).also { com.xjtu.toolbox.auth.checkSessionGuard() }
+        }
 
     override suspend fun generateTitle(config: AgentConfig, userMsg: String, assistantMsg: String): String? =
-        AgentTitleGen.generate(config, userMsg, assistantMsg)
+        com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+            AgentTitleGen.generate(config, userMsg, assistantMsg).also { com.xjtu.toolbox.auth.checkSessionGuard() }
+        }
 
     override fun personaPrompt(): String = PidaiAppearanceHost.persona(context)
 
@@ -336,30 +366,51 @@ internal class AndroidAgentHost(
 
 // ── 相册挑图（`:core` 的 AgentImagePicker 在这一端的实现）──────────────────────
 
+private data class PendingAgentImages(
+    val room: Int,
+    val current: () -> Boolean,
+    val directory: File,
+    val onPicked: (List<String>) -> Unit,
+)
+
 /** 系统相册挑图：`:app` 用 `rememberLauncherForActivityResult` 实现 `:core` 的那格缝。 */
 @Composable
 internal fun rememberAndroidAgentImagePicker(): AgentImagePicker {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 待回填的（还能再带几张 → 回调），选完由系统回调里取走并清空。
-    var pending by remember { mutableStateOf<Pair<Int, (List<String>) -> Unit>?>(null) }
+    var pending by remember { mutableStateOf<PendingAgentImages?>(null) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(AgentVision.MAX_IMAGES_PER_MESSAGE)
     ) { uris ->
         val p = pending
         pending = null
         if (uris.isEmpty() || p == null) return@rememberLauncherForActivityResult
-        val (room, onPicked) = p
+        if (!p.current()) return@rememberLauncherForActivityResult
         scope.launch {
-            val added = withContext(Dispatchers.IO) {
-                uris.take(room).mapNotNull { attachAgentImage(context, it) }
+            val added = mutableListOf<String>()
+            var delivered = false
+            try {
+                withContext(Dispatchers.IO) {
+                    for (uri in uris.take(p.room)) {
+                        if (!p.current()) break
+                        attachAgentImage(context, uri, p.directory, p.current)?.let { added.add(it) }
+                    }
+                }
+                if (p.current()) {
+                    p.onPicked(added)
+                    delivered = true
+                }
+            } finally {
+                if (!delivered) added.forEach { File(it).delete() }
             }
-            onPicked(added)
         }
     }
     return remember(launcher, context) {
         AgentImagePicker { room, onPicked ->
-            pending = room to onPicked
+            val current = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
+            if (!current()) return@AgentImagePicker
+            pending = PendingAgentImages(room, current, agentImageDir(context), onPicked)
             launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
     }
@@ -379,15 +430,30 @@ private fun agentImageDir(context: Context): File =
         .apply { mkdirs() }
 
 /** 把用户选中的图片压好存进私有目录，返回文件绝对路径；失败返回 null。 */
-internal fun attachAgentImage(context: Context, uri: Uri): String? = try {
+internal fun attachAgentImage(
+    context: Context,
+    uri: Uri,
+    directory: File = agentImageDir(context),
+    isCurrent: () -> Boolean = { true },
+): String? = try {
     val source = decodeAgentImageScaled(context, uri)
     if (source == null) {
         null
     } else {
-        val out = File(agentImageDir(context), "${UUID.randomUUID()}.jpg")
-        out.outputStream().use { source.compress(Bitmap.CompressFormat.JPEG, AGENT_IMAGE_JPEG_QUALITY, it) }
-        source.recycle()
-        out.absolutePath
+        try {
+            if (!isCurrent()) null else {
+                val out = File(directory, "${UUID.randomUUID()}.jpg")
+                var keep = false
+                try {
+                    keep = out.outputStream().use { source.compress(Bitmap.CompressFormat.JPEG, AGENT_IMAGE_JPEG_QUALITY, it) }
+                    out.absolutePath.takeIf { keep }
+                } finally {
+                    if (!keep) out.delete()
+                }
+            }
+        } finally {
+            source.recycle()
+        }
     }
 } catch (e: Exception) {
     Log.w(AGENT_IMAGE_TAG, "attach failed: $uri", e)

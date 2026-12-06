@@ -101,6 +101,27 @@ fun AppRoot(
     onInitialTabConsumed: () -> Unit,
     onReady: () -> Unit,
 ) {
+    if (com.xjtu.toolbox.dev.DemoOptions.demo) {
+        val context = LocalContext.current
+        val host = checkNotNull(com.xjtu.toolbox.dev.DemoOptions.schedule)
+        val exit = {
+            if (!com.xjtu.toolbox.dev.DemoOptions.exit(context)) {
+                android.widget.Toast.makeText(context, "保存失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        LaunchedEffect(Unit) {
+            com.xjtu.toolbox.dev.DemoOptions.refreshWidgets(context)
+            onReady()
+        }
+        if (com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage) {
+            com.xjtu.toolbox.dev.DeveloperOptionsScreen {
+                com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false
+            }
+        } else {
+            com.xjtu.toolbox.demo.DemoApp(host, onExit = exit, requestedRoute = initialRoute, onRouteConsumed = onInitialRouteConsumed)
+        }
+        return
+    }
     // 进程级唯一一份：一镜到底的独立页面宿主（SeamlessPageActivity）也用它，不能再 viewModel() 出第二份会话。
     val viewModel: AppLoginStateViewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(LocalContext.current)
     val loginState = viewModel.loginState
@@ -386,8 +407,16 @@ private class SessionRestore(
         lastWarmupAt = now
         val manager = loginState.sessionManager ?: return
         scope.launch(Dispatchers.IO) {
-            runCatching { manager.ensureSite(LoginType.JWXT) }
-            manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+            try {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                    try {
+                        manager.ensureSite(LoginType.JWXT)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) { }
+                    manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+                }
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) { }
         }
     }
 
@@ -410,7 +439,7 @@ private class SessionRestore(
                 try {
                     val startTime = System.currentTimeMillis()
                     step = "正在认证…"
-                    val jwxt = loginState.sessionManager?.ensureSite(LoginType.JWXT)
+                    val jwxt = com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
                     Log.d("Restore", "完成 ${System.currentTimeMillis() - startTime}ms: JWXT=${jwxt != null}, campus=${loginState.isOnCampus}")
                 } catch (e: Exception) {
                     Log.e("Restore", "恢复失败", e)
@@ -453,7 +482,9 @@ private suspend fun prewarmJwxt(context: Context, loginState: AppLoginState) {
     if (!online) return
     try {
         withTimeoutOrNull(10_000L) {
-            withContext(Dispatchers.IO) { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
+            withContext(Dispatchers.IO) {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
+            }
         }
     } catch (e: CancellationException) {
         throw e

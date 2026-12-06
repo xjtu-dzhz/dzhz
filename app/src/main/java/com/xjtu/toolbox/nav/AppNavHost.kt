@@ -861,6 +861,8 @@ fun NavEntryBuilder.appPageEntries(
         }
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
             SettingsScreen(
+                openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
+                onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
                 host = rememberAppSettingsHost(
                     credentialStore = credentialStore,

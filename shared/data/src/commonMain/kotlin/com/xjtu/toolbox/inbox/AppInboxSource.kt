@@ -11,12 +11,13 @@ class AppInboxSource(
     private val requeryLibraryBooking: (suspend () -> Unit)? = null,
     /** 首页后台刷新复用此源，禁止在后台触发验证码交互。 */
     private val silent: Boolean = false,
+    private val publishIfCurrent: (() -> Unit) -> Unit = { it() },
 ) : InboxSource {
 
     override suspend fun refresh(account: String?) {
         val manager = sessionManager ?: return
         if (!silent || SchoolInbox.isDue(account)) {
-            SchoolInbox.refresh(manager.ensureSite(LoginType.YWTB, userInitiated = !silent, silent = silent), account)
+            SchoolInbox.refresh(manager.ensureSite(LoginType.YWTB, userInitiated = !silent, silent = silent), account, publishIfCurrent)
         }
     }
 
