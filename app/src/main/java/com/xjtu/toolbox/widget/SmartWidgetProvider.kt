@@ -88,13 +88,13 @@ object SmartWidgetUpdater {
         com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
         val now = LocalDateTime.now(CampusZoneId)
         val session = com.xjtu.toolbox.demo.DemoFlag.session
-        val facts = factsOf(context, now)
+        val facts = factsOf(context, now, session.active)
         val card = SmartArbiter.card(facts)
         for (id in ids) render(context, manager, id, card, session)
         if (com.xjtu.toolbox.demo.DemoFlag.session != session) return
         scheduleNext(context, facts, now)
         // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
-        if (SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
+        if (!session.active && SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
             AttendanceWidgetSync.requestAutoSync(context)
         }
     }
@@ -107,20 +107,32 @@ object SmartWidgetUpdater {
      * 每一条都 [runCatching] 兜住：小组件进程是被系统拉起的，存储可能正在迁移、Room 可能还没
      * 打开。任何一项读失败只让那一档退让，绝不能整张卡片空白。
      */
-    internal fun factsOf(context: Context, now: LocalDateTime): SmartFacts {
+    internal fun factsOf(
+        context: Context, now: LocalDateTime, demo: Boolean = com.xjtu.toolbox.demo.DemoFlag.active,
+    ): SmartFacts {
         val nowMs = System.currentTimeMillis()
         val nowMinute = now.hour * 60 + now.minute
         val today = now.toLocalDate().toString()
+        val zoneOffsetMinutes = now.atZone(CampusZoneId).offset.totalSeconds / 60
+        if (demo) {
+            val student = com.xjtu.toolbox.demo.DummyStudent
+            return SmartFacts(
+                nowMinute = nowMinute,
+                nowMs = nowMs,
+                zoneOffsetMinutes = zoneOffsetMinutes,
+                date = today,
+                balance = "¥%.2f".format(student.cardInfo.balance),
+                exam = ExamCountdown.next(student.exams),
+            )
+        }
         val courses = runCatching { ScheduleWidgetUpdater.todayCourses(context, includeExams = false) }.getOrDefault(emptyList())
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
         val swipe = runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
         val lastCheck = runCatching { AttendanceWidgetSync.lastCheckAt(context) }.getOrDefault(0L)
         val checked = lastCheck.takeIf { it > 0L }
 
-        val demo = com.xjtu.toolbox.demo.DemoFlag.active
-        val cardPrefs = if (demo) null else runCatching { CampusCardCache.cardPrefs(context) }.getOrNull()
-        val balanceRaw = if (demo) com.xjtu.toolbox.demo.DummyStudent.cardInfo.balance.toFloat()
-            else cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
+        val cardPrefs = runCatching { CampusCardCache.cardPrefs(context) }.getOrNull()
+        val balanceRaw = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
         val balanceAt = cardPrefs?.getLong("card_cache_time", 0L) ?: 0L
         val spend = cardPrefs?.getFloat("card_today_spend_cache", -1f) ?: -1f
 
@@ -134,7 +146,7 @@ object SmartWidgetUpdater {
         return SmartFacts(
             nowMinute = nowMinute,
             nowMs = nowMs,
-            zoneOffsetMinutes = now.atZone(CampusZoneId).offset.totalSeconds / 60,
+            zoneOffsetMinutes = zoneOffsetMinutes,
             courses = courses,
             attendance = runCatching { todayAttendance(context) }.getOrNull(),
             date = today,

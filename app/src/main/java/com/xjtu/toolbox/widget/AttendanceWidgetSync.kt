@@ -104,8 +104,7 @@ internal object AttendanceWidgetSync {
         if (com.xjtu.toolbox.demo.DemoFlag.active) return
         val now = System.currentTimeMillis()
         if (now - lastCheckAt(context) < RAPID_TAP_MS && isQuerying(context)) return
-        syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
-        enqueue(context)
+        enqueue(context, now)
     }
 
     /**
@@ -118,11 +117,11 @@ internal object AttendanceWidgetSync {
         if (com.xjtu.toolbox.demo.DemoFlag.active) return
         val now = System.currentTimeMillis()
         if (now - syncPrefs(context).getLong(KEY_LAST_ATTEMPT, 0L) < AUTO_RETRY_MS) return
-        syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
-        enqueue(context)
+        enqueue(context, now)
     }
 
-    private fun enqueue(context: Context) {
+    @Synchronized
+    private fun enqueue(context: Context, now: Long) {
         if (com.xjtu.toolbox.demo.DemoFlag.active) return
         runCatching {
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
@@ -130,6 +129,8 @@ internal object AttendanceWidgetSync {
                 ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<AttendanceSyncWorker>().build(),
             )
+            val prefs = syncPrefs(context)
+            prefs.edit().putLong(KEY_LAST_ATTEMPT, maxOf(now, prefs.getLong(KEY_LAST_ATTEMPT, 0L))).apply()
         }.onFailure { Log.w(TAG, "排不上自查任务", it) }
     }
 

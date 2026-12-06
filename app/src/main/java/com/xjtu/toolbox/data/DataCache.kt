@@ -152,6 +152,7 @@ class DataCache(
      * @return JSON 字符串，或 null（未缓存/已过期）
      */
     fun get(key: String, ttlMs: Long = DEFAULT_TTL_MS, session: DemoFlag.Session = DemoFlag.session): String? {
+        if (session != DemoFlag.session) return null
         demoKey(key, session)?.let { cacheKey ->
             val entry = DEMO_MEMORY[cacheKey] ?: return null
             val (json, at) = entry
@@ -159,6 +160,7 @@ class DataCache(
             return json
         }
         synchronized(lock) {
+            if (session != DemoFlag.session) return null
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null
             val age = System.currentTimeMillis() - file.lastModified()
@@ -224,9 +226,11 @@ class DataCache(
 
     inline fun <reified T> write(key: String, value: T, session: DemoFlag.Session = DemoFlag.session) = put(key, AppJson.encodeToString(value), session)
 
-    fun ageMs(key: String): Long? {
-        demoKey(key)?.let { return DEMO_MEMORY[it]?.second?.let { at -> System.currentTimeMillis() - at } }
+    fun ageMs(key: String, session: DemoFlag.Session = DemoFlag.session): Long? {
+        if (session != DemoFlag.session) return null
+        demoKey(key, session)?.let { return DEMO_MEMORY[it]?.second?.let { at -> System.currentTimeMillis() - at } }
         synchronized(lock) {
+            if (session != DemoFlag.session) return null
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null
             return System.currentTimeMillis() - file.lastModified()
@@ -234,9 +238,11 @@ class DataCache(
     }
 
     /** 读取缓存内容，忽略 TTL（只要文件存在就返回）。用于联网失败时的兜底回退。 */
-    fun getStale(key: String): String? {
-        demoKey(key)?.let { return DEMO_MEMORY[it]?.first }
+    fun getStale(key: String, session: DemoFlag.Session = DemoFlag.session): String? {
+        if (session != DemoFlag.session) return null
+        demoKey(key, session)?.let { return DEMO_MEMORY[it]?.first }
         synchronized(lock) {
+            if (session != DemoFlag.session) return null
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (!file.exists()) return null
             return try {
@@ -251,9 +257,11 @@ class DataCache(
     /**
      * 使指定缓存失效
      */
-    fun invalidate(key: String) {
-        demoKey(key)?.let { DEMO_MEMORY.remove(it); return }
+    fun invalidate(key: String, session: DemoFlag.Session = DemoFlag.session) {
+        if (session != DemoFlag.session) return
+        demoKey(key, session)?.let { DEMO_MEMORY.remove(it); return }
         synchronized(lock) {
+            if (session != DemoFlag.session) return
             val file = File(cacheDir, "${key.sanitize()}.json")
             if (file.exists()) {
                 file.delete()

@@ -89,6 +89,10 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
         // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
         com.xjtu.toolbox.platform.initDataPlatform(this)
+        if (com.xjtu.toolbox.demo.DemoFlag.active) applicationScope.launch {
+            // 上次启动演示后可能来不及重画，系统桌面仍保存着旧视图。
+            runCatching { com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(this@XjtuApp) }
+        }
         // 反馈后端的凭据：`:data` 的 FeedbackApi 不读 BuildConfig（`:data` 是 JVM/Android
         // 共用的模块）⇒ 宿主在这里注入一次。必须在下面那发 CrashReporter 上传之前。
         com.xjtu.toolbox.feedback.AppFeedback.install(this)

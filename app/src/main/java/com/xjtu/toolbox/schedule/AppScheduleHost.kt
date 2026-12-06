@@ -38,6 +38,9 @@ internal class AppScheduleHost(
         return object : ScheduleCacheStore by cache {
             override fun readJson(key: String, ttlMs: Long): String? = cache.get(key, ttlMs, session)
             override fun writeJson(key: String, json: String) = cache.put(key, json, session)
+            override fun readJsonStale(key: String): String? = cache.getStale(key, session)
+            override fun dropJson(key: String) = cache.invalidate(key, session)
+            override fun ageMsOfJson(key: String): Long? = cache.ageMs(key, session)
         }
     }
 

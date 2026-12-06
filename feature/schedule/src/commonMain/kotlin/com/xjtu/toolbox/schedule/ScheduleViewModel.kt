@@ -837,21 +837,31 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     /** 下拉刷新：刷新正在看的学期，不去拉当前学期再把视图切回去。 */
     fun refreshSchedule() {
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (isRefreshingFromNetwork || session.active != demoMode) return
+        if (session.active) {
+            loadInitialData()
+            return
+        }
         val source = activeSource ?: return
-        if (isRefreshingFromNetwork) return
-        isRefreshingFromNetwork = true
+        val account = accountId
+        val epoch = AccountContext.switchEpoch
         val gen = loadGen
-        val cache = this.cache
+        val cache = host.sessionCache(account.ifEmpty { null }, session) ?: return
+        fun isCurrent() = gen == loadGen && accountId == account && AccountContext.switchEpoch == epoch &&
+            com.xjtu.toolbox.demo.DemoFlag.session == session
+        isRefreshingFromNetwork = true
         val viewing = selectedTermCode
         viewModelScope.launch {
             try {
                 withContext(host.io) {
+                    if (!isCurrent()) return@withContext
                     val actualCurrent = try {
                         source.currentTerm()
                     } catch (e: Exception) {
-                        viewing.ifEmpty { readCachedTerms().firstOrNull() ?: throw e }
+                        viewing.ifEmpty { ScheduleCache.readTermList(cache).firstOrNull() ?: throw e }
                     }
-                    if (gen != loadGen) return@withContext
+                    if (!isCurrent()) return@withContext
                     if (actualCurrent.isNotEmpty()) {
                         currentTermCode = actualCurrent
                         ScheduleCache.writeCurrentTerm(cache, actualCurrent)
@@ -860,9 +870,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     val termCode = viewing.ifEmpty { actualCurrent }
                     if (viewing.isEmpty() && termCode.isNotEmpty()) {
                         withContext(Dispatchers.Main.immediate) {
-                            if (gen == loadGen && selectedTermCode.isEmpty()) selectTerm(termCode)
+                            if (isCurrent() && selectedTermCode.isEmpty()) selectTerm(termCode)
                         }
                     }
+                    if (!isCurrent()) return@withContext
                     val apiCourses = try {
                         fetchSchedule(source, termCode, userInitiated = true).courses
                     } catch (e: Exception) {
@@ -870,14 +881,14 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         return@withContext
                     }
                     ScheduleCache.courseWriteMutex.withLock {
-                        if (gen != loadGen) return@withLock
+                        if (!isCurrent()) return@withLock
                         val start = ScheduleCache.readStartDate(cache, termCode)
                         val holidays = holidayDates.ifEmpty { host.holidays.peekCached(cache) }
                         val optimized = ScheduleCache.filterByHolidays(apiCourses, start, holidays)
                         ScheduleCache.writeRawCourses(cache, termCode, apiCourses)
                         ScheduleCache.writeOptimizedCourses(cache, termCode, optimized)
                         withContext(Dispatchers.Main.immediate) {
-                            if (gen == loadGen && selectedTermCode == termCode) {
+                            if (isCurrent() && selectedTermCode == termCode) {
                                 courses = optimized
                                 showingStaleData = false
                                 host.onScheduleSynced()
@@ -889,7 +900,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "refreshSchedule failed", e)
-                if (gen == loadGen) errorMessage = FriendlyError.of(e, "刷新课表")
+                if (isCurrent()) errorMessage = FriendlyError.of(e, "刷新课表")
             } finally {
                 if (gen == loadGen) isRefreshingFromNetwork = false
             }
