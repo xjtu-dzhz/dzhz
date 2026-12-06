@@ -912,6 +912,11 @@ fun HomeCardGroupScreen(
     // ── 松手结算：幽灵块的吸附/回弹动画，与组排序的归位补偿 ──
     var ghostSettling by remember { mutableStateOf(false) }
     var ghostEpoch by remember { mutableIntStateOf(0) }
+    // 底栏只采正文层。拖着的卡片画在正文层外面、又会经过底栏：这段时间退回整层，卡片才能透过底栏看到
+    com.xjtu.toolbox.ui.glass.SampleForGlassBar(
+        pageBackdrop.takeIf { collapsible },
+        com.xjtu.toolbox.ui.components.LocalPageVisible.current.value && !session.draggingTile && !ghostSettling,
+    )
     // 落位：幽灵左上角带着松手速度弹簧滑到落点；ghostPath 是这一趟的起点与终点，缩放按走完的比例补。
     // 都是板内坐标：落位途中页面被滚走，幽灵跟着内容走，不会停在屏幕上原来的位置
     val ghostSettle = remember { Animatable(Offset.Zero, Offset.VectorConverter) }

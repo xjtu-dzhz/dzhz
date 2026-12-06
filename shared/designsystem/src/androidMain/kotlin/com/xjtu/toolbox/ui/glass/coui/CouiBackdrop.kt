@@ -152,9 +152,32 @@ class CouiBackdrop internal constructor(
         layer.compositingStrategy = if (isolate) CompositingStrategy.Offscreen else CompositingStrategy.Auto
     }
 
+    /**
+     * 顶替本层被采样的那些源。本层包住的东西比采样者要的多时用：底栏的源包着所有页面和它们的顶栏，
+     * 而顶栏的模糊、每颗顶栏按钮又各自引用了一遍页面——渲染线程每帧同步时，采样者每引用本层一次，
+     * 就把这些嵌套的引用全部重走一遍。底栏要的只是页面正文，让可见页面把正文层登记进来顶替。
+     * 读它的地方在绘制阶段，增减会让采样者自己重画。
+     */
+    private val substitutes = androidx.compose.runtime.mutableStateListOf<CouiBackdrop>()
+
+    /** 登记一个顶替源；它随登记被留住（没有别的采样者时也照常录制）。 */
+    internal fun addSubstitute(source: CouiBackdrop) {
+        if (source === this || source in substitutes) return
+        source.retain()
+        substitutes.add(source)
+    }
+
+    internal fun removeSubstitute(source: CouiBackdrop) {
+        if (substitutes.remove(source)) source.release()
+    }
+
     /** 目标 DrawScope 原点须对应 target; 扩展采样区由调用方平移。 */
     fun draw(scope: DrawScope, target: LayoutCoordinates) {
         if (CouiRenderDiagnostics.enabled) sampleCount++
+        if (substitutes.isNotEmpty()) {
+            for (i in substitutes.indices) substitutes[i].draw(scope, target)
+            return
+        }
         parent?.draw(scope, target)
         val source = coordinates ?: return
         if (!recorded || !source.isAttached || !target.isAttached) return

@@ -17,6 +17,28 @@ interface CouiGlassBarBackdrop {
      * Android 上就是同一个 `CouiBackdrop`；其它平台没有实现。
      */
     fun asPageBackdrop(): CouiPageBackdrop?
+
+    /** 让 [page]（一页的正文采样层）顶替整块内容给底栏采；见 [SampleForGlassBar]。 */
+    fun samplePage(page: CouiPageBackdrop) {}
+
+    fun stopSamplingPage(page: CouiPageBackdrop) {}
+}
+
+/**
+ * 这一页可见时，底栏只采它的正文层 [page]，不采包着所有页面和顶栏的那一整层。
+ *
+ * 整层里顶栏的模糊、顶栏按钮又各自引用了一遍页面，底栏每采一次就把它们全带上，
+ * 渲染线程每帧要把同一棵页面图层树多走好几遍；底栏底下只有正文，采正文层就够。
+ * [active] 为 false（页面不可见、或有东西画在正文层外面又会经过底栏，比如拖着的卡片）时不顶替。
+ */
+@Composable
+fun SampleForGlassBar(page: CouiPageBackdrop?, active: Boolean = true) {
+    val bar = LocalCouiGlassBarBackdrop.current
+    if (bar == null || page == null || !active) return
+    androidx.compose.runtime.DisposableEffect(bar, page) {
+        bar.samplePage(page)
+        onDispose { bar.stopSamplingPage(page) }
+    }
 }
 
 /**
