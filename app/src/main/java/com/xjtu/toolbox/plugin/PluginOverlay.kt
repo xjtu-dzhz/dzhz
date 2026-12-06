@@ -61,6 +61,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -134,6 +139,8 @@ internal object PluginOverlay {
  * 没注入时退回覆盖层，至少点得开。
  */
 internal object PluginLauncher {
+    /** Fallback navigation for the legacy overlay; routed pages supply their own navigator. */
+    var openSchool: ((com.xjtu.toolbox.nav.AppRoute) -> Unit)? = null
     var openRoute: ((pluginId: String, pageId: String) -> Unit)? = null
 
     /** 打开某个插件的详情页（设置里的插件列表也用它）。 */
@@ -159,7 +166,7 @@ internal object PluginLauncher {
 internal fun PluginPageOverlayHost() {
     // 插件管理页（列表/详情）走路由，不在这里画；这里只剩插件自己的公开页兜底
     val request = PluginOverlay.current ?: return
-    PluginPageScreen(request.pluginId, request.pageId) { PluginOverlay.close() }
+    PluginPageScreen(request.pluginId, request.pageId, onBack = { PluginOverlay.close() })
 }
 
 /**
@@ -167,7 +174,23 @@ internal fun PluginPageOverlayHost() {
  * 以及 `AppRoute.Plugin` 压进导航栈的那一页。
  */
 @Composable
-internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Unit) {
+internal fun PluginPageScreen(
+    pluginId: String,
+    pageId: String,
+    onBack: () -> Unit,
+    onNavigate: ((com.xjtu.toolbox.nav.AppRoute) -> Unit)? = null,
+) {
+    val accountId = com.xjtu.toolbox.auth.LocalAppLoginState.current.accountId
+    key(accountId) { PluginPageContent(pluginId, pageId, onBack, onNavigate) }
+}
+
+@Composable
+private fun PluginPageContent(
+    pluginId: String,
+    pageId: String,
+    onBack: () -> Unit,
+    onNavigate: ((com.xjtu.toolbox.nav.AppRoute) -> Unit)?,
+) {
     val context = LocalContext.current
     val manager = remember { PluginManager.get(context) }
     val uriHandler = LocalUriHandler.current
@@ -233,26 +256,45 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
     }
 
     // 插件改完状态调 invalidate()，这里切回主线程重要一次树；插件从任意线程调都行
-    DisposableEffect(page) {
-        if (page == null) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentNavigation by rememberUpdatedState(onNavigate ?: PluginLauncher.openSchool)
+    DisposableEffect(page, record?.enabled, lifecycle, currentNavigation != null) {
+        if (page == null || record?.enabled != true) {
             onDispose { }
         } else {
+            val navigation: ((com.xjtu.toolbox.nav.AppRoute) -> Unit)? =
+                if (currentNavigation == null) null else { route -> currentNavigation?.invoke(route) }
+            page.runtime.schoolNavigator = navigation
             page.page.attachInvalidator { mainHandler.post { tick++ } }
             page.page.onStart()
-            page.page.onResume()
+            var resumed = false
+            fun resume() { if (!resumed) { resumed = true; page.page.onResume() } }
+            fun pause() { if (resumed) { resumed = false; page.page.onPause() } }
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> resume()
+                    Lifecycle.Event.ON_PAUSE -> pause()
+                    else -> Unit
+                }
+            }
+            lifecycle.addObserver(observer)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resume()
             onDispose {
+                lifecycle.removeObserver(observer)
                 page.page.attachInvalidator(null)
-                page.page.onPause()
+                pause()
                 page.page.onStop()
                 page.page.onDestroy()
+                if (page.runtime.schoolNavigator === navigation) page.runtime.schoolNavigator = null
             }
         }
     }
 
     // 树每帧重新要一次：插件把数据放在自己的字段里，render() 只是把字段组装成节点
-    val tree: UiNode? = remember(page, tick) {
+    val tree: UiNode? = remember(page, tick, record?.enabled) {
         page?.let { p ->
-            runCatching { p.page.render() }.getOrElse {
+            if (record?.enabled != true) UiEmptyNode("插件不可用", "请在插件设置中重新启用")
+            else runCatching { p.page.render() }.getOrElse {
                 UiEmptyNode("插件页面渲染失败", it.message ?: it.javaClass.simpleName)
             }
         }

@@ -353,6 +353,7 @@ internal class PluginManager private constructor(private val appContext: Context
                 loginState = ProcessLoginState.get(appContext).loginState,
                 apkFile = apk,
                 packageDir = PluginRegistry.packageDir(appContext, record),
+                isActive = { synchronized(lock) { currentRecords().any { it == record && it.enabled } } },
             )
             val plugin: Plugin = entry.create(runtime)
             LoadedPlugin(record, loader, plugin, runtime).also { loaded[id] = it }

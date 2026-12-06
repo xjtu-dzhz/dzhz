@@ -249,6 +249,7 @@ fun AppRoot(
         MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
         // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
         androidx.compose.runtime.SideEffect {
+            com.xjtu.toolbox.plugin.PluginLauncher.openSchool = router::openAsPage
             router.pidaiOverlay = {
                 val elsewhere = topRoute != null || tabs.selectedId != BottomTab.HOME.name
                 if (elsewhere) pidaiStage.hover = true

@@ -23,6 +23,18 @@ import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.plugin.api.PluginContext
+import com.xjtu.toolbox.plugin.api.PluginSchoolServices
+import com.xjtu.toolbox.account.AccountActivation
+import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.growth.GROWTH_PORTAL_BASE
+import com.xjtu.toolbox.growth.GROWTH_PORTAL_INDEX
+import com.xjtu.toolbox.growth.GrowthPortalApi
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.util.readLimitedBytes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.Request
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
@@ -43,7 +55,8 @@ internal class PluginRuntime(
     private val apkFile: File,
     /** 插件包解压后的目录（`files/plugins/<id>/<versionCode>`），[openPackageFile] 从这里读。 */
     private val packageDir: File,
-) : PluginContext {
+    private val isActive: () -> Boolean,
+) : PluginContext, PluginSchoolServices {
 
     @Volatile override var isDarkTheme: Boolean = false
     @Volatile override var primaryColor: Int = 0
@@ -55,6 +68,69 @@ internal class PluginRuntime(
     private val registryLock = Any()
     private var cachedAccount: String? = null
     private var cachedRegistry: AgentTools? = null
+    @Volatile var schoolNavigator: ((AppRoute) -> Unit)? = null
+
+    private val school by lazy {
+        val accounts = ProcessLoginState.get(appContext).accountManager
+        PluginSchoolGateway(
+            capture = { accounts.withCommittedAccount { _, activation -> activation } },
+            current = ::currentSchoolAccount,
+            active = isActive,
+            mainThread = { Looper.myLooper() == Looper.getMainLooper() },
+            request = { activation, path, data ->
+                checkSchoolAccount(activation)
+                val site = loginState.sessionManager?.ensureSite("ss_growth", userInitiated = true)
+                    ?: throw PluginSchoolFailure("not_logged_in")
+                checkSchoolAccount(activation)
+                val req = Request.Builder().url("$GROWTH_PORTAL_BASE/$path")
+                    .header("Referer", GROWTH_PORTAL_INDEX).header("X-Requested-With", "XMLHttpRequest")
+                    .post(FormBody.Builder().add("data", data.toString()).build()).build()
+                site.executeWithReAuth(req, followRedirects = false).use { reply ->
+                    val body = readLimitedBytes(reply.body.byteStream(), 1024 * 1024).toString(Charsets.UTF_8)
+                    checkSchoolAccount(activation)
+                    if (!reply.isSuccessful || site.isAuthFailureResponse(reply, body.take(8192))) {
+                        throw PluginSchoolFailure("request_failed")
+                    }
+                    body
+                }
+            },
+            open = { activation, id ->
+                checkSchoolAccount(activation)
+                val site = loginState.sessionManager?.ensureSite("ss_growth", userInitiated = true)
+                    ?: throw PluginSchoolFailure("not_logged_in")
+                checkSchoolAccount(activation)
+                val application = GrowthPortalApi(site).directory().applications.firstOrNull { it.id == id }
+                    ?: throw PluginSchoolFailure("service_unavailable")
+                withContext(Dispatchers.Main) {
+                    accounts.withActivation(activation) {
+                        checkSchoolAccount(activation)
+                        schoolNavigator?.let { navigate ->
+                            navigate(pluginGrowthServiceRoute(application))
+                            true
+                        } ?: false
+                    } ?: throw PluginSchoolFailure("account_changed")
+                }
+            },
+            accounts = { schoolNavigator?.let { it(AppRoute.Accounts); true } ?: false },
+        )
+    }
+
+    private fun currentSchoolAccount(activation: AccountActivation): Boolean =
+        loginState.isLoggedIn && loginState.accountId == activation.accountId &&
+            AccountContext.activeAccountId == activation.accountId && AccountContext.switchEpoch == activation.epoch &&
+            loginState.sessionManager?.credentials?.first == activation.accountId
+
+    private fun checkSchoolAccount(activation: AccountActivation) {
+        if (!isActive()) throw PluginSchoolFailure("plugin_unavailable")
+        if (!currentSchoolAccount(activation)) throw PluginSchoolFailure("account_changed")
+    }
+
+    override fun schoolSession(): String = school.schoolSession()
+    override fun isSchoolSessionCurrent(token: String): Boolean = school.isSchoolSessionCurrent(token)
+    override fun requestSchoolPortal(token: String, path: String, dataJson: String): String =
+        school.requestSchoolPortal(token, path, dataJson)
+    override fun openSchoolService(token: String, applicationId: String): String = school.openSchoolService(token, applicationId)
+    override fun openSchoolAccounts(): Boolean = school.openSchoolAccounts()
 
     fun applyTheme(dark: Boolean, colorArgb: Int) {
         isDarkTheme = dark

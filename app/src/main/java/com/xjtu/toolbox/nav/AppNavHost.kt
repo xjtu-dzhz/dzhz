@@ -882,6 +882,7 @@ fun NavEntryBuilder.appPageEntries(
                 pluginId = plugin.pluginId,
                 pageId = plugin.page,
                 onBack = back,
+                onNavigate = router::openAsPage,
             )
         }
         // WebView 常有横向滚动，关掉页内侧滑返回

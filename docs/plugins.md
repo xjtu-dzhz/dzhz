@@ -240,6 +240,34 @@ error     success bug    tool      code      lightbulb
 
 `currentUserProfile()` 只使用经过账号激活校验后写入的 Hello 档案缓存。`name` 取档案姓名，缺失时为空字符串。Hello 档案没有身份类型，目前 `identityType` 返回空字符串。没有可用资料时返回 `profile_unavailable`。提供姓名自动填入的插件遇到上述错误或空白姓名时，应允许手动输入。
 
+### 校园服务连接
+
+宿主版本号 `105` 起，`PluginContext` 实例额外实现可选接口 `PluginSchoolServices`。
+依赖此能力的插件设置 `minAppVersionCode >= 105`，API 版本仍为 `2`；
+现有 `PluginContext` 方法和只读 `schoolTool` 白名单保持兼容。
+
+| 方法 | 线程与行为 |
+| --- | --- |
+| `schoolSession()` | 后台线程；返回 `{"ok":true,"token":"…"}`。令牌只代表一次已提交的账号激活，不含学号、密码或 Cookie |
+| `isSchoolSessionCurrent(token)` | 可在主线程调用；只检查内存中的账号代数和插件启用状态，不联网 |
+| `requestSchoolPortal(token, path, dataJson)` | 后台线程；复用成长支持门户 CAS/MFA，按 `data=<JSON>` POST，成功返回 `{"ok":true,"body":"<学校 JSON>"}` |
+| `openSchoolService(token, applicationId)` | 后台线程；重新读取当前学校目录并核对应用 ID，再切到宿主原生办理页；未知业务通过学校门户入口打开 |
+| `openSchoolAccounts()` | 主线程；仅在用户主动点击后打开账号页，未注入导航或插件已停用时返回 `false` |
+
+门户请求仅放行 `modules/xszm/getFzxx.do`、`modules/xszm/getCyfw.do`（空对象参数），
+以及 `modules/xszm/getFxYy.do`（仅非空字符串 `FZDM`，最长 128 字）。
+不接受完整网址、重定向、额外参数或业务写端点。响应最多 1 MiB。
+令牌在切号、退出或插件停用后失效；发起请求和返回正文前均检查，迟到结果不交给插件。
+中断后台调用线程会取消桥接协程；插件应在页面关闭时取消加载任务。
+
+失败返回 `{"ok":false,"error":"…"}`，错误包括 `not_logged_in`、`account_changed`、
+`plugin_unavailable`、`main_thread`、`not_allowed`、`service_unavailable`、
+`navigation_unavailable` 和 `request_failed`。错误不包含学校响应正文或凭据。
+
+`openSchoolService` 只分发导航，不代表申请提交成功。业务登录继续使用各应用独立会话和角色，
+表单、附件、签名及正式提交仍在宿主现有原生页中由用户核对确认。
+当前成长支持插件负责真实目录与入口，完整原生办理实现尚未从宿主移出。
+
 ---
 
 ## web 插件
