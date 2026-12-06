@@ -301,7 +301,9 @@ internal fun rememberAppHome(
 
     // 待办与消息摘要放进首页头卡。
     val inboxVersion = com.xjtu.toolbox.inbox.InboxStore.version
-    val inboxSummary = remember(inboxVersion, loginState.accountId) {
+    val demoMode = com.xjtu.toolbox.demo.DemoFlag.active
+    val inboxSummary = remember(inboxVersion, loginState.accountId, demoMode) {
+        if (demoMode) return@remember null
         HomeCards.inboxSummary(com.xjtu.toolbox.inbox.InboxStore.load(), System.currentTimeMillis())
             .takeUnless { it.isEmpty }
     }
@@ -311,7 +313,7 @@ internal fun rememberAppHome(
     val inboxNow = rememberUpdatedState(inboxSummary)
     val audienceNow = rememberUpdatedState(audience)
     val greetingNow = rememberUpdatedState(
-        loginState.cachedNickname.orEmpty()
+        if (demoMode) com.xjtu.toolbox.demo.DummyStudent.NAME else loginState.cachedNickname.orEmpty()
             .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
             .ifBlank { loginState.activeUsername },
     )
@@ -463,9 +465,13 @@ internal fun rememberAppHome(
         }
 
         override suspend fun paymentCode(): String? {
+            val session = com.xjtu.toolbox.demo.DemoFlag.session
+            if (session.active) return null
             val manager = loginState.sessionManager ?: return null
             val site = manager.ensureSite("campus_card", silent = true)
+            if (com.xjtu.toolbox.demo.DemoFlag.session != session) return null
             return com.xjtu.toolbox.pay.PaymentCodeApi(site).getBarCode()
+                .takeIf { com.xjtu.toolbox.demo.DemoFlag.session == session }
         }
         override fun onBulletinTap(bulletin: Bulletin) = bulletinTapNow.value(bulletin)
         // 「查看详情」走站内公告详情页：ROM 支持金标联盟一镜到底时由 KitOneTake 换成独立 Activity，

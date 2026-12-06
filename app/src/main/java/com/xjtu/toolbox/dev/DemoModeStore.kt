@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.dev
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.card.CampusCardCache
@@ -38,6 +40,7 @@ class DemoModeStore(private val context: Context) {
     /** 主开关落盘（只在开发者选项页正常退出时调用；页内切换走 [commitMasterOnExit]）。 */
     fun setMaster(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MASTER, enabled).apply()
+        masterChanges++
     }
 
     /**
@@ -67,6 +70,7 @@ class DemoModeStore(private val context: Context) {
         val edit = prefs.edit().putBoolean(KEY_DEMO_ACCOUNT, enabled).putBoolean(KEY_CARD_CACHE_ISOLATED, true)
         if (masterOn != null) edit.putBoolean(KEY_MASTER, masterOn)
         edit.apply()
+        if (masterOn != null) masterChanges++
         com.xjtu.toolbox.data.DataCache.clearDemoMemory()
         DemoFlag.set(enabled)
         return true
@@ -91,6 +95,9 @@ class DemoModeStore(private val context: Context) {
     }
 
     companion object {
+        internal var masterChanges by androidx.compose.runtime.mutableIntStateOf(0)
+            private set
+
         private const val PREFS = "developer_options"
         private const val KEY_MASTER = "dev_master"
         private const val KEY_DEMO_ACCOUNT = "dev_demo_account"

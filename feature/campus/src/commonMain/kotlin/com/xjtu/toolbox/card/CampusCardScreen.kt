@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 
+import com.xjtu.toolbox.demo.DemoFlag
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import com.xjtu.toolbox.ui.glass.tabContentPadding
@@ -136,7 +137,8 @@ fun CampusCardScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val authExpiry = LocalAuthExpiry.current
-    val vm: CampusCardViewModel = viewModel {
+    val demoSession = DemoFlag.session
+    val vm: CampusCardViewModel = viewModel(key = "campus_card_${demoSession.generation}") {
         CampusCardViewModel(source, savedState(), onBalanceChanged)
     }
     com.xjtu.toolbox.ui.components.ReportToPidai("校园卡", hint = "要我帮你分析下这段时间的流水吗？") {

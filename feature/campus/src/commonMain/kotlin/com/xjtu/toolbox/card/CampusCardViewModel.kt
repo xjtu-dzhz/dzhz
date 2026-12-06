@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.demo.DemoFlag
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -110,6 +111,12 @@ internal class CampusCardViewModel(
     private var customStart: LocalDate = saved.get<String>(KEY_START)?.let(LocalDate::parse) ?: todayOnCampus().minus(1, DateTimeUnit.MONTH)
     private var customEnd: LocalDate = saved.get<String>(KEY_END)?.let(LocalDate::parse) ?: todayOnCampus()
     private var generation = 0
+    private val session = DemoFlag.session
+    private val accountId = AccountContext.activeAccountId
+    private val accountEpoch = AccountContext.switchEpoch
+
+    private fun isCurrent() = DemoFlag.session == session &&
+        AccountContext.activeAccountId == accountId && AccountContext.switchEpoch == accountEpoch
 
     val range: Pair<LocalDate, LocalDate> get() = timeRange.resolve(customStart, customEnd)
 
@@ -119,9 +126,8 @@ internal class CampusCardViewModel(
             //（裁剪由端口做：`snapshot(from, to)` 返回的就是这一段）
             val (start, end) = range
             // 演示模式（#843）：快照取回后演示状态翻转过 → 内容真假口径不明，不发布
-            val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
-            val cached = source.snapshot(start, end)
-            if (cached != null && demoAtStart == com.xjtu.toolbox.demo.DemoFlag.active) {
+            val cached = source.snapshot(start, end, accountId)
+            if (cached != null && isCurrent()) {
                 cardInfo = cached.cardInfo
                 show(cached.transactions)
                 isLoading = false
@@ -150,19 +156,18 @@ internal class CampusCardViewModel(
     /** 换上新流水：统计在后台算好再一次性换上。 */
     private suspend fun show(
         all: List<Transaction>,
-        accountId: String? = AccountContext.activeAccountId,
         cardToPersist: CardInfo? = null,
+        requestGeneration: Int = generation,
     ) {
-        val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
         val (start, end) = range
         val computed = withContext(Dispatchers.Default) { computeStats(all, start, end) }
         // 后台算统计期间演示开关翻转：旧口径的流水不再发布（#843 CodeRabbit）
-        if (demoAtStart != com.xjtu.toolbox.demo.DemoFlag.active) return
+        if (!isCurrent() || requestGeneration != generation) return
         transactions = all
         stats = computed
         if (cardToPersist != null) {
             source.persist(cardToPersist, all, start, end, accountId)
-            onBalanceChanged()
+            if (isCurrent()) onBalanceChanged()
         }
     }
 
@@ -185,38 +190,35 @@ internal class CampusCardViewModel(
     }
 
     fun load(silent: Boolean = false) {
+        if (!isCurrent()) return
         val hasContent = transactions.isNotEmpty() || cardInfo != null
         if (silent || hasContent) isReloadingRange = true else isLoading = true
         errorMessage = null
         val mine = ++generation
-        // 发请求前定下账号，缓存读写都落在它名下；中途切了账号，结果直接丢弃
-        val accountId = AccountContext.activeAccountId
-        fun switched() = AccountContext.activeAccountId != accountId
         val (start, end) = range
-        // 演示模式（#843 CodeRabbit）：请求开始时记下模式，fetchRange 会把真实缓存流水
-        // 合进结果，中途开关翻转的话真假口径不明，整份丢弃
-        val demoAtLoad = com.xjtu.toolbox.demo.DemoFlag.active
         viewModelScope.launch {
             try {
+                if (!isCurrent() || mine != generation) return@launch
                 // 卡信息和流水互不依赖，一起发；余额先到先显示
                 val (info, all) = coroutineScope {
                     // 阻塞式 IO 由端口实现自己包，这里只剩合并/去重/排序的纯计算。
                     val txs = async(Dispatchers.Default) { fetchRange(start, end, accountId) }
+                    if (!isCurrent()) throw CancellationException("校园卡会话已切换")
                     val info = source.card()
-                    if (!switched() && demoAtLoad == com.xjtu.toolbox.demo.DemoFlag.active) {
+                    if (isCurrent() && mine == generation) {
                         cardInfo = info
                         // 余额先写：流水失败时它照样落盘。
                         source.persistCard(info, accountId)
                     }
                     info to txs.await()
                 }
-                if (mine != generation || switched()) return@launch
-                if (demoAtLoad != com.xjtu.toolbox.demo.DemoFlag.active) return@launch
-                show(all, accountId, cardToPersist = info)
-                eventChannel.send(CampusCardEvent.CacheUpdated)
+                if (mine != generation || !isCurrent()) return@launch
+                show(all, cardToPersist = info, requestGeneration = mine)
+                if (isCurrent() && mine == generation) eventChannel.send(CampusCardEvent.CacheUpdated)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isCurrent()) return@launch
                 // `catch` 抓不了接口 ⇒ 先抓 Exception 再判；会话失效不设 errorMessage。
                 if (e is SessionExpiredFailure) {
                     eventChannel.send(CampusCardEvent.AuthExpired)
@@ -238,26 +240,36 @@ internal class CampusCardViewModel(
      * 以前固定补最近 7 天，隔了一周以上没打开，中间那段就漏了。
      */
     private suspend fun fetchRange(start: LocalDate, end: LocalDate, accountId: String?): List<Transaction> {
+        // 分页过程中切换也立即停止继续读取，避免从另一模式补页。
+        val guardedSource = object : CampusCardSource by source {
+            override suspend fun transactions(from: LocalDate, to: LocalDate, page: Int, pageSize: Int): Pair<Int, List<Transaction>> {
+                if (!isCurrent()) throw CancellationException("校园卡会话已切换")
+                return source.transactions(from, to, page, pageSize)
+            }
+        }
+        if (!isCurrent()) throw CancellationException("校园卡会话已切换")
         val cached = source.snapshot(start, end, accountId)
         val cachedStart = cached?.rangeStart?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         // 旧版本最多缓存 12 页，却标记整段已覆盖；完整拉取后再覆盖快照，修复这类旧缓存。
         if (cached == null || !cached.transactionsComplete || cachedStart == null || cachedStart > start || cached.transactions.isEmpty()) {
-            return source.allTransactions(start, end, maxPages = 400)
+            return guardedSource.allTransactions(start, end, maxPages = 400)
         }
         val known = cached.transactions.mapTo(HashSet()) { it.uniqueKey() }
-        val fresh = source.transactionsUntilKnown(start, end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
+        val fresh = guardedSource.transactionsUntilKnown(start, end, maxPages = 400, pageSize = PAGE_SIZE) { it.uniqueKey() in known }
         return (fresh + cached.transactions.filter { tx -> tx.date()?.let { it in start..end } == true })
             .distinctBy { it.uniqueKey() }
             .sortedByDescending { it.time }
     }
 
     fun loadMore() {
-        if (isLoadingMore) return
+        if (isLoadingMore || !isCurrent()) return
         isLoadingMore = true
         val (start, end) = range
         val held = transactions
+        val mine = generation
         viewModelScope.launch {
             try {
+                if (!isCurrent()) return@launch
                 // 服务端按 50 条一页排。已有列表可能是缓存合并出来的，条数不一定正好落在页边界：
                 // 从已有条数所在的那一页接着拉，重叠的几条靠唯一键去掉，既不跳页也不重复。
                 val (_, more) = source.transactions(
@@ -269,14 +281,17 @@ internal class CampusCardViewModel(
                 val known = held.mapTo(HashSet()) { it.uniqueKey() }
                 val fresh = more.filter { known.add(it.uniqueKey()) }
                 // 拉的过程中换了范围或刷新过列表：这批结果对不上了，丢掉
-                if (fresh.isNotEmpty() && transactions === held) {
+                if (fresh.isNotEmpty() && isCurrent() && mine == generation && transactions === held) {
                     val all = held + fresh
-                    stats = withContext(Dispatchers.Default) { computeStats(all, start, end) }
+                    val computed = withContext(Dispatchers.Default) { computeStats(all, start, end) }
+                    if (!isCurrent() || mine != generation || transactions !== held) return@launch
+                    stats = computed
                     transactions = all
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isCurrent()) return@launch
                 if (e is SessionExpiredFailure) {
                     eventChannel.send(CampusCardEvent.AuthExpired)
                 } else {

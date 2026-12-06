@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.demo.DemoFlag
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
@@ -215,39 +216,42 @@ class ReminderChecks(
 
     /** 课表被改、考试表被改、考试临近。 */
     suspend fun schedule() {
-        if (!state.isEnabled(ReminderKind.SCHEDULE)) return
+        val session = DemoFlag.session
+        if (session.active || !state.isEnabled(ReminderKind.SCHEDULE)) return
         val account = host.account
         val epoch = AccountContext.switchEpoch
+        fun isCurrent() = DemoFlag.session == session && host.account == account && AccountContext.switchEpoch == epoch
         val site = host.site(LoginType.JWXT) ?: return
+        if (!isCurrent()) return
         val api = JwxtScheduleApi(site)
         val term = api.currentTerm()
-        scheduleChange(api, term, account)
-        upcomingExam(api, term, account, epoch)
+        if (!isCurrent()) return
+        scheduleChange(api, term, ::isCurrent)
+        if (isCurrent()) upcomingExam(api, term, account, ::isCurrent)
     }
 
     /**
      * [ScheduleDiff.diffAndStore] 比完就把快照推进了，所以变更只报一次。发不出通知时写 pending，
      * 让屁岱气泡接手——总不能两边都不说。
      *
-     * [account] 是发起请求时的账号：拉课表期间切了账号，这份结果不能写进新账号的快照。
+     * [isCurrent] 复核发起请求时的账号及演示会话。
      */
-    private suspend fun scheduleChange(api: JwxtScheduleApi, term: String, account: String?) {
-        val courses = ScheduleSourceRouter.getSchedule(jwxt = api, termCode = term, manager = host.manager())
-        if (courses.isEmpty()) return
-        if (host.account != account) return
+    private suspend fun scheduleChange(api: JwxtScheduleApi, term: String, isCurrent: () -> Boolean) {
+        val courses = ScheduleSourceRouter.getSchedule(jwxt = api, termCode = term, manager = host.manager(), isCurrent = isCurrent)
+        if (courses.isEmpty() || !isCurrent()) return
         val diff = ScheduleDiff.diffAndStore(scheduleDiffStore(), term, courses, ScheduleSourceRouter.servedSource().key)
         val summary = ScheduleDiff.summarize(diff) ?: return
         InboxStore.post(OwnInbox.scheduleChange(summary))
         val message = ReminderMessage(ReminderMessage.SCHEDULE, "课表有变动", summary, AppRoute.Schedule)
-        if (!host.deliver(message)) ScheduleDiff.setPending(scheduleDiffStore(), summary)
-        host.scheduleChanged()
+        if (!host.deliver(message) && isCurrent()) ScheduleDiff.setPending(scheduleDiffStore(), summary)
+        if (isCurrent()) host.scheduleChanged()
     }
 
-    private suspend fun upcomingExam(api: JwxtScheduleApi, term: String, account: String?, epoch: Long) {
+    private suspend fun upcomingExam(api: JwxtScheduleApi, term: String, account: String?, isCurrent: () -> Boolean) {
         examChanges.check(
             account = account,
             term = term,
-            isCurrent = { host.account == account && AccountContext.switchEpoch == epoch },
+            isCurrent = isCurrent,
             now = { clock().toLocalDateTime(CampusTimeZone) },
             fetch = {
                 try {

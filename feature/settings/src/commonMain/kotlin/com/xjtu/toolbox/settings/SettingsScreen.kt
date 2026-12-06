@@ -482,7 +482,7 @@ fun SettingsScreen(
             // 五击版本号解锁开发者选项（#843），与系统进入开发者选项的节奏一致：
             // 2 秒内点满 5 次触发；没有开发者选项的端（host.onDevOptionsUnlocked == null）不计数
             var devTaps by remember { mutableIntStateOf(0) }
-            var devLastMark by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
+            var devFirstMark by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
             BasicComponent(
                 modifier = Modifier.copyOnLongPress(versionText, copy),
                 title = "版本号",
@@ -491,11 +491,12 @@ fun SettingsScreen(
                 onClick = {
                     if (host.onDevOptionsUnlocked == null) return@BasicComponent
                     val mark = kotlin.time.TimeSource.Monotonic.markNow()
-                    val fresh = devLastMark?.elapsedNow()?.inWholeMilliseconds?.let { it > 2000 } ?: true
+                    val fresh = devFirstMark?.elapsedNow()?.inWholeMilliseconds?.let { it >= 2000 } ?: true
                     devTaps = if (fresh) 1 else devTaps + 1
-                    devLastMark = mark
+                    if (fresh) devFirstMark = mark
                     if (devTaps >= 5) {
                         devTaps = 0
+                        devFirstMark = null
                         host.onDevOptionsUnlocked?.invoke()
                     }
                 }

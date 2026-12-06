@@ -19,7 +19,7 @@ import com.xjtu.toolbox.util.RequestCodes
 
 object CampusCardWidgetUpdater {
     private val publishLock = Any()
-    fun requestUpdate(context: Context) {
+    fun requestUpdate(context: Context, renderOnly: Boolean = false) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(
             ComponentName(context, CampusCardWidgetProvider::class.java)
@@ -28,7 +28,7 @@ object CampusCardWidgetUpdater {
             update(context, manager, ids)
         }
         // 智能卡片里的余额也来自这份缓存
-        SmartWidgetUpdater.requestUpdate(context)
+        SmartWidgetUpdater.requestUpdate(context, renderOnly)
     }
 
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -37,7 +37,7 @@ object CampusCardWidgetUpdater {
         val session = DemoFlag.session
         val demo = session.active
         val prefs = if (demo) null else com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context)
-        val demoSpend = if (demo) todaySummaryOf(DummyStudent.transactions) else null
+        val demoSpend = if (demo) todaySummaryOf(DummyStudent.transactionsOn(com.xjtu.toolbox.util.todayOnCampus())) else null
         val balance = if (demo) DummyStudent.cardInfo.balance.toFloat() else prefs?.getFloat("card_balance_cache", -1f) ?: -1f
         val todaySpend = demoSpend?.total?.toFloat() ?: prefs?.getFloat("card_today_spend_cache", -1f) ?: -1f
         val breakfast = demoSpend?.breakfast?.toFloat() ?: prefs?.getFloat("card_today_breakfast_cache", -1f) ?: -1f

@@ -23,7 +23,7 @@ object ArchiveRegistry {
     private val credentialPrefixes = listOf("cookies_", "sites_", "agent_config_secure", "community_images_")
 
     /** 端内私有、永不进档案。 */
-    private val excludedNames = setOf("data_cache_meta", "serve", "agent_config_fallback")
+    private val excludedNames = setOf("data_cache_meta", "serve", "agent_config_fallback", "developer_options")
 
     /**
      * 值语义是「字符串集合」的键：`store 名（base） → 键名`，键名以 `*` 结尾 = 前缀匹配。

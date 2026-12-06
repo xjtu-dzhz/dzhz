@@ -148,8 +148,12 @@ internal fun AgentWelcome(
         { title, f, n -> agentWelcomePlainHero(title, f, n) },
 ) {
     val now = remember { nowOnCampus() }
-    val facts by produceState(WelcomeFacts(), host) {
-        value = withContext(host.io) { host.welcomeFacts(now) }
+    val session = com.xjtu.toolbox.demo.DemoFlag.session
+    val facts by androidx.compose.runtime.key(session) {
+        produceState(WelcomeFacts(), host) {
+            val loaded = withContext(host.io) { host.welcomeFacts(now) }
+            if (com.xjtu.toolbox.demo.DemoFlag.session == session) value = loaded
+        }
     }
     val greeting = com.xjtu.toolbox.home.Greeting.of(now.time)
 

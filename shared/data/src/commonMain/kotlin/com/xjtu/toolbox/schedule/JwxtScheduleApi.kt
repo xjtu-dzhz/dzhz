@@ -221,7 +221,8 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
      */
     override suspend fun termStart(term: String): TermStartData {
         // 演示模式（#843）：学期起点动态取「两周前的周一」，课表永远显示第 3 周附近
-        if (com.xjtu.toolbox.demo.DemoFlag.active && term == DummyStudent.TERM_CODE) {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) {
+            check(term == DummyStudent.TERM_CODE) { "演示模式没有该学期的起点" }
             return TermStartData(term = term, startDate = DummyStudent.termStartDate(todayOnCampus()).toString(), totalWeeks = 20)
         }
         if (!isTermCode(term)) throw IllegalStateException("学期号形状不对：$term")

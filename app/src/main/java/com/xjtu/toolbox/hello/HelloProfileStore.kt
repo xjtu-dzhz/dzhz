@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.hello
 
+import com.xjtu.toolbox.demo.DemoFlag
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -81,11 +82,14 @@ object HelloProfileStore {
         expected: AccountActivation? = null,
     ): HelloProfile? = withContext(Dispatchers.IO) {
         // 演示模式（#843）：学籍卡返回假档案「小岱」，不发请求、不写缓存
-        if (com.xjtu.toolbox.demo.DemoFlag.active) return@withContext com.xjtu.toolbox.demo.DummyProfile.hello
+        val session = DemoFlag.session
+        if (session.active) return@withContext com.xjtu.toolbox.demo.DummyProfile.hello
+        fun isCurrent() = DemoFlag.session == session
         val activation = expected ?: accounts.captureActivation() ?: return@withContext null
         val manager = accounts.sessionManager
         val account = activation.accountId
         fetchLock.withLock {
+            if (!isCurrent()) return@withLock null
             val cache = DataCache(context, account)
             val local = accounts.withActivation(activation) { cached(context, account) }
             if (!accounts.isCurrentActivation(activation)) return@withLock null
@@ -94,20 +98,22 @@ object HelloProfileStore {
             }
             try {
                 val site = manager.ensureSite("hello", silent = silent)
+                if (!isCurrent()) return@withLock null
                 val profile = HelloApi(site).getProfile()
                 accounts.withActivation(activation) {
+                    if (!isCurrent()) return@withActivation null
                     cache.writeProfile(profile)
                     held = Held(account, profile)
                     runCatching { MajorHistory.observe(account, local, profile) }
                     true
                 } ?: return@withLock null
-                downloadAvatar(context, accounts, activation, profile)
-                accounts.withActivation(activation) { profile }
+                downloadAvatar(context, accounts, activation, profile, ::isCurrent)
+                accounts.withActivation(activation) { profile.takeIf { isCurrent() } }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "fetch profile failed: ${e.message}")
-                accounts.withActivation(activation) { local }
+                accounts.withActivation(activation) { local.takeIf { isCurrent() } }
             }
         }
     }
@@ -167,10 +173,11 @@ object HelloProfileStore {
         accounts: AccountManager,
         activation: AccountActivation,
         profile: HelloProfile,
+        isCurrent: () -> Boolean,
     ) {
         val url = profile.pictureUrl
         if (url.isBlank()) return
-        if (!accounts.isCurrentActivation(activation)) return
+        if (!isCurrent() || !accounts.isCurrentActivation(activation)) return
         val suffix = AccountContext.suffixFor(activation.accountId)
         val marker = File(context.filesDir, "avatar$suffix.url")
         val previous = runCatching { marker.readText() }.getOrNull()
@@ -179,6 +186,7 @@ object HelloProfileStore {
 
         try {
             val site = accounts.sessionManager.getSiteOrNull("hello") ?: return
+            if (!isCurrent()) return
             val resp = site.client.newCall(Request.Builder().url(url).get().build()).execute()
             resp.use {
                 if (!it.isSuccessful) {
@@ -188,6 +196,7 @@ object HelloProfileStore {
                 val bytes = it.body.bytes()
                 if (bytes.isEmpty()) return
                 accounts.withActivation(activation) {
+                    if (!isCurrent()) return@withActivation
                     // 先写临时文件再改名，避免下载中途被读到半张图
                     val tmp = File(target.absolutePath + ".tmp")
                     tmp.writeBytes(bytes)

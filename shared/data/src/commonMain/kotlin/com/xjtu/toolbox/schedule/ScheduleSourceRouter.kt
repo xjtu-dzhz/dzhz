@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.demo.DemoFlag
 import kotlinx.serialization.json.decodeFromJsonElement
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -67,21 +68,25 @@ object ScheduleSourceRouter {
     ): List<CourseItem> {
         // 演示模式（#843）：所有课表来源（教务/智慧教室/考勤）在这一个入口统一返回假课表，
         // 不进任何真实源——只拦 JwxtScheduleApi 拦不住智慧教室那条线
-        if (com.xjtu.toolbox.demo.DemoFlag.active) return com.xjtu.toolbox.demo.DummyStudent.schedule.courses
+        val session = DemoFlag.session
+        if (session.active) return com.xjtu.toolbox.demo.DummyStudent.schedule.courses
+        fun sameSession() = DemoFlag.session == session
+        fun canStore() = sameSession() && isCurrent()
         val source = ScheduleSource.of()
-        if (source == ScheduleSource.JWXT || manager == null) return jwxtSchedule(jwxt, termCode, isCurrent)
+        if (source == ScheduleSource.JWXT || manager == null) return jwxtSchedule(jwxt, termCode, ::canStore).takeIf { sameSession() }.orEmpty()
 
         val alternative = try {
             withContext(Dispatchers.IO) {
                 when (source) {
-                    ScheduleSource.ATTENDANCE -> fromAttendance(manager, termCode, userInitiated)
-                    ScheduleSource.JS -> fromJs(jwxt, manager, termCode, userInitiated)
+                    ScheduleSource.ATTENDANCE -> fromAttendance(manager, termCode, userInitiated, ::sameSession)
+                    ScheduleSource.JS -> fromJs(jwxt, manager, termCode, userInitiated, ::sameSession)
                     ScheduleSource.JWXT -> null
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            if (!sameSession()) return emptyList()
             // 这个源以前拿到过课表：报错让调用方留着上次的，别拿教务覆盖（教务没有调休日之类的安排）
             if (servedSource() == source) {
                 Log.w(TAG, "${source.label}取课表失败，保留上次的：${e.javaClass.simpleName} ${e.message}")
@@ -93,9 +98,10 @@ object ScheduleSourceRouter {
 
         // 空列表也算没取到：整学期一节课都没有几乎只会是查错了学期，
         // 而教务对同一个学期真没课时也返回空，退过去不会把有课变成没课。
+        if (!sameSession()) return emptyList()
         val usable = alternative?.takeIf { it.courses.isNotEmpty() }
-        if (usable == null) return jwxtSchedule(jwxt, termCode, isCurrent)
-        if (isCurrent()) {
+        if (usable == null) return jwxtSchedule(jwxt, termCode, ::canStore).takeIf { sameSession() }.orEmpty()
+        if (canStore()) {
             remember(source)
             rememberChanges(termCode, usable.changes)
         }
@@ -209,7 +215,7 @@ object ScheduleSourceRouter {
      * 免得拿上一份记录去对不相干的课表。
      */
     fun changeEvents(termCode: String): List<ScheduleChangeEvent> {
-        if (termCode.isBlank()) return emptyList()
+        if (DemoFlag.active || termCode.isBlank()) return emptyList()
         val json = prefs(PREFS_CHANGES).getString(termCode) ?: return emptyList()
         // 逐条解码：缺了 kind 的条目单独丢掉，不连累整份
         return runCatching { AppJson.parseToJsonElement(json).jsonArray }.getOrNull().orEmpty()
@@ -234,9 +240,12 @@ object ScheduleSourceRouter {
         manager: SessionManager,
         termCode: String,
         userInitiated: Boolean,
+        sameSession: () -> Boolean,
     ): SourceSchedule? {
+        if (!sameSession()) return null
         val site = manager.siteOrNull(LoginType.ATTENDANCE.siteKey(), userInitiated)
             ?: throw java.io.IOException("考勤系统登录不上")
+        if (!sameSession()) return null
         val sides = KqPortal.currentSemester(site).filter { sameTerm(it.termCode, termCode) }
         if (sides.isEmpty()) {
             Log.d(TAG, "考勤门户的当前学期不是 $termCode，走教务")
@@ -254,13 +263,17 @@ object ScheduleSourceRouter {
         manager: SessionManager,
         termCode: String,
         userInitiated: Boolean,
+        sameSession: () -> Boolean,
     ): SourceSchedule? {
+        if (!sameSession()) return null
         if (!sameTerm(termCode, jwxt.currentTerm())) {
             Log.d(TAG, "智慧教室平台只用于当前学期，要查的是 $termCode，走教务")
             return null
         }
+        if (!sameSession()) return null
         val site = manager.siteOrNull(com.xjtu.toolbox.auth.JsSession.SITE_KEY, userInitiated)
             ?: throw java.io.IOException("智慧教室平台登录不上")
+        if (!sameSession()) return null
         return SourceSchedule(JsScheduleApi(site).getSchedule(termCode))
     }
 

@@ -34,7 +34,7 @@ class AppCampusCardSource(
         // 演示模式（#843）：读演示快照，不碰真实账号的存储（读与合并都算泄露/污染）
         if (com.xjtu.toolbox.demo.DemoFlag.active) return CampusCardSnapshot(
             cardInfo = com.xjtu.toolbox.demo.DummyStudent.cardInfo,
-            transactions = com.xjtu.toolbox.demo.DummyStudent.transactions.filter { tx ->
+            transactions = com.xjtu.toolbox.demo.DummyStudent.transactionsOn(com.xjtu.toolbox.util.todayOnCampus()).filter { tx ->
                 val date = tx.time.take(10)
                 date >= from.toString() && date <= to.toString()
             },
@@ -55,9 +55,12 @@ class AppCampusCardSource(
     /** 卡面那三个 key：余额先到先显示。 */
     override suspend fun persistCard(card: CardInfo, accountId: String?) {
         // 演示模式（#843）：吞写，不覆盖真实快照
-        if (com.xjtu.toolbox.demo.DemoFlag.active) return
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active) return
         val cache = store ?: return
-        withContext(Dispatchers.IO) { cache.persistCard(card, accountId) }
+        withContext(Dispatchers.IO) {
+            if (com.xjtu.toolbox.demo.DemoFlag.session == session) cache.persistCard(card, accountId)
+        }
     }
 
     /** 全部写回：首页/小组件那组 key（余额 + 卡名 + 时刻 + 今日三餐 + 近 30 天日均）再加快照。 */
@@ -69,8 +72,11 @@ class AppCampusCardSource(
         accountId: String?,
     ) {
         // 演示模式（#843）：吞写，不把假流水与真实流水合并落盘
-        if (com.xjtu.toolbox.demo.DemoFlag.active) return
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active) return
         val cache = store ?: return
-        withContext(Dispatchers.IO) { cache.persist(card, transactions, from, to, accountId) }
+        withContext(Dispatchers.IO) {
+            if (com.xjtu.toolbox.demo.DemoFlag.session == session) cache.persist(card, transactions, from, to, accountId)
+        }
     }
 }

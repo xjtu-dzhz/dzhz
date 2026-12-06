@@ -37,7 +37,10 @@ class AppJwappScoreSource(
     }
 
     override suspend fun getScoreDetail(courseId: String): ScoreDetail {
-        if (com.xjtu.toolbox.demo.DemoFlag.active) return DummyStudent.scoreDetail
+        if (com.xjtu.toolbox.demo.DemoFlag.active) {
+            if (courseId != DummyStudent.SCORE_DETAIL_COURSE_ID) throw NoScoreDetailException()
+            return DummyStudent.scoreDetail
+        }
         return withContext(Dispatchers.IO) { JwappApi(jwappSite()).getDetail(courseId) }
     }
 

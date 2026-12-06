@@ -91,7 +91,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.platform.initDataPlatform(this)
         applicationScope.launch {
             // 演示模式切换后若进程在重画前退出，冷启动按恢复后的模式覆盖桌面旧视图。
-            runCatching { com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(this@XjtuApp) }
+            runCatching { com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(this@XjtuApp, renderOnly = true) }
         }
         // 反馈后端的凭据：`:data` 的 FeedbackApi 不读 BuildConfig（`:data` 是 JVM/Android
         // 共用的模块）⇒ 宿主在这里注入一次。必须在下面那发 CrashReporter 上传之前。

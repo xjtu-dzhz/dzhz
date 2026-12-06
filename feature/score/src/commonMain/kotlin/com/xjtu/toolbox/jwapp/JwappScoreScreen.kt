@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.demo.DemoFlag
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -103,9 +104,10 @@ fun JwappScoreScreen(
     jwxt: JwxtScoreSupplement? = null,
     cache: JwappScoreCache? = null,
 ) {
-    val demoMode = com.xjtu.toolbox.demo.DemoFlag.active
+    val demoSession = DemoFlag.session
+    val demoMode = demoSession.active
     val vm: JwappScoreViewModel = viewModel(
-        key = if (demoMode) "score_demo" else "score",
+        key = "score_${demoSession.generation}",
     ) {
         JwappScoreViewModel(source, jwxt, cache)
     }

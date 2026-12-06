@@ -103,13 +103,15 @@ object DummyStudent {
         courseCode = code,
     )
 
+    const val SCORE_DETAIL_COURSE_ID = "CS2001X"
+
     val termScores: List<TermScore> = listOf(
         TermScore(
             termCode = TERM_CODE, termName = TERM_NAME,
             scoreList = listOf(
                 score("高等数学Ⅱ", "MATH1002X", 91.0, credit = 5.0, gpa = 4.6),
                 score("大学英语Ⅲ", "ENGL1003X", 86.0, credit = 3.0, gpa = 3.7),
-                score("数据结构", "CS2001X", 94.0, credit = 4.0, gpa = 4.9),
+                score("数据结构", SCORE_DETAIL_COURSE_ID, 94.0, credit = 4.0, gpa = 4.9),
                 score("大学物理Ⅱ", "PHYS1002X", 88.0, credit = 4.0, gpa = 4.0),
                 score("线性代数", "MATH1004X", 90.0, credit = 3.0, gpa = 4.5),
                 score("形势与政策", "MARX1010X", 92.0, credit = 1.0, gpa = null),
@@ -164,7 +166,7 @@ object DummyStudent {
     )
 
     /** 卡流水：按时间倒序（最新在前）。 */
-    val transactions: List<Transaction> = listOf(
+    private val transactionFixtures: List<Transaction> = listOf(
         Transaction("2026-01-08 12:03:45", "康桥苑一楼", -9.50, 128.56, "消费", "康桥苑一楼-消费"),
         Transaction("2026-01-08 07:52:10", "康桥苑二楼", -5.00, 138.06, "消费", "康桥苑二楼-消费"),
         Transaction("2026-01-07 17:41:22", "中兴小超市", -12.80, 143.06, "消费", "中兴小超市-消费"),
@@ -174,6 +176,12 @@ object DummyStudent {
         Transaction("2026-01-05 08:56:44", "网费充值", -20.00, 179.36, "充值", "网络中心-网费充值"),
         Transaction("2026-01-01 09:00:00", "充值", 200.00, 199.36, "充值", "圈存充值"),
     )
+
+    fun transactionsOn(today: LocalDate): List<Transaction> = transactionFixtures.map { tx ->
+        val fixtureDate = LocalDate.parse(tx.time.substringBefore(' '))
+        val daysAgo = fixtureDate.daysUntil(LocalDate(2026, 1, 8))
+        tx.copy(time = "${today.minus(daysAgo, DateTimeUnit.DAY)} ${tx.time.substringAfter(' ')}")
+    }
 
     // ── 全校课表（SchoolCourseSource） ───────────────────────────────
 

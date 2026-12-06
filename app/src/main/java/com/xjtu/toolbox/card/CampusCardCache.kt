@@ -34,7 +34,7 @@ object CampusCardCache {
         if (com.xjtu.toolbox.demo.DemoFlag.active) {
             return CampusCardSnapshot(
                 cardInfo = com.xjtu.toolbox.demo.DummyStudent.cardInfo,
-                transactions = com.xjtu.toolbox.demo.DummyStudent.transactions,
+                transactions = com.xjtu.toolbox.demo.DummyStudent.transactionsOn(com.xjtu.toolbox.util.todayOnCampus()),
                 transactionsComplete = true,
             )
         }

@@ -1161,7 +1161,7 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
     val demoSession = com.xjtu.toolbox.demo.DemoFlag.session
     LaunchedEffect(loginState.accountId, loginState.isLoggedIn, demoSession) {
         if (demoSession.active) {
-            if (ProactiveBubbleHost.message?.id == "balance") ProactiveBubbleHost.clear()
+            ProactiveBubbleHost.clear()
             return@LaunchedEffect
         }
         delay(ProactiveRules.FIRST_DELAY_MS)

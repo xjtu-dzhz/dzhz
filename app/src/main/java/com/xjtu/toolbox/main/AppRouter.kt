@@ -105,7 +105,10 @@ class AppRouter(
     val messages = SnackbarHostState()
 
     /** 正在显示的付款码覆盖层。 */
-    var showPaymentCode by mutableStateOf(false)
+    private var paymentCodeSession by mutableStateOf<com.xjtu.toolbox.demo.DemoFlag.Session?>(null)
+    var showPaymentCode: Boolean
+        get() = paymentCodeSession == com.xjtu.toolbox.demo.DemoFlag.session
+        set(value) { paymentCodeSession = com.xjtu.toolbox.demo.DemoFlag.session.takeIf { value && !it.active } }
 
     /** 自动登录进行中的提示文字；null = 不在登录。 */
     var autoLoginMessage by mutableStateOf<String?>(null)
@@ -141,8 +144,11 @@ class AppRouter(
         }
         // 学期总结用：只记功能页，带参数的（网址、帖子号）不记
         if (route.id.none { it == '?' || it == '/' }) com.xjtu.toolbox.termreport.AppUsage.add("open:${route.id}")
+        val demoMode = com.xjtu.toolbox.demo.DemoFlag.active
         val type = route.loginType
         when {
+            demoMode && route == AppRoute.PaymentCode -> notify("演示模式下不提供付款码")
+            demoMode && route == AppRoute.SchoolCourse -> go(route, asPage)
             type != null -> openWithLogin(route, type, asPage)
             route.needsNetwork && !isOnline() -> notify("该功能需要联网使用，请检查网络连接")
             else -> go(route, asPage)

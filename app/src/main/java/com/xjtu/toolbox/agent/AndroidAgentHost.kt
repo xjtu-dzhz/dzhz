@@ -462,6 +462,11 @@ private object AndroidAgentImages : AgentImageLoader {
 private object AndroidWelcomeFactsLoader {
 
     fun load(ctx: Context, now: java.time.LocalDateTime = java.time.LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)): WelcomeFacts = runCatching {
+        if (com.xjtu.toolbox.demo.DemoFlag.active) {
+            val demo = com.xjtu.toolbox.demo.DummyStudent
+            val spend = com.xjtu.toolbox.card.todaySummaryOf(demo.transactionsOn(now.toLocalDate().toKx()), now.toLocalDate().toKx()).total
+            return@runCatching WelcomeFacts(balance = demo.cardInfo.balance.toFloat(), todaySpend = spend.toFloat())
+        }
         val today = now.toLocalDate()
         val cache = DataCache(ctx)
         val holidays = com.xjtu.toolbox.schedule.HolidayApi.peekCached(DataCache(ctx)).mapKeys { it.key.toJavaTime() }

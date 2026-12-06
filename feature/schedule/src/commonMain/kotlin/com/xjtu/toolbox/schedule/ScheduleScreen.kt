@@ -231,9 +231,10 @@ fun ScheduleScreen(
     val nextExam = remember(vm.exams, campusNow.date, campusNow.hour, campusNow.minute) { ExamCountdown.next(vm.exams, campusNow) }
 
     // 考勤状态（周视图角标 + 今日已上课文字状态共用）：默认开、旁路加载，课表先出、考勤后补。
-    val attendanceBadgeEnabled = ScheduleCapability.ATTENDANCE in host.honored && host.attendanceBadgeEnabled
-    var attendanceState by remember { mutableStateOf<AttendanceLoadState?>(null) }
-    LaunchedEffect(attendanceBadgeEnabled, vm.selectedTermCode, vm.startOfTerm, vm.totalWeeks) {
+    val attendanceSession = com.xjtu.toolbox.demo.DemoFlag.session
+    val attendanceBadgeEnabled = !attendanceSession.active && ScheduleCapability.ATTENDANCE in host.honored && host.attendanceBadgeEnabled
+    var attendanceState by remember(attendanceSession) { mutableStateOf<AttendanceLoadState?>(null) }
+    LaunchedEffect(attendanceSession, attendanceBadgeEnabled, vm.selectedTermCode, vm.startOfTerm, vm.totalWeeks) {
         val links = host.courseLinks
         if (!attendanceBadgeEnabled || links == null) {
             attendanceState = null

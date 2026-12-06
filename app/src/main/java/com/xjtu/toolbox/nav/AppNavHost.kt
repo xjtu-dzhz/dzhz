@@ -719,15 +719,15 @@ fun NavEntryBuilder.appPageEntries(
             }
         }
         page<AppRoute.SchoolCourse>(transition = expand(AppRoute.SchoolCourse::class)) {
-            // 没会话就直接退回。
-            val jwxtSite = loginState.sessionManager?.getSiteOrNull("jwxt")
-            if (jwxtSite == null) {
+            val session = com.xjtu.toolbox.demo.DemoFlag.session
+            val jwxtSite = if (session.active) null else loginState.sessionManager?.getSiteOrNull("jwxt")
+            val source = remember(session, jwxtSite) {
+                if (session.active) AppSchoolCourseSource.demo else jwxtSite?.let { AppSchoolCourseSource(it) }
+            }
+            if (source == null) {
                 LaunchedEffect(Unit) { back() }
             } else {
-                SchoolCourseScreen(
-                    source = remember(jwxtSite) { AppSchoolCourseSource(jwxtSite) },
-                    onBack = back,
-                )
+                androidx.compose.runtime.key(session) { SchoolCourseScreen(source = source, onBack = back) }
             }
         }
         page<AppRoute.SchoolCalendar>(transition = expand(AppRoute.SchoolCalendar::class)) {

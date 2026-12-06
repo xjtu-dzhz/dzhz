@@ -59,7 +59,7 @@ class DemoFlagTest {
 
     @Test
     fun `卡流水时间倒序且余额衔接`() {
-        val txs = DummyStudent.transactions
+        val txs = DummyStudent.transactionsOn(LocalDate(2026, 12, 5))
         assertTrue(txs.size >= 2)
         assertTrue(txs[0].time >= txs.last().time)
         // 最新一笔的交易后余额 = 卡面余额

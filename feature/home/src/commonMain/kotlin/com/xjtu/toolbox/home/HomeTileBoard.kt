@@ -995,7 +995,10 @@ private fun HomeTileItem(
         // 付款码的 2×2 大卡：用餐时段直接把码画在这块上。取不到码 / 不在时段就什么都不画，
         // 下面的卡面照旧。校园卡那块只管余额与消费，不盖码。
         if (!editing && large && face.key == AppRoute.PaymentCode.id) {
-            PaymentCodeOverlay(fetch = paymentCode, radius = radius)
+            val session = com.xjtu.toolbox.demo.DemoFlag.session
+            if (!session.active) androidx.compose.runtime.key(session) {
+                PaymentCodeOverlay(fetch = paymentCode, radius = radius)
+            }
         }
 
         // 编辑态的两枚记号常驻组合，显隐只在绘制阶段读：进出编辑态时不给每张卡插拔子树和过渡，

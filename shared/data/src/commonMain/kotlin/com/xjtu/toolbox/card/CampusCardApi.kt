@@ -118,9 +118,15 @@ class CampusCardApi(private val site: SiteSession) {
         page: Int = 1,
         pageSize: Int = 30
     ): Pair<Int, List<Transaction>> {
-        // 演示模式（#843）：固定返回那套假流水；分页只回第一页。
+        // 演示模式（#843）：按查询范围和页码返回样例流水。
         if (com.xjtu.toolbox.demo.DemoFlag.active) {
-            return if (page <= 1) DummyStudent.transactions.size to DummyStudent.transactions else 0 to emptyList()
+            val matching = DummyStudent.transactionsOn(todayOnCampus()).filter { tx ->
+                LocalDate.parse(tx.time.substringBefore(' ')) in startDate..endDate
+            }
+            if (page < 1 || pageSize < 1) return matching.size to emptyList()
+            val offset = (page - 1L) * pageSize
+            return matching.size to if (offset >= matching.size) emptyList()
+                else matching.drop(offset.toInt()).take(pageSize)
         }
         return getTransactionsInternal(startDate, endDate, page, pageSize, allowRetry = true)
     }

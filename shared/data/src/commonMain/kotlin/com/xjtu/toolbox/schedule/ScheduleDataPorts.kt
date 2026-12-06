@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.demo.DemoFlag
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
@@ -49,12 +50,18 @@ class DataCourseLinkAccess(
         finishedTerms: Collection<String>,
         userInitiated: Boolean,
     ): AttendanceMarks? {
+        val session = DemoFlag.session
+        if (session.active) return null
         CourseLinks.attachStorage(true, finishedTerms)
         return CourseLinks.attendanceIndex(manager, accountType, termCode, userInitiated)
+            ?.takeIf { DemoFlag.session == session }
     }
 
-    override suspend fun lmsCourseFor(course: CourseItem): LmsCourseSummary? =
-        CourseLinks.lmsCourseFor(manager, course)
+    override suspend fun lmsCourseFor(course: CourseItem): LmsCourseSummary? {
+        val session = DemoFlag.session
+        if (session.active) return null
+        return CourseLinks.lmsCourseFor(manager, course)?.takeIf { DemoFlag.session == session }
+    }
 }
 
 /** 教务会话那一格：取数口、登录态、登录/重认证、按来源取课表。 */
