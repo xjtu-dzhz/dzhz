@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAppLoginState
@@ -57,6 +58,7 @@ import com.xjtu.toolbox.pay.PaymentCodeDialog
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -177,13 +179,25 @@ private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
         val deps = remember(router, loginState, credentialStore) {
             AppPageDeps(router, loginState, credentialStore, accountManager) { openWithWebVpn(it) }
         }
-        Box(Modifier.fillMaxSize()) {
-            NavDisplay(backStack = backStack, onBack = back) {
-                appPageEntries(deps, back) { type ->
-                    transitions.getOrPut(type) { expandFromOrigin(type, screenCornerPx) }
+        // 子页上的悬浮小岱球和大半屏，与主界面同一套：页面登记的面板（通知盘点、排今天…）在这里也点得开
+        val topRoute by remember(backStack) {
+            androidx.compose.runtime.derivedStateOf { backStack.lastOrNull() as? AppRoute }
+        }
+        val pidaiStage = com.xjtu.toolbox.main.rememberPidaiStage(top = { topRoute }, tabTitle = { null })
+        val pageBackdrop = if (LocalGlassStyle.current) com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop() else null
+        androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.main.LocalPidaiStage provides pidaiStage) {
+            Box(
+                Modifier.fillMaxSize().feedPidaiTouch()
+                    .then(if (pageBackdrop != null) Modifier.couiBackdrop(pageBackdrop) else Modifier),
+            ) {
+                NavDisplay(backStack = backStack, onBack = back) {
+                    appPageEntries(deps, back) { type ->
+                        transitions.getOrPut(type) { expandFromOrigin(type, screenCornerPx) }
+                    }
                 }
+                ExpandOriginPopOverlay(screenCornerPx)
             }
-            ExpandOriginPopOverlay(screenCornerPx)
+            com.xjtu.toolbox.main.PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open)
         }
 
         com.xjtu.toolbox.ui.components.AppToastHost(router.toast)

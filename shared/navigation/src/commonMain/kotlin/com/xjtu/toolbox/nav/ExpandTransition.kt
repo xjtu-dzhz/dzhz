@@ -742,6 +742,13 @@ fun Modifier.expandOriginSource(source: ExpandOriginSource): Modifier =
  * @param screenCornerPx 全屏时的圆角，传屏幕的物理圆角（rememberNavSystemCornerRadius），
  *   让放大到最后和系统的圆角裁剪接上。
  */
+/**
+ * 挂在底栏上的子页用：那里的返回栈只有它一页，从不进出，不读首页格子的起点。
+ * 读了的话，这一类页面从格子打开再返回后留下的「已退回」标记会让底栏上的它整页不画。
+ */
+// lazy：[ExpandMotion] 在本文件靠后声明，顶层属性按书写顺序初始化
+val TabPageTransition: NavTransition by lazy { navGraphicsTransition(motion = ExpandMotion) { } }
+
 fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTransition =
     navGraphicsTransition(motion = ExpandMotion) { scope ->
         val d = scope.relativeDepth

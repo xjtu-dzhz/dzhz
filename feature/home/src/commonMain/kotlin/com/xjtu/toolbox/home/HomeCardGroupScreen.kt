@@ -346,9 +346,11 @@ fun HomeCardGroupScreen(
     EditModeGuards(editing = editShown, onExit = { saveAndQuitEdit() })
     // 页面整个被移出组合（宿主直接销毁这一页）：补一次落盘。
     // 只写盘、不碰 Compose 状态（dispose 阶段改 state 没有意义，还可能触发多余的组合）。
+    // 读最新的 save：可见路由在这一页存活期间可能变过，用首次组合时那份会把新隐藏的卡片丢掉
+    val saveOnDispose by rememberUpdatedState(::save)
     DisposableEffect(Unit) {
         onDispose {
-            if (editing.on) editing.draft?.let { save(it) }
+            if (editing.on) editing.draft?.let { saveOnDispose(it) }
         }
     }
 
@@ -1887,15 +1889,15 @@ private const val GHOST_DRAG_ALPHA = 0.92f
 /** 只留 [routes] 里的块；没有要去掉的就原样返回。 */
 /**
  * 把 [stored] 里这一端不显示的卡片（路由不在 [shown] 里）带回这份布局：留在原来的组里、保持原尺寸，
- * 位置取组里第一个空位（原位置可能已经被挪进来的卡片占了）。原来的组已经没了就把组也带回来。
+ * 位置取组里第一个空位（原位置可能已经被挪进来的卡片占了）。
+ * 显示用的布局只滤卡片、不滤组，组不在了就是用户删的：连同里面看不见的卡片一起删，不补回来。
  */
 private fun HomeLayout.keepingHidden(stored: HomeLayout, shown: Set<String>): HomeLayout {
     val have = groups.flatMapTo(HashSet()) { g -> g.tiles.map { it.id } }
     return stored.groups.fold(this) { acc, group ->
-        val hidden = group.tiles.filter { it.routeId !in shown && it.id !in have }
-        if (hidden.isEmpty()) return@fold acc
-        val base = if (acc.group(group.id) != null) acc else acc.addGroup(group.copy(tiles = emptyList()))
-        hidden.fold(base) { next, tile -> next.addTile(group.id, tile.routeId, tile.id, tile.w, tile.h) }
+        if (acc.group(group.id) == null) return@fold acc
+        group.tiles.filter { it.routeId !in shown && it.id !in have }
+            .fold(acc) { next, tile -> next.addTile(group.id, tile.routeId, tile.id, tile.w, tile.h) }
     }
 }
 

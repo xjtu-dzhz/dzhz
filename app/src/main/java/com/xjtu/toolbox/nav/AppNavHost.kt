@@ -297,7 +297,7 @@ fun AppPageAsTab(route: AppRoute, deps: AppPageDeps, onBack: () -> Unit) {
     val stack = remember(route) { navBackStackOf(route) }
     androidx.compose.runtime.CompositionLocalProvider(LocalAppNavBack provides onBack) {
         NavDisplay(backStack = stack, onBack = onBack) {
-            appPageEntries(deps, onBack) { expandFromOrigin(it, 0f) }
+            appPageEntries(deps, onBack) { TabPageTransition }
         }
     }
 }
