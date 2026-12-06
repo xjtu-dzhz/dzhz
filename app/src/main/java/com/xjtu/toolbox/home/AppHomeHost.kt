@@ -7,6 +7,7 @@ import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
+import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.auth.AccountType
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -100,8 +101,8 @@ internal fun rememberAppHome(
     var freeGap by remember { mutableStateOf<String?>(null) }
     var currentWeekNumber by remember { mutableIntStateOf(0) }
     val cardPrefs = if (demo == null) remember(AccountContext.activeAccountId) { CampusCardCache.cardPrefs(context) } else null
-    var cachedBalance by remember { mutableStateOf((cardPrefs?.getFloat("card_balance_cache", -1f) ?: demo?.student?.cardInfo?.balance?.toFloat() ?: -1f)) }
-    var cachedDailyRate by remember { mutableStateOf((cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f)) }
+    var cachedBalance by remember { mutableStateOf(cardPrefs?.getFloat("card_balance_cache", -1f) ?: demo?.student?.cardInfo?.balance?.toFloat() ?: -1f) }
+    var cachedDailyRate by remember { mutableStateOf(cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f) }
 
     if (cardPrefs != null) LaunchedEffect(loginState.campusCardCacheVersion) {
         cachedBalance = cardPrefs.getFloat("card_balance_cache", -1f)
@@ -110,11 +111,11 @@ internal fun rememberAppHome(
 
     // key 上 HomeSignals.scheduleVersion：日程页同步/下拉刷新落了新课后会 bump 它，
     // 这里跟着重读课表缓存，Hero 的「下一项安排」不用退出重登才更新。
-    LaunchedEffect(loginState.accountId, HomeSignals.scheduleVersion, campusNow.date, campusNow.hour, campusNow.minute) {
+    LaunchedEffect(loginState.accountId, demo?.scheduleRevision ?: HomeSignals.scheduleVersion, campusNow) {
         if (demo != null) {
             val schedule = demo.currentSchedule()
             currentWeekNumber = HomeHero.weekNumber(schedule.start, campusNow.date)
-            scheduleReminder = HomeHero.find(schedule.courses, schedule.start, now = campusNow, route = AppRoute.Schedule)
+            scheduleReminder = demo.nextUp(campusNow)
             isScheduleReminderLoaded = true
             return@LaunchedEffect
         }

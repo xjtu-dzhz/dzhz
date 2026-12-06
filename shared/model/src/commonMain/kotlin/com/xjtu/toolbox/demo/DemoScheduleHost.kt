@@ -16,6 +16,9 @@ import com.xjtu.toolbox.schedule.ServedSchedule
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.datetime.LocalDate
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import kotlin.time.Clock
 
 /** 每次进入演示新建一份。构造参数不包含真实宿主或任何平台存储。 */
@@ -54,6 +57,11 @@ class DemoScheduleHost(clock: Clock = Clock.System) : ScheduleHost {
         override fun peekCached(cache: ScheduleCacheStore): Map<LocalDate, String> = emptyMap()
         override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean): Map<LocalDate, String> = emptyMap()
     }
+
+    var scheduleRevision by mutableIntStateOf(0)
+        private set
+
+    override fun onScheduleSynced() { scheduleRevision++ }
 
     fun currentSchedule() = source.currentSchedule()
 

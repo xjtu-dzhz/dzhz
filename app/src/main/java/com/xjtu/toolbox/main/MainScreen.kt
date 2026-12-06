@@ -262,26 +262,8 @@ internal fun MainScreen(
     )
     val homeSearchKeyboard = LocalSoftwareKeyboardController.current
     val homeSearchContent: @Composable () -> Unit = {
-        TopAppBarSearch(
-            modifier = Modifier.fillMaxWidth(),
-            state = homeSearchState,
-            style = homeSearchStyle,
-            query = homeSearchQuery,
-            onQueryChange = { homeSearchQuery = it },
-            onSearch = { homeSearchKeyboard?.hide() },
-            placeholder = "搜索功能",
-            focusPending = homeSearchExpanded,
-            onFocused = {},
-            action = {
-                Text(
-                    "取消",
-                    color = LocalCouiContentColor.current,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            },
-            onActionClick = { homeSearchExpanded = false },
-        ) { }
+        MainHomeSearchBar(homeSearchState, homeSearchStyle, homeSearchQuery, { homeSearchQuery = it },
+            homeSearchExpanded, { homeSearchKeyboard?.hide() }, { homeSearchExpanded = false })
     }
     val homeSearchBody: @Composable (Dp) -> Unit = { top ->
         GlobalSearchBody(
@@ -350,51 +332,7 @@ internal fun MainScreen(
     var agentHeaderActions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var agentHeaderNavIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
 
-    // 首页数据拉取挂在这里而不是 HomeTab：tab 懒加载，默认启动 tab 不是首页时也要拉
-    LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion) {
-        if (demo != null) return@LaunchedEffect
-        launch { refreshHomeStats(context, loginState) }
-        if (loginState.accountId.isEmpty()) return@LaunchedEffect
-        // 校内外判定和刷新并行：跟随全局模式的站点在 SessionManager 里等判定落定，直连站点（教务等）不必等
-        launch { runCatching { loginState.ensureCampusDetected() } }
-        // 装新包会清掉课表缓存：首页「下一项安排」、考试倒计时要靠它，不等用户进日程页
-        val manager = loginState.sessionManager
-        if (manager != null) withContext(Dispatchers.IO) {
-            val cache = com.xjtu.toolbox.data.DataCache(context)
-            if (com.xjtu.toolbox.schedule.ScheduleCache.isComplete(cache)) return@withContext
-            try {
-                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
-                    val site = manager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, silent = true)
-                    com.xjtu.toolbox.schedule.ScheduleSourceRouter.ensureCached(
-                        cache, com.xjtu.toolbox.schedule.JwxtScheduleApi(site), manager,
-                        studentId = loginState.activeUsername,
-                    )
-                    com.xjtu.toolbox.auth.checkSessionGuard()
-                    HomeSignals.scheduleVersion++
-                    com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
-                    com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                android.util.Log.w("MainScreen", "补课表缓存失败", e)
-            }
-        }
-    }
-    // 切回前台也跑一轮：各源按 TTL 决定拉不拉，图书馆签到这类有时效的状态不会停在上次打开时。
-    // 和上面撞车时 refreshDue 自己会跳过后到的那次
-    val resumeScope = rememberCoroutineScope()
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        if (demo != null) return@LifecycleEventEffect
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
-        com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
-        resumeScope.launch {
-            launch { runCatching { loginState.ensureCampusDetected() } }
-            refreshHomeStats(context, loginState)
-        }
-    }
-
-    if (demo == null) ProactiveReminderLoop(loginState)
+    if (demo == null) MainSessionRefresh(loginState)
 
     // 小岱球的大半屏和语音是全局一份（子页悬浮球也用，见 PidaiStage）；切 tab 时收起大半屏
     val pidaiStage = LocalPidaiStage.current
@@ -648,7 +586,7 @@ internal fun MainScreen(
         },
         // 宽屏侧栏小岱旁的气泡（侧栏内部会裁掉溢出内容，所以做成并列的覆盖层）
         railOverlay = { handles ->
-            RailProactiveBubble(
+            if (demo == null) RailProactiveBubble(
                 anchor = { pidaiAnchor },
                 overlayOrigin = { overlayOrigin },
                 bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth, TransformOrigin(0.5f, 1f)) },
@@ -850,7 +788,39 @@ internal fun MainScreen(
     }
 }
 
-/** 选中的那一格；选中的 id 已不在底栏上（刚被移走）时按第一格算。 */
+@Composable
+private fun MainHomeSearchBar(
+    state: CouiTopAppBarSearchState,
+    style: CouiToolbarStyle,
+    query: String,
+    setQuery: (String) -> Unit,
+    expanded: Boolean,
+    onSearch: () -> Unit,
+    onClose: () -> Unit,
+) {
+    TopAppBarSearch(
+        modifier = Modifier.fillMaxWidth(),
+        state = state,
+        style = style,
+        query = query,
+        onQueryChange = setQuery,
+        onSearch = onSearch,
+        placeholder = "搜索功能",
+        focusPending = expanded,
+        onFocused = {},
+        action = {
+            Text(
+                "取消",
+                color = LocalCouiContentColor.current,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        },
+        onActionClick = onClose,
+    ) { }
+}
+
+/** 选中的 id 已不在底栏上时按第一格算。 */
 private fun List<BarTab>.selectedOf(id: String): BarTab = firstOrNull { it.id == id } ?: first()
 
 /**
@@ -1165,6 +1135,54 @@ private fun MainTopBar(
  * 小岱主动提醒：定时用本地缓存算一条提醒塞进 [ProactiveBubbleHost]，不发请求。
  * 节流由 [ProactiveRules.pick] 的冷却负责。
  */
+@Composable
+private fun MainSessionRefresh(loginState: AppLoginState) {
+    val context = LocalContext.current
+    // 首页数据拉取挂在这里而不是 HomeTab：tab 懒加载，默认启动 tab 不是首页时也要拉
+    LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion) {
+        launch { refreshHomeStats(context, loginState) }
+        if (loginState.accountId.isEmpty()) return@LaunchedEffect
+        // 校内外判定和刷新并行：跟随全局模式的站点在 SessionManager 里等判定落定，直连站点（教务等）不必等
+        launch { runCatching { loginState.ensureCampusDetected() } }
+        // 装新包会清掉课表缓存：首页「下一项安排」、考试倒计时要靠它，不等用户进日程页
+        val manager = loginState.sessionManager
+        if (manager != null) withContext(Dispatchers.IO) {
+            val cache = com.xjtu.toolbox.data.DataCache(context)
+            if (com.xjtu.toolbox.schedule.ScheduleCache.isComplete(cache)) return@withContext
+            try {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                    val site = manager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, silent = true)
+                    com.xjtu.toolbox.schedule.ScheduleSourceRouter.ensureCached(
+                        cache, com.xjtu.toolbox.schedule.JwxtScheduleApi(site), manager,
+                        studentId = loginState.activeUsername,
+                    )
+                    com.xjtu.toolbox.auth.checkSessionGuard()
+                    HomeSignals.scheduleVersion++
+                    com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
+                    com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("MainScreen", "补课表缓存失败", e)
+            }
+        }
+    }
+    // 切回前台也跑一轮：各源按 TTL 决定拉不拉，图书馆签到这类有时效的状态不会停在上次打开时。
+    // 和上面撞车时 refreshDue 自己会跳过后到的那次
+    val resumeScope = rememberCoroutineScope()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
+        resumeScope.launch {
+            launch { runCatching { loginState.ensureCampusDetected() } }
+            refreshHomeStats(context, loginState)
+        }
+    }
+
+    ProactiveReminderLoop(loginState)
+}
+
 @Composable
 private fun ProactiveReminderLoop(loginState: AppLoginState) {
     val context = LocalContext.current

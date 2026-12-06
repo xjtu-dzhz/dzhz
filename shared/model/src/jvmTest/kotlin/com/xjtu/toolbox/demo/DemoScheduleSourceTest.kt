@@ -57,7 +57,7 @@ class DemoScheduleSourceTest {
         val cache = first.cache(null)
         val term = first.session.ensureLogin().currentTerm()
         assertEquals(term, ScheduleCache.readCurrentTerm(cache))
-        assertEquals(first.currentSchedule().courses, ScheduleCache.readCourses(cache, term))
+        assertEquals(first.currentSchedule().courses, ScheduleCache.readCourses(cache, term, rememberCourseNames = false))
         cache.writeJson("sample-only", "{}")
         assertEquals(null, second.cache(null).readJsonStale("sample-only"))
         assertEquals(term, ScheduleCache.readCurrentTerm(second.cache(null)))

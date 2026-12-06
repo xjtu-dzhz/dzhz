@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.jiaocai.JiaocaiBook
@@ -20,6 +21,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.score.formatTwoDecimals
 import com.xjtu.toolbox.schedule.LocalUseSavedCourseColors
+import kotlinx.datetime.LocalDateTime
 import com.xjtu.toolbox.ui.components.LocalReportToPidaiEnabled
 
 const val DEMO_UNAVAILABLE = "演示模式下该功能暂不可用"
@@ -52,8 +54,13 @@ class DemoScoreSupplement(private val student: DemoStudent) : JwxtScoreSupplemen
 }
 
 fun DemoScheduleHost.homeStats() = HomeScheduleStats.of(
-    cache(student.studentId), currentSchedule().term,
+    cache(student.studentId), currentSchedule().term, rememberCourseNames = rememberCourseNames,
 ) + (AppRoute.CampusCard.id to HomeStat("¥${formatTwoDecimals(student.cardInfo.balance)}"))
+
+suspend fun DemoScheduleHost.nextUp(now: LocalDateTime) = currentSchedule().let { schedule ->
+    val custom = customCourses.getByTerm(login.accountId, schedule.term).map { it.toCourseItem() }
+    HomeHero.find(schedule.courses + custom, schedule.start, now = now, route = AppRoute.Schedule)
+}
 
 /** Keep sample view models and snapshots out of a real account's application scope. */
 @Composable

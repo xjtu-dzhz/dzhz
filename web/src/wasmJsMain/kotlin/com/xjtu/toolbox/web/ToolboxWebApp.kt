@@ -139,12 +139,16 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         firstSession = false
         if (demo == null) openServeAfterDemo = false
     }
-    val navigate: (WebTarget) -> Unit = { destination ->
-        if (options.demo == (demo != null)) {
-            if (demo != null && !isDemoTargetAvailable(destination)) showBriefMessage(DEMO_UNAVAILABLE)
-            else target = destination
+    fun tryNavigate(destination: WebTarget): Boolean {
+        if (options.demo != (demo != null)) return false
+        if (demo != null && !isDemoTargetAvailable(destination)) {
+            showBriefMessage(DEMO_UNAVAILABLE)
+            return false
         }
+        target = destination
+        return true
     }
+    val navigate: (WebTarget) -> Unit = { tryNavigate(it) }
     val archiveActions = remember { WebArchiveActions() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -187,7 +191,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         }
     }
 
-    key(demo) { WebRouteHistory(target, navigate) }
+    key(demo) { WebRouteHistory(target, ::tryNavigate) }
 
     // 用户协议：没同意过当前版本先看协议（与 App 首启同一份），同意后才进外壳
     var eulaAccepted by remember { mutableStateOf(shellSettings.eulaAccepted) }
@@ -245,6 +249,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     // Offline samples use the same sidebar and routes as a Serve-backed installation.
     val pageMode = backend ?: ApiMode.SERVE
+    val visibleRouteIds = remember(pageMode, demo) { WebSupport.visibleRouteIds(pageMode == ApiMode.SERVE, demo != null) }
     val settingsHost = remember(guestSettings, pageMode, serveAuthorized, forced, options, demo) {
         val host = if (demo == null && pageMode == ApiMode.SERVE && !serveAuthorized) guestSettings
         else WebSettingsHost(notifyShellAppearance, archiveActions, serveMode = pageMode == ApiMode.SERVE)
@@ -293,6 +298,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         client = client,
                         mode = pageMode,
                         demo = demo,
+                        visibleRouteIds = visibleRouteIds,
                         session = session,
                         insets = insets,
                         accountsPage = { accountsState.Content(
@@ -307,6 +313,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                     // 这一端没有「全部页面」那一档（底栏里也不会长出那一格）—— 落到本端能力页，不白屏。
                     ShellTarget.AllPages -> WebServicesScreen(
                         serveMode = pageMode == ApiMode.SERVE,
+                        visibleRouteIds = visibleRouteIds,
                         onNavigate = navigate,
                     )
 
@@ -315,6 +322,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         settings = shellSettings,
                         settingsHost = settingsHost,
                         serveMode = pageMode == ApiMode.SERVE,
+                        visibleRouteIds = visibleRouteIds,
                         onNavigate = navigate,
                         servePage = {
                             WebServeSessionScreen(
@@ -344,6 +352,7 @@ private fun WebCustomPage(
     settings: SettingsStore,
     settingsHost: com.xjtu.toolbox.settings.SettingsHost,
     serveMode: Boolean,
+    visibleRouteIds: Set<String>,
     onNavigate: (WebTarget) -> Unit,
     servePage: @Composable () -> Unit,
 ) {
@@ -351,7 +360,7 @@ private fun WebCustomPage(
         WebRoutes.PROBE -> ProbeScreen()
         WebRoutes.EULA -> EulaScreen(onAccept = { onNavigate(webStartTarget(settings.defaultTab)) })
         WebRoutes.SERVE -> servePage()
-        WebRoutes.SERVICES -> WebServicesScreen(serveMode, onNavigate)
+        WebRoutes.SERVICES -> WebServicesScreen(serveMode, onNavigate, visibleRouteIds)
         WebRoutes.PROFILE -> SettingsScreen(
             store = settings,
             host = settingsHost,
@@ -363,7 +372,7 @@ private fun WebCustomPage(
 }
 
 @Composable
-private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Unit) {
+private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Boolean) {
     // 浏览器历史：切页写一条 `?route=`，返回键 / 前进键把它读回来
     var poppedTarget by remember { mutableStateOf<WebTarget?>(null) }
     var historyStarted by remember { mutableStateOf(false) }
@@ -376,11 +385,16 @@ private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Unit) 
         }
     }
     val navigate by rememberUpdatedState(onNavigate)
+    val currentTarget by rememberUpdatedState(target)
     DisposableEffect(Unit) {
         browserListenPopState { raw ->
             val popped = webTargetOf(raw.ifEmpty { null })
-            poppedTarget = popped
-            navigate(popped)
+            if (!navigate(popped)) {
+                poppedTarget = null
+                browserReplaceRoute(currentTarget.routeParam())
+            } else {
+                poppedTarget = popped.takeUnless { it == currentTarget }
+            }
         }
         onDispose { browserListenPopState(null) }
     }
@@ -502,6 +516,7 @@ private fun AppPage(
     /** 这一份 `:web` 在对谁说话（见 [ApiMode]）：所有 `Campus*Api` 都按它选解析形状与基址。 */
     mode: ApiMode,
     demo: DemoScheduleHost?,
+    visibleRouteIds: Set<String>,
     session: WebGithubSession,
     /** 壳算给当前页的留白（经典 / 侧栏形态下都是 0，见 `ShellPageInsets`）。 */
     insets: ShellPageInsets,
@@ -539,6 +554,7 @@ private fun AppPage(
             mode = mode,
             demo = demo,
             insets = insets,
+            visibleRouteIds = visibleRouteIds,
             onNavigate = onNavigate,
         )
 

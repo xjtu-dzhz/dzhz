@@ -24,6 +24,7 @@ import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
+import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
@@ -40,6 +41,7 @@ internal fun WebHomeScreen(
     mode: ApiMode,
     demo: DemoScheduleHost? = null,
     insets: ShellPageInsets,
+    visibleRouteIds: Set<String> = WebSupport.usableRouteIds(mode == ApiMode.SERVE),
     onNavigate: (WebTarget) -> Unit,
 ) {
     // 课表族那一份缓存：与日程屏**同一个宿主实现、同一组键**（`schedule_cache` 命名空间）。
@@ -49,17 +51,17 @@ internal fun WebHomeScreen(
     val cache = remember(scheduleHost) { scheduleHost.cache(null) }
     val state = remember { WebHomeState() }
 
-    LaunchedEffect(scheduleHost, campusNow.date, campusNow.hour, campusNow.minute) {
+    LaunchedEffect(scheduleHost, demo?.scheduleRevision, campusNow) {
         // wasm 是单线程、localStorage 是同步的 ⇒ 这一段不需要切线程（桌面那一份要 withContext，
         // 因为它的键值缝是文件）。读的还是「进这一屏」这一下，不发请求。
         val today = todayOnCampus()
         val term = ScheduleCache.readCurrentTerm(cache)
-        val schedule = ScheduleCache.readCurrentTermSchedule(cache)
+        val schedule = ScheduleCache.readCurrentTermSchedule(cache, scheduleHost.rememberCourseNames)
         val start = schedule?.start
         // 「课表还没同步 / 缓存里缺开学日期」与「接下来两周真没课」不是一件事：屏上那两句说法不同。
         // 判据与桌面那份、以及 `:app` 的 `AppHomeHost` 逐条一致。
         val missing = schedule == null || start == null
-        state.nextUp = if (missing) null else HomeHero.find(
+        state.nextUp = if (demo != null) demo.nextUp(campusNow) else if (missing) null else HomeHero.find(
             courses = schedule.courses,
             startOfTerm = start,
             holidayDates = scheduleHost.holidays.peekCached(cache).keys,
@@ -89,7 +91,7 @@ internal fun WebHomeScreen(
     val settings = remember { SettingsStore() }
     HomeScreen(
         host = WebHomeHost(
-            serveMode = mode == ApiMode.SERVE,
+            openableRouteIds = visibleRouteIds,
             state = state,
             greetingName = demo?.student?.name.orEmpty(),
             inboxSummary = inbox,
@@ -125,8 +127,7 @@ internal class WebHomeState {
 
 /** Web 这一端的首页宿主面。 */
 internal class WebHomeHost(
-    /** 后端是不是 serve：campus-api 形态下只有 serve 才有取数的入口不画。 */
-    private val serveMode: Boolean,
+    override val openableRouteIds: Set<String>,
     private val state: WebHomeState,
     private val inboxSummary: HomeInboxSummary?,
     private val today: () -> LocalDate,
@@ -186,8 +187,6 @@ internal class WebHomeHost(
 
     override val inbox: HomeInboxSummary? get() = inboxSummary
 
-    /** 这一端真能打开的路由（[WebSupport] 那份唯一真源）—— 打不开的入口不画。 */
-    override val openableRouteIds: Set<String> = WebSupport.usableRouteIds(serveMode)
 
     override fun onRoute(route: AppRoute) {
         onNavigate(WebTarget.App(route))

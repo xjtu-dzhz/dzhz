@@ -102,7 +102,7 @@ import com.xjtu.toolbox.nav.AppRoute
 private fun ProfileInfoCard(
     p: com.xjtu.toolbox.hello.HelloProfile?,
     accountId: String,
-    fetchStudentInfo: suspend () -> StudentInfoDoc?,
+    fetchStudentInfo: (suspend () -> StudentInfoDoc?)?,
     modifier: Modifier = Modifier,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -155,7 +155,7 @@ private fun ProfileInfoCard(
                     }
                 }
 
-                SsInfoSection(accountId, fetchStudentInfo)
+                if (fetchStudentInfo != null) SsInfoSection(accountId, fetchStudentInfo)
             }
         }
     }
@@ -867,7 +867,7 @@ internal fun ProfileTab(
                 ProfileInfoCard(
                     helloProfile?.takeIf { it.hasContent() },
                     accountId = if (demo == null) loginState.accountId else com.xjtu.toolbox.account.DEMO_ACCOUNT_ID,
-                    fetchStudentInfo = { if (demo == null) StudentInfoSource.fetch(loginState) else null },
+                    fetchStudentInfo = if (demo == null) { { StudentInfoSource.fetch(loginState) } } else null,
                     modifier = Modifier.enterOnce(1),
                 )
                 Spacer(Modifier.height(PROFILE_GAP))

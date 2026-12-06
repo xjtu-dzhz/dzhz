@@ -109,6 +109,12 @@ fun AppRoot(
     val viewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(context)
     val loginState = viewModel.loginState
     val demo = if (DemoOptions.demo) checkNotNull(DemoOptions.schedule) else null
+    // 留在根上的 MFA 能覆盖账号验证，临时身份期间不组合校园业务页。
+    if (demo == null || viewModel.accountManager.identityChanging) MfaDialogHost(loginState.sessionManager)
+    if (demo == null && viewModel.accountManager.identityChanging) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { MorphingLoader(size = 44.dp) }
+        return
+    }
     val session = demo ?: loginState.accountId
     AccountPageScope(session, demo != null) {
         AppSessionContent(viewModel, demo, initialRoute, onInitialRouteConsumed, initialTab, onInitialTabConsumed, onReady)
@@ -161,53 +167,9 @@ private fun AppSessionContent(
         AppRouter(navigator, tabs, loginState, credentialStore, context.applicationContext, scope, demo = demo != null)
     }
 
-    // ── 启动意图 ──
-    LaunchedEffect(initialTab) {
-        initialTab ?: return@LaunchedEffect
-        router.selectTab(initialTab)
-        onInitialTabConsumed()
-        if (demo == null && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
-    }
-    // 等登录恢复完再打开：要登录的页面在会话未就绪时会立刻退回
-    var pendingLaunchRoute by remember { mutableStateOf<AppRoute?>(null) }
-    LaunchedEffect(initialRoute) {
-        val route = initialRoute ?: return@LaunchedEffect
-        // 日程在底栏上就先切过去；不在的话等登录恢复后由 pendingLaunchRoute 压栈
-        if (route == AppRoute.Schedule && tabs.bar.any { it.core == BottomTab.COURSES }) router.selectTab(BottomTab.COURSES)
-        if (route != AppRoute.Main) pendingLaunchRoute = route
-        onInitialRouteConsumed()
-    }
-
     val restore = rememberSessionRestore(loginState, demo, onReady)
-    LaunchedEffect(pendingLaunchRoute, restore.gateReady) {
-        if (!restore.gateReady) return@LaunchedEffect
-        val route = pendingLaunchRoute ?: return@LaunchedEffect
-        pendingLaunchRoute = null
-        router.open(route)
-    }
-
-    // 页面登录过期已自行退回（handleAuthExpired），等退场动画走完重新打开它
-    LaunchedEffect(loginState.pendingRetry) {
-        if (demo != null) return@LaunchedEffect
-        val route = loginState.pendingRetry ?: return@LaunchedEffect
-        loginState.pendingRetry = null
-        delay(200)
-        router.open(route)
-    }
-
-    if (demo == null) {
-        CampusCardResumeRefresh(loginState)
-        NetworkChangeWatcher(loginState, navigator)
-    }
-
-    // 首次登录 / 切账号后校园网状态可能还没探过，补探一次
-    LaunchedEffect(loginState.isLoggedIn, loginState.accountId) {
-        if (demo != null || !loginState.isLoggedIn || loginState.isOnCampus != null) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            runCatching { loginState.ensureCampusDetected() }
-                .onFailure { Log.w("Campus", "login campus detect failed", it) }
-        }
-    }
+    SessionLaunchEffects(loginState, navigator, router, tabs, restore, demo != null,
+        initialRoute, onInitialRouteConsumed, initialTab, onInitialTabConsumed)
 
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
@@ -264,9 +226,6 @@ private fun AppSessionContent(
         LocalGlassStyle provides (navStyle == CredentialStore.NAV_STYLE_FLOATING),
         com.xjtu.toolbox.ui.components.LocalReducedEffects provides reducedEffects,
     ) {
-        // 全应用唯一的 MFA 弹窗，放导航外层才能覆盖所有页面
-        if (demo == null) MfaDialogHost(loginState.sessionManager)
-
         // 小游戏排行榜的弹窗（上榜询问、榜单），同理挂在导航外层
         if (demo == null) LeaderboardHost()
 
@@ -329,31 +288,97 @@ private fun AppSessionContent(
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
         PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
         }
-        // 插件管理页（列表 / 详情）在导航栈里：有人点「插件」就开一层路由
-        if (com.xjtu.toolbox.plugin.PluginOverlay.listOpen) {
-            LaunchedEffect(Unit) {
-                com.xjtu.toolbox.plugin.PluginOverlay.consumeListRequest()
-                router.open(com.xjtu.toolbox.nav.AppRoute.Plugins)
-            }
-        }
-        androidx.compose.runtime.SideEffect {
-            com.xjtu.toolbox.plugin.PluginLauncher.openRoute = { id, page ->
-                router.open(com.xjtu.toolbox.nav.AppRoute.Plugin(id, page))
-            }
-            com.xjtu.toolbox.plugin.PluginLauncher.openDetail = { id ->
-                router.open(com.xjtu.toolbox.nav.AppRoute.PluginDetail(id))
-            }
-            com.xjtu.toolbox.plugin.PluginLauncher.openWeb = { id ->
-                router.open(com.xjtu.toolbox.nav.AppRoute.PluginWeb(id))
-            }
-            com.xjtu.toolbox.plugin.PluginLauncher.openTools = { id ->
-                router.open(com.xjtu.toolbox.nav.AppRoute.PluginTools(id))
-            }
-        }
+        SessionOverlays(router, loginState)
+    }
+}
 
-        com.xjtu.toolbox.ui.components.AppToastHost(router.toast)
+@Composable
+private fun SessionOverlays(router: AppRouter, loginState: AppLoginState) {
+    // 插件管理页（列表 / 详情）在导航栈里：有人点「插件」就开一层路由
+    if (com.xjtu.toolbox.plugin.PluginOverlay.listOpen) {
+        LaunchedEffect(Unit) {
+            com.xjtu.toolbox.plugin.PluginOverlay.consumeListRequest()
+            router.open(com.xjtu.toolbox.nav.AppRoute.Plugins)
+        }
+    }
+    androidx.compose.runtime.SideEffect {
+        com.xjtu.toolbox.plugin.PluginLauncher.openRoute = { id, page ->
+            router.open(com.xjtu.toolbox.nav.AppRoute.Plugin(id, page))
+        }
+        com.xjtu.toolbox.plugin.PluginLauncher.openDetail = { id ->
+            router.open(com.xjtu.toolbox.nav.AppRoute.PluginDetail(id))
+        }
+        com.xjtu.toolbox.plugin.PluginLauncher.openWeb = { id ->
+            router.open(com.xjtu.toolbox.nav.AppRoute.PluginWeb(id))
+        }
+        com.xjtu.toolbox.plugin.PluginLauncher.openTools = { id ->
+            router.open(com.xjtu.toolbox.nav.AppRoute.PluginTools(id))
+        }
+    }
 
-        PaymentCodeOverlay(router, loginState)
+    com.xjtu.toolbox.ui.components.AppToastHost(router.toast)
+    PaymentCodeOverlay(router, loginState)
+}
+
+@Composable
+private fun SessionLaunchEffects(
+    loginState: AppLoginState,
+    navigator: AppNavigator,
+    router: AppRouter,
+    tabs: MainTabState,
+    restore: SessionRestore,
+    demo: Boolean,
+    initialRoute: AppRoute?,
+    onInitialRouteConsumed: () -> Unit,
+    initialTab: BottomTab?,
+    onInitialTabConsumed: () -> Unit,
+) {
+    val context = LocalContext.current
+    // ── 启动意图 ──
+    LaunchedEffect(initialTab) {
+        initialTab ?: return@LaunchedEffect
+        router.selectTab(initialTab)
+        onInitialTabConsumed()
+        if (!demo && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
+    }
+    // 等登录恢复完再打开：要登录的页面在会话未就绪时会立刻退回
+    var pendingLaunchRoute by remember { mutableStateOf<AppRoute?>(null) }
+    LaunchedEffect(initialRoute) {
+        val route = initialRoute ?: return@LaunchedEffect
+        // 日程在底栏上就先切过去；不在的话等登录恢复后由 pendingLaunchRoute 压栈
+        if (route == AppRoute.Schedule && tabs.bar.any { it.core == BottomTab.COURSES }) router.selectTab(BottomTab.COURSES)
+        if (route != AppRoute.Main) pendingLaunchRoute = route
+        onInitialRouteConsumed()
+    }
+
+    LaunchedEffect(pendingLaunchRoute, restore.gateReady) {
+        if (!restore.gateReady) return@LaunchedEffect
+        val route = pendingLaunchRoute ?: return@LaunchedEffect
+        pendingLaunchRoute = null
+        router.open(route)
+    }
+
+    // 页面登录过期已自行退回（handleAuthExpired），等退场动画走完重新打开它
+    LaunchedEffect(loginState.pendingRetry) {
+        if (demo) return@LaunchedEffect
+        val route = loginState.pendingRetry ?: return@LaunchedEffect
+        loginState.pendingRetry = null
+        delay(200)
+        router.open(route)
+    }
+
+    if (!demo) {
+        CampusCardResumeRefresh(loginState)
+        NetworkChangeWatcher(loginState, navigator)
+    }
+
+    // 首次登录 / 切账号后校园网状态可能还没探过，补探一次
+    LaunchedEffect(loginState.isLoggedIn, loginState.accountId) {
+        if (demo || !loginState.isLoggedIn || loginState.isOnCampus != null) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching { loginState.ensureCampusDetected() }
+                .onFailure { Log.w("Campus", "login campus detect failed", it) }
+        }
     }
 }
 

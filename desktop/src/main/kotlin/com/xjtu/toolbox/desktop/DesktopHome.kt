@@ -28,6 +28,7 @@ import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
+import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -55,17 +56,17 @@ internal fun DesktopHomeScreen(
 
     // ── 课表族缓存里那几样（下一项安排 / 教学周 / 各功能此刻的状态）──
     // 只在「进这一屏」「切账号」「课表同步过」时读一次；读的都是本机缓存，一个请求都不发。
-    LaunchedEffect(accountId, DesktopHomeSignals.scheduleVersion, campusNow.date, campusNow.hour, campusNow.minute) {
+    LaunchedEffect(accountId, demo?.scheduleRevision ?: DesktopHomeSignals.scheduleVersion, campusNow) {
         val data = withContext(Dispatchers.IO) {
             val today = todayOnCampus()
             val term = ScheduleCache.readCurrentTerm(cache)
-            val schedule = ScheduleCache.readCurrentTermSchedule(cache)
+            val schedule = ScheduleCache.readCurrentTermSchedule(cache, host.rememberCourseNames)
             val start = schedule?.start
             // 开学日期缺失（或还没同步过课表）与「接下来两周真没课」不是一件事，
             // 屏上那两句说法不同 —— 判据与 `:app` 的 `AppHomeHost` 逐条一致。
             val missing = schedule == null || start == null
             DesktopHomeData(
-                nextUp = if (missing) null else HomeHero.find(
+                nextUp = if (demo != null) demo.nextUp(campusNow) else if (missing) null else HomeHero.find(
                     courses = schedule.courses,
                     startOfTerm = start,
                     holidayDates = host.holidays.peekCached(cache).keys,
