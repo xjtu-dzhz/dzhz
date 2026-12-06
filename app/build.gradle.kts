@@ -20,12 +20,11 @@ plugins {
 android {
     testOptions { unitTests.isIncludeAndroidResources = true }
     namespace = "com.xjtu.toolbox"
-    // compileSdk 跟随 miuix（其 AAR metadata 声明 minCompileSdk = 37）：
+    // compileSdk 跟随 miuix（其 AAR metadata 声明 minCompileSdk = 37.2）：
     // 消费方的 compileSdk 低于它时 CheckAarMetadata 直接失败。这只是「用哪套 SDK 编译」，
     // 不影响设备兼容范围。
     compileSdk {
-        version = release(37) {
-        }
+        version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
@@ -299,7 +298,6 @@ dependencies {
     // MIUIX：版本钉在 libs.versions.toml（0.9.4，正式版），升级是显式改版本号
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
-    implementation(libs.miuix.icons)
     // 超椭圆圆角（MIUI/iOS 那种平滑拐角）
     implementation(libs.miuix.squircle)
     // 导航运行时（连续栈、跟手侧滑返回、预测式返回）

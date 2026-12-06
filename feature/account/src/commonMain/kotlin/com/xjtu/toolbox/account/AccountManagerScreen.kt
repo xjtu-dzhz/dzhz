@@ -71,12 +71,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TooltipBox
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Check
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -151,7 +150,7 @@ fun AccountManagerScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     CouiToolbarActionButton(onClick = onBack) {
-                        Icon(MiuixIcons.Back, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
@@ -164,7 +163,7 @@ fun AccountManagerScreen(
                         onClick = { showAddSheet = true },
                         enabled = !pageBusy,
                     ) {
-                        Icon(MiuixIcons.Add, contentDescription = "新增账号")
+                        Icon(Icons.Default.Add, contentDescription = "新增账号")
                     }
                 }
             )
@@ -417,7 +416,7 @@ private fun ActiveAccountPanel(
                     )
                 } else if (onAdd != null) {
                     AccountIconAction(
-                        icon = MiuixIcons.Add,
+                        icon = Icons.Default.Add,
                         contentDescription = "新增账号",
                         tint = MiuixTheme.colorScheme.primary,
                         enabled = true,
@@ -609,14 +608,14 @@ private fun AccountRow(
                     )
                 }
                 if (canManage && !account.isDemoAccount) AccountIconAction(
-                    icon = MiuixIcons.Edit,
+                    icon = Icons.Default.Edit,
                     contentDescription = "修改密码",
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     enabled = rowEnabled,
                     onClick = onEditPassword
                 )
                 if (canManage) AccountIconAction(
-                    icon = MiuixIcons.Delete,
+                    icon = Icons.Default.Delete,
                     contentDescription = "删除账号",
                     tint = MiuixTheme.colorScheme.error,
                     enabled = rowEnabled,
@@ -802,7 +801,7 @@ private fun AddAccountDialog(
                 trailingIcon = {
                     IconButton(onClick = { pwdVisible = !pwdVisible }) {
                         Icon(
-                            if (pwdVisible) MiuixIcons.Ok else MiuixIcons.Edit,
+                            if (pwdVisible) Icons.Default.Check else Icons.Default.Edit,
                             contentDescription = if (pwdVisible) "隐藏密码" else "显示密码"
                         )
                     }
@@ -884,7 +883,7 @@ private fun EditPasswordDialog(
                 trailingIcon = {
                     IconButton(onClick = { visible = !visible }) {
                         Icon(
-                            if (visible) MiuixIcons.Ok else MiuixIcons.Edit,
+                            if (visible) Icons.Default.Check else Icons.Default.Edit,
                             contentDescription = if (visible) "隐藏密码" else "显示密码",
                         )
                     }
@@ -939,7 +938,7 @@ private fun DeleteConfirmDialog(
                 ) {
                     if (deleteCache) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(MiuixIcons.Ok, null, Modifier.size(14.dp), tint = MiuixTheme.colorScheme.onPrimary)
+                            Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = MiuixTheme.colorScheme.onPrimary)
                         }
                     }
                 }
