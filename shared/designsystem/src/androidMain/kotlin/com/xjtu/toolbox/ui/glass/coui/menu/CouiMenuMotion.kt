@@ -51,8 +51,12 @@ internal fun rememberCouiMenuMotion(expanded: Boolean, morph: Boolean = false): 
             // 弹层是新窗口，头一回打开还要现编着色器，上屏会晚好几帧：等起点那一帧（正好盖住按钮）
             // 真画出来再藏按钮、开始计时，否则按钮先没了、和迟到的弹层交替闪，开头那段也被跳过
             if (motion.morph) {
-                while (!motion.morphDrawn) withFrameNanos { }
-                repeat(2) { withFrameNanos { } }
+                var waited = 0
+                while (!motion.morphDrawn && waited < 6) {
+                    withFrameNanos { }
+                    waited++
+                }
+                if (motion.morphDrawn) repeat(2) { withFrameNanos { } }
             }
         }
         motion.animateTo(expanded)
