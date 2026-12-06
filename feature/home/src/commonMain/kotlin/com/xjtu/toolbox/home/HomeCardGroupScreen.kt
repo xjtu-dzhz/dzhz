@@ -295,12 +295,18 @@ fun HomeCardGroupScreen(
     // 多渲染一整屏。现在它们跟卡片同一条规则：没细节可糊就走薄色兜底（编辑态因此少了一整屏离屏渲染）。
     val recordTileLayer = liquid && glassHasDetail
 
+    /**
+     * 落盘。拖拽和编辑都是在**显示用的布局**上算的，那一份滤掉了这一端不显示的卡片（目录里没有、
+     * 这个账号打不开的）；直接存它，这些卡片的分组和尺寸就丢了，以后再看得见时只会被补成默认的一张。
+     */
+    fun save(next: HomeLayout) = layoutStore.save(next.keepingHidden(stored, shownRoutes))
+
     /** 改当前布局：编辑态改草稿（点「对勾」才落盘），其余情况直接落盘。 */
     fun update(block: (HomeLayout) -> HomeLayout) {
         if (editing.on) {
             editing.draft = block(editing.draft ?: stored)
         } else {
-            layoutStore.save(block(stored))
+            save(block(stored))
         }
     }
 
@@ -312,7 +318,7 @@ fun HomeCardGroupScreen(
      */
     fun saveAndQuitEdit() {
         if (!editing.on) return
-        editing.draft?.let { layoutStore.save(it) }
+        editing.draft?.let { save(it) }
         editing.cancel()
     }
 
@@ -342,7 +348,7 @@ fun HomeCardGroupScreen(
     // 只写盘、不碰 Compose 状态（dispose 阶段改 state 没有意义，还可能触发多余的组合）。
     DisposableEffect(Unit) {
         onDispose {
-            if (editing.on) editing.draft?.let { layoutStore.save(it) }
+            if (editing.on) editing.draft?.let { save(it) }
         }
     }
 
@@ -1196,7 +1202,9 @@ fun HomeCardGroupScreen(
             editing = { editing.on },
             // 顶栏盖着的那一带归顶栏：滚上去的卡片还在它底下，按几何算会命中它们的缩放把手，
             // 把按下吃掉，「对勾」「设置」就点不动了
-            passAbove = { if (collapsible || editShown) barBottomPx else 0f },
+            // 搜索层盖着首页时整页都不归拖拽层：它靠消费按下来隔开首页，而长按识别不看按下有没有被消费，
+            // 不拦的话在搜索页空白处长按能拿起底下看不见的卡片
+            passAbove = { if (searching) Float.MAX_VALUE else if (collapsible || editShown) barBottomPx else 0f },
             idleGrab = { viewport ->
                 session.tileAt(viewport)?.let { (id, origin) ->
                     stored.locate(id)?.let { (group, _) ->
@@ -1231,7 +1239,7 @@ fun HomeCardGroupScreen(
                 if (session.mode == HomeDragMode.GROUP) cancelGroupDrop() else abandonDrag()
             },
         ).pinchInToEdit(
-            enabled = !editing.on || armed,
+            enabled = !searching && (!editing.on || armed),
             onArm = {
                 if (!editing.on) {
                     armed = true
@@ -1471,7 +1479,10 @@ fun HomeCardGroupScreen(
                             if (coords.size.width > 0) session.boardWidth = coords.size.width.toFloat()
                         },
                 ) {
-                    liveLayout.groups.filter(::groupVisible).forEachIndexed { index, group ->
+                    // 拖动中起手时的组一个都不藏：命中和几何按起手的组算（session.baseGroups），
+                    // 预览把某组搬空就藏掉它的话，下面的组会顶上来，画出来的和命中的不是同一组。空组等结算后再藏
+                    val heldGroups = session.baseGroups.mapTo(HashSet()) { it.id }
+                    liveLayout.groups.filter { groupVisible(it) || it.id in heldGroups }.forEachIndexed { index, group ->
                         // key 定身份：组重排时子树连同动画状态一起平移，不销毁重建
                         key(group.id) {
                             // 这一组此刻在不在屏幕附近。不在就不画：卡片的图层不进这一页的图层树。
@@ -1874,6 +1885,20 @@ private const val GHOST_DRAG_ALPHA = 0.92f
  * 拖拽过程中的那些位置不在这里，在 [HomeDragSession]。
  */
 /** 只留 [routes] 里的块；没有要去掉的就原样返回。 */
+/**
+ * 把 [stored] 里这一端不显示的卡片（路由不在 [shown] 里）带回这份布局：留在原来的组里、保持原尺寸，
+ * 位置取组里第一个空位（原位置可能已经被挪进来的卡片占了）。原来的组已经没了就把组也带回来。
+ */
+private fun HomeLayout.keepingHidden(stored: HomeLayout, shown: Set<String>): HomeLayout {
+    val have = groups.flatMapTo(HashSet()) { g -> g.tiles.map { it.id } }
+    return stored.groups.fold(this) { acc, group ->
+        val hidden = group.tiles.filter { it.routeId !in shown && it.id !in have }
+        if (hidden.isEmpty()) return@fold acc
+        val base = if (acc.group(group.id) != null) acc else acc.addGroup(group.copy(tiles = emptyList()))
+        hidden.fold(base) { next, tile -> next.addTile(group.id, tile.routeId, tile.id, tile.w, tile.h) }
+    }
+}
+
 private fun HomeLayout.onlyRoutes(routes: Set<String>): HomeLayout =
     if (groups.all { g -> g.tiles.all { it.routeId in routes } }) this
     else copy(groups = groups.map { g -> g.copy(tiles = g.tiles.filter { it.routeId in routes }) })

@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.auth.AppLoginState
-import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
@@ -20,12 +19,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.maintenanceRoutes
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** 主界面选中的底栏格（[BarTab.id]）与底栏上有哪几格，放在导航根部，跳转时可直接切。 */
 @Stable
@@ -104,44 +99,6 @@ class AppRouter(
 
     /** 正在显示的付款码覆盖层。 */
     var showPaymentCode by mutableStateOf(false)
-
-    /** 正在跑的站点登录，按「账号 + 站点」一份。 */
-    private val logins = HashMap<Pair<String, LoginType>, Deferred<LoginOutcome>>()
-
-    /**
-     * 登录 [type] 对应的站点：已经有一份在跑就接上它，不叠第二份。
-     *
-     * 登录挂在应用级，不跟页面走：用户等不及先返回了，它照样跑完（封顶 [LOGIN_RUN_LIMIT_MS]），
-     * 下次点开就是登好的。页面里等多久、超时怎么说由门禁自己定（见 [LoginGate]）。
-     */
-    internal fun login(type: LoginType): Deferred<LoginOutcome> {
-        val key = loginState.accountId to type
-        logins[key]?.takeIf { it.isActive }?.let { return it }
-        return scope.async { runLogin(type, retried = false) }.also { logins[key] = it }
-    }
-
-    private suspend fun runLogin(type: LoginType, retried: Boolean): LoginOutcome {
-        val manager = loginState.sessionManager ?: return LoginOutcome("账号信息还没恢复，请稍后重试")
-        return try {
-            // 用户点开了这一页，算前台等待：豁免站点失败冷却
-            val site = withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) { manager.ensureSite(type, userInitiated = true) }
-            if (site != null) LoginOutcome(null) else LoginOutcome("${type.label}连接超时")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: AuthExpiredException) {
-            if (retried) return LoginOutcome("${type.label}暂未就绪")
-            // 登录态失效：清站点会话再完整登一次
-            Log.w(TAG, "AuthExpired for $type, retrying full SiteSession login")
-            manager.getSiteOrNull(type.siteKey())?.invalidateLogin()
-            runLogin(type, retried = true)
-        } catch (e: Exception) {
-            Log.e(TAG, "ensureSite($type) failed", e)
-            LoginOutcome(
-                com.xjtu.toolbox.error.FriendlyError.of(e, "连接${type.label}"),
-                (e as? com.xjtu.toolbox.auth.LoginCooldownException)?.retryAfterSeconds ?: 0L,
-            )
-        }
-    }
 
     /** 按字符串 ID 打开（深链、通知、屁岱给的建议）。认不出来的写日志、原地不动。 */
     fun open(id: String) {
@@ -249,6 +206,3 @@ class AppRouter(
         const val TAG = "AppRouter"
     }
 }
-
-/** 一次站点登录最多跑这么久；页面离开后也按它封顶。 */
-private const val LOGIN_RUN_LIMIT_MS = 60_000L

@@ -162,8 +162,11 @@ class AppPageDeps(
     val onOpenWithWebVpn: (String) -> Unit,
 )
 
-/** 子页返回栈的弹栈回调：预测性返回拦截器（见 [page]）截住返回后仍要走它弹栈。 */
-private val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
+/**
+ * 这一层页面的「返回」。凡是用 [appPageEntries] 挂页面的宿主都要提供（主导航、挂到底栏的子页、一镜到底的独立窗口），
+ * 页面注册处的返回拦截和登录门禁的返回键都读它。
+ */
+internal val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
     error("LocalAppNavBack 未提供")
 }
 
@@ -234,7 +237,9 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
     val pidaiStage = com.xjtu.toolbox.main.LocalPidaiStage.current
     androidx.compose.runtime.DisposableEffect(navScope, pidaiStage) {
         pidaiStage.mainDepth = { navScope.relativeDepth.coerceIn(0f, 1f) }
-        onDispose { pidaiStage.mainDepth = { 0f } }
+        // 栈深了主界面会退出组合（导航只留栈顶附近的页面）：这时它是被完全盖住的，不是没被盖。
+        // 归零的话悬浮球会回到底栏那颗的位置并完全透明，第二层及更深的子页就看不到小岱了
+        onDispose { pidaiStage.mainDepth = { if (backStack.size > 1) 1f else 0f } }
     }
     Box(Modifier.fillMaxSize().graphicsLayer {
         if (systemWallpaper) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
@@ -290,8 +295,10 @@ private class ForwardingNavTransitionScope(
 fun AppPageAsTab(route: AppRoute, deps: AppPageDeps, onBack: () -> Unit) {
     // 只有一页的返回栈：miuix 不公开单独取条目的接口
     val stack = remember(route) { navBackStackOf(route) }
-    NavDisplay(backStack = stack, onBack = onBack) {
-        appPageEntries(deps, onBack) { expandFromOrigin(it, 0f) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalAppNavBack provides onBack) {
+        NavDisplay(backStack = stack, onBack = onBack) {
+            appPageEntries(deps, onBack) { expandFromOrigin(it, 0f) }
+        }
     }
 }
 

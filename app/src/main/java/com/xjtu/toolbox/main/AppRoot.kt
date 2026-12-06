@@ -244,7 +244,6 @@ fun AppRoot(
     }
     CompositionLocalProvider(
         LocalAppLoginState provides loginState,
-        LocalSiteLogin provides router::login,
         com.xjtu.toolbox.nav.LocalSeamlessOpener provides seamlessOpen,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再走小岱；子页上会弹大半屏
@@ -344,16 +343,7 @@ fun AppRoot(
 
         com.xjtu.toolbox.ui.components.AppToastHost(router.toast)
 
-        if (router.showPaymentCode) {
-            Dialog(
-                onDismissRequest = { router.showPaymentCode = false },
-                properties = DialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                AwaitSite(loginState, "campus_card", onTimeout = { router.showPaymentCode = false }) {
-                    PaymentCodeDialog(site = it) { router.showPaymentCode = false }
-                }
-            }
-        }
+        PaymentCodeOverlay(router, loginState)
     }
 }
 

@@ -5,6 +5,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.xjtu.toolbox.nav.AwaitSite
+import com.xjtu.toolbox.pay.PaymentCodeDialog
+import com.xjtu.toolbox.ui.components.AppCardColor
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -19,7 +28,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +41,6 @@ import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.ui.components.MorphingLoader
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,17 +48,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-/** 一次站点登录的结果：[error] 为 null 即成功；[retryAfterSeconds] > 0 时这段时间内再登也是立刻失败（网关冷却）。 */
-internal class LoginOutcome(val error: String?, val retryAfterSeconds: Long = 0L) {
-    val ok: Boolean get() = error == null
-}
-
-/**
- * 发起（或接上正在跑的）站点登录，由 [AppRouter.login] 提供。
- * 登录不挂在页面上：页面离开了它照样跑完，下次点开就是登好的。
- */
-internal val LocalSiteLogin = staticCompositionLocalOf<((LoginType) -> Deferred<LoginOutcome>)?> { null }
 
 /**
  * 要登录的页面的门禁：页面先进，登录在页面里等，不在外面弹窗挡着。
@@ -61,6 +57,7 @@ internal val LocalSiteLogin = staticCompositionLocalOf<((LoginType) -> Deferred<
  *   登录本身仍在后台跑，成了照样直接进。失败时原因和重试都在页面里，不弹提示。
  *
  * [onBack] 非空时左上角有返回键（压栈的页面）；底栏上的页面没有上一级，不传。
+ * [asCard]：等待和失败画成屏幕中间的一张卡，不铺满（盖在页面上的覆盖层用，比如付款码）。
  */
 @Composable
 internal fun LoginGate(
@@ -69,16 +66,17 @@ internal fun LoginGate(
     cached: Boolean,
     loginState: AppLoginState,
     onBack: (() -> Unit)? = null,
+    asCard: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val manager = loginState.sessionManager
     // 按账号隔离：切账号复用同一个 SessionManager，只按 manager 记的话会沿用上一个账号的「已登录」或报错
     val account = loginState.accountId
-    val login = LocalSiteLogin.current
+    val login = loginState::siteLogin
     val pageVisible = LocalPageVisible.current
     var ready by remember(manager, account) { mutableStateOf(manager?.getSiteOrNull(type.siteKey())?.hasLogin == true) }
     if (ready || cached) {
-        if (!ready && login != null && loginState.hasCredentials) {
+        if (!ready && loginState.hasCredentials) {
             LaunchedEffect(account) {
                 // 这一格可能在后台提前落地：等用户真切过来再登
                 snapshotFlow { pageVisible.value }.first { it }
@@ -95,7 +93,7 @@ internal fun LoginGate(
     LaunchedEffect(manager, account, attempt) {
         failure = null
         waiting = true
-        if (manager == null || login == null || !loginState.hasCredentials) {
+        if (manager == null || !loginState.hasCredentials) {
             failure = "请先在「我的」里登录校园账号"
             waiting = false
             return@LaunchedEffect
@@ -121,7 +119,13 @@ internal fun LoginGate(
             delay(500L)
         }
     }
-    Box(Modifier.fillMaxSize().background(pageBackgroundColor).windowInsetsPadding(WindowInsets.statusBars)) {
+    val frame = if (asCard) {
+        Modifier.padding(horizontal = 28.dp).fillMaxWidth().height(280.dp).clip(RoundedCornerShape(28.dp)).background(AppCardColor)
+    } else {
+        Modifier.fillMaxSize().background(pageBackgroundColor).windowInsetsPadding(WindowInsets.statusBars)
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+      Box(frame) {
         if (onBack != null) Box(Modifier.padding(start = 12.dp, top = 8.dp)) { BackButton(onBack) }
         Column(
             Modifier.fillMaxSize().padding(24.dp),
@@ -147,6 +151,7 @@ internal fun LoginGate(
                 }
             }
         }
+      }
     }
 }
 
@@ -160,6 +165,28 @@ internal fun AppRoute.showsBeforeLogin(hasCredentials: Boolean, online: Boolean)
     !hasCredentials -> usableWithoutAccount
     loginType == LoginType.JIAOCAI && online -> false
     else -> offlineCapable
+}
+
+/**
+ * 付款码覆盖层。它盖在当前页上、不进返回栈，也就不经过页面注册处的门禁：这里自己套一层，
+ * 校园卡没登录时先登，已登录直接出码。两个宿主（主界面、一镜到底的独立窗口）共用。
+ */
+@Composable
+internal fun PaymentCodeOverlay(router: AppRouter, loginState: AppLoginState) {
+    if (!router.showPaymentCode) return
+    val close = { router.showPaymentCode = false }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LoginGate(
+            type = requireNotNull(AppRoute.PaymentCode.loginType),
+            title = "付款码",
+            cached = false,
+            loginState = loginState,
+            onBack = close,
+            asCard = true,
+        ) {
+            AwaitSite(loginState, "campus_card", onTimeout = close) { PaymentCodeDialog(site = it) { close() } }
+        }
+    }
 }
 
 /** 页面里等登录的上限：过了先把话说清楚，登录本身接着在后台跑。 */

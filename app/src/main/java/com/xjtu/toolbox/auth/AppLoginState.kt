@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.animation.*
@@ -10,6 +11,14 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.data.CredentialStore
+
+/** 一次站点登录的结果：[error] 为 null 即成功；[retryAfterSeconds] > 0 时这段时间内再登也是立刻失败（网关冷却）。 */
+class LoginOutcome(val error: String?, val retryAfterSeconds: Long = 0L) {
+    val ok: Boolean get() = error == null
+}
+
+/** 一次站点登录最多跑这么久；页面离开后也按它封顶。 */
+private const val LOGIN_RUN_LIMIT_MS = 60_000L
 
 // ── 登录状态 ──────────────────────────────
 
@@ -33,6 +42,48 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
 
     /** 设置项（连接模式、账号类型旧值）的来源，由 [AppLoginStateViewModel] 注入。 */
     var credentialStoreRef: CredentialStore? = null
+
+    // 页面先进、登录在页内等：登录任务归进程，不归哪个页面或哪个窗口。
+    // 用户等不及先返回、甚至关掉一镜到底的独立窗口，它照样跑完；再点开时接上的还是同一份。
+    private val loginScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
+    )
+
+    /** 正在跑的站点登录，按「账号 + 站点」一份；只在主线程上读写。 */
+    private val siteLogins = HashMap<Pair<String, LoginType>, kotlinx.coroutines.Deferred<LoginOutcome>>()
+
+    /**
+     * 登录 [type] 对应的站点：已经有一份在跑就接上它，不叠第二份。一次最多跑 [LOGIN_RUN_LIMIT_MS]；
+     * 页面里等多久、超时怎么说由门禁自己定（见 `LoginGate`）。
+     */
+    fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<LoginOutcome> {
+        val key = accountId to type
+        siteLogins[key]?.takeIf { it.isActive }?.let { return it }
+        return loginScope.async { runSiteLogin(type, retried = false) }.also { siteLogins[key] = it }
+    }
+
+    private suspend fun runSiteLogin(type: LoginType, retried: Boolean): LoginOutcome {
+        val manager = sessionManager ?: return LoginOutcome("账号信息还没恢复，请稍后重试")
+        return try {
+            // 用户点开了这一页，算前台等待：豁免站点失败冷却
+            val site = kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) { manager.ensureSite(type, userInitiated = true) }
+            if (site != null) LoginOutcome(null) else LoginOutcome("${type.label}连接超时")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: AuthExpiredException) {
+            if (retried) return LoginOutcome("${type.label}暂未就绪")
+            // 登录态失效：清站点会话再完整登一次
+            android.util.Log.w("AppLoginState", "AuthExpired for $type, retrying full SiteSession login")
+            manager.getSiteOrNull(type.siteKey())?.invalidateLogin()
+            runSiteLogin(type, retried = true)
+        } catch (e: Exception) {
+            android.util.Log.e("AppLoginState", "ensureSite($type) failed", e)
+            LoginOutcome(
+                com.xjtu.toolbox.error.FriendlyError.of(e, "连接${type.label}"),
+                (e as? LoginCooldownException)?.retryAfterSeconds ?: 0L,
+            )
+        }
+    }
 
     init {
         // 密码失效熔断接入 CAS 闸门：熔断中 XJTULogin/casAuthenticate 一律拒绝提交凭据

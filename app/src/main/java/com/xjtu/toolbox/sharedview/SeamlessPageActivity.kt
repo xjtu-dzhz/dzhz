@@ -161,7 +161,8 @@ private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
 
     androidx.compose.runtime.CompositionLocalProvider(
         LocalAppLoginState provides loginState,
-        com.xjtu.toolbox.main.LocalSiteLogin provides router::login,
+        // 页面注册处和登录门禁读这一层的「返回」：只剩一页时是关掉这个窗口
+        com.xjtu.toolbox.nav.LocalAppNavBack provides back,
         LocalAuthExpiry provides AuthExpiryHandler { route, onBack ->
             loginState.handleAuthExpired(route, onBack)
         },
@@ -187,15 +188,6 @@ private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
 
         com.xjtu.toolbox.ui.components.AppToastHost(router.toast)
 
-        if (router.showPaymentCode) {
-            Dialog(
-                onDismissRequest = { router.showPaymentCode = false },
-                properties = DialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                AwaitSite(loginState, "campus_card", onTimeout = { router.showPaymentCode = false }) {
-                    PaymentCodeDialog(site = it) { router.showPaymentCode = false }
-                }
-            }
-        }
+        com.xjtu.toolbox.main.PaymentCodeOverlay(router, loginState)
     }
 }

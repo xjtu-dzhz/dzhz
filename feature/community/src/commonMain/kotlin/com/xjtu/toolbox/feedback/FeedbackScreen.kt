@@ -89,6 +89,7 @@ import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlin.time.Clock
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -161,7 +162,12 @@ fun FeedbackScreen(
     // 「大家在问」里要展开、搜索的那一条（从提反馈页的胶囊、查重结果跳过来）
     var qaQuery by rememberSaveable { mutableStateOf("") }
 
-    /** 每次进页面、每次下拉都拉一次回复和问答：回复按工单号一次查完，问答整份拉。 */
+    // 这一次停留里哪些是新回复：一直高亮、展开
+    var freshThisVisit by remember { mutableStateOf(emptySet<String>()) }
+    // 提交归页面管，不归表单：表单一切页签就离开组合，发到一半的请求不能跟着取消
+    val submission = rememberSaveable(saver = AskSubmission.Saver) { AskSubmission() }
+
+    /** 每次进页面、每次下拉都拉一次回复和问答：回复按工单号查，问答整份拉。 */
     suspend fun reload() {
         if (!source.isConfigured) return
         coroutineScope {
@@ -170,7 +176,14 @@ fun FeedbackScreen(
                     // 以后端为准整份替换：删掉的回复这里也要消失
                     FeedbackStore.cacheReplies(got)
                     replies = got
-                    unread = if (tab == FeedbackTab.MINE) emptySet<String>().also { FeedbackStore.markRead(got) } else FeedbackStore.unread(got)
+                    // 按回复回来这一刻在哪个页签算：发请求时在「我的反馈」、回来时已经切走的，新回复没人看到，留着未读
+                    if (tabName == FeedbackTab.MINE.name) {
+                        freshThisVisit = freshThisVisit + FeedbackStore.unread(got)
+                        FeedbackStore.markRead(got)
+                        unread = emptySet()
+                    } else {
+                        unread = FeedbackStore.unread(got)
+                    }
                 }
             }
             launch {
@@ -187,8 +200,7 @@ fun FeedbackScreen(
     }
     LaunchedEffect(Unit) { reload() }
 
-    // 进「我的反馈」即已读；这一次进来时哪些是新回复先记下，本次停留里一直高亮、展开
-    var freshThisVisit by remember { mutableStateOf(emptySet<String>()) }
+    // 进「我的反馈」即已读
     LaunchedEffect(tab) {
         if (tab == FeedbackTab.MINE) {
             freshThisVisit = unread
@@ -247,6 +259,8 @@ fun FeedbackScreen(
                                     source = source,
                                     publicQa = publicQa,
                                     onSubmitted = { tickets = FeedbackStore.tickets() },
+                                    submission = submission,
+                                    submitScope = scope,
                                     onOpenQa = { q -> qaQuery = q; tabName = FeedbackTab.QA.name },
                                     onOpenMine = { tabName = FeedbackTab.MINE.name },
                                     onOpenCommunity = { onOpenCommunity?.invoke() ?: onOpenUrl(FEEDBACK_DISCUSSIONS_URL) },
@@ -278,17 +292,33 @@ fun FeedbackScreen(
 
 // ───────────────────────────────────────────── 提反馈
 
+/** 一次提交的状态，由页面持有：发送中、发出去的工单号、发送失败的提示。 */
+private class AskSubmission {
+    var submitting by mutableStateOf(false)
+    var sentTicket by mutableStateOf<String?>(null)
+    var error by mutableStateOf<String?>(null)
+
+    companion object {
+        val Saver = androidx.compose.runtime.saveable.Saver<AskSubmission, String>(
+            save = { it.sentTicket },
+            restore = { AskSubmission().apply { sentTicket = it } },
+        )
+    }
+}
+
 private fun LazyListScope.askTab(
     source: FeedbackSource,
     publicQa: List<FeedbackPublicQa>,
     onSubmitted: () -> Unit,
+    submission: AskSubmission,
+    submitScope: CoroutineScope,
     onOpenQa: (String) -> Unit,
     onOpenMine: () -> Unit,
     onOpenCommunity: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     item(key = "scope") { ScopeNotice() }
-    item(key = "form") { AskForm(source, publicQa, onSubmitted, onOpenQa, onOpenMine) }
+    item(key = "form") { AskForm(source, publicQa, onSubmitted, submission, submitScope, onOpenQa, onOpenMine) }
     item(key = "elsewhere") {
         Row(horizontalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
             EntryCard(Icons.Outlined.Forum, "去社区聊", "和同学一起讨论", Modifier.weight(1f), onOpenCommunity)
@@ -320,18 +350,21 @@ private fun AskForm(
     source: FeedbackSource,
     publicQa: List<FeedbackPublicQa>,
     onSubmitted: () -> Unit,
+    submission: AskSubmission,
+    /** 页面的协程：提交在它上面跑，表单离开组合也不取消。 */
+    submitScope: CoroutineScope,
     onOpenQa: (String) -> Unit,
     onOpenMine: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val diagnostics = LocalCommunityDiagnostics.current
     var category by rememberSaveable { mutableStateOf(CATEGORIES.first()) }
     // 报 bug 时默认附诊断信息，换了类别按新类别重置
     var attachDiagnostics by remember(category) { mutableStateOf(category == CATEGORIES.first()) }
     var content by remember { mutableStateOf(FeedbackStore.draft) }
-    var submitting by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var sentTicket by rememberSaveable { mutableStateOf<String?>(null) }
+    val submitting = submission.submitting
+    // 填写时的提示（太短）；发送失败记在 [submission] 上，切走再回来还看得到
+    var hint by remember { mutableStateOf<String?>(null) }
+    val error = hint ?: submission.error
     var privacyNotice by remember { mutableStateOf<String?>(null) }
     var previewDiagnostics by remember { mutableStateOf<String?>(null) }
     /** 打码前的原文；用户点「恢复原文」后记为 [unguarded]，这段原样内容不再检查。 */
@@ -340,7 +373,8 @@ private fun AskForm(
 
     fun edit(text: String) {
         content = text
-        error = null
+        hint = null
+        submission.error = null
         FeedbackStore.draft = text
     }
 
@@ -355,34 +389,41 @@ private fun AskForm(
         }
         val text = scrubbed.text
         if (text.length < 5) {
-            error = "再多写一点吧，太短了没法定位问题"
+            hint = "再多写一点吧，太短了没法定位问题"
             return
         }
-        submitting = true
-        error = null
+        submission.submitting = true
+        hint = null
+        submission.error = null
         // 诊断信息只进提交内容，不进本地「我的反馈」
         val payload = diagnostics?.takeIf { attachDiagnostics }?.let { runCatching(it).getOrNull() }
             ?.let { "$text\n\n$DIAGNOSTICS_SEPARATOR\n$it" } ?: text
-        scope.launch {
+        val sentCategory = category
+        submitScope.launch {
             val ticket = FeedbackStore.newTicket()
             val result = runCatching {
-                source.submit(ticket = ticket, category = category, content = payload, contact = "", anonId = FeedbackStore.anonId())
+                source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = FeedbackStore.anonId())
             }
-            submitting = false
+            submission.submitting = false
             result.onSuccess {
-                FeedbackStore.addTicket(FeedbackStore.Ticket(ticket, category, text, Clock.System.now().toEpochMilliseconds()))
+                // 后端收下了就一定记进「我的反馈」，不管这时表单还在不在：否则这条工单查不到回复，重试又是一个新工单号
+                FeedbackStore.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
                 onSubmitted()
-                edit("")
-                sentTicket = ticket
+                // 只清发出去的那份草稿：发送期间又写了新内容的留着
+                if (FeedbackStore.draft.trim() == text) {
+                    FeedbackStore.draft = ""
+                    content = ""
+                }
+                submission.sentTicket = ticket
             }.onFailure {
-                error = "发送失败，检查下网络再试；也可以去 GitHub 提 Issue"
+                submission.error = "发送失败，检查下网络再试；也可以去 GitHub 提 Issue"
             }
         }
     }
 
-    AnimatedContent(sentTicket, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) }, label = "askOrSent") { sent ->
+    AnimatedContent(submission.sentTicket, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) }, label = "askOrSent") { sent ->
         if (sent != null) {
-            SentCard(sent, onOpenMine = onOpenMine, onAnother = { sentTicket = null })
+            SentCard(sent, onOpenMine = onOpenMine, onAnother = { submission.sentTicket = null })
             return@AnimatedContent
         }
         Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
