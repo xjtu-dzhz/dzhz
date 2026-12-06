@@ -1649,7 +1649,7 @@ private fun CourseDetailContent(
                             .size(26.dp)
                             .clip(CircleShape)
                             .background(color)
-                            .clickable { pickColor = true }
+                            .then(if (host.rememberCourseNames) Modifier.clickable { pickColor = true } else Modifier)
                     )
                     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
                 }

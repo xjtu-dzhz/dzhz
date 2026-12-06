@@ -180,20 +180,20 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     private var loadedAccount: String? = null
     private var loadedAt = 0L
     private var loginWatch: Job? = null
-    private var lastSource = SettingsStore().scheduleSource
+    private var lastSource = if (host.trackScheduleSource) SettingsStore().scheduleSource else null
     private var attemptingAutoLogin = false
 
     init {
         // 自定义日程订阅：学期或账号一变就换一条订阅
         viewModelScope.launch {
-            snapshotFlow { selectedTermCode to accountId }.distinctUntilChanged().collectLatest { (term, _) ->
+            snapshotFlow { selectedTermCode to accountId }.distinctUntilChanged().collectLatest { (term, accountId) ->
                 if (term.isEmpty()) return@collectLatest
-                host.customCourses.observeByTerm(AccountContext.activeAccountId ?: "", term).collect { customCourses = it }
+                host.customCourses.observeByTerm(accountId, term).collect { customCourses = it }
             }
         }
         // 日程里出现过的课名交给 ScheduleColorSeen：收纳里给自建待办挑色时，列的就是这些课的颜色
         // （自选色 + 按课名哈希的默认色）。教务课由课表缓存的读取顺手记，这里补上「自建日程」那部分。
-        viewModelScope.launch {
+        if (host.rememberCourseNames) viewModelScope.launch {
             snapshotFlow { courses.map { it.courseName } + customCourses.map { it.courseName } }
                 .distinctUntilChanged()
                 .collect { names -> withContext(host.io) { ScheduleColorSeen.note(names) } }
@@ -372,6 +372,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun onResume() {
         // 在设置里刚开/关了系统日历、或在日历 App 里改了日程，回来就重读（本地读，不联网）
         refreshSystemCalendar(nowOnCampus().date)
+        if (!host.trackScheduleSource) return
         val now = SettingsStore().scheduleSource
         if (now == lastSource) return
         lastSource = now
@@ -527,7 +528,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     /** 只画这个学期自己的数据；返回是否缓存过课程，空课表也算。 */
     private suspend fun paintCache(term: String): Boolean {
         if (term.isEmpty()) return false
-        val cachedCourses = ScheduleCache.readCourses(cache, term)
+        val cachedCourses = ScheduleCache.readCourses(cache, term, host.rememberCourseNames)
         val cachedExams = ScheduleCache.readExams(cache, term)
         val start = ScheduleCache.readStartDate(cache, term)
         val weeks = ScheduleCache.totalWeeks(cache, term, emptyList())
@@ -673,11 +674,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             host.onScheduleSynced()
             if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message("日程有更新"))
             // 用未过滤节假日的课表比，否则放假会被误判成「课被取消了」
-            ScheduleDiff.summarize(ScheduleDiff.diffAndStore(scheduleDiffStore(), termCode, freshCourses, lastServedSourceKey))?.let { msg ->
-                ScheduleDiff.setPending(scheduleDiffStore(), msg)
-                // 屁岱气泡：只有本端有统一消息那一档时才冒（见 ScheduleCapability.SCHEDULE_CHANGE_BUBBLE）
-                if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) host.postScheduleChange(msg)
-                send(ScheduleEvent.Message(msg, long = true))
+            if (host.trackScheduleSource) {
+                ScheduleDiff.summarize(ScheduleDiff.diffAndStore(scheduleDiffStore(), termCode, freshCourses, lastServedSourceKey))?.let { msg ->
+                    ScheduleDiff.setPending(scheduleDiffStore(), msg)
+                    // 屁岱气泡：只有本端有统一消息那一档时才冒（见 ScheduleCapability.SCHEDULE_CHANGE_BUBBLE）
+                    if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) host.postScheduleChange(msg)
+                    send(ScheduleEvent.Message(msg, long = true))
+                }
             }
         }
 
@@ -847,11 +850,18 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         examsRefreshing = true
         val gen = loadGen
         val cache = this.cache
+        val account = host.login.accountId
+        val epoch = AccountContext.switchEpoch
+        fun ownsResult() = host.login.accountId == account &&
+            (!host.trackScheduleSource || AccountContext.switchEpoch == epoch) && this.cache === cache
         viewModelScope.launch {
             try {
                 val fresh = withContext(host.io) {
-                    source.examSchedule(term).also { ScheduleCache.writeExams(cache, term, it) }
+                    source.examSchedule(term)
                 }
+                if (!ownsResult()) return@launch
+                // 切学期只影响上屏，考试仍写入原始学期的缓存。
+                ScheduleCache.writeExams(cache, term, fresh)
                 if (gen == loadGen && selectedTermCode == term) {
                     exams = fresh
                     if (currentTermCode.isEmpty() || term == currentTermCode) host.onScheduleSynced()
@@ -859,6 +869,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!ownsResult()) return@launch
                 if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
                 else eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, "刷新考试")))
             } finally {
