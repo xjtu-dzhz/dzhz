@@ -409,7 +409,7 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
 
         // 保活：定期预热常用站点，让服务端会话别因闲置被回收
         com.xjtu.toolbox.auth.SessionKeepAlive.sessionRefresher = {
-            sessionManager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+            if (!com.xjtu.toolbox.dev.DemoOptions.isActive()) sessionManager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
         }
 
         // 一次性迁移旧单账号数据 → 首个 Account 命名空间

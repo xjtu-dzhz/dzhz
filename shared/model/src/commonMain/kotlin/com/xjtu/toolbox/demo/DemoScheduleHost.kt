@@ -44,6 +44,8 @@ class DemoScheduleHost(clock: Clock = Clock.System) : ScheduleHost {
         override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean): Map<LocalDate, String> = emptyMap()
     }
 
+    fun currentSchedule() = source.currentSchedule()
+
     override fun cache(accountId: String?): ScheduleCacheStore = cache
 }
 

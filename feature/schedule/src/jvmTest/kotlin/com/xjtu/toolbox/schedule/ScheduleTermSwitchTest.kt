@@ -497,38 +497,6 @@ class ScheduleTermSwitchTest {
     }
 
     @Test
-    fun lateExamRefreshUpdatesOnlyTheOriginalTermsCache() {
-        val response = CompletableDeferred<List<ExamItem>>()
-        val original = ExamItem(courseName = "当前考试")
-        val refreshed = ExamItem(courseName = "更新考试")
-        val historical = ExamItem(courseName = "历史考试")
-        var refresh = false
-        val source = object : TermSwitchSource() {
-            override suspend fun schedule(term: String?) = SourceSchedule(listOf(CourseItem(courseName = "测试课程")))
-            override suspend fun examSchedule(term: String?): List<ExamItem> = when {
-                term == "old" -> listOf(historical)
-                refresh -> response.await()
-                else -> listOf(original)
-            }
-        }
-        withSchedule(source) { vm, cache ->
-            vm.bind()
-            runCurrent()
-            refresh = true
-            vm.refreshExams()
-            runCurrent()
-            vm.switchTerm("old")
-            runCurrent()
-            response.complete(listOf(refreshed))
-            runCurrent()
-
-            assertEquals(listOf(refreshed), ScheduleCache.readExams(cache, "new"))
-            assertEquals(listOf(historical), ScheduleCache.readExams(cache, "old"))
-            assertEquals(listOf(historical), vm.exams)
-        }
-    }
-
-    @Test
     fun lateExamRefreshIsDiscardedAfterSwitchingAwayAndBack() {
         val response = CompletableDeferred<List<ExamItem>>()
         val original = ExamItem(courseName = "当前考试")

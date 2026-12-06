@@ -84,15 +84,18 @@ object SmartWidgetUpdater {
 
     internal fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
         if (ids.isEmpty()) return
-        com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        if (!com.xjtu.toolbox.dev.DemoOptions.isActive()) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
         val now = LocalDateTime.now(CampusZoneId)
         val facts = factsOf(context, now)
         val card = SmartArbiter.card(facts)
-        for (id in ids) render(context, manager, id, card)
-        scheduleNext(context, facts, now)
-        // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
-        if (SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
-            AttendanceWidgetSync.requestAutoSync(context)
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+            for (id in ids) render(context, manager, id, card)
+            scheduleNext(context, facts, now)
+            // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
+            if (!com.xjtu.toolbox.dev.DemoOptions.isActive() && SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
+                AttendanceWidgetSync.requestAutoSync(context)
+            }
         }
     }
 
@@ -109,6 +112,9 @@ object SmartWidgetUpdater {
         val nowMinute = now.hour * 60 + now.minute
         val today = now.toLocalDate().toString()
         val courses = runCatching { ScheduleWidgetUpdater.todayCourses(context, includeExams = false) }.getOrDefault(emptyList())
+        com.xjtu.toolbox.dev.DemoOptions.schedule?.currentSchedule()?.let { demo ->
+            return SmartFacts(nowMinute = nowMinute, nowMs = nowMs, date = today, courses = courses, exam = ExamCountdown.next(demo.exams))
+        }
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
         val swipe = runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
         val lastCheck = runCatching { AttendanceWidgetSync.lastCheckAt(context) }.getOrDefault(0L)

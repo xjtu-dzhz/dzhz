@@ -58,7 +58,9 @@ class DemoScheduleSource(clock: Clock = Clock.System) : JwxtScheduleSource {
         else -> TermStartData(term = term)
     }
 
-    override suspend fun examSchedule(term: String?): List<ExamItem> = when (term ?: current) {
+    override suspend fun examSchedule(term: String?): List<ExamItem> = examsOf(term)
+
+    private fun examsOf(term: String?): List<ExamItem> = when (term ?: current) {
         current -> listOf(exam(currentCourses[4], 2, "08:30-10:30"), exam(currentCourses[2], 5, "14:00-16:00"))
         previous -> listOf(exam(previousCourses.first(), -70, "14:00-16:00"))
         else -> emptyList()
@@ -76,6 +78,16 @@ class DemoScheduleSource(clock: Clock = Clock.System) : JwxtScheduleSource {
                 edition = "第 1 版",
             )
         }
+
+    data class CurrentSchedule(
+        val term: String,
+        val start: kotlinx.datetime.LocalDate,
+        val weeks: Int,
+        val courses: List<CourseItem>,
+        val exams: List<ExamItem>,
+    )
+
+    fun currentSchedule() = CurrentSchedule(current, termStart, WEEKS, coursesOf(current), examsOf(current))
 
     private fun coursesOf(term: String?) = when (term ?: current) {
         current -> currentCourses.toList()

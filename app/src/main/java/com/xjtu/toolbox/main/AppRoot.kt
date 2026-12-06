@@ -101,6 +101,36 @@ fun AppRoot(
     onInitialTabConsumed: () -> Unit,
     onReady: () -> Unit,
 ) {
+    if (com.xjtu.toolbox.dev.DemoOptions.demo) {
+        val context = LocalContext.current
+        val host = checkNotNull(com.xjtu.toolbox.dev.DemoOptions.schedule)
+        val exit = {
+            if (!com.xjtu.toolbox.dev.DemoOptions.exit(context)) {
+                android.widget.Toast.makeText(context, "保存失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        LaunchedEffect(Unit) {
+            com.xjtu.toolbox.dev.DemoOptions.refreshWidgets(context)
+            onReady()
+        }
+        if (com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage) {
+            com.xjtu.toolbox.dev.DeveloperOptionsScreen {
+                com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false
+            }
+        } else {
+            androidx.activity.compose.BackHandler(onBack = exit)
+            val schedule = remember(host) { host.currentSchedule() }
+            val now = com.xjtu.toolbox.ui.rememberCampusNow()
+            val next = remember(schedule, now) {
+                com.xjtu.toolbox.home.HomeHero.find(schedule.courses, schedule.start, now = now)
+            }
+            com.xjtu.toolbox.schedule.DemoScheduleScreen(
+                host, onExit = exit,
+                nextUp = next?.let { "下一节 ${it.timeLabel} ${it.title}" },
+            )
+        }
+        return
+    }
     // 进程级唯一一份：一镜到底的独立页面宿主（SeamlessPageActivity）也用它，不能再 viewModel() 出第二份会话。
     val viewModel: AppLoginStateViewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(LocalContext.current)
     val loginState = viewModel.loginState

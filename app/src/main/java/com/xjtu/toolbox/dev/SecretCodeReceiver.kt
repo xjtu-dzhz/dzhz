@@ -1,0 +1,17 @@
+package com.xjtu.toolbox.dev
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import com.xjtu.toolbox.MainActivity
+
+class SecretCodeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != "android.provider.Telephony.SECRET_CODE" ||
+            intent.dataString != "android_secret_code://3949338") return
+        if (!DemoOptions.unlock(context)) return
+        Toast.makeText(context, "开发者选项已打开", Toast.LENGTH_SHORT).show()
+        context.startActivity(MainActivity.internalLaunchIntent(context, DemoOptions.LAUNCH_ID))
+    }
+}

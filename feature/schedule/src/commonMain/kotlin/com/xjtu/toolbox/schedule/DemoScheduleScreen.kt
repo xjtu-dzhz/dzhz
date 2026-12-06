@@ -23,7 +23,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /** 每次进入时拥有独立的 ViewModelStore，退回后连同样例状态一起释放。 */
 @Composable
-fun DemoScheduleScreen(host: DemoScheduleHost, onExit: () -> Unit) {
+fun DemoScheduleScreen(host: DemoScheduleHost, onExit: () -> Unit, nextUp: String? = null) {
     val owner = remember(host) {
         object : ViewModelStoreOwner {
             override val viewModelStore = ViewModelStore()
@@ -36,7 +36,7 @@ fun DemoScheduleScreen(host: DemoScheduleHost, onExit: () -> Unit) {
     AppPageScaffold(topBar = {
         GlassTopAppBar(
             title = "演示课表",
-            subtitle = "${DemoScheduleSource.NAME} · ${DemoScheduleSource.STUDENT_ID}",
+            subtitle = listOfNotNull("${DemoScheduleSource.NAME} · ${DemoScheduleSource.STUDENT_ID}", nextUp).joinToString(" · "),
             glass = null,
             scrollBehavior = scroll,
             onBack = onExit,

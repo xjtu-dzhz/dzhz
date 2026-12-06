@@ -188,12 +188,23 @@ class MainActivity : ComponentActivity() {
     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
     private fun consumeLaunchIntent(intent: Intent?) {
         incomingImages?.cancel()
+        val internalRoute = intent?.takeIf(::isInternalLaunchIntent)?.getStringExtra(EXTRA_LAUNCH_ROUTE)
+        if (internalRoute == com.xjtu.toolbox.dev.DemoOptions.LAUNCH_ID) {
+            com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = true
+            launchRoute.value = if (com.xjtu.toolbox.dev.DemoOptions.isActive()) null else AppRoute.Settings
+            launchTab.value = null
+            return
+        }
+        if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
+            launchRoute.value = null
+            launchTab.value = null
+            return
+        }
         if (BuildConfig.DEBUG) consumePluginDebugIntent(intent)
         val deepLink = intent?.let(DeepLinkRouter::resolve)
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
-        launchRoute.value = deepLink?.route
-            ?: extras?.getStringExtra(EXTRA_LAUNCH_ROUTE)?.let(::appRouteOf)
+        launchRoute.value = deepLink?.route ?: internalRoute?.let(::appRouteOf)
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
         launchRoute.value?.takeIf { extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
             val ids = (route as? com.xjtu.toolbox.nav.AppRoute.Browser)?.url?.takeIf { it.isNotBlank() }
