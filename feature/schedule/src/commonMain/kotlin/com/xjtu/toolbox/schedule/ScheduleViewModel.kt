@@ -1074,7 +1074,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             }
             return
         }
-        if (ScheduleCache.isSealed(cache, term)) return
+        if (ScheduleCache.isSealed(cache, term, host.rememberCourseNames)) return
         try {
             var freshCourses: List<CourseItem>? = null
             var freshExams: List<ExamItem>? = null

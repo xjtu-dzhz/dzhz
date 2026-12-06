@@ -182,10 +182,10 @@ object ScheduleCache {
     }
 
     /** 已结束且本地该有的都有：封存后不再为它发请求。 */
-    fun isSealed(cache: ScheduleCacheStore, term: String): Boolean {
+    fun isSealed(cache: ScheduleCacheStore, term: String, rememberCourseNames: Boolean = true): Boolean {
         if (term.isBlank()) return false
         val start = readStartDate(cache, term) ?: return false
-        val courses = readCourses(cache, term, rememberCourseNames = false) ?: return false
+        val courses = readCourses(cache, term, rememberCourseNames) ?: return false
         return isFinishedByDate(start, totalWeeks(cache, term, courses))
     }
 }

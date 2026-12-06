@@ -603,10 +603,14 @@ object HomeStatsRefresher {
                 }
             }
             // 学校消息、事务中心待办、预约：都挂在一网通办上，30 分钟一次
-            val inboxSource = com.xjtu.toolbox.inbox.AppInboxSource(manager, silent = true)
+            val inboxSource = com.xjtu.toolbox.inbox.AppInboxSource(manager, silent = true, publishIfCurrent = { publish ->
+                com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
+                    if (roundIsCurrent()) publish()
+                }
+            })
             if (!accountChanged() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
                 try {
-                    inboxSource.refresh(roundAccount)
+                    com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { inboxSource.refresh(roundAccount) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -720,18 +724,21 @@ object HomeStatsRefresher {
             "attendance_watch${com.xjtu.toolbox.account.AccountContext.suffixFor(roundAccount)}",
             android.content.Context.MODE_PRIVATE,
         )
-        val seen = prefs.getInt("abnormal_seen", -1)
-        if (seen >= 0 && abnormal > seen && roundIsCurrent()) {
-            val worst = stats.filter { it.abnormalCount > 0 }.maxByOrNull { it.abnormalCount }
-            val alert = if (worst != null) {
-                "${worst.subjectName}的考勤有异常了"
-            } else {
-                "本周考勤多了 ${abnormal - seen} 次异常"
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
+            if (!roundIsCurrent()) return@publishIfCurrent
+            val seen = prefs.getInt("abnormal_seen", -1)
+            if (seen >= 0 && abnormal > seen) {
+                val worst = stats.filter { it.abnormalCount > 0 }.maxByOrNull { it.abnormalCount }
+                val alert = if (worst != null) {
+                    "${worst.subjectName}的考勤有异常了"
+                } else {
+                    "本周考勤多了 ${abnormal - seen} 次异常"
+                }
+                HomeSignals.attendanceAlert = alert
+                InboxStore.post(OwnInbox.attendance(alert), roundAccount)
             }
-            HomeSignals.attendanceAlert = alert
-            InboxStore.post(OwnInbox.attendance(alert), roundAccount)
+            prefs.edit().putInt("abnormal_seen", abnormal).apply()
         }
-        prefs.edit().putInt("abnormal_seen", abnormal).apply()
 
         return HomeStat(
             "$rate%",

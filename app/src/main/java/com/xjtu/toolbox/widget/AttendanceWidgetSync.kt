@@ -138,14 +138,14 @@ internal object AttendanceWidgetSync {
 
     internal fun resumeAfterDemo(context: Context) {
         val pending = resumeAccount(context) ?: return
-        if (!DemoOptions.isActive() && pending == resumeOwner(context)) enqueue(context, replace = true)
+        if (!DemoOptions.isActive() && pending == resumeOwner(context)) enqueue(context)
         else if (!DemoOptions.isActive()) syncPrefs(context).edit().remove(KEY_RESUME_PENDING).apply()
     }
 
     internal fun resumeAccount(context: Context): String? =
         runCatching { syncPrefs(context).getString(KEY_RESUME_PENDING, null) }.getOrNull()
 
-    private fun enqueue(context: Context, replace: Boolean = false) {
+    private fun enqueue(context: Context) {
         val generation = DemoOptions.generation
         DemoOptions.publishIfCurrent(generation) {
             if (DemoOptions.isActive()) return@publishIfCurrent
@@ -154,7 +154,7 @@ internal object AttendanceWidgetSync {
                 if (!syncPrefs(context).edit().putString(KEY_RESUME_PENDING, owner).commit()) return@runCatching
                 WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                     "attendance_widget_sync",
-                    if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                    ExistingWorkPolicy.KEEP,
                     OneTimeWorkRequestBuilder<AttendanceSyncWorker>().build(),
                 )
             }.onFailure { Log.w(TAG, "排不上自查任务", it) }
