@@ -139,16 +139,15 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         firstSession = false
         if (demo == null) openServeAfterDemo = false
     }
-    fun tryNavigate(destination: WebTarget): Boolean {
+    fun canNavigate(destination: WebTarget): Boolean {
         if (options.demo != (demo != null)) return false
         if (demo != null && !isDemoTargetAvailable(destination)) {
             showBriefMessage(DEMO_UNAVAILABLE)
             return false
         }
-        target = destination
         return true
     }
-    val navigate: (WebTarget) -> Unit = { tryNavigate(it) }
+    val navigate = WebRouteHistory(target, demo, ::canNavigate) { target = it }
     val archiveActions = remember { WebArchiveActions() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -190,8 +189,6 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             target = WebTarget.Serve
         }
     }
-
-    WebRouteHistory(target, ::tryNavigate)
 
     // 用户协议：没同意过当前版本先看协议（与 App 首启同一份），同意后才进外壳
     var eulaAccepted by remember { mutableStateOf(shellSettings.eulaAccepted) }
@@ -302,11 +299,11 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         session = session,
                         insets = insets,
                         accountsPage = { accountsState.Content(
-                            onBack = { target = WebTarget.Profile },
+                            onBack = { navigate(WebTarget.Profile) },
                             onOpenSettings = { navigate(WebTarget.App(AppRoute.Settings)) },
                             selection = webOptions,
                         ) },
-                        settingsPage = { SettingsScreen(shellSettings, settingsHost, onBack = { target = WebTarget.Profile }) },
+                        settingsPage = { SettingsScreen(shellSettings, settingsHost, onBack = { navigate(WebTarget.Profile) }) },
                         onNavigate = navigate,
                     )
 
@@ -331,7 +328,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                                 onOpenAccounts = openGuestAccounts,
                                 onAuthorizationChanged = { serveAuthorized = it },
                                 onBack = {
-                                    target = afterLogin
+                                    navigate(afterLogin)
                                     afterLogin = WebTarget.App(AppRoute.Schedule)
                                 },
                             )
@@ -372,16 +369,30 @@ private fun WebCustomPage(
 }
 
 @Composable
-private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Boolean) {
+private fun WebRouteHistory(
+    target: WebTarget,
+    demo: DemoScheduleHost?,
+    canNavigate: (WebTarget) -> Boolean,
+    onNavigate: (WebTarget) -> Unit,
+): (WebTarget) -> Unit {
     var poppedTarget by remember { mutableStateOf<WebTarget?>(null) }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var syncedTarget by remember { mutableStateOf<WebTarget?>(null) }
     var restoring by remember { mutableStateOf(false) }
-    LaunchedEffect(restoring) {
+    var queuedTarget by remember(demo) { mutableStateOf<WebTarget?>(null) }
+    val allowed by rememberUpdatedState(canNavigate)
+    val navigate by rememberUpdatedState(onNavigate)
+    val currentTarget by rememberUpdatedState(target)
+    LaunchedEffect(restoring, demo) {
         if (restoring) {
-            // history.go 可能被浏览器忽略；不能一直暂停后续的 URL 更新。
             delay(1_000)
+            val hadQueuedNavigation = queuedTarget != null
+            queuedTarget = null
+            // 超时不等于已回到原位置；不从被拒的历史项写入，也不补写等待期间的自动切页。
+            syncedTarget = currentTarget
+            poppedTarget = null
             restoring = false
+            if (hadQueuedNavigation) showBriefMessage("浏览器未能恢复历史位置，请重试")
         }
     }
     LaunchedEffect(target, restoring) {
@@ -389,7 +400,6 @@ private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Boolea
         when {
             syncedTarget == null -> browserReplaceRoute(target.routeParam())
             poppedTarget == target -> poppedTarget = null
-            // 仅解除恢复等待时不写历史，避免从被拒的旧位置截断前进记录。
             syncedTarget == target -> return@LaunchedEffect
             else -> {
                 poppedTarget = null
@@ -399,20 +409,24 @@ private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Boolea
         syncedTarget = target
         currentIndex = browserRouteIndex()
     }
-    val navigate by rememberUpdatedState(onNavigate)
-    val currentTarget by rememberUpdatedState(target)
-    DisposableEffect(Unit) {
+    DisposableEffect(demo) {
         browserListenPopState { raw, index ->
             if (restoring && index == currentIndex) {
                 restoring = false
+                val queued = queuedTarget
+                queuedTarget = null
+                if (queued != null && allowed(queued)) navigate(queued)
                 return@browserListenPopState
             }
             val popped = webTargetOf(raw.ifEmpty { null })
-            if (navigate(popped)) {
+            if (allowed(popped)) {
+                // 用户去了另一个可用历史项，以新位置为准，不再补执行排队的切页。
                 restoring = false
+                queuedTarget = null
                 currentIndex = index
                 poppedTarget = popped.takeUnless { it == currentTarget }
-            } else if (index >= 0 && currentIndex >= 0 && index != currentIndex) {
+                navigate(popped)
+            } else if (!restoring && index >= 0 && currentIndex >= 0 && index != currentIndex) {
                 // 退回上一个被接受的位置，而不是覆盖刚碰到的历史项。
                 restoring = true
                 browserGo(currentIndex - index)
@@ -420,6 +434,11 @@ private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Boolea
             // 旧版无索引历史项不猜方向，也不覆盖原地址。
         }
         onDispose { browserListenPopState(null) }
+    }
+    return { destination ->
+        if (allowed(destination)) {
+            if (restoring) queuedTarget = destination else navigate(destination)
+        }
     }
 }
 
