@@ -120,6 +120,13 @@ internal object AgentWidgetPresentation {
         agentParams("result_id" to agentStrProp("查询完成后返回的 result_id。"),
             "display" to schema(), required = listOf("result_id")))
 
+    /** 按结果的卡片类型规范化 display（将 2.0、"2" 等转成原生整数/布尔），保证校验与 [apply] 看到同一份值。 */
+    fun normalize(tool: String, display: JsonObject?): JsonObject? {
+        if (display == null) return null
+        val kind = kinds[tool] ?: return display
+        return AgentSchemaCheck.coerce(schema(kind), display)
+    }
+
     /**
      * display 按该结果的卡片类型校验取值（类型、枚举）。别的类型才有的字段不算错，[apply] 本来就忽略它们，
      * 为此拒掉整次展示只会白费一轮。没有卡片类型的结果不校验。
@@ -128,7 +135,8 @@ internal object AgentWidgetPresentation {
         val kind = kinds[tool] ?: return emptyList()
         val schema = schema(kind)
         val known = (schema["properties"] as? JsonObject)?.keys.orEmpty()
-        return AgentSchemaCheck.errors(schema, JsonObject((display ?: return emptyList()).filterKeys { it in known }), "display")
+        val normalized = normalize(tool, display) ?: return emptyList()
+        return AgentSchemaCheck.errors(schema, JsonObject(normalized.filterKeys { it in known }), "display")
     }
 
     fun options(args: String): JsonObject? {

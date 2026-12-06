@@ -105,6 +105,20 @@ internal class HomeDragSession {
     var rootCoords: LayoutCoordinates? = null
     var boardCoords: LayoutCoordinates? = null
 
+    /** 每张卡的活坐标（摆放时登记）。常规态没有可用的几何表，长按拿起时靠它定位。 */
+    val tileCoords = HashMap<String, LayoutCoordinates>()
+
+    /** [viewport]（页面根局部坐标）底下的卡片 id 与它此刻的左上角；没压在卡片上为 null。 */
+    fun tileAt(viewport: Offset): Pair<String, Offset>? {
+        val root = rootCoords?.takeIf { it.isAttached } ?: return null
+        for ((id, coords) in tileCoords) {
+            if (!coords.isAttached) continue
+            val box = root.localBoundingBoxOf(coords, clipBounds = false)
+            if (box.contains(viewport)) return id to box.topLeft
+        }
+        return null
+    }
+
     /**
      * 把 [boardOrigin] / [boardWidth] 刷成此刻的值。起手、拖拽中每帧、每次 [move]、
      * 每次落盘前都要调；少一处，页面滚过一段之后落点就会偏。

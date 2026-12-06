@@ -899,47 +899,31 @@ private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
         else lerp(AppCardColor, MiuixTheme.colorScheme.surface, 0.65f)
     val tintColor = homeCardVividColor(row.key, row.color, dark)
     val iconColor = homeCardLabelColor(row.key, row.color, dark)
-    val borderAlpha = homeCardTintSpec(dark = dark, glass = false).borderAlpha
-    val shape = RoundedCornerShape(15.dp)
-    Box(
-        modifier
-            .background(tile, shape)
-            .border(0.7.dp, tintColor.copy(alpha = borderAlpha), shape)
-            .opensRow(row, 15.dp) { m ->
-                Box(
-                    m.background(tile, shape)
-                        .border(0.7.dp, tintColor.copy(alpha = borderAlpha), shape),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    HomeCardTintOverlay(
-                        icon = row.icon,
-                        color = tintColor,
-                        dark = dark,
-                        glass = false,
-                        cornerRadius = 15.dp,
-                        modifier = Modifier.matchParentSize(),
-                    )
-                    IndexEntryBody(
-                        row, dark, ink, muted, iconColor,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-                    )
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        HomeCardTintOverlay(
-            icon = row.icon,
-            color = tintColor,
-            dark = dark,
-            glass = false,
-            cornerRadius = 15.dp,
-            modifier = Modifier.matchParentSize(),
-        )
-        IndexEntryBody(
-            row, dark, ink, muted, iconColor,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-        )
+    val hairline = homeCardHairline(ink, dark)
+    val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
+    val radius = 15.dp
+    // 原卡与转场快照画同一张卡面
+    val face: @Composable (Modifier) -> Unit = { m ->
+        Box(
+            m.squircleClip(radius).background(tile).squircleBorder(hairlineWidth, hairline, radius),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            HomeCardTintOverlay(
+                icon = row.icon,
+                color = tintColor,
+                dark = dark,
+                glass = false,
+                cornerRadius = radius,
+                useSquircle = true,
+                modifier = Modifier.matchParentSize(),
+            )
+            IndexEntryBody(
+                row, dark, ink, muted, iconColor,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+            )
+        }
     }
+    face(modifier.opensRow(row, radius) { m -> face(m) })
 }
 
 @Composable

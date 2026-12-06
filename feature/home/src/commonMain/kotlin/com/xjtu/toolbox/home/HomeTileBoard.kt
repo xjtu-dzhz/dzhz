@@ -2,6 +2,9 @@ package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
 import com.xjtu.toolbox.ui.components.liquidGlass
+import com.xjtu.toolbox.ui.components.liquidGlassFill
+import com.xjtu.toolbox.ui.components.rememberWallpaperInk
+import androidx.compose.ui.text.TextStyle
 import com.xjtu.toolbox.ui.components.rememberWallpaperGlassLight
 import com.xjtu.toolbox.ui.components.softGlass
 import com.xjtu.toolbox.ui.components.wallpaperGlassFill
@@ -22,7 +25,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.border
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -159,8 +165,10 @@ internal val HomeTileGap = 8.dp
 /**
  * 首页卡片的位移、尺寸、组高、编辑态和入场共用一条曲线，整块板一起动、一起停。
  */
-internal const val HOME_TILE_MOTION_MS = 320
-internal val HomeTileMotion = tween<Float>(HOME_TILE_MOTION_MS, easing = FastOutSlowInEasing)
+internal const val HOME_TILE_MOTION_MS = 400
+
+/** 起步快、收尾很长的减速曲线：让位、落位都是「滑进去」，不是弹过去。 */
+internal val HomeTileMotion = tween<Float>(HOME_TILE_MOTION_MS, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 
 /** 按下比松手快一点，曲线不变。 */
 private val TilePressIn = tween<Float>(100, easing = FastOutSlowInEasing)
@@ -300,7 +308,7 @@ internal fun HomeGroupSection(
         }
     }
 
-    Column(
+    Box(
         modifier
             .fillMaxWidth()
             .zIndex(if (reorderLift != null) 6f else 0f)
@@ -309,6 +317,31 @@ internal fun HomeGroupSection(
                 alpha = if (session.groupId == group.id) 0.94f else 1f
             },
     ) {
+    // 托盘：一块很淡的玻璃把组标题和这一组的卡片托在一起。标题有了底，一组也读成一个整体；
+    // 只是画在后面、向外探出一圈，不占布局，组的高度和拖拽几何都不变
+    if (liquid) {
+        val dark = LocalIsDarkTheme.current
+        Spacer(
+            Modifier
+                .matchParentSize()
+                .layout { measurable, constraints ->
+                    val padX = GROUP_TRAY_PAD_X.roundToPx()
+                    val padY = GROUP_TRAY_PAD_Y.roundToPx()
+                    val placeable = measurable.measure(
+                        Constraints.fixed(constraints.maxWidth + padX * 2, constraints.maxHeight + padY * 2),
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-padX, -padY) }
+                }
+                .softGlass(
+                    backdrop,
+                    cardCorner + GROUP_TRAY_PAD_X,
+                    Color.White.copy(alpha = if (dark) 0.06f else 0.24f),
+                    SolidColor(Color.Transparent),
+                    dark,
+                ),
+        )
+    }
+    Column(Modifier.fillMaxWidth()) {
         if (editing || group.title.isNotBlank()) {
             // 组头和本组第一排卡片同一拍弹入（同一套缩放 + 上浮 + 淡入），不再在卡片弹入时干杵着
             val headerEntrance = rememberRevealProgress(
@@ -364,11 +397,7 @@ internal fun HomeGroupSection(
                     Box(
                         Modifier
                             .matchParentSize()
-                            .border(
-                                1.5.dp,
-                                MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                RoundedCornerShape(14.dp),
-                            ),
+                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.06f), RoundedCornerShape(14.dp)),
                     )
                 }
 
@@ -430,6 +459,7 @@ internal fun HomeGroupSection(
                                 onOpen = { onOpen(face) },
                                 onStartEdit = onStartEdit,
                                 onRemoveTile = onRemoveTile,
+                                onPlacedCoords = { session.tileCoords[tile.id] = it },
                                 enterIndex = enterIndex,
                             )
                         }
@@ -438,7 +468,12 @@ internal fun HomeGroupSection(
             }
         }
     }
+    }
 }
+
+/** 托盘比组的内容区向外探出的量；纵向不超过组间距的一半，相邻两块不相碰。 */
+private val GROUP_TRAY_PAD_X = 8.dp
+private val GROUP_TRAY_PAD_Y = 7.dp
 
 /** [HomeGroupSection] 静止时的高度（px）：组头 + 「行数 × 边长 − 缝」，只取决于数据和板宽。 */
 internal fun Density.groupRestHeightPx(group: HomeGroup, editing: Boolean, boardWidthPx: Int): Int {
@@ -489,9 +524,10 @@ private fun GroupHeader(
     val dark = LocalIsDarkTheme.current
     val ink = MiuixTheme.colorScheme.onSurface
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val titleColor = CourseColors.parseHex(group.colorHex)
-        ?.let { if (dark) lerp(it, Color.White, 0.25f) else it }
-        ?: ink
+    // 自选的组标题色照用；壁纸上看不清时换黑 / 白（缓慢过渡），并贴着字形加一圈反色柔光
+    val titleInk = rememberWallpaperInk(
+        CourseColors.parseHex(group.colorHex)?.let { if (dark) lerp(it, Color.White, 0.25f) else it } ?: ink,
+    )
     // 编辑态下点组名打开「分组设置」抽屉。手势协程跨重组存活，调最新的回调
     val latestEditGroup by rememberUpdatedState(onEditGroup)
     val titleTap = if (editing) {
@@ -519,13 +555,14 @@ private fun GroupHeader(
                 group.title,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = titleColor,
+                color = titleInk.color,
+                style = TextStyle(shadow = titleInk.shadow),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 // 必须给满 weight（不能 fill = false）：fill = false 时 Text 只量到自己的实际
                 // 宽度，它那份**配给但没用掉**的空间不会还给后面的兄弟，于是右侧的删除按钮
                 // 被顶到「标题 + 半个剩余宽度」那里，看着就是不居右。
-                modifier = Modifier.weight(1f).then(titleTap),
+                modifier = Modifier.weight(1f).then(titleInk.track).then(titleTap),
             )
         } else if (editing) {
             Text(
@@ -540,15 +577,12 @@ private fun GroupHeader(
             // 无非让一个空占位把右侧按钮顶到边上
             Spacer(Modifier.weight(1f))
         }
-        // 右侧两颗圆钮常驻组合、只在绘制阶段显隐（同卡片的移除角标）：进出编辑态时每组不必插拔子树和过渡
+        // 右侧两颗按钮常驻组合、只在绘制阶段显隐（同卡片的移除角标）：进出编辑态时每组不必插拔子树和过渡
         val shown = animateFloatAsState(
             if (editing) 1f else 0f,
             tween(140, easing = FastOutSlowInEasing),
             label = "groupButtons",
         )
-        // 看不见时不采样：否则平时滚动每帧还要替这几颗隐形圆钮重贴一遍背景
-        val visible by remember { derivedStateOf { shown.value > 0f } }
-        val buttonBackdrop = backdrop.takeIf { visible }
         Row(
             Modifier.graphicsLayer {
                 val p = shown.value
@@ -560,53 +594,38 @@ private fun GroupHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box {
-                GroupRoundButton(Icons.Default.Add, "添加功能", MiuixTheme.colorScheme.primary, liquid, buttonBackdrop, editing, onAddTile)
+                GroupIconButton(Icons.Default.Add, "往这一组添加功能", muted, editing, onAddTile)
                 addTileMenu()
             }
-            GroupRoundButton(Icons.Default.Close, "删除分组", MiuixTheme.colorScheme.error, liquid, buttonBackdrop, editing, onDeleteGroup)
+            GroupIconButton(Icons.Default.Close, "删除这一组", muted, editing, onDeleteGroup)
         }
     }
 }
 
-private val ROUND_BUTTON_SIZE = 30.dp
+private val GROUP_BUTTON_SIZE = 30.dp
 
-/** 组标题行右侧的小圆钮（添加 / 删除）：玻璃。 */
+/**
+ * 组标题行右侧的添加 / 删除：无底、无投影的小图标，和左边的拖动把手同一种分量。
+ * 玻璃圆钮只留给顶栏那两颗，组里再用一遍，顶栏的主操作就不显眼了。
+ */
 @Composable
-private fun GroupRoundButton(
+private fun GroupIconButton(
     icon: ImageVector,
     label: String,
     tint: Color,
-    liquid: Boolean,
-    backdrop: Backdrop?,
-    /** 非编辑态时圆钮仍在组合里（看不见），不接点击、不进无障碍树。 */
+    /** 非编辑态时按钮仍在组合里（看不见），不接点击、不进无障碍树。 */
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val dark = LocalIsDarkTheme.current
-    val fill = if (dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.42f)
-    // 和卡片同一种贴图玻璃：编辑态每组两颗，滚动时不能每帧各跑一遍模糊和折射。
-    // 背景上压根没有细节（纯色 / 渐变）时 `backdrop` 是 null，走下面的薄色兜底。
-    val material = when {
-        liquid && backdrop != null ->
-            Modifier.softGlass(backdrop, ROUND_BUTTON_SIZE / 2, fill, SolidColor(Color.Transparent), dark)
-        // 没开采样（背景是纯色 / 渐变）：退回半透明底，别画成一片透明
-        liquid -> Modifier
-            .clip(CircleShape)
-            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-        else -> Modifier
-            .clip(CircleShape)
-            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.07f))
-    }
     // 键只有文案：同一位置换成别的组时手势不重启，必须调最新的回调，否则删的是原来那一组
     val latestClick by rememberUpdatedState(onClick)
     Box(
         Modifier
-            .size(ROUND_BUTTON_SIZE)
-            .then(material)
+            .size(GROUP_BUTTON_SIZE)
             .pointerInput(label, enabled) { if (enabled) detectTapGestures(onTap = { latestClick() }) },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = if (enabled) label else null, tint = tint, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = if (enabled) label else null, tint = tint, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -818,9 +837,8 @@ private fun DropSlot(
             .offset { frame.leftTop }
             .size(with(density) { frame.widthPx.toDp() }, with(density) { frame.heightPx.toDp() })
             .graphicsLayer { alpha = fade }
-            // 幽灵是半透明盖在它上面的，所以底色给足、边框加粗，透过幽灵也能看清这块"空位"
-            .background(accent.copy(alpha = 0.20f), RoundedCornerShape(radius))
-            .border(2.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(radius)),
+            // 只铺一层很淡的主题色、不描边：是「这里空着」的提示，不是又一张卡
+            .background(accent.copy(alpha = 0.13f), RoundedCornerShape(radius)),
     )
 }
 
@@ -884,6 +902,8 @@ private fun HomeTileItem(
     onOpen: () -> Unit,
     onStartEdit: () -> Unit,
     onRemoveTile: (tileId: String) -> Unit,
+    /** 摆放时把这张卡的活坐标交出去（常规态长按拿起时定位用）。 */
+    onPlacedCoords: (LayoutCoordinates) -> Unit = {},
     /** 所在组的页面序号，见 [HomeGroupSection] 的同名参数。 */
     enterIndex: Int = 0,
 ) {
@@ -965,6 +985,7 @@ private fun HomeTileItem(
                 )
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             }
+            .onPlaced(onPlacedCoords)
             // 点击层在缩放层外面：起点矩形不含按压缩放
             .then(tap)
             .graphicsLayer {
@@ -1103,7 +1124,7 @@ internal fun HomeTileFaceBox(
      * 壁纸糊到 5dp 以上同理（壁纸已经是一片色块）。这三种情况走 `sampling = false`：**不采样、
      * 不建离屏层、`effects` 一概不跑**，但高光与投影仍由库自己画（同一份 [Highlight] / [Shadow]），
      * 所以观感与采样版一模一样——这一档本来就是为省性能（开关在 vendored 的 
-     * `thirdparty/backdrop` 里，见它的 README）。**不铺底色**：卡片完全透明，只剩轮廓高光与外面那圈投影——2026-11 维护者定「玻璃片本身该是透的，只要铺白就像蒙了一层白」，要染色的是角标（`CountBadge`），不是卡片。
+     * `thirdparty/backdrop` 里，见它的 README）。**不铺白**：铺白就像蒙了一层白；卡片只叠一层很淡的功能色（[HomeCardTintOverlay]）。
      *
      * 这条只管「背景上有没有细节」——没有用户可拨的开关，渲染侧自己判断（见下）。
      */
@@ -1131,12 +1152,10 @@ internal fun HomeTileFaceBox(
     val fill = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f)
     val tintColor = homeCardVividColor(face.key, face.color, dark)
     val iconColor = homeCardLabelColor(face.key, face.color, dark)
-    val hairline = tintColor.copy(alpha = homeCardTintSpec(dark = dark, glass = false).borderAlpha)
-    // 液态玻璃的填充要比毛玻璃更透：折射与高光是它的主角，填浓了就只剩一张白卡。
-    // **只给采样档用**：不采样那一档不铺任何底色（完全透明，只留高光 + 投影）——2026-11 维护者
-    // 第三次真机反馈定下的：只要铺白，那块玻璃就「像蒙了一层白」，玻璃片本身该是透的；
-    // 想要染色的是角标（`CountBadge` 用主题色半透明底），卡片不染。
-    // 玻璃的暗部只应该出现在外面那圈投影里（`floatingGlassShadow`）。
+    val hairline = homeCardHairline(ink, dark)
+    val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
+    // 液态玻璃的白要比毛玻璃更薄：折射与高光是主角，填浓了就只剩一张白卡。
+    // 只给采样档用；不采样那一档不铺白（铺白像蒙了一层白），颜色由 HomeCardTintOverlay 叠。
     val liquidFill = wallpaperGlassFill(dark)
     val softLight = rememberWallpaperGlassLight(dark)
     // 玻璃都不开离屏层，画在卡面背后单独的一层（[backing]）：卡片一动只重画那一层，不连带卡面文字重录。
@@ -1158,11 +1177,11 @@ internal fun HomeTileFaceBox(
         else -> Modifier
             .squircleClip(radius)
             .background(fill)
-            .squircleBorder(0.7.dp, hairline, radius)
+            .squircleBorder(hairlineWidth, hairline, radius)
     }
     val backing: Modifier? = when {
-        glassReady -> remember(glass, radius, liquidFill, dark) {
-            Modifier.liquidGlass(requireNotNull(glass), radius, tint = liquidFill, rimAlpha = wallpaperGlassRimAlpha(dark))
+        glassReady -> remember(glass, radius, dark) {
+            Modifier.liquidGlass(requireNotNull(glass), radius, tint = liquidGlassFill(dark), rimAlpha = wallpaperGlassRimAlpha(dark))
         }
         liquid -> Modifier.softGlass(sample, radius, fill = if (sample != null) liquidFill else Color.Transparent, softLight = softLight, dark = dark)
         else -> null
@@ -1186,14 +1205,14 @@ internal fun HomeTileFaceBox(
     Box(modifier.then(material)) {
         // 玻璃单独一层：位置一变它要重画，卡面的文字图标不跟着重录
         if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
-        // 整卡轻着色 + 双层鲜亮辐射晕染 + 右下角自适应放大裁切图标（兼容实底与壁纸玻璃/模糊）
+        // 同色渐变 + 右下角水印。裁切形状跟底下材质一致：玻璃按普通圆角画，套 squircle 角上会漏出一条
         HomeCardTintOverlay(
             icon = face.icon,
             color = tintColor,
             dark = dark,
             glass = liquid,
             cornerRadius = radius,
-            useSquircle = true,
+            useSquircle = !liquid,
             modifier = Modifier.matchParentSize(),
         )
         // 形态按**实时**格数选：拖动把手缩放时逐帧判断，不等松手才重排。
@@ -1219,8 +1238,7 @@ internal fun HomeTileFaceBox(
             contentKey = { (s, f) -> listOf(s, f.stat, f.statDetail, f.lines) },
         ) { (now, face) ->
             when (now) {
-                // 1×1：左上角清晰名称，右下角由 HomeCardTintOverlay 的放大裁切图标与辐射晕染承接视觉，
-                // 不再重复绘制小图标；系统字号放大到 1.5x 时仍支持最多两行不裁切（#622）。
+                // 1×1：左上角名称，图标由右下角水印承担；系统字号 1.5x 时最多两行不裁切（#622）。
                 HomeTileShape.Icon -> Box(
                     Modifier.fillMaxSize().padding(horizontal = 9.dp, vertical = 9.dp),
                     contentAlignment = Alignment.TopStart,
@@ -1236,8 +1254,7 @@ internal fun HomeTileFaceBox(
                     )
                 }
 
-                // 横条（2×1 起）：不再重复放左侧小图标，整条宽度留给「主题色名称 + 主要数据 + 一行说明」，
-                // 右下角由放大图标与轻度辐射晕染呼应。系统字号放大后按重要程度从上往下留（#622）。
+                // 横条（2×1 起）：主题色名称 + 主要数据 + 一行说明。系统字号放大后按重要程度从上往下留（#622）。
                 HomeTileShape.Wide -> BoxWithConstraints(
                     Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {

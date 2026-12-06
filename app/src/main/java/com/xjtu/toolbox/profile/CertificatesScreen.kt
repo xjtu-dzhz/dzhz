@@ -62,11 +62,11 @@ internal val proofGroups = listOf(
     ProofGroup("学信网", "教育部平台，需单独注册学信网账号，App 只放链接", listOf(
         ProofItem(
             "学籍在线验证报告", "考试报名、就业等场景验证学籍状态", "免费，在线申请实时生成",
-            AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xjxy/index.jsp"),
+            AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xj/show.action"),
         ),
         ProofItem(
             "学历证书电子注册备案表", "毕业后验证学历信息", "免费，在线申请实时生成",
-            AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xl/index.jsp"),
+            AppRoute.Browser("https://my.chsi.com.cn/archive/rzbg/index.action"),
         ),
         ProofItem(
             "学信档案", "学籍、学历、学位一站式查询", "免费",
@@ -101,6 +101,13 @@ fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate:
             proofGroups.forEach { group ->
                 val items = group.items.filter { !it.undergradOnly || accountType == AccountType.UNDERGRADUATE }
                 if (items.isEmpty()) return@forEach
+                item(key = "${group.title}-hint") {
+                    Text(
+                        group.hint,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
                 item(key = "${group.title}-group") {
                     ProfileMenuGroup {
                         items.forEachIndexed { index, item ->
@@ -111,16 +118,10 @@ fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate:
                                 item.title,
                                 subtitle = "${item.note} · ${item.cost}",
                                 onClick = { onNavigate(item.route) },
+                                subtitleMaxLines = 2,
                             )
                         }
                     }
-                }
-                item(key = "${group.title}-hint") {
-                    Text(
-                        group.hint,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
                 }
             }
             item(key = "grad-note") {

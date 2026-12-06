@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 
 /**
  * 编辑态的拖拽手势层，挂成**页面根 Box 自己的修饰符**（祖先，不是盖在上面的兄弟覆盖层——
@@ -51,6 +52,14 @@ internal fun Modifier.homeDragLayer(
     handlePx: Float,
     /** 移除按钮热区边长（px）。 */
     removePx: Float,
+    /** 现在是不是编辑态。常规态只认「长按卡片」这一种起手。 */
+    editing: () -> Boolean = { true },
+    /**
+     * 常规态长按成立：手指底下是卡片就进编辑态并返回它，这一下接着当拖拽用；不是卡片返回 null，放行。
+     */
+    idleGrab: (viewport: Offset) -> HomeHit? = { null },
+    /** 进编辑态后版面摆好了没有：摆好才起手，否则拿旧版面算落点会偏。 */
+    grabReady: () -> Boolean = { true },
     /** 命中拖拽目标：这一场开始。[viewport] 是页面根局部坐标。 */
     onDown: (hit: HomeHit, viewport: Offset) -> Unit,
     /** 长按「拿起」成立（只有移动卡片 / 组排序走这条）：给一次触感反馈。 */
@@ -69,6 +78,9 @@ internal fun Modifier.homeDragLayer(
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnUp by rememberUpdatedState(onUp)
     val currentOnCancel by rememberUpdatedState(onCancel)
+    val currentEditing by rememberUpdatedState(editing)
+    val currentIdleGrab by rememberUpdatedState(idleGrab)
+    val currentGrabReady by rememberUpdatedState(grabReady)
 
     return this.pointerInput("homeDragLayer") {
         awaitEachGesture {
@@ -78,6 +90,44 @@ internal fun Modifier.homeDragLayer(
 
             // 已经有别的拖拽在跑（多指）：绝不顶掉它，整场放行
             if (session.active) return@awaitEachGesture
+
+            if (!currentEditing()) {
+                // 常规态：长按卡片进编辑态，同一下手指接着拖这张卡（和系统桌面拿起图标一样）。
+                // 长按成立之前不消费，点按、滑动照旧归卡片和页面
+                val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                val grab = currentIdleGrab(press.position) ?: return@awaitEachGesture
+                currentOnPickUp()
+                press.consume()
+                var started = false
+                var finished = false
+                try {
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial)
+                            .changes.firstOrNull { it.id == press.id } ?: break
+                        if (!change.pressed) {
+                            if (started) {
+                                finished = true
+                                currentOnUp()
+                            }
+                            break
+                        }
+                        if (!started) {
+                            // 编辑态的版面（组标题行、卡片缩放）摆好之后才起手
+                            if (currentGrabReady()) {
+                                session.refreshBoardFromCoordinates()
+                                started = true
+                                currentOnDown(grab, change.position)
+                            }
+                        } else {
+                            currentOnMove(change.position)
+                        }
+                        change.consume()
+                    }
+                } finally {
+                    if (started && !finished) currentOnCancel()
+                }
+                return@awaitEachGesture
+            }
 
             // ← 现场把组区原点刷成"此刻"的值（不用任何回填缓存）
             session.refreshBoardFromCoordinates()
@@ -149,3 +199,29 @@ internal fun Modifier.homeDragLayer(
         }
     }
 }
+
+/** 常规态双指向内捏 = 进编辑态（和系统桌面捏合进编辑一个手势）。捏够之前不消费，单指手势不受影响。 */
+internal fun Modifier.pinchInToEdit(enabled: Boolean, onPinch: () -> Unit): Modifier =
+    if (!enabled) this else pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var start = 0f
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.isEmpty()) break
+                if (pressed.size < 2) {
+                    start = 0f
+                    continue
+                }
+                val distance = (pressed[0].position - pressed[1].position).getDistance()
+                if (start == 0f) {
+                    start = distance
+                } else if (distance < start * 0.75f && start - distance > 36.dp.toPx()) {
+                    event.changes.forEach { it.consume() }
+                    onPinch()
+                    break
+                }
+            }
+        }
+    }

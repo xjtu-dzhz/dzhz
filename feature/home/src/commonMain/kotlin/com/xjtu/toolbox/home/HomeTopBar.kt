@@ -36,6 +36,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
@@ -52,9 +53,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 编辑态左边是「编辑主页」，右边齿轮 + 对勾。
  *
  * **经典分类卡与卡片组共用这一份**，切换「功能区」时顶栏不该跟着变；背景从改造前的
- * `progressiveBlurBar` 换成了 COUI 的渐变模糊（[CouiHomeTopBarSurface]），三颗宿主按钮
+ * 背景是 COUI 顶栏表面（[CouiHomeTopBarSurface]，底色渐隐），三颗宿主按钮
  * 走 COUI `TopAppBarButton`（采样同一层表面）。首页这条自定义版式（头像 + 上滑出现的小图标）
- * 暂时不换成 COUI AppBar 组件，只换模糊。
+ * 暂时不换成 COUI AppBar 组件，只换背景。
  */
 @Composable
 internal fun HomeTopBar(
@@ -62,7 +63,7 @@ internal fun HomeTopBar(
     progress: () -> Float,
     /** 状态栏高度：顶栏内容从它下面开始。 */
     topInset: Dp,
-    /** 本页正文采样源（背景 + 滚动内容），交给 COUI 渐变模糊；null = 没有可糊的东西，实色底。 */
+    /** 本页正文采样源（背景 + 滚动内容），交给顶栏按钮采样；null = 经典风格，实色底。 */
     pageBackdrop: CouiPageBackdrop?,
     onTapCollapsed: () -> Unit,
     /** 右上角那一排宿主按钮（`:app` 是搜索、通知）。null = 这一端没有这排按钮。 */
@@ -81,11 +82,26 @@ internal fun HomeTopBar(
     // 折叠判据放 derivedStateOf：滚动时每帧都在变，直接读会让整条顶栏跟着重组。
     val latestProgress by rememberUpdatedState(progress)
     val collapsed by remember { derivedStateOf { latestProgress() > 0.5f } }
+    // 壁纸顶上有底雾时：刊头还露着的前半程由底雾护着，顶栏自己的雾等刊头快滚完才淡入，
+    // 同时底雾按同一个量退掉，顶上始终只有一层
+    val veil = com.xjtu.toolbox.ui.components.LocalWallpaperVeil.current
+    val fog: () -> Float = remember(veil) {
+        if (veil != null) { { ((latestProgress() - 0.55f) / 0.45f).coerceIn(0f, 1f) } }
+        else { { (latestProgress() / 0.3f).coerceIn(0f, 1f) } }
+    }
+    if (veil != null) {
+        androidx.compose.runtime.DisposableEffect(veil, fog) {
+            veil.fog = fog
+            onDispose { veil.fog = { 0f } }
+        }
+    }
     // 首页圆钮常驻玻璃底（不像各页那样停在顶部时只剩图标）：搜索钮自带底，铃铛等也得一样；首页叠在壁纸上，有底更好认
     CouiHomeTopBarSurface(
         pageBackdrop = pageBackdrop,
         gradientColor = MiuixTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
+        // 停在顶部不画背景，随折叠淡入
+        backgroundAlpha = fog,
     ) {
         Box(Modifier.fillMaxWidth().height(topInset + BAR_HEIGHT)) {
             // 折叠后点顶栏空白回到顶部；展开时不拦截（内容本来就在上面）
@@ -115,7 +131,8 @@ internal fun HomeTopBar(
                             "编辑主页",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.onSurface,
+                            color = if (veil != null) Color.White
+                                else MiuixTheme.colorScheme.onSurface,
                             maxLines = 1,
                         )
                     }

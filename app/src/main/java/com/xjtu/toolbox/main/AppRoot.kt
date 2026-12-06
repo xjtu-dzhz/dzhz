@@ -76,6 +76,7 @@ import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.MorphingLoader
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
 import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
 import com.xjtu.toolbox.widget.NoticeWidgetUpdater
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
@@ -273,8 +274,8 @@ fun AppRoot(
         }
         val pidaiStage = rememberPidaiStage(
             top = { topRoute },
-            // 首页上点球是直接进小岱页，不挂「首页」这个空标签
-            tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME }?.label },
+            // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
+            tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
         )
         val qrLoginOverlay = remember { mutableStateOf(false) }
         MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
@@ -288,8 +289,12 @@ fun AppRoot(
         }
         CompositionLocalProvider(LocalPidaiStage provides pidaiStage) {
         // 别在这里套 Scaffold 给弹窗当宿主：SubcomposeLayout 会让整棵导航树被丢弃重建。
-        // 外面这层 Box 只喂手指位置给屁岱的眼睛，全 App 所有页面都算
-        Box(Modifier.fillMaxSize().feedPidaiTouch()) {
+        // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算；玻璃风格下它还是子页悬浮球的采样源
+        val pageBackdrop = if (LocalGlassStyle.current) com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop() else null
+        Box(
+            Modifier.fillMaxSize().feedPidaiTouch()
+                .then(if (pageBackdrop != null) Modifier.couiBackdrop(pageBackdrop) else Modifier),
+        ) {
         AppNavHost(backStack = backStack, deps = pageDeps) {
             MainScreen(
                 router = router,
@@ -307,12 +312,12 @@ fun AppRoot(
                 onHeroBulletinDismiss = notices::dismissHero,
             )
         }
-        }
-
         // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉
         com.xjtu.toolbox.plugin.PluginPageOverlayHost()
+        }
+
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
-        PidaiStageHost(pidaiStage, topRoute, loginState, router::open)
+        PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open)
         }
         // 插件管理页（列表 / 详情）在导航栈里：有人点「插件」就开一层路由
         if (com.xjtu.toolbox.plugin.PluginOverlay.listOpen) {

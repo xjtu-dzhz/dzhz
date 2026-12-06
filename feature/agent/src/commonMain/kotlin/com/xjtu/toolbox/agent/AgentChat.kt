@@ -135,18 +135,6 @@ internal fun ChatPanel(
     LaunchedEffect(visionEnabled) {
         if (!visionEnabled && attachments.isNotEmpty()) attachments = emptyList()
     }
-    // 小岱球带来的页面截图：放进待发图片，用户看得到、能删；换页或叉掉页面上下文时清掉上一次自动带的截图，免得旧图残留
-    var autoPageShots by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(vm.draftContext, visionEnabled) {
-        val shots = if (visionEnabled) vm.draftContext?.images.orEmpty() else emptyList()
-        if (autoPageShots != shots) {
-            attachments = ((attachments - autoPageShots.toSet()) + shots)
-                .distinct()
-                .take(AgentVision.MAX_IMAGES_PER_MESSAGE)
-            autoPageShots = shots
-        }
-    }
-
     fun send() {
         val text = input.trim()
         val images = attachments

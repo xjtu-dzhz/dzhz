@@ -48,8 +48,10 @@ fun TopAppBar(
     },
     /** 见 [LargeTopAppBar] 同名参数。 */
     bottomContent: (@Composable () -> Unit)? = null,
+    /** 背景（模糊 + 叠色）的不透明度，绘制阶段读；正文没压到顶栏下面时给 0。 */
+    backgroundAlpha: () -> Float = { 1f },
 ) {
-    CouiTopAppBarSurface(modifier.fillMaxWidth(), backdrop) {
+    CouiTopAppBarSurface(modifier.fillMaxWidth(), backdrop, backgroundAlpha = backgroundAlpha) {
         CompositionLocalProvider(LocalCouiDarkTheme provides dark) {
             Column {
                 AppBarLayout(title, navigationIcon, actions, colors, windowInsets,
@@ -87,6 +89,8 @@ fun LargeTopAppBar(
     collapsedTitleStyle: TextStyle = TextStyle.Default,
     /** 集成侧扩展：标题行下面的一排部件（分段控件、分类胶囊），放在同一块模糊表面里、采它的模糊层。 */
     bottomContent: (@Composable () -> Unit)? = null,
+    /** 见 [TopAppBar] 同名参数。 */
+    backgroundAlpha: () -> Float = { 1f },
 ) {
     require(expandedHeight.value.isFinite() && collapsedHeight.value.isFinite() &&
         collapsedHeight > 0.dp && expandedHeight > collapsedHeight) {
@@ -110,8 +114,7 @@ fun LargeTopAppBar(
     }
     CouiTopAppBarSurface(modifier.fillMaxWidth(), backdrop,
         referenceBlurRadius = with(density) { CouiCollapsingAppBarDefaults.referenceBlurRadiusPx.toDp() },
-        bottomExtension = CouiCollapsingAppBarDefaults.titleOnlyBlurExtension,
-        gradientSpeed = 3f,
+        backgroundAlpha = backgroundAlpha,
         topExtension = {
             with(density) {
                 val range = (expandedHeight.roundToPx() - collapsedHeight.roundToPx()).coerceAtLeast(0)

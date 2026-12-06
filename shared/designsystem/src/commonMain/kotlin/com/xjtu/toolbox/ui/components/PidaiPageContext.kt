@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * 小岱的「这一页」：页面用 [ReportToPidai] 报上自己叫什么、此刻在显示什么。
- * 用户在这页点小岱球或按住说话时，把这页内容（和一张截图）一并交给小岱；对话里小岱也能用工具随时重读。
+ * 发消息时只告诉小岱用户在哪一页（[title]），内容和截图由它自己用工具取。
  */
 object PidaiPageContext {
     class Entry internal constructor(
@@ -43,6 +43,13 @@ object PidaiPageContext {
 
     /** 没登记的页面上看得见的文字（宿主在点球那一刻从界面读一遍存下）。 */
     var fallbackText: () -> String? = { null }
+
+    /** 用户叫出小岱那一刻的页面截图（本机文件路径）；宿主在点球时存、小岱收起时删。 */
+    @kotlin.concurrent.Volatile
+    var screenshot: String? = null
+
+    /** 用户此刻在哪一页；不在任何功能页上（首页、小岱页）时为 null。 */
+    fun title(): String? = current()?.title ?: fallbackTitle()
 
     /** 给小岱的「这一页」：登记过的给快照，没登记的给页名和读到的界面文字；什么都不知道返回 null。 */
     fun describe(): Pair<String, String>? {

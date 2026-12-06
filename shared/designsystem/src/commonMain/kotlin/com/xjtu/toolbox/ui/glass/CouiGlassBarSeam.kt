@@ -39,15 +39,16 @@ expect fun couiGlassBarPlatformSupported(): Boolean
 expect fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop?
 
 /**
- * 整条 COUI 底栏：Android 的 actual 是 COUI-Kit `NavigationBar` 的完整移植——三主体
- * `CouiFloatingRenderer` + `couiFloatingSurfaces` 融球渲染、Skia 材质滤镜、网格投影、
- * `CouiTouchMotion` 拖动形变与 `CouiPressMotion` 按压，布局参数与手势规则全部照原厂。
+ * 整条 COUI 底栏：Android 的 actual 是 COUI-Kit `NavigationBar` 的移植——`CouiFloatingRenderer`
+ * 材质与融球、Skia 材质滤镜、网格投影、`CouiTouchMotion` 拖动形变与 `CouiPressMotion` 按压，
+ * 手势规则照原厂；格子排法是本 App 的（选中格展开出文字，底下一枚药丸跟着滑）。
  *
  * 只在 [couiGlassBarSupported] 为真且 [backdrop] 非 null 时由 `GlassBottomTabs` 调用；
  * 其它平台的 actual 是空实现，永远不会到达。
  *
- * @param tabs 底栏各格；[GlassTab.content] 装进原厂每格的容器（48dp 高、顶 4dp、导航反馈）
+ * @param tabs 底栏各格
  * @param selectedIndex 选中格序号，-1 = 一格都不高亮（移植时放宽的宿主接缝，原厂不允许 -1）
+ * @param accessory 胶囊右边的圆形附件，见 [GlassBarAccessory]
  */
 @Composable
 expect fun CouiGlassBottomBar(
@@ -56,6 +57,7 @@ expect fun CouiGlassBottomBar(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    accessory: (@Composable () -> Unit)? = null,
 )
 
 /** 供宿主把采样源一路传到底栏；null 时玻璃底栏不画。 */

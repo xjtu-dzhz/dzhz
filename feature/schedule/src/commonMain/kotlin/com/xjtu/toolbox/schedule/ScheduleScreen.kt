@@ -1195,6 +1195,8 @@ private fun ScheduleTabContent(
     val friendBar = friendName?.takeIf { !showAllWeeks }
     val hasBanner = weekNote != null || friendBar != null
     val gridTopPadding = if (hasBanner) 0.dp else topPadding
+    // 各周和全学期共用一份纵向位置：切周、切总览时课表不跳回顶上，顶栏也不跟着展开
+    val gridScroll = rememberScrollState()
     Column(Modifier.fillMaxSize().overScrollVertical()) {
         if (hasBanner && topPadding > 0.dp) Spacer(Modifier.height(topPadding))
         friendBar?.let { FriendOverlayBar(it, friendOtherTerm, onClearFriend) }
@@ -1315,6 +1317,7 @@ private fun ScheduleTabContent(
                             allDayEvents = weekAllDay,
                             bottomPadding = bottomPadding,
                             topPadding = gridTopPadding,
+                            scrollState = gridScroll,
                             slotBadge = { badgeOf(it, weekN) },
                             overlaySlots = weekFriend,
                             onOverlayClick = { c ->
@@ -1367,7 +1370,8 @@ private fun ScheduleTabContent(
                 overviewSlots, allNames,
                 showWeeks = true,
                 bottomPadding = bottomPadding,
-                        topPadding = gridTopPadding,
+                topPadding = gridTopPadding,
+                scrollState = gridScroll,
                 onSlotClick = { item ->
                     val course = item as? CourseItem ?: return@ScheduleGrid
                     if (course.isExam) {
@@ -1477,13 +1481,6 @@ private fun WeekPickerMenu(
     val overview = selectedWeek == null
     Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
         WeekPickerAction(Icons.Default.GridView, "全学期总览", overview, Modifier.fillMaxWidth(), onOverview)
-        if (thisWeek != null && thisWeek != selectedWeek) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                com.xjtu.toolbox.ui.components.TextLink(text = "回本周", onClick = {
-                    onPickWeek(thisWeek)
-                })
-            }
-        }
         Spacer(Modifier.height(8.dp))
         for (row in (1..totalWeeks).chunked(6)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {

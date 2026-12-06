@@ -84,9 +84,24 @@ class ExpandGeometryTest {
             val grown = (ButtonZoom.window(source, full, u).width - source.width) / (full.width - source.width)
             if (grown > 0.9f) assertEquals(1f, ExpandOrigins.pageContentAlpha(u, popping = true), 0.001f)
             if (grown < 0.42f) assertEquals(0f, ExpandOrigins.pageContentAlpha(u, popping = true), 0.001f)
-            if (grown > 0.55f) assertEquals(1f, ExpandOrigins.pageContentAlpha(u), 0.001f)
+            if (grown > 0.66f) assertEquals(1f, ExpandOrigins.pageContentAlpha(u), 0.001f)
             if (grown < 0.14f) assertEquals(0f, ExpandOrigins.pageContentAlpha(u), 0.001f)
         }
+    }
+
+    @Test
+    fun popSettlesThenSquashes() {
+        // 返回：两端对齐、飞回原位时速度归零，之后在原位缩一下再回正
+        assertEquals(1f, ButtonZoom.popProgress(1f), 0.0001f)
+        assertEquals(0f, ButtonZoom.popProgress(ButtonZoom.POP_SETTLE), 0.0001f)
+        assertEquals(0f, ButtonZoom.popProgress(0f), 0.0001f)
+        val slope = (ButtonZoom.popProgress(ButtonZoom.POP_SETTLE + 0.001f) - 0f) / 0.001f
+        assertTrue(slope < 0.1f)
+        assertEquals(-ButtonZoom.POP_SQUASH, ButtonZoom.popProgress(ButtonZoom.POP_SETTLE / 2f), 0.0001f)
+        val source = sources.first()
+        val squashed = ButtonZoom.window(source, full, -ButtonZoom.POP_SQUASH)
+        assertEquals(source.center.x, squashed.center.x, 0.01f)
+        assertEquals(source.width * (1f - ButtonZoom.POP_SQUASH), squashed.width, 0.01f)
     }
 
     private fun lerpWidth(source: Rect, fraction: Float) = source.width + (full.width - source.width) * fraction

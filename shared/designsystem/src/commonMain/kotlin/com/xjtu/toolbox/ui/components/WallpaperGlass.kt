@@ -314,7 +314,7 @@ private class LiquidGlassNode(
             shader.setFloatUniform("origin", map.origin.x, map.origin.y)
             shader.setFloatUniform("axis", map.axis.x, map.axis.y)
             shader.setFloatUniform("frostScale", FROST_SCALE)
-            shader.setFloatUniform("refractionHeight", REFRACTION_HEIGHT.toPx())
+            shader.setFloatUniform("refractionHeight", REFRACTION_HEIGHT.toPx().coerceAtMost(r.coerceAtLeast(1f)))
             shader.setFloatUniform("refractionAmount", -REFRACTION_AMOUNT.toPx())
             shader.setFloatUniform("saturation", GLASS_SATURATION)
             shader.setFloatUniform("dispersion", GLASS_DISPERSION)
@@ -328,24 +328,31 @@ private class LiquidGlassNode(
     }
 }
 
-/** 折射带宽度与最大位移（与原来 lens(10dp, 14dp) 同一组）。 */
-private val REFRACTION_HEIGHT = 10.dp
-private val REFRACTION_AMOUNT = 14.dp
+/** 折射带宽度与最大位移：backdrop 库卡片示例是 lens(16dp, 32dp)；带宽不超过圆角。 */
+private val REFRACTION_HEIGHT = 16.dp
+private val REFRACTION_AMOUNT = 32.dp
 
 /** 透出来的背景提多少饱和度（与 backdrop 的 `vibrancy()` 相同）。 */
 private const val GLASS_SATURATION = 1.5f
 
 /** 边缘色散：红、蓝两路相对折射位移各偏出的比例。 */
-private const val GLASS_DISPERSION = 0.12f
+private const val GLASS_DISPERSION = 0.04f
 
-/** 轮廓高光那一圈的宽度。 */
-private val RIM_WIDTH = 1.4.dp
+/** 轮廓高光的宽度（库默认 0.5dp 线宽 + 0.25dp 柔边）。 */
+private val RIM_WIDTH = 0.75.dp
+
+/** 液态卡的背景模糊：库里卡片示例只糊 0–4dp，背景透得出来折射才看得见。 */
+val LiquidGlassBlur = 4.dp
+
+/** 液态卡铺的白：库示例几乎不铺（控制中心 5% 黑、按钮 30% 白），这里只留薄薄一层保字可读。 */
+fun liquidGlassFill(dark: Boolean): Color = Color.White.copy(alpha = if (dark) 0.04f else 0.14f)
 
 /**
  * 玻璃着色器。本地坐标 c 对应背景像素 `origin + c × axis`。
  * - 折射带以外：模糊快照；
- * - 折射带里：按圆角矩形的法线往里取（边缘把背景扭弯），越靠轮廓越多取清晰快照，清晰那份带一点色散；
- * - 提饱和度、叠卡面那层白，最后加一圈朝左上 / 右下亮的轮廓高光。
+ * - 折射带里：按圆角矩形法线混入指向中心的方向往里取（边缘把背景扭弯），带轻微色散；
+ * - 提饱和度、叠卡面那层白，最后加一道细高光（左上、右下两角最亮）。
+ * 参数对照 backdrop 库示例（Kyant0/AndroidLiquidGlass）：轻糊、强折射、细高光、几乎不铺白。
  */
 private const val WallpaperGlassShaderString = """
 uniform shader frost;
@@ -368,13 +375,14 @@ float sdRoundedRect(float2 p, float2 halfSize, float radius) {
     return length(max(q, 0.0)) - radius + min(max(q.x, q.y), 0.0);
 }
 
+// 与 backdrop 库（Kyant0/AndroidLiquidGlass）同一写法：圆角区里法线沿圆角连续转向，直边上才是轴向
 float2 gradRoundedRect(float2 p, float2 halfSize, float radius) {
     float2 q = abs(p) - (halfSize - float2(radius));
-    if (q.x >= 0.0 && q.y >= 0.0) {
-        return sign(p) * normalize(q);
+    if (q.x >= 0.0 || q.y >= 0.0) {
+        return sign(p) * normalize(max(q, 0.0));
     }
-    if (q.x >= q.y) return float2(sign(p.x), 0.0);
-    return float2(0.0, sign(p.y));
+    float gx = step(q.y, q.x);
+    return sign(p) * float2(gx, 1.0 - gx);
 }
 
 float circleMap(float x) {
@@ -404,27 +412,27 @@ half4 main(float2 coord) {
     if (inside >= refractionHeight) {
         color = frostAt(coord);
     } else {
+        // backdrop 库 lens(depthEffect = true) 的同一套：法线混入指向中心的方向，边缘往里收得更圆润
         float edge = 1.0 - inside / refractionHeight;
         float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-        float2 n = gradRoundedRect(p, halfSize, gradRadius);
+        float2 n = normalize(gradRoundedRect(p, halfSize, gradRadius) + normalize(p + float2(0.0001)));
         float2 shift = circleMap(edge) * refractionAmount * n;
         float2 rc = coord + shift;
-        half4 f = frostAt(rc);
-        half4 c = clearAt(rc);
+        color = frostAt(rc);
         if (dispersion > 0.0) {
             float2 k = shift * dispersion;
-            c = half4(clearAt(rc + k).r, c.g, clearAt(rc - k).b, c.a);
+            color = half4(frostAt(rc + k).r, color.g, frostAt(rc - k).b, color.a);
         }
-        color = mix(f, c, half(smoothstep(0.0, 1.0, edge)));
     }
 
     half luma = dot(color.rgb, half3(0.213, 0.715, 0.072));
     color = half4(clamp(mix(half3(luma), color.rgb, half(saturation)), half3(0.0), half3(color.a)), color.a);
     color = color * half(1.0 - tint.a) + half4(tint);
 
+    // backdrop 库 HighlightStyle.Default(angle = 45°, falloff = 2)：左上、右下两角最亮，直边只剩一半，另两角不亮
     float2 rn = gradRoundedRect(p, halfSize, min(radius * 1.5, min(halfSize.x, halfSize.y)));
-    float facing = abs(dot(rn, float2(-0.7071, -0.7071)));
-    float rim = (1.0 - smoothstep(0.0, rimWidth, inside)) * (0.35 + 0.65 * facing) * rimAlpha;
+    float facing = dot(rn, float2(0.7071, 0.7071));
+    float rim = (1.0 - smoothstep(0.0, rimWidth, inside)) * facing * facing * rimAlpha;
     color.rgb = min(color.rgb + half3(rim) * color.a, half3(color.a));
     return color;
 }"""
@@ -507,7 +515,7 @@ val WallpaperGlassBlur = 10.dp
 fun wallpaperGlassFill(dark: Boolean): Color =
     Color.White.copy(alpha = if (dark) 0.07f else 0.34f)
 
-fun wallpaperGlassRimAlpha(dark: Boolean): Float = if (dark) 0.35f else 0.65f
+fun wallpaperGlassRimAlpha(dark: Boolean): Float = if (dark) 0.45f else 0.70f
 
 @Composable
 fun rememberWallpaperGlassLight(dark: Boolean): Brush = remember(dark) {

@@ -450,7 +450,13 @@ class AgentToolRegistry(
             }
             "open_page" -> openPage(args.argStr("page"))
             "read_current_page" -> com.xjtu.toolbox.ui.components.PidaiPageContext.describe()?.let { (title, body) ->
-                "page: $title\n$body"
+                val shot = com.xjtu.toolbox.ui.components.PidaiPageContext.screenshot
+                val sent = shot?.takeIf { args.argBool("screenshot") == true }?.let(host::imageDataUri)?.also { pendingImages += it }
+                "page: $title\n$body\nscreenshot: " + when {
+                    sent != null -> "attached"
+                    shot != null -> "available"
+                    else -> "none"
+                }
             } ?: ToolReply.empty("current_page")
             "calculate" -> agentCalculate(args.argStr("expression") ?: "")
             "app_guide" -> APP_GUIDE
@@ -1385,7 +1391,7 @@ class AgentToolRegistry(
         }
     }
 
-    /** 这一轮工具读到的图（PDF 页面等），调度循环取走后交给模型看。 */
+    /** 这一轮工具读到的图（PDF 页面、当前页截图等），调度循环取走后交给模型看。 */
     private val pendingImages = mutableListOf<String>()
     private val documentCache = AgentDocumentCache()
 

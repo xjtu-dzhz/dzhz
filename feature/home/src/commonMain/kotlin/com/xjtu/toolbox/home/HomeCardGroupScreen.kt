@@ -1,6 +1,12 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
+import com.xjtu.toolbox.ui.components.LiquidGlassBlur
+import com.xjtu.toolbox.ui.components.LocalWallpaperInkSource
+import com.xjtu.toolbox.ui.components.WallpaperTopVeil
+import com.xjtu.toolbox.ui.components.LocalWallpaperVeil
+import com.xjtu.toolbox.ui.components.LightStatusBarIcons
+import com.xjtu.toolbox.ui.components.extraCoverOf
 import com.xjtu.toolbox.ui.components.WallpaperGlassBlur
 import com.xjtu.toolbox.ui.components.rememberWallpaperGlass
 import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
@@ -96,6 +102,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -215,7 +222,13 @@ fun HomeCardGroupScreen(
     val stored = remember(revision, host.audience, host.quickRoutes, host.extraServices) {
         layoutStore.load(host.audience, host.quickRoutes, host.extraServices)
     }
-    val layout = editing.draft ?: stored
+    val shownRoutes = remember(catalog, host.openableRouteIds) {
+        val openable = host.openableRouteIds
+        catalog.mapTo(HashSet()) { it.route.id }.apply { if (openable != null) retainAll(openable) }
+    }
+    val draft = editing.draft
+    // 目录里没有的块（旧版本存的、这个账号看不到的）不进布局：只是不画的话它照样占格，组里留一大片空白
+    val layout = remember(draft, stored, shownRoutes) { (draft ?: stored).onlyRoutes(shownRoutes) }
     val grid = layoutStore.grid
     // 背景样式：主题底色 / 主题色渐变 / 自定义图片（取值与经典版同一套字符串）
     val systemAvailable = LocalSystemWallpaperAvailable.current
@@ -242,6 +255,7 @@ fun HomeCardGroupScreen(
      * **内容层**，纯色下也照样有内容可糊。
      */
     val hasWallpaper = backgroundMode == HomeLayoutStore.BACKGROUND_IMAGE && backgroundImage.isNotEmpty()
+    val homeVeil = remember { com.xjtu.toolbox.ui.components.WallpaperVeilState() }
     // 刊头的字色：自定义壁纸上一律白字（与经典分类卡同一套判断，刊头/头卡两套共用）。
     val pageInk = if (hasWallpaper) Color.White else MiuixTheme.colorScheme.onSurface
     /**
@@ -351,7 +365,14 @@ fun HomeCardGroupScreen(
     // 卡片玻璃的快照源（见 WallpaperGlass）：背景层另录一份原样的，背景一变就抓一张清晰、一张模糊的快照，
     // 卡片直接拿快照画，滚动时不再每张卡各开离屏层
     val clearLayer = rememberGraphicsLayer()
-    val glass = rememberWallpaperGlass(clearLayer, enabled = recordTileLayer, frostRadius = WallpaperGlassBlur)
+    val glass = rememberWallpaperGlass(
+        clearLayer,
+        // 有壁纸就抓：卡片不采样时，刊头与组标题也要按底下的明暗取字色
+        enabled = hasWallpaper,
+        frostRadius = if (material == HomeCardMaterial.Refraction) LiquidGlassBlur else WallpaperGlassBlur,
+        sampleColors = true,
+    )
+    val inkGlass = glass.takeIf { hasWallpaper }
     val clearBackdrop = rememberLayerBackdrop(clearLayer, onDraw = glass.recordBackground)
     val tileGlass = glass.takeIf { recordTileLayer }
 
@@ -921,7 +942,7 @@ fun HomeCardGroupScreen(
      * 基准。几何表没就绪（还没量到组区宽度）时不接手——宁可这一下没反应，也不要拿一份
      * 空几何去起手（那正是「一拖就飞到老远」的来源）。
      */
-    fun beginGesture(hit: HomeHit, viewport: Offset) {
+    fun beginGesture(hit: HomeHit, viewport: Offset, tileOriginOverride: Offset? = null) {
         // 几何表没就绪（组区还没量到宽度）就不接手：宁可这一下没反应，也不要拿空几何起手
         if (!dragGeometry.ready || session.boardWidth <= 0f) return
         // 新的一场：上一场多开的行全部作废（多出来的行在那场松手时就已经被收空行压掉了）
@@ -945,7 +966,8 @@ fun HomeCardGroupScreen(
                     layout, ids, tile, hit.groupId,
                     // 块原点是板内坐标，加 boardOrigin 换成页面坐标——grab 是两者之差，
                     // 天然与坐标系无关。这版写法在真机上确认过拖拽正确，别再动。
-                    origin = tileOrigin + session.boardOrigin,
+                    // 常规态长按拿起的那一下给的是卡片当时在屏幕上的位置：进编辑态版面会挪，按它算卡片才不跳
+                    origin = tileOriginOverride ?: (tileOrigin + session.boardOrigin),
                     startPointer = viewport,
                 )
             }
@@ -971,13 +993,43 @@ fun HomeCardGroupScreen(
     // 兄弟覆盖层一旦带 pointerInput 就会独占整条命中路径，把下面的滚动列 / 顶栏 / 卡片
     // 全挡掉。挂在根 Box 上则是「祖先」：子节点照样先收到 Main pass，我们只在 Initial pass
     // 抢真正属于拖拽的那一下 down。
-    val dragLayerModifier = if (editing.on) {
+    // 进编辑态后等两帧：组标题行、卡片缩放都摆好了，常规态长按拿起的那张卡才起手
+    var editLaidOut by remember { mutableStateOf(false) }
+    LaunchedEffect(editing.on) {
+        editLaidOut = false
+        if (editing.on) {
+            repeat(2) { withFrameNanos { } }
+            editLaidOut = true
+        }
+    }
+    // 常规态长按拿起的那一下：哪一次命中、卡片当时在哪（只认同一个对象，别的起手不受影响）
+    val idleGrabHit = remember { arrayOfNulls<HomeHit>(1) }
+    val idleGrabOrigin = remember { arrayOfNulls<Offset>(1) }
+    val dragLayerModifier = run {
         Modifier.homeDragLayer(
             session = session,
             geometry = { dragGeometry },
             handlePx = handlePx,
             removePx = removePx,
-            onDown = { hit, viewport -> beginGesture(hit, viewport) },
+            editing = { editing.on },
+            idleGrab = { viewport ->
+                session.tileAt(viewport)?.let { (id, origin) ->
+                    stored.locate(id)?.let { (group, _) ->
+                        editing.begin(stored)
+                        HomeHit.Tile(id, group.id).also {
+                            idleGrabHit[0] = it
+                            idleGrabOrigin[0] = origin
+                        }
+                    }
+                }
+            },
+            grabReady = { editing.on && editLaidOut },
+            onDown = { hit, viewport ->
+                val origin = idleGrabOrigin[0].takeIf { idleGrabHit[0] === hit }
+                idleGrabHit[0] = null
+                idleGrabOrigin[0] = null
+                beginGesture(hit, viewport, origin)
+            },
             // 移动卡片 / 组排序要长按：拿起那一刻给一次触感，和系统桌面「拾起图标」同一手感
             onPickUp = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
             onMove = { viewport -> session.move(viewport) },
@@ -993,9 +1045,10 @@ fun HomeCardGroupScreen(
                 // 手势被系统抢走：整场作废（拖动中从不写草稿，所以不用恢复数据）
                 if (session.mode == HomeDragMode.GROUP) cancelGroupDrop() else abandonDrag()
             },
-        )
-    } else {
-        Modifier
+        ).pinchInToEdit(enabled = !editing.on) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            editing.begin(stored)
+        }
     }
 
     Box(
@@ -1041,10 +1094,10 @@ fun HomeCardGroupScreen(
                     .graphicsLayer()
                     // 糊的那份在外、原样的在里：外层重录时里层跟着重录只是重放显示列表，
                     // 反过来会让带模糊的那层跟着重录、整张重新模糊
+                    .then(if (recordTileLayer) Modifier.layerBackdrop(tileBackdrop) else Modifier)
                     .then(
-                        if (recordTileLayer) {
+                        if (hasWallpaper) {
                             Modifier
-                                .layerBackdrop(tileBackdrop)
                                 .layerBackdrop(clearBackdrop)
                                 .onGloballyPositioned { glass.coordinates = it }
                         } else {
@@ -1061,11 +1114,10 @@ fun HomeCardGroupScreen(
                                 modifier = Modifier.matchParentSize(),
                                 blur = backgroundBlur,
                             )
-                            // 透明度：缺多少就用主题底色盖回去多少，不整层 alpha（否则文字也会跟着淡）
-                            val cover = (100 - backgroundOpacity) / 100f
-                            if (cover > 0f) {
-                                Box(Modifier.matchParentSize().background(barSurface.copy(alpha = cover)))
-                            }
+                            // 遮罩只认滑条；顶上那一带（顶栏、刊头）由底雾保护
+                            val cover = extraCoverOf(backgroundOpacity)
+                            if (cover > 0f) Box(Modifier.matchParentSize().background(barSurface.copy(alpha = cover)))
+                            WallpaperTopVeil(backgroundImage, homeVeil)
                         }
                     }
                     HomeLayoutStore.BACKGROUND_GRADIENT -> {
@@ -1090,6 +1142,10 @@ fun HomeCardGroupScreen(
                 if (masthead) {
                     // 顶栏那一排按钮先占住最上面，刊头大字从它下面开始
                     if (collapsible) Spacer(Modifier.height(BAR_HEIGHT))
+                    // 壁纸顶上有底雾，刊头固定白字，不按背景换色
+                    val mastheadHalo = if (hasWallpaper) {
+                        Shadow(Color.Black.copy(alpha = 0.28f), Offset.Zero, with(LocalDensity.current) { 6.dp.toPx() })
+                    } else null
                     EditorialMasthead(
                         greeting = Greeting.of(),
                         name = host.greetingName,
@@ -1099,6 +1155,7 @@ fun HomeCardGroupScreen(
                         channelBadge = host.channelBadge,
                         onChannelBadgeTap = host.onChannelBadgeTap,
                         ink = pageInk,
+                        halo = mastheadHalo,
                         modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height }.then(dim),
                     )
                 } else if (collapsible) {
@@ -1181,7 +1238,7 @@ fun HomeCardGroupScreen(
                                     near = { group.id in nearGroups },
                                     placeholder = { HomeGroupPlaceholder(group, editing = editing.on) },
                                 ) {
-                                  CompositionLocalProvider(LocalWallpaperGlass provides tileGlass) {
+                                  CompositionLocalProvider(LocalWallpaperGlass provides tileGlass, LocalWallpaperInkSource provides inkGlass) {
                                     HomeGroupSection(
                                         group = group,
                                         faces = faces,
@@ -1288,6 +1345,8 @@ fun HomeCardGroupScreen(
         // 否则桌面、Web 长按进了编辑态就出不来了。顶栏本体与经典版共用（见 HomeTopBar）：
         // 两套布局切换时它不该跟着换，功能区只换头卡以下。
         if (collapsible || editing.on) {
+            if (hasWallpaper) LightStatusBarIcons()
+            CompositionLocalProvider(LocalWallpaperVeil provides homeVeil.takeIf { hasWallpaper }) {
             HomeTopBar(
                 progress = progress,
                 topInset = contentTopPadding,
@@ -1305,6 +1364,7 @@ fun HomeCardGroupScreen(
                 },
                 alignWithGreeting = masthead,
             )
+            }
         }
 
         // ── 拖拽幽灵块：跟手画在最上层；松手时飞向落点（或飞回起手位置）再消失 ──
@@ -1469,6 +1529,11 @@ private const val GHOST_DRAG_ALPHA = 0.88f
  * 单独抽出来是因为首页里到处都要改它，塞成十几个 `var` 会让 [HomeScreen] 读不下去；
  * 拖拽过程中的那些位置不在这里，在 [HomeDragSession]。
  */
+/** 只留 [routes] 里的块；没有要去掉的就原样返回。 */
+private fun HomeLayout.onlyRoutes(routes: Set<String>): HomeLayout =
+    if (groups.all { g -> g.tiles.all { it.routeId in routes } }) this
+    else copy(groups = groups.map { g -> g.copy(tiles = g.tiles.filter { it.routeId in routes }) })
+
 private class HomeEditState {
     var on by mutableStateOf(false)
     var draft by mutableStateOf<HomeLayout?>(null)
@@ -1524,8 +1589,10 @@ private fun EditorialMasthead(
     /** 预览频道版本 Badge（副标题那颗）；null = 不画。 */
     channelBadge: HomeChannelBadge?,
     onChannelBadgeTap: () -> Unit,
-    /** 自定义壁纸上的白字（与经典分类卡一致，见 HomeClassicScreen 的 pageInk）。 */
+    /** 字色：壁纸上固定白字（顶上有底雾），否则主题字色。 */
     ink: Color = MiuixTheme.colorScheme.onSurface,
+    /** 壁纸上贴着字形的兜底柔光；没有壁纸为 null。 */
+    halo: Shadow? = null,
     modifier: Modifier = Modifier,
 ) {
     val muted = if (ink == MiuixTheme.colorScheme.onSurface) {
@@ -1552,7 +1619,7 @@ private fun EditorialMasthead(
             ) {
                 Text(
                     headline,
-                    style = Editorial.masthead.copy(fontSize = 30.sp, lineHeight = 38.sp),
+                    style = Editorial.masthead.copy(fontSize = 30.sp, lineHeight = 38.sp, shadow = halo),
                     color = ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1570,12 +1637,12 @@ private fun EditorialMasthead(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
+                    Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1, style = TextStyle(shadow = halo))
                     if (weekNumber in 1..MAX_TEACHING_WEEK) {
                         Text(
                             "第 $weekNumber 周",
                             fontSize = 12.sp,
-                            color = if (LocalIsDarkTheme.current) lerp(HomeSeal.Red, ink, 0.35f) else HomeSeal.Red,
+                            color = if (LocalIsDarkTheme.current || ink == Color.White) lerp(HomeSeal.Red, ink, 0.35f) else HomeSeal.Red,
                             maxLines = 1,
                         )
                     }
