@@ -202,9 +202,9 @@ internal fun ToolboxDesktopApp(
         target = destination
         backTarget = returnTo
     }
-    LaunchedEffect(activationRoute, auth.loggedIn, demo) {
+    LaunchedEffect(activationRoute, auth.loggedIn, demo, auth.addingAccount) {
         val route = activationRoute ?: return@LaunchedEffect
-        if (!auth.loggedIn && demo == null) return@LaunchedEffect
+        if (demo == null && (!auth.loggedIn || auth.addingAccount)) return@LaunchedEffect
         navigate(DesktopTarget.App(route))
         onActivationConsumed()
     }
@@ -255,6 +255,8 @@ internal fun ToolboxDesktopApp(
             desktopSettings.eulaAccepted = true
             eulaAccepted = true
         })
+    } else if (demo == null && auth.addingAccount) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts) { appearanceTick++ }
     } else AccountPageScope(account, demo != null) {

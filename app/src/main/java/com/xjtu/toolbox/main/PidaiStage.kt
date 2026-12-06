@@ -83,7 +83,6 @@ internal class PidaiStage(
     /** 此刻这页不许截图（账号页这类）。 */
     private val noScreenshot: () -> Boolean,
 ) {
-    private val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val shotDir = java.io.File(context.cacheDir, "pidai_page")
 
@@ -136,23 +135,25 @@ internal class PidaiStage(
 
     /** 点球：只打开小岱（[open] 由调用方决定进小岱页还是弹大半屏）。 */
     fun tap(open: () -> Unit) {
+        val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
         if (!isCurrent() || hover || capturing) return
-        shoot(open)
+        shoot(isCurrent, open)
     }
 
     /** 点了页面气泡里的提议：带着这一页把这句直接问出去。 */
     fun ask(text: String, open: () -> Unit) {
+        val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
         if (!isCurrent()) return
         val here = page() ?: return
         AgentPendingPrompt.fromPage(here.first, here.second, asUserRequest(text))
-        shoot(open)
+        shoot(isCurrent, open)
     }
 
     /**
      * 截下这一页再 [then]。截图留在本机，对话里模型用 read_current_page 要了才交出去，小岱收起就删。
      * 首页、有密码框的页、账号页、登记时说不能截的页不截。没登记的页顺带把界面文字读一遍给工具用。
      */
-    private fun shoot(then: () -> Unit) {
+    private fun shoot(isCurrent: () -> Boolean, then: () -> Unit) {
         dropShot()
         scanPage()
         val entry = PidaiPageContext.current()
@@ -163,7 +164,7 @@ internal class PidaiStage(
             return
         }
         capturing = true
-        captureWindow { shot ->
+        captureWindow(isCurrent) { shot ->
             capturing = false
             if (!isCurrent()) return@captureWindow
             PidaiPageContext.screenshot = shot
@@ -181,7 +182,7 @@ internal class PidaiStage(
         Regex("""^要我帮你(.+?)吗[？?]?$""").find(offer.trim())?.groupValues?.get(1)?.let { "帮我$it" } ?: offer
 
     /** 截当前窗口（PixelCopy，禁止截屏的窗口会失败），缩到 720 宽存 JPEG，主线程回调路径或 null。 */
-    private fun captureWindow(done: (String?) -> Unit) {
+    private fun captureWindow(isCurrent: () -> Boolean, done: (String?) -> Unit) {
         val win = window()
         val decor = win?.decorView
         if (win == null || decor == null || decor.width == 0 || decor.height == 0 || android.os.Build.VERSION.SDK_INT < 26) {
@@ -211,6 +212,7 @@ internal class PidaiStage(
 
     /** 按住：开始听；松手转写后开新对话直接发。这一页只截图留着，不随消息带上。 */
     fun holdStart(open: () -> Unit) {
+        val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
         if (!isCurrent()) return
         val key = runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load().deepSeekToolKey }.getOrDefault("")
         if (key.isBlank()) {
@@ -219,7 +221,7 @@ internal class PidaiStage(
         }
         ProactiveBubbleHost.clear()
         // 按下那一刻的页面：说话期间页面可能还在变，以开口时看到的为准
-        shoot {}
+        shoot(isCurrent) {}
         voice.begin(key) { text ->
             if (!isCurrent()) return@begin
             AgentPendingPrompt.set(text)

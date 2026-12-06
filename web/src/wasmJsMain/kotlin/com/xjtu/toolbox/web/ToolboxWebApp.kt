@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.platform.WebBriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -376,6 +377,13 @@ private fun WebRouteHistory(target: WebTarget, onNavigate: (WebTarget) -> Boolea
     var currentIndex by remember { mutableIntStateOf(-1) }
     var historyStarted by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
+    LaunchedEffect(restoring) {
+        if (restoring) {
+            // history.go 可能被浏览器忽略；不能一直暂停后续的 URL 更新。
+            delay(1_000)
+            restoring = false
+        }
+    }
     LaunchedEffect(target, restoring) {
         if (restoring) return@LaunchedEffect
         when {

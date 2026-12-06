@@ -726,6 +726,7 @@ internal fun MainScreen(
                                 searchStyle = homeSearchStyle,
                                 onSearchExpand = { homeSearchExpanded = true },
                                 searching = homeSearchExpanded,
+                                showInboxBadge = demo == null,
                             )
                         },
                     )
@@ -913,6 +914,7 @@ private fun HomeTopActions(
     onSearchExpand: () -> Unit,
     /** 搜索是否处于展开态：动作区的布局宽度要在第一帧就让到位，见下面的注释。 */
     searching: Boolean,
+    showInboxBadge: Boolean,
 ) {
     val inboxSource = rememberExpandOriginSource()
     val density = LocalDensity.current
@@ -979,7 +981,7 @@ private fun HomeTopActions(
                         showBadge = false,
                     )
                 }
-                com.xjtu.toolbox.inbox.InboxUnreadBadge(
+                if (showInboxBadge) com.xjtu.toolbox.inbox.InboxUnreadBadge(
                     Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = (-2).dp, y = 8.dp)

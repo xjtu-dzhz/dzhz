@@ -120,10 +120,12 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
         override suspend fun getKqtjCurrentWeek() = computeCourseStatsFromRecords(getWaterRecords().filter { it.week == 3 })
         override suspend fun getKqtjByTime(startDate: String, endDate: String) =
             computeCourseStatsFromRecords(getWaterRecords(startDate = startDate, endDate = endDate))
-        override suspend fun getStreams(startDate: String, endDate: String) =
-            getWaterRecords(startDate = startDate, endDate = endDate).map {
-                AttendanceStream(it.sbh, it.location, "${it.date} 07:55:00", effective = true)
-            }
+        override suspend fun getStreams(startDate: String, endDate: String): List<AttendanceStream> {
+            val terms = if (startDate.isBlank() && endDate.isBlank()) listOf(schedule.currentTerm()) else schedule.termList()
+            return terms.flatMap { term -> getWaterRecords(term, startDate, endDate) }
+                .sortedByDescending { it.date }
+                .map { AttendanceStream(it.sbh, it.location, "${it.date} 07:55:00", effective = true) }
+        }
         override suspend fun computeCourseStatsFromRecords(records: List<AttendanceWaterRecord>) =
             records.groupBy { it.courseCode }.map { (code, rows) ->
                 CourseAttendanceStat(rows.first().courseName, code, rows.count { it.status == WaterType.NORMAL },
