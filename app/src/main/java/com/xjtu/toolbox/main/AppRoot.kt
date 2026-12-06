@@ -169,7 +169,7 @@ private fun AppSessionContent(
 
     val restore = rememberSessionRestore(loginState, demo, onReady)
     SessionLaunchEffects(loginState, navigator, router, demo != null, initialTab, onInitialTabConsumed)
-    LaunchRouteEffect(initialRoute, restore.gateReady, router, onInitialRouteConsumed)
+    LaunchRouteEffect(initialRoute, restore.gateReady, router, tabs, onInitialRouteConsumed)
 
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
@@ -366,11 +366,19 @@ private fun LaunchRouteEffect(
     initialRoute: AppRoute?,
     gateReady: Boolean,
     router: AppRouter,
+    tabs: MainTabState,
     onConsumed: () -> Unit,
 ) {
     // 登录恢复前由 Activity 保有请求，避免切号重建页面时丢掉尚未处理的跳转。
     LaunchedEffect(initialRoute, gateReady) {
-        if (!gateReady || initialRoute == null) return@LaunchedEffect
+        if (initialRoute == null) return@LaunchedEffect
+        if (!gateReady) {
+            // 日程在底栏时先切过去显示缓存，不提前消费启动请求。
+            if (initialRoute == AppRoute.Schedule && tabs.bar.any { it.core == BottomTab.COURSES }) {
+                router.selectTab(BottomTab.COURSES)
+            }
+            return@LaunchedEffect
+        }
         if (initialRoute != AppRoute.Main) router.open(initialRoute)
         onConsumed()
     }
