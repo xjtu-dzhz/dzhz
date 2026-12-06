@@ -87,9 +87,11 @@ fun ShellTabHost(
     zoom: ShellTabZoom? = null,
     /** 切页时整页左右滑：往右边的格切，新页从右边进、旧页往左出（没有 [zoom] 时生效）。 */
     slide: Boolean = false,
+    /** 所有页后面先铺一层底色。跟随系统壁纸时不铺：这一层是不透明的，会把窗口后面的壁纸整个盖住。 */
+    solidBackdrop: Boolean = true,
     content: @Composable (ShellPage) -> Unit,
 ) {
-    val pageBackdropColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
+    val pageBackdropColor = if (solidBackdrop) top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface else Color.Transparent
     // 只有当前这一页：不常驻、不横移（横移缩放只对「同层的几格」成立）
     if (!nav.keepsVisitedTabPages(pageHost)) {
         val page = nav.currentShellPage()
@@ -468,7 +470,7 @@ private val TabSlideEasing = CubicBezierEasing(0.22f, 0.72f, 0.20f, 1f)
 private const val TAB_ZOOM_MS = 820
 
 /** 返回时当前页缩回按钮：比打开快，像收起而不是再演一遍。 */
-private const val TAB_CLOSE_MS = 360
+private const val TAB_CLOSE_MS = 640
 private const val UNDER_FADE_END = 0.3f
 
 /**

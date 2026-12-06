@@ -826,6 +826,7 @@ private fun InfoCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun SectionTitle(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    val ink = MiuixTheme.colorScheme.onSurface
     Row(
         Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -834,7 +835,7 @@ private fun SectionTitle(text: String, action: String? = null, onAction: (() -> 
             text,
             style = MiuixTheme.textStyles.subtitle,
             fontWeight = FontWeight.Bold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -847,7 +848,7 @@ private fun SectionTitle(text: String, action: String? = null, onAction: (() -> 
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(action, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(action, style = MiuixTheme.textStyles.footnote1, color = ink.copy(alpha = 0.78f))
                 Spacer(Modifier.width(2.dp))
                 Icon(
                     Icons.AutoMirrored.Outlined.OpenInNew,

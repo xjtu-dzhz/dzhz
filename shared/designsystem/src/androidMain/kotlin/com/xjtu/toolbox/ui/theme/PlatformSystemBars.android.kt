@@ -9,13 +9,11 @@ import androidx.core.view.WindowCompat
 @Composable
 actual fun PlatformSystemBars(darkTheme: Boolean) {
     val view = LocalView.current
-    // 有底雾的页在前台：顶上是压暗的壁纸，状态栏图标用白的
-    val veiled = com.xjtu.toolbox.ui.components.StatusBarIcons.lightRequests > 0
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
             val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = !darkTheme && !veiled
+            insetsController.isAppearanceLightStatusBars = !darkTheme
             insetsController.isAppearanceLightNavigationBars = !darkTheme
         }
     }
