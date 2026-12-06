@@ -49,7 +49,8 @@ fun WebServeSessionScreen(
     /** `null` = 还没问过 `:server`。 */
     var authenticated by remember { mutableStateOf<Boolean?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(true) }
+    var tokenAttempt by remember { mutableStateOf(0) }
     var mfa by remember { mutableStateOf<MfaState?>(null) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -59,7 +60,9 @@ fun WebServeSessionScreen(
     var sessionFailed by remember { mutableStateOf(false) }
 
     suspend fun refresh() {
+        val revision = session.tokenRevision
         val result = session.sessionState()
+        if (revision != session.tokenRevision) return
         onAuthorizationChanged(result.isSuccess)
         result.fold(
             onSuccess = { authenticated = it; error = null; sessionFailed = false },
@@ -73,7 +76,13 @@ fun WebServeSessionScreen(
 
     // 进屏先问一次「有没有会话」：带 cookie 的浏览器这里就答 true（冷启动从落盘凭据静默恢复）。
     // 这一发同时也是「令牌换 cookie」的那一步。
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(tokenAttempt) {
+        try {
+            refresh()
+        } finally {
+            busy = false
+        }
+    }
 
     fun doLogin() {
         error = null
@@ -146,13 +155,7 @@ fun WebServeSessionScreen(
                 onClick = {
                     busy = true
                     session.setToken(tokenInput)
-                    scope.launch {
-                        try {
-                            refresh()
-                        } finally {
-                            busy = false
-                        }
-                    }
+                    tokenAttempt++
                 },
                 enabled = tokenInput.isNotBlank() && !busy,
                 modifier = Modifier.fillMaxWidth(),

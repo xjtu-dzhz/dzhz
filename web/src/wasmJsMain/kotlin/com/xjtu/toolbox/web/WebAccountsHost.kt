@@ -57,7 +57,9 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         loading = true
         errorMessage = null
         try {
+            val previous = activeAccountId
             applySnapshot(api.accounts())
+            if (previous != null && previous != activeAccountId) clearAccountCaches()
             loggedOutAfterDelete = false
         } catch (e: CancellationException) {
             throw e
@@ -75,18 +77,19 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
 
     override suspend fun switchTo(accountId: String): Account? = requests.withLock {
         loggedOutAfterDelete = false
+        val previous = activeAccountId
         if (readOnly) {
             applySnapshot(api.accounts())
+            if (previous == null || activeAccountId != previous) clearAccountCaches()
             if (readOnly) {
                 // 明文 Serve 只能回到服务端当前账号，必须先确认它仍是目标。
                 if (accountId != activeAccountId) ensureWritable()
-                clearAccountCaches()
                 return@withLock rows.firstOrNull { it.accountId == accountId }
             }
         }
         val result = requireOk(api.switchAccount(accountId), "切换账号")
         applySnapshot(result.snapshot ?: api.accounts())
-        clearAccountCaches()
+        if (result.changed || previous == null || activeAccountId != previous) clearAccountCaches()
         if (activeAccountId != accountId) throw WebAccountsNotWritable("当前账号已变化，请重试切换")
         rows.firstOrNull { it.accountId == accountId }
     }

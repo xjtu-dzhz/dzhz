@@ -156,7 +156,10 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     LaunchedEffect(mode) {
         // serve 模式：过不了闸门（没令牌 / 令牌不对）就直接落到「会话」屏去贴令牌。
         if (mode != ApiMode.SERVE) return@LaunchedEffect
-        serveAuthorized = serveSession.sessionState().isSuccess
+        val revision = serveSession.tokenRevision
+        val authorized = serveSession.sessionState().isSuccess
+        if (revision != serveSession.tokenRevision) return@LaunchedEffect
+        serveAuthorized = authorized
         if (!serveAuthorized) {
             afterLogin = target
             target = WebTarget.Serve
@@ -176,7 +179,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
 
     val backend = mode
-    val forced = backendState.developerOptions
+    // 后端未确认时仍可使用已保存的演示账号，新增入口等能力探测结束后开放。
+    val forced = if (backend == null) false else backendState.developerOptions
     var guestSettingsFromAccounts by remember { mutableStateOf(false) }
     val openGuestSettings = {
         guestSettingsFromAccounts = guestRoute == AppRoute.Accounts
