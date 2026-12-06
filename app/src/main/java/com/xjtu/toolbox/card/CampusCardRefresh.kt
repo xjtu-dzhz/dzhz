@@ -17,33 +17,42 @@ import kotlinx.coroutines.withContext
 suspend fun refreshCampusCardCache(
     context: Context,
     site: SiteSession,
-): Boolean = withContext(Dispatchers.IO) {
-    val appContext = context.applicationContext
-    // 请求发出前定下账号：结果回来时可能已切到别的账号
-    val accountId = AccountContext.activeAccountId
-    val api = CampusCardApi(site)
-    // 卡信息和流水互不依赖，一起发
-    val tx = async { api.getTransactions(page = 1, pageSize = 50).second }
-    val info = api.getCardInfo()
-    val recentTx = tx.await()
+    isCurrent: () -> Boolean = { true },
+): Boolean {
+    val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+    val current = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
+    if (!current() || !isCurrent()) return false
+    return withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        // 请求发出前定下账号：结果回来时可能已切到别的账号
+        val accountId = AccountContext.activeAccountId
+        val api = CampusCardApi(site)
+        // 卡信息和流水互不依赖，一起发
+        val tx = async { api.getTransactions(page = 1, pageSize = 50).second }
+        val info = api.getCardInfo()
+        val recentTx = tx.await()
 
-    CampusCardCache.cardPrefs(appContext, accountId).edit()
-        .putFloat("card_balance_cache", info.balance.toFloat())
-        .putString("card_name_cache", info.name)
-        .putLong("card_cache_time", System.currentTimeMillis())
-        .putTodaySummary(todaySummaryOf(recentTx))
-        .putDailyRate(dailySpendRate(recentTx))
-        .apply()
-    CampusCardWidgetUpdater.requestUpdate(appContext)
-    // 余额与今日消费也进智能卡片的饭点那一屏和钩子：不重画的话，桌上那张卡一直停在旧余额
-    com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(appContext)
-    // 顺手评估一次低余额提醒（含充回阈值以上后的状态重置），不额外发请求
-    if (AccountContext.activeAccountId == accountId) {
-        runCatching {
-            com.xjtu.toolbox.notification.ReminderChecks(
-                com.xjtu.toolbox.notification.AndroidReminderHost(appContext),
-            ).checkCampusCardBalance(info.balance, info.pendingAmount, recentTx, accountId)
+        var published = false
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+            if (!current() || !isCurrent()) return@publishIfCurrent
+            CampusCardCache.cardPrefs(appContext, accountId).edit()
+                .putFloat("card_balance_cache", info.balance.toFloat())
+                .putString("card_name_cache", info.name)
+                .putLong("card_cache_time", System.currentTimeMillis())
+                .putTodaySummary(todaySummaryOf(recentTx))
+                .putDailyRate(dailySpendRate(recentTx))
+                .apply()
+            runCatching {
+                com.xjtu.toolbox.notification.ReminderChecks(
+                    com.xjtu.toolbox.notification.AndroidReminderHost(appContext),
+                ).checkCampusCardBalance(info.balance, info.pendingAmount, recentTx, accountId)
+            }
+            published = true
         }
+        if (!published) return@withContext false
+        CampusCardWidgetUpdater.requestUpdate(appContext)
+        // 余额与今日消费也进智能卡片的饭点那一屏和钩子：不重画的话，桌上那张卡一直停在旧余额
+        com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(appContext)
+        true
     }
-    true
 }

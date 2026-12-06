@@ -264,6 +264,7 @@ class ReminderChecks(
             account = account,
             term = term,
             isCurrent = { host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch },
+            publishIfCurrent = host::publishIfCurrent,
             now = { clock().toLocalDateTime(CampusTimeZone) },
             fetch = {
                 try {
@@ -352,7 +353,7 @@ class ReminderChecks(
         recentTransactions: List<Transaction> = emptyList(),
         account: String? = host.account,
     ) {
-        if (!state.isEnabled(ReminderKind.CAMPUS_CARD)) return
+        if (!host.isCurrent() || host.account != account || !state.isEnabled(ReminderKind.CAMPUS_CARD)) return
         val dailyRate = dailySpendRate(recentTransactions)
         val runway = runwayDays(balance, dailyRate)
         val key = ReminderRules.campusCardLowKey(account)

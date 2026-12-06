@@ -23,6 +23,7 @@ class DemoScheduleHost(clock: Clock = Clock.System) : ScheduleHost {
     val student = DemoStudent(source, clock)
     private val cache = DemoScheduleCache(clock)
     override val honored: Set<ScheduleCapability> = emptySet()
+    override val friendTimetables = null
     override val rememberCourseNames: Boolean get() = false
     override val trackScheduleSource: Boolean get() = false
     override val courseLinks: CourseLinkAccess? = null

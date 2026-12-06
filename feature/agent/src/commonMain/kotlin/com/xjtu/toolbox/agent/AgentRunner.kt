@@ -42,8 +42,8 @@ class AgentRunner(
 
     private suspend fun interruptible(block: suspend () -> String): String {
         // 沿用当前调度器：工具的线程语义不变，阻塞的部分它们自己会切到 IO
-        val dispatcher = kotlin.coroutines.coroutineContext[kotlin.coroutines.ContinuationInterceptor]
-        val call = toolScope.async(dispatcher ?: kotlinx.coroutines.Dispatchers.Default) { block() }
+        val context = kotlin.coroutines.coroutineContext.minusKey(kotlinx.coroutines.Job)
+        val call = toolScope.async(context) { block() }
         return try {
             call.await()
         } catch (e: kotlinx.coroutines.CancellationException) {

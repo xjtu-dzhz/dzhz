@@ -185,7 +185,7 @@ object ScheduleCache {
     fun isSealed(cache: ScheduleCacheStore, term: String): Boolean {
         if (term.isBlank()) return false
         val start = readStartDate(cache, term) ?: return false
-        val courses = readCourses(cache, term) ?: return false
+        val courses = readCourses(cache, term, rememberCourseNames = false) ?: return false
         return isFinishedByDate(start, totalWeeks(cache, term, courses))
     }
 }

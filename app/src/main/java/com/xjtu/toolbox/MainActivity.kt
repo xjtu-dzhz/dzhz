@@ -283,6 +283,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importSharedMaterial(target: DeepLinkRouter.DeepLinkTarget) {
+        com.xjtu.toolbox.auth.ProcessLoginState.get(this)
         val account = AccountContext.activeAccountId
         val epoch = AccountContext.switchEpoch
         val generation = com.xjtu.toolbox.dev.DemoOptions.generation

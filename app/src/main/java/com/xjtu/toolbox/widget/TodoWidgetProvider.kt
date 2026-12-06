@@ -84,27 +84,7 @@ object TodoWidgetUpdater {
                 runCatching {
                     val views = RemoteViews(context.packageName, R.layout.widget_todo)
                     views.setTextViewText(R.id.widget_todo_count, if (todos.isEmpty()) "" else "${todos.size} 项")
-                    // 行数不够时空行只隐藏不收起，剩下的几条仍按行高排在上面
-                    ROWS.forEachIndexed { i, r ->
-                        val item = todos.getOrNull(i)
-                        views.setViewVisibility(r.row, if (item == null) View.INVISIBLE else View.VISIBLE)
-                        if (item == null) return@forEachIndexed
-                        views.setInt(r.accent, "setColorFilter", accent(item))
-                        views.setTextViewText(r.source, item.source)
-                        // 学校不少待办的标题就是系统名，这时拿正文当标题
-                        views.setTextViewText(r.title, if (item.title == item.source && item.body.isNotBlank()) item.body else item.title)
-                        views.setTextViewText(r.due, dueLabel(item.expiresAt, now))
-                        // 点单条直接进它自己的页面，没有专属页面的回收纳箱
-                        views.setOnClickPendingIntent(
-                            r.row,
-                            PendingIntent.getActivity(
-                                context,
-                                RequestCodes.TODO_WIDGET_ROW + i,
-                                MainActivity.internalLaunchIntent(context, item.route ?: AppRoute.Inbox.id),
-                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                            ),
-                        )
-                    }
+                    bindRows(context, views, todos, now, ::accent)
                     val empty = todos.isEmpty()
                     views.setViewVisibility(R.id.widget_todo_list, if (empty) View.GONE else View.VISIBLE)
                     views.setViewVisibility(R.id.widget_todo_empty, if (empty) View.VISIBLE else View.GONE)
@@ -119,6 +99,31 @@ object TodoWidgetUpdater {
             }
         }
     }
+
+    private fun bindRows(context: Context, views: RemoteViews, todos: List<InboxItem>, now: Long, accent: (InboxItem) -> Int) {
+        // 行数不够时空行只隐藏不收起，剩下的几条仍按行高排在上面
+        ROWS.forEachIndexed { i, r ->
+            val item = todos.getOrNull(i)
+            views.setViewVisibility(r.row, if (item == null) View.INVISIBLE else View.VISIBLE)
+            if (item == null) return@forEachIndexed
+            views.setInt(r.accent, "setColorFilter", accent(item))
+            views.setTextViewText(r.source, item.source)
+            // 学校不少待办的标题就是系统名，这时拿正文当标题
+            views.setTextViewText(r.title, if (item.title == item.source && item.body.isNotBlank()) item.body else item.title)
+            views.setTextViewText(r.due, dueLabel(item.expiresAt, now))
+            // 点单条直接进它自己的页面，没有专属页面的回收纳箱
+            views.setOnClickPendingIntent(
+                r.row,
+                PendingIntent.getActivity(
+                    context,
+                    RequestCodes.TODO_WIDGET_ROW + i,
+                    MainActivity.internalLaunchIntent(context, item.route ?: AppRoute.Inbox.id),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+        }
+    }
+
 }
 
 class TodoWidgetProvider : AppWidgetProvider() {

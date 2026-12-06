@@ -292,17 +292,22 @@ object HomeStatsRefresher {
                 Log.d(TAG, "score: ${terms.size} 个学期，共 $total 门")
                 if (total == 0) return@withContext null
 
-                val fresh = HomeStats.advanceGradeCursor(ctx, terms, roundAccount)
-                val newCount = fresh.size
-                // 累加而非覆盖：气泡可能还没冒出来就又刷了一轮，直接覆盖会把待提醒的数吞掉。
-                // 冒过一次后由 MainActivity 清零。
-                if (newCount > 0) {
-                    HomeStats.setPendingNewScores(ctx, HomeStats.pendingNewScores(ctx, roundAccount) + newCount, roundAccount)
-                    InboxStore.post(
-                        OwnInbox.grade(newCount, total, fresh.map { com.xjtu.toolbox.jwapp.NewGradeCursor.displayName(it.courseName) }),
-                        roundAccount,
-                    )
+                var newCount = 0
+                com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
+                    if (!roundIsCurrent()) return@publishIfCurrent
+                    val fresh = HomeStats.advanceGradeCursor(ctx, terms, roundAccount)
+                    newCount = fresh.size
+                    // 累加而非覆盖：气泡可能还没冒出来就又刷了一轮，直接覆盖会把待提醒的数吞掉。
+                    // 冒过一次后由 MainActivity 清零。
+                    if (newCount > 0) {
+                        HomeStats.setPendingNewScores(ctx, HomeStats.pendingNewScores(ctx, roundAccount) + newCount, roundAccount)
+                        InboxStore.post(
+                            OwnInbox.grade(newCount, total, fresh.map { com.xjtu.toolbox.jwapp.NewGradeCursor.displayName(it.courseName) }),
+                            roundAccount,
+                        )
+                    }
                 }
+                com.xjtu.toolbox.auth.checkSessionGuard()
                 // 只报本学期：教务的学期信息和日程页缓存都是同一套学期号，本学期还没出分就如实说没有，
                 // 不拿上学期的顶上。取不到当前学期号时才退回「有成绩的最新学期」。
                 val currentTerm = runCatching { com.xjtu.toolbox.jwapp.JwappApi(site).getCurrentTerm() }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -325,7 +330,7 @@ object HomeStatsRefresher {
         Source(AppRoute.CampusCard, 30 * 60 * 1000L, LoginType.CAMPUS_CARD) { ctx, site ->
             site ?: return@Source null
             withContext(Dispatchers.IO) {
-                val ok = com.xjtu.toolbox.card.refreshCampusCardCache(ctx, site)
+                val ok = com.xjtu.toolbox.card.refreshCampusCardCache(ctx, site, ::roundIsCurrent)
                 if (!ok) return@withContext null
                 val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
                 val balance = prefs.getFloat("card_balance_cache", -1f)
@@ -356,7 +361,10 @@ object HomeStatsRefresher {
                 val api = com.xjtu.toolbox.library.LibraryApi(com.xjtu.toolbox.library.AppLibrarySession(site))
                 val b = api.fetchMyBooking().getOrThrow()
                 // 在图书馆自助机上约的座位不会经过本 App 的图书馆页，首页这一轮是唯一能发现它的地方。
-                com.xjtu.toolbox.library.LibraryStatus.publish(ctx, b, roundAccount)
+                com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
+                    if (roundIsCurrent()) com.xjtu.toolbox.library.LibraryStatus.publish(ctx, b, roundAccount)
+                }
+                com.xjtu.toolbox.auth.checkSessionGuard()
                 if (b == null) return@withContext lastSeatStat(api)
                 Log.d(
                     TAG,

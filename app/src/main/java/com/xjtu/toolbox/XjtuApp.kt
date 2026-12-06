@@ -117,6 +117,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         AppNotificationChannels.ensureChannels(this)
         if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
             com.xjtu.toolbox.widget.AttendanceWidgetSync.suspendForDemo(this)
+            com.xjtu.toolbox.dev.DemoOptions.refreshWidgets(this)
         } else {
             com.xjtu.toolbox.widget.AttendanceWidgetSync.resumeAfterDemo(this)
         }

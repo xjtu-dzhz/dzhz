@@ -125,22 +125,40 @@ internal object AttendanceWidgetSync {
     }
 
     internal fun suspendForDemo(context: Context) {
-        syncPrefs(context).edit().putBoolean(KEY_RESUME_PENDING, true).remove(KEY_QUERYING_UNTIL).commit()
+        syncPrefs(context).edit().remove(KEY_QUERYING_UNTIL).commit()
         WorkManager.getInstance(context).cancelUniqueWork("attendance_widget_sync")
     }
 
-    internal fun resumeAfterDemo(context: Context) {
-        if (!DemoOptions.isActive() && syncPrefs(context).getBoolean(KEY_RESUME_PENDING, false)) enqueue(context, replace = true)
+    private fun resumeOwner(context: Context): String? {
+        val ids = android.appwidget.AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(android.content.ComponentName(context, SmartWidgetProvider::class.java))
+        if (ids.isEmpty()) return null
+        return com.xjtu.toolbox.account.AccountStore().activeAccount()?.takeIf { it.password.isNotBlank() }?.accountId
     }
 
+    internal fun resumeAfterDemo(context: Context) {
+        val pending = resumeAccount(context) ?: return
+        if (!DemoOptions.isActive() && pending == resumeOwner(context)) enqueue(context, replace = true)
+        else if (!DemoOptions.isActive()) syncPrefs(context).edit().remove(KEY_RESUME_PENDING).apply()
+    }
+
+    internal fun resumeAccount(context: Context): String? =
+        runCatching { syncPrefs(context).getString(KEY_RESUME_PENDING, null) }.getOrNull()
+
     private fun enqueue(context: Context, replace: Boolean = false) {
-        runCatching {
-            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                "attendance_widget_sync",
-                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<AttendanceSyncWorker>().build(),
-            )
-        }.onFailure { Log.w(TAG, "排不上自查任务", it) }
+        val generation = DemoOptions.generation
+        DemoOptions.publishIfCurrent(generation) {
+            if (DemoOptions.isActive()) return@publishIfCurrent
+            val owner = resumeOwner(context) ?: return@publishIfCurrent
+            runCatching {
+                if (!syncPrefs(context).edit().putString(KEY_RESUME_PENDING, owner).commit()) return@runCatching
+                WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                    "attendance_widget_sync",
+                    if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                    OneTimeWorkRequestBuilder<AttendanceSyncWorker>().build(),
+                )
+            }.onFailure { Log.w(TAG, "排不上自查任务", it) }
+        }
     }
 
     /** 点了刷新按钮：先把「正在查询」挂上，卡片立刻能看到反馈。 */
@@ -167,7 +185,15 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         val generation = DemoOptions.generation
         if (DemoOptions.isActive()) return Result.success()
         try {
-            return DemoOptions.normalOperation { sync(generation) }
+            return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val owner = com.xjtu.toolbox.account.AccountStore().activeAccount() ?: return@withContext Result.success()
+                if (owner.accountId != AttendanceWidgetSync.resumeAccount(applicationContext)) return@withContext Result.success()
+                HeadlessSessions.manager() ?: return@withContext Result.success()
+                DemoOptions.normalOperation {
+                    if (generation != DemoOptions.generation || owner.accountId != AccountContext.activeAccountId) Result.success()
+                    else sync(generation, owner.accountType == AccountType.POSTGRADUATE)
+                }
+            }
         } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
             return Result.success()
         } finally {
@@ -176,7 +202,7 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         }
     }
 
-    private suspend fun sync(generation: Long): Result {
+    private suspend fun sync(generation: Long, postgraduate: Boolean): Result {
         val context = applicationContext
         AccountContext.restoreIfNeeded()
         // 没配账号 / 没密码就别折腾：后台没法弹登录
@@ -184,16 +210,22 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
 
         val account = AccountContext.activeAccountId
         val epoch = AccountContext.switchEpoch
-        val postgraduate = AccountContext.activeAccountType == AccountType.POSTGRADUATE
         fun current() = !DemoOptions.isActive() && DemoOptions.generation == generation &&
             AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account
-        fun failed() = if (current() && syncPrefs(context).getBoolean(KEY_RESUME_PENDING, false)) {
+        fun failed() = if (current() && AttendanceWidgetSync.resumeAccount(context) == account) {
             Result.retry()
         } else Result.success()
         val now = System.currentTimeMillis()
         val day = todayOnCampus().toString()
-        val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-            ?: return failed()
+        val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE) }.getOrElse {
+            if (it is CancellationException) throw it
+            return failed()
+        } ?: run {
+            DemoOptions.publishIfCurrent(generation) {
+                if (current()) syncPrefs(context).edit().remove(KEY_RESUME_PENDING).apply()
+            }
+            return Result.success()
+        }
 
         if (!current()) return Result.success()
         // 刷卡流水：实时，这就是「刷上了没有」的第一手信号

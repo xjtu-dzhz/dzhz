@@ -458,6 +458,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     /** 错误页的重试：没会话先登录，有会话强制重新认证一次。 */
     fun retry() {
         val bound = activeSource
+        val retryGen = loadGen
         errorMessage = null
         isLoading = true
         val current = captureScheduleSession()
@@ -474,7 +475,9 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     withContext(host.io) { withSessionGuard(current) { host.session.reAuthenticate() } }
                 } catch (_: Exception) {}
             }
-            if (current()) loadInitialData() else isLoading = false
+            if (retryGen == loadGen) {
+                if (current()) loadInitialData() else isLoading = false
+            }
         }
     }
 

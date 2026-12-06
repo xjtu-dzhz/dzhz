@@ -66,6 +66,9 @@ interface ScheduleHost {
     /** 这一端**真会照着办**的那些能力（见 [ScheduleCapability]）。 */
     val honored: Set<ScheduleCapability>
 
+    /** Normal hosts use account storage; a demo host never opens it. */
+    val friendTimetables: com.xjtu.toolbox.social.FriendTimetables? get() = com.xjtu.toolbox.social.FriendTimetables
+
     /** 是否将见过的课名加入供待办使用的本地颜色记录。 */
     val rememberCourseNames: Boolean get() = true
 

@@ -82,5 +82,6 @@ internal object DemoOptions {
         com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
         com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(context)
         com.xjtu.toolbox.widget.TodoWidgetUpdater.requestUpdate(context)
+        com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(context)
     }
 }

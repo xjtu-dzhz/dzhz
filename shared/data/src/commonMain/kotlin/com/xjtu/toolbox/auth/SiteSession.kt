@@ -257,6 +257,7 @@ abstract class SiteSession(
                 manager?.recordDiagnostic("ERROR", siteKey, "登录失败：${e.message ?: e.javaClass.simpleName}")
                 throw e
             } catch (e: Exception) {
+                if (e is StaleSessionOperation || switched() || rebound()) forget()
                 if (e !is kotlinx.coroutines.CancellationException) AuthTrace.error("[$siteKey] runLogin(silent=$silent) 非 IO 异常", e)
                 throw e
             } finally {

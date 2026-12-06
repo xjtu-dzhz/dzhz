@@ -167,8 +167,10 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             return@LaunchedEffect
         }
         mode = detected
+    }
+    LaunchedEffect(mode) {
         // serve 模式：过不了闸门（没令牌 / 令牌不对）就直接落到「会话」屏去贴令牌。
-        if (detected == ApiMode.SERVE && serveSession.sessionState().isFailure) {
+        if (mode == ApiMode.SERVE && serveSession.sessionState().isFailure) {
             afterLogin = target
             target = WebTarget.Serve
         }

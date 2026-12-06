@@ -492,13 +492,9 @@ fun SettingsScreen(
             // 2 秒内点满 5 次触发；没有开发者选项的端（host.onDevOptionsUnlocked == null）不计数
             var devTaps by remember { mutableIntStateOf(0) }
             var devFirstMark by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
-            BasicComponent(
-                modifier = Modifier.copyOnLongPress(versionText, copy),
-                title = "版本号",
-                summary = versionText,
-                startAction = { SettingsIcon(Icons.Default.Info, cGreen) },
-                onClick = {
-                    if (host.onDevOptionsUnlocked == null) return@BasicComponent
+            val unlock = host.onDevOptionsUnlocked
+            val onVersionTap = unlock?.let { onUnlock ->
+                {
                     val mark = kotlin.time.TimeSource.Monotonic.markNow()
                     val fresh = devFirstMark?.elapsedNow()?.inWholeMilliseconds?.let { it >= 2000 } ?: true
                     devTaps = if (fresh) 1 else devTaps + 1
@@ -506,9 +502,15 @@ fun SettingsScreen(
                     if (devTaps >= 5) {
                         devTaps = 0
                         devFirstMark = null
-                        host.onDevOptionsUnlocked?.invoke()
+                        onUnlock()
                     }
                 }
+            }
+            BasicComponent(
+                modifier = Modifier.copyOnLongPress(versionText, copy, onTap = onVersionTap),
+                title = "版本号",
+                summary = versionText,
+                startAction = { SettingsIcon(Icons.Default.Info, cGreen) },
             )
             host.onOpenDemo?.let { ArrowPreference(title = "体验演示账号", onClick = it) }
             if (host.changelog.isNotEmpty()) {
