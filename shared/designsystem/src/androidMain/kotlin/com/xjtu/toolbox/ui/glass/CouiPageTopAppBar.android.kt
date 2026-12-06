@@ -22,9 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.isSpecified
-import com.xjtu.toolbox.ui.components.LocalWallpaperVeil
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -284,8 +282,11 @@ actual fun CouiPageTopAppBar(
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
+    titleTabs: (@Composable () -> Unit)?,
     titleSize: TextUnit?,
 ) {
+    // 标签当标题的页没有大标题：顶栏钉成一行，标签居中
+    val pinned = pinned || titleTabs != null
     val dark = LocalIsDarkTheme.current
     val backdrop = (pageBackdrop as? AndroidCouiPageBackdrop)?.backdrop
     val behavior = (scrollBehavior as? AndroidCouiTopBarScrollBehavior)?.behavior
@@ -296,23 +297,9 @@ actual fun CouiPageTopAppBar(
     val trackedModifier = Modifier.couiContentTrack(behavior?.state.takeUnless { pinned }).then(modifier)
     val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
     val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
-    // 壁纸顶上有底雾：标题一律白字，静止时压在底雾上，滚动后压在加深的顶栏压暗上
-    val veil = LocalWallpaperVeil.current.takeIf { backdrop != null }
-    val veiled = veil != null
-    val resolvedTitleColor = if (veiled) Color.White else titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
-    val backgroundAlphaState = scrollBehavior.backgroundAlphaState()
-    val backgroundAlpha by backgroundAlphaState
-    // 顶栏的雾淡入多少，壁纸上的底雾就退多少
-    if (veil != null) {
-        DisposableEffect(veil, backgroundAlphaState) {
-            veil.fog = { backgroundAlphaState.value }
-            onDispose { veil.fog = { 0f } }
-        }
-    }
-    val titleInk = resolvedTitleColor
-    val haloRadius = with(LocalDensity.current) { 6.dp.toPx() }
-    val halo = if (veiled) Shadow(Color.Black.copy(alpha = 0.28f), Offset.Zero, haloRadius) else null
-    val subtitleColor = if (veiled) Color.White.copy(alpha = 0.78f) else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
+    val backgroundAlpha by scrollBehavior.backgroundAlphaState()
+    val subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     // 顶栏底色：玻璃页传进来的 color 是 Transparent（表面自己铺模糊 + 叠色），经典风格是不透明底色。
     val scrimColor = if (color == Color.Unspecified || color.alpha == 0f) {
         MiuixTheme.colorScheme.surface
@@ -326,7 +313,6 @@ actual fun CouiPageTopAppBar(
             subtitleColor = subtitleColor,
             fontSize = titleSize,
             collapsedFraction = { if (pinned) 0f else behavior?.state?.collapsedFraction ?: 0f },
-            halo = halo,
             modifier = titleModifier,
         )
     }
@@ -359,6 +345,7 @@ actual fun CouiPageTopAppBar(
                 navigationIcon = navigationIcon,
                 actions = actions,
                 bottomContent = bottomContent,
+                titleTabs = titleTabs,
             )
         }
         return
@@ -369,7 +356,7 @@ actual fun CouiPageTopAppBar(
         backgroundAlpha = { backgroundAlpha },
         colors = CouiTopAppBarDefaults.colors(
             backgroundColor = scrimColor,
-            titleColor = titleInk,
+            titleColor = resolvedTitleColor,
             dark = dark,
         ),
         behavior = behavior,
@@ -380,6 +367,7 @@ actual fun CouiPageTopAppBar(
         navigationIcon = navigationIcon,
         actions = actions,
         bottomContent = bottomContent,
+        titleTabs = titleTabs,
     )
 }
 
@@ -399,6 +387,7 @@ private fun CouiPageBar(
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
+    titleTabs: (@Composable () -> Unit)? = null,
     backgroundAlpha: () -> Float = { 1f },
 ) {
     // bottomContent（分段控件、分类胶囊）放进 COUI 表面里：底色从标题一直铺到它下沿再淡出，
@@ -407,7 +396,8 @@ private fun CouiPageBar(
     if (pinned) {
         TopAppBar(
             modifier = modifier,
-            title = title,
+            title = titleTabs ?: title,
+            centerTitle = titleTabs != null,
             navigationIcon = navigationIcon,
             actions = actions,
             dark = dark,
@@ -450,8 +440,6 @@ private fun CouiPageTitle(
     fontSize: TextUnit? = null,
     /** 顶栏折叠进度：副标题随它淡出并收起高度，收起后只剩居中的小标题（布局阶段读）。 */
     collapsedFraction: () -> Float = { 0f },
-    /** 压在壁纸上时贴着字形的兜底柔光；有顶栏背景时为 null。 */
-    halo: Shadow? = null,
     /** 挂在这一块标题上的手势（主界面「标题上左右滑切模块」），默认不动 → 版式与从前一致。 */
     modifier: Modifier = Modifier,
 ) {
@@ -478,7 +466,7 @@ private fun CouiPageTitle(
     val titleText: @Composable () -> Unit = {
         BasicText(
             text = title,
-            style = if (halo != null) titleStyle.copy(shadow = halo) else titleStyle,
+            style = titleStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             autoSize = autoSize,

@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.CompositingStrategy as ComposeCompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -38,10 +37,10 @@ fun Modifier.drawCouiGradientBackdrop(
     fadeHeightPx: Float,
     referenceBlurRadiusPx: Float,
 ): Modifier {
+    // passes[1] 本身已是离屏结果，外层只需裁剪，不再多开一层冗余的 Offscreen FBO。
     return graphicsLayer {
         shape = RectangleShape
         clip = true
-        compositingStrategy = ComposeCompositingStrategy.Offscreen
     }.then(GradientBackdropElement(backdrop, fadeHeightPx, referenceBlurRadiusPx))
 }
 
@@ -52,7 +51,7 @@ private data class GradientBackdropElement(
 ) : ModifierNodeElement<GradientBackdropNode>() {
     override fun create() = GradientBackdropNode(backdrop, fadeHeightPx, referenceBlurRadiusPx)
     override fun update(node: GradientBackdropNode) {
-        node.backdrop = backdrop
+        node.updateBackdrop(backdrop)
         node.update(fadeHeightPx, referenceBlurRadiusPx)
     }
     override fun InspectorInfo.inspectableProperties() { name = "drawCouiGradientBackdrop" }
@@ -234,20 +233,30 @@ private fun gradientGaussianShader(kernelRadius: Int): String = """
         // 颜色累加与覆盖率归一保持 float，避免 half 舍入形成横向色带。
         float4 finalColor = c;
         float sumWeight = 1.0;
-        // 权重 N(0, radius/3)，sigma 连续取值、按离散和归一：半径逐行平滑变化，不按整数跳档；
-        // 逐项递推 w(i+1) = w(i)·e^{-(2i+1)/2σ²}，每像素只算三次 exp
+        // 利用硬件双线性插值把相邻两项 (i, i+1) 合并为 1 次采样，纹理采样次数减半、视觉等价
         float sigma = radiusF / 3.0;
         float twoSigma2 = 2.0 * sigma * sigma;
-        float w = exp(-1.0 / twoSigma2);
+        float w1 = exp(-1.0 / twoSigma2);
         float ratioStep = exp(-3.0 / twoSigma2);
         float ratioGrowth = exp(-2.0 / twoSigma2);
-        for (int i = 1; i <= in_blurRadius; i++) {
+        for (int i = 1; i <= in_blurRadius; i += 2) {
             if (float(i) > radiusF + 1.0) break;
-            offset = float2(in_blurOffset) * float(i);
-            finalColor += (sampleChild(coord - offset) + sampleChild(coord + offset)) * w;
-            sumWeight += 2.0 * w;
-            w *= ratioStep;
+            float w2 = w1 * ratioStep;
             ratioStep *= ratioGrowth;
+            if (i + 1 <= in_blurRadius && float(i + 1) <= radiusF + 1.0) {
+                float wPair = w1 + w2;
+                float tap = float(i) + w2 / max(wPair, 1e-6);
+                offset = float2(in_blurOffset) * tap;
+                finalColor += (sampleChild(coord - offset) + sampleChild(coord + offset)) * wPair;
+                sumWeight += 2.0 * wPair;
+                w1 = w2 * ratioStep;
+                ratioStep *= ratioGrowth;
+            } else {
+                offset = float2(in_blurOffset) * float(i);
+                finalColor += (sampleChild(coord - offset) + sampleChild(coord + offset)) * w1;
+                sumWeight += 2.0 * w1;
+                break;
+            }
         }
         finalColor /= sumWeight;
         // 屏幕外没有页面采样; 恢复有效颜色但不扩张中心覆盖度, 避免顶边变暗或补成不透明。

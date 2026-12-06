@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.agent.AgentPendingPrompt
@@ -147,7 +148,7 @@ class MainActivity : ComponentActivity() {
                 // 是 COUI demo 用的模式（空闲时不强制整窗离屏），内容异常时改单参数版本。
                 com.xjtu.toolbox.main.SystemWallpaperWindow {
                     ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
-                        Box(Modifier.fillMaxSize().then(windowSource)) {
+                        Box(Modifier.fillMaxSize().preferredFrameRate(androidx.compose.ui.FrameRateCategory.High).then(windowSource)) {
                             AppRoot(
                                 initialRoute = launchRoute.value,
                                 onInitialRouteConsumed = { launchRoute.value = null },
