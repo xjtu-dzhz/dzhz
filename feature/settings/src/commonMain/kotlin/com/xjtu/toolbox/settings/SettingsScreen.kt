@@ -806,7 +806,7 @@ private fun SettingsHome(
 
 /** 二级页外壳：组页与致谢页共用的顶栏、玻璃与滚动。 */
 @Composable
-private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
     AppPageScaffold(
