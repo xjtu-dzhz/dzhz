@@ -271,10 +271,10 @@ object ScheduleSourceRouter {
             return null
         }
         if (!sameSession()) return null
-        val site = manager.siteOrNull(com.xjtu.toolbox.auth.JsSession.SITE_KEY, userInitiated)
+        val site = manager.siteOrNull(com.xjtu.toolbox.auth.JsSession.SITE_KEY, userInitiated, sameSession)
             ?: throw java.io.IOException("智慧教室平台登录不上")
         if (!sameSession()) return null
-        return SourceSchedule(JsScheduleApi(site).getSchedule(termCode))
+        return SourceSchedule(JsScheduleApi(site).getSchedule(termCode, sameSession))
     }
 
     /**
@@ -294,8 +294,12 @@ object ScheduleSourceRouter {
      * 取一个已登录的站点，拿不到返回 null。取消必须原样抛，不能当成"站点不可用"——
      * 吞掉取消会在重组频繁时反复触发登录，把站点打进失败冷却。
      */
-    private suspend fun SessionManager.siteOrNull(siteKey: String, userInitiated: Boolean) = try {
-        ensureSite(siteKey, userInitiated = userInitiated, silent = true)
+    private suspend fun SessionManager.siteOrNull(
+        siteKey: String,
+        userInitiated: Boolean,
+        isCurrent: () -> Boolean = { true },
+    ) = try {
+        ensureSite(siteKey, userInitiated = userInitiated, silent = true, isCurrent = isCurrent)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {

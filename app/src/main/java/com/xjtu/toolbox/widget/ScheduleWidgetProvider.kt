@@ -6,6 +6,9 @@ import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.util.toKx
 
 import android.app.AlarmManager
+import com.xjtu.toolbox.demo.DemoFlag
+import com.xjtu.toolbox.demo.DummyStudent
+import com.xjtu.toolbox.util.todayOnCampus
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -106,6 +109,8 @@ internal data class EmptyState(val title: String, val detail: String = "")
 private val NO_CACHE = EmptyState("还没有课表", "打开 App 就会同步")
 
 object ScheduleWidgetUpdater {
+    private val publishLock = Any()
+
     const val ACTION_REFRESH = "com.xjtu.toolbox.widget.ACTION_REFRESH_SCHEDULE_WIDGET"
     const val EXTRA_RESET_TO_TODAY = "com.xjtu.toolbox.widget.EXTRA_RESET_TO_TODAY"
     const val ACTION_DAY_PREV = "com.xjtu.toolbox.widget.ACTION_SCHEDULE_WIDGET_DAY_PREV"
@@ -227,6 +232,7 @@ object ScheduleWidgetUpdater {
         size: WidgetSize
     ) {
         if (appWidgetIds.isEmpty()) return
+        val session = DemoFlag.session
         // 只有 2x2 用得上它，而它要读缓存、查 Room、拉节假日；4x2 走
         // loadTwoDayData 自己那套，别为它白跑一遍。
         val data = if (size == WidgetSize.SMALL) loadScheduleData(context) else null
@@ -235,7 +241,10 @@ object ScheduleWidgetUpdater {
                 WidgetSize.SMALL -> buildSmallViews(context, data!!, widgetId)
                 WidgetSize.LARGE -> buildLargeViews(context, widgetId)
             }
-            appWidgetManager.updateAppWidget(widgetId, views)
+            synchronized(publishLock) {
+                if (DemoFlag.session != session) return
+                appWidgetManager.updateAppWidget(widgetId, views)
+            }
         }
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_course_list)
         // 4x2 有第二个集合视图（明天那栏）。漏了它，明天的课会一直停在上次的数据上。
@@ -476,7 +485,7 @@ object ScheduleWidgetUpdater {
 
     /** 小组件要的系统日历：[from] 起 [days] 天，去掉已存成自建日程的；没打开「小组件也显示」返回空表。 */
     private fun widgetCalendar(context: Context, termCode: String, startDate: LocalDate?, from: LocalDate, days: Int): List<SystemCalendarEvent> {
-        if (!SystemCalendar.showInWidget(context)) return emptyList()
+        if (DemoFlag.active || !SystemCalendar.showInWidget(context)) return emptyList()
         val (begin, end) = SystemCalendarRules.queryWindow(from.toKx(), days)
         val events = SystemCalendar.events(context, begin, end)
         if (events.isEmpty()) return events
@@ -561,7 +570,7 @@ object ScheduleWidgetUpdater {
     private fun loadTerm(context: Context): TermSchedule? {
         val cache = DataCache(context)
         val termCode = resolveTermCode(context, cache) ?: return null
-        val exams = ScheduleCache.readExams(cache, termCode).orEmpty()
+        val exams = if (DemoFlag.active) DummyStudent.exams else ScheduleCache.readExams(cache, termCode).orEmpty()
         val startDate = readStartDate(cache, termCode)
         return TermSchedule(
             allCoursesOf(context, cache, termCode), startDate, widgetHolidays(context), exams,
@@ -681,6 +690,7 @@ object ScheduleWidgetUpdater {
     }
 
     private fun allCoursesOf(context: Context, cache: DataCache, termCode: String): List<CourseItem> {
+        if (DemoFlag.active) return DummyStudent.schedule.courses
         val apiCourses = ScheduleCache.readCourses(cache, termCode).orEmpty()
         val customCourses = runCatching {
             runBlocking {
@@ -693,7 +703,9 @@ object ScheduleWidgetUpdater {
         return apiCourses + customCourses
     }
 
-    private fun readStartDate(cache: DataCache, termCode: String): LocalDate? = ScheduleCache.readStartDate(cache, termCode)?.toJavaTime()
+    private fun readStartDate(cache: DataCache, termCode: String): LocalDate? =
+        if (DemoFlag.active) DummyStudent.termStartDate(todayOnCampus()).toJavaTime()
+        else ScheduleCache.readStartDate(cache, termCode)?.toJavaTime()
 
 
     internal fun loadScheduleData(context: Context): WidgetScheduleData {
@@ -713,11 +725,11 @@ object ScheduleWidgetUpdater {
             )
 
         val allCourses = allCoursesOf(context, cache, termCode)
-        val exams = ScheduleCache.readExams(cache, termCode).orEmpty()
+        val exams = if (DemoFlag.active) DummyStudent.exams else ScheduleCache.readExams(cache, termCode).orEmpty()
         // 按整学期的课分配颜色，和课表页一样，避开撞色的顺延结果才对得上
         val colors = courseColorMap(allCourses.map { it.courseName })
 
-        val startDate = ScheduleCache.readStartDate(cache, termCode)?.toJavaTime()
+        val startDate = readStartDate(cache, termCode)
 
         val baseWeek = startDate?.let {
             com.xjtu.toolbox.schedule.TermWeeks.weekOf(it.toKx(), nowDate.toKx())
@@ -850,6 +862,7 @@ object ScheduleWidgetUpdater {
     }
 
     private fun resolveTermCode(context: Context, cache: DataCache): String? {
+        if (DemoFlag.active) return DummyStudent.TERM_CODE
         // 桌面上永远显示本学期：不能读 schedule_last_term（用户上一次翻到的学期），
         // 翻一眼去年的课表，桌面小组件就变成去年的了。见 ScheduleCache.readCurrentTerm。
         val termFromLast = ScheduleCache.readCurrentTerm(cache)

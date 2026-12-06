@@ -55,7 +55,7 @@ class JwappScoreViewModel(
     /** 补全了哪几行：成绩行 id → 报表那门。 */
     var reportFilled by mutableStateOf<Map<String, ReportedGrade>>(emptyMap()); private set
     /** 有教务会话才能拉报表。 */
-    val canOpenReport get() = jwxt != null
+    val canOpenReport get() = demoMode || jwxt != null
     val canRefresh get() = source != null
 
     init { load() }
@@ -190,6 +190,8 @@ class JwappScoreViewModel(
 
     /** 最新学期的报表成绩；失败返回 null，抽屉里显示重试。 */
     private suspend fun fetchReport(term: String): List<ReportedGrade>? {
+        if (demoMode) return DummyStudent.reportedGrades.filter { it.term == term }.also { reportGrades = it }
+        if (DemoFlag.active) return null
         val jwxt = jwxt ?: return null
         reportLoading = true
         return try {
@@ -216,6 +218,12 @@ class JwappScoreViewModel(
     /** 分项成绩：没有分项的课也记一份空的，免得每次展开都再问。 */
     fun loadDetail(item: ScoreItem) {
         if (courseDetails.containsKey(item.id) || detailLoading == item.id) return
+        if (demoMode) {
+            val detail = if (item.id == DummyStudent.SCORE_DETAIL_COURSE_ID) DummyStudent.scoreDetail else item.asEmptyDetail()
+            courseDetails = courseDetails + (item.id to detail)
+            return
+        }
+        if (DemoFlag.active) return
         val source = source ?: return
         detailLoading = item.id
         viewModelScope.launch {

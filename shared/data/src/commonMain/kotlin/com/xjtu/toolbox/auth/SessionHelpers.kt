@@ -29,10 +29,11 @@ suspend fun SessionManager.ensureSite(
     siteKey: String,
     userInitiated: Boolean = false,
     silent: Boolean = false,
+    isCurrent: () -> Boolean = { true },
 ): SiteSession {
     val site = getSite(siteKey)
     val creds = credentials ?: throw AuthExpiredException(site.siteName, "未配置凭据")
-    site.ensureLogin(creds.first, creds.second, userInitiated = userInitiated, silent = silent)
+    site.ensureLogin(creds.first, creds.second, userInitiated = userInitiated, silent = silent, isCurrent = isCurrent)
     return site
 }
 
@@ -40,7 +41,8 @@ suspend fun SessionManager.ensureSite(
     type: LoginType,
     userInitiated: Boolean = false,
     silent: Boolean = false,
-): SiteSession = ensureSite(type.siteKey(), userInitiated, silent)
+    isCurrent: () -> Boolean = { true },
+): SiteSession = ensureSite(type.siteKey(), userInitiated, silent, isCurrent)
 
 /**
  * 打开学堂网页（作业提交页）之前：学堂会话和统一认证的登录态都补到可用，内置浏览器注进去就能免密进，

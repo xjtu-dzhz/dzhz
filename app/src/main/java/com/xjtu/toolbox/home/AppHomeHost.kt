@@ -145,7 +145,7 @@ internal fun rememberAppHome(
             freeGap = null
             HomeSignals.scheduleReminder = null
         }
-        if (loginState.accountId.isEmpty()) return@LaunchedEffect
+        if (!demoNow && loginState.accountId.isEmpty()) return@LaunchedEffect
         // 账号切换：先清旧账号的提醒与校园卡缓存内存态，再从新账号命名空间重读
         readCardCache()
         // 返回 Triple(下一项安排, 当前周次, 课表数据是否不可用)。第三位 true 时
@@ -155,8 +155,12 @@ internal fun rememberAppHome(
             try {
                 val dataCache = DataCache(context).forScheduleSession(session)
                 // 本学期统一认 readCurrentTerm：学期列表第一个可能是教务已挂出的下学期
-                val schedule = ScheduleCache.readCurrentTermSchedule(dataCache)
-                    ?: return@withContext Triple(null, 0, true)
+                val schedule = if (demoNow) {
+                    val dummy = com.xjtu.toolbox.demo.DummyStudent
+                    ScheduleCache.TermSchedule(dummy.TERM_CODE, dummy.schedule.courses, dummy.termStartDate(campusNow.date))
+                } else {
+                    ScheduleCache.readCurrentTermSchedule(dataCache) ?: return@withContext Triple(null, 0, true)
+                }
                 val termCode = schedule.code
                 val apiCourses = schedule.courses
                 val savedCourses = if (demoNow) emptyList() else try {
@@ -373,9 +377,10 @@ internal fun rememberAppHome(
 
         override val nextUp: HomeNextUp?
             get() {
-                val current = reminderSession == com.xjtu.toolbox.demo.DemoFlag.session
+                val session = com.xjtu.toolbox.demo.DemoFlag.session
+                val current = reminderSession == session
                 return withHomeHints(context, scheduleReminder.takeIf { current } ?: when {
-                    !loggedInNow.value -> HomeNextUp(
+                    !session.active && !loggedInNow.value -> HomeNextUp(
                         icon = HomeHero.LOGIN_ICON,
                         title = "登录后查看课表和余额",
                     )
@@ -402,22 +407,25 @@ internal fun rememberAppHome(
 
         override val glances: List<HomeGlanceItem>
             get() {
-                if (!loggedInNow.value) return emptyList()
+                val demo = com.xjtu.toolbox.demo.DemoFlag.active
+                if (!demo && !loggedInNow.value) return emptyList()
+                val balance = if (demo) com.xjtu.toolbox.demo.DummyStudent.cardInfo.balance.toFloat() else cachedBalance
+                val dailyRate = if (demo) -1f else cachedDailyRate
                 val runway = com.xjtu.toolbox.card.runwayDays(
-                    cachedBalance.toDouble(),
-                    cachedDailyRate.takeIf { it > 0f }?.toDouble(),
+                    balance.toDouble(),
+                    dailyRate.takeIf { it > 0f }?.toDouble(),
                 )
                 // 有日均时按「还够几天」判断，没有才退回按金额
-                val lowBalance = if (runway != null) runway <= 3 else cachedBalance in 0f..30f
+                val lowBalance = if (runway != null) runway <= 3 else balance in 0f..30f
                 val exam = statsNow.value[EXAM_KEY]
                 return buildList {
                     add(
                         HomeGlanceItem(
                             icon = Icons.Default.CreditCard,
                             label = if (lowBalance) "余额不多了" else "校园卡余额",
-                            value = if (cachedBalance >= 0f) "¥${"%.2f".format(cachedBalance)}" else "—",
+                            value = if (balance >= 0f) "¥${"%.2f".format(balance)}" else "—",
                             caption = runway?.let { if (it <= 2) "撑不过 3 天" else "约够 $it 天" },
-                            number = cachedBalance.takeIf { it >= 0f }?.toDouble(),
+                            number = balance.takeIf { it >= 0f }?.toDouble(),
                             tone = if (lowBalance) HomeTone.ALERT else HomeTone.NORMAL,
                             route = AppRoute.CampusCard,
                         )

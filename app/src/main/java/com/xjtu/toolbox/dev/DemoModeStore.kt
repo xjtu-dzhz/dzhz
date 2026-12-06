@@ -9,6 +9,7 @@ import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.data.SecurePrefs
 import com.xjtu.toolbox.demo.DemoFlag
 import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
+import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
 
 /**
  * 开发者选项与演示模式的落盘存储（#843）。
@@ -51,7 +52,7 @@ class DemoModeStore(private val context: Context) {
     fun commitMasterOnExit(masterOn: Boolean): Boolean {
         if (!masterOn && demoAccountEnabled) {
             if (!updateDemoAccount(enabled = false, masterOn = false)) return false
-            CampusCardWidgetUpdater.requestUpdate(appContext)
+            refreshWidgets()
         } else {
             setMaster(masterOn)
         }
@@ -61,8 +62,13 @@ class DemoModeStore(private val context: Context) {
     /** 演示账号：即时落盘 + 同步 [DemoFlag]，新演示会话不再改动真实卡缓存。 */
     fun setDemoAccount(enabled: Boolean): Boolean {
         if (!updateDemoAccount(enabled)) return false
-        CampusCardWidgetUpdater.requestUpdate(appContext)
+        refreshWidgets()
         return true
+    }
+
+    private fun refreshWidgets() {
+        CampusCardWidgetUpdater.requestUpdate(appContext)
+        ScheduleWidgetUpdater.requestUpdate(appContext, resetToToday = false)
     }
 
     private fun updateDemoAccount(enabled: Boolean, masterOn: Boolean? = null): Boolean {

@@ -51,6 +51,7 @@ import com.xjtu.toolbox.game.board.LeaderboardHost
 import com.xjtu.toolbox.home.HomeStatsRefresher
 import com.xjtu.toolbox.auth.handleAuthExpired
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.demo.DemoFlag
 import com.xjtu.toolbox.card.refreshCampusCardCache
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
@@ -381,13 +382,23 @@ private class SessionRestore(
 
     /** 刚登录完：先登教务建立统一认证会话，再预热常用站点（见 [com.xjtu.toolbox.auth.SessionManager.warmUp]）。 */
     fun warmup(force: Boolean = false) {
+        val session = DemoFlag.session
+        if (session.active) return
+        fun isCurrent() = DemoFlag.session == session
         val now = System.currentTimeMillis()
         if (!force && now - lastWarmupAt < 60_000L) return
         lastWarmupAt = now
         val manager = loginState.sessionManager ?: return
         scope.launch(Dispatchers.IO) {
-            runCatching { manager.ensureSite(LoginType.JWXT) }
-            manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+            if (!isCurrent()) return@launch
+            try {
+                manager.ensureSite(LoginType.JWXT, isCurrent = ::isCurrent)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 教务不可用时，常用站点仍各自判断能否预热。
+            }
+            manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES), ::isCurrent)
         }
     }
 
@@ -396,7 +407,8 @@ private class SessionRestore(
      * 冷启动不做别的主动认证。
      */
     suspend fun run() {
-        if (loginState.hasCredentials && (loginState.sessionManager?.activeSiteCount ?: 0) == 0) {
+        val session = DemoFlag.session
+        if (!session.active && loginState.hasCredentials && (loginState.sessionManager?.activeSiteCount ?: 0) == 0) {
             isRestoring = true
             withContext(Dispatchers.IO) {
                 // 冷启动时网络回调可能不来，主动探一次校园网。和教务登录并行：教务钉死直连，不用等判定
@@ -410,7 +422,7 @@ private class SessionRestore(
                 try {
                     val startTime = System.currentTimeMillis()
                     step = "正在认证…"
-                    val jwxt = loginState.sessionManager?.ensureSite(LoginType.JWXT)
+                    val jwxt = loginState.sessionManager?.ensureSite(LoginType.JWXT) { DemoFlag.session == session }
                     Log.d("Restore", "完成 ${System.currentTimeMillis() - startTime}ms: JWXT=${jwxt != null}, campus=${loginState.isOnCampus}")
                 } catch (e: Exception) {
                     Log.e("Restore", "恢复失败", e)
@@ -446,6 +458,8 @@ private fun rememberSessionRestore(loginState: AppLoginState, onReady: () -> Uni
 
 /** 从日程 tab 启动时提前登教务。失败交给日程页处理，异常必须吞掉，否则主线程闪退。 */
 private suspend fun prewarmJwxt(context: Context, loginState: AppLoginState) {
+    val session = DemoFlag.session
+    if (session.active) return
     if (loginState.sessionManager?.getSiteOrNull("jwxt")?.hasLogin == true || !loginState.hasCredentials) return
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     val online = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
@@ -453,7 +467,11 @@ private suspend fun prewarmJwxt(context: Context, loginState: AppLoginState) {
     if (!online) return
     try {
         withTimeoutOrNull(10_000L) {
-            withContext(Dispatchers.IO) { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
+            withContext(Dispatchers.IO) {
+                if (DemoFlag.session == session) {
+                    loginState.sessionManager?.ensureSite(LoginType.JWXT) { DemoFlag.session == session }
+                }
+            }
         }
     } catch (e: CancellationException) {
         throw e

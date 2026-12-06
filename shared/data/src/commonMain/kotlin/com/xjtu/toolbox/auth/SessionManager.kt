@@ -246,12 +246,18 @@ class SessionManager {
      * @param foreground 用户在等（后台静默刷新传 false），在 [LoginGate] 上排在后台前面。
      */
     @Throws(IOException::class, PasswordInvalidatedException::class)
-    suspend fun ensureWebVpnLogin(foreground: Boolean = true) = withContext(Dispatchers.IO) { ensureWebVpnLoginOnIo(foreground) }
+    suspend fun ensureWebVpnLogin(foreground: Boolean = true, isCurrent: () -> Boolean = { true }) =
+        withContext(Dispatchers.IO) { ensureWebVpnLoginOnIo(foreground, isCurrent) }
 
-    private suspend fun ensureWebVpnLoginOnIo(foreground: Boolean) {
+    private suspend fun ensureWebVpnLoginOnIo(foreground: Boolean, isCurrent: () -> Boolean) {
+        fun checkCurrent() {
+            if (!isCurrent()) throw CancellationException("网关会话已切换")
+        }
+        checkCurrent()
         val backend = backend(AccessMode.WEBVPN)
         if (isWebVpnGatewayFresh(backend)) return
         backend.loginGate.withLock(foreground) {
+            checkCurrent()
             if (isWebVpnGatewayFresh(backend)) return@withLock
             if (resumeWebVpnGateway(backend)) {
                 backend.markWebVpnReady()
@@ -271,8 +277,10 @@ class SessionManager {
                 cachedRsaKey = cachedRsaKey,
                 cookieJar = backend.cookieJar,
             )
+            checkCurrent()
             var result = login.login(creds.first, creds.second)
             while (true) {
+                checkCurrent()
                 when (result.state) {
                     LoginState.SUCCESS -> {
                         adoptFromLogin(login)
@@ -345,7 +353,7 @@ class SessionManager {
             if (!isCurrent()) return@withContext
             if (!hasSessionHint(site)) continue
             try {
-                site.ensureLogin(creds.first, creds.second, silent = true)
+                site.ensureLogin(creds.first, creds.second, silent = true, isCurrent = isCurrent)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -358,7 +366,7 @@ class SessionManager {
         if (!isCurrent()) return@withContext
         if (_currentAccessMode.value == AccessMode.WEBVPN && hasLiveWebVpnTicket(backend(AccessMode.WEBVPN))) {
             try {
-                ensureWebVpnLoginOnIo(foreground = false)
+                ensureWebVpnLoginOnIo(foreground = false, isCurrent = isCurrent)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

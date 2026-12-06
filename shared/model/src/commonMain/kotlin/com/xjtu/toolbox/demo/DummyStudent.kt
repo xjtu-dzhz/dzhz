@@ -18,6 +18,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /**
  * 演示账号「小岱」的一整套假数据（#843）。
@@ -81,10 +82,12 @@ object DummyStudent {
         ),
     )
 
-    val exams: List<ExamItem> = listOf(
-        ExamItem("线性代数", "MATH1004X", "2026-01-12", "08:30-10:30", "兴庆校区 主楼 A201", "07"),
-        ExamItem("大学物理Ⅱ", "PHYS1002X", "2026-01-14", "14:00-16:00", "兴庆校区 主楼 C402", "12"),
-        ExamItem("数据结构", "CS2001X", "2026-01-16", "08:30-10:30", "兴庆校区 软件学院 演播室", "03"),
+    val exams: List<ExamItem> get() = examsOn(com.xjtu.toolbox.util.todayOnCampus())
+
+    fun examsOn(today: LocalDate): List<ExamItem> = listOf(
+        ExamItem("线性代数", "MATH1004X", today.plus(2, DateTimeUnit.DAY).toString(), "08:30-10:30", "兴庆校区 主楼 A201", "07"),
+        ExamItem("大学物理Ⅱ", "PHYS1002X", today.plus(4, DateTimeUnit.DAY).toString(), "14:00-16:00", "兴庆校区 主楼 C402", "12"),
+        ExamItem("数据结构", "CS2001X", today.plus(6, DateTimeUnit.DAY).toString(), "08:30-10:30", "兴庆校区 软件学院 演播室", "03"),
     )
 
     /** 第 1 周周一 = 两周前的周一（kotlinx 的 DayOfWeek 是零基序号，MONDAY.ordinal == 0）。 */

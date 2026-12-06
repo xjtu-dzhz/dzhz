@@ -94,8 +94,10 @@ object SmartWidgetUpdater {
         val facts = factsOf(context, now, session.active)
         val card = SmartArbiter.card(facts)
         for (id in ids) render(context, manager, id, card, session)
-        if (com.xjtu.toolbox.demo.DemoFlag.session != session) return
-        scheduleNext(context, facts, now)
+        synchronized(publishLock) {
+            if (com.xjtu.toolbox.demo.DemoFlag.session != session) return
+            scheduleNext(context, facts, now)
+        }
         // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
         val recoverExit = !session.active && com.xjtu.toolbox.dev.DemoModeStore.needsWidgetRecovery(context)
         if (!session.active && (!renderOnly || recoverExit) && SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {

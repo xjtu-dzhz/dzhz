@@ -160,7 +160,12 @@ abstract class SiteSession(
         staleEpoch: Long = -1L,
         userInitiated: Boolean = false,
         silent: Boolean = false,
+        isCurrent: () -> Boolean = { true },
     ) {
+        fun checkCurrent() {
+            if (!isCurrent()) throw kotlinx.coroutines.CancellationException("认证会话已切换")
+        }
+        checkCurrent()
         // 快路径：会话新鲜且非强制时，连 manager 的各项检查与 WebVPN 网关确认都不必做。
         if (!force && hasLogin && isFresh()) return
 
@@ -176,10 +181,12 @@ abstract class SiteSession(
         }
         // 校内外还没判定完时，跟随全局模式的站点先等：按旧模式去连校内地址，校外会白等到连接超时
         if (mustUseWebVpn) mgr?.awaitAccessMode()
+        checkCurrent()
         if (currentAccessMode == AccessMode.WEBVPN) {
-            mgr?.ensureWebVpnLogin(foreground = !silent)
+            mgr?.ensureWebVpnLogin(foreground = !silent, isCurrent = isCurrent)
         }
         loginLock.withLock {
+            checkCurrent()
             val bound = backend
             val boundEpoch = bindEpoch
             fun rebound() = bindEpoch != boundEpoch
@@ -194,7 +201,10 @@ abstract class SiteSession(
             }
             if (!force && hasLogin) {
                 try {
-                    val valid = withContext(Dispatchers.IO) { validateLogin() }
+                    val valid = withContext(Dispatchers.IO) {
+                        checkCurrent()
+                        validateLogin()
+                    }
                     if (valid != false) {
                         // 探活途中换了绑：结论属于另一边，这边下次再确认
                         if (rebound()) return
@@ -217,6 +227,7 @@ abstract class SiteSession(
             try {
                 silentLogin = silent
                 withContext(Dispatchers.IO) {
+                    checkCurrent()
                     runLogin(username, password)
                 }
                 if (switched()) throw AccountSwitchedException(siteName)
@@ -335,6 +346,7 @@ abstract class SiteSession(
         request: Request,
         retried: Boolean = false,
         followRedirects: Boolean = true,
+        isCurrent: () -> Boolean = { true },
     ): Response {
         val epochBefore = loginEpoch
         val response = withContext(Dispatchers.IO) {
@@ -343,6 +355,7 @@ abstract class SiteSession(
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .build()
+            if (!isCurrent()) throw kotlinx.coroutines.CancellationException("请求会话已切换")
             callClient.newCall(finalRequest).execute()
         }
 
@@ -383,8 +396,8 @@ abstract class SiteSession(
         val creds = mgr.credentials ?: throw AuthExpiredException(siteName, "未配置凭据")
         // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
         // 由 ensureLogin 依据代数决定是复用还是真正重登录。
-        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore)
-        return executeWithReAuth(request, retried = true, followRedirects = followRedirects)
+        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, isCurrent = isCurrent)
+        return executeWithReAuth(request, retried = true, followRedirects = followRedirects, isCurrent = isCurrent)
     }
 
     /** 站点会话的 Ktor 形状出口。惰性建、**永不 close**（见 [com.xjtu.toolbox.network.asToolboxKtorClient] 的 KDoc：

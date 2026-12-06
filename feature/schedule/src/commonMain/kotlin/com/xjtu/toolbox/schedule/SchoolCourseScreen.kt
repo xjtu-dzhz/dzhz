@@ -66,7 +66,10 @@ fun SchoolCourseScreen(
 
 
     // 搜索条件
-    var selectedTermCode by rememberSaveable { mutableStateOf("") }
+    var savedTermCode by rememberSaveable { mutableStateOf("") }
+    val selectedTermCode = savedTermCode.takeIf { code -> vm.termList.any { it.code == code } }
+        ?: vm.termList.firstOrNull { it.code == vm.currentTermCode }?.code
+        ?: vm.termList.firstOrNull()?.code.orEmpty()
     var searchCourseName by rememberSaveable { mutableStateOf("") }
     var searchCourseCode by rememberSaveable { mutableStateOf("") }
     var searchTeacher by rememberSaveable { mutableStateOf("") }
@@ -78,10 +81,6 @@ fun SchoolCourseScreen(
     var selectedEndSection by rememberSaveable { mutableIntStateOf(0) }
     var isPublicElectiveFilter by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var selectedElectiveCat by rememberSaveable { mutableStateOf("") }
-    // 学期默认选当前学期
-    LaunchedEffect(vm.currentTermCode) {
-        if (selectedTermCode.isBlank() && vm.currentTermCode.isNotBlank()) selectedTermCode = vm.currentTermCode
-    }
 
     var showAdvancedFilter by rememberSaveable { mutableStateOf(false) }
     var detailCourse by remember { mutableStateOf<SchoolCourse?>(null) }
@@ -184,7 +183,7 @@ fun SchoolCourseScreen(
                             selectedIndex = selectedIdx,
                             title = "学期",
                             onSelectedIndexChange = { idx ->
-                                selectedTermCode = vm.termList.getOrNull(idx)?.code ?: ""
+                                savedTermCode = vm.termList.getOrNull(idx)?.code.orEmpty()
                             },
                             modifier = Modifier.fillMaxWidth()
                         )

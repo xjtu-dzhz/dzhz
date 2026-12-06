@@ -43,10 +43,10 @@ class JsScheduleApi(private val site: SiteSession) {
     private val jsonType = "application/json;charset=UTF-8".toMediaType()
 
     /** 整学期课表。一周一个请求，限 4 路并发，免得一次刷新对平台打出二十个并发。 */
-    suspend fun getSchedule(termCode: String): List<CourseItem> = coroutineScope {
+    suspend fun getSchedule(termCode: String, isCurrent: () -> Boolean = { true }): List<CourseItem> = coroutineScope {
         val gate = Semaphore(4)
         suspend fun weeks(range: IntRange) = range.map { week ->
-            async { gate.withPermit { week to queryWeek(termCode, week) } }
+            async { gate.withPermit { week to queryWeek(termCode, week, isCurrent) } }
         }.awaitAll()
 
         val first = weeks(1..DEFAULT_WEEKS)
@@ -59,7 +59,7 @@ class JsScheduleApi(private val site: SiteSession) {
         mergeJsWeeks(all)
     }
 
-    private suspend fun queryWeek(termCode: String, week: Int): List<JsCell> {
+    private suspend fun queryWeek(termCode: String, week: Int, isCurrent: () -> Boolean): List<JsCell> {
         val payload = buildJsonObject {
             put("jasmc", "")
             put("kcm", "")
@@ -74,7 +74,7 @@ class JsScheduleApi(private val site: SiteSession) {
             .header("Origin", JsLogin.BASE_URL)
             .header("Referer", "${JsLogin.BASE_URL}/")
             .build()
-        val body = site.executeWithReAuth(request).use { resp ->
+        val body = site.executeWithReAuth(request, isCurrent = isCurrent).use { resp ->
             withContext(Dispatchers.IO) {
                 val text = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw java.io.IOException("智慧教室课表第${week}周：HTTP ${resp.code}")
