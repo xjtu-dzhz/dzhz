@@ -16,6 +16,12 @@ actual fun couiGlassBarPlatformSupported(): Boolean = true
 private class AndroidCouiBackdrop(val backdrop: CouiBackdrop) : CouiGlassBarBackdrop {
     override fun recordInto(modifier: Modifier): Modifier = modifier.couiBackdrop(backdrop)
     override fun asPageBackdrop(): CouiPageBackdrop = AndroidCouiPageBackdrop(backdrop)
+    override fun samplePage(page: CouiPageBackdrop) {
+        (page as? AndroidCouiPageBackdrop)?.let { backdrop.addSubstitute(it.backdrop) }
+    }
+    override fun stopSamplingPage(page: CouiPageBackdrop) {
+        (page as? AndroidCouiPageBackdrop)?.let { backdrop.removeSubstitute(it.backdrop) }
+    }
 }
 
 @Composable

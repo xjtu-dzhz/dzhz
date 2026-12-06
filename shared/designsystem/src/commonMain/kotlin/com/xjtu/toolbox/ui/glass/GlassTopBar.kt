@@ -155,6 +155,8 @@ fun GlassTopAppBar(
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
+    /** 见 `CouiPageTopAppBar` 的同名参数。 */
+    titleTabs: (@Composable () -> Unit)? = null,
 ) {
     CouiPageTopAppBar(
         title = title,
@@ -166,6 +168,7 @@ fun GlassTopAppBar(
         navigationIcon = { BackButton(onBack) },
         actions = actions,
         bottomContent = bottomContent,
+        titleTabs = titleTabs,
     )
 }
 

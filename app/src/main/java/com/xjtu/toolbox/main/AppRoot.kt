@@ -341,18 +341,9 @@ fun AppRoot(
             }
         }
 
-        AutoLoginDialog(router)
+        com.xjtu.toolbox.ui.components.AppToastHost(router.toast)
 
-        if (router.showPaymentCode) {
-            Dialog(
-                onDismissRequest = { router.showPaymentCode = false },
-                properties = DialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                AwaitSite(loginState, "campus_card", onTimeout = { router.showPaymentCode = false }) {
-                    PaymentCodeDialog(site = it) { router.showPaymentCode = false }
-                }
-            }
-        }
+        PaymentCodeOverlay(router, loginState)
     }
 }
 
@@ -375,30 +366,14 @@ private fun MainWallpaperEffect(
     val hover = pidaiStage.hoverVisibility
     val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
         (qrLoginOverlay.value || hover.targetState || hover.currentState || !hover.isIdle)
-    ApplySystemWallpaper(window, pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null)
-}
-
-/** 「自动登录中」，独立窗口，子页面也看得见。 */
-@Composable
-internal fun AutoLoginDialog(router: AppRouter) {
-    val message = router.autoLoginMessage ?: return
-    // 加载动画和文字横排：以前标题、说明、动画竖着摞，中间一小块形状四周全是白
-    WindowDialog(
-        show = true,
-        onDismissRequest = router::cancelAutoLogin,
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MorphingLoader(size = 44.dp)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("自动登录中", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
-                    Text(message, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-            }
-            TextButton(text = "取消", onClick = router::cancelAutoLogin, modifier = Modifier.fillMaxWidth())
-        }
+    val wanted = pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null
+    // 关要等转场播完：一打开子页就关，首页还露着大半，壁纸当场没了，窗口格式也在动画中途换
+    var held by remember { androidx.compose.runtime.mutableStateOf(wanted) }
+    androidx.compose.runtime.LaunchedEffect(wanted) {
+        if (!wanted) kotlinx.coroutines.delay(900)
+        held = wanted
     }
+    ApplySystemWallpaper(window, wanted || held)
 }
 
 /** 启动时的登录恢复状态。 */

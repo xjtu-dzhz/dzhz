@@ -102,6 +102,11 @@ fun AppDropdownMenu(
     onVisibleChange: (Boolean) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // 菜单所在的页面被切走：弹层是独立的窗口，不会跟着页面走，整个撤掉、不演收起
+    if (!LocalPageVisible.current.value) {
+        if (expanded) LaunchedEffect(Unit) { onDismissRequest() }
+        return
+    }
     // 收起动画播完之前弹层还得留着
     var shown by remember { mutableStateOf(false) }
     val opening = expanded && !shown

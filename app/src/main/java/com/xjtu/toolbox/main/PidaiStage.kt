@@ -6,10 +6,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -40,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -50,6 +53,7 @@ import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.AgentVoiceInput
 import com.xjtu.toolbox.agent.PidaiHoverPanel
 import com.xjtu.toolbox.agent.PidaiOrb
+import com.xjtu.toolbox.agent.PidaiPanelSheet
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput
 import com.xjtu.toolbox.auth.AppLoginState
@@ -59,6 +63,7 @@ import com.xjtu.toolbox.shell.ShellBarAccessoryForm
 import com.xjtu.toolbox.ui.components.PidaiPageContext
 import com.xjtu.toolbox.ui.glass.GLASS_BAR_HEIGHT
 import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -93,6 +98,12 @@ internal class PidaiStage(
 
     /** 底栏那颗球的位置：气泡对着它冒。 */
     var barOrb by mutableStateOf<Rect?>(null)
+
+    /** 主界面此刻被上面的页盖住多少（0 = 没盖，1 = 盖满），跟着转场和返回手势逐帧变。 */
+    var mainDepth: () -> Float by mutableStateOf({ 0f })
+
+    /** 悬浮球接手了多少（0..1）：底栏那颗按它淡出，两颗在同一个位置上交叠着换，不是一下子切。 */
+    var orbLift: () -> Float by mutableStateOf({ 0f })
 
     /** 没登记的页最近一次从界面读到的文字：(页名, 文字)。工具在后台线程重读这页时用它。 */
     private var scanned: Pair<String, String>? = null
@@ -264,6 +275,32 @@ private fun fallbackRouteTitle(route: AppRoute): String? = when (route) {
     else -> null
 }
 
+/** 栈顶路由上一次是什么：用来分辨悬浮球这次出场是不是从主界面进来的。 */
+private class OrbRouteTrack(var last: AppRoute?) {
+    var fromHome = false
+
+    /** 最近那张子页放不放球：回主界面的路上按它算。 */
+    var allowed = false
+}
+
+/** 球的位移曲线（转场进度 0..1 → 走了多少）：两头缓、中间快，起步和落位都不突兀。 */
+private fun orbCurve(t: Float): Float = smooth(t)
+
+/** 0..1 的平滑台阶，两端速度和加速度都为 0。 */
+private fun smooth(x: Float): Float {
+    val t = x.coerceIn(0f, 1f)
+    return t * t * t * (t * (t * 6f - 15f) + 10f)
+}
+
+/** 转场头上这一段用来和底栏那颗球交叠着换。 */
+private const val ORB_HANDOFF = 0.3f
+
+/** 球外面留给投影的一圈：挪动时连投影一起重画，不然投影在球的边界外被齐齐切断，像罩了个方框。 */
+private val ORB_SHADOW_ROOM = 28.dp
+
+/** 球在底栏和停靠点之间走的那道弧，中途往屏幕里侧鼓出这么多。 */
+private val ORB_ARC = 22.dp
+
 /** 子页上不放悬浮球的路由：小岱页自己、整屏扫码。 */
 private fun hidesOrb(route: AppRoute): Boolean = route in NO_ORB_ROUTES
 
@@ -289,31 +326,106 @@ internal fun PidaiStageHost(
 ) {
     val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val bottomClearance = PidaiPageContext.current()?.orbBottomClearance() ?: 0.dp
+    // 小岱球只有一颗：主界面被子页盖住多少，悬浮球就从底栏那颗球的位置往自己的停靠点走多少，
+    // 转场、返回手势都逐帧跟着；它画在导航最外层，放大 / 缩回的页面盖不住。底栏那颗这段时间不画
+    val track = remember { OrbRouteTrack(top) }
+    if (track.last != top) {
+        track.fromHome = track.last == null
+        track.last = top
+    }
+    if (top != null) track.allowed = !hidesOrb(top)
+    val dock = stage.barOrb
+    // 球的位置由「主界面被盖住多少」直接换算，和转场同一拍、手势也跟手；换算用一条两头缓的曲线（见 orbCurve）
+    val travel: () -> Float = remember(stage) { { orbCurve(stage.mainDepth().coerceIn(0f, 1f)) } }
+    val away by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.mainDepth() > 0.001f } }
+    // 回主界面的路上（栈顶已经是主界面，但还没缩回完）球也留着
+    val returning = top == null && track.allowed && away && dock != null
+    val visible = (top != null && !hidesOrb(top) || returning) && !stage.hover && !imeShown
+    val follow = dock != null
+    // 起步那一小段两颗球几乎重合：这段里悬浮球淡入、底栏那颗淡出，材质是渐渐换过去的
+    val handing = androidx.compose.runtime.rememberUpdatedState(visible && follow)
+    val lift: () -> Float = remember(stage) {
+        { if (handing.value) smooth(stage.mainDepth().coerceIn(0f, 1f) / ORB_HANDOFF) else 0f }
+    }
+    androidx.compose.runtime.DisposableEffect(stage) {
+        stage.orbLift = lift
+        onDispose { stage.orbLift = { 0f } }
+    }
     AnimatedVisibility(
-        visible = top != null && !hidesOrb(top) && !stage.hover && !imeShown,
-        enter = fadeIn() + scaleIn(initialScale = 0.6f),
-        exit = fadeOut() + scaleOut(targetScale = 0.6f),
+        visible = visible,
+        // 从主界面出来、回主界面：球就在底栏那颗的位置上，直接换，不淡不缩
+        enter = if (track.fromHome && follow) androidx.compose.animation.EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.6f),
+        exit = if (top == null && follow) androidx.compose.animation.ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.6f),
     ) {
-        FloatingOrb(stage, backdrop, bottomClearance = bottomClearance) { stage.hover = true }
+        FloatingOrb(stage, backdrop, bottomClearance = bottomClearance, dock = dock, travel = travel, lift = lift.takeIf { follow }) {
+            stage.hover = true
+        }
     }
+    // 打开的那一刻定下这次先出哪个：这一页登记了面板（通知盘点、排今天…）就先出面板，否则直接对话。
+    // 有一句等着发的（页面气泡、按住说话）直接进对话。收起的动画里还是那一个，不半路换
+    val session = remember { PanelSession() }
+    if (stage.hover && !session.open) {
+        session.open = true
+        session.panel = if (AgentPendingPrompt.waiting) null else PidaiPageContext.panel()
+        session.id++
+    } else if (!stage.hover) {
+        session.open = false
+    }
+    var chatting by remember(session.id) { mutableStateOf(false) }
     PidaiHoverPanel(visibility = stage.hoverVisibility, onDismiss = { stage.hover = false }) {
-        AgentRoutePage(
-            loginState = loginState,
-            onNavigate = { route ->
-                stage.hover = false
-                open(route)
-            },
-            onBack = { stage.hover = false },
-            inHoverPanel = true,
-        )
+        val panel = session.panel
+        androidx.compose.animation.AnimatedContent(
+            targetState = panel != null && !chatting,
+            transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(140)) },
+            label = "panelOrChat",
+        ) { showPanel ->
+            if (showPanel && panel != null) {
+                PidaiPanelSheet(
+                    panel = panel,
+                    onClose = { stage.hover = false },
+                    onChat = { text ->
+                        if (text != null) AgentPendingPrompt.set(text, snapshot = PidaiPageContext.panelChat(), label = panel.title)
+                        chatting = true
+                    },
+                )
+            } else {
+                AgentRoutePage(
+                    loginState = loginState,
+                    onNavigate = { route ->
+                        stage.hover = false
+                        open(route)
+                    },
+                    onBack = { stage.hover = false },
+                    inHoverPanel = true,
+                )
+            }
+        }
     }
+}
+
+/** 一次打开小岱的会话：开着没有、这次先出的面板、第几次打开。只在组合里读写，不是状态。 */
+private class PanelSession {
+    var open = false
+    var panel: com.xjtu.toolbox.ui.components.PidaiPanel? = null
+    var id = 0
 }
 
 /**
  * 子页右下的悬浮小岱球：拖着走，松手吸到最近的左右边，位置记住。点开大半屏，按住说话。
  */
 @Composable
-private fun FloatingOrb(stage: PidaiStage, backdrop: CouiBackdrop?, bottomClearance: Dp = 0.dp, onOpen: () -> Unit) {
+private fun FloatingOrb(
+    stage: PidaiStage,
+    backdrop: CouiBackdrop?,
+    bottomClearance: Dp = 0.dp,
+    /** 底栏那颗球在窗口里的位置：球在它和停靠点之间走。 */
+    dock: Rect? = null,
+    /** 走到哪了：0 = 在底栏那颗球上，1 = 在停靠点。 */
+    travel: () -> Float = { 1f },
+    /** 和底栏那颗交接时的不透明度；null = 不交接。 */
+    lift: (() -> Float)? = null,
+    onOpen: () -> Unit,
+) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("pidai_orb", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
@@ -325,6 +437,12 @@ private fun FloatingOrb(stage: PidaiStage, backdrop: CouiBackdrop?, bottomCleara
         val maxX = (constraints.maxWidth - orb - margin).coerceAtLeast(margin)
         val baseMaxY = (constraints.maxHeight - orb - margin).coerceAtLeast(margin)
         val maxY = (baseMaxY - clearancePx).coerceAtLeast(margin)
+        // 底栏那颗球换到这一层的坐标（这一层让开了系统栏）
+        val insetLeft = WindowInsets.safeDrawing.getLeft(density, androidx.compose.ui.platform.LocalLayoutDirection.current)
+        val insetTop = WindowInsets.safeDrawing.getTop(density)
+        val dockX = dock?.let { it.center.x - orb / 2 - insetLeft }
+        val dockY = dock?.let { it.center.y - orb / 2 - insetTop }
+        val arcPx = with(density) { ORB_ARC.toPx() }
         val x = remember { Animatable(if (prefs.getInt("side", 1) > 0) maxX else margin) }
         val y = remember { Animatable(margin + (maxY - margin) * prefs.getFloat("y", 0.78f)) }
         // 屏幕转了、窗口变了：按记下的边和比例重新摆
@@ -339,12 +457,43 @@ private fun FloatingOrb(stage: PidaiStage, backdrop: CouiBackdrop?, bottomCleara
                 spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
             )
         }
+        // 页面在滚：球往自己靠的那一边缩出去一半、变淡，停手后再回来——它是浮在内容上的，滚着看的时候不该一路压着
+        val tuck = remember { Animatable(0f) }
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow { com.xjtu.toolbox.agent.PidaiTouch.scrolling }.collectLatest { scrolling ->
+                if (scrolling) {
+                    tuck.animateTo(1f, tween(180))
+                } else {
+                    kotlinx.coroutines.delay(500)
+                    tuck.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
+                }
+            }
+        }
         // 拖过一点距离才算拖：没过就是点或长按，交给球自己；长按说话时球会吃掉移动，这里不会跟着拖
+        val room = with(density) { ORB_SHADOW_ROOM.roundToPx() }
         Box(
             Modifier
-                .offset { IntOffset(x.value.roundToInt(), y.value.roundToInt()) }
+                .offset {
+                    val t = travel()
+                    val aside = (orb * 0.5f * tuck.value * if (x.value > maxX / 2) 1f else -1f).roundToInt()
+                    if (dockX == null || dockY == null) {
+                        return@offset IntOffset(x.value.roundToInt() - room + aside, y.value.roundToInt() - room)
+                    }
+                    // 直线上按 t 走，再往屏幕里侧鼓出一道弧：中途鼓得最多，两头贴回去
+                    val bulge = kotlin.math.sin(Math.PI * t.coerceIn(0f, 1f)).toFloat() * arcPx * if (x.value > maxX / 2) -1f else 1f
+                    IntOffset(
+                        // 只在停靠点上才往外让：从底栏走过来的路上不让
+                        (dockX + (x.value - dockX) * t + bulge).roundToInt() - room + (aside * t).roundToInt(),
+                        (dockY + (y.value - dockY) * t).roundToInt() - room,
+                    )
+                }
+                // 这一层比球大一圈，把投影包在里面；只改透明度、不缩放（球的玻璃按窗口坐标取背景，缩放会取错位）
+                .graphicsLayer { alpha = (lift?.invoke() ?: 1f) * (1f - 0.5f * tuck.value) }
+                .padding(ORB_SHADOW_ROOM)
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(
+                        onDragStart = { com.xjtu.toolbox.agent.PidaiTouch.orbHeld = true },
+                        onDragCancel = { com.xjtu.toolbox.agent.PidaiTouch.orbHeld = false },
                         onDrag = { change, delta ->
                             change.consume()
                             scope.launch {
@@ -353,6 +502,7 @@ private fun FloatingOrb(stage: PidaiStage, backdrop: CouiBackdrop?, bottomCleara
                             }
                         },
                         onDragEnd = {
+                            com.xjtu.toolbox.agent.PidaiTouch.orbHeld = false
                             val right = x.value + orb / 2 > (maxX + orb) / 2
                             prefs.edit()
                                 .putInt("side", if (right) 1 else -1)

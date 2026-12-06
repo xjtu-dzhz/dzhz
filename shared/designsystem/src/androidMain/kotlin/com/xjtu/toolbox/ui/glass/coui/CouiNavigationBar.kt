@@ -326,7 +326,9 @@ fun CouiGlassOrb(backdrop: CouiBackdrop, body: GlassBarAccessory, modifier: Modi
         var bounds by remember { mutableStateOf(Size.Zero) }
         Box(
             modifier.onSizeChanged { bounds = it.toSize() }
-                .couiFloatingSurface(backdrop, renderer, material, shadow, CouiFabDefaults.circleShape, layer, contour) {
+                // 只画玻璃前景，不回填采样到的背景：转场中球底下是两页叠着，回填的那一块矩形和真实画面对不上
+                .couiFloatingSurface(backdrop, renderer, material, shadow, CouiFabDefaults.circleShape, layer, contour,
+                    foregroundComposition = true) {
                     val scale = body.scale()
                     CouiFloatingSurface(Rect(Offset.Zero, bounds), scale, scale, cornerWeight = 2f, alpha = body.alpha())
                 }

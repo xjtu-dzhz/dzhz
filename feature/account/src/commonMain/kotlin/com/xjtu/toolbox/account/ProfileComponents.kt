@@ -330,7 +330,7 @@ fun ProfileTipsRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
 @Composable
 fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
     ProfileMenuRow(
-        Icons.Default.Feedback, tint, "反馈与投票", subtitle = "不用登录，回复和投票都在这里",
+        Icons.Default.Feedback, tint, "反馈中心", subtitle = "不用登录，提反馈、看回复、参与投票",
         onClick = { onNavigate(AppRoute.Feedback) }, route = AppRoute.Feedback,
     )
 

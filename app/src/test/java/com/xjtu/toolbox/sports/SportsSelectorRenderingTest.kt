@@ -1,10 +1,13 @@
 package com.xjtu.toolbox.sports
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.SportsTerm
 import com.xjtu.toolbox.testing.ComposeTestApplication
+import com.xjtu.toolbox.ui.components.SlowPressIndication
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -36,8 +40,12 @@ class SportsSelectorRenderingTest {
     @Test fun heldPressChangesTheCardButLeavesRoundedCornersClear() {
         compose.setContent {
             MiuixTheme {
-                Box(Modifier.fillMaxSize().background(Color(0xFFE7EEF6)).padding(16.dp)) {
-                    SportsTermPicker(listOf(SportsTerm("term", "2026~2027学年上学期")), "term") {}
+                // 和 App 主题同一份按压反馈（XJTUToolBoxTheme 里提供的就是它）：裸 MiuixTheme 的默认反馈随 miuix 版本变，测不到 App 实际画的
+                val tint = MiuixTheme.colorScheme.onSurface
+                CompositionLocalProvider(LocalIndication provides remember(tint) { SlowPressIndication(tint) }) {
+                    Box(Modifier.fillMaxSize().background(Color(0xFFE7EEF6)).padding(16.dp)) {
+                        SportsTermPicker(listOf(SportsTerm("term", "2026~2027学年上学期")), "term") {}
+                    }
                 }
             }
         }

@@ -21,15 +21,11 @@ data class AttendanceUiState(
     val records: List<AttendanceWaterRecord> = emptyList(),
     val streams: List<AttendanceStream> = emptyList(),
     val stats: List<CourseAttendanceStat> = emptyList(),
-    val window: LeaveSemesterWindow? = null,
-    val leaves: List<LeaveRecord> = emptyList(),
-    /** 请假栏单独拉取失败的原因（如学校暂停请假「功能暂未上线」），不影响其它栏。 */
-    val leaveError: String? = null,
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val error: String? = null,
 ) {
-    val hasData get() = records.isNotEmpty() || leaves.isNotEmpty()
+    val hasData get() = records.isNotEmpty()
 }
 
 sealed interface AttendanceEvent {
@@ -37,9 +33,7 @@ sealed interface AttendanceEvent {
     data class Message(val text: String) : AttendanceEvent
 }
 
-enum class LeaveAction { WITHDRAW, CANCEL }
-
-/** 考勤（`kq.xjtu.edu.cn`）：姓名 / 学期 / 流水 / 打卡流水 / 统计 / 请假六件事的编排。 */
+/** 考勤（`kq.xjtu.edu.cn`）：姓名 / 学期 / 流水 / 打卡流水 / 统计五件事的编排。 */
 class AttendanceViewModel(
     private val source: AttendanceSource,
     private val saved: SavedStateHandle,
@@ -96,15 +90,6 @@ class AttendanceViewModel(
             if (e is SessionExpiredFailure) throw e
             emptyList()
         }
-        // 请假接口学校可能单独关停（回「功能暂未上线」），不能拖垮考勤记录
-        val leaves = try {
-            Result.success(source.getLeavePage().records)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (e is SessionExpiredFailure) throw e
-            Result.failure(e)
-        }
         return AttendanceUiState(
             studentName = name,
             terms = terms,
@@ -112,33 +97,7 @@ class AttendanceViewModel(
             records = records,
             streams = streams,
             stats = stats,
-            window = runCatching { source.getSemesterWindow() }.getOrNull(),
-            leaves = leaves.getOrDefault(emptyList()),
-            leaveError = leaves.exceptionOrNull()?.let { FriendlyError.of(it, "加载请假记录") },
         )
-    }
-
-    fun act(action: LeaveAction, record: LeaveRecord) {
-        viewModelScope.launch {
-            try {
-                when (action) {
-                    LeaveAction.WITHDRAW -> source.withdrawLeave(record.leaveId, "学生撤回")
-                    LeaveAction.CANCEL -> source.cancelLeave(record.leaveId)
-                }
-                eventChannel.send(AttendanceEvent.Message(if (action == LeaveAction.WITHDRAW) "请假申请已撤回" else "已提交销假申请"))
-                load()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
-                else eventChannel.send(AttendanceEvent.Message(FriendlyError.of(e, "操作")))
-            }
-        }
-    }
-
-    fun submitted() {
-        viewModelScope.launch { eventChannel.send(AttendanceEvent.Message("请假申请已提交")) }
-        load()
     }
 
     private companion object {

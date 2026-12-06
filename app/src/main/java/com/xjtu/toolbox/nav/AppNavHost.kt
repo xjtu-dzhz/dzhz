@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.main.showsBeforeLogin
+import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.demo.rememberGuestSettingsHost
 import com.xjtu.toolbox.demo.withDeveloperOptions
@@ -12,11 +14,10 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
@@ -40,9 +42,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CompletableDeferred
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
@@ -162,8 +162,11 @@ class AppPageDeps(
     val onOpenWithWebVpn: (String) -> Unit,
 )
 
-/** 子页返回栈的弹栈回调：预测性返回拦截器（见 [page]）截住返回后仍要走它弹栈。 */
-private val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
+/**
+ * 这一层页面的「返回」。凡是用 [appPageEntries] 挂页面的宿主都要提供（主导航、挂到底栏的子页、一镜到底的独立窗口），
+ * 页面注册处的返回拦截和登录门禁的返回键都读它。
+ */
+internal val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
     error("LocalAppNavBack 未提供")
 }
 
@@ -230,6 +233,14 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
         com.xjtu.toolbox.ui.components.PageSignal { backStack.size <= 1 && !covered }
     }
     val systemWallpaper = rememberSharedPageWallpaper()?.system == true
+    // 主界面被盖住的深度交给小岱球：子页上的悬浮球按它在底栏那颗球和停靠点之间走
+    val pidaiStage = com.xjtu.toolbox.main.LocalPidaiStage.current
+    androidx.compose.runtime.DisposableEffect(navScope, pidaiStage) {
+        pidaiStage.mainDepth = { navScope.relativeDepth.coerceIn(0f, 1f) }
+        // 栈深了主界面会退出组合（导航只留栈顶附近的页面）：这时它是被完全盖住的，不是没被盖。
+        // 归零的话悬浮球会回到底栏那颗的位置并完全透明，第二层及更深的子页就看不到小岱了
+        onDispose { pidaiStage.mainDepth = { if (backStack.size > 1) 1f else 0f } }
+    }
     Box(Modifier.fillMaxSize().graphicsLayer {
         if (systemWallpaper) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
     }) {
@@ -284,8 +295,10 @@ private class ForwardingNavTransitionScope(
 fun AppPageAsTab(route: AppRoute, deps: AppPageDeps, onBack: () -> Unit) {
     // 只有一页的返回栈：miuix 不公开单独取条目的接口
     val stack = remember(route) { navBackStackOf(route) }
-    NavDisplay(backStack = stack, onBack = onBack) {
-        appPageEntries(deps, onBack) { expandFromOrigin(it, 0f) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalAppNavBack provides onBack) {
+        NavDisplay(backStack = stack, onBack = onBack) {
+            appPageEntries(deps, onBack) { TabPageTransition }
+        }
     }
 }
 
@@ -306,8 +319,27 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
     androidx.compose.ui.util.trace("xjtu:compose:route:${T::class.simpleName}") {
         StableNavScope {
             SettlingGate {
-                if (com.xjtu.toolbox.ui.glass.LocalTabRoot.current || !key.usesSharedPageWallpaper()) {
-                    content(key)
+                val tabRoot = com.xjtu.toolbox.ui.glass.LocalTabRoot.current
+                val type = key.loginType
+                val loginState = com.xjtu.toolbox.auth.LocalAppLoginState.current
+                val back = LocalAppNavBack.current
+                val gateContext = androidx.compose.ui.platform.LocalContext.current
+                // 要登录的页面先进、在页面里等登录（底栏上的那几格由壳统一套门禁；思源学堂自己在第一次取数时登）
+                val body: @Composable () -> Unit = if (type == null || tabRoot || key is AppRoute.Lms) {
+                    { content(key) }
+                } else {
+                    {
+                        com.xjtu.toolbox.main.LoginGate(
+                            type = type,
+                            title = remember(key) { com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route == key }?.title } ?: type.label,
+                            cached = key.showsBeforeLogin(loginState.hasCredentials, gateContext.isOnline()),
+                            loginState = loginState,
+                            onBack = back,
+                        ) { content(key) }
+                    }
+                }
+                if (tabRoot || !key.usesSharedPageWallpaper()) {
+                    body()
                 } else {
                     val wallpaper = rememberSharedPageWallpaper().forRoute(key)
                     val navScope = LocalNavTransitionScope.current
@@ -317,7 +349,7 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
                             if (wallpaper?.system == true) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
                         },
                         frostCards = key == AppRoute.Schedule,
-                    ) { content(key) }
+                    ) { body() }
                 }
             }
         }
@@ -338,8 +370,20 @@ private fun SettlingGate(content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(
         com.xjtu.toolbox.ui.components.LocalEnterAnimations provides enter,
         com.xjtu.toolbox.ui.components.LocalPageSettling provides settlingSignal,
-        content = content,
-    )
+    ) {
+        // 进场、退场途中这一页不接触摸：转场只改画出来的样子，命中区域还是整屏原位，
+        // 页面缩回卡片的路上点屏幕，会点中它原位置上的按钮
+        Box(
+            Modifier.fillMaxSize().pointerInput(navScope) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (settling) event.changes.forEach { it.consume() }
+                    }
+                }
+            },
+        ) { content() }
+    }
 }
 
 /** 返回栈里每种子页画什么；跳转一律交给 router。[back] 是页面要退回时调的。 */
@@ -436,7 +480,6 @@ fun NavEntryBuilder.appPageEntries(
                     onBack = back,
                     onOpenIclassface = { router.open(AppRoute.Iclassface) },
                     savedState = { createSavedStateHandle() },
-                    pickEvidenceFiles = rememberPickEvidenceFiles(attendanceContext),
                 )
             }
         }
@@ -1047,6 +1090,14 @@ fun NavEntryBuilder.appPageEntries(
 /** 打开和返回都使用同一个源卡片叠加层，与目标页双向渐变。 */
 @Composable
 internal fun ExpandOriginPopOverlay(screenCornerPx: Float) {
+    // 自适应刷新率下没人声明就按低档出帧（实测 30 帧）：转场在跑时每帧重画这一层，替整段转场要高帧率
+    if (ExpandOrigins.contentTransition.value != null) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxSize()
+                .preferredFrameRate(androidx.compose.ui.FrameRateCategory.High)
+                .drawBehind { ExpandOrigins.contentTransition.value?.progress },
+        )
+    }
     OriginContentOverlay(screenCornerPx, com.xjtu.toolbox.ui.components.AppCardColor)
 }
 
@@ -1105,27 +1156,6 @@ private fun siteKeyForHost(host: String): String = when {
     "lms-h5.xjtu.edu.cn" in host || "lms.xjtu.edu.cn" in host -> "lms"
     "202.117.17.144" in host -> "venue"
     else -> "jwxt"
-}
-
-/** 请假表单「添加附件」的取文件槽位（Android 侧）：系统多选文件（SAF）。 */
-@Composable
-private fun rememberPickEvidenceFiles(context: Context): suspend () -> List<Pair<String, ByteArray>> {
-    val pending = remember { AtomicReference<CompletableDeferred<List<Pair<String, ByteArray>>>?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val loaded = uris.mapNotNull { uri ->
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "attachment"
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@mapNotNull null
-            name to bytes
-        }
-        pending.get()?.complete(loaded)
-        pending.set(null)
-    }
-    return suspend {
-        val deferred = CompletableDeferred<List<Pair<String, ByteArray>>>()
-        pending.set(deferred)
-        launcher.launch(arrayOf("*/*"))
-        deferred.await()
-    }
 }
 
 /**

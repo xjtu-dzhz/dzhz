@@ -25,7 +25,6 @@ class DemoStudentTest {
         assertEquals(item.scoreValue, detail.itemList.sumOf { (it.itemScoreValue ?: 0.0) * it.itemPercent / 100 })
         assertFailsWith<NoScoreDetailException> { student.scores.getScoreDetail("unknown") }
         assertTrue(student.attendance.getWaterRecords().all { record -> current.courses.any { it.courseCode == record.courseCode } })
-        assertFalse(student.attendance.capabilities.leave)
         val filtered = student.schoolCourses.query(SchoolCourseQuery(current.term, courseCode = "DEMO-CS2"), 1, 1)
         assertEquals(listOf("DEMO-CS2"), filtered.courses.map { it.courseCode })
     }

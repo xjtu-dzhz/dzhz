@@ -663,7 +663,7 @@ private fun AppPage(
         AppRoute.Attendance -> if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "考勤")
         } else {
-            // 契约不投影流水里的上课教师名与本人姓名（隐私红线）；请假不支持附件
+            // 契约不投影流水里的上课教师名与本人姓名（隐私红线）
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     AttendanceScreen(
@@ -878,7 +878,7 @@ private fun AppPage(
 
         // 反馈凭据在 serve 进程（FEEDBACK_* 环境变量），campus-api 形态没有这一屏
         AppRoute.Feedback -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "反馈与投票")
+            WebServeOnlyScreen(title = "反馈中心")
         } else {
             Column(Modifier.fillMaxSize()) {
                 WebGapNote("反馈记录保存在当前浏览器，清除浏览器数据后将无法查看。")

@@ -193,8 +193,6 @@ fun HomeClassicScreen(
     val background = remember(HomeLayoutRevision.current) { layoutStore?.homeBackground.orEmpty() }
     val wallpaper = remember(HomeLayoutRevision.current) { layoutStore?.homeWallpaperImage.takeIf { background == "image" }.orEmpty() }
     val wallpaperBlur = remember(HomeLayoutRevision.current) { layoutStore?.homeWallpaperBlur ?: 0 }
-    // 自定义图片上用白字；渐变很浅，照常用正文色
-    val pageInk = if (wallpaper.isNotEmpty()) Color.White else MiuixTheme.colorScheme.onSurface
     val frontInbox = host.inbox.takeIf { HomeCard.INBOX in honored }
 
     // 功能状态就地附在分类行里，不另设展示区。
@@ -220,6 +218,7 @@ fun HomeClassicScreen(
     val progress = { (scroll.value / rangePx).coerceIn(0f, 1f) }
     // 顶栏的模糊带采这一页自己的滚动层：顶栏本身在壳的采样层里，采壳的层会采到自己
     val pageBackdrop = rememberCouiPageBackdrop()
+    com.xjtu.toolbox.ui.glass.SampleForGlassBar(pageBackdrop.takeIf { topActions != null }, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)
     // 模糊带两种导航风格都画：首页顶栏是页面自己的，跟底栏用不用玻璃无关
     val glass = collapsible
 
@@ -230,6 +229,7 @@ fun HomeClassicScreen(
             background, wallpaper,
             Modifier.matchParentSize(),
             blur = wallpaperBlur,
+            opacity = remember(HomeLayoutRevision.current, com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().backgroundOpacity },
         )
         Column(
             Modifier
@@ -250,7 +250,6 @@ fun HomeClassicScreen(
                     status = host.statusLine,
                     channelBadge = host.channelBadge,
                     onChannelBadgeTap = host.onChannelBadgeTap,
-                    ink = pageInk,
                     modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height },
                 )
             } else if (collapsible) {

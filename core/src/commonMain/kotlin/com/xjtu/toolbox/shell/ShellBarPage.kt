@@ -3,10 +3,6 @@ package com.xjtu.toolbox.shell
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.background
 import com.xjtu.toolbox.ui.components.PageWallpaperHost
-import com.xjtu.toolbox.ui.components.LocalWallpaperInkSource
-import com.xjtu.toolbox.ui.components.WallpaperGlass
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
 import com.xjtu.toolbox.ui.components.PageWallpaper
 import com.xjtu.toolbox.ui.components.rememberWallpaperBackdrop
 import androidx.compose.foundation.layout.Box
@@ -62,6 +58,7 @@ internal fun ShellBarPage(
     // 采样父源挂宿主壁纸层：壁纸和遮罩先被叠加进采样，正文录在自己的子树里，顶栏本身不在采样源内。
     val wallpaperBackdrop = rememberWallpaperBackdrop(wallpaper)
     val couiPageBackdrop = if (glass && bar != null) rememberCouiPageBackdrop(wallpaperBackdrop) else null
+    com.xjtu.toolbox.ui.glass.SampleForGlassBar(couiPageBackdrop, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)
     val statusTopPx = with(density) { statusTop.roundToPx() }
     // 没有顶栏时留白就是状态栏高度，组合时就是准的；有顶栏时先按壳里记住的估
     val heights = remember { BarHeights(if (bar != null) maxOf(seed.withBar, statusTopPx) else statusTopPx) }
@@ -69,9 +66,6 @@ internal fun ShellBarPage(
     val pageModifier = Modifier.fillMaxSize()
     val contentModifier = Modifier.fillMaxSize().then(couiPageBackdrop?.recordInto(Modifier) ?: Modifier)
     val shift: () -> Dp = { with(density) { (heights.stable - heights.actual).toDp() } }
-    // 顶栏是壁纸宿主的兄弟节点，拿不到宿主交下去的快照：从宿主里接出来再给顶栏
-    val inkSource = remember { mutableStateOf<WallpaperGlass?>(null) }
-    val veil = remember { com.xjtu.toolbox.ui.components.WallpaperVeilState() }
 
     Layout(
         contents = listOf(
@@ -81,10 +75,7 @@ internal fun ShellBarPage(
                     if (solidBehindPage && wallpaper == null) pageModifier.background(MiuixTheme.colorScheme.surface) else pageModifier,
                     frostCards = frostCards,
                     backdrop = wallpaperBackdrop,
-                    veil = veil,
                 ) {
-                    val source = LocalWallpaperInkSource.current
-                    SideEffect { inkSource.value = source }
                     // 壁纸钉在屏幕上；顶栏折叠的上移由 [underCollapsingTop] 只落在正文这一层，
                     // 壁纸层的几何全程不变，玻璃卡片的采样快照才不会过期（#846）。
                     // 注意它在 [contentModifier]（含采样层）外面：上移是摆放位移，不能录进采样层里，
@@ -102,13 +93,7 @@ internal fun ShellBarPage(
             },
             {
                 if (bar != null) {
-                    CompositionLocalProvider(
-                        LocalCouiPageBackdrop provides couiPageBackdrop,
-                        LocalWallpaperInkSource provides inkSource.value,
-                        com.xjtu.toolbox.ui.components.LocalWallpaperVeil provides veil.takeIf { wallpaper != null && !wallpaper.system },
-                    ) {
-                        bar()
-                    }
+                    CompositionLocalProvider(LocalCouiPageBackdrop provides couiPageBackdrop) { bar() }
                 }
             },
         ),

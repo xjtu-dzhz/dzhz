@@ -3,10 +3,10 @@ package com.xjtu.toolbox.home
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
 import com.xjtu.toolbox.ui.components.liquidGlass
 import com.xjtu.toolbox.ui.components.liquidGlassFill
-import com.xjtu.toolbox.ui.components.rememberWallpaperInk
 import androidx.compose.ui.text.TextStyle
 import com.xjtu.toolbox.ui.components.rememberWallpaperGlassLight
 import com.xjtu.toolbox.ui.components.softGlass
+import androidx.compose.ui.graphics.luminance
 import com.xjtu.toolbox.ui.components.wallpaperGlassFill
 import com.xjtu.toolbox.ui.components.wallpaperGlassRimAlpha
 import com.xjtu.toolbox.ui.components.wallpaperGlassSupported
@@ -26,6 +26,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.border
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
@@ -57,8 +58,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -70,11 +73,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -84,6 +88,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -98,6 +104,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -106,6 +117,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -116,6 +128,7 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.expandOriginSource
 import com.xjtu.toolbox.nav.rememberExpandOriginSource
@@ -130,6 +143,7 @@ import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.ui.theme.CompactTypography
 import com.xjtu.toolbox.ui.theme.Editorial
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -139,6 +153,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.settings.HomeSettingsOverlay
@@ -162,22 +177,118 @@ import com.xjtu.toolbox.settings.HomeSettingsOverlay
  */
 internal val HomeTileGap = 8.dp
 
-/**
- * 首页卡片的位移、尺寸、组高、编辑态和入场共用一条曲线，整块板一起动、一起停。
- */
+/** 首页卡片入场、松开回弹的时长。 */
 internal const val HOME_TILE_MOTION_MS = 400
 
-/** 起步快、收尾很长的减速曲线：让位、落位都是「滑进去」，不是弹过去。 */
+/** 起步快、收尾很长的减速曲线。 */
 internal val HomeTileMotion = tween<Float>(HOME_TILE_MOTION_MS, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 
-/** 按下比松手快一点，曲线不变。 */
-private val TilePressIn = tween<Float>(100, easing = FastOutSlowInEasing)
+/** 五次减速：同 Launcher3 Interpolators.DECELERATE_QUINT（落点指示的淡入淡出）。 */
+private val DecelerateQuint = Easing { val r = 1f - it; 1f - r * r * r * r * r }
+
+/*
+ * 首页编辑态的动效一律走 Folme 式弹簧（阻尼比 + 响应秒数，HyperOS 的调法，miuix 自带 [folmeSpring]）：
+ * 目标中途变了带着当前速度接着走；阻尼比略小于 1，收尾有一点过冲再落稳，不是匀速推到位。
+ * 数值参照 miuix 自己的面板（0.9 / 0.38）、对话框（0.82 / 0.30）、开关（0.6 / 0.35）。
+ */
+
+/** 其它卡片让位、落点占位跟位、组高伸缩（单位：格）。 */
+internal val HomeReorderMotion = folmeSpring(damping = 0.86f, response = 0.55f, visibilityThreshold = 0.002f)
+
+/**
+ * 别的卡片给被拖的那张让位（单位：格，x / y 一根弹簧一起走）：比落点占位更软更慢，到位前轻轻过冲一下。
+ * 配合 [AVOID_STAGGER_MS] 的错峰和移动中的轻微收缩，读起来是「被挤开」，不是整排同时平移。
+ */
+private val HomeAvoidMotion = folmeSpring(damping = 0.8f, response = 0.8f, visibilityThreshold = Offset(0.002f, 0.002f))
+
+/**
+ * 被拖的卡片挨近时，旁边的卡片先被「推」开一点：推多远按距离的平方衰减（贴得越近推得越狠，
+ * 稍远就几乎不动），最多推开 [AVOID_PUSH_CELLS] 格。这是真正换位之前的预兆，也是换位之后的余波。
+ * 推移走一根阻尼很小的弹簧：手指掠过时卡片会晃一下再回正，有惯性。
+ */
+private const val AVOID_PUSH_CELLS = 0.19f
+private const val AVOID_PUSH_REACH = 1.2f
+private val HomeNudgeMotion = folmeSpring(damping = 0.6f, response = 0.7f, visibilityThreshold = Offset(0.001f, 0.001f))
+
+/** 被推到最远时卡片自己再缩这么多：让开的同时往后退一点。 */
+private const val AVOID_PUSH_SHRINK = 0.03f
+
+/** 卡片移动时身子往后仰的角度：每格每秒的横向速度折多少度，封顶 [AVOID_LEAN_MAX]。 */
+private const val AVOID_LEAN_PER_SPEED = 0.9f
+private const val AVOID_LEAN_MAX = 3f
+
+/** 让位的错峰：离空位每远一格晚这么多毫秒起步（封顶 [AVOID_STAGGER_MAX_MS]），从空位旁边一圈圈荡开。 */
+private const val AVOID_STAGGER_MS = 45f
+private const val AVOID_STAGGER_MAX_MS = 240L
+
+/** 进出编辑态的整体过渡（0..1）；起步有初速度（见 [EDIT_KICK]），捏合松手时接手指的速度。 */
+internal val HomeEditMotion = folmeSpring(damping = 0.88f, response = 0.45f, visibilityThreshold = 0.001f)
+
+/** 编辑态装饰（角标、把手、组头按钮、标题区）出场：比整页收拢慢一档，跟在后面到位。 */
+internal val HomeChromeMotion = folmeSpring(damping = 0.9f, response = 0.55f, visibilityThreshold = 0.001f)
+
+/**
+ * 从静止切换编辑态时给弹簧的初速度（进度 / 秒）。弹簧从零速起步要先加速，头几帧几乎不动，
+ * 看着像「愣了一下」；带着初速度出发，第一帧就在走，后面再减速落稳。
+ */
+internal const val EDIT_KICK = 4.5f
+
+/** 组排序：其它组让位（px），软一点、到位前过冲一下；挨近被推开的那一下阻尼更小。 */
+private val HomeGroupAvoidMotion = folmeSpring(damping = 0.72f, response = 0.5f, visibilityThreshold = 0.5f)
+private val HomeGroupNudgeMotion = folmeSpring(damping = 0.5f, response = 0.42f, visibilityThreshold = 0.001f)
+
+/** 组排序：被拿起的组放大多少；其余的组退后时缩多少、淡多少；挨近时最多被推开多远。 */
+private const val GROUP_LIFT_SCALE = 0.035f
+private const val GROUP_RECEDE_SCALE = 0.04f
+private const val GROUP_RECEDE_FADE = 0.45f
+private val GROUP_PUSH = 14.dp
+
+/** 松手落位（px）。 */
+internal val HomeDropMotion = folmeSpring(damping = 0.8f, response = 0.36f, visibilityThreshold = 0.5f)
+
+/** 拿起：快一点、弹一下。 */
+internal val HomeGrabMotion = folmeSpring(damping = 0.7f, response = 0.3f, visibilityThreshold = 0.001f)
+
+/**
+ * 把整体编辑进度里的一段 [from, to] 拉成 0..1。角标、把手、组头按钮、每张卡片各取一段：
+ * 它们先后错开，却都挂在同一个进度上——不各自计时，所以捏合时跟手、松手后没有空等的间隙。
+ */
+private fun stage(progress: Float, from: Float, to: Float): Float =
+    ((progress - from) / (to - from)).coerceIn(0f, 1f)
+
+/** 回弹缓出：先冲过头约 6% 再落回 1。小记号到位时用它，带一点「弹到位」的劲。 */
+private fun backOut(t: Float): Float {
+    val u = t - 1f
+    return 1f + 2.2f * u * u * u + 1.2f * u * u
+}
+
+/** 手指停稳这么久，占着位置的卡片才让开（Launcher3 文件夹内是 250ms，这里更短，跟手优先）。目标格本来空着不用等。 */
+internal const val REORDER_HOVER_MS = 70L
+
+/** 落点指示淡入淡出：同 Launcher3 config_dragOutlineFadeTime + DECELERATE_QUINT。 */
+private val DropSlotFade = tween<Float>(500, easing = DecelerateQuint)
+
+/**
+ * 按下的进度只跟「按了多久」走，起步慢：轻点一下（几十毫秒）几乎不缩也不暗，按住了才沉到底。
+ * 内缩和压暗是同一个进度的两种表现；松手时走到哪，打开的转场就从哪接手。
+ */
+private val TilePressIn = tween<Float>(240, easing = CubicBezierEasing(0.4f, 0f, 0.7f, 1f))
+
+/** 按到底时缩多少、暗多少。 */
+private const val TILE_PRESS_SHRINK = 0.035f
+private const val TILE_PRESS_DIM = 0.1f
 
 /** 卡面明细行默认不可点（拖拽幽灵、转场里画的那张）。 */
 private val NeverInteractive: () -> Boolean = { false }
 
-/** 编辑态卡片整体收到的比例，让出一圈空隙给角标。 */
-private const val EDIT_TILE_SCALE = 0.95f
+/** 编辑态每张卡片自己再收一点，让出一圈空隙给角标与把手。 */
+internal const val EDIT_TILE_SCALE = 0.96f
+
+/**
+ * 编辑态整块卡片区收拢到的比例：所有卡片当一个整体往屏幕中部缩，而不是各缩各的。
+ * HyperOS 桌面实测约 0.91；首页卡片本来就大，缩到那么小显得空，这里收得浅一些。
+ */
+internal const val EDIT_BOARD_SCALE = 0.92f
 
 
 /** 移除角标弹出 / 收回。 */
@@ -189,14 +300,17 @@ private const val EDIT_TILE_SCALE = 0.95f
 internal val RESIZE_HANDLE_TOUCH = 44.dp
 
 /**
- * 缩放把手的图示：一段贴着卡片圆角的弧（与卡片右下角同心，往里收 [RESIZE_GRIP_INSET]），
- * 卡片选了什么形状它就弯成什么样。方角卡片至少留 [RESIZE_GRIP_MIN_ARC] 的弧。
+ * 缩放把手的图示：位置照 HyperOS 桌面小部件右下角那一笔——一段弧**骑在卡片圆角的轮廓线上**
+ * （与圆角同心同半径），两头圆帽；颜色用这张卡自己的字色（和卡面上的图标、小标题同一个色），
+ * 像是卡片边缘加粗了一小段，而不是另贴上去的白色零件。方角卡片至少留 [RESIZE_GRIP_MIN_ARC] 的弧。
  */
-private val RESIZE_GRIP_INSET = 5.dp
-private val RESIZE_GRIP_MIN_ARC = 9.dp
+private val RESIZE_GRIP_MIN_ARC = 12.dp
 
 /** 括线本身的粗细。 */
-private val RESIZE_GRIP_STROKE = 4.5.dp
+private val RESIZE_GRIP_STROKE = 4.dp
+
+/** 把手那段弧张开的角度（居中在圆角 45° 处）。 */
+private const val RESIZE_GRIP_SWEEP = 62f
 
 /** 左上角移除按钮的热区边长：视觉只有 18dp，热区放大到 32dp，点偏一点也点得到。 */
 internal val REMOVE_TOUCH = 32.dp
@@ -241,6 +355,8 @@ internal fun HomeGroupSection(
     group: HomeGroup,
     faces: Map<String, HomeServiceRow>,
     editing: Boolean,
+    /** 标题行按不按编辑态画。捏合预备期间卡片已经按编辑态组合好了，标题行等松手才换。 */
+    headerEditing: Boolean = editing,
     liquid: Boolean,
     /** 液态玻璃是否带折射；关掉只少一层 `lens`，模糊 / 活力 / 高光 / 投影都不动。 */
     refraction: Boolean,
@@ -254,6 +370,20 @@ internal fun HomeGroupSection(
     reorderLift: (() -> Float)?,
     /** 组排序中这一组的让位目标（px）：被拖组抽走后它该往哪挪。 */
     reorderShift: Float,
+    /**
+     * 组排序中被拿起的那一组挨得有多近（−1..1，正 = 它在上面、把这一组往下推），只在绘制阶段读。
+     * 真正换位之前先被推开一点，手一掠过又弹回来。
+     */
+    reorderPush: () -> Float = { 0f },
+    /** 编辑态进度（0 常规 → 1 编辑），只在绘制阶段读：捏合时跟手，卡片按它收一圈。 */
+    editProgress: () -> Float,
+    /**
+     * 编辑态「装饰」的进度：角标、把手、组头按钮、无名组的标题区。它不跟手——捏合途中只有整页在缩，
+     * 真正进了编辑态（松手那一刻）这些才依次出来。
+     */
+    chromeProgress: () -> Float,
+    /** 被拖卡片（含松手后飞向落点途中）的中心，换算成这一组的格坐标；没在拖为 null。只在绘制阶段读。 */
+    ghostCell: () -> Offset? = { null },
     onOpen: (HomeServiceRow) -> Unit,
     onStartEdit: () -> Unit,
     /**
@@ -275,7 +405,8 @@ internal fun HomeGroupSection(
     cardCorner: Dp = 22.dp,
     /** 被缩放那一块此刻跟手的连续尺寸（格）。 */
     resizeSpan: (HomeTile) -> Offset? = { null },
-    onEditGroup: () -> Unit,
+    /** 编辑态原地改组名：打一个字回调一次。 */
+    onRename: (String) -> Unit,
     /** 编辑态往这一组加功能（组头的「+」、空组占位都走它）。 */
     onAddTile: () -> Unit,
     /** 添加功能的菜单，从组头的「+」展开。 */
@@ -294,18 +425,35 @@ internal fun HomeGroupSection(
     val contentRows = HomeGridMath.contentBottom(tiles).coerceAtLeast(1f)
     // 拖动中用锁定的行数，否则用实时行数；组高据此弹簧伸缩
     val rows = budgetRows ?: contentRows
-    val animRows = animateFloatAsState(targetValue = rows, animationSpec = HomeTileMotion, label = "groupRows")
+    val animRows = animateFloatAsState(targetValue = rows, animationSpec = HomeReorderMotion, label = "groupRows")
 
     // 组排序的让位：被拖组跟手（lift），其它组弹簧到让位目标；排序一结束立刻 snap 回 0——
     // 那一刻布局已按新顺序就位，偏移只有立刻归零，视觉位置才连续
     val reordering = session.mode == HomeDragMode.GROUP
+    // 一拿起东西（卡片或组）就收掉组名输入框的焦点和键盘：正在改名时也能直接长按标题拖走
+    val focusManager = LocalFocusManager.current
+    val dragging = session.mode != HomeDragMode.IDLE
+    LaunchedEffect(dragging) { if (dragging) focusManager.clearFocus() }
     val shiftAnim = remember { Animatable(0f) }
     LaunchedEffect(reorderShift, reorderLift != null, reordering) {
         when {
             reorderLift != null -> shiftAnim.snapTo(0f)
             !reordering -> shiftAnim.snapTo(0f)
-            else -> launch { shiftAnim.animateTo(reorderShift, HomeTileMotion) }
+            else -> launch { shiftAnim.animateTo(reorderShift, HomeGroupAvoidMotion) }
         }
+    }
+    // 被拿起的这一组像一张大卡片那样浮起来；其余的组退后一层（缩一点、变淡），
+    // 这样它越过别的组时是「上面一层盖过下面一层」，不是两块内容互相穿过去
+    val held = reordering && session.groupId == group.id
+    val lift = remember { Animatable(0f) }
+    LaunchedEffect(held) { lift.animateTo(if (held) 1f else 0f, if (held) HomeGrabMotion else HomeEditMotion) }
+    val recede = remember { Animatable(0f) }
+    LaunchedEffect(reordering && !held) { recede.animateTo(if (reordering && !held) 1f else 0f, HomeEditMotion) }
+    // 挨近先被推开：弹簧阻尼很小，被拿起的组掠过时这一组晃一下再回正
+    val pushAt = rememberUpdatedState(reorderPush)
+    val push = remember { Animatable(0f) }
+    LaunchedEffect(push) {
+        snapshotFlow { pushAt.value() }.collectLatest { push.animateTo(it, HomeGroupNudgeMotion) }
     }
 
     Box(
@@ -313,36 +461,35 @@ internal fun HomeGroupSection(
             .fillMaxWidth()
             .zIndex(if (reorderLift != null) 6f else 0f)
             .graphicsLayer {
-                translationY = reorderLift?.invoke() ?: shiftAnim.value
-                alpha = if (session.groupId == group.id) 0.94f else 1f
+                val up = lift.value
+                val back = recede.value
+                val pushPx = push.value * GROUP_PUSH.toPx()
+                translationY = (reorderLift?.invoke() ?: shiftAnim.value) + pushPx
+                // 让位途中按速度轻轻收一点，停下时回到原大
+                val speed = abs(shiftAnim.velocity) + abs(push.velocity) * GROUP_PUSH.toPx()
+                val squeeze = (speed / 60_000f).coerceAtMost(0.02f)
+                val s = (1f + GROUP_LIFT_SCALE * up) * (1f - GROUP_RECEDE_SCALE * back) * (1f - squeeze)
+                scaleX = s
+                scaleY = s
+                alpha = (1f - 0.04f * up - GROUP_RECEDE_FADE * back).coerceIn(0f, 1f)
             },
     ) {
-    // 托盘：一块很淡的玻璃把组标题和这一组的卡片托在一起。标题有了底，一组也读成一个整体；
-    // 只是画在后面、向外探出一圈，不占布局，组的高度和拖拽几何都不变
-    if (liquid) {
-        val dark = LocalIsDarkTheme.current
-        Spacer(
-            Modifier
-                .matchParentSize()
-                .layout { measurable, constraints ->
-                    val padX = GROUP_TRAY_PAD_X.roundToPx()
-                    val padY = GROUP_TRAY_PAD_Y.roundToPx()
-                    val placeable = measurable.measure(
-                        Constraints.fixed(constraints.maxWidth + padX * 2, constraints.maxHeight + padY * 2),
-                    )
-                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-padX, -padY) }
-                }
-                .softGlass(
-                    backdrop,
-                    cardCorner + GROUP_TRAY_PAD_X,
-                    Color.White.copy(alpha = if (dark) 0.06f else 0.24f),
-                    SolidColor(Color.Transparent),
-                    dark,
-                ),
-        )
-    }
     Column(Modifier.fillMaxWidth()) {
-        if (editing || group.title.isNotBlank()) {
+        // 无名组的标题区常驻组合，高度按编辑态进度从 0 展开（只在布局、绘制阶段读）：
+        // 进出编辑态与捏合时卡片是被平滑推开的，不是突然多出一行
+        val headerReveal = if (group.title.isNotBlank()) {
+            Modifier
+        } else {
+            Modifier
+                .clipToBounds()
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val height = (GROUP_HEADER_HEIGHT.toPx() * chromeProgress().coerceIn(0f, 1f)).roundToInt()
+                    layout(placeable.width, height) { placeable.place(0, 0) }
+                }
+                .graphicsLayer { alpha = chromeProgress().coerceIn(0f, 1f) }
+        }
+        Column(headerReveal) {
             // 组头和本组第一排卡片同一拍弹入（同一套缩放 + 上浮 + 淡入），不再在卡片弹入时干杵着
             val headerEntrance = rememberRevealProgress(
                 key = group.id,
@@ -363,14 +510,15 @@ internal fun HomeGroupSection(
             ) {
                 GroupHeader(
                     group = group,
-                    editing = editing,
+                    editing = headerEditing,
                     liquid = liquid,
                     refraction = refraction,
                     backdrop = backdrop,
-                    onEditGroup = onEditGroup,
+                    onRename = onRename,
                     onAddTile = onAddTile,
                     addTileMenu = addTileMenu,
                     onDeleteGroup = onDeleteGroup,
+                    editProgress = chromeProgress,
                 )
             }
             Spacer(Modifier.height(GROUP_HEADER_HEIGHT - GROUP_HEADER_ROW))
@@ -426,7 +574,18 @@ internal fun HomeGroupSection(
                     }
                 }
 
+                // 入场只给跟着这一组一起出生的卡片演：拖完换回真身、后来才加进来的卡片是重新组合的，
+                // 再演一遍就是松手后先消失、再淡入上浮
+                val bornWithGroup = remember { booleanArrayOf(true) }
+                LaunchedEffect(Unit) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    bornWithGroup[0] = false
+                }
                 val dragId = session.tileId
+                // 被拖那张此刻占的空位中心（格）：别的卡片让位时按离它的远近错峰
+                val avoidFrom = tiles.firstOrNull { it.id == dragId }
+                    ?.takeIf { session.draggingTile }
+                    ?.let { Offset(it.x + it.w / 2f, it.y + it.h / 2f) }
                 // 拖动中与**结算中**都画占位框：松手后幽灵从手指位置飞向落点，落点这一块先留成
                 // 占位框；幽灵飞到与它重合才 finish() 切回真实块——外观一样，切换无感。
                 // 只判 draggingTile 的话，结算期它会立刻变成落点处的真实块，和还在飞的幽灵重影。
@@ -451,6 +610,10 @@ internal fun HomeGroupSection(
                                 colUnit = colUnit,
                                 rowUnit = rowUnit,
                                 gapPx = gapPx,
+                                avoidFrom = avoidFrom,
+                                ghostCell = ghostCell,
+                                editProgress = editProgress,
+                                chromeProgress = chromeProgress,
                                 paymentCode = paymentCode,
                                 resizeSpan = {
                                     if (session.mode == HomeDragMode.RESIZE && tile.id == dragId) resizeSpan(tile) else null
@@ -460,7 +623,7 @@ internal fun HomeGroupSection(
                                 onStartEdit = onStartEdit,
                                 onRemoveTile = onRemoveTile,
                                 onPlacedCoords = { session.tileCoords[tile.id] = it },
-                                enterIndex = enterIndex,
+                                enterIndex = if (bornWithGroup[0]) enterIndex else GROUP_ENTER_MAX,
                             )
                         }
                     }
@@ -471,30 +634,24 @@ internal fun HomeGroupSection(
     }
 }
 
-/** 托盘比组的内容区向外探出的量；纵向不超过组间距的一半，相邻两块不相碰。 */
-private val GROUP_TRAY_PAD_X = 8.dp
-private val GROUP_TRAY_PAD_Y = 7.dp
 
 /** [HomeGroupSection] 静止时的高度（px）：组头 + 「行数 × 边长 − 缝」，只取决于数据和板宽。 */
-internal fun Density.groupRestHeightPx(group: HomeGroup, editing: Boolean, boardWidthPx: Int): Int {
+internal fun Density.groupRestHeightPx(group: HomeGroup, editProgress: Float, boardWidthPx: Int): Int {
     val gapPx = HomeTileGap.toPx()
     val rowUnit = (boardWidthPx + gapPx) / HomeGridMath.COLUMNS
     val rows = HomeGridMath.contentBottom(group.tiles).coerceAtLeast(1f)
     val grid = (rows * rowUnit - gapPx).roundToInt().coerceAtLeast(0)
-    val header = if (editing || group.title.isNotBlank()) {
-        GROUP_HEADER_ROW.roundToPx() + (GROUP_HEADER_HEIGHT - GROUP_HEADER_ROW).roundToPx()
-    } else {
-        0
-    }
+    // 无名组的标题区随编辑态进度展开（见 HomeGroupSection）
+    val header = GROUP_HEADER_HEIGHT.toPx().let { if (group.title.isBlank()) it * editProgress.coerceIn(0f, 1f) else it }.roundToInt()
     return header + grid
 }
 
 /** 还没组合的组：按 [groupRestHeightPx] 占住同样的高度，组合进来时下方内容不挪位。 */
 @Composable
-internal fun HomeGroupPlaceholder(group: HomeGroup, editing: Boolean) {
+internal fun HomeGroupPlaceholder(group: HomeGroup, editProgress: () -> Float) {
     Spacer(
         Modifier.fillMaxWidth().layout { measurable, constraints ->
-            val height = groupRestHeightPx(group, editing, constraints.maxWidth)
+            val height = groupRestHeightPx(group, editProgress(), constraints.maxWidth)
                 .coerceIn(constraints.minHeight, constraints.maxHeight)
             val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
@@ -516,88 +673,59 @@ private fun GroupHeader(
     liquid: Boolean,
     refraction: Boolean,
     backdrop: Backdrop?,
-    onEditGroup: () -> Unit,
+    /** 编辑态原地改组名：打一个字回调一次。 */
+    onRename: (String) -> Unit,
     onAddTile: () -> Unit,
     addTileMenu: @Composable () -> Unit,
     onDeleteGroup: () -> Unit,
+    /** 编辑态进度，见 [HomeGroupSection] 的同名参数。 */
+    editProgress: () -> Float,
 ) {
     val dark = LocalIsDarkTheme.current
     val ink = MiuixTheme.colorScheme.onSurface
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    // 自选的组标题色照用；壁纸上看不清时换黑 / 白（缓慢过渡），并贴着字形加一圈反色柔光
-    val titleInk = rememberWallpaperInk(
-        CourseColors.parseHex(group.colorHex)?.let { if (dark) lerp(it, Color.White, 0.25f) else it } ?: ink,
-    )
-    // 编辑态下点组名打开「分组设置」抽屉。手势协程跨重组存活，调最新的回调
-    val latestEditGroup by rememberUpdatedState(onEditGroup)
-    val titleTap = if (editing) {
-        Modifier.pointerInput(group.id) { detectTapGestures(onTap = { latestEditGroup() }) }
-    } else {
-        Modifier
-    }
+    // 把手、按钮、命名胶囊共用的一层很淡的底：同一行里的可操作件读成一套
+    val chip = ink.copy(alpha = if (dark) 0.12f else 0.06f)
 
+    var titleFocused by remember { mutableStateOf(false) }
     // 高度固定（GROUP_HEADER_ROW）：组的总高因此是数据的纯函数，组排序的让位几何不依赖回读
     Row(
         Modifier.fillMaxWidth().height(GROUP_HEADER_ROW).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AnimatedVisibility(
-            visible = editing,
-            enter = expandHorizontally(tween(260, easing = FastOutSlowInEasing)) + fadeIn(),
-            exit = shrinkHorizontally(tween(160)) + fadeOut(tween(120)),
-        ) {
-            Box(Modifier.padding(end = 4.dp).size(22.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.DragHandle, contentDescription = "拖动排序", tint = muted, modifier = Modifier.size(16.dp))
+        if (editing) {
+            // 编辑态这一行只有一条组名输入框：点一下改名，长按整行拖这一组（手势层按几何判定，正在打字也一样），「+」收在框内右端。
+            // 无名组这一行常规态高度为 0，看得见时一定在编辑态里
+            GroupTitleField(
+                group.title, ink, muted, chip, onRename,
+                onFocusChange = { titleFocused = it },
+                modifier = Modifier.weight(1f),
+            ) {
+                Box {
+                    GroupIconButton(Icons.Default.Add, "往这一组添加功能", muted, Color.Transparent, true, onAddTile)
+                    addTileMenu()
+                }
             }
-        }
-        if (group.title.isNotBlank()) {
+            // 删除不常驻：空组，或正在改这一组的名字时才出现
+            AnimatedVisibility(
+                visible = group.tiles.isEmpty() || titleFocused,
+                enter = expandHorizontally(tween(200, easing = FastOutSlowInEasing)) + fadeIn(),
+                exit = shrinkHorizontally(tween(140)) + fadeOut(tween(100)),
+            ) {
+                Box(Modifier.padding(start = 8.dp)) {
+                    GroupIconButton(Icons.Default.Close, "删除这一组", muted, chip, true, onDeleteGroup)
+                }
+            }
+        } else {
             Text(
                 group.title,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = titleInk.color,
-                style = TextStyle(shadow = titleInk.shadow),
+                color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                // 必须给满 weight（不能 fill = false）：fill = false 时 Text 只量到自己的实际
-                // 宽度，它那份**配给但没用掉**的空间不会还给后面的兄弟，于是右侧的删除按钮
-                // 被顶到「标题 + 半个剩余宽度」那里，看着就是不居右。
-                modifier = Modifier.weight(1f).then(titleInk.track).then(titleTap),
+                modifier = Modifier.weight(1f),
             )
-        } else if (editing) {
-            Text(
-                "未命名分组",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = muted.copy(alpha = 0.6f),
-                modifier = Modifier.weight(1f).then(titleTap),
-            )
-        } else {
-            // 这一行只在「编辑态，或组名非空」时才会被画（见外层判断），这里是兜底：
-            // 无非让一个空占位把右侧按钮顶到边上
-            Spacer(Modifier.weight(1f))
-        }
-        // 右侧两颗按钮常驻组合、只在绘制阶段显隐（同卡片的移除角标）：进出编辑态时每组不必插拔子树和过渡
-        val shown = animateFloatAsState(
-            if (editing) 1f else 0f,
-            tween(140, easing = FastOutSlowInEasing),
-            label = "groupButtons",
-        )
-        Row(
-            Modifier.graphicsLayer {
-                val p = shown.value
-                alpha = p.coerceIn(0f, 1f)
-                val s = 0.6f + 0.4f * p
-                scaleX = s
-                scaleY = s
-            },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box {
-                GroupIconButton(Icons.Default.Add, "往这一组添加功能", muted, editing, onAddTile)
-                addTileMenu()
-            }
-            GroupIconButton(Icons.Default.Close, "删除这一组", muted, editing, onDeleteGroup)
         }
     }
 }
@@ -605,7 +733,7 @@ private fun GroupHeader(
 private val GROUP_BUTTON_SIZE = 30.dp
 
 /**
- * 组标题行右侧的添加 / 删除：无底、无投影的小图标，和左边的拖动把手同一种分量。
+ * 组标题行的添加 / 删除：一层很淡的圆底（框内的「+」不带底）、无投影。
  * 玻璃圆钮只留给顶栏那两颗，组里再用一遍，顶栏的主操作就不显眼了。
  */
 @Composable
@@ -613,6 +741,7 @@ private fun GroupIconButton(
     icon: ImageVector,
     label: String,
     tint: Color,
+    fill: Color,
     /** 非编辑态时按钮仍在组合里（看不见），不接点击、不进无障碍树。 */
     enabled: Boolean,
     onClick: () -> Unit,
@@ -622,10 +751,11 @@ private fun GroupIconButton(
     Box(
         Modifier
             .size(GROUP_BUTTON_SIZE)
+            .background(fill, CircleShape)
             .pointerInput(label, enabled) { if (enabled) detectTapGestures(onTap = { latestClick() }) },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = if (enabled) label else null, tint = tint, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = if (enabled) label else null, tint = tint, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -661,10 +791,17 @@ private fun TilePressDepth(
  * 绝大多数时候它只花一次「现在是不是饭点」的判断，不发任何请求。
  */
 @Composable
-private fun PaymentCodeOverlay(fetch: suspend () -> String?, radius: Dp) {
+private fun PaymentCodeOverlay(
+    fetch: suspend () -> String?,
+    radius: Dp,
+    /** 编辑态为 false：不再刷新，码留着。 */
+    active: Boolean,
+    /** 淡掉了几成（绘制阶段读）：编辑态里看到的是底下的普通卡面。 */
+    fade: () -> Float,
+) {
     val now = rememberCampusNow()
     val mealTime = isMealPaymentTime(now.time)
-    val visible = LocalPageVisible.current.value
+    val visible = LocalPageVisible.current.value && active
     // 页面被盖住只停刷新、不清码：否则点开别的卡片时这块会瞬间缩回普通大卡，回来还要等一次取码
     val code by produceState<String?>(null, mealTime, visible) {
         if (!mealTime) value = null
@@ -684,6 +821,7 @@ private fun PaymentCodeOverlay(fetch: suspend () -> String?, radius: Dp) {
     Column(
         Modifier
             .fillMaxSize()
+            .graphicsLayer { alpha = 1f - fade().coerceIn(0f, 1f) }
             .clip(RoundedCornerShape(radius))
             .background(Color.White)
             .padding(10.dp),
@@ -722,6 +860,8 @@ private fun Modifier.tileOpen(
     face: HomeServiceRow,
     radius: Dp,
     press: MutableInteractionSource,
+    /** 此刻按下去的进度（0–1）：打开的转场从这个样子接手。 */
+    pressDepth: () -> Float,
     /** 转场里画的那张卡：实时画一张真的，内容一定在。 */
     snapshot: @Composable (Modifier) -> Unit,
     /** 编辑态为 false：不接点击与长按（手势归手势层），但修饰链常驻，进出编辑态不拆建。 */
@@ -741,8 +881,13 @@ private fun Modifier.tileOpen(
             interactionSource = press,
             indication = null,
             onClick = {
-                openWhilePressed {
-                    origin.arm(face.key, radius, density, snapshot)
+                // 上一张卡还在飞：不接第二次点击，两个转场抢同一份状态会互相顶掉
+                if (!ExpandOrigins.busy) openWhilePressed {
+                    val depth = pressDepth()
+                    origin.arm(
+                        face.key, radius, density, snapshot,
+                        pressShrink = TILE_PRESS_SHRINK * depth, pressDim = TILE_PRESS_DIM * depth,
+                    )
                     val seamless = face.onSeamlessClick
                     val bounds = origin.boundsInWindow()
                     if (seamless != null && bounds != null) {
@@ -813,16 +958,13 @@ private fun DropSlot(
     cardCorner: Dp = 22.dp,
 ) {
     val density = LocalDensity.current
-    val x by animateFloatAsState(targetValue = tile.x, animationSpec = HomeTileMotion, label = "dropX")
-    val y by animateFloatAsState(targetValue = tile.y, animationSpec = HomeTileMotion, label = "dropY")
-    val w by animateFloatAsState(targetValue = tile.w, animationSpec = HomeTileMotion, label = "dropW")
-    val h by animateFloatAsState(targetValue = tile.h, animationSpec = HomeTileMotion, label = "dropH")
-    // 淡出比吸附飞行稍快一点收尾：这样淡完时幽灵已经盖住它了
-    val fade by animateFloatAsState(
-        targetValue = if (settling) 0f else 1f,
-        animationSpec = tween(320),
-        label = "dropSlotFade",
-    )
+    val x by animateFloatAsState(targetValue = tile.x, animationSpec = HomeReorderMotion, label = "dropX")
+    val y by animateFloatAsState(targetValue = tile.y, animationSpec = HomeReorderMotion, label = "dropY")
+    val w by animateFloatAsState(targetValue = tile.w, animationSpec = HomeReorderMotion, label = "dropW")
+    val h by animateFloatAsState(targetValue = tile.h, animationSpec = HomeReorderMotion, label = "dropH")
+    // 拿起时淡入、松手时淡出；五次减速前快后慢，幽灵飞到之前它已经淡得差不多了
+    val fade = remember { Animatable(0f) }
+    LaunchedEffect(settling) { fade.animateTo(if (settling) 0f else 1f, DropSlotFade) }
     val frame = cellFrame(x, y, w, h, colUnit, rowUnit, gapPx)
     // 圆角跟卡片同一条设置；上限是**短边的一半**，所以滑到顶时占位框也是圆饼
     val radius = cardCorner.coerceAtMost(
@@ -836,7 +978,7 @@ private fun DropSlot(
             .zIndex(2f)
             .offset { frame.leftTop }
             .size(with(density) { frame.widthPx.toDp() }, with(density) { frame.heightPx.toDp() })
-            .graphicsLayer { alpha = fade }
+            .graphicsLayer { alpha = fade.value }
             // 只铺一层很淡的主题色、不描边：是「这里空着」的提示，不是又一张卡
             .background(accent.copy(alpha = 0.13f), RoundedCornerShape(radius)),
     )
@@ -890,6 +1032,13 @@ private fun HomeTileItem(
     colUnit: Float,
     rowUnit: Float,
     gapPx: Float,
+    /** 拖动中被拖那张的空位中心（格）；不在拖动为 null。让位的错峰按离它的距离算。 */
+    avoidFrom: Offset? = null,
+    /** 见 [HomeGroupSection] 的同名参数。 */
+    ghostCell: () -> Offset? = { null },
+    /** 编辑态进度与装饰进度，见 [HomeGroupSection] 的同名参数。 */
+    editProgress: () -> Float,
+    chromeProgress: () -> Float,
     /** 付款码取数；null 的语义见 [HomeGroupSection] 的同名参数。 */
     paymentCode: suspend () -> String? = { null },
     /** 这张卡能不能糊；见 [HomeTileFaceBox] 的同名参数。 */
@@ -912,8 +1061,34 @@ private fun HomeTileItem(
     val removeTile by rememberUpdatedState(onRemoveTile)
 
     // 位置：跟数据弹簧（拖动中被挤开的块平滑补位）。只在 offset 的布局阶段读，补位动画不逐帧重组卡面
-    val animX = animateFloatAsState(targetValue = tile.x, animationSpec = HomeTileMotion, label = "tileX")
-    val animY = animateFloatAsState(targetValue = tile.y, animationSpec = HomeTileMotion, label = "tileY")
+    val pos = remember { Animatable(Offset(tile.x, tile.y), Offset.VectorConverter) }
+    val avoid = rememberUpdatedState(avoidFrom)
+    // 挨近就被推开：目标按离被拖卡片的距离现算，弹簧带着惯性追它
+    val ghostAt = rememberUpdatedState(ghostCell)
+    val self = rememberUpdatedState(tile)
+    val nudge = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    LaunchedEffect(nudge) {
+        snapshotFlow {
+            val ghost = ghostAt.value() ?: return@snapshotFlow Offset.Zero
+            val me = self.value
+            val away = Offset(me.x + me.w / 2f, me.y + me.h / 2f) - ghost
+            val distance = away.getDistance()
+            val near = (1f - distance / ((me.w + me.h) / 4f + AVOID_PUSH_REACH)).coerceIn(0f, 1f)
+            // 平滑阶梯：远处先有一点点动静，越近推得越快，贴上时趋于平缓——不是到跟前才猛地一躲
+            val force = near * near * (3f - 2f * near)
+            if (distance < 0.01f) Offset.Zero else away / distance * (AVOID_PUSH_CELLS * force)
+        }.collectLatest { nudge.animateTo(it, HomeNudgeMotion) }
+    }
+    LaunchedEffect(tile.x, tile.y) {
+        val target = Offset(tile.x, tile.y)
+        if (pos.targetValue == target) return@LaunchedEffect
+        val from = avoid.value
+        if (from != null) {
+            val away = (target + Offset(tile.w / 2f, tile.h / 2f) - from).getDistance()
+            delay((away * AVOID_STAGGER_MS).toLong().coerceAtMost(AVOID_STAGGER_MAX_MS))
+        }
+        pos.animateTo(target, HomeAvoidMotion)
+    }
 
     // 尺寸：缩放中直接等于手指（不经过网格），松手再缓缓落到网格；其它情况跟数据走同一条过渡。
     val resizeSpanState = rememberUpdatedState(resizeSpan)
@@ -922,7 +1097,7 @@ private fun HomeTileItem(
     LaunchedEffect(spanAnimation) {
         snapshotFlow { resizeSpanState.value() to targetSpan.value }.collectLatest { (finger, target) ->
             if (finger != null) spanAnimation.snapTo(finger)
-            else spanAnimation.animateTo(target, tween(HOME_TILE_MOTION_MS, easing = FastOutSlowInEasing))
+            else spanAnimation.animateTo(target, folmeSpring(0.86f, 0.32f, Offset(0.002f, 0.002f)))
         }
     }
     // 连续尺寸只在测量、绘制和形态阈值判断里读取，不让指针每动一像素就重组整张卡面。
@@ -938,6 +1113,7 @@ private fun HomeTileItem(
         with(density) { minOf(target.widthPx, target.heightPx).toDp() } / 2,
     )
     val press = remember { MutableInteractionSource() }
+    val pressDepth = remember { Animatable(0f) }
     val editingNow = rememberUpdatedState(editing)
     val interactiveNow = remember { { !editingNow.value } }
     // 叠加层在别处组合，拿不到卡片区的玻璃快照，这里带过去
@@ -946,11 +1122,16 @@ private fun HomeTileItem(
         face = face,
         radius = radius,
         press = press,
+        pressDepth = { pressDepth.value },
         snapshot = { m ->
             // 和原卡完全同一种材质，连背景采样也带上：采样按这张卡在屏幕上的实际位置取，
             // 落回原位时取到的就是原卡那一块，换手那一帧两张逐像素一致（少了采样会透出没糊的壁纸、亮度一跳）
             CompositionLocalProvider(LocalWallpaperGlass provides glass) {
-                HomeTileFaceBox(face = face, w = tile.w, h = tile.h, liquid = liquid, refraction = refraction, backdrop = backdrop, blurGlass = blurGlass, cornerRadius = radius, modifier = m)
+                HomeTileFaceBox(
+                    face = face, w = tile.w, h = tile.h, liquid = liquid, refraction = refraction, backdrop = backdrop,
+                    blurGlass = blurGlass, cornerRadius = radius, modifier = m,
+                    contentSize = IntSize(target.widthPx.roundToInt(), target.heightPx.roundToInt()),
+                )
             }
         },
         enabled = !editing,
@@ -959,9 +1140,7 @@ private fun HomeTileItem(
     )
 
     // 动效全在绘制阶段读：按下下沉、编辑态整体收一圈
-    val pressDepth = remember { Animatable(0f) }
     TilePressDepth(press, editing, pressDepth)
-    val editScale = animateFloatAsState(if (editing) EDIT_TILE_SCALE else 1f, HomeTileMotion, label = "tileEdit")
     // 从上到下、从左到右依次起跳；下方未露面的行不入场，编辑中新建 / 拖回的卡片直接就位。
     val entrance = rememberRevealProgress(
         key = tile.id,
@@ -974,7 +1153,7 @@ private fun HomeTileItem(
         Modifier
             // 正在缩放的这一块压在邻居上面：它按手指走，邻居按网格让位，中途会有交叠
             .zIndex(if (resizing) 1f else 0f)
-            .offset { IntOffset((animX.value * colUnit).roundToInt(), (animY.value * rowUnit).roundToInt()) }
+            .offset { IntOffset((pos.value.x * colUnit).roundToInt(), (pos.value.y * rowUnit).roundToInt()) }
             .layout { measurable, constraints ->
                 val span = liveSpan()
                 val frame = cellFrame(0f, 0f, span.x, span.y, colUnit, rowUnit, gapPx)
@@ -991,11 +1170,29 @@ private fun HomeTileItem(
             .graphicsLayer {
                 val entry = entrance.value
                 val depth = pressDepth.value
-                val s = (0.86f + 0.14f * entry) * editScale.value
-                scaleX = s * (1f - 0.03f * depth)
-                scaleY = s * (1f - 0.03f * depth)
-                translationY = 16.dp.toPx() * (1f - entry)
+                // 每张卡自己那一点收缩按位置错开：左上的先动、右下的后动，整板像被一道波扫过
+                val wave = stage(editProgress(), ((tile.x + tile.y) * 0.05f).coerceAtMost(0.3f), 1f)
+                val settle = 1f - (1f - wave) * (1f - wave) * (1f - wave)
+                // 让位途中按速度轻轻收一点、停下时回弹到原大：有「被挤了一下」的劲
+                pos.value
+                val push = nudge.value
+                val speed = pos.velocity + nudge.velocity
+                val squeeze = (speed.getDistance() * 0.012f).coerceAtMost(0.04f)
+                // 往哪边走，身子就往后仰一点，停下时摆回正
+                rotationZ = (-speed.x * AVOID_LEAN_PER_SPEED).coerceIn(-AVOID_LEAN_MAX, AVOID_LEAN_MAX)
+                translationX = push.x * colUnit
+                val pushed = (push.getDistance() / AVOID_PUSH_CELLS).coerceAtMost(1f)
+                val s = (0.86f + 0.14f * entry) * (1f - (1f - EDIT_TILE_SCALE) * settle) * (1f - squeeze) *
+                    (1f - AVOID_PUSH_SHRINK * pushed)
+                scaleX = s * (1f - TILE_PRESS_SHRINK * depth)
+                scaleY = s * (1f - TILE_PRESS_SHRINK * depth)
+                translationY = 16.dp.toPx() * (1f - entry) + push.y * rowUnit
                 alpha = entry.coerceIn(0f, 1f)
+            }
+            .drawWithContent {
+                drawContent()
+                val dim = TILE_PRESS_DIM * pressDepth.value
+                if (dim > 0f) drawRoundRect(Color.Black.copy(alpha = dim), cornerRadius = CornerRadius(radius.toPx()))
             },
     ) {
         // 柔光玻璃已没有每卡的采样层，圆角和材质可以原地更新，保住卡面组合身份。
@@ -1015,80 +1212,127 @@ private fun HomeTileItem(
 
         // 付款码的 2×2 大卡：用餐时段直接把码画在这块上。取不到码 / 不在时段就什么都不画，
         // 下面的卡面照旧。校园卡那块只管余额与消费，不盖码。
-        if (!editing && large && face.key == AppRoute.PaymentCode.id) {
-            PaymentCodeOverlay(fetch = paymentCode, radius = radius)
+        // 进编辑态不拆掉它：一拆就是二维码当场切成普通卡面。留着、跟着编辑态的进度淡掉，退出时再淡回来
+        if (large && face.key == AppRoute.PaymentCode.id) {
+            PaymentCodeOverlay(
+                fetch = paymentCode,
+                radius = radius,
+                active = !editing,
+                fade = { stage(editProgress(), 0f, 0.6f) },
+            )
         }
 
         // 编辑态的两枚记号常驻组合，显隐只在绘制阶段读：进出编辑态时不给每张卡插拔子树和过渡，
         // 几十张卡同一帧切换也只是改一个动画目标
-        val badge = animateFloatAsState(
-            if (editing) 1f else 0f,
-            tween(140, easing = FastOutSlowInEasing),
-            label = "tileBadge",
-        )
-        val grip = animateFloatAsState(
-            if (editing) 1f else 0f,
-            if (editing) tween(220, delayMillis = 60) else tween(120),
-            label = "tileGrip",
-        )
         // 左上角：移除这一块。热区 32dp，视觉只有 18dp；手势层对这个热区放行（HomeHit.Pass）
         val latestRemove by rememberUpdatedState(removeTile)
+        // 一个叉，画成小图再贴（见 rememberMark）
+        val badgeFill = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+        val cross = MiuixTheme.colorScheme.surface
+        val badge = rememberMark(18.dp, 18.dp, 0.dp, badgeFill, cross) {
+            drawCircle(badgeFill)
+            val arm = REMOVE_CROSS_ARM.toPx()
+            val stroke = REMOVE_CROSS_STROKE.toPx()
+            drawLine(cross, center + Offset(-arm, -arm), center + Offset(arm, arm), stroke, StrokeCap.Round)
+            drawLine(cross, center + Offset(-arm, arm), center + Offset(arm, -arm), stroke, StrokeCap.Round)
+        }
+        // 进场的位移、缩放、透明度直接在画的时候算，不给每张卡多开一个图层：
+        // 整页内容每帧要被各处玻璃的取样引用好几遍，页面里每多一个图层，渲染线程同步时就多走一个节点
         Box(
             Modifier
                 .align(Alignment.TopStart)
                 .size(REMOVE_TOUCH)
-                .graphicsLayer {
-                    val p = badge.value
-                    alpha = p.coerceIn(0f, 1f)
-                    val s = 0.6f + 0.4f * p
-                    scaleX = s
-                    scaleY = s
+                .semantics { if (editing) contentDescription = "移除${face.title}" }
+                .drawBehind {
+                    // 第二批：从左上角外斜着滑进来，边滑边长大
+                    val t = stage(chromeProgress(), 0.2f, 0.85f)
+                    if (t <= 0f) return@drawBehind
+                    val p = backOut(t)
+                    val shift = -7.dp.toPx() * (1f - p)
+                    val inset = 2.dp.toPx()
+                    val side = 18.dp.toPx()
+                    withTransform({
+                        translate(shift, shift)
+                        // 绕整个热区的中心缩，和原来图层的轴心一致
+                        scale(0.5f + 0.5f * p, pivot = center)
+                    }) {
+                        drawImage(
+                            badge,
+                            dstOffset = IntOffset(inset.roundToInt(), inset.roundToInt()),
+                            dstSize = IntSize(side.roundToInt(), side.roundToInt()),
+                            alpha = (t * 2f).coerceAtMost(1f),
+                        )
+                    }
                 }
                 .pointerInput(tile.id, editing) {
                     if (editing) detectTapGestures(onTap = { latestRemove(tile.id) })
                 },
-            contentAlignment = Alignment.TopStart,
-        ) {
-            // 直接画一个叉：每张卡都常驻一枚，不值得各建一份矢量图
-            val badgeFill = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-            val cross = MiuixTheme.colorScheme.surface
-            Box(
-                Modifier
-                    .padding(2.dp)
-                    .size(18.dp)
-                    .semantics { if (editing) contentDescription = "移除${face.title}" }
-                    .drawBehind {
-                        drawCircle(badgeFill)
-                        val arm = REMOVE_CROSS_ARM.toPx()
-                        val stroke = REMOVE_CROSS_STROKE.toPx()
-                        drawLine(cross, center + Offset(-arm, -arm), center + Offset(arm, arm), stroke, StrokeCap.Round)
-                        drawLine(cross, center + Offset(-arm, arm), center + Offset(arm, -arm), stroke, StrokeCap.Round)
-                    },
-            )
-        }
+        )
         // 右下角：缩放把手的视觉，只画记号、手势在手势层。标的是这一格的右下角，
-        // 与卡片圆角无关，括线只内缩 [RESIZE_GRIP_INSET] 保证描边不被裁
-        val gripColor = MiuixTheme.colorScheme.primary
-        Canvas(Modifier.align(Alignment.BottomEnd).size(RESIZE_HANDLE_TOUCH)) {
-            val shown = grip.value
-            if (shown <= 0f) return@Canvas
-            val stroke = RESIZE_GRIP_STROKE.toPx()
-            val inset = RESIZE_GRIP_INSET.toPx()
-            // 一段贴着卡片圆角的弧：和卡片右下角同心、往里收 inset，卡片是什么圆角它就弯成什么样；
-            // 方角卡片也留一段小弧，不然只剩一个点
-            val arc = (radius.toPx() - inset).coerceAtLeast(RESIZE_GRIP_MIN_ARC.toPx())
-            val cx = size.width - inset - arc
-            val cy = size.height - inset - arc
+        // 括线画在卡片外面、探进卡片间的缝里（这一层不裁剪）
+        val gripColor = homeCardLabelColor(face.key, face.color, LocalIsDarkTheme.current)
+        // 进场演完后的样子存成小图：弧线探到这块画布外面半条线宽，四周多留一圈
+        val gripRest = rememberMark(RESIZE_HANDLE_TOUCH, RESIZE_HANDLE_TOUCH, RESIZE_GRIP_STROKE, gripColor, radius) {
+            val arc = radius.toPx().coerceAtLeast(RESIZE_GRIP_MIN_ARC.toPx())
             drawArc(
                 color = gripColor,
-                startAngle = 6f,
-                sweepAngle = 78f,
+                startAngle = 45f - RESIZE_GRIP_SWEEP / 2f,
+                sweepAngle = RESIZE_GRIP_SWEEP,
+                useCenter = false,
+                topLeft = Offset(size.width - arc * 2, size.height - arc * 2),
+                size = Size(arc * 2, arc * 2),
+                style = Stroke(width = RESIZE_GRIP_STROKE.toPx(), cap = StrokeCap.Round),
+            )
+        }
+        Canvas(Modifier.align(Alignment.BottomEnd).size(RESIZE_HANDLE_TOUCH)) {
+            // 最后一批。不是整段弧一起冒出来：从圆角正中一个点向两头**画开**，同时由细变粗、
+            // 从角外贴回轮廓线，到头弹一下
+            val t = stage(chromeProgress(), 0.35f, 1f)
+            if (t <= 0f) return@Canvas
+            if (t >= 1f) {
+                val pad = RESIZE_GRIP_STROKE.toPx()
+                drawImage(gripRest, topLeft = Offset(-pad, -pad))
+                return@Canvas
+            }
+            val p = backOut(t)
+            val arc = radius.toPx().coerceAtLeast(RESIZE_GRIP_MIN_ARC.toPx())
+            val fly = 5.dp.toPx() * (1f - p)
+            val cx = size.width - arc + fly
+            val cy = size.height - arc + fly
+            val sweep = RESIZE_GRIP_SWEEP * p
+            drawArc(
+                color = gripColor,
+                startAngle = 45f - sweep / 2f,
+                sweepAngle = sweep,
                 useCenter = false,
                 topLeft = Offset(cx - arc, cy - arc),
                 size = Size(arc * 2, arc * 2),
-                alpha = shown.coerceIn(0f, 1f),
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                alpha = (t * 2f).coerceAtMost(1f),
+                style = Stroke(width = RESIZE_GRIP_STROKE.toPx() * (0.4f + 0.6f * p.coerceAtMost(1f)), cap = StrokeCap.Round),
             )
+        }
+    }
+}
+
+/**
+ * 把一小块固定的记号（删除叉、缩放把手）画成小图，之后每帧只贴图。
+ * 圆头线、圆头弧每画一次都要先在 CPU 上把描边展开成路径；编辑态每张卡各有一份，
+ * 而整页内容每帧还要被各处玻璃的取样重放好几遍，逐帧现画是编辑态滚动时渲染线程上实测的一大块。
+ * 图比 [width]×[height] 四周各大出 [pad]，画的时候坐标原点在留白以内。
+ */
+@Composable
+private fun rememberMark(width: Dp, height: Dp, pad: Dp, vararg keys: Any?, draw: DrawScope.() -> Unit): ImageBitmap {
+    val density = LocalDensity.current
+    return remember(density, width, height, pad, *keys) {
+        with(density) {
+            val p = pad.toPx()
+            val size = Size(width.toPx(), height.toPx())
+            val image = ImageBitmap((size.width + p * 2).roundToInt().coerceAtLeast(1), (size.height + p * 2).roundToInt().coerceAtLeast(1))
+            CanvasDrawScope().draw(this, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(image), size) {
+                drawContext.transform.translate(p, p)
+                draw()
+            }
+            image
         }
     }
 }
@@ -1144,9 +1388,14 @@ internal fun HomeTileFaceBox(
     modifier: Modifier = Modifier,
     /** 实时尺寸用于切换卡面形态；只在跨越形态阈值时重组。 */
     liveSpan: (() -> Offset)? = null,
+    /**
+     * 转场里用：文字内容固定按这个尺寸（px）排在左上，不随外框变。外框逐帧变大时只有材质和右下角水印
+     * 跟着延出去，内容不重排、不重组——内容区里有按可用宽高取舍的排版，尺寸一变就整张重建。
+     */
+    contentSize: IntSize? = null,
 ) {
-    val dark = LocalIsDarkTheme.current
     val ink = MiuixTheme.colorScheme.onSurface
+    val dark = LocalIsDarkTheme.current
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val radius = cornerRadius
     val fill = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f)
@@ -1169,10 +1418,8 @@ internal fun HomeTileFaceBox(
     val accent = MiuixTheme.colorScheme.primary
     val glassReady = liquid && refraction && sample != null && glass != null && glass.ready && wallpaperGlassSupported
     val material = when {
-        glassReady -> remember(cardShape, accent) {
-            val shadowColor = lerp(Color.Black, accent, 0.4f)
-            Modifier.shadow(LIQUID_ELEVATION, cardShape, clip = false, ambientColor = shadowColor, spotColor = shadowColor)
-        }
+        // 不带投影：卡片打开 / 收回的连续转场里没有它，首尾会跳一下
+        glassReady -> Modifier
         liquid -> Modifier
         else -> Modifier
             .squircleClip(radius)
@@ -1234,6 +1481,10 @@ internal fun HomeTileFaceBox(
         }
         // 形态或内容变了都淡入淡出：旧层画的是当时的内容，数字刷新不会瞬间跳变
         androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
+            modifier = if (contentSize == null) Modifier else Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(Constraints.fixed(contentSize.width, contentSize.height))
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+            },
             animationSpec = tween(240),
             contentKey = { (s, f) -> listOf(s, f.stat, f.statDetail, f.lines) },
         ) { (now, face) ->
@@ -1760,8 +2011,6 @@ private fun TileLinesRich(
     }
 }
 
-/** 液态卡的系统投影高度（卡面不透明，投影只露在轮廓外）。 */
-private val LIQUID_ELEVATION = 8.dp
 
 /**
  * 卡片内容的形态，由**实时**格数决定（见 [HomeTileFaceBox] 里的判据）。

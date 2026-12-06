@@ -476,11 +476,12 @@ internal fun rememberLmsImageLoader(source: LmsSource): HtmlImageLoader =
     remember(source) { { url -> source.imageBytes(url) } }
 @Composable
 internal fun SectionHeader(title: String) {
+    val ink = MiuixTheme.colorScheme.onSurface
     Text(
         title,
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onSurface,
+        color = ink,
         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
     )
 }

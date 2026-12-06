@@ -18,6 +18,9 @@ import androidx.compose.ui.unit.TextUnit
 interface CouiPageBackdrop {
     /** 把采样层挂到页面正文节点上。同一子树只能挂一次。 */
     fun recordInto(modifier: Modifier): Modifier
+
+    /** 静态内容源（如全局壁纸）开启 0.5x 离屏共享快照，避免每个子页重复重放。 */
+    fun setStaticSnapshot(enabled: Boolean) {}
 }
 
 /** 每页自己建一份（[rememberPageGlass] 里顺带创建）；非 Android 平台为 null。 */
@@ -61,6 +64,15 @@ interface CouiTopBarScrollBehavior {
     /** 有页面开始 / 停止往这里报真实位置；挂着上报时连接不再自己估滚动量，撤掉时位置归零。 */
     fun reporterAttached(attached: Boolean) {}
 }
+
+/**
+ * 外层容器交给里面玻璃控件的缩放比例，绘制阶段读；null = 不缩放。
+ *
+ * 玻璃控件画的是「采样到的背景」和屏幕上真实背景的差：套在外层做缩放的图层里，采样位置要等
+ * 位置回调才更新，比屏幕晚一帧，差值会在光晕的矩形范围里露出来。缩放由控件自己画就没有这个问题
+ * （采样位置和形变同一帧算）。外层只做淡入淡出是安全的。
+ */
+val LocalGlassSurfaceScale = androidx.compose.runtime.compositionLocalOf<(() -> Float)?> { null }
 
 /** 每页（或每个 tab）一份 COUI 折叠状态；与 COUI `CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior` 等价。 */
 @Composable
@@ -154,6 +166,11 @@ expect fun CouiPageTopAppBar(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
+    /**
+     * 标题式的页面标签（`TitleTabs`）：给了它就没有大标题，顶栏钉成一行，标签居中当标题。
+     * 顶栏因此始终只有一行，渐变模糊下面不压控件。
+     */
+    titleTabs: (@Composable () -> Unit)? = null,
     /**
      * 覆盖标题字号；null = 各版式自己的默认值。
      * 钉死小标题想让字号和「大标题收起后」一致时传 `CouiTopAppBarDefaults.titleOnlyCollapsedSize`。

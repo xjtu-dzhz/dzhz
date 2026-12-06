@@ -37,6 +37,9 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -200,6 +203,10 @@ internal fun PidaiOrb(
             },
             modifier = Modifier.then(gaze.track),
         )
+        // 这一页点开先出专属面板（不是对话）：球的右上角挂一颗小星标
+        val marked = com.xjtu.toolbox.ui.components.PidaiPageContext.panel() != null && phase == VoicePhase.IDLE
+        val mark by animateFloatAsState(if (marked) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 420f), label = "panelMark")
+        if (mark > 0.01f) PanelMark(Modifier.offset(x = 14.dp, y = (-14).dp).graphicsLayer { scaleX = mark; scaleY = mark; alpha = mark.coerceAtMost(1f) })
         if (phase != VoicePhase.IDLE) {
             // 弹窗比胶囊大一圈：投影画在这圈留白里，不然会被弹窗边界齐齐切断
             val bleed = with(LocalDensity.current) { VoiceCapsuleBleed.roundToPx() }
@@ -212,6 +219,28 @@ internal fun PidaiOrb(
                 }
             }
         }
+    }
+}
+
+/** 球右上角那颗小星标：主色小圆、白星，外圈一道底色描边和球分开。 */
+@Composable
+private fun PanelMark(modifier: Modifier) {
+    val primary = MiuixTheme.colorScheme.primary
+    Box(
+        modifier
+            .size(16.dp)
+            .border(1.5.dp, MiuixTheme.colorScheme.surface, androidx.compose.foundation.shape.CircleShape)
+            .padding(1.5.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(primary),
+        contentAlignment = Alignment.Center,
+    ) {
+        top.yukonga.miuix.kmp.basic.Icon(
+            androidx.compose.material.icons.Icons.Filled.AutoAwesome,
+            contentDescription = "这一页有小岱面板",
+            tint = androidx.compose.ui.graphics.Color.White,
+            modifier = Modifier.size(9.dp),
+        )
     }
 }
 

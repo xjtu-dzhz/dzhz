@@ -22,6 +22,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PixelMap
@@ -84,61 +87,36 @@ class WallpaperGlass {
     /** 背景层的坐标（`onGloballyPositioned` 回填）。 */
     var coordinates: LayoutCoordinates? = null
 
-    /** 清晰快照、模糊快照（按背景层像素对齐；模糊那张是 [FROST_SCALE] 倍分辨率）。 */
-    var clearImage: ImageBitmap? by mutableStateOf(null)
-        private set
+    /** 模糊快照（按背景层像素对齐，分辨率为 [FROST_SCALE] 倍）。 */
     var frostImage: ImageBitmap? by mutableStateOf(null)
         private set
 
-    /** 着色器里用的两张图（双线性、边缘夹取）。 */
-    var clearShader: Shader? = null
-        private set
+    /** 着色器里用的模糊图（双线性、边缘夹取）。 */
     var frostShader: Shader? = null
         private set
 
-    private var frostPixels: PixelMap? by mutableStateOf(null)
-
-    fun backgroundBoundsOf(content: LayoutCoordinates): Rect? {
-        val background = coordinates?.takeIf { it.isAttached } ?: return null
-        if (!content.isAttached) return null
-        return background.localBoundingBoxOf(content, clipBounds = false).takeUnless { it.isEmpty }
-    }
-
-    /** Text samples the same page snapshot as the card, without per-card GPU readbacks. */
-    fun sampleColors(bounds: Rect): List<Color> {
-        val pixels = frostPixels ?: return emptyList()
-        return List(9) { i ->
-            val x = ((bounds.left + bounds.width * (i % 3 + 0.5f) / 3f) * FROST_SCALE)
-                .toInt().coerceIn(0, pixels.width - 1)
-            val y = ((bounds.top + bounds.height * (i / 3 + 0.5f) / 3f) * FROST_SCALE)
-                .toInt().coerceIn(0, pixels.height - 1)
-            pixels[x, y]
-        }
-    }
-
-    val ready: Boolean get() = clearImage != null && frostImage != null
+    val ready: Boolean get() = frostImage != null
 
     internal val dirty = Channel<Unit>(Channel.CONFLATED)
 
-    /** 背景那一层的录制方式：照常画、并通知「背景重画了」，随后抓新快照。 */
-    val recordBackground: ContentDrawScope.() -> Unit = {
+    /** 背景那一层的录制方式：照常画。单独一份对象，背景层只当采样源、不替内容上屏。 */
+    val recordBackground: ContentDrawScope.() -> Unit = { drawContent() }
+
+    /**
+     * 背景在绘制阶段重画了：随后抓新快照。挂在采样层的 `onRecorded` 上，不放进 [recordBackground]——
+     * 抓快照（`toImageBitmap`）本身会把录制块再执行一遍，放在里面就是抓一次、通知一次、再抓一次，停不下来。
+     */
+    fun markDirty() {
         dirty.trySend(Unit)
-        drawContent()
     }
 
-    internal fun publish(clear: ImageBitmap, frost: ImageBitmap, pixels: PixelMap?) {
-        frostPixels = pixels
-        clearShader = clear.toLinearShader()
+    internal fun publish(frost: ImageBitmap) {
         frostShader = frost.toLinearShader()
-        clearImage = clear
         frostImage = frost
     }
 
     internal fun clear() {
-        frostPixels = null
-        clearShader = null
         frostShader = null
-        clearImage = null
         frostImage = null
     }
 
@@ -192,20 +170,22 @@ fun rememberWallpaperGlass(
     backgroundLayer: GraphicsLayer,
     enabled: Boolean,
     frostRadius: Dp,
-    sampleColors: Boolean = false,
 ): WallpaperGlass {
     val glass = remember { WallpaperGlass() }
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val frostLayer = rememberGraphicsLayer()
-    LaunchedEffect(glass, backgroundLayer, enabled, frostRadius, density, direction, sampleColors) {
+    LaunchedEffect(glass, backgroundLayer, enabled, frostRadius, density, direction) {
         if (!enabled) {
             glass.clear()
             return@LaunchedEffect
         }
-        suspend fun capture() {
-            val clear = runCatching { backgroundLayer.toImageBitmap() }.getOrNull() ?: return
-            if (clear.width <= 0 || clear.height <= 0) return
+        // 上一次发布的画面的指纹：抓到的和它一样就不再发布
+        var published = 0
+        /** 抓一次；画面和上次发布的不一样才发布，返回有没有变。 */
+        suspend fun capture(): Boolean {
+            val clear = runCatching { backgroundLayer.toImageBitmap() }.getOrNull() ?: return false
+            if (clear.width <= 0 || clear.height <= 0) return false
             val small = IntSize(
                 max(1, (clear.width * FROST_SCALE).roundToInt()),
                 max(1, (clear.height * FROST_SCALE).roundToInt()),
@@ -215,19 +195,28 @@ fun rememberWallpaperGlass(
             frostLayer.record(density, direction, small) {
                 drawImage(clear, dstSize = small, filterQuality = FilterQuality.Low)
             }
-            val frost = runCatching { frostLayer.toImageBitmap() }.getOrNull() ?: return
-            val pixels = if (sampleColors) runCatching { frost.toPixelMap() }.getOrNull() else null
-            androidx.compose.ui.util.trace("xjtu:glass:publish") { glass.publish(clear, frost, pixels) }
+            val frost = runCatching { frostLayer.toImageBitmap() }.getOrNull() ?: return false
+            // 缩小后的那张读回来算指纹（很小，读一次不贵）：背景层被重录不等于画面变了，
+            // 一样的画面再发布一遍只会让所有读它的地方白重画，重画又可能再触发重录
+            val pixels = runCatching { frost.toPixelMap() }.getOrNull()
+            val print = pixels?.buffer?.contentHashCode() ?: 0
+            if (pixels != null && glass.ready && print == published) return false
+            published = print
+            androidx.compose.ui.util.trace("xjtu:glass:publish") { glass.publish(frost) }
+            return true
         }
+        // 连着几轮都没变：背景在被反复重录但画面没动，等稳的时间逐轮加倍（最多 16 倍），不整屏空抓
+        var idle = 0
         for (signal in glass.dirty) {
-            delay(CAPTURE_SETTLE_MS)
+            delay(CAPTURE_SETTLE_MS shl idle.coerceAtMost(4))
             while (glass.dirty.tryReceive().isSuccess) Unit
-            capture()
+            var changed = capture()
             // 壁纸有自己的图层：它解码后的淡入只重画那一层，外面这层不重录、不会再通知。
             // 隔一会儿再抓一次，接住这类只在子层里发生的变化
             delay(CAPTURE_FOLLOW_UP_MS)
             // 这期间背景又重画过：放回去，下一轮照常走「等稳 → 抓」；没有就补抓
-            if (glass.dirty.tryReceive().isSuccess) glass.dirty.trySend(Unit) else capture()
+            if (glass.dirty.tryReceive().isSuccess) glass.dirty.trySend(Unit) else changed = capture() || changed
+            idle = if (changed) 0 else idle + 1
         }
     }
     return glass
@@ -293,14 +282,13 @@ private class LiquidGlassNode(
     }
 
     override fun ContentDrawScope.draw() {
-        // 读快照（状态）：抓到新快照时这一层自动重画
-        val clear = glass.clearImage?.let { glass.clearShader }
+        // 读快照（状态）：抓到新快照时这一层自动重画（只用模糊快照，不绑定未使用的 clear 着色器）
         val frost = glass.frostImage?.let { glass.frostShader }
         val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
         // 第一次画时位置回调可能还没来（或背景层的坐标晚一步）：现算一次
         val map = mapping ?: glass.mappingOf(requireLayoutCoordinates())?.also { mapping = it }
         val shader = WallpaperGlassShader.obtain()
-        if (clear == null || frost == null || map == null || shader == null) {
+        if (frost == null || map == null || shader == null) {
             // 快照还没到的那几帧：先铺一层更浓的白，别透出没糊的壁纸
             drawRoundRect(tint.copy(alpha = (tint.alpha * 1.8f).coerceAtMost(0.9f)), cornerRadius = CornerRadius(r))
             drawContent()
@@ -308,7 +296,6 @@ private class LiquidGlassNode(
         }
         androidx.compose.ui.util.trace("xjtu:draw:liquidGlass") {
             shader.setInputShader("frost", frost)
-            shader.setInputShader("clear", clear)
             shader.setFloatUniform("size", size.width, size.height)
             shader.setFloatUniform("cornerRadius", r)
             shader.setFloatUniform("origin", map.origin.x, map.origin.y)
@@ -356,7 +343,6 @@ fun liquidGlassFill(dark: Boolean): Color = Color.White.copy(alpha = if (dark) 0
  */
 private const val WallpaperGlassShaderString = """
 uniform shader frost;
-uniform shader clear;
 uniform float2 size;
 uniform float cornerRadius;
 uniform float2 origin;
@@ -397,10 +383,6 @@ half4 frostAt(float2 c) {
     return frost.eval(bg(c) * frostScale);
 }
 
-half4 clearAt(float2 c) {
-    return clear.eval(bg(c));
-}
-
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 p = coord - halfSize;
@@ -429,11 +411,14 @@ half4 main(float2 coord) {
     color = half4(clamp(mix(half3(luma), color.rgb, half(saturation)), half3(0.0), half3(color.a)), color.a);
     color = color * half(1.0 - tint.a) + half4(tint);
 
-    // backdrop 库 HighlightStyle.Default(angle = 45°, falloff = 2)：左上、右下两角最亮，直边只剩一半，另两角不亮
-    float2 rn = gradRoundedRect(p, halfSize, min(radius * 1.5, min(halfSize.x, halfSize.y)));
-    float facing = dot(rn, float2(0.7071, 0.7071));
-    float rim = (1.0 - smoothstep(0.0, rimWidth, inside)) * facing * facing * rimAlpha;
-    color.rgb = min(color.rgb + half3(rim) * color.a, half3(color.a));
+    // backdrop 库 HighlightStyle.Default(angle = 45°, falloff = 2)：仅在边缘 rimWidth 带内计算高光，
+    // 跳过 95%+ 卡片内部像素的法线与点积运算
+    if (inside < rimWidth && rimAlpha > 0.0) {
+        float2 rn = gradRoundedRect(p, halfSize, min(radius * 1.5, min(halfSize.x, halfSize.y)));
+        float facing = dot(rn, float2(0.7071, 0.7071));
+        float rim = (1.0 - smoothstep(0.0, rimWidth, inside)) * facing * facing * rimAlpha;
+        color.rgb = min(color.rgb + half3(rim) * color.a, half3(color.a));
+    }
     return color;
 }"""
 

@@ -113,6 +113,8 @@ fun ScheduleGrid(
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     /** 顶部留白，放在纵向滚动里面：顶栏是玻璃时，星期头和网格要能从它下面滚过去。 */
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    /** 排在星期头上面、跟着网格一起滚的一段（页面的提示与入口）。 */
+    header: (@Composable () -> Unit)? = null,
     /**
      * 这一格右上角要不要点标记，null = 不点。
      *
@@ -223,6 +225,7 @@ fun ScheduleGrid(
             .verticalScroll(scrollState)
     ) {
         if (topPadding > 0.dp) Spacer(Modifier.height(topPadding))
+        header?.invoke()
         // ── 星期头 ──
         Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
             Spacer(Modifier.width(leftColWidth))
@@ -644,19 +647,8 @@ fun CourseCell(
         else -> lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
     }
     val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(colors.surface))
-    // 文字块在壁纸上的位置。衬底在绘制期现取现画（见文字 Column 的 drawBehind）：
-    // 位置每帧变、颜色同帧就换，滚动时不再拖一帧（#737）。文字颜色还是组合期的值，
-    // 但包一层派生状态：滚动时 ink 不翻转就不重组。
-    var textBounds by remember(glass) { mutableStateOf<Rect?>(null) }
-    val ink = if (customWallpaper) {
-        remember(glass, courseTint, glassFill, refraction, reducedEffects) {
-            derivedStateOf {
-                val bounds = textBounds ?: return@derivedStateOf null
-                courseGlassInk(glass?.sampleColors(bounds).orEmpty(), courseTint, glassFill, softLight = !refraction && !reducedEffects).ink
-            }
-        }.value
-    } else null
-    val textColor = ink ?: readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
+    // 壁纸已经盖到主题字色看得清（见 WallpaperCover）：格子底按主题底色算，不看壁纸
+    val textColor = readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
     val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
     val backing = when {
@@ -686,17 +678,7 @@ fun CourseCell(
         if (customWallpaper) Spacer(Modifier.matchParentSize().background(courseTint))
         Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().then(if (glass != null) {
-                    Modifier.onGloballyPositioned { textBounds = glass.backgroundBoundsOf(it) }
-                } else Modifier).then(if (customWallpaper) Modifier.drawBehind {
-                    // 画的时候现取现算：textBounds 是本帧布局刚写的，衬底颜色不落后于位置。
-                    val bounds = textBounds ?: return@drawBehind
-                    val samples = glass?.sampleColors(bounds).orEmpty()
-                    val result = courseGlassInk(samples, courseTint, glassFill, softLight = !refraction && !reducedEffects)
-                    if (result.scrim.alpha > 0f) {
-                        drawRoundRect(result.scrim, cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
-                    }
-                } else Modifier),
+                Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (!tag.isNullOrBlank()) {
@@ -777,29 +759,6 @@ fun CourseCell(
             )
         }
     }
-}
-
-private data class CourseGlassInk(val ink: Color, val scrim: Color)
-
-private fun courseGlassInk(samples: List<Color>, tint: Color, fill: Color, softLight: Boolean): CourseGlassInk {
-    // Include both ends of the soft highlight so it cannot wash out light lettering.
-    val backgrounds = if (samples.isEmpty()) listOf(Color.Black, Color.White) else samples.flatMap { sample ->
-        val base = fill.compositeOver(sample)
-        val plain = tint.compositeOver(base)
-        if (softLight) listOf(plain, tint.compositeOver(Color.White.copy(alpha = 0.26f).compositeOver(base)))
-        else listOf(plain)
-    }
-    val lightest = backgrounds.maxOf { it.luminance() }
-    val darkest = backgrounds.minOf { it.luminance() }
-    val ink = if ((darkest + 0.05f) / 0.05f >= 1.05f / (lightest + 0.05f)) Color.Black else Color.White
-    val scrimColor = if (ink == Color.Black) Color.White else Color.Black
-    val alpha = (0..16).first { step ->
-        backgrounds.all { background ->
-            val luminance = scrimColor.copy(alpha = step / 16f).compositeOver(background).luminance()
-            if (ink == Color.Black) (luminance + 0.05f) / 0.05f >= 4.5f else 1.05f / (luminance + 0.05f) >= 4.5f
-        }
-    } / 16f
-    return CourseGlassInk(ink, scrimColor.copy(alpha = alpha))
 }
 
 /** 全天日程在周里的一根横条：[start]..[end] 是周内列号（含两端），[lane] 是第几行。 */

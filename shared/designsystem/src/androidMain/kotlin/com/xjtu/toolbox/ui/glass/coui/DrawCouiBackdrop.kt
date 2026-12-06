@@ -32,13 +32,26 @@ internal abstract class DrawCouiBackdropNode(var backdrop: CouiBackdrop) : Modif
     private var coordinates: LayoutCoordinates? = null
     private var effectScope: CouiBackdropEffectScope? = null
 
-    override fun onAttach() { layer = requireGraphicsContext().createGraphicsLayer() }
+    override fun onAttach() {
+        layer = requireGraphicsContext().createGraphicsLayer()
+        backdrop.retain()
+    }
 
     override fun onDetach() {
+        backdrop.release()
         layer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
         layer = null
         coordinates = null
         effectScope = null
+    }
+
+    internal fun updateBackdrop(newBackdrop: CouiBackdrop) {
+        if (backdrop === newBackdrop) return
+        if (isAttached) {
+            backdrop.release()
+            newBackdrop.retain()
+        }
+        backdrop = newBackdrop
     }
 
     private var lastPosition = Offset.Unspecified

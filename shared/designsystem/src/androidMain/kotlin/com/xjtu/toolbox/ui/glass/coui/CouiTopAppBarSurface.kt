@@ -23,23 +23,27 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 顶栏表面录下的那层背景；顶栏里的搜索、分类胶囊和圆钮都采它。 */
 val LocalCouiToolbarBackdrop = staticCompositionLocalOf<CouiBackdrop?> { null }
 internal val LocalCouiToolbarOverlay = staticCompositionLocalOf<SharedTransitionScope?> { null }
 
 /**
- * 叠在模糊上的深灰（深浅色同一种）：顶部 40%，到控件下沿还剩其中四成，再在收尾段里和模糊一起收到零。
- * 正文在收尾段里先沉进雾里，钻到控件背后时已经不成形。
+ * 叠在渐进模糊上的连续渐变底色（参考 MIUIX `TopAppBarBandBrush` 的五次 smootherstep 曲线）：
+ * 颜色跟随当前主题页面背景色，浅色通透不发灰、深色沉稳；在底部 [fadeHeight] 区间用
+ * C2 连续的 `6t⁵ - 15t⁴ + 10t³` 平滑归零，一阶与二阶导数在两端均为 0，下沿无硬边与接缝。
  */
-private val TintColor = com.xjtu.toolbox.ui.components.WallpaperVeilTint
-private const val TintAlpha = .4f
-
-/** 有底雾的页：标题是白字，压在糊掉的浅色卡片上也要够 3:1。 */
-private const val VeilTintAlpha = .52f
-private const val TintAtEdge = .4f
-private const val TintStops = 12
+private const val BandMaxAlpha = 0.46f
+private const val BandEdgeRatio = 0.42f
+private const val TintStops = 14
 private val TintLead = 40.dp
+
+/** Ken Perlin 五次 smootherstep：两端一阶、二阶导数皆为 0，视觉过渡最柔和。 */
+private fun smootherStep(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return x * x * x * (x * (x * 6f - 15f) + 10f)
+}
 
 /**
  * 背景从标题栏顶部开始并向下延伸，不改变布局或触摸高度：渐进模糊 + 顶部深灰（照小米相册）。
@@ -62,28 +66,33 @@ fun CouiTopAppBarSurface(
 ) {
     val density = LocalDensity.current.density
     val destination = rememberCouiBackdrop(parent = backdrop)
+    // 顶栏仅占屏幕顶部约 12%，单次 1.0x 离屏栅格化供顶栏内所有圆钮/分段条/搜索框复用，
+    // 避免每个按钮各自重跑一遍两趟 AGSL 渐进模糊；无按钮消费时 CouiBackdrop 自动跳过录制。
+    remember(destination) { destination.setIsolated(true) }
     val blur = Modifier.drawCouiGradientBackdrop(
         backdrop = backdrop,
         fadeHeightPx = fadeHeight.value * density,
         referenceBlurRadiusPx = referenceBlurRadius.value * density,
     )
-    val tintAlpha = if (com.xjtu.toolbox.ui.components.LocalWallpaperVeil.current != null) VeilTintAlpha else TintAlpha
-    // 顶栏不顶着屏幕上沿（抽屉、弹层里）：压暗从上沿淡入，否则和上面的把手条之间是一条硬线
+    // 顶栏不顶着屏幕上沿（抽屉、弹层里）：底色从上沿淡入，否则和上面的把手条之间是一条硬线
+    val bandColor = MiuixTheme.colorScheme.background
     var inset by remember { mutableStateOf(false) }
     val tint = Modifier.onGloballyPositioned { inset = it.positionInWindow().y > 1f }.drawWithCache {
         val fade = (fadeHeight.toPx()).coerceAtMost(size.height)
-        val edge = (size.height - fade) / size.height
+        val edge = ((size.height - fade) / size.height).coerceIn(0f, 1f)
         val lead = if (inset) (TintLead.toPx() / size.height).coerceAtMost(edge) else 0f
         val stops = ArrayList<Pair<Float, Color>>(TintStops * 2 + 1)
         for (i in 0 until TintStops) {
             val t = i / TintStops.toFloat()
-            val s = t * t * (3f - 2f * t)
-            val enter = if (lead > 0f) (t * edge / lead).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) } else 1f
-            stops += t * edge to TintColor.copy(alpha = tintAlpha * (1f - (1f - TintAtEdge) * s) * enter)
+            val s = smootherStep(t)
+            val enter = if (lead > 0f) smootherStep(t * edge / lead) else 1f
+            val alpha = BandMaxAlpha * (1f - (1f - BandEdgeRatio) * s) * enter
+            stops += t * edge to bandColor.copy(alpha = alpha)
         }
         for (i in 0..TintStops) {
-            val r = 1f - i / TintStops.toFloat()
-            stops += edge + (1f - edge) * (1f - r) to TintColor.copy(alpha = tintAlpha * TintAtEdge * r * r)
+            val t = i / TintStops.toFloat()
+            val fadeOut = 1f - smootherStep(t)
+            stops += edge + (1f - edge) * t to bandColor.copy(alpha = BandMaxAlpha * BandEdgeRatio * fadeOut)
         }
         val brush = Brush.verticalGradient(colorStops = stops.toTypedArray(), startY = 0f, endY = size.height)
         onDrawBehind { drawRect(brush) }

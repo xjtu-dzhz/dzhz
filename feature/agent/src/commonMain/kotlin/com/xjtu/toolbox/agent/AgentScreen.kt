@@ -273,6 +273,8 @@ fun AgentScreen(
                 enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
                 exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
             ) {
+              // 设置页自己铺实底盖住聊天，看不到壁纸：不按壁纸页画白标题
+              com.xjtu.toolbox.ui.components.OpaquePageOverWallpaper {
                 AgentSettingsPage(
                     config = config,
                     host = host,
@@ -290,6 +292,7 @@ fun AgentScreen(
                         )
                     },
                 )
+              }
             }
         }
     }

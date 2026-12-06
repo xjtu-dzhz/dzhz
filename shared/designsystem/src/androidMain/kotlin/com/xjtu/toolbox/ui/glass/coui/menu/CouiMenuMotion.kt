@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.PopupPositionProvider
-import com.xjtu.toolbox.ui.components.IconMenuMorph
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
@@ -89,29 +88,33 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
     private var opacityProgress by mutableStateOf(AnimationState(0f))
     private var closing = false
 
-    private val morphProgress = Animatable(0f)
-    private val closeProgress = Animatable(0f)
-    // 收起落回按钮后：真按钮先回来，面板在它上面淡出
+    // 参考 MIUIX GlassTransformPopup 的连续双弹簧变形：
+    // center 与 size 各自走物理弹簧，展开时中心先到位、尺寸随后舒展；收起时尺寸先收成圆、中心再滑回按钮。
+    // 中途任意时刻打断都原生承接当前位置与速度，无拼接跳变。
+    private val morphCenter = Animatable(0f)
+    private val morphSize = Animatable(0f)
+    private val morphIconAlpha = Animatable(1f)
+    private val morphContentAlpha = Animatable(0f)
+    // 收起落回按钮后：真按钮先回来，面板在它上面原地化开
     private val morphHandoff = Animatable(1f)
-    private var morphClosing by mutableStateOf(false)
-    // 开始收起那一刻面板的样子：收起从这里出发，展开途中收起也接得上
-    private var closeFrom: CouiMenuMorphFrame? = null
+    private var morphSettledOpen by mutableStateOf(false)
 
     val positioned: Boolean
         get() = if (morph) morphBounds != null else path != null
 
-    /** 按钮变形的这一帧；完全展开后为 null，照常绘制。 */
+    /** 按钮变形的这一帧；完全展开并停稳后为 null，照常绘制。 */
     val morphFrame: CouiMenuMorphFrame?
         get() {
             val bounds = morphBounds ?: return null
-            if (inspecting) return null
-            val from = closeFrom
-            if (morphClosing && from != null) {
-                return CouiMenuMorphFrame.closing(closeProgress.value, from, bounds, morphHandoff.value)
-            }
-            val p = morphProgress.value
-            if (p >= 1f) return null
-            return CouiMenuMorphFrame.opening(p, bounds, morphHandoff.value)
+            if (inspecting || morphSettledOpen) return null
+            return CouiMenuMorphFrame.fromSprings(
+                centerProgress = morphCenter.value,
+                sizeProgress = morphSize.value,
+                bounds = bounds,
+                contentAlpha = morphContentAlpha.value.coerceIn(0f, 1f),
+                iconAlpha = morphIconAlpha.value.coerceIn(0f, 1f),
+                alpha = morphHandoff.value.coerceIn(0f, 1f),
+            )
         }
 
     val frame: CouiMenuMotionFrame
@@ -157,35 +160,43 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
 
     /** 打开前先让面板以不透明的起点出现，盖住按钮之后才藏按钮。 */
     suspend fun prepareMorphOpen() {
-        val now = morphFrame
-        val bounds = morphBounds
-        if (morphClosing && now != null && bounds != null) {
-            // 收起途中又打开：从宽度差不多的那一点接着展开
-            val span = (bounds.target.width - bounds.start.width).coerceAtLeast(1f)
-            val width = ((now.rect.width - bounds.start.width) / span).coerceIn(0f, 1f)
-            morphProgress.snapTo((0..100).map { it / 100f }.minBy { abs(IconMenuMorph.width(it) - width) })
-        }
-        morphClosing = false
+        morphSettledOpen = false
         morphHandoff.snapTo(1f)
     }
 
     private suspend fun animateMorph(expanded: Boolean) {
         if (expanded) {
+            morphSettledOpen = false
             coversElement = true
-            morphProgress.animateTo(1f, tween(IconMenuMorph.OPEN_MS, easing = LinearEasing))
-        } else {
-            closeFrom = morphFrame ?: morphBounds?.let { CouiMenuMorphFrame.opening(1f, it, 1f) }
-            closeProgress.snapTo(0f)
-            morphClosing = true
             coroutineScope {
-                launch { closeProgress.animateTo(1f, MorphCloseSpring) }
-                // 圆快落回按钮时就把真按钮垫回去，面板在它上面慢慢化开、和余下的回弹一起走完。
-                // 等停稳再淡的话，最后几帧是一块白面板突然变成半透明的玻璃按钮
-                snapshotFlow { closeProgress.value >= MorphHandoffAt }.first { it }
+                launch { morphCenter.animateTo(1f, MorphOpenCenterSpring) }
+                launch { morphSize.animateTo(1f, MorphOpenBoundsSpring) }
+                launch { morphIconAlpha.animateTo(0f, tween(MorphMaterialMs, delayMillis = 0, easing = LinearEasing)) }
+                launch { morphContentAlpha.animateTo(1f, tween(MorphMaterialMs, delayMillis = MorphMaterialDelayMs, easing = LinearEasing)) }
+            }
+            morphSettledOpen = true
+        } else {
+            morphSettledOpen = false
+            coroutineScope {
+                launch { morphSize.animateTo(0f, MorphCloseBoundsSpring) }
+                launch { morphCenter.animateTo(0f, MorphCloseCenterSpring) }
+                launch { morphContentAlpha.animateTo(0f, tween(MorphMaterialMs, delayMillis = 0, easing = LinearEasing)) }
+                launch { morphIconAlpha.animateTo(1f, tween(MorphMaterialMs, delayMillis = MorphMaterialDelayMs, easing = LinearEasing)) }
+                // 面板在屏幕上和按钮重合到一像素以内，才把真按钮垫回去、面板原地化开。
+                // 按进度比例判断的话，菜单离按钮越远，换手时错开得越多，露出两颗圆
+                val (centerAt, sizeAt) = morphBounds?.let { b ->
+                    val travel = (b.target.center - b.start.center).getDistance().coerceAtLeast(1f)
+                    val grow = max(b.target.width - b.start.width, b.target.height - b.start.height).coerceAtLeast(1f)
+                    MorphHandoffPx / travel to MorphHandoffPx * 2f / grow
+                } ?: (0.005f to 0.005f)
+                snapshotFlow { abs(morphCenter.value) <= centerAt && abs(morphSize.value) <= sizeAt }.first { it }
                 coversElement = false
                 morphHandoff.animateTo(0f, tween(MorphHandoffMs, easing = LinearEasing))
             }
-            morphProgress.snapTo(0f)
+            morphCenter.snapTo(0f)
+            morphSize.snapTo(0f)
+            morphIconAlpha.snapTo(1f)
+            morphContentAlpha.snapTo(0f)
         }
     }
 }
@@ -243,31 +254,58 @@ internal class CouiMenuMorphFrame(
         lerp(lerp(startRadius, end, sizeProgress), rect.minDimension / 2f, roundness).coerceAtMost(rect.minDimension / 2f)
 
     companion object {
-        /** 展开：p 是时间进度。 */
-        fun opening(p: Float, bounds: CouiMenuMorphBounds, alpha: Float) = CouiMenuMorphFrame(
-            IconMenuMorph.rect(p, bounds.start, bounds.target), bounds, IconMenuMorph.height(p).coerceIn(0f, 1f),
-            IconMenuMorph.contentAlpha(p), IconMenuMorph.contentBlur(p), IconMenuMorph.iconAlpha(p), alpha,
-        )
-
-        /** 收起：从 [from] 收成一团再滑回按钮，q 由弹簧推着走、略冲过 1 再回来。 */
-        fun closing(q: Float, from: CouiMenuMorphFrame, bounds: CouiMenuMorphBounds, alpha: Float): CouiMenuMorphFrame {
-            val round = IconMenuMorph.closeRoundness(q)
+        /** 由双弹簧实时计算这一帧：展开和收起共用同一条连续路径，无拼接缝隙。 */
+        fun fromSprings(
+            centerProgress: Float,
+            sizeProgress: Float,
+            bounds: CouiMenuMorphBounds,
+            contentAlpha: Float,
+            iconAlpha: Float,
+            alpha: Float,
+        ): CouiMenuMorphFrame {
+            val start = bounds.start
+            val target = bounds.target
+            val cx = lerp(start.center.x, target.center.x, centerProgress)
+            val cy = lerp(start.center.y, target.center.y, centerProgress)
+            val w = lerp(start.width, target.width, sizeProgress).coerceAtLeast(1f)
+            val h = lerp(start.height, target.height, sizeProgress).coerceAtLeast(1f)
+            val rect = Rect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+            val clampedSize = sizeProgress.coerceIn(0f, 1f)
+            // 内容渐显时同步由模糊变清晰
+            val contentBlur = (1f - contentAlpha).coerceIn(0f, 1f)
             return CouiMenuMorphFrame(
-                IconMenuMorph.closeRect(q, from.rect, bounds.start), bounds, from.sizeProgress * (1f - round),
-                min(from.contentAlpha, IconMenuMorph.closeContentAlpha(q)),
-                max(from.contentBlur, IconMenuMorph.closeContentBlur(q)),
-                max(from.iconAlpha, IconMenuMorph.closeIconAlpha(q)), alpha, round,
+                rect = rect,
+                bounds = bounds,
+                sizeProgress = clampedSize,
+                contentAlpha = contentAlpha,
+                contentBlur = contentBlur,
+                iconAlpha = iconAlpha,
+                alpha = alpha,
+                roundness = (1f - clampedSize).coerceIn(0f, 1f),
             )
         }
     }
 }
 
-private const val MorphHandoffMs = 360
-private const val MorphHandoffAt = 0.95f
+// 参考 MIUIX GlassMotion 的连续渐变按钮菜单参数：
+// 展开：中心 response=0.25s 先到位，尺寸 response=0.40s 随后舒展带轻微 Q 弹（damping=0.8）
+// 收起：尺寸 response=0.28s 先收成圆，中心 response=0.40s 再优雅滑回按钮
+private fun morphSpring(damping: Float, response: Float): SpringSpec<Float> {
+    val omega = (2.0 * PI / response).toFloat()
+    return spring(dampingRatio = damping, stiffness = omega * omega, visibilityThreshold = 0.001f)
+}
 
-// 收起：起步平缓、减速落回按钮，临界阻尼不冲过头。面板快到位时就开始淡出、换回真按钮，
-// 真按钮是不动的：面板要是还带着回弹，淡完那一刻看着就是从冲过头的位置硬切回原位
-private val MorphCloseSpring = spring(dampingRatio = 1f, stiffness = 60f, visibilityThreshold = 0.002f)
+private val MorphOpenCenterSpring = morphSpring(damping = 0.8f, response = 0.25f)
+private val MorphOpenBoundsSpring = morphSpring(damping = 0.8f, response = 0.40f)
+// 收起用临界阻尼：真按钮不动，面板冲过头再回来的话，换手那几帧就是两颗错开的圆
+private val MorphCloseBoundsSpring = morphSpring(damping = 1f, response = 0.28f)
+private val MorphCloseCenterSpring = morphSpring(damping = 1f, response = 0.36f)
+
+private const val MorphMaterialMs = 80
+private const val MorphMaterialDelayMs = 50
+private const val MorphHandoffMs = 110
+/** 换手时面板中心离按钮中心最多差这么多屏幕像素。 */
+private const val MorphHandoffPx = 0.75f
 
 /** 保留 Material 的横向与普通锚点定位; 触点菜单纵向只按可见窗口避让。 */
 internal class CouiMenuMotionPositionProvider(

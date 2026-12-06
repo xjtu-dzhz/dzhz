@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.account.ProfileMenuGroup
@@ -17,6 +19,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.CouiSectionDivider
 import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.ReportScrollPosition
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberPageGlass
@@ -89,10 +92,14 @@ internal val proofGroups = listOf(
 fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
+    val listState = rememberLazyListState()
+    ReportScrollPosition(listState, scroll)
     AppPageScaffold(topBar = { GlassTopAppBar("证明材料", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
         LazyColumn(
-            Modifier
+            state = listState,
+            modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(scroll.nestedScrollConnection)
                 .overScrollVertical()
                 .glassSource(glass),
             contentPadding = PaddingValues(16.dp, padding.glassTop(glass) + 12.dp, 16.dp, 24.dp),

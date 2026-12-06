@@ -164,7 +164,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -289,8 +288,10 @@ internal fun MainScreen(
             onQueryChange = { homeSearchQuery = it },
             accountType = loginState.accountType,
             extraServices = rememberPluginServices(),
+            // 跳进子页面时搜索页原样留着：先关搜索的话，底栏和小岱球会在新页面盖上来之前闪出来；
+            // 返回时也正好回到搜索结果
             onNavigate = { route ->
-                homeSearchExpanded = false
+                homeSearchKeyboard?.hide()
                 router.open(route)
             },
             onAskAgent = { prompt ->
@@ -299,17 +300,18 @@ internal fun MainScreen(
                 router.selectTab(BottomTab.PIDAI)
             },
             onOpenUrl = { url ->
-                homeSearchExpanded = false
+                homeSearchKeyboard?.hide()
                 router.open(AppRoute.Browser(url))
             },
             onOpenWithWebVpn = { vpnUrl ->
-                homeSearchExpanded = false
+                homeSearchKeyboard?.hide()
                 pageDeps.onOpenWithWebVpn(vpnUrl)
             },
             modifier = Modifier.fillMaxSize(),
         )
     }
-    BackHandler(enabled = homeSearchExpanded) { homeSearchExpanded = false }
+    // 只在首页自己在最上面时拦返回：搜索页留在下面时，返回归上面那一页
+    BackHandler(enabled = homeSearchExpanded && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) { homeSearchExpanded = false }
     LaunchedEffect(bar) {
         snapshotFlow { selectedTab() }.collect { if (it != BottomTab.HOME) homeSearchExpanded = false }
     }
@@ -571,7 +573,8 @@ internal fun MainScreen(
                 modifier = if (homeSearchExpanded) Modifier.pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
                 } else Modifier,
-                shown = { shown.value },
+                // 子页上的悬浮球接手多少，它就淡出多少：两颗在同一处交叠着换
+                shown = { shown.value * (1f - pidaiStage.orbLift()) },
                 form = form,
                 voice = pidaiStage.voice,
                 onTap = onPidaiTap,
@@ -583,7 +586,6 @@ internal fun MainScreen(
                 },
             )
         },
-        snackbarHost = { AppSnackbarHost(router.messages) },
         topBar = { shellTab, handles ->
             // 顶栏留在这一端：它有 Android 的扫一扫图标（`R.drawable.ic_scan`）与每格自己的表头槽位。
             // 每页一份，按这一页自己的格子画，不看当前选中项
@@ -756,6 +758,7 @@ internal fun MainScreen(
                                                 source = source,
                                                 restFill = Color.Transparent,
                                                 restShadow = false,
+                                                round = true,
                                             ),
                                         )
                                     }
@@ -803,7 +806,6 @@ internal fun MainScreen(
                     BottomTab.TOOLS.name -> ZyxfBrowseScreen(
                         vm = zyxfVm,
                         preview = AndroidZyxfPreview,
-                        cache = remember(loginState.accountId) { com.xjtu.toolbox.data.DataCache(context) },
                         contentPadding = PaddingValues(bottom = insets.bottomBarReserve),
                         scrollBehavior = toolsScrollBehavior,
                         contentTopPadding = insets.contentTopPadding,
@@ -862,9 +864,9 @@ private fun RevealOverlay(
     LaunchedEffect(visible) {
         if (visible) {
             if (from != null) button?.lifted = { progress.value }
-            progress.animateTo(1f, tween(480, easing = com.xjtu.toolbox.nav.ButtonZoom.Easing))
+            progress.animateTo(1f, tween(820, easing = com.xjtu.toolbox.nav.ButtonZoom.Easing))
         } else if (shown) {
-            progress.animateTo(0f, tween(400, easing = com.xjtu.toolbox.nav.ButtonZoom.Easing))
+            progress.animateTo(0f, tween(680, easing = com.xjtu.toolbox.nav.ButtonZoom.Easing))
             // 同一帧：覆盖层撤走、圆钮回原位
             button?.lifted = null
             shown = false
@@ -997,7 +999,7 @@ private fun HomeTopActions(
                     Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = (-2).dp, y = 8.dp)
-                        .graphicsLayer { alpha = if (com.xjtu.toolbox.nav.ExpandOrigins.isHidden(inboxSource)) 0f else 1f },
+                        .graphicsLayer { alpha = com.xjtu.toolbox.nav.ExpandOrigins.presence(inboxSource) },
                 )
             }
         }
@@ -1076,15 +1078,7 @@ private fun MainTopBar(
         val pageBackdrop = LocalCouiPageBackdrop.current.androidBackdrop()
         // 经典风格没有页面采样源：录一层实色底给顶栏渐变和搜索胶囊取样
         val solid = if (pageBackdrop == null) rememberCouiBackdrop() else null
-        val backgroundAlphaState = couiScrollBehavior.backgroundAlphaState()
-        val backgroundAlpha by backgroundAlphaState
-        val veil = com.xjtu.toolbox.ui.components.LocalWallpaperVeil.current.takeIf { pageBackdrop != null }
-        if (veil != null) {
-            androidx.compose.runtime.DisposableEffect(veil, backgroundAlphaState) {
-                veil.fog = { backgroundAlphaState.value }
-                onDispose { veil.fog = { 0f } }
-            }
-        }
+        val backgroundAlpha by couiScrollBehavior.backgroundAlphaState()
         Box(Modifier.fillMaxWidth().couiContentTrack(toolsAppBarState)) {
             if (solid != null) {
                 // 经典风格 = 兜底：纯白 / 纯黑实底
@@ -1097,7 +1091,7 @@ private fun MainTopBar(
                 modifier = Modifier.fillMaxWidth(),
                 state = toolsAppBarState,
                 title = title,
-                color = if (veil != null) Color.White else MiuixTheme.colorScheme.onSurface,
+                color = MiuixTheme.colorScheme.onSurface,
                 backdrop = pageBackdrop ?: solid!!,
                 dark = LocalIsDarkTheme.current,
                 searchBar = toolsSearchBar,
@@ -1107,19 +1101,20 @@ private fun MainTopBar(
         }
         return
     }
-    // 日程：和其它主 tab 一样的可折叠大标题，多一行标签（今日 / 周 / 学期）挂在顶栏里
+    // 日程：和其它主 tab 一样的可折叠大标题，COUI 分段切换条（今日 / 第N周 / 学期）挂在顶栏底槽里
     if (selectedTab == BottomTab.COURSES) {
+        val pageBackdrop = LocalCouiPageBackdrop.current
         CouiPageTopAppBar(
             title = title,
             largeTitle = title,
             color = color,
             scrollBehavior = couiScrollBehavior,
-            pageBackdrop = LocalCouiPageBackdrop.current,
+            pageBackdrop = pageBackdrop,
             titleModifier = titleSwipe,
             actions = { courseActions?.invoke(this) },
             bottomContent = {
-                // 标签行、周标题栏和顶栏是一整块玻璃，分开画接缝处会有模糊边
-                CompositionLocalProvider(LocalOnGlassBar provides glassStyle) {
+                // 分段条和顶栏是一整块玻璃，走顶栏采样源
+                CompositionLocalProvider(com.xjtu.toolbox.ui.glass.LocalOnGlassBar provides (pageBackdrop != null)) {
                     courseBottomContent?.invoke()
                 }
             },

@@ -428,6 +428,7 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
                 source.arm(
                     AppRoute.Coupon.id, cornerRadius = 20.dp, density = density,
                     restFill = androidx.compose.ui.graphics.Color.Transparent, restShadow = false,
+                    round = true,
                 )
                 if (bounds != null && seamlessOpener != null) {
                     seamlessOpener(
@@ -458,7 +459,7 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
                     .align(Alignment.TopEnd)
                     // 圆钮视觉直径还是 40dp，但交互区 48dp，角标按内圈往外让 4dp
                     .offset(x = 2.dp, y = 8.dp)
-                    .graphicsLayer { alpha = if (com.xjtu.toolbox.nav.ExpandOrigins.isHidden(source)) 0f else 1f }
+                    .graphicsLayer { alpha = com.xjtu.toolbox.nav.ExpandOrigins.presence(source) }
                     .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                     .clip(RoundedCornerShape(50))
                     .background(MiuixTheme.colorScheme.error)
@@ -488,7 +489,6 @@ private fun OverviewTab(
     onOpenTransactions: () -> Unit = {},
 ) {
     // 近三周没吃过饭时「今天吃啥」自己什么都不画，先在这里判掉：留个空项，列表间距照算，会多出一截空白
-    val hasMeals = remember(allTransactions) { mealPicksInput(allTransactions, null, null) != null }
     LazyColumn(
         state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
         // 左右留白放在 contentPadding 里：放在列表外面会切掉余额卡投影
@@ -496,12 +496,9 @@ private fun OverviewTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding + 12.dp, bottom = 12.dp))
     ) {
-        // 现在（余额 + 今天）→ 今天吃啥 → 这段时间 → 最近交易；后两块是流水、分析两栏的入口
+        // 现在（余额 + 今天）→ 这段时间 → 最近交易；后两块是流水、分析两栏的入口
         cardInfo?.let { info ->
             item { Box(Modifier.enterOnce(0)) { BalanceCard(info, runwayDays(info.balance, dailyRate), dailyRate, today) } }
-        }
-        if (hasMeals && com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
-            item { Box(Modifier.enterOnce(1)) { MealPicksCard(allTransactions, cardInfo?.balance, dailyRate) } }
         }
         item {
             Box(Modifier.enterOnce(2)) {

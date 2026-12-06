@@ -187,6 +187,7 @@ fun AppShell(
                         pageHost = pageHost,
                         // 底栏形态才滑；侧栏是上下排的，左右滑对不上
                         slide = !isWide,
+                        solidBackdrop = !systemHome,
                         modifier = Modifier
                             .then(couiGlassBackdrop?.recordInto(Modifier) ?: Modifier),
                         zoom = tabZoom?.apply {

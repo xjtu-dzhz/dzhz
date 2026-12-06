@@ -135,10 +135,27 @@ internal fun ChatPanel(
     LaunchedEffect(visionEnabled) {
         if (!visionEnabled && attachments.isNotEmpty()) attachments = emptyList()
     }
+    // 输入框空着时的推荐问法，空着点发送就发它：新对话里，在某一页上叫出小岱是「问这页」
+    // （按这页登记的提议换成用户的口吻），在小岱页是随机一句常用问法；聊开了之后不推荐
+    val composerHint = remember { COMPOSER_HINTS.random() }
+    val pageTitle = com.xjtu.toolbox.ui.components.PidaiPageContext.title()
+    val suggestion: String? = when {
+        vm.messages.isNotEmpty() || vm.currentSessionId == AgentPushFocus.SESSION_ID -> null
+        pageTitle != null -> pageAsk(com.xjtu.toolbox.ui.components.PidaiPageContext.current()?.hint)
+        else -> composerHint
+    }
     fun send() {
-        val text = input.trim()
+        val typed = input.trim()
         val images = attachments
+        val bySuggestion = typed.isEmpty() && images.isEmpty() && suggestion != null
+        val text = if (bySuggestion) suggestion!! else typed
         if ((text.isBlank() && images.isEmpty()) || vm.contextExhausted) return
+        // 问这页：没带着页面内容的话，现在把这一页带上
+        if (bySuggestion && pageTitle != null && vm.draftContext == null) {
+            com.xjtu.toolbox.ui.components.PidaiPageContext.describe()?.let { (title, snapshot) ->
+                vm.draftContext = AgentDraftContext(title, snapshot, fromPage = true)
+            }
+        }
         // 没有 key 时点发送，直接把人送到配置页，而不是让消息石沉大海
         if (!config.isConfigured) { onOpenConfig(); return }
         input = ""
@@ -429,7 +446,6 @@ internal fun ChatPanel(
                 },
             )
         }
-        val composerHint = remember { COMPOSER_HINTS.random() }
         // 识别走 DeepSeek，没有 Key 就不给麦克风
         val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && config.deepSeekToolKey.isNotBlank() }
         // 推送记录只收小岱推来的消息，不在这里对话：换成一行说明和开新对话的入口
@@ -437,7 +453,8 @@ internal fun ChatPanel(
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })
         } else AgentComposer(
             host = host,
-            placeholder = composerHint,
+            placeholder = suggestion ?: "接着问…",
+            placeholderSends = suggestion != null,
             input = input,
             onInputChange = { input = it },
             onSend = { send() },
@@ -893,3 +910,9 @@ private fun MessageBubble(
         }
     }
 }
+
+/** 页面登记的提议是小岱的口吻（「要我帮你挑出和你有关的通知吗？」），换成用户问的话；没有就问这一页。 */
+internal fun pageAsk(hint: String?): String =
+    hint?.trim()?.let { Regex("""^要我帮你(.+?)吗[？?]?$""").find(it)?.groupValues?.get(1) }
+        ?.let { "帮我" + it.replace("你", "我") }
+        ?: "帮我看看这页"

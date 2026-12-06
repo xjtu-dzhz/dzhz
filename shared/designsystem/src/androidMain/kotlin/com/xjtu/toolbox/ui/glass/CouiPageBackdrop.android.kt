@@ -12,6 +12,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
  */
 class AndroidCouiPageBackdrop(internal val backdrop: CouiBackdrop) : CouiPageBackdrop {
     override fun recordInto(modifier: Modifier): Modifier = modifier.couiBackdrop(backdrop)
+    override fun setStaticSnapshot(enabled: Boolean) = backdrop.setSharedSnapshot(enabled)
 }
 
 /**
