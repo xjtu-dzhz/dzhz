@@ -65,8 +65,7 @@ internal object DemoOptions {
             val app = context.applicationContext
             com.xjtu.toolbox.plugin.PluginOverlay.close()
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(app)
-            if (next.demo) com.xjtu.toolbox.widget.AttendanceWidgetSync.suspendForDemo(app)
-            else com.xjtu.toolbox.widget.AttendanceWidgetSync.resumeAfterDemo(app)
+            if (next.demo) com.xjtu.toolbox.widget.AttendanceWidgetSync.clearQuerying(app)
             refreshWidgets(app)
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(app)
         }

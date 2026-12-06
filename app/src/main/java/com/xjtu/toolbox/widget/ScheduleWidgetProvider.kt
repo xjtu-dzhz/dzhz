@@ -161,7 +161,10 @@ object ScheduleWidgetUpdater {
                         com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(com.xjtu.toolbox.data.DataCache(app))
                     }.getOrDefault(emptyMap()).mapKeys { it.key.toJavaTime() }
                     // 拉不到就别刷新，否则每次刷新又触发一次拉取，形成循环
-                    if (fetched.isNotEmpty()) requestUpdate(app, resetToToday = false)
+                    if (fetched.isNotEmpty()) {
+                        requestUpdate(app, resetToToday = false, refreshSmartWidget = false)
+                        SmartWidgetUpdater.requestUpdate(app, redrawOnly = true)
+                    }
                 } finally {
                     holidayFetchInFlight.set(false)
                 }
@@ -228,23 +231,28 @@ object ScheduleWidgetUpdater {
     ) {
         if (appWidgetIds.isEmpty()) return
         val generation = com.xjtu.toolbox.dev.DemoOptions.generation
-        // 只有 2x2 用得上它，而它要读缓存、查 Room、拉节假日；4x2 走
-        // loadTwoDayData 自己那套，别为它白跑一遍。
-        val data = if (size == WidgetSize.SMALL) loadScheduleData(context) else null
+        if (!com.xjtu.toolbox.dev.DemoOptions.isActive()) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+        val now = LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)
+        val term = loadTerm(context)
+        val smallData = if (size == WidgetSize.SMALL) loadScheduleData(context) else null
+        val largeData = if (size == WidgetSize.LARGE) twoDayData(now.toLocalDate(), term) else null
+        val refreshAt = nextRefreshAt(now, term?.coursesOn(now.toLocalDate()).orEmpty())
+        val views = appWidgetIds.map { widgetId ->
+            when (size) {
+                WidgetSize.SMALL -> buildSmallViews(context, checkNotNull(smallData), widgetId)
+                WidgetSize.LARGE -> buildLargeViews(context, checkNotNull(largeData), widgetId)
+            }
+        }
         com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
-            appWidgetIds.forEach { widgetId ->
-                val views = when (size) {
-                    WidgetSize.SMALL -> buildSmallViews(context, data!!, widgetId)
-                    WidgetSize.LARGE -> buildLargeViews(context, widgetId)
-                }
-                appWidgetManager.updateAppWidget(widgetId, views)
+            appWidgetIds.forEachIndexed { index, widgetId ->
+                appWidgetManager.updateAppWidget(widgetId, views[index])
             }
             appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_course_list)
             // 4x2 有第二个集合视图（明天那栏）。漏了它，明天的课会一直停在上次的数据上。
             if (size == WidgetSize.LARGE) {
                 appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_course_list_next)
             }
-            scheduleNextRefresh(context, size)
+            scheduleNextRefresh(context, size, refreshAt)
         }
     }
 
@@ -325,8 +333,7 @@ object ScheduleWidgetUpdater {
     }
 
     /** 4x2：今天 | 明天 两栏，没有任何翻页控件，不受 2x2 浏览状态影响。 */
-    private fun buildLargeViews(context: Context, appWidgetId: Int): RemoteViews {
-        val data = loadTwoDayData(context)
+    private fun buildLargeViews(context: Context, data: WidgetTwoDayData, appWidgetId: Int): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_schedule_4x2)
         views.setTextViewText(R.id.widget_date_day, data.dayNumber)
         views.setTextViewText(R.id.widget_date_month, data.monthText)
@@ -364,6 +371,10 @@ object ScheduleWidgetUpdater {
     internal fun loadTwoDayData(context: Context): WidgetTwoDayData {
         if (!com.xjtu.toolbox.dev.DemoOptions.isActive()) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
         val today = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
+        return twoDayData(today, loadTerm(context))
+    }
+
+    private fun twoDayData(today: LocalDate, term: TermSchedule?): WidgetTwoDayData {
         val tomorrow = today.plusDays(1)
         val header = { d: LocalDate ->
             Triple(
@@ -374,8 +385,7 @@ object ScheduleWidgetUpdater {
         }
         val (dayNumber, monthText, dowText) = header(today)
 
-        val term = loadTerm(context)
-            ?: return WidgetTwoDayData(
+        if (term == null) return WidgetTwoDayData(
                 dayNumber, monthText, dowText, "",
                 today = emptyList(), tomorrow = emptyList(),
                 todayEmpty = NO_CACHE, tomorrowEmpty = EmptyState(""),
@@ -648,18 +658,20 @@ object ScheduleWidgetUpdater {
      * 进程存活时另用 OnAlarmListener 精准回调（不要求精准闹钟权限）；保留非精准 PendingIntent
      * 作为进程退出后的恢复途径。系统省电 / 杀进程仍可能推迟后者。
      */
-    private fun scheduleNextRefresh(context: Context, size: WidgetSize) {
-        val now = LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)
+    private fun nextRefreshAt(now: LocalDateTime, courses: List<WidgetCourse>): Long {
         val today = now.toLocalDate()
         val nowMinute = now.hour * 60 + now.minute
-        val at = todayCourses(context)
+        val at = courses
             .flatMap { listOf(it.startMinute, it.endMinute) }
             .filter { it in (nowMinute + 1) until CourseItem.MINUTES_PER_DAY }
             .minOrNull()
             // 结束在 24:00 的条目落到明天零点，和跨天刷新是同一次
             ?.let { today.atStartOfDay().plusMinutes(it.toLong()) }
             ?: today.plusDays(1).atStartOfDay()
-        val millis = at.atZone(com.xjtu.toolbox.util.CampusZoneId).toInstant().toEpochMilli()
+        return at.atZone(com.xjtu.toolbox.util.CampusZoneId).toInstant().toEpochMilli()
+    }
+
+    private fun scheduleNextRefresh(context: Context, size: WidgetSize, millis: Long) {
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         alarms.setWindow(AlarmManager.RTC, millis, 10 * 60_000L, refreshAlarmIntent(context, size))
         val app = context.applicationContext

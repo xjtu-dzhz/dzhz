@@ -37,7 +37,7 @@ private const val AUTO_RETRY_MS = 5 * 60_000L
 private const val QUERYING_WINDOW_MS = 90_000L
 
 private const val PREFS = "attendance_widget_sync"
-private const val KEY_RESUME_PENDING = "resume_pending"
+private const val KEY_REQUEST_ACCOUNT = "request_account"
 private const val KEY_LAST_CHECK = "last_check_at"
 private const val KEY_LAST_ATTEMPT = "last_attempt_at"
 private const val KEY_QUERYING_UNTIL = "querying_until"
@@ -124,48 +124,23 @@ internal object AttendanceWidgetSync {
         enqueue(context)
     }
 
-    internal fun suspendForDemo(context: Context) {
-        syncPrefs(context).edit().remove(KEY_QUERYING_UNTIL).commit()
-        WorkManager.getInstance(context).cancelUniqueWork("attendance_widget_sync")
-    }
-
-    private fun resumeOwner(context: Context): String? {
-        val ids = android.appwidget.AppWidgetManager.getInstance(context)
-            .getAppWidgetIds(android.content.ComponentName(context, SmartWidgetProvider::class.java))
-        if (ids.isEmpty()) return null
-        return com.xjtu.toolbox.account.AccountStore().activeAccount()?.takeIf { it.password.isNotBlank() }?.accountId
-    }
-
-    internal fun resumeAfterDemo(context: Context) {
-        val generation = DemoOptions.generation
-        DemoOptions.publishIfCurrent(generation) {
-            if (DemoOptions.isActive()) return@publishIfCurrent
-            val pending = resumeAccount(context) ?: return@publishIfCurrent
-            if (pending == resumeOwner(context)) enqueueWork(context)
-            else syncPrefs(context).edit().remove(KEY_RESUME_PENDING).apply()
-        }
-    }
-
-    internal fun resumeAccount(context: Context): String? =
-        runCatching { syncPrefs(context).getString(KEY_RESUME_PENDING, null) }.getOrNull()
-
     private fun enqueue(context: Context) {
         val generation = DemoOptions.generation
         DemoOptions.publishIfCurrent(generation) {
             if (DemoOptions.isActive()) return@publishIfCurrent
-            val owner = resumeOwner(context) ?: return@publishIfCurrent
-            if (syncPrefs(context).edit().putString(KEY_RESUME_PENDING, owner).commit()) enqueueWork(context)
+            val owner = com.xjtu.toolbox.account.AccountStore().activeAccount() ?: return@publishIfCurrent
+            if (owner.password.isBlank()) return@publishIfCurrent
+            runCatching {
+                WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                    "attendance_widget_sync",
+                    ExistingWorkPolicy.KEEP,
+                    OneTimeWorkRequestBuilder<AttendanceSyncWorker>()
+                        .setInputData(androidx.work.workDataOf(KEY_REQUEST_ACCOUNT to owner.accountId))
+                        .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 5, java.util.concurrent.TimeUnit.MINUTES)
+                        .build(),
+                )
+            }.onFailure { Log.w(TAG, "排不上自查任务", it) }
         }
-    }
-
-    private fun enqueueWork(context: Context) {
-        runCatching {
-            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                "attendance_widget_sync",
-                ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<AttendanceSyncWorker>().build(),
-            )
-        }.onFailure { Log.w(TAG, "排不上自查任务", it) }
     }
 
     /** 点了刷新按钮：先把「正在查询」挂上，卡片立刻能看到反馈。 */
@@ -190,19 +165,22 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
 
     override suspend fun doWork(): Result {
         val generation = DemoOptions.generation
-        if (DemoOptions.isActive()) return Result.success()
+        if (DemoOptions.isActive()) return Result.retry()
         try {
             return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val owner = com.xjtu.toolbox.account.AccountStore().activeAccount() ?: return@withContext Result.success()
-                if (owner.accountId != AttendanceWidgetSync.resumeAccount(applicationContext)) return@withContext Result.success()
-                HeadlessSessions.manager() ?: return@withContext Result.success()
+                // Old queued work has no account input and follows the original active-account behavior.
+                val requestedAccount = inputData.getString(KEY_REQUEST_ACCOUNT)
+                if (requestedAccount != null && requestedAccount != owner.accountId) return@withContext Result.success()
+                HeadlessSessions.manager() ?: return@withContext if (generation != DemoOptions.generation) Result.retry() else Result.success()
                 DemoOptions.normalOperation {
-                    if (generation != DemoOptions.generation || owner.accountId != AccountContext.activeAccountId) Result.success()
+                    if (owner.accountId != AccountContext.activeAccountId) Result.success()
+                    else if (generation != DemoOptions.generation) Result.retry()
                     else sync(generation, owner.accountType == AccountType.POSTGRADUATE)
                 }
             }
         } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
-            return Result.success()
+            return if (generation != DemoOptions.generation) Result.retry() else Result.success()
         } finally {
             // 无论成功、失败还是被系统掐断，都别让卡片永远停在「正在查询…」
             DemoOptions.publishIfCurrent(generation) { AttendanceWidgetSync.clearQuerying(applicationContext) }
@@ -219,31 +197,24 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         val epoch = AccountContext.switchEpoch
         fun current() = !DemoOptions.isActive() && DemoOptions.generation == generation &&
             AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account
-        fun failed() = if (current() && AttendanceWidgetSync.resumeAccount(context) == account) {
-            Result.retry()
-        } else Result.success()
+        fun obsoleteResult() = if (generation != DemoOptions.generation) Result.retry() else Result.success()
         val now = System.currentTimeMillis()
         val day = todayOnCampus().toString()
         val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE) }.getOrElse {
             if (it is CancellationException) throw it
-            return failed()
-        } ?: run {
-            DemoOptions.publishIfCurrent(generation) {
-                if (current()) syncPrefs(context).edit().remove(KEY_RESUME_PENDING).apply()
-            }
-            return Result.success()
-        }
+            return obsoleteResult()
+        } ?: return obsoleteResult()
 
-        if (!current()) return Result.success()
+        if (!current()) return obsoleteResult()
         // 刷卡流水：实时，这就是「刷上了没有」的第一手信号
         val streams = runCatching { AttendanceApi(site).getStreams(day, day) }
             .onFailure {
                 if (it is CancellationException) throw it
                 Log.d(TAG, "刷卡流水拉取失败：${it.message}")
             }
-            .getOrNull() ?: return failed()
+            .getOrNull() ?: return obsoleteResult()
 
-        if (!current()) return Result.success()
+        if (!current()) return obsoleteResult()
         val effective = streams.filter { it.effective }
         val latest = effective.maxByOrNull { it.collectTime }
 
@@ -258,14 +229,25 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
             editor.remove(KEY_SWIPE_DAY).remove(KEY_SWIPE_MINUTE).remove(KEY_SWIPE_LOCATION)
         }
         // 只有真的问到了才推进这个时刻：拉取失败时卡片不该显示「刚刚查过」
+        var committed = false
         DemoOptions.publishIfCurrent(generation) {
-            if (current()) editor.putLong(KEY_LAST_CHECK, now).remove(KEY_RESUME_PENDING).apply()
+            if (current()) {
+                editor.putLong(KEY_LAST_CHECK, now).apply()
+                committed = true
+            }
         }
+        if (!committed) return obsoleteResult()
 
         Log.d(TAG, "刷新完成：今日有效刷卡 ${effective.size} 条，最新 ${latest?.collectTime}")
 
         // 顺手把今天的考勤结果补一次：结算出来了就让卡片换成「已打卡 · 正常/迟到」
-        if (current()) refreshTodayResult(site, day, account, postgraduate, generation, ::current)
+        if (current()) {
+            try {
+                refreshTodayResult(site, day, account, postgraduate, generation, ::current)
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+                // The stream check was already committed. Do not replay it for optional details.
+            }
+        }
         // 查完立刻重画，用户下一刻看桌面就是新的
         SmartWidgetUpdater.requestUpdate(context)
         return Result.success()
