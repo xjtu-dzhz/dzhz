@@ -7,9 +7,12 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -112,23 +115,47 @@ fun Modifier.reportScrollToTopBar(
     behavior: CouiTopBarScrollBehavior?,
 ): Modifier {
     if (behavior == null) return this
-    val connection = remember(state, behavior) {
-        val inner = behavior.nestedScrollConnection
-        object : NestedScrollConnection {
-            private val scrollable: Boolean get() = state.maxValue > 0
-
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-                if (scrollable) inner.onPreScroll(available, source) else Offset.Zero
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-                if (scrollable) inner.onPostScroll(consumed, available, source) else Offset.Zero
-
-            override suspend fun onPreFling(available: Velocity): Velocity =
-                if (scrollable) inner.onPreFling(available) else Velocity.Zero
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-                if (scrollable) inner.onPostFling(consumed, available) else Velocity.Zero
+    // 在 PageScaffold 里：骨架已经接了同一份折叠行为，而且嵌套滚动里外层先收到事件，
+    // 这里再挂一份拦不住它。改为向骨架登记，由骨架那一份按「正文能不能滚」放行
+    val gate = LocalTopBarScrollGate.current
+    if (gate != null) {
+        DisposableEffect(gate, state) {
+            gate.guards += state
+            onDispose { gate.guards -= state }
         }
+        return this
     }
+    val connection = remember(state, behavior) { behavior.nestedScrollConnection.gated { state.maxValue > 0 } }
     return this.nestedScroll(connection)
+}
+
+/**
+ * 页面骨架上那一份折叠连接的闸：页面经 [reportScrollToTopBar] 登记的滚动状态都能滚时才放行。
+ * 没人登记就一直放行（列表页靠 `rememberReported*` 报位置，不登记）。
+ */
+@Stable
+class TopBarScrollGate {
+    internal var guards by mutableStateOf(emptyList<ScrollState>())
+    fun allows(): Boolean = guards.all { it.maxValue > 0 }
+}
+
+/** [PageScaffold] 给正文提供的闸；不在骨架里为 null。 */
+val LocalTopBarScrollGate = staticCompositionLocalOf<TopBarScrollGate?> { null }
+
+/** 只在 [allowed] 为真时把滚动转给这一份连接。 */
+fun NestedScrollConnection.gated(allowed: () -> Boolean): NestedScrollConnection {
+    val inner = this
+    return object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+            if (allowed()) inner.onPreScroll(available, source) else Offset.Zero
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+            if (allowed()) inner.onPostScroll(consumed, available, source) else Offset.Zero
+
+        override suspend fun onPreFling(available: Velocity): Velocity =
+            if (allowed()) inner.onPreFling(available) else Velocity.Zero
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+            if (allowed()) inner.onPostFling(consumed, available) else Velocity.Zero
+    }
 }

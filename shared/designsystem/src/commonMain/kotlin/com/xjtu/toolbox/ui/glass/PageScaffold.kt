@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -181,6 +182,10 @@ fun PageScaffold(
         floatingActionButton = { floatingActionButton?.invoke() },
     ) { padding ->
         val top = padding.glassTop(glass)
+        // 页面经 reportScrollToTopBar 登记「正文滚不滚得动」：骨架这一份在外层、先收到滚动，
+        // 不按它放行的话，滚不动的页上滑也会把标题收起来
+        val gate = remember { TopBarScrollGate() }
+        val connection = remember(scrollBehavior, gate) { scrollBehavior?.nestedScrollConnection?.gated(gate::allows) }
         Box(
             Modifier
                 .fillMaxSize()
@@ -192,25 +197,21 @@ fun PageScaffold(
                     // shiftUpBy(stable - current)，那个位移就是「按见过最高的顶栏排版、
                     // 顶栏矮多少往上挪多少」，和 followTopBar 算的是同一个值，两处都挂会叠成两倍
                     // （正文比顶栏高出一个折叠量，折叠后内容顶到顶栏底下）。
-                    if (scrollBehavior == null) Modifier
-                    else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+                    if (connection == null) Modifier else Modifier.nestedScroll(connection),
                 ),
         ) {
-            // remaining = 还没被外层扣掉的部分。外层扣了「横向 + 底部」（withoutTop），
-            // 所以这里只剩底部要给出去；横向已经从 scaffold 里拿走、也已经被外层应用，
-            // 页面再拿 scaffold 去 padding 就会扣两次。给 0，别让它被二次应用。
-            content(
-                PageContentPadding(
-                    top = top,
-                    glass = glass,
-                    scaffold = padding,
-                    remaining = PaddingValues(
-                        start = 0.dp,
-                        end = 0.dp,
-                        bottom = padding.calculateBottomPadding(),
-                    ),
+            // remaining = 还没被外层扣掉的部分。外层的 withoutTop 已经把「横向 + 底部」都扣了
+            // （经典风格连顶部也扣了，那时 top 为 0），所以全是 0：再给底部，底栏 80dp 就会避让成 160dp
+            CompositionLocalProvider(LocalTopBarScrollGate provides gate) {
+                content(
+                    PageContentPadding(
+                        top = top,
+                        glass = glass,
+                        scaffold = padding,
+                        remaining = PaddingValues(0.dp),
+                    )
                 )
-            )
+            }
         }
     }
 }
@@ -222,7 +223,7 @@ fun PageScaffold(
  * 扣掉了，正文是从顶栏下面那个 Box 里开始的。所以：
  *
  * - [top]：顶部那一截，**还没扣过**，填列表的 `contentPadding.top` 就该用它；
- * - [remaining]：还没扣过的部分（横向 + 底部），要把某块内容再往里缩时才用；
+ * - [remaining]：还没扣过的部分。骨架已经扣完横向与底部，现在恒为 0，留着给页面按统一写法取；
  * - [scaffold]：Scaffold 量出来的**原始值**，含已经被外层扣掉的那部分。
  *   `Modifier.padding(scaffold)` 会让底部避让算两遍（底栏 80dp 就变 160dp），
  *   除非你确实要「从屏幕边缘算起」的原始测量，否则用 [remaining]。
@@ -234,7 +235,7 @@ class PageContentPadding(
     val glass: LayerBackdrop?,
     /** Scaffold 原始那份（含外层已扣掉的横向与底部）。 */
     val scaffold: PaddingValues,
-    /** 还没被外层扣掉的那部分：横向安全区 + 底部（底栏 / 导航条）。 */
+    /** 还没被外层扣掉的那部分；外层已扣完横向与底部，恒为 0。 */
     val remaining: PaddingValues,
 )
 

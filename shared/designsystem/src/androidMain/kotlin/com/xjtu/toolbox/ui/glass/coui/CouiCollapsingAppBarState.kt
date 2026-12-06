@@ -87,7 +87,9 @@ class CouiCollapsingAppBarState internal constructor(rangePx: Float, initialFrac
         }
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
             if (!searchLocked) {
-                if (hasSearchBar && !canScroll()) animateOffset(0f, animateContent = true)
+                // 正文没东西可滚（学辅搜索结果为空）就展开回去。不再只限带搜索框的版式：
+                // 学辅改走大标题顶栏后 hasSearchBar 恒为 false，这一条就永远走不到；没设 canScroll 的页恒为 true，不受影响
+                if (!canScroll()) animateOffset(0f, animateContent = true)
                 else if (logicalOffset > 0f && logicalOffset < rangePx) settle()
             }
             return Velocity.Zero
