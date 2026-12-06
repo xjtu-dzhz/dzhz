@@ -60,11 +60,13 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
      * 页面里等多久、超时怎么说由门禁自己定（见 `LoginGate`）。
      */
     fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<LoginOutcome> {
-        val account = accountId
-        val key = account to type
+        // 账号与切号代数在锁里读：切号清任务表也在这把锁里，登记和清理不会交错
         return synchronized(siteLogins) {
+            val account = accountId
+            val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+            val key = account to type
             siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
-                kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) { runSiteLogin(type, account) }
+                kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) { runSiteLogin(type, account, epoch) }
                     ?: LoginOutcome("${type.label}连接超时")
             }.also { siteLogins[key] = it }
         }
@@ -72,20 +74,24 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
 
     /**
      * 登到 [type] 的站点真有登录态为止。切网换绑会让 `ensureSite` 正常返回、却把这轮登录作废，
-     * 这时按换绑后的那一边再登；登录途中切了账号则整次作废，结果不算到新账号头上。
-     * 重试与首次共用 [siteLogin] 的一个截止时间。
+     * 这时按换绑后的那一边再登。登录途中切了账号则整次作废：会话守卫按发起时的切号代数 [epoch]
+     * 拦住后续每一步，旧凭据不会落到新账号的后端上。重试与首次共用 [siteLogin] 的一个截止时间。
      */
-    private suspend fun runSiteLogin(type: LoginType, account: String): LoginOutcome {
+    private suspend fun runSiteLogin(type: LoginType, account: String, epoch: Long): LoginOutcome {
         val manager = sessionManager ?: return LoginOutcome("账号信息还没恢复，请稍后重试")
         var expiredRetried = false
         while (true) {
             if (accountId != account) return LoginOutcome("账号已切换")
             try {
                 // 用户点开了这一页，算前台等待：豁免站点失败冷却
-                val site = manager.ensureSite(type, userInitiated = true)
+                val site = withSessionGuard({ com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch && accountId == account }) {
+                    manager.ensureSite(type, userInitiated = true)
+                }
                 if (accountId != account) return LoginOutcome("账号已切换")
                 if (site.hasLogin) return LoginOutcome(null)
                 kotlinx.coroutines.delay(REBIND_RETRY_MS)
+            } catch (e: StaleSessionOperation) {
+                return LoginOutcome("账号已切换")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: AuthExpiredException) {
@@ -246,11 +252,6 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         activeUsername = ""
         savedUsername = ""; savedPassword = ""
         sessionManager?.forgetAllSites()
-        // 旧账号还在跑的站点登录一并作废：门禁按账号重建，不会再等它们
-        synchronized(siteLogins) {
-            siteLogins.values.forEach { it.cancel() }
-            siteLogins.clear()
-        }
         // 网关登录态随 backend 走：切账号时 reconfigureForAccount 会整体换掉 backends，
         // 这里额外置一次，覆盖「尚未 reconfigure 就先清内存态」的调用顺序。
         webVpnBackend?.markWebVpnStale()
@@ -259,7 +260,13 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         offlineAt = 0L
         ywtbUserInfo = null
         cachedNickname = null
-        accountId = ""
+        // 清账号和作废旧账号的站点登录在同一把锁里：门禁按账号重建，不会再等它们；
+        // siteLogin 也在这把锁里读账号：旧账号的任务要么已登记（这里取消），要么之后读到的是空账号
+        synchronized(siteLogins) {
+            accountId = ""
+            siteLogins.values.forEach { it.cancel() }
+            siteLogins.clear()
+        }
         passwordInvalidatedLatch = false
         passwordInvalidatedSiteName = ""
         passwordInvalidatedDialogVisible = false

@@ -294,6 +294,8 @@ fun FeedbackScreen(
 
 /** 一次提交的状态，由页面持有：发送中、发出去的工单号、发送失败的提示。 */
 private class AskSubmission {
+    /** 正在写的正文。放在页面级：切走再切回时表单重建，读到的仍是这一份，发出后清掉的也是这一份。 */
+    var content by mutableStateOf(FeedbackStore.draft)
     var submitting by mutableStateOf(false)
     var sentTicket by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
@@ -360,7 +362,6 @@ private fun AskForm(
     var category by rememberSaveable { mutableStateOf(CATEGORIES.first()) }
     // 报 bug 时默认附诊断信息，换了类别按新类别重置
     var attachDiagnostics by remember(category) { mutableStateOf(category == CATEGORIES.first()) }
-    var content by remember { mutableStateOf(FeedbackStore.draft) }
     val submitting = submission.submitting
     // 填写时的提示（太短）；发送失败记在 [submission] 上，切走再回来还看得到
     var hint by remember { mutableStateOf<String?>(null) }
@@ -372,14 +373,14 @@ private fun AskForm(
     var unguarded by remember { mutableStateOf<String?>(null) }
 
     fun edit(text: String) {
-        content = text
+        submission.content = text
         hint = null
         submission.error = null
         FeedbackStore.draft = text
     }
 
     fun submit() {
-        val raw = content.trim()
+        val raw = submission.content.trim()
         val scrubbed = if (raw == unguarded) PrivacyGuard.Result(raw, emptyList()) else PrivacyGuard.scrub(raw, source.privateTerms())
         if (scrubbed.found.isNotEmpty()) {
             beforeScrub = raw
@@ -412,7 +413,7 @@ private fun AskForm(
                 // 只清发出去的那份草稿：发送期间又写了新内容的留着
                 if (FeedbackStore.draft.trim() == text) {
                     FeedbackStore.draft = ""
-                    content = ""
+                    submission.content = ""
                 }
                 submission.sentTicket = ticket
             }.onFailure {
@@ -436,7 +437,7 @@ private fun AskForm(
             FeedbackCard {
                 val guide = GUIDES.getValue(category)
                 TextField(
-                    value = content,
+                    value = submission.content,
                     onValueChange = ::edit,
                     label = guide.prompt,
                     singleLine = false,
@@ -446,10 +447,10 @@ private fun AskForm(
                     // 这一类的写法：点一下在末尾插一行
                     FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         guide.scaffolds.forEach { s ->
-                            ScaffoldChip(s) { edit(content.trimEnd().let { if (it.isEmpty()) s else "$it\n$s" }) }
+                            ScaffoldChip(s) { edit(submission.content.trimEnd().let { if (it.isEmpty()) s else "$it\n$s" }) }
                         }
                     }
-                    Text("${content.length} 字", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text("${submission.content.length} 字", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
                 if (diagnostics != null) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { attachDiagnostics = !attachDiagnostics }, verticalAlignment = Alignment.CenterVertically) {
@@ -470,12 +471,12 @@ private fun AskForm(
                 }
             }
             // 边写边查重：已经有回答的，提交前就看到
-            val similar = remember(content, publicQa) { similarQa(content, publicQa) }
+            val similar = remember(submission.content, publicQa) { similarQa(submission.content, publicQa) }
             AnimatedVisibility(similar.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 SimilarCard(similar, onOpen = onOpenQa)
             }
             // 还没开始写：给几条常问的
-            AnimatedVisibility(content.isBlank() && publicQa.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            AnimatedVisibility(submission.content.isBlank() && publicQa.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("大家常问", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -487,7 +488,7 @@ private fun AskForm(
             TextButton(
                 text = if (submitting) "发送中…" else "发送",
                 onClick = { if (!submitting) submit() },
-                enabled = !submitting && content.isNotBlank(),
+                enabled = !submitting && submission.content.isNotBlank(),
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             )

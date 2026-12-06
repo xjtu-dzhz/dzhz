@@ -1889,17 +1889,23 @@ private const val GHOST_DRAG_ALPHA = 0.92f
 /** 只留 [routes] 里的块；没有要去掉的就原样返回。 */
 /**
  * 把 [stored] 里这一端不显示的卡片（路由不在 [shown] 里）带回这份布局：留在原来的组里、保持原尺寸，
- * 位置取组里第一个空位（原位置可能已经被挪进来的卡片占了）。
+ * 原位置还空着就放回原位，被挪进来的卡片占了才取组里第一个空位。
  * 显示用的布局只滤卡片、不滤组，组不在了就是用户删的：连同里面看不见的卡片一起删，不补回来。
  */
 private fun HomeLayout.keepingHidden(stored: HomeLayout, shown: Set<String>): HomeLayout {
     val have = groups.flatMapTo(HashSet()) { g -> g.tiles.map { it.id } }
     return stored.groups.fold(this) { acc, group ->
         if (acc.group(group.id) == null) return@fold acc
-        group.tiles.filter { it.routeId !in shown && it.id !in have }
-            .fold(acc) { next, tile -> next.addTile(group.id, tile.routeId, tile.id, tile.w, tile.h) }
+        group.tiles.filter { it.routeId !in shown && it.id !in have }.fold(acc) { next, tile ->
+            val free = next.group(group.id)?.tiles?.none { it.overlaps(tile) } == true
+            if (free) next.copy(groups = next.groups.map { g -> if (g.id == group.id) g.copy(tiles = g.tiles + tile) else g })
+            else next.addTile(group.id, tile.routeId, tile.id, tile.w, tile.h)
+        }
     }
 }
+
+private fun HomeTile.overlaps(o: HomeTile): Boolean =
+    x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h
 
 private fun HomeLayout.onlyRoutes(routes: Set<String>): HomeLayout =
     if (groups.all { g -> g.tiles.all { it.routeId in routes } }) this
