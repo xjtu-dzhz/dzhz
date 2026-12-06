@@ -8,8 +8,11 @@ import com.xjtu.toolbox.MainActivity
 
 class SecretCodeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != "android.provider.Telephony.SECRET_CODE" ||
-            intent.dataString != "android_secret_code://3949338") return
+        if (intent.dataString != "android_secret_code://3949338") return
+        when (intent.action) {
+            "android.provider.Telephony.SECRET_CODE", "android.telephony.action.SECRET_CODE" -> Unit
+            else -> return
+        }
         if (!DemoOptions.unlock(context)) return
         Toast.makeText(context, "开发者选项已打开", Toast.LENGTH_SHORT).show()
         context.startActivity(MainActivity.internalLaunchIntent(context, DemoOptions.LAUNCH_ID))
