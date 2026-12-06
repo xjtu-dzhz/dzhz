@@ -160,7 +160,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
      * viewModelScope 是 Main.immediate，协程体可能在 currentJob 赋值前就开始跑。
      */
     private var turnGeneration = 0
-    private data class PendingInput(val text: String, val config: AgentConfig, val annex: String?, val images: List<String>, val contextLabel: String?)
+    private data class PendingInput(val text: String, val config: AgentConfig, val annex: String?, val images: List<String>, val contextLabel: String?, val pageTitle: String? = null)
     private val pendingInputs = ArrayDeque<PendingInput>()
 
     /** 停止正在进行的生成。 */
@@ -471,7 +471,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         maybeAutoTitle(config)
         applyLoading(true)
 
-        val turn = ChatTurn(PendingInput(userText, config, llmAnnex, images, contextLabel), current, accountEpoch)
+        val pageTitle = com.xjtu.toolbox.ui.components.PidaiPageContext.title()
+        val turn = ChatTurn(PendingInput(userText, config, llmAnnex, images, contextLabel, pageTitle), current, accountEpoch)
         currentJob = viewModelScope.launch { turn.run(this) }
     }
 
@@ -635,9 +636,9 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                     if (retitleTitle == null) tag else tag.removeSuffix("]") + AgentRetitle.tag(retitleTitle) + "]"
                 })
                 append('\n')
-                // 没带快照的消息只交代用户在哪一页，内容由模型自己用 read_current_page 取
+                // 没带快照的消息只交代用户发送时所在页面，内容由模型自己用 read_current_page 取
                 val annex = llmAnnex?.takeIf { it.isNotBlank() }
-                    ?: com.xjtu.toolbox.ui.components.PidaiPageContext.title()?.let(AgentAnnex::where)
+                    ?: input.pageTitle?.let(AgentAnnex::where)
                 if (annex != null) {
                     append(annex.trim())
                     append("\n\n")

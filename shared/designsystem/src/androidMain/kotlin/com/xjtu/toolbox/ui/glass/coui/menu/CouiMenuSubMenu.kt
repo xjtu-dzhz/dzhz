@@ -171,7 +171,8 @@ internal fun <T> CouiMenuWithSubMenu(
     val childScroll = rememberScrollState()
     val main = remember { CouiMenuPanel<T>(mainScroll) }
     val child = remember { CouiMenuPanel<T>(childScroll) }
-    val motion = rememberCouiMenuMotion(expanded, morph = placement == CouiMenuPlacement.FromElement)
+    val effectivePlacement = if (placement == CouiMenuPlacement.FromElement && anchor == null) CouiMenuPlacement.Touch else placement
+    val motion = rememberCouiMenuMotion(expanded, morph = effectivePlacement == CouiMenuPlacement.FromElement)
     val mainTouch = rememberCouiTouchMotion(expanded)
     val childTouch = rememberCouiTouchMotion(expanded)
     val density = LocalDensity.current
@@ -588,7 +589,7 @@ internal fun <T> CouiMenuWithSubMenu(
             }
         }
     CouiMenuPopup(
-        expanded, motion, mainTouch, anchor, placement = placement, anchorInset = anchorInset,
+        expanded, motion, mainTouch, anchor, placement = effectivePlacement, anchorInset = anchorInset,
         onDismissRequest = { if (state.open) state.hide() else dismiss() },
         offset = offset, shape = shape, containerColor = color,
         modifier = modifier.then(mainMaterial.drawing).widthIn(min = CouiMenuMinWidth, max = CouiMenuMaxWidth),

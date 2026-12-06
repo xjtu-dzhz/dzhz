@@ -188,7 +188,8 @@ private fun <T> CouiMenuContent(
         return
     }
     val selection = remember { CouiMenuSelection() }
-    val motion = rememberCouiMenuMotion(expanded, morph = placement == CouiMenuPlacement.FromElement)
+    val effectivePlacement = if (placement == CouiMenuPlacement.FromElement && anchor == null) CouiMenuPlacement.Touch else placement
+    val motion = rememberCouiMenuMotion(expanded, morph = effectivePlacement == CouiMenuPlacement.FromElement)
     val touchMotion = rememberCouiTouchMotion(expanded)
     val menuShape = LocalCouiMenuStyle.current.shape
     val menuBackdrop = LocalCouiMenuBackdrop.current
@@ -209,7 +210,7 @@ private fun <T> CouiMenuContent(
         motion = motion,
         touchMotion = touchMotion,
         anchor = anchor,
-        placement = placement,
+        placement = effectivePlacement,
         anchorInset = anchorInset,
         onDismissRequest = ::dismissMenu,
         offset = offset,

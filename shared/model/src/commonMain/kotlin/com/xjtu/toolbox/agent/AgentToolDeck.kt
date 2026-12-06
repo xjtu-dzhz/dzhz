@@ -253,8 +253,8 @@ object AgentSchemaCheck {
             "object" -> value is JsonObject
             "array" -> value is JsonArray
             "string" -> p != null && p.isString
-            // 模型常把数字写成字符串：[coerce] 先换成原生类型，这里兜底放行
-            "integer" -> p != null && p !is JsonNull && (p.longOrNull != null || p.content.toLongOrNull() != null)
+            // 模型常把数字写成字符串或带 .0 的整数：[coerce] 先换成原生类型，这里兜底放行
+            "integer" -> p != null && p.toExactLongOrNull() != null
             "number" -> p != null && p !is JsonNull && (p.doubleOrNull != null || p.content.toDoubleOrNull() != null)
             "boolean" -> p != null && p !is JsonNull && (p.booleanOrNull != null || p.content.lowercase() in setOf("true", "false"))
             "null" -> value is JsonNull
@@ -277,12 +277,24 @@ object AgentSchemaCheck {
                 val items = schema["items"] as? JsonObject ?: return value
                 JsonArray(value.map { coerce(items, it) })
             }
-            value !is JsonPrimitive || !value.isString -> value
-            type == "integer" -> value.content.trim().toLongOrNull()?.let(::JsonPrimitive) ?: value
+            value !is JsonPrimitive || value is JsonNull -> value
+            type == "integer" -> if (value.longOrNull != null && !value.isString) value else value.toExactLongOrNull()?.let(::JsonPrimitive) ?: value
+            !value.isString -> value
             type == "number" -> value.content.trim().toDoubleOrNull()?.let(::JsonPrimitive) ?: value
             type == "boolean" -> value.content.trim().lowercase().toBooleanStrictOrNull()?.let(::JsonPrimitive) ?: value
             else -> value
         }
+    }
+
+    /** 将整数或无小数部分的浮点表示（如 7.0、"7.0"）转为 Long，拒绝含小数部分或超出精确整数范围的值。 */
+    private fun JsonPrimitive.toExactLongOrNull(): Long? {
+        if (this is JsonNull) return null
+        if (!isString) longOrNull?.let { return it }
+        val raw = content.trim()
+        raw.toLongOrNull()?.let { return it }
+        val d = raw.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        if (d % 1.0 != 0.0 || d < -9007199254740991.0 || d > 9007199254740991.0) return null
+        return d.toLong()
     }
 
     fun coerce(schema: JsonObject, value: JsonObject): JsonObject = coerce(schema, value as JsonElement) as JsonObject
