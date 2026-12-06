@@ -40,8 +40,7 @@ import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.LoginScreen
-import com.xjtu.toolbox.demo.DemoScheduleHost
-import com.xjtu.toolbox.demo.DemoApp
+import com.xjtu.toolbox.demo.*
 import com.xjtu.toolbox.auth.MfaCodeDialog
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.SiteSession
@@ -182,14 +181,19 @@ internal fun ToolboxDesktopApp(
     activationRoute: AppRoute? = null,
     onActivationConsumed: () -> Unit = {},
 ) {
-    var demo by remember { mutableStateOf<DemoScheduleHost?>(null) }
+    val options = remember { LocalDemoAccountSettings() }
+    val demo = options.demo
+    var guestSettingsFromAccounts by remember { mutableStateOf(false) }
+    var guestRoute by remember { mutableStateOf<AppRoute?>(null) }
+    val realAccounts = rememberDesktopAccounts(auth)
+    val accounts = remember(options, realAccounts) { options.accounts(realAccounts) }
     var target by remember { mutableStateOf(initialTarget) }
     var backTarget: DesktopTarget by remember { mutableStateOf(DesktopTarget.App(AppRoute.Main)) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(activationRoute, auth.loggedIn) {
+    LaunchedEffect(activationRoute, auth.loggedIn, demo) {
         val route = activationRoute ?: return@LaunchedEffect
-        if (!auth.loggedIn) return@LaunchedEffect
+        if (!auth.loggedIn || demo) return@LaunchedEffect
         target = DesktopTarget.App(route)
         onActivationConsumed()
     }
@@ -199,7 +203,7 @@ internal fun ToolboxDesktopApp(
 
 
     val bulletins = remember { DesktopBulletins(scope, fetch = bulletinFetch) }
-    LaunchedEffect(bulletins) { bulletins.check() }
+    LaunchedEffect(bulletins, demo) { if (!demo) bulletins.check() }
 
     var appearanceTick by remember { mutableIntStateOf(0) }
     // 小岱改了设置（深色、底栏……）：外壳照设置页同一条路重读
@@ -219,11 +223,6 @@ internal fun ToolboxDesktopApp(
         customDarkColorHex = customDarkColorHex,
     ) {
 
-    demo?.let { host ->
-        DemoApp(host, onExit = { demo = null })
-        return@XJTUToolBoxTheme
-    }
-
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
     val snackbar = remember { SnackbarHostState() }
     DisposableEffect(snackbar) {
@@ -238,27 +237,42 @@ internal fun ToolboxDesktopApp(
         readOnlyReason?.let { DesktopReadOnlyBar(it) }
 
     // 冷启动：有落盘凭据就直接进主界面（幂等，重复组合无害）
-    LaunchedEffect(auth) { auth.restore() }
+    LaunchedEffect(auth, demo) { if (!demo) auth.restore() }
 
     if (!eulaAccepted) {
         EulaScreen(onAccept = {
             desktopSettings.eulaAccepted = true
             eulaAccepted = true
         })
+    } else if (demo) {
+        val host = remember { DemoScheduleHost() }
+        CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
+            DemoAccountShell(host, options, realAccounts, "v${DesktopBuildConfig.VERSION_NAME} (desktop)", onAppearanceChanged = { appearanceTick++ })
+        }
     } else if (!auth.loggedIn) {
-        LoginScreen(
-            title = "岱宗盒子",
-            subtitle = "使用统一身份认证账号登录",
-            username = auth.username,
-            onUsernameChange = { auth.username = it; auth.onLoginInputChanged() },
-            password = auth.password,
-            onPasswordChange = { auth.password = it; auth.onLoginInputChanged() },
-            state = auth.loginState,
-            onSubmit = { scope.launch { auth.login() } },
-            accountType = auth.loginAccountType,
-            onAccountTypeChange = { auth.loginAccountType = it },
-            onOpenDemo = { demo = DemoScheduleHost() },
-        )
+        val back = {
+            guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null
+        }
+        when (guestRoute) {
+            AppRoute.Settings -> SettingsScreen(desktopSettings,
+                rememberGuestSettingsHost("v${DesktopBuildConfig.VERSION_NAME} (desktop)") { appearanceTick++ }.withDeveloperOptions(options), onBack = back)
+            AppRoute.Accounts -> AccountManagerScreen(accounts, auth.activeAccountId,
+                accountsRevision = options.added, onOpenSettings = { guestSettingsFromAccounts = true; guestRoute = AppRoute.Settings }, onBack = back)
+            else -> LoginScreen(
+                title = "岱宗盒子",
+                subtitle = "使用统一身份认证账号登录",
+                username = auth.username,
+                onUsernameChange = { auth.username = it; auth.onLoginInputChanged() },
+                password = auth.password,
+                onPasswordChange = { auth.password = it; auth.onLoginInputChanged() },
+                state = auth.loginState,
+                onSubmit = { scope.launch { auth.login() } },
+                accountType = auth.loginAccountType,
+                onAccountTypeChange = { auth.loginAccountType = it },
+                onOpenSettings = { guestSettingsFromAccounts = false; guestRoute = AppRoute.Settings },
+                onOpenAccounts = { guestRoute = AppRoute.Accounts },
+            )
+        }
     } else {
         // 页面判定登录失效：作废该站点的登录、退回首页，再重新打开它（进门时 DesktopSiteGate 重登，
         // 要短信验证就弹 MFA）。同一页在 AUTH_RETRY_WINDOW_MS 内只自动重开一次，重登后仍失效就停在首页。
@@ -330,6 +344,7 @@ internal fun ToolboxDesktopApp(
                     when (val destination = opened.target.toDesktop()) {
                         is DesktopTarget.App -> DesktopPage(
                             auth = auth,
+                            options = options,
                             route = destination.route,
                             bulletins = bulletins,
                             agentHost = agent,
@@ -346,7 +361,6 @@ internal fun ToolboxDesktopApp(
                                 target = DesktopTarget.App(it)
                             },
                             onLogout = { auth.logout() },
-                            onOpenDemo = { demo = DemoScheduleHost() },
                         )
                         null -> Unit
                     }
@@ -507,6 +521,7 @@ private fun DesktopSiteGate(
 @Composable
 private fun DesktopPage(
     auth: DesktopAuth,
+    options: DemoAccountSettings,
     route: AppRoute,
     /** 公告宿主面（只有首页用得上：顶部那条堆叠条）。 */
     bulletins: DesktopBulletins,
@@ -846,12 +861,13 @@ private fun DesktopPage(
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
-                )
+                ).withDeveloperOptions(options)
             },
             onBack = back,
         )
         AppRoute.Accounts -> AccountManagerScreen(
-            accountManager = rememberDesktopAccounts(auth),
+            accountManager = options.accounts(rememberDesktopAccounts(auth)),
+            accountsRevision = options.added,
             activeAccountId = auth.activeAccountId,
             onBack = back,
         )

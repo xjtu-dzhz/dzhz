@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.demo.accounts
+import com.xjtu.toolbox.demo.rememberGuestSettingsHost
+import com.xjtu.toolbox.demo.withDeveloperOptions
 import com.xjtu.toolbox.ui.components.PageWallpaperHost
 import com.xjtu.toolbox.shell.usesSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
@@ -860,11 +863,14 @@ fun NavEntryBuilder.appPageEntries(
             )
         }
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
+            val guest = rememberGuestSettingsHost("v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}")
             SettingsScreen(
                 openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
                 onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
-                host = rememberAppSettingsHost(
+                host = if (!loginState.hasCredentials) guest.withDeveloperOptions(options) else rememberAppSettingsHost(
                     credentialStore = credentialStore,
                     onNetworkModeChanged = { loginState.onNetworkChanged() },
                     agentPage = { onAgentBack ->
@@ -1015,8 +1021,12 @@ fun NavEntryBuilder.appPageEntries(
             AppMatchScreen(onBack = back)
         }
         page<AppRoute.Accounts>(transition = expand(AppRoute.Accounts::class)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
             AccountManagerScreen(
-                accountManager = accountManager,
+                accountManager = remember(options, accountManager) { options.accounts(accountManager) },
+                accountsRevision = options.added,
+                onOpenSettings = if (!loginState.hasCredentials) ({ router.open(AppRoute.Settings) }) else null,
                 activeAccountId = loginState.accountId,
                 accountPhoto = AppAccountPhotoSource,
                 onBack = back,

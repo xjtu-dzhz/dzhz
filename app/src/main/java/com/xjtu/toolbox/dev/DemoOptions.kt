@@ -9,7 +9,7 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 internal object DemoOptions {
     const val LAUNCH_ID = "developer-options"
     private const val FILE = "developer_options"
-    private data class State(val enabled: Boolean, val demo: Boolean)
+    private data class State(val enabled: Boolean, val demo: Boolean, val added: Boolean = false)
     @Volatile private var restored = false
     @Volatile var schedule: DemoScheduleHost? = null
         private set
@@ -22,6 +22,7 @@ internal object DemoOptions {
 
     val enabled get() = state.enabled
     val demo get() = state.demo
+    val added get() = state.added
     fun isActive() = schedule != null
 
     @Synchronized
@@ -41,24 +42,37 @@ internal object DemoOptions {
         if (restored) return
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean("enabled", false)
-        val demo = enabled && prefs.getBoolean("demo", false)
+        val demo = prefs.getBoolean("demo", false)
         modeToken = prefs.getString("mode_token", null) ?: "initial"
         schedule = if (demo) DemoScheduleHost() else null
-        state = State(enabled, demo)
+        state = State(enabled, demo, demo || prefs.getBoolean("added", false))
         restored = true
     }
 
-    fun unlock(context: Context): Boolean = save(context, State(true, state.demo))
-    fun enter(context: Context): Boolean = state.enabled && save(context, State(true, true))
-    fun exit(context: Context): Boolean = save(context, State(state.enabled, false))
-    fun disable(context: Context): Boolean = save(context, State(false, false))
+    fun unlock(context: Context): Boolean = save(context, state.copy(enabled = true))
+    fun enter(context: Context): Boolean = state.added && save(context, state.copy(demo = true))
+    fun exit(context: Context): Boolean = save(context, state.copy(demo = false))
+    fun disable(context: Context): Boolean = save(context, state.copy(enabled = false))
+
+    fun settings(context: Context): com.xjtu.toolbox.demo.DemoAccountSettings =
+        object : com.xjtu.toolbox.demo.DemoAccountSettings {
+            override val enabled get() = DemoOptions.enabled
+            override val added get() = DemoOptions.added
+            override val demo get() = DemoOptions.demo
+            override fun unlock() = DemoOptions.unlock(context)
+            override fun disable() = DemoOptions.disable(context)
+            override fun add() = DemoOptions.enabled && save(context, state.copy(added = true))
+            override fun select() = enter(context)
+            override fun leave() = exit(context)
+            override fun remove() = save(context, state.copy(added = false, demo = false))
+        }
 
     @Synchronized
     private fun save(context: Context, next: State): Boolean {
         val previous = state
         val nextToken = if (previous.demo != next.demo) java.util.UUID.randomUUID().toString() else modeToken
         if (!context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
-                .putBoolean("enabled", next.enabled).putBoolean("demo", next.demo)
+                .putBoolean("enabled", next.enabled).putBoolean("demo", next.demo).putBoolean("added", next.added)
                 .putString("mode_token", nextToken).commit()
         ) return false
         if (previous.demo != next.demo) {

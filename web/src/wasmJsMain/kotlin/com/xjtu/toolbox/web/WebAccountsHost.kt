@@ -1,30 +1,17 @@
 package com.xjtu.toolbox.web
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import com.xjtu.toolbox.account.Account
-import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusAccountsApi
 import com.xjtu.toolbox.core.net.ServeAccounts
 import com.xjtu.toolbox.core.net.ServeAccountsWrite
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.LoadingState
-import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 
 /** 账号管理（`AppRoute.Accounts`）在浏览器这一端的宿主（`/api/accounts`）。 */
@@ -49,7 +36,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
     /** 刚删掉当前账号、serve 已退出登录：页顶提示去切换。 */
     private var loggedOutAfterDelete by mutableStateOf(false)
 
-    private var rows: List<Account> = emptyList()
+    private var rows by mutableStateOf<List<Account>>(emptyList())
 
     /** 打一次 `GET /api/accounts`。幂等，屏可在重试时反复调。 */
     suspend fun load() {
@@ -73,6 +60,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
     override fun accountList(): List<Account> = rows
 
     override suspend fun switchTo(accountId: String): Account? {
+        if (accountId == activeAccountId) return rows.firstOrNull { it.accountId == accountId }
         ensureWritable()
         loggedOutAfterDelete = false
         val previous = activeAccountId
@@ -172,43 +160,3 @@ private class WebAccountsNotWritable(message: String) : IllegalStateException(me
 
 private const val HTTPS_REQUIRED_HINT =
     "当前是明文 HTTP，账号改动需要先开启 HTTPS（给 serve 加上 --https）。"
-
-/** 账号管理那一屏（serve 形态）。 */
-@Composable
-internal fun WebAccountsScreen(
-    client: HttpClient,
-    mode: ApiMode,
-    onBack: () -> Unit,
-) {
-    val accounts = remember(client, mode) {
-        WebAccountsController(CampusAccountsApi(client, API_BASE, mode))
-    }
-    var attempt by remember { mutableStateOf(0) }
-    LaunchedEffect(accounts, attempt) { accounts.load() }
-
-    Column(Modifier.fillMaxSize()) {
-        val note = accounts.gapNote()
-        if (note.isNotBlank()) WebGapNote(note)
-        Box(Modifier.weight(1f)) {
-            val message = accounts.errorMessage
-            when {
-                accounts.loading -> FullPageState(Modifier.fillMaxSize()) {
-                    LoadingState("正在加载…", Modifier.fillMaxSize())
-                }
-
-                message != null -> FullPageState(Modifier.fillMaxSize()) {
-                    ErrorState(message = message, onRetry = { attempt++ }, modifier = Modifier.fillMaxSize())
-                }
-
-                else -> AccountManagerScreen(
-                    accountManager = accounts,
-                    activeAccountId = accounts.activeAccountId,
-                    // 头像那一格是宿主缝：学工系统的证件照缓存在 `:app`（要 Context 与 Bitmap），
-                    // 这一端不传 ⇒ 走首字母圆那一档（与桌面端同一条，见 AccountPhotoSource 的 KDoc）。
-                    accountPhoto = null,
-                    onBack = onBack,
-                )
-            }
-        }
-    }
-}

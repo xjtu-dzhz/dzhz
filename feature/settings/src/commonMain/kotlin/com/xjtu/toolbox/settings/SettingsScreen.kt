@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Wifi
@@ -120,6 +121,7 @@ fun SettingsScreen(
     host: SettingsHost,
     openDeveloperPage: Boolean = false,
     onDeveloperPageOpened: () -> Unit = {},
+    onOpenAccounts: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val showDarkMode = SettingsRow.DARK_MODE in host.honoredRows
@@ -512,7 +514,6 @@ fun SettingsScreen(
                 summary = versionText,
                 startAction = { SettingsIcon(Icons.Default.Info, cGreen) },
             )
-            host.onOpenDemo?.let { ArrowPreference(title = "体验演示账号", onClick = it) }
             if (host.changelog.isNotEmpty()) {
                 ArrowPreference(
                     title = "更新日志",
@@ -607,6 +608,7 @@ fun SettingsScreen(
     Box(Modifier.fillMaxSize()) {
         SettingsHome(
             groups, onBack,
+            onOpenAccounts = onOpenAccounts,
             onOpenGroup = { page = it },
             onOpenFullPage = { page = groups[it].fullPageTarget },
             modifier = Modifier.coveredPage(page != NO_PAGE).graphicsLayer {
@@ -704,6 +706,7 @@ private fun SettingsHome(
     onBack: () -> Unit,
     onOpenGroup: (Int) -> Unit,
     onOpenFullPage: (Int) -> Unit,
+    onOpenAccounts: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
@@ -718,6 +721,13 @@ private fun SettingsHome(
                 color = glassBarColor(glass),
                 pageBackdrop = couiPageBackdropFor(glass),
                 scrollBehavior = scrollBehavior,
+                actions = {
+                    onOpenAccounts?.let { open ->
+                        CouiToolbarActionButton(onClick = open) {
+                            Icon(Icons.Default.ManageAccounts, contentDescription = "账号管理")
+                        }
+                    }
+                },
                 navigationIcon = {
                     CouiToolbarActionButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")

@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.web
 
-import com.xjtu.toolbox.demo.DemoScheduleHost
-import com.xjtu.toolbox.demo.DemoApp
+import com.xjtu.toolbox.account.AccountManagerScreen
+import com.xjtu.toolbox.core.net.CampusAccountsApi
+import com.xjtu.toolbox.demo.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,7 +114,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** Web 外壳：共享壳 + `:core` 的屏。 */
 @Composable
 fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
-    var demo by remember { mutableStateOf<DemoScheduleHost?>(null) }
+    val options = remember { LocalDemoAccountSettings() }
+    val demo = options.demo
+    var guestRoute by remember { mutableStateOf<AppRoute?>(null) }
+    var serveDeveloper by remember { mutableStateOf(false) }
+    var serveAuthorized by remember { mutableStateOf(false) }
     val client = remember { toolboxWebClient() }
     val session = remember { WebGithubSession(client) }
     // serve 模式的会话（登录 / 短信二验 / 登出）：令牌持有者是页面级单例，见 ServeSession.kt
@@ -139,9 +144,10 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         WebBriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
         onDispose { WebBriefMessages.sink = null }
     }
-    DisposableEffect(mode) {
+    DisposableEffect(mode, demo) {
         WebAuthEvents.onUnauthorized = {
-            if (demo == null && mode == ApiMode.SERVE && target != WebTarget.Serve) {
+            serveAuthorized = false
+            if (!demo && mode == ApiMode.SERVE && target != WebTarget.Serve) {
                 afterLogin = target
                 target = WebTarget.Serve
                 showBriefMessage("需要重新登录（或重新输入访问令牌）")
@@ -152,8 +158,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     // 探测连不上服务器时不猜模式：停在「连不上」那一页，点重试再探
     var detectAttempt by remember { mutableIntStateOf(0) }
     var detectFailed by remember { mutableStateOf(false) }
-    LaunchedEffect(detectAttempt, demo) {
-        if (demo != null || mode != null) return@LaunchedEffect
+    LaunchedEffect(detectAttempt) {
+        if (mode != null) return@LaunchedEffect
         if (detectAttempt == 0) {
             browserSearchParam("token")?.let {
                 serveSession.setToken(it)
@@ -166,11 +172,18 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             detectFailed = true
             return@LaunchedEffect
         }
+        if (detected == ApiMode.SERVE) {
+            serveDeveloper = withTimeoutOrNull(BACKEND_DETECT_TIMEOUT_MS) {
+                readBackendStatus(client)?.get("developerOptions").toString() == "true"
+            } == true
+        }
         mode = detected
     }
     LaunchedEffect(mode) {
         // serve 模式：过不了闸门（没令牌 / 令牌不对）就直接落到「会话」屏去贴令牌。
-        if (mode == ApiMode.SERVE && serveSession.sessionState().isFailure) {
+        if (mode != ApiMode.SERVE) return@LaunchedEffect
+        serveAuthorized = serveSession.sessionState().isSuccess
+        if (!serveAuthorized) {
             afterLogin = target
             target = WebTarget.Serve
         }
@@ -206,18 +219,60 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         return
     }
 
-    demo?.let { host ->
-        DemoApp(host, onExit = { demo = null })
-        return
-    }
-
     val backend = mode
-    if (backend == null) {
-        WebConnectionScreen(
-            failed = detectFailed,
-            onRetry = { detectAttempt++ },
-            onOpenDemo = { demo = DemoScheduleHost() },
-        )
+    val forced = if (backend == ApiMode.SERVE) serveDeveloper else null
+    val realAccounts = remember(client, backend) {
+        if (backend == ApiMode.SERVE) WebAccountsController(CampusAccountsApi(client, API_BASE, backend)) else null
+    }
+    var guestSettingsFromAccounts by remember { mutableStateOf(false) }
+    val openGuestSettings = {
+        guestSettingsFromAccounts = guestRoute == AppRoute.Accounts
+        guestRoute = AppRoute.Settings
+    }
+    val openGuestAccounts = { guestRoute = AppRoute.Accounts }
+    val closeGuest = {
+        guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null
+    }
+    val guestSettings = rememberGuestSettingsHost("Web 构建（wasm）", notifyShellAppearance)
+    val localAccounts = realAccounts?.takeIf { serveAuthorized && it.errorMessage == null }
+    val reloadAccounts = demo || guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts)
+    LaunchedEffect(realAccounts, reloadAccounts, serveAuthorized) {
+        if (serveAuthorized && reloadAccounts) realAccounts?.load()
+    }
+    val accountsRevision = localAccounts?.accountList()
+    val webOptions = remember(options, backend, realAccounts) {
+        object : DemoAccountSettings by options {
+            override fun remove(): Boolean {
+                val wasSelected = options.demo
+                if (!options.remove()) return false
+                if (wasSelected && backend == ApiMode.SERVE && realAccounts?.activeAccountId == null) {
+                    guestRoute = null
+                    target = WebTarget.Serve
+                }
+                return true
+            }
+        }
+    }
+    val accountNotice = realAccounts?.takeIf { serveAuthorized }?.let {
+        it.errorMessage ?: if (it.loading) "正在加载真实账号…" else it.gapNote().takeIf(String::isNotBlank)
+    }
+    if (demo || guestRoute != null || backend == null) {
+        CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
+            Box(Modifier.fillMaxSize()) {
+                when {
+                    demo -> DemoAccountShell(remember { DemoScheduleHost() }, webOptions, localAccounts, guestSettings.versionText,
+                        accountsRevision = accountsRevision, forcedDeveloperOptions = forced, onAppearanceChanged = notifyShellAppearance)
+                    guestRoute == AppRoute.Settings -> SettingsScreen(shellSettings,
+                        guestSettings.withDeveloperOptions(options, forced), onOpenAccounts = openGuestAccounts, onBack = closeGuest)
+                    guestRoute == AppRoute.Accounts -> AccountManagerScreen(options.accounts(localAccounts), localAccounts?.activeAccountId,
+                        canAddAccount = localAccounts?.readOnly == false,
+                        canManageRealAccounts = localAccounts?.readOnly == false, onOpenSettings = openGuestSettings,
+                        accountsRevision = options.added to accountsRevision, notice = accountNotice, onBack = closeGuest)
+                    else -> WebConnectionScreen(detectFailed, onRetry = { detectAttempt++ }, openGuestSettings, openGuestAccounts)
+                }
+                SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+            }
+        }
         return
     }
 
@@ -256,17 +311,26 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             contentWindowInsets = WindowInsets(0),
             page = { opened, insets ->
                 when (val t = opened.target) {
-                    is ShellTarget.App -> AppPage(
-                        route = t.route,
-                        client = client,
-                        mode = backend,
-                        session = session,
-                        insets = insets,
-                        // 最后一格（设置屏）改完外观要回到外壳这一层重读（含界面风格）
-                        onAppearanceChanged = notifyShellAppearance,
-                        archiveActions = archiveActions,
-                        onNavigate = { target = it },
-                    )
+                    is ShellTarget.App -> when (t.route) {
+                        AppRoute.Accounts -> AccountManagerScreen(options.accounts(localAccounts), localAccounts?.activeAccountId,
+                            canAddAccount = localAccounts?.readOnly == false,
+                            canManageRealAccounts = localAccounts?.readOnly == false, onOpenSettings = openGuestSettings,
+                            accountsRevision = options.added to accountsRevision, notice = accountNotice,
+                            onBack = { target = WebTarget.Profile })
+                        AppRoute.Settings -> SettingsScreen(shellSettings,
+                            (if (backend == ApiMode.SERVE && !serveAuthorized) guestSettings
+                            else WebSettingsHost(notifyShellAppearance, archiveActions, serveMode = backend == ApiMode.SERVE))
+                                .withDeveloperOptions(options, forced),
+                            onBack = { target = WebTarget.Profile })
+                        else -> AppPage(
+                            route = t.route,
+                            client = client,
+                            mode = backend,
+                            session = session,
+                            insets = insets,
+                            onNavigate = { target = it },
+                        )
+                    }
 
                     // 这一端没有「全部页面」那一档（底栏里也不会长出那一格）—— 落到本端能力页，不白屏。
                     ShellTarget.AllPages -> WebServicesScreen(
@@ -279,8 +343,10 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         WebRoutes.EULA -> EulaScreen(onAccept = { target = webStartTarget(shellSettings.defaultTab) })
                         WebRoutes.SERVE -> WebServeSessionScreen(
                             session = serveSession,
-                            onOpenDemo = { demo = DemoScheduleHost() },
+                            onOpenSettings = openGuestSettings,
+                            onOpenAccounts = openGuestAccounts,
                             onBack = {
+                                scope.launch { serveAuthorized = serveSession.sessionState().isSuccess }
                                 target = afterLogin
                                 afterLogin = WebTarget.App(AppRoute.Schedule)
                             },
@@ -293,9 +359,12 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
 
                         WebRoutes.PROFILE -> SettingsScreen(
                             store = remember { SettingsStore() },
-                            host = remember(onAppearanceChanged, backend) {
-                                WebSettingsHost(onAppearanceChanged, archiveActions, serveMode = backend == ApiMode.SERVE, onOpenDemo = { demo = DemoScheduleHost() })
+                            host = remember(onAppearanceChanged, backend, serveAuthorized, forced) {
+                                (if (backend == ApiMode.SERVE && !serveAuthorized) guestSettings
+                                else WebSettingsHost(notifyShellAppearance, archiveActions, serveMode = backend == ApiMode.SERVE))
+                                    .withDeveloperOptions(options, forced)
                             },
+                            onOpenAccounts = { target = WebTarget.App(AppRoute.Accounts) },
                             onBack = { target = WebTarget.App(AppRoute.Schedule) },
                         )
 
@@ -374,10 +443,6 @@ private fun AppPage(
     session: WebGithubSession,
     /** 壳算给当前页的留白（经典 / 侧栏形态下都是 0，见 `ShellPageInsets`）。 */
     insets: ShellPageInsets,
-    /** 外观改完之后戳一下主题那一层（只有设置屏用得上）。 */
-    onAppearanceChanged: () -> Unit,
-    /** 设置屏「数据与隐私」那两行归档动作的宿主（外壳建一份）：屏自己不开浏览器下载锚点与文件选择框，只把点击转给这里。 */
-    archiveActions: WebArchiveActions,
     onNavigate: (WebTarget) -> Unit,
 ) {
     val back = { onNavigate(WebTarget.App(AppRoute.Schedule)) }
@@ -804,11 +869,6 @@ private fun AppPage(
             discussionNumber = route.number,
         )
 
-        AppRoute.Accounts -> if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "账号管理")
-        } else {
-            WebAccountsScreen(client = client, mode = mode, onBack = back)
-        }
         // 下载管理：屏是 `:core` 那份 `DownloadManagerScreen`，宿主走 `/api/downloads`
         // —— 队列 / 进度 / 落盘都真的发生在**运行 serve 那台机器**上（会议 #9 = 丙「做法①」）。
         // 三处如实差异（见 `WebDownloadsHost` 的 KDoc）：没有推送（轮询）、目录那一格要等第一次列表、
@@ -827,14 +887,6 @@ private fun AppPage(
                 files = null,
             )
         }
-
-        AppRoute.Settings -> SettingsScreen(
-            store = remember { SettingsStore() },
-            host = remember(onAppearanceChanged, mode) {
-                WebSettingsHost(onAppearanceChanged, archiveActions, serveMode = mode == ApiMode.SERVE)
-            },
-            onBack = back,
-        )
 
         AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { onNavigate(WebTarget.App(it)) })
 

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +96,11 @@ fun AccountManagerScreen(
     activeAccountId: String?,
     /** 头像照片那一格。 */
     accountPhoto: AccountPhotoSource? = null,
+    canAddAccount: Boolean = true,
+    onOpenSettings: (() -> Unit)? = null,
+    accountsRevision: Any? = null,
+    canManageRealAccounts: Boolean = true,
+    notice: String? = null,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -128,7 +134,7 @@ fun AccountManagerScreen(
     val pageBusy = globalBusy || busyAccountId != null
     val activeAccount = accounts.firstOrNull { it.accountId == activeId }
 
-    LaunchedEffect(activeId) {
+    LaunchedEffect(activeId, accountsRevision) {
         refresh()
     }
 
@@ -148,7 +154,12 @@ fun AccountManagerScreen(
                     }
                 },
                 actions = {
-                    CouiToolbarActionButton(
+                    onOpenSettings?.let { open ->
+                        CouiToolbarActionButton(onClick = open) {
+                            Icon(Icons.Default.Settings, contentDescription = "设置")
+                        }
+                    }
+                    if (canAddAccount) CouiToolbarActionButton(
                         onClick = { showAddSheet = true },
                         enabled = !pageBusy,
                     ) {
@@ -173,27 +184,29 @@ fun AccountManagerScreen(
                 .padding(padding.withoutTop(glass))
         ) {
             Spacer(Modifier.height(padding.glassTop(glass)))
+            notice?.let { StatusNotice(it) }
             ActiveAccountPanel(
                 account = activeAccount,
                 accountCount = accounts.size,
                 busy = pageBusy,
                 accountPhoto = accountPhoto,
-                onAdd = { if (!pageBusy) showAddSheet = true }
+                onAdd = if (canAddAccount) ({ if (!pageBusy) showAddSheet = true }) else null
             )
 
-            if (accounts.isEmpty()) {
+            if (accounts.isEmpty() && canAddAccount) {
                 EmptyAccountsPanel(
                     enabled = !pageBusy,
                     accountPhoto = accountPhoto,
                     onAdd = { showAddSheet = true }
                 )
-            } else {
+            } else if (accounts.isNotEmpty()) {
                 SmallTitle("已保存的账号（${accounts.size}）")
                 AccountListPanel(
                     accounts = accounts,
                     activeId = activeId,
                     busyAccountId = busyAccountId,
                     enabled = !pageBusy,
+                    canManageRealAccounts = canManageRealAccounts,
                     accountPhoto = accountPhoto,
                     onSwitch = { account ->
                         if (account.accountId != activeId && !pageBusy) pendingSwitch = account
@@ -326,7 +339,7 @@ fun AccountManagerScreen(
                     try {
                         val removed = accountManager.removeAccount(target.accountId, deleteCache)
                         refresh()
-                        toast = if (removed) "已删除账号 ${target.accountId}" else "账号不存在"
+                        toast = if (removed) "已删除账号 ${accountTitle(target)}" else "账号不存在"
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -351,7 +364,7 @@ private fun ActiveAccountPanel(
     accountCount: Int,
     busy: Boolean,
     accountPhoto: AccountPhotoSource?,
-    onAdd: () -> Unit,
+    onAdd: (() -> Unit)?,
 ) {
     Card(
         modifier = Modifier
@@ -388,7 +401,7 @@ private fun ActiveAccountPanel(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        account?.accountId ?: "添加账号后可在这里快速切换",
+                        account?.let(::displayAccountId) ?: "添加账号后可在这里快速切换",
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
@@ -401,7 +414,7 @@ private fun ActiveAccountPanel(
                         strokeWidth = 2.dp,
                         colors = ProgressIndicatorDefaults.progressIndicatorColors()
                     )
-                } else {
+                } else if (onAdd != null) {
                     AccountIconAction(
                         icon = MiuixIcons.Add,
                         contentDescription = "新增账号",
@@ -472,6 +485,7 @@ private fun AccountListPanel(
     activeId: String?,
     busyAccountId: String?,
     enabled: Boolean,
+    canManageRealAccounts: Boolean,
     onSwitch: (Account) -> Unit,
     onEditPassword: (Account) -> Unit,
     accountPhoto: AccountPhotoSource?,
@@ -492,6 +506,7 @@ private fun AccountListPanel(
                     busy = busyAccountId == account.accountId,
                     enabled = enabled,
                     onSwitch = { onSwitch(account) },
+                    canManage = account.isDemoAccount || canManageRealAccounts,
                     onEditPassword = { onEditPassword(account) },
                     accountPhoto = accountPhoto,
                     onDelete = { onDelete(account) }
@@ -513,6 +528,7 @@ private fun AccountRow(
     isActive: Boolean,
     busy: Boolean,
     enabled: Boolean,
+    canManage: Boolean,
     onSwitch: () -> Unit,
     onEditPassword: () -> Unit,
     accountPhoto: AccountPhotoSource?,
@@ -546,6 +562,10 @@ private fun AccountRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (account.isDemoAccount) {
+                    Spacer(Modifier.width(8.dp))
+                    AccountInfoChip("演示", Color(0xFFFF9F0A))
+                }
                 if (isActive) {
                     Spacer(Modifier.width(8.dp))
                     AccountInfoChip("当前", MiuixTheme.colorScheme.primary)
@@ -553,7 +573,7 @@ private fun AccountRow(
             }
             Spacer(Modifier.height(2.dp))
             Text(
-                account.accountId,
+                displayAccountId(account),
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
@@ -587,14 +607,14 @@ private fun AccountRow(
                         onClick = onSwitch
                     )
                 }
-                AccountIconAction(
+                if (canManage && !account.isDemoAccount) AccountIconAction(
                     icon = MiuixIcons.Edit,
                     contentDescription = "修改密码",
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     enabled = rowEnabled,
                     onClick = onEditPassword
                 )
-                AccountIconAction(
+                if (canManage) AccountIconAction(
                     icon = MiuixIcons.Delete,
                     contentDescription = "删除账号",
                     tint = MiuixTheme.colorScheme.error,
@@ -625,7 +645,7 @@ private fun AccountAvatar(
     val label = account?.let { accountTitle(it).take(1).uppercase() }
 
     // 证件照走宿主缝 [AccountPhotoSource]；没有就落到首字母/图标那一档。
-    val photo = if (accountPhoto != null && account != null) accountPhoto.photo(account.accountId) else null
+    val photo = if (accountPhoto != null && account != null && !account.isDemoAccount) accountPhoto.photo(account.accountId) else null
 
     Box(
         modifier = Modifier
@@ -898,12 +918,12 @@ private fun DeleteConfirmDialog(
     OverlayDialog(
         show = true,
         title = "删除账号",
-        summary = "将从本机移除 ${target.accountId} 的账号和登录信息。" +
+        summary = if (target.isDemoAccount) "将从本机移除小岱。" else "将从本机移除 ${target.accountId} 的账号和登录信息。" +
             if (deleteCache) "同时删除它的课表、成绩、对话等缓存。" else "保留其本地缓存。",
         onDismissRequest = onDismiss
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
+            if (!target.isDemoAccount) Row(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
@@ -937,6 +957,9 @@ private fun DeleteConfirmDialog(
         }
     }
 }
+
+private fun displayAccountId(account: Account): String =
+    if (account.isDemoAccount) com.xjtu.toolbox.demo.DemoScheduleSource.STUDENT_ID else account.accountId
 
 private fun accountTitle(account: Account): String =
     account.nickname?.takeIf { it.isNotBlank() } ?: account.accountId
