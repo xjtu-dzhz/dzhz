@@ -70,6 +70,8 @@ interface ReminderHost {
 
     /** 已登录的站点；要短信验证 / 密码失效 / 没账号时为 null（直接放弃这一轮，不重试）。 */
     suspend fun site(type: LoginType): SiteSession?
+    suspend fun site(type: LoginType, isCurrent: () -> Boolean): SiteSession? =
+        if (isCurrent()) site(type) else null
 
     suspend fun manager(): SessionManager?
 
@@ -191,18 +193,20 @@ class ReminderChecks(
 
     /** 思源学堂作业快截止。每份作业只提醒一次：第一次落进窗口时发，发出去了才记。 */
     suspend fun lms() {
-        if (!state.isEnabled(ReminderKind.LMS)) return
+        val session = DemoFlag.session
+        if (session.active || !state.isEnabled(ReminderKind.LMS)) return
         val account = host.account
         // 只比账号 ID 抓不住 A→B→A：一次采集期间切走又切回来，ID 相同但中间那次请求走的是 B 的后端
         val epoch = AccountContext.switchEpoch
-        val site = host.site(LoginType.LMS) ?: return
-        val api = LmsApi(site)
+        fun isCurrent() = DemoFlag.session == session && host.account == account && AccountContext.switchEpoch == epoch
+        val site = host.site(LoginType.LMS, ::isCurrent) ?: return
+        if (!isCurrent()) return
+        val api = LmsApi(site, ::isCurrent)
         val perCourse = LmsDueCollector.activities(api, api.getMyCourses())
-        val due = LmsDueCollector.collect(api, perCourse, account.orEmpty()) {
-            AccountContext.activeAccountId == account && AccountContext.switchEpoch == epoch
-        }
+        if (!isCurrent()) return
+        val due = LmsDueCollector.collect(api, perCourse, account.orEmpty(), ::isCurrent)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
-        if (host.account != account || AccountContext.switchEpoch != epoch) return
+        if (!isCurrent()) return
         val fresh = ReminderRules.lmsFresh(due, clock()) { state.hasSeen(ReminderKind.LMS, it) }
         if (fresh.isEmpty()) return
         val lines = fresh.map { it.second }
@@ -295,12 +299,16 @@ class ReminderChecks(
 
     /** 新成绩（#428）。游标与首页共用（[GradeCursorStore]），通知发不出去退回「待提醒」计数让屁岱接手。 */
     suspend fun grade() {
-        if (!state.isEnabled(ReminderKind.GRADE)) return
+        val session = DemoFlag.session
+        if (session.active || !state.isEnabled(ReminderKind.GRADE)) return
         val account = host.account
-        val site = host.site(LoginType.JWAPP) ?: return
-        val terms = JwappApi(site).getGrade()
+        val epoch = AccountContext.switchEpoch
+        fun isCurrent() = DemoFlag.session == session && host.account == account && AccountContext.switchEpoch == epoch
+        val site = host.site(LoginType.JWAPP, ::isCurrent) ?: return
+        if (!isCurrent()) return
+        val terms = JwappApi(site, ::isCurrent).getGrade()
         // 请求期间切了账号：旧账号的成绩不推进新账号的游标、不进新账号的收纳
-        if (host.account != account) return
+        if (!isCurrent()) return
         val total = terms.sumOf { it.scoreList.size }
         // 空表多半是教务抽风，不拿它推进游标
         if (total == 0) return
@@ -314,14 +322,18 @@ class ReminderChecks(
 
     /** 校园卡余额低提醒（#606，与首页 Hero Card 同口径）。充回安全线以上后自动重置，下次跌破再提醒。 */
     suspend fun campusCard() {
-        if (!state.isEnabled(ReminderKind.CAMPUS_CARD)) return
+        val session = DemoFlag.session
+        if (session.active || !state.isEnabled(ReminderKind.CAMPUS_CARD)) return
         val account = host.account
         val epoch = AccountContext.switchEpoch
-        val site = host.site(LoginType.CAMPUS_CARD) ?: return
-        val api = CampusCardApi(site)
+        fun isCurrent() = DemoFlag.session == session && host.account == account && AccountContext.switchEpoch == epoch
+        val site = host.site(LoginType.CAMPUS_CARD, ::isCurrent) ?: return
+        if (!isCurrent()) return
+        val api = CampusCardApi(site, ::isCurrent)
         val info = api.getCardInfo()
+        if (!isCurrent()) return
         val recentTx = runCatching { api.getTransactions(page = 1, pageSize = 50).second }.getOrDefault(emptyList())
-        if (host.account != account || AccountContext.switchEpoch != epoch) return
+        if (!isCurrent()) return
         checkCampusCardBalance(info.balance, info.pendingAmount, recentTx, account)
     }
 
@@ -332,7 +344,7 @@ class ReminderChecks(
         recentTransactions: List<Transaction> = emptyList(),
         account: String? = host.account,
     ) {
-        if (!state.isEnabled(ReminderKind.CAMPUS_CARD)) return
+        if (DemoFlag.active || !state.isEnabled(ReminderKind.CAMPUS_CARD)) return
         val dailyRate = dailySpendRate(recentTransactions)
         val runway = runwayDays(balance, dailyRate)
         val key = ReminderRules.campusCardLowKey(account)

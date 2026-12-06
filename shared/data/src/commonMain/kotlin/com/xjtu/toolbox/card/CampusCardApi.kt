@@ -21,12 +21,15 @@ import kotlinx.datetime.minus
 private const val TAG = "CampusCardApi"
 
 
-class CampusCardApi(private val site: SiteSession) {
+class CampusCardApi(
+    private val site: SiteSession,
+    private val isCurrent: () -> Boolean = { true },
+) {
 
     private val baseUrl = "https://ncard.xjtu.edu.cn"
 
     private suspend fun execute(request: Request): String =
-        site.executeWithReAuth(request).use { response ->
+        site.executeWithReAuth(request, isCurrent = isCurrent).use { response ->
             response.body?.string() ?: throw RuntimeException("空响应")
         }
 

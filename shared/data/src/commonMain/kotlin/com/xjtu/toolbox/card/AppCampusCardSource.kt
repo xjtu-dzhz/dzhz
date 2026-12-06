@@ -10,6 +10,7 @@ class AppCampusCardSource(
     site: SiteSession,
     /** 本端的宿主存储；`null` = 不缓存（桌面端）。见 [CampusCardStore]。 */
     private val store: CampusCardStore? = null,
+    isCurrent: () -> Boolean = { true },
 ) : CampusCardSource {
 
     companion object {
@@ -31,7 +32,7 @@ class AppCampusCardSource(
         }
     }
 
-    private val api = CampusCardApi(site)
+    private val api = CampusCardApi(site, isCurrent)
 
     override suspend fun card(): CardInfo = withContext(Dispatchers.IO) { api.getCardInfo() }
 

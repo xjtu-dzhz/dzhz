@@ -40,10 +40,12 @@ internal object HeadlessSessions {
      *
      * 不收 `Context` 的理由见 [manager]（账号表不再要宿主句柄）。
      */
-    suspend fun site(type: LoginType): SiteSession? {
+    suspend fun site(type: LoginType, isCurrent: () -> Boolean = { true }): SiteSession? {
+        if (!isCurrent()) return null
         val manager = manager() ?: return null
+        if (!isCurrent()) return null
         if (manager !== SessionManager.active) pickAccessMode(manager)
-        return manager.silentSite(type)
+        return manager.silentSite(type, isCurrent)
     }
 
     /** 后台临时会话。 */

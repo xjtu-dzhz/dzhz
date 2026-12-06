@@ -31,7 +31,10 @@ private const val TAG = "JwappGPA"
 //
 // `android.util.Log` → `:core` 的 `Log`（tag 与级别不变）。
 
-class JwappApi(private val site: SiteSession) {
+class JwappApi(
+    private val site: SiteSession,
+    private val isCurrent: () -> Boolean = { true },
+) {
 
     // [关键] 必须 https。OkHttp 在 http→https 跨协议重定向时**自动剥离 Authorization header**（防 token leak），
     // 校园网直连模式下 jwapp 把 http 请求 302 到 https → token 丢失 → 服务端返 401 "Authentication error"。
@@ -42,7 +45,7 @@ class JwappApi(private val site: SiteSession) {
         okhttp3.Request.Builder().url(url)
 
     internal suspend fun execute(request: okhttp3.Request.Builder): String =
-        site.executeWithReAuth(request.build()).use { response ->
+        site.executeWithReAuth(request.build(), isCurrent = isCurrent).use { response ->
             response.body.string()
         }
 

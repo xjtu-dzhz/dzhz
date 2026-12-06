@@ -204,6 +204,7 @@ sealed interface AppRoute : NavKey {
         override val id get() = "plugin-detail/${encode(pluginId)}"
     }
     @Serializable data object Settings : AppRoute { override val id get() = "settings" }
+    @Serializable data object DeveloperOptions : AppRoute { override val id get() = "developer_options" }
     /** 小贴士与常见问题（`com.xjtu.toolbox.tips.Tips` 全集）。 */
     @Serializable data object Tips : AppRoute { override val id get() = "tips" }
     /** 消息收纳：待办与消息。 */

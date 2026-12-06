@@ -193,7 +193,9 @@ class MainActivity : ComponentActivity() {
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
         launchRoute.value = deepLink?.route
-            ?: extras?.getStringExtra(EXTRA_LAUNCH_ROUTE)?.let(::appRouteOf)
+            ?: extras?.getStringExtra(EXTRA_LAUNCH_ROUTE)?.let { id ->
+                if (id == AppRoute.DeveloperOptions.id) AppRoute.DeveloperOptions else appRouteOf(id)
+            }
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
         launchRoute.value?.takeIf { extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
             val ids = (route as? com.xjtu.toolbox.nav.AppRoute.Browser)?.url?.takeIf { it.isNotBlank() }

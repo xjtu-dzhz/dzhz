@@ -14,7 +14,6 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.AppCampusCardSource
 
-import com.xjtu.toolbox.card.CampusCardApi
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.util.toKx
@@ -1196,7 +1195,7 @@ class AgentToolRegistry(
             val source = if (session.active) AppCampusCardSource.demo else {
                 val site = ensureSite(LoginType.CAMPUS_CARD, ::isCurrent) ?: return loginHint(LoginType.CAMPUS_CARD)
                 if (!isCurrent()) return ToolReply.failed("get_card_info", "会话已切换")
-                AppCampusCardSource(site, env.cardStore)
+                AppCampusCardSource(site, env.cardStore, ::isCurrent)
             }
             val info = source.card()
             if (!isCurrent()) return ToolReply.failed("get_card_info", "会话已切换")
@@ -1234,6 +1233,7 @@ class AgentToolRegistry(
                             }
                         }
                     }.onFailure {
+                        if (it is CancellationException) throw it
                         append("\n" + ToolReply.failed("transactions_${d}d", it.message))
                     }
                 }

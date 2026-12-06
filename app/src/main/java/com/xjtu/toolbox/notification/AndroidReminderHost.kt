@@ -16,6 +16,9 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
 
     override suspend fun site(type: LoginType): SiteSession? = HeadlessSessions.site(type)
 
+    override suspend fun site(type: LoginType, isCurrent: () -> Boolean): SiteSession? =
+        HeadlessSessions.site(type, isCurrent)
+
     override suspend fun manager(): SessionManager? = HeadlessSessions.manager()
 
     override val cache: ScheduleCacheStore by lazy { DataCache(context) }

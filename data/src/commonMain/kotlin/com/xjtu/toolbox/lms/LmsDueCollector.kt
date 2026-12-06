@@ -30,7 +30,7 @@ object LmsDueCollector {
     suspend fun activities(api: LmsApi, courses: List<LmsCourseSummary>): List<Pair<LmsCourseSummary, List<LmsActivity>>> =
         courses.map { c ->
             c to runCatching { api.getCourseActivities(c.id) }
-                .onFailure { Log.w(TAG, "课程 ${c.name} 活动拉取失败：${it.message}") }
+                .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "课程 ${c.name} 活动拉取失败：${it.message}") }
                 .getOrDefault(emptyList())
         }
 
@@ -54,7 +54,7 @@ object LmsDueCollector {
                 d.courseId to d.activityId in known -> d.copy(submitted = true)
                 !checksSubmission(d, now) -> d
                 else -> d.copy(submitted = runCatching { api.getUserSubmitCount(d.activityId) > 0 }
-                    .onFailure { Log.w(TAG, "作业 ${d.title} 提交态查询失败：${it.message}") }
+                    .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "作业 ${d.title} 提交态查询失败：${it.message}") }
                     .getOrDefault(false))
             }
         }
@@ -111,7 +111,7 @@ object LmsDueCollector {
         stored: List<LmsDue>,
     ): List<LmsDue> {
         val todos = runCatching { api.getTodos() }
-            .onFailure { Log.w(TAG, "学堂待办拉取失败：${it.message}") }
+            .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "学堂待办拉取失败：${it.message}") }
             .getOrNull() ?: return emptyList()
         val fetchedAt = System.currentTimeMillis()
         val courseNames = perCourse.associate { (c, _) -> c.id to c.name }

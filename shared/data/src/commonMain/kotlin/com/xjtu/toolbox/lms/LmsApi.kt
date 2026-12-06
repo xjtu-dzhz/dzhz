@@ -136,7 +136,10 @@ internal fun extractBulletin(obj: JsonObject, courseId: Int, baseUrl: String = "
 //  LmsApi — 思源学堂 API 封装
 // ════════════════════════════════════════
 
-class LmsApi(private val site: SiteSession) {
+class LmsApi(
+    private val site: SiteSession,
+    private val isCurrent: () -> Boolean = { true },
+) {
 
     private val baseUrl = "https://lms.xjtu.edu.cn"
     private val rmsBaseUrl = "https://rms-v5.xjtu.edu.cn"
@@ -490,7 +493,7 @@ class LmsApi(private val site: SiteSession) {
 
     private suspend fun pullToStream(url: String, outputStream: java.io.OutputStream): LmsDownloadResult {
         return try {
-            val resp = site.executeWithReAuth(authenticatedRequest(url).get().build())
+            val resp = site.executeWithReAuth(authenticatedRequest(url).get().build(), isCurrent = isCurrent)
             resp.use { r ->
                 when {
                     r.code == 403 -> {
@@ -516,7 +519,7 @@ class LmsApi(private val site: SiteSession) {
 
     private suspend fun pullToBytes(url: String): ByteArray? {
         return try {
-            val resp = site.executeWithReAuth(authenticatedRequest(url).get().build())
+            val resp = site.executeWithReAuth(authenticatedRequest(url).get().build(), isCurrent = isCurrent)
             resp.use { r ->
                 if (!r.isSuccessful) {
                     Log.w(TAG, "downloadBytes $url → HTTP ${r.code}")
@@ -532,14 +535,14 @@ class LmsApi(private val site: SiteSession) {
 
     private suspend fun getIndexPage(): String {
         val req = authenticatedRequest("$baseUrl/user/index").get().build()
-        val resp = site.executeWithReAuth(req)
+        val resp = site.executeWithReAuth(req, isCurrent = isCurrent)
         return resp.body?.use { it.string() } ?: ""
     }
 
     private suspend fun getJson(url: String, headers: Map<String, String>? = null): JsonObject? {
         val builder = authenticatedRequest(url).get()
         headers?.forEach { (k, v) -> builder.header(k, v) }
-        val resp = site.executeWithReAuth(builder.build())
+        val resp = site.executeWithReAuth(builder.build(), isCurrent = isCurrent)
         val body = resp.body?.use { it.string() } ?: return null
         return try {
             body.safeParseJsonObject()
@@ -554,7 +557,7 @@ class LmsApi(private val site: SiteSession) {
         val req = authenticatedRequest(url)
             .post(emptyBody)
             .build()
-        val resp = site.executeWithReAuth(req)
+        val resp = site.executeWithReAuth(req, isCurrent = isCurrent)
         val body = resp.body?.use { it.string() } ?: return null
         return try {
             body.safeParseJsonObject()

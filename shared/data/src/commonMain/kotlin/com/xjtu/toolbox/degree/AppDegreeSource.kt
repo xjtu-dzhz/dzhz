@@ -245,7 +245,7 @@ class AppDegreeSource(
         checkSession()
         val site = sessionManager.ensureSite(JWAPP, silent = true, isCurrent = isCurrent)
         checkSession()
-        return JwappApi(site).getGrade(null).flatMap { term ->
+        return JwappApi(site, isCurrent).getGrade(null).flatMap { term ->
             term.scoreList.map { s ->
                 DegreeGrade(
                     code = s.courseCode.orEmpty(),

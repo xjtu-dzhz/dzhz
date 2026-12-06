@@ -174,10 +174,14 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
 
         val now = System.currentTimeMillis()
         val day = todayOnCampus().toString()
-        val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE) }.getOrNull()
+        val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE, ::isCurrent) }.getOrNull()
             ?: return Result.success()
 
         if (!isCurrent()) return Result.success()
+        // 真正拿到本站点会话的 Worker 才接手恢复。KEEP 仅尝试入队时不能清除标记。
+        if (com.xjtu.toolbox.dev.DemoModeStore.needsWidgetRecovery(context)) {
+            com.xjtu.toolbox.dev.DemoModeStore.finishWidgetRecovery(context, session)
+        }
         // 刷卡流水：实时，这就是「刷上了没有」的第一手信号
         val streams = runCatching { AttendanceApi(site).getStreams(day, day) }
             .onFailure { Log.d(TAG, "刷卡流水拉取失败：${it.message}") }

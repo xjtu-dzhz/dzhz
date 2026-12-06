@@ -210,7 +210,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     }
 
     /** 开学日期和教务给的总周数一起落盘；是正在看的学期就同步周数。 */
-    private fun saveTermStart(source: JwxtScheduleSource, term: String, date: LocalDate) {
+    private fun saveTermStart(cache: ScheduleCacheStore, source: JwxtScheduleSource, term: String, date: LocalDate) {
         val weeks = source.termWeeksOf(term)
         ScheduleCache.writeStartDate(cache, term, date, weeks)
         if (weeks != null && term == selectedTermCode) termWeeks = weeks
@@ -539,13 +539,18 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     }
 
     /** 只画这个学期自己的数据；返回是否缓存过课程，空课表也算。 */
-    private suspend fun paintCache(term: String): Boolean {
+    private suspend fun paintCache(
+        term: String,
+        cache: ScheduleCacheStore = this.cache,
+        checkCurrent: () -> Unit = {},
+    ): Boolean {
         if (term.isEmpty()) return false
         val cachedCourses = ScheduleCache.readCourses(cache, term)
         val cachedExams = ScheduleCache.readExams(cache, term)
         val start = ScheduleCache.readStartDate(cache, term)
         val weeks = ScheduleCache.totalWeeks(cache, term, emptyList())
         withContext(Dispatchers.Main.immediate) {
+            checkCurrent()
             selectTerm(term)
             courses = cachedCourses.orEmpty()
             exams = cachedExams.orEmpty()
@@ -571,8 +576,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         // 切账号时 SessionManager 原地重配，source 背后的站点会换成新账号的会话；
         // 每次联网结果落地前核对账号，变了就按取消处理，既不刷界面也不写缓存
         val jobAccount = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
+        val cache = host.sessionCache(jobAccount, demoSession) ?: return
         fun ensureSameAccount() {
-            if (gen != loadGen || AccountContext.activeAccountId != jobAccount ||
+            if (gen != loadGen || AccountContext.activeAccountId != jobAccount || AccountContext.switchEpoch != epoch ||
                 com.xjtu.toolbox.demo.DemoFlag.session != demoSession || demoSession.active != demoMode
             ) throw CancellationException("schedule load superseded")
         }
@@ -605,11 +612,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 }
                 withContext(host.io) {
                     ensureSameAccount()
-                    val cachedTerms = readCachedTerms()
+                    val cachedTerms = ScheduleCache.readTermList(cache)
                     if (cachedTerms.isNotEmpty()) termList = cachedTerms
                     val lastTerm = ScheduleCache.readLastTerm(cache) ?: cachedTerms.firstOrNull().orEmpty()
                     currentTermCode = ScheduleCache.readCurrentTerm(cache).orEmpty()
-                    val hasCachedCourses = paintCache(lastTerm)
+                    val hasCachedCourses = paintCache(lastTerm, cache, ::ensureSameAccount)
                     if (hasCachedCourses) {
                         isLoading = false
                         isRefreshingFromNetwork = source != null
@@ -621,14 +628,15 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         return@withContext
                     }
                     try {
-                        suggestion = loadOnline(source, lastTerm, ::ensureSameAccount)
+                        suggestion = loadOnline(source, lastTerm, cache, ::ensureSameAccount)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         // 会话失效原样抛给外层（`:core` 那个标记接口不是 Throwable，
                         // `catch` 抓不了接口 ⇒ 抓 Exception 再判，与加餐券/评教同一条缝）
                         if (e is SessionExpiredFailure) throw e
-                        fallBackToCache(e)
+                        ensureSameAccount()
+                        fallBackToCache(e, cache, ::ensureSameAccount)
                     }
                 }
             } catch (e: CancellationException) {
@@ -654,10 +662,14 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
      * 学期接口和课表并行：有上次学期时先按缓存学期拉课表立刻上屏，学期代码回来再对一下。
      * 返回要自动切过去的学期（当前学期没课、按日期推算的学期有课时），否则 null。
      */
-    private suspend fun loadOnline(source: JwxtScheduleSource, lastTerm: String, ensureSameAccount: () -> Unit): String? = supervisorScope {
+    private suspend fun loadOnline(
+        source: JwxtScheduleSource,
+        lastTerm: String,
+        cache: ScheduleCacheStore,
+        ensureSameAccount: () -> Unit,
+    ): String? = supervisorScope {
         // 演示模式（#843）：记下请求发起时的演示状态，paintCourses 落盘前复核——
         // 开关在请求期间翻转过的话，这份课表真假口径不明，不写缓存也不动 UI
-        val demoAtStart = com.xjtu.toolbox.demo.DemoFlag.active
         val termDeferred = async {
             try {
                 source.currentTerm()
@@ -700,13 +712,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         /** 初次加载网络课表时写缓存、通知首页并检查变更。 */
         suspend fun paintCourses(termCode: String, freshCourses: List<CourseItem>, startDate: LocalDate?) = ScheduleCache.courseWriteMutex.withLock {
             ensureSameAccount()
-            // 演示开关在请求发起后翻转：丢弃整份结果（#843），只把加载态收掉；
-            // 日程页的 viewModel key 带演示状态，翻转即换新 ViewModel 重新取数
-            if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtStart) {
-                isLoading = false
-                isRefreshingFromNetwork = false
-                return@withLock
-            }
             val holidays = holidayDates.ifEmpty { host.holidays.peekCached(cache) }
             if (holidays.isNotEmpty()) holidayDates = holidays
             val optimized = ScheduleCache.filterByHolidays(freshCourses, startDate, holidays)
@@ -721,7 +726,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             ScheduleCache.writeRawCourses(cache, termCode, freshCourses)
             ScheduleCache.writeOptimizedCourses(cache, termCode, optimized)
             // 开学日期先落盘再叫醒首页：Hero 缺它就显示「课表还没同步」
-            if (startDate != null) saveTermStart(source, termCode, startDate)
+            if (startDate != null) saveTermStart(cache, source, termCode, startDate)
             host.onScheduleSynced()
             if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message("日程有更新"))
             // 用未过滤节假日的课表比，否则放假会被误判成「课被取消了」
@@ -743,11 +748,15 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         // 用户本次主动切过学期时，不要再把视图拽回当前学期
         val keepUserTerm = userPickedTerm && lastTerm.isNotEmpty() && lastTerm != termCode
         if (!keepUserTerm) {
-            withContext(Dispatchers.Main.immediate) { selectTerm(termCode) }
+            withContext(Dispatchers.Main.immediate) {
+                ensureSameAccount()
+                selectTerm(termCode)
+            }
+            ensureSameAccount()
             ScheduleCache.writeLastTerm(cache, termCode)
         }
         if (!keepUserTerm && termCode != lastTerm && lastTerm.isNotEmpty()) {
-            if (paintCache(termCode)) {
+            if (paintCache(termCode, cache, ensureSameAccount)) {
                 isLoading = false
                 isRefreshingFromNetwork = true
                 showingStaleData = true
@@ -759,12 +768,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val startDate = try { source.termStartDate(termCode) } catch (_: Exception) { startOfTerm }
             paintCourses(termCode, freshCourses, startDate)
             // 演示开关在请求期间翻转：真实开学日期与考试不写缓存、不上屏（#843 CodeRabbit）
-            if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtStart) return@supervisorScope null
+            ensureSameAccount()
             if (startDate != null) applyTermStart(startDate)
             val freshExams = try { source.examSchedule(termCode) } catch (_: Exception) { null }
             ensureSameAccount()
             // 成功就写，空列表也写：否则撤销的考试还留在缓存里，小组件照样显示
-            if (freshExams != null && com.xjtu.toolbox.demo.DemoFlag.active == demoAtStart) {
+            if (freshExams != null) {
                 exams = freshExams
                 ScheduleCache.writeExams(cache, termCode, freshExams)
             }
@@ -776,10 +785,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             val startDate = startDateDeferred.await() ?: startOfTerm
             ScheduleCache.courseWriteMutex.withLock {
                 ensureSameAccount()
-                // 演示开关在请求期间翻转：开学日期/原始课表真假口径不明，不写缓存也不上屏（#843 CodeRabbit）
-                if (com.xjtu.toolbox.demo.DemoFlag.active != demoAtStart) return@withLock
                 if (startDate != null) {
-                    saveTermStart(source, viewTerm, startDate)
+                    saveTermStart(cache, source, viewTerm, startDate)
                     if (ScheduleCache.readStartDate(cache, viewTerm) != startDate) return@withLock
                     // 下拉刷新可能已经写入了比首次请求更新的原始课表。
                     val raw = ScheduleCache.readRawCourses(cache, viewTerm, Long.MAX_VALUE) ?: freshCourses
@@ -792,7 +799,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             }
             val freshExams = examsDeferred.await()
             ensureSameAccount()
-            if (freshExams != null && com.xjtu.toolbox.demo.DemoFlag.active == demoAtStart) {
+            if (freshExams != null) {
                 exams = freshExams
                 ScheduleCache.writeExams(cache, viewTerm, freshExams)
             }
@@ -806,9 +813,17 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 if (probe.isNotEmpty()) suggestion = expected
             }
         }
-        val availableTerms = (termListDeferred.await() + readCachedTerms()).distinct()
+        val availableTerms = (termListDeferred.await() + ScheduleCache.readTermList(cache)).distinct()
         ensureSameAccount()
-        try { ScheduleTermStore.merge(cache, source.termNames()) } catch (_: Exception) {}
+        val names = try {
+            source.termNames()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyMap()
+        }
+        ensureSameAccount()
+        ScheduleTermStore.merge(cache, names)
         if (availableTerms.isNotEmpty()) {
             termList = availableTerms
             ScheduleCache.writeTermList(cache, availableTerms)
@@ -816,7 +831,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         suggestion
     }
 
-    private suspend fun fallBackToCache(e: Exception) {
+    private suspend fun fallBackToCache(e: Exception, cache: ScheduleCacheStore, checkCurrent: () -> Unit) {
         if (courses.isNotEmpty()) {
             showingStaleData = true
             isRefreshingFromNetwork = false
@@ -829,7 +844,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         val terms = readCachedTerms()
         if (terms.isNotEmpty()) termList = terms
         val fallbackTerm = selectedTermCode.ifEmpty { terms.firstOrNull().orEmpty() }
-        if (!paintCache(fallbackTerm)) throw RuntimeException("所选学期暂无缓存课表，请联网后重试")
+        if (!paintCache(fallbackTerm, cache, checkCurrent)) throw RuntimeException("所选学期暂无缓存课表，请联网后重试")
         showingStaleData = true
         isRefreshingFromNetwork = false
         send(ScheduleEvent.Message("网络异常 · 显示缓存日程", long = true))
@@ -1058,9 +1073,19 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     fun switchTerm(newTermCode: String, byUser: Boolean = true) {
         if (newTermCode == selectedTermCode) return
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active || demoMode) return
+        val account = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
+        val cache = host.sessionCache(account, session) ?: return
         if (byUser) userPickedTerm = true
         loadJob?.cancel()
         val gen = ++loadGen
+        fun checkCurrent() {
+            if (gen != loadGen || AccountContext.switchEpoch != epoch || AccountContext.activeAccountId != account ||
+                com.xjtu.toolbox.demo.DemoFlag.session != session
+            ) throw CancellationException("schedule term superseded")
+        }
         selectTerm(newTermCode)
         ScheduleCache.writeLastTerm(cache, newTermCode)
         showingStaleData = false
@@ -1071,7 +1096,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         val source = activeSource
         loadJob = viewModelScope.launch {
             try {
-                withContext(host.io) { loadTerm(source, newTermCode) }
+                withContext(host.io) { loadTerm(source, newTermCode, cache, ::checkCurrent) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1086,9 +1111,14 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         }
     }
 
-    private suspend fun loadTerm(source: JwxtScheduleSource?, term: String) {
-        val cache = this.cache
-        val hasCachedCourses = paintCache(term)
+    private suspend fun loadTerm(
+        source: JwxtScheduleSource?,
+        term: String,
+        cache: ScheduleCacheStore,
+        checkCurrent: () -> Unit,
+    ) {
+        checkCurrent()
+        val hasCachedCourses = paintCache(term, cache, checkCurrent)
         if (source == null) {
             withContext(Dispatchers.Main.immediate) {
                 showingStaleData = hasCachedCourses
@@ -1102,6 +1132,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             var freshExams: List<ExamItem>? = null
             try {
                 freshCourses = fetchSchedule(source, term, userInitiated = true).courses
+                checkCurrent()
                 freshExams = source.examSchedule(term)
             } catch (e: CancellationException) {
                 throw e
@@ -1109,6 +1140,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 if (e is SessionExpiredFailure || (freshCourses == null && !hasCachedCourses)) throw e
                 Log.w(TAG, "Partial schedule for $term, keeping cached entries", e)
             }
+            checkCurrent()
             val start = try {
                 source.termStartDate(term)
             } catch (e: CancellationException) {
@@ -1116,6 +1148,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } catch (_: Exception) {
                 null
             }
+            checkCurrent()
             val refreshedHolidays = if (freshCourses == null) emptyMap() else try {
                 host.holidays.refresh(cache, force = true)
             } catch (e: CancellationException) {
@@ -1125,6 +1158,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             }
             val freshWeeks = start?.let { source.termWeeksOf(term) }
             ScheduleCache.courseWriteMutex.withLock {
+                checkCurrent()
                 val holidays = refreshedHolidays.ifEmpty { holidayDates }
                 if (start != null) ScheduleCache.writeStartDate(cache, term, start, freshWeeks)
                 val cachedStart = ScheduleCache.readStartDate(cache, term)
@@ -1144,6 +1178,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 }
                 if (freshExams != null) ScheduleCache.writeExams(cache, term, freshExams)
                 withContext(Dispatchers.Main.immediate) {
+                    checkCurrent()
                     if (optimized != null) courses = optimized
                     if (freshCourses == null) {
                         showingStaleData = true
