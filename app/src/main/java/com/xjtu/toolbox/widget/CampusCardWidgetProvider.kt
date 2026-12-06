@@ -15,7 +15,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 
 object CampusCardWidgetUpdater {
-    fun requestUpdate(context: Context) {
+    fun requestUpdate(context: Context, refreshSmartWidget: Boolean = true) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(
             ComponentName(context, CampusCardWidgetProvider::class.java)
@@ -24,7 +24,7 @@ object CampusCardWidgetUpdater {
             update(context, manager, ids)
         }
         // 智能卡片里的余额也来自这份缓存
-        SmartWidgetUpdater.requestUpdate(context)
+        if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
     }
 
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {

@@ -137,9 +137,13 @@ internal object AttendanceWidgetSync {
     }
 
     internal fun resumeAfterDemo(context: Context) {
-        val pending = resumeAccount(context) ?: return
-        if (!DemoOptions.isActive() && pending == resumeOwner(context)) enqueue(context)
-        else if (!DemoOptions.isActive()) syncPrefs(context).edit().remove(KEY_RESUME_PENDING).apply()
+        val generation = DemoOptions.generation
+        DemoOptions.publishIfCurrent(generation) {
+            if (DemoOptions.isActive()) return@publishIfCurrent
+            val pending = resumeAccount(context) ?: return@publishIfCurrent
+            if (pending == resumeOwner(context)) enqueueWork(context)
+            else syncPrefs(context).edit().remove(KEY_RESUME_PENDING).apply()
+        }
     }
 
     internal fun resumeAccount(context: Context): String? =
@@ -150,15 +154,18 @@ internal object AttendanceWidgetSync {
         DemoOptions.publishIfCurrent(generation) {
             if (DemoOptions.isActive()) return@publishIfCurrent
             val owner = resumeOwner(context) ?: return@publishIfCurrent
-            runCatching {
-                if (!syncPrefs(context).edit().putString(KEY_RESUME_PENDING, owner).commit()) return@runCatching
-                WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                    "attendance_widget_sync",
-                    ExistingWorkPolicy.KEEP,
-                    OneTimeWorkRequestBuilder<AttendanceSyncWorker>().build(),
-                )
-            }.onFailure { Log.w(TAG, "排不上自查任务", it) }
+            if (syncPrefs(context).edit().putString(KEY_RESUME_PENDING, owner).commit()) enqueueWork(context)
         }
+    }
+
+    private fun enqueueWork(context: Context) {
+        runCatching {
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                "attendance_widget_sync",
+                ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<AttendanceSyncWorker>().build(),
+            )
+        }.onFailure { Log.w(TAG, "排不上自查任务", it) }
     }
 
     /** 点了刷新按钮：先把「正在查询」挂上，卡片立刻能看到反馈。 */

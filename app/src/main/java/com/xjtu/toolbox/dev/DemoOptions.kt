@@ -78,10 +78,10 @@ internal object DemoOptions {
         if (generation == expected) publish()
     }
 
-    fun refreshWidgets(context: Context) {
-        com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
-        com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(context)
+    fun refreshWidgets(context: Context, redrawOnly: Boolean = false) {
+        com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false, refreshSmartWidget = false)
+        com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(context, refreshSmartWidget = false)
         com.xjtu.toolbox.widget.TodoWidgetUpdater.requestUpdate(context)
-        com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(context)
+        com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(context, redrawOnly = redrawOnly)
     }
 }

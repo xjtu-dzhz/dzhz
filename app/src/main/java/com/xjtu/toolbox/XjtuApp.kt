@@ -115,12 +115,15 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         applicationScope.launch { CrashReporter.uploadPending(this@XjtuApp) }
         applicationScope.launch { removeRetiredFeatureData() }
         AppNotificationChannels.ensureChannels(this)
-        if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
-            com.xjtu.toolbox.widget.AttendanceWidgetSync.suspendForDemo(this)
-        } else {
-            com.xjtu.toolbox.widget.AttendanceWidgetSync.resumeAfterDemo(this)
+        applicationScope.launch {
+            val app = this@XjtuApp
+            val options = com.xjtu.toolbox.dev.DemoOptions
+            options.publishIfCurrent(options.generation) {
+                if (options.isActive()) com.xjtu.toolbox.widget.AttendanceWidgetSync.suspendForDemo(app)
+                else com.xjtu.toolbox.widget.AttendanceWidgetSync.resumeAfterDemo(app)
+            }
+            options.refreshWidgets(app, redrawOnly = true)
         }
-        com.xjtu.toolbox.dev.DemoOptions.refreshWidgets(this)
         // 后台调度要读账号（AccountStore → 加密存储首次打开要走 keystore），不占主线程。
         // 顺带预热了 SecurePrefs 的缓存，首帧里界面再取账号时直接命中。
         applicationScope.launch {

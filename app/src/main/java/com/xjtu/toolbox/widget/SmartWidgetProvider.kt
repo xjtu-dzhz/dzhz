@@ -78,11 +78,15 @@ object SmartWidgetUpdater {
         17 * 60 to 19 * 60 + 30,
     )
 
-    fun requestUpdate(context: Context) {
-        context.sendBroadcast(Intent(context, SmartWidgetProvider::class.java).setAction(ACTION_REFRESH))
+    internal const val EXTRA_REDRAW_ONLY = "redraw_only"
+
+    fun requestUpdate(context: Context, redrawOnly: Boolean = false) {
+        context.sendBroadcast(Intent(context, SmartWidgetProvider::class.java)
+            .setAction(ACTION_REFRESH)
+            .putExtra(EXTRA_REDRAW_ONLY, redrawOnly))
     }
 
-    internal fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
+    internal fun update(context: Context, manager: AppWidgetManager, ids: IntArray, redrawOnly: Boolean) {
         if (ids.isEmpty()) return
         val generation = com.xjtu.toolbox.dev.DemoOptions.generation
         if (!com.xjtu.toolbox.dev.DemoOptions.isActive()) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
@@ -91,6 +95,7 @@ object SmartWidgetUpdater {
         val card = SmartArbiter.card(facts)
         com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
             for (id in ids) render(context, manager, id, card)
+            if (redrawOnly) return@publishIfCurrent
             scheduleNext(context, facts, now)
             // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
             if (!com.xjtu.toolbox.dev.DemoOptions.isActive() && SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
@@ -504,12 +509,12 @@ object SmartWidgetUpdater {
  * 小组件入口。渲染要读缓存、查 Room，所以 `goAsync` 后放到 IO 线程做，和课表小组件一样。
  */
 class SmartWidgetProvider : AppWidgetProvider() {
-    private fun updateAsync(context: Context, ids: () -> IntArray) {
+    private fun updateAsync(context: Context, redrawOnly: Boolean = false, ids: () -> IntArray) {
         val pending = goAsync()
         val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                SmartWidgetUpdater.update(app, AppWidgetManager.getInstance(app), ids())
+                SmartWidgetUpdater.update(app, AppWidgetManager.getInstance(app), ids(), redrawOnly)
             } finally {
                 pending?.finish()
             }
@@ -538,7 +543,9 @@ class SmartWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent?) {
         super.onReceive(context, intent)
         when (intent?.action) {
-            SmartWidgetUpdater.ACTION_REFRESH -> updateAsync(context) { ids(context) }
+            SmartWidgetUpdater.ACTION_REFRESH -> updateAsync(
+                context, redrawOnly = intent.getBooleanExtra(SmartWidgetUpdater.EXTRA_REDRAW_ONLY, false),
+            ) { ids(context) }
             // 点了卡片上的「刷新」：先把「正在查询…」挂上让人看见反应，再绕过节流去问一次
             SmartWidgetUpdater.ACTION_REFRESH_NOW -> {
                 AttendanceWidgetSync.markQuerying(context)

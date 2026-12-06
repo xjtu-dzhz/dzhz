@@ -170,7 +170,7 @@ object ScheduleWidgetUpdater {
         return emptyMap()
     }
 
-    fun requestUpdate(context: Context, resetToToday: Boolean = true) {
+    fun requestUpdate(context: Context, resetToToday: Boolean = true, refreshSmartWidget: Boolean = true) {
         context.sendBroadcast(
             Intent(context, ScheduleWidget2x2Provider::class.java).apply {
                 action = ACTION_REFRESH
@@ -184,7 +184,7 @@ object ScheduleWidgetUpdater {
             }
         )
         // 智能卡片也按课表挑场景，课表一变跟着重画
-        SmartWidgetUpdater.requestUpdate(context)
+        if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
     }
 
     fun handleAction(context: Context, action: String?): Boolean {
