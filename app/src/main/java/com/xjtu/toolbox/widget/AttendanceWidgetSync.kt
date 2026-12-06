@@ -16,6 +16,7 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.notification.HeadlessSessions
 import com.xjtu.toolbox.dev.DemoOptions
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.todayOnCampus
 
@@ -38,6 +39,8 @@ private const val QUERYING_WINDOW_MS = 90_000L
 
 private const val PREFS = "attendance_widget_sync"
 private const val KEY_REQUEST_ACCOUNT = "request_account"
+private const val KEY_REQUEST_TIME = "request_time"
+private val attendanceCheckLock = kotlinx.coroutines.sync.Mutex()
 private const val KEY_LAST_CHECK = "last_check_at"
 private const val KEY_LAST_ATTEMPT = "last_attempt_at"
 private const val KEY_QUERYING_UNTIL = "querying_until"
@@ -107,7 +110,7 @@ internal object AttendanceWidgetSync {
         val now = System.currentTimeMillis()
         if (now - lastCheckAt(context) < RAPID_TAP_MS && isQuerying(context)) return
         syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
-        enqueue(context)
+        enqueue(context, manual = true)
     }
 
     /**
@@ -124,18 +127,23 @@ internal object AttendanceWidgetSync {
         enqueue(context)
     }
 
-    private fun enqueue(context: Context) {
+    private fun enqueue(context: Context, manual: Boolean = false) {
         val generation = DemoOptions.generation
         DemoOptions.publishIfCurrent(generation) {
             if (DemoOptions.isActive()) return@publishIfCurrent
             val owner = com.xjtu.toolbox.account.AccountStore().activeAccount() ?: return@publishIfCurrent
             if (owner.password.isBlank()) return@publishIfCurrent
+            // 旧账号和演示前处于退避期的任务都不会占用当前手动刷新的位置。
+            val name = "attendance_widget_sync:${owner.accountId}" + if (manual) ":manual:${DemoOptions.modeToken}" else ":auto"
             runCatching {
                 WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                    "attendance_widget_sync",
+                    name,
                     ExistingWorkPolicy.KEEP,
                     OneTimeWorkRequestBuilder<AttendanceSyncWorker>()
-                        .setInputData(androidx.work.workDataOf(KEY_REQUEST_ACCOUNT to owner.accountId))
+                        .setInputData(androidx.work.workDataOf(
+                            KEY_REQUEST_ACCOUNT to owner.accountId,
+                            KEY_REQUEST_TIME to System.currentTimeMillis(),
+                        ))
                         .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 5, java.util.concurrent.TimeUnit.MINUTES)
                         .build(),
                 )
@@ -176,7 +184,10 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
                 DemoOptions.normalOperation {
                     if (owner.accountId != AccountContext.activeAccountId) Result.success()
                     else if (generation != DemoOptions.generation) Result.retry()
-                    else sync(generation, owner.accountType == AccountType.POSTGRADUATE)
+                    else attendanceCheckLock.withLock {
+                        com.xjtu.toolbox.auth.checkSessionGuard()
+                        sync(generation, owner.accountId, owner.accountType == AccountType.POSTGRADUATE)
+                    }
                 }
             }
         } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
@@ -187,19 +198,22 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         }
     }
 
-    private suspend fun sync(generation: Long, postgraduate: Boolean): Result {
+    private suspend fun sync(generation: Long, account: String, postgraduate: Boolean): Result {
         val context = applicationContext
         AccountContext.restoreIfNeeded()
         // 没配账号 / 没密码就别折腾：后台没法弹登录
         if (!HeadlessSessions.hasAccount()) return Result.success()
 
-        val account = AccountContext.activeAccountId
+        val prefs = syncPrefs(context)
+        val requestTime = inputData.getLong(KEY_REQUEST_TIME, Long.MAX_VALUE)
+        if (prefs.getString("last_check_account", null) == account &&
+            prefs.getLong(KEY_LAST_CHECK, 0L) >= requestTime) return Result.success()
         val epoch = AccountContext.switchEpoch
         fun current() = !DemoOptions.isActive() && DemoOptions.generation == generation &&
             AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account
         fun obsoleteResult() = if (generation != DemoOptions.generation) Result.retry() else Result.success()
-        val now = System.currentTimeMillis()
         val day = todayOnCampus().toString()
+        if (!current()) return obsoleteResult()
         val site = runCatching { HeadlessSessions.site(LoginType.ATTENDANCE) }.getOrElse {
             if (it is CancellationException) throw it
             return obsoleteResult()
@@ -232,7 +246,7 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         var committed = false
         DemoOptions.publishIfCurrent(generation) {
             if (current()) {
-                editor.putLong(KEY_LAST_CHECK, now).apply()
+                editor.putLong(KEY_LAST_CHECK, System.currentTimeMillis()).putString("last_check_account", account).apply()
                 committed = true
             }
         }

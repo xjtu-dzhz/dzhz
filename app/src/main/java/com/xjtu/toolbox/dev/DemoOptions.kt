@@ -16,6 +16,8 @@ internal object DemoOptions {
     private var state by mutableStateOf(State(false, false))
     @Volatile var generation: Long = 0
         private set
+    @Volatile var modeToken: String = "initial"
+        private set
     var openDeveloperPage by mutableStateOf(false)
 
     val enabled get() = state.enabled
@@ -40,6 +42,7 @@ internal object DemoOptions {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean("enabled", false)
         val demo = enabled && prefs.getBoolean("demo", false)
+        modeToken = prefs.getString("mode_token", null) ?: "initial"
         schedule = if (demo) DemoScheduleHost() else null
         state = State(enabled, demo)
         restored = true
@@ -53,11 +56,14 @@ internal object DemoOptions {
     @Synchronized
     private fun save(context: Context, next: State): Boolean {
         val previous = state
+        val nextToken = if (previous.demo != next.demo) java.util.UUID.randomUUID().toString() else modeToken
         if (!context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
-                .putBoolean("enabled", next.enabled).putBoolean("demo", next.demo).commit()
+                .putBoolean("enabled", next.enabled).putBoolean("demo", next.demo)
+                .putString("mode_token", nextToken).commit()
         ) return false
         if (previous.demo != next.demo) {
             schedule = if (next.demo) DemoScheduleHost() else null
+            modeToken = nextToken
             generation++
         }
         state = next
@@ -65,7 +71,10 @@ internal object DemoOptions {
             val app = context.applicationContext
             com.xjtu.toolbox.plugin.PluginOverlay.close()
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(app)
-            if (next.demo) com.xjtu.toolbox.widget.AttendanceWidgetSync.clearQuerying(app)
+            if (next.demo) {
+                com.xjtu.toolbox.widget.AttendanceWidgetSync.clearQuerying(app)
+                com.xjtu.toolbox.notification.ReminderNotifier.clearForDemo(app)
+            }
             refreshWidgets(app)
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(app)
         }

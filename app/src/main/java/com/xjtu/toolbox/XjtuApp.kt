@@ -118,6 +118,9 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         applicationScope.launch {
             val app = this@XjtuApp
             val options = com.xjtu.toolbox.dev.DemoOptions
+            options.publishIfCurrent(options.generation) {
+                if (options.isActive()) com.xjtu.toolbox.notification.ReminderNotifier.clearForDemo(app)
+            }
             options.refreshWidgets(app, redrawOnly = true)
         }
         // 后台调度要读账号（AccountStore → 加密存储首次打开要走 keystore），不占主线程。
