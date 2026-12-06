@@ -137,7 +137,7 @@ internal fun CourseListPage(
             when {
                 isLoading && courses.isEmpty() -> LoadingIndicator("加载课程列表…")
                 errorMsg != null && courses.isEmpty() -> ErrorRetry(errorMsg!!) { loadCourses() }
-                courses.isEmpty() -> EmptyState(Icons.Default.School, "没有课程", "暂未加入任何课程")
+                courses.isEmpty() -> EmptyState(Icons.Default.School, "暂无课程", "")
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(

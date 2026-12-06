@@ -670,7 +670,7 @@ private fun ShareSettingsDialog(
                 ) { onDims(dims.copy(sameCourses = it)) }
                 DimRow(
                     "教学楼",
-                    if (hasBuildings) "只到楼，不到教室，用来看你俩每周在哪撞得上" else "课表里没写教室",
+                    if (hasBuildings) "仅精确到教学楼（不含教室），包含每周各时段所在楼栋" else "课表里没写教室",
                     dims.buildings, hasBuildings,
                 ) { onDims(dims.copy(buildings = it)) }
                 DimRow(

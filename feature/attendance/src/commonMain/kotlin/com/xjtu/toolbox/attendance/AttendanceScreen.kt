@@ -478,7 +478,7 @@ private fun StatList(
         isEmpty = stats.isEmpty(),
         empty = {
             EmptyState(
-                title = if (supported) "暂无课程考勤统计数据" else "本端拿不到课程考勤统计",
+                title = if (supported) "暂无课程考勤统计数据" else "当前平台暂不支持考勤统计",
                 subtitle = if (supported) "" else "请使用 App 或桌面版查看出勤统计。",
                 modifier = it,
             )

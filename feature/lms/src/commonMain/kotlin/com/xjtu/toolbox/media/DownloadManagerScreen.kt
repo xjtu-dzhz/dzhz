@@ -351,7 +351,7 @@ fun DownloadManagerScreen(
         Box(Modifier.padding(padding.withoutTop(glass)).readableWidth().fillMaxSize().glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
             if (allTasks.isEmpty() && fileDownloads.isEmpty()) {
                 EmptyState(
-                    title = "还没下载过东西",
+                    title = "暂无下载记录",
                     icon = Icons.Outlined.CloudOff,
                     modifier = Modifier.align(Alignment.Center),
                 )
