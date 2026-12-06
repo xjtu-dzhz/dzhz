@@ -4,6 +4,10 @@ import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.JsonObject
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.demo.DemoFlag
+import com.xjtu.toolbox.demo.DummyStudent
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteSession
@@ -119,9 +123,11 @@ class AgentToolRegistry(
 
     // 本轮工具执行产出的富控件（课表卡/成绩卡/教室卡…）；ViewModel 在 run 结束后 drain。
     private val pendingWidgets = mutableListOf<AgentWidget>()
+    private var widgetSession = DemoFlag.session
 
     /** 取走并清空本轮收集的控件。 */
-    override fun drainWidgets(): List<AgentWidget> = pendingWidgets.toList().also { pendingWidgets.clear() }
+    override fun drainWidgets(): List<AgentWidget> =
+        (if (DemoFlag.session == widgetSession) pendingWidgets.toList() else emptyList()).also { pendingWidgets.clear() }
 
     /** 一网通办拉到的身份。姓名、学院都是死数据，记下来免得为它反复联网。 */
     @kotlinx.serialization.Serializable
@@ -238,9 +244,9 @@ class AgentToolRegistry(
      *
      * 对话中的查询允许宿主处理短信验证；自动卡片和后台任务保持静默。
      */
-    private suspend fun ensureSite(type: LoginType): SiteSession? = try {
+    private suspend fun ensureSite(type: LoginType, isCurrent: () -> Boolean = { true }): SiteSession? = try {
         lastSiteError = null
-        env.sessionManager?.ensureSite(type, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)
+        env.sessionManager?.ensureSite(type, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin, isCurrent = isCurrent)
     } catch (e: Throwable) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         lastSiteError = e
@@ -345,7 +351,12 @@ class AgentToolRegistry(
         // （那一段历史是在别的端上生成的）。
         if (!honors(name)) return@withContext ToolReply.notFound("tool", name)
 
-        when (name) {
+        val session = DemoFlag.session
+        if (widgetSession != session) {
+            pendingWidgets.clear()
+            widgetSession = session
+        }
+        val reply = when (name) {
             // 当前时间、节次、教学周和校历本是同一件事，合成一个工具
             "get_calendar" -> getCurrentTime() + "\n\n" + getSchoolCalendar(args.argStr("term"))
             "get_schedule" -> getSchedule(args.argStr("date"), args.argStr("term"))
@@ -457,6 +468,7 @@ class AgentToolRegistry(
             "search_campus_guide" -> campusGuideText(args.argStr("query"), args.argStr("section"), args.argInt("limit"))
             else -> ToolReply.notFound("tool", name)
         }
+        if (DemoFlag.session == session) reply else ToolReply.failed(name, "演示会话已切换，请重试")
     }
 
     // ── 实现 ──────────────────────────────────────────────────────────────
@@ -797,7 +809,23 @@ class AgentToolRegistry(
     }
 
     private suspend fun getSchedule(dateStr: String?, term: String? = null): String {
+        val session = DemoFlag.session
         val requested = term?.takeIf { it.isNotBlank() }
+        if (session.active) {
+            val today = LocalDate.now(CampusZoneId)
+            val start = DummyStudent.termStartDate(today.toKx())
+            val target = dateStr?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            val week = com.xjtu.toolbox.schedule.TermWeeks.weekOf(start, (target ?: today).toKx())
+            val courses = DummyStudent.schedule.courses.filter {
+                it.isInWeek(week) && (target == null || it.dayOfWeek == target.dayOfWeek.value)
+            }
+            if (courses.isNotEmpty()) pendingWidgets.add(ScheduleWidget("演示课表 · 第${week}周", courses))
+            return buildString {
+                append("${DummyStudent.TERM_CODE}学期（演示），开学 $start，第${week}周\n")
+                if (courses.isEmpty()) append("无课")
+                courses.forEach { append(agentCourseLine(it, XjtuTime.isSummerTime(today.monthValue), withTeacher = true)).append('\n') }
+            }.trimEnd()
+        }
         ensureScheduleLoaded(requested)?.let { return it }
 
         // 单次读取学期代码，避免重复打开缓存文件
@@ -926,10 +954,15 @@ class AgentToolRegistry(
         return "调课记录：" + relevant.joinToString("；") { "${it.courseName}${it.describe()}" }
     }
     private suspend fun getExamSchedule(): String {
-        val site = ensureSite(LoginType.JWXT)
-            ?: return loginHint(LoginType.JWXT)
+        val session = DemoFlag.session
+        val epoch = AccountContext.switchEpoch
+        fun isCurrent() = DemoFlag.session == session && AccountContext.switchEpoch == epoch
         return try {
-            val exams = JwxtScheduleApi(site).examSchedule()
+            val exams = if (session.active) DummyStudent.exams else {
+                val site = ensureSite(LoginType.JWXT, ::isCurrent) ?: return loginHint(LoginType.JWXT)
+                JwxtScheduleApi(site).realExams(isCurrent = ::isCurrent)
+            }
+            if (!isCurrent()) return ToolReply.failed("get_exam_schedule", "会话已切换")
             if (exams.isEmpty()) return ToolReply.empty("exams")
             pendingWidgets.add(ExamWidget(exams))
             val text = buildString {
@@ -938,12 +971,14 @@ class AgentToolRegistry(
                     append("${e.courseName}｜${e.examDate} ${e.examTime}｜${e.location}｜座位 ${e.seatNumber.ifBlank { "待定" }}\n")
                 }
             }
-            dataCache.writeJson("agent_exam", text)
+            if (!session.active && isCurrent()) dataCache.writeJson("agent_exam", text)
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
-            agentStaleFallback(dataCache, "agent_exam", ToolReply.failed("get_exam_schedule", e.message))
+            if (e is CancellationException) throw e
+            val failure = ToolReply.failed("get_exam_schedule", e.message)
+            if (!session.active && isCurrent()) agentStaleFallback(dataCache, "agent_exam", failure) else failure
         }
     }
 
@@ -1154,10 +1189,17 @@ class AgentToolRegistry(
     }
 
     private suspend fun getCardInfo(days: Int?): String {
-        val site = ensureSite(LoginType.CAMPUS_CARD)
-            ?: return loginHint(LoginType.CAMPUS_CARD)
+        val session = DemoFlag.session
+        val epoch = AccountContext.switchEpoch
+        fun isCurrent() = DemoFlag.session == session && AccountContext.switchEpoch == epoch
         return try {
-            val info = CampusCardApi(site).getCardInfo()
+            val source = if (session.active) AppCampusCardSource.demo else {
+                val site = ensureSite(LoginType.CAMPUS_CARD, ::isCurrent) ?: return loginHint(LoginType.CAMPUS_CARD)
+                if (!isCurrent()) return ToolReply.failed("get_card_info", "会话已切换")
+                AppCampusCardSource(site, env.cardStore)
+            }
+            val info = source.card()
+            if (!isCurrent()) return ToolReply.failed("get_card_info", "会话已切换")
             var transactions = emptyList<com.xjtu.toolbox.card.Transaction>()
             var transactionsLoaded = false
             val text = buildString {
@@ -1169,7 +1211,7 @@ class AgentToolRegistry(
                     val d = days.coerceIn(1, 180)   // 放宽：用户可能要看整月/整学期账单
                     runCatching {
                         // 与校园卡页同一条取数路径（同一个 ncard 接口、80 页上限、allowIncomplete=false）。
-                        AppCampusCardSource(site, env.cardStore).allTransactions(
+                        source.allTransactions(
                             // :core 那条分页编排收 kotlinx-datetime 的日期，这里从 java.time 转过去
                             //（本文件其余地方仍是 java.time，边界转换用 `:app` 的 toKx()，见 util/TimeBridge.kt）
                             startDate = LocalDate.now(CampusZoneId).minusDays(d.toLong()).toKx(),
@@ -1196,17 +1238,20 @@ class AgentToolRegistry(
                     }
                 }
             }.trimEnd()
+            if (!isCurrent()) return ToolReply.failed("get_card_info", "会话已切换")
             pendingWidgets.add(CardWidget(
                 info, transactions, days?.let { "最近${it.coerceIn(1, 180)}天" }.orEmpty(), transactionsLoaded,
                 spend = transactions.filter { it.amount < 0 }.sumOf { -it.amount },
                 income = transactions.filter { it.amount > 0 }.sumOf { it.amount },
             ))
-            dataCache.writeJson("agent_card", text)
+            if (!session.active && isCurrent()) dataCache.writeJson("agent_card", text)
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
-            agentStaleFallback(dataCache, "agent_card", ToolReply.failed("get_card_info", e.message))
+            if (e is CancellationException) throw e
+            val failure = ToolReply.failed("get_card_info", e.message)
+            if (!session.active && isCurrent()) agentStaleFallback(dataCache, "agent_card", failure) else failure
         }
     }
 

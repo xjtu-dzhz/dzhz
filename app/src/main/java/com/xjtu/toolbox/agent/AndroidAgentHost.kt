@@ -71,7 +71,14 @@ internal class AndroidAgentHost(
                 PidaiTaskAgentTools,
                 CommunityPostAgentTools,
                 com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.appBusApi),
-                loginState.sessionManager?.let { com.xjtu.toolbox.degree.DegreeAgentTools(com.xjtu.toolbox.degree.appDegreeSource(context, it)) },
+                loginState.sessionManager?.let { manager ->
+                    val session = com.xjtu.toolbox.demo.DemoFlag.session
+                    if (session.active) null else com.xjtu.toolbox.degree.DegreeAgentTools(
+                        com.xjtu.toolbox.degree.appDegreeSource(context, manager) {
+                            com.xjtu.toolbox.demo.DemoFlag.session == session
+                        },
+                    )
+                },
                 config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle) },
                 wechat,
                 // 已启用且允许小岱调用的插件工具；定义来自 plugin.json，不加载 dex

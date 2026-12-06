@@ -44,7 +44,7 @@ class AppDegreeSource(
 
     private suspend fun site(): SiteSession = try {
         checkSession()
-        sessionManager.ensureSite(JWXT, silent = true)
+        sessionManager.ensureSite(JWXT, silent = true, isCurrent = isCurrent)
     } catch (e: Exception) {
         if (e !is CancellationException) AuthTrace.error("[degree] ensureSite(jwxt, silent)", e)
         throw e
@@ -53,7 +53,7 @@ class AppDegreeSource(
     /** 请求出错时把是哪一步记进 [AuthTrace]，用户反馈时有据可查。 */
     private suspend fun <T> traced(site: SiteSession, label: String, request: Request, read: (okhttp3.Response, String) -> T): T = try {
         checkSession()
-        site.executeWithReAuth(request).use { response ->
+        site.executeWithReAuth(request, isCurrent = isCurrent).use { response ->
             val body = response.body?.string().orEmpty()
             checkSession()
             read(response, body)
@@ -243,7 +243,7 @@ class AppDegreeSource(
 
     private suspend fun grades(): List<DegreeGrade> {
         checkSession()
-        val site = sessionManager.ensureSite(JWAPP, silent = true)
+        val site = sessionManager.ensureSite(JWAPP, silent = true, isCurrent = isCurrent)
         checkSession()
         return JwappApi(site).getGrade(null).flatMap { term ->
             term.scoreList.map { s ->

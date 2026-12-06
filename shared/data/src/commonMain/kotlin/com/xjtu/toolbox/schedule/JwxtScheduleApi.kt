@@ -91,8 +91,8 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     }
 
     /** 取数（`executeWithReAuth`：会话过期时站点层会先重认一次，与 `:app` 同一条缝）。 */
-    private suspend fun execute(request: Request): String =
-        site.executeWithReAuth(request).use { response ->
+    private suspend fun execute(request: Request, isCurrent: () -> Boolean = { true }): String =
+        site.executeWithReAuth(request, isCurrent = isCurrent).use { response ->
             response.body?.string() ?: throw RuntimeException("空响应")
         }
 
@@ -100,6 +100,10 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     override suspend fun currentTerm(): String {
         // 演示模式（#843）：固定假学期
         if (com.xjtu.toolbox.demo.DemoFlag.active) return DummyStudent.TERM_CODE
+        return currentRealTerm { true }
+    }
+
+    private suspend fun currentRealTerm(isCurrent: () -> Boolean): String {
         cachedTermCode?.let { return it }
         val request = Request.Builder()
             .url("$BASE_URL/jwapp/sys/wdkb/modules/jshkcb/dqxnxq.do")
@@ -107,7 +111,8 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             .header("Accept", "application/json, text/javascript, */*; q=0.01")
             .build()
 
-        val responseBody = execute(request)
+        val responseBody = execute(request, isCurrent)
+        if (!isCurrent()) throw CancellationException("学期查询会话已切换")
         val trimmed = responseBody.trimStart()
         if (trimmed.startsWith("<") || XJTULogin.isAuthFailureResponse(responseBody)) {
             throw AuthExpiredException("教务系统")
@@ -258,9 +263,13 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     }
 
     override suspend fun examSchedule(term: String?): List<ExamItem> {
-        // 演示模式（#843）：固定三场假考试
-        if (com.xjtu.toolbox.demo.DemoFlag.active) return DummyStudent.exams
-        val termCode = term ?: currentTerm()
+        val session = com.xjtu.toolbox.demo.DemoFlag.session
+        if (session.active) return DummyStudent.exams
+        return realExams(term) { com.xjtu.toolbox.demo.DemoFlag.session == session }
+    }
+
+    suspend fun realExams(term: String? = null, isCurrent: () -> Boolean): List<ExamItem> {
+        val termCode = term ?: currentRealTerm(isCurrent)
         val formBody = FormBody.Builder()
             .add("XNXQDM", termCode)
             .add("*order", "-KSRQ,-KSSJMS")
@@ -271,7 +280,8 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             .post(formBody)
             .build()
 
-        val responseBody = execute(request)
+        val responseBody = execute(request, isCurrent)
+        if (!isCurrent()) throw CancellationException("考试查询会话已切换")
         val json = responseBody.safeParseJsonObject()
         val rows = json.obj("datas")
             ?.obj("wdksap")
