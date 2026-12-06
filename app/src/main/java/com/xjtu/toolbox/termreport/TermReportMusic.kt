@@ -15,6 +15,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -66,6 +68,7 @@ internal fun BackgroundMusic(
     var prepared by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var foreground by remember { mutableStateOf(true) }
+    val loadMutex = remember { Mutex() }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -74,48 +77,55 @@ internal fun BackgroundMusic(
         }
     }
     LaunchedEffect(playing) {
-        if (!playing || prepared || loading) return@LaunchedEffect
-        loading = true
-        onStateChange(MusicState.LOADING)
-        val url = try {
-            resolveSongUrl()
-        } catch (e: CancellationException) {
-            loading = false
-            throw e
-        }
-        if (url == null) {
-            loading = false
-            onStateChange(MusicState.OFF)
-            onFailed()
-            return@LaunchedEffect
-        }
-        val ok = runCatching {
-            player.reset()
-            player.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build(),
-            )
-            player.isLooping = true
-            player.setOnPreparedListener {
-                loading = false
-                prepared = true
+        if (!playing || prepared) return@LaunchedEffect
+        loadMutex.withLock {
+            if (!playing || prepared) return@withLock
+            if (loading) {
+                onStateChange(MusicState.LOADING)
+                return@withLock
             }
-            player.setOnErrorListener { _, _, _ ->
+            loading = true
+            onStateChange(MusicState.LOADING)
+            val url = try {
+                resolveSongUrl()
+            } catch (e: CancellationException) {
                 loading = false
-                prepared = false
+                throw e
+            }
+            if (url == null) {
+                loading = false
                 onStateChange(MusicState.OFF)
                 onFailed()
-                true
+                return@withLock
             }
-            player.setDataSource(url)
-            player.prepareAsync()
-        }.isSuccess
-        if (!ok) {
-            loading = false
-            onStateChange(MusicState.OFF)
-            onFailed()
+            val ok = runCatching {
+                player.reset()
+                player.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                player.isLooping = true
+                player.setOnPreparedListener {
+                    loading = false
+                    prepared = true
+                }
+                player.setOnErrorListener { _, _, _ ->
+                    loading = false
+                    prepared = false
+                    onStateChange(MusicState.OFF)
+                    onFailed()
+                    true
+                }
+                player.setDataSource(url)
+                player.prepareAsync()
+            }.isSuccess
+            if (!ok) {
+                loading = false
+                onStateChange(MusicState.OFF)
+                onFailed()
+            }
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle

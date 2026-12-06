@@ -665,7 +665,7 @@ private class SlideBuilder {
         val cx = 130.0; val cy = 112.0; val r = 76.0
         fun pt(i: Int, v: Double): Pair<Double, Double> {
             val a = Math.PI * 2 * i / axes.size - Math.PI / 2
-            return cx + r * v * Math.cos(a) to cy + r * Math.sin(a)
+            return cx + r * v * Math.cos(a) to cy + r * v * Math.sin(a)
         }
         fun poly(v: (Int) -> Double) = axes.indices.joinToString(" ") { i -> pt(i, v(i)).let { (x, y) -> "%.1f,%.1f".format(x, y) } }
         val grid = listOf(0.33, 0.66, 1.0).joinToString("") { s -> "<polygon class=\"grid\" points=\"${poly { s }}\"/>" }
@@ -1116,7 +1116,8 @@ document.addEventListener('keydown',function(e){
     }
     return;
   }
-  if(e.key==='ArrowDown'||e.key==='PageDown'||e.key===' '){
+  var isInteractive=e.target&&e.target.closest&&e.target.closest('button,a,input,textarea,select,[role="button"],[contenteditable]');
+  if(e.key==='ArrowDown'||e.key==='PageDown'||(e.key===' '&&!isInteractive)){
     if(cur<secs.length-1){e.preventDefault();secs[cur+1].scrollIntoView({behavior:'smooth'});}
   }else if(e.key==='ArrowUp'||e.key==='PageUp'){
     if(cur>0){e.preventDefault();secs[cur-1].scrollIntoView({behavior:'smooth'});}
