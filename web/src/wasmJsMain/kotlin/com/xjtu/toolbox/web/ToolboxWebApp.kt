@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.schedule.DemoScheduleScreen
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,6 +113,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** Web 外壳：共享壳 + `:core` 的屏。 */
 @Composable
 fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
+    var demo by remember { mutableStateOf<DemoScheduleHost?>(null) }
     val client = remember { toolboxWebClient() }
     val session = remember { WebGithubSession(client) }
     // serve 模式的会话（登录 / 短信二验 / 登出）：令牌持有者是页面级单例，见 ServeSession.kt
@@ -138,7 +141,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     DisposableEffect(mode) {
         WebAuthEvents.onUnauthorized = {
-            if (mode == ApiMode.SERVE && target != WebTarget.Serve) {
+            if (demo == null && mode == ApiMode.SERVE && target != WebTarget.Serve) {
                 afterLogin = target
                 target = WebTarget.Serve
                 showBriefMessage("需要重新登录（或重新输入访问令牌）")
@@ -149,7 +152,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     // 探测连不上服务器时不猜模式：停在「连不上」那一页，点重试再探
     var detectAttempt by remember { mutableIntStateOf(0) }
     var detectFailed by remember { mutableStateOf(false) }
-    LaunchedEffect(detectAttempt) {
+    LaunchedEffect(detectAttempt, demo) {
+        if (demo != null || mode != null) return@LaunchedEffect
         if (detectAttempt == 0) {
             browserSearchParam("token")?.let {
                 serveSession.setToken(it)
@@ -200,9 +204,18 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         return
     }
 
+    demo?.let { host ->
+        DemoScheduleScreen(host, onExit = { demo = null })
+        return
+    }
+
     val backend = mode
     if (backend == null) {
-        WebConnectionScreen(failed = detectFailed, onRetry = { detectAttempt++ })
+        WebConnectionScreen(
+            failed = detectFailed,
+            onRetry = { detectAttempt++ },
+            onOpenDemo = { demo = DemoScheduleHost() },
+        )
         return
     }
 
@@ -262,10 +275,14 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                     is ShellTarget.Custom -> when (t.id) {
                         WebRoutes.PROBE -> ProbeScreen()
                         WebRoutes.EULA -> EulaScreen(onAccept = { target = webStartTarget(shellSettings.defaultTab) })
-                        WebRoutes.SERVE -> WebServeSessionScreen(serveSession) {
-                            target = afterLogin
-                            afterLogin = WebTarget.App(AppRoute.Schedule)
-                        }
+                        WebRoutes.SERVE -> WebServeSessionScreen(
+                            session = serveSession,
+                            onOpenDemo = { demo = DemoScheduleHost() },
+                            onBack = {
+                                target = afterLogin
+                                afterLogin = WebTarget.App(AppRoute.Schedule)
+                            },
+                        )
 
                         WebRoutes.SERVICES -> WebServicesScreen(
                             serveMode = backend == ApiMode.SERVE,

@@ -40,6 +40,8 @@ import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.LoginScreen
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.schedule.DemoScheduleScreen
 import com.xjtu.toolbox.auth.MfaCodeDialog
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.SiteSession
@@ -180,6 +182,7 @@ internal fun ToolboxDesktopApp(
     activationRoute: AppRoute? = null,
     onActivationConsumed: () -> Unit = {},
 ) {
+    var demo by remember { mutableStateOf<DemoScheduleHost?>(null) }
     var target by remember { mutableStateOf(initialTarget) }
     var backTarget: DesktopTarget by remember { mutableStateOf(DesktopTarget.App(AppRoute.Main)) }
     val scope = rememberCoroutineScope()
@@ -216,6 +219,11 @@ internal fun ToolboxDesktopApp(
         customDarkColorHex = customDarkColorHex,
     ) {
 
+    demo?.let { host ->
+        DemoScheduleScreen(host, onExit = { demo = null })
+        return@XJTUToolBoxTheme
+    }
+
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
     val snackbar = remember { SnackbarHostState() }
     DisposableEffect(snackbar) {
@@ -249,6 +257,7 @@ internal fun ToolboxDesktopApp(
             onSubmit = { scope.launch { auth.login() } },
             accountType = auth.loginAccountType,
             onAccountTypeChange = { auth.loginAccountType = it },
+            onOpenDemo = { demo = DemoScheduleHost() },
         )
     } else {
         // 页面判定登录失效：作废该站点的登录、退回首页，再重新打开它（进门时 DesktopSiteGate 重登，

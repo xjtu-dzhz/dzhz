@@ -36,7 +36,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** serve 模式的会话屏：登录 / 短信二验 / 登出。 */
 @Composable
-fun WebServeSessionScreen(session: WebServeSession, onBack: () -> Unit) {
+fun WebServeSessionScreen(session: WebServeSession, onOpenDemo: () -> Unit, onBack: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
 
@@ -112,6 +112,7 @@ fun WebServeSessionScreen(session: WebServeSession, onBack: () -> Unit) {
         Row {
             Text("登录", color = colors.onSurface, fontSize = 18.sp, modifier = Modifier.weight(1f))
             TextLink(text = "返回", onClick = onBack, chevron = true)
+            if (!busy) TextLink(text = "体验演示课表", onClick = onOpenDemo)
         }
 
         // 访问令牌是 `:server` 启动横幅里打印的那一行；只存页面内存，不写 localStorage
