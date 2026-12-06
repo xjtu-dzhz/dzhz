@@ -195,8 +195,19 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         demo || guestRoute == AppRoute.Accounts || target == WebTarget.App(AppRoute.Accounts))
     val webOptions = remember(options, backend, accountsState.real) {
         object : DemoAccountSettings by options {
+            private fun clearScheduleBeforeLeaving() {
+                // 演示不读真实课表，无法确认浏览器里那份课表还属于当前 Serve 账号。
+                if (options.demo && backend != ApiMode.CAMPUS_API) clearServeScheduleCache()
+            }
+
+            override fun leave(): Boolean {
+                clearScheduleBeforeLeaving()
+                return options.leave()
+            }
+
             override fun remove(): Boolean {
                 val wasSelected = options.demo
+                clearScheduleBeforeLeaving()
                 if (!options.remove()) return false
                 if (wasSelected && backend == ApiMode.SERVE && accountsState.real?.activeAccountId == null) {
                     guestRoute = null
