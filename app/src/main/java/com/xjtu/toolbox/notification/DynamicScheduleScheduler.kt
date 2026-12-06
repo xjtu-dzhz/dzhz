@@ -64,7 +64,13 @@ internal object DynamicScheduleScheduler {
 
     /** 由应用 IO scope 或广播的 goAsync 调用，只读当前账号的本机缓存与 Room。 */
     suspend fun refresh(context: Context) = lock.withLock {
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
         try {
+            if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
+                cancel(context)
+                AutoDndScheduler.restore(context)
+                return@withLock
+            }
             val notifyOn = isEnabled(context) && DynamicScheduleNotifier.canPost(context)
             val dndOn = AutoDndScheduler.isEnabled(context)
             if (!notifyOn && !dndOn) {
@@ -110,17 +116,19 @@ internal object DynamicScheduleScheduler {
             val walk = if (isWalkHintOn(context) && !plan.ongoing) {
                 plan.current?.let { walkPlanFor(todayItems, it) }
             } else null
-            if (notifyOn && isEnabled(context)) DynamicScheduleNotifier.post(context, plan, nowMs, walk?.let { walkHintText(it, nowMs) })
-            else DynamicScheduleNotifier.cancel(context)
-            val dndNext = if (dndOn) {
-                AutoDndScheduler.apply(context, todayItems, nowMs)
-            } else {
-                AutoDndScheduler.restore(context)
-                null
+            com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+                if (notifyOn && isEnabled(context)) DynamicScheduleNotifier.post(context, plan, nowMs, walk?.let { walkHintText(it, nowMs) })
+                else DynamicScheduleNotifier.cancel(context)
+                val dndNext = if (dndOn) {
+                    AutoDndScheduler.apply(context, todayItems, nowMs)
+                } else {
+                    AutoDndScheduler.restore(context)
+                    null
+                }
+                val walkWake = walk?.leaveAt?.takeIf { it > nowMs }
+                // 几件事共用一个闹钟：取最早的边界；午夜那一刻也要醒来重排第二天的课。
+                schedule(context, listOfNotNull(plan.nextRefreshAt, dndNext, walkWake).min())
             }
-            val walkWake = walk?.leaveAt?.takeIf { it > nowMs }
-            // 几件事共用一个闹钟：取最早的边界；午夜那一刻也要醒来重排第二天的课。
-            schedule(context, listOfNotNull(plan.nextRefreshAt, dndNext, walkWake).min())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

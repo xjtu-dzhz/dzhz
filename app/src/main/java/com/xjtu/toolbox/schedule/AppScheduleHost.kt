@@ -29,6 +29,8 @@ internal class AppScheduleHost(
     /** 日程页的缓存读写走 `Dispatchers.IO`。 */
     override val io: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO
 
+    override fun captureSession(): () -> Boolean = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
+
     override val honored: Set<ScheduleCapability> = ScheduleCapability.entries.toSet()
 
     override fun cache(accountId: String?): ScheduleCacheStore = DataCache(app, accountId)

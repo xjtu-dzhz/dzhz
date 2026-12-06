@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.AppJson
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -32,6 +33,10 @@ class McpAgentTools(
     private var initialized = false
     private var nextId = 0
     private var available = emptySet<String>()
+
+    // A replacement registry must be discovered again even if it advertises the same wrapper schema.
+    private val discoveryScope = UUID.randomUUID().toString()
+    override fun discoveryScopeOf(toolName: String): String = discoveryScope
 
     override fun rateLimitKeyOf(toolName: String) = "mcp"
 
@@ -104,6 +109,7 @@ class McpAgentTools(
     }
 
     private suspend fun send(payload: JsonObject, id: Int?): JsonObject? {
+        com.xjtu.toolbox.auth.checkSessionGuard()
         val url = config.mcpEndpoint.trim().toHttpUrl()
         require(url.isHttps || url.host in setOf("localhost", "127.0.0.1", "::1")) { "MCP 地址需要 HTTPS，本机回环地址可使用 HTTP" }
         require(url.username.isEmpty() && url.password.isEmpty() && url.fragment == null) { "地址不能包含用户名、密码或片段" }

@@ -56,6 +56,7 @@ object HolidayApi {
         val holidays = mutableMapOf<LocalDate, String>()
         
         try {
+            com.xjtu.toolbox.auth.checkSessionGuard()
             // 尝试主接口：china-holiday-calender
             val request = Request.Builder()
                 .url("https://www.shuyz.com/githubfiles/china-holiday-calender/master/holidayAPI.json")
@@ -86,6 +87,7 @@ object HolidayApi {
             }
             Log.d(TAG, "Fetched holidays from primary API: ${holidays.size} days")
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.w(TAG, "Primary holiday API failed, trying fallback...", e)
             try {
                 // 后备接口：holiday-cn
@@ -94,6 +96,7 @@ object HolidayApi {
                 
                 for (y in yearsToFetch) {
                     try {
+                        com.xjtu.toolbox.auth.checkSessionGuard()
                         val request = Request.Builder()
                             .url("https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/$y.json")
                             .build()
@@ -112,15 +115,18 @@ object HolidayApi {
                             }
                         }
                     } catch (innerE: Exception) {
+                        if (innerE is kotlinx.coroutines.CancellationException) throw innerE
                         Log.e(TAG, "Fallback API failed for year $y", innerE)
                     }
                 }
                 Log.d(TAG, "Fetched holidays from fallback API: ${holidays.size} days")
             } catch (e2: Exception) {
+                if (e2 is kotlinx.coroutines.CancellationException) throw e2
                 Log.e(TAG, "Both holiday APIs failed", e2)
             }
         }
         
+        com.xjtu.toolbox.auth.checkSessionGuard()
         if (holidays.isNotEmpty()) {
             cachedHolidays = holidays
             cache?.writeJson(CACHE_KEY, serializeHolidays(holidays))

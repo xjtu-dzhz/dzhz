@@ -4,6 +4,8 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 import androidx.compose.ui.draw.shadow
@@ -211,7 +213,11 @@ internal fun ChatPanel(
         },
     )
     // 聊天列表的 COUI 采样层：输入栏的玻璃底采它（不含输入栏自己，避免 RenderNode 环）。
-    val couiChatBackdrop = if (glass) rememberCouiPageBackdrop() else null
+    // 有壁纸时把壁纸采样源挂成父源：底由壁纸垫（页底色透明，不再挡住全局背景，#847），
+    // 与 GlassTopBar 全应用玻璃顶栏同一模式。系统壁纸的采样源本身只有一层 0.80 半透明底，
+    // composer 输出会跟着 80% 不透——这是全应用玻璃件在系统壁纸下的既有观感，不是本页特例。
+    // 没有壁纸时垫的仍是页面底色（surface），采样不透底，跟以前一样。
+    val couiChatBackdrop = if (glass) rememberCouiPageBackdrop(LocalWallpaperBackdrop.current) else null
     var composerHeightPx by remember { mutableIntStateOf(0) }
     val composerHeight = with(LocalDensity.current) { composerHeightPx.toDp() }
 
@@ -223,15 +229,15 @@ internal fun ChatPanel(
             // 只吃顶部（TopAppBar 高度）；底部由输入栏自己的 navigationBarsPadding + imePadding 处理，
             // 否则会和输入栏的 inset 双重叠加，键盘弹出时把输入框顶飞。
             .padding(top = padding.calculateTopPadding())
-            .background(MiuixTheme.colorScheme.surface)
+            // 垫 pageBackgroundColor 而不是写死 surface：有壁纸时透明，露出全局背景（#847）
+            .background(pageBackgroundColor)
     ) {
         // 内容层只录聊天列表和气泡；输入栏玻璃采样这一层，不能把自己也录进去。
-        // 采样层自己垫页面底色：不垫的话没底的回答文字录下来四周透明，玻璃盖不住，下面的字清清楚楚透上来
         Box(
             Modifier
                 .fillMaxSize()
                 .then(if (glass) couiChatBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
-                .background(MiuixTheme.colorScheme.surface)
+                .background(pageBackgroundColor)
         ) {
             Box(Modifier.fillMaxSize().clipToBounds()) {
             // 切会话（含首屏「接着聊」）：旧会话淡出、新会话略微上浮淡入

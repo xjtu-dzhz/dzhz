@@ -17,6 +17,7 @@ import java.nio.file.Files
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -65,7 +66,7 @@ internal class DesktopAccounts(
             accountType = accountType,
             lastUsedAt = nowMs(),
         )
-        auth.adoptAccount(draft)
+        auth.adoptAccount(draft, publishLogin = false)
 
         val probe = runCatching {
             auth.sessionManager.ensureSite(DesktopAuth.JWXT_SITE_KEY, userInitiated = true)
@@ -76,6 +77,7 @@ internal class DesktopAccounts(
             val cause = probe.exceptionOrNull() ?: IllegalStateException("登录失败")
             rollback(previousActiveId)
             runCatching { SessionBackend.wipe(AccountContext.suffixFor(user)) }
+            if (cause is CancellationException) throw cause
             return@withLock Result.failure(cause)
         }
 
@@ -85,7 +87,14 @@ internal class DesktopAccounts(
             rsaKeyTime = if (auth.sessionManager.cachedRsaKey != null) nowMs() else 0L,
             lastUsedAt = nowMs(),
         )
-        store.upsert(persisted, setActive = true)
+        try {
+            store.upsert(persisted, setActive = true)
+        } catch (e: Exception) {
+            rollback(previousActiveId)
+            if (e is CancellationException) throw e
+            return@withLock Result.failure(e)
+        }
+        auth.publishAccountLogin()
         Result.success(persisted)
     }
 

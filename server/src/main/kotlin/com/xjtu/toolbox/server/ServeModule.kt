@@ -37,6 +37,7 @@ fun Application.serveModule(
                 ServeStatus(
                     // 真实会话：`:data` 的凭据在手（登录过，或冷启动从落盘凭据静默恢复过）
                     authenticated = session.authenticated,
+                    developerOptions = config.developerOptions,
                     uptimeSeconds = (System.currentTimeMillis() - startedAtMillis) / 1000,
                 ),
             )

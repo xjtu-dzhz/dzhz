@@ -6,7 +6,7 @@ import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppCardColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** The same COUI category chips and edge treatment as Growth Support. */
+/** COUI 分类胶囊与边缘渐隐。 */
 @Composable
 internal fun SportsFilters(tabs: List<String>, selectedTabIndex: Int, onCard: Boolean = false, onTabSelected: (Int) -> Unit) {
     if (tabs.isEmpty()) return

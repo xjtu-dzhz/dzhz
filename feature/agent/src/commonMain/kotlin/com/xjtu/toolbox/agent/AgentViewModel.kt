@@ -18,6 +18,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.serialization.json.JsonArray
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.auth.checkSessionGuard
+import com.xjtu.toolbox.auth.withSessionGuard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.isoDayNumber
@@ -269,7 +273,9 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 contextLabel = m.contextLabel,
             ))
         }
-        llmHistory = runCatching { AppJson.parseToJsonElement(convo.llmHistory).jsonArray.toMutableList() }.getOrDefault(mutableListOf())
+        llmHistory = runCatching {
+            AgentAnthropicFormat.withoutNativeHistory(AppJson.parseToJsonElement(convo.llmHistory).jsonArray).toMutableList()
+        }.getOrDefault(mutableListOf())
         lastTotalTokens = convo.lastTotalTokens
         contextExhausted = convo.contextExhausted
         contextExhaustedJustTriggered = false
@@ -351,7 +357,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             // 锁定标题可能登记在个人值进遮挡表之前，复用时也要过一遍遮挡（#721 CodeRabbit）
             sessions.firstOrNull { it.id == id }?.title?.let { StudentInfoMasking.mask(it) } ?: deriveTitle()
         else deriveTitle()
-        val convo = StoredConversation(stored, maskJsonTree(JsonArray(llmHistory)).toString(), lastTotalTokens, contextExhausted)
+        val archivedHistory = AgentAnthropicFormat.withoutNativeHistory(llmHistory)
+        val convo = StoredConversation(stored, maskJsonTree(archivedHistory).toString(), lastTotalTokens, contextExhausted)
         if (id != AgentPushFocus.SESSION_ID) {
             store.save(id, convo, title)
             refreshSessions()
@@ -390,12 +397,14 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         if (messages.count { it.role == "user" } != 1) return
         val firstUser = messages.firstOrNull { it.role == "user" }?.content?.trim().orEmpty()
         if (firstUser.isBlank()) return
+        val current = host.captureSession()
         titling += id
         viewModelScope.launch {
             try {
-                val title = host.generateTitle(config, firstUser, "")?.takeIf { it.isNotBlank() }
+                val title = withSessionGuard(current) { host.generateTitle(config, firstUser, "") }
+                    ?.takeIf { it.isNotBlank() }
                     ?: return@launch
-                if (!store.isLocked(id)) {           // 期间用户可能已手动改名
+                if (current() && this@AgentViewModel.store === store && !store.isLocked(id)) { // 期间用户可能已手动改名
                     store.rename(id, StudentInfoMasking.mask(title), lock = true, ai = true)
                     refreshSessions()
                 }
@@ -437,6 +446,9 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         images: List<String>,
         contextLabel: String?,
     ) {
+        val current = host.captureSession()
+        if (!current()) return
+        val accountEpoch = AccountContext.switchEpoch
         // 只发图不打字是合理的（「这是什么」），所以有图时允许正文为空。
         if (userText.isBlank() && images.isEmpty()) return
         if (isLoading) {
@@ -459,23 +471,56 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         maybeAutoTitle(config)
         applyLoading(true)
 
-        val turnSid = currentSessionId   // 本轮所属会话；切走后不再写当前 messages，避免串台
-        val turnGen = ++turnGeneration
-        fun isLatestTurn() = turnGen == turnGeneration
-        var streamIdx = -1   // 流式回答气泡的下标，首个 delta 到达时创建
+        val turn = ChatTurn(PendingInput(userText, config, llmAnnex, images, contextLabel), current, accountEpoch)
+        currentJob = viewModelScope.launch { turn.run(this) }
+    }
+
+    private fun toolsFor(config: AgentConfig): AgentTools {
+        // 首次调用时初始化，此后复用（loginFailedAt 冷却状态得以保留）
+        val accountNow = com.xjtu.toolbox.account.AccountContext.activeAccountId
+        val mcpConfig = Triple(config.mcpEnabled, config.mcpEndpoint, config.mcpToken)
+        if (toolsSearchKey != config.webSearchKey || toolsAccountId != accountNow || toolsMcpConfig != mcpConfig) {
+            tools = null
+            toolsMcpConfig = mcpConfig
+            toolsSearchKey = config.webSearchKey
+            toolsAccountId = accountNow
+        }
+        // 工具层与传输层都是**端装配**（见 `:core` 的 [AgentHost]）：`:app` 交取数那些
+        // `*Api` + Android 能力，桌面交它能取到的那部分。没接的端 `honored` 为空，
+        // 那几档就不会画给模型（见 `AgentCapability`）。
+        return tools ?: CompositeAgentTools(host.interactiveTools(config),
+            buildList {
+                if (config.mcpEnabled && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
+                add(host.studentInfoTools(config, ::confirmStudentFields))
+            }
+        ).also { tools = it }
+    }
+
+    private inner class ChatTurn(
+        private val input: PendingInput,
+        private val current: () -> Boolean,
+        private val accountEpoch: Long,
+    ) {
+        private val turnSid = currentSessionId
+        private val turnGen = ++turnGeneration
+        private val config get() = input.config
+        private fun isLatestTurn() = turnGen == turnGeneration
+        private var mfaBubbleIdx = -1
+        private var mfaJob: kotlinx.coroutines.Job? = null
+        private var streamIdx = -1   // 流式回答气泡的下标，首个 delta 到达时创建
 
         // 流式分片先攒着，按 STREAM_FLUSH_MS 合并写进 messages。以前每个分片都
         // `content + frag` 整串拼接一次、触发一次重组、MarkdownText 再把全文重新解析一遍，
         // 长回复在快模型上是 O(n²)，气泡明显掉帧。全部回调都在主线程，无需加锁。
-        val pendingContent = StringBuilder()
-        val pendingReasoning = StringBuilder()
-        var flushJob: kotlinx.coroutines.Job? = null
-        fun flushStream() {
+        private val pendingContent = StringBuilder()
+        private val pendingReasoning = StringBuilder()
+        private var flushJob: kotlinx.coroutines.Job? = null
+        private fun flushStream() {
             flushJob?.cancel()
             flushJob = null
             if (pendingContent.isEmpty() && pendingReasoning.isEmpty()) return
             // 被新一轮顶掉后 streamIdx 可能已指向新一轮的气泡，残留分片直接丢掉
-            if (currentSessionId == turnSid && isLatestTurn() && streamIdx in messages.indices) {
+            if (current() && currentSessionId == turnSid && isLatestTurn() && streamIdx in messages.indices) {
                 val m = messages[streamIdx]
                 messages[streamIdx] = m.copy(
                     content = m.content + pendingContent,
@@ -485,7 +530,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             pendingContent.setLength(0)
             pendingReasoning.setLength(0)
         }
-        fun scheduleFlush() {
+        private fun scheduleFlush() {
             if (flushJob != null) return
             flushJob = viewModelScope.launch {
                 kotlinx.coroutines.delay(STREAM_FLUSH_MS)
@@ -493,15 +538,15 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 flushStream()
             }
         }
-        fun ensureStreamBubble() {
+        private fun ensureStreamBubble() {
             if (streamIdx < 0) {
                 messages.add(ChatMessage("assistant", ""))
                 streamIdx = messages.lastIndex
             }
         }
-        val toolBubbleIndices = mutableListOf<Int>()
-        var turnUserMsg: JsonElement? = null
-        fun markInterrupted(marker: String) {
+        private val toolBubbleIndices = mutableListOf<Int>()
+        private var turnUserMsg: JsonElement? = null
+        private fun markInterrupted(marker: String) {
             if (currentSessionId != turnSid) return
             if (streamIdx in messages.indices) {
                 val previous = messages[streamIdx]
@@ -513,244 +558,255 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 llmHistory.add(buildJsonObject { put("role", "assistant"); put("content", marker) })
             }
         }
-        currentJob = viewModelScope.launch {
-            var mfaJob: kotlinx.coroutines.Job? = null
+
+        suspend fun run(scope: kotlinx.coroutines.CoroutineScope) {
             try {
-                // 首次调用时初始化，此后复用（loginFailedAt 冷却状态得以保留）
-                val accountNow = com.xjtu.toolbox.account.AccountContext.activeAccountId
-                val mcpConfig = Triple(config.mcpEnabled, config.mcpEndpoint, config.mcpToken)
-                if (toolsSearchKey != config.webSearchKey || toolsAccountId != accountNow || toolsMcpConfig != mcpConfig) {
-                    tools = null
-                    toolsMcpConfig = mcpConfig
-                    toolsSearchKey = config.webSearchKey
-                    toolsAccountId = accountNow
-                }
-                // 工具层与传输层都是**端装配**（见 `:core` 的 [AgentHost]）：`:app` 交取数那些
-                // `*Api` + Android 能力，桌面交它能取到的那部分。没接的端 `honored` 为空，
-                // 那几档就不会画给模型（见 `AgentCapability`）。
-                val registry = tools ?: CompositeAgentTools(host.interactiveTools(config),
-                    buildList {
-                        if (config.mcpEnabled && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
-                        add(host.studentInfoTools(config, ::confirmStudentFields))
-                    }
-                ).also { tools = it }
+                if (!current()) throw StaleSessionOperation()
+                val registry = toolsFor(config)
                 val runner = AgentRunner(registry, host.transport())
-
-                // 同一提示版本在会话内复用，升级提示规则时替换旧版本。
-                // 名字、偏好和画像的普通变更从新会话生效；时间和模型走每条消息头。
-                val hasSystem = llmHistory.size > 0 && runCatching {
-                    llmHistory[0].jsonObject.get("role")?.stringValue == "system" &&
-                        AgentPrompt.isCurrent(llmHistory[0].jsonObject.get("content")?.stringValue.orEmpty())
-                }.getOrDefault(false)
-                if (!hasSystem) {
-                    // 联网补齐姓名/学院只在登录态变过之后再试：没登录时每个新对话都去撞一次网络，
-                    // 只会让第一条消息先干等一轮超时。
-                    val loginKey = host.loginKey
-                    val allowProfileNetwork = userContextProbe != loginKey
-                    if (allowProfileNetwork) userContextProbe = loginKey
-                    val systemPrompt = AgentPrompt.build(
-                        assistantName = config.effectiveName,
-                        userContext = registry.userContext(allowNetwork = allowProfileNetwork),
-                        memoryBlock = registry.memoryBlock(),
-                        persona = host.personaPrompt(),
-                    )
-                    // system 必须待在第 0 位：整段历史是 provider 端 prefix cache 的比对前缀
-                    val rebuilt = mutableListOf<JsonElement>()
-                    rebuilt.add(buildJsonObject {
-                        put("role", "system")
-                        put("content", systemPrompt)
-                    })
-                    (0 until llmHistory.size)
-                        .map { llmHistory[it] }
-                        .filterNot { el ->
-                            runCatching { el.jsonObject.get("role")?.stringValue == "system" }
-                                .getOrDefault(false)
-                        }
-                        .forEach { rebuilt.add(it) }
-                    llmHistory = rebuilt
-                }
-
-                // 每条 user 消息携带实时时间，杜绝"今天/明天"按会话起始日的陈旧判断。
-                // annex 只给模型看、不进气泡，自带说明（见 AgentAnnex）。
-                // 改标题工具（#484）：除推送会话外每轮都给，工具列表前后不变，不破坏前缀缓存；
-                // 能不能改在执行时判（retitleSession）。当前标题跟着实时标签走，模型才知道话题跳没跳
-                val retitleTitle = turnSid?.takeIf { it != AgentPushFocus.SESSION_ID }
-                    ?.let { sid -> sessions.firstOrNull { it.id == sid }?.title }
-                val retitle: ((String, Boolean) -> String)? =
-                    if (retitleTitle != null && turnSid != null) { raw, byUser -> retitleSession(turnSid, raw, byUser) } else null
-                val llmUser = buildString {
-                    append(nowTag(config.effectiveModel).let { tag ->
-                        if (retitleTitle == null) tag else tag.removeSuffix("]") + AgentRetitle.tag(retitleTitle) + "]"
-                    })
-                    append('\n')
-                    if (!llmAnnex.isNullOrBlank()) {
-                        append(llmAnnex.trim())
-                        append("\n\n")
-                    }
-                    append(userText.ifBlank { "（见图）" })
-                }
-                val userMsg = buildJsonObject {
-                    put("role", "user")
-                    // 无图时这里仍是纯字符串，历史结构和以前完全一致。
-                    put("content", AgentVision.userContent(llmUser, images, host))
-                }
-                turnUserMsg = userMsg
-                llmHistory.add(userMsg)
-                sanitizeHistory()   // 自愈：清掉上一次中断留下的 tool_calls 残体
-                // 带图轮数攒多了才裁一次，见 AgentVision.pruneOldImages
-                AgentVision.pruneOldImages(llmHistory)
-
-                // MFA 提示：监控 SessionManager 的 activeMfaRequest，弹窗期间在对话列表追加一条
-                // "需要登录验证" tool_event，让用户知道为什么对话卡住——不是 AI 在慢，是在校验。
-                // 协程在 run() 挂起期间仍存活，MFA 完成后我们再把这个事件标 isToolCall=false 让它收尾。
-                var mfaBubbleIdx = -1
-                val mfaFlow = host.mfaRequests
-                if (mfaFlow != null) {
-                    mfaJob = launch {
-                        mfaFlow.collect { req ->
-                            if (req != null && mfaBubbleIdx < 0 && currentSessionId == turnSid) {
-                                messages.add(
-                                    ChatMessage(
-                                        role = "tool_event",
-                                        content = "需要登录验证：等待「${req.siteName}」短信验证码…",
-                                        isToolCall = true,
-                                    )
-                                )
-                                mfaBubbleIdx = messages.lastIndex
-                            } else if (req == null && mfaBubbleIdx >= 0) {
-                                // MFA 结束（无论成功或取消）：把气泡关掉
-                                if (mfaBubbleIdx in messages.indices) {
-                                    messages[mfaBubbleIdx] = messages[mfaBubbleIdx].copy(isToolCall = false)
-                                }
-                                mfaBubbleIdx = -1
-                            }
-                        }
-                    }
-                }
-
-                val reply = runner.run(
-                    messages = llmHistory,
-                    config = config,
-                    onDelta = { frag ->
-                        if (currentSessionId == turnSid) {   // 已切走则不再写，防串台
-                            ensureStreamBubble()
-                            pendingContent.append(frag)
-                            scheduleFlush()
-                        }
-                    },
-                    onReasoningDelta = { frag ->
-                        if (currentSessionId == turnSid) {
-                            ensureStreamBubble()
-                            pendingReasoning.append(frag)
-                            scheduleFlush()
-                        }
-                    },
-                    onToolCall = { name ->
-                        // 本轮模型可能先输出思考/短回复，再请求工具；工具执行后下一次模型回复应新开气泡。
-                        // 换气泡前先把攒着的分片落到旧气泡上。
-                        flushStream()
-                        streamIdx = -1
-                        AgentUsage.tool(name)
-                        val label = agentToolLabel(name)
-                        if (currentSessionId == turnSid) {
-                            messages.add(ChatMessage("tool_event", label, isToolCall = true))
-                            toolBubbleIndices.add(messages.lastIndex)
-                        }
-                    },
-                    onToolResult = { _, success, errMsg ->
-                        if (currentSessionId == turnSid && toolBubbleIndices.isNotEmpty()) {
-                            val lastIdx = toolBubbleIndices.last()
-                            settleToolAt(lastIdx, success, errMsg ?: "工具调用失败")
-                            toolBubbleIndices.remove(lastIdx)
-                        }
-                    },
-                    onUsage = { totalTokens ->
-                        lastTotalTokens = totalTokens
-                        if (totalTokens >= AGENT_CONTEXT_TOKEN_LIMIT) {
-                            val wasExhausted = contextExhausted
-                            contextExhausted = true
-                            // 只在本次会话中由「未耗尽 → 耗尽」转变时弹窗，避免每次回复都触发
-                            if (!wasExhausted) {
-                                contextExhaustedJustTriggered = true
-                            }
-                        }
-                    },
-                    retitle = retitle,
-                )
-
-                toolBubbleIndices.forEach { settleToolAt(it, true, null) }
-                toolBubbleIndices.clear()
-                mfaJob?.cancel()
-                mfaJob = null
-                // MFA 还挂起时退出 run 的极端情况下，标记 mfaBubble 完成避免残留加载图标
-                if (mfaBubbleIdx >= 0 && mfaBubbleIdx in messages.indices) {
-                    messages[mfaBubbleIdx] = messages[mfaBubbleIdx].copy(isToolCall = false)
-                }
-
-                // 存的是 [AppRoute.id]：聊天记录要落盘，点按钮时再用 appRouteOf 解析回来
-                val navSuggestions = agentNavSuggestions(runner.shownTools)
-
-                val widgets = runner.shownWidgets.toList()
-                flushStream()
-                if (currentSessionId == turnSid && isLatestTurn()) {   // 仍在本会话、仍是最新一轮才写 UI
-                    if (streamIdx >= 0) {
-                        messages[streamIdx] = messages[streamIdx].copy(
-                            content = reply, navSuggestions = navSuggestions, widgets = widgets
-                        )
-                    } else {
-                        messages.add(ChatMessage("assistant", reply, navSuggestions = navSuggestions, widgets = widgets))
-                    }
-                }
+                prepareSystemPrompt(registry)
+                val retitle = appendUserMessage()
+                mfaJob = host.mfaRequests?.let { flow -> scope.launch { flow.collect(::onMfaRequest) } }
+                val reply = withSessionGuard(current) { runAgent(runner, retitle) }
+                if (!current()) throw StaleSessionOperation()
+                complete(runner, reply)
             } catch (e: kotlinx.coroutines.CancellationException) {
-                flushStream()
-                // 被新一轮顶掉时，旧这一轮已经从 messages / llmHistory 里撤掉了，再标记会标到新一轮头上
-                if (!isLatestTurn()) throw e
-                markInterrupted("[用户打断]")
-                if (currentSessionId == turnSid) {
-                    toolBubbleIndices.forEach { settleToolAt(it, false, "已中断") }
-                    toolBubbleIndices.clear()
-                }
+                interrupted(e)
                 throw e
             } catch (e: Exception) {
-                // 被新一轮顶掉后才冒出来的普通异常：别给新一轮标中断、写 errorMessage
-                if (isLatestTurn()) {
-                    if (currentSessionId == turnSid) {
-                        toolBubbleIndices.forEach { settleToolAt(it, false, e.message ?: "调用已结束，请重试") }
-                        toolBubbleIndices.clear()
+                reportFailure(e)
+            } finally {
+                finish()
+            }
+        }
+
+        private suspend fun prepareSystemPrompt(registry: AgentTools) {
+            // 同一提示版本在会话内复用，升级提示规则时替换旧版本。
+            // 名字、偏好和画像的普通变更从新会话生效；时间和模型走每条消息头。
+            val hasSystem = llmHistory.size > 0 && runCatching {
+                llmHistory[0].jsonObject.get("role")?.stringValue == "system" &&
+                    AgentPrompt.isCurrent(llmHistory[0].jsonObject.get("content")?.stringValue.orEmpty())
+            }.getOrDefault(false)
+            if (!hasSystem) {
+                // 联网补齐姓名/学院只在登录态变过之后再试：没登录时每个新对话都去撞一次网络，
+                // 只会让第一条消息先干等一轮超时。
+                val loginKey = host.loginKey
+                val allowProfileNetwork = userContextProbe != loginKey
+                if (allowProfileNetwork) userContextProbe = loginKey
+                val systemPrompt = AgentPrompt.build(
+                    assistantName = config.effectiveName,
+                    userContext = withSessionGuard(current) {
+                        registry.userContext(allowNetwork = allowProfileNetwork).also { checkSessionGuard() }
+                    },
+                    memoryBlock = registry.memoryBlock(),
+                    persona = host.personaPrompt(),
+                )
+                // system 必须待在第 0 位：整段历史是 provider 端 prefix cache 的比对前缀
+                val rebuilt = mutableListOf<JsonElement>()
+                rebuilt.add(buildJsonObject {
+                    put("role", "system")
+                    put("content", systemPrompt)
+                })
+                (0 until llmHistory.size)
+                    .map { llmHistory[it] }
+                    .filterNot { el ->
+                        runCatching { el.jsonObject.get("role")?.stringValue == "system" }
+                            .getOrDefault(false)
                     }
-                    // 「登录态失效」是 `:core` 的标记接口（见 `error/SessionExpiredFailure`）——
-                    // `catch` 抓不了接口，所以先抓 `Exception` 再判，与评教/成绩/校园卡/加餐券同一条缝。
-                    if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                        markInterrupted("[登录中断]")
-                        if (currentSessionId == turnSid)
-                            messages.add(ChatMessage("assistant", "登录未完成，请进入对应功能验证后重试。"))
-                    } else {
-                        // 兜底文案：异常 message 可能为 null（如某些 IO/解析异常），避免直接显示「出错了：null」
-                        val detail = e.message?.takeIf { it.isNotBlank() }
-                            ?: e::class.simpleName?.let { "请求异常（$it）" }
-                            ?: "未知错误"
-                        flushStream()
-                        markInterrupted("[网络中断]")
-                        if (currentSessionId == turnSid) {
-                            errorMessage = detail
-                            messages.add(ChatMessage("assistant", "出错了：$detail"))
+                    .forEach { rebuilt.add(it) }
+                llmHistory = rebuilt
+            }
+        }
+
+        private fun appendUserMessage(): ((String, Boolean) -> String)? {
+            val llmAnnex = input.annex
+            val images = input.images
+            val userText = input.text
+            // 每条 user 消息携带实时时间，杜绝"今天/明天"按会话起始日的陈旧判断。
+            // annex 只给模型看、不进气泡，自带说明（见 AgentAnnex）。
+            // 改标题工具（#484）：除推送会话外每轮都给，工具列表前后不变，不破坏前缀缓存；
+            // 能不能改在执行时判（retitleSession）。当前标题跟着实时标签走，模型才知道话题跳没跳
+            val retitleTitle = turnSid?.takeIf { it != AgentPushFocus.SESSION_ID }
+                ?.let { sid -> sessions.firstOrNull { it.id == sid }?.title }
+            val retitle: ((String, Boolean) -> String)? =
+                if (retitleTitle != null && turnSid != null) { raw, byUser -> retitleSession(turnSid, raw, byUser) } else null
+            val llmUser = buildString {
+                append(nowTag(config.effectiveModel).let { tag ->
+                    if (retitleTitle == null) tag else tag.removeSuffix("]") + AgentRetitle.tag(retitleTitle) + "]"
+                })
+                append('\n')
+                if (!llmAnnex.isNullOrBlank()) {
+                    append(llmAnnex.trim())
+                    append("\n\n")
+                }
+                append(userText.ifBlank { "（见图）" })
+            }
+            val userMsg = buildJsonObject {
+                put("role", "user")
+                // 无图时这里仍是纯字符串，历史结构和以前完全一致。
+                put("content", AgentVision.userContent(llmUser, images, host))
+            }
+            turnUserMsg = userMsg
+            llmHistory.add(userMsg)
+            sanitizeHistory()   // 自愈：清掉上一次中断留下的 tool_calls 残体
+            // 带图轮数攒多了才裁一次，见 AgentVision.pruneOldImages
+            AgentVision.pruneOldImages(llmHistory)
+            return retitle
+        }
+
+        private fun onMfaRequest(req: AgentMfaRequest?) {
+            if (!current() || !isLatestTurn()) return
+            if (req != null && mfaBubbleIdx < 0 && currentSessionId == turnSid) {
+                messages.add(
+                    ChatMessage(
+                        role = "tool_event",
+                        content = "需要登录验证：等待「${req.siteName}」短信验证码…",
+                        isToolCall = true,
+                    )
+                )
+                mfaBubbleIdx = messages.lastIndex
+            } else if (req == null && mfaBubbleIdx >= 0) {
+                // MFA 结束（无论成功或取消）：把气泡关掉
+                clearMfaBubble()
+            }
+        }
+
+        private fun clearMfaBubble() {
+            if (mfaBubbleIdx in messages.indices) {
+                messages[mfaBubbleIdx] = messages[mfaBubbleIdx].copy(isToolCall = false)
+            }
+            mfaBubbleIdx = -1
+        }
+
+        private suspend fun runAgent(runner: AgentRunner, retitle: ((String, Boolean) -> String)?): String =
+            runner.run(
+                messages = llmHistory,
+                config = config,
+                onDelta = { frag ->
+                    if (currentSessionId == turnSid) {   // 已切走则不再写，防串台
+                        ensureStreamBubble()
+                        pendingContent.append(frag)
+                        scheduleFlush()
+                    }
+                },
+                onReasoningDelta = { frag ->
+                    if (currentSessionId == turnSid) {
+                        ensureStreamBubble()
+                        pendingReasoning.append(frag)
+                        scheduleFlush()
+                    }
+                },
+                onToolCall = { name ->
+                    // 本轮模型可能先输出思考/短回复，再请求工具；工具执行后下一次模型回复应新开气泡。
+                    // 换气泡前先把攒着的分片落到旧气泡上。
+                    flushStream()
+                    streamIdx = -1
+                    AgentUsage.tool(name)
+                    val label = agentToolLabel(name)
+                    if (currentSessionId == turnSid) {
+                        messages.add(ChatMessage("tool_event", label, isToolCall = true))
+                        toolBubbleIndices.add(messages.lastIndex)
+                    }
+                },
+                onToolResult = { _, success, errMsg ->
+                    if (currentSessionId == turnSid && toolBubbleIndices.isNotEmpty()) {
+                        val lastIdx = toolBubbleIndices.last()
+                        settleToolAt(lastIdx, success, errMsg ?: "工具调用失败")
+                        toolBubbleIndices.remove(lastIdx)
+                    }
+                },
+                onUsage = { totalTokens ->
+                    lastTotalTokens = totalTokens
+                    if (totalTokens >= AGENT_CONTEXT_TOKEN_LIMIT) {
+                        val wasExhausted = contextExhausted
+                        contextExhausted = true
+                        // 只在本次会话中由「未耗尽 → 耗尽」转变时弹窗，避免每次回复都触发
+                        if (!wasExhausted) {
+                            contextExhaustedJustTriggered = true
                         }
                     }
+                },
+                retitle = retitle,
+            )
+
+        private fun complete(runner: AgentRunner, reply: String) {
+            toolBubbleIndices.forEach { settleToolAt(it, true, null) }
+            toolBubbleIndices.clear()
+            mfaJob?.cancel()
+            mfaJob = null
+            // MFA 还挂起时退出 run 的极端情况下，标记 mfaBubble 完成避免残留加载图标
+            clearMfaBubble()
+
+            // 存的是 [AppRoute.id]：聊天记录要落盘，点按钮时再用 appRouteOf 解析回来
+            val navSuggestions = agentNavSuggestions(runner.shownTools)
+
+            val widgets = runner.shownWidgets.toList()
+            flushStream()
+            if (currentSessionId == turnSid && isLatestTurn()) {   // 仍在本会话、仍是最新一轮才写 UI
+                if (streamIdx >= 0) {
+                    messages[streamIdx] = messages[streamIdx].copy(
+                        content = reply, navSuggestions = navSuggestions, widgets = widgets
+                    )
+                } else {
+                    messages.add(ChatMessage("assistant", reply, navSuggestions = navSuggestions, widgets = widgets))
                 }
-            } finally {
-                mfaJob?.cancel()
-                flushStream()   // 出错路径上已收到的部分也要落到气泡里再持久化
-                // 已被新一轮顶掉：loading、currentJob、待发队列都归新一轮管，这里一概不动
-                if (currentSessionId == turnSid && isLatestTurn()) {
-                    messages.indices.filter { messages[it].isToolCall }.forEach { index ->
-                        settleToolAt(index, false, "调用已结束")
+            }
+        }
+
+        private fun interrupted(e: kotlinx.coroutines.CancellationException) {
+            flushStream()
+            // 被新一轮顶掉时，旧这一轮已经从 messages / llmHistory 里撤掉了，再标记会标到新一轮头上
+            if (!isLatestTurn() || AccountContext.switchEpoch != accountEpoch) return
+            markInterrupted(if (e is StaleSessionOperation) "[会话已切换]" else "[用户打断]")
+            if (currentSessionId == turnSid) {
+                toolBubbleIndices.forEach { settleToolAt(it, false, "已中断") }
+                toolBubbleIndices.clear()
+            }
+        }
+
+        private fun reportFailure(e: Exception) {
+            // 被新一轮顶掉后才冒出来的普通异常：别给新一轮标中断、写 errorMessage
+            if (current() && isLatestTurn()) {
+                if (currentSessionId == turnSid) {
+                    toolBubbleIndices.forEach { settleToolAt(it, false, e.message ?: "调用已结束，请重试") }
+                    toolBubbleIndices.clear()
+                }
+                // 「登录态失效」是 `:core` 的标记接口（见 `error/SessionExpiredFailure`）——
+                // `catch` 抓不了接口，所以先抓 `Exception` 再判，与评教/成绩/校园卡/加餐券同一条缝。
+                if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
+                    markInterrupted("[登录中断]")
+                    if (currentSessionId == turnSid)
+                        messages.add(ChatMessage("assistant", "登录未完成，请进入对应功能验证后重试。"))
+                } else {
+                    // 兜底文案：异常 message 可能为 null（如某些 IO/解析异常），避免直接显示「出错了：null」
+                    val detail = e.message?.takeIf { it.isNotBlank() }
+                        ?: e::class.simpleName?.let { "请求异常（$it）" }
+                        ?: "未知错误"
+                    flushStream()
+                    markInterrupted("[网络中断]")
+                    if (currentSessionId == turnSid) {
+                        errorMessage = detail
+                        messages.add(ChatMessage("assistant", "出错了：$detail"))
                     }
-                    applyLoading(false)
-                    persist(turnSid)   // 仅当仍在本会话才落盘，避免把新会话内容写到旧 id
-                    currentJob = null
-                    pendingInputs.removeFirstOrNull()?.let { next ->
-                        sendMessage(next.text, next.config, next.annex, next.images, next.contextLabel)
-                    }
+                }
+            }
+        }
+
+        private fun finish() {
+            mfaJob?.cancel()
+            flushStream()   // 出错路径上已收到的部分也要落到气泡里再持久化
+            // 已被新一轮顶掉：loading、currentJob、待发队列都归新一轮管，这里一概不动
+            if (currentSessionId == turnSid && isLatestTurn()) {
+                messages.indices.filter { messages[it].isToolCall }.forEach { index ->
+                    settleToolAt(index, false, "调用已结束")
+                }
+                applyLoading(false)
+                // Keep completed tool receipts in the original real chat only, never under a switched account.
+                if (AccountContext.switchEpoch == accountEpoch) persist(turnSid)
+                currentJob = null
+                if (!current()) pendingInputs.clear()
+                pendingInputs.removeFirstOrNull()?.let { next ->
+                    sendMessage(next.text, next.config, next.annex, next.images, next.contextLabel)
                 }
             }
         }

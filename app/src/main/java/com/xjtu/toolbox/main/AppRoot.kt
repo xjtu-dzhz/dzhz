@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.demo.DemoAccountShell
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -15,6 +16,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.Text
@@ -101,11 +110,33 @@ fun AppRoot(
     onInitialTabConsumed: () -> Unit,
     onReady: () -> Unit,
 ) {
-    // 进程级唯一一份：一镜到底的独立页面宿主（SeamlessPageActivity）也用它，不能再 viewModel() 出第二份会话。
-    val viewModel: AppLoginStateViewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(LocalContext.current)
+    val context = LocalContext.current
+    val viewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(context)
     val loginState = viewModel.loginState
     val credentialStore = viewModel.credentialStore
-    val context = LocalContext.current
+    if (com.xjtu.toolbox.dev.DemoOptions.demo) {
+        val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
+        LaunchedEffect(Unit) {
+            com.xjtu.toolbox.dev.DemoOptions.refreshWidgets(context)
+            onReady()
+        }
+        val developer = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage
+        if (developer) {
+            com.xjtu.toolbox.dev.DeveloperOptionsScreen {
+                com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false
+            }
+        } else {
+            CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
+                DemoAccountShell(checkNotNull(com.xjtu.toolbox.dev.DemoOptions.schedule), options,
+                    viewModel.accountManager, "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}", initialRoute, onInitialRouteConsumed,
+                    contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                )
+            }
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
 
     // 切号、退出时立即撤掉上一账号的内容，再从持久化激活指针读取新账号。
@@ -386,8 +417,16 @@ private class SessionRestore(
         lastWarmupAt = now
         val manager = loginState.sessionManager ?: return
         scope.launch(Dispatchers.IO) {
-            runCatching { manager.ensureSite(LoginType.JWXT) }
-            manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+            try {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                    try {
+                        manager.ensureSite(LoginType.JWXT)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) { }
+                    manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+                }
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) { }
         }
     }
 
@@ -410,7 +449,7 @@ private class SessionRestore(
                 try {
                     val startTime = System.currentTimeMillis()
                     step = "正在认证…"
-                    val jwxt = loginState.sessionManager?.ensureSite(LoginType.JWXT)
+                    val jwxt = com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
                     Log.d("Restore", "完成 ${System.currentTimeMillis() - startTime}ms: JWXT=${jwxt != null}, campus=${loginState.isOnCampus}")
                 } catch (e: Exception) {
                     Log.e("Restore", "恢复失败", e)
@@ -453,7 +492,9 @@ private suspend fun prewarmJwxt(context: Context, loginState: AppLoginState) {
     if (!online) return
     try {
         withTimeoutOrNull(10_000L) {
-            withContext(Dispatchers.IO) { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
+            withContext(Dispatchers.IO) {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
+            }
         }
     } catch (e: CancellationException) {
         throw e

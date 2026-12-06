@@ -9,6 +9,9 @@ import kotlinx.datetime.LocalDateTime
 
 /** 屁岱（Agent 域）的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface AgentHost {
+
+    /** Capture ownership before launching work, not after the coroutine resumes. */
+    fun captureSession(): () -> Boolean = { true }
     /** 「谁去跑阻塞 IO」由端上说：`:core` 的 commonMain 没有 `Dispatchers.IO`（wasm 目标更没有）。 */
     val io: CoroutineDispatcher get() = Dispatchers.Default
 

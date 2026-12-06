@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.demo.accounts
+import com.xjtu.toolbox.demo.rememberGuestSettingsHost
+import com.xjtu.toolbox.demo.withDeveloperOptions
 import com.xjtu.toolbox.ui.components.PageWallpaperHost
 import com.xjtu.toolbox.shell.usesSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
@@ -171,14 +174,13 @@ private val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
     is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
-    is AppRoute.GrowthBusiness, is AppRoute.DownloadManager -> true
+    is AppRoute.DownloadManager -> true
     else -> route in standaloneHostedRoutes
 }
 
 /** [appPageEntries] 里以 data object 形式注册过的页面（带参数的上面单独判断）。 */
 private val standaloneHostedRoutes: Set<AppRoute> = setOf(
-    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport, AppRoute.SuperApp,
-    AppRoute.StudentGrowth, AppRoute.GrowthMessages, AppRoute.GrowthServices, AppRoute.HolidayRegistration, AppRoute.OffCampusHousing,
+    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Certificates, AppRoute.Venue, AppRoute.Jiaocai,
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
@@ -465,48 +467,6 @@ fun NavEntryBuilder.appPageEntries(
                     onBack = back,
                     onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
                     locate = { com.xjtu.toolbox.agent.AgentLocation.current(locationContext) },
-                )
-            }
-        }
-        page<AppRoute.StudentGrowth>(transition = expand(AppRoute.StudentGrowth::class)) {
-            WithSite("ss_growth") {
-                com.xjtu.toolbox.growth.GrowthServicesScreen(it, back, onNavigate = { route -> router.open(route) },
-                    onOpenWeb = { url -> router.open(AppRoute.Browser(url, bare = true)) }, route = AppRoute.StudentGrowth)
-            }
-        }
-        page<AppRoute.GrowthMessages>(transition = expand(AppRoute.GrowthMessages::class)) {
-            InboxPage()
-        }
-        page<AppRoute.GrowthServices>(transition = expand(AppRoute.GrowthServices::class)) {
-            WithSite("ss_growth") {
-                com.xjtu.toolbox.growth.GrowthServicesScreen(it, back, onNavigate = { route -> router.open(route) },
-                    onOpenWeb = { url -> router.open(AppRoute.Browser(url, bare = true)) })
-            }
-        }
-        page<AppRoute.GrowthBusiness>(transition = expand(AppRoute.GrowthBusiness::class)) { route ->
-            val manager = loginState.sessionManager
-            if (manager != null) com.xjtu.toolbox.growth.GrowthBusinessScreen(route.app, manager, loginState.accountId, back,
-                onOpenWeb = { url -> router.open(AppRoute.Browser(url)) }, onOpenBusiness = { app -> router.open(AppRoute.GrowthBusiness(app)) })
-            else LaunchedEffect(Unit) { back() }
-        }
-        page<AppRoute.HolidayRegistration>(transition = expand(AppRoute.HolidayRegistration::class)) {
-            WithSite("ss_holiday") {
-                com.xjtu.toolbox.growth.GrowthScreen(it, com.xjtu.toolbox.growth.GrowthService.HOLIDAY, back,
-                    onOpenWeb = { url -> router.open(AppRoute.Browser(url)) })
-            }
-        }
-        page<AppRoute.OffCampusHousing>(transition = expand(AppRoute.OffCampusHousing::class)) {
-            WithSite("ss_housing") {
-                com.xjtu.toolbox.growth.GrowthScreen(it, com.xjtu.toolbox.growth.GrowthService.HOUSING, back,
-                    onOpenWeb = { url -> router.open(AppRoute.Browser(url)) })
-            }
-        }
-        page<AppRoute.SuperApp>(transition = expand(AppRoute.SuperApp::class)) {
-            WithSite(com.xjtu.toolbox.auth.YwtbSession.SITE_KEY) {
-                com.xjtu.toolbox.superapp.SuperAppScreen(
-                    site = it,
-                    onBack = back,
-                    onOpen = { url -> router.open(AppRoute.Browser(url, bare = true)) },
                 )
             }
         }
@@ -891,26 +851,26 @@ fun NavEntryBuilder.appPageEntries(
             val url = browser.url
             val host = remember(url) { runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() }
             val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
-            // bare 不注入原生 Cookie；校园入口仍遵循浏览器的存储清理要求，网页自行登录。
             BrowserScreen(
                 initialUrl = url,
                 thenUrl = browser.then,
-                site = if (browser.bare) null else loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
+                site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
                     ?: loginState.sessionManager?.getSiteOrNull("jwxt"),
-                cookieClient = if (!browser.bare && url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) {
-                    loginState.webVpnClientOrNull
-                } else {
-                    null
-                },
-                extraCookieDomains = if (browser.bare) emptyList() else listOfNotNull(host, destinationHost),
+                cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
+                extraCookieDomains = listOfNotNull(host, destinationHost),
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )
         }
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
+            val guest = rememberGuestSettingsHost("v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}")
             SettingsScreen(
+                openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
+                onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
-                host = rememberAppSettingsHost(
+                host = if (!loginState.hasCredentials) guest.withDeveloperOptions(options) else rememberAppSettingsHost(
                     credentialStore = credentialStore,
                     onNetworkModeChanged = { loginState.onNetworkChanged() },
                     agentPage = { onAgentBack ->
@@ -1061,8 +1021,12 @@ fun NavEntryBuilder.appPageEntries(
             AppMatchScreen(onBack = back)
         }
         page<AppRoute.Accounts>(transition = expand(AppRoute.Accounts::class)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
             AccountManagerScreen(
-                accountManager = accountManager,
+                accountManager = remember(options, accountManager) { options.accounts(accountManager) },
+                accountsRevision = options.added,
+                onOpenSettings = if (!loginState.hasCredentials) { { router.open(AppRoute.Settings) } } else null,
                 activeAccountId = loginState.accountId,
                 accountPhoto = AppAccountPhotoSource,
                 onBack = back,

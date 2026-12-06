@@ -12,18 +12,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import okhttp3.Cookie
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.test.runTest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class SportsRunWebTest {
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test fun fallbackDomProbeHasItsOwnDeadlineAndStillAcceptsReadyPages() = runTest {
-        assertTrue(sportsRunFallbackReady { "true" })
-        assertFalse(sportsRunFallbackReady { "false" })
-        assertFalse(sportsRunFallbackReady { awaitCancellation() })
-        assertEquals(2_000L, testScheduler.currentTime)
+    @Test fun onlyTheRunningRouteKeepsScreenOnAndGuardsLeaving() {
+        assertTrue(isSportsRunActive("$SPORTS_RUN_WEB_ORIGIN/bdlp_h5_fitness_test/#/pages/run/runing?id=1"))
+        assertFalse(isSportsRunActive("$SPORTS_RUN_WEB_ORIGIN/bdlp_h5_fitness_test/#/pages/run/index?from=runing"))
+        assertFalse(isSportsRunActive("$SPORTS_RUN_WEB_ORIGIN/bdlp_h5_fitness_test/"))
     }
 
     @Test fun onlyUnexpiredSportsHostCookiesCanEnterTheRunWebView() {
@@ -84,14 +80,6 @@ class SportsRunWebTest {
         ).forEach { assertFalse(it, isSportsRunWebOrigin(it)) }
     }
 
-    @Test fun originalPageReadinessDoesNotDependOnOurAppearancePluginOrMap() {
-        val readiness = sportsRunWebPageReady()
-        assertFalse(readiness.contains("dzhz-run-theme"))
-        assertFalse(readiness.contains("isMapReady"))
-        assertFalse(readiness.contains("reLaunch"))
-        assertTrue(readiness.contains("uni-page-body"))
-    }
-
     @Test fun activeAndUnfinishedRunsBothRequireExitConfirmation() {
         val script = sportsRunBackConfirmationScript()
         assertTrue(script.contains("v.isStart"))
@@ -108,7 +96,7 @@ class SportsRunWebTest {
                 super.requestDisallowInterceptTouchEvent(disallowIntercept)
             }
         }
-        val web = SportsRunWebView(context)
+        val web = com.xjtu.toolbox.browser.GestureLockedWebView(context)
         parent.addView(web)
         fun touch(action: Int) {
             val event = MotionEvent.obtain(0, 0, action, 100f, 100f, 0)

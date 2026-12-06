@@ -114,7 +114,7 @@ internal fun LazyListScope.sportsServiceDirectory(
     }
 }
 
-/** Uses Growth Support's section spacing, colored icons and service tiles. */
+/** 分区间距、彩色图标与服务格。 */
 @Composable
 private fun SportsDirectorySection(group: SportsServiceGroup, enabled: Boolean) {
     val fontScale = LocalDensity.current.fontScale

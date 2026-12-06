@@ -19,6 +19,8 @@ import com.xjtu.toolbox.util.RequestCodes
  * 权限判断复用 [NoticeNotifier.canPost]，没授权就不发——不绕过用户的开关。
  */
 internal object ReminderNotifier {
+    private val options = com.xjtu.toolbox.dev.DemoOptions
+    private const val TAG_PERSONAL = "personal_reminder"
 
     private const val ID_LIBRARY = 3201
     private const val ID_SCHEDULE = 3202
@@ -55,13 +57,27 @@ internal object ReminderNotifier {
 
     /** 撤掉图书馆提醒（#203）。 */
     fun cancelLibrary(context: Context) {
-        NotificationManagerCompat.from(context).cancel(ID_LIBRARY)
+        NotificationManagerCompat.from(context).apply {
+            cancel(TAG_PERSONAL, ID_LIBRARY)
+            cancel(ID_LIBRARY)
+        }
+    }
+
+    fun clearForDemo(context: Context) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter {
+            it.tag == TAG_PERSONAL || (it.tag == null && it.notification.channelId in
+                setOf(AppNotificationChannels.CHANNEL_APP, AppNotificationChannels.CHANNEL_REMINDER) &&
+                it.id != NoticeNotifier.NOTIFICATION_ID)
+        }.forEach { manager.cancel(it.tag, it.id) }
     }
 
     private fun librarySignAction(context: Context, action: String): NotificationCompat.Action {
         val intent = Intent(context, LibraryActionReceiver::class.java).apply {
             this.action = LibraryActionReceiver.INTENT_ACTION
             putExtra(LibraryReminderWorker.KEY_ACTION, action)
+            putExtra(LibraryActionReceiver.KEY_ACCOUNT, com.xjtu.toolbox.account.AccountStore().activeAccountId())
+            putExtra(LibraryActionReceiver.KEY_MODE, options.modeToken)
         }
         val pending = PendingIntent.getBroadcast(
             context,
@@ -197,7 +213,8 @@ internal object ReminderNotifier {
         actions: List<NotificationCompat.Action> = emptyList(),
         extras: Map<String, Long> = emptyMap(),
     ): Boolean {
-        if (!canPost(context)) return false
+        val generation = options.generation
+        if (options.isActive() || !canPost(context)) return false
         val launch = MainActivity.internalLaunchIntent(context, route.id).apply {
             extras.forEach { (k, v) -> putExtra(k, v) }
         }
@@ -217,7 +234,17 @@ internal object ReminderNotifier {
             .setContentIntent(pending)
         actions.forEach { builder.addAction(it) }
         if (style != null) builder.setStyle(style) else builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
-        NotificationManagerCompat.from(context).notify(id, builder.build())
-        return true
+        var posted = false
+        options.publishIfCurrent(generation) {
+            if (!options.isActive()) {
+                val manager = context.getSystemService(android.app.NotificationManager::class.java)
+                if (id != NoticeNotifier.NOTIFICATION_ID && manager.activeNotifications.any {
+                    it.id == id && it.tag == null && it.notification.channelId == channel
+                }) manager.cancel(id)
+                NotificationManagerCompat.from(context).notify(TAG_PERSONAL, id, builder.build())
+                posted = true
+            }
+        }
+        return posted
     }
 }

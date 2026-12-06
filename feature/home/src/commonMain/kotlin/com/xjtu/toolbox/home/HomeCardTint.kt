@@ -124,7 +124,6 @@ private val VIVID_PALETTE: Map<String, VividPair> = mapOf(
     AppRoute.Agent.id to VividPair(Color(0xFF7C3AED), Color(0xFFA78BFA), Color(0xFF6D28D9)),
     AppRoute.Community.id to VividPair(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFB45309)),
     AppRoute.WebVpnConverter.id to VividPair(Color(0xFF06B6D4), Color(0xFF22D3EE), Color(0xFF0E7490)),
-    AppRoute.SuperApp.id to VividPair(Color(0xFF3B82F6), Color(0xFF60A5FA), Color(0xFF1D4ED8)),
     AppRoute.Match.id to VividPair(Color(0xFFEC4899), Color(0xFFF472B6), Color(0xFFBE185D)),
     AppRoute.Games.id to VividPair(Color(0xFFFF5722), Color(0xFFFF8A65), Color(0xFFD84315)),
     AppRoute.GameXiangqi.id to VividPair(Color(0xFFDC2626), Color(0xFFF87171), Color(0xFFB91C1C)),

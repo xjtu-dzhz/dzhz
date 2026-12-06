@@ -85,8 +85,6 @@ data class InboxData(
     val swipe: InboxSwipeSettings = InboxSwipeSettings(),
     /** 用户置顶的消息分类：这几类单列一组排在最前面。 */
     val pinned: Set<String> = emptySet(),
-    /** 成长支持使用独立门户会话，成功刷新时间与一网通办分别记录。 */
-    val growthFetchedAt: Long = 0L,
 )
 
 /** 列表项滑动可选的动作。存的是 [key]：改字面、加动作都不影响老数据。 */
@@ -453,13 +451,15 @@ object InboxStore {
         return data
     }
 
-    private fun update(account: String?, durable: Boolean = false, block: (InboxData) -> InboxData) = synchronizedBlock(lock) {
-        val next = block(load(account))
-        val data = AppJson.encodeToString(next)
-        val store = prefs(account)
-        if (durable) store.putStringDurably("data", data) else store.putString("data", data)
-        cached = AccountContext.suffixFor(account) to next
-        version++
+    private fun update(account: String?, durable: Boolean = false, block: (InboxData) -> InboxData) {
+        synchronizedBlock(lock) {
+            val next = block(loadLocked(account))
+            val data = AppJson.encodeToString(next)
+            val store = prefs(account)
+            if (durable) store.putStringDurably("data", data) else store.putString("data", data)
+            cached = AccountContext.suffixFor(account) to next
+            version++
+        }
         // 当前账号的待办变了就重画桌面小组件（宿主槽位见 [InboxWidgetHook]）
         if (AccountContext.suffixFor(account) == AccountContext.safeSuffix()) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
     }
@@ -552,7 +552,6 @@ object InboxStore {
         update(AccountContext.activeAccountId) { it.copy(pinned = if (pinned) it.pinned + category else it.pinned - category) }
 
     fun setSchoolFetchedAt(at: Long, account: String?) = update(account) { it.copy(schoolFetchedAt = at) }
-    fun setGrowthFetchedAt(at: Long, account: String?) = update(account) { it.copy(growthFetchedAt = at) }
 
     /** 学校消息里出现过的来源，给开关列表自动加行。 */
     fun schoolCategories(data: InboxData): List<String> =

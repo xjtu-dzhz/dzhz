@@ -48,12 +48,14 @@ internal object HeadlessSessions {
 
     /** 后台临时会话。 */
     suspend fun manager(): SessionManager? {
+        if (com.xjtu.toolbox.dev.DemoOptions.isActive()) return null
         SessionManager.active?.let { return it }
 
         val account = AccountStore().activeAccount() ?: return null
         if (account.password.isBlank()) return null
 
         lock.withLock {
+            if (com.xjtu.toolbox.dev.DemoOptions.isActive()) return null
             // 锁内再看一次：前台可能刚刚起来了，那就用它的。
             SessionManager.active?.let { return it }
             headless?.takeIf { headlessAccountId == account.accountId }?.let { return it }
