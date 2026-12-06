@@ -14,8 +14,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
 
 /** 考勤编排（[AttendanceViewModel]）在 JVM 上的口径。 */
 class AttendanceViewModelTest {
@@ -31,7 +29,7 @@ class AttendanceViewModelTest {
     }
 
     @Test
-    fun `打开即加载：姓名、学期、流水、打卡流水、统计、请假窗口一次拉齐`() {
+    fun `打开即加载：姓名、学期、流水、打卡流水、统计一次拉齐`() {
         val source = FakeAttendanceSource()
         val vm = AttendanceViewModel(source, SavedStateHandle())
 
@@ -43,12 +41,10 @@ class AttendanceViewModelTest {
         assertEquals("光电子学（假）", state.records.single().courseName)
         assertEquals(1, state.streams.size)
         assertEquals(1, state.stats.size)
-        assertEquals(1440, state.window?.maxStudentLeaveMinutes)
-        assertEquals(1, state.leaves.size)
         assertTrue(!state.loading)
         assertNull(state.error)
         assertEquals(
-            listOf("getStudentInfo", "getTermList", "getTermBh", "getWaterRecords", "computeCourseStatsFromRecords", "getStreams", "getLeavePage", "getSemesterWindow"),
+            listOf("getStudentInfo", "getTermList", "getTermBh", "getWaterRecords", "computeCourseStatsFromRecords", "getStreams"),
             source.calls,
             "统计按整学期流水算，不再调只有本周的 getKqtjCurrentWeek（#134）",
         )
@@ -86,22 +82,6 @@ class AttendanceViewModelTest {
         assertTrue(vm.state.value.streams.isEmpty(), "流水挂了给空表")
         assertEquals(1, vm.state.value.records.size, "流水那一栏失败不连累考勤记录")
         assertNull(vm.state.value.error)
-    }
-
-    @Test
-    fun `撤回请假：成功给提示并重新加载，失败给操作文案`() {
-        val source = FakeAttendanceSource()
-        val vm = AttendanceViewModel(source, SavedStateHandle())
-        val before = source.calls.size
-
-        vm.act(LeaveAction.WITHDRAW, LeaveRecord(leaveId = "L-1", leaveType = "SICK", reason = "病假", startTime = "",
-            endTime = "", status = "PENDING", displayStatus = "", approvalStatus = "", cancelStatus = "",
-            sourceType = "", durationMinutes = 0, durationText = "", archiveId = "", withdrawable = true,
-            cancellable = false, evidenceFiles = emptyList(), approvalNodes = emptyList(), courses = emptyList(),
-            applyTime = ""))
-        assertEquals(AttendanceEvent.Message("请假申请已撤回"), runBlocking { vm.events.first() })
-        assertTrue(source.calls.size > before, "撤回成功后要重新加载一轮")
-        assertTrue("withdrawLeave" in source.calls)
     }
 
     private class FakeAttendanceSource : AttendanceSource {
@@ -169,49 +149,6 @@ class AttendanceViewModelTest {
             return records.groupBy { it.courseName }.map { (name, recs) ->
                 CourseAttendanceStat(name, recs.first().courseCode, recs.size, 0, 0, 0, 0, recs.size)
             }
-        }
-
-        override suspend fun getSemesterWindow(): LeaveSemesterWindow {
-            calls += "getSemesterWindow"
-            maybeExpire()
-            return LeaveSemesterWindow("646", "2026-2027", "第一学期", "2026-09-14", "2027-02-21", 1440)
-        }
-
-        override suspend fun getFlowPreview(type: LeaveType): LeaveFlowPreview {
-            calls += "getFlowPreview"
-            return LeaveFlowPreview(1, emptyList(), emptyList())
-        }
-
-        override suspend fun getLeavePage(pageNum: Int, pageSize: Int, status: String, leaveType: String): LeavePage {
-            calls += "getLeavePage"
-            maybeExpire()
-            return LeavePage(
-                records = listOf(LeaveRecord("L-1", "SICK", "发烧（假）", "", "", "", "PENDING", "", "", "", "", 0, "", "", true, false, emptyList(), emptyList(), emptyList())),
-                total = 1, pageNum = 1, pageSize = 20,
-            )
-        }
-
-        override suspend fun uploadEvidence(fileName: String, contentType: String, bytes: ByteArray): JsonObject {
-            calls += "uploadEvidence"
-            return buildJsonObject { }
-        }
-
-        override suspend fun createLeave(
-            type: LeaveType, startTime: String, endTime: String, reason: String,
-            nextApproverUserId: String, evidenceFiles: List<JsonObject>, requestId: String,
-        ): String {
-            calls += "createLeave"
-            return "L-new"
-        }
-
-        override suspend fun withdrawLeave(leaveId: String, reason: String, requestId: String) {
-            calls += "withdrawLeave"
-            maybeExpire()
-        }
-
-        override suspend fun cancelLeave(leaveId: String, requestId: String) {
-            calls += "cancelLeave"
-            maybeExpire()
         }
     }
 

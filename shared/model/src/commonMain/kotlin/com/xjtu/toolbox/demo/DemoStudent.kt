@@ -10,7 +10,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 
 /** One offline dataset, shared by every consumer of a demo session. */
@@ -90,7 +89,6 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
     }
 
     val attendance: AttendanceSource = object : AttendanceSource {
-        override val capabilities = AttendanceCapabilities(leave = false)
         override suspend fun getStudentInfo(): Map<String, Any> = mapOf("name" to name)
         override suspend fun getTermList() = schedule.termList().map { term ->
             val start = schedule.termStartDate(term)
@@ -128,18 +126,8 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
                 CourseAttendanceStat(rows.first().courseName, code, rows.count { it.status == WaterType.NORMAL },
                     rows.count { it.status == WaterType.LATE }, 0, 0, 0, rows.size)
             }
-        override suspend fun getSemesterWindow(): LeaveSemesterWindow = unavailable()
-        override suspend fun getFlowPreview(type: LeaveType): LeaveFlowPreview = unavailable()
-        override suspend fun getLeavePage(pageNum: Int, pageSize: Int, status: String, leaveType: String): LeavePage = unavailable()
-        override suspend fun uploadEvidence(fileName: String, contentType: String, bytes: ByteArray): JsonObject = unavailable()
-        override suspend fun createLeave(type: LeaveType, startTime: String, endTime: String, reason: String,
-            nextApproverUserId: String, evidenceFiles: List<JsonObject>, requestId: String): String = unavailable()
-        override suspend fun withdrawLeave(leaveId: String, reason: String, requestId: String): Unit = unavailable()
-        override suspend fun cancelLeave(leaveId: String, requestId: String): Unit = unavailable()
     }
 }
-
-private fun unavailable(): Nothing = error("演示模式不可用")
 
 private fun <T> demoPage(rows: List<T>, page: Int, size: Int): List<T> {
     if (page < 1 || size < 1) return emptyList()
