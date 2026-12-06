@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.ui.layout.layout
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.components.GapNote
 import com.xjtu.toolbox.ui.components.stableLazyListKeys
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -103,12 +105,14 @@ fun TodayTimeline(
     bottomPadding: Dp = 0.dp,
     /** 顶部留白，加在列表内容里（不是列表外面）：日程页顶栏是玻璃时，内容要从它下面滚过去。 */
     topPadding: Dp = 0.dp,
+    /** 页面的提示与入口：排在列表最上面，跟着列表滚走；null = 没有。 */
+    header: (@Composable () -> Unit)? = null,
     /** 3 天内的考试 + 7 天内没提交的作业，见 [buildUpcoming]。 */
     upcoming: List<UpcomingItem> = emptyList(),
     /** 今天截止的作业，插进时间轴对应的时刻（不是「接下来」——那是给以后的）。 */
     todayHomework: List<LmsDue> = emptyList(),
     dueHomeworkGap: String? = null,
-    /** 屁岱排日程卡里的安排写进日程（见 [DayPlanCard]）。 */
+    /** 「排今天」面板里的安排写进日程（见 [DayPlanPanel]）。 */
     onAddPlan: ((LocalDate, List<PlanItem>) -> Unit)? = null,
     onNavigate: (AppRoute) -> Unit = {},
     /** 系统日历里的日程（设置里打开才有）：落在今天的那段插进时间轴，以后的在 [buildUpcoming] 里。 */
@@ -228,8 +232,7 @@ fun TodayTimeline(
         upcoming.stableLazyListKeys { "upcoming:${it.kind}:${it.at}:${it.route ?: it.title}" }
     }
 
-    // 屁岱排今天：本地已有的课、考试、截止直接交给它
-    val showPlan = com.xjtu.toolbox.agent.AgentInsightHub.insights.available
+    // 点小岱球先出「排今天」面板：本地已有的课、考试、截止直接交给它
     val planSnapshot = remember(entries, upcoming, today) {
         dayPlanSnapshot(
             today,
@@ -249,29 +252,27 @@ fun TodayTimeline(
         )
     }
 
+    val planState = rememberUpdatedState(planSnapshot)
+    val planToday = rememberUpdatedState(today)
+    val planAdd = rememberUpdatedState(onAddPlan)
+    com.xjtu.toolbox.ui.components.RegisterPidaiPanel(
+        remember {
+            com.xjtu.toolbox.ui.components.PidaiPanel("排今天", ask = "帮我再调一调这个安排") { scope ->
+                DayPlanPanel(scope, planState.value, planToday.value, onAdd = planAdd.value)
+            }
+        },
+    )
+
     // 待办详情：看一眼就走的东西用底部面板，不跳页
     openedTodo?.let { todo ->
         TodoDetailSheet(todo = todo, onComplete = { completeTodo(todo) }, onNavigate = onNavigate, onDismiss = { openedTodo = null })
     }
 
     // 两边都没内容才是真的空——只要「接下来」有东西，就不该用一整页空状态盖住它。
-    if (entries.isEmpty() && upcoming.isEmpty() && untimedTodos.isEmpty() && showPlan) {
-        // 有屁岱卡时整页可滚：卡片展开后（时间线 + 地图）比一屏高
-        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-        com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
-        LazyColumn(
-            Modifier.fillMaxSize().overScrollVertical(),
-            state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 12.dp + bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(key = "day_plan") { DayPlanCard(planSnapshot, today, onAdd = onAddPlan) }
-            item(key = "empty") { Box(Modifier.enterOnce(0)) { NoCourseTodayCard() } }
-        }
-        return
-    }
     if (entries.isEmpty() && upcoming.isEmpty() && untimedTodos.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding), Alignment.Center) {
+        Column(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding)) {
+          header?.invoke()
+          Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                     Icons.Outlined.EventAvailable, null, Modifier.size(56.dp),
@@ -284,6 +285,7 @@ fun TodayTimeline(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
+          }
         }
         return
     }
@@ -301,7 +303,7 @@ fun TodayTimeline(
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (showPlan) item(key = "day_plan") { DayPlanCard(planSnapshot, today, onAdd = onAddPlan) }
+        if (header != null) item(key = "page_header") { Box(Modifier.bleed(16.dp)) { header() } }
         // 今天内要做、没有具体时刻的待办放最上面，圆圈直接勾掉
         if (untimedTodos.isNotEmpty()) {
             item(key = "todo_label") { Box(Modifier.enterOnce(0)) { SectionLabel("今天要做") } }
@@ -871,6 +873,8 @@ fun SemesterCourseList(
     bottomPadding: Dp = 0.dp,
     /** 顶部留白，加在列表内容里（不是列表外面）：日程页顶栏是玻璃时，内容要从它下面滚过去。 */
     topPadding: Dp = 0.dp,
+    /** 页面的提示与入口：排在列表最上面，跟着列表滚走；null = 没有。 */
+    header: (@Composable () -> Unit)? = null,
     /** 整学期的考试。分级布局没有独立的「考试」页，它们排在课程列表前面。 */
     exams: List<ExamItem> = emptyList(),
     /** 本周是第几周；0 = 不看本学期，不判断哪些已经上完。 */
@@ -906,12 +910,15 @@ fun SemesterCourseList(
     var examsEndedExpanded by rememberSaveable { mutableStateOf(false) }
 
     if (merged.isEmpty() && examData.total == 0) {
-        Box(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding), Alignment.Center) {
+        Column(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding)) {
+          header?.invoke()
+          Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
             Text(
                 "本学期没有课程数据",
                 style = MiuixTheme.textStyles.body1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+          }
         }
         return
     }
@@ -925,6 +932,7 @@ fun SemesterCourseList(
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (header != null) item(key = "page_header") { Box(Modifier.bleed(16.dp)) { header() } }
         if (examData.total > 0) {
             // 全考完时不再报「还有 N 场」——那句话在这个场景下没有意义，
             // 直接就是那一行折叠的「已结束 N 场」。
@@ -1143,4 +1151,11 @@ internal fun WeekGlance(courses: List<CourseItem>, today: LocalDate) {
             }
         }
     }
+}
+
+/** 列表两侧有内边距，而页头要顶到屏幕边：按内边距往两边各伸出去。 */
+private fun Modifier.bleed(side: Dp): Modifier = layout { measurable, constraints ->
+    val extra = side.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth + extra))
+    layout((placeable.width - extra).coerceAtLeast(0), placeable.height) { placeable.place(-side.roundToPx(), 0) }
 }

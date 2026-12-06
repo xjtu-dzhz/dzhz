@@ -128,12 +128,10 @@ class PlanImages(
     val origHeight: Int,
     /** 状态码 → 该状态的整图；缺了的状态退回纯色半透明覆盖。 */
     val tiles: Map<Int, ImageBitmap>,
-    /** 底图原始字节：屁岱荐座要按原分辨率裁图给视觉模型看（[base] 是降采样过的）。 */
-    val baseBytes: ByteArray? = null,
 ) {
     /** 补上状态图（底图不重新解码）。 */
     fun withTiles(bytes: Map<Int, ByteArray>): PlanImages =
-        PlanImages(base, origWidth, origHeight, tiles + decodeTiles(bytes, origWidth, origHeight), baseBytes)
+        PlanImages(base, origWidth, origHeight, tiles + decodeTiles(bytes, origWidth, origHeight))
 }
 
 private const val BASE_MAX_DIM = 2048
@@ -151,7 +149,7 @@ private const val TILE_MAX_DIM = 1024
 fun decodePlanImages(base: ByteArray, tiles: Map<Int, ByteArray>): PlanImages? {
     val size = decodeImageSize(base) ?: return null
     val baseBmp = decodeImage(base, size, BASE_MAX_DIM) ?: return null
-    return PlanImages(baseBmp, size.width, size.height, decodeTiles(tiles, size.width, size.height), base)
+    return PlanImages(baseBmp, size.width, size.height, decodeTiles(tiles, size.width, size.height))
 }
 
 private fun decodeTiles(tiles: Map<Int, ByteArray>, origW: Int, origH: Int): Map<Int, ImageBitmap> =
@@ -468,6 +466,15 @@ class SeatHeat(
     val zones: List<SeatComfort.Zone> = emptyList(),
 )
 
+/** 热力开着时按本地评分算：描边的是分数最高的几个空座。 */
+@Composable
+private fun rememberSeatHeat(layout: SeatLayout?, heatOn: Boolean): SeatHeat? = remember(layout, heatOn) {
+    layout?.takeIf { heatOn }?.seats?.let { seats ->
+        val comfort = SeatComfort.of(seats)
+        SeatHeat(comfort, SeatComfort.best(seats, comfort), SeatComfort.zones(seats))
+    }
+}
+
 private val HEAT_WARM = Color(0xFFE5534B)
 private val HEAT_POOR = Color(0xFFE3A33B)
 private val HEAT_GOOD = Color(0xFF1FA86A)
@@ -559,8 +566,6 @@ fun SeatPlanPanel(
     canBook: Boolean = true,
     hasExistingBooking: Boolean = false,
     onRequestLandscape: (() -> Unit)? = null,
-    /** 屁岱挑的座位：非空时直接打开热力图，描边换成这几个。 */
-    agentPicks: List<String> = emptyList(),
     state: SeatPlanUiState? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -571,14 +576,7 @@ fun SeatPlanPanel(
     if (state == null) LaunchedEffect(selectedArea) { selected = null }
     val selectedSeat = layout?.seats?.firstOrNull { it.seatId == selected }
     var heatOn by ui.heatOn
-    if (state == null) LaunchedEffect(agentPicks) { heatOn = agentPicks.isNotEmpty() }
-    val heat = remember(layout, heatOn, agentPicks) {
-        layout?.takeIf { heatOn }?.seats?.let { seats ->
-            val comfort = SeatComfort.of(seats)
-            val agent = agentPicks.mapNotNull { id -> seats.firstOrNull { it.seatId == id && it.available } }
-            SeatHeat(comfort, agent.ifEmpty { SeatComfort.best(seats, comfort) }, SeatComfort.zones(seats))
-        }
-    }
+    val heat = rememberSeatHeat(layout, heatOn)
     val floorBounds = remember(floor) { floor?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
     val scene = rememberPlanScene(selectedArea, layout, images, ui)
 
@@ -818,7 +816,6 @@ fun SeatPlanLandscapeWorkspace(
     onShowList: () -> Unit,
     favorites: Set<String>,
     onToggleFavorite: (String) -> Unit,
-    agentPicks: List<String>,
     canBook: Boolean,
     hasExistingBooking: Boolean,
     isBooking: Boolean,
@@ -836,13 +833,7 @@ fun SeatPlanLandscapeWorkspace(
     var heatOn by state.heatOn
     var collapsed by state.sidebarCollapsed
     val seat = layout?.seats?.firstOrNull { it.seatId == selected }
-    val heat = remember(layout, heatOn, agentPicks) {
-        layout?.takeIf { heatOn }?.seats?.let { seats ->
-            val comfort = SeatComfort.of(seats)
-            val picks = agentPicks.mapNotNull { id -> seats.firstOrNull { it.seatId == id && it.available } }
-            SeatHeat(comfort, picks.ifEmpty { SeatComfort.best(seats, comfort) }, SeatComfort.zones(seats))
-        }
-    }
+    val heat = rememberSeatHeat(layout, heatOn)
     val favoriteFreeSeats = remember(layout, favorites) {
         layout?.seats?.filter { it.available && it.seatId in favorites }.orEmpty()
     }
@@ -1191,7 +1182,7 @@ fun SeatPlanLandscapeWorkspace(
                                 if (hasExistingBooking && seat.available && canBook) {
                                     val bookedSeat = myBooking?.seatId
                                     Text(
-                                        if (bookedSeat != null) "当前已约 $bookedSeat，点击下方按钮将换座" else "当前已有预约，点击下方按钮将换座",
+                                        if (bookedSeat != null) "当前已预约 $bookedSeat" else "当前已有预约",
                                         style = MiuixTheme.textStyles.footnote2,
                                         color = muted,
                                     )
@@ -1372,7 +1363,6 @@ fun SeatPlanFullscreenContent(
     areaName: String,
     freeText: String?,
     favorites: Set<String>,
-    agentPicks: List<String>,
     canBook: Boolean,
     isBooking: Boolean,
     loading: Boolean,
@@ -1399,7 +1389,6 @@ fun SeatPlanFullscreenContent(
         onShowList = {},
         favorites = favorites,
         onToggleFavorite = onToggleFavorite,
-        agentPicks = agentPicks,
         canBook = canBook,
         hasExistingBooking = false,
         isBooking = isBooking,

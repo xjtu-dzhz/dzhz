@@ -104,7 +104,7 @@ internal fun SystemCalendarPreference() {
         if (enabled && granted) {
             SwitchPreference(
                 title = "桌面课表小组件也显示",
-                summary = "桌面谁都看得见，按需打开",
+                summary = "在桌面小组件中显示系统日程",
                 checked = widget,
                 startAction = { SettingsIcon(Icons.Default.Widgets, SettingsColors.Blue) },
                 onCheckedChange = { widget = it; SystemCalendar.setShowInWidget(context, it) },

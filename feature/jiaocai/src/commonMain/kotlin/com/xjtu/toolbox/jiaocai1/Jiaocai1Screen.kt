@@ -296,7 +296,7 @@ private fun ShelfTab(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(
-                    title = "书架尚空",
+                    title = "书架为空",
                     subtitle = if (onImportPdf != null) "可从全文库打开教材，或导入本地 PDF" else "",
                     icon = Icons.AutoMirrored.Filled.LibraryBooks,
                 )

@@ -116,7 +116,7 @@ class AccountManager(
         Log.i(TAG, "Switching account: ${AccountContext.activeAccountId.redactUrl()} -> ${accountId.redactUrl()}")
         // 1) 清旧账号内存态
         holder.clearInMemorySessionState()
-        // 1.5) 清 WebView 本地存储：移动交大等页面把令牌存在 localStorage（cookie 清不掉），
+        // 1.5) 清 WebView 本地存储：不少校内页面把令牌存在 localStorage（cookie 清不掉），
         // WebVPN 下各站点还共用同一个 origin，不清会让新账号捡到上一个账号仍有效的令牌。
         clearWebViewStorage()
         // 2) 重建 SessionManager backends（旧 cookieJar 磁盘保留以便切回）

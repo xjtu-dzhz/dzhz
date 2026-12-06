@@ -170,8 +170,11 @@ fun HeroCustomBackground(
     )
     if (image != null) {
         val colorFilter = remember(brightness) { heroBrightnessFilter(brightness) }
+        // 壁纸是静止的：模糊只算一次存成一张小图，之后每帧只是贴图。挂实时模糊的话，
+        // 页面每重画一帧（滚动、转场）都要把整张壁纸按全屏分辨率再糊一遍
+        val soft = if (blur > 0) rememberBlurredWallpaper(image, blur) else null
         Image(
-            bitmap = image,
+            bitmap = soft ?: image,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             colorFilter = colorFilter,
@@ -179,7 +182,8 @@ fun HeroCustomBackground(
                 .fillMaxSize()
                 .graphicsLayer { alpha = fade }
                 .then(
-                    if (blur > 0) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded)
+                    // 小图还没算好的头几帧先用实时模糊顶着，画面不跳
+                    if (blur > 0 && soft == null) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded)
                     else Modifier
                 ),
         )
@@ -190,6 +194,54 @@ fun HeroCustomBackground(
             ),
         )
     }
+}
+
+/** 最近算过的几张模糊壁纸：同一张图、同一个模糊度在各页之间共用，不各算一遍。 */
+private object BlurredWallpaperCache {
+    private class Entry(val source: ImageBitmap, val radius: Int, val soft: ImageBitmap)
+
+    private val entries = ArrayDeque<Entry>()
+
+    fun get(source: ImageBitmap, radius: Int): ImageBitmap? =
+        entries.firstOrNull { it.source === source && it.radius == radius }?.soft
+
+    fun put(source: ImageBitmap, radius: Int, soft: ImageBitmap) {
+        entries.addFirst(Entry(source, radius, soft))
+        while (entries.size > BLURRED_KEEP) entries.removeLast()
+    }
+}
+
+private const val BLURRED_KEEP = 4
+
+/** 模糊版按原图的这个比例算：糊过的图没有细节，缩小了看不出来。 */
+private const val BLURRED_SCALE = 0.25f
+
+/**
+ * [image] 糊 [blur] dp 之后的样子，只算一次（缩小后在图层里糊、读回成位图）。没算好时返回 null。
+ * 模糊半径按「这张图铺满窗口时放大了几倍」换算回图片自己的像素，观感和铺好再糊一样。
+ */
+@Composable
+private fun rememberBlurredWallpaper(image: ImageBitmap, blur: Int): ImageBitmap? {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    var soft by remember(image, blur) { mutableStateOf(BlurredWallpaperCache.get(image, blur)) }
+    LaunchedEffect(image, blur, window) {
+        if (soft != null || window.width <= 0 || window.height <= 0 || image.width <= 0 || image.height <= 0) return@LaunchedEffect
+        val cover = maxOf(window.width / image.width.toFloat(), window.height / image.height.toFloat())
+        val radius = with(density) { blur.dp.toPx() } / cover * BLURRED_SCALE
+        val small = IntSize(
+            (image.width * BLURRED_SCALE).toInt().coerceAtLeast(1),
+            (image.height * BLURRED_SCALE).toInt().coerceAtLeast(1),
+        )
+        layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(radius, radius, androidx.compose.ui.graphics.TileMode.Clamp)
+        layer.record(density, direction, small) { drawImage(image, dstSize = small, filterQuality = FilterQuality.Low) }
+        val result = runCatching { layer.toImageBitmap() }.getOrNull() ?: return@LaunchedEffect
+        BlurredWallpaperCache.put(image, blur, result)
+        soft = result
+    }
+    return soft
 }
 
 /** 裁剪界面：固定宽高比的取景框，拖动平移、双指或滑块缩放。 */

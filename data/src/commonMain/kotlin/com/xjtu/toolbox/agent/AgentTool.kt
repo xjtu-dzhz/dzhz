@@ -448,9 +448,15 @@ class AgentToolRegistry(
                 val value = args.argStr("value").orEmpty()
                 if (key.isBlank() || value.isBlank()) host.readAppSettings() else host.writeAppSetting(key, value)
             }
-            "open_page" -> openPage(args.argStr("page"), args.argStr("service"))
+            "open_page" -> openPage(args.argStr("page"))
             "read_current_page" -> com.xjtu.toolbox.ui.components.PidaiPageContext.describe()?.let { (title, body) ->
-                "page: $title\n$body"
+                val shot = com.xjtu.toolbox.ui.components.PidaiPageContext.screenshot
+                val sent = shot?.takeIf { args.argBool("screenshot") == true }?.let(host::imageDataUri)?.also { pendingImages += it }
+                "page: $title\n$body\nscreenshot: " + when {
+                    sent != null -> "attached"
+                    shot != null -> "available"
+                    else -> "none"
+                }
             } ?: ToolReply.empty("current_page")
             "calculate" -> agentCalculate(args.argStr("expression") ?: "")
             "app_guide" -> APP_GUIDE
@@ -462,15 +468,12 @@ class AgentToolRegistry(
     // ── 实现 ──────────────────────────────────────────────────────────────
 
     /** 跳页只在用户正对着聊天时做；后台任务、自动卡片走的是非交互那份工具表。 */
-    private suspend fun openPage(page: String?, service: String?): String {
+    private suspend fun openPage(page: String?): String {
         if (!allowInteractiveLogin) return ToolReply.failed("open_page", "not_in_chat")
-        val (label, route) = when {
-            !service.isNullOrBlank() -> env.superAppRoute(service.trim()) ?: return ToolReply.notFound("service", service)
-            !page.isNullOrBlank() -> agentFindPage(page)?.takeIf { env.canOpen(it.route) }?.let { it.title to it.route }
-                ?: return ToolReply.notFound("page", page, agentOpenablePages.filter { env.canOpen(it.route) }.map { it.title })
-            else -> return ToolReply.missing("page")
-        }
-        return if (AgentNavigator.open(route)) "ok: opened; page: $label" else ToolReply.failed("open_page", "chat_not_visible")
+        if (page.isNullOrBlank()) return ToolReply.missing("page")
+        val target = agentFindPage(page)?.takeIf { env.canOpen(it.route) }
+            ?: return ToolReply.notFound("page", page, agentOpenablePages.filter { env.canOpen(it.route) }.map { it.title })
+        return if (AgentNavigator.open(target.route)) "ok: opened; page: ${target.title}" else ToolReply.failed("open_page", "chat_not_visible")
     }
 
     /**
@@ -1388,7 +1391,7 @@ class AgentToolRegistry(
         }
     }
 
-    /** 这一轮工具读到的图（PDF 页面等），调度循环取走后交给模型看。 */
+    /** 这一轮工具读到的图（PDF 页面、当前页截图等），调度循环取走后交给模型看。 */
     private val pendingImages = mutableListOf<String>()
     private val documentCache = AgentDocumentCache()
 

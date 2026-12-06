@@ -57,6 +57,7 @@ private class PageTopBarSpec(
     val navigationIcon: (@Composable () -> Unit)?,
     val actions: (@Composable RowScope.() -> Unit)?,
     val bottomContent: (@Composable () -> Unit)?,
+    val titleTabs: (@Composable () -> Unit)?,
     val scrollBehavior: CouiTopBarScrollBehavior?,
     val titleSize: TextUnit?,
 )
@@ -92,6 +93,7 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: LayerBackdrop?) {
         },
         actions = { spec.actions?.invoke(this) },
         bottomContent = { spec.bottomContent?.invoke() },
+        titleTabs = spec.titleTabs,
     )
 }
 
@@ -123,6 +125,8 @@ fun PageScaffold(
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     bottomContent: (@Composable () -> Unit)? = null,
+    /** 标签当标题（`TitleTabs`）：顶栏钉成一行、标签居中，没有大标题。 */
+    titleTabs: (@Composable () -> Unit)? = null,
     scrollBehavior: CouiTopBarScrollBehavior? = null,
     titleSize: TextUnit? = null,
     showTopBar: Boolean = true,
@@ -154,6 +158,7 @@ fun PageScaffold(
         navigationIcon = navigationIcon,
         actions = actions,
         bottomContent = bottomContent,
+        titleTabs = titleTabs,
         scrollBehavior = scrollBehavior,
         titleSize = titleSize,
     )

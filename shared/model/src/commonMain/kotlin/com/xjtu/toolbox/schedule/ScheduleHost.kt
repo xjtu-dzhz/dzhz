@@ -60,8 +60,20 @@ interface AutoDndAccess {
 /** 日程页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface ScheduleHost {
 
+    /** Capture ownership before launching work, not after the coroutine resumes. */
+    fun captureSession(): () -> Boolean = { true }
+
     /** 这一端**真会照着办**的那些能力（见 [ScheduleCapability]）。 */
     val honored: Set<ScheduleCapability>
+
+    /** Normal hosts use account storage; a demo host never opens it. */
+    val friendTimetables: com.xjtu.toolbox.social.FriendTimetables? get() = com.xjtu.toolbox.social.FriendTimetables
+
+    /** 是否将见过的课名加入供待办使用的本地颜色记录。 */
+    val rememberCourseNames: Boolean get() = true
+
+    /** 是否读取真实来源偏好，并跟踪该来源的课表变更。 */
+    val trackScheduleSource: Boolean get() = true
 
     /**
      * 缺的那几档能力各自一句说明（键 = [ScheduleCapability]）。

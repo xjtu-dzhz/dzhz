@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.animation.*
@@ -10,6 +11,17 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.data.CredentialStore
+
+/** 一次站点登录的结果：[error] 为 null 即成功；[retryAfterSeconds] > 0 时这段时间内再登也是立刻失败（网关冷却）。 */
+class LoginOutcome(val error: String?, val retryAfterSeconds: Long = 0L) {
+    val ok: Boolean get() = error == null
+}
+
+/** 一次站点登录最多跑这么久；页面离开后也按它封顶。 */
+private const val LOGIN_RUN_LIMIT_MS = 60_000L
+
+/** 切网后那轮登录被作废时，隔这么久按新的一边再登。 */
+private const val REBIND_RETRY_MS = 500L
 
 // ── 登录状态 ──────────────────────────────
 
@@ -33,6 +45,64 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
 
     /** 设置项（连接模式、账号类型旧值）的来源，由 [AppLoginStateViewModel] 注入。 */
     var credentialStoreRef: CredentialStore? = null
+
+    // 页面先进、登录在页内等：登录任务归进程，不归哪个页面或哪个窗口。
+    // 用户等不及先返回、甚至关掉一镜到底的独立窗口，它照样跑完；再点开时接上的还是同一份。
+    private val loginScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
+    )
+
+    /** 正在跑的站点登录，按「账号 + 站点」一份。切账号可能在后台线程清它，读写都锁住。 */
+    private val siteLogins = HashMap<Pair<String, LoginType>, kotlinx.coroutines.Deferred<LoginOutcome>>()
+
+    /**
+     * 登录 [type] 对应的站点：已经有一份在跑就接上它，不叠第二份。一次最多跑 [LOGIN_RUN_LIMIT_MS]；
+     * 页面里等多久、超时怎么说由门禁自己定（见 `LoginGate`）。
+     */
+    fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<LoginOutcome> {
+        val account = accountId
+        val key = account to type
+        return synchronized(siteLogins) {
+            siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
+                kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) { runSiteLogin(type, account) }
+                    ?: LoginOutcome("${type.label}连接超时")
+            }.also { siteLogins[key] = it }
+        }
+    }
+
+    /**
+     * 登到 [type] 的站点真有登录态为止。切网换绑会让 `ensureSite` 正常返回、却把这轮登录作废，
+     * 这时按换绑后的那一边再登；登录途中切了账号则整次作废，结果不算到新账号头上。
+     * 重试与首次共用 [siteLogin] 的一个截止时间。
+     */
+    private suspend fun runSiteLogin(type: LoginType, account: String): LoginOutcome {
+        val manager = sessionManager ?: return LoginOutcome("账号信息还没恢复，请稍后重试")
+        var expiredRetried = false
+        while (true) {
+            if (accountId != account) return LoginOutcome("账号已切换")
+            try {
+                // 用户点开了这一页，算前台等待：豁免站点失败冷却
+                val site = manager.ensureSite(type, userInitiated = true)
+                if (accountId != account) return LoginOutcome("账号已切换")
+                if (site.hasLogin) return LoginOutcome(null)
+                kotlinx.coroutines.delay(REBIND_RETRY_MS)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: AuthExpiredException) {
+                if (expiredRetried) return LoginOutcome("${type.label}暂未就绪")
+                expiredRetried = true
+                // 登录态失效：清站点会话再完整登一次
+                android.util.Log.w("AppLoginState", "AuthExpired for $type, retrying full SiteSession login")
+                manager.getSiteOrNull(type.siteKey())?.invalidateLogin()
+            } catch (e: Exception) {
+                android.util.Log.e("AppLoginState", "ensureSite($type) failed", e)
+                return LoginOutcome(
+                    com.xjtu.toolbox.error.FriendlyError.of(e, "连接${type.label}"),
+                    (e as? LoginCooldownException)?.retryAfterSeconds ?: 0L,
+                )
+            }
+        }
+    }
 
     init {
         // 密码失效熔断接入 CAS 闸门：熔断中 XJTULogin/casAuthenticate 一律拒绝提交凭据
@@ -176,6 +246,11 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         activeUsername = ""
         savedUsername = ""; savedPassword = ""
         sessionManager?.forgetAllSites()
+        // 旧账号还在跑的站点登录一并作废：门禁按账号重建，不会再等它们
+        synchronized(siteLogins) {
+            siteLogins.values.forEach { it.cancel() }
+            siteLogins.clear()
+        }
         // 网关登录态随 backend 走：切账号时 reconfigureForAccount 会整体换掉 backends，
         // 这里额外置一次，覆盖「尚未 reconfigure 就先清内存态」的调用顺序。
         webVpnBackend?.markWebVpnStale()
@@ -400,9 +475,6 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
             register(com.xjtu.toolbox.auth.JsSession())
             register(com.xjtu.toolbox.auth.QmsSession())
             register(com.xjtu.toolbox.auth.SsSession())
-            register(com.xjtu.toolbox.auth.GrowthPortalSession())
-            register(com.xjtu.toolbox.auth.GrowthSession(com.xjtu.toolbox.growth.GrowthService.HOLIDAY))
-            register(com.xjtu.toolbox.auth.GrowthSession(com.xjtu.toolbox.growth.GrowthService.HOUSING))
             // 冷启动还不知道在校内还是校外：跟随全局模式的站点等首次判定，直连站点不等
             unsettleAccessMode()
         }
@@ -412,7 +484,13 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
 
         // 保活：定期预热常用站点，让服务端会话别因闲置被回收
         com.xjtu.toolbox.auth.SessionKeepAlive.sessionRefresher = {
-            sessionManager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+            try {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                    sessionManager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+                }
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+                // 下一轮保活仍继续。
+            }
         }
 
         // 一次性迁移旧单账号数据 → 首个 Account 命名空间

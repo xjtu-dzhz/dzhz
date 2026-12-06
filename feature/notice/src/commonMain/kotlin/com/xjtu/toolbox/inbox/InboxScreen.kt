@@ -369,7 +369,7 @@ fun InboxScreen(
                         if (todos.isEmpty()) {
                             item(key = "empty") {
                                 Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    EmptyState(title = "诸事已毕", icon = Icons.Outlined.TaskAlt)
+                                    EmptyState(title = "暂无待办", icon = Icons.Outlined.TaskAlt)
                                     com.xjtu.toolbox.ui.components.TextLink(text = "记一笔", onClick = { showAdd = true })
                                 }
                             }

@@ -80,8 +80,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import androidx.compose.material.icons.Icons
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -663,7 +662,7 @@ private fun ShareSettingsDialog(
                 ) { onDims(dims.copy(sameCourses = it)) }
                 DimRow(
                     "教学楼",
-                    if (hasBuildings) "只到楼，不到教室，用来看你俩每周在哪撞得上" else "课表里没写教室",
+                    if (hasBuildings) "仅精确到教学楼（不含教室），包含每周各时段所在楼栋" else "课表里没写教室",
                     dims.buildings, hasBuildings,
                 ) { onDims(dims.copy(buildings = it)) }
                 DimRow(

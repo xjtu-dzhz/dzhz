@@ -2,6 +2,7 @@ package com.xjtu.toolbox.notification
 
 import android.content.Context
 import android.util.Log
+import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.Constraints
 import androidx.work.Data
@@ -10,7 +11,12 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.auth.withSessionGuard
+import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.LibraryApi
 import com.xjtu.toolbox.library.MyBookingInfo
@@ -41,36 +47,52 @@ class LibraryReminderWorker(
         val action = inputData.getString(KEY_ACTION) ?: return Result.success()
         val attempt = inputData.getInt(KEY_ATTEMPT, 1)
 
-        val booking = try {
-            // 需要短信验证 / 密码失效：这一轮直接放弃，别退避重试再提交一次密码
-            val site = HeadlessSessions.site(LoginType.LIBRARY) ?: return Result.success()
-            withContext(Dispatchers.IO) { LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow() }
+        val owner = AccountStore().activeAccountId() ?: return Result.success()
+        if (inputData.getString(KEY_ACCOUNT)?.let { it != owner } == true) return Result.success()
+        val generation = DemoOptions.generation
+        if (DemoOptions.isActive()) return Result.retry()
+
+        try {
+            withContext(Dispatchers.IO) { checkBooking(owner, generation, action, attempt) }
+        } catch (_: StaleSessionOperation) {
+            return if (generation != DemoOptions.generation) Result.retry() else Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "查预约失败，稍后重试：${e.message}")
             return Result.retry()
         }
+        return if (generation != DemoOptions.generation) Result.retry() else Result.success()
+    }
 
-        val stillPending = booking?.actionUrls?.keys?.contains(action) == true
-        if (!stillPending) {
-            Log.d(TAG, "「$action」已不在待办里，收工")
+    private suspend fun checkBooking(owner: String, generation: Long, action: String, attempt: Int) {
+        HeadlessSessions.manager() ?: return
+        val current = DemoOptions.captureNormalSession()
+        fun ownsCheck() = current() && generation == DemoOptions.generation && AccountContext.activeAccountId == owner
+        withSessionGuard(::ownsCheck) {
+            val site = HeadlessSessions.site(LoginType.LIBRARY) ?: return@withSessionGuard
+            val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
+            DemoOptions.publishIfCurrent(generation) {
+                if (ownsCheck()) publishBooking(booking, action, attempt, owner)
+            }
+        }
+    }
+
+    private fun publishBooking(booking: MyBookingInfo?, action: String, attempt: Int, owner: String) {
+        val app = applicationContext
+        if (booking?.actionUrls?.containsKey(action) != true) {
             ReminderNotifier.cancelLibrary(app)
-            return Result.success()
+            return
         }
-
-        ReminderNotifier.notifyLibrary(app, action, booking?.seatId)
-
-        // 入馆签到有确定的 30 分钟窗口，提醒一次就够；中途返回学校没给时限，
-        // 只能隔一段时间再看一眼，直到用户返座或到达复查上限。
+        ReminderNotifier.notifyLibrary(app, action, booking.seatId)
         if (action == ACTION_RETURN && attempt < MAX_RETURN_CHECKS) {
-            LibraryReminderScheduler.scheduleReturnCheck(app, attempt + 1)
+            LibraryReminderScheduler.scheduleReturnCheck(app, attempt + 1, owner)
         }
-        return Result.success()
     }
 
     companion object {
         const val KEY_ACTION = "action"
+        const val KEY_ACCOUNT = "library_reminder_account"
         const val KEY_ATTEMPT = "attempt"
         const val ACTION_CHECK_IN = "入馆签到"
         const val ACTION_RETURN = "中途返回"
@@ -90,6 +112,7 @@ object LibraryReminderScheduler {
 
     private const val UNIQUE_CHECK_IN = "library_check_in"
     private const val UNIQUE_RETURN = "library_return"
+    private const val WORK_TAG = "library_reminders"
 
     /** 学校给 30 分钟签到，提前几分钟叫，留出走到图书馆的时间。 */
     private const val CHECK_IN_DELAY_MINUTES = 25L
@@ -110,16 +133,20 @@ object LibraryReminderScheduler {
 
     private fun campusMinuteOfDay(): Int = nowOnCampus().let { it.hour * 60 + it.minute }
 
-    fun sync(context: Context, booking: MyBookingInfo?) {
+    fun sync(context: Context, booking: MyBookingInfo?, owner: String? = AccountStore().activeAccountId()) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
         if (!ReminderStore.isEnabled(app, ReminderKind.LIBRARY)) {
+            wm.cancelAllWorkByTag(WORK_TAG)
             wm.cancelUniqueWork(UNIQUE_CHECK_IN)
             wm.cancelUniqueWork(UNIQUE_RETURN)
             ReminderNotifier.cancelLibrary(app)
             return
         }
 
+        if (owner == null || owner != AccountStore().activeAccountId()) return
+        val checkInWork = "$UNIQUE_CHECK_IN:$owner"
+        val returnWork = "$UNIQUE_RETURN:$owner"
         val pending = booking?.actionUrls?.keys.orEmpty()
         // #203：已无待签项，撤掉提醒
         if (LibraryReminderWorker.ACTION_CHECK_IN !in pending && LibraryReminderWorker.ACTION_RETURN !in pending) {
@@ -129,42 +156,45 @@ object LibraryReminderScheduler {
             // KEEP 而不是 REPLACE：30 分钟是从预约那一刻起算的，页面每刷新一次就把
             // 倒计时重置一次，等于永远叫不响。
             wm.enqueueUniqueWork(
-                UNIQUE_CHECK_IN,
+                checkInWork,
                 ExistingWorkPolicy.KEEP,
-                request(LibraryReminderWorker.ACTION_CHECK_IN, 1, CHECK_IN_DELAY_MINUTES),
+                request(LibraryReminderWorker.ACTION_CHECK_IN, 1, CHECK_IN_DELAY_MINUTES, owner),
             )
         } else {
-            wm.cancelUniqueWork(UNIQUE_CHECK_IN)
+            wm.cancelUniqueWork(checkInWork)
         }
 
         if (LibraryReminderWorker.ACTION_RETURN in pending) {
             // #730：饭点暂离多半是去吃饭，第一次回馆提示推迟半小时再叫；
             // 暂离窗口有 60 分钟，50 分钟叫人仍赶得上回去
             wm.enqueueUniqueWork(
-                UNIQUE_RETURN,
+                returnWork,
                 ExistingWorkPolicy.KEEP,
-                request(LibraryReminderWorker.ACTION_RETURN, 1, returnDelayMinutes(campusMinuteOfDay())),
+                request(LibraryReminderWorker.ACTION_RETURN, 1, returnDelayMinutes(campusMinuteOfDay()), owner),
             )
         } else {
-            wm.cancelUniqueWork(UNIQUE_RETURN)
+            wm.cancelUniqueWork(returnWork)
         }
     }
 
-    internal fun scheduleReturnCheck(context: Context, attempt: Int) {
+    internal fun scheduleReturnCheck(context: Context, attempt: Int, owner: String) {
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-            UNIQUE_RETURN,
+            "$UNIQUE_RETURN:$owner",
             ExistingWorkPolicy.REPLACE,
-            request(LibraryReminderWorker.ACTION_RETURN, attempt, RETURN_INTERVAL_MINUTES),
+            request(LibraryReminderWorker.ACTION_RETURN, attempt, RETURN_INTERVAL_MINUTES, owner),
         )
     }
 
-    private fun request(action: String, attempt: Int, delayMinutes: Long) =
+    private fun request(action: String, attempt: Int, delayMinutes: Long, owner: String) =
         OneTimeWorkRequestBuilder<LibraryReminderWorker>()
+            .addTag(WORK_TAG)
             .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
             .setInputData(
                 Data.Builder()
                     .putString(LibraryReminderWorker.KEY_ACTION, action)
                     .putInt(LibraryReminderWorker.KEY_ATTEMPT, attempt)
+                    .putString(LibraryReminderWorker.KEY_ACCOUNT, owner)
                     .build()
             )
             // 只要网络，不要 batteryNotLow：座位是有硬截止时间的，

@@ -67,6 +67,12 @@ interface ReminderHost {
     /** 当前账号（切账号后与启动时不同，检查就不再落盘）。 */
     val account: String?
 
+    fun isCurrent(): Boolean = true
+
+    fun publishIfCurrent(publish: () -> Unit) {
+        if (isCurrent()) publish()
+    }
+
     /** 已登录的站点；要短信验证 / 密码失效 / 没账号时为 null（直接放弃这一轮，不重试）。 */
     suspend fun site(type: LoginType): SiteSession?
 
@@ -190,18 +196,20 @@ class ReminderChecks(
 
     /** 思源学堂作业快截止。每份作业只提醒一次：第一次落进窗口时发，发出去了才记。 */
     suspend fun lms() {
-        if (!state.isEnabled(ReminderKind.LMS)) return
+        if (!host.isCurrent() || !state.isEnabled(ReminderKind.LMS)) return
         val account = host.account
         // 只比账号 ID 抓不住 A→B→A：一次采集期间切走又切回来，ID 相同但中间那次请求走的是 B 的后端
         val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.LMS) ?: return
         val api = LmsApi(site)
-        val perCourse = LmsDueCollector.activities(api, api.getMyCourses())
-        val due = LmsDueCollector.collect(api, perCourse, account.orEmpty()) {
-            AccountContext.activeAccountId == account && AccountContext.switchEpoch == epoch
-        }
+        fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
+        if (!current()) return
+        val perCourse = LmsDueCollector.activities(api, api.getMyCourses(), ::current)
+        val due = LmsDueCollector.collect(api, perCourse, account.orEmpty(), { write ->
+            host.publishIfCurrent { if (current()) write() }
+        }, ::current)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
-        if (host.account != account || AccountContext.switchEpoch != epoch) return
+        if (!current()) return
         val fresh = ReminderRules.lmsFresh(due, clock()) { state.hasSeen(ReminderKind.LMS, it) }
         if (fresh.isEmpty()) return
         val lines = fresh.map { it.second }
@@ -210,48 +218,57 @@ class ReminderChecks(
             title = if (lines.size == 1) "作业快截止了" else "${lines.size} 份作业快截止了",
             text = lines.first(), route = AppRoute.Lms(), lines = lines,
         )
-        if (host.deliver(message)) state.markSeen(ReminderKind.LMS, fresh.map { it.first })
+        host.publishIfCurrent {
+            if (current() && host.deliver(message)) state.markSeen(ReminderKind.LMS, fresh.map { it.first })
+        }
     }
 
     /** 课表被改、考试表被改、考试临近。 */
     suspend fun schedule() {
-        if (!state.isEnabled(ReminderKind.SCHEDULE)) return
+        if (!host.isCurrent() || !state.isEnabled(ReminderKind.SCHEDULE)) return
         val account = host.account
         val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.JWXT) ?: return
+        fun isCurrent() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
+        if (!isCurrent()) return
         val api = JwxtScheduleApi(site)
         val term = api.currentTerm()
-        scheduleChange(api, term, account)
-        upcomingExam(api, term, account, epoch)
+        if (!isCurrent()) return
+        scheduleChange(api, term, ::isCurrent)
+        if (isCurrent()) upcomingExam(api, term, account, epoch)
     }
 
     /**
      * [ScheduleDiff.diffAndStore] 比完就把快照推进了，所以变更只报一次。发不出通知时写 pending，
      * 让屁岱气泡接手——总不能两边都不说。
      *
-     * [account] 是发起请求时的账号：拉课表期间切了账号，这份结果不能写进新账号的快照。
+     * 切换账号或演示会话后，丢弃此前请求的结果。
      */
-    private suspend fun scheduleChange(api: JwxtScheduleApi, term: String, account: String?) {
-        val courses = ScheduleSourceRouter.getSchedule(jwxt = api, termCode = term, manager = host.manager())
+    private suspend fun scheduleChange(api: JwxtScheduleApi, term: String, isCurrent: () -> Boolean) {
+        val courses = ScheduleSourceRouter.getSchedule(jwxt = api, termCode = term, manager = host.manager(), isCurrent = isCurrent)
         if (courses.isEmpty()) return
-        if (host.account != account) return
-        val diff = ScheduleDiff.diffAndStore(scheduleDiffStore(), term, courses, ScheduleSourceRouter.servedSource().key)
-        val summary = ScheduleDiff.summarize(diff) ?: return
-        InboxStore.post(OwnInbox.scheduleChange(summary))
-        val message = ReminderMessage(ReminderMessage.SCHEDULE, "课表有变动", summary, AppRoute.Schedule)
-        if (!host.deliver(message)) ScheduleDiff.setPending(scheduleDiffStore(), summary)
-        host.scheduleChanged()
+        if (!isCurrent()) return
+        host.publishIfCurrent {
+            if (!isCurrent()) return@publishIfCurrent
+            val diff = ScheduleDiff.diffAndStore(scheduleDiffStore(), term, courses, ScheduleSourceRouter.servedSource().key)
+            val summary = ScheduleDiff.summarize(diff) ?: return@publishIfCurrent
+            InboxStore.post(OwnInbox.scheduleChange(summary))
+            val message = ReminderMessage(ReminderMessage.SCHEDULE, "课表有变动", summary, AppRoute.Schedule)
+            if (!host.deliver(message)) ScheduleDiff.setPending(scheduleDiffStore(), summary)
+            host.scheduleChanged()
+        }
     }
 
     private suspend fun upcomingExam(api: JwxtScheduleApi, term: String, account: String?, epoch: Long) {
         examChanges.check(
             account = account,
             term = term,
-            isCurrent = { host.account == account && AccountContext.switchEpoch == epoch },
+            isCurrent = { host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch },
+            publishIfCurrent = host::publishIfCurrent,
             now = { clock().toLocalDateTime(CampusTimeZone) },
             fetch = {
                 try {
-                    api.examSchedule(term)
+                    if (host.isCurrent()) api.examSchedule(term) else null
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -291,21 +308,24 @@ class ReminderChecks(
 
     /** 新成绩（#428）。游标与首页共用（[GradeCursorStore]），通知发不出去退回「待提醒」计数让屁岱接手。 */
     suspend fun grade() {
-        if (!state.isEnabled(ReminderKind.GRADE)) return
+        if (!host.isCurrent() || !state.isEnabled(ReminderKind.GRADE)) return
         val account = host.account
+        val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.JWAPP) ?: return
         val terms = JwappApi(site).getGrade()
-        // 请求期间切了账号：旧账号的成绩不推进新账号的游标、不进新账号的收纳
-        if (host.account != account) return
-        val total = terms.sumOf { it.scoreList.size }
-        // 空表多半是教务抽风，不拿它推进游标
-        if (total == 0) return
-        val fresh = GradeCursorStore.advance(terms, account)
-        if (fresh.isEmpty()) return
-        InboxStore.post(OwnInbox.grade(fresh.size, total, fresh.map { NewGradeCursor.displayName(it.courseName) }), account)
-        // 只写课名和门数，不写分数：通知在锁屏上也看得见
-        val delivered = host.deliver(ReminderMessage(ReminderMessage.GRADE, "出新成绩了", NewGradeCursor.summary(fresh), AppRoute.JwappScore))
-        if (!delivered) GradeCursorStore.setPending(GradeCursorStore.pending(account) + fresh.size, account)
+        host.publishIfCurrent {
+            // 请求期间切了账号：旧账号的成绩不推进新账号的游标、不进新账号的收纳
+            if (host.account != account || AccountContext.switchEpoch != epoch) return@publishIfCurrent
+            val total = terms.sumOf { it.scoreList.size }
+            // 空表多半是教务抽风，不拿它推进游标
+            if (total == 0) return@publishIfCurrent
+            val fresh = GradeCursorStore.advance(terms, account)
+            if (fresh.isEmpty()) return@publishIfCurrent
+            InboxStore.post(OwnInbox.grade(fresh.size, total, fresh.map { NewGradeCursor.displayName(it.courseName) }), account)
+            // 只写课名和门数，不写分数：通知在锁屏上也看得见
+            val delivered = host.deliver(ReminderMessage(ReminderMessage.GRADE, "出新成绩了", NewGradeCursor.summary(fresh), AppRoute.JwappScore))
+            if (!delivered) GradeCursorStore.setPending(GradeCursorStore.pending(account) + fresh.size, account)
+        }
     }
 
     /** 校园卡余额低提醒（#606，与首页 Hero Card 同口径）。充回安全线以上后自动重置，下次跌破再提醒。 */
@@ -316,9 +336,14 @@ class ReminderChecks(
         val site = host.site(LoginType.CAMPUS_CARD) ?: return
         val api = CampusCardApi(site)
         val info = api.getCardInfo()
+        if (!host.isCurrent() || host.account != account || AccountContext.switchEpoch != epoch) return
         val recentTx = runCatching { api.getTransactions(page = 1, pageSize = 50).second }.getOrDefault(emptyList())
         if (host.account != account || AccountContext.switchEpoch != epoch) return
-        checkCampusCardBalance(info.balance, info.pendingAmount, recentTx, account)
+        host.publishIfCurrent {
+            if (host.account == account && AccountContext.switchEpoch == epoch) {
+                checkCampusCardBalance(info.balance, info.pendingAmount, recentTx, account)
+            }
+        }
     }
 
     /** 给定已知余额与近期流水执行一次低余额判定（后台检查与前台缓存刷新共用，避免重复请求）。 */
@@ -328,7 +353,7 @@ class ReminderChecks(
         recentTransactions: List<Transaction> = emptyList(),
         account: String? = host.account,
     ) {
-        if (!state.isEnabled(ReminderKind.CAMPUS_CARD)) return
+        if (!host.isCurrent() || host.account != account || !state.isEnabled(ReminderKind.CAMPUS_CARD)) return
         val dailyRate = dailySpendRate(recentTransactions)
         val runway = runwayDays(balance, dailyRate)
         val key = ReminderRules.campusCardLowKey(account)

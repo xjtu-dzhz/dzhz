@@ -113,6 +113,8 @@ fun ScheduleGrid(
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     /** 顶部留白，放在纵向滚动里面：顶栏是玻璃时，星期头和网格要能从它下面滚过去。 */
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    /** 排在星期头上面、跟着网格一起滚的一段（页面的提示与入口）。 */
+    header: (@Composable () -> Unit)? = null,
     /**
      * 这一格右上角要不要点标记，null = 不点。
      *
@@ -123,11 +125,14 @@ fun ScheduleGrid(
     /** 叠加对比的好友课：只画不参与冲突分组，见下面「好友课」两层。 */
     overlaySlots: List<CourseItem> = emptyList(),
     onOverlayClick: (CourseItem) -> Unit = {},
+    /** 纵向滚动位置。各周和全学期共用一份时，切周不会跳回顶上。 */
+    scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     onSlotClick: (ScheduleSlot) -> Unit = {}
 ) {
-    val scrollState = rememberScrollState()
-    // 周网格按实际滚动位置告诉顶栏要不要铺毛玻璃：内容不满一屏时上滑只是回弹，不算压到顶栏下面
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(scrollState)
+    // 周网格按实际滚动位置告诉顶栏要不要起雾。顶部留白为 0 = 网格上面隔着钉住的横幅、自己裁在视口里，
+    // 根本到不了顶栏下面：报负数，滚动和回弹都不起雾
+    val underBar = topPadding > 0.dp
+    com.xjtu.toolbox.ui.glass.ReportScrollOffset({ if (underBar) scrollState.value.toFloat() else -1f })
     val courseColors = rememberCourseColors(allCourseNames)
     // 左轴标哪一套作息：默认跟这一周自己的令时；这一周跨了令时切换（5/1 起夏秋、10/1 起冬春）就按
     // "今天"所在令时标，另一套时间不同的节次在下面补一行。课块各按自己那天的作息对齐（见 WeekGridLayout）。
@@ -220,6 +225,7 @@ fun ScheduleGrid(
             .verticalScroll(scrollState)
     ) {
         if (topPadding > 0.dp) Spacer(Modifier.height(topPadding))
+        header?.invoke()
         // ── 星期头 ──
         Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
             Spacer(Modifier.width(leftColWidth))
@@ -400,8 +406,8 @@ fun ScheduleGrid(
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(yOf(placed.end) - yOf(placed.start))
                                 .offset(y = yOf(placed.start) - topOffset)
+                                .height(yOf(placed.end) - yOf(placed.start) - CELL_GAP * 2)
                         ) {
                             CourseCell(
                                 name = slot.slotName,
@@ -556,8 +562,8 @@ private fun FlippableCourseCell(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(yOf(placed.end) - yOf(placed.start))
                         .offset(y = yOf(placed.start) - groupY)
+                        .height(yOf(placed.end) - yOf(placed.start) - CELL_GAP * 2)
                 ) {
                     CourseCell(
                         name = slot.slotName,
@@ -573,7 +579,10 @@ private fun FlippableCourseCell(
             }
         }
 
-        // 翻页指示器
+        // 翻页指示器：贴着当前这门课的下沿。同组的课长短不一时钉在整组底下，会离课块很远
+        val current = slots[pagerState.currentPage.coerceIn(0, slots.lastIndex)]
+        val currentBottom by animateDpAsState(yOf(current.end) - groupY - CELL_GAP * 2, label = "flipDots")
+        Box(Modifier.fillMaxWidth().height(currentBottom)) {
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -593,6 +602,7 @@ private fun FlippableCourseCell(
                         )
                 )
             }
+        }
         }
     }
 }
@@ -637,19 +647,8 @@ fun CourseCell(
         else -> lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
     }
     val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(colors.surface))
-    // 文字块在壁纸上的位置。衬底在绘制期现取现画（见文字 Column 的 drawBehind）：
-    // 位置每帧变、颜色同帧就换，滚动时不再拖一帧（#737）。文字颜色还是组合期的值，
-    // 但包一层派生状态：滚动时 ink 不翻转就不重组。
-    var textBounds by remember(glass) { mutableStateOf<Rect?>(null) }
-    val ink = if (customWallpaper) {
-        remember(glass, courseTint, glassFill, refraction, reducedEffects) {
-            derivedStateOf {
-                val bounds = textBounds ?: return@derivedStateOf null
-                courseGlassInk(glass?.sampleColors(bounds).orEmpty(), courseTint, glassFill, softLight = !refraction && !reducedEffects).ink
-            }
-        }.value
-    } else null
-    val textColor = ink ?: readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
+    // 壁纸已经盖到主题字色看得清（见 WallpaperCover）：格子底按主题底色算，不看壁纸
+    val textColor = readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
     val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
     val backing = when {
@@ -679,17 +678,7 @@ fun CourseCell(
         if (customWallpaper) Spacer(Modifier.matchParentSize().background(courseTint))
         Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.fillMaxWidth().then(if (glass != null) {
-                    Modifier.onGloballyPositioned { textBounds = glass.backgroundBoundsOf(it) }
-                } else Modifier).then(if (customWallpaper) Modifier.drawBehind {
-                    // 画的时候现取现算：textBounds 是本帧布局刚写的，衬底颜色不落后于位置。
-                    val bounds = textBounds ?: return@drawBehind
-                    val samples = glass?.sampleColors(bounds).orEmpty()
-                    val result = courseGlassInk(samples, courseTint, glassFill, softLight = !refraction && !reducedEffects)
-                    if (result.scrim.alpha > 0f) {
-                        drawRoundRect(result.scrim, cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
-                    }
-                } else Modifier),
+                Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (!tag.isNullOrBlank()) {
@@ -770,29 +759,6 @@ fun CourseCell(
             )
         }
     }
-}
-
-private data class CourseGlassInk(val ink: Color, val scrim: Color)
-
-private fun courseGlassInk(samples: List<Color>, tint: Color, fill: Color, softLight: Boolean): CourseGlassInk {
-    // Include both ends of the soft highlight so it cannot wash out light lettering.
-    val backgrounds = if (samples.isEmpty()) listOf(Color.Black, Color.White) else samples.flatMap { sample ->
-        val base = fill.compositeOver(sample)
-        val plain = tint.compositeOver(base)
-        if (softLight) listOf(plain, tint.compositeOver(Color.White.copy(alpha = 0.26f).compositeOver(base)))
-        else listOf(plain)
-    }
-    val lightest = backgrounds.maxOf { it.luminance() }
-    val darkest = backgrounds.minOf { it.luminance() }
-    val ink = if ((darkest + 0.05f) / 0.05f >= 1.05f / (lightest + 0.05f)) Color.Black else Color.White
-    val scrimColor = if (ink == Color.Black) Color.White else Color.Black
-    val alpha = (0..16).first { step ->
-        backgrounds.all { background ->
-            val luminance = scrimColor.copy(alpha = step / 16f).compositeOver(background).luminance()
-            if (ink == Color.Black) (luminance + 0.05f) / 0.05f >= 4.5f else 1.05f / (luminance + 0.05f) >= 4.5f
-        }
-    } / 16f
-    return CourseGlassInk(ink, scrimColor.copy(alpha = alpha))
 }
 
 /** 全天日程在周里的一根横条：[start]..[end] 是周内列号（含两端），[lane] 是第几行。 */

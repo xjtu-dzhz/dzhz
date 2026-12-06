@@ -125,10 +125,11 @@ object AgentAnthropicFormat {
                 "system" -> Unit
                 "tool" -> {
                     val id = m.str("tool_call_id")
-                    val text = textOf(m["content"]).ifBlank { "（空）" }
+                    val released = deck.releasedBy(m)
+                    val text = AgentToolDeck.withoutReleasedSchemas(textOf(m["content"]), released).ifBlank { "（空）" }
                     val t = turn("user")
                     t.blocks += toolResult(id, text)
-                    t.releasedNames += deck.releasedBy(m)
+                    t.releasedNames += released
                 }
                 "assistant" -> {
                     turn("assistant").blocks += (m[NATIVE_KEY] as? JsonArray)?.takeIf { it.isNotEmpty() }

@@ -106,7 +106,7 @@ fun main(args: Array<String>) {
     val seatPreview: @Composable () -> Unit = {
         val state = remember { SeatPlanUiState().apply { selected.value = "A012"; fullscreen.value = true } }
         SeatPlanFullscreenContent(state, SeatLayout(seats), plan, "三楼北区", "空闲 51 / 60",
-            setOf("A012"), emptyList(), true, false, false, { booked = it }, {})
+            setOf("A012"), true, false, false, { booked = it }, {})
     }
     capture("seats-landscape.png", 915, 412, verifyBook = true, content = seatPreview)
     check(booked == "A012")

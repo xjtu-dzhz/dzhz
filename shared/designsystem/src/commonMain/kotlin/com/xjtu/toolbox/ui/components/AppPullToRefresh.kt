@@ -31,6 +31,12 @@ fun AppPullToRefresh(
     content: @Composable () -> Unit,
 ) {
     val bridge = scrollBehavior?.let { rememberMiuixBridge(it) }
+    if (scrollBehavior != null) {
+        androidx.compose.runtime.DisposableEffect(scrollBehavior, state) {
+            scrollBehavior.holdCollapse(state) { state.dragOffset > 0f }
+            onDispose { scrollBehavior.holdCollapse(state, null) }
+        }
+    }
     PullToRefresh(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,

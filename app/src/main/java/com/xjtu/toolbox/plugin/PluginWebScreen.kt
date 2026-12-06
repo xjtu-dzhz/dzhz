@@ -57,7 +57,7 @@ internal fun PluginWebScreen(
         }
         pluginName = manifest.name
         if (!record.enabled) {
-            state = WebState.Error("插件已停用，回上一页打开它")
+            state = WebState.Error("插件已停用，请先启用")
             return@LaunchedEffect
         }
         val startUrl = manifest.webStartUrl

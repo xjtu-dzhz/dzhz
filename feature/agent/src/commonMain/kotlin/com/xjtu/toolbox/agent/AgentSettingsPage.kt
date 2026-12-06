@@ -22,9 +22,8 @@ import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val SETTINGS_TITLE = "小岱设置"
@@ -78,9 +77,9 @@ internal fun AgentSettingsPage(
         modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {},
         navigationIcon = {
             CouiToolbarActionButton(onClick = onBack) {
-                Icon(MiuixIcons.Back, contentDescription = "返回")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
-            },
+        },
         scrollBehavior = scrollBehavior,
     ) { page ->
         ConfigPanel(
@@ -93,9 +92,8 @@ internal fun AgentSettingsPage(
             onSave = onSave,
             modifier = Modifier
                 .fillMaxSize()
-
-                .background(MiuixTheme.colorScheme.surface)
-                ,
+                // 和其他设置页一样：有壁纸时透出壁纸，不自己铺实底（盖在聊天上的那条路径由外面去掉壁纸）
+                .background(com.xjtu.toolbox.ui.components.pageBackgroundColor),
             listTopPadding = page.top,
         )
     }

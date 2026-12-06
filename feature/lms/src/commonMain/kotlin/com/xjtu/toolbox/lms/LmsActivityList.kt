@@ -242,7 +242,7 @@ internal fun ActivityListPage(
                 isLoading && (cache.activities[course.id] == null || cache.bulletins[course.id] == null) ->
                     LoadingIndicator("加载课程内容…")
                 errorMsg != null && activities.isEmpty() -> ErrorRetry(errorMsg!!) { loadActivities() }
-                !hasContent -> EmptyState(Icons.Default.Inbox, "暂无内容", "该课程还没有发布任何活动或公告")
+                !hasContent -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(

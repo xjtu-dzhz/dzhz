@@ -310,7 +310,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                             if (askRemove) {
                                 ConfirmDialog(
                                     title = "从主页移除？",
-                                    summary = "只是去掉首页那一格，插件本身和它的数据都不动。",
+                                    summary = "仅移除首页快捷方式，不影响插件数据。",
                                     confirm = "移除",
                                     onConfirm = {
                                         askRemove = false

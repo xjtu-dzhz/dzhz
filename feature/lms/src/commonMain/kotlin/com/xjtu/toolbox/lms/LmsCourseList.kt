@@ -132,7 +132,7 @@ internal fun CourseListPage(
             when {
                 isLoading && courses.isEmpty() -> LoadingIndicator("加载课程列表…")
                 errorMsg != null && courses.isEmpty() -> ErrorRetry(errorMsg!!) { loadCourses() }
-                courses.isEmpty() -> EmptyState(Icons.Default.School, "没有课程", "暂未加入任何课程")
+                courses.isEmpty() -> EmptyState(Icons.Default.School, "暂无课程", "")
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
@@ -163,21 +163,17 @@ internal fun CourseListPage(
                                 )
                             }
                         }
-                        // 本学期的待交：接了屁岱就让它排先后，否则给本地的一览
+                        // 本学期的待交一览
                         if (semester == currentSemester) {
                             val cardPadding = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)
                             fullLineItem(key = "todos") {
-                                if (com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
-                                    LmsTodoCard(source, courses, cache, onCourseSelected, cardPadding.enterOnce(0))
-                                } else {
-                                    DueOverviewCard(
-                                        scanned = cache.openHomework != null,
-                                        pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
-                                            .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
-                                        onOpenCourse = onCourseSelected,
-                                        modifier = cardPadding.enterOnce(0),
-                                    )
-                                }
+                                DueOverviewCard(
+                                    scanned = cache.openHomework != null,
+                                    pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
+                                        .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
+                                    onOpenCourse = onCourseSelected,
+                                    modifier = cardPadding.enterOnce(0),
+                                )
                             }
                         }
                         itemsIndexed(filtered, key = { _, it -> it.id }) { index, course ->

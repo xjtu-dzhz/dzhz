@@ -12,7 +12,7 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * 工具分两层（#749）：常驻工具每次请求都带，其余（低频内置、插件、MCP）进可检索目录，
- * 模型用 [SEARCH] 找到 schema，再用 [CALL] 调用。插件和 MCP 变化只改目录，不改工具表，前缀缓存不断。
+ * 模型用 [SEARCH] 找到 schema，再用 [CALL] 调用（Anthropic 线原生放出后按名字直调）。插件和 MCP 变化只改目录，不改工具表，前缀缓存不断。
  */
 class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String = { "" }) {
 
@@ -132,6 +132,26 @@ class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String =
         private fun formatDefinition(d: JsonObject): String =
             "$NAME_LINE${nameOf(d)}\n  description: ${descriptionOf(d).lineSequence().joinToString(" ")}\n  input_schema: ${parametersOf(d)}"
 
+        /**
+         * Anthropic 线发请求时：[names] 已经由 tool_addition 原生放出，结果里它们的 description / input_schema
+         * 两行去掉，只留名字，免得同一份 schema 发两遍。历史原文不动，[releasedBy] 仍按原文核对。
+         */
+        fun withoutReleasedSchemas(text: String, names: Set<String>): String {
+            if (names.isEmpty()) return text
+            val out = mutableListOf<String>()
+            var skip = 0
+            for (line in text.lines()) {
+                if (skip > 0) { skip--; continue }
+                if (line.startsWith(NAME_LINE) && line.removePrefix(NAME_LINE) in names) {
+                    out += "$line$RELEASED_SUFFIX"
+                    skip = 2
+                } else out += line
+            }
+            return out.joinToString("\n")
+        }
+
+        private const val RELEASED_SUFFIX = " (已放出，按名字直接调用)"
+
         fun surfacedNames(result: String): List<String> =
             result.lineSequence().filter { it.startsWith(NAME_LINE) && !it.endsWith(REFERENCE_SUFFIX) }
                 .map { it.removePrefix(NAME_LINE).trim() }.toList()
@@ -139,9 +159,10 @@ class AgentToolDeck(definitions: List<JsonObject>, scopeOf: (String) -> String =
         /** 退回 schema、没执行的 [CALL] 结果以它开头；这种结果也算放出过。 */
         const val NOT_EXECUTED = "status: not_executed"
 
-        fun searchDefinition(): JsonObject = function(SEARCH,
+        /** [direct]：Anthropic 线检索后原生放出、按真实名字调用，没有 [CALL]。 */
+        fun searchDefinition(direct: Boolean = false): JsonObject = function(SEARCH,
             "检索常驻工具之外的工具：低频校园功能、已安装插件、MCP 服务。返回命中工具的名字、描述和 input_schema；" +
-                "检索到的工具经 $CALL 调用。",
+                if (direct) "检索到的工具按名字直接调用。" else "检索到的工具经 $CALL 调用。",
             properties = mapOf("query" to prop("string", "关键词，空格分隔，如「体测 成绩」「闹钟」「插件名」。")),
             required = listOf("query"),
         )
@@ -232,8 +253,8 @@ object AgentSchemaCheck {
             "object" -> value is JsonObject
             "array" -> value is JsonArray
             "string" -> p != null && p.isString
-            // 模型常把数字写成字符串：[coerce] 先换成原生类型，这里兜底放行
-            "integer" -> p != null && p !is JsonNull && (p.longOrNull != null || p.content.toLongOrNull() != null)
+            // 模型常把数字写成字符串或带 .0 的整数：[coerce] 先换成原生类型，这里兜底放行
+            "integer" -> p != null && p.toExactLongOrNull() != null
             "number" -> p != null && p !is JsonNull && (p.doubleOrNull != null || p.content.toDoubleOrNull() != null)
             "boolean" -> p != null && p !is JsonNull && (p.booleanOrNull != null || p.content.lowercase() in setOf("true", "false"))
             "null" -> value is JsonNull
@@ -256,12 +277,45 @@ object AgentSchemaCheck {
                 val items = schema["items"] as? JsonObject ?: return value
                 JsonArray(value.map { coerce(items, it) })
             }
-            value !is JsonPrimitive || !value.isString -> value
-            type == "integer" -> value.content.trim().toLongOrNull()?.let(::JsonPrimitive) ?: value
+            value !is JsonPrimitive || value is JsonNull -> value
+            type == "integer" -> if (value.longOrNull != null && !value.isString) value else value.toExactLongOrNull()?.let(::JsonPrimitive) ?: value
+            !value.isString -> value
             type == "number" -> value.content.trim().toDoubleOrNull()?.let(::JsonPrimitive) ?: value
             type == "boolean" -> value.content.trim().lowercase().toBooleanStrictOrNull()?.let(::JsonPrimitive) ?: value
             else -> value
         }
+    }
+
+    /** 将整数或无非零小数部分的十进制表示（如 7.0、"7.0"、1e2）转为 Long，拒绝含非零小数部分或溢出的值。 */
+    private fun JsonPrimitive.toExactLongOrNull(): Long? {
+        if (this is JsonNull) return null
+        if (!isString) longOrNull?.let { return it }
+        val raw = content.trim()
+        raw.toLongOrNull()?.let { return it }
+        if (raw.isEmpty()) return null
+        val sign = if (raw[0] == '-') "-" else ""
+        val body = if (raw[0] == '-' || raw[0] == '+') raw.substring(1) else raw
+        val expIdx = body.indexOfAny(charArrayOf('e', 'E'))
+        val mantissa = if (expIdx >= 0) body.substring(0, expIdx) else body
+        val exp = if (expIdx >= 0) body.substring(expIdx + 1).toIntOrNull() ?: return null else 0
+        val dotIdx = mantissa.indexOf('.')
+        if (dotIdx >= 0 && mantissa.indexOf('.', dotIdx + 1) >= 0) return null
+        val intPart = if (dotIdx >= 0) mantissa.substring(0, dotIdx) else mantissa
+        val fracPart = if (dotIdx >= 0) mantissa.substring(dotIdx + 1) else ""
+        if ((intPart.isEmpty() && fracPart.isEmpty()) ||
+            !intPart.all { it in '0'..'9' } ||
+            !fracPart.all { it in '0'..'9' }
+        ) return null
+        val digits = (intPart + fracPart).trimStart('0')
+        if (digits.isEmpty()) return 0L
+        val shift = exp - fracPart.length
+        if (shift < 0) {
+            val cut = digits.length + shift
+            if (cut <= 0 || digits.substring(cut).any { it != '0' }) return null
+            return (sign + digits.substring(0, cut)).toLongOrNull()
+        }
+        if (shift > 19) return null
+        return (sign + digits + "0".repeat(shift)).toLongOrNull()
     }
 
     fun coerce(schema: JsonObject, value: JsonObject): JsonObject = coerce(schema, value as JsonElement) as JsonObject

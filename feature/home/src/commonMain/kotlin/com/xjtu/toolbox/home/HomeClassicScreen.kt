@@ -189,12 +189,10 @@ fun HomeClassicScreen(
             }
         } else null
     val groups = HomeCards.groups(host.audience, host.stats, host.openableRouteIds, host.extraServices)
-    val layoutStore = remember { SettingsStore() }
-    val background = remember(HomeLayoutRevision.current) { layoutStore.homeBackground }
-    val wallpaper = remember(HomeLayoutRevision.current) { layoutStore.homeWallpaperImage.takeIf { background == "image" }.orEmpty() }
-    val wallpaperBlur = remember(HomeLayoutRevision.current) { layoutStore.homeWallpaperBlur }
-    // 自定义图片上用白字；渐变很浅，照常用正文色
-    val pageInk = if (wallpaper.isNotEmpty()) Color.White else MiuixTheme.colorScheme.onSurface
+    val layoutStore = if (host.useSavedAppearance) remember { SettingsStore() } else null
+    val background = remember(HomeLayoutRevision.current) { layoutStore?.homeBackground.orEmpty() }
+    val wallpaper = remember(HomeLayoutRevision.current) { layoutStore?.homeWallpaperImage.takeIf { background == "image" }.orEmpty() }
+    val wallpaperBlur = remember(HomeLayoutRevision.current) { layoutStore?.homeWallpaperBlur ?: 0 }
     val frontInbox = host.inbox.takeIf { HomeCard.INBOX in honored }
 
     // 功能状态就地附在分类行里，不另设展示区。
@@ -220,6 +218,7 @@ fun HomeClassicScreen(
     val progress = { (scroll.value / rangePx).coerceIn(0f, 1f) }
     // 顶栏的模糊带采这一页自己的滚动层：顶栏本身在壳的采样层里，采壳的层会采到自己
     val pageBackdrop = rememberCouiPageBackdrop()
+    com.xjtu.toolbox.ui.glass.SampleForGlassBar(pageBackdrop.takeIf { topActions != null }, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)
     // 模糊带两种导航风格都画：首页顶栏是页面自己的，跟底栏用不用玻璃无关
     val glass = collapsible
 
@@ -230,6 +229,7 @@ fun HomeClassicScreen(
             background, wallpaper,
             Modifier.matchParentSize(),
             blur = wallpaperBlur,
+            opacity = remember(HomeLayoutRevision.current, com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().backgroundOpacity },
         )
         Column(
             Modifier
@@ -250,7 +250,6 @@ fun HomeClassicScreen(
                     status = host.statusLine,
                     channelBadge = host.channelBadge,
                     onChannelBadgeTap = host.onChannelBadgeTap,
-                    ink = pageInk,
                     modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height },
                 )
             } else if (collapsible) {
@@ -472,12 +471,12 @@ private fun EditorialFrontPage(
     if (nextUp == null && inbox == null && exam == null && quick == null) return
 
     val hasLead = nextUp != null || exam != null || inbox != null
-    val appearanceStore = remember { SettingsStore() }
+    val appearanceStore = if (host.useSavedAppearance) remember { SettingsStore() } else null
     val dark = LocalIsDarkTheme.current
     // 设置页与首页各读一份；靠 revision / 深浅模式在别处改完之后重新读盘。
-    val appearance = remember(HeroAppearanceRevision.current, dark) { HeroAppearance.read(appearanceStore, dark) }
+    val appearance = remember(HeroAppearanceRevision.current, dark) { appearanceStore?.let { HeroAppearance.read(it, dark) } ?: HeroAppearance() }
     var showAppearance by remember { mutableStateOf(false) }
-    val configure = { showAppearance = true }
+    val configure = { if (appearanceStore != null) showAppearance = true }
     // 纯色模式没挑过色时铺的就是主题色，所以字色也得按「实际那个底」算
     val heroPrimary = MiuixTheme.colorScheme.primary
     val ink = appearance.contentColorOn(heroPrimary)
@@ -545,7 +544,7 @@ private fun EditorialFrontPage(
             examSoon = exam != null,
             onDismiss = { showAppearance = false },
             onApply = {
-                it.save(appearanceStore, dark)
+                appearanceStore?.let { store -> it.save(store, dark) }
                 showAppearance = false
             },
             // 经典布局没有长按进主页设置的入口，从这里转过去（#434）：这边立刻关，那边立刻开
@@ -900,47 +899,31 @@ private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
         else lerp(AppCardColor, MiuixTheme.colorScheme.surface, 0.65f)
     val tintColor = homeCardVividColor(row.key, row.color, dark)
     val iconColor = homeCardLabelColor(row.key, row.color, dark)
-    val borderAlpha = homeCardTintSpec(dark = dark, glass = false).borderAlpha
-    val shape = RoundedCornerShape(15.dp)
-    Box(
-        modifier
-            .background(tile, shape)
-            .border(0.7.dp, tintColor.copy(alpha = borderAlpha), shape)
-            .opensRow(row, 15.dp) { m ->
-                Box(
-                    m.background(tile, shape)
-                        .border(0.7.dp, tintColor.copy(alpha = borderAlpha), shape),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    HomeCardTintOverlay(
-                        icon = row.icon,
-                        color = tintColor,
-                        dark = dark,
-                        glass = false,
-                        cornerRadius = 15.dp,
-                        modifier = Modifier.matchParentSize(),
-                    )
-                    IndexEntryBody(
-                        row, dark, ink, muted, iconColor,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-                    )
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        HomeCardTintOverlay(
-            icon = row.icon,
-            color = tintColor,
-            dark = dark,
-            glass = false,
-            cornerRadius = 15.dp,
-            modifier = Modifier.matchParentSize(),
-        )
-        IndexEntryBody(
-            row, dark, ink, muted, iconColor,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-        )
+    val hairline = homeCardHairline(ink, dark)
+    val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
+    val radius = 15.dp
+    // 原卡与转场快照画同一张卡面
+    val face: @Composable (Modifier) -> Unit = { m ->
+        Box(
+            m.squircleClip(radius).background(tile).squircleBorder(hairlineWidth, hairline, radius),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            HomeCardTintOverlay(
+                icon = row.icon,
+                color = tintColor,
+                dark = dark,
+                glass = false,
+                cornerRadius = radius,
+                useSquircle = true,
+                modifier = Modifier.matchParentSize(),
+            )
+            IndexEntryBody(
+                row, dark, ink, muted, iconColor,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+            )
+        }
     }
+    face(modifier.opensRow(row, radius) { m -> face(m) })
 }
 
 @Composable

@@ -896,7 +896,7 @@ private fun PlanWidgetView(w: PlanWidget, modifier: Modifier, onTool: (suspend (
     val pending = w.items.indices.filter { states[it] == null || states[it] == PlanAddState.Failed }
     WidgetCard(
         title = "可加入的安排", icon = Icons.Default.CalendarMonth, accent = MiuixTheme.colorScheme.primary,
-        subtitle = if (onTool == null) "${w.items.size} 项" else "${w.items.size} 项 · 点「加入」才会写入",
+        subtitle = if (onTool == null) "${w.items.size} 项" else "${w.items.size} 项",
         modifier = modifier,
     ) {
         if (w.caption.isNotBlank()) Text(w.caption, style = MiuixTheme.textStyles.body2,

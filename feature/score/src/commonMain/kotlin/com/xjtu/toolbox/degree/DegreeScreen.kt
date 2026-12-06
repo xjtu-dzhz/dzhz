@@ -474,13 +474,14 @@ private fun SegmentBar(done: Double, pending: Double, total: Double, height: Dp 
 /** 分区小标题；传了 [onToggle] 的可以点开收起。 */
 @Composable
 private fun SectionHeader(text: String, open: Boolean? = null, onToggle: (() -> Unit)? = null) {
+    val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .then(if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier)
             .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
+        Text(text, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Medium, color = ink, modifier = Modifier.weight(1f))
         if (open != null) Chevron(open)
     }
 }

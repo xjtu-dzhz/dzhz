@@ -232,16 +232,16 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
         )))
     if (AgentCapability.OPEN_PAGE in honored) {
         arr.add(agentTool("open_page",
-            "跳到本 App 的功能页，或打开移动交大里的一项服务。page 与 service 二选一。",
+            "跳到本 App 的功能页。",
             agentParams(
                 "page" to agentEnumProp("本 App 的功能页。", *agentOpenablePages.map { it.title }.distinct().toTypedArray()),
-                "service" to agentStrProp("移动交大服务名，模糊，如 校医院、宿舍报修、请假。"),
             )))
     }
     if (AgentCapability.PAGE_CONTEXT in honored) {
         arr.add(agentTool("read_current_page",
-            "用户此刻正在看的 App 页面上显示的内容：页名、筛选条件、列表和数字，现读现取。没有页面在显示时返回空。",
-            agentParams()))
+            "用户此刻正在看的 App 页面上显示的内容：页名、筛选条件、列表和数字，现读现取。没有页面在显示时返回空。" +
+                "结果末尾的 screenshot 一行是这页有没有截图。",
+            agentParams("screenshot" to agentBoolProp("为 true 时附上用户叫出小岱那一刻的页面截图。"))))
     }
     arr.add(agentTool("calculate",
         "计算算术表达式，支持 + - * / ^ 和括号。",

@@ -4,6 +4,8 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 import androidx.compose.ui.draw.shadow
@@ -133,22 +135,27 @@ internal fun ChatPanel(
     LaunchedEffect(visionEnabled) {
         if (!visionEnabled && attachments.isNotEmpty()) attachments = emptyList()
     }
-    // 小岱球带来的页面截图：放进待发图片，用户看得到、能删；换页或叉掉页面上下文时清掉上一次自动带的截图，免得旧图残留
-    var autoPageShots by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(vm.draftContext, visionEnabled) {
-        val shots = if (visionEnabled) vm.draftContext?.images.orEmpty() else emptyList()
-        if (autoPageShots != shots) {
-            attachments = ((attachments - autoPageShots.toSet()) + shots)
-                .distinct()
-                .take(AgentVision.MAX_IMAGES_PER_MESSAGE)
-            autoPageShots = shots
-        }
+    // 输入框空着时的推荐问法，空着点发送就发它：新对话里，在某一页上叫出小岱是「问这页」
+    // （按这页登记的提议换成用户的口吻），在小岱页是随机一句常用问法；聊开了之后不推荐
+    val composerHint = remember { COMPOSER_HINTS.random() }
+    val pageTitle = com.xjtu.toolbox.ui.components.PidaiPageContext.title()
+    val suggestion: String? = when {
+        vm.messages.isNotEmpty() || vm.currentSessionId == AgentPushFocus.SESSION_ID -> null
+        pageTitle != null -> pageAsk(com.xjtu.toolbox.ui.components.PidaiPageContext.current()?.hint)
+        else -> composerHint
     }
-
     fun send() {
-        val text = input.trim()
+        val typed = input.trim()
         val images = attachments
+        val bySuggestion = typed.isEmpty() && images.isEmpty() && suggestion != null
+        val text = if (bySuggestion) suggestion!! else typed
         if ((text.isBlank() && images.isEmpty()) || vm.contextExhausted) return
+        // 问这页：没带着页面内容的话，现在把这一页带上
+        if (bySuggestion && pageTitle != null && vm.draftContext == null) {
+            com.xjtu.toolbox.ui.components.PidaiPageContext.describe()?.let { (title, snapshot) ->
+                vm.draftContext = AgentDraftContext(title, snapshot, fromPage = true)
+            }
+        }
         // 没有 key 时点发送，直接把人送到配置页，而不是让消息石沉大海
         if (!config.isConfigured) { onOpenConfig(); return }
         input = ""
@@ -211,7 +218,11 @@ internal fun ChatPanel(
         },
     )
     // 聊天列表的 COUI 采样层：输入栏的玻璃底采它（不含输入栏自己，避免 RenderNode 环）。
-    val couiChatBackdrop = if (glass) rememberCouiPageBackdrop() else null
+    // 有壁纸时把壁纸采样源挂成父源：底由壁纸垫（页底色透明，不再挡住全局背景，#847），
+    // 与 GlassTopBar 全应用玻璃顶栏同一模式。系统壁纸的采样源本身只有一层 0.80 半透明底，
+    // composer 输出会跟着 80% 不透——这是全应用玻璃件在系统壁纸下的既有观感，不是本页特例。
+    // 没有壁纸时垫的仍是页面底色（surface），采样不透底，跟以前一样。
+    val couiChatBackdrop = if (glass) rememberCouiPageBackdrop(LocalWallpaperBackdrop.current) else null
     var composerHeightPx by remember { mutableIntStateOf(0) }
     val composerHeight = with(LocalDensity.current) { composerHeightPx.toDp() }
 
@@ -223,15 +234,15 @@ internal fun ChatPanel(
             // 只吃顶部（TopAppBar 高度）；底部由输入栏自己的 navigationBarsPadding + imePadding 处理，
             // 否则会和输入栏的 inset 双重叠加，键盘弹出时把输入框顶飞。
             .padding(top = padding.calculateTopPadding())
-            .background(MiuixTheme.colorScheme.surface)
+            // 垫 pageBackgroundColor 而不是写死 surface：有壁纸时透明，露出全局背景（#847）
+            .background(pageBackgroundColor)
     ) {
         // 内容层只录聊天列表和气泡；输入栏玻璃采样这一层，不能把自己也录进去。
-        // 采样层自己垫页面底色：不垫的话没底的回答文字录下来四周透明，玻璃盖不住，下面的字清清楚楚透上来
         Box(
             Modifier
                 .fillMaxSize()
                 .then(if (glass) couiChatBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
-                .background(MiuixTheme.colorScheme.surface)
+                .background(pageBackgroundColor)
         ) {
             Box(Modifier.fillMaxSize().clipToBounds()) {
             // 切会话（含首屏「接着聊」）：旧会话淡出、新会话略微上浮淡入
@@ -435,7 +446,6 @@ internal fun ChatPanel(
                 },
             )
         }
-        val composerHint = remember { COMPOSER_HINTS.random() }
         // 识别走 DeepSeek，没有 Key 就不给麦克风
         val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && config.deepSeekToolKey.isNotBlank() }
         // 推送记录只收小岱推来的消息，不在这里对话：换成一行说明和开新对话的入口
@@ -443,7 +453,8 @@ internal fun ChatPanel(
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })
         } else AgentComposer(
             host = host,
-            placeholder = composerHint,
+            placeholder = suggestion ?: "接着问…",
+            placeholderSends = suggestion != null,
             input = input,
             onInputChange = { input = it },
             onSend = { send() },
@@ -899,3 +910,9 @@ private fun MessageBubble(
         }
     }
 }
+
+/** 页面登记的提议是小岱的口吻（「要我帮你挑出和你有关的通知吗？」），换成用户问的话；没有就问这一页。 */
+internal fun pageAsk(hint: String?): String =
+    hint?.trim()?.let { Regex("""^要我帮你(.+?)吗[？?]?$""").find(it)?.groupValues?.get(1) }
+        ?.let { "帮我" + it.replace("你", "我") }
+        ?: "帮我看看这页"

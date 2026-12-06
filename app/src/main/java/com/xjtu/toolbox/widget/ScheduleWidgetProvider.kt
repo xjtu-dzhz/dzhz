@@ -161,7 +161,10 @@ object ScheduleWidgetUpdater {
                         com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(com.xjtu.toolbox.data.DataCache(app))
                     }.getOrDefault(emptyMap()).mapKeys { it.key.toJavaTime() }
                     // 拉不到就别刷新，否则每次刷新又触发一次拉取，形成循环
-                    if (fetched.isNotEmpty()) requestUpdate(app, resetToToday = false)
+                    if (fetched.isNotEmpty()) {
+                        requestUpdate(app, resetToToday = false, refreshSmartWidget = false)
+                        SmartWidgetUpdater.requestUpdate(app, redrawOnly = true)
+                    }
                 } finally {
                     holidayFetchInFlight.set(false)
                 }
@@ -170,7 +173,7 @@ object ScheduleWidgetUpdater {
         return emptyMap()
     }
 
-    fun requestUpdate(context: Context, resetToToday: Boolean = true) {
+    fun requestUpdate(context: Context, resetToToday: Boolean = true, refreshSmartWidget: Boolean = true) {
         context.sendBroadcast(
             Intent(context, ScheduleWidget2x2Provider::class.java).apply {
                 action = ACTION_REFRESH
@@ -184,7 +187,7 @@ object ScheduleWidgetUpdater {
             }
         )
         // 智能卡片也按课表挑场景，课表一变跟着重画
-        SmartWidgetUpdater.requestUpdate(context)
+        if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
     }
 
     fun handleAction(context: Context, action: String?): Boolean {
@@ -227,22 +230,30 @@ object ScheduleWidgetUpdater {
         size: WidgetSize
     ) {
         if (appWidgetIds.isEmpty()) return
-        // 只有 2x2 用得上它，而它要读缓存、查 Room、拉节假日；4x2 走
-        // loadTwoDayData 自己那套，别为它白跑一遍。
-        val data = if (size == WidgetSize.SMALL) loadScheduleData(context) else null
-        appWidgetIds.forEach { widgetId ->
-            val views = when (size) {
-                WidgetSize.SMALL -> buildSmallViews(context, data!!, widgetId)
-                WidgetSize.LARGE -> buildLargeViews(context, widgetId)
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        if (!com.xjtu.toolbox.dev.DemoOptions.isActive()) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+        val now = LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)
+        val term = loadTerm(context)
+        val smallData = if (size == WidgetSize.SMALL) loadScheduleData(context) else null
+        val largeData = if (size == WidgetSize.LARGE) twoDayData(now.toLocalDate(), term) else null
+        val refreshAt = nextRefreshAt(now, term?.coursesOn(now.toLocalDate()).orEmpty())
+        val views = appWidgetIds.map { widgetId ->
+            when (size) {
+                WidgetSize.SMALL -> buildSmallViews(context, checkNotNull(smallData), widgetId)
+                WidgetSize.LARGE -> buildLargeViews(context, checkNotNull(largeData), widgetId)
             }
-            appWidgetManager.updateAppWidget(widgetId, views)
         }
-        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_course_list)
-        // 4x2 有第二个集合视图（明天那栏）。漏了它，明天的课会一直停在上次的数据上。
-        if (size == WidgetSize.LARGE) {
-            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_course_list_next)
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+            appWidgetIds.forEachIndexed { index, widgetId ->
+                appWidgetManager.updateAppWidget(widgetId, views[index])
+            }
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_course_list)
+            // 4x2 有第二个集合视图（明天那栏）。漏了它，明天的课会一直停在上次的数据上。
+            if (size == WidgetSize.LARGE) {
+                appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_course_list_next)
+            }
+            scheduleNextRefresh(context, size, refreshAt)
         }
-        scheduleNextRefresh(context, size)
     }
 
     /** 课多时把列表滚到第一节还没上完的课。 */
@@ -322,8 +333,7 @@ object ScheduleWidgetUpdater {
     }
 
     /** 4x2：今天 | 明天 两栏，没有任何翻页控件，不受 2x2 浏览状态影响。 */
-    private fun buildLargeViews(context: Context, appWidgetId: Int): RemoteViews {
-        val data = loadTwoDayData(context)
+    private fun buildLargeViews(context: Context, data: WidgetTwoDayData, appWidgetId: Int): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_schedule_4x2)
         views.setTextViewText(R.id.widget_date_day, data.dayNumber)
         views.setTextViewText(R.id.widget_date_month, data.monthText)
@@ -359,8 +369,12 @@ object ScheduleWidgetUpdater {
      * 4x2 要的是"现在"。
      */
     internal fun loadTwoDayData(context: Context): WidgetTwoDayData {
-        com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+        if (!com.xjtu.toolbox.dev.DemoOptions.isActive()) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
         val today = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
+        return twoDayData(today, loadTerm(context))
+    }
+
+    private fun twoDayData(today: LocalDate, term: TermSchedule?): WidgetTwoDayData {
         val tomorrow = today.plusDays(1)
         val header = { d: LocalDate ->
             Triple(
@@ -371,8 +385,7 @@ object ScheduleWidgetUpdater {
         }
         val (dayNumber, monthText, dowText) = header(today)
 
-        val term = loadTerm(context)
-            ?: return WidgetTwoDayData(
+        if (term == null) return WidgetTwoDayData(
                 dayNumber, monthText, dowText, "",
                 today = emptyList(), tomorrow = emptyList(),
                 todayEmpty = NO_CACHE, tomorrowEmpty = EmptyState(""),
@@ -509,9 +522,10 @@ object ScheduleWidgetUpdater {
         val exams: List<ExamItem> = emptyList(),
         val showExamPlace: Boolean = false,
         val calendar: List<SystemCalendarEvent> = emptyList(),
+        val demoWeeks: Int? = null,
     ) {
         // 按整学期的课分配颜色，和课表页一样，避开撞色的顺延结果才对得上
-        private val colors = courseColorMap(all.map { it.courseName })
+        private val colors = courseColorMap(all.map { it.courseName }, useSavedColors = demoWeeks == null)
 
         /** 某一天的课与考试，按开始时间排。节假日只滤掉教务的课，自建日程与考试照常显示。 */
         fun coursesOn(
@@ -559,6 +573,7 @@ object ScheduleWidgetUpdater {
     }
 
     private fun loadTerm(context: Context): TermSchedule? {
+        loadDemoTerm()?.let { return it }
         val cache = DataCache(context)
         val termCode = resolveTermCode(context, cache) ?: return null
         val exams = ScheduleCache.readExams(cache, termCode).orEmpty()
@@ -571,6 +586,11 @@ object ScheduleWidgetUpdater {
             ),
         )
     }
+
+    private fun loadDemoTerm(): TermSchedule? =
+        com.xjtu.toolbox.dev.DemoOptions.schedule?.currentSchedule()?.let {
+            TermSchedule(it.courses, it.start.toJavaTime(), emptyMap(), it.exams, showExamPlace = true, demoWeeks = it.weeks)
+        }
 
     private fun formatClock(minute: Int): String = "%02d:%02d".format(minute / 60, minute % 60)
 
@@ -638,18 +658,20 @@ object ScheduleWidgetUpdater {
      * 进程存活时另用 OnAlarmListener 精准回调（不要求精准闹钟权限）；保留非精准 PendingIntent
      * 作为进程退出后的恢复途径。系统省电 / 杀进程仍可能推迟后者。
      */
-    private fun scheduleNextRefresh(context: Context, size: WidgetSize) {
-        val now = LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)
+    private fun nextRefreshAt(now: LocalDateTime, courses: List<WidgetCourse>): Long {
         val today = now.toLocalDate()
         val nowMinute = now.hour * 60 + now.minute
-        val at = todayCourses(context)
+        val at = courses
             .flatMap { listOf(it.startMinute, it.endMinute) }
             .filter { it in (nowMinute + 1) until CourseItem.MINUTES_PER_DAY }
             .minOrNull()
             // 结束在 24:00 的条目落到明天零点，和跨天刷新是同一次
             ?.let { today.atStartOfDay().plusMinutes(it.toLong()) }
             ?: today.plusDays(1).atStartOfDay()
-        val millis = at.atZone(com.xjtu.toolbox.util.CampusZoneId).toInstant().toEpochMilli()
+        return at.atZone(com.xjtu.toolbox.util.CampusZoneId).toInstant().toEpochMilli()
+    }
+
+    private fun scheduleNextRefresh(context: Context, size: WidgetSize, millis: Long) {
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         alarms.setWindow(AlarmManager.RTC, millis, 10 * 60_000L, refreshAlarmIntent(context, size))
         val app = context.applicationContext
@@ -697,14 +719,15 @@ object ScheduleWidgetUpdater {
 
 
     internal fun loadScheduleData(context: Context): WidgetScheduleData {
-        com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+        val demo = loadDemoTerm()
+        if (demo == null) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
         dropStaleBrowseState(context)
         val nowAt = LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)
         val nowDate = nowAt.toLocalDate()
         val todayDow = nowDate.dayOfWeek.value
 
-        val cache = DataCache(context)
-        val termCode = resolveTermCode(context, cache)
+        val cache = if (demo == null) DataCache(context) else null
+        val termCode = if (cache == null) "" else resolveTermCode(context, cache)
             ?: return WidgetScheduleData(
                 weekText = "",
                 dayText = "周${weekdayLabel(todayDow)}",
@@ -712,12 +735,12 @@ object ScheduleWidgetUpdater {
                 empty = NO_CACHE,
             )
 
-        val allCourses = allCoursesOf(context, cache, termCode)
-        val exams = ScheduleCache.readExams(cache, termCode).orEmpty()
+        val allCourses = demo?.all ?: allCoursesOf(context, checkNotNull(cache), termCode)
+        val exams = demo?.exams ?: ScheduleCache.readExams(checkNotNull(cache), termCode).orEmpty()
         // 按整学期的课分配颜色，和课表页一样，避开撞色的顺延结果才对得上
-        val colors = courseColorMap(allCourses.map { it.courseName })
+        val colors = courseColorMap(allCourses.map { it.courseName }, useSavedColors = demo == null)
 
-        val startDate = ScheduleCache.readStartDate(cache, termCode)?.toJavaTime()
+        val startDate = if (demo != null) demo.startDate else ScheduleCache.readStartDate(checkNotNull(cache), termCode)?.toJavaTime()
 
         val baseWeek = startDate?.let {
             com.xjtu.toolbox.schedule.TermWeeks.weekOf(it.toKx(), nowDate.toKx())
@@ -725,7 +748,7 @@ object ScheduleWidgetUpdater {
 
         // 考试周常排在最后一个教学周之后：上限要算上考试周，不然当天会被截到前面某一周、考试看不到
         val maxWeek = maxOf(
-            ScheduleCache.totalWeeks(cache, termCode, allCourses),
+            demo?.demoWeeks ?: ScheduleCache.totalWeeks(checkNotNull(cache), termCode, allCourses),
             ExamSchedule.maxWeekOf(exams, startDate?.toKx()),
         ).takeIf { it > 0 } ?: com.xjtu.toolbox.schedule.TermWeeks.DEFAULT_TOTAL_WEEKS
         val firstTeachWeek = allCourses
@@ -760,7 +783,7 @@ object ScheduleWidgetUpdater {
         }
         val dayText = "周${weekdayLabel(selectedDayOfWeek)}"
 
-        val holidayDates = widgetHolidays(context)
+        val holidayDates = demo?.holidays ?: widgetHolidays(context)
         val isHoliday = holidayDates.containsKey(selectedDate)
 
         val classCourses = allCourses
@@ -769,7 +792,7 @@ object ScheduleWidgetUpdater {
             .filter { if (shouldFilterByWeek) it.isInWeek(effectiveWeek) else true }
             .toWidgetCourses(selectedDate, colors, nowAt)
         // 从所看的那天读到往后找下一项的尽头，两处共用
-        val calendar = widgetCalendar(
+        val calendar = if (demo != null) emptyList() else widgetCalendar(
             context, termCode, startDate, minOf(selectedDate, nowDate),
             (java.time.temporal.ChronoUnit.DAYS.between(minOf(selectedDate, nowDate), maxOf(selectedDate, nowDate)) + LOOKAHEAD_DAYS + 2).toInt(),
         )
@@ -778,7 +801,7 @@ object ScheduleWidgetUpdater {
         } else {
             mergeDayItems(
                 classCourses + calendarToWidgetCourses(calendar, selectedDate, nowAt),
-                examsToWidgetCourses(exams, selectedDate, nowAt, showExamPlace(context)),
+                examsToWidgetCourses(exams, selectedDate, nowAt, demo != null || showExamPlace(context)),
             )
         }
 
@@ -789,7 +812,7 @@ object ScheduleWidgetUpdater {
         }
 
         // 没课：放假就写节日名；下一节从所看那天的次日找，看的是过去的日子就从今天找
-        val term = TermSchedule(allCourses, startDate, holidayDates, exams, calendar = calendar)
+        val term = demo ?: TermSchedule(allCourses, startDate, holidayDates, exams, calendar = calendar)
         return WidgetScheduleData(
             weekText = weekText,
             dayText = dayText,

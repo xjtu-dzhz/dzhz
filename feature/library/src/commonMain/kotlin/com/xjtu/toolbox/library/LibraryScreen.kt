@@ -160,26 +160,6 @@ fun LibraryScreen(
     // 推荐里点过的座位在列表里描一圈，换区域就不描了
     var highlightedSeat by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(vm.selectedAreaCode) { seatPlanUi.selected.value = null; highlightedSeat = null }
-    // 屁岱荐座：候选按本地热力挑，图在真调模型时才裁
-    var seatPrefs by remember { mutableStateOf(SeatPickPrefs.load()) }
-    val seatPicksData = remember(vm.planLayout, vm.planImages, selectedArea, seatPrefs) {
-        val layout = vm.planLayout
-        val images = vm.planImages
-        if (layout == null || images == null) null else {
-            val comfort = SeatComfort.of(layout.seats)
-            val candidates = seatCandidates(layout, comfort)
-            if (candidates.isEmpty()) null
-            else Triple(seatPicksInput(selectedArea, layout, candidates, comfort, seatPrefs), images, candidates)
-        }
-    }
-    val seatPicksSpec = remember(seatPicksData) {
-        seatPicksSpec { seatPicksData?.let { seatPicksImages(it.second, it.third) }.orEmpty() }
-    }
-    val seatPicks = com.xjtu.toolbox.ui.components.rememberInsight(seatPicksSpec, seatPicksData?.first, auto = false)
-    val pickedSeatIds = seatPickIds(seatPicks)
-    val seatPicksShown = com.xjtu.toolbox.agent.AgentInsightHub.insights.available &&
-        com.xjtu.toolbox.agent.PidaiCard.LIBRARY !in com.xjtu.toolbox.agent.PidaiCards.off.collectAsState().value
-    LaunchedEffect(pickedSeatIds) { seatPlanUi.heatOn.value = pickedSeatIds.isNotEmpty() }
     val floors = remember(campus) { campus.floorCodes.map { campus.floorLabel(it) } }
     // 只滤掉明确关闭（有统计且 total=0）的区域；统计没到或学校没给的照常列出
     val areaCodes = remember(vm.floorAreas, vm.areaStatsMap) {
@@ -495,7 +475,6 @@ fun LibraryScreen(
                 onShowList = { vm.changeViewMode(VIEW_LIST) },
                 favorites = favorites,
                 onToggleFavorite = vm::toggleFavorite,
-                agentPicks = seatPickIds(seatPicks),
                 canBook = source.canBook,
                 hasExistingBooking = hasActiveBooking,
                 isBooking = vm.isBooking,
@@ -728,7 +707,7 @@ fun LibraryScreen(
             if (planMode) {
                 val target = vm.planLayout?.seats?.firstOrNull { it.seatId == seatId } ?: return@LaunchedEffect
                 seatPlanUi.selected.value = seatId
-                gridState.animateScrollToItem(header + if (seatPicksData != null && seatPicksShown) 1 else 0)
+                gridState.animateScrollToItem(header)
                 seatPlanUi.transform.focusOn(Offset(target.left + target.width / 2f, target.top + target.height / 2f))
             } else {
                 if (seats.none { it.seatId == seatId }) return@LaunchedEffect
@@ -841,18 +820,6 @@ fun LibraryScreen(
                     }
 
                     planMode -> {
-                      if (seatPicksData != null && seatPicksShown) {
-                        fullSpan("seat_picks") {
-                            LibrarySeatPicksCard(
-                                state = seatPicks,
-                                areaName = selectedArea,
-                                prefs = seatPrefs,
-                                onPrefsChange = { seatPrefs = it; SeatPickPrefs.save(it) },
-                                onPick = { bookSeat(it) },
-                                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp),
-                            )
-                        }
-                      }
                       fullSpan("plan") {
                         // 手机上卡片高约一屏：把头部卡片往上滚走，图正好铺满；平板在右栏占满。
                         val planHeight = (viewportHeight - (if (wideLibrary) page.top + 22.dp else 16.dp))
@@ -896,7 +863,6 @@ fun LibraryScreen(
                                         }
                                 }
                             } else null,
-                            agentPicks = seatPickIds(seatPicks),
                             state = seatPlanUi,
                         )
                         }

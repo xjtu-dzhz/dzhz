@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.demo.DemoAccountShell
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -15,6 +16,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.Text
@@ -67,6 +76,7 @@ import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.MorphingLoader
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
 import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
 import com.xjtu.toolbox.widget.NoticeWidgetUpdater
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
@@ -101,11 +111,33 @@ fun AppRoot(
     onInitialTabConsumed: () -> Unit,
     onReady: () -> Unit,
 ) {
-    // 进程级唯一一份：一镜到底的独立页面宿主（SeamlessPageActivity）也用它，不能再 viewModel() 出第二份会话。
-    val viewModel: AppLoginStateViewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(LocalContext.current)
+    val context = LocalContext.current
+    val viewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(context)
     val loginState = viewModel.loginState
     val credentialStore = viewModel.credentialStore
-    val context = LocalContext.current
+    if (com.xjtu.toolbox.dev.DemoOptions.demo) {
+        val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
+        LaunchedEffect(Unit) {
+            com.xjtu.toolbox.dev.DemoOptions.refreshWidgets(context)
+            onReady()
+        }
+        val developer = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage
+        if (developer) {
+            com.xjtu.toolbox.dev.DeveloperOptionsScreen {
+                com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false
+            }
+        } else {
+            CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
+                DemoAccountShell(checkNotNull(com.xjtu.toolbox.dev.DemoOptions.schedule), options,
+                    viewModel.accountManager, "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}", initialRoute, onInitialRouteConsumed,
+                    contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                )
+            }
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
 
     // 切号、退出时立即撤掉上一账号的内容，再从持久化激活指针读取新账号。
@@ -242,8 +274,8 @@ fun AppRoot(
         }
         val pidaiStage = rememberPidaiStage(
             top = { topRoute },
-            // 首页上点球是直接进小岱页，不挂「首页」这个空标签
-            tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME }?.label },
+            // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
+            tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
         )
         val qrLoginOverlay = remember { mutableStateOf(false) }
         MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
@@ -257,8 +289,12 @@ fun AppRoot(
         }
         CompositionLocalProvider(LocalPidaiStage provides pidaiStage) {
         // 别在这里套 Scaffold 给弹窗当宿主：SubcomposeLayout 会让整棵导航树被丢弃重建。
-        // 外面这层 Box 只喂手指位置给屁岱的眼睛，全 App 所有页面都算
-        Box(Modifier.fillMaxSize().feedPidaiTouch()) {
+        // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算；玻璃风格下它还是子页悬浮球的采样源
+        val pageBackdrop = if (LocalGlassStyle.current) com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop() else null
+        Box(
+            Modifier.fillMaxSize().feedPidaiTouch()
+                .then(if (pageBackdrop != null) Modifier.couiBackdrop(pageBackdrop) else Modifier),
+        ) {
         AppNavHost(backStack = backStack, deps = pageDeps) {
             MainScreen(
                 router = router,
@@ -276,12 +312,12 @@ fun AppRoot(
                 onHeroBulletinDismiss = notices::dismissHero,
             )
         }
-        }
-
         // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉
         com.xjtu.toolbox.plugin.PluginPageOverlayHost()
+        }
+
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
-        PidaiStageHost(pidaiStage, topRoute, loginState, router::open)
+        PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open)
         }
         // 插件管理页（列表 / 详情）在导航栈里：有人点「插件」就开一层路由
         if (com.xjtu.toolbox.plugin.PluginOverlay.listOpen) {
@@ -305,18 +341,9 @@ fun AppRoot(
             }
         }
 
-        AutoLoginDialog(router)
+        com.xjtu.toolbox.ui.components.AppToastHost(router.toast)
 
-        if (router.showPaymentCode) {
-            Dialog(
-                onDismissRequest = { router.showPaymentCode = false },
-                properties = DialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                AwaitSite(loginState, "campus_card", onTimeout = { router.showPaymentCode = false }) {
-                    PaymentCodeDialog(site = it) { router.showPaymentCode = false }
-                }
-            }
-        }
+        PaymentCodeOverlay(router, loginState)
     }
 }
 
@@ -339,30 +366,14 @@ private fun MainWallpaperEffect(
     val hover = pidaiStage.hoverVisibility
     val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
         (qrLoginOverlay.value || hover.targetState || hover.currentState || !hover.isIdle)
-    ApplySystemWallpaper(window, pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null)
-}
-
-/** 「自动登录中」，独立窗口，子页面也看得见。 */
-@Composable
-internal fun AutoLoginDialog(router: AppRouter) {
-    val message = router.autoLoginMessage ?: return
-    // 加载动画和文字横排：以前标题、说明、动画竖着摞，中间一小块形状四周全是白
-    WindowDialog(
-        show = true,
-        onDismissRequest = router::cancelAutoLogin,
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MorphingLoader(size = 44.dp)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("自动登录中", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
-                    Text(message, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-            }
-            TextButton(text = "取消", onClick = router::cancelAutoLogin, modifier = Modifier.fillMaxWidth())
-        }
+    val wanted = pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null
+    // 关要等转场播完：一打开子页就关，首页还露着大半，壁纸当场没了，窗口格式也在动画中途换
+    var held by remember { androidx.compose.runtime.mutableStateOf(wanted) }
+    androidx.compose.runtime.LaunchedEffect(wanted) {
+        if (!wanted) kotlinx.coroutines.delay(900)
+        held = wanted
     }
+    ApplySystemWallpaper(window, wanted || held)
 }
 
 /** 启动时的登录恢复状态。 */
@@ -386,8 +397,16 @@ private class SessionRestore(
         lastWarmupAt = now
         val manager = loginState.sessionManager ?: return
         scope.launch(Dispatchers.IO) {
-            runCatching { manager.ensureSite(LoginType.JWXT) }
-            manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+            try {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                    try {
+                        manager.ensureSite(LoginType.JWXT)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) { }
+                    manager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+                }
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) { }
         }
     }
 
@@ -410,7 +429,7 @@ private class SessionRestore(
                 try {
                     val startTime = System.currentTimeMillis()
                     step = "正在认证…"
-                    val jwxt = loginState.sessionManager?.ensureSite(LoginType.JWXT)
+                    val jwxt = com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
                     Log.d("Restore", "完成 ${System.currentTimeMillis() - startTime}ms: JWXT=${jwxt != null}, campus=${loginState.isOnCampus}")
                 } catch (e: Exception) {
                     Log.e("Restore", "恢复失败", e)
@@ -453,7 +472,9 @@ private suspend fun prewarmJwxt(context: Context, loginState: AppLoginState) {
     if (!online) return
     try {
         withTimeoutOrNull(10_000L) {
-            withContext(Dispatchers.IO) { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
+            withContext(Dispatchers.IO) {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
+            }
         }
     } catch (e: CancellationException) {
         throw e

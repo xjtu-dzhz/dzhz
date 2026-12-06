@@ -381,8 +381,7 @@ fun DiscussionComposer(
             WindowDialog(
                 show = true,
                 title = "是否要附带诊断信息",
-                summary = "点击确定则会在发布前，于消息尾部插入诊断信息，以供开发者排错。我们只会收集你的app版本，设备型号以及系统版本，" +
-                    "你的账号等隐私信息不会上传；点击“取消”则会原样发送消息。你的诊断信息将会对我们排错有很大帮助！",
+                summary = "是否在消息末尾附带应用版本、设备型号、系统版本及最近一次崩溃日志以协助排错？（不含账号密码）",
                 onDismissRequest = { askDiagnostics = false },
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

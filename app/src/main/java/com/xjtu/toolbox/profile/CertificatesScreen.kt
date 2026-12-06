@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.account.ProfileMenuGroup
@@ -17,6 +19,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.CouiSectionDivider
 import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.ReportScrollPosition
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberPageGlass
@@ -62,11 +65,11 @@ internal val proofGroups = listOf(
     ProofGroup("学信网", "教育部平台，需单独注册学信网账号，App 只放链接", listOf(
         ProofItem(
             "学籍在线验证报告", "考试报名、就业等场景验证学籍状态", "免费，在线申请实时生成",
-            AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xjxy/index.jsp"),
+            AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xj/show.action"),
         ),
         ProofItem(
             "学历证书电子注册备案表", "毕业后验证学历信息", "免费，在线申请实时生成",
-            AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xl/index.jsp"),
+            AppRoute.Browser("https://my.chsi.com.cn/archive/rzbg/index.action"),
         ),
         ProofItem(
             "学信档案", "学籍、学历、学位一站式查询", "免费",
@@ -89,10 +92,14 @@ internal val proofGroups = listOf(
 fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
+    val listState = rememberLazyListState()
+    ReportScrollPosition(listState, scroll)
     AppPageScaffold(topBar = { GlassTopAppBar("证明材料", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
         LazyColumn(
-            Modifier
+            state = listState,
+            modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(scroll.nestedScrollConnection)
                 .overScrollVertical()
                 .glassSource(glass),
             contentPadding = PaddingValues(16.dp, padding.glassTop(glass) + 12.dp, 16.dp, 24.dp),
@@ -101,6 +108,13 @@ fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate:
             proofGroups.forEach { group ->
                 val items = group.items.filter { !it.undergradOnly || accountType == AccountType.UNDERGRADUATE }
                 if (items.isEmpty()) return@forEach
+                item(key = "${group.title}-hint") {
+                    Text(
+                        group.hint,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
                 item(key = "${group.title}-group") {
                     ProfileMenuGroup {
                         items.forEachIndexed { index, item ->
@@ -111,16 +125,10 @@ fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate:
                                 item.title,
                                 subtitle = "${item.note} · ${item.cost}",
                                 onClick = { onNavigate(item.route) },
+                                subtitleMaxLines = 2,
                             )
                         }
                     }
-                }
-                item(key = "${group.title}-hint") {
-                    Text(
-                        group.hint,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
                 }
             }
             item(key = "grad-note") {

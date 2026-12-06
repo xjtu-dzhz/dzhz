@@ -96,6 +96,15 @@ fun NotificationScreen(
             section("通知", shownState.value) { "${it.date}｜${it.source.displayName}｜${it.title}｜${it.link}" }
         }
     }
+    // 点小岱球先出「通知盘点」面板；点了其中一条先收起大半屏再打开
+    val openNotice = rememberUpdatedState<(String) -> Unit> { onNavigate(AppRoute.Browser(it)) }
+    com.xjtu.toolbox.ui.components.RegisterPidaiPanel(
+        remember {
+            com.xjtu.toolbox.ui.components.PidaiPanel("通知盘点", ask = "这几条里哪些要马上处理？") { scope ->
+                NoticePicksPanel(scope) { url -> scope.close(); openNotice.value(url) }
+            }
+        },
+    )
 
     // 换来源 / 模式后的内容回来了：滚回顶部
     LaunchedEffect(vm.reloadGeneration) {
@@ -286,11 +295,6 @@ fun NotificationScreen(
                     ),
                     spacing = 8.dp,
                 ) {
-                    if (!searching && com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
-                        fullLineItem(key = "picks") {
-                            NoticePicksCard(onOpen = { onNavigate(AppRoute.Browser(it)) })
-                        }
-                    }
                     fullLineItem(key = "search") { searchBar(Modifier) }
                     // 来源条：「全部」+ 已选的每个来源，点一下只看那一个；最后一颗「＋ 来源」直接管理选哪些（#544）
                     fullLineItem(key = "sources") {
