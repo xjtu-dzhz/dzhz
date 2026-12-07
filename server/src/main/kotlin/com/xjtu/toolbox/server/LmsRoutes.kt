@@ -137,7 +137,7 @@ internal fun Route.lmsRoutes(session: ServeSession, segment: String = LMS_SEGMEN
             // 全校公告 courseId 是 0
             val courseId = call.request.queryParameters[LMS_PARAM_COURSE_ID]?.toIntOrNull() ?: 0
             try {
-                call.respond(ApiEnvelope.ok(LmsReadData(lmsSource().markBulletinRead(LmsBulletin(id = id, courseId = courseId)))))
+                call.respondRead(lmsSource().markBulletinRead(LmsBulletin(id = id, courseId = courseId)), "标记公告已读")
             } catch (e: Exception) {
                 call.respondUpstreamFailure(e, "标记公告已读")
             }
@@ -145,7 +145,7 @@ internal fun Route.lmsRoutes(session: ServeSession, segment: String = LMS_SEGMEN
         post(LMS_NOTIFICATIONS_READ) {
             if (!session.authenticated) return@post call.respondLoginRequired()
             try {
-                call.respond(ApiEnvelope.ok(LmsReadData(lmsSource().markNotificationsRead())))
+                call.respondRead(lmsSource().markNotificationsRead(), "标记消息已读")
             } catch (e: Exception) {
                 call.respondUpstreamFailure(e, "标记消息已读")
             }
@@ -291,6 +291,14 @@ internal data class LmsUnreadData(val notifications: Int, val orgBulletins: List
 
 @Serializable
 internal data class LmsReadData(val ok: Boolean)
+
+/** 学校没认这次已读（如 403）时回失败信封，免得客户端只看信封就把未读清掉。 */
+private suspend fun io.ktor.server.application.ApplicationCall.respondRead(ok: Boolean, what: String) =
+    if (ok) respond(ApiEnvelope.ok(LmsReadData(true)))
+    else respond(
+        io.ktor.http.HttpStatusCode.BadGateway,
+        ApiEnvelope<LmsReadData>(ApiErrors.UPSTREAM_FAILED, LmsReadData(false), "${what}失败：学校未接受"),
+    )
 
 /** 一门课的活动加分栏；[homeworkSubmitted] 的键是作业 id（JSON 对象键只能是字符串）。 */
 @Serializable

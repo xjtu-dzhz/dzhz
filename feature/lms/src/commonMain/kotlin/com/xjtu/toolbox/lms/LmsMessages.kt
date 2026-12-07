@@ -250,30 +250,39 @@ internal fun LmsMessagesPage(
                             },
                         )
                     }
+                    val more = { scope.launch { state.loadMore(source, tab) }; Unit }
                     when (tab) {
-                        MessagesTab.Notifications -> {
-                            val list = state.notifications.orEmpty()
-                            if (list.isEmpty()) item(key = "empty_n") { EmptyLine("暂时没有学堂消息") }
-                            items(list, key = { "n_${it.id}" }) { n -> NotificationRow(n) { onOpenNotification(n) } }
-                            if (!state.notificationsEnd) item(key = "more_n") {
-                                MoreFooter(list.size, state.loadingMore, state.moreError) { scope.launch { state.loadMore(source, tab) } }
-                            }
-                        }
-                        MessagesTab.Bulletins -> {
-                            val list = state.bulletins.orEmpty()
-                            if (list.isEmpty() && state.bulletinError == null) item(key = "empty_b") { EmptyLine("暂时没有公告") }
-                            items(list, key = { "b_${it.unreadKey()}" }) { b -> BulletinRow(b, state.isUnread(b)) { onOpenBulletin(b) } }
-                            // 某一路公告拉不下来：已有的照常显示，这里给重试
-                            if (state.bulletinError != null || !state.bulletinsEnd) item(key = "more_b") {
-                                MoreFooter(list.size, state.loadingMore, state.bulletinError ?: state.moreError) {
-                                    scope.launch { state.loadMore(source, tab) }
-                                }
-                            }
-                        }
+                        MessagesTab.Notifications -> notificationItems(state, more, onOpenNotification)
+                        MessagesTab.Bulletins -> bulletinItems(state, more, onOpenBulletin)
                     }
                 }
             }
         }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
+    state: LmsMessagesState,
+    onMore: () -> Unit,
+    onOpen: (LmsNotification) -> Unit,
+) {
+    val list = state.notifications.orEmpty()
+    if (list.isEmpty()) item(key = "empty_n") { EmptyLine("暂时没有学堂消息") }
+    items(list, key = { "n_${it.id}" }) { n -> NotificationRow(n) { onOpen(n) } }
+    if (!state.notificationsEnd) item(key = "more_n") { MoreFooter(list.size, state.loadingMore, state.moreError, onMore) }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
+    state: LmsMessagesState,
+    onMore: () -> Unit,
+    onOpen: (LmsBulletin) -> Unit,
+) {
+    val list = state.bulletins.orEmpty()
+    if (list.isEmpty() && state.bulletinError == null) item(key = "empty_b") { EmptyLine("暂时没有公告") }
+    items(list, key = { "b_${it.unreadKey()}" }) { b -> BulletinRow(b, state.isUnread(b)) { onOpen(b) } }
+    // 某一路公告拉不下来：已有的照常显示，这里给重试
+    if (state.bulletinError != null || !state.bulletinsEnd) item(key = "more_b") {
+        MoreFooter(list.size, state.loadingMore, state.bulletinError ?: state.moreError, onMore)
     }
 }
 
