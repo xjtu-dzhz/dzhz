@@ -407,10 +407,12 @@ internal class CardGroupBoard(
     val motion: EditMotion,
     val scroll: ScrollState,
     private val scope: CoroutineScope,
-    layout: HomeLayout,
-    grid: Boolean,
-    visibleGroups: List<HomeGroup>,
-    metrics: BoardMetrics,
+    // 这几个只当状态的初值：参数若与属性同名，类体里所有初始化器（包括下面那些 derivedStateOf）
+    // 读到的都会是参数——也就是首页第一次组合时的那一份，之后 sync 进来的新布局一概看不见
+    initialLayout: HomeLayout,
+    initialGrid: Boolean,
+    initialVisibleGroups: List<HomeGroup>,
+    initialMetrics: BoardMetrics,
     var stored: HomeLayout,
     private var shownRoutes: Set<String>,
     private var groupVisible: (HomeGroup) -> Boolean,
@@ -419,13 +421,13 @@ internal class CardGroupBoard(
     val anchor = ScrollAnchor(scroll, session, motion)
 
     /** 显示用的布局（编辑态是草稿）。 */
-    var layout by mutableStateOf(layout)
+    var layout by mutableStateOf(initialLayout)
         private set
-    var grid by mutableStateOf(grid)
+    var grid by mutableStateOf(initialGrid)
         private set
-    var visibleGroups by mutableStateOf(visibleGroups)
+    var visibleGroups by mutableStateOf(initialVisibleGroups)
         private set
-    var metrics by mutableStateOf(metrics)
+    var metrics by mutableStateOf(initialMetrics)
         private set
 
     fun sync(
