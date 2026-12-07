@@ -80,11 +80,13 @@ class LibraryReminderWorker(
 
     private fun publishBooking(booking: MyBookingInfo?, action: String, attempt: Int, owner: String) {
         val app = applicationContext
-        if (booking?.actionUrls?.containsKey(action) != true) {
+        val pending = pendingAction(action, booking?.actionUrls?.keys.orEmpty())
+        if (pending == null) {
             ReminderNotifier.cancelLibrary(app)
             return
         }
-        ReminderNotifier.notifyLibrary(app, action, booking.seatId)
+        ReminderNotifier.notifyLibrary(app, pending, booking?.seatId)
+        // 恢复只补发通知，不动既有的复查排程和倒计时
         if (action == ACTION_RETURN && attempt < MAX_RETURN_CHECKS) {
             LibraryReminderScheduler.scheduleReturnCheck(app, attempt + 1, owner)
         }
@@ -96,6 +98,13 @@ class LibraryReminderWorker(
         const val KEY_ATTEMPT = "attempt"
         const val ACTION_CHECK_IN = "入馆签到"
         const val ACTION_RETURN = "中途返回"
+
+        /** 退出演示后补发被撤下的通知：现查预约，还有哪项待签就发哪项。 */
+        const val ACTION_RESTORE = "restore"
+
+        internal fun pendingAction(action: String, pending: Set<String>): String? =
+            if (action == ACTION_RESTORE) listOf(ACTION_CHECK_IN, ACTION_RETURN).firstOrNull { it in pending }
+            else action.takeIf { it in pending }
 
         /** 中途返回最多复查这么多轮；配合 [LibraryReminderScheduler.RETURN_INTERVAL_MINUTES] 约 4 小时封顶。 */
         const val MAX_RETURN_CHECKS = 12
@@ -175,6 +184,15 @@ object LibraryReminderScheduler {
         } else {
             wm.cancelUniqueWork(returnWork)
         }
+    }
+
+    /** 单独的唯一任务，不碰签到 / 返座那两条的 KEEP 倒计时。 */
+    internal fun scheduleRestore(context: Context, owner: String) {
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            "library_restore:$owner",
+            ExistingWorkPolicy.REPLACE,
+            request(LibraryReminderWorker.ACTION_RESTORE, 1, 0, owner),
+        )
     }
 
     internal fun scheduleReturnCheck(context: Context, attempt: Int, owner: String) {

@@ -65,12 +65,32 @@ internal object ReminderNotifier {
 
     fun clearForDemo(context: Context) {
         val manager = context.getSystemService(android.app.NotificationManager::class.java)
-        manager.activeNotifications.filter {
+        val personal = manager.activeNotifications.filter {
             it.tag == TAG_PERSONAL || (it.tag == null && it.notification.channelId in
                 setOf(AppNotificationChannels.CHANNEL_APP, AppNotificationChannels.CHANNEL_REMINDER) &&
                 it.id != NoticeNotifier.NOTIFICATION_ID)
-        }.forEach { manager.cancel(it.tag, it.id) }
+        }
+        // 撤下的签到通知记下归属账号，退出演示时现查预约再决定补不补发
+        if (personal.any { it.id == ID_LIBRARY }) {
+            com.xjtu.toolbox.account.AccountStore().activeAccountId()?.let {
+                demoPrefs(context).edit().putString(KEY_LIBRARY_WITHDRAWN, it).apply()
+            }
+        }
+        personal.forEach { manager.cancel(it.tag, it.id) }
     }
+
+    /** 退出演示：同一账号且图书馆提醒仍开着，才排一次现查补发；预约已签 / 取消时现查后不发。 */
+    fun restoreAfterDemo(context: Context) {
+        val prefs = demoPrefs(context)
+        val owner = prefs.getString(KEY_LIBRARY_WITHDRAWN, null) ?: return
+        prefs.edit().remove(KEY_LIBRARY_WITHDRAWN).apply()
+        if (owner != com.xjtu.toolbox.account.AccountStore().activeAccountId()) return
+        if (!ReminderStore.isEnabled(context, ReminderKind.LIBRARY)) return
+        LibraryReminderScheduler.scheduleRestore(context, owner)
+    }
+
+    private const val KEY_LIBRARY_WITHDRAWN = "library_withdrawn_account"
+    private fun demoPrefs(context: Context) = context.getSharedPreferences("reminder_demo", Context.MODE_PRIVATE)
 
     private fun librarySignAction(context: Context, action: String): NotificationCompat.Action {
         val intent = Intent(context, LibraryActionReceiver::class.java).apply {

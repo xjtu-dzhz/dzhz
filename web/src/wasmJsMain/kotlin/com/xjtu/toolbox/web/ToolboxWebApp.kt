@@ -397,6 +397,8 @@ private fun WebRouteHistory(
     }
     LaunchedEffect(target, restoring) {
         if (restoring) return@LaunchedEffect
+        // 恢复超时后浏览器可能仍停在被拒的历史项：回到已确认位置前不压栈也不改写，前进记录原样保留。
+        if (syncedTarget != null && currentIndex >= 0 && browserRouteIndex() != currentIndex) return@LaunchedEffect
         when {
             syncedTarget == null -> browserReplaceRoute(target.routeParam())
             poppedTarget == target -> poppedTarget = null

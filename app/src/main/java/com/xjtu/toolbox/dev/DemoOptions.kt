@@ -91,6 +91,8 @@ internal object DemoOptions {
             if (next.demo) {
                 com.xjtu.toolbox.widget.AttendanceWidgetSync.clearQuerying(app)
                 com.xjtu.toolbox.notification.ReminderNotifier.clearForDemo(app)
+            } else {
+                com.xjtu.toolbox.notification.ReminderNotifier.restoreAfterDemo(app)
             }
             refreshWidgets(app)
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(app)
