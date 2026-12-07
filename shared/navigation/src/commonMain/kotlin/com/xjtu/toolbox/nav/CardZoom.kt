@@ -141,8 +141,8 @@ class CardMotion(start: Rect) {
             cy += (to.center.y - target.center.y) * follow
         }
         target = to
-        // 卡住的帧只算一小步
-        var left = ((nowNanos - lastNanos) / 1e9f).coerceIn(0f, MAX_FRAME_SECONDS)
+        // 卡住的帧只算一小步；再按系统动画时长缩放折算
+        var left = SystemMotion.scaled(((nowNanos - lastNanos) / 1e9f).coerceIn(0f, MAX_FRAME_SECONDS))
         lastNanos = nowNanos
         val spec = when (mode) {
             Mode.Open -> OPEN

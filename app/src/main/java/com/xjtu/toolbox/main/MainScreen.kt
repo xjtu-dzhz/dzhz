@@ -922,9 +922,9 @@ private fun MainHomeSearchBar(
 /** 选中的 id 已不在底栏上时按第一格算。 */
 private fun List<BarTab>.selectedOf(id: String): BarTab = firstOrNull { it.id == id } ?: first()
 
-/** 覆盖层长出 / 缩回的时长：和顶栏圆钮打开子页（收纳）同一量级，不比普通转场慢。 */
+/** 覆盖层长出 / 缩回的时长：和收纳圆钮打开子页同一个时钟。 */
 private const val REVEAL_OPEN_MS = 460
-private const val REVEAL_CLOSE_MS = 380
+private const val REVEAL_CLOSE_MS = 460
 
 /**
  * 搜索、扫一扫这类整屏覆盖层的进出场：给了 [source] 就从那颗圆钮长成整页、收起时缩回去

@@ -758,7 +758,7 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
         val d = scope.relativeDepth
         val origin = ExpandOrigins.originOf(type)
         val popping = scope.change is NavChange.Pop
-        // 没有起点的滑入只在程序跳转时叠减速曲线；跟手和松手后的落定保持线性，免得松手那一帧跳一下
+        // 没有起点的滑入只在程序跳转时叠曲线（和收纳圆钮同一条 ButtonZoom.Easing）；跟手和松手后的落定保持线性，免得松手那一帧跳一下
         val slideEased = scope.gesture == null && scope.settle?.phase.let {
             it != top.yukonga.miuix.kmp.nav.transition.NavSettlePhase.Commit &&
                 it != top.yukonga.miuix.kmp.nav.transition.NavSettlePhase.Cancel
@@ -768,13 +768,13 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
         if (d > 0f) {
             if (origin == null) {
                 // 和 NavTransitions.MiuixDefault 一样：被盖住时往前缘视差四分之一屏宽，略微变淡；
-                // 程序跳转时和上面那页同一条减速曲线
+                // 程序跳转时和上面那页同一条曲线
                 val covered = d.coerceIn(0f, 1f)
-                // 时钟是匀速的，进场和返回在 d 上方向相反：返回时曲线镜像，才同样先快后稳
+                // 时钟是匀速的，进场和返回在 d 上方向相反：曲线按时间先后套，返回时镜像
                 val cover = when {
                     !slideEased -> covered
-                    popping -> covered * covered * covered
-                    else -> 1f - (1f - covered).let { it * it * it }
+                    popping -> 1f - ButtonZoom.Easing.transform(1f - covered)
+                    else -> ButtonZoom.Easing.transform(covered)
                 }
                 translationX = (if (rtl) 1f else -1f) * cover * width * 0.25f
                 alpha = 1f - 0.1f * cover
@@ -798,13 +798,13 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
             return@navGraphicsTransition
         }
         if (origin == null) {
-            // 默认转场的进出场：从后缘整屏滑入、滑出。时钟接近匀速，程序跳转时再叠一层减速（先快后稳，
-            // 返回时曲线镜像），整屏匀速平移显得拖。取整到整像素，避免圆角边缘在小数位置上闪一条细线
+            // 默认转场的进出场：从后缘整屏滑入、滑出。时钟匀速，程序跳转时叠和收纳圆钮同一条曲线（返回时镜像），
+            // 整屏匀速平移显得拖。取整到整像素，避免圆角边缘在小数位置上闪一条细线
             val t = (-d).coerceIn(0f, 1f)
             val offset = when {
                 !slideEased -> t
-                popping -> 1f - (1f - t).let { it * it * it }
-                else -> t * t * t
+                popping -> ButtonZoom.Easing.transform(t)
+                else -> 1f - ButtonZoom.Easing.transform(1f - t)
             }
             translationX = kotlin.math.round((if (rtl) -1f else 1f) * offset * width)
             return@navGraphicsTransition

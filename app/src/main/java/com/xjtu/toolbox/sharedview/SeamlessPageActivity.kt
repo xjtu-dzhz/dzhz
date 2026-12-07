@@ -205,6 +205,7 @@ private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
         }
 
         com.xjtu.toolbox.ui.components.AppToastHost(router.toast)
+        com.xjtu.toolbox.nav.TrackSystemMotion()
 
         com.xjtu.toolbox.main.PaymentCodeOverlay(router, loginState)
     }

@@ -41,11 +41,12 @@ internal actual fun PlatformLiquidBackground(
     if (running) {
         LaunchedEffect(Unit) {
             // 暂停再回来时接着上次的相位走，不从 0 重新开始。
-            val base = seconds.floatValue
-            val start = TimeSource.Monotonic.markNow()
+            var last = TimeSource.Monotonic.markNow()
             while (true) {
                 androidx.compose.ui.util.trace("xjtu:loop:liquidBackground") {
-                    seconds.floatValue = base + start.elapsedNow().inWholeMicroseconds / 1_000_000f
+                    // 按系统动画时长缩放推进（见 SystemMotion）
+                    seconds.floatValue += last.elapsedNow().inWholeMicroseconds / 1_000_000f * com.xjtu.toolbox.nav.SystemMotion.loopRate
+                    last = TimeSource.Monotonic.markNow()
                 }
                 delay(LIQUID_FRAME_MS)
             }

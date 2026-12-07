@@ -52,12 +52,15 @@ internal actual fun PlatformMeshBackground(
         val phaseState = remember { mutableFloatStateOf(0f) }
         if (running) {
             LaunchedEffect(periodMillis, runForMillis) {
-                val start = System.nanoTime() - (phaseState.floatValue / TWO_PI * periodMillis * 1_000_000L).toLong()
                 val stopAt = System.nanoTime() + runForMillis.coerceAtMost(Long.MAX_VALUE / 2_000_000L) * 1_000_000L
+                var last = System.nanoTime()
                 while (System.nanoTime() < stopAt) {
-                    val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+                    val now = System.nanoTime()
+                    // 按系统动画时长缩放推进（见 SystemMotion），接着上次的相位走
+                    val advance = (now - last) / 1_000_000f * com.xjtu.toolbox.nav.SystemMotion.loopRate / periodMillis * TWO_PI
+                    last = now
                     androidx.compose.ui.util.trace("xjtu:loop:meshBackground") {
-                        phaseState.floatValue = (elapsedMs % periodMillis) / periodMillis.toFloat() * TWO_PI
+                        phaseState.floatValue = (phaseState.floatValue + advance) % TWO_PI
                     }
                     delay(MESH_FRAME_MS)
                 }

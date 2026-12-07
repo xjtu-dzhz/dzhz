@@ -57,7 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.SmallTitle
+import androidx.compose.ui.unit.DpSize
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
@@ -71,7 +74,6 @@ import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.DockedPageTabs
 import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.KeepTopOnInsert
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.MenuMorph
 import com.xjtu.toolbox.ui.components.SwitchPreference
@@ -117,6 +119,10 @@ private val DexBadgeColor = Color(0xFFF97316)
 
 /** 徽章固定宽度：两个徽章左边对齐、右边也齐，说明文字才不会跳。 */
 private val BadgeWidth = 44.dp
+
+/** 类型徽章、市场图标块共用的颜色：web 蓝、dex 橙、网页界面扩展绿。 */
+private fun typeColor(isWeb: Boolean, isWebUi: Boolean): Color =
+    if (isWebUi) Color(0xFF15803D) else if (isWeb) WebBadgeColor else DexBadgeColor
 
 /** 在线市场的排序方式。 */
 private enum class MarketSort(val label: String) {
@@ -172,14 +178,11 @@ internal fun PluginsPage(
             }
         },
         bottomContent = {
-            Column {
-                TypeLegend()
-                DockedPageTabs(
-                    tabs = listOf("已安装", "在线市场"),
-                    selectedTabIndex = tab,
-                    onTabSelected = { tab = it },
-                )
-            }
+            DockedPageTabs(
+                tabs = listOf("已安装", "在线市场"),
+                selectedTabIndex = tab,
+                onTabSelected = { tab = it },
+            )
         },
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -337,74 +340,96 @@ private class InstallFlow(val entry: MarketEntry?, val oldVersion: String?) {
 
 @Composable
 private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -> Unit, onDismiss: () -> Unit) {
+    val cs = MiuixTheme.colorScheme
     val entry = flow.entry
     val ready = flow.ready
+    val manifest = ready?.manifest
     val old = flow.oldVersion ?: ready?.oldVersionName
     val verb = if (old != null) "更新" else "安装"
-    val name = ready?.manifest?.name ?: entry?.name
-    val version = ready?.manifest?.version ?: entry?.version
-    OverlayDialog(
-        show = true,
-        title = if (name != null) "$verb「$name」" else "读取插件包",
-        summary = version?.let { if (old != null) "v$old → v$it" else "v$it" },
-        onDismissRequest = onDismiss,
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ready?.takeIf { flow.error == null }?.let {
-                Text(
-                    text = if (it.manifest.isWebUi) {
-                        webUiInstallNotice(it.startsEnabled)
-                    } else {
-                        pluginInstallSecurityNotice(it.manifest.isWeb)
-                    },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = if (it.manifest.isWeb) {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    } else {
-                        MiuixTheme.colorScheme.error
-                    },
-                )
-            }
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                entry?.notes?.takeIf { it.isNotBlank() }?.let { notes ->
-                    Text(text = "更新说明", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface)
-                    Text(text = notes, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-                entry?.notesUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                    val uriHandler = LocalUriHandler.current
-                    TextLink(text = "查看原文", onClick = { runCatching { uriHandler.openUri(url) } }, chevron = true)
-                }
-                when {
-                    flow.error != null -> Text(
-                        text = flow.error.orEmpty(),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.error,
-                    )
-                    flow.committing || ready == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        InfiniteProgressIndicator()
-                        Spacer(Modifier.width(10.dp))
+    val name = manifest?.name ?: entry?.name
+    val version = manifest?.version ?: entry?.version
+    val isWeb = manifest?.isWeb ?: entry?.isWeb ?: false
+    val isWebUi = manifest?.isWebUi ?: entry?.isWebUi ?: false
+    OverlayDialog(show = true, title = "${verb}插件", onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // 装的是谁：图标、名字与类型、作者与版本（更新时写从哪版到哪版）
+            if (name != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PluginTile(name, entry?.iconName.orEmpty(), isWeb, isWebUi, 48.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = name,
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            TypeBadge(isWeb = isWeb, isWebUi = isWebUi)
+                        }
                         Text(
-                            text = when {
-                                flow.committing -> "正在$verb…"
-                                entry != null -> "正在下载并校验" + if (entry.size > 0) "（${formatSize(entry.size)}）…" else "…"
-                                else -> "正在读取并校验…"
-                            },
+                            text = listOfNotNull(
+                                (manifest?.author ?: entry?.author)?.takeIf { it.isNotBlank() },
+                                version?.let { if (old != null) "v$old → v$it" else "v$it" },
+                            ).joinToString(" · "),
                             style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = cs.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    else -> Text(
-                        text = "页面 ${ready.manifest.pages.size} 个、工具 ${ready.manifest.tools.size} 个，" +
-                            "签名者 ${ready.inspected.signerSha256.take(16)}…",
+                }
+            }
+            when {
+                flow.error != null -> Callout(flow.error.orEmpty(), cs.error)
+                flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    InfiniteProgressIndicator()
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = when {
+                            flow.committing -> "正在$verb…"
+                            entry != null -> "正在下载并校验" + if (entry.size > 0) "（${formatSize(entry.size)}）…" else "…"
+                            else -> "正在读取并校验…"
+                        },
                         style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = cs.onSurfaceVariantSummary,
+                    )
+                }
+                else -> {
+                    val parts = listOfNotNull(
+                        manifest.pages.size.takeIf { it > 0 }?.let { "$it 个页面" },
+                        manifest.tools.size.takeIf { it > 0 }?.let { "给小岱用的 $it 个工具" },
+                    )
+                    if (parts.isNotEmpty()) {
+                        Text(text = "包含 " + parts.joinToString("、"), style = MiuixTheme.textStyles.footnote1, color = cs.onSurface)
+                    }
+                    // 风险说明放进提示框：dex 与 App 同权限，红色；web 与网页扩展灰色
+                    Callout(
+                        text = if (manifest.isWebUi) webUiInstallNotice(ready.startsEnabled) else pluginInstallSecurityNotice(manifest.isWeb),
+                        color = if (manifest.isWeb) cs.onSurfaceVariantSummary else cs.error,
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth()) {
+            val notes = entry?.notes?.takeIf { it.isNotBlank() }
+            val notesUrl = entry?.notesUrl?.takeIf { it.isNotBlank() }
+            if (flow.error == null && (notes != null || notesUrl != null)) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(text = if (old != null) "更新内容" else "说明", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = cs.onSurface)
+                    notes?.let { Text(text = it, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary) }
+                    notesUrl?.let { url ->
+                        val uriHandler = LocalUriHandler.current
+                        TextLink(text = "查看原文", onClick = { runCatching { uriHandler.openUri(url) } }, chevron = true)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 TextButton(
                     text = if (flow.error != null) "关闭" else "取消",
                     onClick = onDismiss,
@@ -424,6 +449,21 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
             }
         }
     }
+}
+
+/** 弹窗里一段带底色的提示：颜色既是字色，也按它淡淡铺底。 */
+@Composable
+private fun Callout(text: String, color: Color) {
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.footnote1,
+        color = color,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(color.copy(alpha = 0.08f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    )
 }
 
 internal fun webUiInstallNotice(startsEnabled: Boolean): String = if (startsEnabled) {
@@ -483,10 +523,15 @@ private fun AuthorAvatar(record: PluginRecord) {
     }
 }
 
-/** 插件类型图例。 */
+/** 插件类型图例：放在插件设置里，每个徽章一行说明。 */
 @Composable
 private fun TypeLegend() {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(
+        Modifier.padding(
+            horizontal = CouiPreferenceSpec.rowPaddingHorizontal,
+            vertical = CouiPreferenceSpec.rowPaddingVertical + 4.dp,
+        ),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TypeBadge(isWeb = true)
             Spacer(Modifier.width(8.dp))
@@ -496,7 +541,7 @@ private fun TypeLegend() {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             TypeBadge(isWeb = false)
             Spacer(Modifier.width(8.dp))
@@ -511,7 +556,7 @@ private fun TypeLegend() {
                 color = MiuixTheme.colorScheme.error,
             )
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             TypeBadge(isWeb = false, isWebUi = true)
             Spacer(Modifier.width(8.dp))
@@ -527,7 +572,7 @@ private fun TypeLegend() {
 /** 类型徽章：web 蓝、dex 橙，宽度固定，两个徽章左右都对齐。 */
 @Composable
 private fun TypeBadge(isWeb: Boolean, isWebUi: Boolean = false) {
-    val color = if (isWebUi) Color(0xFF15803D) else if (isWeb) WebBadgeColor else DexBadgeColor
+    val color = typeColor(isWeb, isWebUi)
     Box(
         Modifier
             .width(BadgeWidth)
@@ -712,10 +757,7 @@ private fun MarketTab(
 
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)
-    // 市场首开先只有「筛选区 + 加载中」，目录到位后精选区和「未联网」提示条都插在原首项
-    // 上方，LazyColumn 按 key 守住旧首项会让人明明停在顶上、新内容却藏在视口外，滚动
-    // 位置整体错位（#740）：人在顶上就回到顶上让新内容露出来，已经往下翻了照旧守住。
-    KeepTopOnInsert(listState, (staleReason != null && entries.isNotEmpty()) to featured.isNotEmpty())
+    // 搜索筛选区固定是第一项，目录到位后提示条、精选都插在它下面，不会把人停着的首项顶出视口（#740）
 
     AppPullToRefresh(
         isRefreshing = refreshing,
@@ -732,52 +774,8 @@ private fun MarketTab(
             state = listState,
             contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
         ) {
-            // 这次请求失败，显示的是上一份目录
-            val stale = staleReason
-            if (stale != null && entries.isNotEmpty()) {
-                item(key = "stale") {
-                    Text(
-                        text = loadError ?: stale,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.animateItem().padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
-            }
-            if (featured.isNotEmpty()) {
-                item(key = "featured") {
-                    Column(Modifier.padding(top = 12.dp)) {
-                        Text(
-                            text = "精选",
-                            style = MiuixTheme.textStyles.title3,
-                            color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
-                        )
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                        ) {
-                            items(featured, key = { it.id }) { entry ->
-                                FeaturedCard(
-                                    entry = entry,
-                                    status = marketStatus(entry, installed),
-                                    onClick = { onInstall(entry) },
-                                    modifier = Modifier.animateItem(),
-                                )
-                            }
-                        }
-                    }
-                }
-                item { Spacer(Modifier.height(18.dp)) }
-            }
-
             item(key = "filters") {
-                Column(
-                    Modifier.padding(
-                        horizontal = 16.dp,
-                        vertical = if (featured.isEmpty()) 12.dp else 0.dp,
-                    ),
-                ) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     AppSearchBar(
                         query = query,
                         onQueryChange = { query = it },
@@ -851,6 +849,47 @@ private fun MarketTab(
                 }
             }
 
+            // 这次请求失败，显示的是上一份目录
+            val stale = staleReason
+            if (stale != null && entries.isNotEmpty()) {
+                item(key = "stale") {
+                    Text(
+                        text = loadError ?: stale,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier
+                            .animateItem()
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            // 精选只在随便逛的时候出现：一搜一筛就该直接看结果
+            val browsing = query.isBlank() && tags.isEmpty() && types.size == 3
+            if (browsing && featured.isNotEmpty()) {
+                item(key = "featured") {
+                    Column(Modifier.animateItem().padding(top = 18.dp)) {
+                        MarketSectionHeader("精选")
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                        ) {
+                            items(featured, key = { it.id }) { entry ->
+                                FeaturedCard(
+                                    entry = entry,
+                                    status = marketStatus(entry, installed),
+                                    onClick = { onInstall(entry) },
+                                    modifier = Modifier.animateItem(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (entries.isEmpty() && loading) {
                 item(key = "loading") { LoadingState(message = "正在加载插件目录…", modifier = Modifier.animateItem()) }
             } else if (shown.isEmpty()) {
@@ -878,6 +917,13 @@ private fun MarketTab(
                     }
                 }
             } else {
+                item(key = "allHeader") {
+                    MarketSectionHeader(
+                        title = if (browsing) "全部插件" else "搜索结果",
+                        trailing = "${shown.size} 个",
+                        modifier = Modifier.animateItem().padding(top = 18.dp),
+                    )
+                }
                 itemsIndexed(shown, key = { _, it -> it.id }) { index, entry ->
                     MarketRow(
                         entry = entry,
@@ -923,7 +969,71 @@ private fun ChipArrow() {
     )
 }
 
-/** 横滑精选卡：不自动播放，只占首屏一小条。 */
+/** 市场里的分区标题：左边名字，右边可选一句补充（数量）。 */
+@Composable
+private fun MarketSectionHeader(title: String, trailing: String? = null, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.title4,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Text(text = trailing, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+    }
+}
+
+/** 插件图标块：声明了图标名就用首页那套语义图标，否则写名字首字；底色跟类型徽章同色。 */
+@Composable
+private fun MarketIcon(entry: MarketEntry, size: Dp) = PluginTile(entry.name, entry.iconName, entry.isWeb, entry.isWebUi, size)
+
+@Composable
+private fun PluginTile(name: String, iconName: String, isWeb: Boolean, isWebUi: Boolean, size: Dp) {
+    val color = typeColor(isWeb, isWebUi)
+    val icon = remember(iconName) { iconName.takeIf { it.isNotBlank() }?.let(com.xjtu.toolbox.home.HomeIcons::semantic) }
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(color.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size * 0.5f))
+        } else {
+            Text(
+                text = name.trim().take(1).ifBlank { "?" },
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+            )
+        }
+    }
+}
+
+/** 右侧「获取 / 更新 / 已安装」：点整张卡都是打开安装流程，这里告诉你点了会发生什么。 */
+@Composable
+private fun MarketAction(status: MarketStatus) {
+    val cs = MiuixTheme.colorScheme
+    val (text, fg, bg) = when (status) {
+        MarketStatus.NotInstalled -> Triple("获取", cs.primary, cs.primary.copy(alpha = 0.12f))
+        MarketStatus.Updatable -> Triple("更新", cs.onPrimary, cs.primary)
+        MarketStatus.Installed -> Triple("已安装", cs.onSurfaceVariantSummary, cs.onSurface.copy(alpha = 0.06f))
+    }
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.footnote1,
+        fontWeight = FontWeight.Medium,
+        color = fg,
+        maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 14.dp, vertical = 6.dp),
+    )
+}
+
+/** 横滑精选卡：图标 + 名字作者，两行简介，底下类型与操作。 */
 @Composable
 private fun FeaturedCard(
     entry: MarketEntry,
@@ -933,94 +1043,93 @@ private fun FeaturedCard(
 ) {
     PressCard(
         onClick = onClick,
-        modifier = modifier.width(220.dp).height(132.dp),
+        modifier = modifier.width(240.dp).height(156.dp),
         insideMargin = PaddingValues(14.dp),
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = entry.name,
-                    style = MiuixTheme.textStyles.title3,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(6.dp))
-                TypeBadge(isWeb = entry.isWeb, isWebUi = entry.isWebUi)
+                MarketIcon(entry, 40.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = entry.name,
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = entry.author,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = entry.summary,
-                style = MiuixTheme.textStyles.footnote2,
+                style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = entry.version,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
-                StatusLabel(status, Modifier.padding(start = 6.dp))
+                TypeBadge(isWeb = entry.isWeb, isWebUi = entry.isWebUi)
                 Spacer(Modifier.weight(1f))
-                Text(
-                    text = entry.author,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 96.dp),
-                )
+                MarketAction(status)
             }
         }
     }
 }
 
+/** 列表里的一项：图标，名字与类型、两行简介、作者和版本，右边操作。 */
 @Composable
 private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    PressCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    PressCard(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MarketIcon(entry, 46.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = entry.name,
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    TypeBadge(isWeb = entry.isWeb, isWebUi = entry.isWebUi)
+                }
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = entry.name,
-                    style = MiuixTheme.textStyles.title3,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = entry.version,
+                    text = entry.summary,
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TypeBadge(isWeb = entry.isWeb, isWebUi = entry.isWebUi)
-                StatusLabel(status, Modifier.padding(start = 8.dp))
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = entry.author,
+                    text = listOf(entry.author, entry.version).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = entry.summary,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Spacer(Modifier.width(10.dp))
+            MarketAction(status)
         }
     }
 }
@@ -1031,17 +1140,6 @@ private enum class MarketStatus { NotInstalled, Installed, Updatable }
 private fun marketStatus(entry: MarketEntry, installed: Map<String, Int>): MarketStatus {
     val have = installed[entry.id] ?: return MarketStatus.NotInstalled
     return if (entry.versionCode > have) MarketStatus.Updatable else MarketStatus.Installed
-}
-
-/** 「已安装」灰字、「可更新」主色字；没装不显示。 */
-@Composable
-private fun StatusLabel(status: MarketStatus, modifier: Modifier = Modifier) {
-    val (text, color) = when (status) {
-        MarketStatus.NotInstalled -> return
-        MarketStatus.Installed -> "已安装" to MiuixTheme.colorScheme.onSurfaceVariantSummary
-        MarketStatus.Updatable -> "可更新" to MiuixTheme.colorScheme.primary
-    }
-    Text(text = text, style = MiuixTheme.textStyles.footnote2, color = color, maxLines = 1, modifier = modifier)
 }
 
 private fun formatSize(bytes: Long): String = when {
@@ -1056,50 +1154,56 @@ private fun formatSize(bytes: Long): String = when {
 private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFile: () -> Unit) {
     val context = LocalContext.current
     var indexUrl by remember { mutableStateOf(PluginSettings.indexUrl(context)) }
+    fun setIndexUrl(url: String) {
+        indexUrl = url
+        if (!demo) PluginSettings.setIndexUrl(context, url)
+    }
 
     OverlayBottomSheet(
         show = true,
         title = "插件设置",
+        // 默认左右 24dp 再叠卡片的 16dp 会和各行自己的边距错开；去掉这一层，全按设置卡片的边距排（同首页设置抽屉）
+        insideMargin = DpSize(0.dp, 0.dp),
         backgroundColor = MiuixTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .heightIn(max = 560.dp)
+                .heightIn(max = 600.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = 4.dp),
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
         ) {
-            // 卡片自带 16dp 外边距，输入框补同样的边，两者才左右对齐
-            TextField(
-                value = indexUrl,
-                onValueChange = {
-                    indexUrl = it
-                    if (!demo) PluginSettings.setIndexUrl(context, it)
-                },
-                label = "索引地址",
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            )
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                Text(
-                    text = "在线市场从这个地址读插件列表；留空就用默认市场。",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            SmallTitle("在线市场")
+            CouiSettingsCard {
+                Column(
+                    Modifier.padding(
+                        horizontal = CouiPreferenceSpec.rowPaddingHorizontal,
+                        vertical = CouiPreferenceSpec.rowPaddingVertical + 2.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TextField(
+                        value = indexUrl,
+                        onValueChange = ::setIndexUrl,
+                        label = "索引地址",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "在线市场从这个地址读插件列表；留空就用默认市场。",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                ArrowPreference(
+                    title = "恢复默认市场",
+                    onClick = { setIndexUrl(PluginSettings.DEFAULT_INDEX_URL) },
+                    enabled = indexUrl != PluginSettings.DEFAULT_INDEX_URL,
                 )
             }
-            TextLink(
-                text = "用默认市场",
-                onClick = {
-                    indexUrl = PluginSettings.DEFAULT_INDEX_URL
-                    if (!demo) PluginSettings.setIndexUrl(context, PluginSettings.DEFAULT_INDEX_URL)
-                },
-                enabled = indexUrl != PluginSettings.DEFAULT_INDEX_URL,
-                modifier = Modifier.padding(start = 10.dp),
-            )
+            SmallTitle("安装与清理")
             CouiSettingsCard {
                 ArrowPreference(
                     title = "从文件安装插件",
@@ -1116,7 +1220,8 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                     },
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            SmallTitle("插件类型")
+            CouiSettingsCard { TypeLegend() }
         }
     }
 }

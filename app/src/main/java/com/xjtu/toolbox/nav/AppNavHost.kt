@@ -225,6 +225,7 @@ fun AppNavHost(
         }
         ExpandOriginPopOverlay(screenCornerPx)
     }
+    com.xjtu.toolbox.nav.TrackSystemMotion()
 }
 
 /** 栈底的主界面：被盖住时算不可见，并按盖住的深度压暗。 */

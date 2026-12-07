@@ -188,10 +188,13 @@ fun rememberLoopPhase(periodMillis: Long = LOOP_MS): State<Float> {
     val phase = remember { mutableFloatStateOf(0f) }
     if (LocalPageVisible.current.value && !LocalPageSettling.current.value) {
         LaunchedEffect(periodMillis) {
-            val start = TimeSource.Monotonic.markNow()
+            var last = TimeSource.Monotonic.markNow()
             while (true) {
                 trace("xjtu:loop:loopPhase") {
-                    phase.floatValue = (start.elapsedNow().inWholeMilliseconds % periodMillis) / periodMillis.toFloat()
+                    // 按系统动画时长缩放推进（见 SystemMotion）
+                    val advance = last.elapsedNow().inWholeMilliseconds * com.xjtu.toolbox.nav.SystemMotion.loopRate / periodMillis
+                    last = TimeSource.Monotonic.markNow()
+                    phase.floatValue = (phase.floatValue + advance) % 1f
                 }
                 delay(33)
             }

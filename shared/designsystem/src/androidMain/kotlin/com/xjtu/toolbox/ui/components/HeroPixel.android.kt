@@ -33,11 +33,12 @@ actual fun HeroPixelBackground(modifier: Modifier, animated: Boolean) {
     val seconds = remember { mutableFloatStateOf(0f) }
     if (running) {
         LaunchedEffect(Unit) {
-            val base = seconds.floatValue
-            val start = TimeSource.Monotonic.markNow()
+            var last = TimeSource.Monotonic.markNow()
             while (true) {
                 androidx.compose.ui.util.trace("xjtu:loop:heroPixel") {
-                    seconds.floatValue = base + start.elapsedNow().inWholeMicroseconds / 1_000_000f
+                    // 按系统动画时长缩放推进（见 SystemMotion）
+                    seconds.floatValue += last.elapsedNow().inWholeMicroseconds / 1_000_000f * com.xjtu.toolbox.nav.SystemMotion.loopRate
+                    last = TimeSource.Monotonic.markNow()
                 }
                 delay(PIXEL_FRAME_MS)
             }

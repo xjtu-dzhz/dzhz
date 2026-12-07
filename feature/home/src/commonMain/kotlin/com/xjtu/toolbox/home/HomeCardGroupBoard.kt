@@ -101,7 +101,7 @@ private suspend fun Animatable<Float, androidx.compose.animation.core.AnimationV
     var last = -1L
     while (abs(value - target) > 0.001f || abs(speed) > 0.02f) {
         val now = withFrameNanos { it }
-        var left = if (last < 0L) 0.008f else ((now - last) / 1e9f).coerceIn(0f, SPRING_FRAME_CAP)
+        var left = com.xjtu.toolbox.nav.SystemMotion.scaled(if (last < 0L) 0.008f else ((now - last) / 1e9f).coerceIn(0f, SPRING_FRAME_CAP))
         last = now
         while (left > 0f) {
             val step = minOf(left, 0.004f)
@@ -175,7 +175,7 @@ internal class EditMotion(on: Boolean) {
         var last = -1L
         while (editSettleEpoch[0] == epoch && (abs(value - target) > 0.001f || abs(speed) > 0.02f)) {
             val now = withFrameNanos { it }
-            var left = if (last < 0L) 0.008f else ((now - last) / 1e9f).coerceIn(0f, SPRING_FRAME_CAP)
+            var left = com.xjtu.toolbox.nav.SystemMotion.scaled(if (last < 0L) 0.008f else ((now - last) / 1e9f).coerceIn(0f, SPRING_FRAME_CAP))
             last = now
             while (left > 0f) {
                 val step = minOf(left, 0.004f)
