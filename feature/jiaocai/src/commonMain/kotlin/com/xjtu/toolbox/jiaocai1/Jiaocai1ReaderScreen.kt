@@ -1,11 +1,9 @@
 package com.xjtu.toolbox.jiaocai1
 
 
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.components.BackButton
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,16 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
 import androidx.compose.foundation.layout.PaddingValues
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -188,62 +182,48 @@ private fun ReaderContent(
         }
     }
 
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt。
-    // 上下滚动时书页从顶栏下面滚过去；左右翻页时每页让出顶栏高度
-    val glass = com.xjtu.toolbox.ui.glass.rememberPageGlass()
-    Scaffold(
-        topBar = {
-            if (chromeVisible) {
-                CouiPageTopAppBar(
-                    title = title,
-                    color = com.xjtu.toolbox.ui.glass.glassBarColor(glass),
-                    pageBackdrop = com.xjtu.toolbox.ui.glass.couiPageBackdropFor(glass),
-                    pinned = true,
-                    navigationIcon = {
-                        BackButton(onBack)
-                    },
-                    actions = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                        Box {
-                            com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                                expanded = showToc,
-                                onExpandedChange = { showToc = it },
-                                icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录") },
-                            ) {
-                                // COUI 菜单项没有 trailing 槽：页码并进标题（「章节 · 第 N 页」）
-                                Jiaocai1Paging.sectionStarts(pages).forEach { (typeIndex, start) ->
-                                    option("${Jiaocai1Paging.TYPE_NAMES[typeIndex]} · 第 ${start + 1} 页") {
-                                        jumpTo(start)
-                                    }
-                                }
+    // 上下滚动时书页从顶栏下面滚过去；左右翻页时每页让出顶栏高度。点书页收起顶栏和底部进度条
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+        showTopBar = chromeVisible,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        expanded = showToc,
+                        onExpandedChange = { showToc = it },
+                        icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录") },
+                    ) {
+                        // COUI 菜单项没有 trailing 槽：页码并进标题（「章节 · 第 N 页」）
+                        Jiaocai1Paging.sectionStarts(pages).forEach { (typeIndex, start) ->
+                            option("${Jiaocai1Paging.TYPE_NAMES[typeIndex]} · 第 ${start + 1} 页") {
+                                jumpTo(start)
                             }
-                        }
-                        CouiToolbarActionButton(
-                            onClick = {
-                                vertical = !vertical
-                                Jiaocai1Prefs.setVerticalScroll(vertical)
-                            }
-                        ) {
-                            Icon(
-                                if (vertical) Icons.Default.SwapHoriz else Icons.Default.SwapVert,
-                                contentDescription = if (vertical) "改为左右翻页" else "改为上下滚动",
-                            )
-                        }
                         }
                     }
-                )
+                }
+                CouiToolbarActionButton(
+                    onClick = {
+                        vertical = !vertical
+                        Jiaocai1Prefs.setVerticalScroll(vertical)
+                    }
+                ) {
+                    Icon(
+                        if (vertical) Icons.Default.SwapHoriz else Icons.Default.SwapVert,
+                        contentDescription = if (vertical) "改为左右翻页" else "改为上下滚动",
+                    )
+                }
             }
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+        },
+    ) { chrome ->
+        val glassTop = chrome.top
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
                 .background(MiuixTheme.colorScheme.surfaceVariant)
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
