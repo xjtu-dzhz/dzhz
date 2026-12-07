@@ -12,7 +12,6 @@ import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Scaffold
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*
@@ -67,7 +66,6 @@ fun EulaScreen(onAccept: () -> Unit) {
                 .fillMaxHeight()
                 .widthIn(max = 720.dp)
                 .fillMaxWidth()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .verticalScroll(scrollState).tabContentBottomPadding()
                 .padding(horizontal = 16.dp)
         ) {

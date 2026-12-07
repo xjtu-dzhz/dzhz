@@ -37,6 +37,7 @@ internal fun seamlessOpener(
  * 由宿主在转场之后补登录。
  */
 private fun canHostWithKit(context: Context, loginState: AppLoginState, route: AppRoute): Boolean {
+    if (com.xjtu.toolbox.dev.DemoOptions.isActive()) return false
     if (!isStandaloneHostable(route)) return false
     if (maintenanceRoutes[route] != null) return false
     val type = route.loginType

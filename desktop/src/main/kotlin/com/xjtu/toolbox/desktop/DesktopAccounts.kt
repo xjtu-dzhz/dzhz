@@ -18,7 +18,7 @@ import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withLock
 
 /** 多账号在桌面端的编排那一半 —— `:core` 的 `AccountsController` 缝的实现。 */
@@ -28,7 +28,7 @@ internal class DesktopAccounts(
 ) : AccountsController {
 
     /** 序列化切换 / 新增 / 删除。 */
-    private val switchLock = Mutex()
+    private val switchLock = auth.accountSwitchLock
 
     override fun accountList(): List<Account> = store.list()
 
@@ -47,17 +47,37 @@ internal class DesktopAccounts(
         username: String,
         password: String,
         accountType: AccountType,
-    ): Result<Account> = switchLock.withLock {
+    ): Result<Account> = auth.accountTransactionScope.async {
+        switchLock.withLock { addAccountLocked(username, password, accountType) }
+    }.await()
+
+    private suspend fun addAccountLocked(
+        username: String,
+        password: String,
+        accountType: AccountType,
+    ): Result<Account> {
         val user = username.trim()
         // 与 `:app` 的 `AccountManager.addAccountLocked` 同一判据：两个都按 `isBlank()`
         // （而不是 `isEmpty()`）—— 全是空格不算填了。
         if (user.isBlank() || password.isBlank()) {
-            return@withLock Result.failure(IllegalArgumentException("学号和密码不能为空"))
+            return Result.failure(IllegalArgumentException("学号和密码不能为空"))
         }
         if (store.get(user) != null) {
-            return@withLock Result.failure(IllegalArgumentException("该账号已存在"))
+            return Result.failure(IllegalArgumentException("该账号已存在"))
         }
 
+        auth.addingAccount = true
+        try {
+            return verifyAndSaveAccount(user, password, accountType).onFailure {
+                // 验证期间账号页已卸载，失败改由窗口宿主提示。
+                com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
+            }
+        } finally {
+            auth.addingAccount = false
+        }
+    }
+
+    private suspend fun verifyAndSaveAccount(user: String, password: String, accountType: AccountType): Result<Account> {
         val previousActiveId = AccountContext.activeAccountId
         // 先切到新账号的命名空间做一次探活登录（此时还**没有**落库）
         val draft = Account(
@@ -66,9 +86,8 @@ internal class DesktopAccounts(
             accountType = accountType,
             lastUsedAt = nowMs(),
         )
-        auth.adoptAccount(draft, publishLogin = false)
-
         val probe = runCatching {
+            auth.adoptAccount(draft, publishLogin = false)
             auth.sessionManager.ensureSite(DesktopAuth.JWXT_SITE_KEY, userInitiated = true)
             auth.sessionManager.ensureSite(DesktopAuth.YWTB_SITE_KEY, userInitiated = true)
         }
@@ -78,7 +97,7 @@ internal class DesktopAccounts(
             rollback(previousActiveId)
             runCatching { SessionBackend.wipe(AccountContext.suffixFor(user)) }
             if (cause is CancellationException) throw cause
-            return@withLock Result.failure(cause)
+            return Result.failure(cause)
         }
 
         val persisted = draft.copy(
@@ -91,11 +110,12 @@ internal class DesktopAccounts(
             store.upsert(persisted, setActive = true)
         } catch (e: Exception) {
             rollback(previousActiveId)
+            runCatching { SessionBackend.wipe(AccountContext.suffixFor(user)) }
             if (e is CancellationException) throw e
-            return@withLock Result.failure(e)
+            return Result.failure(e)
         }
         auth.publishAccountLogin()
-        Result.success(persisted)
+        return Result.success(persisted)
     }
 
     override suspend fun updatePassword(accountId: String, newPassword: String) {

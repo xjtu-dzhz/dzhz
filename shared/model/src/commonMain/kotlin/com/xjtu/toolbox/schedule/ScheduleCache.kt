@@ -120,9 +120,9 @@ object ScheduleCache {
     /** 本学期的课表和开学日期：首页、屁岱、桌面小组件共用。 */
     data class TermSchedule(val code: String, val courses: List<CourseItem>, val start: LocalDate?)
 
-    fun readCurrentTermSchedule(cache: ScheduleCacheStore): TermSchedule? {
+    fun readCurrentTermSchedule(cache: ScheduleCacheStore, rememberCourseNames: Boolean = true): TermSchedule? {
         val code = readCurrentTerm(cache) ?: return null
-        return TermSchedule(code, readCourses(cache, code).orEmpty(), readStartDate(cache, code))
+        return TermSchedule(code, readCourses(cache, code, rememberCourseNames).orEmpty(), readStartDate(cache, code))
     }
 
     /** [term]（默认本学期）的课表和开学日期都在，首页才算得出下一项安排。 */

@@ -36,7 +36,19 @@ fun AppJiaocaiScreen(
     onOpenBook: (ssno: String, title: String) -> Unit,
     initialTab: Int,
     authExpiredRoute: AppRoute,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
 ) {
+    if (demo != null) {
+        val textbooks = remember(demo) { com.xjtu.toolbox.demo.DemoTextbooks(demo) }
+        TextbookScreen(
+            source = textbooks,
+            termTextbooks = textbooks,
+            onBack = onBack,
+            onOpenBook = onOpenBook,
+            onUnavailableLibrary = { com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.demo.DEMO_UNAVAILABLE) },
+        )
+        return
+    }
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val shelfStore = remember(context, site == null) {

@@ -137,6 +137,30 @@ fun Modifier.reportScrollToTopBar(
 class TopBarScrollGate {
     internal var guards by mutableStateOf(emptyList<ScrollState>())
     fun allows(): Boolean = guards.all { it.maxValue > 0 }
+
+    // 正文里的下拉刷新已把这一段滚动 / 这一次惯性转给顶栏（它在里层、先收到）时置位，
+    // 骨架那份收到同一次事件就跳过，否则 COUI 顶栏会把同一段滚动计两次
+    internal var scrollForwarded = false
+    internal var flingForwarded = false
+
+    /** 骨架挂在正文外层的那份连接：按 [allows] 放行，并跳过里层已经转过的事件。 */
+    internal fun wrap(inner: NestedScrollConnection): NestedScrollConnection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+            if (allows()) inner.onPreScroll(available, source) else Offset.Zero
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (scrollForwarded) { scrollForwarded = false; return Offset.Zero }
+            return if (allows()) inner.onPostScroll(consumed, available, source) else Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity =
+            if (allows()) inner.onPreFling(available) else Velocity.Zero
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            if (flingForwarded) { flingForwarded = false; return Velocity.Zero }
+            return if (allows()) inner.onPostFling(consumed, available) else Velocity.Zero
+        }
+    }
 }
 
 /** [PageScaffold] 给正文提供的闸；不在骨架里为 null。 */

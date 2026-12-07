@@ -88,7 +88,6 @@ internal fun AgentSettingsPage(
             appearanceSection = appearanceSection,
             apiKeySection = apiKeySection,
             memorySection = memorySection,
-            scrollBehavior = scrollBehavior,
             onSave = onSave,
             modifier = Modifier
                 .fillMaxSize()

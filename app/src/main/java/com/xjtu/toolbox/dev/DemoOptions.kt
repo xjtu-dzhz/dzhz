@@ -84,6 +84,9 @@ internal object DemoOptions {
         if (previous.demo != next.demo) {
             val app = context.applicationContext
             com.xjtu.toolbox.plugin.PluginOverlay.close()
+            com.xjtu.toolbox.agent.AgentPendingPrompt.consume()
+            com.xjtu.toolbox.nav.AgentSettingsRequest.consume()
+            com.xjtu.toolbox.agent.ProactiveBubbleHost.clear()
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(app)
             if (next.demo) {
                 com.xjtu.toolbox.widget.AttendanceWidgetSync.clearQuerying(app)

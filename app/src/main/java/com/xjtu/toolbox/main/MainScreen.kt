@@ -102,6 +102,7 @@ import com.xjtu.toolbox.home.GlobalSearchBody
 import com.xjtu.toolbox.home.HomeSignals
 import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.home.HomeStatsRefresher
+import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.home.HomeTab
 import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.LibraryQrArea
@@ -182,6 +183,7 @@ internal fun MainScreen(
     onHeroBulletinTap: (Bulletin) -> Unit,
     onHeroBulletinDismiss: (Bulletin) -> Unit,
 ) {
+    val demo = pageDeps.demo
     val context = LocalContext.current
     // 顶栏圆钮也是「从这一块打开某页」的起点：ROM 支持一镜到底时走系统转场，否则用原来的 Compose 浮层/放大。
     val seamlessOpener = LocalSeamlessOpener.current
@@ -196,51 +198,24 @@ internal fun MainScreen(
     val pidaiInBar = bar.any { it.core == BottomTab.PIDAI }
     LaunchedEffect(bar) { tabs.bar = bar }
 
-    // 各页的小岱卡（通知精选、今天吃啥……）都走这一个入口；「接着问小岱」切到小岱 tab
-    remember(loginState) {
-        AgentInsightHub.insights = AgentInsightEngine(AndroidAgentHost(context.applicationContext, loginState)) { prompt, snapshot ->
-            AgentPendingPrompt.set(prompt, snapshot)
-            router.selectTab(BottomTab.PIDAI)
-        }
-    }
+    if (demo == null) MainAgentInsights(loginState, router)
 
     // 选中格一律在用到它的地方现读（导航状态、回调、气泡与浮层插槽），不在这一层读：
     // 这一层一重组，这里定义的每个插槽都会失效，常驻的几页连同顶栏全部重跑一遍。
     val selectedBarTab: () -> BarTab = { bar.selectedOf(tabs.selectedId) }
     /** 选中的原生格；选中的是放上来的子页时为 null。 */
     val selectedTab: () -> BottomTab? = { selectedBarTab().core }
-    // 小岱配置的密钥那一半在加密存储里，第一次打开要向 keystore 取密钥（几十毫秒的跨进程调用）。
-    // 账号一定就在后台先打开，进小岱页时直接命中进程级缓存（见 SecurePrefs），不卡切页那一帧
-    LaunchedEffect(loginState.accountId) {
-        withContext(Dispatchers.IO) { runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load() } }
-    }
-    // 底栏上要登站点的子页（校园卡等）：后台静默续上会话（只续已有统一认证票据的，不弹登录、不输密码）。
-    // 后台预组合到这一格时 TabLoginGate 就直接放行，切过来是现成的页面，而不是先转圈等登录
-    val barSites = remember(bar) { bar.mapNotNull { it.route?.loginType?.siteKey() }.distinct() }
-    LaunchedEffect(barSites, loginState.accountId) {
-        if (barSites.isEmpty()) return@LaunchedEffect
-        // 恢复身份时 accountId 先于凭据和 manager 写入，这两样不可观察：短轮询等它们到位，最多 10 秒
-        repeat(34) {
-            val manager = loginState.sessionManager
-            if (manager != null && loginState.hasCredentials) {
-                manager.warmUp(barSites)
-                return@LaunchedEffect
-            }
-            kotlinx.coroutines.delay(300)
-        }
-    }
+    if (demo == null) MainSessionPrewarm(bar, loginState)
     // 刚把当前这格移出底栏时回首页（画面先按首页画，状态随后跟上）
     LaunchedEffect(bar) {
         snapshotFlow { bar.selectedOf(tabs.selectedId).id }.collect { tabs.selectedId = it }
     }
     // 学辅的搜索在顶栏里，ViewModel 提到这一层和页面共用；第一次上屏才发请求（见 ensureStarted）
-    val zyxfVm: ZyxfBrowseViewModel = viewModel(key = "zyxf") { ZyxfBrowseViewModel(androidZyxfHost(context)) }
+    val zyxfVm: ZyxfBrowseViewModel? = if (demo == null) viewModel(key = "zyxf") { ZyxfBrowseViewModel(androidZyxfHost(context)) } else null
     val zyxfSearchState = rememberCouiSearchBarState(expanded = true)
     // 在宿主层读：顶栏是子组合，这样排序胶囊不会拿到旧的选中态
-    val zyxfSort = zyxfVm.sort
-    val zyxfDesc = zyxfVm.desc
-    val zyxfSearching = zyxfVm.searching
-    val navAccountCount = remember(loginState.accountId) { accountManager.accountList().size }
+    val zyxfSearching = zyxfVm?.searching == true
+    val navAccountCount = remember(loginState.accountId, com.xjtu.toolbox.dev.DemoOptions.added) { accountManager.accountList().size + if (com.xjtu.toolbox.dev.DemoOptions.added) 1 else 0 }
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
     var showQrLogin by remember { mutableStateOf(false) }
     // 首页搜索：顶栏是 COUI 搜索组件这一层，下面是搜索结果内容层，两者分开。
@@ -253,33 +228,15 @@ internal fun MainScreen(
     )
     val homeSearchKeyboard = LocalSoftwareKeyboardController.current
     val homeSearchContent: @Composable () -> Unit = {
-        TopAppBarSearch(
-            modifier = Modifier.fillMaxWidth(),
-            state = homeSearchState,
-            style = homeSearchStyle,
-            query = homeSearchQuery,
-            onQueryChange = { homeSearchQuery = it },
-            onSearch = { homeSearchKeyboard?.hide() },
-            placeholder = "搜索功能",
-            focusPending = homeSearchExpanded,
-            onFocused = {},
-            action = {
-                Text(
-                    "取消",
-                    color = LocalCouiContentColor.current,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            },
-            onActionClick = { homeSearchExpanded = false },
-        ) { }
+        MainHomeSearchBar(homeSearchState, homeSearchStyle, homeSearchQuery, { homeSearchQuery = it },
+            homeSearchExpanded, { homeSearchKeyboard?.hide() }, { homeSearchExpanded = false })
     }
     val homeSearchBody: @Composable (Dp) -> Unit = { top ->
         GlobalSearchBody(
             topPadding = top,
             query = homeSearchQuery,
             onQueryChange = { homeSearchQuery = it },
-            accountType = loginState.accountType,
+            accountType = if (demo != null) com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE else loginState.accountType,
             extraServices = rememberPluginServices(),
             // 跳进子页面时搜索页原样留着：先关搜索的话，底栏和小岱球会在新页面盖上来之前闪出来；
             // 返回时也正好回到搜索结果
@@ -289,8 +246,10 @@ internal fun MainScreen(
             },
             onAskAgent = { prompt ->
                 homeSearchExpanded = false
-                AgentPendingPrompt.set(prompt)
-                router.selectTab(BottomTab.PIDAI)
+                if (router.canOpen(AppRoute.Agent)) {
+                    AgentPendingPrompt.set(prompt)
+                    router.selectTab(BottomTab.PIDAI)
+                }
             },
             onOpenUrl = { url ->
                 homeSearchKeyboard?.hide()
@@ -319,7 +278,7 @@ internal fun MainScreen(
     val coursesScrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 学辅和日程/我的共用同一个大标题顶栏，折叠状态由这里持有（搜索框的阴影进度要读它），
     // 行为照样走统一的位置上报。列表为空时松手要把标题放回来，否则只剩一块收起的顶栏。
-    val toolsAppBarState = rememberCouiCollapsingAppBarState(canScroll = { zyxfVm.entries.isNotEmpty() })
+    val toolsAppBarState = rememberCouiCollapsingAppBarState(canScroll = { zyxfVm?.entries?.isNotEmpty() == true })
     val toolsScrollBehavior = rememberCouiTopAppBarScrollBehavior(toolsAppBarState)
     val profileScrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val agentScrollBehavior = rememberCouiTopAppBarScrollBehavior()
@@ -339,50 +298,7 @@ internal fun MainScreen(
     var agentHeaderActions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var agentHeaderNavIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
 
-    // 首页数据拉取挂在这里而不是 HomeTab：tab 懒加载，默认启动 tab 不是首页时也要拉
-    LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion) {
-        launch {
-            HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
-            HomeSignals.bumpStatsVersion()
-        }
-        if (loginState.accountId.isEmpty()) return@LaunchedEffect
-        // 校内外判定和刷新并行：跟随全局模式的站点在 SessionManager 里等判定落定，直连站点（教务等）不必等
-        launch { runCatching { loginState.ensureCampusDetected() } }
-        // 装新包会清掉课表缓存：首页「下一项安排」、考试倒计时要靠它，不等用户进日程页
-        val manager = loginState.sessionManager
-        if (manager != null) withContext(Dispatchers.IO) {
-            val cache = com.xjtu.toolbox.data.DataCache(context)
-            if (com.xjtu.toolbox.schedule.ScheduleCache.isComplete(cache)) return@withContext
-            try {
-                val site = manager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, silent = true)
-                com.xjtu.toolbox.schedule.ScheduleSourceRouter.ensureCached(
-                    cache, com.xjtu.toolbox.schedule.JwxtScheduleApi(site), manager,
-                    studentId = loginState.activeUsername,
-                )
-                HomeSignals.scheduleVersion++
-                com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
-                com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                android.util.Log.w("MainScreen", "补课表缓存失败", e)
-            }
-        }
-    }
-    // 切回前台也跑一轮：各源按 TTL 决定拉不拉，图书馆签到这类有时效的状态不会停在上次打开时。
-    // 和上面撞车时 refreshDue 自己会跳过后到的那次
-    val resumeScope = rememberCoroutineScope()
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
-        com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
-        resumeScope.launch {
-            launch { runCatching { loginState.ensureCampusDetected() } }
-            HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
-            HomeSignals.bumpStatsVersion()
-        }
-    }
-
-    ProactiveReminderLoop(loginState)
+    if (demo == null) MainSessionRefresh(loginState)
 
     // 小岱球的大半屏和语音是全局一份（子页悬浮球也用，见 PidaiStage）；切 tab 时收起大半屏
     val pidaiStage = LocalPidaiStage.current
@@ -401,7 +317,8 @@ internal fun MainScreen(
         if (selectedTab() == BottomTab.HOME) router.selectTab(BottomTab.PIDAI) else pidaiStage.hover = true
     }
     // 点小岱：带上当前页打开；并让它在首屏说句闲话（闲话气泡收掉，正事气泡保留）
-    val onPidaiTap: () -> Unit = {
+    val onPidaiTap: () -> Unit = tap@{
+        if (!router.canOpen(AppRoute.Agent)) return@tap
         haptics.tick()
         pidaiStage.tap(openPidai)
         if (ProactiveBubbleHost.message?.id == ProactiveRules.CHATTER_ID) ProactiveBubbleHost.clear()
@@ -412,9 +329,11 @@ internal fun MainScreen(
         }
     }
     // 按住小岱球：开始听；松手转写，识别出的话带着当前页直接交给小岱，打开方式同点击
-    val onPidaiHoldStart: () -> Unit = { pidaiStage.holdStart(openPidai) }
+    val onPidaiHoldStart: () -> Unit = { if (router.canOpen(AppRoute.Agent)) pidaiStage.holdStart(openPidai) }
     // 共享壳点某一格只走这一条回调（它不认哪一格是谁）：小岱那一格顺带冒气泡，其余格只切 + 震一下
-    val onSelectTab: (ShellTab) -> Unit = { tab ->
+    val onSelectTab: (ShellTab) -> Unit = select@{ tab ->
+        val item = bar.firstOrNull { it.id == tab.id } ?: return@select
+        if (!router.canSelect(item)) return@select
         if (tab.id == BottomTab.PIDAI.name) {
             onPidaiTap()
         } else {
@@ -424,32 +343,7 @@ internal fun MainScreen(
         }
     }
 
-    /**
-     * 标题上左右划切模块：`+1` = 去右边那一格，`-1` = 回左边那一格，到头了原地不动。
-     *
-     * 按**当前底栏的实际顺序**走（用户可以把格子移进移出、改顺序），不按 `BottomTab` 的枚举序：
-     * 那样「往右划」在改过底栏之后会跳到看起来在左边的格子上去。选中的是放上来的子页时
-     * （不在 `bar` 里）也按它的 id 找不到位置，就什么都不做——子页自带顶栏，没有这一档。
-     *
-     * 底下这个 lambda 的身份必须稳定（它进的是 `staticCompositionLocalOf`，一换就会让整页重组），
-     * 所以闭包里读的一律是 `rememberUpdatedState` 的转发，**不直接捕获**任何非 state 的引用：
-     * `bar` / 当前格 / [onSelectTab] 三者都会随底栏配置变化而变，只冻住前两个的话，
-     * 划到某一格时跑的仍是旧回调（它内部判的是旧的当前格），打开的样子会和点底栏不一致。
-     */
-    val barNow by rememberUpdatedState(bar)
-    val selectedIdNow by rememberUpdatedState(selectedBarTab().id)
-    val onSelectNow by rememberUpdatedState(onSelectTab)
-    val titleSwipeStep: ((Int) -> Unit)? = if (bar.size > 1) {
-        remember {
-            { step: Int ->
-                val ids = barNow.map { it.id }
-                val from = ids.indexOf(selectedIdNow)
-                val to = if (from < 0) -1 else (from + step).coerceIn(0, ids.lastIndex)
-                // 走和点底栏那一格同一条回调（它收的是共享壳那边的格子），这里转一手
-                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectNow(it.shellTab()) }
-            }
-        }
-    } else null
+    val titleSwipeStep = rememberTitleSwipeStep(bar, selectedBarTab().id, onSelectTab)
 
     // 小岱那一格的自绘（会动的机器人 + 气泡的锚点）；小岱不在栏上时锚点作废
     var pidaiAnchor by remember { mutableStateOf<Rect?>(null) }
@@ -461,7 +355,7 @@ internal fun MainScreen(
         )
     }
 
-    val isLoggedIn = loginState.isLoggedIn
+    val isLoggedIn = demo != null || loginState.isLoggedIn
     val navState = remember(shellTabs, onSelectTab, navAccountCount, isLoggedIn) {
         ShellNavState(
             tabs = shellTabs,
@@ -476,51 +370,21 @@ internal fun MainScreen(
     // 新气泡出现时轻震一下
     // 在副作用里读：气泡一出一收（切 tab 也会收）不该让这一层跟着重组
     LaunchedEffect(Unit) {
-        snapshotFlow { ProactiveBubbleHost.message?.id }.collect { if (it != null) haptics.lowTick() }
+        snapshotFlow { ProactiveBubbleHost.message?.id }.collect { if (demo == null && it != null) haptics.lowTick() }
     }
 
     // 小岱提醒气泡，底栏版和侧栏版共用这一份，各自只管定位。玻璃采样层从共享壳手里拿
     // （见 `ShellHandles` 与 `LocalCouiGlassBarBackdrop`）：COUI 面板采的就是页面内容那层。
     val bubbleView: @Composable (ShellHandles, ProactiveMessage, Dp, TransformOrigin) -> Unit =
-        { handles, msg, maxWidth, pivot ->
-            ProactiveBubbleView(
-                message = msg,
-                maxWidth = maxWidth,
-                pivot = pivot,
-                pageBackdrop = if (handles.glassBarPresent) {
-                    LocalCouiGlassBarBackdrop.current?.asPageBackdrop()
-                } else {
-                    null
-                },
-                onOpen = {
-                    ProactiveRules.markUseful(context, msg.id)
-                    ProactiveBubbleHost.clear()
-                    // 气泡说的事收纳里也有一份：点开就是看过，别让收纳的红点还挂着
-                    com.xjtu.toolbox.inbox.InboxStore.acknowledge(msg.inboxIds, msg.inboxCategory)
-                    val route = msg.openRoute
-                    when {
-                        route != null -> router.open(route)
-                        msg.prompt.isNotBlank() -> {
-                            AgentPendingPrompt.set(msg.prompt, msg.eventSnapshot)
-                            router.selectTab(BottomTab.PIDAI)
-                        }
-                        else -> router.selectTab(BottomTab.PIDAI)
-                    }
-                },
-                onDismiss = {
-                    ProactiveRules.markDismissed(context, msg.id)
-                    ProactiveBubbleHost.clear()
-                },
-                onTimeout = { ProactiveBubbleHost.clear() },
-            )
-        }
+        { handles, msg, maxWidth, pivot -> MainProactiveBubble(handles, msg, maxWidth, pivot, router) }
 
     // 宽屏气泡定位用：侧栏小岱的根坐标，减去覆盖层自己的根坐标（转场平移时两者会不同）
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
 
     // 学辅 tab 顶栏里的搜索槽。搜索框和排序胶囊绑在一起，都在 COUI 顶栏表面里；
     // 上滑后标题收起，搜索 + 排序一起悬浮在页面顶部。检索中排序让位给结果。
-    val toolsSearchBar: @Composable () -> Unit = {
+    val toolsSearchBar: @Composable () -> Unit = tools@{
+        if (zyxfVm == null) return@tools
         Column {
             ZyxfTopBarSearch(
                 vm = zyxfVm,
@@ -529,8 +393,8 @@ internal fun MainScreen(
             )
             if (!zyxfSearching) {
                 ZyxfTopBarSortChips(
-                    sort = zyxfSort,
-                    desc = zyxfDesc,
+                    sort = zyxfVm.sort,
+                    desc = zyxfVm.desc,
                     onPick = zyxfVm::pickSort,
                 )
             }
@@ -599,7 +463,8 @@ internal fun MainScreen(
                 courseActions = courseHeaderActions,
                 courseBottomContent = courseHeaderBottomContent,
                 toolsSearchBar = toolsSearchBar,
-                onScan = { source ->
+                onScan = scan@{ source ->
+                    if (!router.canOpen(AppRoute.QrScan)) return@scan
                     ProactiveBubbleHost.clear()
                     val from = source.boundsInWindow()
                     val opener = seamlessOpener
@@ -619,7 +484,7 @@ internal fun MainScreen(
             )
         },
         barBubble = { handles ->
-            val msg = ProactiveBubbleHost.message
+            val msg = if (demo == null) ProactiveBubbleHost.message else null
             if (msg != null && selectedTab() != BottomTab.PIDAI) {
                 val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
                 // 气泡对准小岱球（它常驻在底栏右边），从球那一点吐出来
@@ -630,7 +495,7 @@ internal fun MainScreen(
         },
         // 宽屏侧栏小岱旁的气泡（侧栏内部会裁掉溢出内容，所以做成并列的覆盖层）
         railOverlay = { handles ->
-            RailProactiveBubble(
+            if (demo == null) RailProactiveBubble(
                 anchor = { pidaiAnchor },
                 overlayOrigin = { overlayOrigin },
                 bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth, TransformOrigin(0.5f, 1f)) },
@@ -670,12 +535,12 @@ internal fun MainScreen(
         },
         // 壳级弹层：反馈邀请与「密码可能已变更」
         sheets = {
-            FeedbackPromptSheet(
+            if (demo == null) FeedbackPromptSheet(
                 source = com.xjtu.toolbox.feedback.AppFeedbackSource,
                 versionCode = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
                 versionName = com.xjtu.toolbox.BuildConfig.VERSION_NAME,
             )
-            PasswordInvalidatedDialog(loginState, onUpdatePassword = { router.open(AppRoute.Settings) })
+            if (demo == null) PasswordInvalidatedDialog(loginState, onUpdatePassword = { router.open(AppRoute.Settings) })
         },
         onBack = {
             when {
@@ -717,6 +582,7 @@ internal fun MainScreen(
                 when (shellPage.tab?.id) {
                     BottomTab.HOME.name -> HomeTab(
                         loginState,
+                        demo = demo,
                         isRestoring = isRestoring,
                         onNavigate = router::open,
                         onNavigateToProfile = { tabs.select(BottomTab.PROFILE) },
@@ -736,43 +602,19 @@ internal fun MainScreen(
                         searchContent = homeSearchBody,
                         topActions = {
                             HomeTopActions(
-                                onInbox = { source ->
-                                    // 收纳页以这颗圆钮为支点放大（转场按圆形起点走 ButtonZoom）
-                                    val from = source.boundsInWindow()
-                                    if (from != null) {
-                                        com.xjtu.toolbox.nav.ExpandOrigins.arm(
-                                            AppRoute.Inbox.id,
-                                            com.xjtu.toolbox.nav.ExpandOrigins.Origin(
-                                                from,
-                                                from.width / 2f,
-                                                // 面板上画的是圆钮每帧的真实画面，落地时和原位一致（见 RevealOverlay）
-                                                snapshot = source.content,
-                                                source = source,
-                                                restFill = Color.Transparent,
-                                                restShadow = false,
-                                                round = true,
-                                            ),
-                                        )
-                                    }
-                                    // 交给宿主决定走 KIT 还是 Compose 放大；两条路都以这颗圆钮为起点。
-                                    val opener = seamlessOpener
-                                    if (from != null && opener != null) {
-                                        opener(AppRoute.Inbox, SeamlessCardSource(from, with(density) { (from.width / 2f).toDp() }))
-                                    } else {
-                                        router.open(AppRoute.Inbox)
-                                    }
-                                },
+                                onInbox = { source -> openMainInbox(router, source, density, seamlessOpener) },
                                 // 搜索钮展开时，右侧铃铛按同一进度渐小、渐淡让位；
                                 // 收起时反过来长回来。
                                 searchState = homeSearchState,
                                 searchStyle = homeSearchStyle,
                                 onSearchExpand = { homeSearchExpanded = true },
                                 searching = homeSearchExpanded,
+                                showInboxBadge = demo == null,
                             )
                         },
                     )
 
-                    BottomTab.PIDAI.name -> AndroidAgentScreen(
+                    BottomTab.PIDAI.name -> if (demo == null) AndroidAgentScreen(
                         loginState = loginState,
                         onNavigate = router::open,
                         // 输入栏钉在底边，要让开浮在上面的底栏
@@ -787,6 +629,7 @@ internal fun MainScreen(
 
                     BottomTab.COURSES.name -> CoursesTab(
                         loginState = loginState,
+                        demo = demo,
                         onNavigate = router::open,
                         scrollBehavior = coursesScrollBehavior,
                         extraBottomPadding = insets.bottomBarReserve,
@@ -795,7 +638,7 @@ internal fun MainScreen(
                         onBottomContentChange = { courseHeaderBottomContent = it },
                     )
 
-                    BottomTab.TOOLS.name -> ZyxfBrowseScreen(
+                    BottomTab.TOOLS.name -> if (zyxfVm != null) ZyxfBrowseScreen(
                         vm = zyxfVm,
                         preview = AndroidZyxfPreview,
                         contentPadding = PaddingValues(bottom = insets.bottomBarReserve),
@@ -810,14 +653,15 @@ internal fun MainScreen(
                         credentialStore,
                         accountManager,
                         onNavigate = router::open,
+                        demo = demo?.student,
                         scrollBehavior = profileScrollBehavior,
                         extraBottomPadding = insets.bottomBarReserve,
                         onWarmupRequest = onWarmupRequest,
                         contentTopPadding = insets.contentTopPadding,
                     )
 
-                    else -> bar.firstOrNull { it.id == shellPage.tab?.id }?.route?.let { route ->
-                        RouteTabPage(route, insets, loginState) {
+                    else -> bar.firstOrNull { it.id == shellPage.tab?.id && (demo == null || isDemoTabAvailable(it)) }?.route?.let { route ->
+                        RouteTabPage(route, insets, loginState, demo = demo != null) {
                             AppPageAsTab(route, pageDeps, onBack = { tabs.select(BottomTab.HOME) })
                         }
                     }
@@ -828,7 +672,174 @@ internal fun MainScreen(
     }
 }
 
-/** 选中的那一格；选中的 id 已不在底栏上（刚被移走）时按第一格算。 */
+@Composable
+private fun MainAgentInsights(loginState: AppLoginState, router: AppRouter) {
+    val context = LocalContext.current
+    // 各页的小岱卡（通知精选、今天吃啥……）都走这一个入口；「接着问小岱」切到小岱 tab
+    androidx.compose.runtime.DisposableEffect(loginState) {
+        AgentInsightHub.insights = AgentInsightEngine(AndroidAgentHost(context.applicationContext, loginState)) { prompt, snapshot ->
+            AgentPendingPrompt.set(prompt, snapshot)
+            router.selectTab(BottomTab.PIDAI)
+        }
+        onDispose { AgentInsightHub.insights = com.xjtu.toolbox.agent.AgentInsights.None }
+    }
+}
+
+@Composable
+private fun MainSessionPrewarm(bar: List<BarTab>, loginState: AppLoginState) {
+    // 小岱配置的密钥那一半在加密存储里，第一次打开要向 keystore 取密钥（几十毫秒的跨进程调用）。
+    // 账号一定就在后台先打开，进小岱页时直接命中进程级缓存（见 SecurePrefs），不卡切页那一帧
+    LaunchedEffect(loginState.accountId) {
+        withContext(Dispatchers.IO) { runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load() } }
+    }
+    // 底栏上要登站点的子页（校园卡等）：后台静默续上会话（只续已有统一认证票据的，不弹登录、不输密码）。
+    // 后台预组合到这一格时 TabLoginGate 就直接放行，切过来是现成的页面，而不是先转圈等登录
+    val barSites = remember(bar) { bar.mapNotNull { it.route?.loginType?.siteKey() }.distinct() }
+    LaunchedEffect(barSites, loginState.accountId) {
+        if (barSites.isEmpty()) return@LaunchedEffect
+        // 恢复身份时 accountId 先于凭据和 manager 写入，这两样不可观察：短轮询等它们到位，最多 10 秒
+        repeat(34) {
+            val manager = loginState.sessionManager
+            if (manager != null && loginState.hasCredentials) {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation { manager.warmUp(barSites) }
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(300)
+        }
+    }
+}
+
+@Composable
+private fun rememberTitleSwipeStep(bar: List<BarTab>, selectedId: String, onSelectTab: (ShellTab) -> Unit): ((Int) -> Unit)? {
+    /**
+     * 标题上左右划切模块：`+1` = 去右边那一格，`-1` = 回左边那一格，到头了原地不动。
+     *
+     * 按**当前底栏的实际顺序**走（用户可以把格子移进移出、改顺序），不按 `BottomTab` 的枚举序：
+     * 那样「往右划」在改过底栏之后会跳到看起来在左边的格子上去。选中的是放上来的子页时
+     * （不在 `bar` 里）也按它的 id 找不到位置，就什么都不做——子页自带顶栏，没有这一档。
+     *
+     * 底下这个 lambda 的身份必须稳定（它进的是 `staticCompositionLocalOf`，一换就会让整页重组），
+     * 所以闭包里读的一律是 `rememberUpdatedState` 的转发，**不直接捕获**任何非 state 的引用：
+     * `bar` / 当前格 / [onSelectTab] 三者都会随底栏配置变化而变，只冻住前两个的话，
+     * 划到某一格时跑的仍是旧回调（它内部判的是旧的当前格），打开的样子会和点底栏不一致。
+     */
+    val barNow by rememberUpdatedState(bar)
+    val selectedIdNow by rememberUpdatedState(selectedId)
+    val onSelectNow by rememberUpdatedState(onSelectTab)
+    return if (bar.size > 1) {
+        remember {
+            { step: Int ->
+                val ids = barNow.map { it.id }
+                val from = ids.indexOf(selectedIdNow)
+                val to = if (from < 0) -1 else (from + step).coerceIn(0, ids.lastIndex)
+                // 走和点底栏那一格同一条回调（它收的是共享壳那边的格子），这里转一手
+                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectNow(it.shellTab()) }
+            }
+        }
+    } else null
+}
+
+@Composable
+private fun MainProactiveBubble(handles: ShellHandles, msg: ProactiveMessage, maxWidth: Dp, pivot: TransformOrigin, router: AppRouter) {
+    val context = LocalContext.current
+    ProactiveBubbleView(
+        message = msg,
+        maxWidth = maxWidth,
+        pivot = pivot,
+        pageBackdrop = if (handles.glassBarPresent) {
+            LocalCouiGlassBarBackdrop.current?.asPageBackdrop()
+        } else {
+            null
+        },
+        onOpen = {
+            ProactiveRules.markUseful(context, msg.id)
+            ProactiveBubbleHost.clear()
+            // 气泡说的事收纳里也有一份：点开就是看过，别让收纳的红点还挂着
+            com.xjtu.toolbox.inbox.InboxStore.acknowledge(msg.inboxIds, msg.inboxCategory)
+            val route = msg.openRoute
+            when {
+                route != null -> router.open(route)
+                msg.prompt.isNotBlank() -> {
+                    AgentPendingPrompt.set(msg.prompt, msg.eventSnapshot)
+                    router.selectTab(BottomTab.PIDAI)
+                }
+                else -> router.selectTab(BottomTab.PIDAI)
+            }
+        },
+        onDismiss = {
+            ProactiveRules.markDismissed(context, msg.id)
+            ProactiveBubbleHost.clear()
+        },
+        onTimeout = { ProactiveBubbleHost.clear() },
+    )
+}
+
+private fun openMainInbox(
+    router: AppRouter,
+    source: ExpandOriginSource,
+    density: androidx.compose.ui.unit.Density,
+    seamlessOpener: ((AppRoute, SeamlessCardSource?) -> Unit)?,
+) {
+    if (!router.canOpen(AppRoute.Inbox)) return
+    // 收纳页以这颗圆钮为支点放大（转场按圆形起点走 ButtonZoom）
+    val from = source.boundsInWindow()
+    if (from != null) {
+        com.xjtu.toolbox.nav.ExpandOrigins.arm(
+            AppRoute.Inbox.id,
+            com.xjtu.toolbox.nav.ExpandOrigins.Origin(
+                from,
+                from.width / 2f,
+                // 面板上画的是圆钮每帧的真实画面，落地时和原位一致（见 RevealOverlay）
+                snapshot = source.content,
+                source = source,
+                restFill = Color.Transparent,
+                restShadow = false,
+                round = true,
+            ),
+        )
+    }
+    // 交给宿主决定走 KIT 还是 Compose 放大；两条路都以这颗圆钮为起点。
+    val opener = seamlessOpener
+    if (from != null && opener != null) {
+        opener(AppRoute.Inbox, SeamlessCardSource(from, with(density) { (from.width / 2f).toDp() }))
+    } else {
+        router.open(AppRoute.Inbox)
+    }
+}
+
+@Composable
+private fun MainHomeSearchBar(
+    state: CouiTopAppBarSearchState,
+    style: CouiToolbarStyle,
+    query: String,
+    setQuery: (String) -> Unit,
+    expanded: Boolean,
+    onSearch: () -> Unit,
+    onClose: () -> Unit,
+) {
+    TopAppBarSearch(
+        modifier = Modifier.fillMaxWidth(),
+        state = state,
+        style = style,
+        query = query,
+        onQueryChange = setQuery,
+        onSearch = onSearch,
+        placeholder = "搜索功能",
+        focusPending = expanded,
+        onFocused = {},
+        action = {
+            Text(
+                "取消",
+                color = LocalCouiContentColor.current,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        },
+        onActionClick = onClose,
+    ) { }
+}
+
+/** 选中的 id 已不在底栏上时按第一格算。 */
 private fun List<BarTab>.selectedOf(id: String): BarTab = firstOrNull { it.id == id } ?: first()
 
 /**
@@ -921,6 +932,7 @@ private fun HomeTopActions(
     onSearchExpand: () -> Unit,
     /** 搜索是否处于展开态：动作区的布局宽度要在第一帧就让到位，见下面的注释。 */
     searching: Boolean,
+    showInboxBadge: Boolean,
 ) {
     val inboxSource = rememberExpandOriginSource()
     val density = LocalDensity.current
@@ -987,7 +999,7 @@ private fun HomeTopActions(
                         showBadge = false,
                     )
                 }
-                com.xjtu.toolbox.inbox.InboxUnreadBadge(
+                if (showInboxBadge) com.xjtu.toolbox.inbox.InboxUnreadBadge(
                     Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = (-2).dp, y = 8.dp)
@@ -1129,6 +1141,54 @@ private fun MainTopBar(
  * 节流由 [ProactiveRules.pick] 的冷却负责。
  */
 @Composable
+private fun MainSessionRefresh(loginState: AppLoginState) {
+    val context = LocalContext.current
+    // 首页数据拉取挂在这里而不是 HomeTab：tab 懒加载，默认启动 tab 不是首页时也要拉
+    LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion) {
+        launch { refreshHomeStats(context, loginState) }
+        if (loginState.accountId.isEmpty()) return@LaunchedEffect
+        // 校内外判定和刷新并行：跟随全局模式的站点在 SessionManager 里等判定落定，直连站点（教务等）不必等
+        launch { runCatching { loginState.ensureCampusDetected() } }
+        // 装新包会清掉课表缓存：首页「下一项安排」、考试倒计时要靠它，不等用户进日程页
+        val manager = loginState.sessionManager
+        if (manager != null) withContext(Dispatchers.IO) {
+            val cache = com.xjtu.toolbox.data.DataCache(context)
+            if (com.xjtu.toolbox.schedule.ScheduleCache.isComplete(cache)) return@withContext
+            try {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                    val site = manager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, silent = true)
+                    com.xjtu.toolbox.schedule.ScheduleSourceRouter.ensureCached(
+                        cache, com.xjtu.toolbox.schedule.JwxtScheduleApi(site), manager,
+                        studentId = loginState.activeUsername,
+                    )
+                    com.xjtu.toolbox.auth.checkSessionGuard()
+                    HomeSignals.scheduleVersion++
+                    com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
+                    com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("MainScreen", "补课表缓存失败", e)
+            }
+        }
+    }
+    // 切回前台也跑一轮：各源按 TTL 决定拉不拉，图书馆签到这类有时效的状态不会停在上次打开时。
+    // 和上面撞车时 refreshDue 自己会跳过后到的那次
+    val resumeScope = rememberCoroutineScope()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
+        resumeScope.launch {
+            launch { runCatching { loginState.ensureCampusDetected() } }
+            refreshHomeStats(context, loginState)
+        }
+    }
+
+    ProactiveReminderLoop(loginState)
+}
+
+@Composable
 private fun ProactiveReminderLoop(loginState: AppLoginState) {
     val context = LocalContext.current
     LaunchedEffect(loginState.accountId, loginState.isLoggedIn) {
@@ -1183,9 +1243,18 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
 }
 
 /** 日程页：副标题、按钮、标签行由日程页送上来，挂到宿主的顶栏（主顶栏或压栈页自己的）。 */
+private suspend fun refreshHomeStats(context: android.content.Context, loginState: AppLoginState) {
+    com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+        HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
+        com.xjtu.toolbox.auth.checkSessionGuard()
+        HomeSignals.bumpStatsVersion()
+    }
+}
+
 @Composable
 internal fun CoursesTab(
     loginState: AppLoginState,
+    demo: DemoScheduleHost? = null,
     onNavigate: (AppRoute) -> Unit,
     scrollBehavior: CouiTopBarScrollBehavior,
     extraBottomPadding: Dp,
@@ -1196,7 +1265,7 @@ internal fun CoursesTab(
     // 日程页的宿主面（本地落盘 / 教务会话 / 分享面板 / 考勤与思源那几档）—— 屏在 `:core`，
     // 这一端只把它认得的那些能力接上去。见 `AppScheduleHost` 那张表。
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scheduleHost = remember(loginState) {
+    val scheduleHost = demo ?: remember(loginState) {
         com.xjtu.toolbox.schedule.AppScheduleHost(context, loginState)
     }
     Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
@@ -1209,12 +1278,12 @@ internal fun CoursesTab(
             contentTopPadding = contentTopPadding,
             topAppBarScrollBehavior = scrollBehavior,
             onNavigate = onNavigate,
-            wallpaperEditor = { courses, week, onDismiss ->
+            wallpaperEditor = if (demo == null) { courses, week, onDismiss ->
                 com.xjtu.toolbox.schedule.ScheduleWallpaperEditor(courses, week, onDismiss)
-            },
-            systemCalendarPanel = { onIcs, onDismiss ->
+            } else null,
+            systemCalendarPanel = if (demo == null) { onIcs, onDismiss ->
                 com.xjtu.toolbox.settings.SystemCalendarPanel(onIcs, onDismiss)
-            },
+            } else null,
         )
     }
 }

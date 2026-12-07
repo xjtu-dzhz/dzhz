@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -188,11 +189,13 @@ fun PageScaffold(
         // 页面经 reportScrollToTopBar 登记「正文滚不滚得动」：骨架这一份在外层、先收到滚动，
         // 不按它放行的话，滚不动的页上滑也会把标题收起来
         val gate = remember { TopBarScrollGate() }
-        val connection = remember(scrollBehavior, gate) { scrollBehavior?.nestedScrollConnection?.gated(gate::allows) }
+        val connection = remember(scrollBehavior, gate) { scrollBehavior?.nestedScrollConnection?.let(gate::wrap) }
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(padding.withoutTop(glass))
+                // 扣掉的就算用掉了：正文里的悬浮条再写 navigationBarsPadding() 不会再让一遍导航栏
+                .consumeWindowInsets(padding.withoutTop(glass))
                 .glassSource(glass)
                 .then(
                     // 折叠行为一律要接，否则大标题收不起来。
