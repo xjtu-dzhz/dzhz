@@ -114,8 +114,8 @@ fun DegreeScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val gridState = rememberLazyStaggeredGridState()
     val scope = rememberCoroutineScope()
-    var flipped by remember { mutableStateOf(setOf<String>()) }
-    val fold = Fold(flipped) { id -> flipped = if (id in flipped) flipped - id else flipped + id }
+    var chosen by remember { mutableStateOf(mapOf<String, Boolean>()) }
+    val fold = Fold(chosen) { id, open -> chosen = chosen + (id to open) }
     var picking by remember { mutableStateOf<PickTarget?>(null) }
     val confirmedActions = ConfirmedActions(
         onChange = { course, nodeId -> picking = PickTarget(course.code, course.name, null, nodeId) },
@@ -178,7 +178,7 @@ fun DegreeScreen(
                         .takeIf { !vm.browsing }.orEmpty()
                     // 环形概览点一组：展开它，再滚过去（前面是首屏卡和可能有的手动抵扣卡）
                     fun jumpTo(node: DegreeNode) {
-                        if (!fold.isOpen(node, byDefault = !node.satisfied)) fold.toggle(node.id)
+                        fold.set(node.id, true)
                         scope.launch {
                             delay(16)
                             gridState.animateScrollToItem(roots.indexOf(node) + if (manual.isNotEmpty()) 2 else 1)
@@ -502,9 +502,9 @@ private class ConfirmedActions(val onChange: (DegreeCourse, String) -> Unit, val
 /** 选组弹窗的对象：没归位的课（[loose]）首次抵扣，或已抵扣的课改组（[current] 是现在那组）。 */
 private data class PickTarget(val code: String, val name: String, val loose: DegreeLooseCourse?, val current: String?)
 
-/** 折叠状态只记用户翻转过的组：没达标的模块默认展开，其余默认收起。 */
-private class Fold(private val flipped: Set<String>, val toggle: (String) -> Unit) {
-    fun isOpen(node: DegreeNode, byDefault: Boolean = false) = (node.id in flipped) != byDefault
+/** 折叠状态：用户点过的组记下明确的开合，达标与否变了也不翻转；没点过的按默认，没达标的模块展开、其余收起。 */
+private class Fold(private val chosen: Map<String, Boolean>, val set: (String, Boolean) -> Unit) {
+    fun isOpen(node: DegreeNode, byDefault: Boolean = false) = chosen[node.id] ?: byDefault
 }
 
 private val DegreeNode.hasBody: Boolean get() = children.isNotEmpty() || courses.isNotEmpty() || requirementText != null
@@ -517,7 +517,7 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
     Surface(color = AppCardColor, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().animateContentSize()) {
             Row(
-                Modifier.fillMaxWidth().clickable(enabled = node.hasBody) { fold.toggle(node.id) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().clickable(enabled = node.hasBody) { fold.set(node.id, !open) }.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ProgressRing(node, size = 42.dp, stroke = 4.dp)
@@ -567,7 +567,7 @@ private fun Tile(content: @Composable () -> Unit) {
 private fun GroupTile(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
     val open = node.hasBody && fold.isOpen(node)
     Tile {
-        GroupHeader(node, open, nested = false) { fold.toggle(node.id) }
+        GroupHeader(node, open, nested = false) { fold.set(node.id, !open) }
         if (open) GroupBody(node, fold, actions)
     }
 }
@@ -612,7 +612,7 @@ private fun GroupBody(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
         NodeBody(node, actions)
         node.children.sortedBy { it.satisfied }.forEach { child ->
             val open = child.hasBody && fold.isOpen(child)
-            GroupHeader(child, open, nested = true) { fold.toggle(child.id) }
+            GroupHeader(child, open, nested = true) { fold.set(child.id, !open) }
             if (open) GroupBody(child, fold, actions)
         }
     }
