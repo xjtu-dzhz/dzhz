@@ -624,7 +624,7 @@ abstract class CampusAgentTools(
                 }
             }
         return buildString {
-            append("考试安排（${exams.size}场" + (cachedTermCode()?.let { "，学期 $it" } ?: "") + "，今天 ${now.date}）\n")
+            append("考试安排（${exams.size}场，今天 ${now.date}）\n")
             listOf("未考", "已考", "日期不明").forEach { g ->
                 val list = groups[g] ?: return@forEach
                 append("$g（${list.size}）：\n")

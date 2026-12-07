@@ -1267,7 +1267,8 @@ class AgentToolRegistry(
     /** 课程列表拿到手顺便落盘，日程里配思源课时读的就是这份。 */
     private suspend fun lmsCourses(source: com.xjtu.toolbox.lms.LmsSource): List<com.xjtu.toolbox.lms.LmsCourseSummary> =
         source.myCourses().also { courses ->
-            if (demo == null) runCatching { com.xjtu.toolbox.lms.StoreLmsCache(dataCache).writeCourses(courses) }
+            // 请求失败也会得到空表（见 LmsApi.getMyCourses），空表不覆盖缓存
+            if (demo == null && courses.isNotEmpty()) runCatching { com.xjtu.toolbox.lms.StoreLmsCache(dataCache).writeCourses(courses) }
         }
 
     private sealed interface LmsCourseHit {
