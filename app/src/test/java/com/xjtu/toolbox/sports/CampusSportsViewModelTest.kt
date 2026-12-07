@@ -349,7 +349,7 @@ class CampusSportsViewModelTest {
         vm.load(refresh = true)
         until { !vm.state.loading }
         assertFalse(vm.canConfirmWriteReview)
-        vm.open(SportsDestination.MyBookings)
+        vm.open(SportsDestination.Notices())
         until { vm.state.data != null }
         vm.load(refresh = true)
         until { !vm.state.loading }
@@ -429,37 +429,6 @@ class CampusSportsViewModelTest {
         assertNotNull(store.read())
     }
 
-    @Test fun cancelledBookingCanBeReconciledAfterItDisappearsFromMyBookings() {
-        val slot = SportsBookingSlot("class", "2026-12-05", "10:00", "location", "appointment")
-        val detail = SportsBookingDetail(slot, "测试预约", emptyList(), 2, false, "1", false)
-        var rows = listOf(slot)
-        val api = object : CampusSportsSource by FakeSource() {
-            override suspend fun bookings() = rows
-            override suspend fun bookingDetail(slot: SportsBookingSlot) = detail
-            override suspend fun cancelBooking(detail: SportsBookingDetail) {
-                throw SportsWriteUncertainException(java.io.IOException("timeout"))
-            }
-        }
-        val vm = CampusSportsViewModel(api)
-        vm.open(SportsDestination.MyBookings)
-        until { vm.state.data != null }
-        vm.open(SportsDestination.BookingDetail(slot))
-        until { vm.state.data != null }
-        vm.confirmCancellation(detail)
-        vm.submit()
-        until { !vm.busy && vm.writeUncertain }
-        vm.back {}
-        vm.load(refresh = true)
-        until { !vm.state.loading }
-        assertTrue(vm.writeUncertain)
-        rows = emptyList()
-        vm.load(refresh = true)
-        until { !vm.state.loading }
-        assertTrue(vm.writeUncertain)
-        vm.confirmReviewedWrite()
-        assertFalse(vm.writeUncertain)
-    }
-
     @Test fun anotherPageClearingTheJournalIsObservedBeforeRefreshing() {
         val journal = SportsWriteJournal()
         val store = SportsWriteStore(journal)
@@ -507,10 +476,10 @@ class CampusSportsViewModelTest {
 
     @Test fun homeShortcutsRecheckSchoolMessagesWhileStandardsRemainOffline() {
         val api = object : CampusSportsSource by FakeSource() {
-            override suspend fun fitnessModules() = listOf(SportsFitnessModule("exempt", "免测申请", "", "暂未开放"))
+            override suspend fun fitnessModules() = listOf(SportsFitnessModule("graduation", "毕业分数", "", "暂未开放"))
         }
         val vm = CampusSportsViewModel(api)
-        sportsHomeGroups(vm, {}).flatMap { it.services }.first { it.title == "免测申请" }.onOpen()
+        sportsHomeGroups(vm, {}).flatMap { it.services }.first { it.title == "毕业分数" }.onOpen()
         until { !vm.busy }
         assertEquals(SportsDestination.Home, vm.destination)
         assertEquals("暂未开放", vm.notice)
@@ -615,31 +584,6 @@ class CampusSportsViewModelTest {
         assertEquals(termStart, stale.start)
         assertNull(stale.calendarError)
         assertNotNull(stale.scoreError)
-    }
-
-    @Test fun uncertainExemptionStillLoadsTheRecordsPageForReconciliation() {
-        val form = SportsExemptionForm("2026", false, true, false)
-        var exemptionReads = 0
-        val source = object : CampusSportsSource by FakeSource() {
-            override suspend fun exemptionForm() = form
-            override suspend fun exemptions(): List<SportsFitnessRecord> {
-                exemptionReads++
-                return listOf(SportsFitnessRecord("application", "2026年", "已提交"))
-            }
-            override suspend fun submitExemption(form: SportsExemptionForm, value: SportsExemptionSubmission) {
-                throw SportsWriteUncertainException(java.io.IOException("synthetic timeout"))
-            }
-        }
-        val vm = CampusSportsViewModel(source)
-        vm.open(SportsDestination.ExemptionForm)
-        until { !vm.state.loading && vm.state.data is SportsPage.ExemptionForm }
-        vm.confirmExemption(form, SportsExemptionSubmission(false, "合成原因", setOf(1), emptyList()))
-        vm.submit()
-        until { !vm.busy && vm.destination == SportsDestination.Exemptions }
-        until { vm.state.data is SportsPage.Exemptions }
-        assertTrue(vm.writeUncertain)
-        assertEquals(2, exemptionReads)
-        assertEquals("application", (vm.state.data as SportsPage.Exemptions).value.single().id)
     }
 
     @Test fun partialRecordsRemainVisibleWhenTheNextRefreshAlsoFails() {
@@ -801,11 +745,6 @@ class CampusSportsViewModelTest {
         override suspend fun fitnessNotice(id: String) = SportsFitnessDocument(SportsInformation("公告", emptyList()))
         override suspend fun graduationScore() = SportsInformation("毕业分数", emptyList())
         override suspend fun fitnessQrCode() = "test-student"
-        override suspend fun exemptionForm() = SportsExemptionForm("2026", false, true, false)
-        override suspend fun exemptions() = emptyList<SportsFitnessRecord>()
-        override suspend fun exemption(id: String) = SportsExemptionDetail(SportsFitnessDocument(SportsInformation("申请详情", emptyList())), false)
-        override suspend fun submitExemption(form: SportsExemptionForm, value: SportsExemptionSubmission) { writes++ }
-        override suspend fun cancelExemption(id: String) { writes++ }
         override suspend fun fitnessItem(year: String, item: Int) = SportsInformation("分项", emptyList())
         override suspend fun fitnessModuleUrl(module: SportsFitnessModule) = error("Unexpected call")
         var courseLoads = 0
@@ -847,12 +786,5 @@ class CampusSportsViewModelTest {
         }
         override suspend fun runDetail(record: SportsRunRecord) = SportsInformation("乐跑记录", record.fields)
         override suspend fun runRules() = SportsInformation("乐跑规则", emptyList())
-        override suspend fun bookingPlan() = SportsBookingPlan("", "", "", emptyList(), false)
-        override suspend fun bookingSlots(planId: String, locationId: String, date: String) = SportsBookingSlots(emptyList(), emptyList())
-        override suspend fun bookings() = emptyList<SportsBookingSlot>()
-        override suspend fun bookingDetail(slot: SportsBookingSlot) = error("Unexpected call")
-        override suspend fun prepareBooking(detail: SportsBookingDetail) = error("Unexpected call")
-        override suspend fun book(confirmation: SportsBookingConfirmation) = error("Unexpected call")
-        override suspend fun cancelBooking(detail: SportsBookingDetail) = error("Unexpected call")
     }
 }

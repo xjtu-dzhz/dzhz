@@ -13,7 +13,6 @@ class CampusSportsApi internal constructor(private val transport: CampusSportsTr
     constructor(site: SiteSession) : this(CampusSportsHttp(site))
 
     private val writes = Mutex()
-    private val confirmations = mutableMapOf<String, SportsBookingConfirmation>()
     private val fitness = CampusFitnessApi(transport)
 
     override suspend fun fitnessModules() = fitness.modules()
@@ -21,15 +20,6 @@ class CampusSportsApi internal constructor(private val transport: CampusSportsTr
     override suspend fun fitnessNotice(id: String) = fitness.notice(id)
     override suspend fun graduationScore() = fitness.graduation()
     override suspend fun fitnessQrCode() = fitness.qrCode()
-    override suspend fun exemptionForm() = fitness.form()
-    override suspend fun exemptions() = fitness.exemptions()
-    override suspend fun exemption(id: String) = fitness.exemption(id)
-    override suspend fun submitExemption(form: SportsExemptionForm, value: SportsExemptionSubmission) {
-        writes.withLock { fitness.submit(form, value) }
-    }
-    override suspend fun cancelExemption(id: String) {
-        writes.withLock { fitness.cancel(id) }
-    }
     override suspend fun fitnessItem(year: String, item: Int) = fitness.item(year, item)
     override suspend fun fitnessModuleUrl(module: SportsFitnessModule): String {
         val fresh = fitness.modules().firstOrNull { it.id == module.id && it.name == module.name }
@@ -179,110 +169,6 @@ class CampusSportsApi internal constructor(private val transport: CampusSportsTr
         }
         return SportsInformation("乐跑规则与进度", sportsFields(data, runRuleFields) + notices)
     }
-
-    override suspend fun bookingPlan(): SportsBookingPlan {
-        val data = read("fitness/getPlan", legacy = true).sportsObject()
-        return SportsBookingPlan(
-            data.sportsText("plan_id"), data.sportsText("plan_name"), sportsPlainText(data.sportsText("plan_desc")),
-            data["plan_class"]?.sportsList().orEmpty().map {
-                SportsLocation(it.sportsText("plan_class_id"), it.sportsText("plan_class_name"))
-            },
-            (data.sportsText("black_status").toIntOrNull() ?: 0) > 0,
-        )
-    }
-
-    override suspend fun bookingSlots(planId: String, locationId: String, date: String): SportsBookingSlots {
-        require(planId.isNotBlank() && locationId.isNotBlank())
-        require(date == "2099-01-01" || runCatching { java.time.LocalDate.parse(date) }.isSuccess) { "预约日期格式错误" }
-        val rows = read("fitness/getPlanByDate", "plan_id" to planId, "location_id" to locationId, "date" to date, legacy = true).sportsList()
-        val dates = (rows.firstOrNull()?.get("appoint_date") as? JsonArray).orEmpty().mapNotNull {
-            (it as? JsonPrimitive)?.content?.takeIf { value -> runCatching { java.time.LocalDate.parse(value) }.isSuccess }
-        }
-        val slots = rows.filter { it.sportsText("class_id").isNotBlank() }.map {
-            parseSportsSlot(it, locationId)
-        }
-        return SportsBookingSlots(dates, slots)
-    }
-
-    override suspend fun bookings(): List<SportsBookingSlot> {
-        val groups = read("Appoint/getStudentClass", legacy = true) as? JsonArray
-            ?: throw CampusSportsFailure("学校返回的预约列表格式已变化")
-        val rows = groups.firstOrNull() ?: return emptyList()
-        return rows.sportsList().map { parseSportsSlot(it) }
-    }
-
-    override suspend fun bookingDetail(slot: SportsBookingSlot): SportsBookingDetail {
-        require(slot.classId.isNotBlank() && slot.date.isNotBlank() && slot.testTime.isNotBlank()) { "预约信息不完整，请刷新列表。" }
-        val fields = slot.detailFields()
-        val data = transport.request("Appoint/getSchoolFitClassDetail", fields, true, false).sportsObject()
-        val resolved = slot.copy(locationId = data.sportsText("location_id").ifBlank { slot.locationId })
-        return SportsBookingDetail(
-            resolved, data.sportsText("plan_name").ifBlank { slot.name },
-            sportsFields(data, bookingDetailFields), data.sportsText("button_status").toIntOrNull() ?: 0,
-            data.sportsText("is_batch") != "0", data.sportsText("plan_type"), data.sportsText("tips") == "1",
-        )
-    }
-
-    override suspend fun prepareBooking(detail: SportsBookingDetail): SportsBookingConfirmation = writes.withLock {
-        confirmations.clear()
-        val fresh = bookingDetail(detail.slot)
-        check(fresh.canBook && fresh == detail) { "预约条件已变化，请刷新后重新确认。" }
-        val eligibility = transport.request("Appoint/checkAppoint", fresh.slot.writeFields(), true, false).sportsObject()
-        val notice = if (fresh.requiresNotice) {
-            val schoolId = eligibility.sportsText("school_id")
-            check(schoolId.isNotBlank()) { "学校未返回预约须知所需的信息" }
-            read("appoint/tips", "school_id" to schoolId, legacy = true).sportsObject()
-        } else null
-        val content = notice?.sportsText("content")?.let(::sportsPlainText).orEmpty()
-        check(!fresh.requiresNotice || content.isNotBlank()) { "学校未返回完整预约须知，请稍后重试。" }
-        val result = SportsBookingConfirmation(
-            java.util.UUID.randomUUID().toString(), fresh,
-            notice?.sportsText("title").orEmpty().ifBlank { "确认体测预约" }, content,
-        )
-        confirmations[result.id] = result
-        result
-    }
-
-    override suspend fun book(confirmation: SportsBookingConfirmation) {
-        writes.withLock {
-            val pending = confirmations.remove(confirmation.id)
-            check(pending != null && pending == confirmation) { "预约确认已失效，请重新确认。" }
-            val fresh = bookingDetail(pending.detail.slot)
-            check(fresh == pending.detail && fresh.canBook) { "预约条件已变化，请刷新后重新确认。" }
-            // The notice may have changed between preparation and explicit confirmation.
-            val eligibility = transport.request("Appoint/checkAppoint", fresh.slot.writeFields(), true, false).sportsObject()
-            if (fresh.requiresNotice) {
-                val schoolId = eligibility.sportsText("school_id")
-                check(schoolId.isNotBlank()) { "预约须知信息已变化，请重新确认。" }
-                val notice = read("appoint/tips", "school_id" to schoolId, legacy = true).sportsObject()
-                check(sportsPlainText(notice.sportsText("content")) == pending.notice &&
-                    notice.sportsText("title").ifBlank { "确认体测预约" } == pending.noticeTitle) {
-                    "预约须知已更新，请重新阅读并确认。"
-                }
-            }
-            write("Appoint/setOnAppointment", fresh.slot.writeFields(), legacy = true)
-        }
-    }
-
-    override suspend fun cancelBooking(detail: SportsBookingDetail) {
-        writes.withLock {
-            val fresh = bookingDetail(detail.slot)
-            check(fresh.canCancel && fresh == detail) { "预约状态已变化或不允许自行取消，请刷新后重试。" }
-            write("Appoint/setOffAppointment", fresh.slot.writeFields(), legacy = true)
-        }
-    }
-}
-
-private fun SportsBookingSlot.detailFields(): Map<String, String> = buildMap {
-    put("class_id", classId)
-    put("class_time", date)
-    put("test_time", testTime)
-    if (appointmentId.isNotBlank()) put("appoint_id", appointmentId)
-}
-
-private fun SportsBookingSlot.writeFields(): Map<String, String> {
-    check(classId.isNotBlank() && date.isNotBlank() && locationId.isNotBlank()) { "预约缺少班级、日期或地点信息，请刷新后重试。" }
-    return mapOf("class_id" to classId, "class_time" to date, "location_id" to locationId)
 }
 
 internal fun parseSportsCourse(data: JsonObject) = SportsCourse(
@@ -302,15 +188,6 @@ internal fun parseSportsCourseDetail(data: JsonObject, id: String, term: String)
         data.sportsText("favorite") == "1", data.sportsText("is_choose_course") == "0",
     )
 }
-
-internal fun parseSportsSlot(data: JsonObject, location: String = "") = SportsBookingSlot(
-    data.sportsText("class_id"), data.sportsText("class_time").ifBlank { data.sportsText("appoint_date") },
-    data.sportsText("test_time"), data.sportsText("location_id").ifBlank { location }, data.sportsText("appoint_id"),
-    sportsPlainText(data.sportsText("test_name")),
-    listOf(data.sportsText("show_time"), data.sportsText("button_status_str"),
-        data.sportsText("appoint_num").takeIf { it.isNotBlank() }?.let { "$it / ${data.sportsText("maxnum")}" }.orEmpty())
-        .filter { it.isNotBlank() }.joinToString(" · "),
-)
 
 internal fun sportsPlainText(value: String): String =
     Jsoup.parse(value.replace(Regex("(?i)<br\\s*/?>|</p>|</div>"), "\n")).wholeText().trim()
@@ -343,5 +220,3 @@ private val runDetailFields = listOf("run_time" to "用时", "pace" to "配速",
     "reason" to "原因", "invalid_reason" to "无效原因", "point_type_str" to "跑步类型")
 private val runRuleFields = listOf("total_num_a" to "A 类有效次数", "total_num_b" to "B 类有效次数",
     "total_num" to "累计次数", "total_distance" to "累计里程（公里）", "term_num" to "学期要求次数")
-private val bookingDetailFields = listOf("plan_name" to "测试计划", "class_name" to "测试班级", "test_time" to "测试时间",
-    "test_type" to "测试类型", "appo_address" to "测试地点", "class_desc" to "说明", "reason" to "状态原因")

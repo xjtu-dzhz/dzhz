@@ -9,7 +9,9 @@ Android 从原「体测查询」入口进入「校园体育」。沿用 `AppRout
 | --- | --- |
 | 体育课程 | 我的课程、按学期查看、当学期课程、下学期预选、收藏列表、课程详情、学校允许的选退课、收藏/取消收藏、课程总分和加权分项 |
 | 乐跑 | 西交定制的学期成绩、A/B 类统计和月/日记录、免跑状态、折算成绩、14 周计次日历与达标预测、学校规则 |
-| 体质测试 | 八项功能菜单；原生公告列表/正文/附件入口、预约办理、各学年成绩及分项历史、免测/缓测申请和图片材料/申请记录/撤销、学校毕业分数、体测二维码、评分标准可视化及附加分试算 |
+| 体质测试 | 原生公告列表/正文/附件入口、各学年成绩及分项历史、学校毕业分数、体测二维码、评分标准可视化及附加分试算 |
+
+体测预约与免测/缓测申请已下线，请在学校平台办理；旧版本遗留的这两类未核对办理记录读取时直接作废，不再阻塞选课。
 
 补测查询保留外链图标，打开学校动态下发的正式页面，
 尚未实现其原生数据解析。不猜测补测资格，也不把课程评分标准当作体测评分标准。
@@ -39,8 +41,6 @@ Android 从原「体测查询」入口进入「校园体育」。沿用 `AppRout
 结果不确定处理，必须重新读取学校记录并核对，不自动重放请求，也不推定学校未执行。
 会话实例变化时更新 ViewModel 的数据源、作废旧读取并重新刷新，保留导航和待核对日志。
 每次读取前同步账号级日志，避免页面保留已被另一页面清除的旧限制。
-免测/缓测表单的原因、项目与类型由模块访问的可保存状态保留；图片材料只放在按账号、
-表单和模块访问隔离的 ViewModel 内存中，返回申请时恢复，不把 Base64 放入 Bundle。
 
 ## 乐跑查询界面
 
@@ -175,17 +175,16 @@ HTML 文本清理后的日期与次数；支持日期后的星期、时分显示
 预测分别显示已达标、仍可达标、需核对本周或无法达标；
 最高分假设后续全部为 A 类。全部预测仅本地计算，不修改学校记录。
 
-首页按课程、乐跑、体质测试分组展示可搜索宫格，体测页分为预约办理、成绩与标准、
-体测服务。使用统一的图标配色、间距、COUI 分类控件、圆角卡片和详情弹窗，
-大字体下宫格减少每行列数。卡片和弹窗选择行的点击反馈裁剪在圆角内。
+首页顶部是「开始实时乐跑」，下方按乐跑、体质测试、体育课程分组：每组一张卡片，组名在卡外，
+入口逐行列出图标、名称和一句说明；学校停用说明等提示置于列表最上方。
+使用统一的图标配色、间距、COUI 分类控件、圆角卡片和详情弹窗。卡片和弹窗选择行的点击反馈裁剪在圆角内。
 长学期名称放进可换行的选择弹窗；乐跑左侧环形图的圆心显示 A/B 次数及分数，右侧显示
 是否可达标、差额和剩余名额，大字体下自动纵向排版。学校原始统计默认收起，
 记录按月份分隔，精简重复注释。补测查询维持学校页面入口，暂缓原生接入。
-课程详情分为课程信息、上课安排、介绍与办理；预约分为预约信息、测试安排与办理，
-免测表单分为申请信息、项目和图片材料。各页使用统一的分类标题、图标和分隔信息行。
+课程详情分为课程信息、上课安排、介绍与办理。各页使用统一的分类标题、图标和分隔信息行。
 服务目录按子模块提供统一入口：乐跑默认「乐跑成绩」，课程默认「我的课程」，
 不再以目录快捷项直接打开第二个及后续标签。重新进入模块会重置其标签与筛选状态；
-模块内切换、查看详情后返回保留当前选择，目录的搜索条件与数据缓存继续保留。
+模块内切换、查看详情后返回保留当前选择，数据缓存继续保留。
 同一模块的标签/学期切换保留同一个页面框架、顶栏采样层和 COUI 分类栏，
 采用局部内容更新及骨架占位，避免整页卸载造成的闪跳。
 乐跑成绩与记录共享一份学期快照，切换不重复请求；刷新和加载更多同步更新两栏。
@@ -212,13 +211,8 @@ HTML 文本清理后的日期与次数；支持日期后的星期、时分显示
 - `pages_run-record.3386574b.js`、`pages_run-detail.b6de0902.js`、
   `pages-run-index.fc86f57c.js`、`view/kwdl/runscore_xajt.html` 及
   `view/kwdl/scoretab_xajt.html`：乐跑查询；实际记录采用西交定制的 legacy 页面合同。
-- `view/fitness/homepage/appo.html`、`appo-detail.html`、`appo-mine.html`：
-  预约列表、预检、须知、提交、取消。
-
 - `pages-fit-index.8f1916d9.js`：`Discover/getSubModuleV330(module_id=141)` 动态菜单。
 - `view/main/notice/notice.html`、`notice-detail.html`：公告列表、正文和附件。
-- `view/fitness/homepage/apply.html`、`apply-records.html`、`apply-detail.html`：
-  免测/缓测政策、图片材料、申请及撤销；保留 `Free/getYear` 信封中的政策字段。
 - `view/fitness/homepage/item.html`、`graduation.html`：分项历史和毕业分数；
   毕业分数使用学校 `result/msg/data` 响应，不在本地估算。
 - `pages_mine-ewm.4b690936.js`：二维码文本是用户 `number`（页面的 `studentNum`），
@@ -247,15 +241,7 @@ legacy 路径以
 | 乐跑成绩学期、成绩 | legacy `extracurricular_activity/getTermList`, `getTermScore` | 除 PHP Cookie 外，还需签名的 `uid/school_id/token/login_type/user_type/timestamp/nonce`；页面在签名之后追加 `mobileDeviceId/ostype/version` 及所选 `term_id`；成绩学期用 `id/name` |
 | 乐跑记录 | legacy `extracurricular_activity/getTermScoreDetails` | 与成绩共用 `getTermList` 的 `id/name`；签名认证和 `term_id` 同成绩，携带页面查询的 `name=有效次数`，`type=0` 为 A 类、`type=3` 为 B 类；返回完整 `month/list[].day/desc/val` 分组，无分页、无独立记录详情编号 |
 | 乐跑进度提示 | v3 `Run2/beforeRunV260` | 学校返回的统计及 `run_notes/run_tips`，不据此上传记录 |
-| 预约计划 | legacy `fitness/getPlan` | `plan_id/plan_name/plan_desc/plan_class/black_status`；无计划不构造时段 |
-| 预约时段 | legacy `fitness/getPlanByDate` | `plan_id/location_id/date`；学校使用 `2099-01-01` 查询可预约日期，实际提交必须用返回的原始 `class_time` |
-| 我的预约 | legacy `Appoint/getStudentClass` | `data[0]` 列表；日期字段是 `appoint_date`，保留 `appoint_id` |
-| 预约详情 | legacy `Appoint/getSchoolFitClassDetail` | `class_id/class_time/test_time`，已有记录可带 `appoint_id`；地点不足时从详情补齐 |
-| 预约预检、须知 | legacy `Appoint/checkAppoint`, `appoint/tips` | 预检 `class_id/class_time/location_id`；须知按预检返回的 `school_id` 取 |
-| 预约、取消 | legacy `Appoint/setOnAppointment`, `setOffAppointment` | `class_id/class_time/location_id`；不把显示时间范围当作日期 |
 | 体测公告 | legacy `News/getSchoolNoticeList`, `getSchoolNoticeDetail` | `page/notice_type/type`、详情 `id`；正文转换为原生文本，附件单列 |
-| 免测政策及申请 | legacy `Free/getYear`, `setFree` | 保留 `freeType/miance/hideBmi`；提交前重读政策，`free_type/describe/item/photo[index]`；图片有读取、解码和提交大小限制 |
-| 免测记录、撤销 | legacy `Free/getFreeRecord`, `getFreeRecordDetail`, `cancelFreeApply` | `free_id` 查详情，`showCancel` 允许后才发送撤销 `id` |
 | 分项历史 | legacy `Report/getItemDetails` | `year_num/item_num`；保留各次 `exam_time/value_1/value_2` |
 | 毕业分数 | legacy `fitness/getGraduationScore` | `result/msg/data`；`scoreTotal/scoreGrade`、`allScore` 决定是否显示各学年分数 |
 | 体测二维码 | v3 `WpLogin/UserInfo` | 使用 `number` 编码，原样保留学号 |
@@ -267,11 +253,6 @@ legacy 路径以
 - 列表点击直接进入原生功能/详情；加载、切换、预检和关闭确认框均不执行写入。
 - 课程办理前重新读取当前学期及按钮，操作 code、名称或确认说明变化时要求重新确认。
   历史学期只读，口令不进入 UI 详情模型或日志。
-- `button_status=1` 且非批量预约才可预约；状态 2、非批量且 `plan_type != 2` 才可取消。
-  不认识的状态默认不可写。
-- 预约须知必须返回完整内容，用户滚动阅读并勾选后才允许确认。一次性确认句柄绑定
-  预约详情与须知；提交前重新检查资格及须知，发生变化就拒绝写入。
-- 人脸未注册时显示学校的前置要求，不代为注册、不跳过预检。
 - 写入请求使用一次性请求体，并关闭连接失败重试和重定向，不自动重登重放；
   HTTP 503 携带 `Retry-After: 0` 等 HTTP follow-up 也不能重发。超时、5xx、响应无法解析或缺少
   操作确认时记为结果不确定；明文和加密响应都必须包含成功 `status`。
@@ -285,7 +266,7 @@ legacy 路径以
   确认框要求分别勾选已核对学校平台记录或联系学校，以及已了解学校仍可能处理中和重复办理风险；
   “解除本机限制”不会确认学校终态，也不会发送或重试写入。
   无法解析或未知版本的日志保持禁止写入，但提供“恢复损坏日志”入口。
-  用户核对课程、收藏、预约、申请记录或联系学校后，可经上述两项确认解除当前账号的损坏日志。
+  用户核对课程、收藏记录或联系学校后，可经上述两项确认解除当前账号的损坏日志。
   恢复绑定原始日志内容摘要；新日志、另一个账号或仍在本地执行的办理不会被旧确认清除。
   存储本身无法读取或写入时不假装恢复成功，须先恢复本地存储可用性。
   已作废读取的认证异常不会再触发重登录；当前读取的认证异常仍正常处理。
@@ -299,8 +280,7 @@ legacy 路径以
 
 ## 验证
 
-`CampusSportsApiTest` 覆盖学校数据结构、西交 A/B 记录合同与统计去重、课程办理、预约预检与须知变更、
-一次性确认和批量取消限制；`CampusSportsTransportTest` 覆盖加密请求、legacy 参数、不确定写入、
+`CampusSportsApiTest` 覆盖学校数据结构、西交 A/B 记录合同与统计去重、课程办理；`CampusSportsTransportTest` 覆盖加密请求、legacy 参数、不确定写入、
 认证失败不重放写入和账号切换；`CampusSportsViewModelTest` 覆盖缓存、失败刷新、旧响应淘汰、
 重复点击与不确定写入恢复、记录失败时保留成绩、离线打开评分标准。
 乐跑回归同时覆盖明细刷新失败时保留同学期快照、跨标签重试恢复及不同学期数据隔离。
@@ -308,9 +288,8 @@ legacy 路径以
 `CampusSportsUiTest` 在 Robolectric 中实际组合页面、点击课程详情/返回/栏目/成绩，
 并检查 360dp 宽度、大字体下分类可滚动、长学期弹窗换行和长确认框按钮可见，
 评分标准不打开外部页面，记录缺失时不误判本周零次。
-同时检查分类宫格搜索及返回后保留搜索条件、部分记录仍显示周历。
-`SportsReviewUiTest` 覆盖申请表失败时读取记录、体测分项返回恢复学年和切换期间禁用旧分项。
-`SportsExemptionPhotoTest` 检查八种 EXIF 方向在 JPEG 重编码前正确旋转/镜像；
+同时检查首页入口直达功能、部分记录仍显示周历。
+`SportsReviewUiTest` 覆盖损坏日志恢复确认、体测分项返回恢复学年和切换期间禁用旧分项。
 `SportsWriteStoreTest` 检查持久化核对标识与业务实体匹配、跨页面实例的并发登记和精确清除。
 同时检查原子替换失败时保留日志、重新打开仍受限，以及清除后不复活旧偏好记录；
 `SportsWebStorageTest` 检查 Cookie 清除后仍等待存储完成、队列顺序和失败后的实际重试。

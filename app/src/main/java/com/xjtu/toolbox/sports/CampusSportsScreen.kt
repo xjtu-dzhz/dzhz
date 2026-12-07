@@ -32,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
 import androidx.lifecycle.ViewModel
@@ -97,7 +95,7 @@ fun CampusSportsScreen(
     val moduleStates = key(vm.moduleVisit) { rememberSaveableStateHolder() }
     BackHandler { if (liveRun) liveRun = false else vm.back(onBack) }
     val target = vm.destination
-    val directory = target == SportsDestination.Home || target == SportsDestination.FitnessHome
+    val directory = target == SportsDestination.Home
     // Capture the holder with the destination: outgoing pages retain their own visit state.
     val frame = SportsNavigationFrame(target, vm.navigationDepth + if (liveRun) 1 else 0, if (directory) 0 else vm.moduleVisit,
         if (directory) directoryStates else moduleStates, liveRun)
@@ -136,7 +134,6 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
     var runMonth by rememberSaveable(runTerm) { mutableStateOf("") }
     var standardSex by rememberSaveable(target.panelKey()) { mutableStateOf(FitnessStandardSex.MALE) }
     var standardYear by rememberSaveable(target.panelKey()) { mutableStateOf(FitnessStandardYear.JUNIOR) }
-    var directoryQuery by rememberSaveable(target.panelKey()) { mutableStateOf("") }
     var releaseCandidate by remember(vm) { mutableStateOf<PendingSportsWrite?>(null) }
     var schoolRecordsChecked by remember(vm, releaseCandidate) { mutableStateOf(false) }
     var releaseRiskAccepted by remember(vm, releaseCandidate) { mutableStateOf(false) }
@@ -145,6 +142,8 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
         val lists = key(runTerm) { rememberLazyListState() to rememberLazyListState() }
         (if (target.records) lists.second else lists.first).also { ReportScrollPosition(it, scroll) }
     } else rememberReportedLazyListState(scroll)
+    // 提示插在列表顶部，已滚动时要滚回去才看得见
+    LaunchedEffect(vm.notice) { if (vm.notice != null) listState.animateScrollToItem(0) }
     PageScaffold(title = target.title(), onBack = { vm.back(onBack) }, scrollBehavior = scroll) { page ->
         val top = page.top
         AppPullToRefresh(
@@ -173,42 +172,21 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                         )
                     }
                 }
+                // 放在最前：学校停用说明、外链失败等提示不能被下方入口挤出屏幕
+                vm.notice?.let { message -> item("notice") { SportsCard { Text(message, style = MiuixTheme.textStyles.body2) } } }
                 if (target == SportsDestination.Home) {
-                    sportsServiceDirectory(sportsHomeGroups(vm, onOpenWeb), directoryQuery, { directoryQuery = it }, !vm.busy)
-                }
-                if (target == SportsDestination.Booking) {
-                    item { SportsChoice("体测成绩", "查看各学年体测成绩及分项", { vm.open(SportsDestination.Fitness) }) }
-                    item { SportsChoice("我的预约", onClick = { vm.open(SportsDestination.MyBookings) }) }
-                }
-                if (target == SportsDestination.ExemptionForm) item {
-                    SportsChoice("申请记录", onClick = { vm.open(SportsDestination.Exemptions) }, enabled = !vm.busy,
-                        icon = Icons.Outlined.History)
+                    item("live-run") { SportsStartRunButton(onStartRun, !vm.busy) }
+                    sportsServiceDirectory(sportsHomeGroups(vm, onOpenWeb), !vm.busy)
                 }
                 if (target == SportsDestination.Standards) {
                     sportsFitnessStandards(standardSex, standardYear, { standardSex = it }, { standardYear = it })
-                }
-                if (target == SportsDestination.FitnessHome) {
-                    sportsServiceDirectory(sportsFitnessGroups(vm, (state.data as? SportsPage.Modules)?.value.orEmpty(), onOpenWeb),
-                        directoryQuery, { directoryQuery = it }, !vm.busy)
                 }
                 if (target is SportsDestination.Courses) {
                     sportsCourseFilters((state.data as? SportsPage.Courses)?.value ?: vm.courseOptions(), target, vm)
                 }
                 if (target is SportsDestination.Run) {
                     sportsRunFilters(state.data as? SportsPage.Run ?: vm.runOptions(), target, vm)
-                    if (!target.records) item("live-run") {
-                        Button(onClick = onStartRun, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                            colors = ButtonDefaults.buttonColorsPrimary()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null, Modifier.size(20.dp),
-                                    tint = MiuixTheme.colorScheme.onPrimary)
-                                Text("开始实时乐跑", color = MiuixTheme.colorScheme.onPrimary)
-                            }
-                        }
-                    }
-                }
-                if (target is SportsDestination.Slots) {
-                    sportsSlotFilters((state.data as? SportsPage.Slots)?.value?.dates ?: vm.slotDates(target), target, vm)
+                    if (!target.records) item("live-run") { SportsStartRunButton(onStartRun, !vm.busy) }
                 }
                 if (state.loading && state.data == null) item("loading") {
                     SkeletonList(Modifier.semantics { contentDescription = "正在加载体育栏目" }, rows = 4, rowHeight = 96.dp)
@@ -216,20 +194,10 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 state.error?.let { message ->
                     item { ErrorState(message, { vm.load(refresh = true) }) }
                 }
-                vm.notice?.let { message -> item { SportsCard { Text(message, style = MiuixTheme.textStyles.body2) } } }
                 when (val page = state.data) {
-                    is SportsPage.Modules -> Unit
                     is SportsPage.Notices -> if (target is SportsDestination.Notices) sportsFitnessNotices(page.value, target, vm)
                     is SportsPage.Document -> item { SportsDocument(page.value, onOpenWeb) }
                     is SportsPage.QrCode -> item { SportsQrCode(page.value) }
-                    is SportsPage.ExemptionForm -> item { SportsExemptionForm(page.value, vm) }
-                    is SportsPage.Exemptions -> sportsExemptions(page.value, vm)
-                    is SportsPage.Exemption -> {
-                        item { SportsDocument(page.value.document, onOpenWeb) }
-                        if (page.value.canCancel && target is SportsDestination.Exemption) item {
-                            TextButton("取消申请", { vm.confirmExemptionCancellation(target.id) }, enabled = !vm.busy && !vm.writeUncertain)
-                        }
-                    }
                     is SportsPage.Courses -> if (target is SportsDestination.Courses) sportsCourses(page.value, target, vm)
                     is SportsPage.Course -> sportsCourse(page.value, vm)
                     is SportsPage.Information -> item {
@@ -239,10 +207,6 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     }
                     is SportsPage.Run -> if (target is SportsDestination.Run)
                         sportsRun(page, target, vm, runKind, { runKind = it }, runMonth, { runMonth = it })
-                    is SportsPage.Plan -> sportsPlan(page.value, vm)
-                    is SportsPage.Slots -> if (target is SportsDestination.Slots) sportsSlots(page.value, vm)
-                    is SportsPage.Bookings -> sportsBookings(page.value, vm)
-                    is SportsPage.BookingDetail -> sportsBookingDetail(page.value, vm)
                     null -> Unit
                 }
             }
@@ -252,7 +216,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             onDismissRequest = { releaseCandidate = null }) {
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (vm.unknownWrite) "原办理标识无法恢复，请在学校平台核对课程、收藏、预约及申请记录，必要时联系学校。"
+                Text(if (vm.unknownWrite) "原办理标识无法恢复，请在学校平台核对课程与收藏记录，必要时联系学校。"
                     else "请先核对学校记录，必要时联系学校确认。")
                 Text("这只解除本机限制，不代表学校已确认结果或停止处理。再次办理可能重复提交；本次解除不会自动重试。")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -337,68 +301,29 @@ internal fun SportsFields(fields: List<SportsField>, title: String = "") {
 @Composable
 private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
     val selected = vm.confirmation ?: return
-    val title = when (selected) {
-        is SportsConfirmation.Exemption -> if (selected.value.deferred) "提交缓测申请" else "提交免测申请"
-        is SportsConfirmation.CancelExemption -> "取消免测 / 缓测申请"
-        is SportsConfirmation.Course -> if (selected.action == SportsCourseAction.FAVORITE) {
-            if (selected.detail.favorite) "取消收藏" else "收藏课程"
-        } else selected.detail.buttonName
-        is SportsConfirmation.Booking -> selected.value.noticeTitle
-        is SportsConfirmation.Cancel -> "取消体测预约"
-    }
+    val favorite = selected.action == SportsCourseAction.FAVORITE
+    val title = if (favorite) { if (selected.detail.favorite) "取消收藏" else "收藏课程" } else selected.detail.buttonName
     var passCode by remember(selected) { mutableStateOf("") }
-    var agreed by remember(selected) { mutableStateOf(false) }
-    val noticeScroll = rememberScrollState()
-    var reachedBottom by remember(selected) { mutableStateOf(false) }
-    LaunchedEffect(selected, noticeScroll.value, noticeScroll.maxValue) {
-        if (noticeScroll.value >= noticeScroll.maxValue) reachedBottom = true
-    }
-    val booking = selected as? SportsConfirmation.Booking
-    val requiresNotice = booking?.value?.detail?.requiresNotice == true
     WindowDialog(show = true, title = title, onDismissRequest = vm::dismissConfirmation) {
         Column(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(
-                Modifier.weight(1f, fill = false).heightIn(max = 310.dp).verticalScroll(noticeScroll),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (selected) {
-                    is SportsConfirmation.Exemption -> {
-                        Text("申请学年：${selected.form.year}")
-                        Text("申请原因：${selected.value.reason}", style = MiuixTheme.textStyles.body2)
-                        Text("申请项目：${selected.value.items.sorted().joinToString("、") { FITNESS_ITEM_DEFS[it - 1].second }}", style = MiuixTheme.textStyles.body2)
-                        Text("图片材料：${selected.value.photos.size} 张")
-                    }
-                    is SportsConfirmation.CancelExemption -> Text("确认取消该申请？取消前将再次核对学校审核状态。")
-                    is SportsConfirmation.Course -> {
-                        Text(selected.detail.course.name)
-                        if (selected.action == SportsCourseAction.ENROLLMENT) {
-                            Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = MiuixTheme.textStyles.body2)
-                            if (selected.detail.requiresPassCode) TextField(
-                                value = passCode, onValueChange = { passCode = it }, label = "课程口令",
-                                singleLine = true, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    is SportsConfirmation.Booking -> {
-                        Text("${selected.value.detail.slot.name} ${selected.value.detail.slot.date} ${selected.value.detail.slot.testTime}")
-                        if (requiresNotice) Text(selected.value.notice, style = MiuixTheme.textStyles.body2)
-                    }
-                    is SportsConfirmation.Cancel -> Text("确认取消 ${selected.detail.title} ${selected.detail.slot.date} ${selected.detail.slot.testTime} 的预约？")
+            // 说明可能很长：只让正文滚动，按钮始终留在可视区
+            Column(Modifier.weight(1f, fill = false).heightIn(max = 310.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(selected.detail.course.name)
+                if (!favorite) {
+                    Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = MiuixTheme.textStyles.body2)
+                    if (selected.detail.requiresPassCode) TextField(
+                        value = passCode, onValueChange = { passCode = it }, label = "课程口令",
+                        singleLine = true, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 vm.notice?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2) }
-            }
-            if (requiresNotice) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Checkbox(
-                    state = if (agreed) ToggleableState.On else ToggleableState.Off,
-                    onClick = { agreed = !agreed }, enabled = reachedBottom && !vm.busy,
-                )
-                Text("已完整阅读并同意预约须知", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton("取消", vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
                 TextButton(
                     if (vm.busy) "正在办理…" else "确认", { vm.submit(passCode) },
-                    enabled = !vm.busy && !vm.writeUncertain && (!requiresNotice || reachedBottom && agreed),
+                    enabled = !vm.busy && !vm.writeUncertain,
                     modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
@@ -408,7 +333,6 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
 
 private fun SportsDestination.saveKey(): String = when (this) {
     is SportsDestination.RunRecord -> "record_${record.id}_${record.year}"
-    is SportsDestination.BookingDetail -> "booking_${slot.classId}_${slot.date}_${slot.testTime}_${slot.appointmentId}"
     else -> toString()
 }
 
@@ -416,7 +340,6 @@ private fun SportsDestination.saveKey(): String = when (this) {
 private fun SportsDestination.panelKey(): String = when (this) {
     is SportsDestination.Run -> "run"
     is SportsDestination.Courses -> "courses"
-    is SportsDestination.Slots -> "slots_${plan}_$location"
     is SportsDestination.Notices -> "notices"
     else -> saveKey()
 }
@@ -424,15 +347,11 @@ private fun SportsDestination.panelKey(): String = when (this) {
 private fun SportsDestination.title(): String = when (this) {
     SportsDestination.Home -> "校园体育"
     SportsDestination.Fitness -> "体测成绩"
-    SportsDestination.FitnessHome -> "体质测试"
     SportsDestination.Standards -> "体测评分标准"
     is SportsDestination.Notices -> "体测公告"
     is SportsDestination.Notice -> "公告详情"
     SportsDestination.Graduation -> "毕业分数"
     SportsDestination.QrCode -> "体测二维码"
-    SportsDestination.ExemptionForm -> "免测 / 缓测申请"
-    SportsDestination.Exemptions -> "申请记录"
-    is SportsDestination.Exemption -> "申请详情"
     is SportsDestination.FitnessItem -> "分项测试记录"
     is SportsDestination.Courses -> "体育课程"
     is SportsDestination.Course -> "课程详情"
@@ -440,7 +359,4 @@ private fun SportsDestination.title(): String = when (this) {
     is SportsDestination.Run -> "乐跑"
     is SportsDestination.RunRecord -> "乐跑记录"
     SportsDestination.RunRules -> "乐跑规则与进度"
-    SportsDestination.Booking, is SportsDestination.Slots -> "体测预约与成绩"
-    SportsDestination.MyBookings -> "我的体测预约"
-    is SportsDestination.BookingDetail -> "体测预约详情"
 }
