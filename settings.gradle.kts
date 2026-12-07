@@ -95,3 +95,46 @@ include(":feature:webvpn")
 // 插件系统：稳定的插件 API（Android AAR）+ 一个可安装的样例插件 APK。
 include(":plugin:api")
 
+
+// ── 依赖安全底线（#735）────────────────────────────────────────────────────────
+// Dependabot 报的漏洞都在间接依赖里：AGP 等插件带进构建 classpath，androidx tracing 带进运行期。
+// 请求到的版本低于修复版就抬到修复版，只抬不降；没用到这些库的配置不受影响。
+val securityFloors = mapOf(
+    "com.google.guava:guava" to "33.7.2-jre",
+    "org.bouncycastle:bcprov-jdk18on" to "1.85",
+    "org.bouncycastle:bcpkix-jdk18on" to "1.85",
+    "org.bouncycastle:bcutil-jdk18on" to "1.85",
+    "com.squareup.wire:wire-runtime" to "6.4.5",
+    "com.squareup.wire:wire-runtime-jvm" to "6.4.5",
+    "org.bitbucket.b_c:jose4j" to "0.9.6",
+    "org.jdom:jdom2" to "2.0.6.1",
+    "org.apache.commons:commons-lang3" to "3.18.0",
+    "org.apache.httpcomponents:httpclient" to "4.5.14",
+)
+
+fun isBelow(version: String, floor: String): Boolean {
+    val a = version.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+    val b = floor.substringBefore('-').split('.').map { it.toInt() }
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val x = a.getOrElse(i) { 0 }
+        val y = b.getOrElse(i) { 0 }
+        if (x != y) return x < y
+    }
+    return false
+}
+
+gradle.allprojects {
+    listOf(buildscript.configurations, configurations).forEach { container ->
+        container.configureEach {
+            resolutionStrategy.eachDependency {
+                val floor = securityFloors["${requested.group}:${requested.name}"] ?: return@eachDependency
+                val version = requested.version?.takeIf { it.isNotEmpty() && it[0].isDigit() } ?: return@eachDependency
+                if (!isBelow(version, floor)) return@eachDependency
+                // guava 的 -jre / -android 后缀沿用请求的，请求不带就用底线自带的
+                val suffix = version.substringAfter('-', "").ifEmpty { floor.substringAfter('-', "") }
+                useVersion(floor.substringBefore('-') + if (suffix.isEmpty()) "" else "-$suffix")
+                because("#735 安全底线")
+            }
+        }
+    }
+}
