@@ -536,23 +536,16 @@ private object AndroidWelcomeFactsLoader {
     fun load(ctx: Context, now: java.time.LocalDateTime = java.time.LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)): WelcomeFacts = runCatching {
         val today = now.toLocalDate()
         val cache = DataCache(ctx)
-        val holidays = com.xjtu.toolbox.schedule.HolidayApi.peekCached(DataCache(ctx)).mapKeys { it.key.toJavaTime() }
-        val schedule = com.xjtu.toolbox.schedule.ScheduleCache.readCurrentTermSchedule(cache)
-        val courses: List<com.xjtu.toolbox.schedule.CourseItem> = schedule?.courses.orEmpty()
-        val start = schedule?.start?.toJavaTime()
-        fun on(date: java.time.LocalDate): List<com.xjtu.toolbox.schedule.CourseItem> {
-            if (start == null || holidays.containsKey(date)) return emptyList()
-            val week = com.xjtu.toolbox.schedule.TermWeeks.weekOf(start.toKx(), date.toKx())
-            return courses.filter { it.dayOfWeek == date.dayOfWeek.value && it.isInWeek(week) }
-                .distinctBy { Triple(it.courseName, it.startSection, it.location) }
-                .sortedBy { it.startSection }
-        }
-        // XjtuTime 给 kotlinx 的 LocalTime → 先按同一套类型转换，再直接比大小
-        val nowTime = now.toLocalTime().toKx()
+        // 与桌面小组件同一口径：教务课 + 自建日程
+        val agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(ctx)
+        fun on(date: java.time.LocalDate): List<com.xjtu.toolbox.schedule.CourseItem> =
+            if (agenda?.start == null) emptyList()
+            else agenda.coursesOn(date.toKx()).distinctBy { Triple(it.courseName, it.startSection, it.location) }
+        // 按真实钟点比（自建日程有自己的分钟级时间，不能只看节次）
+        val nowMinute = now.hour * 60 + now.minute
+        val summer = com.xjtu.toolbox.schedule.XjtuTime.isSummerTime(today.monthValue)
         val todayCourses = on(today)
-        val upcoming = todayCourses.filter { c ->
-            com.xjtu.toolbox.schedule.XjtuTime.getClassTime(c.startSection)?.start?.let { it > nowTime } ?: false
-        }
+        val upcoming = todayCourses.filter { c -> c.clockMinutes(summer).first > nowMinute }
         val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
         WelcomeFacts(
             chatter = ChatterFactsLoader.load(ctx, today),

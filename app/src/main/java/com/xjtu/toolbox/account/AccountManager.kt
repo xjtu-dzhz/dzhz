@@ -69,11 +69,16 @@ class AccountManager(
         block: suspend () -> T,
     ): T = transactionScope.async {
         switchLock.withLock {
-            identityChanging = changesActiveIdentity()
+            val changing = changesActiveIdentity()
+            identityChanging = changing
             try {
                 block()
             } finally {
                 identityChanging = false
+                // 切号、登出、删号后桌面小组件立刻换成新账号的（或清空），不等下一次定时刷新
+                if (changing) runCatching {
+                    com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
+                }
             }
         }
     }.await()

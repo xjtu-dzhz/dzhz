@@ -16,6 +16,7 @@ import com.xjtu.toolbox.lms.LmsDueStore
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 
 /** Android 侧的日程页宿主面。 */
@@ -36,7 +37,7 @@ internal class AppScheduleHost(
     override fun cache(accountId: String?): ScheduleCacheStore = DataCache(app, accountId)
 
     override val customCourses: CustomCourseStore =
-        RoomCustomCourseStore(AppDatabase.getInstance(app).customCourseDao())
+        RoomCustomCourseStore(AppDatabase.getInstance(app).customCourseDao()) { onCustomCoursesChanged(app) }
 
     override val autoDnd: AutoDndAccess = com.xjtu.toolbox.notification.AndroidAutoDnd(app)
 
@@ -115,8 +116,31 @@ internal class AppScheduleHost(
     }
 }
 
-/** `CustomCourseStore` 的 Android 实现，转发给 `CustomCourseDao`。 */
-internal class RoomCustomCourseStore(private val dao: CustomCourseDao) : CustomCourseStore {
+private val customChangeScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+private var pendingCustomRefresh: kotlinx.coroutines.Job? = null
+
+/**
+ * 自建日程增删改之后：首页磁贴、桌面小组件、上课提醒跟着重排，不用等定时刷新或手动刷新。
+ * 合并 300ms 内的连续写入（导入 ics 一次写几十条），只重排一次；失败不影响已写入的数据。
+ */
+@Synchronized
+private fun onCustomCoursesChanged(context: Context) {
+    pendingCustomRefresh?.cancel()
+    pendingCustomRefresh = customChangeScope.launch {
+        kotlinx.coroutines.delay(300)
+        runCatching {
+            HomeSignals.scheduleVersion++
+            ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
+            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        }
+    }
+}
+
+/** `CustomCourseStore` 的 Android 实现，转发给 `CustomCourseDao`；写入后调 [onChanged]（只读场景不传）。 */
+internal class RoomCustomCourseStore(
+    private val dao: CustomCourseDao,
+    private val onChanged: () -> Unit = {},
+) : CustomCourseStore {
 
     override fun observeByTerm(accountId: String, termCode: String): Flow<List<CustomCourse>> =
         dao.observeByTerm(accountId, termCode).map { rows -> rows.map { it.toCustomCourse() } }
@@ -133,14 +157,14 @@ internal class RoomCustomCourseStore(private val dao: CustomCourseDao) : CustomC
     ): List<CustomCourse> = dao.getConflicts(accountId, termCode, dayOfWeek, startSection, endSection)
         .map { it.toCustomCourse() }
 
-    override suspend fun insert(course: CustomCourse): Long = dao.insert(course.toEntity())
+    override suspend fun insert(course: CustomCourse): Long = dao.insert(course.toEntity()).also { onChanged() }
 
-    override suspend fun update(course: CustomCourse) = dao.update(course.toEntity())
+    override suspend fun update(course: CustomCourse) = dao.update(course.toEntity()).also { onChanged() }
 
-    override suspend fun delete(course: CustomCourse) = dao.delete(course.toEntity())
+    override suspend fun delete(course: CustomCourse) = dao.delete(course.toEntity()).also { onChanged() }
 
     override suspend fun getAll(accountId: String): List<CustomCourse> =
         dao.getAll(accountId).map { it.toCustomCourse() }
 
-    override suspend fun deleteByAccount(accountId: String) = dao.deleteByAccount(accountId)
+    override suspend fun deleteByAccount(accountId: String) = dao.deleteByAccount(accountId).also { onChanged() }
 }

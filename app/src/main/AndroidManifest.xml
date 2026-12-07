@@ -177,6 +177,7 @@
 
         <receiver
             android:name=".widget.ScheduleWidget2x2Provider"
+            android:label="@string/schedule_widget_2x2_name"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -188,6 +189,7 @@
 
         <receiver
             android:name=".widget.ScheduleWidget4x2Provider"
+            android:label="@string/schedule_widget_4x2_name"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -199,6 +201,7 @@
 
         <receiver
             android:name=".widget.CampusCardWidgetProvider"
+            android:label="@string/campus_card_widget_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -210,6 +213,7 @@
 
         <receiver
             android:name=".widget.NoticeWidgetProvider"
+            android:label="@string/notice_widget_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -221,6 +225,7 @@
 
         <receiver
             android:name=".widget.TodoWidgetProvider"
+            android:label="@string/todo_widget_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -232,6 +237,7 @@
 
         <receiver
             android:name=".widget.SmartWidgetProvider"
+            android:label="@string/smart_widget_name"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

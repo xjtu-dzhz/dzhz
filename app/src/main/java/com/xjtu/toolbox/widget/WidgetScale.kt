@@ -111,6 +111,9 @@ internal object WidgetScale {
      * 桌面对同一布局是在旧视图上 reapply，不会退回 XML 的默认值，缩小后要靠这里写回原尺寸。
      */
     fun apply(context: Context, views: RemoteViews, @LayoutRes layout: Int, scale: Float) {
+        // 手机上比例恒为 1、从没放大过，不必写回。HyperOS 的 Flutter 桌面吃不下这批改尺寸的动作：
+        // 列表行画不出来，卡片其余部分停在旧画面，删掉重放才恢复（#894 之后手机上日程卡片空白）
+        if (context.resources.configuration.smallestScreenWidthDp < 600) return
         fun px(v: Int) = (v * scale).roundToInt()
         for (s in specsOf(context, layout)) {
             if (s.textPx > 0f) views.setTextViewTextSize(s.id, TypedValue.COMPLEX_UNIT_PX, s.textPx * scale)

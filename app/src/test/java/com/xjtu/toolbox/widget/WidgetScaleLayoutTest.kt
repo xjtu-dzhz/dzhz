@@ -67,6 +67,7 @@ class WidgetScaleLayoutTest {
     }
 
     @Test
+    @Config(qualifiers = "sw600dp")
     fun `放大改写字号、内边距和固定宽高`() {
         val views = RemoteViews(context.packageName, R.layout.widget_todo_row)
         WidgetScale.apply(context, views, R.layout.widget_todo_row, 1.5f)
@@ -80,6 +81,16 @@ class WidgetScaleLayoutTest {
     }
 
     @Test
+    fun `手机上不改写尺寸（HyperOS 桌面吃不下这批动作）`() {
+        val views = RemoteViews(context.packageName, R.layout.widget_todo_row)
+        WidgetScale.apply(context, views, R.layout.widget_todo_row, 1.5f)
+        val base = WidgetScale.inflate(context, R.layout.widget_todo_row)
+        val applied = views.apply(context, FrameLayout(context))
+        assertEquals(base.findViewById<TextView>(R.id.widget_todo_title).textSize, applied.findViewById<TextView>(R.id.widget_todo_title).textSize, 0.01f)
+    }
+
+    @Test
+    @Config(qualifiers = "sw600dp")
     fun `缩回比例 1 时在旧视图上写回原尺寸`() {
         val base = WidgetScale.inflate(context, R.layout.widget_todo_row)
         val big = RemoteViews(context.packageName, R.layout.widget_todo_row).also { WidgetScale.apply(context, it, R.layout.widget_todo_row, 1.6f) }

@@ -69,13 +69,16 @@ private class ScheduleWidgetCourseFactory(
     override fun onDataSetChanged() {
         // 一屏放 3 条，多的上下滑；刷新时滚到第一节没上完的课（见 ScheduleWidgetUpdater.scrollToUpcoming）。
         val generation = com.xjtu.toolbox.dev.DemoOptions.generation
-        val courses = when (widgetSize) {
-            // 2x2 跟随翻页状态，显示"用户正在看的那天"。
-            WidgetSize.SMALL -> ScheduleWidgetUpdater.loadScheduleData(context).courses
-            // 4x2 是今天 / 明天两栏。
-            WidgetSize.LARGE -> ScheduleWidgetUpdater.loadTwoDayData(context)
-                .let { if (dayOffset == 0) it.today else it.tomorrow }
-        }
+        // 读失败（存储迁移中、日历权限刚变）只让这一轮列表为空，不带崩 binder 线程
+        val courses = runCatching {
+            when (widgetSize) {
+                // 2x2 跟随翻页状态，显示"用户正在看的那天"。
+                WidgetSize.SMALL -> ScheduleWidgetUpdater.loadScheduleData(context).courses
+                // 4x2 是今天 / 明天两栏。
+                WidgetSize.LARGE -> ScheduleWidgetUpdater.loadTwoDayData(context)
+                    .let { if (dayOffset == 0) it.today else it.tomorrow }
+            }
+        }.getOrDefault(emptyList())
         scale = WidgetScale.smallest(context, AppWidgetManager.getInstance(context), widgetId)
         com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) { rows = Rows(generation, courses) }
     }

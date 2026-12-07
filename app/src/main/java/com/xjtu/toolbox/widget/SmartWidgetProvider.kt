@@ -114,6 +114,7 @@ object SmartWidgetUpdater {
         val courses = runCatching { ScheduleWidgetUpdater.todayCourses(context, includeExams = false) }.getOrDefault(emptyList())
         com.xjtu.toolbox.dev.DemoOptions.schedule?.let { demo ->
             return SmartFacts(nowMinute = nowMinute, nowMs = nowMs, date = today, courses = courses,
+                nextClass = runCatching { ScheduleWidgetUpdater.nextClass(context) }.getOrNull(),
                 balance = "¥%.2f".format(demo.student.cardInfo.balance), exam = ExamCountdown.next(demo.currentSchedule().exams))
         }
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
@@ -151,6 +152,9 @@ object SmartWidgetUpdater {
             library = runCatching { LibrarySeatStore.load(context)?.takeIf { it.active } }.getOrNull(),
             exam = exams?.let { runCatching { ExamCountdown.next(it) }.getOrNull() },
             holiday = holiday,
+            nextClass = runCatching { ScheduleWidgetUpdater.nextClass(context) }.getOrNull(),
+            scheduleSynced = runCatching { com.xjtu.toolbox.schedule.LocalAgenda.load(context, withCustom = false)?.synced == true }
+                .getOrDefault(false),
             scheduleDiff = runCatching { ScheduleDiff.pending(scheduleDiffStore()) }.getOrNull(),
             notice = runCatching {
                 // 通知没标题可说，只能当钩子（§4 的 M12）：有新的就写一句，没有就不写
