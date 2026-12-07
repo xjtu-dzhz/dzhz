@@ -1459,19 +1459,19 @@ class AgentToolRegistry(
         val terms = com.xjtu.toolbox.lms.lmsTerms(lmsCourses(source))
         val current = com.xjtu.toolbox.lms.currentLmsSemester(com.xjtu.toolbox.util.todayOnCampus())
         val term = terms.firstOrNull { it.label == current } ?: return ToolReply.empty("lms_assignments; term: $current")
-        val homeworks = term.courses.flatMap { c ->
-            runCatching { source.courseActivities(c.id) }.getOrDefault(emptyList())
-                .filter { it.type == com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK }
+        val due = term.courses.flatMap { c ->
+            runCatching { source.courseOutline(c.id).activities }.getOrDefault(emptyList())
+                .filter { it.type == com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK || it.type == com.xjtu.toolbox.lms.LmsActivityType.EXAM }
                 .map { c to it }
         }
-        if (homeworks.isEmpty()) return ToolReply.empty("lms_assignments; term: ${term.label}")
-        val sorted = homeworks.sortedBy { it.second.dueRaw() ?: "9999" }
+        if (due.isEmpty()) return ToolReply.empty("lms_assignments; term: ${term.label}")
+        val sorted = due.sortedBy { it.second.dueRaw() ?: "9999" }
         return buildString {
-            append("${term.label} 思源作业（${sorted.size} 项，时间为北京时间）")
+            append("${term.label} 思源作业与测试（${sorted.size} 项，时间为北京时间）")
             if (sorted.size > 25) append("｜shown: 25/${sorted.size}")
             append("：\n")
             sorted.take(25).forEach { (c, a) ->
-                append("• [${c.name}] ${a.title}（course_id ${c.id}，activity_id ${a.id}）")
+                append("• [${c.name}] ${a.title}（${agentLmsTypeName(a.type)}；course_id ${c.id}，activity_id ${a.id}）")
                 a.agentTimeText().takeIf { it.isNotEmpty() }?.let { append("｜$it") }
                 append("\n")
             }
@@ -1481,10 +1481,11 @@ class AgentToolRegistry(
     private suspend fun getLmsActivityDetail(ref: LmsRef): String {
         val source = lmsSource() ?: return loginHint(LoginType.LMS)
         return try {
-            val c = when (val hit = findLmsCourse(source, ref)) {
-                is LmsCourseHit.Ok -> hit.course
+            val courseHit = when (val hit = findLmsCourse(source, ref)) {
+                is LmsCourseHit.Ok -> hit
                 is LmsCourseHit.Error -> return hit.reply
             }
+            val c = courseHit.course
             val brief = when (val hit = findLmsActivity(source, c, ref)) {
                 is LmsActivityHit.Ok -> hit.activity
                 is LmsActivityHit.Error -> return hit.reply
@@ -1494,6 +1495,7 @@ class AgentToolRegistry(
                 a.submissionList?.list?.firstOrNull()?.uploads.orEmpty().map { LmsFileRef(it.id, it.name, it.readableSize, mine = true) }
             if (files.isNotEmpty()) pendingWidgets.add(LmsFileWidget(c.name, a.title, c.id, brief.id, files.distinctBy { it.id }))
             buildString {
+                courseHit.note?.let { append(it).append('\n') }
                 append("${c.agentLabel()} ${agentLmsTypeName(a.type)}详情：${a.title}（id ${a.id}；时间为北京时间）\n")
                 lmsAgentTime(a.startTime)?.let { append("开始：$it\n") }
                 lmsAgentTime(a.visibleStartAt)?.let { append("可见：$it\n") }

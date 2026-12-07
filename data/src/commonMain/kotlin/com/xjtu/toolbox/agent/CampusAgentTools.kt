@@ -670,7 +670,9 @@ abstract class CampusAgentTools(
             var originMiss: String? = null
             val origin = when {
                 fromKey != null && fromKey !in CampusMaps.HERE_WORDS ->
-                    CampusMaps.originOf(fromKey, givenCampus) ?: return ToolReply.notFound("from", fromKey)
+                    CampusMaps.originOf(fromKey, givenCampus)
+                        ?: CampusMaps.originOf(roomBuildingKey(CampusMaps.buildingOf(fromKey)), givenCampus)
+                        ?: return ToolReply.notFound("from", fromKey)
                 fromKey != null || (givenCampus == null && building.isNullOrBlank()) -> {
                     val point = here()
                     if (point == null) { originMiss = "no_location"; null }

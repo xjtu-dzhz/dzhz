@@ -1304,6 +1304,9 @@ private fun LmsFileWidgetView(
                                         put("source", "lms")
                                         put("course", w.courseName)
                                         put("activity", w.activityTitle)
+                                        // 卡片记着 id 就按 id 找：同名的作业和测试按名称会撞
+                                        if (w.courseId > 0) put("course_id", w.courseId)
+                                        if (w.activityId != 0) put("activity_id", w.activityId)
                                         put("file", file.id.toString())
                                     }.toString()
                                     val reply = runCatching { onTool?.invoke("save_file", args) }.getOrNull().orEmpty()
