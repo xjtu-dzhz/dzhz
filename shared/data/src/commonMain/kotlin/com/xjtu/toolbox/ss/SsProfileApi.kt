@@ -66,8 +66,10 @@ class SsProfileApi(private val site: SiteSession) {
         return rows.map { row ->
             fields.mapNotNull { field ->
                 val name = field.text("name")
+                // 表单里没给栏目名的字段不是给人看的（如 JBQK_1），不显示
+                val caption = field.prop("caption").trim().ifEmpty { return@mapNotNull null }
                 val value = row.text("${name}_DISPLAY").trim().ifBlank { row.text(name).trim() }
-                value.takeIf { it.isNotEmpty() }?.let { Field(name, field.prop("caption").ifBlank { name }, it) }
+                value.takeIf { it.isNotEmpty() }?.let { Field(name, caption, it) }
             }
         }.filter { it.isNotEmpty() }
     }

@@ -514,12 +514,12 @@ internal fun ProfileTab(
                 }
             } else {
                 // ━━ 已登录 ━━
-                // #857：学籍信息是独立功能页，这里只留入口
+                // #857：个人档案是独立功能页，这里只留入口
                 ProfileMenuGroup(Modifier.enterOnce(1)) {
                     ProfileMenuRow(
-                        Icons.Default.School, TINT_BLUE, "学籍信息",
+                        Icons.Default.School, TINT_BLUE, "个人档案",
                         onClick = { onNavigate(AppRoute.StudentInfo) },
-                        subtitle = helloProfile?.departmentName?.takeIf { it.isNotBlank() },
+                        subtitle = "学籍、老师与联系方式",
                         route = AppRoute.StudentInfo,
                     )
                 }

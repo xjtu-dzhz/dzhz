@@ -14,14 +14,17 @@ class StudentInfoPrivacyTest {
 
     @Test
     fun `公开字段按例子分级`() {
-        for (caption in listOf("学院", "专业", "班级", "年级", "书院", "校区", "辅导员", "班主任", "姓名", "学号")) {
+        for (caption in listOf(
+            "学院", "专业", "班级", "年级", "书院", "校区", "辅导员", "班主任", "姓名", "学号",
+            "院系", "学籍状态", "学生类别", "培养层次", "性别", "在校邮政编码",
+        )) {
             assertEquals(caption, StudentFieldLevel.PUBLIC, StudentInfoPrivacy.levelOf(caption))
         }
     }
 
     @Test
     fun `个人字段按例子分级`() {
-        for (caption in listOf("手机号码", "电子邮箱", "宿舍号", "生源地", "紧急联系电话")) {
+        for (caption in listOf("手机号码", "电子邮箱", "电子信箱", "宿舍号", "生源地", "紧急联系电话")) {
             assertEquals(caption, StudentFieldLevel.PERSONAL, StudentInfoPrivacy.levelOf(caption))
         }
     }

@@ -34,8 +34,8 @@ internal class StudentInfoAgentTools(
     /** 纯描述，只列字段与分级，不含任何字段值，也不写使用建议。 */
     private val description: String =
         "读取用户的学生基本信息（来自学校学工系统）。字段按隐私分三级：" +
-            "公开：姓名、学号、学院、书院、专业、班级、年级、学制、校区、入学时间、辅导员、班主任，可直接返回；" +
-            "个人：手机号、电子邮箱、宿舍、生源地等，每次读取都要用户在弹窗里同意；" +
+            "公开：姓名、学号、学院（院系）、书院、专业、班级、年级、学制、校区、入学时间、入学类型、学籍状态、学生类别、培养层次、性别、在校邮政编码、导师、辅导员、班主任，可直接返回；" +
+            "个人：手机号、联系电话、电子邮箱（信箱）、宿舍、生源地等，每次读取都要用户在弹窗里同意；" +
             "敏感：身份证号、家庭住址、家庭成员的姓名与电话、血型、政治面貌、民族、宗教、教育经历等，以及任何没有列出的字段——永远不返回。"
 
     override val toolDefinitions: String by lazy {
@@ -50,7 +50,7 @@ internal class StudentInfoAgentTools(
                         put("fields", buildJsonObject {
                             put("type", "array")
                             put("items", buildJsonObject { put("type", "string") })
-                            put("description", "要读的字段名列表，用「我的」页资料里的中文栏目名，如 [\"学院\",\"手机号\"]。")
+                            put("description", "要读的字段名列表，用个人档案页里的中文栏目名，如 [\"学院\",\"手机号\"]。")
                         })
                     })
                     put("required", JsonArray(listOf(JsonPrimitive("fields"))))
@@ -117,7 +117,7 @@ internal class StudentInfoAgentTools(
                 append("note: 以上${personal.size}项是个人级字段，本次读取已经用户确认。\n")
             }
             if (sensitive.isNotEmpty()) {
-                append("sensitive: ${sensitive.joinToString("、")}; note: 敏感信息不提供给小岱，请到「我的」页自行查看。\n")
+                append("sensitive: ${sensitive.joinToString("、")}; note: 敏感信息不提供给小岱，请到「我的 → 个人档案」自行查看。\n")
             }
         }.trim()
     }

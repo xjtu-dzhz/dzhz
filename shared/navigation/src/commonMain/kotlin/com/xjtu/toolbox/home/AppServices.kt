@@ -96,7 +96,7 @@ object AppServices {
                 "学信网：学籍在线验证报告、学历证书电子注册备案表、学信档案（外部站点，需单独注册登录）",
                 "四六级电子成绩单：中国教育考试网的官方入口",
             )),
-        AppService(AppRoute.StudentInfo, "学籍信息", "学院专业、辅导员与学工档案", ServiceCategory.CLASS,
+        AppService(AppRoute.StudentInfo, "个人档案", "学籍、老师与联系方式", ServiceCategory.CLASS,
             listOf("学籍", "学院", "书院", "专业", "班级", "辅导员", "班主任", "学工档案", "个人信息", "校园卡号")),
         AppService(AppRoute.Notification, "通知公告", "教务与学院通知", ServiceCategory.LIFE, listOf("通知", "公告", "教务"),
             features = listOf("小岱通知精选：从多个来源里挑出和你相关的", "按来源看：顶部来源条点一个只看这一个来源，右上角「更多」里管理通知来源、设通知规则")),

@@ -2,19 +2,31 @@ package com.xjtu.toolbox.profile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.PROFILE_RADIUS
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.demo.DemoStudent
+import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.platform.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
@@ -31,7 +44,7 @@ import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
 import com.xjtu.toolbox.ui.components.AppDropdownMenuItem
 import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
+import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.GlassTopAppBar
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
@@ -40,19 +53,22 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import com.xjtu.toolbox.util.toDialableTels
 import com.xjtu.toolbox.util.withXianAreaCode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
- * 学籍信息页（#857，从「我的」页移出）。上半是 hello.xjtu.edu.cn 的学籍结构（字段缺失时整行不渲染——
- * 宁可少一行，也不要出现"专业：—"这种占位），下半是学工系统「基本信息」的分级资料（#721）：
- * 公开直接显示、个人遮挡点开看、敏感要系统验证且 60 秒自动隐藏。
- * hello 资料取不到时上半不渲染，但学工资料仍独立可用——两个站点互不阻断。
+ * 个人档案页（#857）。两个来源合成一份：hello.xjtu.edu.cn 给身份与老师，学工系统「基本信息」给其余字段（#721）。
+ * 同一个值两边都有时以 hello 为准，学工那条不再重复列出。
+ *
+ * 学工字段分三级：公开直接显示；个人打码、点开看全；敏感要系统验证、60 秒自动隐藏、显示期间禁止截图。
+ * 落盘的只有公开级（打开先显示、没网也能看），个人与敏感级每次现取、只活在内存里。
  */
 @Composable
 fun StudentInfoScreen(
@@ -64,7 +80,7 @@ fun StudentInfoScreen(
     val ctx = LocalContext.current
     val accountId = if (demo == null) loginState.accountId else com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
     var profile by remember(accountId) {
-        mutableStateOf(if (demo != null) com.xjtu.toolbox.hello.HelloProfile(
+        mutableStateOf(if (demo != null) HelloProfile(
             name = demo.name, sno = demo.studentId, departmentName = demo.department,
             professionName = demo.major, className = demo.className, academyName = demo.academy,
             campusName = demo.campus, grade = demo.grade, schoolingLen = demo.schoolingYears, cardId = demo.cardNumber,
@@ -74,24 +90,29 @@ fun StudentInfoScreen(
         if (demo == null && accountId.isNotBlank()) HelloProfileStore.ensure(ctx, accountManager)?.let { profile = it }
     }
     val p = profile?.takeIf { it.hasContent() }
-    val fetchStudentInfo: (suspend () -> StudentInfoDoc?)? =
-        { if (demo == null) StudentInfoSource.fetch(loginState) else StudentInfoSource.demo(demo) }
+    val ss = rememberStudentInfo(accountId, persist = demo == null) {
+        if (demo == null) StudentInfoSource.fetch(loginState) else StudentInfoSource.demo(demo)
+    }
+    // hello 已经展示的值：学工档案里值相同的那条不再重复
+    val shown = remember(p) { p?.shownValues().orEmpty() }
+    val sections = remember(ss.doc, shown, p?.cardId) { ss.doc?.let { StudentInfoSections.of(it, shown, p?.cardId) } }
 
-    // 给小岱只报 hello 的学籍结构：不登记的话会走页面文本回退，把学工档案里的敏感值一并读走
-    com.xjtu.toolbox.ui.components.ReportToPidai(title = "学籍信息", screenshotAllowed = { false }) {
+    // 给小岱：身份、老师和公开字段；个人与敏感级不进页面快照（要读走 student_info 工具，个人级逐次确认、敏感级不给）
+    com.xjtu.toolbox.ui.components.ReportToPidai(title = "个人档案", screenshotAllowed = { false }) {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             p?.let {
-                val parts = listOf(it.departmentName, it.academyName, it.professionName, it.className, it.campusName)
-                    .filter { v -> v.isNotBlank() }
-                if (parts.isNotEmpty()) note("学籍：" + parts.joinToString("｜"))
+                note("身份：" + listOf(it.departmentName, it.professionName, it.gradeLine(), it.className, it.academyName, it.campusName)
+                    .filter(String::isNotBlank).joinToString("｜"))
+                it.mentorLines().forEach(::note)
             }
-            note("学工档案（含个人与敏感字段）不提供给小岱")
+            sections?.public?.forEach { f -> filter(f.caption, f.value) }
+            note("个人与敏感信息不在页面快照里")
         }
     }
 
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
-    AppPageScaffold(topBar = { GlassTopAppBar("学籍信息", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
+    AppPageScaffold(topBar = { GlassTopAppBar("个人档案", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -101,225 +122,87 @@ fun StudentInfoScreen(
                 .verticalScroll(rememberReportedScrollState(scroll))
                 .padding(horizontal = 16.dp)
                 .padding(top = padding.glassTop(glass) + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 行距统一 8dp，导师一组再多空 6dp
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .squircleClip(PROFILE_RADIUS)
-                    .background(AppCardColor)
-                    .padding(horizontal = CouiPreferenceSpec.rowPaddingHorizontal, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (p != null) {
-                    val rows = buildList {
-                        p.departmentName.takeIf { it.isNotBlank() }?.let { add("学院" to it) }
-                        p.academyName.takeIf { it.isNotBlank() }?.let { add("书院" to it) }
-                        p.professionName.takeIf { it.isNotBlank() }?.let { add("专业" to it) }
-                        p.className.takeIf { it.isNotBlank() }?.let { add("班级" to it) }
-                        p.campusName.takeIf { it.isNotBlank() }?.let { add("校区" to it) }
-                        if (p.grade > 0) {
-                            val len = if (p.schoolingLen > 0) "（学制 ${p.schoolingLen} 年）" else ""
-                            add("年级" to "${p.grade} 级$len")
-                        }
-                        p.enterSchoolDate.takeIf { it.isNotBlank() }?.let { add("入学" to it) }
-                        p.cardId.takeIf { it.isNotBlank() }?.let { add("校园卡号" to it) }
+            if (p != null) {
+                IdentityCard(p, Modifier.enterOnce(0))
+                if (p.hasMentor()) MentorCard(p, Modifier.enterOnce(1))
+            }
+            when {
+                sections != null -> {
+                    if (sections.public.isNotEmpty()) {
+                        InfoCard("学籍", Modifier.enterOnce(2)) { FieldGrid(sections.public, copyable = true) }
                     }
-                    rows.forEach { (label, value) -> InfoLine(label, value) }
-
-                    if (p.hasMentor()) {
-                        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            p.counselorName.takeIf { it.isNotBlank() }?.let { MentorLine("辅导员", it, p.counselorPhone) }
-                            p.counselorOffice.takeIf { it.isNotBlank() }?.let { InfoLine("办公室", it) }
-                            p.classTeacherName.takeIf { it.isNotBlank() }?.let { MentorLine("班主任", it, p.classTeacherPhone) }
-                        }
+                    if (sections.personal.isNotEmpty()) {
+                        InfoCard("联系方式", Modifier.enterOnce(3)) { sections.personal.forEach { MaskedLine(it) } }
                     }
+                    if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce(4))
                 }
-
-                if (fetchStudentInfo != null) SsInfoSection(accountId, fetchStudentInfo)
+                ss.loading -> InfoCard(null) { StatusText("正在读取学工档案…") }
+                ss.error != null -> InfoCard(null) {
+                    StatusText(ss.error.orEmpty())
+                    TextButton(text = "重试", onClick = ss::load, colors = ButtonDefaults.textButtonColorsPrimary())
+                }
             }
         }
     }
 }
 
-/**
- * 学籍卡下半：学工系统「基本信息 · 家庭成员 · 教育经历」的分级展示（#721）。
- *
- * - 数据每次展开都现取（敏感字段不写任何本地缓存）；
- * - 公开字段直接显示；个人字段遮挡显示、点一下看完整；
- * - 敏感字段默认收起，点「验证查看」走系统锁屏验证（指纹 / 密码），通过后重新现取再展示，
- *   显示期间页面禁止截图（FLAG_SECURE），60 秒后自动隐藏；
- * - 分级按字段名写死（见 [StudentInfoPrivacy]），认不出的字段一律按敏感。
- */
+/** hello 上已经展示的原始值，用来给学工档案去重。 */
+private fun HelloProfile.shownValues(): Set<String> = listOf(
+    name, sno, departmentName, professionName, className, academyName, campusName, cardId,
+    grade.takeIf { it > 0 }?.toString().orEmpty(), schoolingLen.takeIf { it > 0 }?.toString().orEmpty(),
+).filter(String::isNotBlank).toSet()
+
+private fun HelloProfile.gradeLine(): String = buildList {
+    if (grade > 0) add("$grade 级")
+    if (schoolingLen > 0) add("学制 $schoolingLen 年")
+}.joinToString(" · ")
+
+private fun HelloProfile.mentorLines(): List<String> = buildList {
+    if (counselorName.isNotBlank()) add("辅导员：" + listOf(counselorName, counselorPhone, counselorOffice).filter(String::isNotBlank).joinToString("，"))
+    if (classTeacherName.isNotBlank()) add("班主任：" + listOf(classTeacherName, classTeacherPhone).filter(String::isNotBlank).joinToString("，"))
+}
+
+// ── 卡片 ────────────────────────────────────────────────────────────────
+
+/** 身份卡：主题色渐变铺底，大字姓名、学号，学院专业一行，其余做成小胶囊。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SsInfoSection(
-    accountId: String,
-    fetchStudentInfo: suspend () -> StudentInfoDoc?,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    // 状态全部绑账号：切换账号时销毁重建，旧账号的资料与验证状态不会带过来（#721 CodeRabbit）
-    var loading by remember(accountId) { mutableStateOf(false) }
-    var doc by remember(accountId) { mutableStateOf<StudentInfoDoc?>(null) }
-    var error by remember(accountId) { mutableStateOf<String?>(null) }
-    /** 敏感组是否已通过验证并展示；展示期间窗口加 FLAG_SECURE。 */
-    var sensitiveRevealed by remember(accountId) { mutableStateOf(false) }
-    /** 这次展示的锚点：再次验证会更新它，60 秒计时跟着重置。 */
-    var revealedAt by remember(accountId) { mutableStateOf<Long?>(null) }
-    /** 个人字段里被点开看完整的栏目名。 */
-    var personalShown by remember(accountId) { mutableStateOf(setOf<String>()) }
-
-    fun load() {
-        loading = true; error = null
-        scope.launch {
-            try {
-                doc = fetchStudentInfo()
-                error = if (doc == null) "暂时取不到学工资料，可能没登录统一认证" else null
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message?.take(80) ?: "取数失败"
-            } finally {
-                loading = false
+private fun IdentityCard(p: HelloProfile, modifier: Modifier) {
+    val cs = MiuixTheme.colorScheme
+    Column(
+        modifier
+            .fillMaxWidth()
+            .squircleClip(PROFILE_RADIUS)
+            .background(AppCardColor)
+            .background(Brush.linearGradient(listOf(cs.primary.copy(alpha = 0.22f), cs.primary.copy(alpha = 0.04f))))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
+                Text(p.name.take(1).ifBlank { "?" }, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = cs.onPrimary)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                if (p.name.isNotBlank()) Text(p.name, style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                if (p.sno.isNotBlank()) Text(p.sno, style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary)
             }
         }
-    }
-
-    // 每次展开卡片 / 切换账号都重新现取：不做任何本地缓存
-    LaunchedEffect(accountId) { load() }
-
-    // 敏感字段显示 60 秒后自动隐藏；重新验证会重置计时
-    LaunchedEffect(revealedAt) {
-        if (revealedAt != null) {
-            kotlinx.coroutines.delay(60_000)
-            sensitiveRevealed = false
-            revealedAt = null
-        }
-    }
-
-    // 敏感字段展示期间禁止截图 / 概览（FLAG_SECURE）
-    DisposableEffect(sensitiveRevealed) {
-        var c: android.content.Context? = context
-        while (c != null && c !is android.app.Activity && c is android.content.ContextWrapper) c = c.baseContext
-        val window = (c as? android.app.Activity)?.window
-        if (sensitiveRevealed) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        else window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
-    }
-
-    val authLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            // 验证通过：重新现取再展示（每次查看都现取），并重置 60 秒计时
-            scope.launch {
-                loading = true
-                try {
-                    doc = fetchStudentInfo()
-                    if (doc != null) {
-                        sensitiveRevealed = true
-                        revealedAt = android.os.SystemClock.elapsedRealtime()
-                    } else {
-                        error = "暂时取不到学工资料"
-                    }
-                } finally {
-                    loading = false
-                }
-            }
-        }
-    }
-
-    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider(thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
-
-        Text(
-            "学工档案",
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-
-        when {
-            loading -> Text(
-                "正在读取学工资料…",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            error != null -> Text(error!!, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error, modifier = Modifier.clickable { load() })
-            doc == null -> {}
-            else -> {
-                val d = doc!!
-                val base = d.parts.firstOrNull { !it.restricted }
-                val restricted = d.parts.filter { it.restricted }
-                val baseRows = base?.rows.orEmpty().flatten()
-                val public = baseRows.filter { it.level == StudentFieldLevel.PUBLIC }
-                val personal = baseRows.filter { it.level == StudentFieldLevel.PERSONAL }
-                val baseSensitive = baseRows.filter { it.level == StudentFieldLevel.SENSITIVE }
-
-                public.forEach { InfoLine(it.caption, it.value) }
-                personal.forEach { field ->
-                    val shown = field.caption in personalShown
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            personalShown = if (shown) personalShown - field.caption else personalShown + field.caption
-                        },
-                    ) {
-                        InfoLabel(field.caption)
-                        Text(
-                            if (shown) field.value else StudentInfoPrivacy.maskValue(field.value),
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = if (shown) "隐藏" else "显示",
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(start = 6.dp).size(14.dp),
-                        )
-                    }
-                }
-
-                // 敏感组：基本信息里的敏感字段 + 家庭成员 + 教育经历，验证后才展开
-                val hasSensitive = baseSensitive.isNotEmpty() || restricted.any { it.rows.isNotEmpty() }
-                if (hasSensitive && !sensitiveRevealed) {
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            val km = context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-                            if (km == null || !km.isKeyguardSecure) {
-                                error = "这台手机没设置锁屏密码或指纹，无法验证；请先在系统里设置锁屏"
-                            } else {
-                                val intent = km.createConfirmDeviceCredentialIntent("查看敏感信息", "验证后将显示身份证号、家庭成员等敏感字段，60 秒后自动隐藏")
-                                authLauncher.launch(intent)
-                            }
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(14.dp))
-                        Text(
-                            "验证后查看",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(start = 6.dp),
-                        )
-                    }
-                }
-                if (sensitiveRevealed) {
-                    baseSensitive.forEach { InfoLine(it.caption, it.value, copyable = false) }
-                    restricted.forEach { part ->
-                        part.rows.forEachIndexed { index, row ->
-                            if (part.rows.size > 1) {
-                                Text(
-                                    "${part.title} ${index + 1}",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                            row.forEach { field -> InfoLine(field.caption, field.value, copyable = false) }
-                        }
-                    }
+        val major = listOf(p.departmentName, p.professionName).filter(String::isNotBlank).joinToString(" · ")
+        if (major.isNotBlank()) Text(major, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = cs.onSurface)
+        val chips = listOf(p.gradeLine(), p.className, p.academyName, p.campusName).filter(String::isNotBlank)
+        if (chips.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                chips.forEach { chip ->
                     Text(
-                        "敏感信息 60 秒后自动隐藏；显示期间本页禁止截图",
+                        chip,
                         style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        fontWeight = FontWeight.Medium,
+                        color = cs.primary,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(cs.primary.copy(alpha = 0.12f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
             }
@@ -327,55 +210,172 @@ private fun SsInfoSection(
     }
 }
 
+@Composable
+private fun MentorCard(p: HelloProfile, modifier: Modifier) = InfoCard("我的老师", modifier) {
+    if (p.counselorName.isNotBlank()) MentorRow("辅导员", p.counselorName, p.counselorOffice, p.counselorPhone)
+    if (p.classTeacherName.isNotBlank()) MentorRow("班主任", p.classTeacherName, "", p.classTeacherPhone)
+}
+
+/** 圆角卡片：可选的小标题，内容按 12dp 间距排；内容高度变化时平滑过渡。 */
+@Composable
+private fun InfoCard(
+    title: String?,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .squircleClip(PROFILE_RADIUS)
+            .background(AppCardColor)
+            .animateContentSize()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (title != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                trailing?.invoke()
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+private fun StatusText(text: String) =
+    Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+
 /**
- * 辅导员 / 班主任一行：姓名 + 电话。
- *
- * 只有 [toDialableTels] 解析出号码时才画成可点的蓝色：一个号码直接拨，多个号码先弹菜单选；
- * 长按复制原文（保留分机号）。号码紧跟姓名，多个号码放不下就换行，不挤掉姓名。
+ * 字段排成格子：栏目名小字在上、值在下。短值两两并排，长值独占一行（纯排版，不按名字判断）。
+ * [copyable] = false 时不响应长按复制：敏感值明文只活在受保护的展示里，不进剪贴板。
+ */
+@Composable
+private fun FieldGrid(fields: List<StudentInfoField>, copyable: Boolean) {
+    val rows = remember(fields) {
+        buildList<List<StudentInfoField>> {
+            var pending: StudentInfoField? = null
+            fields.forEach { f ->
+                val short = f.value.length <= SHORT_VALUE && f.caption.length <= SHORT_CAPTION
+                when {
+                    !short -> { pending?.let { add(listOf(it)) }; pending = null; add(listOf(f)) }
+                    pending == null -> pending = f
+                    else -> { add(listOf(pending!!, f)); pending = null }
+                }
+            }
+            pending?.let { add(listOf(it)) }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { FieldCell(it, copyable, Modifier.weight(1f)) }
+                if (row.size == 1 && row[0].value.length <= SHORT_VALUE) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private const val SHORT_VALUE = 10
+private const val SHORT_CAPTION = 6
+
+@Composable
+private fun FieldCell(field: StudentInfoField, copyable: Boolean, modifier: Modifier) {
+    val copy = rememberCopyText()
+    Column(if (copyable) modifier.copyOnLongPress(field.value, copy) else modifier) {
+        Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Spacer(Modifier.height(2.dp))
+        Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+    }
+}
+
+/** 个人级一行：默认打码，点一下看全（淡入淡出切换），再点收起。 */
+@Composable
+private fun MaskedLine(field: StudentInfoField) {
+    var shown by remember(field) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { shown = !shown }, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Spacer(Modifier.height(2.dp))
+            AnimatedContent(shown, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "masked") { open ->
+                Text(
+                    if (open) field.value else StudentInfoPrivacy.maskValue(field.value),
+                    style = MiuixTheme.textStyles.body1,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        Icon(
+            if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+            contentDescription = if (shown) "隐藏" else "显示",
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/**
+ * 老师一行：身份小字、姓名，下面办公室和号码；有能拨的号码时右边一颗拨号钮（多个号码先选）。
+ * 号码长按复制原文（保留分机号）。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MentorLine(label: String, name: String, phone: String) {
+private fun MentorRow(role: String, name: String, office: String, phone: String) {
+    val cs = MiuixTheme.colorScheme
     val dial = rememberPhoneDialer()
     val copy = rememberCopyText()
     val numbers = remember(phone) { phone.toDialableTels() }
-    val shown = remember(phone) { phone.withXianAreaCode() }
+    val shownPhone = remember(phone) { phone.withXianAreaCode() }
     var choosing by remember { mutableStateOf(false) }
-
-    Row(Modifier.fillMaxWidth()) {
-        InfoLabel(label)
-        Text(
-            name,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 112.dp).copyOnLongPress(name, copy)
-        )
-        if (phone.isNotBlank()) {
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.weight(1f)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(role, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+            Text(
+                name,
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.copyOnLongPress(name, copy),
+            )
+            val sub = listOf(office, shownPhone).filter(String::isNotBlank).joinToString(" · ")
+            if (sub.isNotBlank()) {
                 Text(
-                    shown,
-                    style = MiuixTheme.textStyles.body2,
-                    color = if (numbers.isEmpty()) MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    else MiuixTheme.colorScheme.primary,
-                    modifier = if (numbers.isEmpty()) Modifier.copyOnLongPress(shown, copy)
-                    else Modifier.combinedClickable(
-                        onClickLabel = if (numbers.size == 1) "拨打 ${numbers[0]}" else "选择号码拨打",
-                        onLongClickLabel = "复制号码",
-                        onLongClick = { copy(shown) },
-                    ) { if (numbers.size == 1) dial(numbers[0]) else choosing = true }
+                    sub,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.onSurfaceVariantSummary,
+                    modifier = Modifier.copyOnLongPress(shownPhone.ifBlank { office }, copy),
                 )
+            }
+        }
+        if (numbers.isNotEmpty()) {
+            Box {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(cs.primary.copy(alpha = 0.12f))
+                        .combinedClickable(
+                            onClickLabel = if (numbers.size == 1) "拨打 ${numbers[0]}" else "选择号码拨打",
+                            onLongClickLabel = "复制号码",
+                            onLongClick = { copy(shownPhone) },
+                        ) { if (numbers.size == 1) dial(numbers[0]) else choosing = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Call, contentDescription = "拨打$role", tint = cs.primary, modifier = Modifier.size(20.dp))
+                }
                 AppDropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                     numbers.forEach { number ->
-                        AppDropdownMenuItem(
-                            text = { Text("拨打 $number") },
-                            onClick = {
-                                choosing = false
-                                dial(number)
-                            },
-                        )
+                        AppDropdownMenuItem(text = { Text("拨打 $number") }, onClick = { choosing = false; dial(number) })
                     }
                 }
             }
@@ -383,24 +383,194 @@ private fun MentorLine(label: String, name: String, phone: String) {
     }
 }
 
+/**
+ * 敏感信息卡。锁着时是几条模糊的占位条和「验证后查看」；系统锁屏验证通过后现取一次再展开，
+ * 显示期间窗口加 FLAG_SECURE，右上角倒计时、到点自动收起。家庭成员、教育经历每条一块小底色。
+ */
 @Composable
-/** [copyable] = false 时不响应长按复制：敏感值明文只活在受保护的展示里，不进剪贴板。 */
-private fun InfoLine(label: String, value: String, copyable: Boolean = true) {
-    val copy = rememberCopyText()
-    Row(
-        if (copyable) Modifier.fillMaxWidth().copyOnLongPress(value, copy)
-        else Modifier.fillMaxWidth()
+private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, modifier: Modifier) {
+    val context = LocalContext.current
+    val cs = MiuixTheme.colorScheme
+    val revealed = ss.revealedAt != null
+    var left by remember(ss.revealedAt) { mutableIntStateOf(REVEAL_SECONDS) }
+    LaunchedEffect(ss.revealedAt) {
+        if (ss.revealedAt == null) return@LaunchedEffect
+        while (left > 0) {
+            delay(1_000)
+            left--
+        }
+        ss.hide()
+    }
+    val progress by animateFloatAsState(if (revealed) left / REVEAL_SECONDS.toFloat() else 1f, tween(900), label = "revealLeft")
+
+    // 敏感字段展示期间禁止截图 / 概览
+    DisposableEffect(revealed) {
+        var c: android.content.Context? = context
+        while (c != null && c !is android.app.Activity && c is android.content.ContextWrapper) c = c.baseContext
+        val window = (c as? android.app.Activity)?.window
+        if (revealed) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    val authLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) ss.reveal()
+    }
+    var keyguardMissing by remember { mutableStateOf(false) }
+
+    InfoCard(
+        title = "敏感信息",
+        modifier = modifier,
+        trailing = {
+            if (revealed) Text("$left 秒后隐藏", style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
+            else Icon(Icons.Default.Lock, contentDescription = null, tint = cs.onSurfaceVariantSummary, modifier = Modifier.size(16.dp))
+        },
     ) {
-        InfoLabel(label)
-        Text(value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        if (revealed) {
+            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(cs.onSurface.copy(alpha = 0.08f))) {
+                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(RoundedCornerShape(50)).background(cs.primary))
+            }
+            if (sections.sensitive.isNotEmpty()) FieldGrid(sections.sensitive, copyable = false)
+            sections.restricted.forEach { part ->
+                Text(part.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                part.rows.forEach { row ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.onSurface.copy(alpha = 0.05f)).padding(12.dp),
+                    ) { FieldGrid(row, copyable = false) }
+                }
+            }
+            Text("显示期间本页禁止截图", style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
+        } else {
+            // 占位条：只示意「这里有内容」，宽度固定，不泄露任何长度
+            listOf(0.72f, 0.5f, 0.86f).forEach { w ->
+                Box(Modifier.fillMaxWidth(w).height(12.dp).clip(RoundedCornerShape(6.dp)).background(cs.onSurface.copy(alpha = 0.07f)))
+            }
+            Text(
+                "证件、出生与住址" + sections.restricted.joinToString("") { "、${it.title}" } + "，系统验证后显示 $REVEAL_SECONDS 秒",
+                style = MiuixTheme.textStyles.footnote1,
+                color = cs.onSurfaceVariantSummary,
+            )
+            ss.error?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = cs.error) }
+            if (keyguardMissing) {
+                Text("这台手机没设置锁屏密码或指纹，无法验证；请先在系统里设置锁屏", style = MiuixTheme.textStyles.footnote1, color = cs.error)
+            }
+            TextButton(
+                text = "验证后查看",
+                onClick = {
+                    val km = context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                    if (km == null || !km.isKeyguardSecure) {
+                        keyguardMissing = true
+                    } else {
+                        authLauncher.launch(km.createConfirmDeviceCredentialIntent("查看敏感信息", "验证后显示证件号、家庭成员等，$REVEAL_SECONDS 秒后自动隐藏"))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
     }
 }
 
-/** 标签列定宽 64dp，标签都控制在四个字以内，免得折行。 */
+private const val REVEAL_SECONDS = 60
+
+// ── 数据 ────────────────────────────────────────────────────────────────
+
+/**
+ * 学工档案在页面上的状态：先读公开级缓存，再现取整份；验证通过后再现取一次才展开敏感项。
+ * 状态绑账号：切换账号时整个重建，旧账号的资料与验证状态不会带过来。
+ */
+@Stable
+private class StudentInfoState(
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val fetch: suspend () -> StudentInfoDoc?,
+    /** 现取成功后存公开级；演示账号不存。 */
+    private val save: (StudentInfoDoc) -> Unit,
+    cached: StudentInfoDoc?,
+) {
+    var doc by mutableStateOf(cached)
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    /** 敏感项展开的时刻；null = 锁着。 */
+    var revealedAt by mutableStateOf<Long?>(null)
+
+    fun load() {
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                val fresh = fetch()
+                if (fresh != null) {
+                    doc = fresh
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { save(fresh) }
+                } else if (doc == null) {
+                    error = "暂时取不到学工资料，可能没登录统一认证"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (doc == null) error = e.message?.take(80) ?: "取数失败"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    /** 验证通过：现取一次再展开（每次查看都现取），倒计时从头开始。 */
+    fun reveal() {
+        scope.launch {
+            val fresh = runCatching { fetch() }.getOrNull()
+            if (fresh != null) {
+                doc = fresh
+                revealedAt = android.os.SystemClock.elapsedRealtime()
+            } else {
+                error = "暂时取不到学工资料"
+            }
+        }
+    }
+
+    fun hide() {
+        revealedAt = null
+    }
+}
+
 @Composable
-private fun InfoLabel(label: String) = Text(
-    label,
-    style = MiuixTheme.textStyles.body2,
-    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    modifier = Modifier.width(64.dp)
-)
+private fun rememberStudentInfo(accountId: String, persist: Boolean, fetch: suspend () -> StudentInfoDoc?): StudentInfoState {
+    val ctx = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val state = remember(accountId) {
+        StudentInfoState(
+            scope,
+            fetch,
+            save = { if (persist) StudentInfoSource.savePublic(ctx, accountId, it) },
+            cached = if (persist) StudentInfoSource.cachedPublic(ctx, accountId) else null,
+        )
+    }
+    LaunchedEffect(accountId) { state.load() }
+    return state
+}
+
+/** 页面上的分组：公开（含 hello 补的校园卡号）、个人、基本信息里的敏感项、整栏从严的栏目。 */
+private class StudentInfoSections(
+    val public: List<StudentInfoField>,
+    val personal: List<StudentInfoField>,
+    val sensitive: List<StudentInfoField>,
+    val restricted: List<StudentInfoPart>,
+) {
+    val hasSensitive: Boolean get() = sensitive.isNotEmpty() || restricted.isNotEmpty()
+
+    companion object {
+        /** 基本信息按值去重：hello 已展示的、或前面出现过的同值字段只留第一条。 */
+        fun of(doc: StudentInfoDoc, shown: Set<String>, cardId: String?): StudentInfoSections {
+            val seen = shown.toMutableSet()
+            val base = doc.parts.filterNot { it.restricted }.flatMap { it.rows.flatten() }
+                .filter { seen.add(it.value) }
+            val card = cardId?.takeIf { it.isNotBlank() }
+                ?.let { listOf(StudentInfoField("校园卡号", "cardId", it, StudentFieldLevel.PUBLIC)) }.orEmpty()
+            return StudentInfoSections(
+                public = base.filter { it.level == StudentFieldLevel.PUBLIC } + card,
+                personal = base.filter { it.level == StudentFieldLevel.PERSONAL },
+                sensitive = base.filter { it.level == StudentFieldLevel.SENSITIVE },
+                restricted = doc.parts.filter { it.restricted && it.rows.isNotEmpty() },
+            )
+        }
+    }
+}

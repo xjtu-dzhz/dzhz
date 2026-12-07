@@ -105,7 +105,7 @@ sealed interface AppRoute : NavKey {
     }
     /** 证明材料聚合页：成绩单、在读证明、学信网材料等；dzpz 那几项各自行内带登录。 */
     @Serializable data object Certificates : AppRoute { override val id get() = "certificates" }
-    /** 学籍信息：hello 学籍结构 + 学工档案分级展示（#857 从「我的」页移出）。 */
+    /** 个人档案：hello 的身份与老师 + 学工档案分级展示（#857 从「我的」页移出）。 */
     @Serializable data object StudentInfo : AppRoute {
         override val id get() = "student_info"
         override val loginType get() = LoginType.SS
