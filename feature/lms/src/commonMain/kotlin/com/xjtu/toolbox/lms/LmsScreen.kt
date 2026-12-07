@@ -454,7 +454,7 @@ fun LmsScreen(
                     cache = cache,
                     onBack = onBack,
                     onCourseSelected = { currentPage = LmsPage.ActivityList(it) },
-                    onOpenMessages = if (source.supportsMessages) ({ currentPage = LmsPage.Messages }) else null,
+                    onOpenMessages = if (source.supportsMessages) { { currentPage = LmsPage.Messages } } else null,
                     showFirstUseHint = showHint,
                     onDismissFirstUseHint = ::dismissHint,
                 )
@@ -513,7 +513,7 @@ fun LmsScreen(
                     // 点开才标已读（新站同一时机）；标成功就从本地未读里拿掉
                     lmsScope.launch {
                         if (runCatching { source.markBulletinRead(b) }.getOrDefault(false)) {
-                            cache.messages.unreadBulletins = cache.messages.unreadBulletins - (if (b.courseId == 0) -b.id else b.id)
+                            cache.messages.unreadBulletins = cache.messages.unreadBulletins - if (b.courseId == 0) -b.id else b.id
                         }
                     }
                     currentPage = LmsPage.BulletinDetail(courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), b, LmsPage.Messages)
