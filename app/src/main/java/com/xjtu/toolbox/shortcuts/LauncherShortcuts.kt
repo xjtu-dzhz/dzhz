@@ -16,6 +16,7 @@ import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.demo.isAvailableInDemo
 
 internal object LauncherShortcuts {
     private const val PREFS = "launcher_shortcuts"
@@ -27,18 +28,22 @@ internal object LauncherShortcuts {
     private const val MIUI_OP_INSTALL_SHORTCUT = 10017
     private val defaults = listOf("payment_code", "agent", "schedule", "campus_card")
 
+    /** 演示只列演示可用的入口，已选另存一份，不动真实账号的选择。 */
+    private val demo get() = com.xjtu.toolbox.dev.DemoOptions.isActive()
+    private val selectedKey get() = if (demo) "${SELECTED}_demo" else SELECTED
+
     fun candidates(): List<AppService> = AppServices.homeFor(AccountContext.activeAccountType)
+        .filter { !demo || it.route.isAvailableInDemo() }
 
     fun limit(context: Context): Int = minOf(4, context.getSystemService(ShortcutManager::class.java).maxShortcutCountPerActivity)
 
-    /** 全部已选（不截断：演示里看不到的那几项排在后面，截掉就丢了）；发布时才按 [limit] 截。 */
     fun selected(context: Context): List<String> {
-        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(SELECTED, null)
-        return (saved?.split(',') ?: defaults).filter { id -> candidates().any { it.route.id == id } }.distinct()
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(selectedKey, null)
+        return (saved?.split(',') ?: defaults).filter { id -> candidates().any { it.route.id == id } }.distinct().take(limit(context))
     }
 
     fun save(context: Context, ids: List<String>) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(SELECTED, ids.joinToString(",")).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(selectedKey, ids.joinToString(",")).apply()
     }
 
     fun sync(context: Context): Boolean {
@@ -46,7 +51,7 @@ internal object LauncherShortcuts {
         val manager = context.getSystemService(ShortcutManager::class.java)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val iconsCurrent = prefs.getInt(ICON_STYLE, 0) == ICON_STYLE_VERSION
-        val wanted = selected(context).take(limit(context)).mapNotNull { id -> candidates().firstOrNull { it.route.id == id } }
+        val wanted = selected(context).mapNotNull { id -> candidates().firstOrNull { it.route.id == id } }
         if (iconsCurrent && manager.dynamicShortcuts.sortedBy { it.rank }.map { it.id } == wanted.map { shortcutId(it.route) }) return true
         val updated = manager.setDynamicShortcuts(wanted.mapIndexed { rank, service -> info(context, service).setRank(rank).build() })
         if (!iconsCurrent) {

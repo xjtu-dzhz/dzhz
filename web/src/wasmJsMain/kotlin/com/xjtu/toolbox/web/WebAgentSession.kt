@@ -95,6 +95,8 @@ internal class WebAgentSession(
         scope.launch {
             refreshSessions()
                 .onSuccess { list ->
+                    // 拉表期间用户已发了第一条（ensureSession 建好了会话）就不再切走
+                    if (currentSessionId != null) return@onSuccess
                     val first = list.firstOrNull()
                     if (first != null) switchSession(first.id) else newSession()
                 }
@@ -198,11 +200,15 @@ internal class WebAgentSession(
         errorMessage = null
         val sessionId = currentSessionId
         if (sessionId == null) {
-            // 建会话期间切了模式（dispose 推进代数）就不再发这一轮
-            val generation = turnGeneration
+            // 建会话期间再发的并进同一轮，只建一条会话
+            queuedFirst?.let { it += userText; return }
+            val queued = mutableListOf(userText).also { queuedFirst = it }
             scope.launch {
-                ensureSession()
-                    .onSuccess { if (generation == turnGeneration) startTurn(it, userText) }
+                val created = ensureSession()
+                queuedFirst = null
+                // 切模式后（dispose）旧会话不再发起
+                if (disposed) return@launch
+                created.onSuccess { startTurn(it, queued.joinToString("\n\n")) }
                     .onFailure { state.fail(it.message ?: "新建会话失败") }
             }
         } else {
@@ -292,7 +298,13 @@ internal class WebAgentSession(
     }
 
     /** 取消当前那一轮：abort 掉流，并让它的消费者一个字都不再写（见 [turnGeneration]）。 */
-    fun dispose() = cancelTurn()
+    fun dispose() {
+        disposed = true
+        cancelTurn()
+    }
+
+    private var disposed = false
+    private var queuedFirst: MutableList<String>? = null
 
     private fun cancelTurn(clearInterjections: Boolean = true) {
         if (clearInterjections) {
@@ -349,6 +361,7 @@ internal class WebAgentSession(
                 showReasoning = config.showReasoning,
                 // 占位 = 没动那一格（不发）；清空 = 发空串让 serve 删掉
                 apiKey = config.apiKey.takeIf { demo && it != SAVED_KEY_MASK },
+                searchApiKey = config.searchApiKey.takeIf { demo && it != SAVED_KEY_MASK },
                 persona = config.persona.takeIf { demo },
                 apiFormat = config.apiFormat.takeIf { demo },
             ),
@@ -528,6 +541,7 @@ private data class AgentConfigBody(
     val reasoningEffort: String,
     val showReasoning: Boolean,
     val apiKey: String? = null,
+    val searchApiKey: String? = null,
     val persona: String? = null,
     val apiFormat: String? = null,
 )

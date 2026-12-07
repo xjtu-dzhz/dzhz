@@ -1,5 +1,4 @@
 package com.xjtu.toolbox.shortcuts
-import com.xjtu.toolbox.demo.isAvailableInDemo
 
 import androidx.compose.foundation.layout.*
 import com.xjtu.toolbox.ui.components.ArrowPreference
@@ -35,13 +34,9 @@ internal fun LauncherShortcutPreference() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val demo = com.xjtu.toolbox.dev.DemoOptions.isActive()
-    val candidates = remember(demo) {
-        LauncherShortcuts.candidates().filter { !demo || it.route.isAvailableInDemo() }
-    }
+    val candidates = remember(demo) { LauncherShortcuts.candidates() }
     val limit = remember { LauncherShortcuts.limit(context) }
-    var selected by remember { mutableStateOf(LauncherShortcuts.selected(context)) }
-    // 演示里看不到的已选项不占名额，保存时原样留在后面
-    val shown = selected.filter { id -> candidates.any { it.route.id == id } }
+    var selected by remember(demo) { mutableStateOf(LauncherShortcuts.selected(context)) }
     var show by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     // 去系统权限页改完回来要重新查一次
@@ -70,7 +65,7 @@ internal fun LauncherShortcutPreference() {
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).navigationBarsPadding()) {
                 items(candidates, key = { it.route.id }) { service ->
-                    val canSelect = !saving && (service.route.id in shown || shown.size < limit)
+                    val canSelect = !saving && (service.route.id in selected || selected.size < limit)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SwitchPreference(title = service.title, checked = service.route.id in selected,
                             enabled = canSelect,
@@ -78,7 +73,7 @@ internal fun LauncherShortcutPreference() {
                             startAction = { Icon(HomeIcons.of(service.route), null, modifier = Modifier.size(22.dp),
                                 tint = MiuixTheme.colorScheme.onSurface.copy(alpha = if (canSelect) 1f else .3f)) },
                             onCheckedChange = { checked ->
-                                val next = (if (checked) shown + service.route.id else shown - service.route.id) + (selected - shown.toSet())
+                                val next = if (checked) selected + service.route.id else selected - service.route.id
                                 selected = next
                                 LauncherShortcuts.save(context, next)
                                 saving = true
