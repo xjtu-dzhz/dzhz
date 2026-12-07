@@ -53,7 +53,11 @@ internal object ReminderNotifier {
         },
         route = AppRoute.Library,
         actions = if (withAction) listOf(librarySignAction(context, action)) else emptyList(),
-    )
+    ).also { posted ->
+        // 记下这条通知属于谁：撤下时按它记录，切号后进演示不会把 A 的通知算到 B 头上
+        val owner = com.xjtu.toolbox.account.AccountStore().activeAccountId()
+        if (posted && owner != null) demoPrefs(context).edit().putString(KEY_LIBRARY_OWNER, owner).apply()
+    }
 
     /** 撤掉图书馆提醒（#203）。 */
     fun cancelLibrary(context: Context) {
@@ -72,7 +76,7 @@ internal object ReminderNotifier {
         }
         // 撤下的签到通知记下归属账号，退出演示时现查预约再决定补不补发
         if (personal.any { it.id == ID_LIBRARY }) {
-            com.xjtu.toolbox.account.AccountStore().activeAccountId()?.let {
+            demoPrefs(context).getString(KEY_LIBRARY_OWNER, null)?.let {
                 demoPrefs(context).edit().putString(KEY_LIBRARY_WITHDRAWN, it).apply()
             }
         }
@@ -83,13 +87,15 @@ internal object ReminderNotifier {
     fun restoreAfterDemo(context: Context) {
         val prefs = demoPrefs(context)
         val owner = prefs.getString(KEY_LIBRARY_WITHDRAWN, null) ?: return
+        val applicable = owner == com.xjtu.toolbox.account.AccountStore().activeAccountId() &&
+            ReminderStore.isEnabled(context, ReminderKind.LIBRARY)
+        // 先排上恢复任务再删记录：排不上时记录留着，下次退出演示还能补
+        if (applicable && runCatching { LibraryReminderScheduler.scheduleRestore(context, owner) }.isFailure) return
         prefs.edit().remove(KEY_LIBRARY_WITHDRAWN).apply()
-        if (owner != com.xjtu.toolbox.account.AccountStore().activeAccountId()) return
-        if (!ReminderStore.isEnabled(context, ReminderKind.LIBRARY)) return
-        LibraryReminderScheduler.scheduleRestore(context, owner)
     }
 
     private const val KEY_LIBRARY_WITHDRAWN = "library_withdrawn_account"
+    private const val KEY_LIBRARY_OWNER = "library_owner_account"
     private fun demoPrefs(context: Context) = context.getSharedPreferences("reminder_demo", Context.MODE_PRIVATE)
 
     private fun librarySignAction(context: Context, action: String): NotificationCompat.Action {

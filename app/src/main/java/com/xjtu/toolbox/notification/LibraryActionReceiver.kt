@@ -47,6 +47,9 @@ class LibraryActionReceiver : BroadcastReceiver() {
                 return@publishIfCurrent
             }
             ReminderNotifier.notifyLibrary(context, action, null, status = "正在签到…", withAction = false)
+            fun restore() = DemoOptions.publishIfCurrent(generation) {
+                if (isActionCurrent(mode, account)) ReminderNotifier.notifyLibrary(context, action, null, status = NOT_SENT)
+            }
             runCatching { WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 UNIQUE_WORK,
                 ExistingWorkPolicy.REPLACE,
@@ -57,9 +60,14 @@ class LibraryActionReceiver : BroadcastReceiver() {
                         .putString(KEY_MODE, mode)
                         .build())
                     .build(),
-            ) }.onFailure {
+            ).result }.onSuccess { result ->
+                // 入队失败也可能异步报告，同样换回签到按钮
+                result.addListener({
+                    runCatching { result.get() }.onFailure { Log.w(TAG, "签到任务入队失败", it); restore() }
+                }, Runnable::run)
+            }.onFailure {
                 Log.w(TAG, "排不上签到任务", it)
-                ReminderNotifier.notifyLibrary(context, action, null, status = NOT_SENT)
+                restore()
             }
         }
     }
@@ -88,9 +96,12 @@ class LibraryActionWorker(
         val account = inputData.getString(LibraryActionReceiver.KEY_ACCOUNT) ?: return Result.success()
         val mode = inputData.getString(LibraryActionReceiver.KEY_MODE) ?: return Result.success()
         val generation = DemoOptions.generation
-        // 没发出去就把进度卡换回可点的签到按钮；会话已换则不动，旧结果不写进当前会话的通知。
+        val epoch = AccountContext.switchEpoch
+        // 没发出去就把进度卡换回可点的签到按钮；会话已换（含切走再切回）则不动，旧结果不写进当前会话的通知。
         fun restoreButton(text: String) = DemoOptions.publishIfCurrent(generation) {
-            if (isActionCurrent(mode, account)) ReminderNotifier.notifyLibrary(app, action, null, status = text)
+            if (AccountContext.switchEpoch == epoch && isActionCurrent(mode, account)) {
+                ReminderNotifier.notifyLibrary(app, action, null, status = text)
+            }
         }
         if (!isActionCurrent(mode, account)) return Result.success()
         HeadlessSessions.manager() ?: return Result.success().also { restoreButton(NOT_SENT) }

@@ -115,7 +115,8 @@ internal object AttendanceWidgetSync {
         if (DemoOptions.isActive()) return
         val now = System.currentTimeMillis()
         if (now - lastCheckAt(context) < RAPID_TAP_MS && isQuerying(context)) return
-        syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
+        // 手动尝试也记模式：手动查失败后紧跟的自动补查同样受五分钟节流
+        syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).putString(KEY_LAST_ATTEMPT_MODE, DemoOptions.modeToken).apply()
         enqueue(context, manual = true)
     }
 

@@ -426,6 +426,8 @@ private fun WebRouteHistory(
                 restoring = false
                 queuedTarget = null
                 currentIndex = index
+                // 浏览器已停在这一项，地址就是它；与当前页相同时 effect 不会重跑，这里直接对齐
+                syncedTarget = popped
                 poppedTarget = popped.takeUnless { it == currentTarget }
                 navigate(popped)
             } else if (!restoring && index >= 0 && currentIndex >= 0 && index != currentIndex) {
