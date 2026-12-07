@@ -294,7 +294,7 @@ object HomeStats {
         runCatching {
             val notices = com.xjtu.toolbox.widget.NoticeWidgetStore.read(context).entries
             out.lines(AppRoute.Notification.id, notices.firstOrNull()?.title.orEmpty(), null,
-                notices.map { HomeLine(it.title, it.link) })
+                notices.take(4).map { HomeLine(it.title, it.link) })
         }
         runCatching {
             val books = com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll().first()

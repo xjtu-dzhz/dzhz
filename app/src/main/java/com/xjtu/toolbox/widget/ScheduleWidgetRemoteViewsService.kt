@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -19,7 +20,8 @@ class ScheduleWidgetRemoteViewsService : RemoteViewsService() {
             ?: WidgetSize.SMALL
         // 4x2 有今天、明天两栏，各挂一个适配器，靠这个 extra 区分。
         val dayOffset = intent.getIntExtra(ScheduleWidgetUpdater.EXTRA_DAY_OFFSET, 0)
-        return ScheduleWidgetCourseFactory(applicationContext, size, dayOffset)
+        val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        return ScheduleWidgetCourseFactory(applicationContext, size, dayOffset, widgetId)
     }
 }
 
@@ -28,7 +30,11 @@ private class ScheduleWidgetCourseFactory(
     private val widgetSize: WidgetSize,
     /** 0=今天，1=明天。仅 [WidgetSize.LARGE] 使用；2x2 的"哪一天"由翻页状态决定。 */
     private val dayOffset: Int = 0,
+    private val widgetId: Int,
 ) : RemoteViewsService.RemoteViewsFactory {
+
+    /** 和卡片头部同一个比例（[WidgetScale.smallest]），每次刷新数据时重算。 */
+    @Volatile private var scale = 1f
 
     private data class Rows(val generation: Long, val courses: List<WidgetCourse>)
     @Volatile private var rows = Rows(-1, emptyList())
@@ -70,6 +76,7 @@ private class ScheduleWidgetCourseFactory(
             WidgetSize.LARGE -> ScheduleWidgetUpdater.loadTwoDayData(context)
                 .let { if (dayOffset == 0) it.today else it.tomorrow }
         }
+        scale = WidgetScale.smallest(AppWidgetManager.getInstance(context), widgetId)
         com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) { rows = Rows(generation, courses) }
     }
 
@@ -88,6 +95,7 @@ private class ScheduleWidgetCourseFactory(
             WidgetSize.LARGE -> R.layout.widget_schedule_course_accent_item
         }
         val views = RemoteViews(context.packageName, itemLayout)
+        WidgetScale.apply(context, views, itemLayout, scale)
         val timeRange = course.timeText.ifBlank {
             "%02d:%02d-%02d:%02d".format(
                 course.startMinute / 60, course.startMinute % 60, course.endMinute / 60, course.endMinute % 60,

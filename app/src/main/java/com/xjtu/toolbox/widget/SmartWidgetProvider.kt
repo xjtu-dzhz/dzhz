@@ -7,11 +7,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.os.BundleCompat
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.account.restoreIfNeeded
@@ -195,30 +193,10 @@ object SmartWidgetUpdater {
 
     // ══════ 填 RemoteViews ══════
 
-    /**
-     * 按实例的实际尺寸排版。桌面在竖屏、横屏下给的尺寸不同（`OPTION_APPWIDGET_SIZES`），
-     * 每个尺寸各排一份，交给 `RemoteViews(Map<SizeF, RemoteViews>)` 由桌面按当下尺寸挑；
-     * 拿不到尺寸列表时退回最小宽高排一份。
-     */
+    /** 按实例的实际尺寸排版，横竖屏各排一份，见 [WidgetScale.responsive]。 */
     private fun render(context: Context, manager: AppWidgetManager, id: Int, card: SmartCard) {
-        val options = runCatching { manager.getAppWidgetOptions(id) }.getOrNull()
-        val sizes = options
-            ?.let { BundleCompat.getParcelableArrayList(it, AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java) }
-            .orEmpty().distinct().take(MAX_SIZES)
-        val views = if (sizes.isEmpty()) {
-            build(
-                context, id, card,
-                widthDp = optionDp(options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0),
-                heightDp = optionDp(options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) ?: 0),
-            )
-        } else {
-            RemoteViews(sizes.associateWith { build(context, id, card, it.width.toInt(), it.height.toInt()) })
-        }
-        manager.updateAppWidget(id, views)
+        manager.updateAppWidget(id, WidgetScale.responsive(manager, id) { w, h -> build(context, id, card, w.toInt(), h.toInt()) })
     }
-
-    /** `RemoteViews(Map)` 最多收 16 个尺寸。 */
-    private const val MAX_SIZES = 16
 
     /**
      * 排一个尺寸：形态跟宽度走，块数、主数字、细节行数由 [SmartLayout.plan] 按高度定。
@@ -307,20 +285,6 @@ object SmartWidgetUpdater {
 
         bindKey(context, views, widgetId, slot + 1, ids.keyA, block.keys.getOrNull(0))
         bindKey(context, views, widgetId, slot + 2, ids.keyB, block.keys.getOrNull(1))
-    }
-
-    /**
-     * 把 `getAppWidgetOptions` 里的尺寸换成 dp。
-     *
-     * 坑在这儿：不同版本、不同桌面塞进 Bundle 的单位并不一致 —— 同一个 110dp 的 2×2，
-     * 有的给 `110`，有的给 `28160`（帧内部按 1/256 dp 存）。不归一的话，一个 2×2 会被
-     * 判成「宽 110 个 1/256 dp = 28160dp」，直接进宽卡形态。
-     * 判据：真机上的小组件宽度不可能超过几千 dp，超过就按 1/256 dp 换算。
-     */
-    internal fun optionDp(raw: Int): Int = when {
-        raw <= 0 -> 0
-        raw > 4000 -> raw / 256
-        else -> raw
     }
 
     private fun bindKey(
