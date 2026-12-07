@@ -7,6 +7,8 @@ import com.xjtu.toolbox.util.redactBody
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -241,6 +243,9 @@ abstract class SiteSession(
                 Log.d(TAG, "[$siteKey] login ok (mode=${currentAccessMode.key})")
                 manager?.recordDiagnostic("INFO", siteKey, "登录成功（${currentAccessMode.key}）")
             } catch (e: IOException) {
+                // 取消打断的请求也抛 IOException，不算登录失败；切过号的话先清掉旧账号的 token
+                if (switched()) forget()
+                currentCoroutineContext().ensureActive()
                 if (switched()) {
                     forget()
                     manager?.recordDiagnostic("INFO", siteKey, "登录途中切换了账号，本次登录作废")

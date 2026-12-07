@@ -39,26 +39,38 @@ class DesktopRouteCoverageJvmTest {
             .map { it.groupValues[1] }
             .toList()
 
-    /** `DesktopPage(...)` 里 `when (route) {` 的顶层分支，按源码顺序（只认分支名，不认 `else`）。 */
+    /**
+     * `DesktopPage(...)` 里 `when (route) {` 的顶层分支，按源码顺序（只认分支名，不认 `else`）。
+     * 路由按业务域分了几组，认不得的由 `else -> DesktopXxxPage(...)` 交给下一组，这里顺着收齐。
+     */
     private fun desktopPageBranches(): List<String> {
-        val body = desktopAppSource.substring(desktopAppSource.indexOf("private fun DesktopPage("))
-        val lines = body.lines()
+        val branches = mutableListOf<String>()
+        var function: String? = "DesktopPage"
+        while (function != null) function = collectBranches(function, branches)
+        return branches
+    }
+
+    /** 收 [function] 里那个 `when` 的顶层分支；`else` 交给下一组时返回那一组的函数名。 */
+    private fun collectBranches(function: String, into: MutableList<String>): String? {
+        val start = desktopAppSource.indexOf("private fun $function(")
+        require(start >= 0) { "找不到 $function —— 这段解析要跟着改：$criterion" }
+        val lines = desktopAppSource.substring(start).lines()
         val whenLine = lines.indexOfFirst { it.trimEnd().endsWith("when (route) {") }
-        require(whenLine >= 0) { "DesktopPage 里找不到 `when (route) {` —— 这段解析要跟着改：$criterion" }
+        require(whenLine >= 0) { "$function 里找不到 `when (route) {` —— 这段解析要跟着改：$criterion" }
         val whenIndent = lines[whenLine].takeWhile { it == ' ' }.length
         val branchIndent = whenIndent + 4
         val branchPrefix = " ".repeat(branchIndent)
-        val branches = mutableListOf<String>()
+        var next: String? = null
         for (line in lines.drop(whenLine + 1)) {
             if (line.isBlank()) continue
             val indent = line.takeWhile { it == ' ' }.length
             if (indent <= whenIndent) break // when 块结束
             if (indent != branchIndent) continue // 分支体内部（含嵌在里面的 when）
-            Regex("""^(?:is\s+)?AppRoute\.(\w+)""")
-                .find(line.removePrefix(branchPrefix))
-                ?.let { branches += it.groupValues[1] }
+            val branch = line.removePrefix(branchPrefix)
+            Regex("""^(?:is\s+)?AppRoute\.(\w+)""").find(branch)?.let { into += it.groupValues[1] }
+            Regex("""^else\s*->\s*(\w+Page)\(""").find(branch)?.let { next = it.groupValues[1] }
         }
-        return branches
+        return next
     }
 
     /** 兜底那一支的原文（`else -> NotPortedScreen(onNavigate)`）。 */

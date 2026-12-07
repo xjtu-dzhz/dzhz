@@ -451,7 +451,7 @@ class SessionManager {
      * @param accountSuffix 命名空间后缀（形如 "_学号"），由 [com.xjtu.toolbox.account.AccountContext.suffixFor] 派生
      */
     fun reconfigureForAccount(accountSuffix: String) {
-        AccountContext.switchEpoch++
+        advanceSwitchEpoch()
         // 真换了账号才让宿主丢掉它自己那份与账号绑定的缓存（`:app` = 一网通办令牌
         // CampusProbe.ywtbToken）；冷启动从匿名恢复到当前账号不算。
         if (backendSuffix != null && backendSuffix != accountSuffix) onAccountSwitched?.invoke()
@@ -527,6 +527,9 @@ class SessionManager {
     }
 
     companion object {
+        /** 切号代数加一。锁 [AccountContext]：通知发布方在同一把锁里核对代数再发，核对通过到发完之间切号插不进来。 */
+        fun advanceSwitchEpoch() = synchronized(AccountContext) { AccountContext.switchEpoch++ }
+
         /**
          * 本进程当前在用的会话管家。
          *

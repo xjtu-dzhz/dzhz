@@ -398,6 +398,24 @@ fun NavEntryBuilder.appPageEntries(
     back: () -> Unit,
     expand: (KClass<out AppRoute>) -> NavTransition,
 ) {
+    with(PageEnv(deps, back, expand)) {
+        schedulePages()
+        campusLifePages()
+        servicePages()
+        lmsPages()
+        schoolInfoPages()
+        systemPages()
+        communityPages()
+        gamePages()
+    }
+}
+
+/** 注册子页共用的那几样（依赖、返回、转场）；各组页面按业务域拆成它的成员函数，登记顺序同下。 */
+private class PageEnv(
+    deps: AppPageDeps,
+    val back: () -> Unit,
+    val expand: (KClass<out AppRoute>) -> NavTransition,
+) {
     val demo = deps.demo
     val demoNoticePreferences = if (demo != null) com.xjtu.toolbox.platform.keyValueStore("notification_sources_demo") else null
     fun openPublicUrl(context: Context, url: String) {
@@ -446,7 +464,8 @@ fun NavEntryBuilder.appPageEntries(
         )
     }
 
-    run {
+    /** 课表、小岱、学辅，以及教务日常的几页。 */
+    fun NavEntryBuilder.schedulePages() {
         // 底栏那几格被用户移出底栏后，作为普通页压栈
         page<AppRoute.Schedule>(transition = expand(AppRoute.Schedule::class)) {
             ScheduleRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
@@ -538,6 +557,10 @@ fun NavEntryBuilder.appPageEntries(
                 )
             }
         }
+    }
+
+    /** 图书馆与校园卡。 */
+    fun NavEntryBuilder.campusLifePages() {
         page<AppRoute.Library>(transition = expand(AppRoute.Library::class)) {
             val libraryContext = LocalContext.current
             if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true,
@@ -647,6 +670,10 @@ fun NavEntryBuilder.appPageEntries(
                 )
             }
         }
+    }
+
+    /** 餐券、成绩单、证明材料、学籍、场馆、下载管理。 */
+    fun NavEntryBuilder.servicePages() {
         page<AppRoute.Coupon>(transition = expand(AppRoute.Coupon::class)) {
             val couponContext = LocalContext.current
             WithSite("coupon") { site ->
@@ -700,6 +727,10 @@ fun NavEntryBuilder.appPageEntries(
         page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) { route ->
             AppDownloadManagerScreen(onBack = back, focusFileUri = route.focusFileUri)
         }
+    }
+
+    /** 思源学堂（新旧两套）与教材。 */
+    fun NavEntryBuilder.lmsPages() {
         // 旧思源与新思源同一套页面，只换站点会话和基础地址
         val lmsPage: @Composable (AppRoute, Int?, Int?) -> Unit = { route, courseId, activityId ->
             val manager = loginState.sessionManager
@@ -810,6 +841,10 @@ fun NavEntryBuilder.appPageEntries(
                 }
             }
         }
+    }
+
+    /** 全校课程、校历、黄页、学业进度、校车、体测、快速考勤流水。 */
+    fun NavEntryBuilder.schoolInfoPages() {
         page<AppRoute.SchoolCourse>(transition = expand(AppRoute.SchoolCourse::class)) {
             // 没会话就直接退回。
             val jwxtSite = loginState.sessionManager?.getSiteOrNull("jwxt")
@@ -902,6 +937,10 @@ fun NavEntryBuilder.appPageEntries(
                 )
             }
         }
+    }
+
+    /** 插件、内置浏览器、设置、消息收纳、扫一扫、小贴士、公告详情。 */
+    fun NavEntryBuilder.systemPages() {
         // 插件管理：列表和详情是两个路由类型，各占一层返回栈
         page<AppRoute.Plugins>(transition = expand(AppRoute.Plugins::class)) {
             com.xjtu.toolbox.plugin.PluginsPage(
@@ -1027,6 +1066,10 @@ fun NavEntryBuilder.appPageEntries(
                 },
             )
         }
+    }
+
+    /** 社区、反馈、教师检索。 */
+    fun NavEntryBuilder.communityPages() {
         page<AppRoute.Community>(transition = expand(AppRoute.Community::class)) {
             val app = LocalContext.current.applicationContext
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(app) }) {
@@ -1079,7 +1122,10 @@ fun NavEntryBuilder.appPageEntries(
                 avatar = { member, size -> FacultyAvatar(member, size) },
             )
         }
+    }
 
+    /** 游戏、学期总结、匹配、账号、WebVPN 转换。 */
+    fun NavEntryBuilder.gamePages() {
         page<AppRoute.Games>(transition = expand(AppRoute.Games::class)) {
             GamesScreen(onBack = back, onNavigate = router::open)
         }

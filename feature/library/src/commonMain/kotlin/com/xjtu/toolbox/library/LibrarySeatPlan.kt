@@ -90,6 +90,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -191,9 +192,7 @@ private fun Modifier.planGesturesInput(
 ): Modifier = pointerInput(key) {
     val slop = 8.dp.toPx()
     val longPressMs = viewConfiguration.longPressTimeoutMillis
-    var lastTapAt = 0L
-    var lastTapPos = Offset.Zero
-    var lastTapScale = 1f
+    val taps = TapTracker(t, slop)
     coroutineScope {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -211,12 +210,7 @@ private fun Modifier.planGesturesInput(
                 val event = awaitPointerEvent()
                 if (event.changes.count { it.pressed } >= 2) multi = true
                 if (multi) {
-                    val c = event.calculateCentroid(useCurrent = true)
-                    if (c != Offset.Unspecified) t.zoomAround(t.scale * event.calculateZoom(), c)
-                    val pan = event.calculatePan()
-                    t.offsetX += pan.x
-                    t.offsetY += pan.y
-                    t.clamp()
+                    t.pinchPan(event)
                     moved = true
                     event.changes.forEach { it.consume() }
                 } else {
@@ -234,20 +228,40 @@ private fun Modifier.planGesturesInput(
             } while (event.changes.any { it.pressed })
             longPress?.cancel()
             if (moved || multi || longPressed) return@awaitEachGesture
-            // 双击的判据是「两次点按间隔 < 300ms」：用 kotlin.time.Clock 而不是 System.currentTimeMillis
-            //（:core 的公共代码里没有 java.lang.System；两者都是墙钟毫秒）
-            val now = Clock.System.now().toEpochMilliseconds()
-            val p = down.position
-            if (now - lastTapAt < 300 && hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) < slop * 4) {
-                lastTapAt = 0L
-                // 第一下可能已启动聚焦动画：放大还是复位按第一下之前的缩放判断
-                launch { t.toggleZoom(p, lastTapScale) }
-            } else {
-                lastTapAt = now
-                lastTapPos = p
-                lastTapScale = t.scale
-                tapOf()(p)
-            }
+            taps.onTap(down.position, this@coroutineScope, tapOf())
+        }
+    }
+}
+
+/** 双指：绕质心缩放并跟着平移。 */
+private fun PlanTransform.pinchPan(event: PointerEvent) {
+    val c = event.calculateCentroid(useCurrent = true)
+    if (c != Offset.Unspecified) zoomAround(scale * event.calculateZoom(), c)
+    val pan = event.calculatePan()
+    offsetX += pan.x
+    offsetY += pan.y
+    clamp()
+}
+
+/** 记住上一次点按，区分单击与双击（放大 / 复位）。 */
+private class TapTracker(private val t: PlanTransform, private val slop: Float) {
+    private var lastTapAt = 0L
+    private var lastTapPos = Offset.Zero
+    private var lastTapScale = 1f
+
+    fun onTap(p: Offset, scope: kotlinx.coroutines.CoroutineScope, single: (Offset) -> Unit) {
+        // 双击的判据是「两次点按间隔 < 300ms」：用 kotlin.time.Clock 而不是 System.currentTimeMillis
+        //（:core 的公共代码里没有 java.lang.System；两者都是墙钟毫秒）
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (now - lastTapAt < 300 && hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) < slop * 4) {
+            lastTapAt = 0L
+            // 第一下可能已启动聚焦动画：放大还是复位按第一下之前的缩放判断
+            scope.launch { t.toggleZoom(p, lastTapScale) }
+        } else {
+            lastTapAt = now
+            lastTapPos = p
+            lastTapScale = t.scale
+            single(p)
         }
     }
 }
@@ -643,17 +657,7 @@ fun SeatPlanPanel(
                 )
             }
             when {
-                error != null -> Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(error, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
-                        Button(onClick = onShowList, colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) { Text("看列表") }
-                    }
-                }
+                error != null -> PlanErrorBlock(error, onRetry, onShowList, Modifier.fillMaxWidth().padding(24.dp))
                 layout == null || images == null -> com.xjtu.toolbox.ui.components.LoadingState(
                     message = "正在加载平面图…",
                     modifier = Modifier.fillMaxWidth().height(240.dp),
@@ -682,25 +686,7 @@ fun SeatPlanPanel(
                                 modifier = Modifier.fillMaxSize().clipToBounds().background(Color(0xFF8A6A45)),
                             )
                             if (scene != null) PlanLegend(rememberPlanPalette(), Modifier.align(Alignment.BottomStart).padding(8.dp))
-                            Row(
-                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                if (ui.transform.zoomedIn) {
-                                    PlanCornerButton(Icons.Default.CenterFocusStrong, "复位视野") {
-                                        scope.launch { ui.transform.animateToHome() }
-                                    }
-                                }
-                                RedrawCornerButtons(ui, selectedArea)
-                                if (onRequestLandscape != null) {
-                                    // 已经强制横屏但窗口太窄、工作台没起来时，这个按钮要能切回竖屏
-                                    val forcedLandscape = ui.orientationOverride.value == PlanOrientation.ForceLandscape
-                                    PlanCornerButton(
-                                        if (forcedLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                        if (forcedLandscape) "退出横屏" else "横屏查看",
-                                    ) { onRequestLandscape() }
-                                }
-                            }
+                            PanelCornerButtons(ui, selectedArea, onRequestLandscape)
                         }
                         PlanInfoBar(
                             seat = selectedSeat,
@@ -794,7 +780,6 @@ internal fun AreaSwitchRow(
  * 直接渲染在 [LibraryScreen] 的 Scaffold 内（不再起独立 Dialog 窗口），换座确认弹窗和结果条都能正常浮在最上层。
  * 与竖屏 [SeatPlanPanel] 共用 [SeatPlanUiState.transform]，横竖屏切换与侧边栏折叠时视野保持不变。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SeatPlanLandscapeWorkspace(
     state: SeatPlanUiState,
@@ -828,10 +813,9 @@ fun SeatPlanLandscapeWorkspace(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var selected by state.selected
-    var heatOn by state.heatOn
-    var collapsed by state.sidebarCollapsed
+    val heatOn by state.heatOn
+    val collapsed by state.sidebarCollapsed
     val seat = layout?.seats?.firstOrNull { it.seatId == selected }
     val heat = rememberSeatHeat(layout, heatOn)
     val favoriteFreeSeats = remember(layout, favorites) {
@@ -857,117 +841,10 @@ fun SeatPlanLandscapeWorkspace(
         val endInset = endInsets.asPaddingValues().calculateEndPadding(LocalLayoutDirection.current)
         val sidebarWidth = (maxWidth * 0.32f).coerceIn(240.dp, 320.dp) + endInset
         Row(Modifier.fillMaxSize()) {
-            // ── 左侧主区域：座位图铺满 ──
-            androidx.compose.foundation.layout.Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(Color(0xFF8A6A45)),
-            ) {
-                when {
-                    error != null -> Column(
-                        Modifier
-                            .fillMaxSize()
-                            .background(com.xjtu.toolbox.ui.components.AppCardColor)
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(error, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
-                                Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-                            }
-                            Button(onClick = onShowList, colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) {
-                                Text("看列表")
-                            }
-                        }
-                    }
-                    layout == null || images == null -> com.xjtu.toolbox.ui.components.LoadingState(
-                        message = "正在加载平面图…",
-                        modifier = Modifier.fillMaxSize().background(com.xjtu.toolbox.ui.components.AppCardColor),
-                    )
-                    else -> {
-                        SeatPlanView(
-                            layout = layout,
-                            images = images,
-                            planKey = selectedAreaCode,
-                            transform = state.transform,
-                            selectedSeatId = selected,
-                            favorites = favorites,
-                            onSelect = { picked ->
-                                selected = picked?.seatId
-                                // 侧栏收起时点到座位自动展开，方便立刻看详情与预约
-                                if (picked != null && collapsed) collapsed = false
-                            },
-                            onToggleFavorite = onToggleFavorite,
-                            heat = heat,
-                            allowSingleFingerPanAlways = true,
-                            scene = scene,
-                            allowRotate = !state.rotateOff.value,
-                            modifier = Modifier.fillMaxSize().clipToBounds(),
-                        )
-                        if (scene != null) PlanLegend(
-                            rememberPlanPalette(),
-                            Modifier
-                                .align(Alignment.BottomStart)
-                                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))
-                                .padding(10.dp),
-                        )
-                        // 左上角：热力图开关（避开挖孔与状态栏）；侧栏收起时把区域名补在旁边
-                        Row(
-                            Modifier
-                                .align(Alignment.TopStart)
-                                .statusBarsPadding()
-                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            HeatToggle(on = heatOn, onImage = true) { heatOn = !heatOn }
-                            if (collapsed && areaName.isNotBlank()) Text(
-                                areaName,
-                                style = MiuixTheme.textStyles.footnote1,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.Black.copy(alpha = 0.38f))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
-
-                // 右上角浮层按钮组：复位、折叠/展开侧栏、切回竖屏（仅手机端）
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(end = if (collapsed) endInset else 0.dp)
-                        .padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (layout != null && images != null && state.transform.zoomedIn) {
-                        PlanCornerButton(Icons.Default.CenterFocusStrong, "复位视野") {
-                            scope.launch { state.transform.animateToHome() }
-                        }
-                    }
-                    if (layout != null && images != null) RedrawCornerButtons(state, selectedAreaCode)
-                    PlanCornerButton(
-                        icon = if (collapsed) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
-                        description = if (collapsed) "展开侧边栏" else "收起侧边栏",
-                    ) {
-                        collapsed = !collapsed
-                    }
-                    if (onExitLandscape != null) {
-                        PlanCornerButton(Icons.Default.FullscreenExit, "切回竖屏") {
-                            onExitLandscape()
-                        }
-                    }
-                }
-            }
+            LandscapeMapPane(
+                state, layout, images, error, onRetry, onShowList, selectedAreaCode, areaName,
+                favorites, onToggleFavorite, heat, scene, endInset, onExitLandscape,
+            )
 
             // ── 右侧边栏：筛选 + 当前预约 / 已选座位 + 预约主按钮 ──
             AnimatedVisibility(
@@ -982,8 +859,6 @@ fun SeatPlanLandscapeWorkspace(
                             .fillMaxHeight()
                             .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.15f)),
                     )
-                    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    val primary = MiuixTheme.colorScheme.primary
                     Column(
                         Modifier
                             .weight(1f)
@@ -996,84 +871,20 @@ fun SeatPlanLandscapeWorkspace(
                             .padding(end = endInset),
                     ) {
                         // 1. 顶部筛选区：空闲数 + 工具图标、区域名（独占一行）、楼层胶囊
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                            if (freeText != null || sidebarHeaderActions != null) Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                // 「空闲 128 / 260」拆两行：旁边三颗按钮占去大半宽度
-                                Text(
-                                    freeText.orEmpty().replaceFirst(' ', '\n'),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = muted,
-                                    maxLines = 2,
-                                    softWrap = false,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                sidebarHeaderActions?.invoke(this)
-                            }
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = switchable) { areaOpen = !areaOpen }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    areaName.ifBlank { "选择区域" },
-                                    style = MiuixTheme.textStyles.body1,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                if (switchable) {
-                                    val turn by androidx.compose.animation.core.animateFloatAsState(
-                                        if (areaOpen) 180f else 0f,
-                                        label = "landscapeAreaChevron",
-                                    )
-                                    Icon(
-                                        Icons.Default.ExpandMore,
-                                        contentDescription = if (areaOpen) "收起" else "换区域",
-                                        tint = primary,
-                                        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
-                                    )
-                                }
-                            }
-
-                            // 楼层横向胶囊切换
-                            if (floors.size > 1) {
-                                Spacer(Modifier.height(6.dp))
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    floors.forEach { (code, label) ->
-                                        val active = code == selectedFloorCode
-                                        Text(
-                                            label,
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (active) primary else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                                                .clickable {
-                                                    if (!active) {
-                                                        areaOpen = false
-                                                        onSelectFloor(code)
-                                                    }
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                        }
+                        LandscapeSidebarHeader(
+                            freeText = freeText,
+                            sidebarHeaderActions = sidebarHeaderActions,
+                            areaName = areaName,
+                            switchable = switchable,
+                            areaOpen = areaOpen,
+                            onToggleArea = { areaOpen = !areaOpen },
+                            floors = floors,
+                            selectedFloorCode = selectedFloorCode,
+                            onSelectFloor = {
+                                areaOpen = false
+                                onSelectFloor(it)
+                            },
+                        )
 
                         if (loading && layout != null) {
                             LinearProgressIndicator(progress = null, modifier = Modifier.fillMaxWidth(), height = 2.dp)
@@ -1097,166 +908,21 @@ fun SeatPlanLandscapeWorkspace(
                         ) {
                             // 换区域：先列名字，再给整层小图；放在滚动区里，矮屏也能全看到
                             if (areaOpen && switchable) {
-                                val pickArea: (String) -> Unit = { areaOpen = false; onPickArea(it) }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    pickableAreas.forEach { code ->
-                                        val active = code == selectedAreaCode
-                                        Text(
-                                            areaNames[code] ?: code,
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (active) primary else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                                                .clickable { pickArea(code) }
-                                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                                        )
-                                    }
-                                }
-                                if (floor != null && floorBounds != null) FloorPlanView(
-                                    layout = floor.first,
-                                    images = floor.second,
-                                    bounds = floorBounds,
-                                    pickable = pickableAreas,
-                                    selectedArea = selectedAreaCode,
-                                    onPick = pickArea,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .height(140.dp),
+                                LandscapeAreaPicker(
+                                    floor, floorBounds, pickableAreas, areaNames, selectedAreaCode,
+                                    onPick = { areaOpen = false; onPickArea(it) },
                                 )
                             }
                             if (seat != null) {
-                                val isFav = seat.seatId in favorites
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        seat.seatId,
-                                        style = MiuixTheme.textStyles.title2,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                            onToggleFavorite(seat.seatId)
-                                        },
-                                        modifier = Modifier.size(34.dp),
-                                    ) {
-                                        Icon(
-                                            if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
-                                            contentDescription = if (isFav) "取消收藏" else "收藏座位",
-                                            tint = if (isFav) MiuixTheme.colorScheme.primaryVariant else muted,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { selected = null },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "取消选中",
-                                            tint = muted,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    planStatusLabel(seat.status),
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = if (seat.available) primary else muted,
-                                    fontWeight = FontWeight.Medium,
+                                LandscapeSeatDetail(
+                                    seat, favorites, onToggleFavorite, { selected = null },
+                                    heat, hasExistingBooking, canBook, myBooking,
                                 )
-                                heat?.comfort?.get(seat.seatId)?.takeIf { seat.available }?.let {
-                                    Text(it.label, style = MiuixTheme.textStyles.footnote1, color = HEAT_GOOD)
-                                }
-                                if (hasExistingBooking && seat.available && canBook) {
-                                    val bookedSeat = myBooking?.seatId
-                                    Text(
-                                        if (bookedSeat != null) "当前已预约 $bookedSeat" else "当前已有预约",
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        color = muted,
-                                    )
-                                }
                             } else {
-                                // 当前预约紧凑卡
-                                if (myBooking != null) {
-                                    CompactBookingCard(
-                                        booking = myBooking,
-                                        isExpired = isExpiredBooking,
-                                        canBook = canBook,
-                                        isBooking = isBooking,
-                                        onAction = onBookingAction,
-                                    )
-                                }
-                                // 本区收藏空座快捷定位
-                                if (favoriteFreeSeats.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            "本区收藏空座",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = muted,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            favoriteFreeSeats.take(6).forEach { fav ->
-                                                Text(
-                                                    "★ ${fav.seatId}",
-                                                    style = MiuixTheme.textStyles.footnote1,
-                                                    color = MiuixTheme.colorScheme.primaryVariant,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(MiuixTheme.colorScheme.primaryVariant.copy(alpha = 0.14f))
-                                                        .clickable { focusSeat(fav.seatId) }
-                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                // 热力推荐座
-                                val picks = heat?.picks?.take(3).orEmpty()
-                                if (picks.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            "推荐空座",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = muted,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        picks.forEach { pick ->
-                                            Column(
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(HEAT_GOOD.copy(alpha = 0.10f))
-                                                    .clickable { focusSeat(pick.seatId) }
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                            ) {
-                                                Text("推荐 ${pick.seatId}", style = MiuixTheme.textStyles.body2, color = HEAT_GOOD, fontWeight = FontWeight.Bold)
-                                                heat?.comfort?.get(pick.seatId)?.let {
-                                                    Text(it.label, style = MiuixTheme.textStyles.footnote2, color = muted)
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else if (myBooking == null && favoriteFreeSeats.isEmpty()) {
-                                    Text("点选座位", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
-                                    Text("双指缩放或拖动地图，点按空座即可预约", style = MiuixTheme.textStyles.footnote1, color = muted)
-                                }
+                                LandscapeIdleHints(
+                                    myBooking, isExpiredBooking, canBook, isBooking, onBookingAction,
+                                    favoriteFreeSeats, heat, ::focusSeat,
+                                )
                             }
                         }
 
@@ -1286,6 +952,443 @@ fun SeatPlanLandscapeWorkspace(
                 }
             }
         }
+    }
+}
+
+/** 加载失败：错误文案 + 「重试」「看列表」。 */
+@Composable
+private fun PlanErrorBlock(
+    error: String,
+    onRetry: () -> Unit,
+    onShowList: () -> Unit,
+    modifier: Modifier,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+) {
+    Column(
+        modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = verticalArrangement,
+    ) {
+        Text(error, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
+            Button(onClick = onShowList, colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) { Text("看列表") }
+        }
+    }
+}
+
+/** 横屏工作台左侧主区域：座位图铺满，叠热力开关、右上角按钮组。 */
+@Composable
+private fun RowScope.LandscapeMapPane(
+    state: SeatPlanUiState,
+    layout: SeatLayout?,
+    images: PlanImages?,
+    error: String?,
+    onRetry: () -> Unit,
+    onShowList: () -> Unit,
+    selectedAreaCode: String,
+    areaName: String,
+    favorites: Set<String>,
+    onToggleFavorite: (String) -> Unit,
+    heat: SeatHeat?,
+    scene: PlanScene?,
+    endInset: Dp,
+    onExitLandscape: (() -> Unit)?,
+) {
+    val scope = rememberCoroutineScope()
+    var selected by state.selected
+    var heatOn by state.heatOn
+    var collapsed by state.sidebarCollapsed
+    androidx.compose.foundation.layout.Box(
+        Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .background(Color(0xFF8A6A45)),
+    ) {
+        when {
+            error != null -> PlanErrorBlock(
+                error, onRetry, onShowList,
+                Modifier
+                    .fillMaxSize()
+                    .background(com.xjtu.toolbox.ui.components.AppCardColor)
+                    .padding(24.dp),
+                Arrangement.Center,
+            )
+            layout == null || images == null -> com.xjtu.toolbox.ui.components.LoadingState(
+                message = "正在加载平面图…",
+                modifier = Modifier.fillMaxSize().background(com.xjtu.toolbox.ui.components.AppCardColor),
+            )
+            else -> {
+                SeatPlanView(
+                    layout = layout,
+                    images = images,
+                    planKey = selectedAreaCode,
+                    transform = state.transform,
+                    selectedSeatId = selected,
+                    favorites = favorites,
+                    onSelect = { picked ->
+                        selected = picked?.seatId
+                        // 侧栏收起时点到座位自动展开，方便立刻看详情与预约
+                        if (picked != null && collapsed) collapsed = false
+                    },
+                    onToggleFavorite = onToggleFavorite,
+                    heat = heat,
+                    allowSingleFingerPanAlways = true,
+                    scene = scene,
+                    allowRotate = !state.rotateOff.value,
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                )
+                if (scene != null) PlanLegend(
+                    rememberPlanPalette(),
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Start + WindowInsetsSides.Bottom))
+                        .padding(10.dp),
+                )
+                // 左上角：热力图开关（避开挖孔与状态栏）；侧栏收起时把区域名补在旁边
+                Row(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HeatToggle(on = heatOn, onImage = true) { heatOn = !heatOn }
+                    if (collapsed && areaName.isNotBlank()) Text(
+                        areaName,
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black.copy(alpha = 0.38f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
+        // 右上角浮层按钮组：复位、折叠/展开侧栏、切回竖屏（仅手机端）
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(end = if (collapsed) endInset else 0.dp)
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (layout != null && images != null && state.transform.zoomedIn) {
+                PlanCornerButton(Icons.Default.CenterFocusStrong, "复位视野") {
+                    scope.launch { state.transform.animateToHome() }
+                }
+            }
+            if (layout != null && images != null) RedrawCornerButtons(state, selectedAreaCode)
+            PlanCornerButton(
+                icon = if (collapsed) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
+                description = if (collapsed) "展开侧边栏" else "收起侧边栏",
+            ) {
+                collapsed = !collapsed
+            }
+            if (onExitLandscape != null) {
+                PlanCornerButton(Icons.Default.FullscreenExit, "切回竖屏") {
+                    onExitLandscape()
+                }
+            }
+        }
+    }
+}
+
+/** 侧栏顶部：空闲数 + 工具图标、区域名（能换就带 ▾）、楼层胶囊。 */
+@Composable
+private fun LandscapeSidebarHeader(
+    freeText: String?,
+    sidebarHeaderActions: (@Composable RowScope.() -> Unit)?,
+    areaName: String,
+    switchable: Boolean,
+    areaOpen: Boolean,
+    onToggleArea: () -> Unit,
+    floors: List<Pair<String, String>>,
+    selectedFloorCode: String,
+    onSelectFloor: (String) -> Unit,
+) {
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val primary = MiuixTheme.colorScheme.primary
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        if (freeText != null || sidebarHeaderActions != null) Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 「空闲 128 / 260」拆两行：旁边三颗按钮占去大半宽度
+            Text(
+                freeText.orEmpty().replaceFirst(' ', '\n'),
+                style = MiuixTheme.textStyles.footnote1,
+                color = muted,
+                maxLines = 2,
+                softWrap = false,
+                modifier = Modifier.weight(1f),
+            )
+            sidebarHeaderActions?.invoke(this)
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = switchable, onClick = onToggleArea)
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                areaName.ifBlank { "选择区域" },
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (switchable) {
+                val turn by androidx.compose.animation.core.animateFloatAsState(
+                    if (areaOpen) 180f else 0f,
+                    label = "landscapeAreaChevron",
+                )
+                Icon(
+                    Icons.Default.ExpandMore,
+                    contentDescription = if (areaOpen) "收起" else "换区域",
+                    tint = primary,
+                    modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
+                )
+            }
+        }
+
+        // 楼层横向胶囊切换
+        if (floors.size > 1) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                floors.forEach { (code, label) ->
+                    val active = code == selectedFloorCode
+                    Text(
+                        label,
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        color = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) primary else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                            .clickable { if (!active) onSelectFloor(code) }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 换区域：先列名字，再给整层小图。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LandscapeAreaPicker(
+    floor: Pair<SeatLayout, PlanImages>?,
+    floorBounds: Rect?,
+    pickableAreas: Set<String>,
+    areaNames: Map<String, String>,
+    selectedAreaCode: String,
+    onPick: (String) -> Unit,
+) {
+    val primary = MiuixTheme.colorScheme.primary
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        pickableAreas.forEach { code ->
+            val active = code == selectedAreaCode
+            Text(
+                areaNames[code] ?: code,
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                color = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (active) primary else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    .clickable { onPick(code) }
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+            )
+        }
+    }
+    if (floor != null && floorBounds != null) FloorPlanView(
+        layout = floor.first,
+        images = floor.second,
+        bounds = floorBounds,
+        pickable = pickableAreas,
+        selectedArea = selectedAreaCode,
+        onPick = onPick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .height(140.dp),
+    )
+}
+
+/** 侧栏里已选座位的详情：座位号 + 收藏 / 取消选中、状态、好坐程度、已有预约提示。 */
+@Composable
+private fun LandscapeSeatDetail(
+    seat: PlanSeat,
+    favorites: Set<String>,
+    onToggleFavorite: (String) -> Unit,
+    onClear: () -> Unit,
+    heat: SeatHeat?,
+    hasExistingBooking: Boolean,
+    canBook: Boolean,
+    myBooking: MyBookingInfo?,
+) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val isFav = seat.seatId in favorites
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            seat.seatId,
+            style = MiuixTheme.textStyles.title2,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                onToggleFavorite(seat.seatId)
+            },
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
+                contentDescription = if (isFav) "取消收藏" else "收藏座位",
+                tint = if (isFav) MiuixTheme.colorScheme.primaryVariant else muted,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        IconButton(
+            onClick = onClear,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = "取消选中",
+                tint = muted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+    Text(
+        planStatusLabel(seat.status),
+        style = MiuixTheme.textStyles.body2,
+        color = if (seat.available) MiuixTheme.colorScheme.primary else muted,
+        fontWeight = FontWeight.Medium,
+    )
+    heat?.comfort?.get(seat.seatId)?.takeIf { seat.available }?.let {
+        Text(it.label, style = MiuixTheme.textStyles.footnote1, color = HEAT_GOOD)
+    }
+    if (hasExistingBooking && seat.available && canBook) {
+        val bookedSeat = myBooking?.seatId
+        Text(
+            if (bookedSeat != null) "当前已预约 $bookedSeat" else "当前已有预约",
+            style = MiuixTheme.textStyles.footnote2,
+            color = muted,
+        )
+    }
+}
+
+/** 没选座时侧栏里的内容：当前预约卡、本区收藏空座、热力推荐座，都没有就给操作提示。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LandscapeIdleHints(
+    myBooking: MyBookingInfo?,
+    isExpiredBooking: Boolean,
+    canBook: Boolean,
+    isBooking: Boolean,
+    onBookingAction: ((label: String, url: String) -> Unit)?,
+    favoriteFreeSeats: List<PlanSeat>,
+    heat: SeatHeat?,
+    focusSeat: (String) -> Unit,
+) {
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    // 当前预约紧凑卡
+    if (myBooking != null) {
+        CompactBookingCard(
+            booking = myBooking,
+            isExpired = isExpiredBooking,
+            canBook = canBook,
+            isBooking = isBooking,
+            onAction = onBookingAction,
+        )
+    }
+    // 本区收藏空座快捷定位
+    if (favoriteFreeSeats.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "本区收藏空座",
+                style = MiuixTheme.textStyles.footnote1,
+                color = muted,
+                fontWeight = FontWeight.Medium,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                favoriteFreeSeats.take(6).forEach { fav ->
+                    Text(
+                        "★ ${fav.seatId}",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.primaryVariant,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MiuixTheme.colorScheme.primaryVariant.copy(alpha = 0.14f))
+                            .clickable { focusSeat(fav.seatId) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+    // 热力推荐座
+    val picks = heat?.picks?.take(3).orEmpty()
+    if (picks.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "推荐空座",
+                style = MiuixTheme.textStyles.footnote1,
+                color = muted,
+                fontWeight = FontWeight.Medium,
+            )
+            picks.forEach { pick ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(HEAT_GOOD.copy(alpha = 0.10f))
+                        .clickable { focusSeat(pick.seatId) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Text("推荐 ${pick.seatId}", style = MiuixTheme.textStyles.body2, color = HEAT_GOOD, fontWeight = FontWeight.Bold)
+                    heat?.comfort?.get(pick.seatId)?.let {
+                        Text(it.label, style = MiuixTheme.textStyles.footnote2, color = muted)
+                    }
+                }
+            }
+        }
+    } else if (myBooking == null && favoriteFreeSeats.isEmpty()) {
+        Text("点选座位", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
+        Text("双指缩放或拖动地图，点按空座即可预约", style = MiuixTheme.textStyles.footnote1, color = muted)
     }
 }
 
@@ -1507,41 +1610,7 @@ private fun PlanInfoBar(
         modifier.fillMaxWidth().padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            val top = heat?.picks?.firstOrNull()
-            if (seat == null && top != null) {
-                // 热力模式没选座：直接给最好的那个，点一下选中
-                Text(
-                    "推荐 ${top.seatId}",
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Bold,
-                    color = HEAT_GOOD,
-                    modifier = Modifier.clickable { onPick(top.seatId) },
-                )
-                Text(
-                    heat.comfort[top.seatId]?.label.orEmpty() + if (redrawn) " · 气泡是推荐座，桌子越红那片越满" else " · 绿框好坐，底色越红那片越满",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
-            } else if (seat == null) {
-                Text(
-                    "点一个座位看状态，捏合放大",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
-            } else {
-                Text(seat.seatId, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
-                val comfort = heat?.comfort?.get(seat.seatId)?.takeIf { seat.available }
-                Text(
-                    planStatusLabel(seat.status) + (comfort?.let { " · ${it.label}" } ?: ""),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = if (seat.available) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
-            }
-        }
+        Column(Modifier.weight(1f)) { PlanInfoText(seat, heat, redrawn, onPick) }
         if (seat != null) {
             IconButton(
                 onClick = {
@@ -1576,6 +1645,44 @@ private fun PlanInfoBar(
                 Text(label, color = MiuixTheme.colorScheme.onPrimary, style = MiuixTheme.textStyles.body2)
             }
         }
+    }
+}
+
+/** 信息条左边的文字：热力推荐 / 操作提示 / 选中座位的状态。 */
+@Composable
+private fun PlanInfoText(seat: PlanSeat?, heat: SeatHeat?, redrawn: Boolean, onPick: (String) -> Unit) {
+    val top = heat?.picks?.firstOrNull()
+    if (seat == null && top != null) {
+        // 热力模式没选座：直接给最好的那个，点一下选中
+        Text(
+            "推荐 ${top.seatId}",
+            style = MiuixTheme.textStyles.body1,
+            fontWeight = FontWeight.Bold,
+            color = HEAT_GOOD,
+            modifier = Modifier.clickable { onPick(top.seatId) },
+        )
+        Text(
+            heat.comfort[top.seatId]?.label.orEmpty() + if (redrawn) " · 气泡是推荐座，桌子越红那片越满" else " · 绿框好坐，底色越红那片越满",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+        )
+    } else if (seat == null) {
+        Text(
+            "点一个座位看状态，捏合放大",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+        )
+    } else {
+        Text(seat.seatId, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
+        val comfort = heat?.comfort?.get(seat.seatId)?.takeIf { seat.available }
+        Text(
+            planStatusLabel(seat.status) + (comfort?.let { " · ${it.label}" } ?: ""),
+            style = MiuixTheme.textStyles.footnote1,
+            color = if (seat.available) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1652,3 +1759,32 @@ private fun FloorPlanView(
     }
 }
 
+
+/** 竖屏地图右上角：复位视野、原图 / 重绘切换、横屏查看。 */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.PanelCornerButtons(
+    ui: SeatPlanUiState,
+    selectedArea: String,
+    onRequestLandscape: (() -> Unit)?,
+) {
+    val scope = rememberCoroutineScope()
+    Row(
+        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (ui.transform.zoomedIn) {
+            PlanCornerButton(Icons.Default.CenterFocusStrong, "复位视野") {
+                scope.launch { ui.transform.animateToHome() }
+            }
+        }
+        RedrawCornerButtons(ui, selectedArea)
+        if (onRequestLandscape != null) {
+            // 已经强制横屏但窗口太窄、工作台没起来时，这个按钮要能切回竖屏
+            val forcedLandscape = ui.orientationOverride.value == PlanOrientation.ForceLandscape
+            PlanCornerButton(
+                if (forcedLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                if (forcedLandscape) "退出横屏" else "横屏查看",
+            ) { onRequestLandscape() }
+        }
+    }
+}

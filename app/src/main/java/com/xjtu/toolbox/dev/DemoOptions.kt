@@ -102,9 +102,10 @@ internal object DemoOptions {
         return true
     }
 
+    /** 演示代数没变才发布。发布期间切号等在锁外（见 [com.xjtu.toolbox.auth.SessionManager.advanceSwitchEpoch]）：[publish] 里核对过的切号代数到发完都不会变。 */
     @Synchronized
     fun publishIfCurrent(expected: Long, publish: () -> Unit) {
-        if (generation == expected) publish()
+        if (generation == expected) synchronized(com.xjtu.toolbox.account.AccountContext, publish)
     }
 
     fun refreshWidgets(context: Context, redrawOnly: Boolean = false) {
