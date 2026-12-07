@@ -15,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
@@ -180,9 +182,8 @@ class CouiBackdrop internal constructor(
         if (CouiRenderDiagnostics.enabled) sampleCount++
         if (substitutes.isNotEmpty()) {
             // 无壁纸时正文是透明的，不补底色的话底栏材质补丁（Src 回填）会把整块采样区刷成黑色（#878）
-            if (substituteBase.alpha > 0f) {
-                scope.drawRect(substituteBase, Offset(-scope.size.width, -scope.size.height), scope.size * 3f)
-            }
+            // 铺满当前裁剪区：补丁按自身位置平移画布，按 scope 尺寸画的矩形盖不到右端的附件
+            if (substituteBase.alpha > 0f) scope.drawContext.canvas.nativeCanvas.drawColor(substituteBase.toArgb())
             for (i in substitutes.indices) substitutes[i].draw(scope, target)
             return
         }

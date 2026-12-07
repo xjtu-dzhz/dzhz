@@ -76,6 +76,18 @@ fun StudentInfoScreen(
     val fetchStudentInfo: (suspend () -> StudentInfoDoc?)? =
         if (demo == null) { { StudentInfoSource.fetch(loginState) } } else null
 
+    // 给小岱只报 hello 的学籍结构：不登记的话会走页面文本回退，把学工档案里的敏感值一并读走
+    com.xjtu.toolbox.ui.components.ReportToPidai(title = "学籍信息", screenshotAllowed = { false }) {
+        com.xjtu.toolbox.ui.components.pidaiSnapshot {
+            p?.let {
+                val parts = listOf(it.departmentName, it.academyName, it.professionName, it.className, it.campusName)
+                    .filter { v -> v.isNotBlank() }
+                if (parts.isNotEmpty()) note("学籍：" + parts.joinToString("｜"))
+            }
+            note("学工档案（含个人与敏感字段）不提供给小岱")
+        }
+    }
+
     val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
     AppPageScaffold(topBar = { GlassTopAppBar("学籍信息", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
