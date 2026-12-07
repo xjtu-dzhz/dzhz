@@ -1482,7 +1482,7 @@ fun HomeCardGroupScreen(
                         },
                 ) {
                     // 拖动中起手时的组一个都不藏：命中和几何按起手的组算（session.baseGroups），
-                    // 预览把某组搬空就藏掉它的话，下面的组会顶上来，画出来的和命中的不是同一组。空组等结算后再藏
+                    // 预览把某组搬空就藏掉它的话，下面的组会顶上来，画出来的和命中的不是同一组。松手即藏（baseGroups 已清空）
                     val heldGroups = session.baseGroups.mapTo(HashSet()) { it.id }
                     liveLayout.groups.filter { groupVisible(it) || it.id in heldGroups }.forEachIndexed { index, group ->
                         // key 定身份：组重排时子树连同动画状态一起平移，不销毁重建

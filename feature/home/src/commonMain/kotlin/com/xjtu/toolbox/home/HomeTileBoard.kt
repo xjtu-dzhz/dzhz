@@ -278,6 +278,13 @@ private val TilePressIn = tween<Float>(240, easing = CubicBezierEasing(0.4f, 0f,
 private const val TILE_PRESS_SHRINK = 0.035f
 private const val TILE_PRESS_DIM = 0.1f
 
+/**
+ * 果冻（#745）：松手走欠阻尼弹簧，按压深度冲过 0 再来回晃几下；按下时竖向压得比横向多，
+ * 回弹冲过头时反过来竖向拉长，读起来是 Q 弹而不是均匀缩放。只在绘制阶段读，不重组不重排。
+ */
+private val TileJellyOut = folmeSpring(damping = 0.42f, response = 0.42f, visibilityThreshold = 0.001f)
+private const val TILE_JELLY_SQUASH = 0.35f
+
 /** 卡面明细行默认不可点（拖拽幽灵、转场里画的那张）。 */
 private val NeverInteractive: () -> Boolean = { false }
 
@@ -775,7 +782,13 @@ private fun TilePressDepth(
         snapshotFlow { pageVisible.value }.collectLatest { visible ->
             if (visible) {
                 val down = pressed && !editing
-                depth.animateTo(if (down) 1f else 0f, if (down) TilePressIn else HomeTileMotion)
+                // 进编辑态（长按拿起）不晃，免得和拿起动效叠在一起
+                val spec = when {
+                    down -> TilePressIn
+                    editing -> HomeTileMotion
+                    else -> TileJellyOut
+                }
+                depth.animateTo(if (down) 1f else 0f, spec)
             } else {
                 depth.snapTo(0f)
             }
@@ -883,7 +896,8 @@ private fun Modifier.tileOpen(
             onClick = {
                 // 上一张卡还在飞：不接第二次点击，两个转场抢同一份状态会互相顶掉
                 if (!ExpandOrigins.busy) openWhilePressed {
-                    val depth = pressDepth()
+                    // 回弹途中再点，深度可能还在 0 以下
+                    val depth = pressDepth().coerceAtLeast(0f)
                     origin.arm(
                         face.key, radius, density, snapshot,
                         pressShrink = TILE_PRESS_SHRINK * depth, pressDim = TILE_PRESS_DIM * depth,
@@ -1184,8 +1198,8 @@ private fun HomeTileItem(
                 val pushed = (push.getDistance() / AVOID_PUSH_CELLS).coerceAtMost(1f)
                 val s = (0.86f + 0.14f * entry) * (1f - (1f - EDIT_TILE_SCALE) * settle) * (1f - squeeze) *
                     (1f - AVOID_PUSH_SHRINK * pushed)
-                scaleX = s * (1f - TILE_PRESS_SHRINK * depth)
-                scaleY = s * (1f - TILE_PRESS_SHRINK * depth)
+                scaleX = s * (1f - TILE_PRESS_SHRINK * depth * (1f - TILE_JELLY_SQUASH))
+                scaleY = s * (1f - TILE_PRESS_SHRINK * depth * (1f + TILE_JELLY_SQUASH))
                 translationY = 16.dp.toPx() * (1f - entry) + push.y * rowUnit
                 alpha = entry.coerceIn(0f, 1f)
             }
