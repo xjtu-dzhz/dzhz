@@ -158,7 +158,11 @@ internal fun ActivityListPage(
 
     // 从新到旧：有开始时间按开始时间，没有按创建时间（都是同一种 UTC 格式，按字符串比即可）
     val inCategory = categories.firstOrNull { it.key == selectedCategory }?.activityIds?.toHashSet()
-    val filteredActivities = (if (inCategory == null) activities else activities.filter { it.id in inCategory })
+    val categoryActivities = if (inCategory == null) activities else activities.filter { it.id in inCategory }
+    // 栏内再按类型筛（同新站课件栏的「全部 ▾」）：选项取这一栏实际有的类型，学校新增的类型也会出现
+    val typesInCategory = if (inCategory == null) emptyList() else categoryActivities.map(::typeKey).distinct()
+    var typeFilter by remember(course.id, selectedCategory) { mutableStateOf<String?>(null) }
+    val filteredActivities = categoryActivities.filter { typeFilter == null || typeKey(it) == typeFilter }
         .sortedByDescending { a -> a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt }
         .let { list -> if (homeworkOnly) list.sortedBy { cache.submitted(it) == true } else list }
 
@@ -304,6 +308,16 @@ internal fun ActivityListPage(
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                             )
+                        }
+                        if (typesInCategory.size > 1 && !selecting) {
+                            fullLineItem(key = "type_filter") {
+                                com.xjtu.toolbox.ui.components.AppChipTabRow(
+                                    options = listOf("") + typesInCategory,
+                                    selected = typeFilter.orEmpty(),
+                                    onSelect = { typeFilter = it.ifEmpty { null } },
+                                    label = { if (it.isEmpty()) "全部" else typeLabel(it) },
+                                )
+                            }
                         }
 
                         when (filter) {
@@ -532,6 +546,13 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
         }
     }
 }
+/** 活动类型的筛选键：学校的原始类型串，老缓存没有它时用认得的类型值。 */
+private fun typeKey(a: LmsActivity): String = a.typeValue.ifEmpty { a.type.value }
+
+/** 筛选标签上的说法：认得的类型用中文名，学校新增的类型原样显示。 */
+private fun typeLabel(key: String): String =
+    LmsActivityType.fromString(key).let { if (it == LmsActivityType.UNKNOWN) key else it.displayName() }
+
 /** 「2026 年 6 月」：按开始时间，没有就按创建时间。 */
 private fun monthLabel(a: LmsActivity): String {
     val raw = a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt
