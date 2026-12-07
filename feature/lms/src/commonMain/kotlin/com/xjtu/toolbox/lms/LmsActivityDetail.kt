@@ -13,7 +13,10 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -358,8 +361,6 @@ internal fun ActivityDetailPage(
 
                         // 直播/录播信息 (LECTURE_LIVE 类型)
                         if (d.type == LmsActivityType.LECTURE_LIVE) {
-                            item(key = "live_header") { SectionHeader("直播信息") }
-                            item(key = "live_info") { LiveInfoCard(d) }
 
                             // HLS 直播流 — 用视频播放器播放
                             if (d.liveStreams.isNotEmpty()) {
@@ -464,72 +465,89 @@ internal fun ActivityDetailPage(
 //  详情子组件
 // ════════════════════════════════════════
 
+/**
+ * 详情页顶部：类型与状态做成标签，标题放大，其余要点（直播的教室和老师、作业的提交与成绩）收成一行小标签。
+ * 要点都在这一张卡里，下面紧接着就是正文、录播、附件，不再另起一节纯文字。
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActivityInfoCard(activity: LmsActivity) {
     val (icon, color) = activityTypeVisual(activity.type)
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Column(Modifier.padding(16.dp)) {
+    val cs = MiuixTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(22.dp))
+            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.16f), Color.Transparent)))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill(activity.type.displayName(), color, icon)
+            activityStatus(activity)?.let { (text, c) -> Pill(text, c) }
+        }
+        Text(activity.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+        val timeLine = lmsActivityTimeLine(activity)
+        if (timeLine.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, tint = color, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(activity.type.displayName(), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = color)
-                if (activity.isClosed) {
-                    Spacer(Modifier.width(8.dp))
-                    Text("已结束", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
+                Icon(Icons.Default.Schedule, null, Modifier.size(15.dp), tint = cs.onSurfaceVariantSummary)
+                Spacer(Modifier.width(6.dp))
+                Text(timeLine, fontSize = 13.sp, color = cs.onSurfaceVariantSummary)
             }
-            Spacer(Modifier.height(8.dp))
-            Text(activity.title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-
-            val timeLine = lmsActivityTimeLine(activity)
-            if (timeLine.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Schedule, null, Modifier.size(14.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        timeLine,
-                        modifier = Modifier.weight(1f),
-                        fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                }
-            }
-
-            // 作业特有信息
+        }
+        val facts = buildList {
+            activity.liveRoomName?.takeIf { it.isNotBlank() }?.let { add(it to Icons.Default.MeetingRoom) }
+            activity.liveInstructorNames.takeIf { it.isNotEmpty() }?.let { add(it.joinToString("、") to Icons.Default.Person) }
             if (activity.type == LmsActivityType.HOMEWORK) {
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (activity.submitByGroup) {
-                        InfoChip("小组提交", Icons.Default.Group)
-                    }
-                    if (activity.userSubmitCount > 0) {
-                        InfoChip("已提交 ${activity.userSubmitCount} 次", Icons.Default.CheckCircle)
-                    }
-                }
-                val hasStats = activity.averageScore != null || activity.highestScore != null
-                    || activity.lowestScore != null || activity.hasScoreCount != null
-                if (hasStats) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                        activity.hasScoreCount?.let { InfoChip("已批阅 $it 人", Icons.Default.People) }
-                        activity.averageScore?.let { InfoChip("平均 ${formatScore1f(it)}", Icons.Default.Analytics) }
-                        activity.highestScore?.let { InfoChip("最高 ${formatScore1f(it)}", Icons.AutoMirrored.Filled.TrendingUp) }
-                        activity.lowestScore?.let { InfoChip("最低 ${formatScore1f(it)}", Icons.AutoMirrored.Filled.TrendingDown) }
-                    }
-                }
+                if (activity.submitByGroup) add("小组提交" to Icons.Default.Group)
+                if (activity.userSubmitCount > 0) add("已提交 ${activity.userSubmitCount} 次" to Icons.Default.CheckCircle)
+                activity.hasScoreCount?.let { add("已批阅 $it 人" to Icons.Default.People) }
+                activity.averageScore?.let { add("平均 ${formatScore1f(it)}" to Icons.Default.Analytics) }
+                activity.highestScore?.let { add("最高 ${formatScore1f(it)}" to Icons.AutoMirrored.Filled.TrendingUp) }
+                activity.lowestScore?.let { add("最低 ${formatScore1f(it)}" to Icons.AutoMirrored.Filled.TrendingDown) }
+            }
+        }
+        if (facts.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                facts.forEach { (text, factIcon) -> Pill(text, cs.onSurfaceVariantSummary, factIcon) }
             }
         }
     }
 }
+
+/** 圆角小标签：底色是同色的浅版。 */
 @Composable
-private fun InfoChip(text: String, icon: ImageVector) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(14.dp), tint = MiuixTheme.colorScheme.primary)
-        Spacer(Modifier.width(4.dp))
-        Text(text, fontSize = 12.sp, color = MiuixTheme.colorScheme.primary)
+internal fun Pill(text: String, color: Color, icon: ImageVector? = null) {
+    Row(
+        Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(color.copy(alpha = 0.13f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, Modifier.size(14.dp), tint = color)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
     }
 }
+
+/** 顶部状态标签：直播按学校口径（见 [liveStatusText]），作业看交没交，其余只说结束没有。 */
+@Composable
+private fun activityStatus(activity: LmsActivity): Pair<String, Color>? {
+    val cs = MiuixTheme.colorScheme
+    return when {
+        activity.type == LmsActivityType.LECTURE_LIVE -> liveStatusText(activity)?.let { text ->
+            text to when (activity.liveStatus) {
+                "live_in_progress" -> Color(0xFFC62828)
+                "replay_unpublished" -> if (activity.liveReplayVideos.any(LmsReplayPlayback::playable)) cs.primary else cs.onSurfaceVariantSummary
+                else -> cs.onSurfaceVariantSummary
+            }
+        }
+        activity.type == LmsActivityType.HOMEWORK && activity.userSubmitCount > 0 -> "已提交" to Color(0xFF16A34A)
+        activity.isClosed -> "已结束" to cs.onSurfaceVariantSummary
+        else -> null
+    }
+}
+
 @Composable
 internal fun UploadCard(
     upload: LmsUpload,
@@ -1049,65 +1067,6 @@ private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
         }
     }
 }
-@Composable
-private fun LiveInfoCard(activity: LmsActivity) {
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            // 教室信息
-            if (!activity.liveRoomName.isNullOrBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.MeetingRoom, null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Spacer(Modifier.width(6.dp))
-                    Text("教室: ${activity.liveRoomName}", fontSize = 14.sp)
-                }
-                Spacer(Modifier.height(6.dp))
-            }
-
-            // 教师
-            if (activity.liveInstructorNames.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Person, null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Spacer(Modifier.width(6.dp))
-                    Text("教师: ${activity.liveInstructorNames.joinToString(", ")}", fontSize = 14.sp)
-                }
-                Spacer(Modifier.height(6.dp))
-            }
-
-            // 直播状态
-            val statusText = liveStatusText(activity)
-            if (statusText != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val isLive = activity.liveStatus == "live_in_progress"
-                    val statusColor = if (isLive) Color(0xFFC62828) else MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    Icon(Icons.Default.Circle, null, Modifier.size(10.dp), tint = statusColor)
-                    Spacer(Modifier.width(8.dp))
-                    Text(statusText, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = statusColor)
-                }
-                Spacer(Modifier.height(6.dp))
-            }
-
-            // 流信息摘要
-            if (activity.liveStreams.isNotEmpty()) {
-                Text(
-                    "${activity.liveStreams.size} 个视频流可用",
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.primary
-                )
-            }
-
-            // 录播摘要：只数有地址的
-            val playable = activity.liveReplayVideos.count(LmsReplayPlayback::playable)
-            if (playable > 0) {
-                Text(
-                    "$playable 个录播视频可用",
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.primary
-                )
-            }
-        }
-    }
-}
-
 /** 还没结束的直播状态：这时不找录播。 */
 private val LiveNotEnded = setOf("live_unopened", "live_in_progress")
 

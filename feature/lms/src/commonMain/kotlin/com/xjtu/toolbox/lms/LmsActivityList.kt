@@ -1,5 +1,13 @@
 package com.xjtu.toolbox.lms
 
+import androidx.compose.ui.graphics.Shape
+
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
+
+import androidx.compose.foundation.combinedClickable
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -154,6 +162,14 @@ internal fun ActivityListPage(
         .sortedByDescending { a -> a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt }
         .let { list -> if (homeworkOnly) list.sortedBy { cache.submitted(it) == true } else list }
 
+    // 作业栏按待交 / 已交分组，其余按月份（列表已是新到旧）
+    val groups = if (homeworkOnly) {
+        filteredActivities.partition { cache.submitted(it) != true }
+            .let { (todo, done) -> listOf("待交" to todo, "已交" to done) }.filter { it.second.isNotEmpty() }
+    } else {
+        filteredActivities.groupBy(::monthLabel).toList()
+    }
+
     var pickColor by remember { mutableStateOf(false) }
     if (pickColor) CourseColorDialog(course.name, lmsAccent(course)) { pickColor = false }
 
@@ -300,10 +316,12 @@ internal fun ActivityListPage(
                                 }
                             }
                             is CourseContentFilter.Category -> {
-                                items(filteredActivities, key = { it.id }) { activity ->
+                                activityGroups(groups) { activity, shape, divider ->
                                     val canPick = activity.type in BATCH_TYPES
                                     LmsActivityCard(
                                         activity,
+                                        shape = shape,
+                                        divider = divider,
                                         submitted = cache.submitted(activity) == true,
                                         selected = if (selecting) activity.id in picked else null,
                                         enabled = !selecting || canPick,
@@ -329,10 +347,12 @@ internal fun ActivityListPage(
                                         )
                                     }
                                 }
-                                items(filteredActivities, key = { it.id }) { activity ->
+                                activityGroups(groups) { activity, shape, divider ->
                                     val canPick = activity.type in BATCH_TYPES
                                     LmsActivityCard(
                                         activity,
+                                        shape = shape,
+                                        divider = divider,
                                         submitted = cache.submitted(activity) == true,
                                         selected = if (selecting) activity.id in picked else null,
                                         enabled = !selecting || canPick,
@@ -512,9 +532,45 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
         }
     }
 }
+/** 「2026 年 6 月」：按开始时间，没有就按创建时间。 */
+private fun monthLabel(a: LmsActivity): String {
+    val raw = a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt
+    if (raw.isBlank()) return "未注明时间"
+    val day = formatLmsTime(raw)
+    val year = day.take(4)
+    val month = day.drop(5).take(2).trimStart('0')
+    return if (year.length == 4 && month.isNotEmpty()) "$year 年 $month 月" else "未注明时间"
+}
+
+/** 一组活动连成一整块：组头写「几月 · 几项」，组内用细线隔开，首尾两行圆角。 */
+private fun LazyStaggeredGridScope.activityGroups(
+    groups: List<Pair<String, List<LmsActivity>>>,
+    row: @Composable (LmsActivity, Shape, Boolean) -> Unit,
+) {
+    groups.forEach { (label, list) ->
+        fullLineItem(key = "group_$label") {
+            Text(
+                "$label · ${list.size} 项",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp),
+            )
+        }
+        list.forEachIndexed { i, a ->
+            val top = if (i == 0) 20.dp else 4.dp
+            val bottom = if (i == list.lastIndex) 20.dp else 4.dp
+            fullLineItem(key = a.id) { row(a, RoundedCornerShape(top, top, bottom, bottom), i > 0) }
+        }
+    }
+}
+
 @Composable
 private fun LmsActivityCard(
     activity: LmsActivity,
+    shape: Shape = RoundedCornerShape(20.dp),
+    /** 组内非首行：顶上画一道细分隔线。 */
+    divider: Boolean = false,
     /** 作业已交过，标「已提交」。 */
     submitted: Boolean = false,
     /** 批量选择时的勾选状态；null 表示不在选择模式。 */
@@ -528,6 +584,8 @@ private fun LmsActivityCard(
     Box {
         LmsActivityCardBody(
             activity = activity,
+            shape = shape,
+            divider = divider,
             submitted = submitted,
             selected = selected,
             enabled = enabled,
@@ -557,9 +615,12 @@ private fun LmsActivityCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LmsActivityCardBody(
     activity: LmsActivity,
+    shape: Shape,
+    divider: Boolean,
     submitted: Boolean,
     selected: Boolean?,
     enabled: Boolean,
@@ -567,65 +628,39 @@ private fun LmsActivityCardBody(
     onClick: () -> Unit,
 ) {
     val (icon, color) = activityTypeVisual(activity.type)
-    Card(
-        onClick = onClick,
-        onLongPress = onLongPress,
-        pressFeedbackType = PressFeedbackType.Sink,
-        modifier = Modifier
+    val cs = MiuixTheme.colorScheme
+    Box(
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp)
-            .graphicsLayerAlpha(if (enabled) 1f else 0.45f),
-        // 和课程卡、其他页面的卡片同一个不透明底色。原来是半透明的 secondaryContainer，
-        // 贴在页面灰底上几乎看不出卡片边界，内容从玻璃顶栏下面穿过时还会透出后面的东西
-        colors = CardDefaults.defaultColors(
-            color = com.xjtu.toolbox.ui.components.AppCardColor
-        )
+            .padding(horizontal = 16.dp, vertical = 1.dp)
+            .graphicsLayerAlpha(if (enabled) 1f else 0.45f)
+            .clip(shape)
+            // 和课程卡、其他页面的卡片同一个不透明底色：贴在页面底色上看得出边界
+            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = color.copy(alpha = 0.12f),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = color, modifier = Modifier.size(25.dp))
-                }
+        if (divider) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    activity.title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        activity.type.displayName(),
-                        fontSize = 12.sp,
-                        color = color
-                    )
-                    if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) {
-                        Text("${activity.topicCount} 帖", fontSize = 12.sp, color = color)
-                    }
-                    if (submitted) {
-                        Text("已提交", fontSize = 12.sp, color = Color(0xFF22C55E))
-                    }
-                    if (activity.isClosed) {
-                        Text("已结束", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                    // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
-                    // 免得把作业的开放时间当成截止（#266）
-                    val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
-                    val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
-                    else activity.startTime?.takeIf { it.isNotBlank() }?.let { "开始 " + formatLmsTime(it) }
-                    time?.let {
-                        Text(it, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(activity.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
+                // 免得把作业的开放时间当成截止（#266）
+                val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
+                val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
+                else activity.startTime?.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(activity.type.displayName(), fontSize = 12.sp, color = color)
+                    time?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariantSummary) }
+                    if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) Pill("${activity.topicCount} 帖", color)
+                    when {
+                        submitted -> Pill("已提交", Color(0xFF16A34A))
+                        activity.isClosed -> Pill("已结束", cs.onSurfaceVariantSummary)
                     }
                 }
             }
@@ -635,7 +670,7 @@ private fun LmsActivityCardBody(
                     onClick = null,
                 )
             } else {
-                Icon(Icons.Default.ChevronRight, null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Icon(Icons.Default.ChevronRight, null, tint = cs.onSurfaceVariantSummary)
             }
         }
     }

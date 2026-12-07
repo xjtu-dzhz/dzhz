@@ -189,17 +189,31 @@ internal fun CourseListPage(
                                 )
                             }
                         }
-                        itemsIndexed(filtered, key = { _, it -> it.id }) { index, course ->
+                        // 课程连成一整块：首尾两行圆角，组内细线隔开（不再是一张张散卡）
+                        fullLineItem(key = "courses_header") {
+                            Text(
+                                "${semester.ifEmpty { "全部学期" }} · ${filtered.size} 门课",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 6.dp),
+                            )
+                        }
+                        filtered.forEachIndexed { index, course -> fullLineItem(key = course.id) {
+                            val top = if (index == 0) 20.dp else 4.dp
+                            val bottom = if (index == filtered.lastIndex) 20.dp else 4.dp
                             LmsCourseCard(
                                 course,
                                 pending = pendingByCourse[course.id].orEmpty(),
                                 showSemester = semester == ALL_SEMESTERS,
+                                shape = RoundedCornerShape(top, top, bottom, bottom),
+                                divider = index > 0,
                                 // 扫完作业重排时滑到新位置，不原地跳；入场先后按屏幕位置（见 enterOnce）
                                 modifier = Modifier
                                     .animateItem(fadeInSpec = null, fadeOutSpec = null)
                                     .enterOnce(1 + index),
                             ) { onCourseSelected(course) }
-                        }
+                        } }
                     }
                 }
             }
@@ -284,18 +298,18 @@ private fun LmsCourseCard(
     course: LmsCourseSummary,
     pending: List<LmsActivity>,
     showSemester: Boolean,
+    shape: androidx.compose.ui.graphics.Shape,
+    divider: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val accent = lmsAccent(course)
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Card(
-        onClick = onClick,
-        pressFeedbackType = PressFeedbackType.Sink,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        cornerRadius = 18.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
+    Box(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 1.dp)
+            .clip(shape).background(AppCardColor).clickable(onClick = onClick),
     ) {
+        if (divider) Box(Modifier.padding(start = 76.dp).fillMaxWidth().height(0.5.dp).background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)))
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             // 课程色和课表同一种，一眼对得上
             Box(
