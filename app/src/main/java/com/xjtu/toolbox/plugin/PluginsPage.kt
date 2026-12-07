@@ -668,7 +668,7 @@ private fun MarketTab(
     var openMenu by remember { mutableStateOf<String?>(null) }
 
     var index by remember { mutableStateOf(if (demo) null else PluginMarket.cached(PluginSettings.indexUrl(context))) }
-    var stale by remember { mutableStateOf(false) }
+    var staleReason by remember { mutableStateOf<String?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -680,7 +680,7 @@ private fun MarketTab(
             runCatching { PluginMarket.load(context, force) }
                 .onSuccess {
                     index = it.index
-                    stale = it.stale
+                    staleReason = it.staleReason
                     loadError = null
                 }
                 .onFailure { loadError = it.message ?: "目录加载失败" }
@@ -715,7 +715,7 @@ private fun MarketTab(
     // 市场首开先只有「筛选区 + 加载中」，目录到位后精选区和「未联网」提示条都插在原首项
     // 上方，LazyColumn 按 key 守住旧首项会让人明明停在顶上、新内容却藏在视口外，滚动
     // 位置整体错位（#740）：人在顶上就回到顶上让新内容露出来，已经往下翻了照旧守住。
-    KeepTopOnInsert(listState, (stale && entries.isNotEmpty()) to featured.isNotEmpty())
+    KeepTopOnInsert(listState, (staleReason != null && entries.isNotEmpty()) to featured.isNotEmpty())
 
     AppPullToRefresh(
         isRefreshing = refreshing,
@@ -732,11 +732,12 @@ private fun MarketTab(
             state = listState,
             contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
         ) {
-            // 拿到了目录但不是最新的（非 Wi-Fi 或断网，用的上一份）
-            if (stale && entries.isNotEmpty()) {
+            // 这次请求失败，显示的是上一份目录
+            val stale = staleReason
+            if (stale != null && entries.isNotEmpty()) {
                 item(key = "stale") {
                     Text(
-                        text = loadError ?: "未联网刷新，显示的是上次的目录",
+                        text = loadError ?: stale,
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.animateItem().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -1055,7 +1056,6 @@ private fun formatSize(bytes: Long): String = when {
 private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFile: () -> Unit) {
     val context = LocalContext.current
     var indexUrl by remember { mutableStateOf(PluginSettings.indexUrl(context)) }
-    var wifiOnly by remember { mutableStateOf(PluginSettings.wifiOnly(context)) }
 
     OverlayBottomSheet(
         show = true,
@@ -1101,15 +1101,6 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                 modifier = Modifier.padding(start = 10.dp),
             )
             CouiSettingsCard {
-                SwitchPreference(
-                    title = "只在 Wi-Fi 下加载索引",
-                    summary = "移动网络下打开插件市场不联网，省流量",
-                    checked = wifiOnly,
-                    onCheckedChange = {
-                        wifiOnly = it
-                        if (!demo) PluginSettings.setWifiOnly(context, it)
-                    },
-                )
                 ArrowPreference(
                     title = "从文件安装插件",
                     summary = "选一个 .zip 插件包",
