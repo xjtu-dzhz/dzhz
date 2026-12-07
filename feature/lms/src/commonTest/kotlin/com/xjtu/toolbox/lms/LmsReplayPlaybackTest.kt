@@ -29,7 +29,7 @@ class LmsReplayPlaybackTest {
         assertEquals(headers, request.headers)
         assertFalse(request.isLive)
         assertNull(request.encoderUrl)
-        assertEquals("https://video.example/instructor.mp4", instructor.downloadUrl)
+        assertEquals(instructor.downloadUrl, request.instructorFallbackUrl)
     }
 
     @Test

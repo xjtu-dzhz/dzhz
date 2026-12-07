@@ -9,12 +9,14 @@ class AppLmsSource private constructor(
     /** 第一次取数时才要会话：页面可以先显示缓存，登录放在后台。 */
     private val siteProvider: suspend () -> SiteSession,
     private val sink: LmsDownloadSink,
+    override val baseUrl: String = LmsLogin.BASE_URL,
 ) : LmsSource {
 
     constructor(site: SiteSession, sink: LmsDownloadSink = LmsDownloadSink.Unsupported) : this({ site }, sink)
 
     companion object {
-        fun lazy(siteProvider: suspend () -> SiteSession, sink: LmsDownloadSink): AppLmsSource = AppLmsSource(siteProvider, sink)
+        fun lazy(siteProvider: suspend () -> SiteSession, sink: LmsDownloadSink, baseUrl: String = LmsLogin.BASE_URL): AppLmsSource =
+            AppLmsSource(siteProvider, sink, baseUrl)
     }
 
     private var current: Pair<SiteSession, LmsApi>? = null

@@ -63,6 +63,7 @@ internal fun CourseListPage(
     onDismissFirstUseHint: () -> Unit = {},
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val lmsRoute = LocalLmsRoute.current
     val courses = cache.courses
     var isLoading by remember { mutableStateOf(cache.courses.isEmpty()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -86,7 +87,7 @@ internal fun CourseListPage(
                 cache.syncCourses(source)
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(AppRoute.Lms(), onBack)
+                    authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadCourses error", e)
                     errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程")

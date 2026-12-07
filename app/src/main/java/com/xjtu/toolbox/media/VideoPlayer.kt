@@ -279,15 +279,24 @@ private fun DualVideoPlayer(
     DisposableEffect(instructorPlayer, encoderPlayer) {
         fun bind(
             player: ExoPlayer,
+            fallbackUrl: String?,
             onBuffering: (Boolean) -> Unit,
             onError: (String?) -> Unit,
         ): Player.Listener {
+            var fallback = fallbackUrl
             val listener = object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     onBuffering(playbackState == Player.STATE_BUFFERING)
                     if (playbackState == Player.STATE_READY) onError(null)
                 }
                 override fun onPlayerError(error: PlaybackException) {
+                    // 主地址不通时换备用地址从原位置再试一次，不报错
+                    fallback?.let { url ->
+                        fallback = null
+                        player.setMediaItem(buildMediaItem(url, null), player.currentPosition)
+                        player.prepare()
+                        return
+                    }
                     onError(friendlyPlaybackError(error))
                     onBuffering(false)
                 }
@@ -297,10 +306,10 @@ private fun DualVideoPlayer(
             return listener
         }
         val instrListener = instructorPlayer?.let { player ->
-            bind(player, { instructorBuffering = it }, { instructorError = it })
+            bind(player, request.instructorFallbackUrl, { instructorBuffering = it }, { instructorError = it })
         }
         val encListener = encoderPlayer?.let { player ->
-            bind(player, { encoderBuffering = it }, { encoderError = it })
+            bind(player, request.encoderFallbackUrl, { encoderBuffering = it }, { encoderError = it })
         }
         onDispose {
             instrListener?.let { instructorPlayer?.removeListener(it) }

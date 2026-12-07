@@ -467,8 +467,8 @@ internal fun BoxScope.EmptyState(icon: ImageVector, title: String, subtitle: Str
         Text(subtitle, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
 }
-/** 思源学堂站点根：富文本里 `/api/...` 这类相对地址按它补全。 */
-internal const val LMS_BASE_URL = "https://lms.xjtu.edu.cn"
+/** 当前页面属于哪个思源入口（旧站 / 新思源），会话过期时回到同一个入口。 */
+val LocalLmsRoute = androidx.compose.runtime.staticCompositionLocalOf<AppRoute> { AppRoute.Lms() }
 
 /** 富文本配图的取图函数：走 [LmsSource.imageBytes]（学堂自己的图带登录态，外站图不带）。 */
 @Composable

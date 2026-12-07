@@ -84,6 +84,7 @@ internal fun ActivityDetailPage(
     onPlayVideo: (VideoPlayRequest) -> Unit
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val lmsRoute = LocalLmsRoute.current
     // 本端能不能把附件落下来（见 `LmsSource.supportsDownload` 的 KDoc）：serve 形态的附件只有
     // 元数据（serve 契约不投影三个地址）⇒ 附件卡只展示名字与大小，不画预览/下载那两个入口。
     val uploadSource = if (source.supportsDownload) source else null
@@ -171,7 +172,7 @@ internal fun ActivityDetailPage(
                 scope.launch(kotlinx.coroutines.Dispatchers.Default) { recordSubmission(loaded, course.name) }
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(AppRoute.Lms(), onBack)
+                    authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadDetail error", e)
                     errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程详情")
@@ -234,8 +235,8 @@ internal fun ActivityDetailPage(
                     // 于是 ExoPlayer 取流被拒（日志：Source error → Response code: 403）。
                     // 提到这里共用，避免两个分支再次走散。
                     val lmsVideoHeaders = mapOf(
-                        "Origin" to "https://lms.xjtu.edu.cn",
-                        "Referer" to "https://lms.xjtu.edu.cn/",
+                        "Origin" to source.baseUrl,
+                        "Referer" to "${source.baseUrl}/",
                     )
                     com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
                     LazyColumn(
@@ -259,7 +260,7 @@ internal fun ActivityDetailPage(
                                     HtmlContent(
                                         html = desc,
                                         imageLoader = rememberLmsImageLoader(source),
-                                        baseUrl = LMS_BASE_URL,
+                                        baseUrl = source.baseUrl,
                                         modifier = Modifier.padding(16.dp)
                                     )
                                 }
