@@ -20,6 +20,7 @@
         android:src="@drawable/bg_schedule_course_item" />
 
     <LinearLayout
+        android:id="@+id/widget_course_body"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"

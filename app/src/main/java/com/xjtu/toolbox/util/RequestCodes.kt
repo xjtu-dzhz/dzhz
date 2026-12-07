@@ -13,10 +13,10 @@ object RequestCodes {
     const val SCHEDULE_WIDGET = 1000
     const val CAMPUS_CARD_WIDGET = 1100
     const val NOTICE_WIDGET = 1200
-    /** + 行号（< 10）。 */
+    /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
     const val NOTICE_WIDGET_ROW = 1210
     const val TODO_WIDGET = 1300
-    /** + 行号（< 10）。 */
+    /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
     const val TODO_WIDGET_ROW = 1310
     const val SMART_WIDGET = 1400
 

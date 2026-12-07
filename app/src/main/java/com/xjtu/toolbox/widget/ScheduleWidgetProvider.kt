@@ -238,9 +238,13 @@ object ScheduleWidgetUpdater {
         val largeData = if (size == WidgetSize.LARGE) twoDayData(now.toLocalDate(), term) else null
         val refreshAt = nextRefreshAt(now, term?.coursesOn(now.toLocalDate()).orEmpty())
         val views = appWidgetIds.map { widgetId ->
+            // 列表项由桌面另取、不分尺寸，整张卡统一按最小尺寸的比例放大，和列表项一致
+            val scale = WidgetScale.smallest(context, appWidgetManager, widgetId)
             when (size) {
                 WidgetSize.SMALL -> buildSmallViews(context, checkNotNull(smallData), widgetId)
+                    .also { WidgetScale.apply(context, it, R.layout.widget_schedule_2x2, scale) }
                 WidgetSize.LARGE -> buildLargeViews(context, checkNotNull(largeData), widgetId)
+                    .also { WidgetScale.apply(context, it, R.layout.widget_schedule_4x2, scale) }
             }
         }
         com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
@@ -929,19 +933,17 @@ abstract class ScheduleWidgetProviderBase(
 ) : AppWidgetProvider() {
 
     private fun updateAsync(context: Context, ids: () -> IntArray) {
-        val pending = goAsync()
         val app = context.applicationContext
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            try {
-                ScheduleWidgetUpdater.updateSpecific(app, AppWidgetManager.getInstance(app), ids(), size)
-            } finally {
-                pending?.finish()
-            }
-        }
+        updateWidgetsAsync { ScheduleWidgetUpdater.updateSpecific(app, AppWidgetManager.getInstance(app), ids(), size) }
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         updateAsync(context) { appWidgetIds }
+    }
+
+    /** 拖大拖小、横竖屏切换后按新尺寸重排，列表项也跟着重取。 */
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: android.os.Bundle) {
+        updateAsync(context) { intArrayOf(appWidgetId) }
     }
 
     override fun onDisabled(context: Context) {

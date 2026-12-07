@@ -7,7 +7,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
+import android.os.Bundle
 import android.widget.RemoteViews
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
@@ -59,14 +59,19 @@ object CampusCardWidgetUpdater {
 
         com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
             for (id in appWidgetIds) {
-                val views = RemoteViews(context.packageName, R.layout.widget_campus_card)
-                views.setTextViewText(R.id.widget_card_balance, balanceText)
-                views.setTextViewText(R.id.widget_card_today, todayText)
-                views.setTextViewText(R.id.widget_card_breakfast, breakfastText)
-                views.setTextViewText(R.id.widget_card_lunch, lunchText)
-                views.setTextViewText(R.id.widget_card_dinner, dinnerText)
-                views.setTextViewText(R.id.widget_card_update_time, updateTimeText)
-                views.setOnClickPendingIntent(R.id.widget_card_root, pendingIntent)
+                // 多尺寸合成的 RemoteViews 不能再改，每个尺寸都要填完整
+                val views = WidgetScale.responsive(appWidgetManager, id) { w, h ->
+                    RemoteViews(context.packageName, R.layout.widget_campus_card).apply {
+                        WidgetScale.apply(context, this, R.layout.widget_campus_card, WidgetScale.of(context, appWidgetManager, id, w, h))
+                        setTextViewText(R.id.widget_card_balance, balanceText)
+                        setTextViewText(R.id.widget_card_today, todayText)
+                        setTextViewText(R.id.widget_card_breakfast, breakfastText)
+                        setTextViewText(R.id.widget_card_lunch, lunchText)
+                        setTextViewText(R.id.widget_card_dinner, dinnerText)
+                        setTextViewText(R.id.widget_card_update_time, updateTimeText)
+                        setOnClickPendingIntent(R.id.widget_card_root, pendingIntent)
+                    }
+                }
                 appWidgetManager.updateAppWidget(id, views)
             }
         }
@@ -93,5 +98,9 @@ class CampusCardWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         updateWidgetsAsync { CampusCardWidgetUpdater.update(context, appWidgetManager, appWidgetIds) }
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        updateWidgetsAsync { CampusCardWidgetUpdater.update(context, appWidgetManager, intArrayOf(appWidgetId)) }
     }
 }
