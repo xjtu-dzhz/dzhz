@@ -62,7 +62,7 @@ object CampusCardWidgetUpdater {
                 // 多尺寸合成的 RemoteViews 不能再改，每个尺寸都要填完整
                 val views = WidgetScale.responsive(appWidgetManager, id) { w, h ->
                     RemoteViews(context.packageName, R.layout.widget_campus_card).apply {
-                        WidgetScale.apply(context, this, R.layout.widget_campus_card, WidgetScale.of(appWidgetManager, id, w, h))
+                        WidgetScale.apply(context, this, R.layout.widget_campus_card, WidgetScale.of(context, appWidgetManager, id, w, h))
                         setTextViewText(R.id.widget_card_balance, balanceText)
                         setTextViewText(R.id.widget_card_today, todayText)
                         setTextViewText(R.id.widget_card_breakfast, breakfastText)

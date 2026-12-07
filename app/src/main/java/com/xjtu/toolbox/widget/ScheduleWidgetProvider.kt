@@ -239,7 +239,7 @@ object ScheduleWidgetUpdater {
         val refreshAt = nextRefreshAt(now, term?.coursesOn(now.toLocalDate()).orEmpty())
         val views = appWidgetIds.map { widgetId ->
             // 列表项由桌面另取、不分尺寸，整张卡统一按最小尺寸的比例放大，和列表项一致
-            val scale = WidgetScale.smallest(appWidgetManager, widgetId)
+            val scale = WidgetScale.smallest(context, appWidgetManager, widgetId)
             when (size) {
                 WidgetSize.SMALL -> buildSmallViews(context, checkNotNull(smallData), widgetId)
                     .also { WidgetScale.apply(context, it, R.layout.widget_schedule_2x2, scale) }

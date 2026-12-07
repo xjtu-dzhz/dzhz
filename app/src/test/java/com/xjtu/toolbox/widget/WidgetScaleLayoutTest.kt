@@ -31,13 +31,14 @@ class WidgetScaleLayoutTest {
     )
 
     @Test
-    fun `手机格子不放大，平板格子按比例放大且有上限`() {
-        assertEquals(1f, WidgetScale.ratio(170f, 170f, 2, 2))
-        assertEquals(1f, WidgetScale.ratio(360f, 180f, 4, 2))
-        assertEquals(1.5f, WidgetScale.ratio(300f, 300f, 2, 2), 0.001f)
-        // 宽高取小的那边，内容不会撑出卡片
-        assertEquals(1.2f, WidgetScale.ratio(600f, 240f, 4, 2), 0.001f)
-        assertEquals(1.6f, WidgetScale.ratio(900f, 900f, 2, 2), 0.001f)
+    fun `按高度放大，放大后不窄于最小宽度，有上限`() {
+        assertEquals(1f, WidgetScale.ratio(170f, 170f, 2, 110f))
+        assertEquals(1.5f, WidgetScale.ratio(300f, 300f, 2, 110f), 0.001f)
+        // 默认 3 格宽的通知被缩成 2 格：按高度放大，不因宽度少一格而不放大
+        assertEquals(1.6f, WidgetScale.ratio(340f, 340f, 2, 180f), 0.001f)
+        // 窄而高：放大后宽度不能小于最小宽度
+        assertEquals(1.2f, WidgetScale.ratio(216f, 400f, 2, 180f), 0.001f)
+        assertEquals(1f, WidgetScale.ratio(0f, 0f, 2, 110f))
     }
 
     @Test

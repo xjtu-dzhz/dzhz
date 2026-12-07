@@ -74,7 +74,7 @@ object TodoWidgetUpdater {
             for (id in appWidgetIds) {
                 runCatching {
                     val views = WidgetScale.responsive(appWidgetManager, id) { w, h ->
-                        val scale = WidgetScale.of(appWidgetManager, id, w, h)
+                        val scale = WidgetScale.of(context, appWidgetManager, id, w, h)
                         val views = RemoteViews(context.packageName, R.layout.widget_todo)
                         WidgetScale.apply(context, views, R.layout.widget_todo, scale)
                         views.setTextViewText(R.id.widget_todo_count, if (todos.isEmpty()) "" else "${todos.size} 项")

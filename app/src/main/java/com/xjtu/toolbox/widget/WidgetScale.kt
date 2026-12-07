@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
  * 所以这些布局里有尺寸的控件都要带 id（[WidgetScaleLayoutTest] 守着）。
  */
 internal object WidgetScale {
-    /** 手机上一格的边长取宽松值，手机上算出来的比例 ≤ 1，保持原样。 */
+    /** 手机上一格的边长（取宽松值）。 */
     private const val CELL_DP = 100f
     private const val MAX = 1.6f
 
@@ -58,22 +58,28 @@ internal object WidgetScale {
     }
 
     /** 横竖屏里最小的那个尺寸下的比例。给列表项用：桌面不按尺寸挑集合视图的条目。 */
-    fun smallest(manager: AppWidgetManager, id: Int): Float {
+    fun smallest(context: Context, manager: AppWidgetManager, id: Int): Float {
         val sizes = sizes(manager, id).ifEmpty { return 1f }
-        return of(manager, id, sizes.minOf { it.width }, sizes.minOf { it.height })
+        return of(context, manager, id, sizes.minOf { it.width }, sizes.minOf { it.height })
     }
 
-    /** 实际尺寸比「目标格数 × 手机格子」大多少就放大多少，限 1..[MAX]。 */
-    fun of(manager: AppWidgetManager, id: Int, widthDp: Float, heightDp: Float): Float {
-        if (widthDp <= 0f || heightDp <= 0f) return 1f
+    /**
+     * 放大比例，只在平板、折叠屏（最短边 ≥ 600dp）上生效：手机上把卡片拉高是想多看几行，不是想要大字。
+     * 按高度比「目标行数 × 手机格子」算——宽度随用户拖动差很多（通知默认 3 格，常被缩成 2 格），
+     * 再限制放大后的宽度不窄于组件声明的最小宽度。
+     */
+    fun of(context: Context, manager: AppWidgetManager, id: Int, widthDp: Float, heightDp: Float): Float {
+        if (context.resources.configuration.smallestScreenWidthDp < 600) return 1f
         val info = runCatching { manager.getAppWidgetInfo(id) }.getOrNull()
-        val cellsW = info?.targetCellWidth?.takeIf { it > 0 } ?: 2
         val cellsH = info?.targetCellHeight?.takeIf { it > 0 } ?: 2
-        return ratio(widthDp, heightDp, cellsW, cellsH)
+        val minWidthDp = info?.minWidth?.takeIf { it > 0 }?.let { it / context.resources.displayMetrics.density } ?: 110f
+        return ratio(widthDp, heightDp, cellsH, minWidthDp)
     }
 
-    internal fun ratio(widthDp: Float, heightDp: Float, cellsW: Int, cellsH: Int): Float =
-        minOf(widthDp / (cellsW * CELL_DP), heightDp / (cellsH * CELL_DP)).coerceIn(1f, MAX)
+    internal fun ratio(widthDp: Float, heightDp: Float, cellsH: Int, minWidthDp: Float): Float {
+        if (widthDp <= 0f || heightDp <= 0f) return 1f
+        return minOf(heightDp / (cellsH * CELL_DP), widthDp / minWidthDp).coerceIn(1f, MAX)
+    }
 
     /**
      * 把 `getAppWidgetOptions` 里的尺寸换成 dp。有的桌面按 1/256 dp 存（110dp 给成 28160），

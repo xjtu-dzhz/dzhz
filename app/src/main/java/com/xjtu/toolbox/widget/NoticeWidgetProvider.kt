@@ -76,7 +76,7 @@ object NoticeWidgetUpdater {
         for (id in appWidgetIds) {
             runCatching {
                 val views = WidgetScale.responsive(appWidgetManager, id) { w, h ->
-                    val scale = WidgetScale.of(appWidgetManager, id, w, h)
+                    val scale = WidgetScale.of(context, appWidgetManager, id, w, h)
                     val views = RemoteViews(context.packageName, R.layout.widget_notice)
                     WidgetScale.apply(context, views, R.layout.widget_notice, scale)
                     views.setTextViewText(R.id.widget_notice_update_time, timeText)

@@ -76,7 +76,7 @@ private class ScheduleWidgetCourseFactory(
             WidgetSize.LARGE -> ScheduleWidgetUpdater.loadTwoDayData(context)
                 .let { if (dayOffset == 0) it.today else it.tomorrow }
         }
-        scale = WidgetScale.smallest(AppWidgetManager.getInstance(context), widgetId)
+        scale = WidgetScale.smallest(context, AppWidgetManager.getInstance(context), widgetId)
         com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) { rows = Rows(generation, courses) }
     }
 
