@@ -257,15 +257,14 @@ class ReminderChecks(
         }
     }
 
-    /** 往下翻到时间窗之外或列表到底（新到旧），最多 [MESSAGE_MAX_PAGES] 页。 */
+    /** 往下翻到时间窗之外或列表到底（新到旧）：不设页数上限，否则窗口内第 N 页之后的消息每轮都读不到。 */
     private suspend fun recentNotifications(api: LmsApi, since: Long): List<LmsNotification> {
         val all = ArrayList<LmsNotification>()
-        repeat(MESSAGE_MAX_PAGES) {
+        while (true) {
             val page = api.getNotifications(offset = all.size)
             all += page
             if (page.size < LMS_MESSAGE_PAGE_SIZE || page.last().timestamp < since) return all
         }
-        return all
     }
 
     /** 课表被改、考试表被改、考试临近。 */
@@ -475,9 +474,6 @@ class ReminderChecks(
 /** 学堂里「作业 / 测试快截止」的消息：作业截止提醒开着时它已经管了，学堂消息那一路不再报。 */
 /** 作业截止提醒已经覆盖的消息类型（[LmsDueCollector] 只报作业，测试快截止仍走学堂消息）。 */
 private val DUE_NOTIFICATION_TYPES = setOf("homework_expiring")
-
-/** 学堂消息最多往下翻几页（每页 [LMS_MESSAGE_PAGE_SIZE] 条）。 */
-private const val MESSAGE_MAX_PAGES = 10
 
 /** 学堂消息只报这么近的（毫秒）。 */
 private const val MESSAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
