@@ -22,6 +22,9 @@ interface CouiGlassBarBackdrop {
     fun samplePage(page: CouiPageBackdrop) {}
 
     fun stopSamplingPage(page: CouiPageBackdrop) {}
+
+    /** 页面后面铺的底色：顶替的正文层里没有它，采样时补上。 */
+    fun setPageBase(color: androidx.compose.ui.graphics.Color) {}
 }
 
 /**

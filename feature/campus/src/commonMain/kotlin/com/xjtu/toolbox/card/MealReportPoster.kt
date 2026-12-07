@@ -14,7 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,14 +52,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import com.xjtu.toolbox.ui.components.ImmersiveDialog
 import com.xjtu.toolbox.ui.theme.Editorial
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.datetime.LocalDate
@@ -175,10 +178,10 @@ internal fun MealReportDialog(report: MealReport, exporter: MealReportExport, on
     val layer = rememberGraphicsLayer()
     // 默认浅色那张（与以前一致），想要暗色的自己切；切了存图也是暗色那张
     var darkPoster by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        // 底色不透明：半透明会把底下的页面（图表、小岱球）透上来；这一层固定深色，按钮和切换条也跟着用深色配色
+    // 铺到系统栏下面；底色不透明（半透明会把底下的图表、小岱球透上来），固定深色，按钮也跟着用深色配色
+    ImmersiveDialog(onDismissRequest = onDismiss, lightSystemBars = false) {
         MiuixTheme(colors = top.yukonga.miuix.kmp.theme.darkColorScheme()) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF0C0D10)).systemBarsPadding()) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF0C0D10)).statusBarsPadding().navigationBarsPadding()) {
             Box(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 contentAlignment = Alignment.TopCenter,
@@ -192,15 +195,16 @@ internal fun MealReportDialog(report: MealReport, exporter: MealReportExport, on
                     dark = darkPoster,
                 )
             }
-            AppSegmentedTabs(
-                tabs = listOf("浅色海报", "暗色海报"),
-                selectedTabIndex = if (darkPoster) 1 else 0,
-                onTabSelected = { darkPoster = it == 1 },
-                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
-                compact = true,
-            )
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = onDismiss, modifier = Modifier.weight(1f), colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) { Text("关闭") }
+                // 日/月图标显示当前海报的深浅，点一下切换
+                Button(onClick = { darkPoster = !darkPoster }, colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) {
+                    Icon(
+                        if (darkPoster) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        contentDescription = if (darkPoster) "暗色海报，点按切换为浅色" else "浅色海报，点按切换为暗色",
+                        tint = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
                 Button(
                     onClick = {
                         scope.launch {

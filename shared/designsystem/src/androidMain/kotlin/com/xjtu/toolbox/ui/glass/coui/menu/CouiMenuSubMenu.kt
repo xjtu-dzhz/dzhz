@@ -202,7 +202,15 @@ internal fun <T> CouiMenuWithSubMenu(
     }
     LaunchedEffect(expanded, state.open, state.parentIndex) {
         // 整组退场取消子转场并保留当前形状; 只收子菜单才回到父行。
-        if (!expanded) return@LaunchedEffect
+        if (!expanded) {
+            // 按钮变形收起时子面板跟不上主面板的裁切和非等比缩放：撤掉子面板, 一级整块缩回按钮。
+            if (motion.morph && state.parentIndex != null) {
+                state.hide()
+                state.progress.snapTo(0f)
+                state.parentIndex = null
+            }
+            return@LaunchedEffect
+        }
         // 先结束用户滚动, 避免归零操作因滚动优先级冲突而取消整段转场。
         childScroll.stopScroll(MutatePriority.PreventUserInput)
         if (state.open) {
@@ -285,7 +293,7 @@ internal fun <T> CouiMenuWithSubMenu(
     val childAlpha = {
         val progress = state.progress.value
         val alpha = motion.frame.alpha * if (compact) 1f else progress
-        if (state.layout == null || (backdrop != null && !expanded && alpha <= 0.1f)) 0f else alpha
+        if (state.layout == null || (motion.morph && !expanded) || (backdrop != null && !expanded && alpha <= 0.1f)) 0f else alpha
     }
     val childShadow = if (visible) rememberCouiMenuShadow(childShape, motion, childTouch,
         transitionProgress = { state.progress.value }, parentTouchMotion = mainTouch,

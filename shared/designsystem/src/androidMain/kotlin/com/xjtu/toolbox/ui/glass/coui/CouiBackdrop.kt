@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
@@ -167,6 +168,9 @@ class CouiBackdrop internal constructor(
         substitutes.add(source)
     }
 
+    /** 顶替源只录了正文，外层铺的页面底色不在里面：采顶替源前先补这层底色。 */
+    internal var substituteBase = Color.Transparent
+
     internal fun removeSubstitute(source: CouiBackdrop) {
         if (substitutes.remove(source)) source.release()
     }
@@ -175,6 +179,10 @@ class CouiBackdrop internal constructor(
     fun draw(scope: DrawScope, target: LayoutCoordinates) {
         if (CouiRenderDiagnostics.enabled) sampleCount++
         if (substitutes.isNotEmpty()) {
+            // 无壁纸时正文是透明的，不补底色的话底栏材质补丁（Src 回填）会把整块采样区刷成黑色（#878）
+            if (substituteBase.alpha > 0f) {
+                scope.drawRect(substituteBase, Offset(-scope.size.width, -scope.size.height), scope.size * 3f)
+            }
             for (i in substitutes.indices) substitutes[i].draw(scope, target)
             return
         }
