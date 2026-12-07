@@ -126,12 +126,13 @@ fun AttendanceScreen(
     PageScaffold(
         title = "考勤",
         onBack = onBack,
-        // 分栏当标题用，居中排在顶栏那一行里
-        titleTabs = {
-            com.xjtu.toolbox.ui.components.TitleTabs(
-                tabs = listOf("流水", "打卡流水", "统计"),
+        // 大标题下面挂一排分段胶囊（#888）；页面放在 App 底栏上时也在顶栏下沿，不在底部叠两排
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = AttendanceTabs,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
+                visible = state.hasData || !(state.loading || state.error != null),
             )
         },
         actions = {
@@ -181,7 +182,12 @@ fun AttendanceScreen(
                     contentPadding = PaddingValues(top = page.top)
                 ) { ErrorState(message = state.error.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
             }
-            else -> {
+            else -> com.xjtu.toolbox.ui.components.PageBottomTabsHost(
+                tabs = AttendanceTabs,
+                selectedTabIndex = selectedTab,
+                onTabSelected = { selectedTab = it },
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 AppPullToRefresh(
                     isRefreshing = state.refreshing,
                     onRefresh = { vm.load(fromPull = true) },
@@ -372,3 +378,5 @@ private fun StatList(
         }
     }
 }
+
+private val AttendanceTabs = listOf("流水", "打卡流水", "统计")

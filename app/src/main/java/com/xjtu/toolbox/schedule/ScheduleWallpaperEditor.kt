@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.schedule
 
-import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,7 +86,7 @@ internal fun ScheduleWallpaperEditor(courses: List<CourseItem>, week: Int, onDis
                 try { action(bitmap) } finally { bitmap.recycle() }
             }
             busy = false
-            Toast.makeText(context, if (ok) done else "没成功，请稍后再试", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage(if (ok) done else "没成功，请稍后再试")
         }
     }
 

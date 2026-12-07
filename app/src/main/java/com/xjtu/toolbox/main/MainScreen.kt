@@ -555,7 +555,7 @@ internal fun MainScreen(
                         (context as? android.app.Activity)?.finishAffinity()
                     } else {
                         lastBackPressTime = now
-                        android.widget.Toast.makeText(context, "再按一次返回退出", android.widget.Toast.LENGTH_SHORT).show()
+                        com.xjtu.toolbox.platform.showBriefMessage("再按一次返回退出")
                     }
                 }
             }
@@ -563,6 +563,7 @@ internal fun MainScreen(
         restoring = isRestoring,
         restoreStep = restoreStep,
         page = { shellPage, insets ->
+            androidx.compose.runtime.SideEffect { BriefMessageDock.clearance = insets.messageClearance }
             Box(Modifier.fillMaxSize().graphicsLayer {
                 // 扫一扫覆盖层放大时，底下的页面慢慢往后退（搜索页只做淡入，不后退）
                 val reveal = qrReveal.value

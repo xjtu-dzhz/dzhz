@@ -2,7 +2,6 @@ package com.xjtu.toolbox.home
 
 import android.app.Activity
 import android.content.Context
-import android.widget.Toast
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.demo.DemoScheduleHost
@@ -337,7 +336,7 @@ internal fun rememberAppHome(
                 null
             }
         override val onChannelBadgeTap: () -> Unit
-            get() = { Toast.makeText(context, "可在「设置 › 外观」中关闭版本角标", Toast.LENGTH_SHORT).show() }
+            get() = { com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
         override val bulletins: List<Bulletin> get() = bulletinsNow.value
         override val stats: Map<String, HomeStat> get() = statsNow.value
         override val quickRoutes: List<AppRoute> get() = quickNow.value

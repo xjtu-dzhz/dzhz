@@ -152,7 +152,7 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import com.xjtu.toolbox.legal.EulaScreen
-import com.xjtu.toolbox.platform.JvmBriefMessages
+import com.xjtu.toolbox.platform.BriefMessages
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -237,8 +237,8 @@ internal fun ToolboxDesktopApp(
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
     val snackbar = remember { SnackbarHostState() }
     DisposableEffect(snackbar) {
-        JvmBriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
-        onDispose { JvmBriefMessages.sink = null }
+        BriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
+        onDispose { BriefMessages.sink = null }
     }
     var eulaAccepted by remember { mutableStateOf(desktopSettings.eulaAccepted) }
     val guestRoute = remember(auth, demo, auth.loggedIn) { mutableStateOf<AppRoute?>(null) }

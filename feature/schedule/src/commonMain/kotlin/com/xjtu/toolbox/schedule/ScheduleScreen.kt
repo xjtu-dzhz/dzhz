@@ -618,7 +618,8 @@ fun ScheduleScreen(
 
     AppPageScaffold(
         snackbarHost = {
-            Box(Modifier.padding(bottom = contentBottomPadding)) {
+            // 和其他底栏页同一个让位：dock 预留再空 12dp（见 BarPages 的 LocalTabBottomPadding）
+            Box(Modifier.padding(bottom = if (contentBottomPadding > 0.dp) contentBottomPadding + 12.dp else 0.dp)) {
                 AppSnackbarHost(snackbarHostState)
             }
         },

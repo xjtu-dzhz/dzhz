@@ -355,11 +355,7 @@ fun AutoUpdateDialog(
                                     onDismiss()
                                 } else {
                                     AppUpdater.requestInstallPermission(context)
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "允许安装后，返回并点击“继续安装”",
-                                        android.widget.Toast.LENGTH_LONG
-                                    ).show()
+                                    com.xjtu.toolbox.platform.showBriefMessage("允许安装后，返回并点击“继续安装”")
                                 }
                                 return@Button
                             }
@@ -381,19 +377,11 @@ fun AutoUpdateDialog(
                                         onDismiss()
                                     } else {
                                         AppUpdater.requestInstallPermission(context)
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            "允许安装后，返回并点击“继续安装”",
-                                            android.widget.Toast.LENGTH_LONG
-                                        ).show()
+                                        com.xjtu.toolbox.platform.showBriefMessage("允许安装后，返回并点击“继续安装”")
                                     }
                                 } catch (e: Exception) {
                                     isDownloading = false
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        com.xjtu.toolbox.error.FriendlyError.of(e, "更新"),
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
+                                    com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, "更新"))
                                 }
                             }
                         },

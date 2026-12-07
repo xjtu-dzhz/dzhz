@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
-import com.xjtu.toolbox.platform.WebBriefMessages
+import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -162,8 +162,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         onAppearanceChanged()
     }
     DisposableEffect(Unit) {
-        WebBriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
-        onDispose { WebBriefMessages.sink = null }
+        BriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
+        onDispose { BriefMessages.sink = null }
     }
     DisposableEffect(mode, demo) {
         WebAuthEvents.onUnauthorized = {
