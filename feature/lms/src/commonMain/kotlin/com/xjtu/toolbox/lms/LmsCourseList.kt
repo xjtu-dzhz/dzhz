@@ -125,7 +125,7 @@ internal fun CourseListPage(
     }
 
     PageScaffold(
-        title = "思源学堂",
+        title = if (lmsRoute is AppRoute.LmsNew) "新思源 2.0" else "思源学堂",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
