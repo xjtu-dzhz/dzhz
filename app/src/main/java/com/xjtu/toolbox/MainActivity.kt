@@ -44,7 +44,18 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(KEY_INSTALLED_AT, installedAt())
+    }
+
+    /** 这一版装上的时间：更新、重装都会变，同一版内恒定。 */
+    private fun installedAt(): Long = runCatching { packageManager.getPackageInfo(packageName, 0).lastUpdateTime }.getOrDefault(0L)
+
     companion object {
+        /** 存进界面状态的「保存时装的是哪一版」（[installedAt]）。 */
+        private const val KEY_INSTALLED_AT = "installed_at"
+
         /** 通知、小组件、桌面快捷方式专用入口别名；manifest 中不导出，外部应用无法直接拉起。 */
         const val INTERNAL_LAUNCH_ALIAS = "com.xjtu.toolbox.InternalLaunch"
 
@@ -107,7 +118,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // 装了新版（含重装）后不还原上一版留下的界面状态：旧版的页面、列表位置对新版不一定成立，
+        // 回到首页才是冷启动该有的样子。系统回收进程后的普通还原照旧
+        val restored = savedInstanceState?.takeIf { it.getLong(KEY_INSTALLED_AT) == installedAt() }
+        super.onCreate(restored)
         // 底栏小岱图标第一次采样前，先在后台把它的静态表算好（见 warmUpBotEngine）；越早开始越不和首帧抢
         lifecycleScope.launch(Dispatchers.Default) { runCatching { com.xjtu.toolbox.agent.bot.warmUpBotEngine() } }
         // 首页统计快照先读进内存：首页（可能在后台预组合）组合时就不同步读盘
@@ -122,7 +136,7 @@ class MainActivity : ComponentActivity() {
         })
         applyOrientationPolicy(resources.configuration)
         com.xjtu.toolbox.agent.AgentLocation.register(this)
-        if (savedInstanceState == null) consumeLaunchIntent(intent)
+        if (restored == null) consumeLaunchIntent(intent)
         // 导航条全透明，三键导航由系统自己保证对比度
         enableEdgeToEdge(
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
