@@ -98,11 +98,11 @@ object OwnInbox {
     fun todo(category: String, id: String, source: String, title: String, route: String?, expiresAt: Long = 0L) =
         InboxItem(id = id, category = category, source = source, title = title, time = Clock.System.now().toEpochMilliseconds(), route = route, expiresAt = expiresAt)
 
-    /** 思源学堂还没交、没过截止的作业和测试。 */
+    /** 思源学堂还没交、没过截止的作业和测试。截止解析不了的照样列出，不带截止（`expiresAt = 0`）。 */
     fun lmsTodos(items: List<LmsDue>): List<InboxItem> = items
         .filter { !it.submitted }
-        .mapNotNull { d ->
-            val deadline = runCatching { Instant.parse(d.deadline).toEpochMilliseconds() }.getOrNull() ?: return@mapNotNull null
+        .map { d ->
+            val deadline = runCatching { Instant.parse(d.deadline).toEpochMilliseconds() }.getOrDefault(0L)
             InboxItem(
                 id = (if (d.exam) "lms:exam:" else "lms:") + "${d.courseId}:${d.activityId}",
                 category = InboxCategories.LMS, source = d.courseName,

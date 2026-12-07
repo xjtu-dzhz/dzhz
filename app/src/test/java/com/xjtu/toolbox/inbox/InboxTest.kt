@@ -65,6 +65,17 @@ class InboxTest {
     }
 
     @Test
+    fun `思源待办截止解析不了也进待办，不带截止`() {
+        // 没有截止的待办按拉取时间保鲜：每轮采集都会刷新 fetchedAt
+        val now = kotlin.time.Instant.parse("2026-11-02T00:00:00Z").toEpochMilliseconds()
+        val due = com.xjtu.toolbox.lms.LmsDue(courseId = 1, activityId = 3, title = "截止未知", deadline = "", fetchedAt = now)
+        val data = InboxData(todos = mapOf(InboxCategories.LMS to OwnInbox.lmsTodos(listOf(due))))
+        val todos = InboxRules.todos(data, now)
+        assertEquals(listOf("lms:1:3"), todos.map { it.id })
+        assertEquals(0L, todos.single().expiresAt)
+    }
+
+    @Test
     fun `思源作业：未截止未提交的进待办，过期和已交的不进`() {
         // #121 样本账号的当前学期作业，英语排在课程列表第 9
         val at = java.time.Instant.parse("2026-10-08T04:00:00Z")
