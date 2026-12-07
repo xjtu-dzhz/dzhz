@@ -8,7 +8,6 @@ import com.xjtu.toolbox.score.ReportedGrade
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlin.time.Clock
 
@@ -22,14 +21,9 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
     val className = "计科 2501"
     val academy = "示例书院"
     val cardInfo = CardInfo(account = studentId, name = name, studentNo = studentId,
-        balance = 128.56, pendingAmount = 0.0, lostFlag = false, frozenFlag = false,
+        balance = DEMO_CARD_BALANCE_CENTS / 100.0, pendingAmount = 0.0, lostFlag = false, frozenFlag = false,
         expireDate = "${today.year + 3}-07-15", cardType = "校园卡", department = department)
-    val transactions = listOf(
-        Transaction("$today 07:52:10", "示例食堂", -5.0, 128.56, "消费", "早餐"),
-        Transaction("${today.minus(1, DateTimeUnit.DAY)} 12:05:31", "示例食堂", -10.5, 133.56, "消费", "午餐"),
-        Transaction("${today.minus(2, DateTimeUnit.DAY)} 17:41:22", "示例超市", -12.8, 144.06, "消费", "购物"),
-        Transaction("${today.minus(3, DateTimeUnit.DAY)} 08:00:00", "示例充值", 100.0, 156.86, "充值", "历史充值"),
-    )
+    val transactions = demoCardTransactions(today)
     val campusCard: CampusCardSource = object : CampusCardSource {
         override suspend fun card() = cardInfo
         override suspend fun transactions(from: LocalDate, to: LocalDate, page: Int, pageSize: Int): Pair<Int, List<Transaction>> {

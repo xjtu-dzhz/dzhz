@@ -42,6 +42,15 @@ class DemoStudentTest {
         val (total, rows) = card.transactions(today, today)
         assertEquals(1, total)
         assertTrue(rows.single().time.startsWith(today.toString()))
+        val (allCount, allRows) = card.transactions(LocalDate(2026, 11, 29), today, pageSize = 20)
+        assertEquals(20, allCount)
+        assertEquals(20, allRows.size)
+        assertEquals("2026-11-29", allRows.last().time.take(10))
+        assertEquals(allRows.map { it.time }.sortedDescending(), allRows.map { it.time })
+        assertEquals(card.card().balance, allRows.first().balance)
+        allRows.zipWithNext().forEach { (newer, older) ->
+            assertEquals(older.balance + newer.amount, newer.balance, absoluteTolerance = 0.001)
+        }
         card.persistCard(card.card().copy(balance = 0.0))
         assertEquals(host.student.cardInfo, card.card())
         assertNull(card.snapshot(today, today))
