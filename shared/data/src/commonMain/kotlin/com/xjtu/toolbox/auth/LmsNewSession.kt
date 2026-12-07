@@ -64,7 +64,8 @@ class LmsNewLogin(
         val raw = response.request.url.toString()
         val url = (WebVpnUtil.getOriginalUrl(raw) ?: raw).toHttpUrlOrNull()
         Log.d(TAG, "postLogin: finalUrl=${raw.redactUrl()}")
-        val code = url?.takeIf { it.host == HOST && it.encodedPath.startsWith(CALLBACK_PATH) }?.queryParameter("code")
+        // 新站按语言把 /auth/callback 再重定向到 /en/auth/callback 之类，只认路径结尾
+        val code = url?.takeIf { it.host == HOST && it.encodedPath.endsWith(CALLBACK_PATH) }?.queryParameter("code")
             ?: throw RuntimeException("登录失败：新思源没有返回授权码")
         if (url.queryParameter("state") != pkce.state) throw RuntimeException("登录失败：新思源授权状态不一致")
 
