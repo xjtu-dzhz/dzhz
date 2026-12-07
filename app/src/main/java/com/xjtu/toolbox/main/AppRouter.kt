@@ -126,7 +126,7 @@ class AppRouter(
 
     fun canOpen(route: AppRoute): Boolean {
         if (demo != com.xjtu.toolbox.dev.DemoOptions.isActive()) return false
-        if (!demo || route.isAvailableInDemo()) return true
+        if (!demo || route.isAvailableInDemo() || route.isDemoPluginRoute()) return true
         notify(DEMO_UNAVAILABLE)
         return false
     }
@@ -230,5 +230,10 @@ class AppRouter(
 
 internal fun isDemoTabAvailable(tab: BarTab?): Boolean = when (tab?.core) {
     BottomTab.HOME, BottomTab.COURSES, BottomTab.PROFILE -> true
-    else -> tab?.route?.isAvailableInDemo() == true
+    else -> tab?.route?.let { it.isAvailableInDemo() || it.isDemoPluginRoute() } == true
+}
+
+private fun AppRoute.isDemoPluginRoute(): Boolean = when (this) {
+    AppRoute.Plugins, is AppRoute.Plugin, is AppRoute.PluginDetail, is AppRoute.PluginTools, is AppRoute.PluginWeb -> true
+    else -> false
 }

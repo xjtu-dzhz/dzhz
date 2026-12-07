@@ -137,12 +137,4 @@ fun SettingsHost.withDemoCapabilities(): SettingsHost = object : SettingsHost by
             }
         }
     }
-    override val pluginsPage: (@Composable (() -> Unit) -> Unit)? = this@withDemoCapabilities.pluginsPage?.let {
-        { back ->
-            LaunchedEffect(Unit) {
-                showBriefMessage(DEMO_UNAVAILABLE)
-                back()
-            }
-        }
-    }
 }

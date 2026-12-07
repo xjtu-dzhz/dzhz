@@ -10,8 +10,12 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.AppCampusCardSource
 
-import com.xjtu.toolbox.card.CampusCardApi
 import com.xjtu.toolbox.card.allTransactions
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.schedule.AppSchoolCourseSource
+import com.xjtu.toolbox.schedule.SCHOOL_COURSE_CAMPUSES
+import com.xjtu.toolbox.schedule.SCHOOL_COURSE_ELECTIVE_CATEGORIES
+import com.xjtu.toolbox.schedule.SchoolCourseQuery
 import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.util.toKx
 import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
@@ -76,6 +80,7 @@ class AgentToolRegistry(
     private val faculty: com.xjtu.toolbox.faculty.FacultyApi = com.xjtu.toolbox.faculty.FacultyApi(),
     /** DeepSeek Key（同联网搜索），给扫描页和老式 doc/ppt 做 OCR；空串则只在本机读。 */
     private val ocrKey: String = "",
+    private val demo: DemoScheduleHost? = null,
 ) : AgentTools {
     private val dataCache: ScheduleCacheStore get() = env.cache
 
@@ -708,43 +713,43 @@ class AgentToolRegistry(
         if (startSection != null && startSection !in 1..11) return ToolReply.outOfRange("start_section", "1-11")
         if (endSection != null && endSection !in 1..11) return ToolReply.outOfRange("end_section", "1-11")
         return try {
-            val site = ensureSite(LoginType.JWXT)
-                ?: return loginHint(LoginType.JWXT)
-            val api = com.xjtu.toolbox.schedule.SchoolCourseApi(site)
-            val termCode = term?.takeIf { it.isNotBlank() } ?: api.getCurrentTerm()
+            val source = demo?.student?.schoolCourses ?: AppSchoolCourseSource(
+                ensureSite(LoginType.JWXT) ?: return loginHint(LoginType.JWXT),
+            )
+            val termCode = term?.takeIf { it.isNotBlank() } ?: source.currentTerm()
             if (termCode.isBlank()) return ToolReply.missing("term")
             val departmentCode = department?.takeIf { it.isNotBlank() }?.let { name ->
-                api.getDepartments().firstOrNull {
+                source.departments().firstOrNull {
                     it.name == name || it.name.contains(name) || name.contains(it.name)
                 }?.code ?: return ToolReply.notFound("department", name)
             }
             val campusCode = campus?.takeIf { it.isNotBlank() }?.let { name ->
-                api.getCampusList().firstOrNull {
+                SCHOOL_COURSE_CAMPUSES.firstOrNull {
                     it.name == name || it.name.contains(name) || name.contains(it.name)
-                }?.code ?: return ToolReply.notFound("campus", name, api.getCampusList().map { it.name })
+                }?.code ?: return ToolReply.notFound("campus", name, SCHOOL_COURSE_CAMPUSES.map { it.name })
             }
             val electiveCategoryCode = electiveCategory?.takeIf { it.isNotBlank() }?.let { name ->
-                api.getElectiveCategories().firstOrNull {
+                SCHOOL_COURSE_ELECTIVE_CATEGORIES.firstOrNull {
                     it.name == name || it.name.contains(name) || name.contains(it.name)
-                }?.code ?: return ToolReply.notFound("elective_category", name, api.getElectiveCategories().map { it.name })
+                }?.code ?: return ToolReply.notFound("elective_category", name, SCHOOL_COURSE_ELECTIVE_CATEGORIES.map { it.name })
             }
-            val start = startSection ?: section
-            val end = endSection ?: section
-            val result = api.queryCourses(
-                termCode = termCode,
-                courseName = courseName,
-                courseCode = courseCode,
-                teacher = teacher,
-                departmentCode = departmentCode,
-                className = className,
-                campusCode = campusCode,
-                isPublicElective = publicElective,
-                electiveCategoryCode = electiveCategoryCode,
-                weekday = weekday,
-                startSection = start,
-                endSection = end,
+            val result = source.query(
+                SchoolCourseQuery(
+                    termCode = termCode,
+                    courseName = courseName.orEmpty(),
+                    courseCode = courseCode.orEmpty(),
+                    teacher = teacher.orEmpty(),
+                    departmentCode = departmentCode.orEmpty(),
+                    className = className.orEmpty(),
+                    campusCode = campusCode.orEmpty(),
+                    isPublicElective = publicElective,
+                    electiveCategoryCode = electiveCategoryCode.orEmpty(),
+                    weekday = weekday ?: 0,
+                    startSection = startSection ?: section ?: 0,
+                    endSection = endSection ?: section ?: 0,
+                ),
+                page = 1,
                 pageSize = limit.coerceIn(1, 20),
-                pageNumber = 1
             )
             if (result.courses.isEmpty()) return ToolReply.empty("school_courses")
             buildString {
@@ -788,6 +793,13 @@ class AgentToolRegistry(
         val term = targetTerm?.takeIf { it.isNotBlank() }
         if (ScheduleCache.isReady(dataCache, term)) return null
 
+        if (demo != null) {
+            val source = checkNotNull(demo.session.source)
+            if (term == null || term !in source.termList()) return ToolReply.notFound("term", term.orEmpty())
+            ScheduleCache.writeRawCourses(dataCache, term, source.schedule(term).courses)
+            ScheduleCache.writeStartDate(dataCache, term, source.termStartDate(term), source.termWeeksOf(term) ?: 0)
+            return null
+        }
         val site = ensureSite(LoginType.JWXT)
             ?: return ToolReply.noCache(ToolReply.loginFailed("教务系统", "unreachable"))
         return try {
@@ -811,16 +823,16 @@ class AgentToolRegistry(
         val termCode = requested ?: currentTerm
         val isHistorical = termCode != currentTerm
 
-        val cachedCourses = ScheduleCache.readCourses(dataCache, termCode)
+        val cachedCourses = ScheduleCache.readCourses(dataCache, termCode, rememberCourseNames = demo == null)
             ?: return ToolReply.failed("get_schedule", "bad_cache")
         // 合并该学期用户手动添加的日程（历史学期同样按该学期读取）
         val customCourses = runCatching {
             env.customCourses
-                .getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: "", termCode)
+                .getByTerm(demo?.login?.accountId ?: com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(), termCode)
                 .map { it.toCourseItem() }
         }.getOrDefault(emptyList())
         val courses = cachedCourses + customCourses
-        val changeNote = scheduleChangeNote(termCode, courses)
+        val changeNote = if (demo == null) scheduleChangeNote(termCode, courses) else null
 
         val dayNames = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -843,7 +855,10 @@ class AgentToolRegistry(
             cachedStartDate(termCode)
         }.getOrNull() ?: return ToolReply.failed("get_schedule", "no_term_start_date")
 
-        val holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(dataCache) }
+        val holidays = runCatching {
+            if (demo != null) demo.holidays.peekCached(dataCache)
+            else com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(dataCache)
+        }
             .getOrDefault(emptyMap())
             .mapKeys { it.key.toJavaTime() }
 
@@ -932,10 +947,11 @@ class AgentToolRegistry(
         return "调课记录：" + relevant.joinToString("；") { "${it.courseName}${it.describe()}" }
     }
     private suspend fun getExamSchedule(): String {
-        val site = ensureSite(LoginType.JWXT)
-            ?: return loginHint(LoginType.JWXT)
         return try {
-            val exams = JwxtScheduleApi(site).examSchedule()
+            val source = demo?.session?.source ?: JwxtScheduleApi(
+                ensureSite(LoginType.JWXT) ?: return loginHint(LoginType.JWXT),
+            )
+            val exams = source.examSchedule()
             if (exams.isEmpty()) return ToolReply.empty("exams")
             pendingWidgets.add(ExamWidget(exams))
             val text = buildString {
@@ -1072,10 +1088,10 @@ class AgentToolRegistry(
     }
 
     private suspend fun getAttendance(limit: Int): String {
-        val site = ensureSite(LoginType.ATTENDANCE)
-            ?: return loginHint(LoginType.ATTENDANCE)
         return try {
-            val api = com.xjtu.toolbox.attendance.AttendanceApi(site)
+            val api = demo?.student?.attendance ?: com.xjtu.toolbox.attendance.AppAttendanceSource(
+                ensureSite(LoginType.ATTENDANCE) ?: return loginHint(LoginType.ATTENDANCE),
+            )
             val termBh = runCatching { api.getTermBh() }.getOrNull()
             val termStartDate = termBh?.let {
                 runCatching { api.getTermList().firstOrNull { t -> t.bh == it }?.startDate }.getOrNull()
@@ -1108,12 +1124,13 @@ class AgentToolRegistry(
     }
 
     private suspend fun getGrades(term: String?): String {
-        val site = ensureSite(LoginType.JWXT)
-            ?: return loginHint(LoginType.JWXT)
-        val studentId = env.activeUsername
-        if (studentId.isBlank()) return ToolReply.failed("lookup", "no_student_id")
         return try {
-            val all = ScoreReportApi(site).getReportedGrade(studentId)
+            val all = if (demo != null) demo.student.gradeReport() else {
+                val site = ensureSite(LoginType.JWXT) ?: return loginHint(LoginType.JWXT)
+                val studentId = env.activeUsername
+                if (studentId.isBlank()) return ToolReply.failed("lookup", "no_student_id")
+                ScoreReportApi(site).getReportedGrade(studentId)
+            }
             val grades = if (term != null) all.filter { it.term == term } else all
             if (grades.isEmpty()) return ToolReply.empty("grades; term: ${term ?: "all"}")
 
@@ -1160,10 +1177,11 @@ class AgentToolRegistry(
     }
 
     private suspend fun getCardInfo(days: Int?): String {
-        val site = ensureSite(LoginType.CAMPUS_CARD)
-            ?: return loginHint(LoginType.CAMPUS_CARD)
         return try {
-            val info = CampusCardApi(site).getCardInfo()
+            val source = demo?.student?.campusCard ?: AppCampusCardSource(
+                ensureSite(LoginType.CAMPUS_CARD) ?: return loginHint(LoginType.CAMPUS_CARD), env.cardStore,
+            )
+            val info = source.card()
             var transactions = emptyList<com.xjtu.toolbox.card.Transaction>()
             var transactionsLoaded = false
             val text = buildString {
@@ -1175,7 +1193,7 @@ class AgentToolRegistry(
                     val d = days.coerceIn(1, 180)   // 放宽：用户可能要看整月/整学期账单
                     runCatching {
                         // 与校园卡页同一条取数路径（同一个 ncard 接口、80 页上限、allowIncomplete=false）。
-                        AppCampusCardSource(site, env.cardStore).allTransactions(
+                        source.allTransactions(
                             // :core 那条分页编排收 kotlinx-datetime 的日期，这里从 java.time 转过去
                             //（本文件其余地方仍是 java.time，边界转换用 `:app` 的 toKx()，见 util/TimeBridge.kt）
                             startDate = LocalDate.now(CampusZoneId).minusDays(d.toLong()).toKx(),
@@ -1590,10 +1608,10 @@ class AgentToolRegistry(
             }.trimEnd()
         }
 
-        val site = ensureSite(LoginType.JWXT)
-            ?: return loginHint(LoginType.JWXT)
         return try {
-            val api = JwxtScheduleApi(site)
+            val api = demo?.session?.source ?: JwxtScheduleApi(
+                ensureSite(LoginType.JWXT) ?: return loginHint(LoginType.JWXT),
+            )
             val termCode = requestedTerm ?: api.currentTerm()
             runCatching { com.xjtu.toolbox.schedule.ScheduleTermStore.merge(dataCache, api.termNames()) }
             val studentId = env.activeUsername

@@ -894,6 +894,7 @@ fun NavEntryBuilder.appPageEntries(
             com.xjtu.toolbox.plugin.PluginWebScreen(
                 pluginId = web.pluginId,
                 loginState = loginState,
+                demo = demo != null,
                 onBack = back,
             )
         }
