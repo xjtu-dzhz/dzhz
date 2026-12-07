@@ -35,10 +35,20 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val TAG = "LmsMessages"
 
-/** 学校公告与学堂消息，跟着 [LmsPageCache] 走：切页回来不重拉。 */
+/** 学校公告与学堂消息，跟着 [LmsPageCache] 走：切页回来不重拉。消息按条数、两种公告各按页往下翻。 */
 internal class LmsMessagesState {
     var notifications by mutableStateOf<List<LmsNotification>?>(null)
-    var bulletins by mutableStateOf<List<LmsBulletin>?>(null)
+    var notificationsEnd by mutableStateOf(false)
+    /** 两种公告分开记：一路没拉下来，另一路照常显示，失败那路留着旧数据。 */
+    var orgBulletins by mutableStateOf<List<LmsBulletin>?>(null)
+    var courseBulletins by mutableStateOf<List<LmsBulletin>?>(null)
+    private var orgPage = 0
+    private var coursePage = 0
+    var orgEnd by mutableStateOf(false)
+    var courseEnd by mutableStateOf(false)
+    var bulletinError by mutableStateOf<String?>(null)
+    var loadingMore by mutableStateOf(false)
+    var moreError by mutableStateOf<String?>(null)
     var unreadNotifications by mutableStateOf(0)
     /** 当前看的栏：放这里而不是页内 remember，点进公告再返回还停在原来那一栏。 */
     var tab by mutableStateOf(MessagesTab.Notifications)
@@ -46,6 +56,13 @@ internal class LmsMessagesState {
     var unreadBulletins by mutableStateOf<Set<Int>>(emptySet())
 
     val unreadTotal: Int get() = unreadNotifications + unreadBulletins.size
+
+    /** 两种公告按发布时间新到旧合并；两路都还没拉到时为 null。 */
+    val bulletins: List<LmsBulletin>?
+        get() = if (orgBulletins == null && courseBulletins == null) null
+        else (orgBulletins.orEmpty() + courseBulletins.orEmpty()).sortedByDescending { it.createdAt }
+
+    val bulletinsEnd: Boolean get() = orgEnd && courseEnd
 
     fun isUnread(b: LmsBulletin) = b.unreadKey() in unreadBulletins
 
@@ -59,15 +76,82 @@ internal class LmsMessagesState {
         if (o != null && c != null) unreadBulletins = o.mapTo(HashSet()) { -it } + c
     }
 
-    /** 消息与两种公告一起拉；公告按发布时间新到旧合并。 */
+    /** 从头拉消息和两种公告的第一页；消息拉不下来才算整页失败。 */
     suspend fun refresh(source: LmsSource) = coroutineScope {
         val n = async { source.notifications() }
-        val org = async { runCatching { source.orgBulletins() }.getOrDefault(emptyList()) }
-        val course = async { runCatching { source.allCourseBulletins() }.getOrDefault(emptyList()) }
-        notifications = n.await()
-        bulletins = (org.await() + course.await()).sortedByDescending { it.createdAt }
+        val org = async { attempt { source.orgBulletins(1) } }
+        val course = async { attempt { source.allCourseBulletins(1) } }
+        val list = n.await()
+        notifications = list
+        notificationsEnd = list.size < LMS_MESSAGE_PAGE_SIZE
+        orgPage = 0
+        coursePage = 0
+        orgEnd = false
+        courseEnd = false
+        applyBulletins(org.await(), course.await())
         refreshUnread(source)
     }
+
+    /** 往下翻一页：消息接着已有条数取；公告两路各取下一页（没拉到过的那路从第一页重试）。 */
+    suspend fun loadMore(source: LmsSource, tab: MessagesTab) {
+        if (loadingMore) return
+        loadingMore = true
+        moreError = null
+        try {
+            when (tab) {
+                MessagesTab.Notifications -> if (!notificationsEnd) {
+                    val current = notifications.orEmpty()
+                    val next = source.notifications(current.size)
+                    notifications = (current + next).distinctBy { it.id }
+                    notificationsEnd = next.size < LMS_MESSAGE_PAGE_SIZE
+                }
+                MessagesTab.Bulletins -> coroutineScope {
+                    val org = if (orgEnd) null else async { attempt { source.orgBulletins(orgPage + 1) } }
+                    val course = if (courseEnd) null else async { attempt { source.allCourseBulletins(coursePage + 1) } }
+                    applyBulletins(org?.await(), course?.await())
+                }
+            }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "load more messages failed", e)
+            moreError = com.xjtu.toolbox.error.FriendlyError.of(e, "加载更多学堂消息")
+        } finally {
+            loadingMore = false
+        }
+    }
+
+    private fun applyBulletins(org: Result<List<LmsBulletin>>?, course: Result<List<LmsBulletin>>?) {
+        org?.onSuccess {
+            orgPage += 1
+            orgBulletins = if (orgPage == 1) it else orgBulletins.orEmpty() + it
+            orgEnd = it.size < LMS_MESSAGE_PAGE_SIZE
+        }
+        course?.onSuccess {
+            coursePage += 1
+            courseBulletins = if (coursePage == 1) it else courseBulletins.orEmpty() + it
+            courseEnd = it.size < LMS_MESSAGE_PAGE_SIZE
+        }
+        bulletinError = (org?.exceptionOrNull() ?: course?.exceptionOrNull())?.let {
+            Log.w(TAG, "load bulletins failed", it)
+            com.xjtu.toolbox.error.FriendlyError.of(it, "加载公告")
+        }
+    }
+
+    /** 已读同步成功后，本地的未读数和每行的未读点一起清掉。 */
+    fun markNotificationsReadLocally() {
+        unreadNotifications = 0
+        notifications = notifications?.map { if (it.unread) it.copy(unread = false) else it }
+    }
+}
+
+/** 失败收成 [Result]，取消照常往上抛。 */
+private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: kotlin.coroutines.cancellation.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
 }
 
 private fun LmsBulletin.unreadKey() = if (courseId == 0) -id else id
@@ -135,9 +219,10 @@ internal fun LmsMessagesPage(
     }
     LaunchedEffect(Unit) { load() }
     // 看了消息栏就算读过；成功了本地未读数清零
-    LaunchedEffect(tab, state.notifications) {
+    // 未读数晚到也要触发；成功后清零，effect 重启时条件不再成立
+    LaunchedEffect(tab, state.notifications, state.unreadNotifications) {
         if (tab == MessagesTab.Notifications && state.unreadNotifications > 0 && state.notifications != null) {
-            if (runCatching { source.markNotificationsRead() }.getOrDefault(false)) state.unreadNotifications = 0
+            if (runCatching { source.markNotificationsRead() }.getOrDefault(false)) state.markNotificationsReadLocally()
         }
     }
 
@@ -170,17 +255,43 @@ internal fun LmsMessagesPage(
                             val list = state.notifications.orEmpty()
                             if (list.isEmpty()) item(key = "empty_n") { EmptyLine("暂时没有学堂消息") }
                             items(list, key = { "n_${it.id}" }) { n -> NotificationRow(n) { onOpenNotification(n) } }
+                            if (!state.notificationsEnd) item(key = "more_n") {
+                                MoreFooter(list.size, state.loadingMore, state.moreError) { scope.launch { state.loadMore(source, tab) } }
+                            }
                         }
                         MessagesTab.Bulletins -> {
                             val list = state.bulletins.orEmpty()
-                            if (list.isEmpty()) item(key = "empty_b") { EmptyLine("暂时没有公告") }
+                            if (list.isEmpty() && state.bulletinError == null) item(key = "empty_b") { EmptyLine("暂时没有公告") }
                             items(list, key = { "b_${it.unreadKey()}" }) { b -> BulletinRow(b, state.isUnread(b)) { onOpenBulletin(b) } }
+                            // 某一路公告拉不下来：已有的照常显示，这里给重试
+                            if (state.bulletinError != null || !state.bulletinsEnd) item(key = "more_b") {
+                                MoreFooter(list.size, state.loadingMore, state.bulletinError ?: state.moreError) {
+                                    scope.launch { state.loadMore(source, tab) }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** 列表底部：滑到这里自动翻下一页；失败了停下来，点一下重试。 */
+@Composable
+private fun MoreFooter(loaded: Int, loading: Boolean, error: String?, onLoad: () -> Unit) {
+    LaunchedEffect(loaded) { if (error == null) onLoad() }
+    Text(
+        when {
+            loading -> "加载中…"
+            error != null -> "$error，点此重试"
+            else -> "加载更多"
+        },
+        fontSize = 13.sp,
+        color = if (error != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !loading, onClick = onLoad).padding(vertical = 14.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
 }
 
 @Composable

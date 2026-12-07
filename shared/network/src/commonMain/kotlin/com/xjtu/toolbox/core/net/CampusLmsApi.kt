@@ -107,17 +107,24 @@ class CampusLmsApi(
             .orEmpty().mapTo(HashSet()) { it.safeInt() }
 
     override suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean =
-        client.serveAction(baseUrl, "$bulletinsPath/read", "", listOf("id" to bulletin.id.toString(), COURSE_ID_PARAM to bulletin.courseId.toString())).ok
+        client.serveAction(baseUrl, "$bulletinsPath/read", "", listOf("id" to bulletin.id.toString(), COURSE_ID_PARAM to bulletin.courseId.toString())).readOk()
 
     override suspend fun markNotificationsRead(): Boolean =
-        client.serveAction(baseUrl, "$notificationsPath/read", "").ok
+        client.serveAction(baseUrl, "$notificationsPath/read", "").readOk()
+
+    /** 信封成功只说明服务端处理了；学校认没认看 `data.ok`（学校拒了服务端照样回 code=0）。 */
+    private fun ServeActionOutcome.readOk() = ok && data?.get("ok").safeBoolean()
 
     /** `GET /api/<segment>/outline`：活动加分栏；服务端还没有这个端点时退回活动列表加按类型归栏。 */
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
         requireServe()
-        val data = runCatching {
+        val data = try {
             client.serveData("加载课程栏目", baseUrl, outlinePath, listOf(COURSE_ID_PARAM to courseId.toString()))
-        }.getOrElse { return super.courseOutline(courseId) }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return super.courseOutline(courseId)
+        }
         val activities = data.arr("activities").orEmpty().mapNotNull { (it as? JsonObject)?.toBriefActivity() }
         val categories = data.arr("categories").orEmpty().mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null

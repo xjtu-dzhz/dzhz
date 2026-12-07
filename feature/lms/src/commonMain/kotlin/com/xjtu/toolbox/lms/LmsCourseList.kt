@@ -131,11 +131,29 @@ internal fun CourseListPage(
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
+        // 消息入口不依赖课程：没课、课程拉不下来时学校公告照样能看
+        val messagesEntry: (@Composable () -> Unit)? = onOpenMessages?.let { open ->
+            {
+                LaunchedEffect(Unit) { runCatching { cache.messages.refreshUnread(source) } }
+                MessagesEntryCard(
+                    unread = cache.messages.unreadTotal,
+                    onClick = open,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+        }
         Box(Modifier.fillMaxSize()) {
             when {
-                isLoading && courses.isEmpty() -> LoadingIndicator("加载课程列表…")
-                errorMsg != null && courses.isEmpty() -> ErrorRetry(errorMsg!!) { loadCourses() }
-                courses.isEmpty() -> EmptyState(Icons.Default.School, "暂无课程", "")
+                courses.isEmpty() -> Column(Modifier.fillMaxSize().padding(top = page.top)) {
+                    messagesEntry?.invoke()
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        when {
+                            isLoading -> LoadingIndicator("加载课程列表…")
+                            errorMsg != null -> ErrorRetry(errorMsg!!) { loadCourses() }
+                            else -> EmptyState(Icons.Default.School, "暂无课程", "")
+                        }
+                    }
+                }
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
@@ -156,16 +174,7 @@ internal fun CourseListPage(
                                 )
                             }
                         }
-                        if (onOpenMessages != null) {
-                            fullLineItem(key = "messages") {
-                                LaunchedEffect(Unit) { runCatching { cache.messages.refreshUnread(source) } }
-                                MessagesEntryCard(
-                                    unread = cache.messages.unreadTotal,
-                                    onClick = onOpenMessages,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
+                        if (messagesEntry != null) fullLineItem(key = "messages") { messagesEntry() }
                         if (semesters.size > 1) {
                             fullLineItem(key = "semesters") {
                                 AppChipTabRow(

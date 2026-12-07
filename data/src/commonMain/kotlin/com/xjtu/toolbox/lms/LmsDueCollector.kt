@@ -45,7 +45,10 @@ object LmsDueCollector {
         val todos = api.getTodos()
         val now = Instant.now()
         val fetchedAt = now.toEpochMilli()
-        val pending = todos.filter { it.type == HOMEWORK || it.type == EXAM }.mapNotNull { t ->
+        val listed = todos.filter { it.type == HOMEWORK || it.type == EXAM }
+        // 还在待办里就是没交，哪怕截止解析不了（那样只是这一轮不更新它）
+        val listedKeys = listed.mapTo(HashSet()) { Triple(it.courseId, it.id, it.type == EXAM) }
+        val pending = listed.mapNotNull { t ->
             val deadline = t.endTime?.let { runCatching { ZonedDateTime.parse(it).toInstant() }.getOrNull() }
                 ?: return@mapNotNull null
             LmsDue(
@@ -53,12 +56,14 @@ object LmsDueCollector {
                 deadline = deadline.toString(), fetchedAt = fetchedAt, exam = t.type == EXAM,
             )
         }
-        val pendingKeys = pending.mapTo(HashSet()) { it.courseId to it.activityId }
+        // 身份与 LmsDueStore.mergeDue 一致：同一门课里作业和测试可以同号
+        val pendingKeys = pending.mapTo(HashSet()) { it.key }
         val keepAfter = now.minusMillis(HISTORY_KEEP.inWholeMilliseconds)
         val history = LmsDueStore.load(account)
-            .filter { it.courseId to it.activityId !in pendingKeys }
+            .filter { it.key !in pendingKeys }
             .mapNotNull { d ->
                 when {
+                    d.key in listedKeys -> d
                     !isPast(d, now) -> d.copy(submitted = true, fetchedAt = fetchedAt)
                     runCatching { Instant.parse(d.deadline) }.getOrNull()?.isBefore(keepAfter) == true -> null
                     else -> d
@@ -141,3 +146,5 @@ fun lmsTermOrder(semesterCode: String?, academicYearCode: String?): Int? {
     val term = semesterCode?.substringAfter('-', "")?.trim()?.toIntOrNull() ?: 0
     return year * 100 + term
 }
+
+private val LmsDue.key get() = Triple(courseId, activityId, exam)

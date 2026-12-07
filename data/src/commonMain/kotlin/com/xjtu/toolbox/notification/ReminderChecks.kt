@@ -19,6 +19,8 @@ import com.xjtu.toolbox.jwapp.JwappApi
 import com.xjtu.toolbox.jwapp.NewGradeCursor
 import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.lms.LmsNotificationGroups
+import com.xjtu.toolbox.lms.LmsNotification
+import com.xjtu.toolbox.lms.LMS_MESSAGE_PAGE_SIZE
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.lms.remaining
@@ -232,13 +234,13 @@ class ReminderChecks(
     /**
      * 学堂的新消息（作业退回、成绩更新、讨论回复、公告……）进 App 通知：按新站分组（[LmsNotificationGroups]）
      * 每组发一条，[ReminderMessage.key] 是组名，各端据此分到各自的通知渠道；每条消息只报一次。
-     * 作业截止提醒开着时，作业、测试「快截止」那两类不在这里重复报。拉不到就算了，不影响截止提醒。
+     * 作业截止提醒开着时，作业「快截止」不在这里重复报（测试不在截止提醒里，照常报）。拉不到就算了，不影响截止提醒。
      */
     private suspend fun lmsMessages(api: LmsApi, current: () -> Boolean) {
         // 只报最近两周的：第一次开这项时不把攒了很久的未读一股脑推出来
         val since = clock().toEpochMilliseconds() - MESSAGE_WINDOW_MS
         val skip = if (state.isEnabled(ReminderKind.LMS)) DUE_NOTIFICATION_TYPES else emptySet()
-        val fresh = runCatching { api.getNotifications() }.getOrNull().orEmpty()
+        val fresh = runCatching { recentNotifications(api, since) }.getOrNull().orEmpty()
             .filter { it.unread && it.type !in skip && it.timestamp >= since }
             .filter { !state.hasSeen(ReminderKind.LMS_MESSAGE, "ntf:${it.id}") }
         if (fresh.isEmpty() || !current()) return
@@ -253,6 +255,17 @@ class ReminderChecks(
                 if (current() && host.deliver(message)) state.markSeen(ReminderKind.LMS_MESSAGE, items.map { "ntf:${it.id}" })
             }
         }
+    }
+
+    /** 往下翻到时间窗之外或列表到底（新到旧），最多 [MESSAGE_MAX_PAGES] 页。 */
+    private suspend fun recentNotifications(api: LmsApi, since: Long): List<LmsNotification> {
+        val all = ArrayList<LmsNotification>()
+        repeat(MESSAGE_MAX_PAGES) {
+            val page = api.getNotifications(offset = all.size)
+            all += page
+            if (page.size < LMS_MESSAGE_PAGE_SIZE || page.last().timestamp < since) return all
+        }
+        return all
     }
 
     /** 课表被改、考试表被改、考试临近。 */
@@ -460,7 +473,11 @@ class ReminderChecks(
 }
 
 /** 学堂里「作业 / 测试快截止」的消息：作业截止提醒开着时它已经管了，学堂消息那一路不再报。 */
-private val DUE_NOTIFICATION_TYPES = setOf("homework_expiring", "exam_expiring")
+/** 作业截止提醒已经覆盖的消息类型（[LmsDueCollector] 只报作业，测试快截止仍走学堂消息）。 */
+private val DUE_NOTIFICATION_TYPES = setOf("homework_expiring")
+
+/** 学堂消息最多往下翻几页（每页 [LMS_MESSAGE_PAGE_SIZE] 条）。 */
+private const val MESSAGE_MAX_PAGES = 10
 
 /** 学堂消息只报这么近的（毫秒）。 */
 private const val MESSAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000

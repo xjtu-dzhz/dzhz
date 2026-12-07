@@ -162,7 +162,8 @@ internal fun ActivityListPage(
     // 栏内再按类型筛（同新站课件栏的「全部 ▾」）：选项取这一栏实际有的类型，学校新增的类型也会出现
     val typesInCategory = if (inCategory == null) emptyList() else categoryActivities.map(::typeKey).distinct()
     val typeFilterKey = "${course.id}/$selectedCategory"
-    val typeFilter = cache.selectedTypes[typeFilterKey]
+    // 刷新后这一栏没有这种类型了就当「全部」，免得列表空着、筛选行又藏起来清不掉
+    val typeFilter = cache.selectedTypes[typeFilterKey]?.takeIf { it in typesInCategory }
     val filteredActivities = categoryActivities.filter { typeFilter == null || typeKey(it) == typeFilter }
         .sortedByDescending { a -> a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt }
         .let { list -> if (homeworkOnly) list.sortedBy { cache.submitted(it) == true } else list }

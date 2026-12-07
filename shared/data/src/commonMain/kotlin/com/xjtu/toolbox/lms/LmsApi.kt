@@ -271,20 +271,28 @@ class LmsApi(private val site: SiteSession) {
      */
     suspend fun getCourseOutline(courseId: Int): LmsCourseOutline {
         val base = getCourseActivities(courseId)
-        val exams = runCatching { pagedItems("$baseUrl/api/courses/$courseId/exams", "exams") }
-            .onFailure { Log.w(TAG, "getCourseOutline($courseId): exams 失败 ${it.message}") }.getOrNull()
-        val coursewares = runCatching {
+        /** 某一栏拉不到就退回按类型归栏；取消照常往上抛。 */
+        suspend fun tab(name: String, fetch: suspend () -> List<JsonObject>): List<JsonObject>? = try {
+            fetch()
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "getCourseOutline($courseId): $name 失败 ${e.message}")
+            null
+        }
+        val exams = tab("exams") { pagedItems("$baseUrl/api/courses/$courseId/exams", "exams") }
+        val coursewares = tab("coursewares") {
             pagedItems("$baseUrl/api/course/$courseId/coursewares", "activities",
                 "conditions" to """{"category":"all","itemsSortBy":{"predicate":"chapter","reverse":false}}""")
-        }.onFailure { Log.w(TAG, "getCourseOutline($courseId): coursewares 失败 ${it.message}") }.getOrNull()
-        val homeworks = runCatching { pagedItems("$baseUrl/api/courses/$courseId/homework-activities", "homework_activities") }
-            .onFailure { Log.w(TAG, "getCourseOutline($courseId): homework-activities 失败 ${it.message}") }.getOrNull()
+        }
+        val homeworks = tab("homework-activities") { pagedItems("$baseUrl/api/courses/$courseId/homework-activities", "homework_activities") }
 
-        // 测试的 id 与活动不在一张表：撞上已有活动的就不收，免得一个 id 指两样东西
         val baseIds = base.mapTo(HashSet()) { it.id }
         val examActivities = exams.orEmpty().map { o ->
-            extractActivityBrief(o).let { a -> if (a.typeValue.isEmpty()) a.copy(type = LmsActivityType.EXAM, typeValue = LmsActivityType.EXAM.value) else a }
-        }.filter { it.id !in baseIds }
+            extractActivityBrief(o).let { a ->
+                a.copy(id = lmsExamActivityId(a.id), type = LmsActivityType.EXAM, typeValue = a.typeValue.ifEmpty { LmsActivityType.EXAM.value })
+            }
+        }
         // 分栏接口里有、活动列表里没有的也收进来
         val extra = (coursewares.orEmpty() + homeworks.orEmpty()).map(::extractActivityBrief)
             .filter { it.id !in baseIds }.distinctBy { it.id }
@@ -302,11 +310,9 @@ class LmsApi(private val site: SiteSession) {
         val taken = claimed.values.flatten().toHashSet()
         val rest = all.filter { it.id !in taken }
         val restTypes = rest.map { it.typeValue }.filter { it.isNotEmpty() }.distinct()
-        claimed[LmsCategoryKeys.LIVE] = if (restTypes.isEmpty()) emptyList() else runCatching {
+        claimed[LmsCategoryKeys.LIVE] = if (restTypes.isEmpty()) emptyList() else tab("live-activities") {
             pagedItems("$baseUrl/api/courses/$courseId/live-activities", "items", *restTypes.map { "types[]" to it }.toTypedArray())
-                .map { it.get("id").safeInt() }
-        }.onFailure { Log.w(TAG, "getCourseOutline($courseId): live-activities 失败 ${it.message}") }
-            .getOrElse { byType[LmsCategoryKeys.LIVE].orEmpty() }
+        }?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.LIVE].orEmpty()
         val liveTaken = claimed.getValue(LmsCategoryKeys.LIVE).toHashSet()
         claimed[LmsCategoryKeys.OTHER] = rest.map { it.id }.filter { it !in liveTaken }
 
@@ -354,7 +360,7 @@ class LmsApi(private val site: SiteSession) {
     }
 
     /** 学堂消息第 [offset] 条起的 [limit] 条（新到旧），类型照新站学生能看到的那几组。 */
-    suspend fun getNotifications(offset: Int = 0, limit: Int = 20): List<LmsNotification> {
+    suspend fun getNotifications(offset: Int = 0, limit: Int = LMS_MESSAGE_PAGE_SIZE): List<LmsNotification> {
         val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications".toHttpUrl().newBuilder()
             .addQueryParameter("limit", limit.toString())
             .addQueryParameter("offset", offset.toString())
@@ -384,7 +390,7 @@ class LmsApi(private val site: SiteSession) {
         val type = o.get("type").safeString().orEmpty()
         val (activityId, activityType) = when {
             p?.get("homework_id")?.safeInt()?.takeIf { it > 0 } != null -> p.get("homework_id").safeInt() to LmsActivityType.HOMEWORK
-            p?.get("exam_id")?.safeInt()?.takeIf { it > 0 } != null -> p.get("exam_id").safeInt() to LmsActivityType.EXAM
+            p?.get("exam_id")?.safeInt()?.takeIf { it > 0 } != null -> lmsExamActivityId(p.get("exam_id").safeInt()) to LmsActivityType.EXAM
             else -> p?.get("activity_id")?.safeInt()?.takeIf { it > 0 } to
                 LmsActivityType.fromString(p?.get("activity_type").safeString().orEmpty())
         }
@@ -409,7 +415,7 @@ class LmsApi(private val site: SiteSession) {
     private suspend fun pageOf(url: String, key: String, page: Int, vararg query: Pair<String, String>): List<JsonObject> {
         val builder = url.toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
-            .addQueryParameter("page_size", "20")
+            .addQueryParameter("page_size", LMS_MESSAGE_PAGE_SIZE.toString())
         query.forEach { (k, v) -> builder.addQueryParameter(k, v) }
         val data = getJson(builder.build().toString()) ?: throw RuntimeException("$url 无响应")
         return data.arr(key).orEmpty().mapNotNull { it.safeObject() }

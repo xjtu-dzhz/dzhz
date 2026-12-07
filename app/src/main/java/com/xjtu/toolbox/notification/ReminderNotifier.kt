@@ -225,6 +225,9 @@ internal object ReminderNotifier {
      */
     fun notifyLmsMessages(context: Context, groupKey: String, title: String, items: List<String>): Boolean {
         if (items.isEmpty()) return false
+        val channel = AppNotificationChannels.lmsChannel(groupKey)
+        // 用户在系统里关了这一组：不算送达，消息留着等渠道重新打开再报
+        if (!channelShown(context, channel)) return false
         val index = com.xjtu.toolbox.lms.LmsNotificationGroups.ALL.indexOfFirst { it.key == groupKey }.coerceAtLeast(0)
         val inbox = NotificationCompat.InboxStyle()
         items.take(5).forEach { inbox.addLine(it) }
@@ -232,13 +235,27 @@ internal object ReminderNotifier {
             context = context,
             id = ID_LMS_MESSAGE_BASE + index,
             requestCode = RequestCodes.REMINDER_LMS_MESSAGE,
-            channel = AppNotificationChannels.lmsChannel(groupKey),
+            channel = channel,
             icon = R.drawable.ic_notification_app,
             title = title,
             text = items.first(),
             route = AppRoute.Lms(),
             style = inbox,
+            alertOnce = false,
         )
+    }
+
+    /** 渠道及其所在分组都没被用户关掉。 */
+    private fun channelShown(context: Context, channelId: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return true
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val channel = manager.getNotificationChannel(channelId) ?: return true
+        if (channel.importance == android.app.NotificationManager.IMPORTANCE_NONE) return false
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val group = channel.group?.let { manager.getNotificationChannelGroup(it) }
+            if (group?.isBlocked == true) return false
+        }
+        return true
     }
 
     /**
@@ -283,6 +300,8 @@ internal object ReminderNotifier {
         actions: List<NotificationCompat.Action> = emptyList(),
         extras: Map<String, Long> = emptyMap(),
         demoScript: Boolean = false,
+        /** 同一件事多轮复查时只响第一次；每次都是新内容的（学堂新消息）传 false。 */
+        alertOnce: Boolean = true,
     ): Boolean {
         val generation = options.generation
         // 真实通知只在非演示时发，剧本通知只在演示时发
@@ -302,7 +321,7 @@ internal object ReminderNotifier {
             .setContentText(text)
             .setAutoCancel(true)
             // 同一件事复查多轮时只响第一次，后面几轮静默更新，不反复打扰。
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(alertOnce)
             .setContentIntent(pending)
         actions.forEach { builder.addAction(it) }
         if (style != null) builder.setStyle(style) else builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))

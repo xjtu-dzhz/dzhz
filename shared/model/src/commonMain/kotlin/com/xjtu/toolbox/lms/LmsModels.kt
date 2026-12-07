@@ -168,6 +168,15 @@ data class LmsUpload(
         }
 }
 
+/** 学堂消息、公告每次取的条数（新站接口一页 20 条）；回来不足一页即到底。 */
+const val LMS_MESSAGE_PAGE_SIZE = 20
+
+/**
+ * 测试（`/exams`）放进活动列表时用的 id：测试与活动不在一张表，编号会撞，
+ * 取负后与活动 id 不相交，分栏、列表键、详情缓存照旧按整数 id 走。
+ */
+fun lmsExamActivityId(examId: Int): Int = -examId
+
 @Serializable
 data class LmsActivity(
     val id: Int = 0,
