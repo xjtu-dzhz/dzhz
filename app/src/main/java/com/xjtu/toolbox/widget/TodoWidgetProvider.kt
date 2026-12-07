@@ -54,6 +54,8 @@ object TodoWidgetUpdater {
         if (ids.isNotEmpty()) update(context, manager, ids)
     }
 
+    /** 读缓存到提交整段加锁：改尺寸的重排和数据变化的重画交错时，先读到旧数据的那次不会后提交。 */
+    @Synchronized
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
         val generation = com.xjtu.toolbox.dev.DemoOptions.generation
