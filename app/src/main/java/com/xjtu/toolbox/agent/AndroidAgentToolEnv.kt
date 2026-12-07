@@ -87,6 +87,10 @@ class AndroidAgentToolEnv(
         return p?.departmentName to p?.academyName
     }
 
+    override fun profileCampus(): String? = HelloProfileStore.cached(context)?.campusName?.takeIf { it.isNotBlank() }
+
+    override suspend fun locate(): Pair<Double, Double>? = AgentLocation.current(context)
+
     override val docBackend: AgentDocBackend = AndroidDocBackend(this.context)
 
     override val zyxfSaver: ZyxfSaver = AndroidZyxfSaver(this.context)

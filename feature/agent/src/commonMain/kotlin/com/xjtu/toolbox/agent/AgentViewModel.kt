@@ -24,8 +24,6 @@ import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
-import kotlinx.datetime.isoDayNumber
-import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.singletonState
 import kotlin.time.Clock
@@ -372,16 +370,11 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     }
 
     /**
-     * 注入每条 user 消息开头的实时标签：时间和当前模型。
-     * 这两样一段对话里会变（跨天、中途换模型），所以不放进只生成一次的系统提示。
+     * user 消息开头的实时标签（时间、教学周、节次、当前模型），见 [AgentNowTag]：一段对话里会变，
+     * 所以不放进只生成一次的系统提示；和上一次带的没差别时不再带。
      */
-    private fun nowTag(model: String): String {
-        val now = nowOnCampus()
-        val days = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
-        val w = days.getOrElse(now.dayOfWeek.isoDayNumber) { "" }
-        val time = "${now.date} ${formatTwoDigits(now.hour)}:${formatTwoDigits(now.minute)}"
-        return "[现在：$time $w" + (if (model.isBlank()) "" else " · $model") + "]"
-    }
+    private fun nowTag(model: String): String? =
+        AgentNowTag.next(nowOnCampus(), host.termWeek(), model, AgentNowTag.lastIn(llmHistory))
 
     /** 正在起标题的会话：发出时起一次，首轮结束再兜一次，同一时间只发一个请求。 */
     private val titling = mutableSetOf<String>()
@@ -632,10 +625,13 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             val retitle: ((String, Boolean) -> String)? =
                 if (retitleTitle != null && turnSid != null) { raw, byUser -> retitleSession(turnSid, raw, byUser) } else null
             val llmUser = buildString {
-                append(nowTag(config.effectiveModel).let { tag ->
-                    if (retitleTitle == null) tag else tag.removeSuffix("]") + AgentRetitle.tag(retitleTitle) + "]"
-                })
-                append('\n')
+                val tag = nowTag(config.effectiveModel)
+                val head = when {
+                    retitleTitle == null -> tag
+                    tag == null -> "[" + AgentRetitle.tag(retitleTitle).removePrefix(" · ") + "]"
+                    else -> tag.removeSuffix("]") + AgentRetitle.tag(retitleTitle) + "]"
+                }
+                if (head != null) append(head).append('\n')
                 // 没带快照的消息只交代用户发送时所在页面，内容由模型自己用 read_current_page 取
                 val annex = llmAnnex?.takeIf { it.isNotBlank() }
                     ?: input.pageTitle?.let(AgentAnnex::where)

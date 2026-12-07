@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AGENT_CONTEXT_TOKEN_LIMIT
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentConfigStore
+import com.xjtu.toolbox.agent.AgentNowTag
 import com.xjtu.toolbox.agent.AgentModelFetcher
 import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.agent.AgentPrompt
@@ -33,7 +34,6 @@ import com.xjtu.toolbox.yellowpage.YellowPageApi
 import com.xjtu.toolbox.faculty.FacultyApi
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.stringValue
@@ -48,7 +48,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.datetime.isoDayNumber
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.add
@@ -239,7 +238,7 @@ class ServeAgent(
         ui.add(StoredMessage(role = "user", content = text, timestamp = now))
         history.add(buildJsonObject {
             put("role", "user")
-            put("content", nowTag(config.effectiveModel) + "\n" + text)
+            put("content", (AgentNowTag.next(nowOnCampus(), null, config.effectiveModel, AgentNowTag.lastIn(history))?.let { it + "\n" } ?: "") + text)
         })
         history = agentSanitizeHistory(history)   // 自愈：清掉上一次中断留下的 tool_calls 残体
         // 本轮那条 user 消息之后的内容都是「没答完就不该留」的部分（照 discardUnfinishedTurn）
@@ -454,15 +453,6 @@ class ServeAgent(
     /** 那一轮失败落盘时写进气泡的那句话。 */
     private fun errorBubbleText(failure: AgentStreamEvent.Error): String =
         if (failure.kind == "session_expired") failure.message else "出错了：${failure.message}"
-    /** 每条 user 消息开头的实时标签（与 `AgentViewModel.nowTag` 同形）。 */
-    private fun nowTag(model: String): String {
-        val now = nowOnCampus()
-        val days = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
-        val w = days.getOrElse(now.dayOfWeek.isoDayNumber) { "" }
-        val time = "${now.date} ${formatTwoDigits(now.hour)}:${formatTwoDigits(now.minute)}"
-        return "[现在：$time $w" + (if (model.isBlank()) "" else " · $model") + "]"
-    }
-
     /** 把校园会话的 MFA 挂起状态变成 `mfa` 事件（只有站名，没有手机号）。 */
     private suspend fun watchMfa(emit: (AgentStreamEvent) -> Unit) {
         var last: String? = null

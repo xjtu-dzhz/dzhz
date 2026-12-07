@@ -99,6 +99,23 @@ object CampusMaps {
         return null
     }
 
+    /** 模型用来指「用户此刻位置」的说法。 */
+    val HERE_WORDS = setOf("我的位置", "当前位置", "我这儿", "这里", "here")
+
+    /** 起点：所在校区、坐标点，[label] 是给模型看的说法。 */
+    class Origin(val map: CampusMapData, val place: CampusPlace, val label: String)
+
+    /** 此刻坐标作起点；不在任何校区附近返回 null。 */
+    fun originAt(lat: Double, lon: Double): Origin? {
+        val (map, hit) = locate(lat, lon) ?: return null
+        val (near, meters) = hit
+        return Origin(map, CampusPlace("你的位置", PlaceKind.OTHER, lat, lon), "你的位置（${map.campus}，离${near.name}约 $meters 米）")
+    }
+
+    /** 地名、楼名或教室（主楼A-403）作起点。 */
+    fun originOf(query: String, campus: String? = null): Origin? =
+        find(query, campus)?.let { (m, p) -> Origin(m, p, "${p.name}（${m.campus}）") }
+
     /** 「主楼A-403」「西2东-1203」→ 楼名；本来就是楼名的原样返回。 */
     fun buildingOf(location: String): String =
         location.trim().substringBefore('-').substringBefore('－').trim().ifBlank { location.trim() }

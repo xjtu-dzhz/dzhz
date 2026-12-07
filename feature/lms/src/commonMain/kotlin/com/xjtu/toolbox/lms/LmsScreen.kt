@@ -724,17 +724,19 @@ fun formatLmsTime(raw: String): String {
 /** 思源此刻那一层给小岱看的内容。 */
 private fun lmsSnapshot(page: LmsPage, cache: LmsPageCache, opening: Boolean): String = buildString {
     fun plain(html: String?, max: Int) = html.orEmpty().replace(Regex("<[^>]+>"), " ").replace(Regex("""\s+"""), " ").trim().take(max)
-    fun courseLine(c: LmsCourseSummary) = "课程：${c.name}（id ${c.id}）"
+    fun courseLine(c: LmsCourseSummary) = "课程：${c.agentLabel()}"
     when (page) {
         LmsPage.CourseList -> {
             if (opening) {
                 append("正在打开一门课（深链），还没落到课程页")
                 return@buildString
             }
-            append("课程列表")
-            cache.selectedSemester?.let { append("｜学期：$it") }
-            append('\n')
-            cache.courses.take(30).forEach { append("- ${it.name}（id ${it.id}）\n") }
+            // 与课程列表页同一个默认：没选过就是当前学期（有这学期的课时），空串是全部学期
+            val current = currentLmsSemester(com.xjtu.toolbox.util.todayOnCampus())
+            val shown = cache.selectedSemester ?: current.takeIf { label -> cache.courses.any { it.semesterLabel == label } }.orEmpty()
+            val courses = if (shown.isEmpty()) cache.courses else cache.courses.filter { it.semesterLabel == shown }
+            append("课程列表｜学期：${shown.ifEmpty { "全部" }}｜当前学期：$current｜共 ${courses.size} 门\n")
+            courses.take(30).forEach { append("- ${it.agentLabel()}\n") }
         }
         LmsPage.Messages -> {
             append("学堂消息与公告\n")
@@ -746,25 +748,26 @@ private fun lmsSnapshot(page: LmsPage, cache: LmsPageCache, opening: Boolean): S
             cache.selectedCategories[page.course.id]?.let { append("｜栏目：${lmsCategoryTitle(it)}") }
             append('\n')
             cache.activities[page.course.id].orEmpty().take(30).forEach { a ->
-                append("- [${a.type.value}] ${a.title}")
-                a.endTime?.let { append("｜截止 $it") }
+                append("- [${a.type.displayName()}] ${a.title}（id ${a.id}）")
+                a.agentTimeText().takeIf { it.isNotEmpty() }?.let { append("｜$it") }
                 cache.submitted(a)?.let { append(if (it) "｜已交" else "｜未交") }
                 append('\n')
             }
-            cache.bulletins[page.course.id].orEmpty().take(5).forEach { append("- [公告] ${it.title}｜${it.createdAt}\n") }
+            cache.bulletins[page.course.id].orEmpty().take(5).forEach { append("- [公告] ${it.title}｜${lmsAgentTime(it.createdAt).orEmpty()}\n") }
         }
         is LmsPage.ActivityDetail -> {
             val a = cache.details[page.activity.id] ?: page.activity
             append(courseLine(page.course)).append('\n')
-            append("活动：[${a.type.value}] ${a.title}（id ${a.id}）\n")
-            a.endTime?.let { append("截止：$it\n") }
+            append("活动：[${a.type.displayName()}] ${a.title}（id ${a.id}）\n")
+            a.agentTimeText().takeIf { it.isNotEmpty() }?.let { append("$it\n") }
+            if (a.isClosed) append("已关闭\n")
             cache.submitted(a)?.let { append(if (it) "已提交\n" else "未提交\n") }
             if (a.uploads.isNotEmpty()) append("附件：${a.uploads.joinToString("、") { it.name }}\n")
             plain(a.description, 800).takeIf { it.isNotEmpty() }?.let { append("说明：$it\n") }
         }
         is LmsPage.BulletinDetail -> {
             append(courseLine(page.course)).append('\n')
-            append("公告：${page.bulletin.title}｜${page.bulletin.createdBy.name}｜${page.bulletin.createdAt}\n")
+            append("公告：${page.bulletin.title}｜${page.bulletin.createdBy.name}｜${lmsAgentTime(page.bulletin.createdAt).orEmpty()}\n")
             append(plain(page.bulletin.content, 800))
         }
         is LmsPage.ForumTopicDetail -> {

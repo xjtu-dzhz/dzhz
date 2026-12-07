@@ -40,6 +40,10 @@ internal class DesktopAgentHost(
     /** 桌面没有系统闹钟（`set_alarm`），其余档都接得上：挑图、改设置（见 [DESKTOP_SETTING_KEYS]）、写自建日程、存文件、活动报名、打开页面（只开桌面打得开的）、读当前页。 */
     override fun captureSession() = current
 
+    override fun termWeek(): Int? = if (demo != null) null else runCatching {
+        com.xjtu.toolbox.schedule.ScheduleCache.currentWeek(desktopAccountCache(AccountContext.activeAccountId))
+    }.getOrNull()
+
     override val honored: Set<AgentCapability> = if (demo != null) setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE) else setOf(
         AgentCapability.IMAGE_INPUT,
         AgentCapability.APP_SETTINGS,

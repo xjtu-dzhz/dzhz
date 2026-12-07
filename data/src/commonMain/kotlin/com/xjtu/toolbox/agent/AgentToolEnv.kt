@@ -54,6 +54,12 @@ interface AgentToolEnv {
     /** 通知按身份挑来源用的学籍档案里的学院、书院；没有档案时 null。 */
     fun profileOrgs(): Pair<String?, String?>
 
+    /** 学籍档案里的校区；没有档案时 null。 */
+    fun profileCampus(): String? = null
+
+    /** 此刻位置（WGS-84 纬度、经度）；这一端不能定位、没授权或没定到时 null。 */
+    suspend fun locate(): Pair<Double, Double>? = null
+
     /** 文档里 PDF 与图片的读法（其余格式共用）。 */
     val docBackend: AgentDocBackend
 

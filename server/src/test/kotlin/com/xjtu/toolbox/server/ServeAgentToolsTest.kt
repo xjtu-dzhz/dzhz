@@ -174,7 +174,8 @@ class ServeAgentToolsTest {
 
         val reply = runBlocking { tools.execute("get_exam_schedule", "{}") }
 
-        assertTrue(reply.startsWith("考试安排（1场）："), "少了表头：$reply")
+        assertTrue(reply.startsWith("考试安排（1场"), "少了表头：$reply")
+        assertTrue(reply.contains("未考（") || reply.contains("已考（"), "没分未考、已考：$reply")
         assertTrue(reply.contains(JwxtFakeUpstream.EXAM_DATE), "少了考试日期：$reply")
         assertTrue(reply.contains(JwxtFakeUpstream.EXAM_TIME), "少了考试时间：$reply")
         assertTrue(reply.contains(JwxtFakeUpstream.EXAM_ROOM), "少了考场：$reply")

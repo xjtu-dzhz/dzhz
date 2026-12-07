@@ -54,10 +54,12 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
             "limit" to agentIntProp("条数，默认 10，上限 20。"),
         )))
     arr.add(agentTool("get_empty_rooms",
-        "空闲教室，可按教学楼、日期、节次筛选。",
+        "空闲教室，可按教学楼、日期、节次筛选；有起点时按步行距离由近到远，只查最近的 5 栋。" +
+            "结果首行写明起点和校区的来历（given/origin/preference/profile/default）以及当前节次。",
         agentParams(
-            "campus"   to agentEnumProp("缺省：兴庆校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"),
-            "building" to agentStrProp("楼名，如 主楼A、1号巨构。缺省：全校区。"),
+            "from"     to agentStrProp("起点：楼名、教室（主楼A-403）、食堂、宿舍、「我的位置」。缺省：不给 campus 和 building 时为用户此刻位置（能定位的端）。"),
+            "campus"   to agentEnumProp("缺省：起点所在校区，其次偏好里的校区、学籍校区，都没有为兴庆校区。", "兴庆校区", "雁塔校区", "曲江校区", "创新港校区"),
+            "building" to agentStrProp("楼名，课表、地图的叫法都认，如 主楼A、中心二楼、1号巨构。缺省：全校区。"),
             "date"     to agentStrProp("今天/明天/yyyy-MM-dd。缺省：今天。"),
             "view" to agentEnumProp("slots=按课表的全天各节空闲，可查未来；status=此刻实时占用，仅今天且仅兴庆、雁塔、创新港；both=两者；auto=自动。", "auto", "slots", "status", "both"),
             "section"  to agentIntProp("只看这一节空闲的，1–11。"),
@@ -65,14 +67,17 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
             "min_free_sections" to agentIntProp("至少连续空闲几节，1–11。"),
         )))
     arr.add(agentTool("get_attendance",
-        "本学期考勤记录：正常、迟到、缺勤、请假。需考勤登录。",
-        agentParams("limit" to agentIntProp("条数，默认 20，上限 200。"))))
+        "本学期考勤：全学期及按课程的正常、迟到、缺勤、请假次数，加最近几条记录。需考勤登录。",
+        agentParams("limit" to agentIntProp("列出的最近记录条数，默认 20，上限 200；不影响统计。"))))
     arr.add(agentTool("get_grades",
-        "本人成绩与加权 GPA。需教务登录。",
-        agentParams("term" to agentStrProp("学期代码，如 2024-2025-1。缺省：全部学期。"))))
+        "本人成绩与加权 GPA；全部学期时按学期分组。成绩报表只有课程名、成绩、学分、绩点、学期。需教务登录。",
+        agentParams("term" to agentStrProp("学期代码，如 2024-2025-1；也认 2024-2025 这样的片段。找不到时返回已有学期。缺省：全部学期。"))))
     arr.add(agentTool("get_card_info",
-        "校园卡余额；给 days 再附这段时间的消费流水和收支汇总。需校园卡登录。",
-        agentParams("days" to agentIntProp("流水天数 1–180。缺省：不查流水。"))))
+        "校园卡余额；给 days 再附这段时间的收支汇总和流水，超过 60 笔时按商户、按天（超过 31 天按月）汇总，明细只列最近 60 笔。需校园卡登录。",
+        agentParams(
+            "days" to agentIntProp("流水天数 1–180。缺省：不查流水。"),
+            "detail" to agentBoolProp("给出全部明细。缺省：false。"),
+        )))
     arr.add(agentTool("get_notifications",
         "校内通知：标题、来源、日期、链接。给 keyword 用各站站内搜索查全站（含往年），否则列最新。",
         agentParams(
@@ -135,7 +140,7 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
     arr.add(agentTool("get_library",
         "图书馆：本人当前座位预约和各区域空座；给 area 返回该区域的空座和平面图。需图书馆登录。",
         agentParams(
-            "campus" to agentEnumProp("缺省：账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
+            "campus" to agentEnumProp("缺省：偏好里的校区，没有时为账号在图书馆系统里的当前校区。", "兴庆", "雁塔", "创新港"),
             "area" to agentStrProp("区域名，模糊，如 北楼二层外文库。缺省：列出全部区域和空座数。"),
         )))
     arr.add(agentTool("list_zyxf",
@@ -161,7 +166,9 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
                 "source" to agentEnumProp("zyxf=学辅；lms=思源附件。", "zyxf", "lms"),
                 "file_id" to agentIntProp("学辅文件 ID。"),
                 "course" to agentStrProp("思源课程名，模糊。"),
+                "course_id" to agentIntProp("思源课程 id，优先于 course。"),
                 "activity" to agentStrProp("思源活动标题，模糊。"),
+                "activity_id" to agentIntProp("思源活动 id，优先于 activity。"),
                 "file" to agentStrProp("思源附件名关键词。"),
                 required = listOf("source"),
             )))
@@ -176,28 +183,31 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
         "本人加餐券：可领取、可使用、余额、有效期。需加餐券登录。",
         agentParams("status" to agentEnumProp("all=全部；available=可领取；usable=可使用。缺省：all。", "all", "available", "usable"))))
     arr.add(agentTool("get_lms",
-        "思源学堂：不给 course 列本人课程；给 course 列该课的作业、课件、回放等活动；scope=assignments 汇总全部课程的作业（较慢）。需思源登录。",
+        "思源学堂：不给课程时按学期分组列本人课程（新学期在前，标出当前学期及其起止）；给课程时列该课的作业、课件、回放等活动，含截止时间与交没交；" +
+            "scope=assignments 为学校待办里没交的作业和测试，加本机记录的最近 30 天已交、已截止的。时间为北京时间。需思源登录。",
         agentParams(
-            "course" to agentStrProp("课程名，模糊。"),
-            "scope" to agentEnumProp("assignments=全部作业汇总。", "assignments"),
+            "course" to agentStrProp("课程名，模糊。同名课跨学期时取开课最晚的一门。"),
+            "course_id" to agentIntProp("课程 id，优先于 course。"),
+            "scope" to agentEnumProp("assignments=作业与测试汇总。", "assignments"),
         )))
     arr.add(agentTool("get_lms_activity",
         "思源某个活动的详情：截止时间、提交状态、分数、评语，以及本人已交的内容和附件。给 file 读附件（老师发的、本人交的都行），参数同 read_zyxf_file。" +
             "${DOC_READ_NOTE}需思源登录。",
         agentParams(
-            "course" to agentStrProp("课程名，模糊。"),
-            "activity" to agentStrProp("活动标题，模糊。"),
+            "course" to agentStrProp("课程名，模糊。同名课跨学期时取开课最晚的一门。"),
+            "course_id" to agentIntProp("课程 id，优先于 course。"),
+            "activity" to agentStrProp("活动标题，模糊；多个匹配时返回候选。"),
+            "activity_id" to agentIntProp("活动 id，优先于 activity。"),
             "file" to agentStrProp("附件 ID 或完整名称，也可用唯一关键词；多个匹配时返回候选。"),
             "pages" to agentStrProp(DOC_PAGES_PROP),
             "mode" to agentEnumProp(DOC_MODE_PROP, *DOC_MODES),
             "query" to agentStrProp(DOC_QUERY_PROP),
             "text_offset" to agentIntProp(DOC_OFFSET_PROP),
-            required = listOf("course", "activity"),
         )))
     if (AgentCapability.SS_ACTIVITY in honored) {
         arr.add(agentTool("activity",
             "智慧社区活动：搜索、详情、本人报名记录、报名与取消报名。这里的活动是集体活动证明和课外学分（本科共需 8 分）的主要来源；" +
-                "讲座、报告会、分享会通常能开集体活动证明，但活动描述里很少写明，积分认定以学院、书院规定为准。apply / cancel 核对条件后展示确认卡片，用户点卡片上的按钮才提交。需智慧社区登录。",
+                "活动描述里很少写明能否开集体活动证明，积分认定以学院、书院规定为准。apply / cancel 核对条件后展示确认卡片，用户点卡片上的按钮才提交。需智慧社区登录。",
             agentParams(
                 "action" to agentEnumProp(
                     "search=按名称搜，不给 keyword 列近期；group_proof=搜还没结束、通常能开集体活动证明的活动；detail=详情（报名时间、名额、是否已报、地点、积分）；mine=本人报名记录；apply=报名（出确认卡片）；cancel=取消报名（出确认卡片）。",

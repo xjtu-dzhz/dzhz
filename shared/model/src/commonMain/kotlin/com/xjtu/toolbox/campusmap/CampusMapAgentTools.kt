@@ -48,7 +48,7 @@ class CampusMapAgentTools(
                     "campus_map",
                     "校内地图（兴庆、雁塔、曲江、创新港），附简图卡：查地点在哪；给 to 算步行分钟和方向；给 near 列附近最近的食堂、图书馆等。" +
                         (if (here) "不给 from 时定位用户此刻位置（首次请求授权）。" else "") +
-                        "地图没有的地点返回找不到。",
+                        "步行时间按直线距离 ×1.3 估算；定位误差可达几十米。地图没有的地点返回找不到。",
                     mapOf(
                         "from" to prop("string", "起点：楼名、教室（主楼A-403）、食堂、宿舍、校门。" + if (here) "缺省：用户当前位置。" else ""),
                         "to" to prop("string", "终点。"),
@@ -79,7 +79,7 @@ class CampusMapAgentTools(
                     from != null -> campusMap(from, arg("to"), arg("near"), arg("campus"))
                     locate == null -> ToolReply.missing("from")
                     arg("to") == null && arg("near") == null -> myLocation()
-                    else -> campusMap(HERE_WORDS.first(), arg("to"), arg("near"), arg("campus"))
+                    else -> campusMap(CampusMaps.HERE_WORDS.first(), arg("to"), arg("near"), arg("campus"))
                 }
             }
             "my_location" -> myLocation()
@@ -91,19 +91,18 @@ class CampusMapAgentTools(
 
     private suspend fun myLocation(): String {
         val (lat, lon) = here() ?: return ToolReply.failed("my_location", "no_permission_or_no_fix")
-        val (map, hit) = CampusMaps.locate(lat, lon) ?: return "result: off_campus; lat: $lat; lon: $lon"
+        val (map, hit) = CampusMaps.locate(lat, lon) ?: return "result: off_campus"
         val (place, meters) = hit
         pendingWidgets += CampusMapWidget(map.campus, listOf(place.name), here = listOf(lat, lon))
-        return "${map.campus}｜离 ${place.name} 约 $meters 米（定位误差可能有几十米）"
+        return "${map.campus}｜离 ${place.name} 约 $meters 米"
     }
 
     private suspend fun campusMap(fromQ: String, toQ: String?, nearKind: String?, campus: String?): String {
-        val fromHere = fromQ in HERE_WORDS
+        val fromHere = fromQ in CampusMaps.HERE_WORDS
         val herePoint = if (fromHere) here() ?: return ToolReply.failed("my_location", "no_permission_or_no_fix") else null
         val (map, from) = if (herePoint != null) {
-            val m = CampusMaps.locate(herePoint.first, herePoint.second)?.first
-                ?: return "result: off_campus; lat: ${herePoint.first}; lon: ${herePoint.second}"
-            m to CampusPlace("你的位置", PlaceKind.OTHER, herePoint.first, herePoint.second)
+            val origin = CampusMaps.originAt(herePoint.first, herePoint.second) ?: return "result: off_campus"
+            origin.map to origin.place
         } else {
             CampusMaps.find(fromQ, campus) ?: return ToolReply.notFound("place", fromQ)
         }
@@ -131,8 +130,7 @@ class CampusMapAgentTools(
                     append("- ${p.name}：步行约 $min 分钟，${CampusMaps.bearing(from, p)}方\n")
                 }
             }
-            append("（步行时间按直线距离估算，仅供参考；${CampusMaps.ATTRIBUTION}）")
-        }
+        }.trimEnd()
         pendingWidgets += CampusMapWidget(
             campus = map.campus,
             places = shown.distinct(),
@@ -148,6 +146,5 @@ class CampusMapAgentTools(
             "canteen" to PlaceKind.CANTEEN, "library" to PlaceKind.LIBRARY, "gate" to PlaceKind.GATE,
             "sport" to PlaceKind.SPORT, "shop" to PlaceKind.SHOP, "dorm" to PlaceKind.DORM, "building" to PlaceKind.BUILDING,
         )
-        val HERE_WORDS = setOf("我的位置", "当前位置", "我这儿", "这里", "here")
     }
 }

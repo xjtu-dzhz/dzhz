@@ -90,6 +90,8 @@ class AppLmsSource private constructor(
             .build()
     }
 
+    override suspend fun todos(): List<LmsTodo> = withContext(Dispatchers.IO) { api().getTodos() }
+
     override suspend fun userSubmitCount(activityId: Int): Int =
         withContext(Dispatchers.IO) { api().getUserSubmitCount(activityId) }
 

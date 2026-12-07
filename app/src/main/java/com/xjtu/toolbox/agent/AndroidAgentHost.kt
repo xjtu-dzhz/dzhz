@@ -47,6 +47,12 @@ internal class AndroidAgentHost(
 
     override fun captureSession(): () -> Boolean = com.xjtu.toolbox.dev.DemoOptions.captureSession(demo)
 
+    override fun termWeek(): Int? = if (demo != null) null else runCatching {
+        com.xjtu.toolbox.schedule.ScheduleCache.currentWeek(
+            com.xjtu.toolbox.data.DataCache(context),
+        )
+    }.getOrNull()
+
     override val honored: Set<AgentCapability> = if (demo == null) AgentCapability.entries.toSet() else setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE, AgentCapability.PAGE_CONTEXT)
 
     /** 阻塞 IO 走 `Dispatchers.IO`（`:core` 的默认值是 `Dispatchers.Default`）。 */
