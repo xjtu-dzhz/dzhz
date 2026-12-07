@@ -1459,14 +1459,19 @@ class AgentToolRegistry(
         val terms = com.xjtu.toolbox.lms.lmsTerms(lmsCourses(source))
         val current = com.xjtu.toolbox.lms.currentLmsSemester(com.xjtu.toolbox.util.todayOnCampus())
         val term = terms.firstOrNull { it.label == current } ?: return ToolReply.empty("lms_assignments; term: $current")
+        val failed = mutableListOf<String>()
         val due = term.courses.flatMap { c ->
-            runCatching { source.courseOutline(c.id).activities }.getOrDefault(emptyList())
+            runCatching { source.courseOutline(c.id).activities }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException || it is com.xjtu.toolbox.auth.AuthExpiredException) throw it }
+                .getOrElse { failed += c.name; emptyList() }
                 .filter { it.type == com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK || it.type == com.xjtu.toolbox.lms.LmsActivityType.EXAM }
                 .map { c to it }
         }
-        if (due.isEmpty()) return ToolReply.empty("lms_assignments; term: ${term.label}")
+        val failedNote = failed.takeIf { it.isNotEmpty() }?.let { "failed_courses: ${it.joinToString("、")}\n" }.orEmpty()
+        if (due.isEmpty()) return failedNote + ToolReply.empty("lms_assignments; term: ${term.label}")
         val sorted = due.sortedBy { it.second.dueRaw() ?: "9999" }
         return buildString {
+            append(failedNote)
             append("${term.label} 思源作业与测试（${sorted.size} 项，时间为北京时间）")
             if (sorted.size > 25) append("｜shown: 25/${sorted.size}")
             append("：\n")
