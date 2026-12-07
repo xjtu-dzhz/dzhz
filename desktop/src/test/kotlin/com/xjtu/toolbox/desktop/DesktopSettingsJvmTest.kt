@@ -78,7 +78,7 @@ class DesktopSettingsJvmTest {
         assertNotNull(host.dataPrivacySection, "导出 / 导入数据存档两行")
         assertNotNull(host.updateSection, "桌面有自己的「检查更新」组（DesktopUpdateSection），不走 APK 安装")
         assertEquals(
-            listOf("jwxt", "bkkq", "js"),
+            listOf("jwxt", "attendance", "js"),
             host.scheduleSourceOptions.map { it.key },
             "课表来源与手机同一份候选（取数走 ScheduleSourceRouter，读同一个键）",
         )

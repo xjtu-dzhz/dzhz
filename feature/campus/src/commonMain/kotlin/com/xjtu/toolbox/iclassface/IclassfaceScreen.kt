@@ -68,8 +68,8 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 /**
  * 人脸识别签到查询页。
  *
- * 定位：bkkq（本科考勤）接口完备但上课高峰期常卡死，这里作为独立的快速通道，
- * 只回答一个问题——「今天刷没刷上卡」，不做课程级考勤统计（那是 bkkq 的事）。
+ * 定位：考勤系统接口完备但上课高峰期常卡死，这里作为独立的快速通道，
+ * 只回答一个问题——「今天刷没刷上卡」，不做课程级考勤统计（那是考勤系统的事）。
  * 与本科/研究生考勤登录流程完全独立，互不影响。
  *
  *  1. `site`（`SiteSession`）+ `IclassfaceApi(site)` → 注入的 [source] 端口

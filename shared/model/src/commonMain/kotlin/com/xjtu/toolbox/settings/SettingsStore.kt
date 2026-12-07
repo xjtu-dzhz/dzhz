@@ -240,7 +240,12 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
     /** 当前学期课表从哪个系统拉，取值见 `ScheduleSource.key`。 */
     var scheduleSource: String
-        get() = store.getString(KEY_SCHEDULE_SOURCE) ?: SCHEDULE_SOURCE_JWXT
+        get() {
+            val value = store.getString(KEY_SCHEDULE_SOURCE) ?: return SCHEDULE_SOURCE_JWXT
+            // 考勤源以前存成 "bkkq"：读到就改写成现在的值，不然这些用户会悄悄落回教务
+            if (value == "bkkq") return SCHEDULE_SOURCE_ATTENDANCE.also { scheduleSource = it }
+            return value
+        }
         set(value) = store.putString(KEY_SCHEDULE_SOURCE, value)
 
     companion object {
@@ -303,8 +308,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
         const val SCHEDULE_SOURCE_JWXT = "jwxt"
 
-        /** 取值是旧版考勤（bkkq）的写法，已写进用户设置，不能改。 */
-        const val SCHEDULE_SOURCE_ATTENDANCE = "bkkq"
+        const val SCHEDULE_SOURCE_ATTENDANCE = "attendance"
 
         /** 智慧教室平台；和旧版存的值一致，以前选过它的用户升级后直接生效。 */
         const val SCHEDULE_SOURCE_JS = "js"

@@ -138,7 +138,9 @@ internal fun syncCookiesToWebView(
             // 使用 PersistentCookieJar：向常见域名查询 cookies
             val domains = (listOf(
                 "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "org.xjtu.edu.cn",
-                "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn", "bkkq.xjtu.edu.cn",
+                "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn",
+                // 考勤：门户 kq，本科业务 bk-kq，研究生业务 yjs-kq
+                "kq.xjtu.edu.cn", "bk-kq.xjtu.edu.cn", "yjs-kq.xjtu.edu.cn",
                 "ncard.xjtu.edu.cn", "rg.lib.xjtu.edu.cn", "jwapp.xjtu.edu.cn",
                 "lg.xjtu.edu.cn", "lms.xjtu.edu.cn", "lms-new.xjtu.edu.cn", "lms-h5.xjtu.edu.cn", "webvpn.xjtu.edu.cn",
                 // 学堂（含 h5 作业提交页）的统一认证经 identity1 中转，它自己的 SSO 会话 cookie 也要带上

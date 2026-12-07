@@ -213,8 +213,7 @@ object ScheduleSourceRouter {
 
     /**
      * 考勤课表源：读考勤门户的本研合并课表（见 [KqPortal]），本科、研究生两侧的课拼在一起。
-     * 门户只给当前学期，对不上就走教务。设置里的键值沿用旧版考勤的 "bkkq"，
-     * 见 `SettingsStore.SCHEDULE_SOURCE_ATTENDANCE`。
+     * 门户只给当前学期，对不上就走教务。
      *
      * 先登考勤站点：门户会话要靠它刚建立的统一认证登录态免密换来，校外还要它的 WebVPN 网关会话。
      */
