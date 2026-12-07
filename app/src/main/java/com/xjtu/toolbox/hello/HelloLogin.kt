@@ -62,10 +62,11 @@ class HelloLogin(
         /** 学生端；教师端是 yingxin_teacher_pc，本 App 只服务学生。 */
         private const val DEFAULT_SYSTEM_TYPE = "yingxin_student_pc"
 
+        /** 回调地址必须是 https：统一认证给 966 登记的只有 https 那个，带 http 去会被拒成「Application Not Authorized」。 */
         const val LOGIN_URL =
             "https://org.xjtu.edu.cn/openplatform/oauth/authorize" +
                 "?appId=966" +
-                "&redirectUri=http://hello.xjtu.edu.cn/yingxin/login/xjtu/oauth/pc" +
+                "&redirectUri=https://hello.xjtu.edu.cn/yingxin/login/xjtu/oauth/pc" +
                 "&responseType=code&scope=user_info&state=pc"
 
         /**
