@@ -44,9 +44,9 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
     val scores: JwappScoreSource = object : JwappScoreSource {
         override suspend fun getGrade(termCode: String?): List<TermScore> = schedule.termList()
             .filter { termCode == null || it == termCode }.map { term ->
-                val courses = schedule.schedule(term).courses
+                val courses = schedule.schedule(term).courses.distinctBy { it.courseCode }
                 TermScore(term, schedule.termNames()[term].orEmpty(), courses.mapIndexed { index, course ->
-                    val grade = 86 + index * 2
+                    val grade = 90 + (index - 2).coerceIn(-3, 5) * 2
                     ScoreItem(id = "$term/${course.courseCode}", termCode = term, courseName = course.courseName,
                         courseCode = course.courseCode, score = grade.toString(), scoreValue = grade.toDouble(),
                         passFlag = true, coursePoint = 3.0, examType = "正常考试", examProp = "normal")
@@ -54,8 +54,8 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
             }
 
         override suspend fun getScoreDetail(courseId: String): ScoreDetail {
-            val item = getGrade().flatMap { it.scoreList }.firstOrNull { it.id == courseId } ?: throw NoScoreDetailException()
-            if (item.courseCode != "DEMO-CS2") throw NoScoreDetailException()
+            val item = getGrade(schedule.currentTerm()).single().scoreList.getOrNull(2)
+                ?.takeIf { it.id == courseId } ?: throw NoScoreDetailException()
             return item.asEmptyDetail().copy(itemList = listOf(
                 ScoreDetailItem("平时成绩", 25.0, "96", 96.0),
                 ScoreDetailItem("期末考试", 75.0, "88", 88.0),
@@ -72,7 +72,7 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
         override suspend fun currentTerm() = schedule.currentTerm()
         override suspend fun departments() = listOf(DepartmentOption("demo-cs", this@DemoStudent.department))
         override suspend fun query(query: SchoolCourseQuery, page: Int, pageSize: Int): SchoolCourseResult {
-            val rows = schedule.schedule(query.termCode).courses.filter { course ->
+            val rows = schedule.schedule(query.termCode).courses.withIndex().filter { (_, course) ->
                 course.courseName.contains(query.courseName, ignoreCase = true) &&
                     course.courseCode.contains(query.courseCode, ignoreCase = true) &&
                     course.teacher.contains(query.teacher, ignoreCase = true) &&
@@ -82,10 +82,10 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
                     (query.weekday == 0 || course.dayOfWeek == query.weekday) &&
                     (query.startSection == 0 || course.endSection >= query.startSection) &&
                     (query.endSection == 0 || course.startSection <= query.endSection)
-            }.map { course ->
+            }.map { (index, course) ->
                 SchoolCourse(course.courseCode, course.courseName, "01", course.teacher, department, 3.0,
                     className = "计算机示例班", scheduleLocation = "周${course.dayOfWeek} 第${course.startSection}–${course.endSection}节 ${course.location}",
-                    campus = "兴庆校区", teachingClassId = "${query.termCode}/${course.courseCode}", termCode = query.termCode)
+                    campus = "兴庆校区", teachingClassId = "${query.termCode}/${course.courseCode}/$index", termCode = query.termCode)
             }
             return SchoolCourseResult(rows.size, page, pageSize, demoPage(rows, page, pageSize))
         }
@@ -104,8 +104,9 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
             val courses = schedule.schedule(term).courses
             if (courses.isEmpty()) return emptyList()
             val start = schedule.termStartDate(term)
-            return (1..3).flatMap { week ->
+            return (1..(schedule.termWeeksOf(term) ?: 0)).flatMap { week ->
                 courses.mapIndexedNotNull { index, course ->
+                    if (!course.isInWeek(week)) return@mapIndexedNotNull null
                     val date = TermWeeks.dateOf(start, week, course.dayOfWeek)
                     if (date >= today || (startDate.isNotBlank() && date.toString() < startDate.take(10)) ||
                         (endDate.isNotBlank() && date.toString() > endDate.take(10))) return@mapIndexedNotNull null
@@ -117,7 +118,11 @@ class DemoStudent(private val schedule: JwxtScheduleSource, private val clock: C
                 }
             }.sortedByDescending { it.date }
         }
-        override suspend fun getKqtjCurrentWeek() = computeCourseStatsFromRecords(getWaterRecords().filter { it.week == 3 })
+        override suspend fun getKqtjCurrentWeek(): List<CourseAttendanceStat> {
+            val term = schedule.currentTerm()
+            val week = TermWeeks.weekOf(schedule.termStartDate(term), today)
+            return computeCourseStatsFromRecords(getWaterRecords(term).filter { it.week == week })
+        }
         override suspend fun getKqtjByTime(startDate: String, endDate: String) =
             computeCourseStatsFromRecords(getWaterRecords(startDate = startDate, endDate = endDate))
         override suspend fun getStreams(startDate: String, endDate: String): List<AttendanceStream> {

@@ -95,7 +95,12 @@ fun DeveloperOptions(options: DemoAccountSettings, forced: Boolean, onBack: () -
             SwitchPreference(title = "开发者选项", checked = master, onCheckedChange = { master = it })
         }
         if (master) CouiSettingsCard {
-            ArrowPreference(title = "添加演示账号", enabled = !options.added, onClick = { confirming = true })
+            ArrowPreference(
+                title = "添加演示账号",
+                summary = "已添加，请前往账号管理页移除".takeIf { options.added },
+                enabled = !options.added,
+                onClick = { confirming = true },
+            )
         }
         if (confirming) ConfirmDialog(
             title = "添加演示账号？",

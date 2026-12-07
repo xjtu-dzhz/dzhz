@@ -19,14 +19,19 @@ class DemoStudentTest {
         val current = host.currentSchedule()
         val student = host.student
         val scores = student.scores.getGrade(current.term).single().scoreList
-        assertEquals(current.courses.map { it.courseCode }, scores.map { it.courseCode })
-        val item = scores.single { it.courseCode == "DEMO-CS2" }
+        assertEquals(current.courses.map { it.courseCode }.distinct(), scores.map { it.courseCode })
+        val item = scores[2]
         val detail = student.scores.getScoreDetail(item.id)
         assertEquals(item.scoreValue, detail.itemList.sumOf { (it.itemScoreValue ?: 0.0) * it.itemPercent / 100 })
         assertFailsWith<NoScoreDetailException> { student.scores.getScoreDetail("unknown") }
         assertTrue(student.attendance.getWaterRecords().all { record -> current.courses.any { it.courseCode == record.courseCode } })
-        val filtered = student.schoolCourses.query(SchoolCourseQuery(current.term, courseCode = "DEMO-CS2"), 1, 1)
-        assertEquals(listOf("DEMO-CS2"), filtered.courses.map { it.courseCode })
+        val query = SchoolCourseQuery(current.term, courseCode = assertNotNull(item.courseCode))
+        val filtered = student.schoolCourses.query(query, 1, 1)
+        assertEquals(listOf(item.courseCode), filtered.courses.map { it.courseCode })
+        val repeatedCourse = current.courses.groupingBy { it.courseCode }.eachCount().entries.first { it.value > 1 }
+        val matches = student.schoolCourses.query(SchoolCourseQuery(current.term, courseCode = repeatedCourse.key), 1, 100).courses
+        assertEquals(repeatedCourse.value, matches.size)
+        assertEquals(matches.size, matches.distinctBy { it.teachingClassId }.size)
     }
 
     @Test
