@@ -352,6 +352,7 @@ class AgentToolRegistry(
         "get_calendar", "get_schedule", "get_exam_schedule", "search_school_courses", "get_empty_rooms",
         "get_attendance", "get_grades", "get_card_info", "get_notifications", "search_yellow_page", "find_faculty",
         "get_library", "list_zyxf", "read_zyxf_file", "get_textbooks", "get_lms", "get_lms_activity", "preference",
+        "open_page", "read_current_page",
     )
 
     /** 这一档这一端会不会照着办（见 [AgentCapability]）：不在清单里的工具名（纯逻辑与取数）一律放行，[AgentCapability] 里有名字的只有宿主声明了才放过去。 */
@@ -1948,7 +1949,7 @@ class AgentToolRegistry(
     /** 找到思源某个活动里的附件并下载字节。 */
     private suspend fun lmsAttachmentBytes(course: String?, activity: String?, file: String?): LmsFile {
         var failure: String? = null
-        val key = listOf("lms", (if (demo != null) demoAgentSuffix else com.xjtu.toolbox.account.AccountContext.safeSuffix()), course.orEmpty().trim(), activity.orEmpty().trim(), file.orEmpty().trim()).joinToString("\n")
+        val key = listOf("lms", if (demo != null) demoAgentSuffix else com.xjtu.toolbox.account.AccountContext.safeSuffix(), course.orEmpty().trim(), activity.orEmpty().trim(), file.orEmpty().trim()).joinToString("\n")
         val document = documentCache.getOrLoad(key) {
             when (val result = loadLmsAttachment(course, activity, file)) {
                 is LmsFile.Ok -> AgentDocumentCache.Document(result.name, result.bytes)

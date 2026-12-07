@@ -51,7 +51,7 @@ class ServeAgentToolCopyDriftTest {
         Seam(
             listOf(
                 "env.customCourses",
-                ".getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: \"\", termCode)",
+                ".getByTerm(demo?.login?.accountId ?: com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(), termCode)",
             ),
             listOf(
                 "customCourses.getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: \"\", termCode)",
@@ -59,8 +59,8 @@ class ServeAgentToolCopyDriftTest {
         ),
         // 3. 空教室那一格：data 从宿主拿缓存，serve 不持有；「数据源」偏好只有 App 那一屏有
         Seam(
-            listOf("val snap = LiveRoomApi(site, env.emptyRoomStore).fetchCampus(campus)"),
-            listOf("val snap = LiveRoomApi(site, null).fetchCampus(campus)"),
+            listOf("return liveRoomsReply(LiveRoomApi(site, env.emptyRoomStore).fetchCampus(campus), campus, building)"),
+            listOf("return liveRoomsReply(LiveRoomApi(site, null).fetchCampus(campus), campus, building)"),
         ),
         Seam(
             listOf("val api = EmptyRoomApi(env.emptyRoomStore)"),
@@ -68,7 +68,7 @@ class ServeAgentToolCopyDriftTest {
         ),
         Seam(
             listOf(
-                "val sourcePref = com.xjtu.toolbox.platform.keyValueStore(\"empty_room\")",
+                "val sourcePref = com.xjtu.toolbox.platform.keyValueStore(if (demo != null) \"empty_room_demo\" else \"empty_room\")",
                 ".getString(\"empty_room_source\")",
             ),
             listOf(
@@ -82,7 +82,7 @@ class ServeAgentToolCopyDriftTest {
         ),
         // 4. 校历那一格：data 自己 new，serve 收一格注入
         Seam(
-            listOf("val terms = com.xjtu.toolbox.calendar.SchoolCalendarApi().terms()"),
+            listOf("val terms = (demo?.schoolCalendar ?: com.xjtu.toolbox.calendar.SchoolCalendarApi()).terms()"),
             listOf("val terms = calendar.terms()"),
         ),
         // 5. 黄页那一格：data 从宿主拿，serve 收注入的那一份
@@ -106,6 +106,113 @@ class ServeAgentToolCopyDriftTest {
                 "if (weekCourses.isEmpty()) return \"第\${weekNum}周没有课。\" + calendarNote.ifNotEmpty { \"\\n\$it\" }",
             ),
             listOf("if (weekCourses.isEmpty()) return \"第\${weekNum}周没有课。\""),
+        ),
+        // 7. 演示账号那一格：演示宿主只接在 data 这份，serve 的演示对话直接用它
+        Seam(
+            listOf(
+                "val maxWeek = demo?.schoolCalendar?.currentTerm?.totalWeeks ?: 25",
+                "if (w in 1..maxWeek) \"第\${w}周（起始 \$startStr，开学至今 \$daysSince 天）\" else null",
+            ),
+            listOf(
+                "if (w in 1..25) \"第\${w}周（起始 \$startStr，开学至今 \$daysSince 天）\" else null",
+            ),
+        ),
+        Seam(
+            listOf(
+                "if (demo != null) {",
+                "terms[com.xjtu.toolbox.calendar.defaultTermIndex(terms, today)]",
+                "} else {",
+                "terms.firstOrNull { today in it.startDate..it.endDate }",
+                "?: terms.lastOrNull { it.startDate <= today }",
+                "?: terms.last()",
+                "}",
+            ),
+            listOf(
+                "terms.firstOrNull { today in it.startDate..it.endDate }",
+                "?: terms.lastOrNull { it.startDate <= today }",
+                "?: terms.last()",
+            ),
+        ),
+        Seam(
+            listOf(
+                "if (demo != null) {",
+                "val source = checkNotNull(demo.session.source)",
+                "if (term == null || term !in source.termList()) return ToolReply.notFound(\"term\", term.orEmpty())",
+                "ScheduleCache.writeRawCourses(dataCache, term, source.schedule(term).courses)",
+                "ScheduleCache.writeStartDate(dataCache, term, source.termStartDate(term), source.termWeeksOf(term) ?: 0)",
+                "return null",
+                "}",
+            ),
+            emptyList(),
+        ),
+        Seam(
+            listOf(
+                "val cachedCourses = ScheduleCache.readCourses(dataCache, termCode, rememberCourseNames = demo == null)",
+            ),
+            listOf(
+                "val cachedCourses = ScheduleCache.readCourses(dataCache, termCode)",
+            ),
+        ),
+        Seam(
+            listOf(
+                "val changeNote = if (demo == null) scheduleChangeNote(termCode, courses) else null",
+            ),
+            listOf(
+                "val changeNote = scheduleChangeNote(termCode, courses)",
+            ),
+        ),
+        Seam(
+            listOf(
+                "val holidays = runCatching {",
+                "if (demo != null) demo.holidays.peekCached(dataCache)",
+                "else com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(dataCache)",
+                "}",
+            ),
+            listOf(
+                "val holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(dataCache) }",
+            ),
+        ),
+        Seam(
+            listOf(
+                "return try {",
+                "val source = demo?.session?.source ?: JwxtScheduleApi(",
+                "ensureSite(LoginType.JWXT) ?: return loginHint(LoginType.JWXT),",
+                ")",
+                "val exams = source.examSchedule()",
+            ),
+            listOf(
+                "val site = ensureSite(LoginType.JWXT)",
+                "?: return loginHint(LoginType.JWXT)",
+                "return try {",
+                "val exams = JwxtScheduleApi(site).examSchedule()",
+            ),
+        ),
+        Seam(
+            listOf(
+                "val site = if (demo == null) ensureSiteKey(com.xjtu.toolbox.auth.JsSession.SITE_KEY) else null",
+                "if (demo != null || site != null) {",
+                "val live = runCatching {",
+                "demo?.let { liveRoomsReply(it.emptyRooms.liveSnapshot(targetCampus, false), targetCampus, building) }",
+                "?: if (site != null) liveRoomsReply(site, targetCampus, building) else null",
+                "}",
+            ),
+            listOf(
+                "val site = ensureSiteKey(com.xjtu.toolbox.auth.JsSession.SITE_KEY)",
+                "if (site != null) {",
+                "val live = runCatching { liveRoomsReply(site, targetCampus, building) }",
+            ),
+        ),
+        Seam(
+            listOf(
+                "demo?.let {",
+                "com.xjtu.toolbox.emptyroom.RoomTimetable(",
+                "it.emptyRooms.rooms(targetCampus, targetBuildings.toSet(), dateStr, false, false) { _, _ -> }, false,",
+                ")",
+                "} ?: com.xjtu.toolbox.emptyroom.queryRoomTimetable(",
+            ),
+            listOf(
+                "com.xjtu.toolbox.emptyroom.queryRoomTimetable(",
+            ),
         ),
     )
 

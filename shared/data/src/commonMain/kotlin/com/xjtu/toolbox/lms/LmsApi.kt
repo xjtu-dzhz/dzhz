@@ -484,7 +484,8 @@ class LmsApi(private val site: SiteSession) {
     suspend fun downloadBytes(url: String): ByteArray? = pullToBytes(url)
 
     suspend fun downloadUploadBytes(upload: LmsUpload): ByteArray? {
-        val url = blobUrl(upload) ?: return null
+        // 没有 blob 地址时按旧顺序退到附件/预览地址（id ≤ 0 只有 previewUrl 的那类）
+        val url = blobUrl(upload) ?: upload.attachmentUrl.ifBlank { upload.previewUrl }.ifBlank { return null }
         return pullToBytes(url)
     }
 

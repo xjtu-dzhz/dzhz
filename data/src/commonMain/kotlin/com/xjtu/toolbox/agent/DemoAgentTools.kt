@@ -6,6 +6,7 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.demo.isAvailableInDemo
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.yellowpage.YellowPageSource
@@ -17,7 +18,15 @@ val demoAgentSuffix: String get() = AccountContext.suffixFor(DEMO_ACCOUNT_ID)
 fun demoAgentMemory(store: (String) -> KeyValueStore = { keyValueStore(it) }): AgentMemory =
     AgentMemory(storeOf = { store(AgentMemory.STORE + demoAgentSuffix) }, legacyStoreOf = null)
 
-fun demoAgentTools(demo: DemoScheduleHost, memory: AgentMemory, documents: AgentDocBackend, yellowPage: () -> YellowPageSource): AgentTools =
+/** [host] / [interactive] 同普通账号那份：聊天里才能跳页，后台工具保持非交互。 */
+fun demoAgentTools(
+    demo: DemoScheduleHost,
+    memory: AgentMemory,
+    documents: AgentDocBackend,
+    host: AgentHost = AgentHost.None,
+    interactive: Boolean = false,
+    yellowPage: () -> YellowPageSource,
+): AgentTools =
     CompositeAgentTools(
         primary = AgentToolRegistry(
             env = object : AgentToolEnv {
@@ -39,9 +48,11 @@ fun demoAgentTools(demo: DemoScheduleHost, memory: AgentMemory, documents: Agent
                     override fun save(fileName: String, mimeType: String, write: (OutputStream) -> Long): String? = null
                 }
                 override fun saveDownload(name: String, bytes: ByteArray): String? = null
+                override fun canOpen(route: com.xjtu.toolbox.nav.AppRoute) = route.isAvailableInDemo()
             },
             memory = memory,
-            host = AgentHost.None,
+            host = host,
+            allowInteractiveLogin = interactive,
             demo = demo,
         ),
         extras = listOf(com.xjtu.toolbox.bus.BusAgentTools(DemoBusSource), com.xjtu.toolbox.degree.DegreeAgentTools(demo.degree)),

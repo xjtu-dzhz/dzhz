@@ -704,7 +704,7 @@ fun NavEntryBuilder.appPageEntries(
         val lmsPage: @Composable (AppRoute, Int?, Int?) -> Unit = { route, courseId, activityId ->
             val manager = loginState.sessionManager
             if (demo != null) {
-                LmsScreen(source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId, onBack = back)
+                LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
             } else if (manager == null) {
                 LaunchedEffect(Unit) { back() }
             } else {

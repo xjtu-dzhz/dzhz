@@ -345,7 +345,8 @@ internal class WebAgentSession(
                 thinkingEnabled = config.thinkingEnabled,
                 reasoningEffort = config.reasoningEffort,
                 showReasoning = config.showReasoning,
-                apiKey = config.apiKey.takeIf { demo && it.isNotEmpty() },
+                // 占位 = 没动那一格（不发）；清空 = 发空串让 serve 删掉
+                apiKey = config.apiKey.takeIf { demo && it != SAVED_KEY_MASK },
                 persona = config.persona.takeIf { demo },
                 apiFormat = config.apiFormat.takeIf { demo },
             ),

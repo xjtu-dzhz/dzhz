@@ -58,7 +58,7 @@ internal class AndroidAgentHost(
     override fun interactiveTools(config: AgentConfig): AgentTools = buildTools(config, interactiveLogin = true)
 
     private fun buildTools(config: AgentConfig, interactiveLogin: Boolean): AgentTools {
-        if (demo != null) return demoAgentTools(demo, memory(), AndroidDocBackend(context)) {
+        if (demo != null) return demoAgentTools(demo, memory(), AndroidDocBackend(context), this, interactiveLogin) {
             com.xjtu.toolbox.yellowpage.appYellowPageApi(context, demo.student.studentId)
         }
         val wechat = WeChatSearchTools()

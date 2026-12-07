@@ -69,7 +69,7 @@ internal class DesktopAgentHost(
     override fun interactiveTools(config: AgentConfig): AgentTools = buildTools(config, interactive = true)
 
     private fun buildTools(config: AgentConfig, interactive: Boolean): AgentTools =
-        demo?.let { com.xjtu.toolbox.agent.demoAgentTools(it, memory(), DesktopDocBackend) { com.xjtu.toolbox.yellowpage.YellowPageApi(yellowPageClient) } } ?: CompositeAgentTools(
+        demo?.let { com.xjtu.toolbox.agent.demoAgentTools(it, memory(), DesktopDocBackend, this, interactive) { com.xjtu.toolbox.yellowpage.YellowPageApi(yellowPageClient) } } ?: CompositeAgentTools(
         primary = AgentToolRegistry(
             // 每次调用重建一份：env 与 `AgentMemory` 都按当前账号解析存储（切账号即切文件）。
             env = DesktopAgentToolEnv(auth),

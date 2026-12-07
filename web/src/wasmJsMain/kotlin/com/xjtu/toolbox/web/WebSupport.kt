@@ -17,7 +17,6 @@ import kotlin.reflect.KClass
  *
  * - `Browser`：有分支但不是一屏，直接 `navigateSameTab` 交给浏览器。只认 `url`、丢掉 `then`：
  *   第二跳要内置浏览器才做得到，用户登录完自行继续（与桌面 `desktopBrowserTarget` 同一口径）；
- * - `Zyxf`：资料站依赖 Android 端的下载/预览/文件能力，本端没有对应屏，落 `NotPortedScreen`；
  * - `Certificates`：证明材料聚合页在 `:app`（安卓专属，#720），学校开具那一组还要内置浏览器与统一认证，本端没有对应屏，落 `WebUnavailableScreen`；
  * - `LmsNew`：新思源（lms-new）的登录与站点会话只在 `:app` 接了，dev 期与原思源学堂并存，本端没有对应屏，落 `NotPortedScreen`；
  * - `StudentInfo`：学籍信息页在 `:app`（#857），学工档案的敏感字段靠系统锁屏验证，本端没有对应屏，落 `WebUnavailableScreen`；
@@ -41,6 +40,7 @@ internal object WebSupport {
         AppRoute.YellowPage::class,
         AppRoute.CampusBus::class,
         AppRoute.Notification::class,
+        // 仲英学辅：资料站的下载/预览只在 Android 端，这里只给外链
         AppRoute.Zyxf::class,
         AppRoute.Faculty::class,
         AppRoute.SchoolCourse::class,
@@ -98,8 +98,6 @@ internal object WebSupport {
      * 只有 serve 契约才有取数的那些：campus-api 形态下 `AppPage` 画「当前服务器不支持」，
      * 所以首页宫格与学辅目录在那一形态里不列它们（深链照样能进，看到的是那张说明页）。
      */
-    private val demoOnlyRouteTypes = setOf(AppRoute.Zyxf::class)
-
     val serveOnlyRouteTypes: Set<KClass<out AppRoute>> = setOf(
         AppRoute.Agent::class,
         AppRoute.CampusBus::class,
@@ -125,7 +123,7 @@ internal object WebSupport {
 
     /** 在 [serveMode] 这一形态下 [route] 有没有取数（没有就不列入口）。 */
     fun isUsable(route: AppRoute, serveMode: Boolean): Boolean =
-        isOpenable(route) && route::class !in demoOnlyRouteTypes && (serveMode || route::class !in serveOnlyRouteTypes)
+        isOpenable(route) && (serveMode || route::class !in serveOnlyRouteTypes)
 
     /** 服务目录里真能点进去的那些（学辅目录的可点行 + `?route=probe` 自检屏的第一张表）。 */
     val openableCatalog: List<AppService> = AppServices.all.filter { isOpenable(it.route) }

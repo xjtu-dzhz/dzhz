@@ -125,7 +125,8 @@ internal fun ChatPanel(
     //
     // 只在模型认图片时给入口（见 AgentVision.supportsVision）。换模型会实时生效：
     // 从视觉模型切到非视觉模型时，已经挑好的图要清掉，否则发出去必被服务端拒。
-    var attachments by remember { mutableStateOf<List<String>>(emptyList()) }
+    // 按宿主与账号分开：切号（含进出演示）即清空，切换前未完成的挑图回调只写旧的那份
+    var attachments by remember(host, host.accountId) { mutableStateOf<List<String>>(emptyList()) }
     // 只在模型认图片、且**这一端真有相册**时给入口（见 AgentVision.supportsVision 与
     // [AgentCapability.IMAGE_INPUT]）。换模型会实时生效：从视觉模型切到非视觉模型时，
     // 已经挑好的图要清掉，否则发出去必被服务端拒。

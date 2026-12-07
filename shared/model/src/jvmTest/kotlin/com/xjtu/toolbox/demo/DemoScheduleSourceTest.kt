@@ -62,7 +62,7 @@ class DemoScheduleSourceTest {
         assertEquals(null, second.cache(null).readJsonStale("sample-only"))
         assertEquals(term, ScheduleCache.readCurrentTerm(second.cache(null)))
         assertFalse(first.login.hasCredentials)
-        assertEquals(setOf(ScheduleCapability.CUSTOM_COURSE_EDIT), first.honored)
+        assertEquals(setOf(ScheduleCapability.CUSTOM_COURSE_EDIT, ScheduleCapability.ATTENDANCE, ScheduleCapability.LMS_LINK), first.honored)
         assertFalse(first.trackScheduleSource)
         assertTrue(first.customCourses.getAll(first.login.accountId).isEmpty())
     }

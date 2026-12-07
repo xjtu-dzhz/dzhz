@@ -617,7 +617,7 @@ internal fun UploadCard(
             } else if (saved != null) {
                 // 已经下过：图标换成「打开」，点一下就走「我的-下载管理」里那同一条 ACTION_VIEW
                 Icon(Icons.Default.OpenInNew, null, tint = Color(0xFF22C55E))
-            } else if (source != null) {
+            } else if (source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload)) {
                 // 只有真能取字节时才画那个图标：取不到还画一个下载/放大图标，就是许一个点了不会动的东西
                 // （serve 形态不端附件的三个地址）
                 Icon(

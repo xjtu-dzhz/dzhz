@@ -105,6 +105,8 @@ internal fun WebAgentScreen(
     }
 }
 
+internal const val SAVED_KEY_MASK = "********"
+
 /** 浏览器这一端的宿主面（与 `DesktopAgentHost` 同形）。 */
 internal class WebAgentHost(
     private val session: WebAgentSession,
@@ -142,7 +144,9 @@ internal class WebAgentHost(
 
     override val accountId: String get() = if (demo) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else ""
 
-    override fun loadConfig(): AgentConfig = config ?: AgentConfig()
+    /** 演示可在面板里改 Key：已存过就填占位（serve 不回 Key），清空即删除。 */
+    override fun loadConfig(): AgentConfig =
+        (config ?: AgentConfig()).let { if (demo && it.keyConfigured) it.copy(apiKey = SAVED_KEY_MASK) else it }
 
     /** 存配置（面板的「即改即存」）。 */
     override fun saveConfig(config: AgentConfig) {

@@ -41,7 +41,9 @@ class DemoLibrarySource(clock: Clock) : LibrarySource {
         MyBookingInfo(it.seat, areaNameOf(it.area), "已预约", mapOf("取消预约" to CANCEL))
     }
     override suspend fun myBooking() = Result.success(bookingInfo())
-    override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus = LibrarySeatStatus.NotFound
+    override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus =
+        seatList(qr.areaCode).firstOrNull { floorOfArea(qr.areaCode) != null && it.seatId == qr.seat }
+            ?.let { LibrarySeatStatus.Known(if (it.available) "座位空闲" else "座位已被预约") } ?: LibrarySeatStatus.NotFound
     override fun areaStats(): Map<String, AreaStats> = floors.flatMap { listOf("$it-东区", "$it-西区") }.associateWith { area ->
         val seats = seatList(area)
         AreaStats(seats.count { it.available }, seats.size)
