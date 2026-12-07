@@ -31,6 +31,9 @@ internal object DemoNotificationScript {
     private const val SEAT = "二层 A-012"
     private val main = Handler(Looper.getMainLooper())
 
+    /** 剧本签到通知的轮次：签到、返座共用一条通知，新一轮发出后旧签到流程的延迟回调作废。 */
+    private var libraryRun = 0
+
     fun play(context: Context, notice: DemoNotice) {
         val app = context.applicationContext
         if (!DemoOptions.isActive()) return showBriefMessage("先切到演示账号小岱")
@@ -42,6 +45,7 @@ internal object DemoNotificationScript {
     }
 
     private fun post(app: Context, notice: DemoNotice) {
+        if (notice == DemoNotice.CHECK_IN || notice == DemoNotice.RETURN) libraryRun++
         when (notice) {
             DemoNotice.CHECK_IN -> ReminderNotifier.notifyLibrary(
                 app, DEMO_ACCOUNT_ID, LibraryReminderWorker.ACTION_CHECK_IN, SEAT, demoScript = true,
@@ -69,11 +73,13 @@ internal object DemoNotificationScript {
         )
         if (!DemoOptions.isActive()) return pending.finish()
         val generation = DemoOptions.generation
+        val run = ++libraryRun
         show("正在签到…")
-        // 延迟回调只动本次演示会话里的剧本通知；退出演示后作废，真实提醒不受影响
-        main.postDelayed({ DemoOptions.publishIfCurrent(generation) { show("签到成功") } }, 1_500)
+        // 延迟回调只动本轮的剧本通知：退出演示或又发了新一轮签到 / 返座通知就作废，真实提醒不受影响
+        fun current(block: () -> Unit) = DemoOptions.publishIfCurrent(generation) { if (run == libraryRun) block() }
+        main.postDelayed({ current { show("签到成功") } }, 1_500)
         main.postDelayed({
-            DemoOptions.publishIfCurrent(generation) { ReminderNotifier.cancelDemoLibrary(app) }
+            current { ReminderNotifier.cancelDemoLibrary(app) }
             pending.finish()
         }, 3_300)
     }
