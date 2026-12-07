@@ -66,7 +66,10 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
             val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
             val key = account to type
             siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
-                kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) { runSiteLogin(type, account, epoch) }
+                // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
+                kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) {
+                    com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
+                }
                     ?: LoginOutcome("${type.label}连接超时")
             }.also { siteLogins[key] = it }
         }

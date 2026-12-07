@@ -1,6 +1,17 @@
 package com.xjtu.toolbox.network
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asContextElement
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * App 发往学校的唯一 UA，写死，不随系统 WebView 或 OkHttp 版本变化。
@@ -24,6 +35,8 @@ object HttpClients {
     val base: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .addInterceptor { chain ->
+                // 同步请求的应用拦截器跑在发起线程上，[cancellingCalls] 靠它认领请求
+                scopedCalls.get()?.add(chain.call())
                 val request = chain.request()
                 chain.proceed(
                     if (request.header("User-Agent") != null) request
@@ -31,5 +44,32 @@ object HttpClients {
                 )
             }
             .build()
+    }
+}
+
+private val scopedCalls = ThreadLocal<MutableSet<Call>?>()
+
+/**
+ * [block] 里同步发出（`execute()`）的请求随协程取消而 `Call.cancel()`。阻塞读不响应协程取消，
+ * 服务器慢慢吐数据时每次读都不超时，外层 `withTimeout` 到点也收不回线程；被打断的请求抛 IOException。
+ */
+suspend fun <T> cancellingCalls(block: suspend () -> T): T = coroutineScope {
+    val calls = ConcurrentHashMap.newKeySet<Call>()
+    val finished = AtomicBoolean()
+    // 发起线程可能正堵在读上，监听放到别的线程
+    val watcher = launch(Dispatchers.Default) {
+        try {
+            awaitCancellation()
+        } finally {
+            if (!finished.get()) calls.forEach(Call::cancel)
+        }
+    }
+    try {
+        withContext(scopedCalls.asContextElement(calls)) { block() }.also { finished.set(true) }
+    } catch (e: IOException) {
+        ensureActive()
+        throw e
+    } finally {
+        watcher.cancel()
     }
 }
