@@ -38,6 +38,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class CampusSportsUiTest {
     @get:Rule val compose = createComposeRule()
 
+    // 课程组排在首页末尾，懒加载列表需先滚到它才会组合
+    private fun scrollToCourses(): SemanticsNodeInteraction {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("课程查询"))
+        return compose.onNodeWithText("课程查询").performScrollTo()
+    }
+
     @Test fun liveRunEntryRemainsAvailableWhenTheScoreRequestFails() {
         val source = object : CampusSportsSource by CampusSportsViewModelTest.FakeSource() {
             override suspend fun runTerms(records: Boolean): List<SportsTerm> = error("测试成绩接口暂不可用")
@@ -131,7 +137,7 @@ class CampusSportsUiTest {
                 }, "page-motion", {}, { _, _ -> }, {})
             }
         }
-        compose.onNodeWithText("课程查询").performScrollTo()
+        scrollToCourses()
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithText("课程查询").performClick()
@@ -176,7 +182,7 @@ class CampusSportsUiTest {
                 }, "ui-regression", {}, { _, _ -> }, {})
             }
         }
-        compose.onNodeWithText("课程查询").performScrollTo().performClick()
+        scrollToCourses().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("篮球").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("篮球").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("课程成绩").fetchSemanticsNodes().isNotEmpty() }
@@ -219,7 +225,7 @@ class CampusSportsUiTest {
         compose.onNodeWithText("乐跑记录").performClick()
         compose.onNodeWithText("全部").assertIsSelected()
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("课程查询").performScrollTo().performClick()
+        scrollToCourses().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("篮球").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("我的课程").assertIsSelected()
         compose.onNodeWithText("收藏").performScrollTo().performClick()
@@ -229,7 +235,7 @@ class CampusSportsUiTest {
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("收藏").assertIsSelected()
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("课程查询").performScrollTo().performClick()
+        scrollToCourses().performClick()
         compose.onNodeWithText("我的课程").assertIsSelected()
         assertEquals(2, source.courseLoads)
     }
@@ -267,7 +273,7 @@ class CampusSportsUiTest {
                 }, "stable-tab-frame", {}, { _, _ -> }, {})
             }
         }
-        compose.onNodeWithText("课程查询").performScrollTo().performClick()
+        scrollToCourses().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("篮球").fetchSemanticsNodes().isNotEmpty() }
         val titleId = compose.onNodeWithText("体育课程").fetchSemanticsNode().id
         val tabId = compose.onNodeWithText("我的课程").fetchSemanticsNode().id
@@ -618,7 +624,7 @@ class CampusSportsUiTest {
                 }
             }
         }
-        compose.onNodeWithText("课程查询").performScrollTo().performClick()
+        scrollToCourses().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("篮球").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("篮球").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("加入课程").fetchSemanticsNodes().isNotEmpty() }
