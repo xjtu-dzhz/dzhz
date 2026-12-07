@@ -40,6 +40,8 @@ internal class LmsMessagesState {
     var notifications by mutableStateOf<List<LmsNotification>?>(null)
     var bulletins by mutableStateOf<List<LmsBulletin>?>(null)
     var unreadNotifications by mutableStateOf(0)
+    /** 当前看的栏：放这里而不是页内 remember，点进公告再返回还停在原来那一栏。 */
+    var tab by mutableStateOf(MessagesTab.Notifications)
     /** 未读公告：全校公告记负 id 以免和课程公告撞号（两张表）。 */
     var unreadBulletins by mutableStateOf<Set<Int>>(emptySet())
 
@@ -101,7 +103,7 @@ internal fun MessagesEntryCard(unread: Int, onClick: () -> Unit, modifier: Modif
     }
 }
 
-private enum class MessagesTab(val title: String) { Notifications("消息"), Bulletins("公告") }
+internal enum class MessagesTab(val title: String) { Notifications("消息"), Bulletins("公告") }
 
 /**
  * 学堂消息与公告。消息照新站分组的类型取；看过这一页就把消息标成已读（新站也是点开消息栏即读）。
@@ -115,7 +117,7 @@ internal fun LmsMessagesPage(
     onOpenBulletin: (LmsBulletin) -> Unit,
     onOpenNotification: (LmsNotification) -> Unit,
 ) {
-    var tab by remember { mutableStateOf(MessagesTab.Notifications) }
+    val tab = state.tab
     var loading by remember { mutableStateOf(state.notifications == null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -145,8 +147,10 @@ internal fun LmsMessagesPage(
             when {
                 loading && state.notifications == null -> LoadingIndicator("加载学堂消息…")
                 error != null && state.notifications == null -> ErrorRetry(error!!) { load() }
+                // 位置按栏分别记：从公告详情返回落回原处（见 ScrollMemory）
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
+                    state = com.xjtu.toolbox.ui.components.rememberRetainedLazyListState("lms_messages_${tab.name}"),
                     contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 4.dp, bottom = 16.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -154,7 +158,7 @@ internal fun LmsMessagesPage(
                         AppChipTabRow(
                             options = MessagesTab.entries,
                             selected = tab,
-                            onSelect = { tab = it },
+                            onSelect = { state.tab = it },
                             label = { t ->
                                 val n = if (t == MessagesTab.Notifications) state.unreadNotifications else state.unreadBulletins.size
                                 if (n > 0) "${t.title} $n" else t.title

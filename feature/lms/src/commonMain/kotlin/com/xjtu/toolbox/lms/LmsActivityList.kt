@@ -161,7 +161,8 @@ internal fun ActivityListPage(
     val categoryActivities = if (inCategory == null) activities else activities.filter { it.id in inCategory }
     // 栏内再按类型筛（同新站课件栏的「全部 ▾」）：选项取这一栏实际有的类型，学校新增的类型也会出现
     val typesInCategory = if (inCategory == null) emptyList() else categoryActivities.map(::typeKey).distinct()
-    var typeFilter by remember(course.id, selectedCategory) { mutableStateOf<String?>(null) }
+    val typeFilterKey = "${course.id}/$selectedCategory"
+    val typeFilter = cache.selectedTypes[typeFilterKey]
     val filteredActivities = categoryActivities.filter { typeFilter == null || typeKey(it) == typeFilter }
         .sortedByDescending { a -> a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt }
         .let { list -> if (homeworkOnly) list.sortedBy { cache.submitted(it) == true } else list }
@@ -314,7 +315,7 @@ internal fun ActivityListPage(
                                 com.xjtu.toolbox.ui.components.AppChipTabRow(
                                     options = listOf("") + typesInCategory,
                                     selected = typeFilter.orEmpty(),
-                                    onSelect = { typeFilter = it.ifEmpty { null } },
+                                    onSelect = { cache.selectedTypes[typeFilterKey] = it.ifEmpty { null } },
                                     label = { if (it.isEmpty()) "全部" else typeLabel(it) },
                                 )
                             }

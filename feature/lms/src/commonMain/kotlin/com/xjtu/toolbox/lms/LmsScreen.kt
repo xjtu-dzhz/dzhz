@@ -63,6 +63,8 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     val outlines = mutableStateMapOf<Int, LmsCourseOutline>()
     /** 课程 id → 当前看的栏（[LmsCategoryKeys] 或「公告」）；null = 全部。 */
     val selectedCategories = mutableStateMapOf<Int, String?>()
+    /** 「课程 id/栏目」→ 栏内选中的类型；放这里而不是页内 remember，看完详情返回还在原来的筛选上。 */
+    val selectedTypes = mutableStateMapOf<String, String?>()
     val details = mutableStateMapOf<Int, LmsActivity>()
     /** 学校公告与学堂消息。 */
     val messages = LmsMessagesState()
