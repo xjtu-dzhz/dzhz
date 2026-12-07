@@ -227,6 +227,36 @@ private sealed class LmsPage {
     ) : LmsPage()
 }
 
+/**
+ * 思源整页离开组合（去内置浏览器交作业、打开下载的文件、转给小岱）再回来时要接着的状态。
+ *
+ * 页面层级里装着课程、活动对象，存不进 rememberSaveable；那里只存一个令牌，对象放进程内表。
+ * 同一个返回栈条目令牌不变；退出思源再进是新条目、新令牌，照常从课程列表（或深链目标）开始。
+ */
+private class LmsRetained(val cacheStore: LmsCacheStore?, initialCourseId: Int?) {
+    val cache = LmsPageCache(cacheStore)
+    var currentPage by mutableStateOf<LmsPage>(LmsPage.CourseList)
+    var entryPage by mutableStateOf<LmsPage?>(null)
+    var pendingCourseId by mutableStateOf(initialCourseId)
+    var listPlaceholder by mutableStateOf(initialCourseId != null)
+}
+
+private val retainedLms = mutableMapOf<String, LmsRetained>()
+
+@Composable
+private fun rememberRetainedLms(cacheStore: LmsCacheStore?, initialCourseId: Int?): LmsRetained {
+    val token = androidx.compose.runtime.saveable.rememberSaveable { kotlin.random.Random.nextLong().toString() }
+    return remember(token, cacheStore) {
+        // 换了账号（缓存实例变了）就不沿用；只留最近几份，旧条目早已出栈
+        retainedLms[token]?.takeIf { it.cacheStore === cacheStore }
+            ?: LmsRetained(cacheStore, initialCourseId).also {
+                retainedLms.remove(token)
+                retainedLms[token] = it
+                while (retainedLms.size > 4) retainedLms.remove(retainedLms.keys.first())
+            }
+    }
+}
+
 /** 子页面 rememberSaveable 状态的键，与各页 ScrollMemory 的键同粒度。 */
 private val LmsPage.stateKey: String get() = when (this) {
     LmsPage.CourseList -> "courses"
@@ -278,26 +308,27 @@ fun LmsScreen(
 ) {
     val authExpiry = LocalAuthExpiry.current
 
-    var currentPage by remember { mutableStateOf<LmsPage>(LmsPage.CourseList) }
+    val retained = rememberRetainedLms(cacheStore, initialCourseId)
+    var currentPage by retained::currentPage
     val lmsScope = rememberCoroutineScope()
     // 子页面切走即销毁：列表位置由 ScrollMemory 恢复，顶栏折叠等 rememberSaveable 状态靠它一起恢复
     val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     // 落盘缓存按账号分命名空间（`:app` 的实现是 `AppLmsCache`，切账号会换新实例），
     // 所以那份实例由调用方 remember 后传进来，这里只按它缓存数据。
-    val cache = remember(cacheStore) { LmsPageCache(cacheStore) }
+    val cache = retained.cache
     /** 消息里点到的课：列表里有就用列表里那门，没有（往年课、全校公告）只带 id 和名字。 */
     fun courseOf(id: Int, name: String) = cache.courses.firstOrNull { it.id == id } ?: LmsCourseSummary(id = id, name = name)
 
     // 只跳一次：跳完把意图消费掉，否则用户从活动页返回课程列表会被立刻弹回去。
-    var pendingCourseId by remember { mutableStateOf(initialCourseId) }
+    var pendingCourseId by retained::pendingCourseId
     // 深链进来时「课程列表」这一页一直画占位，直到确定匹配不到那门课才露出列表。
     // 不能跟着 pendingCourseId 一起清：清掉它和切到活动页是同一帧，AnimatedContent 里淡出中的
     // 旧页会用新状态重组一次——占位变成完整课程列表，用户就看到「中间闪过思源学堂主页」。
-    var listPlaceholder by remember { mutableStateOf(initialCourseId != null) }
+    var listPlaceholder by retained::listPlaceholder
     // 报给小岱的是页内此刻那一层（课程列表 / 某课的活动 / 某个活动 / 公告 / 讨论帖），不是思源首页
     com.xjtu.toolbox.ui.components.ReportToPidai("思源学堂", hint = "要我帮你理一理快截止的作业吗？") { lmsSnapshot(currentPage, cache, listPlaceholder) }
     // 深链落地的那一页：从它返回直接退出思源，回到来处（日程、消息），不掉进用户没进过的上一层
-    var entryPage by remember { mutableStateOf<LmsPage?>(null) }
+    var entryPage by retained::entryPage
     LaunchedEffect(Unit) {
         // 占位期间 CourseListPage 没被组合，它那个"进页面就加载"的 effect 不会跑，
         // 得在这里把列表拉起来，否则一直转圈。不以 pendingCourseId 为键：落盘的列表一到就可能

@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -129,7 +130,10 @@ fun DownloadManagerScreen(
     var isCleanupMode by remember(host, accountId) { mutableStateOf(false) }
     val selectedTaskIds = remember(host, accountId) { mutableStateListOf<Long>() }
     val selectedFileUris = remember(host, accountId) { mutableStateListOf<String>() }
-    var collapsedGroups by remember(host, accountId) { mutableStateOf(emptySet<String>()) }
+    // 打开文件、去别的页再回来时保持手动折起的分组
+    var collapsedGroups by rememberSaveable(host, accountId, stateSaver = listSaver<Set<String>, String>({ it.toList() }, { it.toSet() })) {
+        mutableStateOf(emptySet<String>())
+    }
     var pendingFocus by rememberSaveable(focusFileUri) { mutableStateOf(focusFileUri) }
     var pendingDelete by remember(host, accountId) { mutableStateOf<DownloadDeletion?>(null) }
     var isDeleting by remember(host, accountId) { mutableStateOf(false) }
