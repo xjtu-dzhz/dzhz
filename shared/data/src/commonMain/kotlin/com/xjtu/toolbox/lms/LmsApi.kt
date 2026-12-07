@@ -20,10 +20,15 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 private const val TAG = "LmsApi"
+
+/** 新站分页接口一页取多少条、最多取几页（防接口异常时死循环）。 */
+private const val PAGE_SIZE = 100
+private const val MAX_PAGES = 50
 
 // ════════════════════════════════════════
 //  JSON 安全扩展
@@ -249,6 +254,83 @@ class LmsApi(private val site: SiteSession) {
                 null
             }
         }
+    }
+
+    /**
+     * 一门课的全部活动加分栏，照新站课程页（前端 `getCategoryAvailability` 与各分栏页）：
+     * 活动 = `/activities` + `/exams`（测试不在活动列表里）；分栏以学校各分栏接口为准——
+     * 课件 `/coursewares`、作业 `/homework-activities`、测试 `/exams`、直播 `/live-activities`；
+     * 讨论区、问卷与类型一一对应；都没认领的进「其他」。某个分栏接口失败，那一栏按类型归，不让整页空掉。
+     */
+    suspend fun getCourseOutline(courseId: Int): LmsCourseOutline {
+        val base = getCourseActivities(courseId)
+        val exams = runCatching { pagedItems("$baseUrl/api/courses/$courseId/exams", "exams") }
+            .onFailure { Log.w(TAG, "getCourseOutline($courseId): exams 失败 ${it.message}") }.getOrNull()
+        val coursewares = runCatching {
+            pagedItems("$baseUrl/api/course/$courseId/coursewares", "activities",
+                "conditions" to """{"category":"all","itemsSortBy":{"predicate":"chapter","reverse":false}}""")
+        }.onFailure { Log.w(TAG, "getCourseOutline($courseId): coursewares 失败 ${it.message}") }.getOrNull()
+        val homeworks = runCatching { pagedItems("$baseUrl/api/courses/$courseId/homework-activities", "homework_activities") }
+            .onFailure { Log.w(TAG, "getCourseOutline($courseId): homework-activities 失败 ${it.message}") }.getOrNull()
+
+        // 测试的 id 与活动不在一张表：撞上已有活动的就不收，免得一个 id 指两样东西
+        val baseIds = base.mapTo(HashSet()) { it.id }
+        val examActivities = exams.orEmpty().map { o ->
+            extractActivityBrief(o).let { a -> if (a.typeValue.isEmpty()) a.copy(type = LmsActivityType.EXAM, typeValue = LmsActivityType.EXAM.value) else a }
+        }.filter { it.id !in baseIds }
+        // 分栏接口里有、活动列表里没有的也收进来
+        val extra = (coursewares.orEmpty() + homeworks.orEmpty()).map(::extractActivityBrief)
+            .filter { it.id !in baseIds }.distinctBy { it.id }
+        val all = base + examActivities + extra
+        val byType = lmsCategoriesByType(all).associate { it.key to it.activityIds }
+
+        val claimed = HashMap<String, List<Int>>()
+        claimed[LmsCategoryKeys.COURSEWARE] = coursewares?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.COURSEWARE].orEmpty()
+        claimed[LmsCategoryKeys.HOMEWORK] = homeworks?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.HOMEWORK].orEmpty()
+        claimed[LmsCategoryKeys.EXAM] = if (exams != null) examActivities.map { it.id } else byType[LmsCategoryKeys.EXAM].orEmpty()
+        claimed[LmsCategoryKeys.FORUM] = byType[LmsCategoryKeys.FORUM].orEmpty()
+        claimed[LmsCategoryKeys.QUESTIONNAIRE] = byType[LmsCategoryKeys.QUESTIONNAIRE].orEmpty()
+
+        // 直播栏要客户端给类型：把还没认领的那些类型交给学校，它认的就是直播
+        val taken = claimed.values.flatten().toHashSet()
+        val rest = all.filter { it.id !in taken }
+        val restTypes = rest.map { it.typeValue }.filter { it.isNotEmpty() }.distinct()
+        claimed[LmsCategoryKeys.LIVE] = if (restTypes.isEmpty()) emptyList() else runCatching {
+            pagedItems("$baseUrl/api/courses/$courseId/live-activities", "items", *restTypes.map { "types[]" to it }.toTypedArray())
+                .map { it.get("id").safeInt() }
+        }.onFailure { Log.w(TAG, "getCourseOutline($courseId): live-activities 失败 ${it.message}") }
+            .getOrElse { byType[LmsCategoryKeys.LIVE].orEmpty() }
+        val liveTaken = claimed.getValue(LmsCategoryKeys.LIVE).toHashSet()
+        claimed[LmsCategoryKeys.OTHER] = rest.map { it.id }.filter { it !in liveTaken }
+
+        val ids = all.mapTo(HashSet()) { it.id }
+        val categories = LmsCategoryKeys.ORDER.mapNotNull { key ->
+            claimed[key]?.filter { it in ids }?.distinct()?.takeIf { it.isNotEmpty() }?.let { LmsCategory(key, it) }
+        }
+        val submitted = homeworks.orEmpty().associate { o ->
+            o.get("id").safeInt() to (o.get("submitted").safeBoolean() || o.get("user_submit_count").safeInt() > 0)
+        }
+        Log.d(TAG, "getCourseOutline($courseId): ${all.size} 条，分栏 ${categories.map { "${it.key}=${it.activityIds.size}" }}")
+        return LmsCourseOutline(all, categories, submitted)
+    }
+
+    /** 新站分页列表接口逐页取完（`page` / `page_size` / `pages`），[key] 是条目所在的键。 */
+    private suspend fun pagedItems(url: String, key: String, vararg query: Pair<String, String>): List<JsonObject> {
+        val out = ArrayList<JsonObject>()
+        var page = 1
+        while (page <= MAX_PAGES) {
+            val builder = url.toHttpUrl().newBuilder()
+                .addQueryParameter("page", page.toString())
+                .addQueryParameter("page_size", PAGE_SIZE.toString())
+            query.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+            val data = getJson(builder.build().toString()) ?: throw RuntimeException("$url 无响应")
+            val items = data.arr(key) ?: throw RuntimeException("$url 缺少 $key，顶层键=${data.keys}")
+            items.forEach { it.safeObject()?.let(out::add) }
+            val pages = data.get("pages").safeInt(1)
+            if (items.isEmpty() || page >= pages) break
+            page++
+        }
+        return out
     }
 
     /**
@@ -775,6 +857,7 @@ class LmsApi(private val site: SiteSession) {
             id = obj.get("id").safeInt(),
             courseId = obj.get("course_id").safeInt(),
             type = LmsActivityType.fromString(obj.get("type").safeString() ?: ""),
+            typeValue = obj.get("type").safeString().orEmpty(),
             title = obj.get("title").safeString() ?: "",
             moduleId = obj.get("module_id")?.let { if (it.isNull) null else it.safeInt() },
             startTime = obj.get("start_time").safeString(),

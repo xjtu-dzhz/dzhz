@@ -15,6 +15,15 @@ interface LmsSource {
     /** 某门课的活动列表（`GET /api/courses/{id}/activities`）。 */
     suspend fun courseActivities(courseId: Int): List<LmsActivity>
 
+    /**
+     * 一门课的全部活动加分栏（对齐新站课程侧栏）。本端接了学校分栏接口就以接口为准；
+     * 默认退到活动列表加按类型归栏（[lmsCategoriesByType]）。
+     */
+    suspend fun courseOutline(courseId: Int): LmsCourseOutline {
+        val activities = courseActivities(courseId)
+        return LmsCourseOutline(activities, lmsCategoriesByType(activities))
+    }
+
     /** 活动详情（`GET /api/activities/{id}`）。 */
     suspend fun activityDetail(activityId: Int, brief: LmsActivity? = null): LmsActivity
 
@@ -101,6 +110,8 @@ interface LmsCacheStore {
     suspend fun writeCourses(courses: List<LmsCourseSummary>)
     suspend fun readActivities(courseId: Int): List<LmsActivity>?
     suspend fun writeActivities(courseId: Int, activities: List<LmsActivity>)
+    suspend fun readOutline(courseId: Int): LmsCourseOutline? = null
+    suspend fun writeOutline(courseId: Int, outline: LmsCourseOutline) {}
     suspend fun readBulletins(courseId: Int): List<LmsBulletin>? = null
     suspend fun writeBulletins(courseId: Int, bulletins: List<LmsBulletin>) {}
 

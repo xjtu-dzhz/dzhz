@@ -173,6 +173,8 @@ data class LmsActivity(
     val id: Int = 0,
     val courseId: Int = 0,
     val type: LmsActivityType = LmsActivityType.UNKNOWN,
+    /** 学校给的原始类型串（`lesson`、`tencent_meeting`…）：[type] 认不出的新类型靠它分栏、显示，不丢。 */
+    val typeValue: String = "",
     val title: String = "",
     val moduleId: Int? = null,
     val startTime: String? = null,
@@ -490,3 +492,49 @@ data class LmsForumCategoryResult(
     val total: Int = 0,
     val topics: List<LmsForumTopic> = emptyList(),
 )
+
+/**
+ * 课程里的一栏，对齐新站课程侧栏（课件、作业、测试、讨论区、问卷、直播）。
+ * [key] 用字符串存：栏目以学校为准，新增的栏目也能原样存下、显示。
+ */
+@Serializable
+data class LmsCategory(val key: String, val activityIds: List<Int>)
+
+/** 一门课的全部活动加分栏；作业交没交（[homeworkSubmitted]）随作业栏一起拿到，不必逐条问详情。 */
+@Serializable
+data class LmsCourseOutline(
+    val activities: List<LmsActivity> = emptyList(),
+    val categories: List<LmsCategory> = emptyList(),
+    val homeworkSubmitted: Map<Int, Boolean> = emptyMap(),
+)
+
+/** 新站的栏目名与显示顺序；[OTHER] 收学校分栏接口都没认领的活动。 */
+object LmsCategoryKeys {
+    const val COURSEWARE = "courseware"
+    const val HOMEWORK = "homework"
+    const val EXAM = "exam"
+    const val FORUM = "forum"
+    const val QUESTIONNAIRE = "questionnaire"
+    const val LIVE = "liveVideo"
+    const val OTHER = "other"
+    val ORDER = listOf(COURSEWARE, HOMEWORK, EXAM, FORUM, QUESTIONNAIRE, LIVE, OTHER)
+}
+
+/**
+ * 拿不到学校分栏接口时（serve 旧版、接口失败）的退路：按活动类型归栏，口径同新站前端的
+ * `getCategoryAvailability`。有分栏接口时以接口为准，不走这里。
+ */
+fun lmsCategoriesByType(activities: List<LmsActivity>): List<LmsCategory> {
+    val byKey = activities.groupBy { a ->
+        when (a.type) {
+            LmsActivityType.HOMEWORK -> LmsCategoryKeys.HOMEWORK
+            LmsActivityType.EXAM -> LmsCategoryKeys.EXAM
+            LmsActivityType.FORUM -> LmsCategoryKeys.FORUM
+            LmsActivityType.QUESTIONNAIRE -> LmsCategoryKeys.QUESTIONNAIRE
+            LmsActivityType.LECTURE_LIVE -> LmsCategoryKeys.LIVE
+            LmsActivityType.LESSON, LmsActivityType.MATERIAL, LmsActivityType.ONLINE_VIDEO, LmsActivityType.PAGE -> LmsCategoryKeys.COURSEWARE
+            LmsActivityType.UNKNOWN -> LmsCategoryKeys.OTHER
+        }
+    }
+    return LmsCategoryKeys.ORDER.mapNotNull { key -> byKey[key]?.let { LmsCategory(key, it.map(LmsActivity::id)) } }
+}

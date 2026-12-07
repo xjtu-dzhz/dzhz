@@ -22,6 +22,10 @@ class StoreLmsCache(
     override suspend fun writeActivities(courseId: Int, activities: List<LmsActivity>) =
         write(ACTIVITIES_KEY_PREFIX + courseId, activities)
 
+    override suspend fun readOutline(courseId: Int): LmsCourseOutline? = read(OUTLINE_KEY_PREFIX + courseId)
+
+    override suspend fun writeOutline(courseId: Int, outline: LmsCourseOutline) = write(OUTLINE_KEY_PREFIX + courseId, outline)
+
     override suspend fun readBulletins(courseId: Int): List<LmsBulletin>? = read(BULLETINS_KEY_PREFIX + courseId)
 
     override suspend fun writeBulletins(courseId: Int, bulletins: List<LmsBulletin>) =
@@ -50,6 +54,7 @@ class StoreLmsCache(
         const val COURSES_KEY = "lms_courses"
         const val ACTIVITIES_KEY_PREFIX = "lms_activities_"
         const val BULLETINS_KEY_PREFIX = "lms_bulletins_"
+        const val OUTLINE_KEY_PREFIX = "lms_outline_"
         const val SUBMITTED_KEY = "lms_submitted"
         const val SUBMITTED_TTL_MS = 7L * 24 * 60 * 60 * 1000L
         const val TERM_TTL_MS = com.xjtu.toolbox.schedule.ScheduleCache.TERM_TTL_MS

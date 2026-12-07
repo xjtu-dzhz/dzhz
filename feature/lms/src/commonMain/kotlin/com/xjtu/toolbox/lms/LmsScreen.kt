@@ -58,7 +58,10 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     var selectedSemester by mutableStateOf<String?>(null)
     val activities = mutableStateMapOf<Int, List<LmsActivity>>()
     val bulletins = mutableStateMapOf<Int, List<LmsBulletin>>()
-    val selectedTypes = mutableStateMapOf<Int, LmsActivityType?>()
+    /** 课程 id → 分栏（对齐新站课程侧栏）。 */
+    val outlines = mutableStateMapOf<Int, LmsCourseOutline>()
+    /** 课程 id → 当前看的栏（[LmsCategoryKeys] 或「公告」）；null = 全部。 */
+    val selectedCategories = mutableStateMapOf<Int, String?>()
     val details = mutableStateMapOf<Int, LmsActivity>()
     val forumTopics = mutableStateMapOf<Int, List<LmsForumTopic>>()
     val topicReplies = mutableStateMapOf<Int, List<LmsForumReply>>()
@@ -79,10 +82,26 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
         coursesSynced = true
     }
 
+    /** 活动与分栏一起取；盘上有上次的先画出来（老版本只存了活动，没有分栏时按类型归）。 */
     suspend fun syncActivities(source: LmsSource, courseId: Int) {
-        if (activities[courseId] == null) disk?.readActivities(courseId)?.let { activities[courseId] = it }
-        activities[courseId] = source.courseActivities(courseId).also { writeSafe { disk?.writeActivities(courseId, it) } }
+        if (activities[courseId] == null) {
+            val saved = disk?.readOutline(courseId)
+                ?: disk?.readActivities(courseId)?.let { LmsCourseOutline(it, lmsCategoriesByType(it)) }
+            saved?.let { applyOutline(courseId, it) }
+        }
+        val outline = source.courseOutline(courseId)
+        applyOutline(courseId, outline)
+        writeSafe {
+            disk?.writeOutline(courseId, outline)
+            disk?.writeActivities(courseId, outline.activities)
+        }
         syncedActivities += courseId
+    }
+
+    private fun applyOutline(courseId: Int, outline: LmsCourseOutline) {
+        outlines[courseId] = outline
+        activities[courseId] = outline.activities
+        submittedById.putAll(outline.homeworkSubmitted)
     }
 
     suspend fun syncBulletins(source: LmsSource, courseId: Int) {
@@ -499,10 +518,22 @@ internal fun SectionHeader(title: String) {
 //  工具函数
 // ════════════════════════════════════════
 
+/** 栏目名，照新站侧栏；学校新增的栏目原样显示 key。 */
+internal fun lmsCategoryTitle(key: String): String = when (key) {
+    LmsCategoryKeys.COURSEWARE -> "课件"
+    LmsCategoryKeys.HOMEWORK -> "作业"
+    LmsCategoryKeys.EXAM -> "测试"
+    LmsCategoryKeys.FORUM -> "讨论区"
+    LmsCategoryKeys.QUESTIONNAIRE -> "问卷"
+    LmsCategoryKeys.LIVE -> "直播"
+    LmsCategoryKeys.OTHER -> "其他"
+    else -> key
+}
+
 internal fun LmsActivityType.displayName(): String = when (this) {
     LmsActivityType.HOMEWORK -> "作业"
     LmsActivityType.MATERIAL -> "资料"
-    LmsActivityType.LESSON -> "课堂"
+    LmsActivityType.LESSON -> "课堂录播"
     LmsActivityType.LECTURE_LIVE -> "直播"
     LmsActivityType.PAGE -> "页面"
     LmsActivityType.FORUM -> "讨论区"
@@ -628,7 +659,7 @@ private fun lmsSnapshot(page: LmsPage, cache: LmsPageCache, opening: Boolean): S
         }
         is LmsPage.ActivityList -> {
             append(courseLine(page.course)).append("｜活动列表")
-            cache.selectedTypes[page.course.id]?.let { append("｜筛选：${it.value}") }
+            cache.selectedCategories[page.course.id]?.let { append("｜栏目：${lmsCategoryTitle(it)}") }
             append('\n')
             cache.activities[page.course.id].orEmpty().take(30).forEach { a ->
                 append("- [${a.type.value}] ${a.title}")

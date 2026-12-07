@@ -35,6 +35,9 @@ class AppLmsSource private constructor(
     override suspend fun courseActivities(courseId: Int): List<LmsActivity> =
         withContext(Dispatchers.IO) { api().getCourseActivities(courseId) }
 
+    override suspend fun courseOutline(courseId: Int): LmsCourseOutline =
+        withContext(Dispatchers.IO) { api().getCourseOutline(courseId) }
+
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity =
         withContext(Dispatchers.IO) { api().getActivityDetail(activityId, brief) }
 

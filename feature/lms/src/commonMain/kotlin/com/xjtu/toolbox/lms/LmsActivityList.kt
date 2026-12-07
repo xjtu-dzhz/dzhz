@@ -50,8 +50,12 @@ private const val TAG = "LmsScreen"
 private sealed class CourseContentFilter {
     data object All : CourseContentFilter()
     data object Bulletin : CourseContentFilter()
-    data class Activity(val type: LmsActivityType) : CourseContentFilter()
+    /** 新站的一栏（[LmsCategoryKeys]），成员以学校分栏接口为准。 */
+    data class Category(val key: String) : CourseContentFilter()
 }
+
+/** 记在 [LmsPageCache.selectedCategories] 里代表「公告」的键。 */
+private const val BULLETIN_KEY = "bulletin"
 
 @Composable
 internal fun ActivityListPage(
@@ -71,7 +75,11 @@ internal fun ActivityListPage(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var filter by remember {
         mutableStateOf<CourseContentFilter>(
-            cache.selectedTypes[course.id]?.let { CourseContentFilter.Activity(it) } ?: CourseContentFilter.All
+            when (val key = cache.selectedCategories[course.id]) {
+                null -> CourseContentFilter.All
+                BULLETIN_KEY -> CourseContentFilter.Bulletin
+                else -> CourseContentFilter.Category(key)
+            }
         )
     }
     val scope = rememberCoroutineScope()
@@ -84,7 +92,11 @@ internal fun ActivityListPage(
     BackHandler(enabled = selecting) { selecting = false; picked.clear() }
 
     LaunchedEffect(filter) {
-        cache.selectedTypes[course.id] = (filter as? CourseContentFilter.Activity)?.type
+        cache.selectedCategories[course.id] = when (val f = filter) {
+            CourseContentFilter.All -> null
+            CourseContentFilter.Bulletin -> BULLETIN_KEY
+            is CourseContentFilter.Category -> f.key
+        }
     }
 
     val listState = rememberRetainedLazyStaggeredGridState("lms_activities_${course.id}")
@@ -120,17 +132,15 @@ internal fun ActivityListPage(
         if (!cache.activitiesSynced(course.id) || !cache.bulletinsSynced(course.id)) loadActivities()
     }
 
-    val types = remember(activities) {
-        activities.map { it.type }.distinct().sortedBy { it.ordinal }
-    }
+    val categories = cache.outlines[course.id]?.categories ?: remember(activities) { lmsCategoriesByType(activities) }
 
     val sortedBulletins = remember(bulletins) {
         bulletins.sortedByDescending { it.createdAt }
     }
 
     // 只看作业时（筛了「作业」，或这门课只有作业且当前全览）补查提交态，交过的沉底
-    val selectedActivityType = (filter as? CourseContentFilter.Activity)?.type
-    val homeworkOnly = (selectedActivityType ?: types.singleOrNull()) == LmsActivityType.HOMEWORK
+    val selectedCategory = (filter as? CourseContentFilter.Category)?.key
+    val homeworkOnly = (selectedCategory ?: categories.singleOrNull()?.key) == LmsCategoryKeys.HOMEWORK
     // 提交态先按上次落盘的结论画上：联网那串逐条查询要几秒，中间不该是一片「没交过」。
     // 只读盘，不发请求 —— 现查仍走下面那条 homeworkOnly 的分支。
     LaunchedEffect(Unit) { cache.restoreSubmitted() }
@@ -139,7 +149,8 @@ internal fun ActivityListPage(
     }
 
     // 从新到旧：有开始时间按开始时间，没有按创建时间（都是同一种 UTC 格式，按字符串比即可）
-    val filteredActivities = (if (selectedActivityType == null) activities else activities.filter { it.type == selectedActivityType })
+    val inCategory = categories.firstOrNull { it.key == selectedCategory }?.activityIds?.toHashSet()
+    val filteredActivities = (if (inCategory == null) activities else activities.filter { it.id in inCategory })
         .sortedByDescending { a -> a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt }
         .let { list -> if (homeworkOnly) list.sortedBy { cache.submitted(it) == true } else list }
 
@@ -150,7 +161,7 @@ internal fun ActivityListPage(
     val filters = buildList {
         add(CourseContentFilter.All)
         if (bulletins.isNotEmpty()) add(CourseContentFilter.Bulletin)
-        types.forEach { add(CourseContentFilter.Activity(it)) }
+        categories.forEach { add(CourseContentFilter.Category(it.key)) }
     }
 
     PageScaffold(
@@ -187,7 +198,7 @@ internal fun ActivityListPage(
                     when (it) {
                         CourseContentFilter.All -> "全部"
                         CourseContentFilter.Bulletin -> "公告"
-                        is CourseContentFilter.Activity -> it.type.displayName()
+                        is CourseContentFilter.Category -> lmsCategoryTitle(it.key)
                     }
                 },
                 selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
@@ -224,7 +235,7 @@ internal fun ActivityListPage(
                 when (it) {
                     CourseContentFilter.All -> "全部"
                     CourseContentFilter.Bulletin -> "公告"
-                    is CourseContentFilter.Activity -> it.type.displayName()
+                    is CourseContentFilter.Category -> lmsCategoryTitle(it.key)
                 }
             },
             selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
@@ -266,7 +277,7 @@ internal fun ActivityListPage(
                                     val count = when (filter) {
                                         CourseContentFilter.All -> activities.size + bulletins.size
                                         CourseContentFilter.Bulletin -> sortedBulletins.size
-                                        is CourseContentFilter.Activity -> filteredActivities.size
+                                        is CourseContentFilter.Category -> filteredActivities.size
                                     }
                                     "共 $count 个项目"
                                 }
@@ -288,7 +299,7 @@ internal fun ActivityListPage(
                                     )
                                 }
                             }
-                            is CourseContentFilter.Activity -> {
+                            is CourseContentFilter.Category -> {
                                 items(filteredActivities, key = { it.id }) { activity ->
                                     val canPick = activity.type in BATCH_TYPES
                                     LmsActivityCard(

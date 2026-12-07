@@ -2,6 +2,9 @@ package com.xjtu.toolbox.core.net
 
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
+import com.xjtu.toolbox.lms.LmsCategory
+import com.xjtu.toolbox.lms.LmsCourseOutline
+import com.xjtu.toolbox.lms.lmsCategoriesByType
 import com.xjtu.toolbox.lms.LmsCourseSummary
 import com.xjtu.toolbox.lms.LmsDownloadJob
 import com.xjtu.toolbox.lms.LmsDownloadResult
@@ -38,6 +41,7 @@ class CampusLmsApi(
     private val coursesPath = "/api/$segment/courses"
     private val activitiesPath = "/api/$segment/activities"
     private val activityPath = "/api/$segment/activity"
+    private val outlinePath = "/api/$segment/outline"
     private val duePath = "/api/$segment/due"
     private val courseMatchPath = "/api/$segment/course-match"
 
@@ -68,6 +72,23 @@ class CampusLmsApi(
         return data.arr("activities").orEmpty().mapNotNull { element ->
             (element as? JsonObject)?.toBriefActivity()
         }
+    }
+
+    /** `GET /api/<segment>/outline`：活动加分栏；服务端还没有这个端点时退回活动列表加按类型归栏。 */
+    override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
+        requireServe()
+        val data = runCatching {
+            client.serveData("加载课程栏目", baseUrl, outlinePath, listOf(COURSE_ID_PARAM to courseId.toString()))
+        }.getOrElse { return super.courseOutline(courseId) }
+        val activities = data.arr("activities").orEmpty().mapNotNull { (it as? JsonObject)?.toBriefActivity() }
+        val categories = data.arr("categories").orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val key = o["key"].safeString().ifEmpty { return@mapNotNull null }
+            LmsCategory(key, o.arr("activityIds").orEmpty().map { it.safeInt() })
+        }
+        val submitted = data.obj("homeworkSubmitted").orEmpty()
+            .mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v.safeBoolean() } }.toMap()
+        return LmsCourseOutline(activities, categories.ifEmpty { lmsCategoriesByType(activities) }, submitted)
     }
 
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity {
@@ -211,6 +232,7 @@ private fun JsonObject.toBriefActivity() = LmsActivity(
     id = this["id"].safeInt(),
     courseId = this["courseId"].safeInt(),
     type = LmsActivityType.fromString(this["type"].safeString()),
+    typeValue = this["type"].safeString(),
     title = this["title"].safeString(),
     // `moduleId` 那一类可空格用 `safeIntOrNull`：JSON null 与缺字段都是「不知道」，不是 0
     moduleId = this["moduleId"].safeIntOrNull(),
@@ -244,6 +266,7 @@ private fun JsonObject.toDetailActivity(): LmsActivity {
         id = this["id"].safeInt(),
         courseId = this["courseId"].safeInt(),
         type = LmsActivityType.fromString(this["type"].safeString()),
+        typeValue = this["type"].safeString(),
         title = this["title"].safeString(),
         moduleId = this["moduleId"].safeIntOrNull(),
         startTime = this["startTime"].safeStringOrNull(),

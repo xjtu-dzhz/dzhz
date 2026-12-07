@@ -67,6 +67,28 @@ internal fun Route.lmsRoutes(session: ServeSession, segment: String = LMS_SEGMEN
             }
         }
 
+        // ── 某门课的活动加分栏（对齐新站课程侧栏，归属以学校分栏接口为准）──
+        get(LMS_OUTLINE) {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, "课程 id（取自 /api/lms/courses 的 id）")
+                ?: return@get
+            try {
+                val outline = lmsSource().courseOutline(courseId)
+                call.respond(
+                    ApiEnvelope.ok(
+                        LmsOutlineData(
+                            courseId = courseId,
+                            activities = outline.activities.map { it.toBriefDto() },
+                            categories = outline.categories.map { LmsCategoryDto(it.key, it.activityIds) },
+                            homeworkSubmitted = outline.homeworkSubmitted.mapKeys { it.key.toString() },
+                        ),
+                    ),
+                )
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载课程栏目")
+            }
+        }
+
         // ── 单个活动详情 ──────────────────────────────────────────────
         get(LMS_ACTIVITY) {
             if (!session.authenticated) return@get call.respondLoginRequired()
@@ -196,6 +218,19 @@ internal data class LmsActivitiesData(
     val activities: List<LmsActivityBriefDto>,
 )
 
+/** 一门课的活动加分栏；[homeworkSubmitted] 的键是作业 id（JSON 对象键只能是字符串）。 */
+@Serializable
+internal data class LmsOutlineData(
+    val courseId: Int,
+    val activities: List<LmsActivityBriefDto>,
+    val categories: List<LmsCategoryDto>,
+    val homeworkSubmitted: Map<String, Boolean>,
+)
+
+/** 一栏：新站栏目名（`courseware`、`homework`…）与成员活动 id。 */
+@Serializable
+internal data class LmsCategoryDto(val key: String, val activityIds: List<Int>)
+
 /** 列表里的一条活动（`:core` 的 [LmsActivity] 在列表接口里能给出来的那些格）。 */
 @Serializable
 internal data class LmsActivityBriefDto(
@@ -301,7 +336,8 @@ private fun LmsCourseSummary.toDto() = LmsCourseDto(
 private fun LmsActivity.toBriefDto() = LmsActivityBriefDto(
     id = id,
     courseId = courseId,
-    type = type.value,
+    // 学校的原始类型串：认不出的新类型也照传，客户端据此分栏、显示
+    type = typeValue.ifEmpty { type.value },
     title = title,
     moduleId = moduleId,
     startTime = startTime,
@@ -377,6 +413,7 @@ internal const val LMS_SEGMENT = "lms"
 internal const val LMS_NEW_SEGMENT = "lms-new"
 internal const val LMS_COURSES = "courses"
 internal const val LMS_ACTIVITIES = "activities"
+internal const val LMS_OUTLINE = "outline"
 internal const val LMS_ACTIVITY = "activity"
 internal const val LMS_DUE = "due"
 internal const val LMS_COURSE_MATCH = "course-match"
