@@ -43,12 +43,12 @@ class LibraryActionReceiver : BroadcastReceiver() {
         DemoOptions.publishIfCurrent(generation) {
             if (!isActionCurrent(mode, account)) return@publishIfCurrent
             if (!HomeStatsRefresher.isOnline(context)) {
-                ReminderNotifier.notifyLibrary(context, action, null, status = "无网络，稍后重试")
+                ReminderNotifier.notifyLibrary(context, account, action, null, status = "无网络，稍后重试")
                 return@publishIfCurrent
             }
-            ReminderNotifier.notifyLibrary(context, action, null, status = "正在签到…", withAction = false)
+            ReminderNotifier.notifyLibrary(context, account, action, null, status = "正在签到…", withAction = false)
             fun restore() = DemoOptions.publishIfCurrent(generation) {
-                if (isActionCurrent(mode, account)) ReminderNotifier.notifyLibrary(context, action, null, status = NOT_SENT)
+                if (isActionCurrent(mode, account)) ReminderNotifier.notifyLibrary(context, account, action, null, status = NOT_SENT)
             }
             runCatching { WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 UNIQUE_WORK,
@@ -100,7 +100,7 @@ class LibraryActionWorker(
         // 没发出去就把进度卡换回可点的签到按钮；会话已换（含切走再切回）则不动，旧结果不写进当前会话的通知。
         fun restoreButton(text: String) = DemoOptions.publishIfCurrent(generation) {
             if (AccountContext.switchEpoch == epoch && isActionCurrent(mode, account)) {
-                ReminderNotifier.notifyLibrary(app, action, null, status = text)
+                ReminderNotifier.notifyLibrary(app, account, action, null, status = text)
             }
         }
         if (!isActionCurrent(mode, account)) return Result.success()
@@ -130,7 +130,7 @@ class LibraryActionWorker(
             if (!ownsAction()) return@publishIfCurrent
             when (outcome) {
                 Outcome.Done -> ReminderNotifier.cancelLibrary(app)
-                is Outcome.Failed -> ReminderNotifier.notifyLibrary(app, action, null, status = outcome.text)
+                is Outcome.Failed -> ReminderNotifier.notifyLibrary(app, account, action, null, status = outcome.text)
             }
         }
         return Result.success()

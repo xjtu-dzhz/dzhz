@@ -36,6 +36,8 @@ internal object ReminderNotifier {
      *  @param withAction 是否带「签到」按钮（#204）。 */
     fun notifyLibrary(
         context: Context,
+        /** 这条通知属于哪个账号：由发布方传入（任务发起时的账号），不在发布时现读，切号竞态下也不会记错。 */
+        owner: String,
         action: String,
         seat: String?,
         status: String? = null,
@@ -52,11 +54,10 @@ internal object ReminderNotifier {
             append(if (action == "入馆签到") "超时没签到今天就不能再线上预约了" else "还没返座，记得回去签一下")
         },
         route = AppRoute.Library,
-        actions = if (withAction) listOf(librarySignAction(context, action)) else emptyList(),
+        actions = if (withAction) listOf(librarySignAction(context, owner, action)) else emptyList(),
     ).also { posted ->
         // 记下这条通知属于谁：撤下时按它记录，切号后进演示不会把 A 的通知算到 B 头上
-        val owner = com.xjtu.toolbox.account.AccountStore().activeAccountId()
-        if (posted && owner != null) demoPrefs(context).edit().putString(KEY_LIBRARY_OWNER, owner).apply()
+        if (posted) demoPrefs(context).edit().putString(KEY_LIBRARY_OWNER, owner).apply()
     }
 
     /** 撤掉图书馆提醒（#203）。 */
@@ -98,11 +99,11 @@ internal object ReminderNotifier {
     private const val KEY_LIBRARY_OWNER = "library_owner_account"
     private fun demoPrefs(context: Context) = context.getSharedPreferences("reminder_demo", Context.MODE_PRIVATE)
 
-    private fun librarySignAction(context: Context, action: String): NotificationCompat.Action {
+    private fun librarySignAction(context: Context, owner: String, action: String): NotificationCompat.Action {
         val intent = Intent(context, LibraryActionReceiver::class.java).apply {
             this.action = LibraryActionReceiver.INTENT_ACTION
             putExtra(LibraryReminderWorker.KEY_ACTION, action)
-            putExtra(LibraryActionReceiver.KEY_ACCOUNT, com.xjtu.toolbox.account.AccountStore().activeAccountId())
+            putExtra(LibraryActionReceiver.KEY_ACCOUNT, owner)
             putExtra(LibraryActionReceiver.KEY_MODE, options.modeToken)
         }
         val pending = PendingIntent.getBroadcast(

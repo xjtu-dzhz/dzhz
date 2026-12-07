@@ -85,7 +85,7 @@ class LibraryReminderWorker(
             ReminderNotifier.cancelLibrary(app)
             return
         }
-        ReminderNotifier.notifyLibrary(app, pending, booking?.seatId)
+        ReminderNotifier.notifyLibrary(app, owner, pending, booking?.seatId)
         // 恢复只补发通知，不动既有的复查排程和倒计时
         if (action == ACTION_RETURN && attempt < MAX_RETURN_CHECKS) {
             LibraryReminderScheduler.scheduleReturnCheck(app, attempt + 1, owner)
