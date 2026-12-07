@@ -589,8 +589,9 @@ fun HomeCardGroupScreen(
                 headerPx = headerPx,
                 groupGapPx = groupGapPx,
                 firstGapPx = firstGapPx,
-                // 给「已经多开了行」的那几组补上高度，命中区间与渲染才继续相等
-                extraRows = extraRows,
+                // 给「已经多开了行」的那几组补上高度，命中区间与渲染才继续相等。
+                // 松手后这些行已落进数据、每帧维护循环也停了，再叠一次命中会整体低一行
+                extraRows = if (session.active) extraRows else emptyMap(),
                 // 常规态长按拿起时标题区还在展开：几何表逐帧跟着它，过渡途中落点也准
                 headerlessIds = blankTitled(session.baseGroups.ifEmpty { visibleGroupsState.value }),
                 headerScale = chromeProgress().coerceIn(0f, 1f),

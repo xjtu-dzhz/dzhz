@@ -900,7 +900,9 @@ private fun Modifier.tileOpen(
                     val depth = pressDepth().coerceAtLeast(0f)
                     origin.arm(
                         face.key, radius, density, snapshot,
-                        pressShrink = TILE_PRESS_SHRINK * depth, pressDim = TILE_PRESS_DIM * depth,
+                        pressShrink = TILE_PRESS_SHRINK * depth * (1f - TILE_JELLY_SQUASH),
+                        pressShrinkY = TILE_PRESS_SHRINK * depth * (1f + TILE_JELLY_SQUASH),
+                        pressDim = TILE_PRESS_DIM * depth,
                     )
                     val seamless = face.onSeamlessClick
                     val bounds = origin.boundsInWindow()
