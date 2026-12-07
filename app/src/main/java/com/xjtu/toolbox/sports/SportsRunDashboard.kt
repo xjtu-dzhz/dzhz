@@ -34,9 +34,9 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
     val bColor = SemanticColors.current.success.foreground
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val fontScale = LocalDensity.current.fontScale
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("每周计次", Modifier.weight(1f), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+            Text("每周计次", Modifier.weight(1f), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
             Text("14 周 · 每周 4 次", style = MiuixTheme.textStyles.footnote1, color = summary)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

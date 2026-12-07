@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,7 +100,8 @@ internal class CampusSportsViewModel(
         private set
     var busy by mutableStateOf(false)
         private set
-    var notice by mutableStateOf<String?>(null)
+    /** 办理确认弹窗里的提交错误；其余结果一律走 [showBriefMessage]。 */
+    var confirmError by mutableStateOf<String?>(null)
         private set
     var authExpired by mutableStateOf(false)
         private set
@@ -136,7 +138,6 @@ internal class CampusSportsViewModel(
         if (busy) return
         history = if (replace) history.dropLast(1) + target else history + target
         destination = target
-        notice = null
         load()
     }
 
@@ -167,7 +168,6 @@ internal class CampusSportsViewModel(
         val reviewable = pending != null && !writeStore.isExecuting(pending)
         if (refresh) reviewedDestination = null
         pages[key] = old.copy(loading = true, error = null)
-        if (refresh) notice = null
         viewModelScope.launch {
             try {
                 val data = fetch(target, old.data, requestSource)
@@ -187,7 +187,7 @@ internal class CampusSportsViewModel(
                     // A detail refresh alone cannot resolve an uncertain write: reload its parent lists too.
                     dataEpoch++
                     pages.keys.filter { it != key }.forEach { pages.remove(it) }
-                    notice = "已刷新学校数据"
+                    showBriefMessage("已刷新学校数据")
                 }
             } catch (e: CancellationException) {
                 if (epoch == dataEpoch) pages[key] = old
@@ -306,24 +306,6 @@ internal class CampusSportsViewModel(
         if (!busy && !writeUncertain) confirmation = SportsConfirmation(detail, action)
     }
 
-    fun openModuleByName(name: String, onOpen: (String) -> Unit) {
-        if (busy) return
-        busy = true
-        viewModelScope.launch {
-            try {
-                val module = source.fitnessModules().firstOrNull { it.name == name }
-                    ?: error("学校暂未返回$name 的入口，请刷新后重试。")
-                check(module.message.isBlank()) { module.message }
-                onOpen(source.fitnessModuleUrl(module))
-            } catch (e: CancellationException) { throw e
-            } catch (e: Exception) {
-                failure(e)
-                notice = FriendlyError.of(e, "打开学校功能")
-            } finally { busy = false }
-        }
-    }
-
-    fun reportLocalFailure(message: String) { notice = message }
     fun consumeAuthExpiry() { authExpired = false }
 
     fun confirmReviewedWrite(expected: PendingSportsWrite? = pendingWrite, recoverUnknown: Boolean = false) {
@@ -334,9 +316,9 @@ internal class CampusSportsViewModel(
             pendingWrite = writeStore.read()
             writeUncertain = pendingWrite != null
             reviewedDestination = null
-            notice = if (cleared) "已手动解除本地限制，未重试；学校仍可能处理中。"
-                else "核对期间出现新的办理记录，请先刷新后确认。"
-        } catch (e: Exception) { notice = FriendlyError.of(e, "解除本机办理限制") }
+            showBriefMessage(if (cleared) "已手动解除本地限制，未重试；学校仍可能处理中。"
+                else "核对期间出现新的办理记录，请先刷新后确认。")
+        } catch (e: Exception) { showBriefMessage(FriendlyError.of(e, "解除本机办理限制")) }
     }
 
     fun enterFitnessService(name: String, target: SportsDestination) {
@@ -346,7 +328,7 @@ internal class CampusSportsViewModel(
         viewModelScope.launch {
             try {
                 val module = source.fitnessModules().firstOrNull { it.name == name || name == "体测二维码" && it.id == "1415" }
-                if (module?.message?.isNotBlank() == true) notice = module.message
+                if (module?.message?.isNotBlank() == true) showBriefMessage(module.message)
                 else {
                     busy = false
                     enter(target)
@@ -354,20 +336,20 @@ internal class CampusSportsViewModel(
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
                 failure(e)
-                notice = FriendlyError.of(e, "读取学校功能状态")
+                showBriefMessage(FriendlyError.of(e, "读取学校功能状态"))
             } finally { busy = false }
         }
     }
 
     fun dismissConfirmation() {
-        if (!busy) confirmation = null
+        if (!busy) { confirmation = null; confirmError = null }
     }
 
     fun submit(passCode: String = "") {
         val selected = confirmation ?: return
         if (busy || writeUncertain) return
         busy = true
-        notice = null
+        confirmError = null
         viewModelScope.launch {
             var started = false
             var acknowledged = false
@@ -381,7 +363,7 @@ internal class CampusSportsViewModel(
                     pendingWrite = existing
                     writeUncertain = true
                     confirmation = null
-                    notice = "另一个体育页面尚有未核对的办理，请先刷新相关学校记录。"
+                    showBriefMessage("另一个体育页面尚有未核对的办理，请先刷新相关学校记录。")
                     return@launch
                 }
                 pendingWrite = pendingWriteValue
@@ -397,7 +379,7 @@ internal class CampusSportsViewModel(
                 confirmation = null
                 dataEpoch++
                 pages.clear()
-                notice = "操作成功"
+                showBriefMessage("操作成功")
             } catch (e: CancellationException) {
                 writeUncertain = pendingWrite != null
                 throw e
@@ -416,7 +398,8 @@ internal class CampusSportsViewModel(
                         confirmation = null
                     }
                 }
-                notice = FriendlyError.of(e, "办理校园体育业务")
+                val message = FriendlyError.of(e, "办理校园体育业务")
+                if (confirmation != null) confirmError = message else showBriefMessage(message)
             } finally {
                 if (started) write?.let { writeStore.finish(it) }
                 busy = false

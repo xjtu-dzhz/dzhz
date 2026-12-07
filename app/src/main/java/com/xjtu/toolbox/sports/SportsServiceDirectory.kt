@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.Composable
@@ -27,7 +26,6 @@ internal data class SportsService(
     val title: String,
     val summary: String,
     val icon: ImageVector,
-    val external: Boolean = false,
     val onOpen: () -> Unit,
 )
 
@@ -38,7 +36,7 @@ private val runColor = Color(0xFF288577)
 private val fitnessColor = Color(0xFF7860B4)
 
 /** 首页只留查成绩、看规则、开始跑步三类高频入口；module 是学校菜单里的名字，用于读取停用说明。 */
-internal fun sportsHomeGroups(vm: CampusSportsViewModel, onOpenWeb: (String) -> Unit): List<SportsServiceGroup> {
+internal fun sportsHomeGroups(vm: CampusSportsViewModel): List<SportsServiceGroup> {
     fun fitness(title: String, summary: String, icon: ImageVector, target: SportsDestination, module: String = title) =
         SportsService(title, summary, icon) { vm.enterFitnessService(module, target) }
     return listOf(
@@ -51,9 +49,6 @@ internal fun sportsHomeGroups(vm: CampusSportsViewModel, onOpenWeb: (String) -> 
             fitness("毕业分数", "学校核定的毕业体测成绩", Icons.Outlined.School, SportsDestination.Graduation),
             SportsService("评分标准", "单项评分与附加分试算", Icons.Outlined.Equalizer) { vm.enter(SportsDestination.Standards) },
             fitness("体测公告", "学校发布的体测通知", Icons.Outlined.Campaign, SportsDestination.Notices()),
-            SportsService("补测查询", "打开学校补测页面", Icons.Outlined.EventRepeat, external = true) {
-                vm.openModuleByName("补测查询", onOpenWeb)
-            },
             fitness("体测二维码", "测试现场出示", Icons.Outlined.QrCode2, SportsDestination.QrCode),
         )),
         SportsServiceGroup("体育课程", courseColor, listOf(
@@ -99,7 +94,7 @@ private fun SportsDirectorySection(group: SportsServiceGroup, enabled: Boolean) 
                         Text(service.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
                         Text(service.summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
-                    Icon(if (service.external) Icons.AutoMirrored.Outlined.OpenInNew else Icons.Outlined.ChevronRight, null,
+                    Icon(Icons.Outlined.ChevronRight, null,
                         Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }

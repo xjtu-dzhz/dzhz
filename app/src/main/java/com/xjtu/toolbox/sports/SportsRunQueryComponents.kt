@@ -19,21 +19,59 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
+import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
+/** 卡片标题行：左标题，右侧可点的展开/收起。 */
 @Composable
-internal fun RunQueryToolbar(terms: List<SportsTerm>, selected: String, onSelectTerm: (String) -> Unit, onRules: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+internal fun RunCardHeader(title: String, action: String? = null, expanded: Boolean = false, onAction: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .then(if (onAction != null) Modifier.clickable(role = Role.Button, onClick = onAction) else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
-        RunOptionPicker(terms.firstOrNull { it.id == selected }?.name ?: "学期",
-            "选择学期", terms.map { it.id to it.name }, selected, onSelectTerm, Modifier.weight(1f), leadingCalendar = true)
-        IconButton(onClick = onRules, modifier = Modifier.size(48.dp).semantics { contentDescription = "学校乐跑规则" }) {
-            Icon(Icons.Outlined.Info, null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text(title, Modifier.weight(1f), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+        if (action != null) Text(action, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        if (onAction != null) Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null,
+            Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    }
+}
+
+/** 一个月的记录收在一张卡里：标题带 A/B 次数，下面逐条。 */
+@Composable
+internal fun RunMonthCard(label: String, rows: List<SportsRunRecord>, onDetail: (SportsRunRecord) -> Unit) {
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Card(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
+        colors = CardDefaults.defaultColors(color = AppCardColor)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                val a = rows.filter { it.kind == SportsRunKind.A }.sumOf { it.count ?: 0 }
+                val b = rows.filter { it.kind == SportsRunKind.B }.sumOf { it.count ?: 0 }
+                if (a > 0) RunCountBadge(SportsRunKind.A, a)
+                if (b > 0) RunCountBadge(SportsRunKind.B, b)
+                if (a == 0 && b == 0) Text("${rows.size} 条", style = MiuixTheme.textStyles.footnote1, color = summary)
+            }
+            rows.forEachIndexed { index, record -> RunRecordItem(record, divider = index < rows.lastIndex) { onDetail(record) } }
         }
     }
+}
+
+@Composable
+private fun RunCountBadge(kind: SportsRunKind, count: Int) {
+    val color = runKindColor(kind)
+    Text("${kind.name} $count 次", Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = .12f))
+        .padding(horizontal = 8.dp, vertical = 3.dp), style = MiuixTheme.textStyles.footnote2, color = color,
+        fontWeight = FontWeight.Medium)
+}
+
+@Composable
+private fun runKindColor(kind: SportsRunKind?) = when (kind) {
+    SportsRunKind.A -> MiuixTheme.colorScheme.primary
+    SportsRunKind.B -> SemanticColors.current.success.foreground
+    null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
 }
 
 @Composable
@@ -75,7 +113,7 @@ internal fun RunOptionPicker(
 @Composable
 internal fun RunQueryNotice(title: String, message: String, onRetry: () -> Unit) {
     val tone = SemanticColors.current.warning
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(tone.container).padding(16.dp),
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(tone.container).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Info, null, Modifier.size(20.dp), tint = tone.foreground)
@@ -88,24 +126,20 @@ internal fun RunQueryNotice(title: String, message: String, onRetry: () -> Unit)
 
 @Composable
 internal fun RunClassLabel(kind: SportsRunKind?, modifier: Modifier = Modifier) {
-    val color = when (kind) {
-        SportsRunKind.A -> MiuixTheme.colorScheme.primary
-        SportsRunKind.B -> SemanticColors.current.success.foreground
-        null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
-    Box(modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = .1f)),
+    val color = runKindColor(kind)
+    Box(modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = .1f)),
         contentAlignment = Alignment.Center) {
         Text(kind?.name ?: "—", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 
 @Composable
-internal fun RunRecordItem(record: SportsRunRecord, onDetail: () -> Unit) {
+internal fun RunRecordItem(record: SportsRunRecord, divider: Boolean = true, onDetail: () -> Unit) {
     var summary by remember(record) { mutableStateOf(false) }
     val remote = record.detailAvailable && record.id.isNotBlank() && record.year.isNotBlank()
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+    Column(Modifier.fillMaxWidth()
         .clickable(role = Role.Button) { if (remote) onDetail() else summary = true }) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             RunClassLabel(record.kind)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -116,7 +150,7 @@ internal fun RunRecordItem(record: SportsRunRecord, onDetail: () -> Unit) {
             }
             Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
-        HorizontalDivider(Modifier.padding(start = 56.dp))
+        if (divider) HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
     }
     WindowDialog(show = summary, title = "记录摘要", onDismissRequest = { summary = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {

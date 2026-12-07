@@ -5,7 +5,10 @@ import android.os.Looper
 import com.xjtu.toolbox.fitness.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.platform.BriefMessages
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,6 +20,10 @@ import org.robolectric.annotation.LooperMode
 @Config(manifest = Config.NONE, sdk = [35], application = Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class CampusSportsViewModelTest {
+    private val briefs = mutableListOf<String>()
+    @Before fun captureBriefs() { BriefMessages.sink = { briefs += it } }
+    @After fun releaseBriefs() { BriefMessages.sink = null }
+
     private fun until(check: () -> Boolean) {
         repeat(500) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -479,10 +486,10 @@ class CampusSportsViewModelTest {
             override suspend fun fitnessModules() = listOf(SportsFitnessModule("graduation", "毕业分数", "", "暂未开放"))
         }
         val vm = CampusSportsViewModel(api)
-        sportsHomeGroups(vm, {}).flatMap { it.services }.first { it.title == "毕业分数" }.onOpen()
+        sportsHomeGroups(vm).flatMap { it.services }.first { it.title == "毕业分数" }.onOpen()
         until { !vm.busy }
         assertEquals(SportsDestination.Home, vm.destination)
-        assertEquals("暂未开放", vm.notice)
+        assertEquals("暂未开放", briefs.last())
         vm.enterFitnessService("评分标准", SportsDestination.Standards)
         assertEquals(SportsDestination.Standards, vm.destination)
     }
@@ -552,13 +559,13 @@ class CampusSportsViewModelTest {
         assertSame(first.score, stale.score)
         assertSame(first.records, stale.records)
         assertNotNull(stale.scoreError)
-        assertNull(vm.notice)
+        assertTrue(briefs.isEmpty())
         failScore = false
         vm.open(SportsDestination.Run("term", records = true), replace = true)
         vm.load(refresh = true)
         until { !vm.state.loading }
         assertNull((vm.state.data as SportsPage.Run).scoreError)
-        assertEquals("已刷新学校数据", vm.notice)
+        assertEquals("已刷新学校数据", briefs.last())
     }
 
     @Test fun failedScoreRefreshStillUsesTheNewSuccessfulCalendarStart() {
@@ -655,7 +662,7 @@ class CampusSportsViewModelTest {
         assertSame(first.records, failed.records)
         assertSame(first.score, failed.score)
         assertNotNull(failed.recordsError)
-        assertNull(vm.notice)
+        assertTrue(briefs.isEmpty())
         assertSame(courses, vm.stateFor(SportsDestination.Courses()).data)
         vm.open(SportsDestination.Run("term", records = true), replace = true)
         assertSame(failed, vm.state.data)

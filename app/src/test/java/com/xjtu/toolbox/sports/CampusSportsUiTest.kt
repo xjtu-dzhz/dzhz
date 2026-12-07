@@ -44,26 +44,7 @@ class CampusSportsUiTest {
         return compose.onNodeWithText("课程查询").performScrollTo()
     }
 
-    @Test fun liveRunEntryRemainsAvailableWhenTheScoreRequestFails() {
-        val source = object : CampusSportsSource by CampusSportsViewModelTest.FakeSource() {
-            override suspend fun runTerms(records: Boolean): List<SportsTerm> = error("测试成绩接口暂不可用")
-        }
-        compose.setContent {
-            MiuixTheme {
-                CampusSportsScreen(source, object : FitnessSource {
-                    override suspend fun years() = emptyList<FitnessYear>()
-                    override suspend fun score(yearNum: String): FitnessScore = error("Unexpected score")
-                }, "live-run-score-failure", {}, { _, _ -> }, {})
-            }
-        }
-        compose.onNodeWithText("成绩与记录").performScrollTo().performClick()
-        compose.onNodeWithText("开始实时乐跑").performScrollTo().performClick()
-        compose.onNodeWithTag("sports-run-web").assertExists()
-        compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("乐跑成绩").assertIsSelected()
-    }
-
-    @Test fun liveRunEntryAndBackKeepTheRunTabAndCachedSnapshot() {
+    @Test fun liveRunEntryLivesOnTheHomePageAndBackReturnsThere() {
         val source = CampusSportsViewModelTest.FakeSource()
         compose.setContent {
             MiuixTheme {
@@ -73,13 +54,10 @@ class CampusSportsUiTest {
                 }, "live-run-return", {}, { _, _ -> }, {})
             }
         }
-        compose.onNodeWithText("成绩与记录").performScrollTo().performClick()
         compose.onNodeWithText("开始实时乐跑").performScrollTo().performClick()
         compose.onNodeWithTag("sports-run-web").assertExists()
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("乐跑成绩").assertIsSelected()
         compose.onNodeWithText("开始实时乐跑").assertExists()
-        assertEquals(1, source.runLoads)
         assertEquals(0, source.writes)
     }
 
@@ -93,7 +71,6 @@ class CampusSportsUiTest {
                 }, "live-run-motion", {}, { _, _ -> }, {})
             }
         }
-        compose.onNodeWithText("成绩与记录").performScrollTo().performClick()
         compose.onNodeWithText("开始实时乐跑").performScrollTo()
         compose.mainClock.autoAdvance = false
         try {
@@ -120,8 +97,6 @@ class CampusSportsUiTest {
                     compose.onNodeWithText("开始实时乐跑").assertExists()
                 }
             }
-            compose.onNodeWithText("实时乐跑").assertDoesNotExist()
-            compose.onNodeWithText("乐跑成绩").assertIsSelected()
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -277,15 +252,12 @@ class CampusSportsUiTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("篮球").fetchSemanticsNodes().isNotEmpty() }
         val titleId = compose.onNodeWithText("体育课程").fetchSemanticsNode().id
         val tabId = compose.onNodeWithText("我的课程").fetchSemanticsNode().id
-        val termId = compose.onNodeWithText("学期").fetchSemanticsNode().id
         source.courseWait = kotlinx.coroutines.CompletableDeferred()
         compose.onNodeWithText("收藏").performScrollTo().performClick()
         compose.waitUntil(10_000) { source.courseLoads == 2 }
         compose.onNodeWithText("收藏").assertIsSelected()
         assertEquals(titleId, compose.onNodeWithText("体育课程").fetchSemanticsNode().id)
         assertEquals(tabId, compose.onNodeWithText("我的课程").fetchSemanticsNode().id)
-        assertEquals(termId, compose.onNodeWithText("学期").fetchSemanticsNode().id)
-        compose.onNodeWithText("学期").assertIsDisplayed()
         compose.onNodeWithText("篮球").assertDoesNotExist()
         compose.onNodeWithContentDescription("正在加载体育栏目").assertIsDisplayed()
         compose.onNodeWithText("刷新").assertDoesNotExist()
@@ -296,24 +268,6 @@ class CampusSportsUiTest {
         compose.onNodeWithText("篮球").assertIsDisplayed()
         compose.onNodeWithContentDescription("正在加载体育栏目").assertDoesNotExist()
         assertEquals(2, source.courseLoads)
-    }
-
-    @Test fun longTermsUseWrappingWindowInsteadOfOvercrowdingCategoryChips() {
-        val terms = listOf(SportsTerm("a", "2025~2026学年下学期"), SportsTerm("b", "2025~2026学年上学期"))
-        compose.setContent {
-            MiuixTheme {
-                CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
-                    var selected by remember { mutableStateOf("a") }
-                    SportsTermPicker(terms, selected) { selected = it }
-                }
-            }
-        }
-        compose.onNodeWithText("学期").performClick()
-        compose.onNodeWithText(terms[1].name).performClick()
-        compose.onNodeWithText(terms[1].name).assertIsDisplayed()
-        val bounds = compose.onNodeWithText(terms[1].name).getUnclippedBoundsInRoot()
-        val viewport = compose.onRoot().getUnclippedBoundsInRoot()
-        assertTrue(bounds.right - bounds.left <= viewport.right - viewport.left)
     }
 
     @Test fun categoryChipsKeepDatesScrollableAtLargeFont() {

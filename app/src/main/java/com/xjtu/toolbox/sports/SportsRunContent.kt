@@ -2,12 +2,10 @@ package com.xjtu.toolbox.sports
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.ui.components.EmptyState
@@ -42,9 +40,10 @@ private fun LazyListScope.sportsRunOverview(page: SportsPage.Run, target: Sports
         }
         if (score.fields.isNotEmpty()) item("run-school-score") {
             var expanded by rememberSaveable(page.term) { mutableStateOf(false) }
-            TextButton(if (expanded) "收起学校统计" else "展开学校统计", { expanded = !expanded },
-                modifier = Modifier.fillMaxWidth())
-            if (expanded) RunInformationFields(score.fields)
+            SportsCard {
+                RunCardHeader("学校统计", if (expanded) "收起" else "展开", expanded) { expanded = !expanded }
+                if (expanded) RunInformationFields(score.fields)
+            }
         }
     }
     page.recordsError?.let { message -> item {
@@ -67,13 +66,12 @@ private fun LazyListScope.sportsRunRecords(
         val allGroups = runRecordGroups(records.items, null, "", page.start)
         val groups = runRecordGroups(records.items, kind, month, page.start)
         item("run-record-filters") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SportsFilters(listOf("全部", "A 类记录", "B 类记录"),
                     when (kind) { null -> 0; SportsRunKind.A -> 1; SportsRunKind.B -> 2 }) {
                     onKind(when (it) { 1 -> SportsRunKind.A; 2 -> SportsRunKind.B; else -> null })
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${groups.sumOf { it.second.size }} 条记录", Modifier.weight(1f),
                         style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     RunOptionPicker(month.ifBlank { "全部月份" }, "选择月份",
@@ -87,18 +85,7 @@ private fun LazyListScope.sportsRunRecords(
                 modifier = Modifier.fillMaxWidth())
         }
         groups.forEach { (label, rows) ->
-            item("run-month-$label") {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    val count = rows.mapNotNull { it.count }
-                    Text(if (count.size == rows.size) "${count.sum()} 次计入" else "${rows.size} 条记录",
-                        style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-            }
-            itemsIndexed(rows, key = { index, record -> "run-row-${label}_${record.id}_${record.year}_$index" }) { _, record ->
-                RunRecordItem(record) { vm.open(SportsDestination.RunRecord(record)) }
-            }
+            item("run-month-$label") { RunMonthCard(label, rows) { vm.open(SportsDestination.RunRecord(it)) } }
         }
         if (records.hasMore) item("run-record-more") {
             TextButton(if (vm.state.loadingMore) "正在加载更多…" else "加载更多记录", vm::moreRecords,
@@ -139,19 +126,4 @@ private fun runRecordOrder(record: SportsRunRecord, start: LocalDate?): RunRecor
         .replace(Regex("""\s+\d{1,2}:\d{2}(?::\d{2})?\s*$"""), "").trim()
         .replace(Regex("""\s*$weekday\s*$"""), "").trim()
     return RunRecordOrder(year, shortNumber(record.monthLabel, 12), shortNumber(day, 31))
-}
-
-internal fun LazyListScope.sportsRunFilters(page: SportsPage.Run?, target: SportsDestination.Run, vm: CampusSportsViewModel) {
-    val selectedTerm = target.term.ifBlank { page?.term.orEmpty() }
-    item("run-tabs") {
-        SportsFilters(listOf("乐跑成绩", "乐跑记录"), if (target.records) 1 else 0) {
-            val records = it == 1
-            if (records != target.records) vm.open(target.copy(term = selectedTerm, records = records), replace = true)
-        }
-    }
-    item("run-term") {
-        RunQueryToolbar(page?.terms.orEmpty(), selectedTerm, onSelectTerm = {
-            if (it != selectedTerm) vm.open(target.copy(term = it), replace = true)
-        }, onRules = { vm.open(SportsDestination.RunRules) })
-    }
 }
