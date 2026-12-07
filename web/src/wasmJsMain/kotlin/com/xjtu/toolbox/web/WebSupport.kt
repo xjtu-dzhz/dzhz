@@ -19,6 +19,7 @@ import kotlin.reflect.KClass
  *   第二跳要内置浏览器才做得到，用户登录完自行继续（与桌面 `desktopBrowserTarget` 同一口径）；
  * - `Zyxf`：资料站依赖 Android 端的下载/预览/文件能力，本端没有对应屏，落 `NotPortedScreen`；
  * - `Certificates`：证明材料聚合页在 `:app`（安卓专属，#720），学校开具那一组还要内置浏览器与统一认证，本端没有对应屏，落 `WebUnavailableScreen`；
+ * - `LmsNew`：新思源（lms-new）的登录与站点会话只在 `:app` 接了，dev 期与原思源学堂并存，本端没有对应屏，落 `NotPortedScreen`；
  * - `NoticeDetail`：公告详情在 App 里是独立一屏（还带一镜到底），web 端在列表里内联展开，没有这一屏；
  * - `QrScan`：扫一扫是 Android 顶栏的相机浮层（金标联盟一镜到底的独立宿主），本端没有这一屏。
  * - `SsActivity`：活动报名的屏与智慧社区登录都在 `:app`（安卓专属），本端没有对应屏，落 `NotPortedScreen`；

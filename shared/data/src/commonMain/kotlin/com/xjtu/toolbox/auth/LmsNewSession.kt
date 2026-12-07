@@ -23,7 +23,7 @@ import java.util.Base64
 /**
  * 新思源（思源学堂 2.0，`lms-new.xjtu.edu.cn`）登录，见 #825。
  *
- * 后端和旧站同一套 `/api/*`，只有登录不同：identity1 Keycloak 的 PKCE 授权码流程（client `lms-web`）
+ * 后端和旧站同一套 `/api/` 接口，只有登录不同：identity1 Keycloak 的 PKCE 授权码流程（client `lms-web`）
  * → 统一认证 → 回调 `/auth/callback?code=…` → 拿 code 换 `access_token` → `POST /next/api/login`
  * 换学堂会话。会话在响应头 `x-session-id`，它的值就是 `session` cookie 的值。
  */
@@ -93,7 +93,7 @@ class LmsNewLogin(
             r.header(SESSION_HEADER)?.takeIf { it.isNotBlank() }
         } ?: throw RuntimeException("登录失败：新思源没有返回会话")
 
-        // 响应头里的会话即 `session` cookie；之后的 `/api/*` 照旧带 cookie，轮换也由 cookie 跟着走
+        // 响应头里的会话即 `session` cookie；之后的 `/api/` 接口 照旧带 cookie，轮换也由 cookie 跟着走
         val base = BASE_URL.toHttpUrl()
         client.cookieJar.saveFromResponse(
             base,
