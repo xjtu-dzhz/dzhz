@@ -875,8 +875,9 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         } catch (e: Exception) {
                             Log.w(TAG, "refreshSchedule getSchedule failed", e)
                             // 手动刷新失败也要说一声，不然下拉转一圈什么都没发生
-                            if (current() && gen == loadGen) {
-                                showingStaleData = courses.isNotEmpty()
+                            // 只说发起刷新的那个学期；已经标了缓存的（含空课表的缓存）保持标着
+                            if (current() && gen == loadGen && selectedTermCode == termCode) {
+                                if (courses.isNotEmpty()) showingStaleData = true
                                 send(ScheduleEvent.Message(FriendlyError.of(e, "刷新课表")))
                             }
                             return@guarded

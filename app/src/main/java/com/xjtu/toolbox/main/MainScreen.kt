@@ -563,7 +563,7 @@ internal fun MainScreen(
         restoring = isRestoring,
         restoreStep = restoreStep,
         page = { shellPage, insets ->
-            androidx.compose.runtime.SideEffect { BriefMessageDock.reserve = insets.bottomBarReserve }
+            androidx.compose.runtime.SideEffect { BriefMessageDock.clearance = insets.messageClearance }
             Box(Modifier.fillMaxSize().graphicsLayer {
                 // 扫一扫覆盖层放大时，底下的页面慢慢往后退（搜索页只做淡入，不后退）
                 val reveal = qrReveal.value

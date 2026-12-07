@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -663,36 +664,41 @@ private fun NetworkChangeWatcher(loginState: AppLoginState, navigator: AppNaviga
     }
 }
 
-/** 主界面底栏 dock 的预留高度：[MainScreen] 每次排版写入，[BriefMessageHost] 读。底栏藏起来时是 0。 */
+/** 主界面底栏离屏幕底边的高度：[MainScreen] 每次排版写入，[BriefMessageHost] 读。底栏藏起来时是 0。 */
 internal object BriefMessageDock {
-    var reserve by androidx.compose.runtime.mutableStateOf(0.dp)
+    var clearance by androidx.compose.runtime.mutableStateOf(0.dp)
 }
 
 /**
- * [com.xjtu.toolbox.platform.showBriefMessage] 在安卓上的落点。只在窗口前台时挂 sink：
- * 退到后台（下载完成、接收器之类）照旧走系统 Toast，不然提示排进一个看不见的宿主里。
+ * [com.xjtu.toolbox.platform.showBriefMessage] 在安卓上的落点。宿主画在 Activity 窗口里，
+ * 弹窗（独立窗口）和跳出去的系统页都会盖住它，所以只在窗口前台且有焦点时接：
+ * 弹窗开着、App 在后台时走系统 Toast；正在显示的这条遇到失焦（随后要开弹窗或跳设置页），
+ * 也改交系统 Toast，免得刚弹出就被盖住。
  */
 @Composable
 private fun BriefMessageHost(dockVisible: Boolean) {
     val state = remember { top.yukonga.miuix.kmp.basic.SnackbarHostState() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    androidx.compose.runtime.DisposableEffect(lifecycle, state) {
+    val started by lifecycle.currentStateFlow.collectAsState()
+    val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val live = focused && started.isAtLeast(Lifecycle.State.STARTED)
+    androidx.compose.runtime.DisposableEffect(live, state) {
         val sink: (String) -> Unit = { message -> scope.launch { state.showReplacing(message) } }
-        fun attach() { com.xjtu.toolbox.platform.BriefMessages.sink = sink }
-        fun detach() { if (com.xjtu.toolbox.platform.BriefMessages.sink === sink) com.xjtu.toolbox.platform.BriefMessages.sink = null }
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> attach()
-                Lifecycle.Event.ON_STOP -> detach()
-                else -> Unit
+        if (live) {
+            com.xjtu.toolbox.platform.BriefMessages.sink = sink
+        } else {
+            scope.launch {
+                val shown = state.newestSnackbarData() ?: return@launch
+                android.widget.Toast.makeText(context, shown.visuals.message, android.widget.Toast.LENGTH_SHORT).show()
+                shown.dismiss()
             }
         }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); detach() }
+        onDispose { if (com.xjtu.toolbox.platform.BriefMessages.sink === sink) com.xjtu.toolbox.platform.BriefMessages.sink = null }
     }
-    // 与底栏页 Snackbar 同一个让位（见 BarPages 的 LocalTabBottomPadding）；没有 dock 时只让导航栏
-    val dock = BriefMessageDock.reserve.takeIf { dockVisible && it > 0.dp }?.let { it + 12.dp }
+    // 与底栏页 Snackbar 同一个让位；没有底栏（压栈页、侧栏）时只让导航栏
+    val dock = BriefMessageDock.clearance.takeIf { dockVisible && it > 0.dp }
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
         com.xjtu.toolbox.ui.components.AppSnackbarHost(
             state,

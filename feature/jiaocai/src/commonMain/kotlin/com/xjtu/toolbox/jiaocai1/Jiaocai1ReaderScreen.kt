@@ -229,6 +229,8 @@ private fun ReaderContent(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val targetPx = with(LocalDensity.current) { maxWidth.toPx().toInt() }
                 if (vertical) {
+                    // 顶栏起雾按列表真实位置（钉住的顶栏由骨架那份 behavior 接）
+                    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),

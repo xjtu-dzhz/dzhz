@@ -217,7 +217,12 @@ fun PageScaffold(
         ) {
             // remaining = 还没被外层扣掉的部分。外层的 withoutTop 已经把「横向 + 底部」都扣了
             // （经典风格连顶部也扣了，那时 top 为 0），所以全是 0：再给底部，底栏 80dp 就会避让成 160dp
-            CompositionLocalProvider(LocalTopBarScrollGate provides gate) {
+            // 钉住的页没有自己的 behavior：正文用 ReportScrollPosition 报到骨架这份上，
+            // 起不起雾按真实位置算，而不是靠滚动增量（有上限，滚深了再回滚一点就会误判回到顶部）
+            CompositionLocalProvider(
+                LocalTopBarScrollGate provides gate,
+                LocalCouiScrollReporter provides (if (scrollBehavior == null) behavior else LocalCouiScrollReporter.current),
+            ) {
                 content(
                     PageContentPadding(
                         top = top,
