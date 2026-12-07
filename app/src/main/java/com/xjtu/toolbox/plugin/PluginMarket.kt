@@ -151,16 +151,17 @@ internal object PluginMarket {
         val diskIndex = runCatching {
             disk.readText().takeIf { it.startsWith("$url\n") }?.substringAfter('\n')?.let(MarketIndexParser::parse)
         }.getOrNull()
-        val text = try {
-            client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
+        // 解析也在回退范围内：返回 200 却是登录页 / HTML 时同样退回上次的目录
+        val (text, index) = try {
+            val body = client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
                 if (!r.isSuccessful) throw IOException("目录加载失败（HTTP ${r.code}）")
                 r.body?.string().orEmpty()
             }
+            body to MarketIndexParser.parse(body)
         } catch (e: IOException) {
             diskIndex?.let { return@withContext Loaded(it, failureReason(e) + "，显示的是上次的目录") }
             throw IOException(failureReason(e), e)
         }
-        val index = MarketIndexParser.parse(text)
         memory = url to index
         runCatching { disk.writeText("$url\n$text") }
         Loaded(index)
@@ -208,6 +209,6 @@ internal object PluginMarket {
     internal fun failureReason(e: IOException): String = when (e) {
         is java.net.SocketTimeoutException -> "目录请求超时"
         is java.net.UnknownHostException, is java.net.ConnectException -> "连不上插件市场"
-        else -> e.message?.takeIf { it.startsWith("目录加载失败") } ?: "目录加载失败"
+        else -> e.message?.takeIf { it.startsWith("目录") } ?: "目录加载失败"
     }
 }
