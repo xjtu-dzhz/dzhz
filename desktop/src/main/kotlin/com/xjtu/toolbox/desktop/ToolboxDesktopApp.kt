@@ -763,6 +763,8 @@ private fun DesktopPage(
         }
         // #720：证明材料聚合页在 `:app`（安卓专属），桌面端暂无对应屏
         AppRoute.Certificates -> NotPortedScreen(onNavigate)
+        // #857：学籍信息页在 `:app`（学工档案的系统锁屏验证是安卓专属），桌面端暂无对应屏
+        AppRoute.StudentInfo -> NotPortedScreen(onNavigate)
 
 
         // 考勤：有自己的独立登录入口，会话进门时才建

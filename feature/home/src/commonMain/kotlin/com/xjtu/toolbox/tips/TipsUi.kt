@@ -36,18 +36,13 @@ import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.SmallTitle
 import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import com.xjtu.toolbox.ui.glass.withoutTop
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
@@ -147,22 +142,20 @@ private fun TipAction(text: String, primary: Boolean = true, tone: androidx.comp
 @Composable
 fun TipsScreen(onBack: () -> Unit, onRoute: (AppRoute) -> Unit, openableRouteIds: Set<String>? = null) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
     val revision = TipsStore.revision
     val enabled = remember(revision) { TipsStore.enabled }
     val dismissed = remember(revision) { TipsStore.dismissedCount }
-    AppPageScaffold(
-        topBar = { GlassTopAppBar(title = "小贴士与常见问题", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
-    ) { padding ->
+    PageScaffold(
+        title = "小贴士与常见问题",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .verticalScroll(rememberReportedScrollState(scrollBehavior)),
         ) {
-            Spacer(Modifier.height(padding.glassTop(glass)))
+            Spacer(Modifier.height(page.top))
             CouiSettingsCard {
                 SwitchPreference(
                     title = "首页显示小贴士",

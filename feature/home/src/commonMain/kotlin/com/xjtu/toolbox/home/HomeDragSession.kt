@@ -246,9 +246,13 @@ internal class HomeDragSession {
     /** 幽灵块左上角（视口坐标）：跟手阶段直接由手指推出。 */
     val ghostOrigin: Offset get() = pointer - grab
 
-    /** 起手快照里的可见组；[base] 为空时是空表。 */
+    /**
+     * 起手快照里的可见组；手指抬起后（含结算段）是空表。
+     * 松手即落盘，渲染与几何当场切到结算后的布局，和幽灵落点算的是同一份分组（#875）；
+     * 否则搬空的源组要留到动画结束才收起，幽灵落点比目标组高出一截、结束时一跳。
+     */
     val baseGroups: List<HomeGroup>
-        get() = base?.groups?.filter { it.id in baseGroupIds } ?: emptyList()
+        get() = if (!active) emptyList() else base?.groups?.filter { it.id in baseGroupIds } ?: emptyList()
 
     /** 起手：把这一场的快照与身份定下来。[origin] 是被操作对象的**视口**左上角。 */
     private fun begin(layout: HomeLayout, visibleIds: List<String>, gesture: HomeDragMode, origin: Offset, startPointer: Offset) {
@@ -336,7 +340,7 @@ internal class HomeDragSession {
 
     /**
      * 手势结束：进入结算，但**留下 [base] 与 [tileId]**——幽灵的吸附/回弹动画还要靠它们画，
-     * 动画播完由 [finish] 彻底清场。
+     * 动画播完由 [finish] 彻底清场。[baseGroups] 随 [mode] 一起清空。
      */
     fun release() {
         if (mode == HomeDragMode.IDLE) return

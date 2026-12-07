@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.LocalShellTabPage
 import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 
@@ -81,19 +82,26 @@ internal fun ShellBarPage(
                     // 注意它在 [contentModifier]（含采样层）外面：上移是摆放位移，不能录进采样层里，
                     // 否则层内坐标就带上了折叠量，顶栏的模糊采样会跟着错位
                     Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier)) {
-                        if (underTop) {
-                            val top = heights.stable
-                            heights.composed = top
-                            page(with(density) { top.toDp() }, shift)
-                        } else {
-                            page(0.dp) { 0.dp }
+                        CompositionLocalProvider(LocalShellTabPage provides ownTopBar) {
+                            if (underTop) {
+                                val top = heights.stable
+                                heights.composed = top
+                                page(with(density) { top.toDp() }, shift)
+                            } else {
+                                page(0.dp) { 0.dp }
+                            }
                         }
                     }
                 }
             },
             {
                 if (bar != null) {
-                    CompositionLocalProvider(LocalCouiPageBackdrop provides couiPageBackdrop) { bar() }
+                    CompositionLocalProvider(
+                        LocalCouiPageBackdrop provides couiPageBackdrop,
+                        LocalShellTabPage provides true,
+                    ) {
+                        bar()
+                    }
                 }
             },
         ),

@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +67,7 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.components.SwipeActionRow
 import com.xjtu.toolbox.ui.components.SwipeSpec
 import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
@@ -75,14 +75,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.receiveAsFlow
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
 import com.xjtu.toolbox.ui.glass.glassBarColor
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,7 +91,6 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -167,7 +163,6 @@ fun DownloadManagerScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt。
     // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
-    val glass = rememberPageGlass()
 
     // 两个来源独立发布，单个来源内部合并高频刷新，避免旧快照覆盖新结果。
     val taskRefreshes = remember(host, accountId) { Channel<Unit>(Channel.CONFLATED) }
@@ -225,64 +220,56 @@ fun DownloadManagerScreen(
         }
     }
 
-    AppPageScaffold(
-        topBar = {
-            if (isCleanupMode) {
-                // 批量模式和普通模式同一种 COUI 大标题折叠顶栏，共用一份滚动行为
-                CouiPageTopAppBar(
-                    title = "批量管理",
-                    color = glassBarColor(glass),
-                    pageBackdrop = couiPageBackdropFor(glass),
-                    scrollBehavior = scrollBehavior,
-                    navigationIcon = {
-                        CouiToolbarActionButton(onClick = ::leaveCleanupMode) {
-                            Icon(Icons.Default.Close, contentDescription = "取消清理")
+    PageScaffold(
+        // 批量模式换标题，并给一个「取消清理」——原来这在 topBar 的 isCleanupMode 分支里，
+        // 迁移时整块丢了，进来之后连标题都还写着「下载管理」、也没有退出的按钮。
+        title = if (isCleanupMode) "批量管理" else "下载管理",
+        onBack = onBack,
+        navigationIcon = if (isCleanupMode) {
+            {
+                CouiToolbarActionButton(onClick = ::leaveCleanupMode) {
+                    Icon(Icons.Default.Close, contentDescription = "取消清理")
+                }
+            }
+        } else null,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isCleanupMode) {
+                    // 全选覆盖两类数据源：回放任务（存储）+ 文件类下载（宿主登记表）
+                    CouiToolbarActionButton(onClick = {
+                        val allSelected = selectedTaskIds.size == allTasks.size &&
+                            selectedFileUris.size == fileDownloads.size &&
+                            (allTasks.isNotEmpty() || fileDownloads.isNotEmpty())
+                        selectedTaskIds.clear()
+                        selectedFileUris.clear()
+                        if (!allSelected) {
+                            selectedTaskIds.addAll(allTasks.map { it.id })
+                            selectedFileUris.addAll(fileDownloads.map { it.uri })
                         }
-                    },
-                    actions = {
-                        // 全选覆盖两类数据源：回放任务（存储）+ 文件类下载（宿主登记表）
-                        CouiToolbarActionButton(onClick = {
-                            val allSelected = selectedTaskIds.size == allTasks.size &&
-                                selectedFileUris.size == fileDownloads.size &&
-                                (allTasks.isNotEmpty() || fileDownloads.isNotEmpty())
-                            selectedTaskIds.clear()
-                            selectedFileUris.clear()
-                            if (!allSelected) {
-                                selectedTaskIds.addAll(allTasks.map { it.id })
-                                selectedFileUris.addAll(fileDownloads.map { it.uri })
-                            }
-                        }) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "全选/取消")
+                    }) {
+                        Icon(Icons.Default.SelectAll, contentDescription = "全选/取消")
+                    }
+                } else {
+                    // 信息按钮 - 显示下载目录
+                    CouiToolbarActionButton(onClick = { showDirInfo.value = true }) {
+                        Icon(Icons.Default.Info, contentDescription = "下载目录信息")
+                    }
+                    // 有任何可管理的条目就显示入口。条件不能只看回放任务，
+                    // 否则只下载过文件的用户进不去批量模式。
+                    if (allTasks.isNotEmpty() || fileDownloads.isNotEmpty()) {
+                        CouiToolbarActionButton(onClick = { isCleanupMode = true }) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = "批量管理")
                         }
                     }
-                )
-            } else {
-                GlassTopAppBar(
-                    title = "下载管理",
-                    glass = glass,
-                    scrollBehavior = scrollBehavior,
-                    onBack = onBack,
-                    actions = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // 信息按钮 - 显示下载目录
-                            CouiToolbarActionButton(onClick = { showDirInfo.value = true }) {
-                                Icon(Icons.Default.Info, contentDescription = "下载目录信息")
-                            }
-                            // 有任何可管理的条目就显示入口。条件不能只看回放任务，
-                            // 否则只下载过文件的用户进不去批量模式。
-                            if (allTasks.isNotEmpty() || fileDownloads.isNotEmpty()) {
-                                CouiToolbarActionButton(onClick = { isCleanupMode = true }) {
-                                    Icon(Icons.Default.DeleteSweep, contentDescription = "批量管理")
-                                }
-                            }
-                        }
-                    },
-                )
+                }
             }
         },
+        scrollBehavior = scrollBehavior,
+        // 选中之后才有执行条。迁移时整块 bottomBar 丢了：能选中、能全选，唯独没有「删除选中」，
+        // 于是批量管理变成只能看不能删。
         bottomBar = {
             val selectedTotal = selectedTaskIds.size + selectedFileUris.size
             if (isCleanupMode && selectedTotal > 0) {
@@ -345,10 +332,9 @@ fun DownloadManagerScreen(
                     }
                 }
             }
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.padding(padding.withoutTop(glass)).readableWidth().fillMaxSize().glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+        },
+    ) { page ->
+        Box(Modifier.readableWidth().fillMaxSize()) {
             if (allTasks.isEmpty() && fileDownloads.isEmpty()) {
                 EmptyState(
                     title = "暂无下载记录",
@@ -397,7 +383,7 @@ fun DownloadManagerScreen(
                 LazyColumn(
                     Modifier.fillMaxSize().overScrollVertical(),
                     state = listState,
-                    contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = glassTop, bottom = 24.dp)),
+                    contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showGlobalControls) {

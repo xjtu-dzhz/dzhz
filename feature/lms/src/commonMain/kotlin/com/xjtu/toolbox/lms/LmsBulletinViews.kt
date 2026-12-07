@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.AppPageScaffold
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -136,27 +137,19 @@ internal fun BulletinDetailPage(
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
 
 
-    AppPageScaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "公告详情",
-                largeTitle = bulletin.title.ifBlank { "公告详情" },
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "公告详情",
+        largeTitle = bulletin.title.ifBlank { "公告详情" },
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+
+
         ) {
             LazyColumn(
                 state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
@@ -166,7 +159,7 @@ internal fun BulletinDetailPage(
                 contentPadding = tabContentPadding(PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = glassTop + 12.dp,
+                    top = page.top + 12.dp,
                     bottom = 24.dp
                 ))
             ) {

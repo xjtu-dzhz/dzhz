@@ -49,6 +49,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiSystemTextStyle
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -225,7 +226,7 @@ fun CouiTopBarScrollBehavior?.backgroundAlphaState(): State<Float> {
 actual fun rememberCouiTopAppBarScrollBehavior(): CouiTopBarScrollBehavior =
     rememberCouiTopAppBarScrollBehavior(rememberCouiCollapsingAppBarState())
 
-/** 页面自己持有折叠状态时（带搜索的 `CollapsingTopAppBar`）用这个：位置上报与其它页同一套。 */
+/** 页面自己持有折叠状态时用这个：位置上报与其它页同一套。 */
 @Composable
 fun rememberCouiTopAppBarScrollBehavior(state: CouiCollapsingAppBarState): CouiTopBarScrollBehavior {
     val threshold = with(LocalDensity.current) { BackgroundRamp.toPx() }
@@ -298,6 +299,9 @@ actual fun CouiPageTopAppBar(
     val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
     val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
     val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
+    // 底栏上那一格才挂标题手势（判据见 `Modifier.tabTitleSwipe`）：原生四格与用户从首页挑进底栏的
+    // 任意子页都走同一个顶栏，所以这一条写在组件内部，调用方不必（也无法）逐个记得接。
+    val resolvedTitleModifier = titleModifier.tabTitleSwipe()
     val backgroundAlpha by scrollBehavior.backgroundAlphaState()
     val subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     // 顶栏底色：玻璃页传进来的 color 是 Transparent（表面自己铺模糊 + 叠色），经典风格是不透明底色。
@@ -313,7 +317,7 @@ actual fun CouiPageTopAppBar(
             subtitleColor = subtitleColor,
             fontSize = titleSize,
             collapsedFraction = { if (pinned) 0f else behavior?.state?.collapsedFraction ?: 0f },
-            modifier = titleModifier,
+            modifier = resolvedTitleModifier,
         )
     }
     // 副标题在大标题下面占一行：展开高度跟着加高，不然会压到正文上

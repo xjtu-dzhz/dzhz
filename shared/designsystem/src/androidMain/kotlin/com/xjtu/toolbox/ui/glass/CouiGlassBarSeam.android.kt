@@ -19,6 +19,9 @@ private class AndroidCouiBackdrop(val backdrop: CouiBackdrop) : CouiGlassBarBack
     override fun samplePage(page: CouiPageBackdrop) {
         (page as? AndroidCouiPageBackdrop)?.let { backdrop.addSubstitute(it.backdrop) }
     }
+    override fun setPageBase(color: androidx.compose.ui.graphics.Color) {
+        backdrop.substituteBase = color
+    }
     override fun stopSamplingPage(page: CouiPageBackdrop) {
         (page as? AndroidCouiPageBackdrop)?.let { backdrop.removeSubstitute(it.backdrop) }
     }

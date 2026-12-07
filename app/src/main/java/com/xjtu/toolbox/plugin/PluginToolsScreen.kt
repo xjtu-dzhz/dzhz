@@ -32,7 +32,7 @@ import com.xjtu.toolbox.ui.components.CouiPreferenceItem
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -43,7 +43,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -51,6 +50,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * 「允许小岱调用」的二级页：上面一个总开关，下面每个工具一行（长按看 definition）。
@@ -73,23 +73,18 @@ internal fun PluginToolsScreen(
     val record = (if (demo) demoRecords() else manager.records).firstOrNull { it.id == pluginId }
     if (!demo) LaunchedEffect(Unit) { manager.refresh() }
 
-    AppPageScaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = record?.manifest?.name ?: "工具",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        },
-    ) { padding ->
+    PageScaffold(
+        title = record?.manifest?.name ?: "工具",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         if (record == null) {
             EmptyState(
                 title = "插件已移除",
                 subtitle = "可能已经卸载了",
-                modifier = Modifier.padding(padding),
+                modifier = Modifier.padding(page.toPaddingValues()),
             )
-            return@AppPageScaffold
+            return@PageScaffold
         }
         val scrollState = rememberScrollState()
         Column(
@@ -98,9 +93,7 @@ internal fun PluginToolsScreen(
                 .reportScrollToTopBar(scrollState, scrollBehavior)
                 .verticalScroll(scrollState)
                 .overScrollVertical()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
-                .padding(top = padding.glassTop(glass) + 6.dp, bottom = 24.dp),
+                .padding(top = page.top + 6.dp, bottom = 24.dp),
         ) {
             CouiSettingsCard {
                 SwitchPreference(
