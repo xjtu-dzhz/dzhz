@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -77,7 +78,6 @@ import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.AppFilterChip
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.DismissibleTipBanner
@@ -209,11 +209,11 @@ fun FeedbackScreen(
         }
     }
 
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        topBar = { GlassTopAppBar(title = "反馈中心", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "反馈中心",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         AppPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = {
@@ -225,12 +225,12 @@ fun FeedbackScreen(
                 }
             },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
             // 桌面、Web 的宽窗口里限宽居中
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(top = glassTop)) {
+                Column(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(top = page.top)) {
                     if (!source.isConfigured) {
                         UnconfiguredPage(onOpenCommunity = { onOpenCommunity?.invoke() ?: onOpenUrl(FEEDBACK_DISCUSSIONS_URL) }, onOpenUrl = onOpenUrl)
                         return@Column

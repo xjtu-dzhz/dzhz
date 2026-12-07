@@ -141,23 +141,17 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
     var schoolRecordsChecked by remember(vm, releaseCandidate) { mutableStateOf(false) }
     var releaseRiskAccepted by remember(vm, releaseCandidate) { mutableStateOf(false) }
     val scroll = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
     val listState = if (target is SportsDestination.Run) {
         val lists = key(runTerm) { rememberLazyListState() to rememberLazyListState() }
         (if (target.records) lists.second else lists.first).also { ReportScrollPosition(it, scroll) }
     } else rememberReportedLazyListState(scroll)
-    Scaffold(topBar = {
-        GlassTopAppBar(
-            title = target.title(), glass = glass, scrollBehavior = scroll,
-            onBack = { vm.back(onBack) },
-        )
-    }) { padding ->
-        val top = padding.glassTop(glass)
+    PageScaffold(title = target.title(), onBack = { vm.back(onBack) }, scrollBehavior = scroll) { page ->
+        val top = page.top
         AppPullToRefresh(
             isRefreshing = state.loading && !state.loadingMore && state.data != null,
             onRefresh = { vm.load(refresh = true) },
             scrollBehavior = scroll, topPadding = top,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
                 state = listState,

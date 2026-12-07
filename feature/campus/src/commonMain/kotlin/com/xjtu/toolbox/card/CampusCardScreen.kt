@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.card
 
 
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -54,9 +53,7 @@ import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.MeshBackground
 import com.xjtu.toolbox.ui.components.appCardShadow
 import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.followTopBar
-import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.math.abs
 import kotlin.time.Clock
@@ -75,7 +72,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -186,86 +182,67 @@ fun CampusCardScreen(
     } else {
         "近${vm.timeRange.label}"
     }
-    // 这一页自己的采样源：顶栏的 COUI 渐变模糊采它，不用全局的 LocalAppBackdrop
-    // （这是二级页，有自己的 Scaffold / 顶栏）。其它平台没有 COUI，返回 null。
-    val pageBackdrop = rememberCouiPageBackdrop(com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop.current)
-    // 采样本页正文：玻璃风格时才录，经典风格顶栏是实色。
-    val pageSource = if (glass) {
-        // 纯色时把底色录进采样层，共享壁纸由页面宿主绘制。
-        (pageBackdrop?.recordInto(Modifier) ?: Modifier).background(pageBackgroundColor)
-    } else Modifier
     // 宽屏「流水 / 分析」两栏的选中项。标签行在顶栏里，所以提到 Scaffold 外面
     val isWideTop = com.xjtu.toolbox.ui.isWideLayout()
     var wideTab by rememberSaveable { mutableIntStateOf(0) }
-    AppPageScaffold(
-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-        topBar = {
-            CouiPageTopAppBar(
-                title = "校园卡",
-                color = if (glass) Color.Transparent else MiuixTheme.colorScheme.surface,
-                largeTitle = "校园卡",
-                scrollBehavior = scrollBehavior,
-                pageBackdrop = if (glass) pageBackdrop else null,
-                navigationIcon = {
-                    BackButton(onBack)
-                },
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // 加餐券：右上角一颗按钮，点开从按钮长成页面（同首页右上角圆钮），气泡是待领 + 待用张数。
-                        // 宿主没给状态（Web）⇒ 不画
-                        if (couponStat != null) {
-                            val stat by produceState<CouponEntryStat?>(null) { value = couponStat.invoke() }
-                            CouponTopAction(badge = stat?.badge ?: 0, onOpen = onOpenCoupon)
-                        }
-                        // 时间范围收进顶栏菜单：它同时作用于概览、流水、分析三栏，是整页的设置，
-                        // 不该在标签行下面单独占一排胶囊。当前范围由各栏里的小字标出（rangeLabel）。
-                        Box {
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                            expanded = showRangeMenu,
-                            onExpandedChange = { showRangeMenu = it },
-                            icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$rangeLabel") },
-                        ) {
-                            TimeRange.entries.filter { it != TimeRange.CUSTOM }.forEach { range ->
-                                option("近${range.label}", selected = range == vm.timeRange) { vm.selectRange(range) }
-                            }
-                            divider()
-                            val custom = vm.timeRange == TimeRange.CUSTOM
-                            submenu("自定义", summary = rangeLabel.takeIf { custom }) {
-                                quickRanges(todayOnCampus()).forEach { (label, dates) ->
-                                    option(label, selected = custom && vm.range == dates) {
-                                        vm.selectCustomRange(dates.first, dates.second)
-                                    }
-                                }
-                                divider()
-                                option("选择日期…") { showCustomRange = true }
-                            }
-                        }
-                    }
-                    }
-                },
-                // 换时间范围时的进度条留在顶栏下沿；页面放在 App 底栏上时分栏标签也回到这里
-                bottomContent = {
-                    val showTabs = !(cardInfo == null && transactions.isEmpty() &&
-                        (vm.isLoading || vm.errorMessage != null))
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = if (isWideTop) listOf("流水", "分析") else listOf("概览", "流水", "分析"),
-                        selectedTabIndex = if (isWideTop) wideTab else selectedTab,
-                        onTabSelected = { if (isWideTop) wideTab = it else selectedTab = it },
-                        visible = showTabs,
-                    )
-                    if (vm.isReloadingRange) {
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                            height = 2.dp,
-                        )
-                    }
-                },
-            )
+    PageScaffold(
+        title = "校园卡",
+        largeTitle = "校园卡",
+        navigationIcon = {
+            BackButton(onBack)
         },
-    ) { padding ->
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (couponStat != null) {
+                    val stat by produceState<CouponEntryStat?>(null) { value = couponStat.invoke() }
+                    CouponTopAction(badge = stat?.badge ?: 0, onOpen = onOpenCoupon)
+                }
+                Box {
+                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                    expanded = showRangeMenu,
+                    onExpandedChange = { showRangeMenu = it },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$rangeLabel") },
+                ) {
+                    TimeRange.entries.filter { it != TimeRange.CUSTOM }.forEach { range ->
+                        option("近${range.label}", selected = range == vm.timeRange) { vm.selectRange(range) }
+                    }
+                    divider()
+                    val custom = vm.timeRange == TimeRange.CUSTOM
+                    submenu("自定义", summary = rangeLabel.takeIf { custom }) {
+                        quickRanges(todayOnCampus()).forEach { (label, dates) ->
+                            option(label, selected = custom && vm.range == dates) {
+                                vm.selectCustomRange(dates.first, dates.second)
+                            }
+                        }
+                        divider()
+                        option("选择日期…") { showCustomRange = true }
+                    }
+                }
+            }
+            }
+        },
+        bottomContent = {
+            val showTabs = !(cardInfo == null && transactions.isEmpty() &&
+                (vm.isLoading || vm.errorMessage != null))
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = if (isWideTop) listOf("流水", "分析") else listOf("概览", "流水", "分析"),
+                selectedTabIndex = if (isWideTop) wideTab else selectedTab,
+                onTabSelected = { if (isWideTop) wideTab = it else selectedTab = it },
+                visible = showTabs,
+            )
+            if (vm.isReloadingRange) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    height = 2.dp,
+                )
+            }
+        },
+        scrollBehavior = scrollBehavior,
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+    ) { page ->
         val rangeDates = vm.range
         CustomRangeDialog(
             show = showCustomRange,
@@ -278,10 +255,11 @@ fun CampusCardScreen(
             }
         )
         when {
+            // 骨架外层已经扣过「横向 + 底部」，这里只要顶栏那一截，别再 padding(page.scaffold)
             vm.isLoading && cardInfo == null && transactions.isEmpty() ->
-                LoadingState("正在加载校园卡数据…", Modifier.fillMaxSize().padding(padding))
+                LoadingState("正在加载校园卡数据…", Modifier.fillMaxSize().padding(top = page.top))
             vm.errorMessage != null && transactions.isEmpty() && cardInfo == null ->
-                ErrorState(vm.errorMessage.orEmpty(), { vm.load() }, Modifier.fillMaxSize().padding(padding))
+                ErrorState(vm.errorMessage.orEmpty(), { vm.load() }, Modifier.fillMaxSize().padding(top = page.top))
             else -> {
                 // 内容改成从顶栏下面穿过：不再用 Scaffold 的 padding 把整页
                 // 往下推，而是让横滑翻页器铺满整个 Box（从 y=0 开始），列表用
@@ -289,9 +267,10 @@ fun CampusCardScreen(
                 // 初始状态和以前看着一样，往上滚动时余额卡才能真的滚到顶栏下面、透出玻璃。
                 // 标签行挂在顶栏里（bottomContent），和顶栏一起是一整块玻璃，
                 // 所以 Scaffold 的 padding 顶部已经连标签行一起算进去了。
-                // 稳定值：顶栏折叠时不跟着每帧变，否则整页每帧重组；差额由下面的 followTopBar 补位移
-                val stableTop = com.xjtu.toolbox.ui.glass.rememberStableTopPadding(padding)
-                val topInset = stableTop.value
+                // page.top 就是 glassTop 的结果 —— 骨架里那次 glassTop 返回的是「见过的最高顶栏」
+                // （follow.stable），本身已经是稳定值，折叠时不会每帧变，直接用就行。
+                // 千万别再拿 page.scaffold 去算：那是原始测量值，列表首项会平白多空一段。
+                val topInset = page.top
                 val topContentPadding = topInset
 
                 var isPullRefreshing by remember { mutableStateOf(false) }
@@ -314,7 +293,6 @@ fun CampusCardScreen(
                     Modifier
                         .fillMaxSize()
                         .then(if (isWide) Modifier else Modifier.readableWidth())
-                        .nestedScroll(scrollBehavior.nestedScrollConnection)
                 ) {
                     AppPullToRefresh(
                         isRefreshing = isPullRefreshing,
@@ -328,7 +306,10 @@ fun CampusCardScreen(
                         topPadding = topContentPadding,
                         // 采样层和页面底色挂在刷新层外面：挂在内容上的话，内容排在刷新头后面、
                         // 底色会把刷新头盖住，只从顶栏下沿露出一截。
-                        modifier = Modifier.fillMaxSize().then(pageSource).followTopBar({ stableTop.value }, padding),
+                        // **不要在这里再挂 followTopBar**：正文按 stableTop 排版，
+                        // 「顶栏矮多少往上挪多少」已经由骨架的 glassSource 在布局阶段补过了，
+                        // 这里再补一次就是两倍位移，折叠后内容会顶到顶栏底下。
+                        modifier = Modifier.fillMaxSize(),
                     ) {
                         // 横滑切栏（概览/流水/分析），用契约组件 AppTabPager；标签行仍由下面的
                         // AppSegmentedTabs 负责点击切换，两者共用同一个 selectedTab。

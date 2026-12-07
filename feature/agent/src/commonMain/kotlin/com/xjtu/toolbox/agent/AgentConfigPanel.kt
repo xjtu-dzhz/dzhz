@@ -19,7 +19,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -30,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -47,7 +45,6 @@ internal fun ConfigPanel(
     apiKeySection: (@Composable () -> Unit)? = null,
     /** 「记住的偏好」那一块。 */
     memorySection: (@Composable () -> Unit)? = null,
-    scrollBehavior: CouiTopBarScrollBehavior,
     onSave: (AgentConfig) -> Unit,
     modifier: Modifier = Modifier,
     /** 玻璃顶栏的高度，放进列表的顶部留白。 */
@@ -117,9 +114,7 @@ internal fun ConfigPanel(
     val searchEngineIndex = AgentConfig.SEARCH_ENGINES.indexOf(searchEngine).coerceAtLeast(0)
 
     LazyColumn(
-        modifier = modifier
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
-            .overScrollVertical(),
+        modifier = modifier.overScrollVertical(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + listTopPadding, bottom = 12.dp + listBottomPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

@@ -371,6 +371,14 @@ fun LmsScreen(
         },
         label = "LmsPage"
     ) { page ->
+        // 思源搁在底栏上时，壳会给这个作用域打上「我是底栏页」的标记（LocalShellTabPage）。
+        // 往里走的课程 / 活动 / 公告 / 讨论帖仍是二级页，不该在标题上左右滑切模块——
+        // 所以非课程列表页把它摘掉，只有最外面那层列表继承标记。
+        val ownedByShell = page is LmsPage.CourseList
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.xjtu.toolbox.ui.components.LocalShellTabPage provides
+                (ownedByShell && com.xjtu.toolbox.ui.components.LocalShellTabPage.current)
+        ) {
         pageStates.SaveableStateProvider(page.stateKey) { when (page) {
             // 带着 courseId 进来时先显示占位：课程列表要等接口回来才能匹配到那门课，
             // 这中间把列表画出来，用户看到的就是"闪一下列表又跳走"。
@@ -433,6 +441,7 @@ fun LmsScreen(
             )
             is LmsPage.VideoPlayer -> { /* handled above */ }
         } }
+        }
     }
 }
 // ════════════════════════════════════════

@@ -16,13 +16,13 @@ import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * web 插件的那一页：就是盒子自己的内置浏览器，外面套一层「地址准备」。
@@ -96,19 +96,13 @@ internal fun PluginWebScreen(
     when (val current = state) {
         // 加载与出错都带顶栏：WebVPN 探活慢的时候也能返回
         WebState.Loading, is WebState.Error -> {
-            val glass = rememberPageGlass()
             val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-            Scaffold(
-                topBar = {
-                    GlassTopAppBar(
-                        title = pluginName,
-                        glass = glass,
-                        scrollBehavior = scrollBehavior,
-                        onBack = onBack,
-                    )
-                },
-            ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+            PageScaffold(
+                title = pluginName,
+                onBack = onBack,
+                scrollBehavior = scrollBehavior,
+            ) { page ->
+                Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) {
                     if (current is WebState.Error) {
                         EmptyState(title = "打不开这个网页", subtitle = current.message)
                     } else {

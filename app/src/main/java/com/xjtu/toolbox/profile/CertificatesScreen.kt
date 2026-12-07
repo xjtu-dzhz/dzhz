@@ -9,20 +9,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.account.ProfileMenuRow
 import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.CouiSectionDivider
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.ReportScrollPosition
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -90,19 +85,14 @@ internal val proofGroups = listOf(
  */
 @Composable
 fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
-    val glass = rememberPageGlass()
     val scroll = rememberCouiTopAppBarScrollBehavior()
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scroll)
-    AppPageScaffold(topBar = { GlassTopAppBar("证明材料", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
+    PageScaffold(title = "证明材料", onBack = onBack, scrollBehavior = scroll) { page ->
         LazyColumn(
             state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scroll.nestedScrollConnection)
-                .overScrollVertical()
-                .glassSource(glass),
-            contentPadding = PaddingValues(16.dp, padding.glassTop(glass) + 12.dp, 16.dp, 24.dp),
+            modifier = Modifier.fillMaxSize().overScrollVertical(),
+            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             proofGroups.forEach { group ->
