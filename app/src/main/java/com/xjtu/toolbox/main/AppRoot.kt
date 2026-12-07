@@ -358,10 +358,10 @@ private fun SessionLaunchEffects(
     // 页面登录过期已自行退回（handleAuthExpired），等退场动画走完重新打开它
     LaunchedEffect(loginState.pendingRetry) {
         if (demo) return@LaunchedEffect
-        val route = loginState.pendingRetry ?: return@LaunchedEffect
+        val retry = loginState.pendingRetry ?: return@LaunchedEffect
         loginState.pendingRetry = null
         delay(200)
-        router.open(route)
+        if (retry.session == loginState.retrySession()) router.open(retry.route)
     }
 
     if (!demo) {

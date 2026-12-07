@@ -397,6 +397,8 @@ private fun WebRouteHistory(
     }
     LaunchedEffect(target, restoring) {
         if (restoring) return@LaunchedEffect
+        // 恢复超时后浏览器可能仍停在被拒的历史项：回到已确认位置前不压栈也不改写，前进记录原样保留。
+        if (syncedTarget != null && currentIndex >= 0 && browserRouteIndex() != currentIndex) return@LaunchedEffect
         when {
             syncedTarget == null -> browserReplaceRoute(target.routeParam())
             poppedTarget == target -> poppedTarget = null
@@ -424,6 +426,8 @@ private fun WebRouteHistory(
                 restoring = false
                 queuedTarget = null
                 currentIndex = index
+                // 浏览器已停在这一项，地址就是它；与当前页相同时 effect 不会重跑，这里直接对齐
+                syncedTarget = popped
                 poppedTarget = popped.takeUnless { it == currentTarget }
                 navigate(popped)
             } else if (!restoring && index >= 0 && currentIndex >= 0 && index != currentIndex) {
