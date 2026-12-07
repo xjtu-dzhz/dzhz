@@ -35,14 +35,15 @@ internal fun SportsRunDashboard(
 ) {
     val score = page.score ?: return
     if (score.fields.any { it.value.trim() == "免跑" }) {
-        RunInformationFields(listOf(SportsField("学校成绩", "免跑")))
+        SportsCard { RunInformationFields(listOf(SportsField("学校成绩", "免跑"))) }
         return
     }
     val counts = score.runCounts
     if (counts == null) {
-        Text("学校未返回完整的 A / B 类次数，暂无法计算达标进度。",
-            Modifier.padding(vertical = 16.dp), style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        SportsCard {
+            Text("学校未返回完整的 A / B 类次数，暂无法计算达标进度。", style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
         return
     }
     val start = page.start
@@ -57,10 +58,9 @@ internal fun SportsRunDashboard(
     val observed = weeks?.weeks?.getOrNull((week ?: 0) - 1)?.let { it.a + it.b } ?: 0
     val forecast = start?.let { sportsRunForecast(it, today, counts, if (weeks?.complete == true) observed else null, observed) }
     val largeFont = LocalDensity.current.fontScale > 1.3f
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("学期进度", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SportsCard {
+            RunCardHeader("学期进度")
             BoxWithConstraints {
                 if (maxWidth < 280.dp || largeFont) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
@@ -69,34 +69,38 @@ internal fun SportsRunDashboard(
                         RunOutlook(forecast, counts)
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         SportsRunRing(counts)
                         Column(Modifier.weight(1f)) { RunOutlook(forecast, counts) }
                     }
                 }
             }
-        }
-        if (start != null && forecast != null && weeks != null) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                HorizontalDivider(Modifier.padding(bottom = 10.dp))
+            if (forecast != null) {
                 val timing = when {
                     forecast.week < 1 -> "学期尚未开始"
                     forecast.week > 14 -> "计次已截止"
                     else -> "第 ${forecast.week} 周"
                 }
-                Text("$timing · 截止 ${forecast.deadline}", style = MiuixTheme.textStyles.body2)
-                if (week in 1..14 && weeks.complete) Text("本周已计入 $observed 次", style = MiuixTheme.textStyles.body2)
-                else if (week in 1..14 && observed > 0) Text("本周已读取 $observed 次", style = MiuixTheme.textStyles.body2)
+                val thisWeek = when {
+                    week in 1..14 && weeks?.complete == true -> " · 本周已计入 $observed 次"
+                    week in 1..14 && observed > 0 -> " · 本周已读取 $observed 次"
+                    else -> ""
+                }
+                HorizontalDivider()
+                Text("$timing$thisWeek · 截止 ${forecast.deadline}", style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
-            RunWeekCalendar(weeks, start, forecast.week)
+        }
+        if (start != null && forecast != null && weeks != null) {
+            SportsCard { RunWeekCalendar(weeks, start, forecast.week) }
             if (!weeks.complete || weeks.outsidePeriodRecords > 0)
-                RunRecordCheck(page, weeks, onRecords, onLoadMore, loading)
+                SportsCard { RunRecordCheck(page, weeks, onRecords, onLoadMore, loading) }
         } else {
-            Text(page.calendarError ?: "日程尚未返回该学期起始时间，请刷新后重试。",
-                Modifier.padding(horizontal = 8.dp), style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            SportsCard {
+                Text(page.calendarError ?: "日程尚未返回该学期起始时间，请刷新后重试。", style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
         }
     }
 }
@@ -147,13 +151,22 @@ private fun RunOutlook(forecast: SportsRunForecast?, counts: SportsRunCounts) {
             else -> MiuixTheme.colorScheme.primary
         }
         Text(label, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold, color = tone)
-        if (counts.points < 40) Text("还差 ${sportsPoints(40 - counts.points)} 分", style = MiuixTheme.textStyles.body2)
-        if (forecast != null && counts.points < 40) {
-            val capacity = if (forecast.remainingMin == forecast.remainingMax) "${forecast.remainingMax}"
-                else "${forecast.remainingMin}–${forecast.remainingMax}"
-            Text("剩余 $capacity 次名额", style = MiuixTheme.textStyles.body2)
-            Text("最高 ${sportsPoints(forecast.maximumPoints)} 分", style = MiuixTheme.textStyles.body2)
+        if (counts.points < 40) {
+            RunStat("还差", "${sportsPoints(40 - counts.points)} 分")
+            if (forecast != null) {
+                RunStat("剩余名额", if (forecast.remainingMin == forecast.remainingMax) "${forecast.remainingMax} 次"
+                    else "${forecast.remainingMin}–${forecast.remainingMax} 次")
+                RunStat("最高可得", "${sportsPoints(forecast.maximumPoints)} 分")
+            }
         }
+    }
+}
+
+@Composable
+private fun RunStat(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text(value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -172,9 +185,8 @@ private fun RunRecordCheck(
             "明细 A ${weeks.totalA} / B ${weeks.totalB} 次，与学校统计不一致"
         else -> "${weeks.outsidePeriodRecords} 条记录位于第 1–14 周以外"
     }
-    TextButton("记录校对", { show = true }, modifier = Modifier.fillMaxWidth())
-    Text(reason, Modifier.padding(horizontal = 8.dp), style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    RunCardHeader("记录校对", "查看") { show = true }
+    Text(reason, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     WindowDialog(show = show, title = "记录校对", onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f, fill = false).heightIn(max = 340.dp).verticalScroll(rememberScrollState()),

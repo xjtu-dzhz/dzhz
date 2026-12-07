@@ -12,18 +12,14 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 
-internal fun LazyListScope.sportsCourseFilters(page: SportsCourses?, target: SportsDestination.Courses, vm: CampusSportsViewModel) {
+internal fun LazyListScope.sportsCourseFilters(termId: String, target: SportsDestination.Courses, vm: CampusSportsViewModel) {
     val lists = SportsCourseList.entries
-    val selectedTerm = target.term.ifBlank { page?.termId.orEmpty() }
     item("course-tabs") {
         SportsFilters(
             tabs = listOf("我的课程", "本学期课程", "下学期预选", "收藏"),
             selectedTabIndex = lists.indexOf(target.list),
-            onTabSelected = { vm.open(target.copy(term = selectedTerm, list = lists[it]), replace = true) },
+            onTabSelected = { vm.open(target.copy(term = target.term.ifBlank { termId }, list = lists[it]), replace = true) },
         )
-    }
-    if (!page?.terms.isNullOrEmpty()) item("course-term") {
-        SportsTermPicker(page!!.terms, selectedTerm) { vm.open(target.copy(term = it), replace = true) }
     }
 }
 

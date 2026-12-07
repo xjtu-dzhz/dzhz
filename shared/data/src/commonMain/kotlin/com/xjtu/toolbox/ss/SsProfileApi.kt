@@ -66,8 +66,9 @@ class SsProfileApi(private val site: SiteSession) {
         return rows.map { row ->
             fields.mapNotNull { field ->
                 val name = field.text("name")
-                // 表单里没给栏目名的字段不是给人看的（如 JBQK_1），不显示
-                val caption = field.prop("caption").trim().ifEmpty { return@mapNotNull null }
+                // 栏目名空着、或只是一串字段代码（如 JBQK_1）的字段不是给人看的，不显示
+                val caption = field.prop("caption").trim().takeUnless { it.isEmpty() || CODE_LIKE.matches(it) }
+                    ?: return@mapNotNull null
                 val value = row.text("${name}_DISPLAY").trim().ifBlank { row.text(name).trim() }
                 value.takeIf { it.isNotEmpty() }?.let { Field(name, caption, it) }
             }
@@ -158,3 +159,6 @@ class SsProfileApi(private val site: SiteSession) {
         const val OK = "#E000000000000"
     }
 }
+
+/** 只由大写字母、数字、下划线组成且带下划线或数字的栏目名（JBQK_1）是字段代码；「QQ」这种正常名字不算。 */
+private val CODE_LIKE = Regex("(?=.*[_0-9])[A-Z0-9_]+")

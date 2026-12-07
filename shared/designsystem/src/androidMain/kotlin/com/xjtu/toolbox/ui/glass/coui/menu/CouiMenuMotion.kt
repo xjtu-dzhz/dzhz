@@ -81,6 +81,15 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
 
     /** 菜单正替按钮画着它：真按钮这段时间藏起来。 */
     var coversElement by mutableStateOf(false)
+
+    /** 收起换手时真按钮的不透明度：跟面板淡出同步淡入，按钮的轮廓和阴影不在最后一帧才冒出来。 */
+    val elementAlpha: Float
+        get() = when {
+            coversElement -> 0f
+            handingBack -> 1f - morphHandoff.value.coerceIn(0f, 1f)
+            else -> 1f
+        }
+    private var handingBack by mutableStateOf(false)
         private set
 
     private var pathProgress by mutableStateOf(AnimationState(0f))
@@ -190,8 +199,9 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
                     MorphHandoffPx / travel to MorphHandoffPx * 2f / grow
                 } ?: (0.005f to 0.005f)
                 snapshotFlow { abs(morphCenter.value) <= centerAt && abs(morphSize.value) <= sizeAt }.first { it }
+                handingBack = true
                 coversElement = false
-                morphHandoff.animateTo(0f, tween(MorphHandoffMs, easing = LinearEasing))
+                try { morphHandoff.animateTo(0f, tween(MorphHandoffMs, easing = LinearEasing)) } finally { handingBack = false }
             }
             morphCenter.snapTo(0f)
             morphSize.snapTo(0f)

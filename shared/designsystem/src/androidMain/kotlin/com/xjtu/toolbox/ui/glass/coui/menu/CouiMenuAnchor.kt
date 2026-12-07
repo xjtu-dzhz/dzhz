@@ -46,6 +46,10 @@ class CouiMenuAnchor internal constructor(private val view: View) {
     internal val covered: Boolean
         get() = morphingMotion?.coversElement == true
 
+    /** 元素此刻该有的不透明度：被盖住时 0，收起换手时随面板淡出淡入。 */
+    internal val elementAlpha: Float
+        get() = morphingMotion?.elementAlpha ?: 1f
+
     internal val positionInWindow: Offset?
         get() {
             val position = clickPosition ?: return null

@@ -116,7 +116,7 @@ class SportsRunQueryUiTest {
         val vm = content()
         compose.onNodeWithText("乐跑记录").performClick()
         compose.onNodeWithText("B 类记录").performClick()
-        compose.onNodeWithText(terms.first().name).performClick()
+        compose.onNodeWithContentDescription("切换学期").performClick()
         compose.onNodeWithText(terms.last().name).performClick()
         compose.waitUntil(10_000) { (vm.state.data as? SportsPage.Run)?.term == "past" }
         compose.onNodeWithText("全部").assertIsSelected()
@@ -125,14 +125,13 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText("计次与进度").assertIsDisplayed()
         capture("rules-light")
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("乐跑记录").assertIsSelected()
+        compose.onNode(hasText("乐跑记录") and isSelectable()).assertIsSelected()
         compose.onNodeWithText("B 类记录").assertIsSelected()
     }
 
     @Test fun failedScoreStillAllowsTheCompleteRecordsWorkflow() {
         content(scoreFails = true)
         compose.onNodeWithText("成绩暂未更新").assertIsDisplayed()
-        compose.onNodeWithText("开始实时乐跑").assertExists()
         compose.onNodeWithText("乐跑记录").performClick()
         compose.onNodeWithText("10 条记录").assertIsDisplayed()
         compose.onNodeWithText("11月23日").performScrollTo().performClick()

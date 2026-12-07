@@ -39,7 +39,7 @@ actual fun CouiIconMenu(
 
     CouiToolbarActionButton(
         onClick = { anchor.open { onExpandedChange(true) } },
-        modifier = modifier.couiMenuAnchor(anchor).graphicsLayer { alpha = if (anchor.covered) 0f else 1f },
+        modifier = modifier.couiMenuAnchor(anchor).graphicsLayer { alpha = anchor.elementAlpha },
     ) { icon() }
 
     // 菜单跟 App 的深浅色模式走（含用户强制的深/浅色），不跟系统：和顶栏按钮同一套口径。

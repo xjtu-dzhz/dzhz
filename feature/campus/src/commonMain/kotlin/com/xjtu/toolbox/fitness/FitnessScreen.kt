@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -328,18 +327,7 @@ private fun ScoreHero(score: FitnessScore) {
             com.xjtu.toolbox.ui.components.HeroMesh(
                 base = com.xjtu.toolbox.ui.components.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),
             )
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(primary.copy(alpha = .12f)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.DirectionsRun, null, tint = primary, modifier = Modifier.size(22.dp))
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(score.studentName.ifBlank { "体测成绩" }, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
-                        val student = listOf(score.sex, score.grade).filter { it.isNotBlank() }.joinToString(" · ")
-                        if (student.isNotBlank()) Text(student, color = summary, style = MiuixTheme.textStyles.footnote1)
-                    }
-                }
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("体测总分", color = summary, style = MiuixTheme.textStyles.footnote1)
                 val total = score.totalScore.trim().toDoubleOrNull()
                 if (total != null) {
@@ -347,8 +335,7 @@ private fun ScoreHero(score: FitnessScore) {
                         format = { if (score.totalScore.contains('.')) oneDecimal(it) else int0(it) },
                         color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
                 } else Text(score.totalScore, color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
-                val status = listOf(score.totalGrade, score.reportStatus.ifBlank { score.reportType }).filter { it.isNotBlank() }.joinToString(" · ")
-                if (status.isNotBlank()) Text(status, style = MiuixTheme.textStyles.body2)
+                if (score.totalGrade.isNotBlank()) Text(score.totalGrade, style = MiuixTheme.textStyles.body2)
             }
         }
     }

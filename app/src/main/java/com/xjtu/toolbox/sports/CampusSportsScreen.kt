@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
 import androidx.lifecycle.ViewModel
@@ -142,9 +144,48 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
         val lists = key(runTerm) { rememberLazyListState() to rememberLazyListState() }
         (if (target.records) lists.second else lists.first).also { ReportScrollPosition(it, scroll) }
     } else rememberReportedLazyListState(scroll)
-    // 提示插在列表顶部，已滚动时要滚回去才看得见
-    LaunchedEffect(vm.notice) { if (vm.notice != null) listState.animateScrollToItem(0) }
-    PageScaffold(title = target.title(), onBack = { vm.back(onBack) }, scrollBehavior = scroll) { page ->
+    val runOptions = (target as? SportsDestination.Run)?.let { state.data as? SportsPage.Run ?: vm.runOptions() }
+    val courseTerms = (target as? SportsDestination.Courses)?.let { (state.data as? SportsPage.Courses)?.value ?: vm.courseOptions() }
+    // 学期收在右上角：乐跑与体育课程共用一套菜单
+    val terms = runOptions?.terms ?: courseTerms?.terms.orEmpty()
+    val selectedTerm = when (target) {
+        is SportsDestination.Run -> target.term.ifBlank { runOptions?.term.orEmpty() }
+        is SportsDestination.Courses -> target.term.ifBlank { courseTerms?.termId.orEmpty() }
+        else -> ""
+    }
+    PageScaffold(
+        title = target.title(), onBack = { vm.back(onBack) }, scrollBehavior = scroll,
+        subtitle = terms.firstOrNull { it.id == selectedTerm }?.name,
+        actions = {
+            if (target is SportsDestination.Run) CouiToolbarActionButton(onClick = { vm.open(SportsDestination.RunRules) }) {
+                Icon(Icons.Outlined.Info, contentDescription = "学校乐跑规则")
+            }
+            if (terms.size > 1) {
+                var termMenuOpen by remember { mutableStateOf(false) }
+                CouiIconMenu(expanded = termMenuOpen, onExpandedChange = { termMenuOpen = it },
+                    icon = { Icon(Icons.Outlined.DateRange, contentDescription = "切换学期") }) {
+                    terms.forEach { term ->
+                        option(term.name, selected = term.id == selectedTerm, enabled = !vm.busy) {
+                            if (term.id == selectedTerm) return@option
+                            when (target) {
+                                is SportsDestination.Run -> vm.open(target.copy(term = term.id), replace = true)
+                                is SportsDestination.Courses -> vm.open(target.copy(term = term.id), replace = true)
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        bottomContent = if (target is SportsDestination.Run) {
+            {
+                DockedPageTabs(listOf("乐跑成绩", "乐跑记录"), if (target.records) 1 else 0, {
+                    val records = it == 1
+                    if (records != target.records) vm.open(target.copy(term = selectedTerm, records = records), replace = true)
+                })
+            }
+        } else null,
+    ) { page ->
         val top = page.top
         AppPullToRefresh(
             isRefreshing = state.loading && !state.loadingMore && state.data != null,
@@ -172,22 +213,14 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                         )
                     }
                 }
-                // 放在最前：学校停用说明、外链失败等提示不能被下方入口挤出屏幕
-                vm.notice?.let { message -> item("notice") { SportsCard { Text(message, style = MiuixTheme.textStyles.body2) } } }
                 if (target == SportsDestination.Home) {
-                    item("live-run") { SportsStartRunButton(onStartRun, !vm.busy) }
-                    sportsServiceDirectory(sportsHomeGroups(vm, onOpenWeb), !vm.busy)
+                    item("live-run") { SportsStartRunButton(onStartRun) { vm.busy } }
+                    sportsServiceDirectory(sportsHomeGroups(vm), !vm.busy)
                 }
                 if (target == SportsDestination.Standards) {
                     sportsFitnessStandards(standardSex, standardYear, { standardSex = it }, { standardYear = it })
                 }
-                if (target is SportsDestination.Courses) {
-                    sportsCourseFilters((state.data as? SportsPage.Courses)?.value ?: vm.courseOptions(), target, vm)
-                }
-                if (target is SportsDestination.Run) {
-                    sportsRunFilters(state.data as? SportsPage.Run ?: vm.runOptions(), target, vm)
-                    if (!target.records) item("live-run") { SportsStartRunButton(onStartRun, !vm.busy) }
-                }
+                if (target is SportsDestination.Courses) sportsCourseFilters(courseTerms?.termId.orEmpty(), target, vm)
                 if (state.loading && state.data == null) item("loading") {
                     SkeletonList(Modifier.semantics { contentDescription = "正在加载体育栏目" }, rows = 4, rowHeight = 96.dp)
                 }
@@ -317,7 +350,7 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
                         singleLine = true, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                vm.notice?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2) }
+                vm.confirmError?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton("取消", vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
@@ -356,7 +389,7 @@ private fun SportsDestination.title(): String = when (this) {
     is SportsDestination.Courses -> "体育课程"
     is SportsDestination.Course -> "课程详情"
     is SportsDestination.CourseScore -> "课程成绩"
-    is SportsDestination.Run -> "乐跑"
+    is SportsDestination.Run -> if (records) "乐跑记录" else "乐跑成绩"
     is SportsDestination.RunRecord -> "乐跑记录"
     SportsDestination.RunRules -> "乐跑规则与进度"
 }

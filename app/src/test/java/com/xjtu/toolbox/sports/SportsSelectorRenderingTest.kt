@@ -44,7 +44,7 @@ class SportsSelectorRenderingTest {
                 val tint = MiuixTheme.colorScheme.onSurface
                 CompositionLocalProvider(LocalIndication provides remember(tint) { SlowPressIndication(tint) }) {
                     Box(Modifier.fillMaxSize().background(Color(0xFFE7EEF6)).padding(16.dp)) {
-                        SportsTermPicker(listOf(SportsTerm("term", "2026~2027学年上学期")), "term") {}
+                        SportsChoice("学期", "2026~2027学年上学期", {})
                     }
                 }
             }
