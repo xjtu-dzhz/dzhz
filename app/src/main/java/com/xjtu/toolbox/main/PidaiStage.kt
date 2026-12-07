@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -307,6 +308,15 @@ private val ORB_SHADOW_ROOM = 28.dp
 /** 球在底栏和停靠点之间走的那道弧，中途往屏幕里侧鼓出这么多。 */
 private val ORB_ARC = 22.dp
 
+/** 组合中带 WebView 的页数。WebView 一帧被画进屏幕和球的模糊层两处会闪，有它时球不采样页面。 */
+private var webViewPages by mutableIntStateOf(0)
+
+/** 页面里放了 WebView 时调用：期间子页悬浮球用实心底，不采样页面。 */
+@Composable
+internal fun PidaiAvoidWebView() {
+    DisposableEffect(Unit) { webViewPages++; onDispose { webViewPages-- } }
+}
+
 /** 子页上不放悬浮球的路由：小岱页自己、整屏扫码。 */
 private fun hidesOrb(route: AppRoute): Boolean = route in NO_ORB_ROUTES
 
@@ -364,7 +374,7 @@ internal fun PidaiStageHost(
         enter = if (track.fromHome && follow) androidx.compose.animation.EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.6f),
         exit = if (top == null && follow) androidx.compose.animation.ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.6f),
     ) {
-        FloatingOrb(stage, backdrop, bottomClearance = bottomClearance, dock = dock, travel = travel, lift = lift.takeIf { follow }, allowVoice = !demo) {
+        FloatingOrb(stage, backdrop.takeIf { webViewPages == 0 }, bottomClearance = bottomClearance, dock = dock, travel = travel, lift = lift.takeIf { follow }, allowVoice = !demo) {
             if (demo) open(AppRoute.Agent) else stage.hover = true
         }
     }

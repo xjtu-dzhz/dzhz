@@ -639,6 +639,7 @@ private fun ReportViewer(
     val missing = v.missing.orEmpty()
     val missingVisible = missing.isNotEmpty() && !hintClosed
     LaunchedEffect(missingVisible) { onMissingBarVisibleChange(missingVisible) }
+    com.xjtu.toolbox.main.PidaiAvoidWebView()
     // 提示条放在报告下面而不是盖在上面：WebView 让出高度，页面按剩下的空间排，不会被挡住
     Column(Modifier.fillMaxSize().background(Color(0xFF101426))) {
         Box(Modifier.fillMaxWidth().weight(1f)) {

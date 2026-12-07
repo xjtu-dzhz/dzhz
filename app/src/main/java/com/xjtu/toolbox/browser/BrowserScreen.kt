@@ -175,6 +175,7 @@ fun BrowserScreen(
     demoProfile: Boolean = false,
     onBack: () -> Unit
 ) {
+    com.xjtu.toolbox.main.PidaiAvoidWebView()
     var currentUrl by remember { mutableStateOf(initialUrl) }
     var isLoading by remember { mutableStateOf(waiting) }
     var pageTitle by remember { mutableStateOf("浏览器") }
