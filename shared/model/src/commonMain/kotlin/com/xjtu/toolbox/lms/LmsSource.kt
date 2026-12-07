@@ -7,7 +7,7 @@ package com.xjtu.toolbox.lms
 interface LmsSource {
 
     /** 站点根，富文本相对地址和视频同源头按它补；新思源是 `lms-new.xjtu.edu.cn`。 */
-    val baseUrl: String get() = "https://lms.xjtu.edu.cn"
+    val siteUrl: String get() = "https://lms.xjtu.edu.cn"
 
     /** 我的课程列表（`POST /api/my-courses`）。 */
     suspend fun myCourses(): List<LmsCourseSummary>

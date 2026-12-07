@@ -235,8 +235,8 @@ internal fun ActivityDetailPage(
                     // 于是 ExoPlayer 取流被拒（日志：Source error → Response code: 403）。
                     // 提到这里共用，避免两个分支再次走散。
                     val lmsVideoHeaders = mapOf(
-                        "Origin" to source.baseUrl,
-                        "Referer" to "${source.baseUrl}/",
+                        "Origin" to source.siteUrl,
+                        "Referer" to "${source.siteUrl}/",
                     )
                     com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
                     LazyColumn(
@@ -260,7 +260,7 @@ internal fun ActivityDetailPage(
                                     HtmlContent(
                                         html = desc,
                                         imageLoader = rememberLmsImageLoader(source),
-                                        baseUrl = source.baseUrl,
+                                        baseUrl = source.siteUrl,
                                         modifier = Modifier.padding(16.dp)
                                     )
                                 }

@@ -701,7 +701,7 @@ fun NavEntryBuilder.appPageEntries(
                         AppLmsSource.lazy(
                             { manager.ensureSite(requireNotNull(route.loginType), userInitiated = true) },
                             AppLmsSink(lmsContext),
-                            baseUrl = if (route is AppRoute.LmsNew) com.xjtu.toolbox.auth.LmsNewLogin.BASE_URL else com.xjtu.toolbox.lms.LmsLogin.BASE_URL,
+                            siteUrl = if (route is AppRoute.LmsNew) com.xjtu.toolbox.auth.LmsNewLogin.BASE_URL else com.xjtu.toolbox.lms.LmsLogin.BASE_URL,
                         )
                     },
                     onBack = back,

@@ -190,7 +190,7 @@ internal fun BulletinDetailPage(
                                 HtmlContent(
                                     html = bulletin.content,
                                     imageLoader = rememberLmsImageLoader(source),
-                                    baseUrl = source.baseUrl,
+                                    baseUrl = source.siteUrl,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             } else {

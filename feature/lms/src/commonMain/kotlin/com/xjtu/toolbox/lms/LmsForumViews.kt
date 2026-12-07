@@ -283,7 +283,7 @@ internal fun LmsForumReplyCard(
                 HtmlContent(
                     html = reply.content,
                     imageLoader = rememberLmsImageLoader(source),
-                    baseUrl = source.baseUrl,
+                    baseUrl = source.siteUrl,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -438,7 +438,7 @@ internal fun LmsForumTopicDetailPage(
                                 HtmlContent(
                                     html = topic.content,
                                     imageLoader = rememberLmsImageLoader(source),
-                                    baseUrl = source.baseUrl,
+                                    baseUrl = source.siteUrl,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
