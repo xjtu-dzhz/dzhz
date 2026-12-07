@@ -3,7 +3,6 @@ package com.xjtu.toolbox.calendar
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -285,14 +284,14 @@ private fun TermContent(
     if (!wide) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().nestedScrollToTopAppBar(scrollBehavior),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp))
         ) {
             statusItems()
             timelineItems()
         }
     } else {
-        Row(Modifier.fillMaxSize().nestedScrollToTopAppBar(scrollBehavior)) {
+        Row(Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier.width(440.dp).fillMaxHeight(),
                 contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp))
@@ -628,7 +627,3 @@ private fun int0(value: Float): String = value.roundToInt().toString()
 
 private fun percent0(value: Float): String = "${value.roundToInt()}%"
 
-/** LazyColumn 嵌套滚动接入 TopAppBar */
-private fun Modifier.nestedScrollToTopAppBar(scrollBehavior: CouiTopBarScrollBehavior): Modifier {
-    return this.then(nestedScroll(scrollBehavior.nestedScrollConnection))
-}

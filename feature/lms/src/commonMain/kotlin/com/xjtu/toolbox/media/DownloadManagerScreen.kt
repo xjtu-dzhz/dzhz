@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -335,7 +334,7 @@ fun DownloadManagerScreen(
             }
         },
     ) { page ->
-        Box(Modifier.readableWidth().fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
+        Box(Modifier.readableWidth().fillMaxSize()) {
             if (allTasks.isEmpty() && fileDownloads.isEmpty()) {
                 EmptyState(
                     title = "暂无下载记录",

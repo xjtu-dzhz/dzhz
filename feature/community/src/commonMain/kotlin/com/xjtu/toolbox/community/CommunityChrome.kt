@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,7 +52,6 @@ import com.xjtu.toolbox.ui.components.LocalShellTabPage
 import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -101,11 +99,7 @@ fun CommunityPage(
             floatingActionButton = floatingActionButton,
         ) { page ->
             val top = page.top
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(page.scaffold.withoutTop(page.glass))
-            ) {
+            Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(
                     LocalCommunityBarScroll provides scrollBehavior,
                     com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides scrollBehavior,
