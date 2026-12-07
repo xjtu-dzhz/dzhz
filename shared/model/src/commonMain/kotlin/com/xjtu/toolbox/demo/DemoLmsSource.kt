@@ -27,9 +27,9 @@ class DemoLmsSource(private val clock: Clock) : LmsSource {
             .flatMap { it.teacher.split(", ") }.distinct().ifEmpty { listOf("顾景行") }
         LmsCourseSummary(
             id = 9100 + index, name = course.name, courseCode = course.code, credit = course.credit,
-            compulsory = true, startDate = demoTermStart.toString(),
+            compulsory = true, startDate = demoTermStart.toString(), endDate = "2027-01-17",
             academicYear = LmsAcademicYear(code = "2026-2027", name = "2026-2027"),
-            semester = LmsSemester(code = "1", name = "第一学期"),
+            semester = LmsSemester(code = "2026-1", name = "第一学期"),
             instructors = teachers.map { LmsInstructor(name = it) },
             courseAttributes = LmsCourseAttributes(published = true),
         )

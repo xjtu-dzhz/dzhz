@@ -67,6 +67,15 @@ object ScheduleCache {
         if (weeks != null && weeks > 0) runCatching { cache.write(weeksKey(termCode), weeks) }
     }
 
+    /** 当前学期今天的教学周，不在教学周内为 0；没有学期或开学日缓存时 null。总周数见 [totalWeeks]，也算不出时只看是否已开学。 */
+    fun currentWeek(cache: ScheduleCacheStore, today: LocalDate = todayOnCampus()): Int? {
+        val term = readCurrentTerm(cache) ?: return null
+        val start = readStartDate(cache, term) ?: return null
+        val week = TermWeeks.weekOf(start, today)
+        val total = totalWeeks(cache, term, readCourses(cache, term, rememberCourseNames = false).orEmpty())
+        return if (week >= 1 && (total <= 0 || week <= total)) week else 0
+    }
+
     /** 见 [TermWeeks.total]。 */
     fun totalWeeks(cache: ScheduleCacheStore, termCode: String, courses: List<CourseItem>): Int =
         TermWeeks.total(cache.read<Int>(weeksKey(termCode), FOREVER) ?: 0, courses)

@@ -63,6 +63,9 @@ interface LmsSource {
     /** 正文里内嵌图片的字节（学堂自己的图走登录态）；取不到或本端不支持返回 null，屏上退化成链接。 */
     suspend fun imageBytes(url: String): ByteArray? = null
 
+    /** 学堂首页待办（`/api/todos`，只列没交的）；本端没接时为 null。 */
+    suspend fun todos(): List<LmsTodo>? = null
+
     /** 作业已提交次数（只有详情接口给 `user_submit_count`）。 */
     suspend fun userSubmitCount(activityId: Int): Int
 

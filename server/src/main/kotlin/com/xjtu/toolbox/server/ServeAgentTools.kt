@@ -73,7 +73,7 @@ internal class ServeAgentTools(
                 getEmptyRooms(
                     campus = args.argStr("campus"), building = args.argStr("building"),
                     section = args.argInt("section"), date = args.argStr("date"),
-                    view = request.view, sections = request.sections, minimum = request.minimum,
+                    view = request.view, sections = request.sections, minimum = request.minimum, from = args.argStr("from"),
                 )
             }
             "search_yellow_page" -> searchYellowPage(

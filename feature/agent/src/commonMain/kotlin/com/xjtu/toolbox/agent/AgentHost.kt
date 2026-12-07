@@ -13,6 +13,9 @@ interface AgentHost {
     /** Capture ownership before launching work, not after the coroutine resumes. */
     fun memory(): AgentMemory = AgentMemory()
 
+    /** 当前学期的教学周（0 = 不在教学周内）；这一端没有课表缓存时 null。 */
+    fun termWeek(): Int? = null
+
     fun captureSession(): () -> Boolean = { true }
     /** 「谁去跑阻塞 IO」由端上说：`:core` 的 commonMain 没有 `Dispatchers.IO`（wasm 目标更没有）。 */
     val io: CoroutineDispatcher get() = Dispatchers.Default

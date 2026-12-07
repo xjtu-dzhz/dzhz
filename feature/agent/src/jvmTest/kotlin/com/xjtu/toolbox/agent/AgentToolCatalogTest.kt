@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** 工具层的纯逻辑那半边：工具清单（[agentToolDefinitions]）、它按 [AgentCapability] 做的取舍、参数访问器（[argStr] / [argInt] / [argBool]）、闹钟判据（[agentAlarmPlan]）、算术（[agentCalculate]）与缓存年龄文案（[agentCacheAgeText]）。 */
+/** 工具层的纯逻辑那半边：工具清单（[agentToolDefinitions]）、它按 [AgentCapability] 做的取舍、参数访问器（[argStr] / [argInt] / [argBool]）、闹钟判据（[agentAlarmPlan]）、算术（[agentCalculate]）与缓存时刻（[agentAsOf]）。 */
 class AgentToolCatalogTest {
 
     /** 工具清单里画出来的工具名，按画出来的顺序。 */
@@ -163,14 +163,9 @@ class AgentToolCatalogTest {
     }
 
     @Test
-    fun `缓存年龄文案`() {
-        assertEquals("刚刚", agentCacheAgeText(0))
-        assertEquals("刚刚", agentCacheAgeText(59_999))
-        assertEquals("约1分钟前", agentCacheAgeText(60_000))
-        assertEquals("约59分钟前", agentCacheAgeText(3_599_999))
-        assertEquals("约1小时前", agentCacheAgeText(3_600_000))
-        assertEquals("约23小时前", agentCacheAgeText(86_399_999))
-        assertEquals("约1天前", agentCacheAgeText(86_400_000))
+    fun `缓存时刻按北京时间写`() {
+        // 2026-12-07T06:30:00Z = 北京 14:30
+        assertEquals("2026-12-07 14:30", agentAsOf(1_796_625_000_000))
     }
 
     @Test

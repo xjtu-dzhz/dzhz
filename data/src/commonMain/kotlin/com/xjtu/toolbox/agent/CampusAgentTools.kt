@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
@@ -56,6 +57,58 @@ abstract class CampusAgentTools(
 
     /** 空教室页的数据源偏好；没有这一屏的端走默认。 */
     protected open fun emptyRoomSourcePref(): String? = null
+
+    /** 此刻位置（纬度、经度）；不能定位的端为 null。 */
+    protected open suspend fun here(): Pair<Double, Double>? = null
+
+    /** 学籍档案里的校区；没有时 null。 */
+    protected open fun profileCampus(): String? = null
+
+    /** 有起点、没指定楼时，空教室只查最近的几栋。 */
+    private val NEAR_BUILDINGS = 5
+
+    /** 课表里的课对应的思源课程与待交作业；[asOf] 是待交数据的采集时刻。 */
+    protected class LmsLinks(val asOf: String?, val of: (CourseItem) -> String?)
+
+    /** 只读本机缓存（思源课程表、作业截止记录），不联网；这一端没有时为 null。 */
+    protected open suspend fun lmsLinks(): LmsLinks? = null
+
+    /** 一周的课按天分段，标出今天；法定假日停课、思源配对附在行尾。 */
+    private fun StringBuilder.appendWeekCourses(
+        weekCourses: List<CourseItem>,
+        monday: LocalDate,
+        today: LocalDate,
+        holidays: Map<LocalDate, String>,
+        lms: LmsLinks?,
+    ) {
+        val dayNames = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
+        var lastDay = 0
+        weekCourses.forEach { c ->
+            val day = monday.plusDays((c.dayOfWeek - 1).toLong())
+            if (c.dayOfWeek != lastDay) {
+                lastDay = c.dayOfWeek
+                append("${dayNames[c.dayOfWeek]} $day" + (if (day == today) "（今天）" else "") + "\n")
+            }
+            append(agentCourseLine(c, XjtuTime.isSummerTime(day.monthValue)))
+            if (!c.isUserCreated) holidays[day]?.let { append("｜停课（$it）") }
+            lms?.of(c)?.let { append("｜$it") }
+            append('\n')
+        }
+    }
+
+    /** 创新港的楼在课表里写作「1-2050」、在楼栋表里是「1号巨构」：纯数字补成后者，其余原样。 */
+    private fun roomBuildingKey(name: String): String = if (name.isNotEmpty() && name.all { it.isDigit() }) "${name}号巨构" else name
+
+    /** 「；下学期 X 于 Y 开始」，校历拿不到时空串。 */
+    protected suspend fun nextTermNote(today: LocalDate): String = runCatching {
+        val day = today.toKx()
+        (demo?.schoolCalendar ?: calendar).terms().filter { it.startDate > day }.minByOrNull { it.startDate }
+            ?.let { "下学期 ${it.termName} ${it.startDate} 开始。" }
+    }.getOrNull().orEmpty()
+
+    /** 偏好里记的校区（键名含「校区」的那条）。 */
+    protected fun preferredCampus(): String? =
+        memory.all().firstOrNull { (k, _) -> "校区" in k }?.second?.takeIf { it.isNotBlank() }
 
     /** 系统日历里 [from] 起 [days] 天的日程，一条一行；这一端读不到时空串。 */
     protected open suspend fun systemCalendarNote(from: LocalDate, days: Int, termCode: String, startDate: LocalDate): String = ""
@@ -122,50 +175,49 @@ abstract class CampusAgentTools(
     }
 
     /**
-     * 空闲教室的实时状态版回复。楼不在平台上时返回 null，调用方退回课表数据。
+     * 空闲教室的实时状态版回复。[buildings] 里的楼都不在平台上时返回 null，调用方退回课表数据。
      *
-     * 给模型的文字只列空闲的和其它使用的（没排课但有人，人少在前）；上课中的只给个数。
+     * 给模型的文字只列空闲的和其它使用的（没排课但有人）；上课中的只给个数。有 [walk] 时近的在前。
      * 卡片同样只放这两类——上课中的教室列出来也进不去。
      */
-    protected suspend fun liveRoomsReply(site: SiteSession, campus: String, building: String?): String? {
-        return liveRoomsReply(LiveRoomApi(site, emptyRoomStore).fetchCampus(campus), campus, building)
-    }
-
-    protected fun liveRoomsReply(snap: com.xjtu.toolbox.emptyroom.LiveSnapshot, campus: String, building: String?): String? {
-        val key = building?.trim().orEmpty()
-        val wanted = when {
-            key.isEmpty() -> null
-            key.all { it.isDigit() } -> "${key}号巨构"
-            else -> key
+    protected fun liveRoomsReply(
+        snap: com.xjtu.toolbox.emptyroom.LiveSnapshot,
+        campus: String,
+        buildings: List<String>?,
+        walk: Map<String, Int> = emptyMap(),
+    ): String? {
+        fun same(listed: String, key: String): Boolean {
+            val wanted = if (key.all { it.isDigit() }) "${key}号巨构" else key
+            return listed == wanted || listed.startsWith(wanted) || (wanted.length > 2 && wanted.startsWith(listed))
         }
-        val scope = if (wanted == null) snap.rooms else snap.rooms.filter {
-            it.building == wanted || it.building.startsWith(wanted) ||
-                (wanted.length > 2 && wanted.startsWith(it.building))
-        }
+        val scope = if (buildings == null) snap.rooms else snap.rooms.filter { r -> buildings.any { same(r.building, it) } }
         if (scope.isEmpty()) return null
+        fun walkOf(b: String) = walk.entries.firstOrNull { same(b, it.key) }?.value ?: Int.MAX_VALUE
 
         val time = formatOnCampus(snap.fetchedAt, "HH:mm")
-        val free = scope.filter { it.isFree }
-        val inUse = scope.filter { it.isInUse }.sortedBy { it.people }
+        val free = scope.filter { it.isFree }.sortedBy { walkOf(it.building) }
+        val inUse = scope.filter { it.isInUse }.sortedWith(compareBy({ walkOf(it.building) }, { it.people }))
         val inClass = scope.count { it.isInClass }
-        val cond = campus + (wanted?.let { " $it" } ?: "")
+        val cond = campus + (buildings?.let { " " + it.joinToString("、") } ?: "")
 
         pendingWidgets.add(LiveRoomWidget("$cond · $time 实时", (free + inUse).take(40), snap.fetchedAt))
+        fun line(name: String, b: String, tail: String) = buildString {
+            append("$name｜$tail")
+            walk.entries.firstOrNull { same(b, it.key) }?.let { append("｜步行约 ${it.value} 分钟") }
+            append('\n')
+        }
         return buildString {
-            append("实时状态（$cond，$time）：空闲 ${free.size} 间｜其它使用 ${inUse.size} 间｜上课中 $inClass 间。\n")
-            append("其它使用 = 课表上没课但平台统计到有人，可能是自习，也可能是社团借用、活动，平台不区分，别替用户断定能进；人数是此刻在场人数。上课中的教室不能进。\n")
-            if (free.isEmpty() && inUse.isEmpty()) append("此刻没有空闲或其它使用的教室。\n")
+            append("实时状态（$cond，$time）：空闲 ${free.size} 间｜其它使用 ${inUse.size} 间｜上课中 $inClass 间\n")
+            append("其它使用 = 课表上没课但平台统计到有人（自习、借用、活动不区分），人数为此刻在场人数；上课中的教室在上课。\n")
             if (free.isNotEmpty()) {
-                append("空闲：\n")
-                free.take(15).forEach { append("${it.name}｜${it.seats} 座\n") }
-                if (free.size > 15) append("…还有${free.size - 15}间空闲，可指定楼栋缩小范围。\n")
+                append("空闲" + (if (free.size > 15) "（shown: 15/${free.size}）" else "") + "：\n")
+                free.take(15).forEach { append(line(it.name, it.building, "${it.seats} 座")) }
             }
             if (inUse.isNotEmpty()) {
-                append("其它使用（人少在前）：\n")
-                inUse.take(8).forEach { append("${it.name}｜${it.people} 人/${it.seats} 座\n") }
-                if (inUse.size > 8) append("…还有${inUse.size - 8}间。\n")
+                append("其它使用" + (if (inUse.size > 8) "（shown: 8/${inUse.size}）" else "") + "：\n")
+                inUse.take(8).forEach { append(line(it.name, it.building, "${it.people} 人/${it.seats} 座")) }
             }
-        }
+        }.trimEnd()
     }
 
     /**
@@ -290,6 +342,9 @@ abstract class CampusAgentTools(
                 if (w in 1..maxWeek) "第${w}周（起始 $startStr，开学至今 $daysSince 天）" else null
             }
         }
+        val weekend = today.dayOfWeek.value >= 6
+        val weekKnown = termCode != null && cachedStartDate(termCode) != null
+        val outOfTerm = weekKnown && weekInfo == null
 
         return buildString {
             append("当前：${now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}，${dayNames[today.dayOfWeek.value]}")
@@ -298,10 +353,13 @@ abstract class CampusAgentTools(
                 termLabel?.takeIf { it != termCode }?.let { append("（$it）") }
             }
             weekInfo?.let { append("，$it") }
+            if (outOfTerm) append("，不在教学周内")
+            // 作息表上的节次，不代表本人这节有课
             when {
-                currentSection != null -> append("，第${currentSection}节上课中（${XjtuTime.getClassStartStr(currentSection, isSummer)}）")
-                nextSection != null -> append("，下一节：第${nextSection}节（${XjtuTime.getClassStartStr(nextSection, isSummer)}）")
-                else -> append("，今日课程已结束")
+                outOfTerm || weekend -> {}
+                currentSection != null -> append("，作息：第${currentSection}节（${XjtuTime.getClassStartStr(currentSection, isSummer)} 开始）")
+                nextSection != null -> append("，作息：课间，下一节第${nextSection}节 ${XjtuTime.getClassStartStr(nextSection, isSummer)}")
+                else -> append("，作息：今天各节已结束")
             }
             // 今天适用的作息表：用户问「第 9 节几点」时不必再猜冬季还是夏季
             append("\n作息（${if (isSummer) "夏季，5–9 月" else "冬季，10–4 月"}）：")
@@ -345,6 +403,11 @@ abstract class CampusAgentTools(
                 append("${selected.termName}校历：\n")
                 append("• 学期：${selected.startDate} 至 ${selected.endDate}，共${selected.totalWeeks}周")
                 if (week > 0) append("；今天是第${week}周")
+                else if (term.isNullOrBlank()) {
+                    append("；今天（$today）不在学期内")
+                    terms.filter { it.startDate > today }.minByOrNull { it.startDate }
+                        ?.let { append("；下学期 ${it.termName} ${it.startDate} 开始") }
+                }
                 append("\n")
                 if (selected.events.isEmpty()) {
                     append("重要事件：无")
@@ -484,7 +547,7 @@ abstract class CampusAgentTools(
             .mapKeys { it.key.toJavaTime() }
 
         if (dateStr != null) {
-            val targetDate = runCatching { LocalDate.parse(dateStr) }.getOrElse { LocalDate.now(CampusZoneId) }
+            val targetDate = runCatching { LocalDate.parse(dateStr) }.getOrElse { return ToolReply.badFormat("date", "yyyy-MM-dd") }
             val weekNum = com.xjtu.toolbox.schedule.TermWeeks.weekOf(startDate.toKx(), targetDate.toKx())
             val targetSummer = XjtuTime.isSummerTime(targetDate.monthValue)
             val dayCourses = courses.filter { it.dayOfWeek == targetDate.dayOfWeek.value && it.isInWeek(weekNum) }
@@ -503,15 +566,21 @@ abstract class CampusAgentTools(
                     if (dayCourses.any { !it.isUserCreated }) append("，教务课程停课，自建日程照常")
                 }
                 append("\n")
-                dayCourses.forEach { c -> append(agentCourseLine(c, targetSummer, withTeacher = true)).append('\n') }
+                val lms = if (isHistorical) null else lmsLinks()
+                lms?.asOf?.let { append("lms_due_as_of: $it\n") }
+                dayCourses.forEach { c ->
+                    append(agentCourseLine(c, targetSummer, withTeacher = true))
+                    lms?.of(c)?.let { append("｜$it") }
+                    append('\n')
+                }
                 append(calendarNote)
             }.withAgentChangeNote(changeNote)
         } else {
             val today = LocalDate.now(CampusZoneId)
             val weekNum = com.xjtu.toolbox.schedule.TermWeeks.weekOf(startDate.toKx(), today.toKx())
-            if (weekNum <= 0) return "当前不在学期内。"
+            if (weekNum <= 0) return "今天（$today）不在学期 $termCode 的教学周内。" + nextTermNote(today)
             // 每门课按它那天的日期算作息，跨月那周也不会错
-            val monday = startDate.plusWeeks((weekNum - 1).toLong())
+            val monday = com.xjtu.toolbox.schedule.TermWeeks.dateOf(startDate.toKx(), weekNum, 1).toJavaTime()
             val weekCourses = courses.filter { it.isInWeek(weekNum) }
                 .sortedWith(compareBy({ it.dayOfWeek }, {
                     it.clockMinutes(XjtuTime.isSummerTime(monday.plusDays((it.dayOfWeek - 1).toLong()).monthValue)).first
@@ -519,14 +588,11 @@ abstract class CampusAgentTools(
             val calendarNote = systemCalendarNote(monday, 7, termCode, startDate)
             if (weekCourses.isEmpty()) return "第${weekNum}周没有课。" + calendarNote.ifNotEmpty { "\n$it" }
             pendingWidgets.add(ScheduleWidget("第${weekNum}周课表", weekCourses))
+            val lms = lmsLinks()
             return buildString {
-                append("第${weekNum}周：\n")
-                weekCourses.forEach { c ->
-                    val day = monday.plusDays((c.dayOfWeek - 1).toLong())
-                    append(agentCourseLine(c, XjtuTime.isSummerTime(day.monthValue)))
-                    if (!c.isUserCreated) holidays[day]?.let { append("｜停课（$it）") }
-                    append('\n')
-                }
+                append("第${weekNum}周（${monday} 至 ${monday.plusDays(6)}，今天 $today ${dayNames[today.dayOfWeek.value]}）：\n")
+                lms?.asOf?.let { append("lms_due_as_of: $it\n") }
+                appendWeekCourses(weekCourses, monday, today, holidays, lms)
                 append(calendarNote)
             }.withAgentChangeNote(changeNote)
         }
@@ -545,6 +611,28 @@ abstract class CampusAgentTools(
         return "调课记录：" + relevant.joinToString("；") { "${it.courseName}${it.describe()}" }
     }
 
+    /** 考试按日期排，分未考、已考（今天的考完结束时刻才算已考）、日期认不出。 */
+    private fun examScheduleText(exams: List<com.xjtu.toolbox.schedule.ExamItem>): String {
+        val cd = com.xjtu.toolbox.schedule.ExamCountdown
+        val now = com.xjtu.toolbox.util.nowOnCampus()
+        val groups = exams.sortedWith(compareBy({ cd.parseDate(it.examDate) ?: kotlinx.datetime.LocalDate(9999, 1, 1) }, { it.examTime }))
+            .groupBy { e ->
+                when (cd.phaseOf(e, now)) {
+                    com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase.ENDED -> "已考"
+                    com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase.UNDATED -> "日期不明"
+                    else -> "未考"
+                }
+            }
+        return buildString {
+            append("考试安排（${exams.size}场，今天 ${now.date}）\n")
+            listOf("未考", "已考", "日期不明").forEach { g ->
+                val list = groups[g] ?: return@forEach
+                append("$g（${list.size}）：\n")
+                list.forEach { e -> append("${e.courseName}｜${e.examDate} ${e.examTime}｜${e.location}｜座位 ${e.seatNumber.ifBlank { "待定" }}\n") }
+            }
+        }
+    }
+
     protected suspend fun getExamSchedule(): String {
         return try {
             val source = demo?.session?.source ?: JwxtScheduleApi(
@@ -553,12 +641,7 @@ abstract class CampusAgentTools(
             val exams = source.examSchedule()
             if (exams.isEmpty()) return ToolReply.empty("exams")
             pendingWidgets.add(ExamWidget(exams))
-            val text = buildString {
-                append("考试安排（${exams.size}场）：\n")
-                exams.forEach { e ->
-                    append("${e.courseName}｜${e.examDate} ${e.examTime}｜${e.location}｜座位 ${e.seatNumber.ifBlank { "待定" }}\n")
-                }
-            }
+            val text = examScheduleText(exams)
             dataCache.writeJson("agent_exam", text)
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
@@ -570,43 +653,90 @@ abstract class CampusAgentTools(
         }
     }
 
-    protected suspend fun getEmptyRooms(campus: String?, building: String?, section: Int?, date: String?, view: String = "auto", sections: List<Int> = emptyList(), minimum: Int = 1): String {
+    protected suspend fun getEmptyRooms(
+        campus: String?, building: String?, section: Int?, date: String?, view: String = "auto",
+        sections: List<Int> = emptyList(), minimum: Int = 1, from: String? = null,
+    ): String {
         return try {
             val api = EmptyRoomApi(emptyRoomStore)
             val targetDate = parseToolDate(date)
             val dateStr = targetDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
+            val isToday = targetDate == LocalDate.now(CampusZoneId)
+            if (view !in setOf("auto", "slots", "status", "both")) return ToolReply.badValue("view", "auto/slots/status/both")
 
-            val targetCampus = normalizeCampus(campus)
+            // 起点：给了 from 就用它；校区、楼、起点都没给时用此刻位置
+            val fromKey = from?.trim()?.takeIf { it.isNotEmpty() }
+            val givenCampus = campus?.trim()?.takeIf { it.isNotEmpty() }?.let(::normalizeCampus)
+            var originMiss: String? = null
+            val origin = when {
+                fromKey != null && fromKey !in CampusMaps.HERE_WORDS ->
+                    CampusMaps.originOf(fromKey, givenCampus)
+                        ?: CampusMaps.originOf(roomBuildingKey(CampusMaps.buildingOf(fromKey)), givenCampus)
+                        ?: return ToolReply.notFound("from", fromKey)
+                fromKey != null || (givenCampus == null && building.isNullOrBlank()) -> {
+                    val point = here()
+                    if (point == null) { originMiss = "no_location"; null }
+                    else CampusMaps.originAt(point.first, point.second) ?: run { originMiss = "off_campus"; null }
+                }
+                else -> null
+            }
+            val (targetCampus, campusBasis) = when {
+                givenCampus != null -> givenCampus to "given"
+                origin != null -> normalizeCampus(origin.map.campus) to "origin"
+                else -> listOf("preference" to preferredCampus(), "profile" to profileCampus())
+                    .firstNotNullOfOrNull { (basis, c) -> c?.let(::normalizeCampus)?.takeIf { it in CAMPUS_BUILDINGS }?.let { it to basis } }
+                    ?: ("兴庆校区" to "default")
+            }
             val buildings = CAMPUS_BUILDINGS[targetCampus]
                 ?: return ToolReply.notFound("campus", targetCampus, CAMPUS_BUILDINGS.keys)
+            val near = origin?.takeIf { normalizeCampus(it.map.campus) == targetCampus }
+
+            // 楼名：先认空教室的叫法，再经地图别名认同一栋楼（地图叫「中心二楼」，这里叫「中2」）
+            val targetBuildings = if (!building.isNullOrBlank()) {
+                val key = roomBuildingKey(CampusMaps.buildingOf(building))
+                buildings.filter { it == key || it.startsWith(key) }.ifEmpty {
+                    val place = CampusMaps.find(key, targetCampus)?.second
+                    buildings.filter { place != null && CampusMaps.find(it, targetCampus)?.second === place }
+                }.ifEmpty { return ToolReply.notFound("building", "$targetCampus $building") }
+            } else buildings
+            val walk: Map<String, Int> = near?.let { o ->
+                targetBuildings.mapNotNull { b -> CampusMaps.find(b, targetCampus)?.second?.let { b to CampusMaps.walkMinutes(o.place, it) } }.toMap()
+            }.orEmpty()
+            // 有起点、没指定楼时只查最近的几栋
+            val queried = if (building.isNullOrBlank() && walk.isNotEmpty()) {
+                targetBuildings.filter { it in walk }.sortedBy { walk[it] }.take(NEAR_BUILDINGS)
+            } else targetBuildings
+
+            val head = buildString {
+                append(near?.let { "origin: ${it.label}" } ?: "origin: none" + (originMiss?.let { "（$it）" } ?: ""))
+                append("; campus: $targetCampus（$campusBasis）")
+                if (building.isNullOrBlank() && walk.isNotEmpty()) append("; buildings: 最近 ${queried.size} 栋")
+                if (isToday) append("; now_section: ${(currentPeriodIndex() + 1).takeIf { it > 0 } ?: "非上课时间"}")
+                append('\n')
+            }
 
             val sourcePref = emptyRoomSourcePref()
             val nowSection = currentPeriodIndex() + 1
-            val asksNow = targetDate == LocalDate.now(CampusZoneId) && (section == null || section == nowSection)
-            if (view !in setOf("auto", "slots", "status", "both")) return ToolReply.badValue("view", "auto/slots/status/both")
-            val canQueryLive = targetDate == LocalDate.now(CampusZoneId) && targetCampus in LIVE_CAMPUSES
+            val asksNow = isToday && (section == null || section == nowSection)
+            val canQueryLive = isToday && targetCampus in LIVE_CAMPUSES
             val wantsStatus = view in setOf("status", "both")
+            val liveScope = if (building.isNullOrBlank() && walk.isEmpty()) null else queried
             val live = when {
                 view != "slots" && canQueryLive && (wantsStatus || asksNow && (sourcePref == null || sourcePref == "live")) ->
-                    liveStep(view, targetCampus, building)
-                wantsStatus -> LiveStep(note = "该日期或校区无实时状态，以下仅展示课表空闲")
+                    liveStep(view, targetCampus, liveScope, walk)
+                wantsStatus -> LiveStep(note = "basis: timetable; live: unavailable（该日期或校区没有实时状态）")
                 else -> LiveStep()
             }
-            live.reply?.let { return it }
+            live.reply?.let { return head + it }
             val liveSnapshot = live.snapshot
-
-            val targetBuildings = if (building != null) {
-                buildings.filter { it == building || it.startsWith(building) }
-                    .ifEmpty { return ToolReply.notFound("building", "$targetCampus $building") }
-            } else buildings
 
             val timetable = try {
                 demo?.let {
                     com.xjtu.toolbox.emptyroom.RoomTimetable(
-                        it.emptyRooms.rooms(targetCampus, targetBuildings.toSet(), dateStr, false, false) { _, _ -> }, false,
+                        it.emptyRooms.rooms(targetCampus, queried.toSet(), dateStr, false, false) { _, _ -> }, false,
                     )
                 } ?: com.xjtu.toolbox.emptyroom.queryRoomTimetable(
-                    targetCampus, targetBuildings.toSet(), dateStr, api, preferDirect = sourcePref == "direct",
+                    targetCampus, queried.toSet(), dateStr, api, preferDirect = sourcePref == "direct",
                 ) {
                     val directClient = ensureSite(LoginType.JWXT)?.client ?: error("教务登录失败")
                     EmptyRoomDirectQuery(directClient, emptyRoomStore)
@@ -614,14 +744,18 @@ abstract class CampusAgentTools(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return ToolReply.failed("get_empty_rooms", "课表查询失败：${e.message}。" +
-                    if (liveSnapshot != null) "已取得实时状态，只代表此刻状态。" else "")
+                return ToolReply.failed("get_empty_rooms", "课表查询失败：${e.message}" +
+                    if (liveSnapshot != null) "；实时状态已取得" else "")
             }
             val allRooms = timetable.rooms
-            if (allRooms.isEmpty()) return ToolReply.empty("empty_rooms_data; date: $dateStr; campus: $targetCampus")
+            if (allRooms.isEmpty()) return head + ToolReply.empty("empty_rooms_data; date: $dateStr; campus: $targetCampus")
 
+            fun walkOf(r: com.xjtu.toolbox.emptyroom.RoomInfo) = walk[queried.firstOrNull { r.name.startsWith(it) } ?: roomBuildingKey(CampusMaps.buildingOf(r.name))]
+            val from0 = if (isToday) (nowSection - 1).coerceAtLeast(0) else 0
+            fun freeRun(r: com.xjtu.toolbox.emptyroom.RoomInfo) = r.status.drop(from0).takeWhile { it == 0 }.size
             val selected = allRooms.freeFor(section, sections, minimum)
-            if (selected.isEmpty()) return ToolReply.empty(
+                .sortedWith(compareBy<com.xjtu.toolbox.emptyroom.RoomInfo> { walkOf(it) ?: Int.MAX_VALUE }.thenByDescending { freeRun(it) })
+            if (selected.isEmpty()) return head + ToolReply.empty(
                 "empty_rooms; date: $dateStr; campus: $targetCampus" +
                     (building?.let { "; building: $it" } ?: "") +
                     (section?.let { "; section: $it" } ?: "")
@@ -637,21 +771,25 @@ abstract class CampusAgentTools(
             liveSnapshot?.let { pendingWidgets.remove(it) }
             pendingWidgets.add(RoomWidget(
                 cond, selected,
-                if (targetDate == LocalDate.now(CampusZoneId)) section?.minus(1) ?: currentPeriodIndex() else -1,
+                if (isToday) section?.minus(1) ?: currentPeriodIndex() else -1,
                 display = WidgetDisplay(view = if (liveSnapshot != null) "both" else "slots", sections = sections),
                 liveRooms = liveSnapshot?.rooms.orEmpty(), fetchedAt = liveSnapshot?.fetchedAt ?: 0L,
             ))
             val shown = selected.take(15)
             buildString {
-                live.note?.let { append(it).append("。\n") }
+                append(head)
+                live.note?.let { append(it).append('\n') }
                 if (timetable.skippedBuildings.isNotEmpty()) append("未取得楼栋：${timetable.skippedBuildings.joinToString("、")}\n")
-                append("空教室（$cond，共${selected.size}间）：\n")
+                append("空教室（$cond，共${selected.size}间")
+                if (selected.size > shown.size) append("；shown: ${shown.size}/${selected.size}")
+                append("）：\n")
                 shown.forEach { r ->
                     val freeSlots = r.status.mapIndexedNotNull { i, s -> if (s == 0) i + 1 else null }
-                    append("${r.name}｜${r.size} 座｜空闲节次 ${freeSlots.joinToString(",")}\n")
+                    append("${r.name}｜${r.size} 座｜空闲节次 ${freeSlots.joinToString(",")}")
+                    walkOf(r)?.let { append("｜步行约 $it 分钟") }
+                    append('\n')
                 }
-                if (selected.size > shown.size) append("…还有${selected.size - shown.size}间，可指定楼栋缩小范围。\n")
-            }
+            }.trimEnd()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -662,14 +800,15 @@ abstract class CampusAgentTools(
     /** 实时状态那一步的结果：[reply] 非空就直接作答；否则带着快照、或「为什么没有」的说明去查课表。 */
     private class LiveStep(val reply: String? = null, val snapshot: LiveRoomWidget? = null, val note: String? = null)
 
-    private suspend fun liveStep(view: String, campus: String, building: String?): LiveStep {
+    private suspend fun liveStep(view: String, campus: String, buildings: List<String>?, walk: Map<String, Int>): LiveStep {
         val site = if (demo == null) ensureSiteKey(com.xjtu.toolbox.auth.JsSession.SITE_KEY) else null
         if (demo == null && site == null) {
-            return LiveStep(note = "实时状态登录不上（${lastSiteError?.javaClass?.simpleName ?: "未登录"}），以下按课表")
+            return LiveStep(note = "basis: timetable; live: unavailable（${lastSiteError?.javaClass?.simpleName ?: "未登录"}）")
         }
         val live = runCatching {
-            demo?.let { liveRoomsReply(it.emptyRooms.liveSnapshot(campus, false), campus, building) }
-                ?: if (site != null) liveRoomsReply(site, campus, building) else null
+            val snap = demo?.emptyRooms?.liveSnapshot(campus, false)
+                ?: site?.let { LiveRoomApi(it, emptyRoomStore).fetchCampus(campus) }
+            snap?.let { liveRoomsReply(it, campus, buildings, walk) }
         }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         live.getOrNull()?.let { reply ->
@@ -678,9 +817,9 @@ abstract class CampusAgentTools(
         }
         return LiveStep(note = if (live.isSuccess) {
             // 楼不在智慧教室平台上（仲英楼、中1 等），课表里有
-            "实时状态里没有「$building」，以下按课表"
+            "basis: timetable; live: unavailable（实时平台没有${buildings?.joinToString("、") ?: "这些楼"}）"
         } else {
-            "实时状态查询失败（${live.exceptionOrNull()?.message?.take(60) ?: "未知原因"}），以下按课表"
+            "basis: timetable; live: unavailable（${live.exceptionOrNull()?.message?.take(60) ?: "查询失败"}）"
         })
     }
 
