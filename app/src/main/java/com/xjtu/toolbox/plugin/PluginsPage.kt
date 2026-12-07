@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -163,12 +165,17 @@ internal fun PluginsPage(
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        install = InstallFlow(entry = null).also { flow ->
+        install = InstallFlow(entry = null, installedVersion = null).also { flow ->
             flow.prepare(scope, "读取插件失败") { withContext(Dispatchers.IO) { manager.inspect(uri) } }
         }
     }
 
     if (!demo) LaunchedEffect(Unit) { manager.refresh() }
+    // 校验好了却没确认就离开：暂存的包删掉（正在落盘的不动）
+    val currentInstall by rememberUpdatedState(install)
+    DisposableEffect(Unit) {
+        onDispose { currentInstall?.let { f -> if (!f.committing) { f.job?.cancel(); f.ready?.let(manager::cancel) } } }
+    }
 
     // ── 列表页 ────────────────────────────────────────────────────────────
     PageScaffold(
@@ -281,7 +288,8 @@ private fun marketInstall(
     scope: CoroutineScope,
     manager: PluginManager,
     entry: MarketEntry,
-): InstallFlow = InstallFlow(entry).also { flow ->
+    installedVersion: String?,
+): InstallFlow = InstallFlow(entry, installedVersion).also { flow ->
     flow.prepare(scope, "下载失败") { manager.inspectFile(PluginMarket.download(context, entry)) }
 }
 
@@ -323,7 +331,8 @@ private fun InstallHost(flow: InstallFlow?, manager: PluginManager, onClose: () 
 }
 
 /** 一次安装 / 更新：先取包校验（[ready] 为空时在进行），用户确认后落盘。[entry] 为空表示从文件安装。 */
-private class InstallFlow(val entry: MarketEntry?) {
+/** [installedVersion]：从市场更新时已装的版本，下载校验期间弹窗就按「更新」显示；从文件装时校验后才知道。 */
+private class InstallFlow(val entry: MarketEntry?, val installedVersion: String?) {
     var ready by mutableStateOf<PendingPluginInstall?>(null)
     var error by mutableStateOf<String?>(null)
     var committing by mutableStateOf(false)
@@ -348,7 +357,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
     val entry = flow.entry
     val ready = flow.ready
     val manifest = ready?.manifest
-    val old = ready?.oldVersionName
+    val old = ready?.oldVersionName ?: flow.installedVersion
     val verb = if (old != null) "更新" else "安装"
     val name = manifest?.name ?: entry?.name
     val version = manifest?.version ?: entry?.version
@@ -1285,10 +1294,20 @@ internal fun PluginDetailScreen(
     var install by remember { mutableStateOf<InstallFlow?>(null) }
     // 卸载期间记录会先从列表里消失：留着最后一份，直到返回
     var uninstalling by remember { mutableStateOf(false) }
-    var lastRecord by remember { mutableStateOf<PluginRecord?>(null) }
+    val lastRecord = remember { arrayOfNulls<PluginRecord>(1) }
     val live = records.firstOrNull { it.id == pluginId }
-    if (live != null) lastRecord = live
-    val record = live ?: lastRecord.takeIf { uninstalling }
+    if (live != null) lastRecord[0] = live
+    val record = live ?: lastRecord[0].takeIf { uninstalling }
+    // 卸载结束时用户可能已经先返回了：那时再 onBack 会把上一页也弹掉
+    val onScreen = remember { booleanArrayOf(true) }
+    val currentInstall by rememberUpdatedState(install)
+    DisposableEffect(Unit) {
+        onDispose {
+            onScreen[0] = false
+            // 校验好了却没确认就离开：暂存的包删掉（正在落盘的不动）
+            currentInstall?.let { f -> if (!f.committing) { f.job?.cancel(); f.ready?.let(manager::cancel) } }
+        }
+    }
 
     if (record == null && market == null) {
         PageScaffold(title = "插件", onBack = onBack, scrollBehavior = scrollBehavior) { page ->
@@ -1332,7 +1351,7 @@ internal fun PluginDetailScreen(
                 demo -> showBriefMessage("演示数据，不会真的下载")
                 entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
                     showBriefMessage("需要更新 App 才能安装「${entry.name}」")
-                install == null -> install = marketInstall(context, scope, manager, entry)
+                install == null -> install = marketInstall(context, scope, manager, entry, record?.versionName?.ifBlank { "${record.versionCode}" })
             }
         },
         onUninstall = {
@@ -1343,15 +1362,13 @@ internal fun PluginDetailScreen(
                 uninstalling = true
                 // 挂在 PluginWork 上：卸载途中离开这一页也要卸完；结果出来再返回，失败要让人看见
                 PluginWork.launch {
-                    val result = runCatching {
-                        manager.uninstall(r.id)
-                        manager.refresh()
-                    }
+                    // uninstall 自己就更新了列表，不再跟一次 refresh：那一步抛错会被误报成卸载失败
+                    val result = runCatching { manager.uninstall(r.id) }
                     withContext(Dispatchers.Main) {
                         result
                             .onSuccess {
                                 showBriefMessage("已卸载：${r.manifest.name}")
-                                onBack()
+                                if (onScreen[0]) onBack()
                             }
                             .onFailure {
                                 uninstalling = false
@@ -1415,7 +1432,15 @@ private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): Li
             "可读取登录数据、站点存储与网页请求，并以当前账号执行学校网页操作",
             added = previous != null && !previous.isWebUi,
         ))
-        m.isWeb -> add(AccessLine("在内置浏览器里打开网页", "与岱宗盒子的私有数据隔离；你在网页里提交的内容会发给对应网站"))
+        m.isWeb -> add(AccessLine(
+            "在内置浏览器里打开网页",
+            "网页读不到岱宗盒子自己的数据；你在网页里提交的内容会发给对应网站" +
+                when (m.webVpn) {
+                    "required" -> "；固定经 WebVPN 访问"
+                    "off" -> ""
+                    else -> "；可选经 WebVPN 访问"
+                },
+        ))
         else -> add(AccessLine("运行自带代码", "原生插件，在岱宗盒子里以与应用相同的权限执行插件自己的代码", added = previous != null && previous.isWeb))
     }
     if (m.pages.isNotEmpty()) {
@@ -1438,22 +1463,26 @@ private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): Li
             added = fresh.isNotEmpty(),
         ))
     }
-    val origins = m.webOrigins.map(::webHostOf)
+    // 站点照清单原样写协议：http 与 https 不能显示成一样
+    val origins = m.webOrigins.map { it.removePrefix("https://").trimEnd('/') }
     if (origins.isNotEmpty()) {
-        val before = previous?.webOrigins?.mapTo(HashSet(), ::webHostOf)
+        val before = previous?.webOrigins?.mapTo(HashSet()) { it.removePrefix("https://").trimEnd('/') }
         add(AccessLine(
             "可访问的站点",
             origins.joinToString("、") + if (m.webAllowSubdomains) "（含子域名）" else "",
             added = before != null && (origins.any { it !in before } || (m.webAllowSubdomains && previous?.webAllowSubdomains == false)),
         ))
     }
-    val casBefore = previous?.casSites?.mapTo(HashSet()) { webHostOf(it.entryUrl) }
+    // 统一认证站点按入口主机对上新旧两版：新站点、或同一站点多出来的可请求域名都算新增
+    val casBefore = previous?.casSites?.associate { webHostOf(it.entryUrl) to it.domains.toSet() }
     m.casSites.forEach { site ->
         val host = webHostOf(site.entryUrl)
+        val oldDomains = casBefore?.get(host)
         add(AccessLine(
             "以你的身份登录 $host",
-            "统一认证站点" + site.domains.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = "，可请求 ").orEmpty(),
-            added = casBefore != null && host !in casBefore,
+            "统一认证站点" + site.domains.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = "，可请求 ").orEmpty() +
+                if (site.mustUseWebVpn) "，经 WebVPN" else "",
+            added = casBefore != null && (oldDomains == null || site.domains.any { it !in oldDomains }),
         ))
     }
 }
