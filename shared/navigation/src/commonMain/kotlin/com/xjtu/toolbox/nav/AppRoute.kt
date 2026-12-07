@@ -129,6 +129,11 @@ sealed interface AppRoute : NavKey {
         }
         override val loginType get() = LoginType.LMS
     }
+    /** 新思源（思源学堂 2.0，lms-new），与 [Lms] 并存到新站稳定。 */
+    @Serializable data object LmsNew : AppRoute {
+        override val id get() = "lms_new"
+        override val loginType get() = LoginType.LMS_NEW
+    }
     @Serializable data object Jiaocai : AppRoute {
         override val id get() = "jiaocai"
         override val loginType get() = LoginType.JIAOCAI
@@ -280,7 +285,7 @@ sealed interface AppRoute : NavKey {
 /** 不带参数的路由：字符串和对象一一对应。 */
 private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
-    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
+    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport, AppRoute.LmsNew,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.DownloadManager(),
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,

@@ -181,7 +181,7 @@ internal val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf
  */
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
-    is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
+    is AppRoute.Lms, is AppRoute.LmsNew, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
     is AppRoute.DownloadManager -> true
     else -> route in standaloneHostedRoutes
 }
@@ -330,7 +330,7 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
                 val back = LocalAppNavBack.current
                 val gateContext = androidx.compose.ui.platform.LocalContext.current
                 // 要登录的页面先进、在页面里等登录（底栏上的那几格由壳统一套门禁；思源学堂自己在第一次取数时登）
-                val body: @Composable () -> Unit = if (com.xjtu.toolbox.dev.DemoOptions.demo || type == null || tabRoot || key is AppRoute.Lms) {
+                val body: @Composable () -> Unit = if (com.xjtu.toolbox.dev.DemoOptions.demo || type == null || tabRoot || key is AppRoute.Lms || key is AppRoute.LmsNew) {
                     { content(key) }
                 } else {
                     {
@@ -687,7 +687,8 @@ fun NavEntryBuilder.appPageEntries(
         page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) { route ->
             AppDownloadManagerScreen(onBack = back, focusFileUri = route.focusFileUri)
         }
-        page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route ->
+        // 旧思源与新思源同一套页面，只换站点会话和基础地址
+        val lmsPage: @Composable (AppRoute, Int?, Int?) -> Unit = { route, courseId, activityId ->
             val manager = loginState.sessionManager
             if (manager == null) {
                 LaunchedEffect(Unit) { back() }
@@ -697,17 +698,18 @@ fun NavEntryBuilder.appPageEntries(
                 var lmsWebOpen by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                 val accountId = loginState.accountId
                 val hintPrefs = remember { lmsContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE) }
-                LmsScreen(
+                androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
                     // 第一次取数时才登录，页面不用等
                     source = remember(manager) {
                         AppLmsSource.lazy(
                             { manager.ensureSite(requireNotNull(route.loginType), userInitiated = true) },
                             AppLmsSink(lmsContext),
+                            siteUrl = if (route is AppRoute.LmsNew) com.xjtu.toolbox.auth.LmsNewLogin.BASE_URL else com.xjtu.toolbox.lms.LmsLogin.BASE_URL,
                         )
                     },
                     onBack = back,
-                    initialCourseId = route.courseId,
-                    initialActivityId = route.activityId,
+                    initialCourseId = courseId,
+                    initialActivityId = activityId,
                     cacheStore = remember(accountId) {
                         StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
                     },
@@ -734,9 +736,11 @@ fun NavEntryBuilder.appPageEntries(
                     },
                     // 附件「已经下过就不再重复下载、点一下打开」用的登记表 —— 与「我的-下载管理」同一份
                     files = remember(lmsContext) { com.xjtu.toolbox.media.AppDownloadedFilesHost(lmsContext) },
-                )
+                ) }
             }
         }
+        page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route -> lmsPage(route, route.courseId, route.activityId) }
+        page<AppRoute.LmsNew>(transition = expand(AppRoute.LmsNew::class)) { route -> lmsPage(route, null, null) }
         page<AppRoute.Jiaocai>(transition = expand(AppRoute.Jiaocai::class)) {
             AppJiaocaiScreen(
                 site = if (demo == null) jiaocaiSite(loginState) else null,
@@ -1182,6 +1186,7 @@ private fun siteKeyForHost(host: String): String = when {
     "kq.xjtu.edu.cn" in host -> "new_attendance"
     // 学堂的移动端站点（作业提交页在那儿）。与 lms 同一个站点会话：不写这一条会落到 else 的
     // 「jwxt」，虽然眼下两者都锁在 NORMAL backend、拿的是同一罐 cookie，但那是巧合不是语义。
+    "lms-new.xjtu.edu.cn" in host -> "lms_new"
     "lms-h5.xjtu.edu.cn" in host || "lms.xjtu.edu.cn" in host -> "lms"
     "202.117.17.144" in host -> "venue"
     else -> "jwxt"

@@ -121,7 +121,7 @@ object HomeIcons {
     fun of(route: AppRoute): ImageVector = when (route) {
         AppRoute.Schedule -> Icons.Default.CalendarMonth
         AppRoute.EmptyRoom -> Icons.Default.MeetingRoom
-        is AppRoute.Lms -> Icons.Default.School
+        is AppRoute.Lms, AppRoute.LmsNew -> Icons.Default.School
         AppRoute.SchoolCourse -> Icons.AutoMirrored.Filled.ManageSearch
         AppRoute.Attendance -> Icons.AutoMirrored.Filled.FactCheck
         AppRoute.Iclassface -> Icons.Default.Face

@@ -9,6 +9,7 @@ fun LoginType.siteKey(): String = when (this) {
     LoginType.DZPZ -> "dzpz"
     LoginType.VENUE -> "venue"
     LoginType.LMS -> "lms"
+    LoginType.LMS_NEW -> LmsNewSession.SITE_KEY
     LoginType.JIAOCAI -> "jiaocai"
     LoginType.COUPON -> "coupon"
     LoginType.FITNESS -> "fitness"

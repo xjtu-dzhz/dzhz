@@ -2,17 +2,21 @@ package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.media.VideoPlayRequest
 
-/** 播放优先用上游的在线播放地址，仅对没有播放地址的旧回放兼容下载直链。 */
+/** 播放优先用上游的在线播放地址，播不了或没有时用下载直链。 */
 internal object LmsReplayPlayback {
     private const val HLS_MIME_TYPE = "application/x-mpegURL"
     private val hlsPlayTypes = setOf("hls", "m3u8", "application/x-mpegurl", "application/vnd.apple.mpegurl")
 
-    private data class Stream(val url: String, val mimeType: String? = null)
+    private data class Stream(val url: String, val mimeType: String? = null, val fallback: String? = null)
 
     private fun LmsReplayVideo.stream(): Stream? {
         val onlineUrl = playUrl.trim()
         if (onlineUrl.isNotEmpty()) {
-            return Stream(onlineUrl, HLS_MIME_TYPE.takeIf { playType.trim().lowercase() in hlsPlayTypes })
+            return Stream(
+                onlineUrl,
+                HLS_MIME_TYPE.takeIf { playType.trim().lowercase() in hlsPlayTypes },
+                downloadUrl.trim().takeIf { it.isNotEmpty() && it != onlineUrl },
+            )
         }
         return downloadUrl.trim().takeIf { it.isNotEmpty() }?.let { Stream(it) }
     }
@@ -28,6 +32,8 @@ internal object LmsReplayPlayback {
             headers = headers,
             instructorMimeType = stream.mimeType.takeIf { isInstructor },
             encoderMimeType = stream.mimeType.takeUnless { isInstructor },
+            instructorFallbackUrl = stream.fallback.takeIf { isInstructor },
+            encoderFallbackUrl = stream.fallback.takeUnless { isInstructor },
         )
     }
 
@@ -46,6 +52,8 @@ internal object LmsReplayPlayback {
             startInDual = true,
             instructorMimeType = instructor.mimeType,
             encoderMimeType = encoder.mimeType,
+            instructorFallbackUrl = instructor.fallback,
+            encoderFallbackUrl = encoder.fallback,
         )
     }
 }

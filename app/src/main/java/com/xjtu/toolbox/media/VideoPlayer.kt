@@ -186,6 +186,13 @@ private fun DualVideoPlayer(
         }
     }
 
+    /** 手动重试回到主地址（备用地址只给自动切换用），主地址恢复了就能播回来。 */
+    fun retry(player: ExoPlayer) {
+        val primary = if (player === instructorPlayer) instructorUrl to request.instructorMimeType else encoderUrl to request.encoderMimeType
+        primary.first?.let { player.setMediaItem(buildMediaItem(it, primary.second), player.currentPosition) }
+        player.prepare()
+    }
+
     val hasInstructor = instructorPlayer != null
     val hasEncoder = encoderPlayer != null
     val hasBoth = hasInstructor && hasEncoder
@@ -279,6 +286,7 @@ private fun DualVideoPlayer(
     DisposableEffect(instructorPlayer, encoderPlayer) {
         fun bind(
             player: ExoPlayer,
+            fallbackUrl: String?,
             onBuffering: (Boolean) -> Unit,
             onError: (String?) -> Unit,
         ): Player.Listener {
@@ -288,6 +296,13 @@ private fun DualVideoPlayer(
                     if (playbackState == Player.STATE_READY) onError(null)
                 }
                 override fun onPlayerError(error: PlaybackException) {
+                    // 主地址不通时换备用地址从原位置再试一次，不报错；备用也不通才报错
+                    val current = player.currentMediaItem?.localConfiguration?.uri?.toString()
+                    if (fallbackUrl != null && current != fallbackUrl) {
+                        player.setMediaItem(buildMediaItem(fallbackUrl, null), player.currentPosition)
+                        player.prepare()
+                        return
+                    }
                     onError(friendlyPlaybackError(error))
                     onBuffering(false)
                 }
@@ -297,10 +312,10 @@ private fun DualVideoPlayer(
             return listener
         }
         val instrListener = instructorPlayer?.let { player ->
-            bind(player, { instructorBuffering = it }, { instructorError = it })
+            bind(player, request.instructorFallbackUrl, { instructorBuffering = it }, { instructorError = it })
         }
         val encListener = encoderPlayer?.let { player ->
-            bind(player, { encoderBuffering = it }, { encoderError = it })
+            bind(player, request.encoderFallbackUrl, { encoderBuffering = it }, { encoderError = it })
         }
         onDispose {
             instrListener?.let { instructorPlayer?.removeListener(it) }
@@ -378,13 +393,13 @@ private fun DualVideoPlayer(
                         VideoPanel(
                             instructorPlayer!!, "教师直播", Modifier.weight(1f).fillMaxHeight(),
                             buffering = instructorBuffering, error = instructorError,
-                            onRetry = { instructorError = null; instructorPlayer.prepare(); applyLanes() },
+                            onRetry = { instructorError = null; retry(instructorPlayer); applyLanes() },
                         )
                         Spacer(Modifier.width(2.dp))
                         VideoPanel(
                             encoderPlayer!!, "电脑屏幕", Modifier.weight(1f).fillMaxHeight(),
                             buffering = encoderBuffering, error = encoderError,
-                            onRetry = { encoderError = null; encoderPlayer.prepare(); applyLanes() },
+                            onRetry = { encoderError = null; retry(encoderPlayer); applyLanes() },
                         )
                     }
                 } else {
@@ -392,13 +407,13 @@ private fun DualVideoPlayer(
                         VideoPanel(
                             instructorPlayer!!, "教师直播", Modifier.weight(1f).fillMaxWidth(),
                             buffering = instructorBuffering, error = instructorError,
-                            onRetry = { instructorError = null; instructorPlayer.prepare(); applyLanes() },
+                            onRetry = { instructorError = null; retry(instructorPlayer); applyLanes() },
                         )
                         Spacer(Modifier.height(2.dp))
                         VideoPanel(
                             encoderPlayer!!, "电脑屏幕", Modifier.weight(1f).fillMaxWidth(),
                             buffering = encoderBuffering, error = encoderError,
-                            onRetry = { encoderError = null; encoderPlayer.prepare(); applyLanes() },
+                            onRetry = { encoderError = null; retry(encoderPlayer); applyLanes() },
                         )
                     }
                 }
@@ -418,7 +433,7 @@ private fun DualVideoPlayer(
                     error = if (showingInstr) instructorError else encoderError,
                     onRetry = {
                         if (showingInstr) instructorError = null else encoderError = null
-                        player.prepare()
+                        retry(player)
                         applyLanes()
                     },
                 )
