@@ -44,6 +44,8 @@ object RequestCodes {
     const val REMINDER_CAMPUS_CARD = 2112
     /** 演示通知剧本的签到按钮：与真实签到按钮分开，PendingIntent 不比较 extras，共用会互相改写。 */
     const val REMINDER_LIBRARY_DEMO_ACTION = 2113
+    /** 学堂新消息提醒，点开去思源。 */
+    const val REMINDER_LMS_MESSAGE = 2114
 
     // 5xxx 发给小组件自己的广播
     /** + WidgetSize.ordinal。沿用旧值：AlarmManager 里排着的闹钟要靠同一个码才取消得掉。 */

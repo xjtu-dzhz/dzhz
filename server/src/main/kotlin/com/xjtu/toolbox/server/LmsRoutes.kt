@@ -19,6 +19,9 @@ import com.xjtu.toolbox.lms.LmsSemester
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import com.xjtu.toolbox.lms.LmsBulletin
+import com.xjtu.toolbox.lms.LmsNotification
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
 
@@ -64,6 +67,87 @@ internal fun Route.lmsRoutes(session: ServeSession, segment: String = LMS_SEGMEN
                 )
             } catch (e: Exception) {
                 call.respondUpstreamFailure(e, "加载课程活动")
+            }
+        }
+
+        // ── 某门课的活动加分栏（对齐新站课程侧栏，归属以学校分栏接口为准）──
+        get(LMS_OUTLINE) {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, "课程 id（取自 /api/lms/courses 的 id）")
+                ?: return@get
+            try {
+                val outline = lmsSource().courseOutline(courseId)
+                call.respond(
+                    ApiEnvelope.ok(
+                        LmsOutlineData(
+                            courseId = courseId,
+                            activities = outline.activities.map { it.toBriefDto() },
+                            categories = outline.categories.map { LmsCategoryDto(it.key, it.activityIds) },
+                            homeworkSubmitted = outline.homeworkSubmitted.mapKeys { it.key.toString() },
+                        ),
+                    ),
+                )
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载课程栏目")
+            }
+        }
+
+        // ── 学堂消息与公告（#826）：只读之外的两个写只做「标已读」，由用户点开时触发 ──
+        get(LMS_NOTIFICATIONS) {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            val offset = call.request.queryParameters["offset"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            try {
+                call.respond(ApiEnvelope.ok(LmsNotificationsData(lmsSource().notifications(offset))))
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载学堂消息")
+            }
+        }
+        get(LMS_BULLETINS) {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            val page = call.request.queryParameters["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val org = call.request.queryParameters["kind"] == "org"
+            try {
+                val source = lmsSource()
+                val list = if (org) source.orgBulletins(page) else source.allCourseBulletins(page)
+                call.respond(ApiEnvelope.ok(LmsBulletinsData(list)))
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载公告")
+            }
+        }
+        get(LMS_UNREAD) {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            try {
+                val source = lmsSource()
+                call.respond(
+                    ApiEnvelope.ok(
+                        LmsUnreadData(
+                            notifications = source.unreadNotificationCount(),
+                            orgBulletins = source.unreadBulletinIds(org = true).toList(),
+                            courseBulletins = source.unreadBulletinIds(org = false).toList(),
+                        ),
+                    ),
+                )
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载未读数")
+            }
+        }
+        post(LMS_BULLETIN_READ) {
+            if (!session.authenticated) return@post call.respondLoginRequired()
+            val id = call.requireIntParam("id", "公告 id") ?: return@post
+            // 全校公告 courseId 是 0
+            val courseId = call.request.queryParameters[LMS_PARAM_COURSE_ID]?.toIntOrNull() ?: 0
+            try {
+                call.respondRead(lmsSource().markBulletinRead(LmsBulletin(id = id, courseId = courseId)), "标记公告已读")
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "标记公告已读")
+            }
+        }
+        post(LMS_NOTIFICATIONS_READ) {
+            if (!session.authenticated) return@post call.respondLoginRequired()
+            try {
+                call.respondRead(lmsSource().markNotificationsRead(), "标记消息已读")
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "标记消息已读")
             }
         }
 
@@ -196,6 +280,39 @@ internal data class LmsActivitiesData(
     val activities: List<LmsActivityBriefDto>,
 )
 
+@Serializable
+internal data class LmsNotificationsData(val notifications: List<LmsNotification>)
+
+@Serializable
+internal data class LmsBulletinsData(val bulletins: List<LmsBulletin>)
+
+@Serializable
+internal data class LmsUnreadData(val notifications: Int, val orgBulletins: List<Int>, val courseBulletins: List<Int>)
+
+@Serializable
+internal data class LmsReadData(val ok: Boolean)
+
+/** 学校没认这次已读（如 403）时回失败信封，免得客户端只看信封就把未读清掉。 */
+private suspend fun io.ktor.server.application.ApplicationCall.respondRead(ok: Boolean, what: String) =
+    if (ok) respond(ApiEnvelope.ok(LmsReadData(true)))
+    else respond(
+        io.ktor.http.HttpStatusCode.BadGateway,
+        ApiEnvelope<LmsReadData>(ApiErrors.UPSTREAM_FAILED, LmsReadData(false), "${what}失败：学校未接受"),
+    )
+
+/** 一门课的活动加分栏；[homeworkSubmitted] 的键是作业 id（JSON 对象键只能是字符串）。 */
+@Serializable
+internal data class LmsOutlineData(
+    val courseId: Int,
+    val activities: List<LmsActivityBriefDto>,
+    val categories: List<LmsCategoryDto>,
+    val homeworkSubmitted: Map<String, Boolean>,
+)
+
+/** 一栏：新站栏目名（`courseware`、`homework`…）与成员活动 id。 */
+@Serializable
+internal data class LmsCategoryDto(val key: String, val activityIds: List<Int>)
+
 /** 列表里的一条活动（`:core` 的 [LmsActivity] 在列表接口里能给出来的那些格）。 */
 @Serializable
 internal data class LmsActivityBriefDto(
@@ -301,7 +418,8 @@ private fun LmsCourseSummary.toDto() = LmsCourseDto(
 private fun LmsActivity.toBriefDto() = LmsActivityBriefDto(
     id = id,
     courseId = courseId,
-    type = type.value,
+    // 学校的原始类型串：认不出的新类型也照传，客户端据此分栏、显示
+    type = typeValue.ifEmpty { type.value },
     title = title,
     moduleId = moduleId,
     startTime = startTime,
@@ -377,6 +495,12 @@ internal const val LMS_SEGMENT = "lms"
 internal const val LMS_NEW_SEGMENT = "lms-new"
 internal const val LMS_COURSES = "courses"
 internal const val LMS_ACTIVITIES = "activities"
+internal const val LMS_OUTLINE = "outline"
+internal const val LMS_NOTIFICATIONS = "notifications"
+internal const val LMS_NOTIFICATIONS_READ = "notifications/read"
+internal const val LMS_BULLETINS = "bulletins"
+internal const val LMS_BULLETIN_READ = "bulletins/read"
+internal const val LMS_UNREAD = "unread"
 internal const val LMS_ACTIVITY = "activity"
 internal const val LMS_DUE = "due"
 internal const val LMS_COURSE_MATCH = "course-match"

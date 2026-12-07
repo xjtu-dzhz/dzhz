@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.intValue
+import com.xjtu.toolbox.util.longValue
 import com.xjtu.toolbox.util.doubleValue
 import com.xjtu.toolbox.util.booleanValue
 import com.xjtu.toolbox.util.isNull
@@ -21,10 +21,21 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 private const val TAG = "LmsApi"
+
+/** 新站分页接口一页取多少条、最多取几页（防接口异常时死循环）。 */
+private const val PAGE_SIZE = 100
+private const val MAX_PAGES = 50
+
+/** 公告列表的查询条件，照新站公告页。 */
+private const val BULLETIN_CONDITIONS = """{"start_date":null,"end_date":null,"keyword":""}"""
+
+/** 学生能收到的学堂消息类型（消息接口要客户端点名），分组见 [LmsNotificationGroups]。 */
+private val NOTIFICATION_TYPES = LmsNotificationGroups.ALL.flatMap { it.types }
 
 // ════════════════════════════════════════
 //  JSON 安全扩展
@@ -250,6 +261,189 @@ class LmsApi(private val site: SiteSession) {
                 null
             }
         }
+    }
+
+    /**
+     * 一门课的全部活动加分栏，照新站课程页（前端 `getCategoryAvailability` 与各分栏页）：
+     * 活动 = `/activities` + `/exams`（测试不在活动列表里）；分栏以学校各分栏接口为准——
+     * 课件 `/coursewares`、作业 `/homework-activities`、测试 `/exams`、直播 `/live-activities`；
+     * 讨论区、问卷与类型一一对应；都没认领的进「其他」。某个分栏接口失败，那一栏按类型归，不让整页空掉。
+     */
+    suspend fun getCourseOutline(courseId: Int): LmsCourseOutline {
+        val base = getCourseActivities(courseId)
+        /** 某一栏拉不到就退回按类型归栏；取消照常往上抛。 */
+        suspend fun tab(name: String, fetch: suspend () -> List<JsonObject>): List<JsonObject>? = try {
+            fetch()
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "getCourseOutline($courseId): $name 失败 ${e.message}")
+            null
+        }
+        val exams = tab("exams") { pagedItems("$baseUrl/api/courses/$courseId/exams", "exams") }
+        val coursewares = tab("coursewares") {
+            pagedItems("$baseUrl/api/course/$courseId/coursewares", "activities",
+                "conditions" to """{"category":"all","itemsSortBy":{"predicate":"chapter","reverse":false}}""")
+        }
+        val homeworks = tab("homework-activities") { pagedItems("$baseUrl/api/courses/$courseId/homework-activities", "homework_activities") }
+
+        val baseIds = base.mapTo(HashSet()) { it.id }
+        val examActivities = exams.orEmpty().map { o ->
+            extractActivityBrief(o).let { a ->
+                a.copy(id = lmsExamActivityId(a.id), type = LmsActivityType.EXAM, typeValue = a.typeValue.ifEmpty { LmsActivityType.EXAM.value })
+            }
+        }
+        // 分栏接口里有、活动列表里没有的也收进来
+        val extra = (coursewares.orEmpty() + homeworks.orEmpty()).map(::extractActivityBrief)
+            .filter { it.id !in baseIds }.distinctBy { it.id }
+        val all = base + examActivities + extra
+        val byType = lmsCategoriesByType(all).associate { it.key to it.activityIds }
+
+        val claimed = HashMap<String, List<Int>>()
+        claimed[LmsCategoryKeys.COURSEWARE] = coursewares?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.COURSEWARE].orEmpty()
+        claimed[LmsCategoryKeys.HOMEWORK] = homeworks?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.HOMEWORK].orEmpty()
+        claimed[LmsCategoryKeys.EXAM] = if (exams != null) examActivities.map { it.id } else byType[LmsCategoryKeys.EXAM].orEmpty()
+        claimed[LmsCategoryKeys.FORUM] = byType[LmsCategoryKeys.FORUM].orEmpty()
+        claimed[LmsCategoryKeys.QUESTIONNAIRE] = byType[LmsCategoryKeys.QUESTIONNAIRE].orEmpty()
+
+        // 直播栏要客户端给类型：把还没认领的那些类型交给学校，它认的就是直播
+        val taken = claimed.values.flatten().toHashSet()
+        val rest = all.filter { it.id !in taken }
+        val restTypes = rest.map { it.typeValue }.filter { it.isNotEmpty() }.distinct()
+        claimed[LmsCategoryKeys.LIVE] = if (restTypes.isEmpty()) emptyList() else tab("live-activities") {
+            pagedItems("$baseUrl/api/courses/$courseId/live-activities", "items", *restTypes.map { "types[]" to it }.toTypedArray())
+        }?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.LIVE].orEmpty()
+        val liveTaken = claimed.getValue(LmsCategoryKeys.LIVE).toHashSet()
+        claimed[LmsCategoryKeys.OTHER] = rest.map { it.id }.filter { it !in liveTaken }
+
+        val ids = all.mapTo(HashSet()) { it.id }
+        val categories = LmsCategoryKeys.ORDER.mapNotNull { key ->
+            claimed[key]?.filter { it in ids }?.distinct()?.takeIf { it.isNotEmpty() }?.let { LmsCategory(key, it) }
+        }
+        val submitted = homeworks.orEmpty().associate { o ->
+            o.get("id").safeInt() to (o.get("submitted").safeBoolean() || o.get("user_submit_count").safeInt() > 0)
+        }
+        Log.d(TAG, "getCourseOutline($courseId): ${all.size} 条，分栏 ${categories.map { "${it.key}=${it.activityIds.size}" }}")
+        return LmsCourseOutline(all, categories, submitted)
+    }
+
+    // ── 公告与学堂消息（新站；接口与已读规则见 #826）──────────────
+
+    /** 全校公告第 [page] 页（新到旧）；不属于哪门课，courseId 记 0。 */
+    suspend fun getOrgBulletins(page: Int = 1): List<LmsBulletin> =
+        pageOf("$baseUrl/api/org-bulletin/bulletins", "bulletins", page, "conditions" to BULLETIN_CONDITIONS)
+            .map { extractBulletin(it, 0, baseUrl) }
+
+    /** 所有课程公告的汇总第 [page] 页，每条带自己的课程 id。 */
+    suspend fun getAllCourseBulletins(page: Int = 1): List<LmsBulletin> =
+        pageOf("$baseUrl/api/course-bulletins", "bulletins", page, "conditions" to BULLETIN_CONDITIONS)
+            .map { extractBulletin(it, it.get("course_id").safeInt(), baseUrl) }
+
+    /** 未读公告的 id：[org] = 全校公告，否则课程公告。 */
+    suspend fun unreadBulletinIds(org: Boolean): Set<Int> {
+        val url = (if (org) "$baseUrl/api/org-bulletin/bulletins" else "$baseUrl/api/course-bulletins").toHttpUrl().newBuilder()
+            .addQueryParameter("fields", "id")
+            .addQueryParameter("conditions", """{"unread":true}""")
+            .build().toString()
+        return getJson(url)?.arr("bulletins").orEmpty().mapNotNullTo(HashSet()) { it.safeObject()?.get("id")?.safeInt() }
+    }
+
+    /**
+     * 用户打开公告时标记已读（新站同一时机）：课程公告 `POST /api/bulletins/{id}/read?org_id=`，
+     * 全校公告 `POST /api/org-bulletin/bulletins/{id}/read`，成功都回 201。后台拉取一律不标。
+     */
+    suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean {
+        val url = if (bulletin.courseId == 0) "$baseUrl/api/org-bulletin/bulletins/${bulletin.id}/read"
+        else "$baseUrl/api/bulletins/${bulletin.id}/read".toHttpUrl().newBuilder()
+            .addQueryParameter("org_id", getUserInfo().orgId.toString()).build().toString()
+        return postStatus(url) in 200..299
+    }
+
+    /** 学堂消息第 [offset] 条起的 [limit] 条（新到旧），类型照新站学生能看到的那几组。 */
+    suspend fun getNotifications(offset: Int = 0, limit: Int = LMS_MESSAGE_PAGE_SIZE): List<LmsNotification> {
+        val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications".toHttpUrl().newBuilder()
+            .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("offset", offset.toString())
+            .addQueryParameter("additionalFields", "total_count")
+            .addQueryParameter("removed", "only_mobile")
+        NOTIFICATION_TYPES.forEach { builder.addQueryParameter("types", it) }
+        val data = getJson(builder.build().toString()) ?: throw RuntimeException("获取学堂消息失败")
+        return data.arr("notifications").orEmpty().mapNotNull { it.safeObject()?.let(::extractNotification) }
+    }
+
+    /** 学堂消息的未读数。 */
+    suspend fun unreadNotificationCount(): Int {
+        val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications/unread-count".toHttpUrl().newBuilder()
+        NOTIFICATION_TYPES.forEach { builder.addQueryParameter("types", it) }
+        return getJson(builder.build().toString())?.get("unread_count").safeInt()
+    }
+
+    /** 把这些类型的消息全部标成已读（新站按类型批量标，没有按条的接口）。 */
+    suspend fun markNotificationsRead(types: Collection<String> = NOTIFICATION_TYPES): Boolean {
+        val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications/read".toHttpUrl().newBuilder()
+        types.forEach { builder.addQueryParameter("types", it) }
+        return postStatus(builder.build().toString()) in 200..299
+    }
+
+    private fun extractNotification(o: JsonObject): LmsNotification {
+        val p = o.get("payload").safeObject()
+        val type = o.get("type").safeString().orEmpty()
+        val (activityId, activityType) = when {
+            p?.get("homework_id")?.safeInt()?.takeIf { it > 0 } != null -> p.get("homework_id").safeInt() to LmsActivityType.HOMEWORK
+            p?.get("exam_id")?.safeInt()?.takeIf { it > 0 } != null -> lmsExamActivityId(p.get("exam_id").safeInt()) to LmsActivityType.EXAM
+            else -> p?.get("activity_id")?.safeInt()?.takeIf { it > 0 } to
+                LmsActivityType.fromString(p?.get("activity_type").safeString().orEmpty())
+        }
+        return LmsNotification(
+            id = o.get("id").safeString().orEmpty(),
+            type = type,
+            unread = o.get("unread").safeBoolean(),
+            timestamp = o.get("timestamp")?.let { runCatching { it.longValue }.getOrNull() } ?: 0,
+            courseId = p?.get("course_id").safeInt(),
+            courseName = p?.get("course_name").safeString().orEmpty(),
+            activityId = activityId,
+            activityType = activityType,
+            bulletinId = p?.get("bulletin_id")?.safeInt()?.takeIf { it > 0 },
+            title = (p?.get("homework_title").safeString() ?: p?.get("exam_title").safeString()
+                ?: p?.get("activity_title").safeString() ?: p?.get("bulletin_title").safeString()).orEmpty(),
+            deadline = p?.get("submit_closed_time").safeString() ?: p?.get("deadline").safeString() ?: p?.get("end_time").safeString(),
+            score = p?.get("score")?.takeUnless { it.isNull }?.let { it.safeString() },
+        )
+    }
+
+    /** 新站分页接口的一页。 */
+    private suspend fun pageOf(url: String, key: String, page: Int, vararg query: Pair<String, String>): List<JsonObject> {
+        val builder = url.toHttpUrl().newBuilder()
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("page_size", LMS_MESSAGE_PAGE_SIZE.toString())
+        query.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+        val data = getJson(builder.build().toString()) ?: throw RuntimeException("$url 无响应")
+        return data.arr(key).orEmpty().mapNotNull { it.safeObject() }
+    }
+
+    /** 无请求体的 POST，只要状态码。 */
+    private suspend fun postStatus(url: String): Int {
+        val req = authenticatedRequest(url).post("".toRequestBody(null)).build()
+        return site.executeWithReAuth(req).use { it.code }
+    }
+
+    /** 新站分页列表接口逐页取完（`page` / `page_size` / `pages`），[key] 是条目所在的键。 */
+    private suspend fun pagedItems(url: String, key: String, vararg query: Pair<String, String>): List<JsonObject> {
+        val out = ArrayList<JsonObject>()
+        var page = 1
+        while (page <= MAX_PAGES) {
+            val builder = url.toHttpUrl().newBuilder()
+                .addQueryParameter("page", page.toString())
+                .addQueryParameter("page_size", PAGE_SIZE.toString())
+            query.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+            val data = getJson(builder.build().toString()) ?: throw RuntimeException("$url 无响应")
+            val items = data.arr(key) ?: throw RuntimeException("$url 缺少 $key，顶层键=${data.keys}")
+            items.forEach { it.safeObject()?.let(out::add) }
+            val pages = data.get("pages").safeInt(1)
+            if (items.isEmpty() || page >= pages) break
+            page++
+        }
+        return out
     }
 
     /**
@@ -776,6 +970,7 @@ class LmsApi(private val site: SiteSession) {
             id = obj.get("id").safeInt(),
             courseId = obj.get("course_id").safeInt(),
             type = LmsActivityType.fromString(obj.get("type").safeString() ?: ""),
+            typeValue = obj.get("type").safeString().orEmpty(),
             title = obj.get("title").safeString() ?: "",
             moduleId = obj.get("module_id")?.let { if (it.isNull) null else it.safeInt() },
             startTime = obj.get("start_time").safeString(),
@@ -911,21 +1106,22 @@ class LmsApi(private val site: SiteSession) {
                     }
                 }?.filter { it.src.isNotEmpty() } ?: emptyList()
 
-                // 解析录播回放视频
+                // 解析录播回放视频。新站的条目只有 camera_id / camera_type / url / media_protocol / mute：
+                // url 是 rms 的 preview 地址（自带 previewToken，302 到 mp4），网页就拿它直接播
                 val replayVideosArr = external?.get("replay_videos").safeArray()
                 val liveReplayVideos = replayVideosArr?.mapNotNull { elem ->
                     try {
                         val v = elem.jsonObject
+                        val url = v.get("url").safeString()
                         LmsReplayVideo(
-                            id = v.get("id").safeInt(),
+                            id = v.get("id").safeInt().takeIf { it > 0 } ?: v.get("camera_id").safeInt(),
                             label = v.get("label").safeString()
                                 ?: v.get("camera_type").safeString() ?: "",
-                            mute = v.get("mute").safeBoolean(),
+                            mute = v.get("mute").safeBoolean() || v.get("mute").safeInt() == 1,
                             isBestAudio = v.get("is_best_audio").safeBoolean(),
-                            playType = v.get("play_type").safeString() ?: "",
-                            downloadUrl = v.get("download_url").safeString()
-                                ?: v.get("url").safeString() ?: "",
-                            playUrl = v.get("play_url").safeString() ?: "",
+                            playType = v.get("play_type").safeString() ?: v.get("media_protocol").safeString() ?: "",
+                            downloadUrl = v.get("download_url").safeString() ?: url ?: "",
+                            playUrl = v.get("play_url").safeString() ?: url ?: "",
                             fileKey = v.get("file_key").safeString() ?: "",
                             size = v.get("size").safeInt()
                         )

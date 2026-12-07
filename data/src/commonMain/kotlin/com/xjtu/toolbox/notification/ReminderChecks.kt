@@ -18,6 +18,9 @@ import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.jwapp.JwappApi
 import com.xjtu.toolbox.jwapp.NewGradeCursor
 import com.xjtu.toolbox.lms.LmsApi
+import com.xjtu.toolbox.lms.LmsNotificationGroups
+import com.xjtu.toolbox.lms.LmsNotification
+import com.xjtu.toolbox.lms.LMS_MESSAGE_PAGE_SIZE
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsDueCollector
 import com.xjtu.toolbox.lms.remaining
@@ -55,6 +58,7 @@ data class ReminderMessage(
         const val EXAM = "exam"
         const val EXAM_CHANGE = "exam_change"
         const val LMS = "lms"
+        const val LMS_MESSAGE = "lms_message"
         const val GRADE = "grade"
         const val CAMPUS_CARD = "campus_card"
         const val NOTICE = "notice"
@@ -195,8 +199,11 @@ class ReminderChecks(
     private val examChanges = ExamChangeTracker()
 
     /** 思源学堂作业快截止。每份作业只提醒一次：第一次落进窗口时发，发出去了才记。 */
+    /** 思源：作业截止（[ReminderKind.LMS]）与学堂新消息（[ReminderKind.LMS_MESSAGE]）各听各的开关，共用一次登录。 */
     suspend fun lms() {
-        if (!host.isCurrent() || !state.isEnabled(ReminderKind.LMS)) return
+        val dueOn = state.isEnabled(ReminderKind.LMS)
+        val messagesOn = state.isEnabled(ReminderKind.LMS_MESSAGE)
+        if (!host.isCurrent() || (!dueOn && !messagesOn)) return
         val account = host.account
         // 只比账号 ID 抓不住 A→B→A：一次采集期间切走又切回来，ID 相同但中间那次请求走的是 B 的后端
         val epoch = AccountContext.switchEpoch
@@ -204,8 +211,9 @@ class ReminderChecks(
         val api = LmsApi(site)
         fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
         if (!current()) return
-        val perCourse = LmsDueCollector.activities(api, api.getMyCourses(), ::current)
-        val due = LmsDueCollector.collect(api, perCourse, account.orEmpty(), { write ->
+        if (messagesOn) lmsMessages(api, ::current)
+        if (!dueOn || !current()) return
+        val due = LmsDueCollector.collect(api, account.orEmpty(), { write ->
             host.publishIfCurrent { if (current()) write() }
         }, ::current)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
@@ -220,6 +228,42 @@ class ReminderChecks(
         )
         host.publishIfCurrent {
             if (current() && host.deliver(message)) state.markSeen(ReminderKind.LMS, fresh.map { it.first })
+        }
+    }
+
+    /**
+     * 学堂的新消息（作业退回、成绩更新、讨论回复、公告……）进 App 通知：按新站分组（[LmsNotificationGroups]）
+     * 每组发一条，[ReminderMessage.key] 是组名，各端据此分到各自的通知渠道；每条消息只报一次。
+     * 作业截止提醒开着时，作业「快截止」不在这里重复报（测试不在截止提醒里，照常报）。拉不到就算了，不影响截止提醒。
+     */
+    private suspend fun lmsMessages(api: LmsApi, current: () -> Boolean) {
+        // 只报最近两周的：第一次开这项时不把攒了很久的未读一股脑推出来
+        val since = clock().toEpochMilliseconds() - MESSAGE_WINDOW_MS
+        val skip = if (state.isEnabled(ReminderKind.LMS)) DUE_NOTIFICATION_TYPES else emptySet()
+        val fresh = runCatching { recentNotifications(api, since) }.getOrNull().orEmpty()
+            .filter { it.unread && it.type !in skip && it.timestamp >= since }
+            .filter { !state.hasSeen(ReminderKind.LMS_MESSAGE, "ntf:${it.id}") }
+        if (fresh.isEmpty() || !current()) return
+        fresh.groupBy { LmsNotificationGroups.of(it.type) }.forEach { (group, items) ->
+            val lines = items.map { n -> listOf(n.courseName, n.title).filter { it.isNotBlank() }.joinToString("：").ifBlank { group.title } }
+            val message = ReminderMessage(
+                tag = ReminderMessage.LMS_MESSAGE,
+                title = if (items.size == 1) "学堂${group.title}" else "学堂${group.title} · ${items.size} 条",
+                text = lines.first(), route = AppRoute.Lms(), lines = lines, key = group.key,
+            )
+            host.publishIfCurrent {
+                if (current() && host.deliver(message)) state.markSeen(ReminderKind.LMS_MESSAGE, items.map { "ntf:${it.id}" })
+            }
+        }
+    }
+
+    /** 往下翻到时间窗之外或列表到底（新到旧）：不设页数上限，否则窗口内第 N 页之后的消息每轮都读不到。 */
+    private suspend fun recentNotifications(api: LmsApi, since: Long): List<LmsNotification> {
+        val all = ArrayList<LmsNotification>()
+        while (true) {
+            val page = api.getNotifications(offset = all.size)
+            all += page
+            if (page.size < LMS_MESSAGE_PAGE_SIZE || page.last().timestamp < since) return all
         }
     }
 
@@ -426,3 +470,10 @@ class ReminderChecks(
         const val MAX_NOTICE_LINES = 5
     }
 }
+
+/** 学堂里「作业 / 测试快截止」的消息：作业截止提醒开着时它已经管了，学堂消息那一路不再报。 */
+/** 作业截止提醒已经覆盖的消息类型（[LmsDueCollector] 只报作业，测试快截止仍走学堂消息）。 */
+private val DUE_NOTIFICATION_TYPES = setOf("homework_expiring")
+
+/** 学堂消息只报这么近的（毫秒）。 */
+private const val MESSAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000

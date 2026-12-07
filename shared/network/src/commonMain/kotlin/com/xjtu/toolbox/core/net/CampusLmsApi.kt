@@ -2,6 +2,11 @@ package com.xjtu.toolbox.core.net
 
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
+import com.xjtu.toolbox.lms.LmsBulletin
+import com.xjtu.toolbox.lms.LmsNotification
+import com.xjtu.toolbox.lms.LmsCategory
+import com.xjtu.toolbox.lms.LmsCourseOutline
+import com.xjtu.toolbox.lms.lmsCategoriesByType
 import com.xjtu.toolbox.lms.LmsCourseSummary
 import com.xjtu.toolbox.lms.LmsDownloadJob
 import com.xjtu.toolbox.lms.LmsDownloadResult
@@ -38,6 +43,10 @@ class CampusLmsApi(
     private val coursesPath = "/api/$segment/courses"
     private val activitiesPath = "/api/$segment/activities"
     private val activityPath = "/api/$segment/activity"
+    private val outlinePath = "/api/$segment/outline"
+    private val notificationsPath = "/api/$segment/notifications"
+    private val bulletinsPath = "/api/$segment/bulletins"
+    private val unreadPath = "/api/$segment/unread"
     private val duePath = "/api/$segment/due"
     private val courseMatchPath = "/api/$segment/course-match"
 
@@ -68,6 +77,63 @@ class CampusLmsApi(
         return data.arr("activities").orEmpty().mapNotNull { element ->
             (element as? JsonObject)?.toBriefActivity()
         }
+    }
+
+    // ── 学堂消息与公告（serve 的 /notifications、/bulletins、/unread 与两个标已读）──
+
+    override val supportsMessages: Boolean get() = mode == ApiMode.SERVE
+
+    override suspend fun notifications(offset: Int): List<LmsNotification> {
+        requireServe()
+        val data = client.serveData("加载学堂消息", baseUrl, notificationsPath, listOf("offset" to offset.toString()))
+        return AppJson.decodeFromJsonElement(data.arr("notifications") ?: return emptyList())
+    }
+
+    override suspend fun orgBulletins(page: Int): List<LmsBulletin> = bulletins("org", page)
+
+    override suspend fun allCourseBulletins(page: Int): List<LmsBulletin> = bulletins("course", page)
+
+    private suspend fun bulletins(kind: String, page: Int): List<LmsBulletin> {
+        requireServe()
+        val data = client.serveData("加载公告", baseUrl, bulletinsPath, listOf("kind" to kind, "page" to page.toString()))
+        return AppJson.decodeFromJsonElement(data.arr("bulletins") ?: return emptyList())
+    }
+
+    override suspend fun unreadNotificationCount(): Int =
+        client.serveData("加载未读数", baseUrl, unreadPath)["notifications"].safeInt()
+
+    override suspend fun unreadBulletinIds(org: Boolean): Set<Int> =
+        client.serveData("加载未读数", baseUrl, unreadPath).arr(if (org) "orgBulletins" else "courseBulletins")
+            .orEmpty().mapTo(HashSet()) { it.safeInt() }
+
+    override suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean =
+        client.serveAction(baseUrl, "$bulletinsPath/read", "", listOf("id" to bulletin.id.toString(), COURSE_ID_PARAM to bulletin.courseId.toString())).readOk()
+
+    override suspend fun markNotificationsRead(): Boolean =
+        client.serveAction(baseUrl, "$notificationsPath/read", "").readOk()
+
+    /** 信封成功只说明服务端处理了；学校认没认看 `data.ok`（学校拒了服务端照样回 code=0）。 */
+    private fun ServeActionOutcome.readOk() = ok && data?.get("ok").safeBoolean()
+
+    /** `GET /api/<segment>/outline`：活动加分栏；服务端还没有这个端点时退回活动列表加按类型归栏。 */
+    override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
+        requireServe()
+        val data = try {
+            client.serveData("加载课程栏目", baseUrl, outlinePath, listOf(COURSE_ID_PARAM to courseId.toString()))
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return super.courseOutline(courseId)
+        }
+        val activities = data.arr("activities").orEmpty().mapNotNull { (it as? JsonObject)?.toBriefActivity() }
+        val categories = data.arr("categories").orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val key = o["key"].safeString().ifEmpty { return@mapNotNull null }
+            LmsCategory(key, o.arr("activityIds").orEmpty().map { it.safeInt() })
+        }
+        val submitted = data.obj("homeworkSubmitted").orEmpty()
+            .mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v.safeBoolean() } }.toMap()
+        return LmsCourseOutline(activities, categories.ifEmpty { lmsCategoriesByType(activities) }, submitted)
     }
 
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity {
@@ -211,6 +277,7 @@ private fun JsonObject.toBriefActivity() = LmsActivity(
     id = this["id"].safeInt(),
     courseId = this["courseId"].safeInt(),
     type = LmsActivityType.fromString(this["type"].safeString()),
+    typeValue = this["type"].safeString(),
     title = this["title"].safeString(),
     // `moduleId` 那一类可空格用 `safeIntOrNull`：JSON null 与缺字段都是「不知道」，不是 0
     moduleId = this["moduleId"].safeIntOrNull(),
@@ -244,6 +311,7 @@ private fun JsonObject.toDetailActivity(): LmsActivity {
         id = this["id"].safeInt(),
         courseId = this["courseId"].safeInt(),
         type = LmsActivityType.fromString(this["type"].safeString()),
+        typeValue = this["type"].safeString(),
         title = this["title"].safeString(),
         moduleId = this["moduleId"].safeIntOrNull(),
         startTime = this["startTime"].safeStringOrNull(),

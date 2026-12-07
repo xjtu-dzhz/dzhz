@@ -19,6 +19,9 @@ enum class ReminderKind(val key: String, val title: String, val defaultEnabled: 
     /** 思源学堂作业快截止。 */
     LMS("lms", "作业截止提醒"),
 
+    /** 学堂的新消息（作业退回、成绩更新、讨论回复、公告……），按新站分组各发一条；每组在系统里单独一个通知渠道。 */
+    LMS_MESSAGE("lms_message", "学堂新消息"),
+
     /** 社区里自己的帖子被别人回复。 */
     COMMUNITY_REPLY("community_reply", "帖子被回复"),
 

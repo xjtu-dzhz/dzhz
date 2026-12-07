@@ -32,6 +32,8 @@ internal object ReminderNotifier {
     private const val ID_EXAM_CHANGE = 3205
     private const val ID_GRADE = 3206
     private const val ID_CAMPUS_CARD = 3207
+    /** 学堂消息按组各占一个 id：3300 起，顺序同 [com.xjtu.toolbox.lms.LmsNotificationGroups.ALL]。 */
+    private const val ID_LMS_MESSAGE_BASE = 3300
 
     fun canPost(context: Context): Boolean = NoticeNotifier.canPost(context)
 
@@ -218,6 +220,45 @@ internal object ReminderNotifier {
     }
 
     /**
+     * 学堂新消息的一组（[groupKey] 见 [com.xjtu.toolbox.lms.LmsNotificationGroups]）：每组一条通知、走各自的系统渠道，
+     * 用户能在系统设置里单独关掉某一组。
+     */
+    fun notifyLmsMessages(context: Context, groupKey: String, title: String, items: List<String>): Boolean {
+        if (items.isEmpty()) return false
+        val channel = AppNotificationChannels.lmsChannel(groupKey)
+        // 用户在系统里关了这一组：不算送达，消息留着等渠道重新打开再报
+        if (!channelShown(context, channel)) return false
+        val index = com.xjtu.toolbox.lms.LmsNotificationGroups.ALL.indexOfFirst { it.key == groupKey }.coerceAtLeast(0)
+        val inbox = NotificationCompat.InboxStyle()
+        items.take(5).forEach { inbox.addLine(it) }
+        return post(
+            context = context,
+            id = ID_LMS_MESSAGE_BASE + index,
+            requestCode = RequestCodes.REMINDER_LMS_MESSAGE,
+            channel = channel,
+            icon = R.drawable.ic_notification_app,
+            title = title,
+            text = items.first(),
+            route = AppRoute.Lms(),
+            style = inbox,
+            alertOnce = false,
+        )
+    }
+
+    /** 渠道及其所在分组都没被用户关掉。 */
+    private fun channelShown(context: Context, channelId: String): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return true
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val channel = manager.getNotificationChannel(channelId) ?: return true
+        if (channel.importance == android.app.NotificationManager.IMPORTANCE_NONE) return false
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val group = channel.group?.let { manager.getNotificationChannelGroup(it) }
+            if (group?.isBlocked == true) return false
+        }
+        return true
+    }
+
+    /**
      * 出新成绩（#428）。只写课名和门数，不写分数：通知在锁屏上也看得见。点开跳成绩页。
      * @param summary 形如「高等数学 等 2 门出分了」，见 [com.xjtu.toolbox.jwapp.NewGradeCursor.summary]。
      */
@@ -259,6 +300,8 @@ internal object ReminderNotifier {
         actions: List<NotificationCompat.Action> = emptyList(),
         extras: Map<String, Long> = emptyMap(),
         demoScript: Boolean = false,
+        /** 同一件事多轮复查时只响第一次；每次都是新内容的（学堂新消息）传 false。 */
+        alertOnce: Boolean = true,
     ): Boolean {
         val generation = options.generation
         // 真实通知只在非演示时发，剧本通知只在演示时发
@@ -278,7 +321,7 @@ internal object ReminderNotifier {
             .setContentText(text)
             .setAutoCancel(true)
             // 同一件事复查多轮时只响第一次，后面几轮静默更新，不反复打扰。
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(alertOnce)
             .setContentIntent(pending)
         actions.forEach { builder.addAction(it) }
         if (style != null) builder.setStyle(style) else builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))

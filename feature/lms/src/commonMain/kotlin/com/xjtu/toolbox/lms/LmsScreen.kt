@@ -36,6 +36,7 @@ import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.datetime.daysUntil
@@ -58,8 +59,15 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     var selectedSemester by mutableStateOf<String?>(null)
     val activities = mutableStateMapOf<Int, List<LmsActivity>>()
     val bulletins = mutableStateMapOf<Int, List<LmsBulletin>>()
-    val selectedTypes = mutableStateMapOf<Int, LmsActivityType?>()
+    /** 课程 id → 分栏（对齐新站课程侧栏）。 */
+    val outlines = mutableStateMapOf<Int, LmsCourseOutline>()
+    /** 课程 id → 当前看的栏（[LmsCategoryKeys] 或「公告」）；null = 全部。 */
+    val selectedCategories = mutableStateMapOf<Int, String?>()
+    /** 「课程 id/栏目」→ 栏内选中的类型；放这里而不是页内 remember，看完详情返回还在原来的筛选上。 */
+    val selectedTypes = mutableStateMapOf<String, String?>()
     val details = mutableStateMapOf<Int, LmsActivity>()
+    /** 学校公告与学堂消息。 */
+    val messages = LmsMessagesState()
     val forumTopics = mutableStateMapOf<Int, List<LmsForumTopic>>()
     val topicReplies = mutableStateMapOf<Int, List<LmsForumReply>>()
 
@@ -79,10 +87,28 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
         coursesSynced = true
     }
 
+    /** 活动与分栏一起取；盘上有上次的先画出来（老版本只存了活动，没有分栏时按类型归）。 */
     suspend fun syncActivities(source: LmsSource, courseId: Int) {
-        if (activities[courseId] == null) disk?.readActivities(courseId)?.let { activities[courseId] = it }
-        activities[courseId] = source.courseActivities(courseId).also { writeSafe { disk?.writeActivities(courseId, it) } }
+        if (activities[courseId] == null) {
+            val saved = disk?.readOutline(courseId)
+                ?: disk?.readActivities(courseId)?.let { LmsCourseOutline(it, lmsCategoriesByType(it)) }
+            saved?.let { applyOutline(courseId, it, live = false) }
+        }
+        val outline = source.courseOutline(courseId)
+        applyOutline(courseId, outline, live = true)
+        writeSafe {
+            disk?.writeOutline(courseId, outline)
+            disk?.writeActivities(courseId, outline.activities)
+        }
         syncedActivities += courseId
+    }
+
+    /** [live] = 这次联网拿到的；盘上的只收「已交」，旧的「没交」不该挡住 [syncSubmitted] 现查。 */
+    private fun applyOutline(courseId: Int, outline: LmsCourseOutline, live: Boolean) {
+        outlines[courseId] = outline
+        activities[courseId] = outline.activities
+        if (live) submittedById.putAll(outline.homeworkSubmitted)
+        else outline.homeworkSubmitted.forEach { (id, done) -> if (done && submittedById[id] == null) submittedById[id] = true }
     }
 
     suspend fun syncBulletins(source: LmsSource, courseId: Int) {
@@ -189,10 +215,13 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
 
 private sealed class LmsPage {
     data object CourseList : LmsPage()
+    /** 学堂消息与公告。 */
+    data object Messages : LmsPage()
     data class ActivityList(val course: LmsCourseSummary) : LmsPage()
-    data class ActivityDetail(val course: LmsCourseSummary, val activity: LmsActivity) : LmsPage()
-    data class BulletinDetail(val course: LmsCourseSummary, val bulletin: LmsBulletin) : LmsPage()
-    data class ForumTopicDetail(val course: LmsCourseSummary, val activity: LmsActivity, val topic: LmsForumTopic) : LmsPage()
+    /** [returnPage]：从别处（学堂消息）打开时返回到那儿；null = 返回所在课程。 */
+    data class ActivityDetail(val course: LmsCourseSummary, val activity: LmsActivity, val returnPage: LmsPage? = null) : LmsPage()
+    data class BulletinDetail(val course: LmsCourseSummary, val bulletin: LmsBulletin, val returnPage: LmsPage? = null) : LmsPage()
+    data class ForumTopicDetail(val course: LmsCourseSummary, val activity: LmsActivity, val topic: LmsForumTopic, val returnPage: LmsPage? = null) : LmsPage()
     /** 视频播放器页面（直播 HLS 或录播） */
     data class VideoPlayer(
         val request: VideoPlayRequest,
@@ -200,9 +229,40 @@ private sealed class LmsPage {
     ) : LmsPage()
 }
 
+/**
+ * 思源整页离开组合（去内置浏览器交作业、打开下载的文件、转给小岱）再回来时要接着的状态。
+ *
+ * 页面层级里装着课程、活动对象，存不进 rememberSaveable；那里只存一个令牌，对象放进程内表。
+ * 同一个返回栈条目令牌不变；退出思源再进是新条目、新令牌，照常从课程列表（或深链目标）开始。
+ */
+private class LmsRetained(val cacheStore: LmsCacheStore?, initialCourseId: Int?) {
+    val cache = LmsPageCache(cacheStore)
+    var currentPage by mutableStateOf<LmsPage>(LmsPage.CourseList)
+    var entryPage by mutableStateOf<LmsPage?>(null)
+    var pendingCourseId by mutableStateOf(initialCourseId)
+    var listPlaceholder by mutableStateOf(initialCourseId != null)
+}
+
+private val retainedLms = mutableMapOf<String, LmsRetained>()
+
+@Composable
+private fun rememberRetainedLms(cacheStore: LmsCacheStore?, initialCourseId: Int?): LmsRetained {
+    val token = androidx.compose.runtime.saveable.rememberSaveable { kotlin.random.Random.nextLong().toString() }
+    return remember(token, cacheStore) {
+        // 换了账号（缓存实例变了）就不沿用；只留最近几份，旧条目早已出栈
+        retainedLms[token]?.takeIf { it.cacheStore === cacheStore }
+            ?: LmsRetained(cacheStore, initialCourseId).also {
+                retainedLms.remove(token)
+                retainedLms[token] = it
+                while (retainedLms.size > 4) retainedLms.remove(retainedLms.keys.first())
+            }
+    }
+}
+
 /** 子页面 rememberSaveable 状态的键，与各页 ScrollMemory 的键同粒度。 */
 private val LmsPage.stateKey: String get() = when (this) {
     LmsPage.CourseList -> "courses"
+    LmsPage.Messages -> "messages"
     is LmsPage.ActivityList -> "activities_${course.id}"
     is LmsPage.ActivityDetail -> "detail_${activity.id}"
     is LmsPage.BulletinDetail -> "bulletin_${bulletin.id}"
@@ -250,23 +310,27 @@ fun LmsScreen(
 ) {
     val authExpiry = LocalAuthExpiry.current
 
-    var currentPage by remember { mutableStateOf<LmsPage>(LmsPage.CourseList) }
+    val retained = rememberRetainedLms(cacheStore, initialCourseId)
+    var currentPage by retained::currentPage
+    val lmsScope = rememberCoroutineScope()
     // 子页面切走即销毁：列表位置由 ScrollMemory 恢复，顶栏折叠等 rememberSaveable 状态靠它一起恢复
     val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     // 落盘缓存按账号分命名空间（`:app` 的实现是 `AppLmsCache`，切账号会换新实例），
     // 所以那份实例由调用方 remember 后传进来，这里只按它缓存数据。
-    val cache = remember(cacheStore) { LmsPageCache(cacheStore) }
+    val cache = retained.cache
+    /** 消息里点到的课：列表里有就用列表里那门，没有（往年课、全校公告）只带 id 和名字。 */
+    fun courseOf(id: Int, name: String) = cache.courses.firstOrNull { it.id == id } ?: LmsCourseSummary(id = id, name = name)
 
     // 只跳一次：跳完把意图消费掉，否则用户从活动页返回课程列表会被立刻弹回去。
-    var pendingCourseId by remember { mutableStateOf(initialCourseId) }
+    var pendingCourseId by retained::pendingCourseId
     // 深链进来时「课程列表」这一页一直画占位，直到确定匹配不到那门课才露出列表。
     // 不能跟着 pendingCourseId 一起清：清掉它和切到活动页是同一帧，AnimatedContent 里淡出中的
     // 旧页会用新状态重组一次——占位变成完整课程列表，用户就看到「中间闪过思源学堂主页」。
-    var listPlaceholder by remember { mutableStateOf(initialCourseId != null) }
+    var listPlaceholder by retained::listPlaceholder
     // 报给小岱的是页内此刻那一层（课程列表 / 某课的活动 / 某个活动 / 公告 / 讨论帖），不是思源首页
     com.xjtu.toolbox.ui.components.ReportToPidai("思源学堂", hint = "要我帮你理一理快截止的作业吗？") { lmsSnapshot(currentPage, cache, listPlaceholder) }
     // 深链落地的那一页：从它返回直接退出思源，回到来处（日程、消息），不掉进用户没进过的上一层
-    var entryPage by remember { mutableStateOf<LmsPage?>(null) }
+    var entryPage by retained::entryPage
     LaunchedEffect(Unit) {
         // 占位期间 CourseListPage 没被组合，它那个"进页面就加载"的 effect 不会跑，
         // 得在这里把列表拉起来，否则一直转圈。不以 pendingCourseId 为键：落盘的列表一到就可能
@@ -319,21 +383,33 @@ fun LmsScreen(
     }
 
     // 合并成一个 BackHandler：多个同时启用时后注册的先被调用，拆成两个很容易被顺序坑到
-    BackHandler(enabled = currentPage !is LmsPage.CourseList) {
+    /** 从学堂消息打开公告（公告栏或消息里的公告通知）：点开才标已读（新站同一时机），标成功才从本地未读里拿掉。 */
+    fun openBulletin(b: LmsBulletin) {
+        lmsScope.launch {
+            if (runCatching { source.markBulletinRead(b) }.getOrDefault(false)) {
+                cache.messages.unreadBulletins = cache.messages.unreadBulletins - if (b.courseId == 0) -b.id else b.id
+            }
+        }
+        currentPage = LmsPage.BulletinDetail(courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), b, LmsPage.Messages)
+    }
+
+    /** 系统返回与各页顶栏返回同一个去处：带了 returnPage 的回到来处。 */
+    fun goBack() {
         val cur = currentPage
         if (cur == entryPage) {
             onBack()
-            return@BackHandler
+            return
         }
         currentPage = when (cur) {
             is LmsPage.VideoPlayer -> cur.returnPage
-            is LmsPage.ForumTopicDetail -> LmsPage.ActivityDetail(cur.course, cur.activity)
-            is LmsPage.ActivityDetail -> LmsPage.ActivityList(cur.course)
-            is LmsPage.BulletinDetail -> LmsPage.ActivityList(cur.course)
+            is LmsPage.ForumTopicDetail -> cur.returnPage ?: LmsPage.ActivityDetail(cur.course, cur.activity)
+            is LmsPage.ActivityDetail -> cur.returnPage ?: LmsPage.ActivityList(cur.course)
+            is LmsPage.BulletinDetail -> cur.returnPage ?: LmsPage.ActivityList(cur.course)
             is LmsPage.ActivityList -> LmsPage.CourseList
             else -> LmsPage.CourseList
         }
     }
+    BackHandler(enabled = currentPage !is LmsPage.CourseList) { goBack() }
 
     // 视频播放器独立渲染（全屏，不参与 AnimatedContent）
     // 视频播放器独立渲染（全屏，不参与 AnimatedContent）；没有播放器槽位时给一句如实说明
@@ -356,6 +432,8 @@ fun LmsScreen(
         transitionSpec = {
             val forward = when {
                 targetState is LmsPage.ActivityList && initialState is LmsPage.CourseList -> true
+                targetState is LmsPage.Messages && initialState is LmsPage.CourseList -> true
+                (targetState is LmsPage.ActivityDetail || targetState is LmsPage.BulletinDetail) && initialState is LmsPage.Messages -> true
                 (targetState is LmsPage.ActivityDetail || targetState is LmsPage.BulletinDetail) && initialState is LmsPage.ActivityList -> true
                 targetState is LmsPage.ForumTopicDetail && initialState is LmsPage.ActivityDetail -> true
                 targetState is LmsPage.VideoPlayer -> true
@@ -390,6 +468,7 @@ fun LmsScreen(
                     cache = cache,
                     onBack = onBack,
                     onCourseSelected = { currentPage = LmsPage.ActivityList(it) },
+                    onOpenMessages = if (source.supportsMessages) { { currentPage = LmsPage.Messages } } else null,
                     showFirstUseHint = showHint,
                     onDismissFirstUseHint = ::dismissHint,
                 )
@@ -399,7 +478,7 @@ fun LmsScreen(
                 cache = cache,
                 course = page.course,
                 // 标题栏返回箭头与系统返回键一致
-                onBack = { if (page == entryPage) onBack() else currentPage = LmsPage.CourseList },
+                onBack = { goBack() },
                 onActivitySelected = { currentPage = LmsPage.ActivityDetail(page.course, it) },
                 onBulletinSelected = { currentPage = LmsPage.BulletinDetail(page.course, it) },
                 onAskAgent = onAskAgent,
@@ -409,19 +488,20 @@ fun LmsScreen(
                 cache = cache,
                 course = page.course,
                 activity = page.activity,
-                onBack = { if (page == entryPage) onBack() else currentPage = LmsPage.ActivityList(page.course) },
+                onBack = { goBack() },
                 // 从别处直达这项作业时，给一个去课程页的入口；之后从课程页返回就回到课程列表
                 onOpenCourse = if (page == entryPage) {
                     { entryPage = null; listPlaceholder = false; currentPage = LmsPage.ActivityList(page.course) }
                 } else null,
-                onTopicSelected = { topic -> currentPage = LmsPage.ForumTopicDetail(page.course, page.activity, topic) },
+                onTopicSelected = { topic -> currentPage = LmsPage.ForumTopicDetail(page.course, page.activity, topic, page) },
+                onOpenActivity = { currentPage = LmsPage.ActivityDetail(page.course, it) },
                 onAskAgent = onAskAgent,
                 onOpenUrl = onOpenUrl,
                 files = files,
                 onPlayVideo = { request ->
                     currentPage = LmsPage.VideoPlayer(
                         request = request,
-                        returnPage = LmsPage.ActivityDetail(page.course, page.activity),
+                        returnPage = page,
                     )
                 }
             )
@@ -431,13 +511,32 @@ fun LmsScreen(
                 course = page.course,
                 activity = page.activity,
                 topic = page.topic,
-                onBack = { currentPage = LmsPage.ActivityDetail(page.course, page.activity) }
+                onBack = { goBack() }
             )
             is LmsPage.BulletinDetail -> BulletinDetailPage(
                 source = source,
                 course = page.course,
                 bulletin = page.bulletin,
-                onBack = { currentPage = LmsPage.ActivityList(page.course) }
+                onBack = { goBack() }
+            )
+            LmsPage.Messages -> LmsMessagesPage(
+                source = source,
+                state = cache.messages,
+                onBack = { currentPage = LmsPage.CourseList },
+                onOpenBulletin = ::openBulletin,
+                onOpenNotification = { n ->
+                    val course = courseOf(n.courseId, n.courseName)
+                    val bulletin = n.bulletinId?.let { id -> cache.messages.bulletins?.firstOrNull { it.id == id && it.courseId == n.courseId } }
+                    if (bulletin != null) openBulletin(bulletin) else currentPage = when {
+                        n.activityId != null -> LmsPage.ActivityDetail(
+                            course,
+                            LmsActivity(id = n.activityId!!, courseId = n.courseId, type = n.activityType, title = n.title),
+                            LmsPage.Messages,
+                        )
+                        n.courseId > 0 -> LmsPage.ActivityList(course)
+                        else -> LmsPage.Messages
+                    }
+                },
             )
             is LmsPage.VideoPlayer -> { /* handled above */ }
         } }
@@ -498,10 +597,22 @@ internal fun SectionHeader(title: String) {
 //  工具函数
 // ════════════════════════════════════════
 
+/** 栏目名，照新站侧栏；学校新增的栏目原样显示 key。 */
+internal fun lmsCategoryTitle(key: String): String = when (key) {
+    LmsCategoryKeys.COURSEWARE -> "课件"
+    LmsCategoryKeys.HOMEWORK -> "作业"
+    LmsCategoryKeys.EXAM -> "测试"
+    LmsCategoryKeys.FORUM -> "讨论区"
+    LmsCategoryKeys.QUESTIONNAIRE -> "问卷"
+    LmsCategoryKeys.LIVE -> "直播"
+    LmsCategoryKeys.OTHER -> "其他"
+    else -> key
+}
+
 internal fun LmsActivityType.displayName(): String = when (this) {
     LmsActivityType.HOMEWORK -> "作业"
     LmsActivityType.MATERIAL -> "资料"
-    LmsActivityType.LESSON -> "课堂"
+    LmsActivityType.LESSON -> "课堂录播"
     LmsActivityType.LECTURE_LIVE -> "直播"
     LmsActivityType.PAGE -> "页面"
     LmsActivityType.FORUM -> "讨论区"
@@ -625,9 +736,14 @@ private fun lmsSnapshot(page: LmsPage, cache: LmsPageCache, opening: Boolean): S
             append('\n')
             cache.courses.take(30).forEach { append("- ${it.name}（id ${it.id}）\n") }
         }
+        LmsPage.Messages -> {
+            append("学堂消息与公告\n")
+            cache.messages.notifications?.take(15)?.forEach { append("- ${it.courseName} ${it.title}（${it.type}）\n") }
+            cache.messages.bulletins?.take(15)?.forEach { append("- 公告：${it.title}\n") }
+        }
         is LmsPage.ActivityList -> {
             append(courseLine(page.course)).append("｜活动列表")
-            cache.selectedTypes[page.course.id]?.let { append("｜筛选：${it.value}") }
+            cache.selectedCategories[page.course.id]?.let { append("｜栏目：${lmsCategoryTitle(it)}") }
             append('\n')
             cache.activities[page.course.id].orEmpty().take(30).forEach { a ->
                 append("- [${a.type.value}] ${a.title}")

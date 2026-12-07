@@ -181,6 +181,7 @@ private fun DesktopNoticeSection() {
     var noticeEnabled by remember { mutableStateOf(notice.enabled) }
     var schedule by remember { mutableStateOf(reminders.isEnabled(ReminderKind.SCHEDULE)) }
     var lms by remember { mutableStateOf(reminders.isEnabled(ReminderKind.LMS)) }
+    var lmsMessage by remember { mutableStateOf(reminders.isEnabled(ReminderKind.LMS_MESSAGE)) }
     var grade by remember { mutableStateOf(reminders.isEnabled(ReminderKind.GRADE)) }
     var campusCard by remember { mutableStateOf(reminders.isEnabled(ReminderKind.CAMPUS_CARD)) }
     var reply by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
@@ -213,6 +214,15 @@ private fun DesktopNoticeSection() {
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.LMS, it)
                 lms = it
+            },
+        )
+        SwitchPreference(
+            title = ReminderKind.LMS_MESSAGE.title,
+            summary = "作业退回、成绩、讨论回复、公告等",
+            checked = lmsMessage,
+            onCheckedChange = {
+                reminders.setEnabled(ReminderKind.LMS_MESSAGE, it)
+                lmsMessage = it
             },
         )
         SwitchPreference(

@@ -208,6 +208,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     var reminderLibrary by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LIBRARY)) }
     var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.SCHEDULE)) }
     var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS)) }
+    var reminderLmsMessage by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS_MESSAGE)) }
     var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.GRADE)) }
     var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.CAMPUS_CARD)) }
     var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_REPLY)) }
@@ -228,8 +229,8 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
                 reminderSchedule = enabled
                 ScheduleWatchScheduler.apply(context)
             }
-            ReminderKind.LMS -> {
-                reminderLms = enabled
+            ReminderKind.LMS, ReminderKind.LMS_MESSAGE -> {
+                if (kind == ReminderKind.LMS) reminderLms = enabled else reminderLmsMessage = enabled
                 LmsDeadlineScheduler.apply(context)
             }
             ReminderKind.GRADE -> {
@@ -334,6 +335,13 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             checked = reminderLms,
             startAction = { SettingsIcon(Icons.AutoMirrored.Filled.Assignment, SettingsColors.Indigo) },
             onCheckedChange = { on -> applyReminder(ReminderKind.LMS, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.LMS_MESSAGE.title,
+            summary = "作业退回、成绩、讨论回复、公告等；各类可在系统通知设置的「学堂消息」里单独关",
+            checked = reminderLmsMessage,
+            startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Indigo) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.LMS_MESSAGE, on) }
         )
         SwitchPreference(
             title = ReminderKind.GRADE.title,

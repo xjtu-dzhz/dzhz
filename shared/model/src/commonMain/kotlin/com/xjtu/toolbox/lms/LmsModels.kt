@@ -168,11 +168,22 @@ data class LmsUpload(
         }
 }
 
+/** 学堂消息、公告每次取的条数（新站接口一页 20 条）；回来不足一页即到底。 */
+const val LMS_MESSAGE_PAGE_SIZE = 20
+
+/**
+ * 测试（`/exams`）放进活动列表时用的 id：测试与活动不在一张表，编号会撞，
+ * 取负后与活动 id 不相交，分栏、列表键、详情缓存照旧按整数 id 走。
+ */
+fun lmsExamActivityId(examId: Int): Int = -examId
+
 @Serializable
 data class LmsActivity(
     val id: Int = 0,
     val courseId: Int = 0,
     val type: LmsActivityType = LmsActivityType.UNKNOWN,
+    /** 学校给的原始类型串（`lesson`、`tencent_meeting`…）：[type] 认不出的新类型靠它分栏、显示，不丢。 */
+    val typeValue: String = "",
     val title: String = "",
     val moduleId: Int? = null,
     val startTime: String? = null,
@@ -490,3 +501,112 @@ data class LmsForumCategoryResult(
     val total: Int = 0,
     val topics: List<LmsForumTopic> = emptyList(),
 )
+
+/**
+ * 课程里的一栏，对齐新站课程侧栏（课件、作业、测试、讨论区、问卷、直播）。
+ * [key] 用字符串存：栏目以学校为准，新增的栏目也能原样存下、显示。
+ */
+@Serializable
+data class LmsCategory(val key: String, val activityIds: List<Int>)
+
+/** 一门课的全部活动加分栏；作业交没交（[homeworkSubmitted]）随作业栏一起拿到，不必逐条问详情。 */
+@Serializable
+data class LmsCourseOutline(
+    val activities: List<LmsActivity> = emptyList(),
+    val categories: List<LmsCategory> = emptyList(),
+    val homeworkSubmitted: Map<Int, Boolean> = emptyMap(),
+)
+
+/** 新站的栏目名与显示顺序；[OTHER] 收学校分栏接口都没认领的活动。 */
+object LmsCategoryKeys {
+    const val COURSEWARE = "courseware"
+    const val HOMEWORK = "homework"
+    const val EXAM = "exam"
+    const val FORUM = "forum"
+    const val QUESTIONNAIRE = "questionnaire"
+    const val LIVE = "liveVideo"
+    const val OTHER = "other"
+    val ORDER = listOf(COURSEWARE, HOMEWORK, EXAM, FORUM, QUESTIONNAIRE, LIVE, OTHER)
+}
+
+/**
+ * 拿不到学校分栏接口时（serve 旧版、接口失败）的退路：按活动类型归栏，口径同新站前端的
+ * `getCategoryAvailability`。有分栏接口时以接口为准，不走这里。
+ */
+fun lmsCategoriesByType(activities: List<LmsActivity>): List<LmsCategory> {
+    val byKey = activities.groupBy { a ->
+        when (a.type) {
+            LmsActivityType.HOMEWORK -> LmsCategoryKeys.HOMEWORK
+            LmsActivityType.EXAM -> LmsCategoryKeys.EXAM
+            LmsActivityType.FORUM -> LmsCategoryKeys.FORUM
+            LmsActivityType.QUESTIONNAIRE -> LmsCategoryKeys.QUESTIONNAIRE
+            LmsActivityType.LECTURE_LIVE -> LmsCategoryKeys.LIVE
+            LmsActivityType.LESSON, LmsActivityType.MATERIAL, LmsActivityType.ONLINE_VIDEO, LmsActivityType.PAGE -> LmsCategoryKeys.COURSEWARE
+            LmsActivityType.UNKNOWN -> LmsCategoryKeys.OTHER
+        }
+    }
+    return LmsCategoryKeys.ORDER.mapNotNull { key -> byKey[key]?.let { LmsCategory(key, it.map(LmsActivity::id)) } }
+}
+
+/**
+ * 学堂消息（新站 `/ntf/users/{uid}/notifications`）里的一条。字段按新站前端的跳转规则从 `payload` 里取：
+ * 作业组取 `homework_id`、测试组取 `exam_id`、其余取 `activity_id`，都配 `course_id`；公告带 `bulletin_id`，
+ * 有 `course_name` 的是课程公告，没有的是全校公告。
+ */
+@Serializable
+data class LmsNotification(
+    val id: String = "",
+    val type: String = "",
+    val unread: Boolean = false,
+    /** 毫秒时间戳。 */
+    val timestamp: Long = 0,
+    val courseId: Int = 0,
+    val courseName: String = "",
+    /** 要跳去的活动；null = 只到课程（或是公告）。 */
+    val activityId: Int? = null,
+    val activityType: LmsActivityType = LmsActivityType.UNKNOWN,
+    val bulletinId: Int? = null,
+    /** 作业 / 测试 / 活动 / 公告的标题。 */
+    val title: String = "",
+    val deadline: String? = null,
+    val score: String? = null,
+)
+
+/**
+ * 学堂消息的一组，照新站消息页的分组（`activityNotificationTypes`）：通知按组发、按组各占一个系统通知渠道。
+ * 消息接口要客户端点名类型，所以这份清单只能跟着新站前端走；学校新增的类型落进 [LmsNotificationGroups.OTHER]。
+ */
+data class LmsNotificationGroup(val key: String, val title: String, val types: List<String>)
+
+object LmsNotificationGroups {
+    val BULLETIN = LmsNotificationGroup("bulletin", "公告", listOf("bulletin_created", "bulletin_updated"))
+    val ALERT = LmsNotificationGroup(
+        "alert", "签到与学习提醒",
+        listOf("rollcall_alert", "learning_activity_alert", "course_completeness_alert", "course_attendance_rate_alert"),
+    )
+    val HOMEWORK = LmsNotificationGroup(
+        "homework", "作业",
+        listOf(
+            "homework_expiring", "homework_review_started", "course_homework_review_remind", "homework_redo",
+            "course_homework_make_up", "course_homework_remind", "homework_score_updated", "homework_opened_for_submission",
+            "homework_submitted", "inter_score_ended", "intra_score_ended",
+        ),
+    )
+    val EXAM = LmsNotificationGroup(
+        "exam", "测试",
+        listOf("exam_submit_started", "exam_score_updated", "exam_expiring", "exam_make_up", "exam_submission_info"),
+    )
+    val FORUM = LmsNotificationGroup(
+        "forum", "讨论",
+        listOf("discussion_create", "topic_replies", "topic_secondary_replies", "topic_like", "discussion_score_updated"),
+    )
+    val LIVE = LmsNotificationGroup("live", "直播与录播", listOf("video_clipped", "video_generated", "book_live_will_begin"))
+    val OTHER = LmsNotificationGroup(
+        "other", "其他",
+        listOf("activity_opened", "activity_expiring", "course_deleted", "questionnaire_remind"),
+    )
+    val ALL = listOf(BULLETIN, ALERT, HOMEWORK, EXAM, FORUM, LIVE, OTHER)
+
+    /** 消息类型属于哪一组；认不出的归「其他」。 */
+    fun of(type: String): LmsNotificationGroup = ALL.firstOrNull { type in it.types } ?: OTHER
+}
