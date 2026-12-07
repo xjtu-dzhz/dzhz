@@ -594,7 +594,7 @@ class SessionManager {
         private const val TAG = "SessionManager"
 
         /** 未登录时 backends 所在命名空间。 */
-        private const val ANONYMOUS_SUFFIX = "_default"
+        const val ANONYMOUS_SUFFIX = "_default"
         private const val WEBVPN_TICKET_COOKIE = "wengine_vpn_ticketwebvpn_xjtu_edu_cn"
         private const val WEBVPN_VALIDATE_TTL_MS = 120_000L
 

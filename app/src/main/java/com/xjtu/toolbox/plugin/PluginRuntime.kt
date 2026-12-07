@@ -73,21 +73,6 @@ internal class PluginRuntime(
     override val applicationContext: Context get() = appContext
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    /**
-     * 进行中的小岱工具调用数（#631）：大于 0 时 [siteRequest] 走静默路径，需要 MFA 直接返回错误、不弹窗。
-     * 用计数而非布尔：并发的两次调用里先结束的那次不能把另一次改回可弹窗。
-     */
-    private val agentToolCalls = java.util.concurrent.atomic.AtomicInteger()
-
-    fun <T> asAgentTool(block: () -> T): T {
-        agentToolCalls.incrementAndGet()
-        try {
-            return block()
-        } finally {
-            agentToolCalls.decrementAndGet()
-        }
-    }
-
     fun applyTheme(dark: Boolean, colorArgb: Int) {
         isDarkTheme = dark
         primaryColor = colorArgb
@@ -187,7 +172,8 @@ internal class PluginRuntime(
                 ) return siteErrorJson("bad_headers")
                 builder.header(trimmed, v)
             }
-            val requestBody = body?.toRequestBody(null)
+            // POST / PUT / PATCH 省略正文就发空正文，OkHttp 要求这几种方法必须带正文
+            val requestBody = (body ?: "".takeIf { methodUpper in SITE_BODY_REQUIRED_METHODS })?.toRequestBody(null)
             when (methodUpper) {
                 "GET" -> builder.get()
                 "HEAD" -> builder.head()
@@ -200,7 +186,7 @@ internal class PluginRuntime(
         }
 
         val mgr = loginState.sessionManager ?: return siteErrorJson("unavailable")
-        val silent = agentToolCalls.get() > 0
+        val silent = PluginManager.get(appContext).inAgentToolCall()
         return try {
             runBlocking { withSessionGuard(current) { siteCall(site, request, mgr, silent) } }
         } catch (_: StaleSessionOperation) {
@@ -218,12 +204,11 @@ internal class PluginRuntime(
         mgr: com.xjtu.toolbox.auth.SessionManager,
         silent: Boolean,
     ): String {
-        val key = pluginSiteKey(pluginId, site.id)
-        val session = PluginManager.get(appContext).gateSiteRegistration(pluginId, versionCode, site) {
-            mgr.getSiteOrNull(key) as? PluginCasSiteSession
-                ?: mgr.register(PluginCasSiteSession(key, site.id, site.entryUrl, site.mustUseWebVpn))
-        } ?: return siteErrorJson("plugin_disabled")
+        val session = PluginManager.get(appContext).siteSession(mgr, pluginId, versionCode, site)
+            ?: return siteErrorJson("plugin_disabled")
         return session.requestMutex.withLock {
+            // 排队等锁期间可能切了号：读凭据前再确认一次，旧账号发起的请求不能以新账号身份发出
+            checkSessionGuard()
             session.reAuthSilent = silent
             try {
                 // 凭据与代数取原子快照（CodeRabbit 五轮）：必然同属一个账号。整个
@@ -425,6 +410,7 @@ internal class PluginRuntime(
 
         /** 不带请求体的方法。 */
         private val SITE_BODYLESS_METHODS = setOf("GET", "HEAD")
+        private val SITE_BODY_REQUIRED_METHODS = setOf("POST", "PUT", "PATCH")
 
         /** [siteRequest] 自定义请求头数量上限。 */
         private const val SITE_HEADER_MAX = 32

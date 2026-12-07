@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import android.util.Log
 import com.xjtu.toolbox.auth.AppLoginState
-import com.xjtu.toolbox.auth.PluginCasSiteSession
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.LoadingState
@@ -140,15 +139,8 @@ private suspend fun prepareCasSites(manager: PluginManager, record: PluginRecord
         val snapshot = sm?.credentialsWithEpoch()
         val epoch = snapshot?.second ?: com.xjtu.toolbox.account.AccountContext.switchEpoch
         val sessions = sites.mapNotNull { site ->
-            val key = pluginSiteKey(record.id, site.id)
-            val session = sm?.let {
-                runCatching {
-                    manager.gateSiteRegistration(record.id, record.versionCode, site) {
-                        sm.getSiteOrNull(key) as? PluginCasSiteSession
-                            ?: sm.register(PluginCasSiteSession(key, site.id, site.entryUrl, site.mustUseWebVpn))
-                    }
-                }.getOrNull()
-            } ?: return@mapNotNull null
+            val session = sm?.let { runCatching { manager.siteSession(it, record.id, record.versionCode, site) }.getOrNull() }
+                ?: return@mapNotNull null
             snapshot?.first?.let { creds ->
                 try {
                     session.ensureLogin(creds.first, creds.second, userInitiated = true, accountEpoch = epoch)
