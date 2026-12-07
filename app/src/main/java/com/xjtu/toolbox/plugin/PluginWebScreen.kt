@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import android.util.Log
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.ui.components.EmptyState
@@ -21,6 +22,8 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 import top.yukonga.miuix.kmp.basic.Scaffold
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 
@@ -57,6 +60,10 @@ internal fun PluginWebScreen(
             initialUrl = current.url,
             allowedOrigins = current.origins,
             allowSubdomains = current.allowSubdomains,
+            cookieClient = current.cookies.clients.firstOrNull(),
+            extraCookieClients = current.cookies.clients.drop(1),
+            extraCookieDomains = current.cookies.hosts,
+            expectedAccountEpoch = current.cookies.accountEpoch,
             demoProfile = demo,
             onBack = onBack,
         )
@@ -86,11 +93,13 @@ private suspend fun resolveWebState(
     if (demo && (manifest.webVpn == "required" || WebVpnUtil.isWebVpnUrl(startUrl))) {
         return WebState.Error("这个插件需要先登录校园账号才能使用 WebVPN。")
     }
+    val cookies = if (demo) SiteCookies() else prepareCasSites(manager, record, loginState)
     if (demo || !record.webVpnEnabled()) {
         return WebState.Ready(
             url = startUrl,
             origins = manifest.webOrigins,
             allowSubdomains = manifest.webAllowSubdomains,
+            cookies = cookies,
         )
     }
 
@@ -105,11 +114,58 @@ private suspend fun resolveWebState(
             url = WebVpnUtil.getVpnUrl(startUrl),
             origins = listOf(WebVpnUtil.GATEWAY_ORIGIN),
             allowSubdomains = true,
+            cookies = cookies,
         )
     } else {
         WebState.Error("WebVPN 没登录上，校园账号可能过期了")
     }
 }
+
+/**
+ * 关联的统一认证站点（#631）：打开页面前先替用户把登录备好（会弹 MFA，用户在场正合适）。
+ * 会话 cookie 不在这里注入——交给 BrowserScreen 的统一同步：它在网页存储清理屏障
+ * （WebViewAccountStorage.awaitReady）完成之后、首载之前注入，按 loadAllForHost 取整主机
+ * 的 cookie，并带全 Domain / Path / Expires / Secure 属性；手动注入会被清理流程删掉。
+ * 直连与 WebVPN 各有一份 cookie 仓库，声明的站点分布两边时逐个 client 都要同步。
+ */
+private suspend fun prepareCasSites(manager: PluginManager, record: PluginRecord, loginState: AppLoginState): SiteCookies {
+    val manifest = record.manifest
+    val sites = manifest.casSites.filter { it.id in manifest.webCasSites }
+    if (sites.isEmpty()) return SiteCookies()
+    return withContext(Dispatchers.IO) {
+        val sm = loginState.sessionManager
+        // 凭据与代数取原子快照：必然同属一个账号。BrowserScreen 的存储屏障用这份代数做校验，
+        // 收集之后到屏障完成之间切了账号，旧账号的 cookie 不许进新账号的存储
+        val snapshot = sm?.credentialsWithEpoch()
+        val epoch = snapshot?.second ?: com.xjtu.toolbox.account.AccountContext.switchEpoch
+        val sessions = sites.mapNotNull { site ->
+            val session = sm?.let { runCatching { manager.siteSession(it, record.id, record.versionCode, site) }.getOrNull() }
+                ?: return@mapNotNull null
+            snapshot?.first?.let { creds ->
+                try {
+                    session.ensureLogin(creds.first, creds.second, userInitiated = true, accountEpoch = epoch)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("PluginWeb", "插件站点 ${site.id} 登录失败：${e.message}")
+                }
+            }
+            session
+        }
+        SiteCookies(
+            clients = sessions.map { it.client }.distinctBy { it.cookieJar },
+            hosts = sites.flatMap { it.domains.ifEmpty { listOfNotNull(it.entryUrl.toHttpUrlOrNull()?.host) } }.distinct(),
+            accountEpoch = epoch,
+        )
+    }
+}
+
+/** 关联站点的会话 client（按 cookie 仓库去重）、要同步的主机，以及收集时的账号代数。 */
+private data class SiteCookies(
+    val clients: List<OkHttpClient> = emptyList(),
+    val hosts: List<String> = emptyList(),
+    val accountEpoch: Long = com.xjtu.toolbox.account.AccountContext.switchEpoch,
+)
 
 /** 加载中 / 出错的占位页，带顶栏方便返回。 */
 @Composable
@@ -138,6 +194,7 @@ private sealed interface WebState {
         val url: String,
         val origins: List<String>,
         val allowSubdomains: Boolean,
+        val cookies: SiteCookies,
     ) : WebState
 
     data class Error(val message: String) : WebState

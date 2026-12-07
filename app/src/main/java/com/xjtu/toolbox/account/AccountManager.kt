@@ -270,10 +270,14 @@ class AccountManager(
      * 更新账号密码（用户在设置页改密后调用）。同步清除密码失效熔断。
      */
     override suspend fun updatePassword(accountId: String, newPassword: String) {
-        accountStore.update(accountId) { it.copy(password = newPassword) }
-        if (AccountContext.activeAccountId == accountId) {
-            holder.savedPassword = newPassword
-            sessionManager.setCredentials(accountId, newPassword)
+        // 写存储、「确认当前账号」与「写入凭据」必须在账号切换锁内原子完成（CodeRabbit 六轮）：
+        // 切换若插在中间，会写出「旧账号密码 + 新账号代数」的错配快照；等锁时被取消则两边都保持旧密码。
+        switchLock.withLock {
+            accountStore.update(accountId) { it.copy(password = newPassword) }
+            if (AccountContext.activeAccountId == accountId) {
+                holder.savedPassword = newPassword
+                sessionManager.setCredentials(accountId, newPassword)
+            }
         }
     }
 

@@ -8,12 +8,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.BuildConfig
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.auth.PluginCasSiteSession
+import com.xjtu.toolbox.auth.SessionBackend
+import com.xjtu.toolbox.auth.SessionManager
+import com.xjtu.toolbox.auth.SiteSnapshots
 import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.plugin.api.Plugin
 import com.xjtu.toolbox.plugin.api.PluginEntry
 import com.xjtu.toolbox.plugin.api.PluginPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,8 +73,30 @@ internal class PluginManager private constructor(private val appContext: Context
 
     private val lock = Any()
     private val mutationLock = Mutex()
+
+    /** 插件站点会话的发布与取用互斥（#631）；持有期间不碰 [lock]，插件在 create()（持 [lock]）里调 siteRequest 也不会死锁。 */
+    private val siteLock = Any()
+
+    /** 当前线程正在执行小岱工具调用（含首次加载插件、查找工具）：插件在这条线程上的 siteRequest 走静默路径。 */
+    private val agentToolThread = ThreadLocal<Boolean>()
+
+    fun inAgentToolCall(): Boolean = agentToolThread.get() == true
+
+    /**
+     * 取插件站点会话，没有就按声明注册（#631）。插件仍启用、运行时版本与当前记录一致且仍声明 [site] 才给，否则 null：
+     * 旧版本残留的运行时拿不回新版本已删掉或改过的站点。与 [publishRecords] 同锁，记录发布前过时的会话已被注销。
+     */
+    fun siteSession(mgr: SessionManager, pluginId: String, versionCode: Int, site: PluginCasSite): PluginCasSiteSession? =
+        synchronized(siteLock) {
+            val record = cachedRecords?.firstOrNull { it.id == pluginId }
+            if (record?.enabled != true || record.versionCode != versionCode || site !in record.manifest.casSites) return null
+            val key = pluginSiteKey(pluginId, site.id)
+            mgr.getSiteOrNull(key) as? PluginCasSiteSession
+                ?: mgr.register(PluginCasSiteSession(key, site.id, site.entryUrl, site.mustUseWebVpn))
+        }
+
     private val loaded = HashMap<String, LoadedPlugin>()
-    private var cachedRecords: List<PluginRecord>? = null
+    @Volatile private var cachedRecords: List<PluginRecord>? = null
 
     /** 给设置页观察的已安装列表。 */
     var records by mutableStateOf<List<PluginRecord>>(emptyList())
@@ -78,12 +107,14 @@ internal class PluginManager private constructor(private val appContext: Context
         private set
 
     suspend fun refresh() = mutationLock.withLock {
+        val before = cachedRecords.orEmpty()
         val list = withContext(Dispatchers.IO) { PluginRegistry.read(appContext) }
         val broken = withContext(Dispatchers.IO) {
             list.filterNot { record ->
                 record.root.isNotBlank() && PluginRegistry.packageDir(appContext, record).isDirectory
             }.map { it.id }.toSet()
         }
+        publishRecords(before, list)
         withContext(Dispatchers.Main) {
             records = list
             brokenIds = broken
@@ -203,10 +234,7 @@ internal class PluginManager private constructor(private val appContext: Context
         )
         val next = existingRecords.filterNot { it.id == record.id } + record
         PluginRegistry.write(appContext, next)
-        synchronized(lock) {
-            cachedRecords = next
-            loaded.remove(record.id)
-        }
+        publishRecords(existingRecords, next, record.id)
         // 新版本落定后再清旧版本目录，失败也不影响新版本
         pluginDir.listFiles { f -> f.isDirectory && f.name != target.name }?.forEach { old ->
             runCatching { old.deleteRecursively() }
@@ -251,24 +279,20 @@ internal class PluginManager private constructor(private val appContext: Context
         }
 
     private suspend fun saveRecords(next: List<PluginRecord>, id: String) {
+        val before = currentRecords()
         PluginRegistry.write(appContext, next)
-        synchronized(lock) {
-            cachedRecords = next
-            loaded.remove(id)
-        }
+        publishRecords(before, next, id)
         if (PluginOverlay.current?.pluginId == id) PluginOverlay.close()
         withContext(Dispatchers.Main) { records = next }
     }
 
     suspend fun uninstall(id: String) = mutate {
-        val next = currentRecords().filterNot { it.id == id }
+        val before = currentRecords()
+        val next = before.filterNot { it.id == id }
         PluginRegistry.write(appContext, next)
         File(PluginRegistry.root(appContext), id).deleteRecursively()
         File(PluginRegistry.root(appContext), "data/$id").deleteRecursively()
-        synchronized(lock) {
-            cachedRecords = next
-            loaded.remove(id)
-        }
+        publishRecords(before, next, id)
         if (PluginOverlay.current?.pluginId == id) PluginOverlay.close()
         withContext(Dispatchers.Main) {
             records = next
@@ -301,22 +325,34 @@ internal class PluginManager private constructor(private val appContext: Context
     fun executeTool(name: String, argsJson: String): String {
         val registered = currentRecords().registeredTools().firstOrNull { it.name == name }
             ?: return "error: not_found; tool: $name"
-        return registered.execute(argsJson) { validatedArgs ->
-            val loaded = synchronized(lock) {
-                // A change since validation requires a fresh tool invocation against the new definition.
-                val current = currentRecords().registeredTools().firstOrNull { it.name == name }
-                if (current == registered) load(registered.record.id) else null
-            } ?: return@execute "error: plugin_unavailable; id: ${registered.record.id}"
-            val tool = runCatching { loaded.plugin.tools().firstOrNull { it.name() == registered.tool.name } }.getOrNull()
-                ?: return@execute "error: not_found; tool: $name"
-            try {
-                tool.execute(validatedArgs).take(MAX_TOOL_RESULT)
-            } catch (e: VirtualMachineError) {
-                throw e
-            } catch (t: Throwable) {
-                "error: plugin_failed; tool: $name; reason: " +
-                    (t.message?.take(120) ?: t.javaClass.simpleName)
-            }
+        return registered.execute(argsJson) { validatedArgs -> asAgentTool { runTool(registered, name, validatedArgs) } }
+    }
+
+    private fun <T> asAgentTool(block: () -> T): T {
+        val outer = agentToolThread.get()
+        agentToolThread.set(true)
+        try {
+            return block()
+        } finally {
+            agentToolThread.set(outer)
+        }
+    }
+
+    private fun runTool(registered: RegisteredPluginTool, name: String, validatedArgs: String): String {
+        val loaded = synchronized(lock) {
+            // A change since validation requires a fresh tool invocation against the new definition.
+            val current = currentRecords().registeredTools().firstOrNull { it.name == name }
+            if (current == registered) load(registered.record.id) else null
+        } ?: return "error: plugin_unavailable; id: ${registered.record.id}"
+        val tool = runCatching { loaded.plugin.tools().firstOrNull { it.name() == registered.tool.name } }.getOrNull()
+            ?: return "error: not_found; tool: $name"
+        return try {
+            tool.execute(validatedArgs).take(MAX_TOOL_RESULT)
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (t: Throwable) {
+            "error: plugin_failed; tool: $name; reason: " +
+                (t.message?.take(120) ?: t.javaClass.simpleName)
         }
     }
 
@@ -356,6 +392,8 @@ internal class PluginManager private constructor(private val appContext: Context
                 loginState = ProcessLoginState.get(appContext).loginState,
                 apkFile = apk,
                 packageDir = PluginRegistry.packageDir(appContext, record),
+                versionCode = record.versionCode,
+                casSites = record.manifest.casSites,
                 demo = demo,
                 current = current,
             )
@@ -374,6 +412,38 @@ internal class PluginManager private constructor(private val appContext: Context
     private suspend fun <T> mutate(block: suspend () -> T): T = withContext(Dispatchers.IO) {
         mutationLock.withLock { block() }
     }
+
+    /**
+     * 发布新的插件记录（#631）：先注销不再生效的站点会话（插件停用 / 卸载、站点删掉或配置改了），
+     * 清掉它们在所有账号命名空间里的快照并等落盘，再在同一把 [siteLock] 内换上新记录——
+     * [siteSession] 看到新记录时，旧配置的会话与快照都已不在。不可取消：注册表已写盘，这一步不能半途而废。
+     */
+    private suspend fun publishRecords(before: List<PluginRecord>, next: List<PluginRecord>, id: String? = null) =
+        withContext(Dispatchers.IO + NonCancellable) {
+            val wanted = next.filter { it.enabled }.flatMap { r -> r.manifest.casSites.map { pluginSiteKey(r.id, it.id) to it } }.toMap()
+            synchronized(siteLock) {
+                val stale = before.flatMap { r -> r.manifest.casSites.map { pluginSiteKey(r.id, it.id) to it } }
+                    .filter { (key, site) -> wanted[key] != site }.mapTo(HashSet()) { it.first }
+                // 不强创建登录态：没有就只清快照，会话等 siteRequest / 插件网页按需注册
+                ProcessLoginState.getOrNull()?.sessionManager?.let { mgr ->
+                    stale += mgr.registeredSiteKeys().filter { key ->
+                        key.startsWith("plugin:") && (mgr.getSiteOrNull(key) as? PluginCasSiteSession)
+                            ?.let { wanted[key]?.run { entryUrl == it.entryUrl && mustUseWebVpn == it.mustUseWebVpn } } != true
+                    }
+                    stale.forEach(mgr::unregister)
+                }
+                if (stale.isNotEmpty()) runCatching {
+                    val suffixes = AccountStore().list().map { AccountContext.suffixFor(it.accountId) } + SessionManager.ANONYMOUS_SUFFIX
+                    suffixes.distinct().forEach { SessionBackend.removeSnapshots(it, stale) }
+                    SiteSnapshots.awaitPending()
+                }.onFailure { Log.w(TAG, "清理插件站点快照失败：${it.message}") }
+                cachedRecords = next
+            }
+            synchronized(lock) {
+                cachedRecords = next
+                id?.let(loaded::remove)
+            }
+        }
 
     private fun currentRecords(): List<PluginRecord> = synchronized(lock) {
         cachedRecords ?: PluginRegistry.read(appContext).also { cachedRecords = it }

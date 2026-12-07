@@ -95,6 +95,28 @@ private fun httpDate(epochMillis: Long): String =
         .apply { timeZone = java.util.TimeZone.getTimeZone("GMT") }
         .format(java.util.Date(epochMillis))
 
+/**
+ * 把 OkHttp cookie 序列化成 [android.webkit.CookieManager] 的 Set-Cookie 值（#631）。
+ *
+ * 属性语义（CodeRabbit 六轮 #5632 / 七轮核）：
+ * - host-only cookie（无 Domain 属性获取而来）**不带** Domain——统一注入 Domain 会把
+ *   它扩到子域；不带时 WebView 按注入 URL 的 host 记为仅该主机可见；
+ * - 域 cookie 保留 Domain，按其原本的作用范围（含子域）发送；
+ * - Path / Expires / Secure / HttpOnly 全保留，丢失会话 cookie 或被脚本读取都是漏洞。
+ */
+internal fun serializeCookieForWebView(cookie: okhttp3.Cookie): String = buildString {
+    append("${cookie.name}=${cookie.value}")
+    if (!cookie.hostOnly) append("; Domain=${cookie.domain}")
+    append("; Path=${cookie.path}")
+    // 带上到期时间，否则注进 WebView 会退化成会话 cookie，进程一死就没了
+    if (cookie.persistent) {
+        append("; Expires=${httpDate(cookie.expiresAt)}")
+    }
+    if (cookie.secure) append("; Secure")
+    // 保留 HttpOnly：丢了它页面脚本就能用 document.cookie 读到会话值（CodeRabbit #631）
+    if (cookie.httpOnly) append("; HttpOnly")
+}
+
 internal fun syncCookiesToWebView(
     site: SiteSession?,
     extraDomains: List<String> = emptyList()
@@ -129,16 +151,7 @@ internal fun syncCookiesToWebView(
                 // 使用）被静默丢弃——注入看着成功，实际残缺。详见 PersistentCookieJar 里的说明。
                 val cookies = jar.loadAllForHost(domain)
                 for (cookie in cookies) {
-                    val cookieStr = buildString {
-                        append("${cookie.name}=${cookie.value}")
-                        append("; Domain=${cookie.domain}")
-                        append("; Path=${cookie.path}")
-                        // 带上到期时间，否则注进 WebView 会退化成会话 cookie，进程一死就没了
-                        if (cookie.persistent) {
-                            append("; Expires=${httpDate(cookie.expiresAt)}")
-                        }
-                        if (cookie.secure) append("; Secure")
-                    }
+                    val cookieStr = serializeCookieForWebView(cookie)
                     webCookieManager.setCookie("https://$domain/", cookieStr)
                     if (!cookie.secure) webCookieManager.setCookie("http://$domain/", cookieStr)
                     count++
@@ -161,7 +174,15 @@ fun BrowserScreen(
     thenUrl: String = "",
     site: SiteSession? = null,
     cookieClient: OkHttpClient? = null,
+    /** 额外的 cookie 仓库（不同访问方式各一份）；与 [cookieClient] 一起逐个同步，按仓库去重。 */
+    extraCookieClients: List<OkHttpClient> = emptyList(),
     extraCookieDomains: List<String> = emptyList(),
+    /**
+     * cookie client 收集时的账号代数（CodeRabbit 三轮）：屏障校验用这个代数而不是浏览器
+     * 启动时现取的——收集之后、屏障之前切了账号的话，旧账号的 cookie 绝不能注进
+     * 新账号刚清理完的共享存储。null = 没有外部 cookie 仓库，按启动时代数校验（既有行为）。
+     */
+    expectedAccountEpoch: Long? = null,
     /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
     waiting: Boolean = false,
     /** 只允许停留的站点（scheme + host）；空 = 不限制。只查主框架导航，子资源不管。 */
@@ -182,6 +203,16 @@ fun BrowserScreen(
     var progress by remember { mutableFloatStateOf(if (waiting) 10f else 0f) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
+    val allCookieClients = remember(cookieClient, extraCookieClients) {
+        (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
+    }
+    // 外部带来的 cookie 仓库属于收集时的账号：切号后不再同步进共享的 CookieManager，返回 false
+    fun syncExtraCookies(domains: List<String>): Boolean {
+        if (expectedAccountEpoch != null && expectedAccountEpoch != com.xjtu.toolbox.account.AccountContext.switchEpoch) return false
+        allCookieClients.forEach { syncCookiesToWebView(it, domains) }
+        return true
+    }
     if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
     // 桌面版：只改写 viewport、不换 UA（统一认证登录态绑定 UA）
     var desktop by remember { mutableStateOf(DESKTOP_HOSTS.any { hostOf(initialUrl)?.endsWith(it) == true }) }
@@ -191,19 +222,21 @@ fun BrowserScreen(
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
     val requireConfirmedStorage = policy != null || browserRequiresConfirmedStorage(
-        initialUrl, thenUrl, hasAccountSession = site != null || cookieClient != null,
+        initialUrl, thenUrl, hasAccountSession = site != null || allCookieClients.isNotEmpty(),
     )
-    var storageReady by remember(requireConfirmedStorage, site, cookieClient) { mutableStateOf(false) }
+    var storageReady by remember(requireConfirmedStorage, site, allCookieClients) { mutableStateOf(false) }
     var storageError by remember { mutableStateOf<String?>(null) }
     var storageWarning by remember { mutableStateOf<String?>(null) }
     var storageAttempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(storageAttempt, requireConfirmedStorage, site, cookieClient) {
+    LaunchedEffect(storageAttempt, requireConfirmedStorage, site, allCookieClients) {
         storageReady = false
         storageError = null
         storageWarning = null
         isLoading = true
         progress = 10f
-        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        // 屏障校验的基准代数：外部带了 cookie 仓库就用收集它们时的代数（CodeRabbit 三轮），
+        // 否则退回启动时现取（内置入口没有外部仓库，行为不变）
+        val epoch = expectedAccountEpoch ?: com.xjtu.toolbox.account.AccountContext.switchEpoch
         var preparationStarted = false
         try {
             // Native sessions and campus entries must not mix credentials with an unconfirmed profile.
@@ -298,10 +331,10 @@ fun BrowserScreen(
         (extraCookieDomains + listOfNotNull(initialHost)).distinct()
     }
 
-    LaunchedEffect(site, cookieClient, cookieDomains, storageReady) {
+    LaunchedEffect(site, allCookieClients, cookieDomains, storageReady) {
         if (!storageReady) return@LaunchedEffect
         syncCookiesToWebView(site, cookieDomains)
-        syncCookiesToWebView(cookieClient, cookieDomains)
+        syncExtraCookies(cookieDomains)
     }
 
     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
@@ -314,7 +347,7 @@ fun BrowserScreen(
         if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
         initialLoaded = true
         syncCookiesToWebView(site, cookieDomains)
-        syncCookiesToWebView(cookieClient, cookieDomains)
+        syncExtraCookies(cookieDomains)
         web.loadUrl(normalizeUrl(initialUrl))
     }
 
@@ -560,7 +593,12 @@ fun BrowserScreen(
                                 }
                                 val host = hostOf(it)
                                 syncCookiesToWebView(site, listOfNotNull(host))
-                                syncCookiesToWebView(cookieClient, listOfNotNull(host))
+                                if (!syncExtraCookies(listOfNotNull(host))) {
+                                    view?.stopLoading()
+                                    com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
+                                    onBack()
+                                    return
+                                }
                                 currentUrl = it
                             }
                         }
@@ -736,7 +774,7 @@ fun BrowserScreen(
                         // 第一个请求不带网关票据，被 302 到网关的登录前页，要用户再点一次「登录」
                         // （那时 onPageStarted 已经把 cookie 补进去了，所以一点就过）。
                         syncCookiesToWebView(site, cookieDomains)
-                        syncCookiesToWebView(cookieClient, cookieDomains)
+                        syncExtraCookies(cookieDomains)
                         Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
                         loadUrl(normalizedInitialUrl)
                     }
