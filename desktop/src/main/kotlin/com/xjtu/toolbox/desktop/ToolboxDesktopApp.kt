@@ -182,17 +182,29 @@ internal fun ToolboxDesktopApp(
     onActivationConsumed: () -> Unit = {},
 ) {
     val options = remember { LocalDemoAccountSettings() }
-    val demo = options.demo
+    val demo = remember(options.demo) { if (options.demo) DemoScheduleHost() else null }
+    val account = if (demo != null) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else auth.activeAccountId
     val realAccounts = rememberDesktopAccounts(auth)
     val accounts = remember(options, realAccounts) { options.accounts(realAccounts) }
-    var target by remember { mutableStateOf(initialTarget) }
-    var backTarget: DesktopTarget by remember { mutableStateOf(DesktopTarget.App(AppRoute.Main)) }
+    val audience = if (demo == null) AccountContext.activeAccountType else AccountType.UNDERGRADUATE
+    val start = if (demo == null) initialTarget else desktopDemoStartTarget(audience)
+    var target by remember(account) { mutableStateOf(start) }
+    var backTarget: DesktopTarget by remember(account) { mutableStateOf(DesktopTarget.App(AppRoute.Main)) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(activationRoute, auth.loggedIn, demo) {
+    fun navigate(destination: DesktopTarget, returnTo: DesktopTarget = backTarget) {
+        if (options.demo != (demo != null)) return
+        if (demo != null && destination is DesktopTarget.App && !destination.route.isAvailableInDemo()) {
+            com.xjtu.toolbox.platform.showBriefMessage(DEMO_UNAVAILABLE)
+            return
+        }
+        target = destination
+        backTarget = returnTo
+    }
+    LaunchedEffect(activationRoute, auth.loggedIn, demo, auth.addingAccount) {
         val route = activationRoute ?: return@LaunchedEffect
-        if (!auth.loggedIn || demo) return@LaunchedEffect
-        target = DesktopTarget.App(route)
+        if (demo == null && (!auth.loggedIn || auth.addingAccount)) return@LaunchedEffect
+        navigate(DesktopTarget.App(route))
         onActivationConsumed()
     }
 
@@ -201,7 +213,7 @@ internal fun ToolboxDesktopApp(
 
 
     val bulletins = remember { DesktopBulletins(scope, fetch = bulletinFetch) }
-    LaunchedEffect(bulletins, demo) { if (!demo) bulletins.check() }
+    LaunchedEffect(bulletins, demo) { if (demo == null) bulletins.check() }
 
     var appearanceTick by remember { mutableIntStateOf(0) }
     // 小岱改了设置（深色、底栏……）：外壳照设置页同一条路重读
@@ -228,6 +240,7 @@ internal fun ToolboxDesktopApp(
         onDispose { JvmBriefMessages.sink = null }
     }
     var eulaAccepted by remember { mutableStateOf(desktopSettings.eulaAccepted) }
+    val guestRoute = remember(auth, demo, auth.loggedIn) { mutableStateOf<AppRoute?>(null) }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
@@ -235,94 +248,36 @@ internal fun ToolboxDesktopApp(
         readOnlyReason?.let { DesktopReadOnlyBar(it) }
 
     // 冷启动：有落盘凭据就直接进主界面（幂等，重复组合无害）
-    LaunchedEffect(auth, demo) { if (!demo) auth.restore() }
+    LaunchedEffect(auth, demo) { if (demo == null) auth.restore() }
 
     if (!eulaAccepted) {
         EulaScreen(onAccept = {
             desktopSettings.eulaAccepted = true
             eulaAccepted = true
         })
-    } else if (demo) {
-        val host = remember { DemoScheduleHost() }
-        CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
-            DemoAccountShell(host, options, realAccounts, "v${DesktopBuildConfig.VERSION_NAME} (desktop)", onAppearanceChanged = { appearanceTick++ })
-        }
-    } else if (!auth.loggedIn) {
-        DesktopGuestContent(auth, options, accounts) { appearanceTick++ }
-    } else {
-        val authExpiry = rememberDesktopAuthExpiry(auth) { target = DesktopTarget.App(it) }
-
-        // 共享壳（`:core` 的 AppShell）：底栏 / 侧栏 / 当前页那一层 / 形态学全在它里面，
-        // 与 `:app` 是同一份代码。这一端只交三样：五格、当前页、以及「留下谁」那一档。
-        val tabs = remember(appearanceTick, auth.activeAccountId) {
-            desktopTabs(desktopSettings.bottomBar, AccountContext.activeAccountType)
-        }
-        val navState = ShellNavState(
-            tabs = tabs,
-            target = target.toShell(),
-            onSelect = { tab ->
-                tab.target.toDesktop()?.let {
-                    backTarget = DesktopTarget.App(AppRoute.Main)
-                    target = it
-                }
-            },
-            // 从「我的」进去的子页，仍让那一格高亮
-            highlightOf = { current ->
-                val subPage = current is ShellTarget.App && current.route != AppRoute.Main
-                if (subPage && backTarget == DesktopTarget.Profile) backTarget.toShell() else current
-            },
-        )
-        // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
-        // 判据就是 `:core` 那条 `calculateIsWideLayout` —— 与 Android 在宽屏 / 折叠屏上同一套。
-            val wideLayout = calculateIsWideLayout()
-            CompositionLocalProvider(
-                LocalIsWideLayout provides wideLayout,
-                LocalAuthExpiry provides authExpiry,
-                com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
-                    // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
-                    com.xjtu.toolbox.nav.AgentSettingsRequest.request()
-                    target = DesktopTarget.App(AppRoute.Agent)
-                },
-            ) {
-            AppShell(
-                nav = navState,
-                // 这一端的导航模型是**路由表**⇒ 只画当前这一页，
-                // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
-                pageHost = ShellPageHost.CURRENT_ONLY,
-                    // 真读设置里的界面风格（与 `:app` 同一个键）：不宽屏时是玻璃胶囊底栏，选「经典」就是今天这一套
-                    glassStyle = glassNavStyle(navBarStyle, wideLayout),
-                // 没有系统栏、没有刘海：窗口 chrome 全是 0（壳那边于是只剩底栏本体）
-                bottomInset = 0.dp,
-                contentWindowInsets = WindowInsets(0),
-                page = { opened, insets ->
-                    when (val destination = opened.target.toDesktop()) {
-                        is DesktopTarget.App -> DesktopPage(
-                            auth = auth,
-                            options = options,
-                            route = destination.route,
-                            bulletins = bulletins,
-                            agentHost = agent,
-                            bottomPadding = insets.bottomBarReserve,
-                            onAppearanceChanged = { appearanceTick++ },
-                            onBack = { target = backTarget },
-                            onNavigate = { target = it },
-                        )
-                        DesktopTarget.Profile -> DesktopProfileScreen(
-                            auth = auth,
-                            bottomPadding = insets.bottomBarReserve,
-                            onNavigate = {
-                                backTarget = DesktopTarget.Profile
-                                target = DesktopTarget.App(it)
-                            },
-                            onLogout = { auth.logout() },
-                        )
-                        null -> Unit
-                    }
-                },
-            )
-        }
+    } else if (demo == null && auth.addingAccount) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    } else if (demo == null && !auth.loggedIn) {
+        DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
+    } else AccountPageScope(account, demo != null) {
+        DesktopMainShell(auth, options, demo, audience, appearanceTick, navBarStyle, target, backTarget,
+            bulletins, agent, { appearanceTick++ }, ::navigate, { target = it })
     }
 
+    if (demo == null) DesktopSessionDialogs(auth, bulletins)
+    }
+    SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+}
+
+
+private fun desktopDemoStartTarget(audience: AccountType): DesktopTarget =
+    desktopStartTarget(desktopSettings.defaultTab, desktopTabs(desktopSettings.bottomBar, audience))
+        .takeIf { it !is DesktopTarget.App || it.route.isAvailableInDemo() } ?: DesktopTarget.App(AppRoute.Main)
+
+@Composable
+private fun DesktopSessionDialogs(auth: DesktopAuth, bulletins: DesktopBulletins) {
     // 登录页与主界面都要挂：登录本身就可能要短信二验
     DesktopMfaDialog(auth)
 
@@ -339,12 +294,99 @@ internal fun ToolboxDesktopApp(
             onSubmitPoll = { bulletins.submitPoll(bulletin, it) },
         )
     }
-    }
-    SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
-    }
-}
 }
 
+@Composable
+private fun DesktopMainShell(
+    auth: DesktopAuth,
+    options: DemoAccountSettings,
+    demo: DemoScheduleHost?,
+    audience: AccountType,
+    appearanceTick: Int,
+    navBarStyle: String,
+    target: DesktopTarget,
+    backTarget: DesktopTarget,
+    bulletins: DesktopBulletins,
+    agent: AgentHost,
+    onAppearanceChanged: () -> Unit,
+    navigate: (DesktopTarget, DesktopTarget) -> Unit,
+    setTarget: (DesktopTarget) -> Unit,
+) {
+    val authExpiry = rememberDesktopAuthExpiry(auth) { setTarget(DesktopTarget.App(it)) }
+
+    // 共享壳（`:core` 的 AppShell）：底栏 / 侧栏 / 当前页那一层 / 形态学全在它里面，
+    // 与 `:app` 是同一份代码。这一端只交三样：五格、当前页、以及「留下谁」那一档。
+    val tabs = remember(appearanceTick, audience) {
+        desktopTabs(desktopSettings.bottomBar, audience)
+    }
+    val navState = ShellNavState(
+        tabs = tabs,
+        target = target.toShell(),
+        onSelect = { tab ->
+            tab.target.toDesktop()?.let {
+                navigate(it, DesktopTarget.App(AppRoute.Main))
+            }
+        },
+        // 从「我的」进去的子页，仍让那一格高亮
+        highlightOf = { current ->
+            val subPage = current is ShellTarget.App && current.route != AppRoute.Main
+            if (subPage && backTarget == DesktopTarget.Profile) backTarget.toShell() else current
+        },
+    )
+    // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
+    // 判据就是 `:core` 那条 `calculateIsWideLayout` —— 与 Android 在宽屏 / 折叠屏上同一套。
+    val wideLayout = calculateIsWideLayout()
+    CompositionLocalProvider(
+        LocalIsWideLayout provides wideLayout,
+        LocalAuthExpiry provides authExpiry,
+        com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
+                // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
+                if (demo == null) com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+                navigate(DesktopTarget.App(AppRoute.Agent), backTarget)
+        },
+    ) {
+        AppShell(
+            nav = navState,
+            // 这一端的导航模型是**路由表**⇒ 只画当前这一页，
+            // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
+            pageHost = ShellPageHost.CURRENT_ONLY,
+                // 真读设置里的界面风格（与 `:app` 同一个键）：不宽屏时是玻璃胶囊底栏，选「经典」就是今天这一套
+                glassStyle = glassNavStyle(navBarStyle, wideLayout),
+            // 没有系统栏、没有刘海：窗口 chrome 全是 0（壳那边于是只剩底栏本体）
+            bottomInset = 0.dp,
+            contentWindowInsets = WindowInsets(0),
+            page = { opened, insets ->
+                when (val destination = opened.target.toDesktop()) {
+                    is DesktopTarget.App -> DesktopPage(
+                        auth = auth,
+                        options = options,
+                        demo = demo,
+                        route = destination.route,
+                        bulletins = bulletins,
+                        agentHost = agent,
+                        bottomPadding = insets.bottomBarReserve,
+                        onAppearanceChanged = onAppearanceChanged,
+                        onBack = { setTarget(backTarget) },
+                        onNavigate = { navigate(it, backTarget) },
+                    )
+                    DesktopTarget.Profile -> DesktopProfileScreen(
+                        auth = auth,
+                        demo = demo?.student,
+                        bottomPadding = insets.bottomBarReserve,
+                        onNavigate = {
+                            navigate(DesktopTarget.App(it), DesktopTarget.Profile)
+                        },
+                        onLogout = {
+                            if (demo == null) auth.logout()
+                            else if (!options.leave()) com.xjtu.toolbox.platform.showBriefMessage("保存失败，请重试")
+                        },
+                    )
+                    null -> Unit
+                }
+            },
+        )
+    }
+}
 
 @Composable
 private fun rememberDesktopAuthExpiry(auth: DesktopAuth, reopen: (AppRoute) -> Unit): AuthExpiryHandler {
@@ -379,10 +421,11 @@ private fun DesktopGuestContent(
     auth: DesktopAuth,
     options: DemoAccountSettings,
     accounts: com.xjtu.toolbox.account.AccountsController,
+    route: androidx.compose.runtime.MutableState<AppRoute?>,
     onAppearanceChanged: () -> Unit,
 ) {
     var guestSettingsFromAccounts by remember { mutableStateOf(false) }
-    var guestRoute by remember { mutableStateOf<AppRoute?>(null) }
+    var guestRoute by route
     val scope = rememberCoroutineScope()
     val back = {
         guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null
@@ -539,6 +582,7 @@ private fun DesktopSiteGate(
 private fun DesktopPage(
     auth: DesktopAuth,
     options: DemoAccountSettings,
+    demo: DemoScheduleHost?,
     route: AppRoute,
     /** 公告宿主面（只有首页用得上：顶部那条堆叠条）。 */
     bulletins: DesktopBulletins,
@@ -555,6 +599,7 @@ private fun DesktopPage(
     when (route) {
         AppRoute.Main -> DesktopHomeScreen(
             auth = auth,
+            demo = demo,
             bulletins = bulletins,
             onNavigate = onNavigate,
         )
@@ -597,24 +642,10 @@ private fun DesktopPage(
                 onBack = back,
             )
         }
-        AppRoute.SchoolCourse -> DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") { site ->
-            SchoolCourseScreen(
-                source = remember(site) { AppSchoolCourseSource(site) },
-                onBack = back,
-            )
-        }
-        AppRoute.Schedule -> DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") { _ ->
-            ScheduleScreen(
-                host = remember { DesktopScheduleHost(auth) },
-                onBack = back,
-                onNavigate = { r ->
-                    when (r) {
-                            is AppRoute.Browser -> desktopBrowserTarget(r.url)?.let { openInBrowser(it) }
-                        else -> onNavigate(DesktopTarget.App(r))
-                    }
-                },
-            )
-        }
+        AppRoute.SchoolCourse -> DesktopSchoolCoursePage(auth, demo, back)
+
+        AppRoute.Schedule -> DesktopSchedulePage(auth, demo, back, onNavigate)
+
         AppRoute.Judge -> if (AccountContext.activeAccountType == AccountType.POSTGRADUATE) {
             val source = remember { GraduateJudgeSource(auth.sessionManager) }
             val vm: JudgeViewModel<GraduateQuestionnaire> =
@@ -629,13 +660,7 @@ private fun DesktopPage(
             }
         }
 
-        AppRoute.CampusCard -> DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, "校园卡") { site ->
-            CampusCardScreen(
-                source = remember(site) { AppCampusCardSource(site) },
-                onBack = back,
-                mealReportExport = DesktopMealReportExport,
-            )
-        }
+        AppRoute.CampusCard -> DesktopCampusCardPage(auth, demo, back)
 
         AppRoute.PaymentCode -> DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, "校园卡") { site ->
             PaymentCodeScreen(
@@ -741,13 +766,8 @@ private fun DesktopPage(
 
 
         // 考勤：有自己的独立登录入口，会话进门时才建
-        AppRoute.Attendance -> DesktopSiteGate(auth, DesktopAuth.ATTENDANCE_SITE_KEY, "考勤") { site ->
-            AttendanceScreen(
-                source = remember(site) { AppAttendanceSource(site) },
-                onBack = back,
-                onOpenIclassface = { onNavigate(DesktopTarget.App(AppRoute.Iclassface)) },
-            )
-        }
+        AppRoute.Attendance -> DesktopAttendancePage(auth, demo, back, onNavigate)
+
         is AppRoute.Lms -> DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LmsScreen(
@@ -770,20 +790,7 @@ private fun DesktopPage(
             )
         }
 
-        AppRoute.JwappScore -> DesktopSiteGate(auth, DesktopAuth.JWAPP_SITE_KEY, "移动教务") { _ ->
-            val source = remember(auth) { AppJwappScoreSource(auth.sessionManager) }
-            JwappScoreScreen(
-                source = source,
-                onBack = back,
-                onOpenTranscript = if (AccountContext.activeAccountType == AccountType.UNDERGRADUATE) {
-                    { onNavigate(DesktopTarget.App(AppRoute.Transcript)) }
-                } else null,
-                jwxt = source,
-                cache = remember(auth.activeAccountId) {
-                    StoreJwappScoreCache(desktopAccountCache(auth.activeAccountId), Dispatchers.IO)
-                },
-            )
-        }
+        AppRoute.JwappScore -> DesktopJwappScorePage(auth, demo, back, onNavigate)
 
         AppRoute.Iclassface -> DesktopSiteGate(auth, DesktopAuth.ICLASSFACE_SITE_KEY, "快速考勤流水") { site ->
             IclassfaceScreen(
@@ -833,21 +840,8 @@ private fun DesktopPage(
                 },
             )
         }
-        AppRoute.Jiaocai -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
-            TextbookScreen(
-                source = remember(site) { AppJiaocaiSource(site) },
-                termTextbooks = remember(auth) { DesktopJiaocaiTermTextbooks(auth) },
-                jiaocai1Source = remember(site) { AppJiaocai1Source(site, jiaocai1CacheRoot()) },
-                jiaocai1Shelf = remember { DesktopJiaocai1ShelfStore() },
-                jiaocai1Cache = remember(auth.activeAccountId) { StoreJiaocai1Cache(desktopAccountCache(auth.activeAccountId)) },
-                onBack = back,
-                onOpenBook = { ssno, title ->
-                    onNavigate(DesktopTarget.App(AppRoute.Jiaocai1Reader(ssno, title)))
-                },
-                initialTab = 0,
-                authExpiredRoute = AppRoute.Jiaocai,
-            )
-        }
+        AppRoute.Jiaocai -> DesktopJiaocaiPage(auth, demo, back, onNavigate)
+
         // 阅读器：同一个站点、同一个取数（页面字节与磁盘缓存都在 `AppJiaocai1Source` 里），
         // 解码与内存 LRU 在 `:core` 的 `Jiaocai1PageImages`。书架那份存储与上面共用一个文件。
         is AppRoute.Jiaocai1Reader -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
@@ -871,18 +865,20 @@ private fun DesktopPage(
         // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
         AppRoute.Settings -> SettingsScreen(
             store = desktopSettings,
-            host = remember {
+            host = remember(demo) {
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
-                ).withDeveloperOptions(options)
+                ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,
         )
         AppRoute.Accounts -> AccountManagerScreen(
             accountManager = options.accounts(rememberDesktopAccounts(auth)),
             accountsRevision = options.added,
-            activeAccountId = auth.activeAccountId,
+            activeAccountId = if (demo == null) auth.activeAccountId else com.xjtu.toolbox.account.DEMO_ACCOUNT_ID,
+            canAddAccount = demo == null,
+            canManageRealAccounts = demo == null,
             onBack = back,
         )
         AppRoute.Games -> GamesScreen(
@@ -987,6 +983,137 @@ private fun DesktopPage(
         else -> NotPortedScreen(onNavigate)
     }
 }
+@Composable
+private fun DesktopSchoolCoursePage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+) = if (demo != null) {
+        SchoolCourseScreen(source = demo.student.schoolCourses, onBack = back)
+    } else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") { site ->
+        SchoolCourseScreen(
+            source = remember(site) { AppSchoolCourseSource(site) },
+            onBack = back,
+        )
+    }
+
+@Composable
+private fun DesktopSchedulePage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) {
+        val screen: @Composable (com.xjtu.toolbox.schedule.ScheduleHost) -> Unit = { host ->
+            ScheduleScreen(
+                host = host,
+                onBack = back,
+                onNavigate = { r ->
+                    if (demo != null) onNavigate(DesktopTarget.App(r))
+                    else when (r) {
+                        is AppRoute.Browser -> desktopBrowserTarget(r.url)?.let { openInBrowser(it) }
+                        else -> onNavigate(DesktopTarget.App(r))
+                    }
+                },
+            )
+        }
+        if (demo != null) screen(demo)
+        else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") {
+            screen(remember(auth) { DesktopScheduleHost(auth) })
+        }
+    }
+
+@Composable
+private fun DesktopCampusCardPage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+) = if (demo != null) {
+        CampusCardScreen(source = demo.student.campusCard, onBack = back)
+    } else DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, "校园卡") { site ->
+        CampusCardScreen(
+            source = remember(site) { AppCampusCardSource(site) },
+            onBack = back,
+            mealReportExport = DesktopMealReportExport,
+        )
+    }
+
+@Composable
+private fun DesktopAttendancePage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) = if (demo != null) {
+        AttendanceScreen(
+            source = demo.student.attendance, onBack = back,
+            onOpenIclassface = { onNavigate(DesktopTarget.App(AppRoute.Iclassface)) },
+        )
+    } else DesktopSiteGate(auth, DesktopAuth.ATTENDANCE_SITE_KEY, "考勤") { site ->
+        AttendanceScreen(
+            source = remember(site) { AppAttendanceSource(site) },
+            onBack = back,
+            onOpenIclassface = { onNavigate(DesktopTarget.App(AppRoute.Iclassface)) },
+            // FileDialog 是**阻塞**的，不在 UI 线程上弹（主线程那侧会卡住整张画面）
+        )
+    }
+
+@Composable
+private fun DesktopJwappScorePage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) = if (demo != null) {
+        JwappScoreScreen(
+            source = demo.student.scores, onBack = back,
+            onOpenTranscript = { onNavigate(DesktopTarget.App(AppRoute.Transcript)) },
+            jwxt = remember(demo) { DemoScoreSupplement(demo.student) }, sampleReport = true,
+        )
+    } else DesktopSiteGate(auth, DesktopAuth.JWAPP_SITE_KEY, "移动教务") { _ ->
+        val source = remember(auth) { AppJwappScoreSource(auth.sessionManager) }
+        JwappScoreScreen(
+            source = source,
+            onBack = back,
+            onOpenTranscript = if (AccountContext.activeAccountType == AccountType.UNDERGRADUATE) {
+                { onNavigate(DesktopTarget.App(AppRoute.Transcript)) }
+            } else null,
+            jwxt = source,
+            cache = remember(auth.activeAccountId) {
+                StoreJwappScoreCache(desktopAccountCache(auth.activeAccountId), Dispatchers.IO)
+            },
+        )
+    }
+
+@Composable
+private fun DesktopJiaocaiPage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) = if (demo != null) {
+        val textbooks = remember(demo) { DemoTextbooks(demo) }
+        TextbookScreen(
+            source = textbooks, termTextbooks = textbooks, onBack = back,
+            onOpenBook = { ssno, title -> onNavigate(DesktopTarget.App(AppRoute.Jiaocai1Reader(ssno, title))) },
+            onUnavailableLibrary = { com.xjtu.toolbox.platform.showBriefMessage(DEMO_UNAVAILABLE) },
+        )
+    } else DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
+        TextbookScreen(
+            source = remember(site) { AppJiaocaiSource(site) },
+            termTextbooks = remember(auth) { DesktopJiaocaiTermTextbooks(auth) },
+            jiaocai1Source = remember(site) { AppJiaocai1Source(site, jiaocai1CacheRoot()) },
+            jiaocai1Shelf = remember { DesktopJiaocai1ShelfStore() },
+            jiaocai1Cache = remember(auth.activeAccountId) { StoreJiaocai1Cache(desktopAccountCache(auth.activeAccountId)) },
+            onBack = back,
+            onOpenBook = { ssno, title ->
+                onNavigate(DesktopTarget.App(AppRoute.Jiaocai1Reader(ssno, title)))
+            },
+            initialTab = 0,
+            authExpiredRoute = AppRoute.Jiaocai,
+        )
+    }
+
 /** 小岱在桌面的宿主壳 —— `:core` 的 [AgentScreen] 自己不带顶栏。 */
 @Composable
 private fun DesktopAgentScreen(host: AgentHost, onNavigate: (DesktopTarget) -> Unit) {

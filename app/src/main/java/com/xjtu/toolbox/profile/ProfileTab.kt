@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.demo.DemoStudent
+import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
+import com.xjtu.toolbox.dev.DemoOptions
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -98,7 +102,7 @@ import com.xjtu.toolbox.nav.AppRoute
 private fun ProfileInfoCard(
     p: com.xjtu.toolbox.hello.HelloProfile?,
     accountId: String,
-    fetchStudentInfo: suspend () -> StudentInfoDoc?,
+    fetchStudentInfo: (suspend () -> StudentInfoDoc?)?,
     modifier: Modifier = Modifier,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -151,7 +155,7 @@ private fun ProfileInfoCard(
                     }
                 }
 
-                SsInfoSection(accountId, fetchStudentInfo)
+                if (fetchStudentInfo != null) SsInfoSection(accountId, fetchStudentInfo)
             }
         }
     }
@@ -437,6 +441,7 @@ internal fun ProfileTab(
     credentialStore: CredentialStore,
     accountManager: com.xjtu.toolbox.account.AccountManager,
     onNavigate: (AppRoute) -> Unit,
+    demo: DemoStudent? = null,
     scrollBehavior: CouiTopBarScrollBehavior? = null,
     /** 悬浮底栏的总占位高度（= MainScreen 的 floatingBarReserve）：底栏浮在内容之上，页面末尾得自己留出来。 */
     extraBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
@@ -444,6 +449,8 @@ internal fun ProfileTab(
     contentTopPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val scope = rememberCoroutineScope()
+    val isLoggedIn = demo != null || loginState.isLoggedIn
+    val activeUsername = demo?.studentId ?: loginState.activeUsername
 
     // 登录表单状态
     var username by remember { mutableStateOf("") }
@@ -461,7 +468,10 @@ internal fun ProfileTab(
     // 只在副作用里等它变真，组合里不读（读了整页每次切底栏都重组）
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
     var helloProfile by remember(loginState.accountId) {
-        mutableStateOf(loginState.accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
+        mutableStateOf(if (demo != null) com.xjtu.toolbox.hello.HelloProfile(
+            name = demo.name, sno = demo.studentId, departmentName = demo.department,
+            professionName = demo.major, className = demo.className, academyName = demo.academy,
+        ) else loginState.accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
     }
     // 头像在下面的 LaunchedEffect 里于 IO 线程解码，组合时不读盘
     var helloAvatar by remember(loginState.accountId) { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -480,7 +490,7 @@ internal fun ProfileTab(
     // 默认仍是学工证件照，用户点头像可换成自己的图；换完只刷新这一处 state，不动档案缓存。
     var showAvatarSheet by remember { mutableStateOf(false) }
     var hasCustomAvatar by remember {
-        mutableStateOf(com.xjtu.toolbox.hello.HelloProfileStore.hasCustomAvatar(ctx))
+        mutableStateOf(demo == null && HelloProfileStore.hasCustomAvatar(ctx))
     }
     var avatarSaving by remember { mutableStateOf(false) }
     /** 用户自己换 / 恢复头像的次数，头像只在它变化时弹一下。 */
@@ -491,7 +501,7 @@ internal fun ProfileTab(
     val avatarPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || demo != null || DemoOptions.isActive()) return@rememberLauncherForActivityResult
         avatarCropUri = uri
     }
 
@@ -527,7 +537,7 @@ internal fun ProfileTab(
     val accountId = loginState.accountId
     LaunchedEffect(accountId, isLoggingIn) {
         // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
-        if (isLoggingIn || accountId.isBlank()) return@LaunchedEffect
+        if (demo != null || isLoggingIn || accountId.isBlank()) return@LaunchedEffect
         accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
             val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
             accountManager.withActivation(initial) {
@@ -649,11 +659,11 @@ internal fun ProfileTab(
     }
 
     // 账号数、下载统计都在后台读一次：以前 accountCount() 直接写在组合里，每次重组都解析一遍加密账号库
-    val accountCount by produceState(0, loginState.accountId) {
-        value = withContext(Dispatchers.IO) { runCatching { accountManager.accountCount() }.getOrDefault(0) }
+    val accountCount by produceState(0, loginState.accountId, DemoOptions.added) {
+        value = withContext(Dispatchers.IO) { runCatching { accountManager.accountCount() }.getOrDefault(0) } + if (DemoOptions.added) 1 else 0
     }
     val downloadSummary by produceState<String?>(null, loginState.isLoggedIn) {
-        if (!loginState.isLoggedIn) return@produceState
+        if (demo != null || !loginState.isLoggedIn) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val stats = com.xjtu.toolbox.media.AppDownloadManager.getInstance(ctx).getDownloadStats()
@@ -715,10 +725,10 @@ internal fun ProfileTab(
                 .padding(top = 8.dp),
         ) {
             ProfileHeroCard(
-                isLoggedIn = loginState.isLoggedIn,
+                isLoggedIn = isLoggedIn,
                 name = displayName,
                 // 学号和专业各占一行；专业太长时自己吃省略号
-                subtitle = listOfNotNull(loginState.activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
+                subtitle = listOfNotNull(activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
                     .joinToString("\n"),
                 // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
                 tags = listOfNotNull(
@@ -728,7 +738,8 @@ internal fun ProfileTab(
                 avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
                 avatarVersion = avatarVersion,
                 onAvatarClick = {
-                    if (hasCustomAvatar) showAvatarSheet = true
+                    if (demo != null) showBriefMessage(DEMO_UNAVAILABLE)
+                    else if (hasCustomAvatar) showAvatarSheet = true
                     else avatarPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
@@ -738,7 +749,7 @@ internal fun ProfileTab(
             )
             Spacer(Modifier.height(PROFILE_GAP))
 
-            if (!loginState.isLoggedIn) {
+            if (!isLoggedIn) {
                 // ━━ 未登录 → 登录表单 ━━
                 Column(
                     Modifier
@@ -855,8 +866,8 @@ internal fun ProfileTab(
                 // 学籍卡不依赖 hello 资料加载成功：hello 挂了学工资料也要能看（#721 CodeRabbit）
                 ProfileInfoCard(
                     helloProfile?.takeIf { it.hasContent() },
-                    accountId = loginState.accountId,
-                    fetchStudentInfo = { StudentInfoSource.fetch(loginState) },
+                    accountId = if (demo == null) loginState.accountId else com.xjtu.toolbox.account.DEMO_ACCOUNT_ID,
+                    fetchStudentInfo = if (demo == null) { { StudentInfoSource.fetch(loginState) } } else null,
                     modifier = Modifier.enterOnce(1),
                 )
                 Spacer(Modifier.height(PROFILE_GAP))
@@ -930,7 +941,8 @@ internal fun ProfileTab(
                                 text = "退出登录",
                                 onClick = {
                                     showLogoutDialog.value = false
-                                    scope.launch { accountManager.logoutCurrent() }
+                                    if (demo == null) scope.launch { accountManager.logoutCurrent() }
+                                    else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
                                 },
                                 modifier = Modifier.weight(1f),
                                 colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors()

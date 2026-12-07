@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.demo.isAvailableInDemo
+
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.nav.AppRoute
@@ -129,6 +131,11 @@ internal object WebSupport {
 
     /** 首页按服务入口 id 过滤；从支持类型推导，不为帖子等深链伪造固定参数。 */
     val openableRouteIds: Set<String> = openableCatalog.mapTo(mutableSetOf()) { it.route.id }
+
+    fun visibleRouteIds(serveMode: Boolean, demo: Boolean): Set<String> = buildSet {
+        addAll(usableRouteIds(serveMode))
+        if (demo) openableCatalog.filter { it.route.isAvailableInDemo() }.forEach { add(it.route.id) }
+    }
 
     /** 这一形态下首页能列的入口 id。 */
     fun usableRouteIds(serveMode: Boolean): Set<String> =

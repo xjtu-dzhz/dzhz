@@ -98,6 +98,7 @@ internal fun RouteTabPage(
     route: AppRoute,
     insets: ShellPageInsets,
     loginState: AppLoginState,
+    demo: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     // 壳的内容区垫了横向 inset；顶部不垫（页面铺到状态栏下，由自己的顶栏让开）；
@@ -116,7 +117,7 @@ internal fun RouteTabPage(
         ) {
             val type = route.loginType
             val context = androidx.compose.ui.platform.LocalContext.current
-            if (type == null) content() else LoginGate(type, BottomBarTabs.label(route),
+            if (demo || type == null) content() else LoginGate(type, BottomBarTabs.label(route),
                 cached = route.showsBeforeLogin(loginState.hasCredentials, context.isOnline()),
                 loginState = loginState, content = content)
         }
@@ -219,7 +220,9 @@ internal fun AgentRoutePage(
 
 /** 移出底栏的日程：按钮、标签行照样由日程页送上来，挂到自己的顶栏上。 */
 @Composable
-internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute) -> Unit, onBack: () -> Unit) {
+internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute) -> Unit, onBack: () -> Unit,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+) {
     val tabBottomPadding = LocalTabBottomPadding.current
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var bottomContent by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
@@ -245,6 +248,7 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
     ) { topPadding, _ ->
         CoursesTab(
             loginState = loginState,
+            demo = demo,
             onNavigate = onNavigate,
             scrollBehavior = scrollBehavior,
             extraBottomPadding = tabBottomPadding,

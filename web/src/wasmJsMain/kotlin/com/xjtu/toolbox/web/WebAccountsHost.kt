@@ -204,10 +204,12 @@ internal class WebAccountPages(
     }
 
     @Composable
-    fun Content(onBack: () -> Unit, onOpenSettings: () -> Unit) {
+    fun Content(onBack: () -> Unit, onOpenSettings: () -> Unit, selection: DemoAccountSettings = options) {
         val accounts = available
-        val writable = accounts?.readOnly == false
-        AccountManagerScreen(options.accounts(accounts), accounts?.activeAccountId,
+        val writable = !selection.demo && accounts?.readOnly == false
+        AccountManagerScreen(
+            remember(selection, accounts) { selection.accounts(accounts) },
+            if (selection.demo) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else accounts?.activeAccountId,
             canAddAccount = writable, canManageRealAccounts = writable, onOpenSettings = onOpenSettings,
             accountsRevision = options.added to accounts?.accountList(), notice = notice, onRetryNotice = retry, onBack = onBack)
     }

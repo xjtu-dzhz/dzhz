@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
+import com.xjtu.toolbox.demo.isAvailableInDemo
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -93,6 +95,7 @@ class AppRouter(
     private val credentialStore: CredentialStore,
     private val context: Context,
     private val scope: CoroutineScope,
+    private val demo: Boolean = false,
 ) {
     /** 一句话提示（没网、未登录、维护中）；主界面和子页面同一个。 */
     val toast = com.xjtu.toolbox.ui.components.AppToastState()
@@ -121,7 +124,25 @@ class AppRouter(
     /** 从某个子页借用功能时，保留来路，哪怕该功能也在底栏。 */
     fun openAsPage(route: AppRoute) = open(route, asPage = true)
 
+    fun canOpen(route: AppRoute): Boolean {
+        if (demo != com.xjtu.toolbox.dev.DemoOptions.isActive()) return false
+        if (!demo || route.isAvailableInDemo()) return true
+        notify(DEMO_UNAVAILABLE)
+        return false
+    }
+
+    internal fun canSelect(tab: BarTab): Boolean {
+        if (isDemoTabAvailable(tab) || !demo) return canOpen(tab.route ?: AppRoute.Main)
+        notify(DEMO_UNAVAILABLE)
+        return false
+    }
+
     private fun open(route: AppRoute, asPage: Boolean) {
+        if (!canOpen(route)) return
+        if (demo) {
+            go(route, asPage)
+            return
+        }
         if (route is AppRoute.Agent && pidaiOverlay?.invoke() == true) return
         maintenanceRoutes[route]?.let { label ->
             notify("$label 学校系统维护中，暂不可用")
@@ -143,7 +164,7 @@ class AppRouter(
             tab.route?.let(::open)
             return
         }
-        selectBarTab(tab.name)
+        tabs.bar.firstOrNull { it.core == tab }?.takeIf(::canSelect)?.let { selectBarTab(it.id) }
     }
 
     private fun selectBarTab(id: String) {
@@ -160,7 +181,7 @@ class AppRouter(
 
     /** 真正落地：底栏上有它就切 tab，付款码开覆盖层，其余压栈。 */
     private fun go(route: AppRoute, asPage: Boolean) {
-        com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
+        if (!demo) com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
         val tab = tabs.bar.firstOrNull { it.route == route }
         when {
             route == AppRoute.Main -> selectBarTab(tabs.selectedId)
@@ -205,4 +226,9 @@ class AppRouter(
     private companion object {
         const val TAG = "AppRouter"
     }
+}
+
+internal fun isDemoTabAvailable(tab: BarTab?): Boolean = when (tab?.core) {
+    BottomTab.HOME, BottomTab.COURSES, BottomTab.PROFILE -> true
+    else -> tab?.route?.isAvailableInDemo() == true
 }
