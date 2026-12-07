@@ -138,7 +138,9 @@ internal fun ActivityListPage(
         if (homeworkOnly) cache.syncSubmitted(source, activities.filter { it.type == LmsActivityType.HOMEWORK })
     }
 
+    // 从新到旧：有开始时间按开始时间，没有按创建时间（都是同一种 UTC 格式，按字符串比即可）
     val filteredActivities = (if (selectedActivityType == null) activities else activities.filter { it.type == selectedActivityType })
+        .sortedByDescending { a -> a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt }
         .let { list -> if (homeworkOnly) list.sortedBy { cache.submitted(it) == true } else list }
 
     var pickColor by remember { mutableStateOf(false) }

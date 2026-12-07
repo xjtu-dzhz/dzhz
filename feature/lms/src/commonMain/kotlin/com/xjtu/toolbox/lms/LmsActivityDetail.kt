@@ -69,6 +69,8 @@ internal fun ActivityDetailPage(
     /** 从别处直达这项作业时去课程页的入口；null = 不显示。 */
     onOpenCourse: (() -> Unit)? = null,
     onTopicSelected: (LmsForumTopic) -> Unit = {},
+    /** 打开同一门课里的另一项活动（直播没录播时去课件里的课堂录播）；null = 不给这个入口。 */
+    onOpenActivity: ((LmsActivity) -> Unit)? = null,
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
     /**
      * 打开一个外部网页。作业的「提交」这一档只走学堂官方页面（h5），本 App 不自己实现提交
@@ -185,6 +187,28 @@ internal fun ActivityDetailPage(
     }
 
     LaunchedEffect(Unit) { if (cache.details[activity.id] == null) loadDetail() }
+
+    // 已结束的直播自己的录播拿不到地址时，往同一时间找：学校重复排课时同一节课有两条直播、录像只挂在其中一条上；
+    // 再没有就是课件里那条课堂录播（下课后另生成的活动，两边没有关联字段，只有开始时间相同）
+    var siblingReplay by remember { mutableStateOf<LmsActivity?>(null) }
+    var lessonReplay by remember { mutableStateOf<LmsActivity?>(null) }
+    LaunchedEffect(detail?.id) {
+        val d = detail ?: return@LaunchedEffect
+        if (d.type != LmsActivityType.LECTURE_LIVE || d.liveStatus in LiveNotEnded) return@LaunchedEffect
+        if (d.liveReplayVideos.any(LmsReplayPlayback::playable)) return@LaunchedEffect
+        val start = d.startTime.toInstantOrNull() ?: return@LaunchedEffect
+        val siblings = (cache.activities[course.id] ?: runCatching { source.courseActivities(course.id) }.getOrNull())
+            .orEmpty().filter { it.id != d.id && it.startTime.toInstantOrNull() == start }
+        for (live in siblings.filter { it.type == LmsActivityType.LECTURE_LIVE }) {
+            val loaded = cache.details[live.id]
+                ?: runCatching { source.activityDetail(live.id, live) }.getOrNull()?.also { cache.details[live.id] = it }
+            if (loaded?.liveReplayVideos?.any(LmsReplayPlayback::playable) == true) {
+                siblingReplay = loaded
+                return@LaunchedEffect
+            }
+        }
+        lessonReplay = siblings.firstOrNull { it.type == LmsActivityType.LESSON }
+    }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt；
@@ -375,11 +399,17 @@ internal fun ActivityDetailPage(
                                 }
                             }
 
-                            // LECTURE_LIVE 录播回放
-                            if (d.liveReplayVideos.isNotEmpty()) {
-                                item(key = "live_replay_header") { SectionHeader("课堂录播 (${d.liveReplayVideos.size})") }
-
-                                replayItems("live_replay", d.title, d.liveReplayVideos, lmsVideoHeaders, replayStates, ::enqueueDownload, onPlayVideo)
+                            // 录播：只列有地址的；自己没有就用同一时间那条直播的，再没有就指向课件里的课堂录播
+                            val replays = d.liveReplayVideos.filter(LmsReplayPlayback::playable)
+                                .ifEmpty { siblingReplay?.liveReplayVideos?.filter(LmsReplayPlayback::playable).orEmpty() }
+                            if (replays.isNotEmpty()) {
+                                item(key = "live_replay_header") { SectionHeader("课堂录播 (${replays.size})") }
+                                replayItems("live_replay", d.title, replays, lmsVideoHeaders, replayStates, ::enqueueDownload, onPlayVideo)
+                            } else {
+                                val lesson = lessonReplay
+                                if (lesson != null && onOpenActivity != null) {
+                                    item(key = "live_lesson_replay") { LessonReplayCard(lesson) { onOpenActivity(lesson) } }
+                                }
                             }
                         }
 
@@ -1044,17 +1074,11 @@ private fun LiveInfoCard(activity: LmsActivity) {
             }
 
             // 直播状态
-            val liveStatus = activity.liveStatus.orEmpty()
-            if (liveStatus.isNotBlank()) {
+            val statusText = liveStatusText(activity)
+            if (statusText != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val isLive = liveStatus == "live_in_progress"
+                    val isLive = activity.liveStatus == "live_in_progress"
                     val statusColor = if (isLive) Color(0xFFC62828) else MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    val statusText = when (liveStatus) {
-                        "live_in_progress" -> "● 直播中"
-                        "live_ended" -> "已结束"
-                        "live_not_started" -> "未开始"
-                        else -> liveStatus
-                    }
                     Icon(Icons.Default.Circle, null, Modifier.size(10.dp), tint = statusColor)
                     Spacer(Modifier.width(8.dp))
                     Text(statusText, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = statusColor)
@@ -1071,13 +1095,55 @@ private fun LiveInfoCard(activity: LmsActivity) {
                 )
             }
 
-            // 录播摘要
-            if (activity.liveReplayVideos.isNotEmpty()) {
+            // 录播摘要：只数有地址的
+            val playable = activity.liveReplayVideos.count(LmsReplayPlayback::playable)
+            if (playable > 0) {
                 Text(
-                    "${activity.liveReplayVideos.size} 个录播视频可用",
+                    "$playable 个录播视频可用",
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.primary
                 )
+            }
+        }
+    }
+}
+
+/** 还没结束的直播状态：这时不找录播。 */
+private val LiveNotEnded = setOf("live_unopened", "live_in_progress")
+
+/**
+ * 直播状态的说法，口径同新站直播页（`resolveLectureLiveView`）。
+ * `replay_unpublished` 是下课后的常态、录播照样能看，不是「未发布」；认不出的状态按新站当「加载失败」。
+ */
+private fun liveStatusText(activity: LmsActivity): String? = when (activity.liveStatus) {
+    null, "" -> null
+    "live_unopened" -> "未开始"
+    "live_in_progress" -> "直播中"
+    "stopped", "replay_waiting_process" -> "已结束，录播等待转码"
+    "replay_processing" -> "已结束，录播转码中"
+    "replay_process_fail" -> "录播处理失败"
+    "replay_deleted" -> "录播已删除"
+    "replay_unpublished" -> when {
+        activity.liveReplayVideos.isEmpty() -> "录播已删除"
+        activity.liveReplayVideos.none(LmsReplayPlayback::playable) -> "已结束，这条直播没有录播地址"
+        else -> "已结束，可看录播"
+    }
+    else -> "录播加载失败"
+}
+
+private fun String?.toInstantOrNull(): kotlin.time.Instant? =
+    this?.let { runCatching { kotlin.time.Instant.parse(it) }.getOrNull() }
+
+/** 直播没有录播时，指向课件里同一节课的课堂录播。 */
+@Composable
+private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onClick)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.PlayCircle, null, Modifier.size(28.dp), tint = MiuixTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("看这节课的录播", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(lesson.title, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
         }
     }

@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.stringValue
@@ -911,21 +910,22 @@ class LmsApi(private val site: SiteSession) {
                     }
                 }?.filter { it.src.isNotEmpty() } ?: emptyList()
 
-                // 解析录播回放视频
+                // 解析录播回放视频。新站的条目只有 camera_id / camera_type / url / media_protocol / mute：
+                // url 是 rms 的 preview 地址（自带 previewToken，302 到 mp4），网页就拿它直接播
                 val replayVideosArr = external?.get("replay_videos").safeArray()
                 val liveReplayVideos = replayVideosArr?.mapNotNull { elem ->
                     try {
                         val v = elem.jsonObject
+                        val url = v.get("url").safeString()
                         LmsReplayVideo(
-                            id = v.get("id").safeInt(),
+                            id = v.get("id").safeInt().takeIf { it > 0 } ?: v.get("camera_id").safeInt(),
                             label = v.get("label").safeString()
                                 ?: v.get("camera_type").safeString() ?: "",
-                            mute = v.get("mute").safeBoolean(),
+                            mute = v.get("mute").safeBoolean() || v.get("mute").safeInt() == 1,
                             isBestAudio = v.get("is_best_audio").safeBoolean(),
-                            playType = v.get("play_type").safeString() ?: "",
-                            downloadUrl = v.get("download_url").safeString()
-                                ?: v.get("url").safeString() ?: "",
-                            playUrl = v.get("play_url").safeString() ?: "",
+                            playType = v.get("play_type").safeString() ?: v.get("media_protocol").safeString() ?: "",
+                            downloadUrl = v.get("download_url").safeString() ?: url ?: "",
+                            playUrl = v.get("play_url").safeString() ?: url ?: "",
                             fileKey = v.get("file_key").safeString() ?: "",
                             size = v.get("size").safeInt()
                         )

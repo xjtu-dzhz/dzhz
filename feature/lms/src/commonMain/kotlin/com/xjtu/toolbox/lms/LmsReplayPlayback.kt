@@ -21,6 +21,9 @@ internal object LmsReplayPlayback {
         return downloadUrl.trim().takeIf { it.isNotEmpty() }?.let { Stream(it) }
     }
 
+    /** 有能播的地址（在线播放地址或下载直链）。 */
+    fun playable(video: LmsReplayVideo): Boolean = video.stream() != null
+
     fun single(title: String, video: LmsReplayVideo, headers: Map<String, String>): VideoPlayRequest? {
         val stream = video.stream() ?: return null
         val isInstructor = video.readableLabel == "教师画面"

@@ -415,6 +415,7 @@ fun LmsScreen(
                     { entryPage = null; listPlaceholder = false; currentPage = LmsPage.ActivityList(page.course) }
                 } else null,
                 onTopicSelected = { topic -> currentPage = LmsPage.ForumTopicDetail(page.course, page.activity, topic) },
+                onOpenActivity = { currentPage = LmsPage.ActivityDetail(page.course, it) },
                 onAskAgent = onAskAgent,
                 onOpenUrl = onOpenUrl,
                 files = files,
