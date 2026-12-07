@@ -56,6 +56,9 @@ data class AppService(
 )
 
 object AppServices {
+    /** 第三方整理的西交常用网站导航（fjinzey-ctrl/xjtu-links，#762）；必须在 [all] 之前初始化。 */
+    val XJTU_LINKS = AppRoute.Browser("https://xjtu-links.com/")
+
     val all: List<AppService> = listOf(
         AppService(AppRoute.Schedule, "日程", "本学期课表与考试", ServiceCategory.CLASS, listOf("课表", "课程", "schedule", "今天", "明天"),
             features = listOf(
@@ -117,6 +120,8 @@ object AppServices {
         AppService(AppRoute.CampusBus, "校车查询", "班次、站点与余量", ServiceCategory.LIFE, listOf("校车", "班车", "通勤车", "创新港班车", "兴庆班车", "bus")),
 
         AppService(AppRoute.WebVpnConverter, "WebVPN", "非校园网访问转换", ServiceCategory.TOOL, listOf("vpn", "webvpn")),
+        AppService(XJTU_LINKS, "网站导航", "xjtu-links 整理的西交常用网站", ServiceCategory.TOOL,
+            listOf("官网", "原网站", "网址", "网站", "链接", "导航", "xjtu-links")),
         AppService(AppRoute.Agent, "小岱", "校园 AI 助手", ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")),
         AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),
         AppService(AppRoute.Feedback, "反馈中心", "报问题、提建议、看回复、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),

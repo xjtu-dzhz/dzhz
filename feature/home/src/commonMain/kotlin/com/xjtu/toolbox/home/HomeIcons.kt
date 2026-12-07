@@ -2,6 +2,7 @@ package com.xjtu.toolbox.home
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
@@ -148,6 +149,7 @@ object HomeIcons {
         AppRoute.CampusBus -> Icons.Default.DirectionsBus
         AppRoute.DegreeProgress -> Icons.Default.Timeline
         AppRoute.WebVpnConverter -> Icons.Default.VpnKey
+        AppServices.XJTU_LINKS -> Icons.Default.TravelExplore
         AppRoute.Agent -> Icons.Default.SmartToy
         AppRoute.Community -> Icons.Default.Forum
         AppRoute.Games -> Icons.Default.SportsEsports

@@ -503,6 +503,7 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
     AppRoute.PaymentCode to "付款码",
 
     AppRoute.WebVpnConverter to "WebVPN 转换器",
+    com.xjtu.toolbox.home.AppServices.XJTU_LINKS to "网站导航",
 
     AppRoute.DegreeProgress to "学业进度",
 
