@@ -34,6 +34,7 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
         ReminderMessage.EXAM -> ReminderNotifier.notifyExam(context, message.title, message.text)
         ReminderMessage.EXAM_CHANGE -> ReminderNotifier.notifyExamChange(context, message.lines)
         ReminderMessage.LMS -> ReminderNotifier.notifyLmsDeadlines(context, message.lines)
+        ReminderMessage.LMS_MESSAGE -> ReminderNotifier.notifyLmsMessages(context, message.title, message.lines)
         ReminderMessage.GRADE -> ReminderNotifier.notifyNewGrades(context, message.text)
         ReminderMessage.CAMPUS_CARD -> ReminderNotifier.notifyCampusCardLow(context, message.title, message.text)
         ReminderMessage.TODO -> ReminderNotifier.notifyTodo(context, message.key.removePrefix("self_todo:"), message.title, message.text)

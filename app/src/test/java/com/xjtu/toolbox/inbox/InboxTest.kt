@@ -78,8 +78,14 @@ class InboxTest {
             course(9, "国际学术交流英语") to listOf(hw(5, "2026-10-25T15:59:00Z"), hw(6, "2026-12-20T15:59:00Z")),
             course(10, "已交的课") to listOf(hw(7, "2026-10-30T15:59:00Z")),
         )
-        val items = com.xjtu.toolbox.lms.LmsDueCollector.dueItems(perCourse, fetchedAt = at.toEpochMilli())
-            .map { if (it.activityId == 7) it.copy(submitted = true) else it }
+        val items = perCourse.flatMap { (c, acts) ->
+            acts.map { a ->
+                com.xjtu.toolbox.lms.LmsDue(
+                    courseId = c.id, courseName = c.name, activityId = a.id, title = a.title,
+                    deadline = a.deadline.orEmpty(), fetchedAt = at.toEpochMilli(), submitted = a.id == 7,
+                )
+            }
+        }
         val stored = com.xjtu.toolbox.lms.LmsDueStore.mergeDue(emptyList(), items, at)
         val data = InboxData(todos = mapOf(InboxCategories.LMS to OwnInbox.lmsTodos(stored)))
         assertEquals(

@@ -44,6 +44,29 @@ class AppLmsSource private constructor(
     override suspend fun courseBulletins(courseId: Int): List<LmsBulletin> =
         withContext(Dispatchers.IO) { api().getCourseBulletins(courseId) }
 
+    override val supportsMessages: Boolean get() = true
+
+    override suspend fun orgBulletins(page: Int): List<LmsBulletin> =
+        withContext(Dispatchers.IO) { api().getOrgBulletins(page) }
+
+    override suspend fun allCourseBulletins(page: Int): List<LmsBulletin> =
+        withContext(Dispatchers.IO) { api().getAllCourseBulletins(page) }
+
+    override suspend fun unreadBulletinIds(org: Boolean): Set<Int> =
+        withContext(Dispatchers.IO) { api().unreadBulletinIds(org) }
+
+    override suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean =
+        withContext(Dispatchers.IO) { api().markBulletinRead(bulletin) }
+
+    override suspend fun notifications(offset: Int): List<LmsNotification> =
+        withContext(Dispatchers.IO) { api().getNotifications(offset) }
+
+    override suspend fun unreadNotificationCount(): Int =
+        withContext(Dispatchers.IO) { api().unreadNotificationCount() }
+
+    override suspend fun markNotificationsRead(): Boolean =
+        withContext(Dispatchers.IO) { api().markNotificationsRead() }
+
     override suspend fun forumCategoryTopics(categoryId: Int, page: Int): LmsForumCategoryResult =
         withContext(Dispatchers.IO) { api().getForumCategoryTopics(categoryId, page) }
 

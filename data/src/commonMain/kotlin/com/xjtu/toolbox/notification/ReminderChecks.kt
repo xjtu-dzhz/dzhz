@@ -55,6 +55,7 @@ data class ReminderMessage(
         const val EXAM = "exam"
         const val EXAM_CHANGE = "exam_change"
         const val LMS = "lms"
+        const val LMS_MESSAGE = "lms_message"
         const val GRADE = "grade"
         const val CAMPUS_CARD = "campus_card"
         const val NOTICE = "notice"
@@ -204,11 +205,12 @@ class ReminderChecks(
         val api = LmsApi(site)
         fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
         if (!current()) return
-        val perCourse = LmsDueCollector.activities(api, api.getMyCourses(), ::current)
-        val due = LmsDueCollector.collect(api, perCourse, account.orEmpty(), { write ->
+        val due = LmsDueCollector.collect(api, account.orEmpty(), { write ->
             host.publishIfCurrent { if (current()) write() }
         }, ::current)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
+        if (!current()) return
+        lmsMessages(api, ::current)
         if (!current()) return
         val fresh = ReminderRules.lmsFresh(due, clock()) { state.hasSeen(ReminderKind.LMS, it) }
         if (fresh.isEmpty()) return
@@ -220,6 +222,28 @@ class ReminderChecks(
         )
         host.publishIfCurrent {
             if (current() && host.deliver(message)) state.markSeen(ReminderKind.LMS, fresh.map { it.first })
+        }
+    }
+
+    /**
+     * 学堂的新消息（作业退回、成绩更新、讨论回复、公告……）进 App 通知，每条只报一次。
+     * 快截止的作业和测试不在这里报：截止提醒已按学校待办提醒过，免得同一件事响两遍。拉不到就算了，不影响截止提醒。
+     */
+    private suspend fun lmsMessages(api: LmsApi, current: () -> Boolean) {
+        // 只报最近几天的：第一次开这项时不把攒了很久的未读一股脑推出来
+        val since = clock().toEpochMilliseconds() - MESSAGE_WINDOW_MS
+        val unread = runCatching { api.getNotifications() }.getOrNull().orEmpty()
+            .filter { it.unread && it.type !in DUE_NOTIFICATION_TYPES && it.timestamp >= since }
+        val fresh = unread.filter { !state.hasSeen(ReminderKind.LMS, "ntf:${it.id}") }
+        if (fresh.isEmpty() || !current()) return
+        val lines = fresh.map { n -> listOf(n.courseName, n.title).filter { it.isNotBlank() }.joinToString("：").ifBlank { "有一条新消息" } }
+        val message = ReminderMessage(
+            tag = ReminderMessage.LMS_MESSAGE,
+            title = if (fresh.size == 1) "学堂有新消息" else "学堂有 ${fresh.size} 条新消息",
+            text = lines.first(), route = AppRoute.Lms(), lines = lines,
+        )
+        host.publishIfCurrent {
+            if (current() && host.deliver(message)) state.markSeen(ReminderKind.LMS, fresh.map { "ntf:${it.id}" })
         }
     }
 
@@ -426,3 +450,9 @@ class ReminderChecks(
         const val MAX_NOTICE_LINES = 5
     }
 }
+
+/** 学堂里「作业 / 测试快截止」的消息：截止提醒已经管了，学堂消息那一路不再报。 */
+private val DUE_NOTIFICATION_TYPES = setOf("homework_expiring", "exam_expiring")
+
+/** 学堂消息只报这么近的（毫秒）。 */
+private const val MESSAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000

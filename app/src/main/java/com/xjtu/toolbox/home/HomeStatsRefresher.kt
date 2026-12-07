@@ -460,9 +460,16 @@ object HomeStatsRefresher {
         val inTerm = newestTermCourses(courses)
         Log.d(TAG, "lms: 最新学期 ${inTerm.firstOrNull()?.semester?.code}，取 ${inTerm.size} 门：${inTerm.map { it.name }}")
 
-        val perCourse = com.xjtu.toolbox.lms.LmsDueCollector.activities(api, inTerm, ::roundIsCurrent)
+        // 逐门课拉活动只为磁贴上「最新作业 / 资料」那几行；单门课失败只记日志
+        val perCourse = inTerm.mapNotNull { c ->
+            if (!roundIsCurrent()) return@mapNotNull null
+            c to runCatching { api.getCourseActivities(c.id) }
+                .onFailure { Log.w(TAG, "lms: 课程 ${c.name} 活动拉取失败：${it.message}") }
+                .getOrDefault(emptyList())
+        }
         // 待办和日程页「接下来」读的截止缓存（LmsDueStore）也从这一轮写，它们自己从不发请求
-        if (collectDue) com.xjtu.toolbox.lms.LmsDueCollector.collect(api, perCourse, roundAccount.orEmpty(), isCurrent = ::roundIsCurrent)
+        if (collectDue) runCatching { com.xjtu.toolbox.lms.LmsDueCollector.collect(api, roundAccount.orEmpty(), isCurrent = ::roundIsCurrent) }
+            .onFailure { Log.w(TAG, "lms: 学校待办拉取失败：${it.message}") }
 
         val wanted = setOf(
             com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK,

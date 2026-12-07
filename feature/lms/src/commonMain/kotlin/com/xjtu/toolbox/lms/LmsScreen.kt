@@ -36,6 +36,7 @@ import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.datetime.daysUntil
@@ -63,6 +64,8 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     /** 课程 id → 当前看的栏（[LmsCategoryKeys] 或「公告」）；null = 全部。 */
     val selectedCategories = mutableStateMapOf<Int, String?>()
     val details = mutableStateMapOf<Int, LmsActivity>()
+    /** 学校公告与学堂消息。 */
+    val messages = LmsMessagesState()
     val forumTopics = mutableStateMapOf<Int, List<LmsForumTopic>>()
     val topicReplies = mutableStateMapOf<Int, List<LmsForumReply>>()
 
@@ -208,9 +211,12 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
 
 private sealed class LmsPage {
     data object CourseList : LmsPage()
+    /** 学堂消息与公告。 */
+    data object Messages : LmsPage()
     data class ActivityList(val course: LmsCourseSummary) : LmsPage()
-    data class ActivityDetail(val course: LmsCourseSummary, val activity: LmsActivity) : LmsPage()
-    data class BulletinDetail(val course: LmsCourseSummary, val bulletin: LmsBulletin) : LmsPage()
+    /** [returnPage]：从别处（学堂消息）打开时返回到那儿；null = 返回所在课程。 */
+    data class ActivityDetail(val course: LmsCourseSummary, val activity: LmsActivity, val returnPage: LmsPage? = null) : LmsPage()
+    data class BulletinDetail(val course: LmsCourseSummary, val bulletin: LmsBulletin, val returnPage: LmsPage? = null) : LmsPage()
     data class ForumTopicDetail(val course: LmsCourseSummary, val activity: LmsActivity, val topic: LmsForumTopic) : LmsPage()
     /** 视频播放器页面（直播 HLS 或录播） */
     data class VideoPlayer(
@@ -222,6 +228,7 @@ private sealed class LmsPage {
 /** 子页面 rememberSaveable 状态的键，与各页 ScrollMemory 的键同粒度。 */
 private val LmsPage.stateKey: String get() = when (this) {
     LmsPage.CourseList -> "courses"
+    LmsPage.Messages -> "messages"
     is LmsPage.ActivityList -> "activities_${course.id}"
     is LmsPage.ActivityDetail -> "detail_${activity.id}"
     is LmsPage.BulletinDetail -> "bulletin_${bulletin.id}"
@@ -270,11 +277,14 @@ fun LmsScreen(
     val authExpiry = LocalAuthExpiry.current
 
     var currentPage by remember { mutableStateOf<LmsPage>(LmsPage.CourseList) }
+    val lmsScope = rememberCoroutineScope()
     // 子页面切走即销毁：列表位置由 ScrollMemory 恢复，顶栏折叠等 rememberSaveable 状态靠它一起恢复
     val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     // 落盘缓存按账号分命名空间（`:app` 的实现是 `AppLmsCache`，切账号会换新实例），
     // 所以那份实例由调用方 remember 后传进来，这里只按它缓存数据。
     val cache = remember(cacheStore) { LmsPageCache(cacheStore) }
+    /** 消息里点到的课：列表里有就用列表里那门，没有（往年课、全校公告）只带 id 和名字。 */
+    fun courseOf(id: Int, name: String) = cache.courses.firstOrNull { it.id == id } ?: LmsCourseSummary(id = id, name = name)
 
     // 只跳一次：跳完把意图消费掉，否则用户从活动页返回课程列表会被立刻弹回去。
     var pendingCourseId by remember { mutableStateOf(initialCourseId) }
@@ -347,8 +357,8 @@ fun LmsScreen(
         currentPage = when (cur) {
             is LmsPage.VideoPlayer -> cur.returnPage
             is LmsPage.ForumTopicDetail -> LmsPage.ActivityDetail(cur.course, cur.activity)
-            is LmsPage.ActivityDetail -> LmsPage.ActivityList(cur.course)
-            is LmsPage.BulletinDetail -> LmsPage.ActivityList(cur.course)
+            is LmsPage.ActivityDetail -> cur.returnPage ?: LmsPage.ActivityList(cur.course)
+            is LmsPage.BulletinDetail -> cur.returnPage ?: LmsPage.ActivityList(cur.course)
             is LmsPage.ActivityList -> LmsPage.CourseList
             else -> LmsPage.CourseList
         }
@@ -375,6 +385,8 @@ fun LmsScreen(
         transitionSpec = {
             val forward = when {
                 targetState is LmsPage.ActivityList && initialState is LmsPage.CourseList -> true
+                targetState is LmsPage.Messages && initialState is LmsPage.CourseList -> true
+                (targetState is LmsPage.ActivityDetail || targetState is LmsPage.BulletinDetail) && initialState is LmsPage.Messages -> true
                 (targetState is LmsPage.ActivityDetail || targetState is LmsPage.BulletinDetail) && initialState is LmsPage.ActivityList -> true
                 targetState is LmsPage.ForumTopicDetail && initialState is LmsPage.ActivityDetail -> true
                 targetState is LmsPage.VideoPlayer -> true
@@ -409,6 +421,7 @@ fun LmsScreen(
                     cache = cache,
                     onBack = onBack,
                     onCourseSelected = { currentPage = LmsPage.ActivityList(it) },
+                    onOpenMessages = if (source.supportsMessages) ({ currentPage = LmsPage.Messages }) else null,
                     showFirstUseHint = showHint,
                     onDismissFirstUseHint = ::dismissHint,
                 )
@@ -457,7 +470,35 @@ fun LmsScreen(
                 source = source,
                 course = page.course,
                 bulletin = page.bulletin,
-                onBack = { currentPage = LmsPage.ActivityList(page.course) }
+                onBack = { currentPage = page.returnPage ?: LmsPage.ActivityList(page.course) }
+            )
+            LmsPage.Messages -> LmsMessagesPage(
+                source = source,
+                state = cache.messages,
+                onBack = { currentPage = LmsPage.CourseList },
+                onOpenBulletin = { b ->
+                    // 点开才标已读（新站同一时机）；标成功就从本地未读里拿掉
+                    lmsScope.launch {
+                        if (runCatching { source.markBulletinRead(b) }.getOrDefault(false)) {
+                            cache.messages.unreadBulletins = cache.messages.unreadBulletins - (if (b.courseId == 0) -b.id else b.id)
+                        }
+                    }
+                    currentPage = LmsPage.BulletinDetail(courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), b, LmsPage.Messages)
+                },
+                onOpenNotification = { n ->
+                    val course = courseOf(n.courseId, n.courseName)
+                    val bulletin = n.bulletinId?.let { id -> cache.messages.bulletins?.firstOrNull { it.id == id && it.courseId == n.courseId } }
+                    currentPage = when {
+                        bulletin != null -> LmsPage.BulletinDetail(course, bulletin, LmsPage.Messages)
+                        n.activityId != null -> LmsPage.ActivityDetail(
+                            course,
+                            LmsActivity(id = n.activityId!!, courseId = n.courseId, type = n.activityType, title = n.title),
+                            LmsPage.Messages,
+                        )
+                        n.courseId > 0 -> LmsPage.ActivityList(course)
+                        else -> LmsPage.Messages
+                    }
+                },
             )
             is LmsPage.VideoPlayer -> { /* handled above */ }
         } }
@@ -656,6 +697,11 @@ private fun lmsSnapshot(page: LmsPage, cache: LmsPageCache, opening: Boolean): S
             cache.selectedSemester?.let { append("｜学期：$it") }
             append('\n')
             cache.courses.take(30).forEach { append("- ${it.name}（id ${it.id}）\n") }
+        }
+        LmsPage.Messages -> {
+            append("学堂消息与公告\n")
+            cache.messages.notifications?.take(15)?.forEach { append("- ${it.courseName} ${it.title}（${it.type}）\n") }
+            cache.messages.bulletins?.take(15)?.forEach { append("- 公告：${it.title}\n") }
         }
         is LmsPage.ActivityList -> {
             append(courseLine(page.course)).append("｜活动列表")

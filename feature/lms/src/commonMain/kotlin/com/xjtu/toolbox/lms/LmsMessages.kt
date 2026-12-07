@@ -1,0 +1,301 @@
+package com.xjtu.toolbox.lms
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.filled.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.ui.components.AppCardColor
+import com.xjtu.toolbox.ui.components.AppChipTabRow
+import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import com.xjtu.toolbox.ui.glass.tabContentPadding
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private const val TAG = "LmsMessages"
+
+/** 学校公告与学堂消息，跟着 [LmsPageCache] 走：切页回来不重拉。 */
+internal class LmsMessagesState {
+    var notifications by mutableStateOf<List<LmsNotification>?>(null)
+    var bulletins by mutableStateOf<List<LmsBulletin>?>(null)
+    var unreadNotifications by mutableStateOf(0)
+    /** 未读公告：全校公告记负 id 以免和课程公告撞号（两张表）。 */
+    var unreadBulletins by mutableStateOf<Set<Int>>(emptySet())
+
+    val unreadTotal: Int get() = unreadNotifications + unreadBulletins.size
+
+    fun isUnread(b: LmsBulletin) = b.unreadKey() in unreadBulletins
+
+    suspend fun refreshUnread(source: LmsSource) = coroutineScope {
+        val n = async { runCatching { source.unreadNotificationCount() }.getOrNull() }
+        val org = async { runCatching { source.unreadBulletinIds(org = true) }.getOrNull() }
+        val course = async { runCatching { source.unreadBulletinIds(org = false) }.getOrNull() }
+        n.await()?.let { unreadNotifications = it }
+        val o = org.await()
+        val c = course.await()
+        if (o != null && c != null) unreadBulletins = o.mapTo(HashSet()) { -it } + c
+    }
+
+    /** 消息与两种公告一起拉；公告按发布时间新到旧合并。 */
+    suspend fun refresh(source: LmsSource) = coroutineScope {
+        val n = async { source.notifications() }
+        val org = async { runCatching { source.orgBulletins() }.getOrDefault(emptyList()) }
+        val course = async { runCatching { source.allCourseBulletins() }.getOrDefault(emptyList()) }
+        notifications = n.await()
+        bulletins = (org.await() + course.await()).sortedByDescending { it.createdAt }
+        refreshUnread(source)
+    }
+}
+
+private fun LmsBulletin.unreadKey() = if (courseId == 0) -id else id
+
+/** 课程列表顶上的入口：一行说清有几条没看。 */
+@Composable
+internal fun MessagesEntryCard(unread: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MiuixTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppCardColor)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(cs.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Notifications, null, Modifier.size(20.dp), tint = cs.primary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("学堂消息与公告", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface)
+            Text(
+                if (unread > 0) "$unread 条未读" else "作业、测试、讨论提醒和学校公告",
+                fontSize = 13.sp,
+                color = if (unread > 0) cs.primary else cs.onSurfaceVariantSummary,
+            )
+        }
+        if (unread > 0) {
+            Box(Modifier.clip(CircleShape).background(cs.error).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                Text(if (unread > 99) "99+" else "$unread", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onError)
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+        Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = cs.onSurfaceVariantSummary)
+    }
+}
+
+private enum class MessagesTab(val title: String) { Notifications("消息"), Bulletins("公告") }
+
+/**
+ * 学堂消息与公告。消息照新站分组的类型取；看过这一页就把消息标成已读（新站也是点开消息栏即读）。
+ * 公告点开时才单条标已读，后台拉取不标。
+ */
+@Composable
+internal fun LmsMessagesPage(
+    source: LmsSource,
+    state: LmsMessagesState,
+    onBack: () -> Unit,
+    onOpenBulletin: (LmsBulletin) -> Unit,
+    onOpenNotification: (LmsNotification) -> Unit,
+) {
+    var tab by remember { mutableStateOf(MessagesTab.Notifications) }
+    var loading by remember { mutableStateOf(state.notifications == null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun load() = scope.launch {
+        loading = true
+        error = null
+        try {
+            state.refresh(source)
+        } catch (e: Exception) {
+            Log.w(TAG, "load messages failed", e)
+            error = com.xjtu.toolbox.error.FriendlyError.of(e, "加载学堂消息")
+        } finally {
+            loading = false
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+    // 看了消息栏就算读过；成功了本地未读数清零
+    LaunchedEffect(tab, state.notifications) {
+        if (tab == MessagesTab.Notifications && state.unreadNotifications > 0 && state.notifications != null) {
+            if (runCatching { source.markNotificationsRead() }.getOrDefault(false)) state.unreadNotifications = 0
+        }
+    }
+
+    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    PageScaffold(title = "学堂消息", onBack = onBack, scrollBehavior = scrollBehavior) { page ->
+        Box(Modifier.fillMaxSize()) {
+            when {
+                loading && state.notifications == null -> LoadingIndicator("加载学堂消息…")
+                error != null && state.notifications == null -> ErrorRetry(error!!) { load() }
+                else -> LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 4.dp, bottom = 16.dp)),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "tabs") {
+                        AppChipTabRow(
+                            options = MessagesTab.entries,
+                            selected = tab,
+                            onSelect = { tab = it },
+                            label = { t ->
+                                val n = if (t == MessagesTab.Notifications) state.unreadNotifications else state.unreadBulletins.size
+                                if (n > 0) "${t.title} $n" else t.title
+                            },
+                        )
+                    }
+                    when (tab) {
+                        MessagesTab.Notifications -> {
+                            val list = state.notifications.orEmpty()
+                            if (list.isEmpty()) item(key = "empty_n") { EmptyLine("暂时没有学堂消息") }
+                            items(list, key = { "n_${it.id}" }) { n -> NotificationRow(n) { onOpenNotification(n) } }
+                        }
+                        MessagesTab.Bulletins -> {
+                            val list = state.bulletins.orEmpty()
+                            if (list.isEmpty()) item(key = "empty_b") { EmptyLine("暂时没有公告") }
+                            items(list, key = { "b_${it.unreadKey()}" }) { b -> BulletinRow(b, state.isUnread(b)) { onOpenBulletin(b) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyLine(text: String) {
+    Text(
+        text,
+        fontSize = 14.sp,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+}
+
+/** 一行：左边分组图标，中间「说了什么 · 哪门课」，右边时间和未读点。 */
+@Composable
+private fun MessageRow(
+    icon: ImageVector,
+    tint: Color,
+    headline: String,
+    title: String,
+    meta: String,
+    unread: Boolean,
+    onClick: () -> Unit,
+) {
+    val cs = MiuixTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppCardColor)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(18.dp), tint = tint)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(headline, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tint, modifier = Modifier.weight(1f, fill = false))
+                if (unread) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(cs.error))
+                }
+            }
+            if (title.isNotBlank()) {
+                Text(title, fontSize = 15.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                    color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(meta, fontSize = 12.sp, color = cs.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun NotificationRow(n: LmsNotification, onClick: () -> Unit) {
+    val (icon, tint) = notificationVisual(n.type)
+    val meta = listOfNotNull(
+        n.courseName.ifBlank { null },
+        n.deadline?.let { "截止 ${formatLmsTime(it)}" },
+        n.score?.let { "得分 $it" },
+        n.timestamp.takeIf { it > 0 }?.let { formatLmsTime(kotlin.time.Instant.fromEpochMilliseconds(it).toString()) },
+    ).joinToString(" · ")
+    MessageRow(icon, tint, notificationHeadline(n.type), n.title, meta, n.unread, onClick)
+}
+
+@Composable
+private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
+    val org = b.courseId == 0
+    val meta = listOfNotNull(
+        b.createdBy.name.ifBlank { null },
+        b.createdAt.takeIf { it.isNotBlank() }?.let(::formatLmsTime),
+    ).joinToString(" · ")
+    MessageRow(
+        icon = if (org) Icons.Default.Campaign else Icons.Default.Announcement,
+        tint = if (org) Color(0xFFE65100) else MiuixTheme.colorScheme.primary,
+        headline = if (org) "全校公告" else "课程公告",
+        title = b.title,
+        meta = meta,
+        unread = unread,
+        onClick = onClick,
+    )
+}
+
+/** 消息类型的一句话说法；新站新增的类型按所在分组兜底。 */
+private fun notificationHeadline(type: String): String = when (type) {
+    "bulletin_created" -> "发布了公告"
+    "bulletin_updated" -> "更新了公告"
+    "homework_expiring" -> "作业即将截止"
+    "homework_opened_for_submission" -> "作业开始提交"
+    "homework_review_started", "course_homework_review_remind" -> "作业互评开始"
+    "homework_redo" -> "作业被退回重做"
+    "course_homework_make_up" -> "作业可以补交"
+    "course_homework_remind" -> "作业提醒"
+    "homework_score_updated" -> "作业成绩已更新"
+    "homework_submitted" -> "作业已提交"
+    "inter_score_ended", "intra_score_ended" -> "互评已结束"
+    "exam_submit_started" -> "测试开始作答"
+    "exam_expiring" -> "测试即将截止"
+    "exam_make_up" -> "测试补考"
+    "exam_score_updated", "exam_submission_info" -> "测试成绩已更新"
+    "discussion_create" -> "发起了讨论"
+    "topic_replies", "topic_secondary_replies" -> "讨论有新回复"
+    "topic_like" -> "有人赞了你的帖子"
+    "discussion_score_updated" -> "讨论成绩已更新"
+    "video_clipped", "video_generated" -> "录播已生成"
+    "book_live_will_begin" -> "预约的直播即将开始"
+    "activity_opened" -> "活动已开放"
+    "activity_expiring" -> "活动即将截止"
+    "questionnaire_remind" -> "问卷提醒"
+    "rollcall_alert" -> "签到提醒"
+    "course_deleted" -> "课程已删除"
+    else -> if (type.endsWith("_alert")) "学习提醒" else "学堂消息"
+}
+
+@Composable
+private fun notificationVisual(type: String): Pair<ImageVector, Color> = when {
+    type.startsWith("bulletin") -> Icons.Default.Campaign to MiuixTheme.colorScheme.primary
+    type.contains("homework") || type.endsWith("score_ended") -> Icons.AutoMirrored.Filled.Assignment to Color(0xFF1E88E5)
+    type.startsWith("exam") -> Icons.Default.Quiz to Color(0xFF8E24AA)
+    type.startsWith("topic") || type.startsWith("discussion") -> Icons.Default.Forum to Color(0xFF00897B)
+    type.startsWith("video") || type.startsWith("book_live") -> Icons.Default.LiveTv to Color(0xFFC62828)
+    type.endsWith("_alert") -> Icons.Default.NotificationImportant to Color(0xFFF4511E)
+    else -> Icons.Default.Notifications to MiuixTheme.colorScheme.onSurfaceVariantSummary
+}

@@ -32,6 +32,7 @@ internal object ReminderNotifier {
     private const val ID_EXAM_CHANGE = 3205
     private const val ID_GRADE = 3206
     private const val ID_CAMPUS_CARD = 3207
+    private const val ID_LMS_MESSAGE = 3208
 
     fun canPost(context: Context): Boolean = NoticeNotifier.canPost(context)
 
@@ -214,6 +215,24 @@ internal object ReminderNotifier {
             route = AppRoute.Lms(),
             style = inbox,
             demoScript = demoScript,
+        )
+    }
+
+    /** 学堂新消息（作业被退回、成绩更新、讨论回复、公告……）；快截止的作业和测试由 [notifyLmsDeadlines] 管。 */
+    fun notifyLmsMessages(context: Context, title: String, items: List<String>): Boolean {
+        if (items.isEmpty()) return false
+        val inbox = NotificationCompat.InboxStyle()
+        items.take(5).forEach { inbox.addLine(it) }
+        return post(
+            context = context,
+            id = ID_LMS_MESSAGE,
+            requestCode = RequestCodes.REMINDER_LMS_MESSAGE,
+            channel = AppNotificationChannels.CHANNEL_APP,
+            icon = R.drawable.ic_notification_app,
+            title = title,
+            text = items.first(),
+            route = AppRoute.Lms(),
+            style = inbox,
         )
     }
 

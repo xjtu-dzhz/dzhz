@@ -538,3 +538,27 @@ fun lmsCategoriesByType(activities: List<LmsActivity>): List<LmsCategory> {
     }
     return LmsCategoryKeys.ORDER.mapNotNull { key -> byKey[key]?.let { LmsCategory(key, it.map(LmsActivity::id)) } }
 }
+
+/**
+ * 学堂消息（新站 `/ntf/users/{uid}/notifications`）里的一条。字段按新站前端的跳转规则从 `payload` 里取：
+ * 作业组取 `homework_id`、测试组取 `exam_id`、其余取 `activity_id`，都配 `course_id`；公告带 `bulletin_id`，
+ * 有 `course_name` 的是课程公告，没有的是全校公告。
+ */
+@Serializable
+data class LmsNotification(
+    val id: String = "",
+    val type: String = "",
+    val unread: Boolean = false,
+    /** 毫秒时间戳。 */
+    val timestamp: Long = 0,
+    val courseId: Int = 0,
+    val courseName: String = "",
+    /** 要跳去的活动；null = 只到课程（或是公告）。 */
+    val activityId: Int? = null,
+    val activityType: LmsActivityType = LmsActivityType.UNKNOWN,
+    val bulletinId: Int? = null,
+    /** 作业 / 测试 / 活动 / 公告的标题。 */
+    val title: String = "",
+    val deadline: String? = null,
+    val score: String? = null,
+)

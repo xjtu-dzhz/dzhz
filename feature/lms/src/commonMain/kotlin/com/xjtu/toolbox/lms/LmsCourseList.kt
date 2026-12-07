@@ -60,6 +60,8 @@ internal fun CourseListPage(
     cache: LmsPageCache,
     onBack: () -> Unit,
     onCourseSelected: (LmsCourseSummary) -> Unit,
+    /** 打开学堂消息与公告；null = 本端没有这一块。 */
+    onOpenMessages: (() -> Unit)? = null,
     showFirstUseHint: Boolean = false,
     onDismissFirstUseHint: () -> Unit = {},
 ) {
@@ -150,6 +152,16 @@ internal fun CourseListPage(
                                     title = "思源学堂提示",
                                     text = "可看课程、作业、课件和回放。课件会存入下载管理，活动结束后将关闭下载。",
                                     onDismiss = onDismissFirstUseHint,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                        if (onOpenMessages != null) {
+                            fullLineItem(key = "messages") {
+                                LaunchedEffect(Unit) { runCatching { cache.messages.refreshUnread(source) } }
+                                MessagesEntryCard(
+                                    unread = cache.messages.unreadTotal,
+                                    onClick = onOpenMessages,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                 )
                             }

@@ -4,6 +4,7 @@ import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.intValue
+import com.xjtu.toolbox.util.longValue
 import com.xjtu.toolbox.util.doubleValue
 import com.xjtu.toolbox.util.booleanValue
 import com.xjtu.toolbox.util.isNull
@@ -29,6 +30,25 @@ private const val TAG = "LmsApi"
 /** 新站分页接口一页取多少条、最多取几页（防接口异常时死循环）。 */
 private const val PAGE_SIZE = 100
 private const val MAX_PAGES = 50
+
+/** 公告列表的查询条件，照新站公告页。 */
+private const val BULLETIN_CONDITIONS = """{"start_date":null,"end_date":null,"keyword":""}"""
+
+/**
+ * 学生能收到的学堂消息类型，照新站消息页的分组（公告、提醒、作业、测试、讨论、直播、其他）。
+ * 消息接口要客户端点名类型，这份清单只能跟着新站前端走。
+ */
+private val NOTIFICATION_TYPES = listOf(
+    "bulletin_created", "bulletin_updated",
+    "rollcall_alert", "learning_activity_alert", "course_completeness_alert", "course_attendance_rate_alert",
+    "homework_expiring", "homework_review_started", "course_homework_review_remind", "homework_redo",
+    "course_homework_make_up", "course_homework_remind", "homework_score_updated", "homework_opened_for_submission",
+    "homework_submitted", "inter_score_ended", "intra_score_ended",
+    "exam_submit_started", "exam_score_updated", "exam_expiring", "exam_make_up", "exam_submission_info",
+    "discussion_create", "topic_replies", "topic_secondary_replies", "topic_like", "discussion_score_updated",
+    "video_clipped", "video_generated", "book_live_will_begin",
+    "activity_opened", "activity_expiring", "course_deleted", "questionnaire_remind",
+)
 
 // ════════════════════════════════════════
 //  JSON 安全扩展
@@ -312,6 +332,106 @@ class LmsApi(private val site: SiteSession) {
         }
         Log.d(TAG, "getCourseOutline($courseId): ${all.size} 条，分栏 ${categories.map { "${it.key}=${it.activityIds.size}" }}")
         return LmsCourseOutline(all, categories, submitted)
+    }
+
+    // ── 公告与学堂消息（新站；接口与已读规则见 #826）──────────────
+
+    /** 全校公告第 [page] 页（新到旧）；不属于哪门课，courseId 记 0。 */
+    suspend fun getOrgBulletins(page: Int = 1): List<LmsBulletin> =
+        pageOf("$baseUrl/api/org-bulletin/bulletins", "bulletins", page, "conditions" to BULLETIN_CONDITIONS)
+            .map { extractBulletin(it, 0, baseUrl) }
+
+    /** 所有课程公告的汇总第 [page] 页，每条带自己的课程 id。 */
+    suspend fun getAllCourseBulletins(page: Int = 1): List<LmsBulletin> =
+        pageOf("$baseUrl/api/course-bulletins", "bulletins", page, "conditions" to BULLETIN_CONDITIONS)
+            .map { extractBulletin(it, it.get("course_id").safeInt(), baseUrl) }
+
+    /** 未读公告的 id：[org] = 全校公告，否则课程公告。 */
+    suspend fun unreadBulletinIds(org: Boolean): Set<Int> {
+        val url = (if (org) "$baseUrl/api/org-bulletin/bulletins" else "$baseUrl/api/course-bulletins").toHttpUrl().newBuilder()
+            .addQueryParameter("fields", "id")
+            .addQueryParameter("conditions", """{"unread":true}""")
+            .build().toString()
+        return getJson(url)?.arr("bulletins").orEmpty().mapNotNullTo(HashSet()) { it.safeObject()?.get("id")?.safeInt() }
+    }
+
+    /**
+     * 用户打开公告时标记已读（新站同一时机）：课程公告 `POST /api/bulletins/{id}/read?org_id=`，
+     * 全校公告 `POST /api/org-bulletin/bulletins/{id}/read`，成功都回 201。后台拉取一律不标。
+     */
+    suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean {
+        val url = if (bulletin.courseId == 0) "$baseUrl/api/org-bulletin/bulletins/${bulletin.id}/read"
+        else "$baseUrl/api/bulletins/${bulletin.id}/read".toHttpUrl().newBuilder()
+            .addQueryParameter("org_id", getUserInfo().orgId.toString()).build().toString()
+        return postStatus(url) in 200..299
+    }
+
+    /** 学堂消息第 [offset] 条起的 [limit] 条（新到旧），类型照新站学生能看到的那几组。 */
+    suspend fun getNotifications(offset: Int = 0, limit: Int = 20): List<LmsNotification> {
+        val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications".toHttpUrl().newBuilder()
+            .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("offset", offset.toString())
+            .addQueryParameter("additionalFields", "total_count")
+            .addQueryParameter("removed", "only_mobile")
+        NOTIFICATION_TYPES.forEach { builder.addQueryParameter("types", it) }
+        val data = getJson(builder.build().toString()) ?: throw RuntimeException("获取学堂消息失败")
+        return data.arr("notifications").orEmpty().mapNotNull { it.safeObject()?.let(::extractNotification) }
+    }
+
+    /** 学堂消息的未读数。 */
+    suspend fun unreadNotificationCount(): Int {
+        val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications/unread-count".toHttpUrl().newBuilder()
+        NOTIFICATION_TYPES.forEach { builder.addQueryParameter("types", it) }
+        return getJson(builder.build().toString())?.get("unread_count").safeInt()
+    }
+
+    /** 把这些类型的消息全部标成已读（新站按类型批量标，没有按条的接口）。 */
+    suspend fun markNotificationsRead(types: Collection<String> = NOTIFICATION_TYPES): Boolean {
+        val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications/read".toHttpUrl().newBuilder()
+        types.forEach { builder.addQueryParameter("types", it) }
+        return postStatus(builder.build().toString()) in 200..299
+    }
+
+    private fun extractNotification(o: JsonObject): LmsNotification {
+        val p = o.get("payload").safeObject()
+        val type = o.get("type").safeString().orEmpty()
+        val (activityId, activityType) = when {
+            p?.get("homework_id")?.safeInt()?.takeIf { it > 0 } != null -> p.get("homework_id").safeInt() to LmsActivityType.HOMEWORK
+            p?.get("exam_id")?.safeInt()?.takeIf { it > 0 } != null -> p.get("exam_id").safeInt() to LmsActivityType.EXAM
+            else -> p?.get("activity_id")?.safeInt()?.takeIf { it > 0 } to
+                LmsActivityType.fromString(p?.get("activity_type").safeString().orEmpty())
+        }
+        return LmsNotification(
+            id = o.get("id").safeString().orEmpty(),
+            type = type,
+            unread = o.get("unread").safeBoolean(),
+            timestamp = o.get("timestamp")?.let { runCatching { it.longValue }.getOrNull() } ?: 0,
+            courseId = p?.get("course_id").safeInt(),
+            courseName = p?.get("course_name").safeString().orEmpty(),
+            activityId = activityId,
+            activityType = activityType,
+            bulletinId = p?.get("bulletin_id")?.safeInt()?.takeIf { it > 0 },
+            title = (p?.get("homework_title").safeString() ?: p?.get("exam_title").safeString()
+                ?: p?.get("activity_title").safeString() ?: p?.get("bulletin_title").safeString()).orEmpty(),
+            deadline = p?.get("submit_closed_time").safeString() ?: p?.get("deadline").safeString() ?: p?.get("end_time").safeString(),
+            score = p?.get("score")?.takeUnless { it.isNull }?.let { it.safeString() },
+        )
+    }
+
+    /** 新站分页接口的一页。 */
+    private suspend fun pageOf(url: String, key: String, page: Int, vararg query: Pair<String, String>): List<JsonObject> {
+        val builder = url.toHttpUrl().newBuilder()
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("page_size", "20")
+        query.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+        val data = getJson(builder.build().toString()) ?: throw RuntimeException("$url 无响应")
+        return data.arr(key).orEmpty().mapNotNull { it.safeObject() }
+    }
+
+    /** 无请求体的 POST，只要状态码。 */
+    private suspend fun postStatus(url: String): Int {
+        val req = authenticatedRequest(url).post("".toRequestBody(null)).build()
+        return site.executeWithReAuth(req).use { it.code }
     }
 
     /** 新站分页列表接口逐页取完（`page` / `page_size` / `pages`），[key] 是条目所在的键。 */
