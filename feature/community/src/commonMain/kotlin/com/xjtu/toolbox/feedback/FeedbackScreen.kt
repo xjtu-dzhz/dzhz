@@ -142,14 +142,15 @@ fun FeedbackScreen(
     onOpenCommunity: (() -> Unit)? = null,
     /** 投票区的数据；null（桌面 / Web）就没有「投票」页签。 */
     polls: FeedbackPolls? = null,
+    store: FeedbackStore = FeedbackStore,
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
 
-    var tickets by remember { mutableStateOf(FeedbackStore.tickets()) }
-    var replies by remember { mutableStateOf(FeedbackStore.cachedReplies()) }
-    var publicQa by remember { mutableStateOf(FeedbackStore.cachedPublicQa()) }
-    var unread by remember { mutableStateOf(FeedbackStore.unread(replies)) }
+    var tickets by remember { mutableStateOf(store.tickets()) }
+    var replies by remember { mutableStateOf(store.cachedReplies()) }
+    var publicQa by remember { mutableStateOf(store.cachedPublicQa()) }
+    var unread by remember { mutableStateOf(store.unread(replies)) }
     var qaLoading by remember { mutableStateOf(false) }
     var qaFailed by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
@@ -165,7 +166,7 @@ fun FeedbackScreen(
     // 这一次停留里哪些是新回复：一直高亮、展开
     var freshThisVisit by remember { mutableStateOf(emptySet<String>()) }
     // 提交归页面管，不归表单：表单一切页签就离开组合，发到一半的请求不能跟着取消
-    val submission = rememberSaveable(saver = AskSubmission.Saver) { AskSubmission() }
+    val submission = rememberSaveable(store, saver = AskSubmission.saver(store)) { AskSubmission(store) }
 
     /** 每次进页面、每次下拉都拉一次回复和问答：回复按工单号查，问答整份拉。 */
     suspend fun reload() {
@@ -174,15 +175,15 @@ fun FeedbackScreen(
             if (tickets.isNotEmpty()) launch {
                 runCatching { source.replies(tickets.map { it.id }) }.getOrNull()?.let { got ->
                     // 以后端为准整份替换：删掉的回复这里也要消失
-                    FeedbackStore.cacheReplies(got)
+                    store.cacheReplies(got)
                     replies = got
                     // 按回复回来这一刻在哪个页签算：发请求时在「我的反馈」、回来时已经切走的，新回复没人看到，留着未读
                     if (tabName == FeedbackTab.MINE.name) {
-                        freshThisVisit = freshThisVisit + FeedbackStore.unread(got)
-                        FeedbackStore.markRead(got)
+                        freshThisVisit = freshThisVisit + store.unread(got)
+                        store.markRead(got)
                         unread = emptySet()
                     } else {
-                        unread = FeedbackStore.unread(got)
+                        unread = store.unread(got)
                     }
                 }
             }
@@ -192,8 +193,8 @@ fun FeedbackScreen(
                 qaLoading = false
                 qaFailed = got == null
                 got?.let {
-                    FeedbackStore.cachePublicQa(it)
-                    publicQa = FeedbackStore.cachedPublicQa()
+                    store.cachePublicQa(it)
+                    publicQa = store.cachedPublicQa()
                 }
             }
         }
@@ -204,7 +205,7 @@ fun FeedbackScreen(
     LaunchedEffect(tab) {
         if (tab == FeedbackTab.MINE) {
             freshThisVisit = unread
-            FeedbackStore.markRead(replies)
+            store.markRead(replies)
             unread = emptySet()
         }
     }
@@ -258,7 +259,7 @@ fun FeedbackScreen(
                                 FeedbackTab.ASK -> askTab(
                                     source = source,
                                     publicQa = publicQa,
-                                    onSubmitted = { tickets = FeedbackStore.tickets() },
+                                    onSubmitted = { tickets = store.tickets() },
                                     submission = submission,
                                     submitScope = scope,
                                     onOpenQa = { q -> qaQuery = q; tabName = FeedbackTab.QA.name },
@@ -293,17 +294,17 @@ fun FeedbackScreen(
 // ───────────────────────────────────────────── 提反馈
 
 /** 一次提交的状态，由页面持有：发送中、发出去的工单号、发送失败的提示。 */
-private class AskSubmission {
+private class AskSubmission(val store: FeedbackStore) {
     /** 正在写的正文。放在页面级：切走再切回时表单重建，读到的仍是这一份，发出后清掉的也是这一份。 */
-    var content by mutableStateOf(FeedbackStore.draft)
+    var content by mutableStateOf(store.draft)
     var submitting by mutableStateOf(false)
     var sentTicket by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
 
     companion object {
-        val Saver = androidx.compose.runtime.saveable.Saver<AskSubmission, String>(
+        fun saver(store: FeedbackStore) = androidx.compose.runtime.saveable.Saver<AskSubmission, String>(
             save = { it.sentTicket },
-            restore = { AskSubmission().apply { sentTicket = it } },
+            restore = { AskSubmission(store).apply { sentTicket = it } },
         )
     }
 }
@@ -319,7 +320,7 @@ private fun LazyListScope.askTab(
     onOpenCommunity: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
-    item(key = "scope") { ScopeNotice() }
+    item(key = "scope") { ScopeNotice(submission.store) }
     item(key = "form") { AskForm(source, publicQa, onSubmitted, submission, submitScope, onOpenQa, onOpenMine) }
     item(key = "elsewhere") {
         Row(horizontalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
@@ -331,8 +332,8 @@ private fun LazyListScope.askTab(
 
 /** 范围声明：关掉后记住，不再出现。 */
 @Composable
-private fun ScopeNotice() {
-    var closed by remember { mutableStateOf(FeedbackStore.scopeNoticeClosed) }
+private fun ScopeNotice(store: FeedbackStore) {
+    var closed by remember { mutableStateOf(store.scopeNoticeClosed) }
     DismissibleTipBanner(
         visible = !closed,
         title = "岱宗盒子的边界",
@@ -341,7 +342,7 @@ private fun ScopeNotice() {
             "学校已有一步直达、网页本身已足够好用的功能（如缴费、选课、注册）请勿反馈加入。",
         onDismiss = {
             closed = true
-            FeedbackStore.scopeNoticeClosed = true
+            store.scopeNoticeClosed = true
         },
     )
 }
@@ -358,6 +359,7 @@ private fun AskForm(
     onOpenQa: (String) -> Unit,
     onOpenMine: () -> Unit,
 ) {
+    val store = submission.store
     val diagnostics = LocalCommunityDiagnostics.current
     var category by rememberSaveable { mutableStateOf(CATEGORIES.first()) }
     // 报 bug 时默认附诊断信息，换了类别按新类别重置
@@ -376,7 +378,7 @@ private fun AskForm(
         submission.content = text
         hint = null
         submission.error = null
-        FeedbackStore.draft = text
+        store.draft = text
     }
 
     fun submit() {
@@ -401,18 +403,18 @@ private fun AskForm(
             ?.let { "$text\n\n$DIAGNOSTICS_SEPARATOR\n$it" } ?: text
         val sentCategory = category
         submitScope.launch {
-            val ticket = FeedbackStore.newTicket()
+            val ticket = store.newTicket()
             val result = runCatching {
-                source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = FeedbackStore.anonId())
+                source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = store.anonId())
             }
             submission.submitting = false
             result.onSuccess {
                 // 后端收下了就一定记进「我的反馈」，不管这时表单还在不在：否则这条工单查不到回复，重试又是一个新工单号
-                FeedbackStore.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
+                store.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
                 onSubmitted()
                 // 只清发出去的那份草稿：发送期间又写了新内容的留着
-                if (FeedbackStore.draft.trim() == text) {
-                    FeedbackStore.draft = ""
+                if (store.draft.trim() == text) {
+                    store.draft = ""
                     submission.content = ""
                 }
                 submission.sentTicket = ticket

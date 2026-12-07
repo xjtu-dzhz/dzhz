@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,10 +44,12 @@ internal fun WebAgentScreen(
     client: HttpClient,
     insets: ShellPageInsets,
     onNavigate: (WebTarget) -> Unit,
+    demo: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val session = remember(client) { WebAgentSession(client, scope) }
-    val host = remember(session) { WebAgentHost(session, scope) }
+    val session = remember(client, demo) { WebAgentSession(client, scope, demo) }
+    DisposableEffect(session) { onDispose { session.dispose() } }
+    val host = remember(session) { WebAgentHost(session, scope, demo) }
     var reloadNonce by remember { mutableStateOf(0) }
     LaunchedEffect(session, reloadNonce) { host.reload() }
 
@@ -95,7 +98,7 @@ internal fun WebAgentScreen(
                 onTitleChange = { title = it },
                 onActionsChange = { actions = it },
                 onNavIconChange = { navIcon = it },
-                apiKeySection = { WebAgentKeySection(host) },
+                apiKeySection = if (demo && host.canEditKey) null else ({ WebAgentKeySection(host) }),
                 memorySection = { WebAgentMemorySection(session) },
             )
         }
@@ -106,6 +109,7 @@ internal fun WebAgentScreen(
 internal class WebAgentHost(
     private val session: WebAgentSession,
     private val scope: CoroutineScope,
+    private val demo: Boolean = false,
 ) : AgentHost {
 
     /** `GET /api/agent/config` 读到的那一份（`null` = 还没读到 ⇒ 屏还不画，见 [WebAgentScreen]）。 */
@@ -135,6 +139,8 @@ internal class WebAgentHost(
             }
             .onFailure { configError = it.message }
     }
+
+    override val accountId: String get() = if (demo) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else ""
 
     override fun loadConfig(): AgentConfig = config ?: AgentConfig()
 

@@ -43,6 +43,7 @@ data class AgentConfig(
      * 空串 = 按服务商默认，实际用哪个看 [effectiveApiFormat]。
      */
     val apiFormat: String = "",
+    val persona: String = "",
 ) {
     val effectiveName: String get() = sanitizeAgentTitle(assistantName, DEFAULT_ASSISTANT_NAME)
 

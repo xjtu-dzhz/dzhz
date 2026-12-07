@@ -4,6 +4,8 @@ import com.xjtu.toolbox.auth.AccountType
 
 import kotlin.concurrent.Volatile
 
+const val DEMO_ACCOUNT_ID = "local:demo-student"
+
 /** 进程级账号上下文。 */
 object AccountContext {
     @Volatile

@@ -121,6 +121,7 @@ internal fun ProfileTab(
         mutableStateOf(if (demo != null) com.xjtu.toolbox.hello.HelloProfile(
             name = demo.name, sno = demo.studentId, departmentName = demo.department,
             professionName = demo.major, className = demo.className, academyName = demo.academy,
+            campusName = demo.campus, grade = demo.grade, schoolingLen = demo.schoolingYears, cardId = demo.cardNumber,
         ) else loginState.accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
     }
     // 头像在下面的 LaunchedEffect 里于 IO 线程解码，组合时不读盘

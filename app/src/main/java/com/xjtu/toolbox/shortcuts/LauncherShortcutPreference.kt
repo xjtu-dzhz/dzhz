@@ -1,4 +1,5 @@
 package com.xjtu.toolbox.shortcuts
+import com.xjtu.toolbox.demo.isAvailableInDemo
 
 import androidx.compose.foundation.layout.*
 import com.xjtu.toolbox.ui.components.ArrowPreference
@@ -33,7 +34,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun LauncherShortcutPreference() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val candidates = remember { LauncherShortcuts.candidates() }
+    val demo = com.xjtu.toolbox.dev.DemoOptions.isActive()
+    val candidates = remember(demo) {
+        LauncherShortcuts.candidates().filter { !demo || it.route.isAvailableInDemo() }
+    }
     val limit = remember { LauncherShortcuts.limit(context) }
     var selected by remember { mutableStateOf(LauncherShortcuts.selected(context)) }
     var show by remember { mutableStateOf(false) }

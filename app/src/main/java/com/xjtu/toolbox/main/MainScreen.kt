@@ -211,7 +211,7 @@ internal fun MainScreen(
         snapshotFlow { bar.selectedOf(tabs.selectedId).id }.collect { tabs.selectedId = it }
     }
     // 学辅的搜索在顶栏里，ViewModel 提到这一层和页面共用；第一次上屏才发请求（见 ensureStarted）
-    val zyxfVm: ZyxfBrowseViewModel? = if (demo == null) viewModel(key = "zyxf") { ZyxfBrowseViewModel(androidZyxfHost(context)) } else null
+    val zyxfVm: ZyxfBrowseViewModel? = viewModel(key = "zyxf-${demo != null}") { ZyxfBrowseViewModel(androidZyxfHost(context, demo != null)) }
     val zyxfSearchState = rememberCouiSearchBarState(expanded = true)
     // 在宿主层读：顶栏是子组合，这样排序胶囊不会拿到旧的选中态
     val zyxfSearching = zyxfVm?.searching == true
@@ -614,7 +614,8 @@ internal fun MainScreen(
                         },
                     )
 
-                    BottomTab.PIDAI.name -> if (demo == null) AndroidAgentScreen(
+                    BottomTab.PIDAI.name -> AndroidAgentScreen(
+                        demo = demo,
                         loginState = loginState,
                         onNavigate = router::open,
                         // 输入栏钉在底边，要让开浮在上面的底栏

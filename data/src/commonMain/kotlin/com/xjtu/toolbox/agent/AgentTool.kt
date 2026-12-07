@@ -4,6 +4,8 @@ import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonArray
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteSession
@@ -149,6 +151,7 @@ class AgentToolRegistry(
      *   撞一次网络只会白等，所以由调用方控制节奏（见 AgentViewModel）。
      */
     override suspend fun userContext(allowNetwork: Boolean): String = withContext(Dispatchers.IO) {
+        if (demo != null) return@withContext demo.student.profileLines().joinToString("\n")
         val sid = env.activeUsername
         var name = runCatching { env.nickname() }
             .getOrNull()?.takeIf { it.isNotBlank() }
@@ -277,7 +280,10 @@ class AgentToolRegistry(
      * 卡片同样只放这两类——上课中的教室列出来也进不去。
      */
     private suspend fun liveRoomsReply(site: SiteSession, campus: String, building: String?): String? {
-        val snap = LiveRoomApi(site, env.emptyRoomStore).fetchCampus(campus)
+        return liveRoomsReply(LiveRoomApi(site, env.emptyRoomStore).fetchCampus(campus), campus, building)
+    }
+
+    private fun liveRoomsReply(snap: com.xjtu.toolbox.emptyroom.LiveSnapshot, campus: String, building: String?): String? {
         val key = building?.trim().orEmpty()
         val wanted = when {
             key.isEmpty() -> null
@@ -336,7 +342,17 @@ class AgentToolRegistry(
 
     // OpenAI function calling 格式的工具描述：表本身在 `:core` 的 `AgentToolCatalog`
     // （纯数据 + 纯构造），这里只把端上声明的能力递过去 —— 没列进 `honored` 的档一个字都不画。
-    override val toolDefinitions: String = agentToolDefinitions(host.honored, host.appSettingKeys)
+    override val toolDefinitions: String = agentToolDefinitions(host.honored, host.appSettingKeys).let { definitions ->
+        if (demo == null) definitions else JsonArray(AppJson.parseToJsonElement(definitions).jsonArray.filter {
+            demoAllows(((it.jsonObject["function"] as? JsonObject)?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty())
+        }).toString()
+    }
+
+    private fun demoAllows(name: String) = name in setOf(
+        "get_calendar", "get_schedule", "get_exam_schedule", "search_school_courses", "get_empty_rooms",
+        "get_attendance", "get_grades", "get_card_info", "get_notifications", "search_yellow_page", "find_faculty",
+        "get_library", "list_zyxf", "read_zyxf_file", "get_textbooks", "get_lms", "get_lms_activity", "preference",
+    )
 
     /** 这一档这一端会不会照着办（见 [AgentCapability]）：不在清单里的工具名（纯逻辑与取数）一律放行，[AgentCapability] 里有名字的只有宿主声明了才放过去。 */
     private fun honors(name: String): Boolean =
@@ -348,7 +364,7 @@ class AgentToolRegistry(
 
         // 工具表里没画的那几档直接回 not_found：模型可能凭旧对话里的记忆调过来
         // （那一段历史是在别的端上生成的）。
-        if (!honors(name)) return@withContext ToolReply.notFound("tool", name)
+        if (!honors(name) || (demo != null && !demoAllows(name))) return@withContext ToolReply.notFound("tool", name)
 
         when (name) {
             // 当前时间、节次、教学周和校历本是同一件事，合成一个工具
@@ -579,7 +595,8 @@ class AgentToolRegistry(
                 val daysSince = java.time.temporal.ChronoUnit.DAYS.between(sd, today).toInt()
                 val w = com.xjtu.toolbox.schedule.TermWeeks.weekOf(sd.toKx(), today.toKx())
                 // 含起始日与已过天数，便于推算"整学期"区间（如校园卡整学期账单天数）
-                if (w in 1..25) "第${w}周（起始 $startStr，开学至今 $daysSince 天）" else null
+                val maxWeek = demo?.schoolCalendar?.currentTerm?.totalWeeks ?: 25
+                if (w in 1..maxWeek) "第${w}周（起始 $startStr，开学至今 $daysSince 天）" else null
             }
         }
 
@@ -614,13 +631,17 @@ class AgentToolRegistry(
 
     private suspend fun getSchoolCalendar(term: String?): String {
         return try {
-            val terms = com.xjtu.toolbox.calendar.SchoolCalendarApi().terms()
+            val terms = (demo?.schoolCalendar ?: com.xjtu.toolbox.calendar.SchoolCalendarApi()).terms()
             if (terms.isEmpty()) return ToolReply.empty("school_calendar")
             val today = com.xjtu.toolbox.util.todayOnCampus()
             val selected = if (term.isNullOrBlank()) {
-                terms.firstOrNull { today in it.startDate..it.endDate }
-                    ?: terms.lastOrNull { it.startDate <= today }
-                    ?: terms.last()
+                if (demo != null) {
+                    terms[com.xjtu.toolbox.calendar.defaultTermIndex(terms, today)]
+                } else {
+                    terms.firstOrNull { today in it.startDate..it.endDate }
+                        ?: terms.lastOrNull { it.startDate <= today }
+                        ?: terms.last()
+                }
             } else {
                 terms.firstOrNull {
                     it.id.contains(term, ignoreCase = true) ||
@@ -647,6 +668,8 @@ class AgentToolRegistry(
                     }
                 }
             }.trimEnd()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             ToolReply.failed("get_calendar", e.message)
         }
@@ -979,7 +1002,7 @@ class AgentToolRegistry(
             val buildings = CAMPUS_BUILDINGS[targetCampus]
                 ?: return ToolReply.notFound("campus", targetCampus, CAMPUS_BUILDINGS.keys)
 
-            val sourcePref = com.xjtu.toolbox.platform.keyValueStore("empty_room")
+            val sourcePref = com.xjtu.toolbox.platform.keyValueStore(if (demo != null) "empty_room_demo" else "empty_room")
                 .getString("empty_room_source")
             val nowSection = currentPeriodIndex() + 1
             val asksNow = targetDate == LocalDate.now(CampusZoneId) && (section == null || section == nowSection)
@@ -988,9 +1011,12 @@ class AgentToolRegistry(
             var liveSnapshot: LiveRoomWidget? = null
             val canQueryLive = targetDate == LocalDate.now(CampusZoneId) && targetCampus in LIVE_CAMPUSES
             if (view != "slots" && canQueryLive && (view in setOf("status", "both") || asksNow && (sourcePref == null || sourcePref == "live"))) {
-                val site = ensureSiteKey(com.xjtu.toolbox.auth.JsSession.SITE_KEY)
-                if (site != null) {
-                    val live = runCatching { liveRoomsReply(site, targetCampus, building) }
+                val site = if (demo == null) ensureSiteKey(com.xjtu.toolbox.auth.JsSession.SITE_KEY) else null
+                if (demo != null || site != null) {
+                    val live = runCatching {
+                        demo?.let { liveRoomsReply(it.emptyRooms.liveSnapshot(targetCampus, false), targetCampus, building) }
+                            ?: if (site != null) liveRoomsReply(site, targetCampus, building) else null
+                    }
                         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                     live.getOrNull()?.let {
                         if (view != "both") return it
@@ -1014,7 +1040,11 @@ class AgentToolRegistry(
             } else buildings
 
             val timetable = try {
-                com.xjtu.toolbox.emptyroom.queryRoomTimetable(
+                demo?.let {
+                    com.xjtu.toolbox.emptyroom.RoomTimetable(
+                        it.emptyRooms.rooms(targetCampus, targetBuildings.toSet(), dateStr, false, false) { _, _ -> }, false,
+                    )
+                } ?: com.xjtu.toolbox.emptyroom.queryRoomTimetable(
                     targetCampus, targetBuildings.toSet(), dateStr, api, preferDirect = sourcePref == "direct",
                 ) {
                     val directClient = ensureSite(LoginType.JWXT)?.client ?: error("教务登录失败")
@@ -1319,6 +1349,11 @@ class AgentToolRegistry(
     }
 
     private suspend fun getLibraryBooking(): String {
+        demo?.library?.let { library ->
+            val booking = library.bookingInfo()
+            val reservation = booking?.let { "当前预约：${it.area}，座位 ${it.seatId}" } ?: "当前没有预约"
+            return reservation + "\n借阅：" + library.loans.joinToString("；") { "${it.title}（${it.due} 到期）" }
+        }
         val site = ensureSite(LoginType.LIBRARY)
             ?: return loginHint(LoginType.LIBRARY)
         return try {
@@ -1464,6 +1499,7 @@ class AgentToolRegistry(
         }
 
     private suspend fun getLibrarySeats(campusArg: String?, area: String?): String {
+        demo?.library?.let { return demoLibrarySeats(it, campusArg, area) }
         val site = ensureSite(LoginType.LIBRARY)
             ?: return loginHint(LoginType.LIBRARY)
         val api = com.xjtu.toolbox.library.LibraryApi(com.xjtu.toolbox.library.AppLibrarySession(site))
@@ -1501,6 +1537,30 @@ class AgentToolRegistry(
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { runCatching { api.switchCampus(current) } }
             }
         }
+    }
+
+    private suspend fun demoLibrarySeats(library: com.xjtu.toolbox.demo.DemoLibrarySource, campusArg: String?, area: String?): String {
+        val campuses = com.xjtu.toolbox.library.LibraryCampus.entries
+        val campus = if (campusArg.isNullOrBlank()) library.campus() else campuses.firstOrNull {
+            campusArg.contains(it.displayName) || it.id == campusArg
+        } ?: return ToolReply.notFound("campus", campusArg, campuses.map { it.displayName })
+        val areas = campus.floorCodes.flatMap { library.areas(it).keys }.associateWith(library::areaNameOf)
+        val stats = library.areaStats()
+        if (area.isNullOrBlank()) {
+            pendingWidgets.add(LibraryWidget(
+                campusId = campus.id, campusName = campus.displayName, areaName = "图书馆空座",
+                display = WidgetDisplay(view = "summary"),
+                areas = areas.map { (code, name) -> LibraryAreaRef(code, name, stats[code]?.available, stats[code]?.total) },
+            ))
+            return areas.entries.joinToString("\n") { (code, name) -> "$name：空闲 ${stats[code]?.label.orEmpty()}" }
+        }
+        val selected = areas.entries.firstOrNull { (code, name) -> area == code || area in name }
+            ?: return ToolReply.notFound("area", area, areas.values)
+        val result = library.seats(selected.key) as? com.xjtu.toolbox.library.SeatResult.Success
+            ?: return ToolReply.empty("library_seats")
+        val free = result.seats.filter { it.available }
+        return "${selected.value}：空闲 ${free.size} / ${result.seats.size} 座" +
+            free.takeIf { it.isNotEmpty() }.orEmpty().joinToString("、", prefix = if (free.isEmpty()) "" else "\n空闲座位：") { it.seatId }
     }
 
     private suspend fun librarySeatsIn(
@@ -1742,11 +1802,13 @@ class AgentToolRegistry(
             agentStaleFallback(dataCache, "agent_coupons", ToolReply.failed("get_coupons", e.message))
         }
     }
+    private suspend fun lmsSource(): com.xjtu.toolbox.lms.LmsSource? =
+        demo?.lms ?: ensureSite(LoginType.LMS)?.let { com.xjtu.toolbox.lms.AppLmsSource(it) }
+
     private suspend fun getLmsCourses(): String {
-        val site = ensureSite(LoginType.LMS)
-            ?: return loginHint(LoginType.LMS)
+        val source = lmsSource() ?: return loginHint(LoginType.LMS)
         return try {
-            val courses = com.xjtu.toolbox.lms.LmsApi(site).getMyCourses()
+            val courses = source.myCourses()
             if (courses.isEmpty()) return ToolReply.empty("lms_courses")
             "思源学堂课程（${courses.size}门）：\n" + courses.joinToString("\n") { "• ${it.name}" }
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
@@ -1757,14 +1819,12 @@ class AgentToolRegistry(
     }
     private suspend fun getLmsActivities(course: String?): String {
         if (course.isNullOrBlank()) return ToolReply.missing("course")
-        val site = ensureSite(LoginType.LMS)
-            ?: return loginHint(LoginType.LMS)
+        val source = lmsSource() ?: return loginHint(LoginType.LMS)
         return try {
-            val api = com.xjtu.toolbox.lms.LmsApi(site)
-            val c = api.getMyCourses().firstOrNull {
+            val c = source.myCourses().firstOrNull {
                 it.name == course || it.name.contains(course) || course.contains(it.name)
             } ?: return ToolReply.notFound("course", course)
-            val acts = api.getCourseActivities(c.id)
+            val acts = source.courseActivities(c.id)
             if (acts.isEmpty()) return ToolReply.empty("lms_activities; course: ${c.name}")
             buildString {
                 append("「${c.name}」活动（${acts.size}项）：\n")
@@ -1785,14 +1845,12 @@ class AgentToolRegistry(
     }
 
     private suspend fun getLmsAssignments(): String {
-        val site = ensureSite(LoginType.LMS)
-            ?: return loginHint(LoginType.LMS)
+        val source = lmsSource() ?: return loginHint(LoginType.LMS)
         return try {
-            val api = com.xjtu.toolbox.lms.LmsApi(site)
             val homeworks = mutableListOf<Pair<String, com.xjtu.toolbox.lms.LmsActivity>>()
-            for (c in api.getMyCourses()) {
+            for (c in source.myCourses()) {
                 runCatching {
-                    api.getCourseActivities(c.id)
+                    source.courseActivities(c.id)
                         .filter { it.type == com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK }
                         .forEach { homeworks.add(c.name to it) }
                 }
@@ -1815,37 +1873,35 @@ class AgentToolRegistry(
     }
 
     private suspend fun findLmsCourse(
-        api: com.xjtu.toolbox.lms.LmsApi,
+        source: com.xjtu.toolbox.lms.LmsSource,
         course: String?
     ): com.xjtu.toolbox.lms.LmsCourseSummary? {
         val key = course?.trim().orEmpty()
         if (key.isBlank()) return null
-        return api.getMyCourses().firstOrNull {
+        return source.myCourses().firstOrNull {
             it.name == key || it.name.contains(key) || key.contains(it.name)
         }
     }
 
     private suspend fun findLmsActivity(
-        api: com.xjtu.toolbox.lms.LmsApi,
+        source: com.xjtu.toolbox.lms.LmsSource,
         courseId: Int,
         activity: String?
     ): com.xjtu.toolbox.lms.LmsActivity? {
         val key = activity?.trim().orEmpty()
         if (key.isBlank()) return null
-        return api.getCourseActivities(courseId).firstOrNull {
+        return source.courseActivities(courseId).firstOrNull {
             it.title == key || it.title.contains(key) || key.contains(it.title)
         }
     }
 
     private suspend fun getLmsActivityDetail(course: String?, activity: String?): String {
-        val site = ensureSite(LoginType.LMS)
-            ?: return loginHint(LoginType.LMS)
+        val source = lmsSource() ?: return loginHint(LoginType.LMS)
         return try {
-            val api = com.xjtu.toolbox.lms.LmsApi(site)
-            val c = findLmsCourse(api, course) ?: return ToolReply.notFound("course", course.orEmpty())
-            val brief = findLmsActivity(api, c.id, activity)
+            val c = findLmsCourse(source, course) ?: return ToolReply.notFound("course", course.orEmpty())
+            val brief = findLmsActivity(source, c.id, activity)
                 ?: return ToolReply.notFound("activity", "${c.name} / ${activity.orEmpty()}")
-            val a = api.getActivityDetail(brief.id, brief)
+            val a = source.activityDetail(brief.id, brief)
             val files = a.uploads.map { LmsFileRef(it.id, it.name, it.readableSize) } +
                 a.submissionList?.list?.firstOrNull()?.uploads.orEmpty().map { LmsFileRef(it.id, it.name, it.readableSize, mine = true) }
             if (files.isNotEmpty()) pendingWidgets.add(LmsFileWidget(c.name, a.title, c.id, brief.id, files.distinctBy { it.id }))
@@ -1892,7 +1948,7 @@ class AgentToolRegistry(
     /** 找到思源某个活动里的附件并下载字节。 */
     private suspend fun lmsAttachmentBytes(course: String?, activity: String?, file: String?): LmsFile {
         var failure: String? = null
-        val key = listOf("lms", com.xjtu.toolbox.account.AccountContext.safeSuffix(), course.orEmpty().trim(), activity.orEmpty().trim(), file.orEmpty().trim()).joinToString("\n")
+        val key = listOf("lms", (if (demo != null) demoAgentSuffix else com.xjtu.toolbox.account.AccountContext.safeSuffix()), course.orEmpty().trim(), activity.orEmpty().trim(), file.orEmpty().trim()).joinToString("\n")
         val document = documentCache.getOrLoad(key) {
             when (val result = loadLmsAttachment(course, activity, file)) {
                 is LmsFile.Ok -> AgentDocumentCache.Document(result.name, result.bytes)
@@ -1904,21 +1960,18 @@ class AgentToolRegistry(
     }
 
     private suspend fun loadLmsAttachment(course: String?, activity: String?, file: String?): LmsFile {
-        val site = ensureSite(LoginType.LMS) ?: return LmsFile.Error(loginHint(LoginType.LMS))
-        val api = com.xjtu.toolbox.lms.LmsApi(site)
-        val c = findLmsCourse(api, course) ?: return LmsFile.Error(ToolReply.notFound("course", course.orEmpty()))
-        val brief = findLmsActivity(api, c.id, activity)
+        val source = lmsSource() ?: return LmsFile.Error(loginHint(LoginType.LMS))
+        val c = findLmsCourse(source, course) ?: return LmsFile.Error(ToolReply.notFound("course", course.orEmpty()))
+        val brief = findLmsActivity(source, c.id, activity)
             ?: return LmsFile.Error(ToolReply.notFound("activity", "${c.name} / ${activity.orEmpty()}"))
-        val detail = api.getActivityDetail(brief.id, brief)
+        val detail = source.activityDetail(brief.id, brief)
         val uploads = (detail.uploads + detail.submissionList?.list.orEmpty().flatMap { it.uploads }).distinctBy { Triple(it.id, it.name, it.downloadUrl) }
         val key = file?.trim().orEmpty()
         val exact = uploads.filter { it.id.toString() == key || it.name.equals(key, ignoreCase = true) }
         val matches = exact.ifEmpty { uploads.filter { key.isBlank() || it.name.contains(key, ignoreCase = true) } }
         if (matches.size > 1) return LmsFile.Error("result: ambiguous_file; matches: ${matches.joinToString("; ") { "${it.name} (file=${it.id})" }}")
         val upload = matches.singleOrNull() ?: return LmsFile.Error(ToolReply.notFound("file", key, uploads.map { it.name }))
-        val url = upload.downloadUrl.ifBlank { upload.attachmentUrl.ifBlank { upload.previewUrl } }
-        if (url.isBlank()) return LmsFile.Error(ToolReply.failed("get_lms_activity.file", "no_download_url; file: ${upload.name}"))
-        val bytes = api.downloadBytes(url) ?: return LmsFile.Error(ToolReply.failed("get_lms_activity.file", "download"))
+        val bytes = source.uploadBytes(upload) ?: return LmsFile.Error(ToolReply.failed("get_lms_activity.file", "download"))
         return LmsFile.Ok(upload.name, bytes)
     }
 

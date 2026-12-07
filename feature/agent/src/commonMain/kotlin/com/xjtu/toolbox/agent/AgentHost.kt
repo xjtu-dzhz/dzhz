@@ -11,6 +11,8 @@ import kotlinx.datetime.LocalDateTime
 interface AgentHost {
 
     /** Capture ownership before launching work, not after the coroutine resumes. */
+    fun memory(): AgentMemory = AgentMemory()
+
     fun captureSession(): () -> Boolean = { true }
     /** 「谁去跑阻塞 IO」由端上说：`:core` 的 commonMain 没有 `Dispatchers.IO`（wasm 目标更没有）。 */
     val io: CoroutineDispatcher get() = Dispatchers.Default

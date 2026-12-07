@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -56,7 +57,8 @@ internal fun DesktopHomeScreen(
 
     // ── 课表族缓存里那几样（下一项安排 / 教学周 / 各功能此刻的状态）──
     // 只在「进这一屏」「切账号」「课表同步过」时读一次；读的都是本机缓存，一个请求都不发。
-    LaunchedEffect(accountId, demo?.scheduleRevision ?: DesktopHomeSignals.scheduleVersion, campusNow) {
+    val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
+    LaunchedEffect(accountId, demo?.scheduleRevision ?: DesktopHomeSignals.scheduleVersion, campusNow, demoBooking) {
         val data = withContext(Dispatchers.IO) {
             val today = todayOnCampus()
             val term = ScheduleCache.readCurrentTerm(cache)
@@ -73,9 +75,9 @@ internal fun DesktopHomeScreen(
                     route = AppRoute.Schedule,
                 ),
                 scheduleDataMissing = missing,
-                weekNumber = HomeHero.weekNumber(start, today),
+                weekNumber = demo?.schoolCalendar?.currentTerm?.currentWeek(today) ?: HomeHero.weekNumber(start, today),
                 // 各功能此刻的状态：本端只有「课表族缓存本地推算」那几格（见文件头那张表）
-                stats = demo?.homeStats() ?: HomeScheduleStats.of(cache, term, today),
+                stats = demo?.homeStats(today) ?: HomeScheduleStats.of(cache, term, today),
             )
         }
         state.nextUp = data.nextUp

@@ -119,22 +119,11 @@ fun DeveloperOptions(options: DemoAccountSettings, forced: Boolean, onBack: () -
 
 fun SettingsHost.withDemoCapabilities(): SettingsHost = object : SettingsHost by this {
     override val accountType = com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE
-    override val honoredRows = this@withDemoCapabilities.honoredRows - setOf(
-        SettingsRow.NETWORK_MODE, SettingsRow.SCHEDULE_SOURCE, SettingsRow.SCHEDULE_ATTENDANCE,
+    override val honoredRows = this@withDemoCapabilities.honoredRows + SettingsRow.SCHEDULE_ATTENDANCE - setOf(
+        SettingsRow.NETWORK_MODE, SettingsRow.SCHEDULE_SOURCE,
     )
     override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
     override val noticeSection = null
     override val dataPrivacySection = null
-    override val updateSection = null
     override val onNetworkModeChanged = null
-    override val launcherShortcutPreference = null
-    override val onOpenUrl: (String) -> Unit = { showBriefMessage(DEMO_UNAVAILABLE) }
-    override val agentPage: (@Composable (() -> Unit) -> Unit)? = this@withDemoCapabilities.agentPage?.let {
-        { back ->
-            LaunchedEffect(Unit) {
-                showBriefMessage(DEMO_UNAVAILABLE)
-                back()
-            }
-        }
-    }
 }

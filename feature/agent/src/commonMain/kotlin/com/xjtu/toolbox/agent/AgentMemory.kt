@@ -10,13 +10,13 @@ class AgentMemory(
     /** 当前账号命名空间的偏好存储，**每次调用重新解析**（切账号即切文件）。 */
     private val storeOf: () -> KeyValueStore = { keyValueStore(STORE + AccountContext.safeSuffix()) },
     /** 不分账号的旧版存储，只用于一次性迁移。 */
-    private val legacyStoreOf: () -> KeyValueStore = { keyValueStore(STORE) },
+    private val legacyStoreOf: (() -> KeyValueStore)? = { keyValueStore(STORE) },
 ) {
 
     /** 按账号分开存，和屁岱的配置、会话一致：偏好会写进系统提示，发给该账号配置的服务商。 */
     private fun prefs(): KeyValueStore {
         val p = storeOf()
-        if (AccountContext.activeAccountId != null) {
+        if (AccountContext.activeAccountId != null && legacyStoreOf != null) {
             val legacy = legacyStoreOf()
             val legacyKeys = order(legacy)
             if (legacyKeys.isNotEmpty()) {

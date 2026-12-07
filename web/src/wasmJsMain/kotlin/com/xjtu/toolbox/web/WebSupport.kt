@@ -41,6 +41,7 @@ internal object WebSupport {
         AppRoute.YellowPage::class,
         AppRoute.CampusBus::class,
         AppRoute.Notification::class,
+        AppRoute.Zyxf::class,
         AppRoute.Faculty::class,
         AppRoute.SchoolCourse::class,
         AppRoute.Judge::class,
@@ -97,6 +98,8 @@ internal object WebSupport {
      * 只有 serve 契约才有取数的那些：campus-api 形态下 `AppPage` 画「当前服务器不支持」，
      * 所以首页宫格与学辅目录在那一形态里不列它们（深链照样能进，看到的是那张说明页）。
      */
+    private val demoOnlyRouteTypes = setOf(AppRoute.Zyxf::class)
+
     val serveOnlyRouteTypes: Set<KClass<out AppRoute>> = setOf(
         AppRoute.Agent::class,
         AppRoute.CampusBus::class,
@@ -122,7 +125,7 @@ internal object WebSupport {
 
     /** 在 [serveMode] 这一形态下 [route] 有没有取数（没有就不列入口）。 */
     fun isUsable(route: AppRoute, serveMode: Boolean): Boolean =
-        isOpenable(route) && (serveMode || route::class !in serveOnlyRouteTypes)
+        isOpenable(route) && route::class !in demoOnlyRouteTypes && (serveMode || route::class !in serveOnlyRouteTypes)
 
     /** 服务目录里真能点进去的那些（学辅目录的可点行 + `?route=probe` 自检屏的第一张表）。 */
     val openableCatalog: List<AppService> = AppServices.all.filter { isOpenable(it.route) }

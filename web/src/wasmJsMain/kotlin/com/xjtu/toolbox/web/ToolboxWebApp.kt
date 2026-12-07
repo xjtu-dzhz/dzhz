@@ -272,7 +272,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         LocalIsWideLayout provides wideLayout,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
-            if (demo == null) com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+            if (pageMode == ApiMode.SERVE) com.xjtu.toolbox.nav.AgentSettingsRequest.request()
             navigate(WebTarget.App(AppRoute.Agent))
         },
     ) {
@@ -608,6 +608,7 @@ private fun AppPage(
         } else {
             WebAgentScreen(
                 client = client,
+                demo = demo != null,
                 insets = insets,
                 onNavigate = onNavigate,
             )
@@ -642,7 +643,7 @@ private fun AppPage(
         // 校历：与 Android 同一个屏、同一份模型与算法（:core/calendar），只换取数——
         // 浏览器不能直连 workflow.xjtu.edu.cn（无 CORS 头），走 campus-api 同源反代。
         AppRoute.SchoolCalendar -> SchoolCalendarScreen(
-            source = remember(client, mode) { CampusSchoolCalendarApi(client, API_BASE, mode) },
+            source = demo?.schoolCalendar ?: remember(client, mode) { CampusSchoolCalendarApi(client, API_BASE, mode) },
             onBack = back,
         )
         AppRoute.Fitness -> FitnessScreen(
@@ -654,7 +655,9 @@ private fun AppPage(
             onBack = back,
             errorText = { FriendlyError.of(it, "加载黄页") },
         )
-        AppRoute.CampusBus -> if (mode != ApiMode.SERVE) {
+        AppRoute.CampusBus -> if (demo != null) {
+            com.xjtu.toolbox.bus.BusScreen(source = DemoBusSource, onBack = back)
+        } else if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "校车查询")
         } else {
             com.xjtu.toolbox.bus.BusScreen(
@@ -689,7 +692,12 @@ private fun AppPage(
         AppRoute.Notification -> NotificationScreen(
             source = remember(client, mode) { CampusNoticeApi(client, API_BASE, mode) },
             onBack = back,
-            onNavigate = { onNavigate(WebTarget.App(it)) },
+            preferences = demo?.let { remember { keyValueStore("notification_sources_demo") } },
+            onNavigate = { route ->
+                if (demo != null && route is AppRoute.Browser) {
+                    route.url.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let(::openInNewTab)
+                } else onNavigate(WebTarget.App(route))
+            },
         )
         // 教师主页检索：取数是 campus-api 的 `/api/info/faculty`（降级见 CampusFacultyApi 的 KDoc）。
         AppRoute.Faculty -> FacultyScreen(
@@ -716,10 +724,10 @@ private fun AppPage(
         AppRoute.EmptyRoom -> {
             val prefs = remember { keyValueStore("empty_room") }
             EmptyRoomScreen(
-                source = remember(client, mode) { CampusEmptyRoomApi(client, API_BASE, mode) },
+                source = demo?.emptyRooms ?: remember(client, mode) { CampusEmptyRoomApi(client, API_BASE, mode) },
                 accountType = null,
                 onBack = back,
-                showCdnTip = !prefs.getBoolean("empty_room_cdn_tip", false),
+                showCdnTip = demo == null && !prefs.getBoolean("empty_room_cdn_tip", false),
                 onCdnTipRead = { prefs.putBoolean("empty_room_cdn_tip", true) },
             )
         }
@@ -733,9 +741,11 @@ private fun AppPage(
         AppRoute.Library -> {
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LibraryScreen(
-                source = remember(client, mode) { CampusLibraryApi(client, API_BASE, mode) },
+                demo = demo != null,
+                loans = demo?.library?.loans.orEmpty().map { it.title to it.due.toString() },
+                source = demo?.library ?: remember(client, mode) { CampusLibraryApi(client, API_BASE, mode) },
                 onBack = back,
-                showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),
+                showFirstUseHint = demo == null && !hintPrefs.getBoolean("library_hint_shown", false),
                 onFirstUseHintRead = { hintPrefs.putBoolean("library_hint_shown", true) },
             )
         }
@@ -789,7 +799,9 @@ private fun AppPage(
 
 
         // ── 第二批只读域：非 serve 形态画 `WebServeOnlyScreen` ── ⚠️ 必须写 `is AppRoute.Lms`。
-        is AppRoute.Lms -> if (mode != ApiMode.SERVE) {
+        is AppRoute.Lms -> if (demo != null) {
+            LmsScreen(source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId, onBack = back)
+        } else if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "思源学堂")
         } else {
             val hintPrefs = remember { keyValueStore("feature_hints") }
@@ -909,7 +921,9 @@ private fun AppPage(
             }
         }
 
-        AppRoute.DegreeProgress -> if (mode != ApiMode.SERVE) {
+        AppRoute.DegreeProgress -> if (demo != null) {
+            com.xjtu.toolbox.degree.DegreeScreen(source = demo.degree, onBack = back)
+        } else if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "学业进度")
         } else {
             val degreeSource = remember(client, mode) { com.xjtu.toolbox.core.net.CampusDegreeApi(client, API_BASE, mode) }
@@ -983,7 +997,14 @@ private fun AppPage(
         )
 
         // 反馈凭据在 serve 进程（FEEDBACK_* 环境变量），campus-api 形态没有这一屏
-        AppRoute.Feedback -> if (mode != ApiMode.SERVE) {
+        AppRoute.Zyxf -> WebUnavailableScreen(title = "仲英学辅", why = "公开资料站") {
+            Button(onClick = { openInNewTab("https://zyxf.top") }) { Text("打开仲英学辅") }
+        }
+        AppRoute.Feedback -> if (mode != ApiMode.SERVE && demo != null) {
+            WebUnavailableScreen(title = "反馈中心", why = "通过 GitHub 查看公开问答和反馈") {
+                Button(onClick = { openInNewTab("https://github.com/xjtu-dzhz/dzhz/discussions") }) { Text("打开反馈讨论区") }
+            }
+        } else if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "反馈中心")
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -991,9 +1012,10 @@ private fun AppPage(
                 Box(Modifier.weight(1f)) {
                     FeedbackScreen(
                         source = remember(client, mode) { CampusFeedbackApi(client, API_BASE, mode) },
+                        store = if (demo != null) com.xjtu.toolbox.feedback.FeedbackStore.demo else com.xjtu.toolbox.feedback.FeedbackStore,
                         onOpenUrl = { openInNewTab(it) },
                         onBack = back,
-                        onOpenCommunity = { onNavigate(WebTarget.App(AppRoute.Community)) },
+                        onOpenCommunity = if (demo == null) ({ onNavigate(WebTarget.App(AppRoute.Community)) }) else null,
                     )
                 }
             }
@@ -1025,7 +1047,8 @@ private fun AppPage(
             )
         }
 
-        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { onNavigate(WebTarget.App(it)) })
+        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { onNavigate(WebTarget.App(it)) },
+            openableRouteIds = demo?.let { demoTipRouteIds().intersect(visibleRouteIds) })
 
         // 兜底：清单说能开却没有分支 ⇒ 本端 bug，画指名道姓的页；其余路由显示「没搬过来」。
         else -> if (WebSupport.isOpenable(route)) WebSupportMismatchScreen(route, onNavigate)

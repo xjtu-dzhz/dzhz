@@ -121,6 +121,7 @@ internal class PluginRuntime(
                 com.xjtu.toolbox.hello.HelloProfile(
                     name = it.name, sno = it.studentId, departmentName = it.department,
                     professionName = it.major, className = it.className, academyName = it.academy,
+                    campusName = it.campus, grade = it.grade, schoolingLen = it.schoolingYears, cardId = it.cardNumber,
                 )
             }, identityType = "undergraduate")
             else ProcessLoginState.get(appContext).accountManager.withCommittedAccount { _, activation ->
@@ -231,7 +232,7 @@ internal class PluginRuntime(
         private const val CHANNEL_ID_ALERTS = "plugin_alerts"
 
         private val TOOLS_WITHOUT_DEMO_DATA = setOf(
-            "get_empty_rooms", "get_library", "get_coupons", "get_lms", "get_lms_activity", "get_fitness_score",
+            "get_coupons", "get_fitness_score",
         )
 
         /**
