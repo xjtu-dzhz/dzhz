@@ -17,6 +17,7 @@ import com.xjtu.toolbox.auth.JsSession
 import com.xjtu.toolbox.auth.JwappSession
 import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.auth.LibrarySession
+import com.xjtu.toolbox.auth.LmsNewSession
 import com.xjtu.toolbox.auth.LmsSession
 import com.xjtu.toolbox.auth.MfaRequest
 import com.xjtu.toolbox.auth.QmsSession
@@ -83,6 +84,8 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         // 思源学堂（`lms`）：`/api/lms/{courses,activities,activity}` 要它。它直连本域根路径 → 302 到
         // 统一认证（与教务同型，不经过开放平台/OAuth 授权页，见 `LmsLogin`），不借别的站点会话。
         register(LmsSession())
+        // 新思源（`lms_new`）：`/api/lms-new*` 要它，第一次用到时才登（见 `LmsNewLogin`）
+        register(LmsNewSession())
         register(JiaocaiSession())
         // 移动教务（`jwapp`）：`/api/jwapp/scores` 要它；同一族的 `/api/jwapp/precise-scores` 要的是
         // **教务**（`jwxt`，上面的站点已经注册过）。它的登录链走开放平台 `appId=1370` 那一跳。
@@ -297,6 +300,9 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
 
         /** 思源学堂（`lms`）。`/api/lms*` 进门时用它（与 `:desktop` 的 `DesktopAuth.LMS_SITE_KEY` 同一个值）。 */
         const val LMS_SITE_KEY = LmsSession.SITE_KEY
+
+        /** 新思源（`lms_new`）。`/api/lms-new*` 进门时用它。 */
+        const val LMS_NEW_SITE_KEY = LmsNewSession.SITE_KEY
 
         /** 教材中心（`jiaocai`）。 */
         const val JIAOCAI_SITE_KEY = JiaocaiSession.SITE_KEY

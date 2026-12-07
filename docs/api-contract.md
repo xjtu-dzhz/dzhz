@@ -88,6 +88,7 @@
 | `attendance` | `GET terms` · `records` · `stats` · `streams` | 考勤 |
 | `iclassface` | `GET records?date=` | 人脸签到流水 |
 | `lms` | `GET courses` · `activities` · `activity` · `due` · `course-match` | 思源学堂；`due` 读前按 TTL 采集；附件、回放地址不端（需站点会话） |
+| `lms-new` | 同 `lms` | 新思源（lms-new），与 `lms` 同形同语义，只换站点会话；第一次用到时才登录 |
 | `jiaocai` | `GET search` · `GET ssno` | 教材查询 |
 | `jiaocai1` | `GET classify` · `search` · `book` · `page` · `cover` · `shelf` · `POST shelf` · `POST shelf/progress` · `DELETE shelf/{ssno}` | 教材全文库；书架存在 serve 侧 |
 | `downloads` | `GET` · `POST` · `GET progress` · `DELETE {id}` · `POST {id}/pause\|resume\|cancel` | 回放下载，队列与落盘都在 serve 那台机器 |

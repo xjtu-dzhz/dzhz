@@ -5,6 +5,8 @@ import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.webvpn.WebVpnUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.Cookie
@@ -16,6 +18,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -123,6 +126,28 @@ class LmsNewSession : CasSiteSession(SITE_KEY, "新思源", mustUseWebVpn = fals
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
         LmsNewLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
+    /**
+     * 打开学堂网页（`lms-h5` 的作业提交页）之前调一次，道理同 [LmsSession.ensureWebSso]：网页免密靠统一认证的 TGC
+     * 和 identity1 的会话 cookie，学堂会话却比它们活得久。探一次授权入口：直接带着授权码回到新站 = 两者都还活着；
+     * 停在统一认证页 = 过期了，完整重登一次把它们补新。探活网络出错时不硬登，交给网页自己处理。
+     */
+    @Throws(IOException::class)
+    suspend fun ensureWebSso(username: String, password: String) {
+        ensureLogin(username, password, userInitiated = true)
+        if (withContext(Dispatchers.IO) { webSsoAlive() }) return
+        Log.d(TAG, "web SSO expired, re-login")
+        ensureLogin(username, password, force = true, userInitiated = true)
+    }
+
+    private fun webSsoAlive(): Boolean = try {
+        client.newCall(Request.Builder().url(LmsNewLogin.Pkce.create().authorizeUrl()).get().build()).execute().use { resp ->
+            resp.request.url.host == LmsNewLogin.HOST
+        }
+    } catch (e: IOException) {
+        Log.w(TAG, "web SSO probe failed: ${e.message}")
+        true
+    }
+
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
         // 与旧站同一后端：活动结束后的附件 403 + 「没有权限」是业务拒绝，不是掉登录
         if (response.code == 403 && bodyPreview?.contains("没有权限") == true) return false
@@ -133,5 +158,6 @@ class LmsNewSession : CasSiteSession(SITE_KEY, "新思源", mustUseWebVpn = fals
 
     companion object {
         const val SITE_KEY = "lms_new"
+        private const val TAG = "LmsNewSession"
     }
 }

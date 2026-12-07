@@ -23,13 +23,23 @@ import kotlin.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/** 思源学堂（`lms.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [LmsSource]。 */
+/** 思源学堂（`lms.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [LmsSource]。新思源同一套端点，只换 [segment]。 */
 class CampusLmsApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
     /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
+    /** 端点前缀 `/api/<segment>/`：旧思源 `lms`，新思源 [NEW_SEGMENT]。 */
+    segment: String = SEGMENT_OLD,
 ) : LmsSource {
+
+    override val siteUrl: String = if (segment == NEW_SEGMENT) "https://lms-new.xjtu.edu.cn" else "https://lms.xjtu.edu.cn"
+
+    private val coursesPath = "/api/$segment/courses"
+    private val activitiesPath = "/api/$segment/activities"
+    private val activityPath = "/api/$segment/activity"
+    private val duePath = "/api/$segment/due"
+    private val courseMatchPath = "/api/$segment/course-match"
 
     /** 见类 KDoc：回放 / 直播的地址不投影，本端也没有下载队列 ⇒ 与桌面端同一条 seam。 */
     override val supportsVideoQueue: Boolean get() = false
@@ -41,7 +51,7 @@ class CampusLmsApi(
 
     override suspend fun myCourses(): List<LmsCourseSummary> {
         requireServe()
-        val data = client.serveData("加载学堂课程", baseUrl, COURSES_PATH)
+        val data = client.serveData("加载学堂课程", baseUrl, coursesPath)
         val courses = data.arr("courses") ?: return emptyList()
         // ⚠️ `instructors` 不在响应里 ⇒ 解出来是空表。
         return AppJson.decodeFromJsonElement<List<LmsCourseSummary>>(courses)
@@ -52,7 +62,7 @@ class CampusLmsApi(
         val data = client.serveData(
             "加载课程活动",
             baseUrl,
-            ACTIVITIES_PATH,
+            activitiesPath,
             listOf(COURSE_ID_PARAM to courseId.toString()),
         )
         return data.arr("activities").orEmpty().mapNotNull { element ->
@@ -69,14 +79,14 @@ class CampusLmsApi(
         // `?courseId=` 必需且只能取自列表那条 brief：猜错会把别的活动的 `deadline` 画到这一页。
         val courseId = brief?.courseId?.takeIf { it > 0 }
             ?: throw UnsupportedOperationException(
-                "serve 契约的详情端点要 courseId（GET $ACTIVITY_PATH?$COURSE_ID_PARAM=&$ACTIVITY_ID_PARAM=）：" +
+                "serve 契约的详情端点要 courseId（GET $activityPath?$COURSE_ID_PARAM=&$ACTIVITY_ID_PARAM=）：" +
                     "它按 courseId 把列表里那条 `deadline` 并进来（docs/api-contract.md）——" +
                     "这一枪没有 brief，本端拿不到课程号，不猜一个",
             )
         val data = client.serveData(
             "加载学堂活动详情",
             baseUrl,
-            ACTIVITY_PATH,
+            activityPath,
             listOf(
                 COURSE_ID_PARAM to courseId.toString(),
                 ACTIVITY_ID_PARAM to activityId.toString(),
@@ -132,7 +142,7 @@ class CampusLmsApi(
      */
     suspend fun dueHomeworks(): List<LmsDue> {
         requireServe()
-        val data = client.serveData("加载作业截止", baseUrl, DUE_PATH)
+        val data = client.serveData("加载作业截止", baseUrl, duePath)
         return data.arr("items").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
             LmsDue(
@@ -167,7 +177,7 @@ class CampusLmsApi(
         val data = client.serveData(
             "配思源课程",
             baseUrl,
-            COURSE_MATCH_PATH,
+            courseMatchPath,
             listOf(
                 "courseCode" to courseCode,
                 "courseName" to courseName,
@@ -182,8 +192,14 @@ class CampusLmsApi(
 
     private fun requireServe() {
         if (mode != ApiMode.SERVE) {
-            serveOnly("思源学堂取数", "$COURSES_PATH + $ACTIVITIES_PATH + $ACTIVITY_PATH + $DUE_PATH + $COURSE_MATCH_PATH")
+            serveOnly("思源学堂取数", "$coursesPath + $activitiesPath + $activityPath + $duePath + $courseMatchPath")
         }
+    }
+
+    companion object {
+        /** 端点前缀：旧思源与新思源（服务端 `/api/lms*` 与 `/api/lms-new*` 两组同形端点）。 */
+        const val SEGMENT_OLD = "lms"
+        const val NEW_SEGMENT = "lms-new"
     }
 
 }
@@ -287,21 +303,6 @@ private fun serveHtmlToPlainText(html: String): String {
 
 /** 见 [serveHtmlToPlainText]：标换行用的哨兵（HTML 正文里不会出现的控制字符）。 */
 private const val NEWLINE_MARK = "\u0000"
-
-/** 作业截止：服务端读它自己落盘的那一份，不为此请求学堂。 */
-private const val DUE_PATH = "/api/lms/due"
-
-/** 思源课程配对。 */
-private const val COURSE_MATCH_PATH = "/api/lms/course-match"
-
-/** 我的课程列表（`/api/lms/courses`）。 */
-private const val COURSES_PATH = "/api/lms/courses"
-
-/** 某门课的活动列表。 */
-private const val ACTIVITIES_PATH = "/api/lms/activities"
-
-/** 单个活动详情。 */
-private const val ACTIVITY_PATH = "/api/lms/activity"
 
 private const val COURSE_ID_PARAM = "courseId"
 private const val ACTIVITY_ID_PARAM = "activityId"

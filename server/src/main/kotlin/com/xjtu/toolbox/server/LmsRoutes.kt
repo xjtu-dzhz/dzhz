@@ -22,15 +22,24 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
 
-/** `/api/lms*` —— 思源学堂的五个只读端点（`docs/api-contract.md`；后两个是作业截止与课程配对）。 */
-internal fun Route.lmsRoutes(session: ServeSession) {
-    route(LMS_SEGMENT) {
+/**
+ * `/api/lms*` —— 思源学堂的五个只读端点（`docs/api-contract.md`；后两个是作业截止与课程配对）。
+ * 新思源同一套端点挂在 `/api/lms-new*`：只换站点会话，后端与数据形状都一样。
+ */
+internal fun Route.lmsRoutes(session: ServeSession, segment: String = LMS_SEGMENT, siteKey: String = ServeSession.LMS_SITE_KEY) {
+    // 旧思源的会话在登录那一步就建好了；新思源不进那份清单，第一次用到时才登
+    val lmsSource: suspend () -> AppLmsSource = if (siteKey == ServeSession.LMS_SITE_KEY) {
+        { session.lmsSource() }
+    } else {
+        { AppLmsSource(session.sessionManager.ensureSite(siteKey, silent = true)) }
+    }
+    route(segment) {
 
         // ── 我的课程列表 ──────────────────────────────────────────────
         get(LMS_COURSES) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             try {
-                val courses = session.lmsSource().myCourses()
+                val courses = lmsSource().myCourses()
                 call.respond(ApiEnvelope.ok(LmsCoursesData(courses.map { it.toDto() })))
             } catch (e: Exception) {
                 call.respondUpstreamFailure(e, "加载学堂课程")
@@ -43,7 +52,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
             val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, "课程 id（取自 /api/lms/courses 的 id）")
                 ?: return@get
             try {
-                val activities = session.lmsSource().courseActivities(courseId)
+                val activities = lmsSource().courseActivities(courseId)
                 call.respond(
                     ApiEnvelope.ok(
                         LmsActivitiesData(
@@ -66,7 +75,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
             val activityId = call.requireIntParam(LMS_PARAM_ACTIVITY_ID, "活动 id（取自 /api/lms/activities 的 id）")
                 ?: return@get
             try {
-                val source = session.lmsSource()
+                val source = lmsSource()
                 // 先在列表里找那一条当 `brief`：`deadline` 只在列表接口里给（见文件头 KDoc）
                 val brief = source.courseActivities(courseId).firstOrNull { it.id == activityId }
                 call.respond(ApiEnvelope.ok(source.activityDetail(activityId, brief).toDetailDto()))
@@ -84,7 +93,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
             // `load` 自己吞错（读不到就是空表），所以这里不会因为存储没装或学堂登不上而 502。
             LmsDueCollector.refreshIfStale(
                 account = account,
-                site = { session.sessionManager.ensureSite(ServeSession.LMS_SITE_KEY, silent = true) },
+                site = { session.sessionManager.ensureSite(siteKey, silent = true) },
                 isCurrent = { AccountContext.activeAccountId?.trim() == account },
             )
             val items = LmsDueStore.load(account)
@@ -107,7 +116,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                     courseCode = courseCode,
                     teacher = teacher,
                 )
-                val matched = lmsCourseMatched(session.lmsSource().myCourses(), course)
+                val matched = lmsCourseMatched(lmsSource().myCourses(), course)
                 call.respond(
                     ApiEnvelope.ok(
                         LmsCourseMatchData(matched = matched != null, course = matched?.toDto()),
@@ -365,6 +374,7 @@ internal fun ServeSession.lmsSite(): SiteSession = sessionManager.getSite(ServeS
 internal fun ServeSession.lmsSource(): AppLmsSource = AppLmsSource(lmsSite())
 
 internal const val LMS_SEGMENT = "lms"
+internal const val LMS_NEW_SEGMENT = "lms-new"
 internal const val LMS_COURSES = "courses"
 internal const val LMS_ACTIVITIES = "activities"
 internal const val LMS_ACTIVITY = "activity"

@@ -860,37 +860,8 @@ private fun WebAcademicPage(
 
 
         // ── 第二批只读域：非 serve 形态画 `WebServeOnlyScreen` ── ⚠️ 必须写 `is AppRoute.Lms`。
-        is AppRoute.Lms -> if (demo != null) {
-            LmsScreen(source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId, onBack = back)
-        } else if (mode != ApiMode.SERVE) {
-            WebServeOnlyScreen(title = "思源学堂")
-        } else {
-            val hintPrefs = remember { keyValueStore("feature_hints") }
-            // 契约不投影教师姓名、附件地址、回放地址与提交记录；详情正文按纯文本近似显示
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
-                    LmsScreen(
-                        source = remember(client, mode) { CampusLmsApi(client, API_BASE, mode) },
-                        onBack = back,
-                        // 深链 `?route=lms?courseId=` 带的课程：一到课程列表就直接翻到那门课的活动页
-                        initialCourseId = route.courseId,
-                        initialActivityId = route.activityId,
-                        // 课表缓存那一格不传（null = 不缓存，取数照常）：浏览器里的 localStorage 与
-                        // `LmsCacheStore` 的语义对不上，本端不假装有一份首屏秒开。
-                        cacheStore = null,
-                        // 「功能说明」弹过了没：与 App 同一个 pref 文件、同一个键（本端存 localStorage）
-                        showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
-                        onFirstUseHintRead = { hintPrefs.putBoolean("lms_hint_shown", true) },
-                        // 播放器槽位不传：serve 形态下回放/直播的地址不投影 ⇒ 屏上没有可点的播放动作，
-                        // 那条「本端没有播放器」的说明页也走不到（地址不在，那一档不出现）。
-                        videoPlayer = null,
-                        // 「去提交作业」：学堂官方 h5 提交页，同标签页打开（浏览器里有统一认证会话就直通，
-                        // 没有就在那一页按统一认证登一次 —— 与「等一个平台」的取舍一致）。
-                        onOpenUrl = { url -> navigateSameTab(url) },
-                    )
-                }
-            }
-        }
+        is AppRoute.Lms -> WebLmsPage("思源学堂", CampusLmsApi.SEGMENT_OLD, route.courseId, route.activityId, client, mode, demo, back)
+        is AppRoute.LmsNew -> WebLmsPage("新思源", CampusLmsApi.NEW_SEGMENT, route.courseId, route.activityId, client, mode, demo, back)
 
         AppRoute.Jiaocai -> if (demo != null) {
             val textbooks = remember(demo) { DemoTextbooks(demo) }
@@ -1107,6 +1078,51 @@ private fun WebMiscPage(
         // 兜底：清单说能开却没有分支 ⇒ 本端 bug，画指名道姓的页；其余路由显示「没搬过来」。
         else -> if (WebSupport.isOpenable(route)) WebSupportMismatchScreen(route, onNavigate)
         else NotPortedScreen(onNavigate)
+    }
+}
+
+/** 新旧思源同一套页面，只换服务端端点前缀（`/api/lms*` 与 `/api/lms-new*`）。 */
+@Composable
+private fun WebLmsPage(
+    title: String,
+    segment: String,
+    courseId: Int?,
+    activityId: Int?,
+    client: HttpClient,
+    mode: ApiMode,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+) {
+    if (demo != null) {
+        LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+    } else if (mode != ApiMode.SERVE) {
+        WebServeOnlyScreen(title = title)
+    } else {
+        val hintPrefs = remember { keyValueStore("feature_hints") }
+        // 契约不投影教师姓名、附件地址、回放地址与提交记录；详情正文按纯文本近似显示
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                LmsScreen(
+                    source = remember(client, mode, segment) { CampusLmsApi(client, API_BASE, mode, segment) },
+                    onBack = back,
+                    // 深链 `?route=lms?courseId=` 带的课程：一到课程列表就直接翻到那门课的活动页
+                    initialCourseId = courseId,
+                    initialActivityId = activityId,
+                    // 课表缓存那一格不传（null = 不缓存，取数照常）：浏览器里的 localStorage 与
+                    // `LmsCacheStore` 的语义对不上，本端不假装有一份首屏秒开。
+                    cacheStore = null,
+                    // 「功能说明」弹过了没：与 App 同一个 pref 文件、同一个键（本端存 localStorage）
+                    showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
+                    onFirstUseHintRead = { hintPrefs.putBoolean("lms_hint_shown", true) },
+                    // 播放器槽位不传：serve 形态下回放/直播的地址不投影 ⇒ 屏上没有可点的播放动作，
+                    // 那条「本端没有播放器」的说明页也走不到（地址不在，那一档不出现）。
+                    videoPlayer = null,
+                    // 「去提交作业」：学堂官方 h5 提交页，同标签页打开（浏览器里有统一认证会话就直通，
+                    // 没有就在那一页按统一认证登一次 —— 与「等一个平台」的取舍一致）。
+                    onOpenUrl = { url -> navigateSameTab(url) },
+                )
+            }
+        }
     }
 }
 

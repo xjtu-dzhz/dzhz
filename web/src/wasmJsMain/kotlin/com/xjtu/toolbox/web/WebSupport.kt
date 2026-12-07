@@ -18,7 +18,6 @@ import kotlin.reflect.KClass
  * - `Browser`：有分支但不是一屏，直接 `navigateSameTab` 交给浏览器。只认 `url`、丢掉 `then`：
  *   第二跳要内置浏览器才做得到，用户登录完自行继续（与桌面 `desktopBrowserTarget` 同一口径）；
  * - `Certificates`：证明材料聚合页在 `:app`（安卓专属，#720），学校开具那一组还要内置浏览器与统一认证，本端没有对应屏，落 `WebUnavailableScreen`；
- * - `LmsNew`：新思源（lms-new）的登录与站点会话只在 `:app` 接了，dev 期与原思源学堂并存，本端没有对应屏，落 `NotPortedScreen`；
  * - `StudentInfo`：学籍信息页在 `:app`（#857），学工档案的敏感字段靠系统锁屏验证，本端没有对应屏，落 `WebUnavailableScreen`；
  * - `NoticeDetail`：公告详情在 App 里是独立一屏（还带一镜到底），web 端在列表里内联展开，没有这一屏；
  * - `QrScan`：扫一扫是 Android 顶栏的相机浮层（金标联盟一镜到底的独立宿主），本端没有这一屏。
@@ -65,6 +64,7 @@ internal object WebSupport {
         //
         // `Lms` 的课程 / 活动深链同样支持；宫格是否展示入口仍由 AppServices 目录决定。
         AppRoute.Lms::class,
+        AppRoute.LmsNew::class,
         AppRoute.Jiaocai::class,
         // 教材全文库与阅读器：宿主走 `/api/jiaocai1/*`，书架落在 serve 侧（见 `WebJiaocai1Source`）。
         // 阅读器的门在书架与检索结果里，目录里没有它。
@@ -105,6 +105,7 @@ internal object WebSupport {
         AppRoute.Attendance::class,
         AppRoute.Coupon::class,
         AppRoute.Lms::class,
+        AppRoute.LmsNew::class,
         AppRoute.Jiaocai::class,
         AppRoute.Jiaocai1::class,
         AppRoute.Jiaocai1Reader::class,

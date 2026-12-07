@@ -45,10 +45,13 @@ suspend fun SessionManager.ensureSite(
 
 /**
  * 打开学堂网页（作业提交页）之前：学堂会话和统一认证的登录态都补到可用，内置浏览器注进去就能免密进，
- * 见 [LmsSession.ensureWebSso]。
+ * 见 [LmsSession.ensureWebSso]、[LmsNewSession.ensureWebSso]。[type] 是从哪个思源进来的。
  */
-suspend fun SessionManager.ensureLmsWebSso() {
-    val site = getSite(LmsSession.SITE_KEY) as? LmsSession ?: return
+suspend fun SessionManager.ensureLmsWebSso(type: LoginType = LoginType.LMS) {
+    val site = getSite(type.siteKey())
     val creds = credentials ?: throw AuthExpiredException(site.siteName, "未配置凭据")
-    site.ensureWebSso(creds.first, creds.second)
+    when (site) {
+        is LmsSession -> site.ensureWebSso(creds.first, creds.second)
+        is LmsNewSession -> site.ensureWebSso(creds.first, creds.second)
+    }
 }

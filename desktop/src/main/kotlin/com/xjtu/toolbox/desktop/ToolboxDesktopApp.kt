@@ -480,6 +480,7 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
     // `Lms` 是带 `courseId` 的 data class（其余多数是 data object）⇒ 这一栏要用**默认实例**
     // `AppRoute.Lms()`（`id` = "lms"，与 :app 服务表里那一条同一个 id）。
     AppRoute.Lms() to "思源学堂",
+    AppRoute.LmsNew() to "新思源",
 
     // 三域的名字照 `:app` 服务表里的叫法（`AppServices.kt`）：「成绩」（jwapp）/
     // 「快速考勤流水」（iclassface） / 「社区」。桌面索引页上这一栏就是同名同 id。
@@ -790,29 +791,8 @@ private fun DesktopAffairsPage(
         // 考勤：有自己的独立登录入口，会话进门时才建
         AppRoute.Attendance -> DesktopAttendancePage(auth, demo, back, onNavigate)
 
-        is AppRoute.Lms -> if (demo != null) {
-            LmsScreen(source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId, onBack = back)
-        } else DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
-            val hintPrefs = remember { keyValueStore("feature_hints") }
-            LmsScreen(
-                source = remember(site) { AppLmsSource(site, DesktopLmsSaver) },
-                initialCourseId = route.courseId,
-                initialActivityId = route.activityId,
-                onBack = back,
-                cacheStore = remember(auth.activeAccountId) {
-                    StoreLmsCache(desktopAccountCache(auth.activeAccountId), Dispatchers.IO)
-                },
-                showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
-                onFirstUseHintRead = { hintPrefs.putBoolean("lms_hint_shown", true) },
-                videoPlayer = DesktopVideoPlayerHost,
-                // 「去提交作业」：桌面端没有内置浏览器（见 `DesktopBrowser.kt` 那段说明），
-                // 把学堂官方 h5 提交页交给系统浏览器 —— 那里没有本 App 的统一认证会话，要自己登一次。
-                onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
-                // 附件「已经下过就不再重复下载、点一下打开」用的登记表 —— 桌面这一端的登记表
-                // 就是 ~/Downloads 这个目录本身（与下载管理那一屏同一份实现）
-                files = DesktopDownloadedFilesHost,
-            )
-        }
+        is AppRoute.Lms -> DesktopLmsPage(auth, demo, DesktopAuth.LMS_SITE_KEY, "思源学堂", route.courseId, route.activityId, back)
+        is AppRoute.LmsNew -> DesktopLmsPage(auth, demo, DesktopAuth.LMS_NEW_SITE_KEY, "新思源", route.courseId, route.activityId, back)
 
         AppRoute.JwappScore -> DesktopJwappScorePage(auth, demo, back, onNavigate)
 
@@ -1005,8 +985,6 @@ private fun DesktopMiscPage(
         )
         // 扫一扫是 Android 顶栏的相机入口，桌面端没有这一屏。
         AppRoute.QrScan -> NotPortedScreen(onNavigate)
-        // 新思源在 dev 期只接安卓端，桌面仍用原思源学堂
-        AppRoute.LmsNew -> NotPortedScreen(onNavigate)
         AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(
             onBack = back,
             onRoute = { onNavigate(DesktopTarget.App(it)) },
@@ -1126,6 +1104,40 @@ private fun DesktopCampusCardPage(
             mealReportExport = DesktopMealReportExport,
         )
     }
+
+/** 新旧思源同一套页面，只换站点会话（`AppLmsSource` 按会话类型选基础地址）。 */
+@Composable
+private fun DesktopLmsPage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    siteKey: String,
+    title: String,
+    courseId: Int?,
+    activityId: Int?,
+    back: () -> Unit,
+) = if (demo != null) {
+    LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+} else DesktopSiteGate(auth, siteKey, title) { site ->
+    val hintPrefs = remember { keyValueStore("feature_hints") }
+    LmsScreen(
+        source = remember(site) { AppLmsSource(site, DesktopLmsSaver) },
+        initialCourseId = courseId,
+        initialActivityId = activityId,
+        onBack = back,
+        cacheStore = remember(auth.activeAccountId) {
+            StoreLmsCache(desktopAccountCache(auth.activeAccountId), Dispatchers.IO)
+        },
+        showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
+        onFirstUseHintRead = { hintPrefs.putBoolean("lms_hint_shown", true) },
+        videoPlayer = DesktopVideoPlayerHost,
+        // 「去提交作业」：桌面端没有内置浏览器（见 `DesktopBrowser.kt` 那段说明），
+        // 把学堂官方 h5 提交页交给系统浏览器 —— 那里没有本 App 的统一认证会话，要自己登一次。
+        onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+        // 附件「已经下过就不再重复下载、点一下打开」用的登记表 —— 桌面这一端的登记表
+        // 就是 ~/Downloads 这个目录本身（与下载管理那一屏同一份实现）
+        files = DesktopDownloadedFilesHost,
+    )
+}
 
 @Composable
 private fun DesktopAttendancePage(

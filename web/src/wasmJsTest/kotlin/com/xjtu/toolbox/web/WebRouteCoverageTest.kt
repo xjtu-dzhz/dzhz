@@ -89,7 +89,6 @@ class WebRouteCoverageTest {
             listOf(
                 "Browser",
                 "Certificates",
-                "LmsNew",
                 "NoticeDetail",
                 "Plugin",
                 "PluginDetail",

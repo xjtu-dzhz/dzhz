@@ -770,7 +770,7 @@ private class PageEnv(
                     onOpenUrl = { url ->
                         if (lmsWebOpen?.isActive != true) lmsWebOpen = lmsScope.launch {
                             try {
-                                manager.ensureLmsWebSso()
+                                manager.ensureLmsWebSso(requireNotNull(route.loginType))
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -786,7 +786,7 @@ private class PageEnv(
             }
         }
         page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route -> lmsPage(route, route.courseId, route.activityId) }
-        page<AppRoute.LmsNew>(transition = expand(AppRoute.LmsNew::class)) { route -> lmsPage(route, null, null) }
+        page<AppRoute.LmsNew>(transition = expand(AppRoute.LmsNew::class)) { route -> lmsPage(route, route.courseId, route.activityId) }
         page<AppRoute.Jiaocai>(transition = expand(AppRoute.Jiaocai::class)) {
             AppJiaocaiScreen(
                 site = if (demo == null) jiaocaiSite(loginState) else null,
