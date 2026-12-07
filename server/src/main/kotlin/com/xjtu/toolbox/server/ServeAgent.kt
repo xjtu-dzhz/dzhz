@@ -74,6 +74,8 @@ class ServeAgent(
     private val mfaSiteName: () -> String? = { session.activeMfaRequest?.siteName },
     private val pingIntervalMillis: Long = AGENT_SSE_PING_MS,
     private val currentSession: () -> Boolean = { true },
+    /** 当前教学周（见 [AgentNowTag]）；没有课表缓存时 null。 */
+    private val termWeek: () -> Int? = { null },
 ) {
 
     internal var requestBinding: () -> ServeAgent = { this }
@@ -238,7 +240,7 @@ class ServeAgent(
         ui.add(StoredMessage(role = "user", content = text, timestamp = now))
         history.add(buildJsonObject {
             put("role", "user")
-            put("content", (AgentNowTag.next(nowOnCampus(), null, config.effectiveModel, AgentNowTag.lastIn(history))?.let { it + "\n" } ?: "") + text)
+            put("content", (AgentNowTag.next(nowOnCampus(), runCatching { termWeek() }.getOrNull(), config.effectiveModel, AgentNowTag.lastIn(history))?.let { it + "\n" } ?: "") + text)
         })
         history = agentSanitizeHistory(history)   // 自愈：清掉上一次中断留下的 tool_calls 残体
         // 本轮那条 user 消息之后的内容都是「没答完就不该留」的部分（照 discardUnfinishedTurn）
@@ -575,6 +577,7 @@ class ServeAgent(
                 },
                 transport = { SseAgentTransport() },
                 currentSession = current,
+                termWeek = { if (demo == null) com.xjtu.toolbox.schedule.ScheduleCache.currentWeek(scheduleCache) else null },
                 mfaSiteName = { if (demo == null && current()) session.activeMfaRequest?.siteName else null },
             )
         }

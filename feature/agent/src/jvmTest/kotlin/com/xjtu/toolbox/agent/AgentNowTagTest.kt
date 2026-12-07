@@ -22,6 +22,12 @@ class AgentNowTagTest {
         assertNull(AgentNowTag.next(at(8, 20), 13, "m", prev))
     }
 
+    @Test fun titleInThePreviousTagDoesNotForceANewOne() {
+        // 历史里的标签带着对话标题（AgentViewModel 拼的那样）
+        val prev = AgentNowTag.render(at(8, 10), 13, "m").removeSuffix("]") + AgentRetitle.tag("选课") + "]"
+        assertNull(AgentNowTag.next(at(8, 20), 13, "m", prev))
+    }
+
     @Test fun fifteenMinutesOrStateChangeTagsAgain() {
         val prev = AgentNowTag.render(at(8, 10), 13, "m")
         assertNotNull(AgentNowTag.next(at(8, 25), 13, "m", prev))

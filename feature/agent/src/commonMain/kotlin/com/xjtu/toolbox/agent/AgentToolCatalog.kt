@@ -184,7 +184,7 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
         agentParams("status" to agentEnumProp("all=全部；available=可领取；usable=可使用。缺省：all。", "all", "available", "usable"))))
     arr.add(agentTool("get_lms",
         "思源学堂：不给课程时按学期分组列本人课程（新学期在前，标出当前学期及其起止）；给课程时列该课的作业、课件、回放等活动，含截止时间与交没交；" +
-            "scope=assignments 为学校待办里没交的作业和测试，加本机记录的最近 30 天已交、已截止的。时间为北京时间。需思源登录。",
+            "scope=assignments 为学校待办里没交的作业和测试，加本机记录里已交、已截止的。时间为北京时间。需思源登录。",
         agentParams(
             "course" to agentStrProp("课程名，模糊。同名课跨学期时取开课最晚的一门。"),
             "course_id" to agentIntProp("课程 id，优先于 course。"),
@@ -197,7 +197,7 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
             "course" to agentStrProp("课程名，模糊。同名课跨学期时取开课最晚的一门。"),
             "course_id" to agentIntProp("课程 id，优先于 course。"),
             "activity" to agentStrProp("活动标题，模糊；多个匹配时返回候选。"),
-            "activity_id" to agentIntProp("活动 id，优先于 activity。"),
+            "activity_id" to agentIntProp("活动 id，优先于 activity；测试的 id 为负数。"),
             "file" to agentStrProp("附件 ID 或完整名称，也可用唯一关键词；多个匹配时返回候选。"),
             "pages" to agentStrProp(DOC_PAGES_PROP),
             "mode" to agentEnumProp(DOC_MODE_PROP, *DOC_MODES),

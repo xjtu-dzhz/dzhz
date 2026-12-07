@@ -107,9 +107,8 @@ object CampusMaps {
 
     /** 此刻坐标作起点；不在任何校区附近返回 null。 */
     fun originAt(lat: Double, lon: Double): Origin? {
-        val (map, hit) = locate(lat, lon) ?: return null
-        val (near, meters) = hit
-        return Origin(map, CampusPlace("你的位置", PlaceKind.OTHER, lat, lon), "你的位置（${map.campus}，离${near.name}约 $meters 米）")
+        val (map, _) = locate(lat, lon) ?: return null
+        return Origin(map, CampusPlace("你的位置", PlaceKind.OTHER, lat, lon), "你的位置（${map.campus}）")
     }
 
     /** 地名、楼名或教室（主楼A-403）作起点。 */

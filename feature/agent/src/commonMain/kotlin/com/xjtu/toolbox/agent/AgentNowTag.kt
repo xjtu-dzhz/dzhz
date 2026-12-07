@@ -30,9 +30,12 @@ object AgentNowTag {
     /** 这一条该带的标签；与 [previous]（历史里最近一次带的）比没必要再带时为 null。 */
     fun next(now: LocalDateTime, week: Int?, model: String, previous: String?): String? {
         val tag = render(now, week, model)
-        val prev = previous?.takeIf { it.startsWith(PREFIX) } ?: return tag
+        // 历史里的标签可能带着对话标题（AgentRetitle.tag），比较前去掉
+        val prev = previous?.takeIf { it.startsWith(PREFIX) }?.let { p ->
+            p.substringBefore(AgentRetitle.tag("")).removeSuffix("]") + "]"
+        } ?: return tag
         val prevAt = runCatching { LocalDateTime.parse(prev.removePrefix(PREFIX).take(16).replace(' ', 'T')) }.getOrNull() ?: return tag
-        val minutes = (now.minuteOfDay() - prevAt.minuteOfDay()) + if (now.date == prevAt.date) 0 else 24 * 60
+        val minutes = now.minuteOfDay() - prevAt.minuteOfDay()
         val sameRest = prev.drop(PREFIX.length + 16) == tag.drop(PREFIX.length + 16)
         return if (now.date == prevAt.date && sameRest && minutes in 0 until GAP_MINUTES) null else tag
     }
@@ -60,7 +63,7 @@ object AgentNowTag {
         if (now.date.dayOfWeek.ordinal >= 5) return "$day · 第${week}周"
         val summer = XjtuTime.isSummerTime(now.date.month.ordinal + 1)
         val minute = now.minuteOfDay()
-        fun bounds(s: Int) = XjtuTime.getClassTime(s, summer)?.let { (it.start.hour * 60 + it.start.minute) to (it.end.hour * 60 + it.end.minute) }
+        fun bounds(s: Int) = XjtuTime.getClassTime(s, summer)?.let { it.start.hour * 60 + it.start.minute to it.end.hour * 60 + it.end.minute }
         val section = (1..11).firstOrNull { s -> bounds(s)?.let { minute in it.first..it.second } == true }
         val next = (1..11).firstOrNull { s -> bounds(s)?.let { it.first > minute } == true }
         val sectionText = when {

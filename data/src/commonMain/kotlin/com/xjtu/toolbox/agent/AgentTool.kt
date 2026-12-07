@@ -94,7 +94,7 @@ class AgentToolRegistry(
         return LmsLinks(asOf, fun(c: com.xjtu.toolbox.schedule.CourseItem): String? {
             if (c.isUserCreated) return null
             val lms = com.xjtu.toolbox.schedule.lmsCourseMatched(courses, c) ?: return null
-            val open = dues.filter { it.courseId == lms.id && !it.submitted && (lmsInstant(it.deadline)?.let { d -> d > now } ?: true) }
+            val open = dues.filter { it.courseId == lms.id && !it.submitted && lmsInstant(it.deadline)?.let { d -> d > now } ?: true }
                 .sortedBy { it.deadline }
             return "思源 id ${lms.id}" + if (open.isEmpty()) "" else "｜待交 ${open.size}，最近 ${lmsAgentTime(open.first().deadline)} 截止"
         })
@@ -529,29 +529,34 @@ class AgentToolRegistry(
             val records = all.take(limit.coerceIn(1, 200))
             if (records.isEmpty()) return ToolReply.empty("attendance")
             pendingWidgets.add(AttendanceWidget(records))
-            val text = buildString {
-                // 统计按本学期全部记录算（不受 limit 影响），「这学期迟到几次」「高数缺了几次」直接看这里
-                fun counts(list: List<com.xjtu.toolbox.attendance.AttendanceWaterRecord>) =
-                    list.groupingBy { it.status.displayName }.eachCount().entries.sortedByDescending { it.value }
-                        .joinToString("，") { "${it.key} ${it.value}" }
-                append("本学期 ${all.size} 条｜${counts(all)}\n")
-                append("按课程：\n")
-                all.groupBy { it.courseName }.entries.sortedByDescending { it.value.size }.forEach { (course, list) ->
-                    append("• $course｜${counts(list)}\n")
-                }
-                append("最近 ${records.size} 条" + (if (all.size > records.size) "（shown: ${records.size}/${all.size}）" else "") + "：\n")
-                records.forEach { r ->
-                    append("${r.courseName}｜${r.date} ${r.startTime}–${r.endTime}节｜${r.status.displayName}")
-                    if (r.location.isNotBlank()) append("｜${r.location}")
-                    append("\n")
-                }
-            }
+            val text = attendanceText(all, records)
             dataCache.writeJson("agent_attendance", text)
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
             agentStaleFallback(dataCache, "agent_attendance", ToolReply.failed("get_attendance", e.message))
+        }
+    }
+
+    /** 统计按本学期全部记录算（不受 limit 影响），「这学期迟到几次」「高数缺了几次」直接看这里；再列最近几条。 */
+    private fun attendanceText(
+        all: List<com.xjtu.toolbox.attendance.AttendanceWaterRecord>,
+        records: List<com.xjtu.toolbox.attendance.AttendanceWaterRecord>,
+    ): String = buildString {
+        fun counts(list: List<com.xjtu.toolbox.attendance.AttendanceWaterRecord>) =
+            list.groupingBy { it.status.displayName }.eachCount().entries.sortedByDescending { it.value }
+                .joinToString("，") { "${it.key} ${it.value}" }
+        append("本学期 ${all.size} 条｜${counts(all)}\n")
+        append("按课程：\n")
+        all.groupBy { it.courseName }.entries.sortedByDescending { it.value.size }.forEach { (course, list) ->
+            append("• $course｜${counts(list)}\n")
+        }
+        append("最近 ${records.size} 条" + (if (all.size > records.size) "（shown: ${records.size}/${all.size}）" else "") + "：\n")
+        records.forEach { r ->
+            append("${r.courseName}｜${r.date} ${r.startTime}–${r.endTime}节｜${r.status.displayName}")
+            if (r.location.isNotBlank()) append("｜${r.location}")
+            append("\n")
         }
     }
 
@@ -595,14 +600,7 @@ class AgentToolRegistry(
                 if (notInGpa > 0) append("｜不计入 GPA $notInGpa 门")
                 append("\n")
                 // 不截断：用户可能要求排除某些课程重算 GPA，需要完整成绩列表
-                grades.groupBy { it.term }.toSortedMap(compareByDescending { it }).forEach { (t, list) ->
-                    if (term == null) append("【${t.ifBlank { "学期不明" }}｜${list.size} 门】\n")
-                    list.forEach { g ->
-                        append("${g.courseName}｜${g.score}｜${g.coursePoint} 学分")
-                        g.gpa?.let { append("｜绩点 %.2f".format(it)) }
-                        append("\n")
-                    }
-                }
+                appendGrades(grades, grouped = term == null || grades.map { it.term }.distinct().size > 1)
             }
             dataCache.writeJson("agent_grades_${term ?: "all"}", text)
             text
@@ -610,6 +608,42 @@ class AgentToolRegistry(
             throw e
         } catch (e: Exception) {
             agentStaleFallback(dataCache, "agent_grades_${term ?: "all"}", ToolReply.failed("get_grades", e.message))
+        }
+    }
+
+    /** 成绩明细；[grouped] 时按学期分段，新学期在前。 */
+    private fun StringBuilder.appendGrades(grades: List<com.xjtu.toolbox.score.ReportedGrade>, grouped: Boolean) {
+        grades.groupBy { it.term }.toSortedMap(compareByDescending { it }).forEach { (t, list) ->
+            if (grouped) append("【${t.ifBlank { "学期不明" }}｜${list.size} 门】\n")
+            list.forEach { g ->
+                append("${g.courseName}｜${g.score}｜${g.coursePoint} 学分")
+                g.gpa?.let { append("｜绩点 %.2f".format(it)) }
+                append("\n")
+            }
+        }
+    }
+
+    /** 流水：超过 [CARD_DETAIL_ROWS] 笔且没要全部明细时，先按商户、按天（超过一个月按月）汇总，明细只列最近的。 */
+    private fun StringBuilder.appendCardFlow(txs: List<com.xjtu.toolbox.card.Transaction>, d: Int, detail: Boolean) {
+        val spend = txs.filter { it.amount < 0 }.sumOf { -it.amount }
+        val income = txs.filter { it.amount > 0 }.sumOf { it.amount }
+        append("\n最近${d}天流水（共${txs.size}笔，支出¥${"%.2f".format(spend)}，充值/收入¥${"%.2f".format(income)}）\n")
+        val full = detail || txs.size <= CARD_DETAIL_ROWS
+        if (!full) {
+            val out = txs.filter { it.amount < 0 }
+            append("按商户支出（前 15）：\n")
+            out.groupBy { it.displayMerchant }
+                .map { (m, l) -> Triple(m, l.size, l.sumOf { -it.amount }) }
+                .sortedByDescending { it.third }.take(15)
+                .forEach { (m, n, sum) -> append("• $m｜$n 笔｜¥${"%.2f".format(sum)}\n") }
+            append(if (d > 31) "按月支出：\n" else "按天支出：\n")
+            out.groupBy { it.time.take(if (d > 31) 7 else 10) }
+                .toSortedMap(compareByDescending { it })
+                .forEach { (k, l) -> append("• $k｜${l.size} 笔｜¥${"%.2f".format(l.sumOf { -it.amount })}\n") }
+            append("明细（shown: $CARD_DETAIL_ROWS/${txs.size}）：\n")
+        } else append("明细：\n")
+        txs.take(if (full) txs.size else CARD_DETAIL_ROWS).forEach { t ->
+            append("${t.time}｜${t.displayMerchant}｜${"%+.2f".format(t.amount)}｜余额 ${"%.2f".format(t.balance)}\n")
         }
     }
 
@@ -641,31 +675,7 @@ class AgentToolRegistry(
                     }.onSuccess { txs ->
                         transactions = txs
                         transactionsLoaded = true
-                        if (txs.isEmpty()) {
-                            append("\n最近${d}天无消费记录。")
-                        } else {
-                            // 全量给模型：它可能要按整月统计、分类汇总、找最大笔等，需要完整流水
-                            val spend = txs.filter { it.amount < 0 }.sumOf { -it.amount }
-                            val income = txs.filter { it.amount > 0 }.sumOf { it.amount }
-                            append("\n最近${d}天流水（共${txs.size}笔，支出¥${"%.2f".format(spend)}，充值/收入¥${"%.2f".format(income)}）\n")
-                            // 笔数多时先给汇总：按商户、按天（超过一个月按月），明细只列最近的
-                            val full = detail || txs.size <= CARD_DETAIL_ROWS
-                            if (!full) {
-                                append("按商户支出（前 15）：\n")
-                                txs.filter { it.amount < 0 }.groupBy { it.displayMerchant }
-                                    .map { (m, l) -> Triple(m, l.size, l.sumOf { -it.amount }) }
-                                    .sortedByDescending { it.third }.take(15)
-                                    .forEach { (m, n, sum) -> append("• $m｜$n 笔｜¥${"%.2f".format(sum)}\n") }
-                                append(if (d > 31) "按月支出：\n" else "按天支出：\n")
-                                txs.filter { it.amount < 0 }.groupBy { it.time.take(if (d > 31) 7 else 10) }
-                                    .toSortedMap(compareByDescending { it })
-                                    .forEach { (k, l) -> append("• $k｜${l.size} 笔｜¥${"%.2f".format(l.sumOf { -it.amount })}\n") }
-                                append("明细（shown: $CARD_DETAIL_ROWS/${txs.size}）：\n")
-                            } else append("明细：\n")
-                            txs.take(if (full) txs.size else CARD_DETAIL_ROWS).forEach { t ->
-                                append("${t.time}｜${t.displayMerchant}｜${"%+.2f".format(t.amount)}｜余额 ${"%.2f".format(t.balance)}\n")
-                            }
-                        }
+                        if (txs.isEmpty()) append("\n最近${d}天无消费记录。") else appendCardFlow(txs, d, detail)
                     }.onFailure {
                         append("\n" + ToolReply.failed("transactions_${d}d", it.message))
                     }
@@ -1257,7 +1267,7 @@ class AgentToolRegistry(
     /** 课程列表拿到手顺便落盘，日程里配思源课时读的就是这份。 */
     private suspend fun lmsCourses(source: com.xjtu.toolbox.lms.LmsSource): List<com.xjtu.toolbox.lms.LmsCourseSummary> =
         source.myCourses().also { courses ->
-            if (demo == null && courses.isNotEmpty()) runCatching { com.xjtu.toolbox.lms.StoreLmsCache(dataCache).writeCourses(courses) }
+            if (demo == null) runCatching { com.xjtu.toolbox.lms.StoreLmsCache(dataCache).writeCourses(courses) }
         }
 
     private sealed interface LmsCourseHit {
@@ -1284,14 +1294,14 @@ class AgentToolRegistry(
         class Error(val reply: String) : LmsActivityHit
     }
 
-    /** 活动：id 优先；名称完全相同优先，其次互相包含，仍不止一个时返回候选。 */
+    /** 活动：id 优先（测试的 id 为负，与页面一致）；名称完全相同优先，其次互相包含，仍不止一个时返回候选。 */
     private suspend fun findLmsActivity(
         source: com.xjtu.toolbox.lms.LmsSource,
         course: com.xjtu.toolbox.lms.LmsCourseSummary,
         ref: LmsRef,
     ): LmsActivityHit {
-        val all = source.courseActivities(course.id)
-        ref.activityId?.takeIf { it > 0 }?.let { id ->
+        val all = source.courseOutline(course.id).activities
+        ref.activityId?.takeIf { it != 0 }?.let { id ->
             return all.firstOrNull { it.id == id }?.let { LmsActivityHit.Ok(it) }
                 ?: LmsActivityHit.Error(ToolReply.notFound("activity", "${course.name} / id $id"))
         }
@@ -1315,15 +1325,28 @@ class AgentToolRegistry(
         else com.xjtu.toolbox.lms.LmsDueStore.load(com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty()),
     )
 
-    /** 交没交：在待办里就是没交；不在待办、截止还没到就是交了；截止已过看盘上记录，没有就不说。 */
+    /**
+     * 交没交：在待办里就是没交；不在待办、截止还没到就是交了；截止已过看盘上记录，没有就不说。
+     * 测试和作业编号各自独立，按（课、类型、编号）对；测试换成页面用的负数编号（[com.xjtu.toolbox.lms.lmsExamActivityId]）。
+     */
     private fun LmsDueView.submitted(a: com.xjtu.toolbox.lms.LmsActivity, courseId: Int): Boolean? {
-        if (a.type != com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK && a.type != com.xjtu.toolbox.lms.LmsActivityType.EXAM) return null
+        val exam = a.type == com.xjtu.toolbox.lms.LmsActivityType.EXAM
+        if (a.type != com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK && !exam) return null
         val todos = pending ?: return null
-        if (todos.any { it.id == a.id && it.courseId == courseId }) return false
+        if (todos.any { it.courseId == courseId && lmsTodoActivityId(it) == a.id }) return false
         val due = a.dueRaw()?.let { lmsInstant(it) } ?: return null
         if (due > kotlin.time.Clock.System.now()) return true
-        return stored.firstOrNull { it.activityId == a.id && it.courseId == courseId }?.submitted
+        return stored.firstOrNull { it.courseId == courseId && it.exam == exam && lmsDueActivityId(it) == a.id }?.submitted
     }
+
+    private fun lmsTodoActivityId(t: com.xjtu.toolbox.lms.LmsTodo): Int? = when (t.type) {
+        com.xjtu.toolbox.lms.LmsActivityType.EXAM.value -> com.xjtu.toolbox.lms.lmsExamActivityId(t.id)
+        com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK.value -> t.id
+        else -> null
+    }
+
+    private fun lmsDueActivityId(d: com.xjtu.toolbox.lms.LmsDue): Int =
+        if (d.exam) com.xjtu.toolbox.lms.lmsExamActivityId(d.activityId) else d.activityId
 
     private suspend fun getLmsCourses(): String {
         val source = lmsSource() ?: return loginHint(LoginType.LMS)
@@ -1365,7 +1388,8 @@ class AgentToolRegistry(
                 is LmsCourseHit.Error -> return hit.reply
             }
             val course = c.course
-            val acts = source.courseActivities(course.id)
+            val outline = source.courseOutline(course.id)
+            val acts = outline.activities
             if (acts.isEmpty()) return ToolReply.empty("lms_activities; course: ${course.agentLabel()}")
             val due = runCatching { lmsDueView(source) }.getOrElse { LmsDueView(null, emptyList()) }
             buildString {
@@ -1378,7 +1402,7 @@ class AgentToolRegistry(
                     list.take(LMS_PER_TYPE).forEach { a ->
                         append("• ${a.title}（id ${a.id}）")
                         a.agentTimeText().takeIf { it.isNotEmpty() }?.let { append("｜$it") }
-                        due.submitted(a, course.id)?.let { append(if (it) "｜已交" else "｜未交") }
+                        (outline.homeworkSubmitted[a.id] ?: due.submitted(a, course.id))?.let { append(if (it) "｜已交" else "｜未交") }
                         append("\n")
                     }
                 }
@@ -1402,20 +1426,20 @@ class AgentToolRegistry(
             val now = kotlin.time.Clock.System.now()
             val shown = pending.filter { it.type == com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK.value || it.type == com.xjtu.toolbox.lms.LmsActivityType.EXAM.value }
                 .sortedBy { it.endTime?.let { lmsInstant(it) } ?: kotlin.time.Instant.DISTANT_FUTURE }
-            val pendingKeys = shown.map { it.courseId to it.id }.toSet()
-            val recent = view.stored.filter { it.courseId to it.activityId !in pendingKeys }
-                .filter { it.submitted || (lmsInstant(it.deadline)?.let { d -> d < now } == true) }
+            val pendingKeys = shown.map { it.courseId to lmsTodoActivityId(it) }.toSet()
+            val recent = view.stored.filter { it.courseId to lmsDueActivityId(it) !in pendingKeys }
+                .filter { it.submitted || lmsInstant(it.deadline)?.let { d -> d < now } == true }
                 .sortedByDescending { it.deadline }
             buildString {
                 append("思源待交（学校待办，${shown.size} 项，时间为北京时间）：\n")
                 if (shown.isEmpty()) append("（无）\n")
                 shown.forEach { t ->
-                    append("• [${t.courseName}] ${t.title}（${agentLmsTypeName(com.xjtu.toolbox.lms.LmsActivityType.fromString(t.type))}；course_id ${t.courseId}，activity_id ${t.id}）")
+                    append("• [${t.courseName}] ${t.title}（${agentLmsTypeName(com.xjtu.toolbox.lms.LmsActivityType.fromString(t.type))}；course_id ${t.courseId}，activity_id ${lmsTodoActivityId(t)}）")
                     lmsAgentTime(t.endTime)?.let { append("｜截止 $it") }
                     append('\n')
                 }
                 if (recent.isNotEmpty()) {
-                    append("最近 30 天已交或已截止（本机记录）：\n")
+                    append("已交或已截止（本机记录）：\n")
                     recent.take(20).forEach { d ->
                         append("• [${d.courseName}] ${d.title}｜${if (d.submitted) "已交" else "已截止、未见提交"}")
                         lmsAgentTime(d.deadline)?.let { append("｜截止 $it") }
@@ -1432,8 +1456,8 @@ class AgentToolRegistry(
 
     private suspend fun lmsAssignmentsByScan(source: com.xjtu.toolbox.lms.LmsSource): String {
         val terms = com.xjtu.toolbox.lms.lmsTerms(lmsCourses(source))
-        val term = terms.firstOrNull { it.label == com.xjtu.toolbox.lms.currentLmsSemester(com.xjtu.toolbox.util.todayOnCampus()) }
-            ?: terms.firstOrNull() ?: return ToolReply.empty("lms_assignments")
+        val current = com.xjtu.toolbox.lms.currentLmsSemester(com.xjtu.toolbox.util.todayOnCampus())
+        val term = terms.firstOrNull { it.label == current } ?: return ToolReply.empty("lms_assignments; term: $current")
         val homeworks = term.courses.flatMap { c ->
             runCatching { source.courseActivities(c.id) }.getOrDefault(emptyList())
                 .filter { it.type == com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK }
@@ -1464,7 +1488,7 @@ class AgentToolRegistry(
                 is LmsActivityHit.Ok -> hit.activity
                 is LmsActivityHit.Error -> return hit.reply
             }
-            val a = source.activityDetail(brief.id, brief)
+            val a = if (brief.type == com.xjtu.toolbox.lms.LmsActivityType.EXAM) brief else source.activityDetail(brief.id, brief)
             val files = a.uploads.map { LmsFileRef(it.id, it.name, it.readableSize) } +
                 a.submissionList?.list?.firstOrNull()?.uploads.orEmpty().map { LmsFileRef(it.id, it.name, it.readableSize, mine = true) }
             if (files.isNotEmpty()) pendingWidgets.add(LmsFileWidget(c.name, a.title, c.id, brief.id, files.distinctBy { it.id }))
@@ -1516,7 +1540,9 @@ class AgentToolRegistry(
         var failure: String? = null
         val key = listOf(
             "lms", if (demo != null) demoAgentSuffix else com.xjtu.toolbox.account.AccountContext.safeSuffix(),
-            ref.courseId?.toString() ?: ref.course.orEmpty().trim(), ref.activityId?.toString() ?: ref.activity.orEmpty().trim(), file.orEmpty().trim(),
+            ref.courseId?.takeIf { it > 0 }?.let { "id:$it" } ?: "name:" + ref.course.orEmpty().trim(),
+            ref.activityId?.takeIf { it != 0 }?.let { "id:$it" } ?: "name:" + ref.activity.orEmpty().trim(),
+            file.orEmpty().trim(),
         ).joinToString("\n")
         val document = documentCache.getOrLoad(key) {
             when (val result = loadLmsAttachment(ref, file)) {
@@ -1538,7 +1564,7 @@ class AgentToolRegistry(
             is LmsActivityHit.Ok -> hit.activity
             is LmsActivityHit.Error -> return LmsFile.Error(hit.reply)
         }
-        val detail = source.activityDetail(brief.id, brief)
+        val detail = if (brief.type == com.xjtu.toolbox.lms.LmsActivityType.EXAM) brief else source.activityDetail(brief.id, brief)
         val uploads = (detail.uploads + detail.submissionList?.list.orEmpty().flatMap { it.uploads }).distinctBy { Triple(it.id, it.name, it.downloadUrl) }
         val key = file?.trim().orEmpty()
         val exact = uploads.filter { it.id.toString() == key || it.name.equals(key, ignoreCase = true) }
