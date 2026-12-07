@@ -45,72 +45,12 @@ internal fun PluginWebScreen(
     var pluginName by remember(pluginId) { mutableStateOf("插件") }
 
     LaunchedEffect(pluginId) {
-        val record = withContext(Dispatchers.IO) {
-            // 冷启动直接深链进来时 registry 还没读过
-            runCatching { manager.refresh() }
-            manager.records.firstOrNull { it.id == pluginId }
-        }
-        val manifest = record?.manifest
-        if (record == null || manifest == null) {
-            state = WebState.Error("插件不存在")
-            return@LaunchedEffect
-        }
-        pluginName = manifest.name
-        if (!record.enabled) {
-            state = WebState.Error("插件已停用，请先启用")
-            return@LaunchedEffect
-        }
-        val startUrl = manifest.webStartUrl
-        if (startUrl.isBlank()) {
-            state = WebState.Error("这个插件没有声明网页地址")
-            return@LaunchedEffect
-        }
-
-        val useVpn = record.webVpnEnabled()
-        if (!useVpn) {
-            state = WebState.Ready(
-                url = startUrl,
-                origins = manifest.webOrigins,
-                allowSubdomains = manifest.webAllowSubdomains,
-            )
-            return@LaunchedEffect
-        }
-
-        // WebVPN：探活；失效的话 ensureWebVpnClient 会在 App 内重新登录一次
-        val client = withContext(Dispatchers.IO) {
-            runCatching { loginState.ensureWebVpnClient() }.getOrNull()
-        }
-        state = if (client != null) {
-            // 走 WebVPN 时页面全在网关域名下，白名单只能按网关放行
-            // （网关本身就是边界，能访问什么由学校决定）
-            WebState.Ready(
-                url = WebVpnUtil.getVpnUrl(startUrl),
-                origins = listOf(WebVpnUtil.GATEWAY_ORIGIN),
-                allowSubdomains = true,
-            )
-        } else {
-            WebState.Error("WebVPN 没登录上，校园账号可能过期了")
-        }
+        state = resolveWebState(manager, pluginId, loginState) { pluginName = it }
     }
 
     when (val current = state) {
         // 加载与出错都带顶栏：WebVPN 探活慢的时候也能返回
-        WebState.Loading, is WebState.Error -> {
-            val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-            PageScaffold(
-                title = pluginName,
-                onBack = onBack,
-                scrollBehavior = scrollBehavior,
-            ) { page ->
-                Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) {
-                    if (current is WebState.Error) {
-                        EmptyState(title = "打不开这个网页", subtitle = current.message)
-                    } else {
-                        LoadingState(message = "正在打开网页…")
-                    }
-                }
-            }
-        }
+        WebState.Loading, is WebState.Error -> WebStatusPage(pluginName, current, onBack)
 
         is WebState.Ready -> BrowserScreen(
             initialUrl = current.url,
@@ -118,6 +58,69 @@ internal fun PluginWebScreen(
             allowSubdomains = current.allowSubdomains,
             onBack = onBack,
         )
+    }
+}
+
+/** 读插件记录并准备好要打开的地址；拿到名字就先通过 [onName] 报出去，出错页顶栏要用。 */
+private suspend fun resolveWebState(
+    manager: PluginManager,
+    pluginId: String,
+    loginState: AppLoginState,
+    onName: (String) -> Unit,
+): WebState {
+    val record = withContext(Dispatchers.IO) {
+        // 冷启动直接深链进来时 registry 还没读过
+        runCatching { manager.refresh() }
+        manager.records.firstOrNull { it.id == pluginId }
+    }
+    val manifest = record?.manifest
+    if (record == null || manifest == null) return WebState.Error("插件不存在")
+    onName(manifest.name)
+    if (!record.enabled) return WebState.Error("插件已停用，请先启用")
+    val startUrl = manifest.webStartUrl
+    if (startUrl.isBlank()) return WebState.Error("这个插件没有声明网页地址")
+
+    if (!record.webVpnEnabled()) {
+        return WebState.Ready(
+            url = startUrl,
+            origins = manifest.webOrigins,
+            allowSubdomains = manifest.webAllowSubdomains,
+        )
+    }
+
+    // WebVPN：探活；失效的话 ensureWebVpnClient 会在 App 内重新登录一次
+    val client = withContext(Dispatchers.IO) {
+        runCatching { loginState.ensureWebVpnClient() }.getOrNull()
+    }
+    // 走 WebVPN 时页面全在网关域名下，白名单只能按网关放行
+    // （网关本身就是边界，能访问什么由学校决定）
+    return if (client != null) {
+        WebState.Ready(
+            url = WebVpnUtil.getVpnUrl(startUrl),
+            origins = listOf(WebVpnUtil.GATEWAY_ORIGIN),
+            allowSubdomains = true,
+        )
+    } else {
+        WebState.Error("WebVPN 没登录上，校园账号可能过期了")
+    }
+}
+
+/** 加载中 / 出错的占位页，带顶栏方便返回。 */
+@Composable
+private fun WebStatusPage(title: String, status: WebState, onBack: () -> Unit) {
+    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
+        Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) {
+            if (status is WebState.Error) {
+                EmptyState(title = "打不开这个网页", subtitle = status.message)
+            } else {
+                LoadingState(message = "正在打开网页…")
+            }
+        }
     }
 }
 

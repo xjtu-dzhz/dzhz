@@ -36,6 +36,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -434,102 +435,33 @@ internal fun HomeGroupSection(
     val rows = budgetRows ?: contentRows
     val animRows = animateFloatAsState(targetValue = rows, animationSpec = HomeReorderMotion, label = "groupRows")
 
-    // 组排序的让位：被拖组跟手（lift），其它组弹簧到让位目标；排序一结束立刻 snap 回 0——
-    // 那一刻布局已按新顺序就位，偏移只有立刻归零，视觉位置才连续
-    val reordering = session.mode == HomeDragMode.GROUP
     // 一拿起东西（卡片或组）就收掉组名输入框的焦点和键盘：正在改名时也能直接长按标题拖走
     val focusManager = LocalFocusManager.current
     val dragging = session.mode != HomeDragMode.IDLE
     LaunchedEffect(dragging) { if (dragging) focusManager.clearFocus() }
-    val shiftAnim = remember { Animatable(0f) }
-    LaunchedEffect(reorderShift, reorderLift != null, reordering) {
-        when {
-            reorderLift != null -> shiftAnim.snapTo(0f)
-            !reordering -> shiftAnim.snapTo(0f)
-            else -> launch { shiftAnim.animateTo(reorderShift, HomeGroupAvoidMotion) }
-        }
-    }
-    // 被拿起的这一组像一张大卡片那样浮起来；其余的组退后一层（缩一点、变淡），
-    // 这样它越过别的组时是「上面一层盖过下面一层」，不是两块内容互相穿过去
-    val held = reordering && session.groupId == group.id
-    val lift = remember { Animatable(0f) }
-    LaunchedEffect(held) { lift.animateTo(if (held) 1f else 0f, if (held) HomeGrabMotion else HomeEditMotion) }
-    val recede = remember { Animatable(0f) }
-    LaunchedEffect(reordering && !held) { recede.animateTo(if (reordering && !held) 1f else 0f, HomeEditMotion) }
-    // 挨近先被推开：弹簧阻尼很小，被拿起的组掠过时这一组晃一下再回正
-    val pushAt = rememberUpdatedState(reorderPush)
-    val push = remember { Animatable(0f) }
-    LaunchedEffect(push) {
-        snapshotFlow { pushAt.value() }.collectLatest { push.animateTo(it, HomeGroupNudgeMotion) }
-    }
+    val motion = rememberGroupReorderMotion(session, group.id, reorderShift, lifted = reorderLift != null, reorderPush)
 
     Box(
         modifier
             .fillMaxWidth()
             .zIndex(if (reorderLift != null) 6f else 0f)
-            .graphicsLayer {
-                val up = lift.value
-                val back = recede.value
-                val pushPx = push.value * GROUP_PUSH.toPx()
-                translationY = (reorderLift?.invoke() ?: shiftAnim.value) + pushPx
-                // 让位途中按速度轻轻收一点，停下时回到原大
-                val speed = abs(shiftAnim.velocity) + abs(push.velocity) * GROUP_PUSH.toPx()
-                val squeeze = (speed / 60_000f).coerceAtMost(0.02f)
-                val s = (1f + GROUP_LIFT_SCALE * up) * (1f - GROUP_RECEDE_SCALE * back) * (1f - squeeze)
-                scaleX = s
-                scaleY = s
-                alpha = (1f - 0.04f * up - GROUP_RECEDE_FADE * back).coerceIn(0f, 1f)
-            },
+            .groupReorderMotion(motion, reorderLift),
     ) {
     Column(Modifier.fillMaxWidth()) {
-        // 无名组的标题区常驻组合，高度按编辑态进度从 0 展开（只在布局、绘制阶段读）：
-        // 进出编辑态与捏合时卡片是被平滑推开的，不是突然多出一行
-        val headerReveal = if (group.title.isNotBlank()) {
-            Modifier
-        } else {
-            Modifier
-                .clipToBounds()
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    val height = (GROUP_HEADER_HEIGHT.toPx() * chromeProgress().coerceIn(0f, 1f)).roundToInt()
-                    layout(placeable.width, height) { placeable.place(0, 0) }
-                }
-                .graphicsLayer { alpha = chromeProgress().coerceIn(0f, 1f) }
-        }
-        Column(headerReveal) {
-            // 组头和本组第一排卡片同一拍弹入（同一套缩放 + 上浮 + 淡入），不再在卡片弹入时干杵着
-            val headerEntrance = rememberRevealProgress(
-                key = group.id,
-                delayMillis = groupEnterDelay(enterIndex),
-                spec = HomeTileMotion,
-                skip = editing || enterIndex >= GROUP_ENTER_MAX || !LocalEnterAnimations.current.peek(),
-            )
-            Box(
-                Modifier.graphicsLayer {
-                    val entry = headerEntrance.value
-                    val s = 0.92f + 0.08f * entry
-                    scaleX = s
-                    scaleY = s
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                    translationY = 16.dp.toPx() * (1f - entry)
-                    alpha = entry.coerceIn(0f, 1f)
-                },
-            ) {
-                GroupHeader(
-                    group = group,
-                    editing = headerEditing,
-                    liquid = liquid,
-                    refraction = refraction,
-                    backdrop = backdrop,
-                    onRename = onRename,
-                    onAddTile = onAddTile,
-                    addTileMenu = addTileMenu,
-                    onDeleteGroup = onDeleteGroup,
-                    editProgress = chromeProgress,
-                )
-            }
-            Spacer(Modifier.height(GROUP_HEADER_HEIGHT - GROUP_HEADER_ROW))
-        }
+        GroupHeaderBlock(
+            group = group,
+            editing = editing,
+            headerEditing = headerEditing,
+            liquid = liquid,
+            refraction = refraction,
+            backdrop = backdrop,
+            enterIndex = enterIndex,
+            chromeProgress = chromeProgress,
+            onRename = onRename,
+            onAddTile = onAddTile,
+            addTileMenu = addTileMenu,
+            onDeleteGroup = onDeleteGroup,
+        )
 
         // 一格是正方形，「一格边长」从卡片区宽度推，宽度由页面量一次往下传：每组各套一层
         // BoxWithConstraints 的话，十几组就是十几个子组合，而且只能在测量时一次做完、没法分段预组合。
@@ -556,30 +488,7 @@ internal fun HomeGroupSection(
                     )
                 }
 
-                if (tiles.isEmpty() && editing) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .squircleClip(18.dp)
-                            .border(
-                                1.dp,
-                                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                                RoundedCornerShape(18.dp),
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = SinkFeedback(),
-                                onClick = onAddTile,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "点击添加功能",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                }
+                if (tiles.isEmpty() && editing) EmptyGroupHint(onAddTile)
 
                 // 入场只给跟着这一组一起出生的卡片演：拖完换回真身、后来才加进来的卡片是重新组合的，
                 // 再演一遍就是松手后先消失、再淡入上浮
@@ -641,6 +550,159 @@ internal fun HomeGroupSection(
     }
 }
 
+
+/** 组排序时这一组的动效：让位（[shift]）、被拿起浮起（[lift]）、其余组退后（[recede]）、挨近被推开（[push]）。 */
+private class GroupReorderMotion(
+    val shift: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    val lift: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    val recede: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    val push: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+)
+
+/** [lifted]：这一组正被拿起（它自己跟手，不吃让位）。 */
+@Composable
+private fun rememberGroupReorderMotion(
+    session: HomeDragSession,
+    groupId: String,
+    reorderShift: Float,
+    lifted: Boolean,
+    reorderPush: () -> Float,
+): GroupReorderMotion {
+    // 组排序的让位：被拖组跟手（lift），其它组弹簧到让位目标；排序一结束立刻 snap 回 0——
+    // 那一刻布局已按新顺序就位，偏移只有立刻归零，视觉位置才连续
+    val reordering = session.mode == HomeDragMode.GROUP
+    val shiftAnim = remember { Animatable(0f) }
+    LaunchedEffect(reorderShift, lifted, reordering) {
+        when {
+            lifted -> shiftAnim.snapTo(0f)
+            !reordering -> shiftAnim.snapTo(0f)
+            else -> launch { shiftAnim.animateTo(reorderShift, HomeGroupAvoidMotion) }
+        }
+    }
+    // 被拿起的这一组像一张大卡片那样浮起来；其余的组退后一层（缩一点、变淡），
+    // 这样它越过别的组时是「上面一层盖过下面一层」，不是两块内容互相穿过去
+    val held = reordering && session.groupId == groupId
+    val lift = remember { Animatable(0f) }
+    LaunchedEffect(held) { lift.animateTo(if (held) 1f else 0f, if (held) HomeGrabMotion else HomeEditMotion) }
+    val recede = remember { Animatable(0f) }
+    LaunchedEffect(reordering && !held) { recede.animateTo(if (reordering && !held) 1f else 0f, HomeEditMotion) }
+    // 挨近先被推开：弹簧阻尼很小，被拿起的组掠过时这一组晃一下再回正
+    val pushAt = rememberUpdatedState(reorderPush)
+    val push = remember { Animatable(0f) }
+    LaunchedEffect(push) {
+        snapshotFlow { pushAt.value() }.collectLatest { push.animateTo(it, HomeGroupNudgeMotion) }
+    }
+    return GroupReorderMotion(shiftAnim, lift, recede, push)
+}
+
+/** 位移与缩放、淡出都在绘制阶段读，逐帧变化不触发重组。 */
+private fun Modifier.groupReorderMotion(motion: GroupReorderMotion, reorderLift: (() -> Float)?): Modifier = this
+    .graphicsLayer {
+        val up = motion.lift.value
+        val back = motion.recede.value
+        val pushPx = motion.push.value * GROUP_PUSH.toPx()
+        translationY = (reorderLift?.invoke() ?: motion.shift.value) + pushPx
+        // 让位途中按速度轻轻收一点，停下时回到原大
+        val speed = abs(motion.shift.velocity) + abs(motion.push.velocity) * GROUP_PUSH.toPx()
+        val squeeze = (speed / 60_000f).coerceAtMost(0.02f)
+        val s = (1f + GROUP_LIFT_SCALE * up) * (1f - GROUP_RECEDE_SCALE * back) * (1f - squeeze)
+        scaleX = s
+        scaleY = s
+        alpha = (1f - 0.04f * up - GROUP_RECEDE_FADE * back).coerceIn(0f, 1f)
+    }
+
+/** 组标题区（含无名组随编辑态进度展开的那一截）：和本组第一排卡片同一拍弹入。 */
+@Composable
+private fun GroupHeaderBlock(
+    group: HomeGroup,
+    editing: Boolean,
+    headerEditing: Boolean,
+    liquid: Boolean,
+    refraction: Boolean,
+    backdrop: Backdrop?,
+    enterIndex: Int,
+    chromeProgress: () -> Float,
+    onRename: (String) -> Unit,
+    onAddTile: () -> Unit,
+    addTileMenu: @Composable () -> Unit,
+    onDeleteGroup: () -> Unit,
+) {
+    // 无名组的标题区常驻组合，高度按编辑态进度从 0 展开（只在布局、绘制阶段读）：
+    // 进出编辑态与捏合时卡片是被平滑推开的，不是突然多出一行
+    val headerReveal = if (group.title.isNotBlank()) {
+        Modifier
+    } else {
+        Modifier
+            .clipToBounds()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val height = (GROUP_HEADER_HEIGHT.toPx() * chromeProgress().coerceIn(0f, 1f)).roundToInt()
+                layout(placeable.width, height) { placeable.place(0, 0) }
+            }
+            .graphicsLayer { alpha = chromeProgress().coerceIn(0f, 1f) }
+    }
+    Column(headerReveal) {
+        // 组头和本组第一排卡片同一拍弹入（同一套缩放 + 上浮 + 淡入），不再在卡片弹入时干杵着
+        val headerEntrance = rememberRevealProgress(
+            key = group.id,
+            delayMillis = groupEnterDelay(enterIndex),
+            spec = HomeTileMotion,
+            skip = editing || enterIndex >= GROUP_ENTER_MAX || !LocalEnterAnimations.current.peek(),
+        )
+        Box(
+            Modifier.graphicsLayer {
+                val entry = headerEntrance.value
+                val s = 0.92f + 0.08f * entry
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(0f, 0.5f)
+                translationY = 16.dp.toPx() * (1f - entry)
+                alpha = entry.coerceIn(0f, 1f)
+            },
+        ) {
+            GroupHeader(
+                group = group,
+                editing = headerEditing,
+                liquid = liquid,
+                refraction = refraction,
+                backdrop = backdrop,
+                onRename = onRename,
+                onAddTile = onAddTile,
+                addTileMenu = addTileMenu,
+                onDeleteGroup = onDeleteGroup,
+                editProgress = chromeProgress,
+            )
+        }
+        Spacer(Modifier.height(GROUP_HEADER_HEIGHT - GROUP_HEADER_ROW))
+    }
+}
+
+/** 空组在编辑态里的占位：整块可点，加第一个功能。 */
+@Composable
+private fun EmptyGroupHint(onAddTile: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .squircleClip(18.dp)
+            .border(
+                1.dp,
+                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                RoundedCornerShape(18.dp),
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = SinkFeedback(),
+                onClick = onAddTile,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "点击添加功能",
+            fontSize = 12.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
+}
 
 /** [HomeGroupSection] 静止时的高度（px）：组头 + 「行数 × 边长 − 缝」，只取决于数据和板宽。 */
 internal fun Density.groupRestHeightPx(group: HomeGroup, editProgress: Float, boardWidthPx: Int): Int {
@@ -1073,51 +1135,8 @@ private fun HomeTileItem(
     enterIndex: Int = 0,
 ) {
     val density = LocalDensity.current
-    // 移除热区的手势按 tile.id 只起一次，回调闭包里的网格开关等会变：经 rememberUpdatedState 读最新值
-    val removeTile by rememberUpdatedState(onRemoveTile)
-
-    // 位置：跟数据弹簧（拖动中被挤开的块平滑补位）。只在 offset 的布局阶段读，补位动画不逐帧重组卡面
-    val pos = remember { Animatable(Offset(tile.x, tile.y), Offset.VectorConverter) }
-    val avoid = rememberUpdatedState(avoidFrom)
-    // 挨近就被推开：目标按离被拖卡片的距离现算，弹簧带着惯性追它
-    val ghostAt = rememberUpdatedState(ghostCell)
-    val self = rememberUpdatedState(tile)
-    val nudge = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    LaunchedEffect(nudge) {
-        snapshotFlow {
-            val ghost = ghostAt.value() ?: return@snapshotFlow Offset.Zero
-            val me = self.value
-            val away = Offset(me.x + me.w / 2f, me.y + me.h / 2f) - ghost
-            val distance = away.getDistance()
-            val near = (1f - distance / ((me.w + me.h) / 4f + AVOID_PUSH_REACH)).coerceIn(0f, 1f)
-            // 平滑阶梯：远处先有一点点动静，越近推得越快，贴上时趋于平缓——不是到跟前才猛地一躲
-            val force = near * near * (3f - 2f * near)
-            if (distance < 0.01f) Offset.Zero else away / distance * (AVOID_PUSH_CELLS * force)
-        }.collectLatest { nudge.animateTo(it, HomeNudgeMotion) }
-    }
-    LaunchedEffect(tile.x, tile.y) {
-        val target = Offset(tile.x, tile.y)
-        if (pos.targetValue == target) return@LaunchedEffect
-        val from = avoid.value
-        if (from != null) {
-            val away = (target + Offset(tile.w / 2f, tile.h / 2f) - from).getDistance()
-            delay((away * AVOID_STAGGER_MS).toLong().coerceAtMost(AVOID_STAGGER_MAX_MS))
-        }
-        pos.animateTo(target, HomeAvoidMotion)
-    }
-
-    // 尺寸：缩放中直接等于手指（不经过网格），松手再缓缓落到网格；其它情况跟数据走同一条过渡。
-    val resizeSpanState = rememberUpdatedState(resizeSpan)
-    val targetSpan = rememberUpdatedState(Offset(tile.w, tile.h))
-    val spanAnimation = remember { Animatable(Offset(tile.w, tile.h), Offset.VectorConverter) }
-    LaunchedEffect(spanAnimation) {
-        snapshotFlow { resizeSpanState.value() to targetSpan.value }.collectLatest { (finger, target) ->
-            if (finger != null) spanAnimation.snapTo(finger)
-            else spanAnimation.animateTo(target, folmeSpring(0.86f, 0.32f, Offset(0.002f, 0.002f)))
-        }
-    }
-    // 连续尺寸只在测量、绘制和形态阈值判断里读取，不让指针每动一像素就重组整张卡面。
-    val liveSpan = remember { { resizeSpanState.value() ?: spanAnimation.value } }
+    val (pos, nudge) = rememberTileSlide(tile, avoidFrom, ghostCell)
+    val liveSpan = rememberTileSpan(tile, resizeSpan)
     val large by remember { derivedStateOf { liveSpan().let { it.x >= 1.5f && it.y >= 1.5f } } }
 
     // 非编辑态：整块点击打开、长按进编辑态。编辑态这块不挂手势（交给手势层）。
@@ -1240,94 +1259,170 @@ private fun HomeTileItem(
 
         // 编辑态的两枚记号常驻组合，显隐只在绘制阶段读：进出编辑态时不给每张卡插拔子树和过渡，
         // 几十张卡同一帧切换也只是改一个动画目标
-        // 左上角：移除这一块。热区 32dp，视觉只有 18dp；手势层对这个热区放行（HomeHit.Pass）
-        val latestRemove by rememberUpdatedState(removeTile)
-        // 一个叉，画成小图再贴（见 rememberMark）
-        val badgeFill = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-        val cross = MiuixTheme.colorScheme.surface
-        val badge = rememberMark(18.dp, 18.dp, 0.dp, badgeFill, cross) {
-            drawCircle(badgeFill)
-            val arm = REMOVE_CROSS_ARM.toPx()
-            val stroke = REMOVE_CROSS_STROKE.toPx()
-            drawLine(cross, center + Offset(-arm, -arm), center + Offset(arm, arm), stroke, StrokeCap.Round)
-            drawLine(cross, center + Offset(-arm, arm), center + Offset(arm, -arm), stroke, StrokeCap.Round)
-        }
-        // 进场的位移、缩放、透明度直接在画的时候算，不给每张卡多开一个图层：
-        // 整页内容每帧要被各处玻璃的取样引用好几遍，页面里每多一个图层，渲染线程同步时就多走一个节点
-        Box(
-            Modifier
-                .align(Alignment.TopStart)
-                .size(REMOVE_TOUCH)
-                .semantics { if (editing) contentDescription = "移除${face.title}" }
-                .drawBehind {
-                    // 第二批：从左上角外斜着滑进来，边滑边长大
-                    val t = stage(chromeProgress(), 0.2f, 0.85f)
-                    if (t <= 0f) return@drawBehind
-                    val p = backOut(t)
-                    val shift = -7.dp.toPx() * (1f - p)
-                    val inset = 2.dp.toPx()
-                    val side = 18.dp.toPx()
-                    withTransform({
-                        translate(shift, shift)
-                        // 绕整个热区的中心缩，和原来图层的轴心一致
-                        scale(0.5f + 0.5f * p, pivot = center)
-                    }) {
-                        drawImage(
-                            badge,
-                            dstOffset = IntOffset(inset.roundToInt(), inset.roundToInt()),
-                            dstSize = IntSize(side.roundToInt(), side.roundToInt()),
-                            alpha = (t * 2f).coerceAtMost(1f),
-                        )
-                    }
+        TileRemoveBadge(tile.id, face.title, editing, chromeProgress, onRemoveTile)
+        TileResizeGrip(face, radius, chromeProgress)
+    }
+}
+
+/** 编辑态左上角的移除记号：热区 [REMOVE_TOUCH]，显隐按装饰进度在绘制阶段算。 */
+@Composable
+private fun BoxScope.TileRemoveBadge(
+    tileId: String,
+    title: String,
+    editing: Boolean,
+    chromeProgress: () -> Float,
+    onRemove: (tileId: String) -> Unit,
+) {
+    // 移除热区的手势按 tileId 只起一次，回调闭包里的网格开关等会变：经 rememberUpdatedState 读最新值
+    // 左上角：移除这一块。热区 32dp，视觉只有 18dp；手势层对这个热区放行（HomeHit.Pass）
+    val latestRemove by rememberUpdatedState(onRemove)
+    // 一个叉，画成小图再贴（见 rememberMark）
+    val badgeFill = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+    val cross = MiuixTheme.colorScheme.surface
+    val badge = rememberMark(18.dp, 18.dp, 0.dp, badgeFill, cross) {
+        drawCircle(badgeFill)
+        val arm = REMOVE_CROSS_ARM.toPx()
+        val stroke = REMOVE_CROSS_STROKE.toPx()
+        drawLine(cross, center + Offset(-arm, -arm), center + Offset(arm, arm), stroke, StrokeCap.Round)
+        drawLine(cross, center + Offset(-arm, arm), center + Offset(arm, -arm), stroke, StrokeCap.Round)
+    }
+    // 进场的位移、缩放、透明度直接在画的时候算，不给每张卡多开一个图层：
+    // 整页内容每帧要被各处玻璃的取样引用好几遍，页面里每多一个图层，渲染线程同步时就多走一个节点
+    Box(
+        Modifier
+            .align(Alignment.TopStart)
+            .size(REMOVE_TOUCH)
+            .semantics { if (editing) contentDescription = "移除$title" }
+            .drawBehind {
+                // 第二批：从左上角外斜着滑进来，边滑边长大
+                val t = stage(chromeProgress(), 0.2f, 0.85f)
+                if (t <= 0f) return@drawBehind
+                val p = backOut(t)
+                val shift = -7.dp.toPx() * (1f - p)
+                val inset = 2.dp.toPx()
+                val side = 18.dp.toPx()
+                withTransform({
+                    translate(shift, shift)
+                    // 绕整个热区的中心缩，和原来图层的轴心一致
+                    scale(0.5f + 0.5f * p, pivot = center)
+                }) {
+                    drawImage(
+                        badge,
+                        dstOffset = IntOffset(inset.roundToInt(), inset.roundToInt()),
+                        dstSize = IntSize(side.roundToInt(), side.roundToInt()),
+                        alpha = (t * 2f).coerceAtMost(1f),
+                    )
                 }
-                .pointerInput(tile.id, editing) {
-                    if (editing) detectTapGestures(onTap = { latestRemove(tile.id) })
-                },
-        )
-        // 右下角：缩放把手的视觉，只画记号、手势在手势层。标的是这一格的右下角，
-        // 括线画在卡片外面、探进卡片间的缝里（这一层不裁剪）
-        val gripColor = homeCardLabelColor(face.key, face.color, LocalIsDarkTheme.current)
-        // 进场演完后的样子存成小图：弧线探到这块画布外面半条线宽，四周多留一圈
-        val gripRest = rememberMark(RESIZE_HANDLE_TOUCH, RESIZE_HANDLE_TOUCH, RESIZE_GRIP_STROKE, gripColor, radius) {
-            val arc = radius.toPx().coerceAtLeast(RESIZE_GRIP_MIN_ARC.toPx())
-            drawArc(
-                color = gripColor,
-                startAngle = 45f - RESIZE_GRIP_SWEEP / 2f,
-                sweepAngle = RESIZE_GRIP_SWEEP,
-                useCenter = false,
-                topLeft = Offset(size.width - arc * 2, size.height - arc * 2),
-                size = Size(arc * 2, arc * 2),
-                style = Stroke(width = RESIZE_GRIP_STROKE.toPx(), cap = StrokeCap.Round),
-            )
-        }
-        Canvas(Modifier.align(Alignment.BottomEnd).size(RESIZE_HANDLE_TOUCH)) {
-            // 最后一批。不是整段弧一起冒出来：从圆角正中一个点向两头**画开**，同时由细变粗、
-            // 从角外贴回轮廓线，到头弹一下
-            val t = stage(chromeProgress(), 0.35f, 1f)
-            if (t <= 0f) return@Canvas
-            if (t >= 1f) {
-                val pad = RESIZE_GRIP_STROKE.toPx()
-                drawImage(gripRest, topLeft = Offset(-pad, -pad))
-                return@Canvas
             }
-            val p = backOut(t)
-            val arc = radius.toPx().coerceAtLeast(RESIZE_GRIP_MIN_ARC.toPx())
-            val fly = 5.dp.toPx() * (1f - p)
-            val cx = size.width - arc + fly
-            val cy = size.height - arc + fly
-            val sweep = RESIZE_GRIP_SWEEP * p
-            drawArc(
-                color = gripColor,
-                startAngle = 45f - sweep / 2f,
-                sweepAngle = sweep,
-                useCenter = false,
-                topLeft = Offset(cx - arc, cy - arc),
-                size = Size(arc * 2, arc * 2),
-                alpha = (t * 2f).coerceAtMost(1f),
-                style = Stroke(width = RESIZE_GRIP_STROKE.toPx() * (0.4f + 0.6f * p.coerceAtMost(1f)), cap = StrokeCap.Round),
-            )
+            .pointerInput(tileId, editing) {
+                if (editing) detectTapGestures(onTap = { latestRemove(tileId) })
+            },
+    )
+}
+
+/** 编辑态右下角缩放把手的视觉：只画记号，手势在手势层。 */
+@Composable
+private fun BoxScope.TileResizeGrip(face: HomeServiceRow, radius: Dp, chromeProgress: () -> Float) {
+    // 右下角：缩放把手的视觉，只画记号、手势在手势层。标的是这一格的右下角，
+    // 括线画在卡片外面、探进卡片间的缝里（这一层不裁剪）
+    val gripColor = homeCardLabelColor(face.key, face.color, LocalIsDarkTheme.current)
+    // 进场演完后的样子存成小图：弧线探到这块画布外面半条线宽，四周多留一圈
+    val gripRest = rememberMark(RESIZE_HANDLE_TOUCH, RESIZE_HANDLE_TOUCH, RESIZE_GRIP_STROKE, gripColor, radius) {
+        val arc = radius.toPx().coerceAtLeast(RESIZE_GRIP_MIN_ARC.toPx())
+        drawArc(
+            color = gripColor,
+            startAngle = 45f - RESIZE_GRIP_SWEEP / 2f,
+            sweepAngle = RESIZE_GRIP_SWEEP,
+            useCenter = false,
+            topLeft = Offset(size.width - arc * 2, size.height - arc * 2),
+            size = Size(arc * 2, arc * 2),
+            style = Stroke(width = RESIZE_GRIP_STROKE.toPx(), cap = StrokeCap.Round),
+        )
+    }
+    Canvas(Modifier.align(Alignment.BottomEnd).size(RESIZE_HANDLE_TOUCH)) {
+        // 最后一批。不是整段弧一起冒出来：从圆角正中一个点向两头**画开**，同时由细变粗、
+        // 从角外贴回轮廓线，到头弹一下
+        val t = stage(chromeProgress(), 0.35f, 1f)
+        if (t <= 0f) return@Canvas
+        if (t >= 1f) {
+            val pad = RESIZE_GRIP_STROKE.toPx()
+            drawImage(gripRest, topLeft = Offset(-pad, -pad))
+            return@Canvas
+        }
+        val p = backOut(t)
+        val arc = radius.toPx().coerceAtLeast(RESIZE_GRIP_MIN_ARC.toPx())
+        val fly = 5.dp.toPx() * (1f - p)
+        val cx = size.width - arc + fly
+        val cy = size.height - arc + fly
+        val sweep = RESIZE_GRIP_SWEEP * p
+        drawArc(
+            color = gripColor,
+            startAngle = 45f - sweep / 2f,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = Offset(cx - arc, cy - arc),
+            size = Size(arc * 2, arc * 2),
+            alpha = (t * 2f).coerceAtMost(1f),
+            style = Stroke(width = RESIZE_GRIP_STROKE.toPx() * (0.4f + 0.6f * p.coerceAtMost(1f)), cap = StrokeCap.Round),
+        )
+    }
+}
+
+/** 一块卡的位置与让位推开量（格）：都是弹簧，只在布局、绘制阶段读。 */
+private data class TileSlide(
+    val pos: Animatable<Offset, androidx.compose.animation.core.AnimationVector2D>,
+    val nudge: Animatable<Offset, androidx.compose.animation.core.AnimationVector2D>,
+)
+
+@Composable
+private fun rememberTileSlide(tile: HomeTile, avoidFrom: Offset?, ghostCell: () -> Offset?): TileSlide {
+    // 位置：跟数据弹簧（拖动中被挤开的块平滑补位）。只在 offset 的布局阶段读，补位动画不逐帧重组卡面
+    val pos = remember { Animatable(Offset(tile.x, tile.y), Offset.VectorConverter) }
+    val avoid = rememberUpdatedState(avoidFrom)
+    // 挨近就被推开：目标按离被拖卡片的距离现算，弹簧带着惯性追它
+    val ghostAt = rememberUpdatedState(ghostCell)
+    val self = rememberUpdatedState(tile)
+    val nudge = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    LaunchedEffect(nudge) {
+        snapshotFlow {
+            val ghost = ghostAt.value() ?: return@snapshotFlow Offset.Zero
+            val me = self.value
+            val away = Offset(me.x + me.w / 2f, me.y + me.h / 2f) - ghost
+            val distance = away.getDistance()
+            val near = (1f - distance / ((me.w + me.h) / 4f + AVOID_PUSH_REACH)).coerceIn(0f, 1f)
+            // 平滑阶梯：远处先有一点点动静，越近推得越快，贴上时趋于平缓——不是到跟前才猛地一躲
+            val force = near * near * (3f - 2f * near)
+            if (distance < 0.01f) Offset.Zero else away / distance * (AVOID_PUSH_CELLS * force)
+        }.collectLatest { nudge.animateTo(it, HomeNudgeMotion) }
+    }
+    LaunchedEffect(tile.x, tile.y) {
+        val target = Offset(tile.x, tile.y)
+        if (pos.targetValue == target) return@LaunchedEffect
+        val from = avoid.value
+        if (from != null) {
+            val away = (target + Offset(tile.w / 2f, tile.h / 2f) - from).getDistance()
+            delay((away * AVOID_STAGGER_MS).toLong().coerceAtMost(AVOID_STAGGER_MAX_MS))
+        }
+        pos.animateTo(target, HomeAvoidMotion)
+    }
+    return TileSlide(pos, nudge)
+}
+
+/** 这一块此刻的连续尺寸（格）：缩放中等于手指，其余时候跟数据走弹簧。 */
+@Composable
+private fun rememberTileSpan(tile: HomeTile, resizeSpan: () -> Offset?): () -> Offset {
+    // 尺寸：缩放中直接等于手指（不经过网格），松手再缓缓落到网格；其它情况跟数据走同一条过渡。
+    val resizeSpanState = rememberUpdatedState(resizeSpan)
+    val targetSpan = rememberUpdatedState(Offset(tile.w, tile.h))
+    val spanAnimation = remember { Animatable(Offset(tile.w, tile.h), Offset.VectorConverter) }
+    LaunchedEffect(spanAnimation) {
+        snapshotFlow { resizeSpanState.value() to targetSpan.value }.collectLatest { (finger, target) ->
+            if (finger != null) spanAnimation.snapTo(finger)
+            else spanAnimation.animateTo(target, folmeSpring(0.86f, 0.32f, Offset(0.002f, 0.002f)))
         }
     }
+    // 连续尺寸只在测量、绘制和形态阈值判断里读取，不让指针每动一像素就重组整张卡面。
+    return remember { { resizeSpanState.value() ?: spanAnimation.value } }
 }
 
 /**
@@ -1413,10 +1508,72 @@ internal fun HomeTileFaceBox(
     val ink = MiuixTheme.colorScheme.onSurface
     val dark = LocalIsDarkTheme.current
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val radius = cornerRadius
-    val fill = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f)
     val tintColor = homeCardVividColor(face.key, face.color, dark)
     val iconColor = homeCardLabelColor(face.key, face.color, dark)
+    val glassFrame = rememberTileGlassFrame(liquid, refraction, backdrop, blurGlass, cornerRadius)
+
+    // 明细第一条和状态是同一句（通知的状态就是最新一条标题）时，状态让给明细列表，免得一句话画两遍
+    val stat = face.stat?.takeIf { s -> s.isNotBlank() && face.lines.none { it.text == s } }
+    val lines = face.lines
+    val onLink = face.onLink
+    val onLine: ((String) -> Unit)? = if (onLink == null) null else { link -> if (interactive()) onLink(link) }
+    // 状态短到 8 个字以内、又不是「一句话型」的功能，才当大字数据排（¥128.50、12 周、3 门）；
+    // 其余是一句话（「今日暂无空教室」），压成大字就只剩个糊字
+    val figure = stat != null && stat.length <= FIGURE_MAX_CHARS && face.key !in LIST_TILES
+    // 数据的颜色：只有「出事了」才换色，其余一律跟正文走——大字本身已经够抢眼了
+    val statColor = when (face.tone) {
+        HomeTone.ALERT -> if (dark) Color(0xFFFFB4AB) else MiuixTheme.colorScheme.error
+        HomeTone.ACCENT -> face.color
+        HomeTone.NORMAL, HomeTone.MUTED -> ink
+    }
+    val input = TileFaceInput(stat, lines, onLine, figure, statColor, ink, muted, iconColor)
+
+    Box(modifier.then(glassFrame.material)) {
+        // 玻璃单独一层：位置一变它要重画，卡面的文字图标不跟着重录
+        val backing = glassFrame.backing
+        if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
+        // 同色渐变 + 右下角水印。裁切形状跟底下材质一致：玻璃按普通圆角画，套 squircle 角上会漏出一条
+        HomeCardTintOverlay(
+            icon = face.icon,
+            color = tintColor,
+            dark = dark,
+            glass = liquid,
+            cornerRadius = cornerRadius,
+            useSquircle = !liquid,
+            modifier = Modifier.matchParentSize(),
+        )
+        // 形态按**实时**格数选：拖动把手缩放时逐帧判断，不等松手才重排。
+        val shape by remember(w, h, liveSpan) {
+            derivedStateOf { tileShapeOf(liveSpan?.invoke() ?: Offset(w, h)) }
+        }
+        // 形态或内容变了都淡入淡出：旧层画的是当时的内容，数字刷新不会瞬间跳变
+        androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
+            modifier = if (contentSize == null) Modifier else Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(Constraints.fixed(contentSize.width, contentSize.height))
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+            },
+            animationSpec = tween(240),
+            contentKey = { (s, f) -> listOf(s, f.stat, f.statDetail, f.lines) },
+        ) { (now, face) ->
+            input.FaceOfShape(now, face, w)
+        }
+    }
+}
+
+/** 卡面材质：[material] 是外层修饰，[backing] 是画在卡面背后单独一层的玻璃（null = 没有）。 */
+private class TileGlassFrame(val material: Modifier, val backing: Modifier?)
+
+@Composable
+private fun rememberTileGlassFrame(
+    liquid: Boolean,
+    refraction: Boolean,
+    backdrop: Backdrop?,
+    blurGlass: Boolean,
+    radius: Dp,
+): TileGlassFrame {
+    val ink = MiuixTheme.colorScheme.onSurface
+    val dark = LocalIsDarkTheme.current
+    val fill = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f)
     val hairline = homeCardHairline(ink, dark)
     val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
     // 液态玻璃的白要比毛玻璃更薄：折射与高光是主角，填浓了就只剩一张白卡。
@@ -1430,8 +1587,6 @@ internal fun HomeTileFaceBox(
     // - 没有壁纸细节（纯色 / 渐变 / 壁纸已被糊平）：不贴背景，卡片是透的。
     val sample = backdrop?.takeIf { blurGlass }
     val glass = LocalWallpaperGlass.current
-    val cardShape = remember(radius) { RoundedCornerShape(radius) }
-    val accent = MiuixTheme.colorScheme.primary
     val glassReady = liquid && refraction && sample != null && glass != null && glass.ready && wallpaperGlassSupported
     val material = when {
         // 不带投影：卡片打开 / 收回的连续转场里没有它，首尾会跳一下
@@ -1449,340 +1604,350 @@ internal fun HomeTileFaceBox(
         liquid -> Modifier.softGlass(sample, radius, fill = if (sample != null) liquidFill else Color.Transparent, softLight = softLight, dark = dark)
         else -> null
     }
+    return TileGlassFrame(material, backing)
+}
 
-    // 明细第一条和状态是同一句（通知的状态就是最新一条标题）时，状态让给明细列表，免得一句话画两遍
-    val stat = face.stat?.takeIf { s -> s.isNotBlank() && face.lines.none { it.text == s } }
-    val lines = face.lines
-    val onLink = face.onLink
-    val onLine: ((String) -> Unit)? = if (onLink == null) null else { link -> if (interactive()) onLink(link) }
-    // 状态短到 8 个字以内、又不是「一句话型」的功能，才当大字数据排（¥128.50、12 周、3 门）；
-    // 其余是一句话（「今日暂无空教室」），压成大字就只剩个糊字
-    val figure = stat != null && stat.length <= FIGURE_MAX_CHARS && face.key !in LIST_TILES
-    // 数据的颜色：只有「出事了」才换色，其余一律跟正文走——大字本身已经够抢眼了
-    val statColor = when (face.tone) {
-        HomeTone.ALERT -> if (dark) Color(0xFFFFB4AB) else MiuixTheme.colorScheme.error
-        HomeTone.ACCENT -> face.color
-        HomeTone.NORMAL, HomeTone.MUTED -> ink
+/**
+ * 判据就是「几格宽 × 几格高」，阈值取半格（1.5）：一格见方是小块，一格高是横条，
+ * 一格宽是竖条，两格都到是大方块——弹簧动画经过阈值也不会来回抖。
+ */
+private fun tileShapeOf(span: Offset): HomeTileShape = when {
+    span.x < 1.5f && span.y < 1.5f -> HomeTileShape.Icon
+    span.y < 1.5f -> if (span.x >= 2.5f) HomeTileShape.WideXL else HomeTileShape.Wide
+    span.x < 1.5f -> HomeTileShape.Tall
+    span.x < 2.5f && span.y < 2.5f -> HomeTileShape.Large
+    span.y < 2.5f -> HomeTileShape.Panorama
+    span.x < 2.5f -> HomeTileShape.Tower
+    else -> HomeTileShape.Board
+}
+
+/** 各形态排版共用的输入：状态文案、明细、配色（由 [HomeTileFaceBox] 按当前卡面算好）。 */
+private class TileFaceInput(
+    val stat: String?,
+    val lines: List<HomeLine>,
+    val onLine: ((String) -> Unit)?,
+    /** 状态够短、当大字数据排；否则是一句话。 */
+    val figure: Boolean,
+    val statColor: Color,
+    val ink: Color,
+    val muted: Color,
+    val iconColor: Color,
+)
+
+/** 按形态分派到各档排版。[face] 是淡入淡出里这一层自己的卡面，[w] 是落定的格宽。 */
+@Composable
+private fun TileFaceInput.FaceOfShape(shape: HomeTileShape, face: HomeServiceRow, w: Float) {
+    when (shape) {
+        HomeTileShape.Icon -> IconFace(face)
+        HomeTileShape.Wide -> WideFace(face)
+        HomeTileShape.Tall -> TallFace(face)
+        HomeTileShape.Large -> LargeFace(face)
+        HomeTileShape.WideXL -> WideXLFace(face)
+        HomeTileShape.Panorama -> PanoramaFace(face)
+        HomeTileShape.Tower -> TowerFace(face)
+        HomeTileShape.Board -> BoardFace(face, w)
     }
+}
 
-    Box(modifier.then(material)) {
-        // 玻璃单独一层：位置一变它要重画，卡面的文字图标不跟着重录
-        if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
-        // 同色渐变 + 右下角水印。裁切形状跟底下材质一致：玻璃按普通圆角画，套 squircle 角上会漏出一条
-        HomeCardTintOverlay(
-            icon = face.icon,
-            color = tintColor,
-            dark = dark,
-            glass = liquid,
-            cornerRadius = radius,
-            useSquircle = !liquid,
-            modifier = Modifier.matchParentSize(),
+/** 1×1：左上角名称，图标由右下角水印承担；系统字号 1.5x 时最多两行不裁切（#622）。 */
+@Composable
+private fun TileFaceInput.IconFace(face: HomeServiceRow) {
+    Box(
+        Modifier.fillMaxSize().padding(horizontal = 9.dp, vertical = 9.dp),
+        contentAlignment = Alignment.TopStart,
+    ) {
+        Text(
+            face.title,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = ink,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
-        // 形态按**实时**格数选：拖动把手缩放时逐帧判断，不等松手才重排。
-        // 判据就是「几格宽 × 几格高」，阈值取半格（1.5）：一格见方是小块，一格高是横条，
-        // 一格宽是竖条，两格都到是大方块——弹簧动画经过阈值也不会来回抖。
-        val shape by remember(w, h, liveSpan) {
-            derivedStateOf {
-                val span = liveSpan?.invoke() ?: Offset(w, h)
-                when {
-                    span.x < 1.5f && span.y < 1.5f -> HomeTileShape.Icon
-                    span.y < 1.5f -> if (span.x >= 2.5f) HomeTileShape.WideXL else HomeTileShape.Wide
-                    span.x < 1.5f -> HomeTileShape.Tall
-                    span.x < 2.5f && span.y < 2.5f -> HomeTileShape.Large
-                    span.y < 2.5f -> HomeTileShape.Panorama
-                    span.x < 2.5f -> HomeTileShape.Tower
-                    else -> HomeTileShape.Board
-                }
+    }
+}
+
+/** 横条（2×1 起）：主题色名称 + 主要数据 + 一行说明。系统字号放大后按重要程度从上往下留（#622）。 */
+@Composable
+private fun TileFaceInput.WideFace(face: HomeServiceRow) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        val fontScale = LocalDensity.current.fontScale
+        val labelHeight = HomeTileType.line(13f, fontScale)
+        val detailHeight = with(LocalDensity.current) { CompactTypography.lineHeight.toDp() }
+        val statText = face.stat?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text ?: face.heroText
+        val figureStyle = Editorial.figure.copy(fontSize = 19.sp, lineHeight = 23.sp)
+        // 去掉左侧小图标后可用宽度更宽，长一点的数据也不容易过早退回正文
+        val figureWidth = rememberTextMeasurer().measure(AnnotatedString(statText), figureStyle, maxLines = 1).size.width
+        val useFigure = figure &&
+            figureWidth <= with(LocalDensity.current) { (maxWidth - 4.dp).toPx() }
+        val statHeight = HomeTileType.line(if (useFigure) 23f else 16f, fontScale)
+        val wideDetail = face.statDetail?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text
+        val showDetail = useFigure && wideDetail != null &&
+            labelHeight + statHeight + detailHeight + 3.dp <= maxHeight
+        val showLabel = labelHeight + statHeight + 3.dp +
+            (if (showDetail) detailHeight else 0.dp) <= maxHeight
+        val sentenceLines = if (labelHeight + 3.dp + statHeight * 2f <= maxHeight) 2 else 1
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (showLabel) {
+                Text(
+                    face.labelText,
+                    fontSize = CompactTypography.fontSize,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = iconColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+            }
+            Text(
+                statText,
+                style = if (useFigure) {
+                    figureStyle
+                } else {
+                    MiuixTheme.textStyles.body2.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
+                },
+                color = statColor,
+                maxLines = if (useFigure) 1 else sentenceLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (showDetail) {
+                Text(
+                    wideDetail,
+                    fontSize = CompactTypography.fontSize,
+                    lineHeight = CompactTypography.lineHeight,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        // 形态或内容变了都淡入淡出：旧层画的是当时的内容，数字刷新不会瞬间跳变
-        androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
-            modifier = if (contentSize == null) Modifier else Modifier.layout { measurable, constraints ->
-                val placeable = measurable.measure(Constraints.fixed(contentSize.width, contentSize.height))
-                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
-            },
-            animationSpec = tween(240),
-            contentKey = { (s, f) -> listOf(s, f.stat, f.statDetail, f.lines) },
-        ) { (now, face) ->
-            when (now) {
-                // 1×1：左上角名称，图标由右下角水印承担；系统字号 1.5x 时最多两行不裁切（#622）。
-                HomeTileShape.Icon -> Box(
-                    Modifier.fillMaxSize().padding(horizontal = 9.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.TopStart,
-                ) {
+    }
+}
+
+/** 竖条（1×2 起）：去掉重复小图标，名称用主题色置顶、数据放大，剩下的高度列明细。 */
+@Composable
+private fun TileFaceInput.TallFace(face: HomeServiceRow) {
+    if (!figure && (lines.isEmpty() || lines.any { it.text.length > TALL_LINE_MAX_CHARS })) {
+        HomeTileEntry(face, iconColor, ink, muted, count = lines.size)
+    } else {
+        Column(Modifier.fillMaxSize().padding(10.dp)) {
+            Text(
+                face.title,
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = iconColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (stat != null) {
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    stat,
+                    style = if (figure) {
+                        Editorial.figure.copy(fontSize = 19.sp, lineHeight = 24.sp)
+                    } else {
+                        MiuixTheme.textStyles.body2.copy(fontSize = 12.sp, lineHeight = 16.sp)
+                    },
+                    color = statColor,
+                    maxLines = if (figure) 1 else 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!face.statDetail.isNullOrBlank()) {
                     Text(
-                        face.title,
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ink,
-                        maxLines = 2,
+                        face.statDetail,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        color = muted,
+                        maxLines = if (figure && lines.isEmpty()) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            if (lines.isNotEmpty() && lines.none { it.text.length > TALL_LINE_MAX_CHARS }) {
+                Spacer(Modifier.height(6.dp))
+                TileLines(lines, ink, muted, onLine, compact = true, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
 
-                // 横条（2×1 起）：主题色名称 + 主要数据 + 一行说明。系统字号放大后按重要程度从上往下留（#622）。
-                HomeTileShape.Wide -> BoxWithConstraints(
-                    Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    val fontScale = LocalDensity.current.fontScale
-                    val labelHeight = HomeTileType.line(13f, fontScale)
-                    val detailHeight = with(LocalDensity.current) { CompactTypography.lineHeight.toDp() }
-                    val statText = face.stat?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text ?: face.heroText
-                    val figureStyle = Editorial.figure.copy(fontSize = 19.sp, lineHeight = 23.sp)
-                    // 去掉左侧小图标后可用宽度更宽，长一点的数据也不容易过早退回正文
-                    val figureWidth = rememberTextMeasurer().measure(AnnotatedString(statText), figureStyle, maxLines = 1).size.width
-                    val useFigure = figure &&
-                        figureWidth <= with(LocalDensity.current) { (maxWidth - 4.dp).toPx() }
-                    val statHeight = HomeTileType.line(if (useFigure) 23f else 16f, fontScale)
-                    val wideDetail = face.statDetail?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text
-                    val showDetail = useFigure && wideDetail != null &&
-                        labelHeight + statHeight + detailHeight + 3.dp <= maxHeight
-                    val showLabel = labelHeight + statHeight + 3.dp +
-                        (if (showDetail) detailHeight else 0.dp) <= maxHeight
-                    val sentenceLines = if (labelHeight + 3.dp + statHeight * 2f <= maxHeight) 2 else 1
-                    Column(
-                        Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        if (showLabel) {
-                            Text(
-                                face.labelText,
-                                fontSize = CompactTypography.fontSize,
-                                lineHeight = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = iconColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(3.dp))
-                        }
+/** 大方块（2×2 起）：名称抬头 + 大字数据 + 明细 */
+@Composable
+private fun TileFaceInput.LargeFace(face: HomeServiceRow) {
+    if (stat == null && lines.isEmpty()) {
+        HomeTileCentered(face, iconColor, ink, muted)
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(14.dp)) {
+                TileHeader(face, iconColor, ink)
+                if (stat != null) {
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        stat,
+                        style = if (figure) {
+                            Editorial.figure.copy(fontSize = 26.sp, lineHeight = 31.sp)
+                        } else {
+                            MiuixTheme.textStyles.body2.copy(fontSize = 13.sp, lineHeight = 17.sp)
+                        },
+                        color = statColor,
+                        maxLines = if (figure || lines.isNotEmpty()) 1 else 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!face.statDetail.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            statText,
-                            style = if (useFigure) {
-                                figureStyle
-                            } else {
-                                MiuixTheme.textStyles.body2.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
-                            },
-                            color = statColor,
-                            maxLines = if (useFigure) 1 else sentenceLines,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (showDetail) {
-                            Text(
-                                wideDetail,
-                                fontSize = CompactTypography.fontSize,
-                                lineHeight = CompactTypography.lineHeight,
-                                color = muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                // 竖条（1×2 起）：去掉重复小图标，名称用主题色置顶、数据放大，剩下的高度列明细。
-                HomeTileShape.Tall -> if (!figure && (lines.isEmpty() || lines.any { it.text.length > TALL_LINE_MAX_CHARS })) {
-                    HomeTileEntry(face, iconColor, ink, muted, count = lines.size)
-                } else {
-                    Column(Modifier.fillMaxSize().padding(10.dp)) {
-                        Text(
-                            face.title,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = iconColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (stat != null) {
-                            Spacer(Modifier.height(7.dp))
-                            Text(
-                                stat,
-                                style = if (figure) {
-                                    Editorial.figure.copy(fontSize = 19.sp, lineHeight = 24.sp)
-                                } else {
-                                    MiuixTheme.textStyles.body2.copy(fontSize = 12.sp, lineHeight = 16.sp)
-                                },
-                                color = statColor,
-                                maxLines = if (figure) 1 else 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (!face.statDetail.isNullOrBlank()) {
-                                Text(
-                                    face.statDetail,
-                                    fontSize = 10.5.sp,
-                                    lineHeight = 14.sp,
-                                    color = muted,
-                                    maxLines = if (figure && lines.isEmpty()) 2 else 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (lines.isNotEmpty() && lines.none { it.text.length > TALL_LINE_MAX_CHARS }) {
-                            Spacer(Modifier.height(6.dp))
-                            TileLines(lines, ink, muted, onLine, compact = true, modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-
-                // 大方块（2×2 起）：名称抬头 + 大字数据 + 明细
-                HomeTileShape.Large -> if (stat == null && lines.isEmpty()) {
-                    HomeTileCentered(face, iconColor, ink, muted)
-                } else {
-                    Box(Modifier.fillMaxSize()) {
-                        Column(Modifier.fillMaxSize().padding(14.dp)) {
-                            TileHeader(face, iconColor, ink)
-                            if (stat != null) {
-                                Spacer(Modifier.height(7.dp))
-                                Text(
-                                    stat,
-                                    style = if (figure) {
-                                        Editorial.figure.copy(fontSize = 26.sp, lineHeight = 31.sp)
-                                    } else {
-                                        MiuixTheme.textStyles.body2.copy(fontSize = 13.sp, lineHeight = 17.sp)
-                                    },
-                                    color = statColor,
-                                    maxLines = if (figure || lines.isNotEmpty()) 1 else 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (!face.statDetail.isNullOrBlank()) {
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        face.statDetail,
-                                        fontSize = 10.5.sp,
-                                        lineHeight = 14.sp,
-                                        color = muted,
-                                        maxLines = if (figure || lines.isNotEmpty()) 1 else 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            if (lines.isNotEmpty()) {
-                                Spacer(Modifier.height(if (stat != null) 8.dp else 6.dp))
-                                TileLines(lines, ink, muted, onLine, compact = false, brief = true, modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-
-                // 长横条（3×1 起）：去掉重复小图标，把宽度更充分留给标题、大字数据与明细
-                HomeTileShape.WideXL -> if (!figure && lines.isNotEmpty()) Row(
-                    Modifier.fillMaxSize().padding(start = 13.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.width(62.dp), verticalArrangement = Arrangement.Center) {
-                        Box(Modifier.width(18.dp).height(3.dp).background(iconColor, RoundedCornerShape(2.dp)))
-                        Spacer(Modifier.height(5.dp))
-                        Text(
-                            face.title,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ink,
-                            maxLines = 2,
+                            face.statDetail,
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            color = muted,
+                            maxLines = if (figure || lines.isNotEmpty()) 1 else 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
-                    TileLines(lines, ink, muted, onLine, compact = false, modifier = Modifier.weight(1f).fillMaxHeight())
-                } else BoxWithConstraints(
-                    Modifier.fillMaxSize().padding(horizontal = 13.dp, vertical = 8.dp),
-                ) {
-                    val fontScale = LocalDensity.current.fontScale
-                    val labelHeight = HomeTileType.line(13f, fontScale)
-                    val heroHeight = HomeTileType.line(if (figure) 24f else 17f, fontScale)
-                    val detailHeight = if (!face.statDetail.isNullOrBlank()) {
-                        HomeTileType.line(14f, fontScale) + 3.dp
-                    } else {
-                        0.dp
-                    }
-                    val showLabel = labelHeight + 2.dp + heroHeight + detailHeight <= maxHeight
-                    Row(
-                        Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                            if (showLabel) {
-                                Text(
-                                    face.labelText,
-                                    fontSize = CompactTypography.fontSize,
-                                    lineHeight = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = iconColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                            }
-                            TileHero(face, stat ?: face.heroText.takeIf { it.isNotBlank() }, figure, statColor, muted, figureSize = 20, bodySize = 12.5f, bodyLines = 2, detailLines = 1)
-                        }
-                        if (lines.isNotEmpty()) {
-                            TileDivider(vertical = true, color = muted)
-                            TileLines(lines, ink, muted, onLine, compact = true, modifier = Modifier.weight(1f).fillMaxHeight())
-                        }
-                    }
                 }
-
-                // 宽卡（3×2 起）：左半边大字数据 + 说明，右半边明细带说明
-                HomeTileShape.Panorama -> if (stat == null && lines.isEmpty()) {
-                    HomeTileCentered(face, iconColor, ink, muted)
-                } else {
-                    Row(Modifier.fillMaxSize().padding(16.dp)) {
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
-                            TileHeader(face, iconColor, ink)
-                            Spacer(Modifier.weight(1f))
-                            TileHero(face, stat, figure, statColor, muted, figureSize = 30, bodySize = 14f, bodyLines = 3, detailLines = 2)
-                        }
-                        if (lines.isNotEmpty()) {
-                            TileDivider(vertical = true, color = muted)
-                            TileLinesRich(lines, ink, muted, onLine, columns = 1, modifier = Modifier.weight(1.2f).fillMaxHeight())
-                        }
-                    }
-                }
-
-                // 高卡（2×3 起）：数据再大一号，下面两行一条的明细铺满剩下的高度
-                HomeTileShape.Tower -> if (stat == null && lines.isEmpty()) {
-                    HomeTileCentered(face, iconColor, ink, muted)
-                } else {
-                    Column(Modifier.fillMaxSize().padding(16.dp)) {
-                        TileHeader(face, iconColor, ink)
-                        Spacer(Modifier.height(12.dp))
-                        TileHero(face, stat, figure, statColor, muted, figureSize = 32, bodySize = 14f, bodyLines = 3, detailLines = 2)
-                        if (lines.isNotEmpty()) {
-                            TileDivider(vertical = false, color = muted)
-                            TileLinesRich(lines, ink, muted, onLine, columns = 1, modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-
-                // 大板（3×3 起）：数据最大，明细收在内嵌底色里；四格宽时分两栏
-                HomeTileShape.Board -> if (stat == null && lines.isEmpty()) {
-                    HomeTileCentered(face, iconColor, ink, muted)
-                } else {
-                    // 按落定的格数分栏（拖动缩放时不逐帧重组）
-                    val wideBoard = w >= 3.5f
-                    Column(Modifier.fillMaxSize().padding(18.dp)) {
-                        TileHeader(face, iconColor, ink)
-                        Spacer(Modifier.height(14.dp))
-                        TileHero(face, stat, figure, statColor, muted, figureSize = 40, bodySize = 15f, bodyLines = 3, detailLines = 2)
-                        if (lines.isNotEmpty()) {
-                            Spacer(Modifier.height(14.dp))
-                            TileLinesRich(
-                                lines, ink, muted, onLine,
-                                columns = if (wideBoard) 2 else 1,
-                                modifier = Modifier.weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(ink.copy(alpha = 0.04f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
+                if (lines.isNotEmpty()) {
+                    Spacer(Modifier.height(if (stat != null) 8.dp else 6.dp))
+                    TileLines(lines, ink, muted, onLine, compact = false, brief = true, modifier = Modifier.weight(1f))
                 }
             }
         }
     }
 }
+
+/** 长横条（3×1 起）：去掉重复小图标，把宽度更充分留给标题、大字数据与明细 */
+@Composable
+private fun TileFaceInput.WideXLFace(face: HomeServiceRow) {
+    if (!figure && lines.isNotEmpty()) Row(
+        Modifier.fillMaxSize().padding(start = 13.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.width(62.dp), verticalArrangement = Arrangement.Center) {
+            Box(Modifier.width(18.dp).height(3.dp).background(iconColor, RoundedCornerShape(2.dp)))
+            Spacer(Modifier.height(5.dp))
+            Text(
+                face.title,
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        TileLines(lines, ink, muted, onLine, compact = false, modifier = Modifier.weight(1f).fillMaxHeight())
+    } else BoxWithConstraints(
+        Modifier.fillMaxSize().padding(horizontal = 13.dp, vertical = 8.dp),
+    ) {
+        val fontScale = LocalDensity.current.fontScale
+        val labelHeight = HomeTileType.line(13f, fontScale)
+        val heroHeight = HomeTileType.line(if (figure) 24f else 17f, fontScale)
+        val detailHeight = if (!face.statDetail.isNullOrBlank()) {
+            HomeTileType.line(14f, fontScale) + 3.dp
+        } else {
+            0.dp
+        }
+        val showLabel = labelHeight + 2.dp + heroHeight + detailHeight <= maxHeight
+        Row(
+            Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                if (showLabel) {
+                    Text(
+                        face.labelText,
+                        fontSize = CompactTypography.fontSize,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = iconColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+                TileHero(face, stat ?: face.heroText.takeIf { it.isNotBlank() }, figure, statColor, muted, figureSize = 20, bodySize = 12.5f, bodyLines = 2, detailLines = 1)
+            }
+            if (lines.isNotEmpty()) {
+                TileDivider(vertical = true, color = muted)
+                TileLines(lines, ink, muted, onLine, compact = true, modifier = Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    }
+}
+
+/** 宽卡（3×2 起）：左半边大字数据 + 说明，右半边明细带说明 */
+@Composable
+private fun TileFaceInput.PanoramaFace(face: HomeServiceRow) {
+    if (stat == null && lines.isEmpty()) {
+        HomeTileCentered(face, iconColor, ink, muted)
+    } else {
+        Row(Modifier.fillMaxSize().padding(16.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                TileHeader(face, iconColor, ink)
+                Spacer(Modifier.weight(1f))
+                TileHero(face, stat, figure, statColor, muted, figureSize = 30, bodySize = 14f, bodyLines = 3, detailLines = 2)
+            }
+            if (lines.isNotEmpty()) {
+                TileDivider(vertical = true, color = muted)
+                TileLinesRich(lines, ink, muted, onLine, columns = 1, modifier = Modifier.weight(1.2f).fillMaxHeight())
+            }
+        }
+    }
+}
+
+/** 高卡（2×3 起）：数据再大一号，下面两行一条的明细铺满剩下的高度 */
+@Composable
+private fun TileFaceInput.TowerFace(face: HomeServiceRow) {
+    if (stat == null && lines.isEmpty()) {
+        HomeTileCentered(face, iconColor, ink, muted)
+    } else {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            TileHeader(face, iconColor, ink)
+            Spacer(Modifier.height(12.dp))
+            TileHero(face, stat, figure, statColor, muted, figureSize = 32, bodySize = 14f, bodyLines = 3, detailLines = 2)
+            if (lines.isNotEmpty()) {
+                TileDivider(vertical = false, color = muted)
+                TileLinesRich(lines, ink, muted, onLine, columns = 1, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** 大板（3×3 起）：数据最大，明细收在内嵌底色里；四格宽时分两栏 */
+@Composable
+private fun TileFaceInput.BoardFace(face: HomeServiceRow, w: Float) {
+    if (stat == null && lines.isEmpty()) {
+        HomeTileCentered(face, iconColor, ink, muted)
+    } else {
+        // 按落定的格数分栏（拖动缩放时不逐帧重组）
+        val wideBoard = w >= 3.5f
+        Column(Modifier.fillMaxSize().padding(18.dp)) {
+            TileHeader(face, iconColor, ink)
+            Spacer(Modifier.height(14.dp))
+            TileHero(face, stat, figure, statColor, muted, figureSize = 40, bodySize = 15f, bodyLines = 3, detailLines = 2)
+            if (lines.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                TileLinesRich(
+                    lines, ink, muted, onLine,
+                    columns = if (wideBoard) 2 else 1,
+                    modifier = Modifier.weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ink.copy(alpha = 0.04f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
 
 /**
  * 大卡里的明细列表（今天的课、最近几笔、常用电话……）：按剩余高度能放几行就放几行，
@@ -1807,62 +1972,75 @@ private fun TileLines(
         fontScale = LocalDensity.current.fontScale,
     )
     FitRows(rowHeight, modifier) {
-        lines.take(MAX_TILE_LINE_ROWS).forEach { line ->
-            val link = line.link
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(rowHeight)
-                    .then(
-                        if (link != null && onLine != null) {
-                            Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = SinkFeedback(),
-                                    onClick = { onLine(link) },
-                                )
-                        } else {
-                            Modifier
-                        },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(4.dp).background(muted.copy(alpha = 0.55f), CircleShape))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    line.text,
-                    fontSize = if (compact) CompactTypography.fontSize else 11.5.sp,
-                    lineHeight = if (compact) 13.sp else 15.sp,
-                    color = ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                val detail = if (brief) line.badge ?: line.detail else line.detail
-                if (!compact && !detail.isNullOrBlank()) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        detail,
-                        fontSize = CompactTypography.fontSize,
-                        lineHeight = 13.sp,
-                        color = muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        // 说明不设上限时 Row 先量它，长作者名会把标题挤成省略号。上限是整行宽的 45%：
-                        // Row 先量不带权重的子项，轮到它时剩下的宽 = 整行 − 圆点 4dp − 两道间隔各 6dp
-                        modifier = Modifier.layout { measurable, constraints ->
-                            val rowWidth = constraints.maxWidth + LINE_FIXED_WIDTH.roundToPx()
-                            val cap = (rowWidth * 0.45f).toInt().coerceIn(constraints.minWidth, constraints.maxWidth)
-                            val placeable = measurable.measure(constraints.copy(maxWidth = cap))
-                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                        },
-                    )
-                }
-            }
+        lines.take(MAX_TILE_LINE_ROWS).forEach { line -> TileLineRow(line, rowHeight, ink, muted, onLine, compact, brief) }
+    }
+}
+
+/** [TileLines] 的一行：圆点 + 正文 + 右侧说明，带链接的整行可点。 */
+@Composable
+private fun TileLineRow(
+    line: HomeLine,
+    rowHeight: Dp,
+    ink: Color,
+    muted: Color,
+    onLine: ((String) -> Unit)?,
+    compact: Boolean,
+    brief: Boolean,
+) {
+    val link = line.link
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(rowHeight)
+            .lineLink(link, onLine, 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(4.dp).background(muted.copy(alpha = 0.55f), CircleShape))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            line.text,
+            fontSize = if (compact) CompactTypography.fontSize else 11.5.sp,
+            lineHeight = if (compact) 13.sp else 15.sp,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        val detail = if (brief) line.badge ?: line.detail else line.detail
+        if (!compact && !detail.isNullOrBlank()) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                detail,
+                fontSize = CompactTypography.fontSize,
+                lineHeight = 13.sp,
+                color = muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                // 说明不设上限时 Row 先量它，长作者名会把标题挤成省略号。上限是整行宽的 45%：
+                // Row 先量不带权重的子项，轮到它时剩下的宽 = 整行 − 圆点 4dp − 两道间隔各 6dp
+                modifier = Modifier.layout { measurable, constraints ->
+                    val rowWidth = constraints.maxWidth + LINE_FIXED_WIDTH.roundToPx()
+                    val cap = (rowWidth * 0.45f).toInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+                    val placeable = measurable.measure(constraints.copy(maxWidth = cap))
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                },
+            )
         }
     }
 }
+
+/** 带链接的明细行整行可点；[onLine] 为 null（编辑态、幽灵块）时不可点。 */
+@Composable
+private fun Modifier.lineLink(link: String?, onLine: ((String) -> Unit)?, radius: Dp): Modifier =
+    if (link != null && onLine != null) {
+        clip(RoundedCornerShape(radius)).clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = SinkFeedback(),
+            onClick = { onLine(link) },
+        )
+    } else {
+        this
+    }
 
 /** 明细一行里不带权重的固定宽度（圆点 + 两道间隔），见 [TileLines] 里说明文字的上限。 */
 private val LINE_FIXED_WIDTH = 16.dp
@@ -1995,19 +2173,7 @@ private fun TileLinesRich(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .then(
-                                if (link != null && onLine != null) {
-                                    Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = SinkFeedback(),
-                                            onClick = { onLine(link) },
-                                        )
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                            .lineLink(link, onLine, 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(5.dp).background(muted.copy(alpha = 0.55f), CircleShape))

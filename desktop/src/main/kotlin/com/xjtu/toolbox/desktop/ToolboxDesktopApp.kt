@@ -604,6 +604,41 @@ private fun DesktopPage(
             onNavigate = onNavigate,
         )
 
+        AppRoute.Agent -> DesktopAgentScreen(agentHost, onNavigate)
+        AppRoute.Zyxf -> DesktopZyxfPage(auth, bottomPadding)
+        // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
+        AppRoute.Settings -> SettingsScreen(
+            store = desktopSettings,
+            host = remember(demo) {
+                DesktopSettingsHost(
+                    notifyAppearanceChanged = onAppearanceChanged,
+                    notifyNetworkModeChanged = { auth.detectAccessMode() },
+                ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
+            },
+            onBack = back,
+        )
+        AppRoute.Accounts -> AccountManagerScreen(
+            accountManager = options.accounts(rememberDesktopAccounts(auth)),
+            accountsRevision = options.added,
+            activeAccountId = if (demo == null) auth.activeAccountId else com.xjtu.toolbox.account.DEMO_ACCOUNT_ID,
+            canAddAccount = demo == null,
+            canManageRealAccounts = demo == null,
+            onBack = back,
+        )
+        else -> DesktopCampusPage(auth, demo, route, back, onNavigate)
+    }
+}
+
+/** 校园服务类路由（日历、图书馆、课表、校园卡、场馆……）；认不得的交给下一组。 */
+@Composable
+private fun DesktopCampusPage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    route: AppRoute,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) {
+    when (route) {
         AppRoute.SchoolCalendar -> SchoolCalendarScreen(
             source = remember { SchoolCalendarApi() },
             onBack = back,
@@ -700,44 +735,21 @@ private fun DesktopPage(
                 onFirstUseHintRead = { hintPrefs.putBoolean("venue_hint_shown", true) },
             )
         }
+        else -> DesktopAffairsPage(auth, demo, route, back, onNavigate)
+    }
+}
 
-        // 消息收纳：源自己 ensure 会话，不套 `DesktopSiteGate`；屏没有 VM，进门由外壳拉一轮（`isDue` 判 TTL）。
-        AppRoute.Inbox -> {
-            val source = remember { AppInboxSource(auth.sessionManager) }
-            // 收纳按账号分命名空间（`:app` 传的是登录账号）：桌面端就是登录时写进
-            // `AccountContext.activeAccountId` 的那个，与 `InboxStore` 的默认读法是同一个。
-            val account = AccountContext.activeAccountId?.takeIf { it.isNotBlank() }
-            var failure by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(source) {
-                failure = runCatching {
-                    if (source.isDue(account, System.currentTimeMillis())) source.refresh(account)
-                }.exceptionOrNull()?.let { FriendlyError.of(it, "刷新消息收纳") }
-            }
-            Column(Modifier.fillMaxSize()) {
-                failure?.let { msg ->
-                    Text(
-                        msg,
-                        color = MiuixTheme.colorScheme.error,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
-                Box(Modifier.weight(1f)) {
-                    InboxScreen(
-                        source = source,
-                        onBack = back,
-                        onOpen = { id ->
-                            when (val r = appRouteOf(id)) {
-                                    is AppRoute.Browser -> desktopBrowserTarget(r.url)?.let { openInBrowser(it) }
-                                null -> Unit
-                                else -> onNavigate(DesktopTarget.App(r))
-                            }
-                        },
-                        account = account,
-                    )
-                }
-            }
-        }
+/** 消息、凭证、考勤、思源学堂、成绩这类路由；认不得的交给下一组。 */
+@Composable
+private fun DesktopAffairsPage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    route: AppRoute,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) {
+    when (route) {
+        AppRoute.Inbox -> DesktopInboxPage(auth, back, onNavigate)
         AppRoute.Notification -> NotificationScreen(
             source = remember { AppNoticeSource() },
             onBack = back,
@@ -800,7 +812,20 @@ private fun DesktopPage(
                 onBack = back,
             )
         }
+        else -> DesktopCommunityPage(auth, demo, route, back, onNavigate)
+    }
+}
 
+/** 社区、反馈、教材、下载管理这类路由；认不得的交给下一组。 */
+@Composable
+private fun DesktopCommunityPage(
+    auth: DesktopAuth,
+    demo: DemoScheduleHost?,
+    route: AppRoute,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) {
+    when (route) {
         // 社区：上游是 GitHub，不套 `DesktopSiteGate`；登录态存储名与键不能改。
         AppRoute.Community -> CommunityScreen(
             session = remember { SecureGithubSession.get() },
@@ -864,25 +889,19 @@ private fun DesktopPage(
             onPlayTask = { task -> DesktopDownloads.openDownloadedFile(task.filePath) },
             focusFileUri = route.focusFileUri,
         )
-        // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
-        AppRoute.Settings -> SettingsScreen(
-            store = desktopSettings,
-            host = remember(demo) {
-                DesktopSettingsHost(
-                    notifyAppearanceChanged = onAppearanceChanged,
-                    notifyNetworkModeChanged = { auth.detectAccessMode() },
-                ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
-            },
-            onBack = back,
-        )
-        AppRoute.Accounts -> AccountManagerScreen(
-            accountManager = options.accounts(rememberDesktopAccounts(auth)),
-            accountsRevision = options.added,
-            activeAccountId = if (demo == null) auth.activeAccountId else com.xjtu.toolbox.account.DEMO_ACCOUNT_ID,
-            canAddAccount = demo == null,
-            canManageRealAccounts = demo == null,
-            onBack = back,
-        )
+        else -> DesktopToolsPage(auth, route, back, onNavigate)
+    }
+}
+
+/** 游戏、网址转换、内置浏览器、匹配这类路由；认不得的交给下一组。 */
+@Composable
+private fun DesktopToolsPage(
+    auth: DesktopAuth,
+    route: AppRoute,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) {
+    when (route) {
         AppRoute.Games -> GamesScreen(
             onBack = back,
             onNavigate = { onNavigate(DesktopTarget.App(it)) },
@@ -938,8 +957,19 @@ private fun DesktopPage(
             // 否则用户会以为这一端坏了，或以为码只能手打。
             gapNote = "桌面版不能扫码，可以粘贴对方发来的文字码。",
         )
-        AppRoute.Agent -> DesktopAgentScreen(agentHost, onNavigate)
-        AppRoute.Zyxf -> DesktopZyxfPage(auth, bottomPadding)
+        else -> DesktopMiscPage(auth, route, back, onNavigate)
+    }
+}
+
+/** 学业进度、公告详情、智慧社区等剩下的路由；其余一律显示「没搬过来」。 */
+@Composable
+private fun DesktopMiscPage(
+    auth: DesktopAuth,
+    route: AppRoute,
+    back: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+) {
+    when (route) {
         // 学业进度：取数与课表缓存都是本机的，在修课程读日程屏写的那份缓存。
         AppRoute.DegreeProgress -> DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") { _ ->
             val source = remember(auth) {
@@ -987,6 +1017,46 @@ private fun DesktopPage(
         else -> NotPortedScreen(onNavigate)
     }
 }
+
+// 消息收纳：源自己 ensure 会话，不套 `DesktopSiteGate`；屏没有 VM，进门由外壳拉一轮（`isDue` 判 TTL）。
+@Composable
+private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (DesktopTarget) -> Unit) {
+    val source = remember { AppInboxSource(auth.sessionManager) }
+    // 收纳按账号分命名空间（`:app` 传的是登录账号）：桌面端就是登录时写进
+    // `AccountContext.activeAccountId` 的那个，与 `InboxStore` 的默认读法是同一个。
+    val account = AccountContext.activeAccountId?.takeIf { it.isNotBlank() }
+    var failure by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(source) {
+        failure = runCatching {
+            if (source.isDue(account, System.currentTimeMillis())) source.refresh(account)
+        }.exceptionOrNull()?.let { FriendlyError.of(it, "刷新消息收纳") }
+    }
+    Column(Modifier.fillMaxSize()) {
+        failure?.let { msg ->
+            Text(
+                msg,
+                color = MiuixTheme.colorScheme.error,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+        Box(Modifier.weight(1f)) {
+            InboxScreen(
+                source = source,
+                onBack = back,
+                onOpen = { id ->
+                    when (val r = appRouteOf(id)) {
+                        is AppRoute.Browser -> desktopBrowserTarget(r.url)?.let { openInBrowser(it) }
+                        null -> Unit
+                        else -> onNavigate(DesktopTarget.App(r))
+                    }
+                },
+                account = account,
+            )
+        }
+    }
+}
+
 @Composable
 private fun DesktopSchoolCoursePage(
     auth: DesktopAuth,

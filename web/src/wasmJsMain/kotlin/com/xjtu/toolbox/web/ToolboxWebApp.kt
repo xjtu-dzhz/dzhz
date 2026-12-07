@@ -613,6 +613,37 @@ private fun AppPage(
             )
         }
 
+        AppRoute.Community -> CommunityScreen(
+            session = session,
+            // Web 端只有「粘贴 token」这一条登录路（设备码流程在浏览器里拿不到 device code）；
+            // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
+            deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
+            onBack = back,
+            onOpenFeedback = if (mode == ApiMode.SERVE) {
+                { onNavigate(WebTarget.App(AppRoute.Feedback)) }
+            } else null,
+        )
+        is AppRoute.CommunityPost -> CommunityScreen(
+            session = session,
+            deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
+            onBack = back,
+            discussionNumber = route.number,
+        )
+        else -> WebToolsPage(route, client, mode, demo, back, onNavigate)
+    }
+}
+
+/** 浏览器外链、校历、黄页、校车与小游戏这类路由；认不得的交给下一组。 */
+@Composable
+private fun WebToolsPage(
+    route: AppRoute,
+    client: HttpClient,
+    mode: ApiMode,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+    onNavigate: (WebTarget) -> Unit,
+) {
+    when (route) {
         // 内置浏览器：Web 端不做自动跳转（防止开放重定向与外部参数注入）；仅展示合法 http(s) 链接由用户手动打开。
         // ⚠️ 必须写 `is`：裸写会被当成构造默认实例再比相等。
         is AppRoute.Browser -> {
@@ -683,7 +714,21 @@ private fun AppPage(
             landmarkImages = rememberWebHopLandmarkImages(),
         )
         AppRoute.GameMerge -> WebGameMergeScreen(onBack = back)
+        else -> WebCampusPage(route, client, mode, demo, back, onNavigate)
+    }
+}
 
+/** 通知、教师、课表、校园卡、场馆、图书馆这类路由；认不得的交给下一组。 */
+@Composable
+private fun WebCampusPage(
+    route: AppRoute,
+    client: HttpClient,
+    mode: ApiMode,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+    onNavigate: (WebTarget) -> Unit,
+) {
+    when (route) {
         // 通知公告：与 Android 同一个屏与模型（:core/notification），取数换成 campus-api ——
         // 它覆盖同样 29 个源，两端拿到的是同一批通知（差别只在「谁去爬」）。
         AppRoute.Notification -> NotificationScreen(
@@ -739,7 +784,21 @@ private fun AppPage(
                 onFirstUseHintRead = { hintPrefs.putBoolean("library_hint_shown", true) },
             )
         }
+        else -> WebAcademicPage(route, client, mode, demo, back, onNavigate)
+    }
+}
 
+/** 成绩单、考勤、思源学堂、教材这类路由（多数只在 serve 形态有）；认不得的交给下一组。 */
+@Composable
+private fun WebAcademicPage(
+    route: AppRoute,
+    client: HttpClient,
+    mode: ApiMode,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+    onNavigate: (WebTarget) -> Unit,
+) {
+    when (route) {
         // ── 只在 serve 形态有的四域：非 serve 形态画 `WebServeOnlyScreen` ──
         AppRoute.Transcript -> if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "电子成绩单")
@@ -884,7 +943,21 @@ private fun AppPage(
                 onBack = back,
             )
         }
+        else -> WebMiscPage(route, client, mode, demo, back, onNavigate)
+    }
+}
 
+/** 成绩、学业进度、付款码、反馈、下载管理等剩下的路由；其余显示「没搬过来」。 */
+@Composable
+private fun WebMiscPage(
+    route: AppRoute,
+    client: HttpClient,
+    mode: ApiMode,
+    demo: DemoScheduleHost?,
+    back: () -> Unit,
+    onNavigate: (WebTarget) -> Unit,
+) {
+    when (route) {
         AppRoute.JwappScore -> if (demo == null && mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "成绩")
         } else {
@@ -971,17 +1044,6 @@ private fun AppPage(
             }
         }
 
-        AppRoute.Community -> CommunityScreen(
-            session = session,
-            // Web 端只有「粘贴 token」这一条登录路（设备码流程在浏览器里拿不到 device code）；
-            // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
-            deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
-            onBack = back,
-            onOpenFeedback = if (mode == ApiMode.SERVE) {
-                { onNavigate(WebTarget.App(AppRoute.Feedback)) }
-            } else null,
-        )
-
         // 反馈凭据在 serve 进程（FEEDBACK_* 环境变量），campus-api 形态没有这一屏
         AppRoute.Feedback -> if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "反馈中心")
@@ -998,13 +1060,6 @@ private fun AppPage(
                 }
             }
         }
-
-        is AppRoute.CommunityPost -> CommunityScreen(
-            session = session,
-            deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
-            onBack = back,
-            discussionNumber = route.number,
-        )
 
         // 下载管理：屏是 `:core` 那份 `DownloadManagerScreen`，宿主走 `/api/downloads`
         // —— 队列 / 进度 / 落盘都真的发生在**运行 serve 那台机器**上（会议 #9 = 丙「做法①」）。
