@@ -43,11 +43,14 @@ class LibraryActionReceiver : BroadcastReceiver() {
         DemoOptions.publishIfCurrent(generation) {
             if (!isActionCurrent(mode, account)) return@publishIfCurrent
             if (!HomeStatsRefresher.isOnline(context)) {
-                ReminderNotifier.notifyLibrary(context, action, null, status = "无网络，稍后重试")
+                ReminderNotifier.notifyLibrary(context, account, action, null, status = "无网络，稍后重试")
                 return@publishIfCurrent
             }
-            ReminderNotifier.notifyLibrary(context, action, null, status = "正在签到…", withAction = false)
-            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            ReminderNotifier.notifyLibrary(context, account, action, null, status = "正在签到…", withAction = false)
+            fun restore() = DemoOptions.publishIfCurrent(generation) {
+                if (isActionCurrent(mode, account)) ReminderNotifier.notifyLibrary(context, account, action, null, status = NOT_SENT)
+            }
+            runCatching { WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 UNIQUE_WORK,
                 ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<LibraryActionWorker>()
@@ -57,7 +60,15 @@ class LibraryActionReceiver : BroadcastReceiver() {
                         .putString(KEY_MODE, mode)
                         .build())
                     .build(),
-            )
+            ).result }.onSuccess { result ->
+                // 入队失败也可能异步报告，同样换回签到按钮
+                result.addListener({
+                    runCatching { result.get() }.onFailure { Log.w(TAG, "签到任务入队失败", it); restore() }
+                }, Runnable::run)
+            }.onFailure {
+                Log.w(TAG, "排不上签到任务", it)
+                restore()
+            }
         }
     }
 
@@ -85,8 +96,15 @@ class LibraryActionWorker(
         val account = inputData.getString(LibraryActionReceiver.KEY_ACCOUNT) ?: return Result.success()
         val mode = inputData.getString(LibraryActionReceiver.KEY_MODE) ?: return Result.success()
         val generation = DemoOptions.generation
+        val epoch = AccountContext.switchEpoch
+        // 没发出去就把进度卡换回可点的签到按钮；会话已换（含切走再切回）则不动，旧结果不写进当前会话的通知。
+        fun restoreButton(text: String) = DemoOptions.publishIfCurrent(generation) {
+            if (AccountContext.switchEpoch == epoch && isActionCurrent(mode, account)) {
+                ReminderNotifier.notifyLibrary(app, account, action, null, status = text)
+            }
+        }
         if (!isActionCurrent(mode, account)) return Result.success()
-        HeadlessSessions.manager() ?: return Result.success()
+        HeadlessSessions.manager() ?: return Result.success().also { restoreButton(NOT_SENT) }
         val current = DemoOptions.captureNormalSession()
         fun ownsAction() = current() && AccountContext.activeAccountId == account && isActionCurrent(mode, account)
         // OkHttp 的阻塞读不响应协程取消（客户端无 callTimeout，重登还会多发请求），放到进程级作用域里跑：
@@ -101,6 +119,7 @@ class LibraryActionWorker(
             withTimeoutOrNull(TIMEOUT_MS) { job.await() }
                 ?: Outcome.Failed("签到超时，可能已生效，请打开 App 确认")
         } catch (_: StaleSessionOperation) {
+            restoreButton(NOT_SENT)
             return Result.success()
         } catch (e: CancellationException) {
             // Worker 被系统取消时一并取消（尚在排队的不再发请求）
@@ -111,7 +130,7 @@ class LibraryActionWorker(
             if (!ownsAction()) return@publishIfCurrent
             when (outcome) {
                 Outcome.Done -> ReminderNotifier.cancelLibrary(app)
-                is Outcome.Failed -> ReminderNotifier.notifyLibrary(app, action, null, status = outcome.text)
+                is Outcome.Failed -> ReminderNotifier.notifyLibrary(app, account, action, null, status = outcome.text)
             }
         }
         return Result.success()
@@ -150,6 +169,8 @@ class LibraryActionWorker(
         val signLock = Mutex()
     }
 }
+
+private const val NOT_SENT = "签到没有发出，请重试"
 
 private fun isActionCurrent(mode: String, account: String): Boolean =
     !DemoOptions.isActive() && DemoOptions.modeToken == mode && AccountStore().activeAccountId() == account

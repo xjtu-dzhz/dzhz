@@ -1,8 +1,6 @@
 package com.xjtu.toolbox.plugin
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import com.xjtu.toolbox.network.HttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -140,36 +138,33 @@ internal object PluginMarket {
             .build()
     }
 
-    /** 拉到的目录，以及它是不是旧的（没联网、用的缓存）。 */
-    class Loaded(val index: MarketIndex, val stale: Boolean)
+    /** 拉到的目录；[staleReason] 非空表示这次请求失败、用的是上次缓存，内容是失败原因。 */
+    class Loaded(val index: MarketIndex, val staleReason: String? = null)
 
     /** 内存里已有的那份，进页面时先拿它垫上，不闪空态。 */
     fun cached(url: String): MarketIndex? = memory?.takeIf { it.first == url }?.second
 
     suspend fun load(context: Context, force: Boolean): Loaded = withContext(Dispatchers.IO) {
         val url = PluginSettings.indexUrl(context)
-        if (!force) cached(url)?.let { return@withContext Loaded(it, stale = false) }
+        if (!force) cached(url)?.let { return@withContext Loaded(it) }
         val disk = File(context.cacheDir, CACHE_FILE)
         val diskIndex = runCatching {
             disk.readText().takeIf { it.startsWith("$url\n") }?.substringAfter('\n')?.let(MarketIndexParser::parse)
         }.getOrNull()
-        if (PluginSettings.wifiOnly(context) && !onUnmeteredNetwork(context)) {
-            diskIndex?.let { return@withContext Loaded(it, stale = true) }
-            throw IOException("现在不是 Wi-Fi，按设置先不加载目录")
-        }
-        val text = try {
-            client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
+        // 解析也在回退范围内：返回 200 却是登录页 / HTML 时同样退回上次的目录
+        val (text, index) = try {
+            val body = client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
                 if (!r.isSuccessful) throw IOException("目录加载失败（HTTP ${r.code}）")
                 r.body?.string().orEmpty()
             }
+            body to MarketIndexParser.parse(body)
         } catch (e: IOException) {
-            diskIndex?.let { return@withContext Loaded(it, stale = true) }
-            throw e
+            diskIndex?.let { return@withContext Loaded(it, failureReason(e) + "，显示的是上次的目录") }
+            throw IOException(failureReason(e), e)
         }
-        val index = MarketIndexParser.parse(text)
         memory = url to index
         runCatching { disk.writeText("$url\n$text") }
-        Loaded(index, stale = false)
+        Loaded(index)
     }
 
     /** 下载插件包并核对整包 sha256；主地址失败依次试镜像。返回临时文件，交给 [PluginManager.inspectFile]。 */
@@ -210,9 +205,10 @@ internal object PluginMarket {
         throw last ?: IOException("下载失败")
     }
 
-    private fun onUnmeteredNetwork(context: Context): Boolean {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    /** 区分超时、连不上和 HTTP 错误；HTTP 错误的消息已带状态码。 */
+    internal fun failureReason(e: IOException): String = when (e) {
+        is java.net.SocketTimeoutException -> "目录请求超时"
+        is java.net.UnknownHostException, is java.net.ConnectException -> "连不上插件市场"
+        else -> e.message?.takeIf { it.startsWith("目录") } ?: "目录加载失败"
     }
 }

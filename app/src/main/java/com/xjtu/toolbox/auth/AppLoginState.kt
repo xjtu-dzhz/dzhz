@@ -167,11 +167,15 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
     fun markStaleAndRetry(route: com.xjtu.toolbox.nav.AppRoute) {
         android.util.Log.w("AppLoginState", "markStaleAndRetry(${route.id})")
         route.loginType?.let(::clearLogin)
-        pendingRetry = route
+        pendingRetry = PendingRetry(route, retrySession())
     }
 
-    /** 等着重新打开的页面，由 [com.xjtu.toolbox.main.AppRoot] 消费。 */
-    var pendingRetry by mutableStateOf<com.xjtu.toolbox.nav.AppRoute?>(null)
+    /** 等着重新打开的页面，由 [com.xjtu.toolbox.main.AppRoot] 消费；[session] 不是当前会话（切号、进出演示）就丢弃。 */
+    var pendingRetry by mutableStateOf<PendingRetry?>(null)
+
+    data class PendingRetry(val route: com.xjtu.toolbox.nav.AppRoute, val session: String)
+
+    fun retrySession(): String = "${com.xjtu.toolbox.account.AccountContext.activeAccountId}|${com.xjtu.toolbox.account.AccountContext.switchEpoch}|${com.xjtu.toolbox.dev.DemoOptions.generation}"
 
     /**
      * 网络变了：重新判定校内外并通知 SessionManager 切换 active backend（两边的会话都保留以便快速切回）。
@@ -468,6 +472,7 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
             register(com.xjtu.toolbox.auth.YwtbSession())
             register(com.xjtu.toolbox.auth.LibrarySession())
             register(com.xjtu.toolbox.auth.LmsSession())
+            register(com.xjtu.toolbox.auth.LmsNewSession())
             register(com.xjtu.toolbox.auth.JiaocaiSession())
             register(com.xjtu.toolbox.auth.CouponSession())
             register(com.xjtu.toolbox.auth.DzpzSession())

@@ -6,6 +6,9 @@ package com.xjtu.toolbox.lms
 /** 思源学堂（`lms.xjtu.edu.cn`）的取数端口 —— 屏与批量下载的编排都在 `:core`，「谁来取数、谁把文件落到哪儿」由各端自己实现。 */
 interface LmsSource {
 
+    /** 站点根，富文本相对地址和视频同源头按它补；新思源是 `lms-new.xjtu.edu.cn`。 */
+    val siteUrl: String get() = "https://lms.xjtu.edu.cn"
+
     /** 我的课程列表（`POST /api/my-courses`）。 */
     suspend fun myCourses(): List<LmsCourseSummary>
 

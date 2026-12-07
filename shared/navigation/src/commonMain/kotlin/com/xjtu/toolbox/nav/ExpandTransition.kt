@@ -79,8 +79,9 @@ object ExpandOrigins {
          */
         val restFill: androidx.compose.ui.graphics.Color? = null,
         val restShadow: Boolean = true,
-        /** 点开那一刻被按下去的程度：内缩的比例、压暗的透明度。打开从这个样子出发（见 [CardZoom]）。 */
+        /** 点开那一刻被按下去的程度：内缩的比例（横、纵）、压暗的透明度。打开从这个样子出发（见 [CardZoom]）。 */
         val pressShrink: Float = 0f,
+        val pressShrinkY: Float = pressShrink,
         val pressDim: Float = 0f,
         /** 起点是一颗圆钮（走 [ButtonZoom] 的容器变形），不是卡片。由登记的地方明说，不按尺寸猜。 */
         val round: Boolean = false,
@@ -335,10 +336,11 @@ object ExpandOrigins {
     /** 点开那一刻卡片被按下去的样子：打开从它出发，不跳回原大。 */
     private fun pressed(origin: Origin): Rect {
         val from = origin.bounds
-        val k = 1f - origin.pressShrink
+        val kx = 1f - origin.pressShrink
+        val ky = 1f - origin.pressShrinkY
         return Rect(
-            from.center.x - from.width * k / 2f, from.center.y - from.height * k / 2f,
-            from.center.x + from.width * k / 2f, from.center.y + from.height * k / 2f,
+            from.center.x - from.width * kx / 2f, from.center.y - from.height * ky / 2f,
+            from.center.x + from.width * kx / 2f, from.center.y + from.height * ky / 2f,
         )
     }
 
@@ -652,6 +654,8 @@ class ExpandOriginSource internal constructor(private val layer: GraphicsLayer) 
         restShadow: Boolean = true,
         /** 此刻被按下去的程度，见 [ExpandOrigins.Origin.pressShrink]。 */
         pressShrink: Float = 0f,
+        /** 纵向内缩，默认与横向相同。 */
+        pressShrinkY: Float = pressShrink,
         pressDim: Float = 0f,
         /** 这是一颗圆钮，见 [ExpandOrigins.Origin.round]。 */
         round: Boolean = false,
@@ -665,7 +669,7 @@ class ExpandOriginSource internal constructor(private val layer: GraphicsLayer) 
             routeId,
             ExpandOrigins.Origin(
                 bounds, with(density) { cornerRadius.toPx() }, snapshot ?: capturedContent, this,
-                restFill = restFill, restShadow = restShadow, pressShrink = pressShrink, pressDim = pressDim,
+                restFill = restFill, restShadow = restShadow, pressShrink = pressShrink, pressShrinkY = pressShrinkY, pressDim = pressDim,
                 round = round,
             ),
         )

@@ -36,6 +36,8 @@ internal object ReminderNotifier {
      *  @param withAction 是否带「签到」按钮（#204）。 */
     fun notifyLibrary(
         context: Context,
+        /** 这条通知属于哪个账号：由发布方传入（任务发起时的账号），不在发布时现读，切号竞态下也不会记错。 */
+        owner: String,
         action: String,
         seat: String?,
         status: String? = null,
@@ -52,8 +54,11 @@ internal object ReminderNotifier {
             append(if (action == "入馆签到") "超时没签到今天就不能再线上预约了" else "还没返座，记得回去签一下")
         },
         route = AppRoute.Library,
-        actions = if (withAction) listOf(librarySignAction(context, action)) else emptyList(),
-    )
+        actions = if (withAction) listOf(librarySignAction(context, owner, action)) else emptyList(),
+    ).also { posted ->
+        // 记下这条通知属于谁：撤下时按它记录，切号后进演示不会把 A 的通知算到 B 头上
+        if (posted) demoPrefs(context).edit().putString(KEY_LIBRARY_OWNER, owner).apply()
+    }
 
     /** 撤掉图书馆提醒（#203）。 */
     fun cancelLibrary(context: Context) {
@@ -65,18 +70,40 @@ internal object ReminderNotifier {
 
     fun clearForDemo(context: Context) {
         val manager = context.getSystemService(android.app.NotificationManager::class.java)
-        manager.activeNotifications.filter {
+        val personal = manager.activeNotifications.filter {
             it.tag == TAG_PERSONAL || (it.tag == null && it.notification.channelId in
                 setOf(AppNotificationChannels.CHANNEL_APP, AppNotificationChannels.CHANNEL_REMINDER) &&
                 it.id != NoticeNotifier.NOTIFICATION_ID)
-        }.forEach { manager.cancel(it.tag, it.id) }
+        }
+        // 撤下的签到通知记下归属账号，退出演示时现查预约再决定补不补发
+        if (personal.any { it.id == ID_LIBRARY }) {
+            demoPrefs(context).getString(KEY_LIBRARY_OWNER, null)?.let {
+                demoPrefs(context).edit().putString(KEY_LIBRARY_WITHDRAWN, it).apply()
+            }
+        }
+        personal.forEach { manager.cancel(it.tag, it.id) }
     }
 
-    private fun librarySignAction(context: Context, action: String): NotificationCompat.Action {
+    /** 退出演示：同一账号且图书馆提醒仍开着，才排一次现查补发；预约已签 / 取消时现查后不发。 */
+    fun restoreAfterDemo(context: Context) {
+        val prefs = demoPrefs(context)
+        val owner = prefs.getString(KEY_LIBRARY_WITHDRAWN, null) ?: return
+        val applicable = owner == com.xjtu.toolbox.account.AccountStore().activeAccountId() &&
+            ReminderStore.isEnabled(context, ReminderKind.LIBRARY)
+        // 先排上恢复任务再删记录：排不上时记录留着，下次退出演示还能补
+        if (applicable && runCatching { LibraryReminderScheduler.scheduleRestore(context, owner) }.isFailure) return
+        prefs.edit().remove(KEY_LIBRARY_WITHDRAWN).apply()
+    }
+
+    private const val KEY_LIBRARY_WITHDRAWN = "library_withdrawn_account"
+    private const val KEY_LIBRARY_OWNER = "library_owner_account"
+    private fun demoPrefs(context: Context) = context.getSharedPreferences("reminder_demo", Context.MODE_PRIVATE)
+
+    private fun librarySignAction(context: Context, owner: String, action: String): NotificationCompat.Action {
         val intent = Intent(context, LibraryActionReceiver::class.java).apply {
             this.action = LibraryActionReceiver.INTENT_ACTION
             putExtra(LibraryReminderWorker.KEY_ACTION, action)
-            putExtra(LibraryActionReceiver.KEY_ACCOUNT, com.xjtu.toolbox.account.AccountStore().activeAccountId())
+            putExtra(LibraryActionReceiver.KEY_ACCOUNT, owner)
             putExtra(LibraryActionReceiver.KEY_MODE, options.modeToken)
         }
         val pending = PendingIntent.getBroadcast(

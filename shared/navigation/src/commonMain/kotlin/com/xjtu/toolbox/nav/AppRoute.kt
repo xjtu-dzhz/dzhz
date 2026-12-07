@@ -105,6 +105,13 @@ sealed interface AppRoute : NavKey {
     }
     /** 证明材料聚合页：成绩单、在读证明、学信网材料等；dzpz 那几项各自行内带登录。 */
     @Serializable data object Certificates : AppRoute { override val id get() = "certificates" }
+    /** 学籍信息：hello 学籍结构 + 学工档案分级展示（#857 从「我的」页移出）。 */
+    @Serializable data object StudentInfo : AppRoute {
+        override val id get() = "student_info"
+        override val loginType get() = LoginType.SS
+        // 有账号就先出页面：hello 那半不依赖学工登录
+        override val offlineCapable get() = true
+    }
     @Serializable data object Venue : AppRoute {
         override val id get() = "venue"
         override val loginType get() = LoginType.VENUE
@@ -121,6 +128,11 @@ sealed interface AppRoute : NavKey {
             if (activityId != null) append(if (courseId == null) "?" else "&").append("activityId=$activityId")
         }
         override val loginType get() = LoginType.LMS
+    }
+    /** 新思源（思源学堂 2.0，lms-new），与 [Lms] 并存到新站稳定。 */
+    @Serializable data object LmsNew : AppRoute {
+        override val id get() = "lms_new"
+        override val loginType get() = LoginType.LMS_NEW
     }
     @Serializable data object Jiaocai : AppRoute {
         override val id get() = "jiaocai"
@@ -273,9 +285,9 @@ sealed interface AppRoute : NavKey {
 /** 不带参数的路由：字符串和对象一一对应。 */
 private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
-    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
+    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport, AppRoute.LmsNew,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
-    AppRoute.Transcript, AppRoute.Certificates, AppRoute.Venue, AppRoute.DownloadManager(),
+    AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.DownloadManager(),
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,

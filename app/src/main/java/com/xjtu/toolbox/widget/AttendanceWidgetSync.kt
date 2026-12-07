@@ -40,12 +40,16 @@ private const val QUERYING_WINDOW_MS = 90_000L
 private const val PREFS = "attendance_widget_sync"
 private const val KEY_REQUEST_ACCOUNT = "request_account"
 private const val KEY_REQUEST_TIME = "request_time"
+private const val KEY_REQUEST_MODE = "request_mode"
+private const val KEY_REQUEST_MANUAL = "request_manual"
 private val attendanceCheckLock = kotlinx.coroutines.sync.Mutex()
 private const val KEY_LAST_CHECK = "last_check_at"
 private const val KEY_LAST_CHECK_ACCOUNT = "last_check_account"
 private const val KEY_QUERY_STARTED_AT = "query_started_at"
 private const val KEY_LAST_ATTEMPT = "last_attempt_at"
+private const val KEY_LAST_ATTEMPT_MODE = "last_attempt_mode"
 private const val KEY_QUERYING_UNTIL = "querying_until"
+private const val KEY_QUERYING_OWNER = "querying_owner"
 private const val KEY_SWIPE_DAY = "swipe_day"
 private const val KEY_SWIPE_MINUTE = "swipe_minute"
 private const val KEY_SWIPE_LOCATION = "swipe_location"
@@ -111,7 +115,7 @@ internal object AttendanceWidgetSync {
         if (DemoOptions.isActive()) return
         val now = System.currentTimeMillis()
         if (now - lastCheckAt(context) < RAPID_TAP_MS && isQuerying(context)) return
-        syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
+        recordAttempt(context, now)
         enqueue(context, manual = true)
     }
 
@@ -124,10 +128,27 @@ internal object AttendanceWidgetSync {
     fun requestAutoSync(context: Context) {
         if (DemoOptions.isActive()) return
         val now = System.currentTimeMillis()
-        if (now - syncPrefs(context).getLong(KEY_LAST_ATTEMPT, 0L) < AUTO_RETRY_MS) return
-        syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).apply()
+        if (autoBlocked(context, now)) return
+        recordAttempt(context, now)
         enqueue(context)
     }
+
+    /** 手动、自动两个入口共用：尝试时刻连同模式一起记，手动查失败后紧跟的自动补查同样受节流。 */
+    internal fun recordAttempt(context: Context, now: Long) {
+        syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).putString(KEY_LAST_ATTEMPT_MODE, DemoOptions.modeToken).apply()
+    }
+
+    internal fun autoBlocked(context: Context, now: Long): Boolean {
+        val prefs = syncPrefs(context)
+        return autoThrottled(now, prefs.getLong(KEY_LAST_ATTEMPT, 0L), prefs.getString(KEY_LAST_ATTEMPT_MODE, null), DemoOptions.modeToken)
+    }
+
+    /** 节流只认同一模式下的尝试：演示模式进出会换 modeToken，演示期间提前收工的任务不拖住退出后的补查。 */
+    internal fun autoThrottled(now: Long, lastAttempt: Long, attemptMode: String?, mode: String): Boolean =
+        attemptMode == mode && now - lastAttempt < AUTO_RETRY_MS
+
+    /** 「正在查询」提示的归属：同一账号、同一模式下的手动任务才能清掉它。 */
+    internal fun queryingOwner(account: String?, mode: String): String = "$account|$mode"
 
     private fun enqueue(context: Context, manual: Boolean = false) {
         val generation = DemoOptions.generation
@@ -135,8 +156,9 @@ internal object AttendanceWidgetSync {
             if (DemoOptions.isActive()) return@publishIfCurrent
             val owner = com.xjtu.toolbox.account.AccountStore().activeAccount() ?: return@publishIfCurrent
             if (owner.password.isBlank()) return@publishIfCurrent
-            // 旧账号和演示前处于退避期的任务都不会占用当前手动刷新的位置。
-            val name = "attendance_widget_sync:${owner.accountId}" + if (manual) ":manual:${DemoOptions.modeToken}" else ":auto"
+            // 旧账号和演示前处于退避期的任务都不会占用当前模式的位置。
+            val mode = DemoOptions.modeToken
+            val name = "attendance_widget_sync:${owner.accountId}:" + (if (manual) "manual" else "auto") + ":$mode"
             runCatching {
                 WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                     name,
@@ -145,6 +167,8 @@ internal object AttendanceWidgetSync {
                         .setInputData(androidx.work.workDataOf(
                             KEY_REQUEST_ACCOUNT to owner.accountId,
                             KEY_REQUEST_TIME to System.currentTimeMillis(),
+                            KEY_REQUEST_MODE to mode,
+                            KEY_REQUEST_MANUAL to manual,
                         ))
                         .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 5, java.util.concurrent.TimeUnit.MINUTES)
                         .build(),
@@ -158,11 +182,16 @@ internal object AttendanceWidgetSync {
         if (DemoOptions.isActive()) return
         syncPrefs(context).edit()
             .putLong(KEY_QUERYING_UNTIL, System.currentTimeMillis() + QUERYING_WINDOW_MS)
+            .putString(KEY_QUERYING_OWNER, queryingOwner(com.xjtu.toolbox.account.AccountStore().activeAccountId(), DemoOptions.modeToken))
             .apply()
     }
 
-    internal fun clearQuerying(context: Context) {
-        syncPrefs(context).edit().remove(KEY_QUERYING_UNTIL).apply()
+    /** [owner] 为 null 时无条件清（进演示）；否则只清自己挂的提示，别的任务较新的提示留着。 */
+    internal fun clearQuerying(context: Context, owner: String? = null) {
+        val prefs = syncPrefs(context)
+        val stored = prefs.getString(KEY_QUERYING_OWNER, null)
+        if (owner != null && stored != null && stored != owner) return
+        prefs.edit().remove(KEY_QUERYING_UNTIL).remove(KEY_QUERYING_OWNER).apply()
     }
 }
 
@@ -195,8 +224,13 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
             return if (generation != DemoOptions.generation) Result.retry() else Result.success()
         } finally {
-            // 无论成功、失败还是被系统掐断，都别让卡片永远停在「正在查询…」
-            DemoOptions.publishIfCurrent(generation) { AttendanceWidgetSync.clearQuerying(applicationContext) }
+            // 手动任务收尾时撤掉自己挂的「正在查询…」；自动任务不挂提示，也不碰别人的。
+            if (inputData.getBoolean(KEY_REQUEST_MANUAL, false)) DemoOptions.publishIfCurrent(generation) {
+                AttendanceWidgetSync.clearQuerying(
+                    applicationContext,
+                    AttendanceWidgetSync.queryingOwner(inputData.getString(KEY_REQUEST_ACCOUNT), inputData.getString(KEY_REQUEST_MODE).orEmpty()),
+                )
+            }
         }
     }
 
@@ -206,7 +240,11 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         // 没配账号 / 没密码就别折腾：后台没法弹登录
         if (!HeadlessSessions.hasAccount()) return Result.success()
 
-        if (alreadyChecked(account)) return Result.success()
+        if (alreadyChecked(account)) {
+            // 上次落盘后进程可能在重画前被杀，WorkManager 会把这个任务重跑到这里：补一次重画。
+            SmartWidgetUpdater.requestUpdate(context)
+            return Result.success()
+        }
         val epoch = AccountContext.switchEpoch
         fun current() = !DemoOptions.isActive() && DemoOptions.generation == generation &&
             AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account
@@ -245,10 +283,10 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
 
     private fun alreadyChecked(account: String): Boolean {
         val prefs = syncPrefs(applicationContext)
-        val requestTime = inputData.getLong(KEY_REQUEST_TIME, Long.MAX_VALUE)
-        // 旧缓存没有请求开始时间，不能用它证明较新的请求已经满足。
-        return prefs.getString(KEY_LAST_CHECK_ACCOUNT, null) == account &&
-            prefs.getLong(KEY_QUERY_STARTED_AT, 0L) >= requestTime
+        return checkSatisfied(
+            prefs.getString(KEY_LAST_CHECK_ACCOUNT, null), prefs.getLong(KEY_QUERY_STARTED_AT, 0L),
+            account, inputData.getLong(KEY_REQUEST_TIME, Long.MAX_VALUE),
+        )
     }
 
     private fun saveStreams(
@@ -326,6 +364,10 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         }
     }
 }
+
+/** 本账号有一次在请求之后开始的成功查询，就算已满足；旧缓存没有请求时间（MAX_VALUE），不算。 */
+internal fun checkSatisfied(lastAccount: String?, lastStartedAt: Long, account: String, requestTime: Long): Boolean =
+    lastAccount == account && lastStartedAt >= requestTime
 
 /** `2026-11-18 14:14:37` → 距 00:00 的分钟；解析不出返回 null。 */
 internal fun minuteOfDay(collectTime: String): Int? {

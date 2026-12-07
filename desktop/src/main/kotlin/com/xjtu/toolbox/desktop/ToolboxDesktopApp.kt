@@ -763,6 +763,8 @@ private fun DesktopPage(
         }
         // #720：证明材料聚合页在 `:app`（安卓专属），桌面端暂无对应屏
         AppRoute.Certificates -> NotPortedScreen(onNavigate)
+        // #857：学籍信息页在 `:app`（学工档案的系统锁屏验证是安卓专属），桌面端暂无对应屏
+        AppRoute.StudentInfo -> NotPortedScreen(onNavigate)
 
 
         // 考勤：有自己的独立登录入口，会话进门时才建
@@ -958,6 +960,8 @@ private fun DesktopPage(
         )
         // 扫一扫是 Android 顶栏的相机入口，桌面端没有这一屏。
         AppRoute.QrScan -> NotPortedScreen(onNavigate)
+        // 新思源在 dev 期只接安卓端，桌面仍用原思源学堂
+        AppRoute.LmsNew -> NotPortedScreen(onNavigate)
         AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(
             onBack = back,
             onRoute = { onNavigate(DesktopTarget.App(it)) },
