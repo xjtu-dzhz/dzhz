@@ -899,7 +899,7 @@ private fun DesktopCommunityPage(
             onPlayTask = { task -> DesktopDownloads.openDownloadedFile(task.filePath) },
             focusFileUri = route.focusFileUri,
         )
-        else -> DesktopToolsPage(auth, route, back, onNavigate)
+        else -> DesktopToolsPage(auth, demo, route, back, onNavigate)
     }
 }
 
@@ -907,6 +907,7 @@ private fun DesktopCommunityPage(
 @Composable
 private fun DesktopToolsPage(
     auth: DesktopAuth,
+    demo: DemoScheduleHost?,
     route: AppRoute,
     back: () -> Unit,
     onNavigate: (DesktopTarget) -> Unit,
@@ -967,7 +968,7 @@ private fun DesktopToolsPage(
             // 否则用户会以为这一端坏了，或以为码只能手打。
             gapNote = "桌面版不能扫码，可以粘贴对方发来的文字码。",
         )
-        else -> DesktopMiscPage(auth, route, back, onNavigate)
+        else -> DesktopMiscPage(auth, demo, route, back, onNavigate)
     }
 }
 
@@ -975,6 +976,7 @@ private fun DesktopToolsPage(
 @Composable
 private fun DesktopMiscPage(
     auth: DesktopAuth,
+    demo: DemoScheduleHost?,
     route: AppRoute,
     back: () -> Unit,
     onNavigate: (DesktopTarget) -> Unit,

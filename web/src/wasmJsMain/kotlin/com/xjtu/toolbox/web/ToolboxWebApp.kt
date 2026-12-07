@@ -630,6 +630,8 @@ private fun AppPage(
             onBack = back,
             discussionNumber = route.number,
         )
+        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { onNavigate(WebTarget.App(it)) },
+            openableRouteIds = demo?.let { demoTipRouteIds().intersect(visibleRouteIds) })
         else -> WebToolsPage(route, client, mode, demo, back, onNavigate)
     }
 }
@@ -1101,9 +1103,6 @@ private fun WebMiscPage(
                 files = null,
             )
         }
-
-        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { onNavigate(WebTarget.App(it)) },
-            openableRouteIds = demo?.let { demoTipRouteIds().intersect(visibleRouteIds) })
 
         // 兜底：清单说能开却没有分支 ⇒ 本端 bug，画指名道姓的页；其余路由显示「没搬过来」。
         else -> if (WebSupport.isOpenable(route)) WebSupportMismatchScreen(route, onNavigate)
