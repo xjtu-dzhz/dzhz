@@ -32,10 +32,15 @@ class PluginWebUiConsentTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    DetailPage(record.copy(enabled = enabled), false, {}, {}, {
-                        pending.await()
-                        enabled = it
-                    }, {}, {}, {}, {})
+                    DetailPage(
+                        record = record.copy(enabled = enabled), market = null, broken = false, installedSize = null,
+                        uninstalling = false, onBack = {}, onOpenPage = {},
+                        onToggleEnabled = {
+                            pending.await()
+                            enabled = it
+                        },
+                        onToggleVpn = {}, onOpenTools = {}, onInstall = {}, onUninstall = {},
+                    )
                 }
             }
         }
@@ -79,10 +84,15 @@ class PluginWebUiConsentTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    DetailPage(record.copy(enabled = enabled), false, {}, {}, {
-                        enabled = it
-                        changes++
-                    }, {}, {}, {}, {})
+                    DetailPage(
+                        record = record.copy(enabled = enabled), market = null, broken = false, installedSize = null,
+                        uninstalling = false, onBack = {}, onOpenPage = {},
+                        onToggleEnabled = {
+                            enabled = it
+                            changes++
+                        },
+                        onToggleVpn = {}, onOpenTools = {}, onInstall = {}, onUninstall = {},
+                    )
                 }
             }
         }

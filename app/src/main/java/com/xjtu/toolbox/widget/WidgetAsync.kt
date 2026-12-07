@@ -24,3 +24,24 @@ internal fun BroadcastReceiver.updateWidgetsAsync(block: () -> Unit) {
         }
     }
 }
+
+private val latestUpdate = java.util.concurrent.ConcurrentHashMap<String, Long>()
+private val updateSeq = java.util.concurrent.atomic.AtomicLong()
+
+/**
+ * 同一 [key]（一个小组件实例）只做排在最后的那次：拖动尺寸时桌面连发几十次尺寸变化，
+ * 排队中的旧请求轮到时直接跳过，不再每次都重读重画，也不让后面的广播等到超时。
+ */
+internal fun BroadcastReceiver.updateWidgetLatest(key: String, block: () -> Unit) {
+    val mine = updateSeq.incrementAndGet()
+    latestUpdate[key] = mine
+    updateWidgetsAsync { if (latestUpdate[key] == mine) block() }
+}
+
+/**
+ * App 自己要求重画（不在广播里）时也排进同一条串行队列：调用方常在主线程（启动、页面回来），
+ * 跨进程的 `updateAppWidget` 不该卡在那里，也不和广播触发的更新抢锁。
+ */
+internal fun launchWidgetUpdate(block: () -> Unit) {
+    CoroutineScope(widgetUpdates).launch { runCatching(block) }
+}

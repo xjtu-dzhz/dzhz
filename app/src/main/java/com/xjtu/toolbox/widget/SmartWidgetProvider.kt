@@ -111,10 +111,10 @@ object SmartWidgetUpdater {
         val nowMs = System.currentTimeMillis()
         val nowMinute = now.hour * 60 + now.minute
         val today = now.toLocalDate().toString()
-        val courses = runCatching { ScheduleWidgetUpdater.todayCourses(context, includeExams = false) }.getOrDefault(emptyList())
+        val schedule = runCatching { ScheduleWidgetUpdater.smartSchedule(context) }.getOrNull()
+        val courses = schedule?.today.orEmpty()
         com.xjtu.toolbox.dev.DemoOptions.schedule?.let { demo ->
-            return SmartFacts(nowMinute = nowMinute, nowMs = nowMs, date = today, courses = courses,
-                nextClass = runCatching { ScheduleWidgetUpdater.nextClass(context) }.getOrNull(),
+            return SmartFacts(nowMinute = nowMinute, nowMs = nowMs, date = today, courses = courses, nextClass = schedule?.next,
                 balance = "¥%.2f".format(demo.student.cardInfo.balance), exam = ExamCountdown.next(demo.currentSchedule().exams))
         }
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
@@ -152,9 +152,8 @@ object SmartWidgetUpdater {
             library = runCatching { LibrarySeatStore.load(context)?.takeIf { it.active } }.getOrNull(),
             exam = exams?.let { runCatching { ExamCountdown.next(it) }.getOrNull() },
             holiday = holiday,
-            nextClass = runCatching { ScheduleWidgetUpdater.nextClass(context) }.getOrNull(),
-            scheduleSynced = runCatching { com.xjtu.toolbox.schedule.LocalAgenda.load(context, withCustom = false)?.synced == true }
-                .getOrDefault(false),
+            nextClass = schedule?.next,
+            scheduleSynced = schedule?.synced == true,
             scheduleDiff = runCatching { ScheduleDiff.pending(scheduleDiffStore()) }.getOrNull(),
             notice = runCatching {
                 // 通知没标题可说，只能当钩子（§4 的 M12）：有新的就写一句，没有就不写
@@ -493,7 +492,10 @@ class SmartWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: android.os.Bundle,
     ) {
-        updateAsync(context) { intArrayOf(appWidgetId) }
+        val app = context.applicationContext
+        updateWidgetLatest("smart:$appWidgetId") {
+            SmartWidgetUpdater.update(app, AppWidgetManager.getInstance(app), intArrayOf(appWidgetId), false)
+        }
     }
 
     override fun onDisabled(context: Context) = SmartWidgetUpdater.cancel(context)

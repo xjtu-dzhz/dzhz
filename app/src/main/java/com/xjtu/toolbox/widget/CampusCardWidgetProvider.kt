@@ -16,12 +16,11 @@ import com.xjtu.toolbox.util.RequestCodes
 
 object CampusCardWidgetUpdater {
     fun requestUpdate(context: Context, refreshSmartWidget: Boolean = true) {
-        val manager = AppWidgetManager.getInstance(context)
-        val ids = manager.getAppWidgetIds(
-            ComponentName(context, CampusCardWidgetProvider::class.java)
-        )
-        if (ids.isNotEmpty()) {
-            update(context, manager, ids)
+        val app = context.applicationContext
+        launchWidgetUpdate {
+            val manager = AppWidgetManager.getInstance(app)
+            val ids = manager.getAppWidgetIds(ComponentName(app, CampusCardWidgetProvider::class.java))
+            if (ids.isNotEmpty()) update(app, manager, ids)
         }
         // 智能卡片里的余额也来自这份缓存
         if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
@@ -101,6 +100,6 @@ class CampusCardWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
-        updateWidgetsAsync { CampusCardWidgetUpdater.update(context, appWidgetManager, intArrayOf(appWidgetId)) }
+        updateWidgetLatest("campus:$appWidgetId") { CampusCardWidgetUpdater.update(context, appWidgetManager, intArrayOf(appWidgetId)) }
     }
 }

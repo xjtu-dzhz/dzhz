@@ -14,11 +14,16 @@ import java.time.LocalDate
  */
 internal object ChatterFactsLoader {
 
-    fun load(ctx: Context, today: LocalDate = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)): ChatterFacts = runCatching {
+    /** [loaded] 给了就用（屁岱首屏在后台线程已读过一份，含自建日程），不再读一遍。 */
+    fun load(
+        ctx: Context,
+        today: LocalDate = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId),
+        loaded: com.xjtu.toolbox.schedule.TermAgenda? = null,
+    ): ChatterFacts = runCatching {
         val holidays = HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(ctx)).mapKeys { it.key.toJavaTime() }
         val nextHoliday = nextHoliday(holidays, today)
 
-        val agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(ctx, withCustom = false)
+        val agenda = loaded ?: com.xjtu.toolbox.schedule.LocalAgenda.load(ctx, withCustom = false)
 
         fun coursesOn(date: LocalDate): List<CourseItem> =
             if (agenda?.start == null) emptyList() else agenda.coursesOn(date.toKx())

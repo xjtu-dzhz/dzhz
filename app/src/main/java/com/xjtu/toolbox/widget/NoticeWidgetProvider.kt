@@ -48,11 +48,12 @@ object NoticeWidgetUpdater {
     )
 
     fun requestUpdate(context: Context) {
-        val manager = AppWidgetManager.getInstance(context)
-        val ids = manager.getAppWidgetIds(
-            ComponentName(context, NoticeWidgetProvider::class.java)
-        )
-        if (ids.isNotEmpty()) update(context, manager, ids)
+        val app = context.applicationContext
+        launchWidgetUpdate {
+            val manager = AppWidgetManager.getInstance(app)
+            val ids = manager.getAppWidgetIds(ComponentName(app, NoticeWidgetProvider::class.java))
+            if (ids.isNotEmpty()) update(app, manager, ids)
+        }
     }
 
     /** 读缓存到提交整段加锁：改尺寸的重排和数据变化的重画交错时，先读到旧数据的那次不会后提交。 */
@@ -125,6 +126,6 @@ class NoticeWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
-        updateWidgetsAsync { NoticeWidgetUpdater.update(context, appWidgetManager, intArrayOf(appWidgetId)) }
+        updateWidgetLatest("notice:$appWidgetId") { NoticeWidgetUpdater.update(context, appWidgetManager, intArrayOf(appWidgetId)) }
     }
 }
