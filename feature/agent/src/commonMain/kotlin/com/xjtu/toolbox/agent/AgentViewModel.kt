@@ -600,7 +600,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                         registry.userContext(allowNetwork = allowProfileNetwork).also { checkSessionGuard() }
                     },
                     memoryBlock = registry.memoryBlock(),
-                    persona = host.personaPrompt(),
+                    persona = config.persona.ifBlank { host.personaPrompt() },
                 )
                 // system 必须待在第 0 位：整段历史是 provider 端 prefix cache 的比对前缀
                 val rebuilt = mutableListOf<JsonElement>()

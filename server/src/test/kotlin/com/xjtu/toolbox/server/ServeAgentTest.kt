@@ -196,7 +196,7 @@ class ServeAgentTest {
                 setOf(
                     "provider", "model", "effectiveModel", "baseUrl", "assistantName", "searchEngine",
                     "thinkingEnabled", "reasoningEffort", "showReasoning", "keyConfigured", "searchKeyConfigured",
-                    "toolAllowlist", "honored", "canEditKey",
+                    "toolAllowlist", "honored", "canEditKey", "persona", "apiFormat",
                 ),
                 data.keys,
             )

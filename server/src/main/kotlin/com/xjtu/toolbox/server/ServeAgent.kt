@@ -74,7 +74,10 @@ class ServeAgent(
         { config, user, assistant -> AgentTitleGen.generate(config, user, assistant) },
     private val mfaSiteName: () -> String? = { session.activeMfaRequest?.siteName },
     private val pingIntervalMillis: Long = AGENT_SSE_PING_MS,
+    private val currentSession: () -> Boolean = { true },
 ) {
+
+    internal var requestBinding: () -> ServeAgent = { this }
 
     // ── 配置 / 记忆 / 会话（三条都是 HTTP 端点直接读写的）────────────────────
 
@@ -172,7 +175,9 @@ class ServeAgent(
             val writer = launch { for (event in events) write(agentSseFrame(event)) }
             val job = launch {
                 try {
-                    executeTurn(sessionId, text) { events.trySend(it) }
+                    com.xjtu.toolbox.auth.withSessionGuard(currentSession) {
+                        executeTurn(sessionId, text) { if (currentSession()) events.trySend(it) }
+                    }
                 } finally {
                     events.close()
                 }
@@ -218,6 +223,7 @@ class ServeAgent(
                 assistantName = config.effectiveName,
                 userContext = tools.userContext(allowNetwork = true),
                 memoryBlock = memory.promptBlock(),
+                persona = config.persona,
             )
             val rebuilt = mutableListOf<JsonElement>()
             rebuilt.add(buildJsonObject {
@@ -260,7 +266,11 @@ class ServeAgent(
             reply = runner.run(
                 messages = history,
                 config = config,
-                onDelta = { partialReply.append(it); emit(AgentStreamEvent.Delta(it)) },
+                onDelta = {
+                    if (!currentSession()) throw com.xjtu.toolbox.auth.StaleSessionOperation()
+                    partialReply.append(it)
+                    emit(AgentStreamEvent.Delta(it))
+                },
                 onReasoningDelta = { frag ->
                     reasoning.append(frag)
                     emit(AgentStreamEvent.Reasoning(frag))
@@ -286,7 +296,7 @@ class ServeAgent(
             )
         } catch (e: CancellationException) {
             // 停止生成 / 客户端断开（见类 KDoc）：历史不留残体，落盘记「（已停止）」，一个事件都不再发
-            finishInterrupted(sessionId, ui, toolLines, history, totalTokens, exhausted, partialReply.toString())
+            if (currentSession()) finishInterrupted(sessionId, ui, toolLines, history, totalTokens, exhausted, partialReply.toString())
             throw e
         } catch (e: Exception) {
             toolLines.filterNot { it.completed }.forEach { it.success = false; it.error = "已中断" }
@@ -300,6 +310,7 @@ class ServeAgent(
             pingJob?.cancel()
         }
 
+        com.xjtu.toolbox.auth.checkSessionGuard()
         if (failure != null) {
             // 失败也要落盘（与 `AgentViewModel` 的 `finally` 里那份 persist 同一时机）：
             // 屏上看见的那句「出错了：…」下次进来还在，不会因为刷新就消失。
@@ -431,8 +442,9 @@ class ServeAgent(
         val firstAssistant = convo.messages.lastOrNull { it.role == "assistant" }?.content?.trim().orEmpty()
         if (firstUser.isBlank() || firstAssistant.isBlank()) return
         background.launch {
+            if (!currentSession()) return@launch
             val title = runCatching { generateTitle(config, firstUser, firstAssistant) }.getOrNull()
-            if (!title.isNullOrBlank() && !store.isLocked(sessionId)) {
+            if (currentSession() && !title.isNullOrBlank() && !store.isLocked(sessionId)) {
                 store.rename(sessionId, title, lock = true, ai = true)
             }
         }
@@ -483,9 +495,44 @@ class ServeAgent(
 
         /** serve 进程的默认装配。 */
         fun forServe(session: ServeSession): ServeAgent {
+            val agents = object {
+                private var epoch = Long.MIN_VALUE
+                private var suffix: String? = null
+                private var agent: ServeAgent? = null
+
+                @Synchronized
+                fun bound(): ServeAgent {
+                    session.authenticated // Restore the persisted campus account before capturing its identity.
+                    val currentEpoch = AccountContext.switchEpoch
+                    val currentSuffix = AccountContext.safeSuffix()
+                    if (epoch == currentEpoch && suffix == currentSuffix) agent?.let { return it }
+                    return forAccount(session, currentSuffix, current = {
+                        AccountContext.switchEpoch == currentEpoch && AccountContext.safeSuffix() == currentSuffix
+                    }).also {
+                        epoch = currentEpoch
+                        suffix = currentSuffix
+                        agent = it
+                    }
+                }
+            }
+            return agents.bound().also { it.requestBinding = agents::bound }
+        }
+
+        fun forDemo(session: ServeSession): ServeAgent = forAccount(
+            session, com.xjtu.toolbox.agent.demoAgentSuffix,
+            demo = com.xjtu.toolbox.demo.DemoScheduleHost(), current = { true },
+        )
+
+        private fun forAccount(
+            session: ServeSession,
+            accountSuffix: String,
+            demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+            current: () -> Boolean,
+        ): ServeAgent {
             // 非敏感半与记忆：serve 上必须用**真落盘**的那份（0600 properties），默认的
             // `keyValueStore` 在 jvm 上按端而异，不能靠它。
             val configStore = AgentConfigStore(
+                suffixOf = { accountSuffix },
                 plainStoreOf = { secureKeyValueStore(it) },
                 secureStoreOf = { suffix ->
                     protectedSecureKeyValueStore(
@@ -494,13 +541,13 @@ class ServeAgent(
                     )
                 },
             )
-            val sessionStore = AgentSessionStore()
-            val memory = AgentMemory(
-                storeOf = { secureKeyValueStore(AgentMemory.STORE + AccountContext.safeSuffix()) },
+            val sessionStore = AgentSessionStore(suffixOf = { accountSuffix })
+            val memory = if (demo != null) com.xjtu.toolbox.agent.demoAgentMemory { secureKeyValueStore(it) } else AgentMemory(
+                storeOf = { secureKeyValueStore(AgentMemory.STORE + accountSuffix) },
                 legacyStoreOf = { secureKeyValueStore(AgentMemory.STORE) },
             )
             val scheduleCache = KeyValueScheduleCacheStore(
-                secureKeyValueStore(SCHEDULE_CACHE_STORE + AccountContext.safeSuffix()),
+                secureKeyValueStore(SCHEDULE_CACHE_STORE + accountSuffix),
             )
             val calendar = SchoolCalendarApi()
             val customCourses = KeyValueCustomCourseStore(secureKeyValueStore(CUSTOM_COURSE_STORE))
@@ -517,7 +564,8 @@ class ServeAgent(
                 memory = memory,
                 // 工具表按「这一轮真的会给模型的那些定义」现搭：配了 DeepSeek 搜索 Key 才带联网搜索那两件
                 toolTable = { config ->
-                    CompositeAgentTools(
+                    if (demo != null) com.xjtu.toolbox.agent.demoAgentTools(demo, memory, ServeDocBackend) { yellowPage }
+                    else CompositeAgentTools(
                         primary = ServeAgentTools(
                             session = session,
                             memory = memory,
@@ -536,6 +584,8 @@ class ServeAgent(
                     )
                 },
                 transport = { SseAgentTransport() },
+                currentSession = current,
+                mfaSiteName = { if (demo == null && current()) session.activeMfaRequest?.siteName else null },
             )
         }
     }
@@ -671,3 +721,21 @@ private fun sseFrame(name: String, payload: kotlinx.serialization.json.JsonObjec
 
 /** SSE 的 content-type（`text/event-stream`；Ktor 3.6 没有服务端 SSE 插件，帧是本文件手写的）。 */
 internal val AGENT_SSE_CONTENT_TYPE: ContentType = ContentType.Text.EventStream
+
+private object ServeDocBackend : com.xjtu.toolbox.agent.AgentDocBackend {
+    override suspend fun pdf(name: String, bytes: ByteArray, options: com.xjtu.toolbox.agent.AgentDocReader.Options,
+        ocr: com.xjtu.toolbox.agent.DeepSeekOcr?) = com.xjtu.toolbox.agent.AgentDocReader.Doc("该服务不支持解析 PDF：$name")
+
+    override fun image(name: String, bytes: ByteArray): com.xjtu.toolbox.agent.AgentDocReader.Doc {
+        val source = runCatching { javax.imageio.ImageIO.read(bytes.inputStream()) }.getOrNull()
+            ?: return com.xjtu.toolbox.agent.AgentDocReader.imageDoc(name, null)
+        val scale = minOf(1.0, 1600.0 / maxOf(source.width, source.height))
+        val image = java.awt.image.BufferedImage((source.width * scale).toInt().coerceAtLeast(1),
+            (source.height * scale).toInt().coerceAtLeast(1), java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val graphics = image.createGraphics()
+        try { graphics.drawImage(source, 0, 0, image.width, image.height, java.awt.Color.WHITE, null) }
+        finally { graphics.dispose() }
+        val encoded = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(image, "jpg", it) }
+        return com.xjtu.toolbox.agent.AgentDocReader.imageDoc(name, encoded.toByteArray())
+    }
+}

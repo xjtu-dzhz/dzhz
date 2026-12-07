@@ -77,6 +77,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.SwapHoriz
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -594,8 +595,10 @@ private fun AccountRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!isActive) {
-                    AccountTextAction(
-                        text = "切换",
+                    AccountIconAction(
+                        icon = Icons.Default.SwapHoriz,
+                        contentDescription = "切换账号",
+                        tint = MiuixTheme.colorScheme.primary,
                         enabled = rowEnabled,
                         onClick = onSwitch
                     )
@@ -683,31 +686,6 @@ private fun AccountInfoChip(text: String, color: Color) {
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun AccountTextAction(
-    text: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val color = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Box(
-        modifier = Modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(color.copy(alpha = if (enabled) 0.12f else 0.06f))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = color,
-            fontWeight = FontWeight.Bold
         )
     }
 }

@@ -66,9 +66,9 @@ internal sealed interface LibraryEvent {
  * [viewMode] 的初值与「平面图」这一档都跟着 [LibrarySource.hasSeatPlan]：没有布局/底图端点的端
  * （Web）落到列表，也不会去请求那些拿不到的数据。
  */
-internal class LibraryViewModel(private val source: LibrarySource) : ViewModel() {
-    private val prefs = keyValueStore(PREF_NAME)
-    private val account = AccountContext.safeSuffix()
+internal class LibraryViewModel(private val source: LibrarySource, private val demo: Boolean = false) : ViewModel() {
+    private val prefs = keyValueStore(if (demo) "${PREF_NAME}_demo" else PREF_NAME)
+    private val account = if (demo) AccountContext.suffixFor(com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) else AccountContext.safeSuffix()
     private val generation = ++screenGeneration
     private val eventChannel = Channel<LibraryEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -166,7 +166,7 @@ internal class LibraryViewModel(private val source: LibrarySource) : ViewModel()
     var isLoadingBooking by mutableStateOf(false); private set
 
     /** 收藏。 */
-    var favorites by mutableStateOf(LibraryFavorites.all()); private set
+    var favorites by mutableStateOf(LibraryFavorites.all(demo)); private set
 
     /** 首屏先按上次用的校区画，进页面后以账号实际的 rplace 为准。 */
     var campus by mutableStateOf(LibraryCampus.byId(prefs.getString(KEY_CAMPUS + account)) ?: LibraryCampus.DEFAULT); private set
@@ -369,7 +369,7 @@ internal class LibraryViewModel(private val source: LibrarySource) : ViewModel()
 
     fun toggleFavorite(seatId: String) {
         // 以落盘那份为准。
-        favorites = LibraryFavorites.toggle(seatId)
+        favorites = LibraryFavorites.toggle(seatId, demo)
     }
 
     private fun loadSeatsFor(areaCode: String, force: Boolean = false) {

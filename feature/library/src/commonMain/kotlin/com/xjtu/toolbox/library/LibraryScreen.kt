@@ -108,13 +108,15 @@ fun LibraryScreen(
     onFirstUseHintRead: () -> Unit = {},
     /** 顶栏「扫一扫」：宿主打开扫码层，扫到座位码时调传进去的回调。`null` = 这一端扫不了码。 */
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)? = null,
+    loans: List<Pair<String, String>> = emptyList(),
+    demo: Boolean = false,
 ) {
     val appAuthExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
     val seatPlanUi = remember { SeatPlanUiState() }
     // 换会话 = 换 source ⇒ 换 ViewModel。
     val vm: LibraryViewModel = viewModel(key = "library-${source.hashCode()}") {
-        LibraryViewModel(source)
+        LibraryViewModel(source, demo)
     }
     com.xjtu.toolbox.ui.components.ReportToPidai("图书馆", hint = "要我帮你找个空座多的区域吗？") {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
@@ -569,6 +571,13 @@ fun LibraryScreen(
             }
         }
         val headerContent: @Composable ColumnScope.() -> Unit = {
+            if (loans.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("当前借阅", style = MiuixTheme.textStyles.title3)
+                    loans.forEach { (title, due) -> Text("$title · $due 到期", style = MiuixTheme.textStyles.body2) }
+                }
+            }
             com.xjtu.toolbox.ui.components.DismissibleTipBanner(
                 visible = showHint && hintTips.isNotEmpty(),
                 title = "图书馆使用提示",

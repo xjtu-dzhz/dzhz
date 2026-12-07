@@ -264,7 +264,10 @@ internal class ServeAgentTools(
         return CAMPUS_BUILDINGS.keys.firstOrNull { it.startsWith(c.removeSuffix("校区")) } ?: c
     }
     private suspend fun liveRoomsReply(site: SiteSession, campus: String, building: String?): String? {
-        val snap = LiveRoomApi(site, null).fetchCampus(campus)
+        return liveRoomsReply(LiveRoomApi(site, null).fetchCampus(campus), campus, building)
+    }
+
+    private fun liveRoomsReply(snap: com.xjtu.toolbox.emptyroom.LiveSnapshot, campus: String, building: String?): String? {
         val key = building?.trim().orEmpty()
         val wanted = when {
             key.isEmpty() -> null
@@ -404,6 +407,8 @@ internal class ServeAgentTools(
                     }
                 }
             }.trimEnd()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             ToolReply.failed("get_calendar", e.message)
         }

@@ -13,17 +13,19 @@ class AgentConfigStore(
     private val secureStoreOf: (String) -> KeyValueStore = { suffix ->
         secureKeyValueStore(STORE_SECURE + suffix, legacyFallbackName = STORE_LEGACY + suffix)
     },
+    private val suffixOf: () -> String = AccountContext::safeSuffix,
 ) {
 
     private val plain: KeyValueStore
-        get() = plainStoreOf(STORE + AccountContext.safeSuffix())
+        get() = plainStoreOf(STORE + suffixOf())
 
     private val secure: KeyValueStore
-        get() = secureStoreOf(AccountContext.safeSuffix())
+        get() = secureStoreOf(suffixOf())
 
     fun load(): AgentConfig = AgentConfig(
         provider = plain.getString("provider") ?: AgentConfig.PROVIDER_DEEPSEEK,
         apiKey = secure.getString("api_key") ?: "",
+        persona = plain.getString("persona").orEmpty(),
         model = plain.getString("model") ?: "",
         baseUrl = plain.getString("base_url") ?: "",
         assistantName = loadAssistantName(plain),
@@ -42,6 +44,7 @@ class AgentConfigStore(
         val p = plain
         p.putString("provider", config.provider)
         p.putString("model", config.model)
+        p.putString("persona", config.persona)
         p.putString("base_url", config.baseUrl)
         // 工具次数上限、能力开关都已取消，清掉老配置里的残留键
         p.remove("max_tool_calls")

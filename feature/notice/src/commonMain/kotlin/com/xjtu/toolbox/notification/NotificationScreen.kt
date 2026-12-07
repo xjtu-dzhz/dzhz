@@ -52,10 +52,11 @@ fun NotificationScreen(
     onNavigate: (AppRoute) -> Unit = {},
     /** 接入小岱的端在长按菜单里提供「问小岱」。 */
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
+    preferences: com.xjtu.toolbox.platform.KeyValueStore? = null,
 ) {
     // 与 :app 同一个 ViewModel（只是取数换成了端口）；两端都用 androidx.lifecycle 的
-    // `viewModel { }`（:core 里是 JetBrains 版，同 API、同版本）。
-    val vm: NotificationViewModel = viewModel(key = "notifications" + com.xjtu.toolbox.account.AccountContext.safeSuffix()) { NotificationViewModel(source) }
+    // `viewModel { }`（:core 里是 JetBrains 版，同 API、同版本）。演示传自己的偏好，键要分开，否则桌面端会复用普通模式那份。
+    val vm: NotificationViewModel = viewModel(key = "notifications" + (if (preferences != null) "_demo" else "") + com.xjtu.toolbox.account.AccountContext.safeSuffix()) { if (preferences == null) NotificationViewModel(source) else NotificationViewModel(source, preferences) }
     val notifications = vm.notifications
     val searching = vm.searching
     var showSourceSheet by remember { mutableStateOf(false) }

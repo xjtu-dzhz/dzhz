@@ -37,6 +37,7 @@ import com.xjtu.toolbox.ui.glass.toPaddingValues
 internal fun PluginWebScreen(
     pluginId: String,
     loginState: AppLoginState,
+    demo: Boolean,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -66,7 +67,11 @@ internal fun PluginWebScreen(
             return@LaunchedEffect
         }
 
-        val useVpn = record.webVpnEnabled()
+        if (demo && (manifest.webVpn == "required" || WebVpnUtil.isWebVpnUrl(startUrl))) {
+            state = WebState.Error("这个插件需要先登录校园账号才能使用 WebVPN。")
+            return@LaunchedEffect
+        }
+        val useVpn = !demo && record.webVpnEnabled()
         if (!useVpn) {
             state = WebState.Ready(
                 url = startUrl,
@@ -116,6 +121,7 @@ internal fun PluginWebScreen(
             initialUrl = current.url,
             allowedOrigins = current.origins,
             allowSubdomains = current.allowSubdomains,
+            demoProfile = demo,
             onBack = onBack,
         )
     }

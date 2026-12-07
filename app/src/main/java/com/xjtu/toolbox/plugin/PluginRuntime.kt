@@ -14,13 +14,15 @@ import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import com.xjtu.toolbox.BuildConfig
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentToolRegistry
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.ProcessLoginState
-import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.auth.checkSessionGuard
+import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.plugin.api.PluginContext
 import kotlinx.coroutines.CancellationException
@@ -43,6 +45,8 @@ internal class PluginRuntime(
     private val apkFile: File,
     /** 插件包解压后的目录（`files/plugins/<id>/<versionCode>`），[openPackageFile] 从这里读。 */
     private val packageDir: File,
+    private val demo: DemoScheduleHost?,
+    private val current: () -> Boolean,
 ) : PluginContext {
 
     @Volatile override var isDarkTheme: Boolean = false
@@ -52,10 +56,6 @@ internal class PluginRuntime(
     override val applicationContext: Context get() = appContext
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val registryLock = Any()
-    private var cachedAccount: String? = null
-    private var cachedRegistry: AgentTools? = null
-
     fun applyTheme(dark: Boolean, colorArgb: Int) {
         isDarkTheme = dark
         primaryColor = colorArgb
@@ -69,9 +69,15 @@ internal class PluginRuntime(
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return errorJson(tool, "main_thread")
         }
+        if (!current()) return errorJson(tool, "session_changed")
+        if (demo != null && tool in TOOLS_WITHOUT_DEMO_DATA) return errorJson(tool, "demo_unavailable")
         return try {
             val registry = registry()
-            val text = runBlocking { registry.execute(tool, argsJson.ifBlank { "{}" }) }
+            val text = runBlocking {
+                withSessionGuard(current) {
+                    registry.execute(tool, argsJson.ifBlank { "{}" }).also { checkSessionGuard() }
+                }
+            }
             // 工具会往 registry 里塞结构化卡片（课表、成绩、空教室……）。给小岱用的时候这些被丢掉，
             // 但插件要拿它们画界面——所以取出来一并回给插件。没有卡片的工具这里就是空数组。
             val widgets = runCatching { registry.drainWidgets() }.getOrDefault(emptyList())
@@ -84,6 +90,8 @@ internal class PluginRuntime(
                     AppJson.encodeToJsonElement(ListSerializer(AgentWidget.serializer()), widgets),
                 )
             }.toString()
+        } catch (_: StaleSessionOperation) {
+            errorJson(tool, "session_changed")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -91,19 +99,14 @@ internal class PluginRuntime(
         }
     }
 
-    private fun registry(): AgentTools = synchronized(registryLock) {
-        val account = AccountContext.activeAccountId
-        cachedRegistry?.takeIf { cachedAccount == account }?.let { return it }
-        val created = AgentToolRegistry(
-            env = com.xjtu.toolbox.agent.AndroidAgentToolEnv(appContext, loginState, account),
-            host = AgentHost.None,
-            allowInteractiveLogin = true,
-            ocrKey = "",
-        )
-        cachedRegistry = created
-        cachedAccount = account
-        created
-    }
+    // Each call owns its widget buffer, including concurrent calls from the same plugin.
+    private fun registry(): AgentTools = AgentToolRegistry(
+        env = if (demo == null) com.xjtu.toolbox.agent.AndroidAgentToolEnv(appContext, loginState)
+        else DemoPluginToolEnv(appContext, demo),
+        host = AgentHost.None,
+        allowInteractiveLogin = demo == null,
+        demo = demo,
+    )
 
     private fun errorJson(tool: String, reason: String): String = buildJsonObject {
         put("ok", false)
@@ -111,12 +114,23 @@ internal class PluginRuntime(
         put("error", reason)
     }.toString()
 
-    override fun currentUserProfile(): String = try {
-        ProcessLoginState.get(appContext).accountManager.withCommittedAccount { _, activation ->
-            pluginUserProfileJson(HelloProfileStore.cached(appContext, activation.accountId))
-        } ?: pluginUserProfileError(if (loginState.isLoggedIn) "profile_unavailable" else "not_logged_in")
-    } catch (_: Exception) {
-        pluginUserProfileError("profile_unavailable")
+    override fun currentUserProfile(): String {
+        if (!current()) return pluginUserProfileError("session_changed")
+        val result = try {
+            if (demo != null) pluginUserProfileJson(demo.student.let {
+                com.xjtu.toolbox.hello.HelloProfile(
+                    name = it.name, sno = it.studentId, departmentName = it.department,
+                    professionName = it.major, className = it.className, academyName = it.academy,
+                    campusName = it.campus, grade = it.grade, schoolingLen = it.schoolingYears, cardId = it.cardNumber,
+                )
+            }, identityType = "undergraduate")
+            else ProcessLoginState.get(appContext).accountManager.withCommittedAccount { _, activation ->
+                pluginUserProfileJson(HelloProfileStore.cached(appContext, activation.accountId))
+            } ?: pluginUserProfileError(if (loginState.isLoggedIn) "profile_unavailable" else "not_logged_in")
+        } catch (_: Exception) {
+            pluginUserProfileError("profile_unavailable")
+        }
+        return if (current()) result else pluginUserProfileError("session_changed")
     }
 
     override fun openAsset(name: String): ByteArray? = runCatching {
@@ -216,6 +230,10 @@ internal class PluginRuntime(
 
         /** 会悬浮的插件通知渠道 id（重要级别 HIGH）。 */
         private const val CHANNEL_ID_ALERTS = "plugin_alerts"
+
+        private val TOOLS_WITHOUT_DEMO_DATA = setOf(
+            "get_coupons", "get_fitness_score",
+        )
 
         /**
          * 只读学校工具白名单。写入类（add_schedule_event / set_alarm / preference /

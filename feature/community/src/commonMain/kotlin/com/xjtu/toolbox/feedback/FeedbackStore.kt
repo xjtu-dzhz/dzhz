@@ -16,15 +16,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** 反馈的本地账本。 */
-object FeedbackStore {
-    private const val PREFS = "feedback"
-    private const val K_TICKETS = "tickets"
-    private const val K_READ = "read_replies"
-    private const val K_PROMPT_AT = "prompt_last_at"
-    private const val K_PROMPT_DONE = "prompt_done_version"
+open class FeedbackStore(private val preferencesName: String) {
 
     /** `by lazy`：Android 的 `keyValueStore` 要等 `initAndroidPlatform` 交进 `Context`。 */
-    private val store by lazy { keyValueStore(PREFS) }
+    private val store by lazy { keyValueStore(preferencesName) }
 
     /** 匿名标识，用来把同一个人的多条反馈串起来，不含学号。 */
     fun anonId(): String = AnonymousId.get()
@@ -131,10 +126,6 @@ object FeedbackStore {
         store.putString(K_PUBLIC_QA, arr.toString())
     }
 
-    private const val K_REPLY_CACHE = "reply_cache"
-    private const val K_PUBLIC_QA = "public_qa"
-    private const val K_DRAFT = "draft"
-    private const val K_SCOPE_CLOSED = "scope_notice_closed"
 
     // ---- 定点弹问卷的节流 ----
 
@@ -160,10 +151,6 @@ object FeedbackStore {
         store.putString(K_PROMPT_DONE, versionCode.toString())
     }
 
-    private const val MIN_USAGE = 8
-    private const val MIN_GAP_MS = 14L * 24 * 60 * 60 * 1000
-    private const val MIN_VERSION_AGE_MS = 3L * 24 * 60 * 60 * 1000
-    private const val K_VERSION_SEEN = "prompt_version_seen"
 
     data class Ticket(
         val id: String,
@@ -181,7 +168,6 @@ object FeedbackStore {
             repeat(length) { append(HEX[secureRandomInt(HEX.length)]) }
         }
 
-    private const val HEX = "0123456789abcdef"
 
     /** 取字段：缺字段、JSON null 都当空串。 */
     private fun JsonObject.text(key: String): String {
@@ -199,5 +185,21 @@ object FeedbackStore {
         "有点难用" -> "待改进"
         "想要新功能" -> "新点子"
         else -> "其他"
+    }
+    companion object : FeedbackStore("feedback") {
+        val demo = FeedbackStore("feedback_demo")
+        private const val K_TICKETS = "tickets"
+        private const val K_READ = "read_replies"
+        private const val K_PROMPT_AT = "prompt_last_at"
+        private const val K_PROMPT_DONE = "prompt_done_version"
+        private const val K_REPLY_CACHE = "reply_cache"
+        private const val K_PUBLIC_QA = "public_qa"
+        private const val K_DRAFT = "draft"
+        private const val K_SCOPE_CLOSED = "scope_notice_closed"
+        private const val MIN_USAGE = 8
+        private const val MIN_GAP_MS = 14L * 24 * 60 * 60 * 1000
+        private const val MIN_VERSION_AGE_MS = 3L * 24 * 60 * 60 * 1000
+        private const val K_VERSION_SEEN = "prompt_version_seen"
+        private const val HEX = "0123456789abcdef"
     }
 }

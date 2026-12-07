@@ -21,17 +21,21 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.score.formatTwoDecimals
 import com.xjtu.toolbox.schedule.LocalUseSavedCourseColors
+import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import com.xjtu.toolbox.ui.components.LocalReportToPidaiEnabled
 
 const val DEMO_UNAVAILABLE = "演示模式下该功能暂不可用"
 
-private val demoRoutes = setOf(
+private val demoRoutes = setOf<AppRoute>(
     AppRoute.Main, AppRoute.Schedule, AppRoute.JwappScore, AppRoute.CampusCard,
-    AppRoute.Attendance, AppRoute.SchoolCourse, AppRoute.Jiaocai, AppRoute.Accounts, AppRoute.Settings, AppRoute.StudentInfo,
+    AppRoute.Attendance, AppRoute.SchoolCourse, AppRoute.Jiaocai, AppRoute.Accounts, AppRoute.Settings,
+    AppRoute.StudentInfo, AppRoute.Agent, AppRoute.Notification, AppRoute.Tips, AppRoute.Feedback, AppRoute.Zyxf,
+    AppRoute.Library, AppRoute.SchoolCalendar, AppRoute.CampusBus, AppRoute.EmptyRoom, AppRoute.DegreeProgress,
 )
 
-fun AppRoute.isAvailableInDemo(): Boolean = this in demoRoutes
+fun AppRoute.isAvailableInDemo(): Boolean = this in demoRoutes || this is AppRoute.Lms || this is AppRoute.NoticeDetail
 
 class DemoTextbooks(private val host: DemoScheduleHost) : JiaocaiSource, JiaocaiTermTextbooks {
     private suspend fun books() = checkNotNull(host.session.source).textbooks(host.student.studentId)
@@ -53,9 +57,19 @@ class DemoScoreSupplement(private val student: DemoStudent) : JwxtScoreSupplemen
     override suspend fun reportedGrades() = student.gradeReport()
 }
 
-fun DemoScheduleHost.homeStats() = HomeScheduleStats.of(
-    cache(student.studentId), currentSchedule().term, rememberCourseNames = rememberCourseNames,
-) + (AppRoute.CampusCard.id to HomeStat("¥${formatTwoDecimals(student.cardInfo.balance)}"))
+fun DemoScheduleHost.homeStats(today: LocalDate = todayOnCampus()): Map<String, HomeStat> {
+    val term = schoolCalendar.currentTerm
+    val stats = HomeScheduleStats.of(cache(student.studentId), term.id, today, rememberCourseNames).toMutableMap()
+    val week = term.currentWeek(today)
+    if (week > 0) stats[AppRoute.SchoolCalendar.id] = HomeStat("第 $week 周", "${term.id} 学期")
+    else stats.remove(AppRoute.SchoolCalendar.id)
+    stats[AppRoute.CampusCard.id] = HomeStat("¥${formatTwoDecimals(student.cardInfo.balance)}")
+    val booking = library.bookingInfo()
+    val due = library.loans.minByOrNull { it.due }
+    stats[AppRoute.Library.id] = if (booking != null) HomeStat("已预约 ${booking.seatId.orEmpty()}", booking.area)
+        else HomeStat("${library.loans.size} 本在借", due?.let { "${it.title} ${it.due} 到期" })
+    return stats
+}
 
 suspend fun DemoScheduleHost.nextUp(now: LocalDateTime) = currentSchedule().let { schedule ->
     val custom = customCourses.getByTerm(login.accountId, schedule.term).map { it.toCourseItem() }
@@ -80,3 +94,5 @@ fun AccountPageScope(session: Any?, demo: Boolean, content: @Composable () -> Un
         CompositionLocalProvider(LocalViewModelStoreOwner provides owner, content = content)
     }
 }
+
+fun demoTipRouteIds(): Set<String> = demoRoutes.mapTo(mutableSetOf(AppRoute.Lms().id)) { it.id }

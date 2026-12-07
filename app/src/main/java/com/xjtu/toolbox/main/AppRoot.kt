@@ -259,7 +259,7 @@ private fun AppSessionContent(
             )
         }
         // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉
-        if (demo == null) com.xjtu.toolbox.plugin.PluginPageOverlayHost()
+        com.xjtu.toolbox.plugin.PluginPageOverlayHost()
         }
 
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上

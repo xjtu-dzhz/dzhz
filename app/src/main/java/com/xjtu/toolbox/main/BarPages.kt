@@ -138,20 +138,21 @@ internal fun AndroidAgentScreen(
     onActionsChange: ((@Composable RowScope.() -> Unit)?) -> Unit,
     onNavIconChange: ((@Composable () -> Unit)?) -> Unit,
     overlays: AgentOverlays,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
 ) {
     val context = LocalContext.current
     AgentScreen(
         // 端装配与端上资源：`:core` 的小岱只认这条缝（见 AgentHost）
-        host = remember { AndroidAgentHost(context, loginState) },
+        host = remember(demo) { AndroidAgentHost(context, loginState, demo) },
         // 系统相册挑图（`:app` 的适配器）：`:core` 拿不到 ActivityResultLauncher
-        imagePicker = rememberAndroidAgentImagePicker(),
+        imagePicker = rememberAndroidAgentImagePicker(demo),
         voiceInput = com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput(),
-        contentModifier = com.xjtu.toolbox.agent.rememberAgentDropTarget(),
+        contentModifier = if (demo == null) com.xjtu.toolbox.agent.rememberAgentDropTarget() else Modifier,
         // 小岱形象那三块（首屏问候头、戳一下的回应气泡、形象选择）认 `ProactiveBubbleHost` / 形象设置 / `PidaiPokes`
         hero = { title, facts, now -> AndroidPidaiHero(title, facts, now) },
         pokeWhisper = { AndroidPokeWhisper(it) },
-        appearanceSection = { PidaiAppearancePanel() },
-        pushPreferences = { com.xjtu.toolbox.agent.PidaiPushPreferences() },
+        appearanceSection = if (demo == null) ({ PidaiAppearancePanel() }) else null,
+        pushPreferences = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiPushPreferences() }) else null,
         extraBottomPadding = extraBottomPadding,
         scrollBehavior = scrollBehavior,
         onTitleChange = onTitleChange,
@@ -170,6 +171,7 @@ internal fun AgentRoutePage(
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
     inHoverPanel: Boolean = false,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
     var title by remember { mutableStateOf("") }
@@ -212,6 +214,7 @@ internal fun AgentRoutePage(
             onActionsChange = { actions = it },
             onNavIconChange = { navIcon = it },
             overlays = overlays,
+            demo = demo,
         )
     }
     overlays.Content()
@@ -261,13 +264,13 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
 
 /** 移出底栏的学辅资料站。 */
 @Composable
-internal fun ZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Unit) {
+internal fun ZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Unit, demo: Boolean = false) {
     val tabBottomPadding = LocalTabBottomPadding.current
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val context = LocalContext.current
     // 搜索框画在页面顶部的列表里（压栈页没有学辅 tab 那条带搜索的顶栏），
     // ViewModel 提到这里只是为了和 tab 共用同一份数据与包名。
-    val vm: ZyxfBrowseViewModel = viewModel { ZyxfBrowseViewModel(androidZyxfHost(context)) }
+    val vm: ZyxfBrowseViewModel = viewModel { ZyxfBrowseViewModel(androidZyxfHost(context, demo)) }
     StandalonePage(
         topBar = { glass ->
             CouiPageTopAppBar(

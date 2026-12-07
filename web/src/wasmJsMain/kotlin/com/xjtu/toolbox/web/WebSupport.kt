@@ -17,7 +17,6 @@ import kotlin.reflect.KClass
  *
  * - `Browser`：有分支但不是一屏，直接 `navigateSameTab` 交给浏览器。只认 `url`、丢掉 `then`：
  *   第二跳要内置浏览器才做得到，用户登录完自行继续（与桌面 `desktopBrowserTarget` 同一口径）；
- * - `Zyxf`：资料站依赖 Android 端的下载/预览/文件能力，本端没有对应屏，落 `NotPortedScreen`；
  * - `Certificates`：证明材料聚合页在 `:app`（安卓专属，#720），学校开具那一组还要内置浏览器与统一认证，本端没有对应屏，落 `WebUnavailableScreen`；
  * - `LmsNew`：新思源（lms-new）的登录与站点会话只在 `:app` 接了，dev 期与原思源学堂并存，本端没有对应屏，落 `NotPortedScreen`；
  * - `StudentInfo`：学籍信息页在 `:app`（#857），学工档案的敏感字段靠系统锁屏验证，本端没有对应屏，落 `WebUnavailableScreen`；
@@ -41,6 +40,8 @@ internal object WebSupport {
         AppRoute.YellowPage::class,
         AppRoute.CampusBus::class,
         AppRoute.Notification::class,
+        // 仲英学辅：资料站的下载/预览只在 Android 端，这里只给外链
+        AppRoute.Zyxf::class,
         AppRoute.Faculty::class,
         AppRoute.SchoolCourse::class,
         AppRoute.Judge::class,

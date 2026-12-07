@@ -24,14 +24,15 @@ class AgentSessionStore(
     private val rootDirOf: () -> File = { dataFilesDir() },
     /** 额外的附件图片目录（桌面端附件图落在缓存目录，可在此追加，删除会话时仅允许删除这些图片目录内的文件）。 */
     private val extraImageDirsOf: () -> List<File> = { emptyList() },
+    private val suffixOf: () -> String = AccountContext::safeSuffix,
 ) : AgentSessionPersistence {
     /** 当前账号命名空间下的会话目录，每次调用动态解析以响应账号切换。 */
     private val dir: File
-        get() = File(rootDirOf(), "agent_sessions" + AccountContext.safeSuffix()).apply { mkdirs() }
+        get() = File(rootDirOf(), "agent_sessions" + suffixOf()).apply { mkdirs() }
     private val indexFile: File
         get() = File(dir, "index.json")
     private val allowedImageDirs: List<File>
-        get() = listOf(File(rootDirOf(), "agent_images" + AccountContext.safeSuffix())) + extraImageDirsOf()
+        get() = listOf(File(rootDirOf(), "agent_images" + suffixOf())) + extraImageDirsOf()
 
     /** 全部会话，按最近更新降序。 */
     override fun list(): List<AgentSession> = synchronized(storeLock) { readIndex().sortedByDescending { it.updatedAt } }

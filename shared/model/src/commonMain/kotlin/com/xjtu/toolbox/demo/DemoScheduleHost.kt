@@ -24,7 +24,12 @@ import kotlin.time.Clock
 /** 每次进入演示新建一份。构造参数不包含真实宿主或任何平台存储。 */
 class DemoScheduleHost(clock: Clock = Clock.System) : ScheduleHost {
     private val source = DemoScheduleSource(clock)
+    val schoolCalendar = DemoSchoolCalendarSource(source)
     val student = DemoStudent(source, clock)
+    val emptyRooms = DemoEmptyRoomSource(clock)
+    val degree = DemoDegreeSource(student, source)
+    val lms = DemoLmsSource(clock)
+    val library = DemoLibrarySource(clock)
     private val cache = DemoScheduleCache(clock)
     init {
         val schedule = source.currentSchedule()
@@ -34,11 +39,19 @@ class DemoScheduleHost(clock: Clock = Clock.System) : ScheduleHost {
         ScheduleCache.writeExams(cache, schedule.term, schedule.exams)
     }
 
-    override val honored = setOf(ScheduleCapability.CUSTOM_COURSE_EDIT)
+    override val honored = setOf(ScheduleCapability.CUSTOM_COURSE_EDIT, ScheduleCapability.ATTENDANCE, ScheduleCapability.LMS_LINK)
     override val friendTimetables = null
     override val rememberCourseNames: Boolean get() = false
     override val trackScheduleSource: Boolean get() = false
-    override val courseLinks: CourseLinkAccess? = null
+    override val attendanceBadgeEnabled: Boolean get() = com.xjtu.toolbox.settings.SettingsStore().scheduleAttendanceBadge
+    override val courseLinks: CourseLinkAccess = object : CourseLinkAccess {
+        override suspend fun attendanceMarks(termCode: String, finishedTerms: Collection<String>, userInitiated: Boolean) =
+            com.xjtu.toolbox.schedule.attendanceMarksOf(student.attendance.getWaterRecords(termCode, "", ""))
+
+        override suspend fun lmsCourseFor(course: com.xjtu.toolbox.schedule.CourseItem) = lms.myCourses().firstOrNull {
+            it.name == course.courseName || (course.courseCode.isNotBlank() && course.courseCode in it.courseCode)
+        }
+    }
     override val customCourses: CustomCourseStore = KeyValueCustomCourseStore(DemoCoursePreferences())
     override val login: ScheduleLogin = object : ScheduleLogin {
         override val accountId = DemoScheduleSource.STUDENT_ID

@@ -42,6 +42,9 @@ interface LmsSource {
      */
     suspend fun currentUserId(): Int? = null
 
+    val supportsLocalSubmission: Boolean get() = false
+    suspend fun submitLocally(activityId: Int): LmsActivity = error("本端不支持本地提交")
+
     /** 活动正文（HTML）转纯文本。 */
     suspend fun htmlToPlainText(html: String): String
 
@@ -56,6 +59,7 @@ interface LmsSource {
 
     /** 本端能不能把附件落下来（[uploadBytes] 的图片预览与 [saveDownload] 的下载那一整档）。 */
     val supportsDownload: Boolean get() = true
+    val supportsImagePreview: Boolean get() = supportsDownload
 
     /** 本端能不能拿到作业的提交记录（详情里的 `submissionList`）。 */
     val supportsSubmissionList: Boolean get() = true

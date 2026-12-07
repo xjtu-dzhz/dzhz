@@ -209,7 +209,8 @@ internal fun ToolboxDesktopApp(
     }
 
     // 小岱的宿主面：进程内一份（与 `:app` 把小岱挂在导航项上同位 —— 切页不丢会话）。
-    val agent = agentHost ?: remember(auth) { DesktopAgentHost(auth) }
+    val agent = if (demo == null) agentHost ?: remember(auth) { DesktopAgentHost(auth) }
+    else remember(auth, demo) { DesktopAgentHost(auth, demo = demo, current = { options.demo }) }
 
 
     val bulletins = remember { DesktopBulletins(scope, fetch = bulletinFetch) }
@@ -341,7 +342,7 @@ private fun DesktopMainShell(
         LocalAuthExpiry provides authExpiry,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
                 // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
-                if (demo == null) com.xjtu.toolbox.nav.AgentSettingsRequest.request()
+                com.xjtu.toolbox.nav.AgentSettingsRequest.request()
                 navigate(DesktopTarget.App(AppRoute.Agent), backTarget)
         },
     ) {
@@ -605,7 +606,7 @@ private fun DesktopPage(
         )
 
         AppRoute.SchoolCalendar -> SchoolCalendarScreen(
-            source = remember { SchoolCalendarApi() },
+            source = demo?.schoolCalendar ?: remember { SchoolCalendarApi() },
             onBack = back,
         )
         AppRoute.Faculty -> FacultyScreen(
@@ -619,11 +620,15 @@ private fun DesktopPage(
             errorText = { FriendlyError.of(it, "加载黄页") },
         )
         AppRoute.CampusBus -> com.xjtu.toolbox.bus.BusScreen(
-            source = remember { com.xjtu.toolbox.bus.BusApi(yellowPageClient) },
+            source = if (demo != null) DemoBusSource
+            else remember { com.xjtu.toolbox.bus.BusApi(yellowPageClient) },
             onBack = back,
         )
         // 与 `:app` 的 WithSite("library") 同位：先建会话再进屏；每次进门新建取数，ViewModel 跟着换新
-        AppRoute.Library -> DesktopSiteGate(auth, DesktopAuth.LIBRARY_SITE_KEY, "图书馆") { site ->
+        AppRoute.Library -> if (demo != null) {
+            LibraryScreen(source = demo.library, onBack = back, demo = true,
+                loans = demo.library.loans.map { it.title to it.due.toString() })
+        } else DesktopSiteGate(auth, DesktopAuth.LIBRARY_SITE_KEY, "图书馆") { site ->
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LibraryScreen(
                 source = remember(site) { DesktopLibrarySource(site) },
@@ -673,11 +678,11 @@ private fun DesktopPage(
         AppRoute.EmptyRoom -> {
             val prefs = remember { keyValueStore("empty_room") }
             EmptyRoomScreen(
-                source = remember { AppEmptyRoomSource(auth.sessionManager) },
+                source = demo?.emptyRooms ?: remember { AppEmptyRoomSource(auth.sessionManager) },
                 // 身份证：与其余端一样传当前账号类型（研究生在屏上不提供直查教务那一档）
                 accountType = AccountContext.activeAccountType,
                 onBack = back,
-                showCdnTip = !prefs.getBoolean("empty_room_cdn_tip", false),
+                showCdnTip = demo == null && !prefs.getBoolean("empty_room_cdn_tip", false),
                 onCdnTipRead = { prefs.putBoolean("empty_room_cdn_tip", true) },
             )
         }
@@ -740,6 +745,7 @@ private fun DesktopPage(
         }
         AppRoute.Notification -> NotificationScreen(
             source = remember { AppNoticeSource() },
+            preferences = demo?.let { remember { keyValueStore("notification_sources_demo") } },
             onBack = back,
             onNavigate = { r ->
                 when (r) {
@@ -770,7 +776,9 @@ private fun DesktopPage(
         // 考勤：有自己的独立登录入口，会话进门时才建
         AppRoute.Attendance -> DesktopAttendancePage(auth, demo, back, onNavigate)
 
-        is AppRoute.Lms -> DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
+        is AppRoute.Lms -> if (demo != null) {
+            LmsScreen(source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId, onBack = back)
+        } else DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LmsScreen(
                 source = remember(site) { AppLmsSource(site, DesktopLmsSaver) },
@@ -813,9 +821,10 @@ private fun DesktopPage(
         // 反馈：上游是自家反馈后端（api.dzhz.top/feedback），不套 `DesktopSiteGate`；地址置空时表单隐藏、只剩外链。
         AppRoute.Feedback -> FeedbackScreen(
             source = remember { AppFeedbackSource },
+            store = if (demo != null) com.xjtu.toolbox.feedback.FeedbackStore.demo else com.xjtu.toolbox.feedback.FeedbackStore,
             onOpenUrl = { url -> if (url.isNotBlank()) openInBrowser(url) },
             onBack = back,
-            onOpenCommunity = { onNavigate(DesktopTarget.App(AppRoute.Community)) },
+            onOpenCommunity = if (demo == null) ({ onNavigate(DesktopTarget.App(AppRoute.Community)) }) else null,
         )
         is AppRoute.CommunityPost -> CommunityScreen(
             session = remember { SecureGithubSession.get() },
@@ -871,6 +880,7 @@ private fun DesktopPage(
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
+                    agentPage = { close -> com.xjtu.toolbox.agent.AgentSettingsStandalone(agentHost, close) },
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,
@@ -941,7 +951,9 @@ private fun DesktopPage(
         AppRoute.Agent -> DesktopAgentScreen(agentHost, onNavigate)
         AppRoute.Zyxf -> DesktopZyxfPage(auth, bottomPadding)
         // 学业进度：取数与课表缓存都是本机的，在修课程读日程屏写的那份缓存。
-        AppRoute.DegreeProgress -> DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") { _ ->
+        AppRoute.DegreeProgress -> if (demo != null) {
+            com.xjtu.toolbox.degree.DegreeScreen(source = demo.degree, onBack = back)
+        } else DesktopSiteGate(auth, DesktopAuth.JWXT_SITE_KEY, "教务") { _ ->
             val source = remember(auth) {
                 com.xjtu.toolbox.degree.AppDegreeSource(auth.sessionManager) {
                     com.xjtu.toolbox.degree.degreeCurrentCourses(
@@ -965,7 +977,7 @@ private fun DesktopPage(
         AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(
             onBack = back,
             onRoute = { onNavigate(DesktopTarget.App(it)) },
-            openableRouteIds = DESKTOP_OPENABLE_ROUTE_IDS,
+            openableRouteIds = if (demo != null) demoTipRouteIds() else DESKTOP_OPENABLE_ROUTE_IDS,
         )
         AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, "智慧社区") { site ->
             SsActivityScreen(
@@ -1146,7 +1158,7 @@ private fun DesktopAgentScreen(host: AgentHost, onNavigate: (DesktopTarget) -> U
             host = host,
             // 挑图走系统文件对话框（`rememberDesktopAgentImagePicker`）；这一档由 honored 里
             // 的 IMAGE_INPUT 决定要不要给入口，两边同源。
-            imagePicker = rememberDesktopAgentImagePicker(),
+            imagePicker = rememberDesktopAgentImagePicker(host.accountId.takeIf { it.isNotBlank() }),
             onNavigate = { route -> onNavigate(DesktopTarget.App(route)) },
             onTitleChange = { title = it },
             onActionsChange = { actions = it },

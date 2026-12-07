@@ -88,7 +88,6 @@ class WebRouteCoverageTest {
                 "SsActivity",
                 "StudentInfo",
                 "TermReport",
-                "Zyxf",
             ),
             notOpenableNames.sorted(),
             "差集变了（现在 ${notOpenableNames}）：$criterion；" +
@@ -161,6 +160,6 @@ class WebRouteCoverageTest {
         assertFalse(WebSupport.isOpenable(AppRoute.Browser("https://example.com")))
         assertTrue(WebSupport.isOpenable(AppRoute.DownloadManager()))
         assertTrue(WebSupport.isOpenable(AppRoute.Jiaocai1Reader("123", "教材")))
-        assertFalse(WebSupport.isOpenable(AppRoute.Zyxf))
+        assertFalse(WebSupport.isOpenable(AppRoute.QrScan))
     }
 }

@@ -67,6 +67,7 @@ fun StudentInfoScreen(
         mutableStateOf(if (demo != null) com.xjtu.toolbox.hello.HelloProfile(
             name = demo.name, sno = demo.studentId, departmentName = demo.department,
             professionName = demo.major, className = demo.className, academyName = demo.academy,
+            campusName = demo.campus, grade = demo.grade, schoolingLen = demo.schoolingYears, cardId = demo.cardNumber,
         ) else accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
     }
     LaunchedEffect(accountId) {
@@ -74,7 +75,7 @@ fun StudentInfoScreen(
     }
     val p = profile?.takeIf { it.hasContent() }
     val fetchStudentInfo: (suspend () -> StudentInfoDoc?)? =
-        if (demo == null) { { StudentInfoSource.fetch(loginState) } } else null
+        { if (demo == null) StudentInfoSource.fetch(loginState) else StudentInfoSource.demo(demo) }
 
     // 给小岱只报 hello 的学籍结构：不登记的话会走页面文本回退，把学工档案里的敏感值一并读走
     com.xjtu.toolbox.ui.components.ReportToPidai(title = "学籍信息", screenshotAllowed = { false }) {
