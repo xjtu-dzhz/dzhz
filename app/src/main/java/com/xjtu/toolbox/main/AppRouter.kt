@@ -97,9 +97,6 @@ class AppRouter(
     private val scope: CoroutineScope,
     private val demo: Boolean = false,
 ) {
-    /** 一句话提示（没网、未登录、维护中）；主界面和子页面同一个。 */
-    val toast = com.xjtu.toolbox.ui.components.AppToastState()
-
     /** 正在显示的付款码覆盖层。 */
     var showPaymentCode by mutableStateOf(false)
 
@@ -211,9 +208,7 @@ class AppRouter(
         go(route, asPage)
     }
 
-    private fun notify(message: String) {
-        scope.launch { toast.show(message) }
-    }
+    private fun notify(message: String) = com.xjtu.toolbox.platform.showBriefMessage(message)
 
     private fun isOnline(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

@@ -204,7 +204,7 @@ private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
             com.xjtu.toolbox.main.PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open)
         }
 
-        com.xjtu.toolbox.ui.components.AppToastHost(router.toast)
+        com.xjtu.toolbox.main.BriefMessageHost(dockVisible = false)
         com.xjtu.toolbox.nav.TrackSystemMotion()
 
         com.xjtu.toolbox.main.PaymentCodeOverlay(router, loginState)

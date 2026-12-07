@@ -341,7 +341,6 @@ private fun SessionOverlays(router: AppRouter, loginState: AppLoginState) {
         }
     }
 
-    com.xjtu.toolbox.ui.components.AppToastHost(router.toast)
     PaymentCodeOverlay(router, loginState)
 }
 
@@ -670,39 +669,25 @@ internal object BriefMessageDock {
 }
 
 /**
- * [com.xjtu.toolbox.platform.showBriefMessage] 在安卓上的落点。宿主画在 Activity 窗口里，
- * 弹窗（独立窗口）和跳出去的系统页都会盖住它，所以只在窗口前台且有焦点时接：
- * 弹窗开着、App 在后台时走系统 Toast；正在显示的这条遇到失焦（随后要开弹窗或跳设置页），
- * 也改交系统 Toast，免得刚弹出就被盖住。
+ * [com.xjtu.toolbox.platform.showBriefMessage] 在安卓上的落点：一颗居中的小胶囊（[com.xjtu.toolbox.ui.components.AppToastHost]）。
+ * 主界面和一镜到底的独立页各挂一个，哪个窗口在前台且有焦点就由哪个接；失焦、App 在后台时 sink 撤掉，
+ * 这期间新发的提示走系统 Toast。已经在显示的这条不改交系统 Toast：回桌面的手势一开始就失焦、过一会儿才暂停，
+ * 分不清是被盖住还是离开了，交过去就会在桌面上再弹一遍；App 里的对话框、底部弹窗都画在同一个窗口里，也盖不住它。
+ * [dockVisible]：主界面露着底栏时贴在底栏上方，否则离导航条 96dp。
  */
 @Composable
-private fun BriefMessageHost(dockVisible: Boolean) {
-    val state = remember { top.yukonga.miuix.kmp.basic.SnackbarHostState() }
+internal fun BriefMessageHost(dockVisible: Boolean) {
+    val state = remember { com.xjtu.toolbox.ui.components.AppToastState() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val started by lifecycle.currentStateFlow.collectAsState()
     val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     val live = focused && started.isAtLeast(Lifecycle.State.STARTED)
     androidx.compose.runtime.DisposableEffect(live, state) {
-        val sink: (String) -> Unit = { message -> scope.launch { state.showReplacing(message) } }
-        if (live) {
-            com.xjtu.toolbox.platform.BriefMessages.sink = sink
-        } else {
-            scope.launch {
-                val shown = state.newestSnackbarData() ?: return@launch
-                android.widget.Toast.makeText(context, shown.visuals.message, android.widget.Toast.LENGTH_SHORT).show()
-                shown.dismiss()
-            }
-        }
+        val sink: (String) -> Unit = { message -> scope.launch { state.show(message) } }
+        if (live) com.xjtu.toolbox.platform.BriefMessages.sink = sink
         onDispose { if (com.xjtu.toolbox.platform.BriefMessages.sink === sink) com.xjtu.toolbox.platform.BriefMessages.sink = null }
     }
-    // 与底栏页 Snackbar 同一个让位；没有底栏（压栈页、侧栏）时只让导航栏
     val dock = BriefMessageDock.clearance.takeIf { dockVisible && it > 0.dp }
-    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
-        com.xjtu.toolbox.ui.components.AppSnackbarHost(
-            state,
-            if (dock != null) Modifier.padding(bottom = dock) else Modifier.navigationBarsPadding(),
-        )
-    }
+    com.xjtu.toolbox.ui.components.AppToastHost(state, Modifier.imePadding(), bottomPadding = dock)
 }

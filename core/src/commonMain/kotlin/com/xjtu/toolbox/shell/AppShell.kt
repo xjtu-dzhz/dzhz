@@ -235,10 +235,10 @@ fun AppShell(
                                         contentTopPadding = contentTop,
                                         contentTopShift = contentShift,
                                         bottomBarReserve = effectiveBottomBarReserve,
-                                        // 浮在上面的底栏按预留让（与底栏页 Snackbar 同一个 +12dp）；
-                                        // 经典底栏的预留是 0，但它占着 Scaffold 底部，按 Scaffold 量出来的底边让
-                                        messageClearance = if (effectiveBottomBarReserve > 0.dp) effectiveBottomBarReserve + 12.dp
-                                            else padding.calculateBottomPadding(),
+                                        // 短提示落在底栏上方约 12dp：浮着的底栏预留按上限算（比实际上沿高约 8dp），只再空 4dp；
+                                        // 经典底栏的预留是 0，但它占着 Scaffold 底部，按 Scaffold 量出来的底边再空 12dp
+                                        messageClearance = if (effectiveBottomBarReserve > 0.dp) effectiveBottomBarReserve + 4.dp
+                                            else padding.calculateBottomPadding() + 12.dp,
                                     ),
                                 )
                             }

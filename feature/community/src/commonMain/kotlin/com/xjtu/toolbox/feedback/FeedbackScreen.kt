@@ -79,7 +79,6 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.AppFilterChip
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.DismissibleTipBanner
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
@@ -214,6 +213,15 @@ fun FeedbackScreen(
         title = "反馈中心",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        // 分段条挂在顶栏下沿，跟顶栏一起折叠、一起取样，不被顶栏的雾盖住（同日程页）
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = tabs.map { if (it == FeedbackTab.MINE && unread.isNotEmpty()) "${it.label} ${unread.size}" else it.label },
+                selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0),
+                onTabSelected = { tabName = tabs[it].name },
+                visible = source.isConfigured,
+            )
+        },
     ) { page ->
         AppPullToRefresh(
             isRefreshing = refreshing,
@@ -236,12 +244,6 @@ fun FeedbackScreen(
                         UnconfiguredPage(onOpenCommunity = { onOpenCommunity?.invoke() ?: onOpenUrl(FEEDBACK_DISCUSSIONS_URL) }, onOpenUrl = onOpenUrl)
                         return@Column
                     }
-                    AppSegmentedTabs(
-                        tabs = tabs.map { if (it == FeedbackTab.MINE && unread.isNotEmpty()) "${it.label} ${unread.size}" else it.label },
-                        selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0),
-                        onTabSelected = { tabName = tabs[it].name },
-                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-                    )
                     AnimatedContent(
                         targetState = tab,
                         transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
