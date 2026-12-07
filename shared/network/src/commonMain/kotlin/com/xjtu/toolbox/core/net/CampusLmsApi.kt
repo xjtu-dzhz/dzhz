@@ -2,6 +2,8 @@ package com.xjtu.toolbox.core.net
 
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
+import com.xjtu.toolbox.lms.LmsBulletin
+import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsCategory
 import com.xjtu.toolbox.lms.LmsCourseOutline
 import com.xjtu.toolbox.lms.lmsCategoriesByType
@@ -42,6 +44,9 @@ class CampusLmsApi(
     private val activitiesPath = "/api/$segment/activities"
     private val activityPath = "/api/$segment/activity"
     private val outlinePath = "/api/$segment/outline"
+    private val notificationsPath = "/api/$segment/notifications"
+    private val bulletinsPath = "/api/$segment/bulletins"
+    private val unreadPath = "/api/$segment/unread"
     private val duePath = "/api/$segment/due"
     private val courseMatchPath = "/api/$segment/course-match"
 
@@ -73,6 +78,39 @@ class CampusLmsApi(
             (element as? JsonObject)?.toBriefActivity()
         }
     }
+
+    // ── 学堂消息与公告（serve 的 /notifications、/bulletins、/unread 与两个标已读）──
+
+    override val supportsMessages: Boolean get() = mode == ApiMode.SERVE
+
+    override suspend fun notifications(offset: Int): List<LmsNotification> {
+        requireServe()
+        val data = client.serveData("加载学堂消息", baseUrl, notificationsPath, listOf("offset" to offset.toString()))
+        return AppJson.decodeFromJsonElement(data.arr("notifications") ?: return emptyList())
+    }
+
+    override suspend fun orgBulletins(page: Int): List<LmsBulletin> = bulletins("org", page)
+
+    override suspend fun allCourseBulletins(page: Int): List<LmsBulletin> = bulletins("course", page)
+
+    private suspend fun bulletins(kind: String, page: Int): List<LmsBulletin> {
+        requireServe()
+        val data = client.serveData("加载公告", baseUrl, bulletinsPath, listOf("kind" to kind, "page" to page.toString()))
+        return AppJson.decodeFromJsonElement(data.arr("bulletins") ?: return emptyList())
+    }
+
+    override suspend fun unreadNotificationCount(): Int =
+        client.serveData("加载未读数", baseUrl, unreadPath)["notifications"].safeInt()
+
+    override suspend fun unreadBulletinIds(org: Boolean): Set<Int> =
+        client.serveData("加载未读数", baseUrl, unreadPath).arr(if (org) "orgBulletins" else "courseBulletins")
+            .orEmpty().mapTo(HashSet()) { it.safeInt() }
+
+    override suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean =
+        client.serveAction(baseUrl, "$bulletinsPath/read", "", listOf("id" to bulletin.id.toString(), COURSE_ID_PARAM to bulletin.courseId.toString())).ok
+
+    override suspend fun markNotificationsRead(): Boolean =
+        client.serveAction(baseUrl, "$notificationsPath/read", "").ok
 
     /** `GET /api/<segment>/outline`：活动加分栏；服务端还没有这个端点时退回活动列表加按类型归栏。 */
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline {

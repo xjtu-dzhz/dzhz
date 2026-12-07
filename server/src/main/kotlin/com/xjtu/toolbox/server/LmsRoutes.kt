@@ -19,6 +19,9 @@ import com.xjtu.toolbox.lms.LmsSemester
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import com.xjtu.toolbox.lms.LmsBulletin
+import com.xjtu.toolbox.lms.LmsNotification
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
 
@@ -86,6 +89,65 @@ internal fun Route.lmsRoutes(session: ServeSession, segment: String = LMS_SEGMEN
                 )
             } catch (e: Exception) {
                 call.respondUpstreamFailure(e, "加载课程栏目")
+            }
+        }
+
+        // ── 学堂消息与公告（#826）：只读之外的两个写只做「标已读」，由用户点开时触发 ──
+        get(LMS_NOTIFICATIONS) {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            val offset = call.request.queryParameters["offset"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            try {
+                call.respond(ApiEnvelope.ok(LmsNotificationsData(lmsSource().notifications(offset))))
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载学堂消息")
+            }
+        }
+        get(LMS_BULLETINS) {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            val page = call.request.queryParameters["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val org = call.request.queryParameters["kind"] == "org"
+            try {
+                val source = lmsSource()
+                val list = if (org) source.orgBulletins(page) else source.allCourseBulletins(page)
+                call.respond(ApiEnvelope.ok(LmsBulletinsData(list)))
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载公告")
+            }
+        }
+        get(LMS_UNREAD) {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            try {
+                val source = lmsSource()
+                call.respond(
+                    ApiEnvelope.ok(
+                        LmsUnreadData(
+                            notifications = source.unreadNotificationCount(),
+                            orgBulletins = source.unreadBulletinIds(org = true).toList(),
+                            courseBulletins = source.unreadBulletinIds(org = false).toList(),
+                        ),
+                    ),
+                )
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载未读数")
+            }
+        }
+        post(LMS_BULLETIN_READ) {
+            if (!session.authenticated) return@post call.respondLoginRequired()
+            val id = call.requireIntParam("id", "公告 id") ?: return@post
+            // 全校公告 courseId 是 0
+            val courseId = call.request.queryParameters[LMS_PARAM_COURSE_ID]?.toIntOrNull() ?: 0
+            try {
+                call.respond(ApiEnvelope.ok(LmsReadData(lmsSource().markBulletinRead(LmsBulletin(id = id, courseId = courseId)))))
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "标记公告已读")
+            }
+        }
+        post(LMS_NOTIFICATIONS_READ) {
+            if (!session.authenticated) return@post call.respondLoginRequired()
+            try {
+                call.respond(ApiEnvelope.ok(LmsReadData(lmsSource().markNotificationsRead())))
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "标记消息已读")
             }
         }
 
@@ -217,6 +279,18 @@ internal data class LmsActivitiesData(
     val count: Int,
     val activities: List<LmsActivityBriefDto>,
 )
+
+@Serializable
+internal data class LmsNotificationsData(val notifications: List<LmsNotification>)
+
+@Serializable
+internal data class LmsBulletinsData(val bulletins: List<LmsBulletin>)
+
+@Serializable
+internal data class LmsUnreadData(val notifications: Int, val orgBulletins: List<Int>, val courseBulletins: List<Int>)
+
+@Serializable
+internal data class LmsReadData(val ok: Boolean)
 
 /** 一门课的活动加分栏；[homeworkSubmitted] 的键是作业 id（JSON 对象键只能是字符串）。 */
 @Serializable
@@ -414,6 +488,11 @@ internal const val LMS_NEW_SEGMENT = "lms-new"
 internal const val LMS_COURSES = "courses"
 internal const val LMS_ACTIVITIES = "activities"
 internal const val LMS_OUTLINE = "outline"
+internal const val LMS_NOTIFICATIONS = "notifications"
+internal const val LMS_NOTIFICATIONS_READ = "notifications/read"
+internal const val LMS_BULLETINS = "bulletins"
+internal const val LMS_BULLETIN_READ = "bulletins/read"
+internal const val LMS_UNREAD = "unread"
 internal const val LMS_ACTIVITY = "activity"
 internal const val LMS_DUE = "due"
 internal const val LMS_COURSE_MATCH = "course-match"
