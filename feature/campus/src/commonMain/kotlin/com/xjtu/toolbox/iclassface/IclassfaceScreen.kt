@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.iclassface
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.error.SessionExpiredFailure
 
@@ -57,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -124,17 +125,11 @@ fun IclassfaceScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
 
-    AppPageScaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "快速考勤流水",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "快速考勤流水",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         val today = todayOnCampus()
         AppDatePickerDialog(
             show = showDatePicker,
@@ -153,16 +148,16 @@ fun IclassfaceScreen(
             isRefreshing = isRefreshing,
             onRefresh = { load(selectedDate, silent = true) },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
         val shownRecords = records
         val recordKeys = remember(shownRecords) {
             shownRecords.stableLazyListKeys { "checkin:${it.time}:${it.type}:${it.location}" }
         }
         when {
-            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) { SkeletonList(Modifier.fillMaxSize()) }
-            error != null && shownRecords.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { SkeletonList(Modifier.fillMaxSize()) }
+            error != null && shownRecords.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                 ErrorState(
                     message = error!!,
                     onRetry = { load(selectedDate) },
@@ -174,7 +169,7 @@ fun IclassfaceScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp)),
+                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp)),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "date_switch") {

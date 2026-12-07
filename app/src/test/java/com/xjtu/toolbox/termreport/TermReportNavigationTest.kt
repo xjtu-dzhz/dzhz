@@ -2,7 +2,10 @@ package com.xjtu.toolbox.termreport
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -75,7 +78,7 @@ class TermReportNavigationTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("按最新数据刷新").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("返回学期总结").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("按最新数据刷新").assertDoesNotExist()
+        compose.onNodeWithContentDescription("按最新数据刷新").assertIsNotEnabled()
         runBlocking {
             StoreJwappScoreCache(env.cache(account)).write(listOf(
                 TermScore(term.code, scoreList = listOf(
@@ -86,11 +89,34 @@ class TermReportNavigationTest {
 
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodesWithContentDescription("按最新数据刷新").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("正在刷新报告…").fetchSemanticsNodes().isEmpty()
         }
+        compose.onNodeWithContentDescription("按最新数据刷新").assertIsEnabled()
         compose.onNodeWithText("往期回顾（支持随时刷新补全）").assertDoesNotExist()
         assertEquals(originalHtml, TermReportStore.load(env, term.code))
         assertEquals(originalSnapshot, TermReportStore.agentSnapshot(env, term.code))
         assertEquals(originalMeta, TermReportStore.meta(env, term.code))
+    }
+
+    @Test
+    fun fillDialogShowsOverallProgressAndKeepsCancelAvailableAfterSkipping() {
+        val skipping = mutableStateOf(false)
+        var cancelled = false
+        compose.setContent {
+            MiuixTheme {
+                FillOverlay(
+                    steps = listOf(FillStep("grades", "成绩", FillState.DONE), FillStep("fitness", "体测", FillState.RUNNING)),
+                    skipping = skipping.value,
+                    onSkip = { skipping.value = true },
+                    onCancel = { cancelled = true },
+                )
+            }
+        }
+        compose.onNodeWithText("正在读取体测…  1/2").assertExists()
+        compose.onNodeWithText("跳过补齐").performClick()
+        compose.onNodeWithText("正在整理报告…  1/2").assertExists()
+        compose.onNodeWithText("跳过补齐").assertIsNotEnabled()
+        compose.onNodeWithText("取消").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(true, cancelled) }
     }
 }

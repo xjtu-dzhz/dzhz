@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.jiaocai
 
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -36,7 +35,19 @@ fun AppJiaocaiScreen(
     onOpenBook: (ssno: String, title: String) -> Unit,
     initialTab: Int,
     authExpiredRoute: AppRoute,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
 ) {
+    if (demo != null) {
+        val textbooks = remember(demo) { com.xjtu.toolbox.demo.DemoTextbooks(demo) }
+        TextbookScreen(
+            source = textbooks,
+            termTextbooks = textbooks,
+            onBack = onBack,
+            onOpenBook = onOpenBook,
+            onUnavailableLibrary = { com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.demo.DEMO_UNAVAILABLE) },
+        )
+        return
+    }
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val shelfStore = remember(context, site == null) {
@@ -55,11 +66,11 @@ fun AppJiaocaiScreen(
         scope.launch {
             try {
                 val rec = AndroidLocalPdfStore.importFromUri(context, uri, shelfStore)
-                Toast.makeText(context, "已将「${rec.title}」加入书架", Toast.LENGTH_SHORT).show()
+                com.xjtu.toolbox.platform.showBriefMessage("已将「${rec.title}」加入书架")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(context, e.message ?: "导入 PDF 失败", Toast.LENGTH_LONG).show()
+                com.xjtu.toolbox.platform.showBriefMessage(e.message ?: "导入 PDF 失败")
             }
         }
     }

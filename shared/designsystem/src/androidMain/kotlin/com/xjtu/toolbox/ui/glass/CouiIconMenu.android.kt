@@ -3,9 +3,13 @@ package com.xjtu.toolbox.ui.glass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
 import com.xjtu.toolbox.ui.glass.coui.LocalCouiDarkTheme
+import com.xjtu.toolbox.ui.glass.coui.LocalCouiToolbarBackdrop
+import com.xjtu.toolbox.ui.glass.coui.ProvideCouiContent
 import com.xjtu.toolbox.ui.glass.coui.menu.CouiMenuPlacement
 import com.xjtu.toolbox.ui.glass.coui.menu.CouiMenuItem
 import com.xjtu.toolbox.ui.glass.coui.menu.Menu
@@ -15,11 +19,11 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
  * Android：触发按钮复用自己的顶栏圆钮（[CouiToolbarActionButton]），菜单是 COUI 原厂组件
- * （材质、开合动画、两级子菜单都在那边）。菜单的窗口采样源由 App 根部的
+ * （材质、两级子菜单都在那边）。菜单的窗口采样源由 App 根部的
  * `ProvideCouiMenuBackdrop` 提供，没有采样源时菜单退回不透明的实色面板。
  *
- * 顶栏按钮的菜单固定在按钮正下方、右边缘与按钮右边缘对齐（[CouiMenuPlacement.BelowElement]）：
- * 从触点长出来的那套是给设置里需要展开的行用的。
+ * 按钮本身变成菜单（[CouiMenuPlacement.FromElement]）：面板从圆钮长出来、图标由面板带着走，
+ * 这段时间真按钮藏起来；收起时缩回圆钮，真按钮回来后面板在它上面淡出。
  */
 @Composable
 actual fun CouiIconMenu(
@@ -29,13 +33,13 @@ actual fun CouiIconMenu(
     icon: @Composable () -> Unit,
     content: CouiMenuScope.() -> Unit,
 ) {
-    // 锚点把手指按下的位置交给 COUI：菜单从触点长出来，滚动后位置也跟着按钮走
+    // 锚点把按钮的位置交给菜单：滚动后也跟着按钮走
     val anchor = rememberCouiMenuAnchor()
     val items = rememberCouiMenuEntries(content).toCouiMenuItems()
 
     CouiToolbarActionButton(
         onClick = { anchor.open { onExpandedChange(true) } },
-        modifier = modifier.couiMenuAnchor(anchor),
+        modifier = modifier.couiMenuAnchor(anchor).graphicsLayer { alpha = if (anchor.covered) 0f else 1f },
     ) { icon() }
 
     // 菜单跟 App 的深浅色模式走（含用户强制的深/浅色），不跟系统：和顶栏按钮同一套口径。
@@ -50,11 +54,20 @@ actual fun CouiIconMenu(
                 item.value.invoke()
             },
             anchor = anchor,
-            placement = CouiMenuPlacement.BelowElement,
-            // 圆钮的触控区是 48dp、可见圆 40dp：内缩 4dp 让面板贴着圆的右下边缘，而不是触控外框。
+            placement = CouiMenuPlacement.FromElement,
+            // 圆钮的触控区是 48dp、可见圆 40dp：内缩 4dp，面板从看得见的那颗圆长出来。
             anchorInset = DpOffset(4.dp, 4.dp),
+            trigger = { ToolbarButtonContent(icon) },
         )
     }
+}
+
+/** 变形时面板带着走的图标：用和圆钮里一样的内容色，和真按钮看起来是同一颗。 */
+@Composable
+private fun ToolbarButtonContent(icon: @Composable () -> Unit) {
+    if (LocalCouiToolbarBackdrop.current == null) return icon()
+    val style = CouiTopAppBarButtonDefaults.style()
+    ProvideCouiContent(color = style.contentColor, textStyle = style.textStyle, content = icon)
 }
 
 /** DSL 条目 → COUI 菜单项。value 就是点击时要执行的动作。 */

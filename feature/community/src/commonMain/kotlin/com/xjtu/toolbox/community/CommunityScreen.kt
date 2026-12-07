@@ -79,12 +79,12 @@ private fun CommunityContent(
     }
 }
 
-/** 社区里的「反馈与投票」入口：给不想登录 GitHub 的人。 */
+/** 社区里的「反馈中心」入口：给不想登录 GitHub 的人。 */
 @Composable
 internal fun FeedbackEntry(onClick: () -> Unit) =
     com.xjtu.toolbox.ui.components.SecondaryEntry(
         Icons.Default.Info, MiuixTheme.colorScheme.primary,
-        "反馈与投票", "不用登录，回复和投票都在这里", onClick = onClick,
+        "反馈中心", "不用登录，提反馈、看回复、参与投票", onClick = onClick,
     )
 
 /** 社区里的三种页面；层级决定转场方向。 */

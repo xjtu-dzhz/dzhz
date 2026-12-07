@@ -44,6 +44,7 @@ abstract class CasSiteSession(
     }
 
     private suspend fun runCasLogin(backend: SessionBackend, username: String, password: String) {
+        checkSessionGuard()
         val xl = createLogin(
             client = backend.client,
             visitorId = manager?.fpVisitorId,
@@ -52,6 +53,7 @@ abstract class CasSiteSession(
 
         var result = xl.login(username, password)
         loop@ while (true) {
+            checkSessionGuard()
             when (result.state) {
                 LoginState.SUCCESS -> {
                     manager?.adoptFromLogin(xl)
@@ -83,6 +85,7 @@ abstract class CasSiteSession(
                     }
                     val mgr = manager ?: throw IOException("$siteName SessionManager unavailable")
                     if (!mgr.verifyMfaWithUser(siteKey, siteName, ctx)) throw MfaCancelledException(siteName)
+                    checkSessionGuard()
                     result = xl.login()
                 }
                 LoginState.REQUIRE_CAPTCHA -> {

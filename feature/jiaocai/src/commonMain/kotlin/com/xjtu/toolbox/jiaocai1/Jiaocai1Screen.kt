@@ -85,7 +85,6 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -128,25 +127,18 @@ fun Jiaocai1LibraryScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(1) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "教材全文",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
+    PageScaffold(
+        title = "教材全文",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        bottomContent = {
                     com.xjtu.toolbox.ui.components.DockedPageTabs(
                         tabs = listOf("书架", "全文库"),
                         selectedTabIndex = selectedTab,
                         onTabSelected = { selectedTab = it },
                     )
                 },
-            )
-        },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         // 书架 / 全文库
         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
             tabs = listOf("书架", "全文库"),
@@ -156,19 +148,17 @@ fun Jiaocai1LibraryScreen(
         ) {
         Column(
             Modifier
-                .padding(padding.withoutTop(glass))
+                
                 .fillMaxSize()
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
         ) {
             AppTabPager(
                 pageCount = 2,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
                 modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                Box(Modifier.fillMaxSize().padding(top = glassTop)) {
-                    when (page) {
+            ) { tabIndex ->
+                Box(Modifier.fillMaxSize().padding(top = page.top)) {
+                    when (tabIndex) {
                         0 -> Jiaocai1ShelfContent(vm, images, onOpenBook, onImportPdf)
                         else -> Jiaocai1BrowseContent(vm, images, onOpenBook)
                     }
@@ -306,7 +296,7 @@ private fun ShelfTab(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(
-                    title = "书架尚空",
+                    title = "书架为空",
                     subtitle = if (onImportPdf != null) "可从全文库打开教材，或导入本地 PDF" else "",
                     icon = Icons.AutoMirrored.Filled.LibraryBooks,
                 )

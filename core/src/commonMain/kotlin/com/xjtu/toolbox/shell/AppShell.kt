@@ -90,9 +90,6 @@ fun AppShell(
         selectedContentColor = navSelectedContent,
         unselectedContentColor = navUnselectedContent,
     )
-    // 图标统一放进同样高的框里，五格文字基线才对齐
-    val navIconBox = remember(nav.tabs) { nav.tabs.tabs.maxOf { it.iconSize } }
-
     // 切页不做「从底栏那一格长出来」的放大（ShellTabZoom）：起点在左下/右下角，看着像弹出，
     // 已按需求关掉，底栏切页走整页左右滑（见 ShellTabHost 的 slide）。机制本身留在 ShellTabHost 里，恢复时把下面换成
     // rememberShellTabZoom(nav, enabled = form == ShellForm.GLASS_BAR) 即可。
@@ -102,6 +99,8 @@ fun AppShell(
 
     // COUI 材质的页面采样源（只有 Android 有实现，其它平台为 null，底栏自动降级）
     val couiGlassBackdrop = rememberCouiGlassBarBackdrop()
+    // 和 ShellTabHost 的 solidBackdrop 底色一致
+    couiGlassBackdrop?.setPageBase(if (systemHome) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface)
     val handles = ShellHandles(glassBarPresent = layout.glassBarPresent)
 
     // 端上那只气泡：底栏版和侧栏版共用同一份，各自只管定位
@@ -148,7 +147,6 @@ fun AppShell(
                                 nav = nav,
                                 selectedColor = navSelectedContent,
                                 unselectedColor = navUnselectedContent,
-                                iconBox = navIconBox,
                                 bottomPadding = layout.glassBarSlotBottomPadding,
                                 bubble = bubble,
                                 tabArt = tabArt,
@@ -191,6 +189,7 @@ fun AppShell(
                         pageHost = pageHost,
                         // 底栏形态才滑；侧栏是上下排的，左右滑对不上
                         slide = !isWide,
+                        solidBackdrop = !systemHome,
                         modifier = Modifier
                             .then(couiGlassBackdrop?.recordInto(Modifier) ?: Modifier),
                         zoom = tabZoom?.apply {
@@ -236,6 +235,10 @@ fun AppShell(
                                         contentTopPadding = contentTop,
                                         contentTopShift = contentShift,
                                         bottomBarReserve = effectiveBottomBarReserve,
+                                        // 浮在上面的底栏按预留让（与底栏页 Snackbar 同一个 +12dp）；
+                                        // 经典底栏的预留是 0，但它占着 Scaffold 底部，按 Scaffold 量出来的底边让
+                                        messageClearance = if (effectiveBottomBarReserve > 0.dp) effectiveBottomBarReserve + 12.dp
+                                            else padding.calculateBottomPadding(),
                                     ),
                                 )
                             }
@@ -273,6 +276,8 @@ data class ShellPageInsets(
     val contentTopPadding: Dp,
     /** 浮在上面的底栏一共占掉多少（滚动内容末尾要留出来）。见 [ShellLayout.bottomBarReserve]。 */
     val bottomBarReserve: Dp,
+    /** 全 App 短提示要离屏幕底边多高才不压住底栏（浮空底栏或经典底栏都算）。 */
+    val messageClearance: Dp = 0.dp,
     /**
      * 壳为了对齐 [contentTopPadding] 把这一页整体上移的量（稳定值 − 当前实际顶栏高度）。
      * 页面里贴着屏幕顶边画的装饰（比如首页的渐进模糊带）要自己补回这段，不然会被顶出屏幕。

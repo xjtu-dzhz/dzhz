@@ -42,8 +42,8 @@ class AgentRunner(
 
     private suspend fun interruptible(block: suspend () -> String): String {
         // 沿用当前调度器：工具的线程语义不变，阻塞的部分它们自己会切到 IO
-        val dispatcher = kotlin.coroutines.coroutineContext[kotlin.coroutines.ContinuationInterceptor]
-        val call = toolScope.async(dispatcher ?: kotlinx.coroutines.Dispatchers.Default) { block() }
+        val context = kotlin.coroutines.coroutineContext.minusKey(kotlinx.coroutines.Job)
+        val call = toolScope.async(context) { block() }
         return try {
             call.await()
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -167,6 +167,7 @@ class AgentRunner(
         val hostDefs = AppJson.parseToJsonElement(tools.toolDefinitions).jsonArray
             .map { AgentWidgetPresentation.queryDefinition(it.jsonObject) }
         val deck = AgentToolDeck(hostDefs, tools::discoveryScopeOf)
+        val native = config.effectiveApiFormat == AgentConfig.API_ANTHROPIC
         val residentDefs = buildList {
             addAll(deck.resident)
             if (hostDefs.any { AgentWidgetPresentation.supportsResult(AgentToolDeck.nameOf(it).orEmpty()) }) add(AgentWidgetPresentation.toolDefinition())
@@ -174,8 +175,9 @@ class AgentRunner(
             if (deck.find("add_schedule_event") != null) add(AgentPlanCard.definition())
             if (retitle != null) add(AgentRetitle.definition())
             if (hostDefs.isNotEmpty()) {
-                add(AgentToolDeck.searchDefinition())
-                add(AgentToolDeck.callDefinition())
+                // Anthropic 线经 tool_addition 原生放出，模型按真实名字调，不给 call_tool（#835）
+                add(AgentToolDeck.searchDefinition(direct = native))
+                if (!native) add(AgentToolDeck.callDefinition())
             }
         }
         val toolDefs = JsonArray(residentDefs)
@@ -194,6 +196,7 @@ class AgentRunner(
         var pauseContinues = 0
 
         while (true) {
+            com.xjtu.toolbox.auth.checkSessionGuard()
             // Only results available in this request can authorize wrapped calls in its response.
             val surfaced = deck.surfacedIn(messages)
             // 保险丝烧了，这一轮不带 tools，逼模型直接作答
@@ -343,7 +346,7 @@ class AgentRunner(
                     continue
                 }
                 // call_tool 先解包成真实工具：权限、确认卡、日志、限流都按真实名字走
-                val call = resolveCall(tc, deck, surfaced, attached)
+                val call = resolveCall(tc, deck, surfaced, attached, native)
                 val name = call.name
                 val args = call.arguments
                 var released = call.released
@@ -357,6 +360,7 @@ class AgentRunner(
                     }
                     lastCallAt[site] = Clock.System.now().toEpochMilliseconds()
                 }
+                com.xjtu.toolbox.auth.checkSessionGuard()
                 executingCall = true
                 val toolResult = runCatching {
                     if (call.early != null) call.early
@@ -373,7 +377,7 @@ class AgentRunner(
                             if (snapshots.isEmpty()) "本轮还没有查询结果，请先查询"
                             else "没有这个 result_id；本轮可用：${snapshots.keys.joinToString(", ")}"
                         )
-                        val display = AgentWidgetPresentation.options(args)
+                        val display = AgentWidgetPresentation.normalize(snapshot.tool, AgentWidgetPresentation.options(args))
                         AgentWidgetPresentation.displayErrors(snapshot.tool, display).takeIf { it.isNotEmpty() }
                             ?.let { error("display 参数不对：" + it.joinToString("；")) }
                         val selected = AgentWidgetPresentation.apply(snapshot.widgets, display)
@@ -413,7 +417,9 @@ class AgentRunner(
                     }
                     // 兼容旧历史中的 show 参数；新工具表只提供后置展示。
                     if (executed && ToolShow.requested(args)) {
-                        val presentation = runCatching { AgentWidgetPresentation.apply(made, AgentWidgetPresentation.options(args)) }
+                        val presentation = runCatching {
+                            AgentWidgetPresentation.apply(made, AgentWidgetPresentation.normalize(name, AgentWidgetPresentation.options(args)))
+                        }
                         if (presentation.isSuccess) {
                             if (made.isNotEmpty()) {
                                 present(tc.id, presentation.getOrThrow())
@@ -449,6 +455,7 @@ class AgentRunner(
                 })
             }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                val reason = if (cancelled is com.xjtu.toolbox.auth.StaleSessionOperation) "session_changed" else "user_interrupt"
                 val completedIds = toolResults.map { it["tool_call_id"]?.stringValue }.toSet()
                 for ((index, pending) in sr.toolCalls.withIndex()) {
                     if (pending.id in completedIds) continue
@@ -456,13 +463,13 @@ class AgentRunner(
                         put("role", "tool")
                         put("tool_call_id", pending.id)
                         put("content", if (index == activeCallIndex && executingCall)
-                            "status: interrupted; reason: user_interrupt; execution: unknown" else
-                            "status: not_started; reason: user_interrupt")
+                            "status: interrupted; reason: $reason; execution: unknown" else
+                            "status: not_started; reason: $reason")
                     })
                 }
                 messages.add(assistantMsg)
                 messages.addAll(toolResults)
-                messages.add(buildJsonObject { put("role", "assistant"); put("content", "[用户打断]") })
+                messages.add(buildJsonObject { put("role", "assistant"); put("content", if (reason == "session_changed") "[会话已切换]" else "[用户打断]") })
                 throw cancelled
             }
             remainingToolHint(toolCallCount)?.let { hint ->
@@ -475,7 +482,7 @@ class AgentRunner(
             if (images.isNotEmpty() && !canSee) {
                 val last = toolResults.last()
                 toolResults[toolResults.lastIndex] = JsonObject(
-                    last + ("content" to JsonPrimitive(last["content"].stringValue + "\n（当前模型不能看图，这些页面没交给你）")),
+                    last + ("content" to JsonPrimitive(last["content"].stringValue + "\n（当前模型不能看图，这些图没交给你）")),
                 )
             }
             messages.add(assistantMsg)
@@ -483,7 +490,7 @@ class AgentRunner(
             if (canSee) messages.add(buildJsonObject {
                 put("role", "user")
                 put("content", buildJsonArray {
-                    add(buildJsonObject { put("type", "text"); put("text", "（系统）上面工具读到的文档页面图：") })
+                    add(buildJsonObject { put("type", "text"); put("text", "（系统）上面工具读到的图：") })
                     images.forEach { uri ->
                         add(buildJsonObject {
                             put("type", "image_url")
@@ -509,14 +516,16 @@ class AgentRunner(
     )
 
     /**
-     * [AgentToolDeck.CALL] 解包成真实工具。目录里的工具没经检索放出过（本会话），不执行，返回它的 schema 让模型照着重调；
+     * [AgentToolDeck.CALL] 解包成真实工具；[native]（Anthropic 线）按名字直调的目录工具走同一套检查。
+     * 目录里的工具没经检索放出过（本会话），不执行，返回它的 schema 让模型照着重调；
      * 参数先按目标工具的 schema 校验，不过关返回出错路径。
      */
-    private fun resolveCall(tc: AgentToolCall, deck: AgentToolDeck, surfaced: Set<String>, attached: Set<String>): ResolvedCall {
+    private fun resolveCall(tc: AgentToolCall, deck: AgentToolDeck, surfaced: Set<String>, attached: Set<String>, native: Boolean): ResolvedCall {
         val obj = AgentSchemaCheck.parseObject(tc.arguments)
             ?: return ResolvedCall(tc.name, tc.arguments, "error: bad_args; reason: 参数须为 JSON 对象")
-        if (tc.name != AgentToolDeck.CALL) return ResolvedCall(tc.name, tc.arguments)
-        val target = obj.argStr("name")?.trim()
+        val wrapped = tc.name == AgentToolDeck.CALL
+        if (!wrapped && !(native && deck.isDeferred(tc.name))) return ResolvedCall(tc.name, tc.arguments)
+        val target = if (wrapped) obj.argStr("name")?.trim() else tc.name
         if (target.isNullOrEmpty()) return ResolvedCall(tc.name, tc.arguments, ToolReply.missing("name"))
         val def = deck.find(target)
             ?: return ResolvedCall(target, tc.arguments, "error: not_found; tool: $target; 先用 ${AgentToolDeck.SEARCH} 检索")
@@ -527,7 +536,8 @@ class AgentRunner(
         }
         // 数字、布尔写成字符串的先按 schema 换成原生类型：插件侧的校验不收字符串
         val schema = AgentToolDeck.parametersOf(def)
-        val input = AgentSchemaCheck.coerce(schema, obj["input"] as? JsonObject ?: JsonObject(emptyMap()))
+        val raw = if (wrapped) obj["input"] as? JsonObject ?: JsonObject(emptyMap()) else obj
+        val input = AgentSchemaCheck.coerce(schema, raw)
         val errors = AgentSchemaCheck.errors(schema, input)
         if (errors.isNotEmpty()) return ResolvedCall(target, tc.arguments, "error: bad_args\n" + errors.joinToString("\n"))
         return ResolvedCall(target, input.toString())

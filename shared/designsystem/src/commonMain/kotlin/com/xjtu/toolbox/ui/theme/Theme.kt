@@ -122,7 +122,8 @@ fun readableOn(background: Color, preferred: Color): Color {
     return if (black >= white) Color.Black else Color.White
 }
 
-private fun contrast(a: Color, b: Color): Float {
+/** 两个颜色的 WCAG 对比度。 */
+fun contrast(a: Color, b: Color): Float {
     val la = a.luminance()
     val lb = b.luminance()
     return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)

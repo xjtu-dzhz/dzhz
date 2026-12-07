@@ -294,11 +294,27 @@ object AppUpdater {
         current: String,
         candidate: AppUpdateInfo,
         track: UpdateTrack = UpdateTrack.STABLE,
+        localCommitMillis: Long = BuildConfig.SOURCE_COMMIT_MILLIS,
     ): Boolean {
         if (track == UpdateTrack.DEV) {
+            newerThanLocalBuild(current, candidate, localCommitMillis)?.let { return it }
             compareDevAheadOfBeta(current, candidate.version)?.let { return it < 0 }
         }
         return BulletinRules.compareVersions(current, candidate.version) < 0
+    }
+
+    /**
+     * 本机是本地构建（`-dev.local`）、候选是同核心的预发布时：`local` 没有序号，按语义号比会排在
+     * 所有数字序号之后，远端 dev 永远检测不到。改按时间比：候选发布晚于本机所在提交才算新；
+     * 两边有一个时间不明就当候选更新（宁可多提示一次）。跨核心或候选是正式版时返回 null，照常比。
+     */
+    private fun newerThanLocalBuild(current: String, candidate: AppUpdateInfo, localCommitMillis: Long): Boolean? {
+        val dash = current.indexOf('-')
+        if (dash < 0 || !current.substring(dash + 1).equals("dev.local", ignoreCase = true)) return null
+        val candidateDash = candidate.version.indexOf('-')
+        if (candidateDash < 0 || candidate.version.substring(0, candidateDash) != current.substring(0, dash)) return null
+        if (localCommitMillis <= 0 || candidate.publishedAtMillis <= 0) return true
+        return candidate.publishedAtMillis > localCommitMillis
     }
 
     /**
@@ -505,7 +521,7 @@ object AppUpdater {
 
         toastMsg.let { msg ->
             withContext(Dispatchers.Main) {
-                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                com.xjtu.toolbox.platform.showBriefMessage(msg)
             }
         }
         target

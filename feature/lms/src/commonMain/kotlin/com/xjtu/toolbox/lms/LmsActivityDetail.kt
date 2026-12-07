@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.AppPageScaffold
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
@@ -84,9 +85,10 @@ internal fun ActivityDetailPage(
     onPlayVideo: (VideoPlayRequest) -> Unit
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val lmsRoute = LocalLmsRoute.current
     // 本端能不能把附件落下来（见 `LmsSource.supportsDownload` 的 KDoc）：serve 形态的附件只有
     // 元数据（serve 契约不投影三个地址）⇒ 附件卡只展示名字与大小，不画预览/下载那两个入口。
-    val uploadSource = if (source.supportsDownload) source else null
+    val uploadSource = if (source.supportsImagePreview || source.supportsDownload) source else null
     val detail = cache.details[activity.id]
     var isLoading by remember { mutableStateOf(cache.details[activity.id] == null) }
     val listState = rememberRetainedLazyListState("lms_detail_${activity.id}")
@@ -171,7 +173,7 @@ internal fun ActivityDetailPage(
                 scope.launch(kotlinx.coroutines.Dispatchers.Default) { recordSubmission(loaded, course.name) }
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(AppRoute.Lms(), onBack)
+                    authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadDetail error", e)
                     errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程详情")
@@ -187,42 +189,35 @@ internal fun ActivityDetailPage(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt；
     // 播放器另开全屏页（本函数外的 VideoPlayer 分支），不在这里，不受影响。
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = activity.title,
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // 书本图标而不是四个字（#380）：顶栏右侧和小岱按钮并排，图标更整齐
-                        if (onOpenCourse != null) {
-                            com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = onOpenCourse) {
-                                top.yukonga.miuix.kmp.basic.Icon(
-                                    Icons.AutoMirrored.Filled.MenuBook,
-                                    contentDescription = "打开课程",
-                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                        if (onAskAgent != null) {
-                            com.xjtu.toolbox.ui.components.AskAgentAction(summary = "把这项${activity.type.displayName()}的标题和说明发给小岱") {
-                                // 详情加载完就带上说明，没加载完也能发（小岱可以自己查）
-                                onAskAgent(com.xjtu.toolbox.agent.AgentForward.lmsActivity(course, detail ?: activity, activity.type.displayName()))
-                            }
-                        }
+    PageScaffold(
+        title = activity.title,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 书本图标而不是四个字（#380）：顶栏右侧和小岱按钮并排，图标更整齐
+                if (onOpenCourse != null) {
+                    com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = onOpenCourse) {
+                        top.yukonga.miuix.kmp.basic.Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = "打开课程",
+                            tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
+                        )
                     }
-                },
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+                }
+                if (onAskAgent != null) {
+                    com.xjtu.toolbox.ui.components.AskAgentAction(summary = "把这项${activity.type.displayName()}的标题和说明发给小岱") {
+                        // 详情加载完就带上说明，没加载完也能发（小岱可以自己查）
+                        onAskAgent(com.xjtu.toolbox.agent.AgentForward.lmsActivity(course, detail ?: activity, activity.type.displayName()))
+                    }
+                }
+            }
+        },
+    ) { page ->
+        Box(Modifier.fillMaxSize()) {
             when {
                 isLoading -> LoadingIndicator("加载活动详情…")
                 errorMsg != null -> ErrorRetry(errorMsg!!) { loadDetail() }
@@ -234,15 +229,15 @@ internal fun ActivityDetailPage(
                     // 于是 ExoPlayer 取流被拒（日志：Source error → Response code: 403）。
                     // 提到这里共用，避免两个分支再次走散。
                     val lmsVideoHeaders = mapOf(
-                        "Origin" to "https://lms.xjtu.edu.cn",
-                        "Referer" to "https://lms.xjtu.edu.cn/",
+                        "Origin" to source.siteUrl,
+                        "Referer" to "${source.siteUrl}/",
                     )
                     com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
                     LazyColumn(
                         state = listState,
                         // 活动详情是一篇从上往下读的内容，宽屏限宽居中，不拉满整个平板
                         modifier = Modifier.fillMaxSize().readableWidth(),
-                        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp))
+                        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp))
                     ) {
                         // 基本信息卡
                         item(key = "info") { ActivityInfoCard(d) }
@@ -259,7 +254,7 @@ internal fun ActivityDetailPage(
                                     HtmlContent(
                                         html = desc,
                                         imageLoader = rememberLmsImageLoader(source),
-                                        baseUrl = LMS_BASE_URL,
+                                        baseUrl = source.siteUrl,
                                         modifier = Modifier.padding(16.dp)
                                     )
                                 }
@@ -282,7 +277,26 @@ internal fun ActivityDetailPage(
                             // （选附件、填正文、点提交都在官方页里）。活动已结束时不给这个入口 ——
                             // 学堂自己在那一侧也会拒，画一个点了只会报错的按钮没有任何意义。
                             val openUrl = onOpenUrl
-                            if (openUrl != null && !d.isClosed) {
+                            if (source.supportsLocalSubmission && !d.isClosed && d.userSubmitCount == 0) {
+                                item(key = "hw_submit") {
+                                    var submitting by remember { mutableStateOf(false) }
+                                    Button(enabled = !submitting, onClick = {
+                                        submitting = true
+                                        scope.launch {
+                                            try {
+                                                cache.details[activity.id] = source.submitLocally(activity.id)
+                                                showBriefMessage("演示作业已提交")
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                showBriefMessage(e.message ?: "提交失败")
+                                            } finally {
+                                                submitting = false
+                                            }
+                                        }
+                                    }) { Text("提交演示作业") }
+                                }
+                            } else if (openUrl != null && !d.isClosed) {
                                 item(key = "hw_submit") {
                                     OpenOfficialPageButton(
                                         text = if (d.userSubmitCount > 0) "再交一次（学堂网页）" else "去提交作业",
@@ -563,7 +577,7 @@ internal fun UploadCard(
                         isDownloading = false
                     }
                 }
-            } else if (source != null) {
+            } else if (source?.supportsDownload == true) {
                 if (!isDownloading) {
                     isDownloading = true
                     scope.launch {
@@ -603,7 +617,7 @@ internal fun UploadCard(
             } else if (saved != null) {
                 // 已经下过：图标换成「打开」，点一下就走「我的-下载管理」里那同一条 ACTION_VIEW
                 Icon(Icons.Default.OpenInNew, null, tint = Color(0xFF22C55E))
-            } else if (source != null) {
+            } else if (source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload)) {
                 // 只有真能取字节时才画那个图标：取不到还画一个下载/放大图标，就是许一个点了不会动的东西
                 // （serve 形态不端附件的三个地址）
                 Icon(

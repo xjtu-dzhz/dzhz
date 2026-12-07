@@ -38,7 +38,7 @@ internal fun pluginUserProfile(hello: HelloProfile?): PluginUserProfile =
         className = hello?.className.orEmpty(),
     )
 
-internal fun pluginUserProfileJson(hello: HelloProfile?): String {
+internal fun pluginUserProfileJson(hello: HelloProfile?, identityType: String = ""): String {
     val profile = pluginUserProfile(hello)
     if (!profile.hasContent()) return pluginUserProfileError("profile_unavailable")
     return buildJsonObject {
@@ -46,8 +46,8 @@ internal fun pluginUserProfileJson(hello: HelloProfile?): String {
         put("profile", buildJsonObject {
             put("name", profile.name)
             put("studentId", profile.studentId)
-            // Hello 没有身份类型。账号记录里的历史值无法确认来源，保留字段并返回空字符串。
-            put("identityType", "")
+            // 真实 Hello 资料没有可信的身份类型，只有演示资料会显式传值。
+            put("identityType", identityType)
             put("organization", profile.organization)
             put("grade", profile.grade)
             put("campus", profile.campus)

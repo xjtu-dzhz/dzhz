@@ -42,9 +42,12 @@ import com.xjtu.toolbox.network.HttpClients
 internal class AndroidAgentHost(
     private val context: Context,
     private val loginState: AppLoginState,
+    private val demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
 ) : AgentHost {
 
-    override val honored: Set<AgentCapability> = AgentCapability.entries.toSet()
+    override fun captureSession(): () -> Boolean = com.xjtu.toolbox.dev.DemoOptions.captureSession(demo)
+
+    override val honored: Set<AgentCapability> = if (demo == null) AgentCapability.entries.toSet() else setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE, AgentCapability.PAGE_CONTEXT)
 
     /** 阻塞 IO 走 `Dispatchers.IO`（`:core` 的默认值是 `Dispatchers.Default`）。 */
     override val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
@@ -55,6 +58,9 @@ internal class AndroidAgentHost(
     override fun interactiveTools(config: AgentConfig): AgentTools = buildTools(config, interactiveLogin = true)
 
     private fun buildTools(config: AgentConfig, interactiveLogin: Boolean): AgentTools {
+        if (demo != null) return demoAgentTools(demo, memory(), AndroidDocBackend(context), this, interactiveLogin) {
+            com.xjtu.toolbox.yellowpage.appYellowPageApi(context, demo.student.studentId)
+        }
         val wechat = WeChatSearchTools()
         return CompositeAgentTools(
             primary = AgentToolRegistry(
@@ -82,34 +88,57 @@ internal class AndroidAgentHost(
         )
     }
 
-    override val supportsMcp = true
+    override val supportsMcp get() = demo == null
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
         com.xjtu.toolbox.agent.McpAgentTools(config, confirm)
     override suspend fun testMcp(config: AgentConfig): String =
-        com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+        com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+            com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+                .also { com.xjtu.toolbox.auth.checkSessionGuard() }
+        }
 
     /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */
     override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools =
         StudentInfoAgentTools(
-            fetch = { com.xjtu.toolbox.profile.StudentInfoSource.fetch(loginState) },
+            fetch = { if (demo != null) com.xjtu.toolbox.profile.StudentInfoSource.demo(demo.student) else com.xjtu.toolbox.profile.StudentInfoSource.fetch(loginState) },
             confirm = confirm,
         )
 
-    override fun transport(): AgentTransport = SseAgentTransport()
+    override fun transport(): AgentTransport {
+        val current = captureSession()
+        val delegate = SseAgentTransport()
+        suspend fun ensureCurrent() {
+            com.xjtu.toolbox.auth.checkSessionGuard()
+            if (!current()) throw com.xjtu.toolbox.auth.StaleSessionOperation()
+        }
+        return object : AgentTransport {
+            override suspend fun stream(
+                config: AgentConfig,
+                reqBody: kotlinx.serialization.json.JsonObject,
+                onDelta: suspend (String) -> Unit,
+                onReasoningDelta: suspend (String) -> Unit,
+            ): com.xjtu.toolbox.agent.AgentStreamResult {
+                ensureCurrent()
+                return delegate.stream(config, reqBody,
+                    { ensureCurrent(); onDelta(it) }, { ensureCurrent(); onReasoningDelta(it) },
+                ).also { ensureCurrent() }
+            }
+        }
+    }
 
     // ── 登录态 ────────────────────────────────────────────────────────────────
 
-    override val accountId: String get() = loginState.accountId
+    override val accountId: String get() = if (demo != null) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else loginState.accountId
 
     /** 打招呼用缓存昵称，退一站通姓名。 */
     override val greetingName: String
-        get() = loginState.cachedNickname.orEmpty()
+        get() = demo?.student?.name ?: loginState.cachedNickname.orEmpty()
             .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
 
-    override val loginKey: String get() = "${loginState.isLoggedIn}|${loginState.activeUsername}"
+    override val loginKey: String get() = if (demo != null) accountId else "${loginState.isLoggedIn}|${loginState.activeUsername}"
 
     override val mfaRequests: Flow<AgentMfaRequest?>?
-        get() = loginState.sessionManager?.activeMfaRequest
+        get() = if (demo != null) null else loginState.sessionManager?.activeMfaRequest
             ?.map { req -> req?.let { AgentMfaRequest(it.siteName) } }
 
     // ── 工具表里那几档端能力 ──────────────────────────────────────────────────
@@ -256,8 +285,10 @@ internal class AndroidAgentHost(
 
     // ── 落盘与取数（`:data` 的那四个类，构造后按账号动态解析路径）────────────
 
-    private val sessionStore = AgentSessionStore()
-    private val configStore = AgentConfigStore()
+    private fun suffix() = if (demo != null) demoAgentSuffix else AccountContext.safeSuffix()
+    private val sessionStore = AgentSessionStore(suffixOf = ::suffix)
+    private val configStore = AgentConfigStore(suffixOf = ::suffix)
+    override fun memory() = if (demo != null) demoAgentMemory() else super.memory()
 
     override fun sessions(): AgentSessionPersistence = sessionStore
 
@@ -265,17 +296,22 @@ internal class AndroidAgentHost(
 
     override fun saveConfig(config: AgentConfig) = configStore.save(config)
 
-    override suspend fun fetchModels(config: AgentConfig): List<String> = AgentModelFetcher.fetch(config)
+    override suspend fun fetchModels(config: AgentConfig): List<String> =
+        com.xjtu.toolbox.auth.withSessionGuard(captureSession()) {
+            AgentModelFetcher.fetch(config).also { com.xjtu.toolbox.auth.checkSessionGuard() }
+        }
 
     override suspend fun generateTitle(config: AgentConfig, userMsg: String, assistantMsg: String): String? =
-        AgentTitleGen.generate(config, userMsg, assistantMsg)
+        com.xjtu.toolbox.auth.withSessionGuard(captureSession()) {
+            AgentTitleGen.generate(config, userMsg, assistantMsg).also { com.xjtu.toolbox.auth.checkSessionGuard() }
+        }
 
-    override fun personaPrompt(): String = PidaiAppearanceHost.persona(context)
+    override fun personaPrompt(): String = if (demo == null) PidaiAppearanceHost.persona(context) else ""
 
     // ── 首屏快照 ──────────────────────────────────────────────────────────────
 
     override fun welcomeFacts(now: LocalDateTime): WelcomeFacts =
-        AndroidWelcomeFactsLoader.load(context, now.toJavaTime())
+        if (demo == null) AndroidWelcomeFactsLoader.load(context, now.toJavaTime()) else WelcomeFacts()
 
     // ── 图片：远程图引擎 + 附件那几件 ─────────────────────────────────────────
 
@@ -296,7 +332,7 @@ internal class AndroidAgentHost(
         paths.forEach { runCatching { File(it).delete() } }
     }
 
-    override fun sharedMaterials(): AgentShareStore = androidAgentShareStore()
+    override fun sharedMaterials(): AgentShareStore? = if (demo == null) androidAgentShareStore() else null
 
     override fun copySharedImages(paths: List<String>): List<String> = paths.mapNotNull { path ->
         runCatching { File(path).copyTo(File(agentImageDir(context), "${UUID.randomUUID()}.jpg")).absolutePath }.getOrNull()
@@ -336,30 +372,51 @@ internal class AndroidAgentHost(
 
 // ── 相册挑图（`:core` 的 AgentImagePicker 在这一端的实现）──────────────────────
 
+private data class PendingAgentImages(
+    val room: Int,
+    val current: () -> Boolean,
+    val directory: File,
+    val onPicked: (List<String>) -> Unit,
+)
+
 /** 系统相册挑图：`:app` 用 `rememberLauncherForActivityResult` 实现 `:core` 的那格缝。 */
 @Composable
-internal fun rememberAndroidAgentImagePicker(): AgentImagePicker {
+internal fun rememberAndroidAgentImagePicker(demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null): AgentImagePicker {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 待回填的（还能再带几张 → 回调），选完由系统回调里取走并清空。
-    var pending by remember { mutableStateOf<Pair<Int, (List<String>) -> Unit>?>(null) }
+    var pending by remember { mutableStateOf<PendingAgentImages?>(null) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(AgentVision.MAX_IMAGES_PER_MESSAGE)
     ) { uris ->
         val p = pending
         pending = null
         if (uris.isEmpty() || p == null) return@rememberLauncherForActivityResult
-        val (room, onPicked) = p
+        if (!p.current()) return@rememberLauncherForActivityResult
         scope.launch {
-            val added = withContext(Dispatchers.IO) {
-                uris.take(room).mapNotNull { attachAgentImage(context, it) }
+            val added = mutableListOf<String>()
+            var delivered = false
+            try {
+                withContext(Dispatchers.IO) {
+                    for (uri in uris.take(p.room)) {
+                        if (!p.current()) break
+                        attachAgentImage(context, uri, p.directory, p.current)?.let { added.add(it) }
+                    }
+                }
+                if (p.current()) {
+                    p.onPicked(added)
+                    delivered = true
+                }
+            } finally {
+                if (!delivered) added.forEach { File(it).delete() }
             }
-            onPicked(added)
         }
     }
-    return remember(launcher, context) {
+    return remember(launcher, context, demo) {
         AgentImagePicker { room, onPicked ->
-            pending = room to onPicked
+            val current = com.xjtu.toolbox.dev.DemoOptions.captureSession(demo)
+            if (!current()) return@AgentImagePicker
+            pending = PendingAgentImages(room, current, agentImageDir(context, if (demo != null) demoAgentSuffix else AccountContext.safeSuffix()), onPicked)
             launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
     }
@@ -374,20 +431,35 @@ private const val AGENT_IMAGE_DIR = "agent_images"
 
 private const val AGENT_IMAGE_TAG = "AgentVision"
 
-private fun agentImageDir(context: Context): File =
-    File(context.filesDir, "$AGENT_IMAGE_DIR${AccountContext.safeSuffix()}")
+private fun agentImageDir(context: Context, suffix: String = AccountContext.safeSuffix()): File =
+    File(context.filesDir, "$AGENT_IMAGE_DIR$suffix")
         .apply { mkdirs() }
 
 /** 把用户选中的图片压好存进私有目录，返回文件绝对路径；失败返回 null。 */
-internal fun attachAgentImage(context: Context, uri: Uri): String? = try {
+internal fun attachAgentImage(
+    context: Context,
+    uri: Uri,
+    directory: File = agentImageDir(context),
+    isCurrent: () -> Boolean = { true },
+): String? = try {
     val source = decodeAgentImageScaled(context, uri)
     if (source == null) {
         null
     } else {
-        val out = File(agentImageDir(context), "${UUID.randomUUID()}.jpg")
-        out.outputStream().use { source.compress(Bitmap.CompressFormat.JPEG, AGENT_IMAGE_JPEG_QUALITY, it) }
-        source.recycle()
-        out.absolutePath
+        try {
+            if (!isCurrent()) null else {
+                val out = File(directory, "${UUID.randomUUID()}.jpg")
+                var keep = false
+                try {
+                    keep = out.outputStream().use { source.compress(Bitmap.CompressFormat.JPEG, AGENT_IMAGE_JPEG_QUALITY, it) }
+                    out.absolutePath.takeIf { keep }
+                } finally {
+                    if (!keep) out.delete()
+                }
+            }
+        } finally {
+            source.recycle()
+        }
     }
 } catch (e: Exception) {
     Log.w(AGENT_IMAGE_TAG, "attach failed: $uri", e)

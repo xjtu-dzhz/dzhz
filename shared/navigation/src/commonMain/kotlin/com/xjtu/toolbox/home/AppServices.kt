@@ -56,6 +56,9 @@ data class AppService(
 )
 
 object AppServices {
+    /** 第三方整理的西交常用网站导航（fjinzey-ctrl/xjtu-links，#762）；必须在 [all] 之前初始化。 */
+    val XJTU_LINKS = AppRoute.Browser("https://xjtu-links.com/")
+
     val all: List<AppService> = listOf(
         AppService(AppRoute.Schedule, "日程", "本学期课表与考试", ServiceCategory.CLASS, listOf("课表", "课程", "schedule", "今天", "明天"),
             features = listOf(
@@ -66,8 +69,9 @@ object AppServices {
             features = listOf("三种数据源：此刻实况、课表 CDN、直查教务")),
         AppService(AppRoute.Lms(), "思源", "课程作业与资料", ServiceCategory.CLASS, listOf("思源学堂", "lms", "作业", "课件"),
             features = listOf("课程公告与讨论区：按课程看公告、发帖回帖", "小岱思源待办：快截止的作业排在一起")),
+        AppService(AppRoute.LmsNew, "新思源", "思源学堂 2.0（测试）", ServiceCategory.CLASS, listOf("新思源", "思源学堂2.0", "lms-new", "思源"), showOnHome = false),
         AppService(AppRoute.SchoolCourse, "课程查询", "全校开课查询", ServiceCategory.CLASS, listOf("开课", "选课", "查课")),
-        AppService(AppRoute.Attendance, "考勤", "出勤统计与请假", ServiceCategory.CLASS, listOf("考勤", "考勤查询", "出勤", "迟到", "缺勤", "新考勤", "请假", "病假", "私事假", "销假", "kq")),
+        AppService(AppRoute.Attendance, "考勤", "出勤流水与统计", ServiceCategory.CLASS, listOf("考勤", "考勤查询", "出勤", "迟到", "缺勤", "新考勤", "请假", "病假", "私事假", "销假", "kq")),
         AppService(AppRoute.Iclassface, "快速考勤流水", "课堂人脸考勤记录", ServiceCategory.CLASS, listOf("人脸考勤", "刷脸", "iclassface"), showOnHome = false, audience = AccountType.UNDERGRADUATE),
 
         AppService(AppRoute.JwappScore, "成绩", "学期成绩与绩点", ServiceCategory.CLASS, listOf("成绩查询", "分数", "gpa", "绩点", "报表", "成绩报表", "历年成绩", "未评教成绩")),
@@ -77,8 +81,7 @@ object AppServices {
         AppService(AppRoute.Jiaocai1, "教材全文", "教材全文库", ServiceCategory.STUDY, listOf("全文", "电子书", "在线阅读"), showOnHome = false),
         AppService(AppRoute.Library, "图书馆", "借阅与座位", ServiceCategory.STUDY, listOf("图书", "借书", "座位", "自习室"),
             features = listOf(
-                "座位热力图：按区域看拥挤程度，找好坐的空座",
-                "小岱荐座：按偏好挑座位，仅供参考",
+                "座位热力图：按区域看拥挤程度，按评分标出最好坐的空座",
                 "收藏座位：长按座位收藏",
             )),
         AppService(AppRoute.Zyxf, "学辅资料", "历年卷与复习资料", ServiceCategory.STUDY, listOf("学辅", "仲英学辅", "历年卷", "真题", "复习资料", "课件", "笔记"),
@@ -93,6 +96,8 @@ object AppServices {
                 "学信网：学籍在线验证报告、学历证书电子注册备案表、学信档案（外部站点，需单独注册登录）",
                 "四六级电子成绩单：中国教育考试网的官方入口",
             )),
+        AppService(AppRoute.StudentInfo, "学籍信息", "学院专业、辅导员与学工档案", ServiceCategory.CLASS,
+            listOf("学籍", "学院", "书院", "专业", "班级", "辅导员", "班主任", "学工档案", "个人信息", "校园卡号")),
         AppService(AppRoute.Notification, "通知公告", "教务与学院通知", ServiceCategory.LIFE, listOf("通知", "公告", "教务"),
             features = listOf("小岱通知精选：从多个来源里挑出和你相关的", "按来源看：顶部来源条点一个只看这一个来源，右上角「更多」里管理通知来源、设通知规则")),
         AppService(AppRoute.Faculty, "教师主页", "教师与研究方向", ServiceCategory.STUDY, listOf("教师", "老师", "导师", "博导", "硕导", "研究方向", "teacher", "faculty")),
@@ -115,9 +120,11 @@ object AppServices {
         AppService(AppRoute.CampusBus, "校车查询", "班次、站点与余量", ServiceCategory.LIFE, listOf("校车", "班车", "通勤车", "创新港班车", "兴庆班车", "bus")),
 
         AppService(AppRoute.WebVpnConverter, "WebVPN", "非校园网访问转换", ServiceCategory.TOOL, listOf("vpn", "webvpn")),
+        AppService(XJTU_LINKS, "网站导航", "xjtu-links 整理的西交常用网站", ServiceCategory.TOOL,
+            listOf("官网", "原网站", "网址", "网站", "链接", "导航", "xjtu-links")),
         AppService(AppRoute.Agent, "小岱", "校园 AI 助手", ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")),
         AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),
-        AppService(AppRoute.Feedback, "反馈与投票", "报问题、提建议、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),
+        AppService(AppRoute.Feedback, "反馈中心", "报问题、提建议、看回复、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),
 
         AppService(AppRoute.Games, "小游戏", "合成方块与棋类", ServiceCategory.PLAY, listOf("游戏", "小游戏", "五子棋", "围棋", "象棋", "2048", "合成", "方块", "俄罗斯方块", "跳一跳", "摸鱼")),
         AppService(AppRoute.Match, "匹配交友", "课表匹配找同伴", ServiceCategory.PLAY, listOf("匹配", "交友", "契合", "一起自习", "共同空闲", "扫码匹配", "同楼", "偶遇", "同课", "课表匹配")),

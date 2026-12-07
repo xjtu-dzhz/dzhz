@@ -19,7 +19,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -30,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -47,7 +45,6 @@ internal fun ConfigPanel(
     apiKeySection: (@Composable () -> Unit)? = null,
     /** 「记住的偏好」那一块。 */
     memorySection: (@Composable () -> Unit)? = null,
-    scrollBehavior: CouiTopBarScrollBehavior,
     onSave: (AgentConfig) -> Unit,
     modifier: Modifier = Modifier,
     /** 玻璃顶栏的高度，放进列表的顶部留白。 */
@@ -59,6 +56,7 @@ internal fun ConfigPanel(
     var apiKey by remember { mutableStateOf(config.apiKey) }
     var model by remember { mutableStateOf(config.model) }
     var baseUrl by remember { mutableStateOf(config.baseUrl) }
+    var persona by remember { mutableStateOf(config.persona) }
     var assistantName by remember { mutableStateOf(config.assistantName) }
     var searchEngine by remember { mutableStateOf(config.searchEngine) }
     var searchApiKey by remember { mutableStateOf(config.searchApiKey) }
@@ -91,6 +89,7 @@ internal fun ConfigPanel(
             mcpEndpoint = mcpEndpoint.trim(),
             mcpToken = mcpToken.trim(),
             apiFormat = apiFormat,
+            persona = persona.trim(),
         ))
     }
 
@@ -117,9 +116,7 @@ internal fun ConfigPanel(
     val searchEngineIndex = AgentConfig.SEARCH_ENGINES.indexOf(searchEngine).coerceAtLeast(0)
 
     LazyColumn(
-        modifier = modifier
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
-            .overScrollVertical(),
+        modifier = modifier.overScrollVertical(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + listTopPadding, bottom = 12.dp + listBottomPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -150,6 +147,15 @@ internal fun ConfigPanel(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { saveNow() })
                     )
+                    if (host.accountId == com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) {
+                        TextField(
+                            value = persona,
+                            onValueChange = { persona = it.take(4000); scheduleSave() },
+                            label = "角色提示词（新对话生效）",
+                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = 6,
+                        )
+                    }
                     // API Key 那一行：默认 = 下面这个可输入的框（Android / 桌面逐字不变）。
                     // 浏览器那一端拿不到 key（它存在运行 serve 的那台机器上）⇒ 宿主交一格
                     // 「只读徽标 + 一句指路」把整行换掉。
@@ -464,8 +470,6 @@ internal fun ConfigPanel(
                 }
             }
         }
-        // 页面上的小岱卡只有挂了小岱的端才有（见 AgentInsightHub）
-        if (AgentInsightHub.insights.available) item { PidaiCardsSection() }
         // 形象选择：形状 + 颜色。即时生效、设备级持久化，不参与 AgentConfig 的存取
         //（见 `PidaiAppearanceHost`）。**只有有形象的端才画**：`:app` 交 `PidaiAppearancePanel`，
         // 桌面没有形象设置那一档 ⇒ 这里什么都不出（见 [AgentScreen] 的 `appearanceSection`）。
@@ -474,41 +478,16 @@ internal fun ConfigPanel(
         // 内置那一份读的是**本端**的 [AgentMemory]；浏览器上模型用的记忆在 serve ⇒ 那一块由宿主整块交进来
         //（见 [memorySection]）。
         item {
-            if (memorySection != null) memorySection() else AgentMemorySection()
+            if (memorySection != null) memorySection() else AgentMemorySection(host)
         }
         // 所有配置已改为即时保存，无需底部按钮
     }
 }
 
-/** 各页面小岱卡的开关，见 [PidaiCards]。 */
-@Composable
-private fun PidaiCardsSection() {
-    val off by PidaiCards.off.collectAsState()
-    Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
-        Column(Modifier.padding(vertical = 16.dp)) {
-            Text("页面里的小岱卡", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 16.dp))
-            Text(
-                "关掉的卡不再出现，也不会调用模型。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-            PidaiCard.entries.forEach { card ->
-                top.yukonga.miuix.kmp.preference.SwitchPreference(
-                    title = card.label,
-                    checked = card !in off,
-                    onCheckedChange = { PidaiCards.set(card, it) },
-                )
-            }
-        }
-    }
-}
-
 /** 「记住的偏好」那一块的内置实现：读本端的 [AgentMemory]（落盘在本端数据根目录里）。 */
 @Composable
-private fun AgentMemorySection() {
-    val memory = remember { AgentMemory() }
+private fun AgentMemorySection(host: AgentHost) {
+    val memory = remember(host) { host.memory() }
     var memories by remember { mutableStateOf(memory.all()) }
     if (memories.isNotEmpty()) {
         Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {

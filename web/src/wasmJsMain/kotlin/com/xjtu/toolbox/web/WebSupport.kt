@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.demo.isAvailableInDemo
+
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.nav.AppRoute
@@ -15,8 +17,9 @@ import kotlin.reflect.KClass
  *
  * - `Browser`：有分支但不是一屏，直接 `navigateSameTab` 交给浏览器。只认 `url`、丢掉 `then`：
  *   第二跳要内置浏览器才做得到，用户登录完自行继续（与桌面 `desktopBrowserTarget` 同一口径）；
- * - `Zyxf`：资料站依赖 Android 端的下载/预览/文件能力，本端没有对应屏，落 `NotPortedScreen`；
  * - `Certificates`：证明材料聚合页在 `:app`（安卓专属，#720），学校开具那一组还要内置浏览器与统一认证，本端没有对应屏，落 `WebUnavailableScreen`；
+ * - `LmsNew`：新思源（lms-new）的登录与站点会话只在 `:app` 接了，dev 期与原思源学堂并存，本端没有对应屏，落 `NotPortedScreen`；
+ * - `StudentInfo`：学籍信息页在 `:app`（#857），学工档案的敏感字段靠系统锁屏验证，本端没有对应屏，落 `WebUnavailableScreen`；
  * - `NoticeDetail`：公告详情在 App 里是独立一屏（还带一镜到底），web 端在列表里内联展开，没有这一屏；
  * - `QrScan`：扫一扫是 Android 顶栏的相机浮层（金标联盟一镜到底的独立宿主），本端没有这一屏。
  * - `SsActivity`：活动报名的屏与智慧社区登录都在 `:app`（安卓专属），本端没有对应屏，落 `NotPortedScreen`；
@@ -37,6 +40,8 @@ internal object WebSupport {
         AppRoute.YellowPage::class,
         AppRoute.CampusBus::class,
         AppRoute.Notification::class,
+        // 仲英学辅：资料站的下载/预览只在 Android 端，这里只给外链
+        AppRoute.Zyxf::class,
         AppRoute.Faculty::class,
         AppRoute.SchoolCourse::class,
         AppRoute.Judge::class,
@@ -129,6 +134,11 @@ internal object WebSupport {
 
     /** 首页按服务入口 id 过滤；从支持类型推导，不为帖子等深链伪造固定参数。 */
     val openableRouteIds: Set<String> = openableCatalog.mapTo(mutableSetOf()) { it.route.id }
+
+    fun visibleRouteIds(serveMode: Boolean, demo: Boolean): Set<String> = buildSet {
+        addAll(usableRouteIds(serveMode))
+        if (demo) openableCatalog.filter { it.route.isAvailableInDemo() }.forEach { add(it.route.id) }
+    }
 
     /** 这一形态下首页能列的入口 id。 */
     fun usableRouteIds(serveMode: Boolean): Set<String> =

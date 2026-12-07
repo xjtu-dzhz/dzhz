@@ -141,7 +141,8 @@ fun SegmentedControl(
     val indicatorShape = remember { CouiShape(999.dp, 2f) }
     val indicatorDrawing = remember(density, rtl) { SegmentIndicatorDrawing() }
     val contentLayer = if (backdrop != null) rememberGraphicsLayer() else null
-    val material = remember(dark) { CouiSegmentedControlDefaults.material(dark) }
+    val thin = toolbarControlThin
+    val material = remember(dark, thin) { CouiSegmentedControlDefaults.material(dark).thinned(thin) }
     val labelColor = textStyle.color.takeOrElse { CouiTheme.colorSchemeFor(dark).onSurface }
     val shadow = remember { CouiFloatingShadow(0f, Color.Transparent, 0f, 0f, 0f, Color.Transparent, Rect.Zero, 0f) }
     val (lightInput, light) = if (backdrop != null) {

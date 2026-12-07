@@ -2,6 +2,7 @@ package com.xjtu.toolbox.home
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
@@ -10,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContactPhone
@@ -120,7 +122,7 @@ object HomeIcons {
     fun of(route: AppRoute): ImageVector = when (route) {
         AppRoute.Schedule -> Icons.Default.CalendarMonth
         AppRoute.EmptyRoom -> Icons.Default.MeetingRoom
-        is AppRoute.Lms -> Icons.Default.School
+        is AppRoute.Lms, AppRoute.LmsNew -> Icons.Default.School
         AppRoute.SchoolCourse -> Icons.AutoMirrored.Filled.ManageSearch
         AppRoute.Attendance -> Icons.AutoMirrored.Filled.FactCheck
         AppRoute.Iclassface -> Icons.Default.Face
@@ -134,6 +136,7 @@ object HomeIcons {
         AppRoute.Zyxf -> Icons.Default.AutoStories
         AppRoute.Transcript -> Icons.Default.WorkspacePremium
         AppRoute.Certificates -> Icons.Default.Description
+        AppRoute.StudentInfo -> Icons.Default.Badge
         AppRoute.Notification -> Icons.Default.Notifications
         AppRoute.Faculty -> Icons.Default.PersonSearch
         AppRoute.CampusCard -> Icons.Default.CreditCard
@@ -146,6 +149,7 @@ object HomeIcons {
         AppRoute.CampusBus -> Icons.Default.DirectionsBus
         AppRoute.DegreeProgress -> Icons.Default.Timeline
         AppRoute.WebVpnConverter -> Icons.Default.VpnKey
+        AppServices.XJTU_LINKS -> Icons.Default.TravelExplore
         AppRoute.Agent -> Icons.Default.SmartToy
         AppRoute.Community -> Icons.Default.Forum
         AppRoute.Games -> Icons.Default.SportsEsports

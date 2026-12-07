@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.glass
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -57,9 +59,19 @@ actual fun CouiPageTopAppBar(
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
+    titleTabs: (@Composable () -> Unit)?,
     @Suppress("UNUSED_PARAMETER") titleSize: androidx.compose.ui.unit.TextUnit?,
 ) {
     val resolvedColor = color.takeOrElse { MiuixTheme.colorScheme.surface }
+    // MIUIX 顶栏没有「标签顶替标题」的版式：标签排在标题行下面
+    val bottomContent: @Composable () -> Unit = if (titleTabs == null) bottomContent else {
+        {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 16.dp)) { titleTabs() }
+                bottomContent()
+            }
+        }
+    }
     val miuixBehavior = (scrollBehavior as? MiuixCouiTopBarScrollBehavior)?.scrollBehavior
     if (pinned) {
         SmallTopAppBar(

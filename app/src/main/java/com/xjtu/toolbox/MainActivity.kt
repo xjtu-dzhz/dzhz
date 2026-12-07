@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.agent.AgentPendingPrompt
@@ -147,7 +147,7 @@ class MainActivity : ComponentActivity() {
                 // 是 COUI demo 用的模式（空闲时不强制整窗离屏），内容异常时改单参数版本。
                 com.xjtu.toolbox.main.SystemWallpaperWindow {
                     ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
-                        Box(Modifier.fillMaxSize().then(windowSource)) {
+                        Box(Modifier.fillMaxSize().preferredFrameRate(androidx.compose.ui.FrameRateCategory.High).then(windowSource)) {
                             AppRoot(
                                 initialRoute = launchRoute.value,
                                 onInitialRouteConsumed = { launchRoute.value = null },
@@ -188,12 +188,25 @@ class MainActivity : ComponentActivity() {
     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
     private fun consumeLaunchIntent(intent: Intent?) {
         incomingImages?.cancel()
+        val internalRoute = intent?.takeIf(::isInternalLaunchIntent)?.getStringExtra(EXTRA_LAUNCH_ROUTE)
+        if (internalRoute == com.xjtu.toolbox.dev.DemoOptions.LAUNCH_ID) {
+            com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = true
+            launchRoute.value = if (com.xjtu.toolbox.dev.DemoOptions.isActive()) null else AppRoute.Settings
+            launchTab.value = null
+            return
+        }
+        if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
+            val extras = intent?.takeIf(::isInternalLaunchIntent)
+            launchRoute.value = intent?.let(DeepLinkRouter::resolve)?.route ?: internalRoute?.let(::appRouteOf)
+            launchTab.value = extras?.getStringExtra(EXTRA_LAUNCH_TAB)
+                ?.let { name -> BottomTab.entries.firstOrNull { it.name == name } }
+            return
+        }
         if (BuildConfig.DEBUG) consumePluginDebugIntent(intent)
         val deepLink = intent?.let(DeepLinkRouter::resolve)
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
-        launchRoute.value = deepLink?.route
-            ?: extras?.getStringExtra(EXTRA_LAUNCH_ROUTE)?.let(::appRouteOf)
+        launchRoute.value = deepLink?.route ?: internalRoute?.let(::appRouteOf)
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
         launchRoute.value?.takeIf { extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
             val ids = (route as? com.xjtu.toolbox.nav.AppRoute.Browser)?.url?.takeIf { it.isNotBlank() }
@@ -270,7 +283,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importSharedMaterial(target: DeepLinkRouter.DeepLinkTarget) {
+        com.xjtu.toolbox.auth.ProcessLoginState.get(this)
         val account = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
         incomingImages = lifecycleScope.launch {
             var imported: com.xjtu.toolbox.agent.ImportedAgentShare? = null
             var delivered = false
@@ -278,7 +294,8 @@ class MainActivity : ComponentActivity() {
                 val material = com.xjtu.toolbox.agent.importAgentShare(this@MainActivity, target.prompt.orEmpty(), target.imageUris, target.mimeType)
                 imported = material
                 ensureActive()
-                if (account != AccountContext.activeAccountId) return@launch
+                if (account != AccountContext.activeAccountId || epoch != AccountContext.switchEpoch ||
+                    generation != com.xjtu.toolbox.dev.DemoOptions.generation || com.xjtu.toolbox.dev.DemoOptions.isActive()) return@launch
                 if (material.text.isNotBlank() || material.images.isNotEmpty()) {
                     com.xjtu.toolbox.agent.receiveAgentShare(material.text, material.images)
                     delivered = true
@@ -288,7 +305,7 @@ class MainActivity : ComponentActivity() {
                     target.imageCount > target.imageUris.size -> "已接收前 ${target.imageUris.size} 张图片，每次最多 ${target.imageUris.size} 张"
                     else -> null
                 }
-                notice?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_SHORT).show() }
+                notice?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
             } finally {
                 if (!delivered) imported?.images?.forEach { File(it).delete() }
             }
@@ -297,6 +314,8 @@ class MainActivity : ComponentActivity() {
 
     private fun importSharedImages(target: DeepLinkRouter.DeepLinkTarget) {
         val account = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
         incomingImages = lifecycleScope.launch {
             val paths = mutableListOf<String>()
             var delivered = false
@@ -308,16 +327,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 ensureActive()
-                if (account != AccountContext.activeAccountId) return@launch
+                if (account != AccountContext.activeAccountId || epoch != AccountContext.switchEpoch ||
+                    generation != com.xjtu.toolbox.dev.DemoOptions.generation || com.xjtu.toolbox.dev.DemoOptions.isActive()) return@launch
                 if (paths.isEmpty()) {
-                    Toast.makeText(this@MainActivity, "图片读取失败，请重新分享", Toast.LENGTH_SHORT).show()
+                    com.xjtu.toolbox.platform.showBriefMessage("图片读取失败，请重新分享")
                 } else {
                     AgentPendingPrompt.set(target.prompt.orEmpty(), images = paths, draftOnly = !target.autoSend)
                     delivered = true
                 }
-                if (delivered && target.imageCount > paths.size) Toast.makeText(this@MainActivity,
-                    if (target.imageCount > 4) "已接收前 ${paths.size} 张图片，每次最多 4 张"
-                    else "已接收 ${paths.size} 张图片，其余图片读取失败", Toast.LENGTH_SHORT).show()
+                if (delivered && target.imageCount > paths.size) com.xjtu.toolbox.platform.showBriefMessage(if (target.imageCount > 4) "已接收前 ${paths.size} 张图片，每次最多 4 张"
+                    else "已接收 ${paths.size} 张图片，其余图片读取失败")
             } finally {
                 if (!delivered) paths.forEach { File(it).delete() }
             }

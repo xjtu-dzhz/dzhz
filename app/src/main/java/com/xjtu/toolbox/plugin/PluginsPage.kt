@@ -52,9 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -80,12 +78,11 @@ import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.ReportScrollPosition
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.withoutTop
@@ -104,13 +101,13 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.SinkFeedback
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /** web 插件徽章色。 */
 private val WebBadgeColor = Color(0xFF3B82F6)
@@ -143,7 +140,6 @@ internal fun PluginsPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val manager = remember { PluginManager.get(context) }
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -167,32 +163,26 @@ internal fun PluginsPage(
     if (!demo) LaunchedEffect(Unit) { manager.refresh() }
 
     // ── 列表页 ────────────────────────────────────────────────────────────
-    AppPageScaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "插件",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    CouiToolbarActionButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Default.Tune, contentDescription = "插件设置")
-                    }
-                },
-                bottomContent = {
-                    Column {
-                        TypeLegend()
-                        DockedPageTabs(
-                            tabs = listOf("已安装", "在线市场"),
-                            selectedTabIndex = tab,
-                            onTabSelected = { tab = it },
-                        )
-                    }
-                },
-            )
+    PageScaffold(
+        title = "插件",
+        onBack = onBack,
+        actions = {
+            CouiToolbarActionButton(onClick = { showSettings = true }) {
+                Icon(Icons.Default.Tune, contentDescription = "插件设置")
+            }
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+        bottomContent = {
+            Column {
+                TypeLegend()
+                DockedPageTabs(
+                    tabs = listOf("已安装", "在线市场"),
+                    selectedTabIndex = tab,
+                    onTabSelected = { tab = it },
+                )
+            }
+        },
+        scrollBehavior = scrollBehavior,
+    ) { page ->
 
         // 用翻页器而不是 AnimatedContent：两页各自保留滚动状态，切换时顶栏
         // 和右上角按钮不会跟着内容重建（消息界面也是这套）。左右滑关掉——市场里有横滑的精选行。
@@ -203,8 +193,8 @@ internal fun PluginsPage(
             onTabSelected = { tab = it },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass),
+                
+                ,
             swipeEnabled = false,
             keepNeighbors = true,
         ) { current ->
@@ -212,17 +202,16 @@ internal fun PluginsPage(
             val listState = rememberLazyListState()
             ReportScrollPosition(listState, scrollBehavior)
             LazyColumn(
-                // 大标题要靠 nestedScroll 才收得起来（ReportScrollPosition 只管「压到栏下面」那层状态）
-                modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+                modifier = Modifier.fillMaxSize(),
                 state = listState,
-                contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
+                contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 24.dp)),
             ) {
                 if (records.isEmpty()) {
                     item(key = "empty") {
                         Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             EmptyState(
                                 title = "还没有装插件",
-                                subtitle = "插件是同学们做的扩展，web 插件打开网页，dex 插件能做原生界面。",
+                                subtitle = "由同学开发的功能扩展，可按需安装",
                             )
                             Row {
                                 TextLink(text = "去在线市场", onClick = { tab = 1 })
@@ -269,7 +258,7 @@ internal fun PluginsPage(
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
-                glassTop = glassTop,
+                glassTop = page.top,
                 scrollBehavior = scrollBehavior,
             )
         }
@@ -679,7 +668,7 @@ private fun MarketTab(
     var openMenu by remember { mutableStateOf<String?>(null) }
 
     var index by remember { mutableStateOf(if (demo) null else PluginMarket.cached(PluginSettings.indexUrl(context))) }
-    var stale by remember { mutableStateOf(false) }
+    var staleReason by remember { mutableStateOf<String?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -691,7 +680,7 @@ private fun MarketTab(
             runCatching { PluginMarket.load(context, force) }
                 .onSuccess {
                     index = it.index
-                    stale = it.stale
+                    staleReason = it.staleReason
                     loadError = null
                 }
                 .onFailure { loadError = it.message ?: "目录加载失败" }
@@ -726,7 +715,7 @@ private fun MarketTab(
     // 市场首开先只有「筛选区 + 加载中」，目录到位后精选区和「未联网」提示条都插在原首项
     // 上方，LazyColumn 按 key 守住旧首项会让人明明停在顶上、新内容却藏在视口外，滚动
     // 位置整体错位（#740）：人在顶上就回到顶上让新内容露出来，已经往下翻了照旧守住。
-    KeepTopOnInsert(listState, (stale && entries.isNotEmpty()) to featured.isNotEmpty())
+    KeepTopOnInsert(listState, (staleReason != null && entries.isNotEmpty()) to featured.isNotEmpty())
 
     AppPullToRefresh(
         isRefreshing = refreshing,
@@ -743,11 +732,12 @@ private fun MarketTab(
             state = listState,
             contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
         ) {
-            // 拿到了目录但不是最新的（非 Wi-Fi 或断网，用的上一份）
-            if (stale && entries.isNotEmpty()) {
+            // 这次请求失败，显示的是上一份目录
+            val stale = staleReason
+            if (stale != null && entries.isNotEmpty()) {
                 item(key = "stale") {
                     Text(
-                        text = loadError ?: "未联网刷新，显示的是上次的目录",
+                        text = loadError ?: stale,
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.animateItem().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -1066,7 +1056,6 @@ private fun formatSize(bytes: Long): String = when {
 private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFile: () -> Unit) {
     val context = LocalContext.current
     var indexUrl by remember { mutableStateOf(PluginSettings.indexUrl(context)) }
-    var wifiOnly by remember { mutableStateOf(PluginSettings.wifiOnly(context)) }
 
     OverlayBottomSheet(
         show = true,
@@ -1112,15 +1101,6 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                 modifier = Modifier.padding(start = 10.dp),
             )
             CouiSettingsCard {
-                SwitchPreference(
-                    title = "只在 Wi-Fi 下加载索引",
-                    summary = "移动网络下打开插件市场不联网，省流量",
-                    checked = wifiOnly,
-                    onCheckedChange = {
-                        wifiOnly = it
-                        if (!demo) PluginSettings.setWifiOnly(context, it)
-                    },
-                )
                 ArrowPreference(
                     title = "从文件安装插件",
                     summary = "选一个 .zip 插件包",
@@ -1162,7 +1142,6 @@ internal fun PluginDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val manager = remember { PluginManager.get(context) }
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
 
     val records = if (demo) demoRecords() else manager.records
@@ -1173,20 +1152,15 @@ internal fun PluginDetailScreen(
     val record = records.firstOrNull { it.id == pluginId }
     if (record == null) {
         // 冷启动直接深链进来时列表还没读完，先给一屏「不在」，读完会自己重组出来
-        AppPageScaffold(
-            topBar = {
-                GlassTopAppBar(
-                    title = "插件",
-                    glass = glass,
-                    scrollBehavior = scrollBehavior,
-                    onBack = onBack,
-                )
-            },
-        ) { padding ->
+        PageScaffold(
+            title = "插件",
+            onBack = onBack,
+            scrollBehavior = scrollBehavior,
+        ) { page ->
             EmptyState(
-                title = "插件不在了",
+                title = "插件已移除",
                 subtitle = "可能已经卸载了",
-                modifier = Modifier.padding(padding),
+                modifier = Modifier.padding(page.toPaddingValues()),
             )
         }
         return
@@ -1240,7 +1214,6 @@ internal fun DetailPage(
     onOpenTools: () -> Unit,
     onUninstall: () -> Unit,
 ) {
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val uriHandler = LocalUriHandler.current
     val scrollState = rememberScrollState()
@@ -1270,28 +1243,22 @@ internal fun DetailPage(
         }
     }
 
-    AppPageScaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = record.manifest.name,
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = record.manifest.name,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         Column(
             Modifier
                 .fillMaxSize()
                 // 只在内容真的能滚时才把滚动量报给顶栏：内容不够一屏时上拉只是回弹，不该折叠
                 .reportScrollToTopBar(scrollState, scrollBehavior)
                 .verticalScroll(scrollState)
-                .padding(padding.withoutTop(glass))
+                
                 // 顶栏的毛玻璃要采样正文，不挂这个就只有实色底
-                .glassSource(glass)
+                
                 .padding(horizontal = 16.dp)
-                .padding(top = glassTop, bottom = 24.dp),
+                .padding(top = page.top, bottom = 24.dp),
         ) {
             // 大标题下面先空一段，不然徽章那行贴在标题底边上
             Spacer(Modifier.height(10.dp))
@@ -1368,7 +1335,7 @@ internal fun DetailPage(
             Spacer(Modifier.height(14.dp))
             when {
                 record.manifest.isWebUi -> Text(
-                    text = "扩展与学校实时乐跑网页具有相同权限，可读取登录数据并以当前账号执行网页操作。请只启用信任来源的扩展；启用或关闭后都必须重启应用，重启后再进入实时乐跑。",
+                    text = "扩展可读取登录数据、站点存储与网页请求，并以当前账号执行学校网页操作。请仅启用可信来源，修改后需重启应用生效。",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1461,7 +1428,7 @@ internal fun DetailPage(
                 }
             }
             Text(
-                text = "会删除插件包与它的数据目录。",
+                text = "卸载后将清除插件及本地数据（网页登录态会保留）。",
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
@@ -1473,7 +1440,7 @@ internal fun DetailPage(
             if (confirm) {
                 com.xjtu.toolbox.community.ConfirmDialog(
                     title = "卸载「${record.manifest.name}」？",
-                    summary = "会删掉插件包和它自己的数据目录，这个插件的页面和小岱工具立刻失效。\n\n已经产生的本地数据不能恢复。",
+                    summary = "卸载后将清除插件及本地数据，相关页面和小岱工具立即停用且无法恢复（网页登录态会保留）。",
                     confirm = "卸载",
                     onConfirm = {
                         confirm = false
@@ -1486,7 +1453,7 @@ internal fun DetailPage(
             if (confirmWebUi) {
                 com.xjtu.toolbox.community.ConfirmDialog(
                     title = "启用「${record.manifest.name}」？",
-                    summary = "扩展与学校网页具有相同权限，可读取登录数据、站点存储及请求，并以当前账号执行学校网页操作。\n\n请只启用信任来源的扩展。启用后必须重启应用，重启后再进入实时乐跑。",
+                    summary = "扩展可读取登录数据、站点存储与网页请求，并以当前账号执行学校网页操作。\n\n请仅启用可信来源，启用后需重启应用生效。",
                     confirm = "信任并启用",
                     onConfirm = { confirmWebUi = false; saveEnabled(true) },
                     onDismiss = { confirmWebUi = false },

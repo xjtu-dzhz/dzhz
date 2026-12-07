@@ -83,18 +83,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.ui.components.showReplacing
@@ -132,7 +130,6 @@ fun InboxScreen(
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
 
     val data = InboxStore.snapshot()
     val now = com.xjtu.toolbox.util.campusEpochMsOf(com.xjtu.toolbox.ui.rememberCampusNow())
@@ -291,48 +288,44 @@ fun InboxScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    AppPageScaffold(
-        snackbarHost = { AppSnackbarHost(snackbar, modifier = Modifier.tabContentBottomPadding()) },
-        topBar = {
-            GlassTopAppBar(
-                title = "消息",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = listOf(
-                            if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
-                            if (unread == 0) "消息" else "消息 $unread",
-                        ),
-                        selectedTabIndex = tab,
-                        onTabSelected = { tab = it },
-                    )
-                },
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (tab == 0) {
-                            CouiToolbarActionButton(onClick = { showAdd = true }) {
-                                Icon(Icons.Default.Add, contentDescription = "新建待办")
-                            }
-                        }
-                        if (tab == 1 && unread > 0) {
-                            CouiToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
-                                Icon(Icons.Default.DoneAll, contentDescription = "全部已读")
-                            }
-                        }
-                        CouiToolbarActionButton(onClick = { showSettings = true }) {
-                            Icon(Icons.Default.Tune, contentDescription = "收纳设置")
-                        }
+    PageScaffold(
+        title = "消息",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        // 删除 / 忽略 / 清除之后都会给一个「撤销」，没有宿主这个提示就弹不出来，
+        // 用户也就点不到撤销。底部让位骨架会加，这里只管把宿主交上去。
+        snackbarHost = { AppSnackbarHost(snackbar) },
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (tab == 0) {
+                    CouiToolbarActionButton(onClick = { showAdd = true }) {
+                        Icon(Icons.Default.Add, contentDescription = "新建待办")
                     }
-                },
+                }
+                if (tab == 1 && unread > 0) {
+                    CouiToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
+                        Icon(Icons.Default.DoneAll, contentDescription = "全部已读")
+                    }
+                }
+                CouiToolbarActionButton(onClick = { showSettings = true }) {
+                    Icon(Icons.Default.Tune, contentDescription = "收纳设置")
+                }
+            }
+        },
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = listOf(
+                    if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
+                    if (unread == 0) "消息" else "消息 $unread",
+                ),
+                selectedTabIndex = tab,
+                onTabSelected = { tab = it },
             )
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         // 待办 / 消息
         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
             tabs = listOf(
@@ -347,20 +340,20 @@ fun InboxScreen(
             isRefreshing = refreshing,
             onRefresh = { refresh() },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
             // 左右滑留给条目上的操作，两栏只靠标签切换，免得一滑既切栏又触发操作
-            AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { page ->
+            AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { tabIndex ->
                 // 顶栏按钮轮廓按列表实际位置来（滚动事件里混着回弹的距离，不能当位置用）
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
                 // 报错条、「置顶」组都插在最前面
-                com.xjtu.toolbox.ui.components.KeepTopOnInsert(listState, (error != null) to (page == 1 && pinnedGroups.isNotEmpty()))
+                com.xjtu.toolbox.ui.components.KeepTopOnInsert(listState, (error != null) to (tabIndex == 1 && pinnedGroups.isNotEmpty()))
                 LazyColumn(
                     Modifier.fillMaxSize().overScrollVertical(),
                     state = listState,
-                    contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
+                    contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 24.dp)),
                 ) {
                     error?.let { msg ->
                         item(key = "error") {
@@ -372,11 +365,11 @@ fun InboxScreen(
                             )
                         }
                     }
-                    if (page == 0) {
+                    if (tabIndex == 0) {
                         if (todos.isEmpty()) {
                             item(key = "empty") {
                                 Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    EmptyState(title = "诸事已毕", icon = Icons.Outlined.TaskAlt)
+                                    EmptyState(title = "暂无待办", icon = Icons.Outlined.TaskAlt)
                                     com.xjtu.toolbox.ui.components.TextLink(text = "记一笔", onClick = { showAdd = true })
                                 }
                             }

@@ -6,6 +6,8 @@ import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.Volatile
 
+const val DEMO_ACCOUNT_ID = "local:demo-student"
+
 /** 进程级账号上下文。 */
 @OptIn(ExperimentalAtomicApi::class)
 object AccountContext {

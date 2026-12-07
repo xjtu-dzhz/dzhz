@@ -20,12 +20,11 @@ plugins {
 android {
     testOptions { unitTests.isIncludeAndroidResources = true }
     namespace = "com.xjtu.toolbox"
-    // compileSdk 跟随 miuix（其 AAR metadata 声明 minCompileSdk = 37）：
+    // compileSdk 跟随 miuix（其 AAR metadata 声明 minCompileSdk = 37.2）：
     // 消费方的 compileSdk 低于它时 CheckAarMetadata 直接失败。这只是「用哪套 SDK 编译」，
     // 不影响设备兼容范围。
     compileSdk {
-        version = release(37) {
-        }
+        version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
@@ -35,6 +34,15 @@ android {
         targetSdk = 36
         versionCode = 104
         versionName = "6.3.1"
+        // 本地 dev.local 包没有序号，检查更新拿最近一次提交的时间和远端 dev 的发布时间比
+        // （见 AppUpdater.isNewerUpdate）。取提交时间而不是构建时刻：同一提交反复构建值不变，不打断构建缓存
+        val commitSeconds = runCatching {
+            providers.exec {
+                commandLine("git", "log", "-1", "--format=%ct")
+                isIgnoreExitValue = true
+            }.standardOutput.asText.get().trim().toLongOrNull()
+        }.getOrNull() ?: 0L
+        buildConfigField("long", "SOURCE_COMMIT_MILLIS", "${commitSeconds * 1000}L")
 
         // 插件系统的设备测试：样例 APK 作为 androidTest asset，见文件末尾的 preparePluginTestAssets
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -299,7 +307,6 @@ dependencies {
     // MIUIX：版本钉在 libs.versions.toml（0.9.4，正式版），升级是显式改版本号
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
-    implementation(libs.miuix.icons)
     // 超椭圆圆角（MIUI/iOS 那种平滑拐角）
     implementation(libs.miuix.squircle)
     // 导航运行时（连续栈、跟手侧滑返回、预测式返回）

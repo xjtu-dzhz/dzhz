@@ -7,7 +7,6 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,7 +77,7 @@ internal fun SystemCalendarPreference() {
             ok -> commit(true)
             // 拒绝后系统不再弹窗：带去应用设置，回来时 ON_RESUME 会重读权限
             context.findActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.READ_CALENDAR) } == false -> {
-                Toast.makeText(context, "请在应用权限里允许读取日历", Toast.LENGTH_LONG).show()
+                com.xjtu.toolbox.platform.showBriefMessage("请在应用权限里允许读取日历")
                 runCatching {
                     context.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
@@ -86,7 +85,7 @@ internal fun SystemCalendarPreference() {
                     )
                 }
             }
-            else -> Toast.makeText(context, "没有日历权限，读不到系统日程", Toast.LENGTH_SHORT).show()
+            else -> com.xjtu.toolbox.platform.showBriefMessage("没有日历权限，读不到系统日程")
         }
     }
     SmallTitle("系统日历")
@@ -104,7 +103,7 @@ internal fun SystemCalendarPreference() {
         if (enabled && granted) {
             SwitchPreference(
                 title = "桌面课表小组件也显示",
-                summary = "桌面谁都看得见，按需打开",
+                summary = "在桌面小组件中显示系统日程",
                 checked = widget,
                 startAction = { SettingsIcon(Icons.Default.Widgets, SettingsColors.Blue) },
                 onCheckedChange = { widget = it; SystemCalendar.setShowInWidget(context, it) },
@@ -157,7 +156,7 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(context, FriendlyError.of(e, "读取日历文件"), Toast.LENGTH_LONG).show()
+                com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "读取日历文件"))
             }
         }
     }

@@ -81,6 +81,7 @@ internal class DesktopSettingsHost(
     private val notifyAppearanceChanged: () -> Unit,
     /** 连接模式改完：按新模式重新判校内外（强制直连 / 强制 WebVPN 覆盖自动探测）。 */
     private val notifyNetworkModeChanged: () -> Unit = {},
+    override val agentPage: (@Composable (() -> Unit) -> Unit)? = null,
 ) : SettingsHost {
 
     /** 版本号显示。 */

@@ -275,7 +275,7 @@ private fun TodoColorRow(current: Int?, onPick: (Int?) -> Unit) {
     if (showPalette) {
         CourseColorPickerDialog(
             title = "待办颜色",
-            summary = "只改收纳里这一条的图标色",
+            summary = "仅修改当前项图标颜色",
             initial = current?.let { Color(it) } ?: fallback,
             onDismiss = { showPalette = false },
             onConfirm = { picked ->
@@ -497,7 +497,7 @@ internal fun TodoColorField(current: Int?, onPick: (Int?) -> Unit) {
     if (showPalette) {
         CourseColorPickerDialog(
             title = "待办颜色",
-            summary = "只改收纳里这一条的图标色",
+            summary = "仅修改当前项图标颜色",
             initial = current?.let { Color(it) } ?: Color(InboxCategories.argb(InboxCategories.SELF)),
             onDismiss = { showPalette = false },
             onConfirm = { picked ->

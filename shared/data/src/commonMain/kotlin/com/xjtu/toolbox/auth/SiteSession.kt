@@ -10,6 +10,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -227,6 +229,7 @@ abstract class SiteSession(
          */
         accountEpoch: Long? = null,
     ) {
+        checkSessionGuard()
         // 快路径：会话新鲜且非强制时，连 manager 的各项检查与 WebVPN 网关确认都不必做。
         if (!force && hasLogin && isFresh()) return
 
@@ -242,10 +245,12 @@ abstract class SiteSession(
         }
         // 校内外还没判定完时，跟随全局模式的站点先等：按旧模式去连校内地址，校外会白等到连接超时
         if (mustUseWebVpn) mgr?.awaitAccessMode()
+        checkSessionGuard()
         if (currentAccessMode == AccessMode.WEBVPN) {
             mgr?.ensureWebVpnLogin(foreground = !silent)
         }
         loginLock.withLock {
+            checkSessionGuard()
             // 传入凭据所属账号的代数校验：排队等锁期间切了账号，旧凭据绝不能登进新账号的会话
             if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
                 throw AccountSwitchedException(siteName)
@@ -254,6 +259,7 @@ abstract class SiteSession(
             val boundEpoch = bindEpoch
             fun rebound() = bindEpoch != boundEpoch
             withContext(Dispatchers.IO) { restoreIfNeeded(bound, boundEpoch) }
+            checkSessionGuard()
             // 等锁期间别人可能刚登完，再判一次新鲜度，避免排队者逐个重复探活。
             if (!force && hasLogin && isFresh()) return
             // 防踩踏：force 调用方若传入其观察到失效时的代数，而等锁期间其他协程
@@ -264,7 +270,8 @@ abstract class SiteSession(
             }
             if (!force && hasLogin) {
                 try {
-                    val valid = withContext(Dispatchers.IO) { validateLogin() }
+                    val valid = withContext(Dispatchers.IO) { checkSessionGuard(); validateLogin() }
+                    checkSessionGuard()
                     if (valid != false) {
                         // 探活途中换了绑：结论属于另一边，这边下次再确认
                         if (rebound()) return
@@ -298,11 +305,13 @@ abstract class SiteSession(
                 // 紧贴派发；检查后到 runLogin 首个网络调用之间若发生注销，withLifecycle
                 // 会在下一个挂起点取消整个登录流程，而不是让它跑完再丢弃结果。
                 withLifecycle {
+                    checkSessionGuard()
                     synchronized(stateLock) {
                         if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
                     }
                     runLogin(username, password, boundBackend)
                 }
+                checkSessionGuard()
                 if (switched()) throw AccountSwitchedException(siteName)
                 // 注销检查与登录状态提交放在与 markUnregistered 相同的 stateLock 内一次完成
                 // （CodeRabbit 七轮核 #5657）：注销先完成则提交看到置位并丢弃；提交先完成则
@@ -340,6 +349,9 @@ abstract class SiteSession(
                 Log.d(TAG, "[$siteKey] login ok (mode=${currentAccessMode.key})")
                 manager?.recordDiagnostic("INFO", siteKey, "登录成功（${currentAccessMode.key}）")
             } catch (e: IOException) {
+                // 取消打断的请求也抛 IOException，不算登录失败；切过号的话先清掉旧账号的 token
+                if (switched()) forget()
+                currentCoroutineContext().ensureActive()
                 if (switched()) {
                     forget()
                     manager?.recordDiagnostic("INFO", siteKey, "登录途中切换了账号，本次登录作废")
@@ -358,6 +370,7 @@ abstract class SiteSession(
                 manager?.recordDiagnostic("ERROR", siteKey, "登录失败：${e.message ?: e.javaClass.simpleName}")
                 throw e
             } catch (e: Exception) {
+                if (e is StaleSessionOperation || switched() || rebound()) forget()
                 if (e !is kotlinx.coroutines.CancellationException) AuthTrace.error("[$siteKey] runLogin(silent=$silent) 非 IO 异常", e)
                 throw e
             } finally {
@@ -473,6 +486,7 @@ abstract class SiteSession(
         val epochBefore = loginEpoch
         val response = try {
             withContext(Dispatchers.IO) {
+                checkSessionGuard()
                 val finalRequest = decorateRequest(request.newBuilder()).build()
                 val callClient = if (followRedirects) client else client.newBuilder()
                     .followRedirects(false)
@@ -496,6 +510,13 @@ abstract class SiteSession(
         } catch (e: IOException) {
             // 在途请求被注销 sweep 掐掉时 execute 抛 IOException("Canceled")：映射回注销语义
             if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+            throw e
+        }
+
+        try {
+            checkSessionGuard()
+        } catch (e: StaleSessionOperation) {
+            response.close()
             throw e
         }
 
@@ -583,7 +604,8 @@ abstract class SiteSession(
         request: io.ktor.client.request.HttpRequestBuilder.() -> Unit,
     ): com.xjtu.toolbox.core.net.KtorReply {
         val epochBefore = loginEpoch
-        return ReAuthCall(ktor).execute(
+        checkSessionGuard()
+        val result = ReAuthCall(ktor).execute(
             block = { decorateKtorRequest(this); request() },
             isAuthFailure = { isAuthFailureReply(it) },
             onAuthFailureDetected = { reply ->
@@ -597,6 +619,7 @@ abstract class SiteSession(
                 )
             },
             onAuthFailure = { reply ->
+                checkSessionGuard()
                 // 被网关打回登录前页：网关会话死了，重登前得先让网关续上，不能再信它的新鲜窗口
                 if (WebVpnUtil.isLoginLanding(reply.finalUrl)) backend?.markWebVpnStale()
                 Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")
@@ -607,8 +630,16 @@ abstract class SiteSession(
                 // 由 ensureLogin 依据代数决定是复用还是真正重登录。
                 ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent)
             },
+            beforeSend = ::checkSessionGuard,
             onRepeatFailure = { throw AuthExpiredException(siteName, "$siteName 登录态已失效") },
         )
+        try {
+            checkSessionGuard()
+        } catch (e: StaleSessionOperation) {
+            result.discard()
+            throw e
+        }
+        return result
     }
 
     /** Content-Type 是否属于「可能是登录页/JSON 错误」的文本类型。缺省无 CT 时按文本处理（保守）。 */

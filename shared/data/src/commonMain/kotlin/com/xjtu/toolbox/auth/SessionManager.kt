@@ -295,11 +295,15 @@ class SessionManager {
     suspend fun ensureWebVpnLogin(foreground: Boolean = true) = withContext(Dispatchers.IO) { ensureWebVpnLoginOnIo(foreground) }
 
     private suspend fun ensureWebVpnLoginOnIo(foreground: Boolean) {
+        checkSessionGuard()
         val backend = backend(AccessMode.WEBVPN)
         if (isWebVpnGatewayFresh(backend)) return
         backend.loginGate.withLock(foreground) {
+            checkSessionGuard()
             if (isWebVpnGatewayFresh(backend)) return@withLock
-            if (resumeWebVpnGateway(backend)) {
+            val resumed = resumeWebVpnGateway(backend)
+            checkSessionGuard()
+            if (resumed) {
                 backend.markWebVpnReady()
                 return@withLock
             }
@@ -319,6 +323,7 @@ class SessionManager {
             )
             var result = login.login(creds.first, creds.second)
             while (true) {
+                checkSessionGuard()
                 when (result.state) {
                     LoginState.SUCCESS -> {
                         adoptFromLogin(login)
@@ -361,6 +366,7 @@ class SessionManager {
                         if (!foreground) throw MfaRequiredException("WebVPN")
                         if (ctx.flow == MFAFlow.MFA_DETECT) ctx.sendVerifyCode()
                         if (!verifyMfaWithUser("webvpn", "WebVPN（非校园网接入）", ctx)) throw MfaCancelledException("WebVPN")
+                        checkSessionGuard()
                         result = login.login()
                     }
                     LoginState.REQUIRE_CAPTCHA -> throw IOException("WebVPN 需要图形验证码")
@@ -494,9 +500,7 @@ class SessionManager {
         // 代数推进与旧凭据清除必须在账号状态锁内成对出现（CodeRabbit 五轮）：
         // credentialsWithEpoch() 的读者拿到的 (凭据, 代数) 才不会跨账号错配
         synchronized(accountStateLock) {
-            // 前台与 headless 两个实例都会走到这里：递增必须走全局原子入口，
-            // 各自实例锁护不住跨实例的读改写（CodeRabbit 八轮）
-            AccountContext.advanceSwitchEpoch()
+            advanceSwitchEpoch()
             credentials = null
         }
         // 真换了账号才让宿主丢掉它自己那份与账号绑定的缓存（`:app` = 一网通办令牌
@@ -574,6 +578,9 @@ class SessionManager {
     }
 
     companion object {
+        /** 切号代数加一。锁 [AccountContext]：通知发布方在同一把锁里核对代数再发，核对通过到发完之间切号插不进来。 */
+        fun advanceSwitchEpoch() = synchronized(AccountContext) { AccountContext.advanceSwitchEpoch() }
+
         /**
          * 本进程当前在用的会话管家。
          *

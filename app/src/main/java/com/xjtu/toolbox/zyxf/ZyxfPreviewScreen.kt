@@ -349,6 +349,7 @@ private fun WebOfficeView(
     onReady: () -> Unit,
     onError: (String) -> Unit,
 ) {
+    com.xjtu.toolbox.main.PidaiAvoidWebView()
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->

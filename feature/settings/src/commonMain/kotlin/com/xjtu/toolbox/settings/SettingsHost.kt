@@ -3,6 +3,7 @@ package com.xjtu.toolbox.settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.home.BottomBarRules
+import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 
 /** 设置页里那些只有某些端才真会照着办的行。 */
@@ -62,6 +63,8 @@ data class ScheduleSourceOption(val key: String, val label: String)
 /** 设置页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface SettingsHost {
 
+    val accountType: AccountType get() = com.xjtu.toolbox.account.AccountContext.activeAccountType
+
     /** 版本号那一行的文本（`:app` = `BuildConfig.VERSION_NAME (VERSION_CODE)`；桌面 = 桌面包的版本）。 */
     val versionText: String
 
@@ -112,6 +115,18 @@ interface SettingsHost {
 
     /** 「插件」整页管理；只有能加载 dex 的端（Android）接，桌面 / Web 为 null，整条不出现。 */
     val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
+
+    /**
+     * 「开发者选项」整页（#843）；未提供宿主时，分类不出现、版本号五击不计数。
+     * 分类本身只在 [developerOptionsEnabled] 时出现在设置列表里。
+     */
+    val developerPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = null
+
+    /** 开发者选项主开关的当前落盘值（可观察：解锁后分类立即出现）。 */
+    val developerOptionsEnabled: Boolean get() = false
+
+    /** 五击版本号解锁的回调；null = 本端没有开发者选项，版本号不计数。 */
+    val onDevOptionsUnlocked: (() -> Unit)? get() = null
 
     /** 「关于 → 岱宗盒子的故事」的正文（外壳与顶栏由设置页给）；没有项目数据的端为 null，整条不出现。 */
     val projectStoryPage: (@Composable () -> Unit)? get() = null

@@ -2,7 +2,6 @@ package com.xjtu.toolbox.calendar
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -82,7 +81,7 @@ fun SchoolCalendarImageCard(
                 Column(Modifier.weight(1f)) {
                     Text(image.label, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
                     Text(
-                        if (loaded != null) "教务处发布 · 点击放大、保存" else "教务处发布 · 正在加载原图…",
+                        if (loaded != null) "教务处发布" else "教务处发布 · 正在加载原图…",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -174,11 +173,7 @@ fun SchoolCalendarImageViewer(loaded: LoadedCalendarImage, onDismiss: () -> Unit
                                 )
                             }
                             saving = false
-                            Toast.makeText(
-                                context,
-                                if (uri != null) "已保存到下载管理" else "保存失败",
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            com.xjtu.toolbox.platform.showBriefMessage(if (uri != null) "已保存到下载管理" else "保存失败")
                         }
                     },
                 ) {

@@ -30,21 +30,8 @@ import androidx.compose.foundation.layout.RowScope
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
- * 二级页的玻璃顶栏。用法：
- * ```
- * val glass = rememberPageGlass()                        // 经典风格下是 null
- * Scaffold(topBar = {
- *     GlassTopAppBar(title = "标题", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack)
- *     // 或者直接写 CouiPageTopAppBar(..., color = glassBarColor(glass),
- *     //     pageBackdrop = couiPageBackdropFor(glass))
- * }) { padding ->
- *     // 内容铺到顶栏下面并作为采样源；采样源要挂在滚动容器外面
- *     Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
- *         val top = padding.glassTop(glass)                   // 顶部留白放进滚动内容
- *         LazyColumn(contentPadding = PaddingValues(top = top + 8.dp, ...)) { ... }
- *     }
- * }
- * ```
+ * 当前是不是玻璃风格。页面不直接拼玻璃顶栏，一律交给 [PageScaffold]；
+ * 下面这些采样、留白工具是骨架和少数自管顶栏的容器（主界面、底栏页）用的。
  * 采样源别挂在整个 Scaffold 上（顶栏会采样自己，RenderThread 崩溃）；
  * 不跟着滚的横幅、筛选条要自己让出顶栏高度，别压在玻璃后面。
  */
@@ -140,9 +127,10 @@ private class TopBarFollow(initial: Dp) {
 private val topBarFollows = mutableMapOf<LayerBackdrop, TopBarFollow>()
 
 /**
- * 二级页的标准顶栏：COUI 大标题折叠顶栏（非 Android 回退 MIUIX 顶栏）、左上角返回。
- * 和一级页同一套：上滑先收标题，模糊底常驻。[scrollBehavior] 必须接到正文的滚动上
- * （`Modifier.nestedScroll` 或交给 `AppPullToRefresh`），否则大标题收不起来。
+ * 页面骨架之外的玻璃顶栏：COUI 大标题折叠顶栏（非 Android 回退 MIUIX 顶栏）、左上角返回。
+ * 页面请用 [PageScaffold]；这里只剩插件浮层（`PluginOverlay`）在用，它跨模块所以仍是 public。
+ * [scrollBehavior] 必须接到正文的滚动上（`Modifier.nestedScroll` 或交给 `AppPullToRefresh`），
+ * 否则大标题收不起来。
  */
 @Composable
 fun GlassTopAppBar(
@@ -155,6 +143,8 @@ fun GlassTopAppBar(
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
+    /** 见 `CouiPageTopAppBar` 的同名参数。 */
+    titleTabs: (@Composable () -> Unit)? = null,
 ) {
     CouiPageTopAppBar(
         title = title,
@@ -166,13 +156,14 @@ fun GlassTopAppBar(
         navigationIcon = { BackButton(onBack) },
         actions = actions,
         bottomContent = bottomContent,
+        titleTabs = titleTabs,
     )
 }
 
 /** 顶栏底色：COUI 顶栏自己画背景，玻璃时透明；经典风格是纯白 / 纯黑（与所有兜底表面一致）。 */
 @Composable
 fun glassBarColor(backdrop: LayerBackdrop?): Color =
-    // COUI 的折叠顶栏由 CouiTopAppBarSurface 铺模糊（渐隐色那层已去掉），底色必须透出来；
+    // COUI 的折叠顶栏由 CouiTopAppBarSurface 自己铺底色渐隐，这里必须透明；
     // 经典风格（没有采样源）用兜底那套纯白 / 纯黑。
     if (backdrop != null) Color.Transparent
     else if (LocalIsDarkTheme.current) Color.Black else Color.White

@@ -1,5 +1,15 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.main.showsBeforeLogin
+import com.xjtu.toolbox.sharedview.isOnline
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.demo.DemoBusSource
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.demo.DemoScoreSupplement
+import com.xjtu.toolbox.demo.withDemoCapabilities
+import com.xjtu.toolbox.demo.accounts
+import com.xjtu.toolbox.demo.rememberGuestSettingsHost
+import com.xjtu.toolbox.demo.withDeveloperOptions
 import com.xjtu.toolbox.ui.components.PageWallpaperHost
 import com.xjtu.toolbox.shell.usesSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
@@ -9,11 +19,10 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
@@ -37,9 +47,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CompletableDeferred
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
@@ -155,12 +163,16 @@ class AppPageDeps(
     val loginState: AppLoginState,
     val credentialStore: CredentialStore,
     val accountManager: AccountManager,
+    val demo: DemoScheduleHost? = null,
     /** WebVPN 转换页「用 WebVPN 打开」。 */
     val onOpenWithWebVpn: (String) -> Unit,
 )
 
-/** 子页返回栈的弹栈回调：预测性返回拦截器（见 [page]）截住返回后仍要走它弹栈。 */
-private val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
+/**
+ * 这一层页面的「返回」。凡是用 [appPageEntries] 挂页面的宿主都要提供（主导航、挂到底栏的子页、一镜到底的独立窗口），
+ * 页面注册处的返回拦截和登录门禁的返回键都读它。
+ */
+internal val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
     error("LocalAppNavBack 未提供")
 }
 
@@ -170,7 +182,7 @@ private val LocalAppNavBack = androidx.compose.runtime.staticCompositionLocalOf<
  */
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
-    is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
+    is AppRoute.Lms, is AppRoute.LmsNew, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
     is AppRoute.DownloadManager -> true
     else -> route in standaloneHostedRoutes
 }
@@ -179,7 +191,7 @@ fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
 private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
-    AppRoute.Transcript, AppRoute.Certificates, AppRoute.Venue, AppRoute.Jiaocai,
+    AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.Jiaocai,
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
@@ -227,6 +239,14 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
         com.xjtu.toolbox.ui.components.PageSignal { backStack.size <= 1 && !covered }
     }
     val systemWallpaper = rememberSharedPageWallpaper()?.system == true
+    // 主界面被盖住的深度交给小岱球：子页上的悬浮球按它在底栏那颗球和停靠点之间走
+    val pidaiStage = com.xjtu.toolbox.main.LocalPidaiStage.current
+    androidx.compose.runtime.DisposableEffect(navScope, pidaiStage) {
+        pidaiStage.mainDepth = { navScope.relativeDepth.coerceIn(0f, 1f) }
+        // 栈深了主界面会退出组合（导航只留栈顶附近的页面）：这时它是被完全盖住的，不是没被盖。
+        // 归零的话悬浮球会回到底栏那颗的位置并完全透明，第二层及更深的子页就看不到小岱了
+        onDispose { pidaiStage.mainDepth = { if (backStack.size > 1) 1f else 0f } }
+    }
     Box(Modifier.fillMaxSize().graphicsLayer {
         if (systemWallpaper) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
     }) {
@@ -281,8 +301,10 @@ private class ForwardingNavTransitionScope(
 fun AppPageAsTab(route: AppRoute, deps: AppPageDeps, onBack: () -> Unit) {
     // 只有一页的返回栈：miuix 不公开单独取条目的接口
     val stack = remember(route) { navBackStackOf(route) }
-    NavDisplay(backStack = stack, onBack = onBack) {
-        appPageEntries(deps, onBack) { expandFromOrigin(it, 0f) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalAppNavBack provides onBack) {
+        NavDisplay(backStack = stack, onBack = onBack) {
+            appPageEntries(deps, onBack) { TabPageTransition }
+        }
     }
 }
 
@@ -303,8 +325,27 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
     androidx.compose.ui.util.trace("xjtu:compose:route:${T::class.simpleName}") {
         StableNavScope {
             SettlingGate {
-                if (com.xjtu.toolbox.ui.glass.LocalTabRoot.current || !key.usesSharedPageWallpaper()) {
-                    content(key)
+                val tabRoot = com.xjtu.toolbox.ui.glass.LocalTabRoot.current
+                val type = key.loginType
+                val loginState = com.xjtu.toolbox.auth.LocalAppLoginState.current
+                val back = LocalAppNavBack.current
+                val gateContext = androidx.compose.ui.platform.LocalContext.current
+                // 要登录的页面先进、在页面里等登录（底栏上的那几格由壳统一套门禁；思源学堂自己在第一次取数时登）
+                val body: @Composable () -> Unit = if (com.xjtu.toolbox.dev.DemoOptions.demo || type == null || tabRoot || key is AppRoute.Lms || key is AppRoute.LmsNew) {
+                    { content(key) }
+                } else {
+                    {
+                        com.xjtu.toolbox.main.LoginGate(
+                            type = type,
+                            title = remember(key) { com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route == key }?.title } ?: type.label,
+                            cached = key.showsBeforeLogin(loginState.hasCredentials, gateContext.isOnline()),
+                            loginState = loginState,
+                            onBack = back,
+                        ) { content(key) }
+                    }
+                }
+                if (tabRoot || !key.usesSharedPageWallpaper()) {
+                    body()
                 } else {
                     val wallpaper = rememberSharedPageWallpaper().forRoute(key)
                     val navScope = LocalNavTransitionScope.current
@@ -314,7 +355,7 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
                             if (wallpaper?.system == true) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
                         },
                         frostCards = key == AppRoute.Schedule,
-                    ) { content(key) }
+                    ) { body() }
                 }
             }
         }
@@ -335,8 +376,20 @@ private fun SettlingGate(content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(
         com.xjtu.toolbox.ui.components.LocalEnterAnimations provides enter,
         com.xjtu.toolbox.ui.components.LocalPageSettling provides settlingSignal,
-        content = content,
-    )
+    ) {
+        // 进场、退场途中这一页不接触摸：转场只改画出来的样子，命中区域还是整屏原位，
+        // 页面缩回卡片的路上点屏幕，会点中它原位置上的按钮
+        Box(
+            Modifier.fillMaxSize().pointerInput(navScope) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (settling) event.changes.forEach { it.consume() }
+                    }
+                }
+            },
+        ) { content() }
+    }
 }
 
 /** 返回栈里每种子页画什么；跳转一律交给 router。[back] 是页面要退回时调的。 */
@@ -345,6 +398,29 @@ fun NavEntryBuilder.appPageEntries(
     back: () -> Unit,
     expand: (KClass<out AppRoute>) -> NavTransition,
 ) {
+    with(PageEnv(deps, back, expand)) {
+        schedulePages()
+        campusLifePages()
+        servicePages()
+        lmsPages()
+        schoolInfoPages()
+        systemPages()
+        communityPages()
+        gamePages()
+    }
+}
+
+/** 注册子页共用的那几样（依赖、返回、转场）；各组页面按业务域拆成它的成员函数，登记顺序同下。 */
+private class PageEnv(
+    deps: AppPageDeps,
+    val back: () -> Unit,
+    val expand: (KClass<out AppRoute>) -> NavTransition,
+) {
+    val demo = deps.demo
+    val demoNoticePreferences = if (demo != null) com.xjtu.toolbox.platform.keyValueStore("notification_sources_demo") else null
+    fun openPublicUrl(context: Context, url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
     val router = deps.router
     val loginState = deps.loginState
     val credentialStore = deps.credentialStore
@@ -388,39 +464,53 @@ fun NavEntryBuilder.appPageEntries(
         )
     }
 
-    run {
+    /** 课表、小岱、学辅，以及教务日常的几页。 */
+    fun NavEntryBuilder.schedulePages() {
         // 底栏那几格被用户移出底栏后，作为普通页压栈
         page<AppRoute.Schedule>(transition = expand(AppRoute.Schedule::class)) {
-            ScheduleRoutePage(loginState, onNavigate = router::open, onBack = back)
+            ScheduleRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
         }
         page<AppRoute.Agent>(transition = expand(AppRoute.Agent::class)) {
-            AgentRoutePage(loginState, onNavigate = router::open, onBack = back)
+            AgentRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
         }
         page<AppRoute.Zyxf>(transition = expand(AppRoute.Zyxf::class)) {
-            ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) })
+            ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) }, demo = demo != null)
         }
 
         page<AppRoute.EmptyRoom>(transition = expand(AppRoute.EmptyRoom::class)) {
             val context = LocalContext.current
             EmptyRoomScreen(
-                source = remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) },
+                source = demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) },
                 accountType = remember { credentialStore.accountType },
                 onBack = back,
-                showCdnTip = !credentialStore.hasReadEmptyRoomCdnTip,
+                showCdnTip = demo == null && !credentialStore.hasReadEmptyRoomCdnTip,
                 onCdnTipRead = { credentialStore.hasReadEmptyRoomCdnTip = true },
             )
         }
         page<AppRoute.Notification>(transition = expand(AppRoute.Notification::class)) {
+            val context = LocalContext.current
             NotificationScreen(
                 source = remember { AppNoticeSource() },
                 onBack = back,
-                onNavigate = router::open,
+                onNavigate = { route ->
+                    if (demo != null && route is AppRoute.Browser) {
+                        route.url.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { openPublicUrl(context, it) }
+                    } else router.open(route)
+                },
+                preferences = demoNoticePreferences,
                 onAskAgent = { sendToPidai(it, router::open) },
             )
         }
         page<AppRoute.Attendance>(transition = expand(AppRoute.Attendance::class)) {
             val attendanceContext = LocalContext.current
-            WithSite("new_attendance") { site ->
+            if (demo != null) {
+                AttendanceScreen(
+                    source = demo.student.attendance,
+                    onBack = back,
+                    onOpenIclassface = { router.open(AppRoute.Iclassface) },
+                    savedState = { createSavedStateHandle() },
+                )
+            } else WithSite("new_attendance") { site ->
                 AttendanceScreen(
                     // 包一层：这一页每次现拉的流水要顺手落盘、并重画智能卡片。
                     // 不包的话卡片只能等日程页的考勤角标去写缓存，页面对了卡片还错（见那个类的注释）。
@@ -433,24 +523,24 @@ fun NavEntryBuilder.appPageEntries(
                     onBack = back,
                     onOpenIclassface = { router.open(AppRoute.Iclassface) },
                     savedState = { createSavedStateHandle() },
-                    pickEvidenceFiles = rememberPickEvidenceFiles(attendanceContext),
                 )
             }
         }
         page<AppRoute.JwappScore>(transition = expand(AppRoute.JwappScore::class)) {
             val scoreContext = LocalContext.current
-            val scoreSource = remember(loginState.sessionManager) {
+            val scoreSource = if (demo == null) remember(loginState.sessionManager) {
                 loginState.sessionManager?.let { AppJwappScoreSource(it) { loginState.activeUsername } }
-            }
+            } else null
             JwappScoreScreen(
-                source = scoreSource,
+                source = demo?.student?.scores ?: scoreSource,
                 onBack = back,
                 // 成绩单只有本科生的流程，研究生不显示入口
-                onOpenTranscript = if (loginState.accountType == AccountType.UNDERGRADUATE) { { router.open(AppRoute.Transcript) } } else null,
-                jwxt = scoreSource,
-                cache = remember(scoreContext, loginState.accountId) {
+                onOpenTranscript = if (demo != null || loginState.accountType == AccountType.UNDERGRADUATE) { { router.open(AppRoute.Transcript) } } else null,
+                jwxt = if (demo != null) remember(demo) { DemoScoreSupplement(demo.student) } else scoreSource,
+                sampleReport = demo != null,
+                cache = if (demo == null) remember(scoreContext, loginState.accountId) {
                     appJwappScoreCache(scoreContext, loginState.accountId)
-                },
+                } else null,
             )
         }
         page<AppRoute.Judge>(transition = expand(AppRoute.Judge::class)) {
@@ -467,9 +557,15 @@ fun NavEntryBuilder.appPageEntries(
                 )
             }
         }
+    }
+
+    /** 图书馆与校园卡。 */
+    fun NavEntryBuilder.campusLifePages() {
         page<AppRoute.Library>(transition = expand(AppRoute.Library::class)) {
             val libraryContext = LocalContext.current
-            WithSite("library") { site ->
+            if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true,
+                loans = demo.library.loans.map { it.title to it.due.toString() })
+            else WithSite("library") { site ->
                 val hintPrefs = remember(libraryContext) {
                     libraryContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE)
                 }
@@ -541,7 +637,16 @@ fun NavEntryBuilder.appPageEntries(
             }
         }
         page<AppRoute.CampusCard>(transition = expand(AppRoute.CampusCard::class)) {
-            AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
+            if (demo != null) {
+                CampusCardScreen(
+                    source = demo.student.campusCard,
+                    onBack = back,
+                    glass = com.xjtu.toolbox.ui.glass.LocalGlassStyle.current,
+                    onOpenCoupon = { router.open(AppRoute.Coupon) },
+                    couponStat = { null },
+                    savedState = { createSavedStateHandle() },
+                )
+            } else AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
                 val cardContext = LocalContext.current
                 CampusCardScreen(
                     source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
@@ -565,6 +670,10 @@ fun NavEntryBuilder.appPageEntries(
                 )
             }
         }
+    }
+
+    /** 餐券、成绩单、证明材料、学籍、场馆、下载管理。 */
+    fun NavEntryBuilder.servicePages() {
         page<AppRoute.Coupon>(transition = expand(AppRoute.Coupon::class)) {
             val couponContext = LocalContext.current
             WithSite("coupon") { site ->
@@ -596,6 +705,9 @@ fun NavEntryBuilder.appPageEntries(
                 onNavigate = { router.open(it) },
             )
         }
+        page<AppRoute.StudentInfo>(transition = expand(AppRoute.StudentInfo::class)) {
+            com.xjtu.toolbox.profile.StudentInfoScreen(loginState, accountManager, demo?.student, onBack = back)
+        }
         page<AppRoute.Venue>(transition = expand(AppRoute.Venue::class)) {
             val context = LocalContext.current
             val hintPrefs = remember(context) {
@@ -615,9 +727,16 @@ fun NavEntryBuilder.appPageEntries(
         page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) { route ->
             AppDownloadManagerScreen(onBack = back, focusFileUri = route.focusFileUri)
         }
-        page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route ->
+    }
+
+    /** 思源学堂（新旧两套）与教材。 */
+    fun NavEntryBuilder.lmsPages() {
+        // 旧思源与新思源同一套页面，只换站点会话和基础地址
+        val lmsPage: @Composable (AppRoute, Int?, Int?) -> Unit = { route, courseId, activityId ->
             val manager = loginState.sessionManager
-            if (manager == null) {
+            if (demo != null) {
+                LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+            } else if (manager == null) {
                 LaunchedEffect(Unit) { back() }
             } else {
                 val lmsContext = LocalContext.current
@@ -625,17 +744,18 @@ fun NavEntryBuilder.appPageEntries(
                 var lmsWebOpen by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                 val accountId = loginState.accountId
                 val hintPrefs = remember { lmsContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE) }
-                LmsScreen(
+                androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
                     // 第一次取数时才登录，页面不用等
                     source = remember(manager) {
                         AppLmsSource.lazy(
                             { manager.ensureSite(requireNotNull(route.loginType), userInitiated = true) },
                             AppLmsSink(lmsContext),
+                            siteUrl = if (route is AppRoute.LmsNew) com.xjtu.toolbox.auth.LmsNewLogin.BASE_URL else com.xjtu.toolbox.lms.LmsLogin.BASE_URL,
                         )
                     },
                     onBack = back,
-                    initialCourseId = route.courseId,
-                    initialActivityId = route.activityId,
+                    initialCourseId = courseId,
+                    initialActivityId = activityId,
                     cacheStore = remember(accountId) {
                         StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
                     },
@@ -662,15 +782,18 @@ fun NavEntryBuilder.appPageEntries(
                     },
                     // 附件「已经下过就不再重复下载、点一下打开」用的登记表 —— 与「我的-下载管理」同一份
                     files = remember(lmsContext) { com.xjtu.toolbox.media.AppDownloadedFilesHost(lmsContext) },
-                )
+                ) }
             }
         }
+        page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route -> lmsPage(route, route.courseId, route.activityId) }
+        page<AppRoute.LmsNew>(transition = expand(AppRoute.LmsNew::class)) { route -> lmsPage(route, null, null) }
         page<AppRoute.Jiaocai>(transition = expand(AppRoute.Jiaocai::class)) {
             AppJiaocaiScreen(
-                site = jiaocaiSite(loginState),
+                site = if (demo == null) jiaocaiSite(loginState) else null,
+                demo = demo,
                 onBack = back,
                 onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                initialTab = if (loginState.hasCredentials) 0 else 1,
+                initialTab = if (demo != null || loginState.hasCredentials) 0 else 1,
                 authExpiredRoute = AppRoute.Jiaocai,
             )
         }
@@ -718,23 +841,29 @@ fun NavEntryBuilder.appPageEntries(
                 }
             }
         }
+    }
+
+    /** 全校课程、校历、黄页、学业进度、校车、体测、快速考勤流水。 */
+    fun NavEntryBuilder.schoolInfoPages() {
         page<AppRoute.SchoolCourse>(transition = expand(AppRoute.SchoolCourse::class)) {
             // 没会话就直接退回。
             val jwxtSite = loginState.sessionManager?.getSiteOrNull("jwxt")
-            if (jwxtSite == null) {
+            if (demo == null && jwxtSite == null) {
                 LaunchedEffect(Unit) { back() }
             } else {
                 SchoolCourseScreen(
-                    source = remember(jwxtSite) { AppSchoolCourseSource(jwxtSite) },
+                    source = demo?.student?.schoolCourses ?: remember(jwxtSite) { AppSchoolCourseSource(checkNotNull(jwxtSite)) },
                     onBack = back,
                 )
             }
         }
         page<AppRoute.SchoolCalendar>(transition = expand(AppRoute.SchoolCalendar::class)) {
             SchoolCalendarScreen(
-                source = remember { com.xjtu.toolbox.calendar.SchoolCalendarApi() },
+                source = demo?.schoolCalendar ?: remember { com.xjtu.toolbox.calendar.SchoolCalendarApi() },
                 onBack = back,
-                calendarImage = { year -> com.xjtu.toolbox.calendar.AppSchoolCalendarImage(year) },
+                calendarImage = if (demo == null) {
+                    { year -> com.xjtu.toolbox.calendar.AppSchoolCalendarImage(year) }
+                } else null,
             )
         }
         page<AppRoute.YellowPage>(transition = expand(AppRoute.YellowPage::class)) {
@@ -750,7 +879,7 @@ fun NavEntryBuilder.appPageEntries(
         }
         page<AppRoute.DegreeProgress>(transition = expand(AppRoute.DegreeProgress::class)) {
             val degreeContext = LocalContext.current
-            val degreeSource = remember(loginState.sessionManager) {
+            val degreeSource = demo?.degree ?: remember(loginState.sessionManager) {
                 loginState.sessionManager?.let { com.xjtu.toolbox.degree.appDegreeSource(degreeContext, it) }
             }
             if (degreeSource != null) {
@@ -762,7 +891,10 @@ fun NavEntryBuilder.appPageEntries(
             }
         }
         page<AppRoute.CampusBus>(transition = expand(AppRoute.CampusBus::class)) {
-            com.xjtu.toolbox.bus.BusScreen(source = com.xjtu.toolbox.bus.appBusApi, onBack = back)
+            com.xjtu.toolbox.bus.BusScreen(
+                source = if (demo != null) DemoBusSource else com.xjtu.toolbox.bus.appBusApi,
+                onBack = back,
+            )
         }
         page<AppRoute.Fitness>(transition = expand(AppRoute.Fitness::class)) {
             val fitnessContext = LocalContext.current
@@ -805,6 +937,10 @@ fun NavEntryBuilder.appPageEntries(
                 )
             }
         }
+    }
+
+    /** 插件、内置浏览器、设置、消息收纳、扫一扫、小贴士、公告详情。 */
+    fun NavEntryBuilder.systemPages() {
         // 插件管理：列表和详情是两个路由类型，各占一层返回栈
         page<AppRoute.Plugins>(transition = expand(AppRoute.Plugins::class)) {
             com.xjtu.toolbox.plugin.PluginsPage(
@@ -817,6 +953,7 @@ fun NavEntryBuilder.appPageEntries(
             com.xjtu.toolbox.plugin.PluginWebScreen(
                 pluginId = web.pluginId,
                 loginState = loginState,
+                demo = demo != null,
                 onBack = back,
             )
         }
@@ -860,22 +997,27 @@ fun NavEntryBuilder.appPageEntries(
             )
         }
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
+            val guest = rememberGuestSettingsHost("v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}")
             SettingsScreen(
+                openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
+                onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
-                host = rememberAppSettingsHost(
+                host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(options) else rememberAppSettingsHost(
                     credentialStore = credentialStore,
                     onNetworkModeChanged = { loginState.onNetworkChanged() },
                     agentPage = { onAgentBack ->
                         val agentContext = androidx.compose.ui.platform.LocalContext.current
                         com.xjtu.toolbox.agent.AgentSettingsStandalone(
                             host = remember(agentContext, loginState) {
-                                com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState)
+                                com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
                             },
                             onBack = onAgentBack,
-                            appearanceSection = { com.xjtu.toolbox.agent.PidaiAppearancePanel() },
+                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel() }) else null,
                         )
                     },
-                ),
+                ).let { if (demo != null) it.withDemoCapabilities() else it },
                 onBack = back,
             )
         }
@@ -902,15 +1044,17 @@ fun NavEntryBuilder.appPageEntries(
         }
         // 小贴士与常见问题：首页小贴士的「更多」、我的页入口
         page<AppRoute.Tips>(transition = expand(AppRoute.Tips::class)) {
-            com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { router.open(it) })
+            com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { router.open(it) },
+                openableRouteIds = demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() })
         }
         // 公告详情：首页公告条「查看详情」的落点。ROM 支持金标联盟一镜到底时由
         // sharedview.SeamlessPageActivity 承载同一个屏；其余设备压这条路由，从公告卡放大进来。
         page<AppRoute.NoticeDetail>(transition = expand(AppRoute.NoticeDetail::class)) { route ->
+            val context = LocalContext.current
             NoticeDetailScreen(
                 notice = route,
                 onBack = back,
-                onOpenUrl = { url -> router.open(AppRoute.Browser(url)) },
+                onOpenUrl = { url -> if (demo != null) openPublicUrl(context, url) else router.open(AppRoute.Browser(url)) },
                 resolveBulletin = { noticeId ->
                     val fetched = com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)
                     if (fetched != null) {
@@ -922,6 +1066,10 @@ fun NavEntryBuilder.appPageEntries(
                 },
             )
         }
+    }
+
+    /** 社区、反馈、教师检索。 */
+    fun NavEntryBuilder.communityPages() {
         page<AppRoute.Community>(transition = expand(AppRoute.Community::class)) {
             val app = LocalContext.current.applicationContext
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(app) }) {
@@ -943,13 +1091,14 @@ fun NavEntryBuilder.appPageEntries(
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(context.applicationContext) }) {
             FeedbackScreen(
                 source = AppFeedbackSource,
+                store = if (demo != null) com.xjtu.toolbox.feedback.FeedbackStore.demo else com.xjtu.toolbox.feedback.FeedbackStore,
                 onOpenUrl = { url ->
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 },
                 onBack = back,
-                onOpenCommunity = { router.open(AppRoute.Community) },
+                onOpenCommunity = if (demo == null) ({ router.open(AppRoute.Community) }) else null,
                 polls = com.xjtu.toolbox.feedback.AppFeedbackPolls,
             )
             }
@@ -973,7 +1122,10 @@ fun NavEntryBuilder.appPageEntries(
                 avatar = { member, size -> FacultyAvatar(member, size) },
             )
         }
+    }
 
+    /** 游戏、学期总结、匹配、账号、WebVPN 转换。 */
+    fun NavEntryBuilder.gamePages() {
         page<AppRoute.Games>(transition = expand(AppRoute.Games::class)) {
             GamesScreen(onBack = back, onNavigate = router::open)
         }
@@ -1013,10 +1165,16 @@ fun NavEntryBuilder.appPageEntries(
             AppMatchScreen(onBack = back)
         }
         page<AppRoute.Accounts>(transition = expand(AppRoute.Accounts::class)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
             AccountManagerScreen(
-                accountManager = accountManager,
-                activeAccountId = loginState.accountId,
-                accountPhoto = AppAccountPhotoSource,
+                accountManager = remember(options, accountManager) { options.accounts(accountManager) },
+                accountsRevision = options.added,
+                onOpenSettings = if (!loginState.hasCredentials) { { router.open(AppRoute.Settings) } } else null,
+                activeAccountId = if (demo != null) DEMO_ACCOUNT_ID else loginState.accountId,
+                canAddAccount = demo == null,
+                canManageRealAccounts = demo == null,
+                accountPhoto = if (demo == null) AppAccountPhotoSource else null,
                 onBack = back,
             )
         }
@@ -1035,6 +1193,14 @@ fun NavEntryBuilder.appPageEntries(
 /** 打开和返回都使用同一个源卡片叠加层，与目标页双向渐变。 */
 @Composable
 internal fun ExpandOriginPopOverlay(screenCornerPx: Float) {
+    // 自适应刷新率下没人声明就按低档出帧（实测 30 帧）：转场在跑时每帧重画这一层，替整段转场要高帧率
+    if (ExpandOrigins.contentTransition.value != null) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxSize()
+                .preferredFrameRate(androidx.compose.ui.FrameRateCategory.High)
+                .drawBehind { ExpandOrigins.contentTransition.value?.progress },
+        )
+    }
     OriginContentOverlay(screenCornerPx, com.xjtu.toolbox.ui.components.AppCardColor)
 }
 
@@ -1090,30 +1256,10 @@ private fun siteKeyForHost(host: String): String = when {
     "kq.xjtu.edu.cn" in host -> "new_attendance"
     // 学堂的移动端站点（作业提交页在那儿）。与 lms 同一个站点会话：不写这一条会落到 else 的
     // 「jwxt」，虽然眼下两者都锁在 NORMAL backend、拿的是同一罐 cookie，但那是巧合不是语义。
+    "lms-new.xjtu.edu.cn" in host -> "lms_new"
     "lms-h5.xjtu.edu.cn" in host || "lms.xjtu.edu.cn" in host -> "lms"
     "202.117.17.144" in host -> "venue"
     else -> "jwxt"
-}
-
-/** 请假表单「添加附件」的取文件槽位（Android 侧）：系统多选文件（SAF）。 */
-@Composable
-private fun rememberPickEvidenceFiles(context: Context): suspend () -> List<Pair<String, ByteArray>> {
-    val pending = remember { AtomicReference<CompletableDeferred<List<Pair<String, ByteArray>>>?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val loaded = uris.mapNotNull { uri ->
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "attachment"
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@mapNotNull null
-            name to bytes
-        }
-        pending.get()?.complete(loaded)
-        pending.set(null)
-    }
-    return suspend {
-        val deferred = CompletableDeferred<List<Pair<String, ByteArray>>>()
-        pending.set(deferred)
-        launcher.launch(arrayOf("*/*"))
-        deferred.await()
-    }
 }
 
 /**

@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.media.AppDownloadedFilesHost
@@ -39,7 +38,7 @@ class AndroidZyxfSaver(
 }
 
 /** 学辅页在 Android 上的差异：下载进公共 Downloads，分享走系统分享面板。 */
-fun androidZyxfHost(context: Context): ZyxfBrowseHost {
+fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
     val app = context.applicationContext
     return object : ZyxfBrowseHost {
         override val saver: ZyxfSaver = AndroidZyxfSaver(app)
@@ -48,14 +47,14 @@ fun androidZyxfHost(context: Context): ZyxfBrowseHost {
         override fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = AndroidZyxfSaver(app, fileId = entry.id)
 
         override fun downloadedFiles(): List<ZyxfLocalFile>? =
-            LmsDownloadStore.scanPublished(app)
+            if (demo) null else LmsDownloadStore.scanPublished(app)
                 ?.filter { it.category == LmsDownloadStore.CATEGORY_ZYXF }
                 ?.map { ZyxfLocalFile(it.zyxfFileId, it.name, it.size, it.uri) }
 
         override fun openDownloaded(ref: String): Boolean = downloadedFilesHost.openUri(ref)
 
         override fun notifyDownloadComplete() {
-            Toast.makeText(app, "下载完成，已保存到下载", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("下载完成，已保存到下载")
         }
 
         override val share: (ZyxfApi.Entry, String) -> Unit = { entry, uri ->

@@ -30,7 +30,9 @@ private class ScheduleWidgetCourseFactory(
     private val dayOffset: Int = 0,
 ) : RemoteViewsService.RemoteViewsFactory {
 
-    private var courses: List<WidgetCourse> = emptyList()
+    private data class Rows(val generation: Long, val courses: List<WidgetCourse>)
+    @Volatile private var rows = Rows(-1, emptyList())
+    private fun courses() = rows.let { if (it.generation == com.xjtu.toolbox.dev.DemoOptions.generation) it.courses else emptyList() }
 
     /** 4x2 左侧色条，按颜色缓存（#448，见 [stripe]）。 */
     private val stripes = HashMap<Int, Bitmap>()
@@ -60,25 +62,27 @@ private class ScheduleWidgetCourseFactory(
 
     override fun onDataSetChanged() {
         // 一屏放 3 条，多的上下滑；刷新时滚到第一节没上完的课（见 ScheduleWidgetUpdater.scrollToUpcoming）。
-        courses = when (widgetSize) {
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        val courses = when (widgetSize) {
             // 2x2 跟随翻页状态，显示"用户正在看的那天"。
             WidgetSize.SMALL -> ScheduleWidgetUpdater.loadScheduleData(context).courses
             // 4x2 是今天 / 明天两栏。
             WidgetSize.LARGE -> ScheduleWidgetUpdater.loadTwoDayData(context)
                 .let { if (dayOffset == 0) it.today else it.tomorrow }
         }
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) { rows = Rows(generation, courses) }
     }
 
     override fun onDestroy() {
-        courses = emptyList()
+        rows = Rows(-1, emptyList())
         stripes.clear()
     }
 
-    override fun getCount(): Int = courses.size
+    override fun getCount(): Int = courses().size
 
     override fun getViewAt(position: Int): RemoteViews? {
-        if (position !in courses.indices) return null
-        val course = courses[position]
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        val course = courses().getOrNull(position) ?: return null
         val itemLayout = when (widgetSize) {
             WidgetSize.SMALL -> R.layout.widget_schedule_course_item
             WidgetSize.LARGE -> R.layout.widget_schedule_course_accent_item
@@ -130,7 +134,7 @@ private class ScheduleWidgetCourseFactory(
             }
         }
         views.setOnClickFillInIntent(R.id.widget_course_item_root, Intent())
-        return views
+        return views.takeIf { generation == com.xjtu.toolbox.dev.DemoOptions.generation }
     }
 
     override fun getLoadingView(): RemoteViews? = null

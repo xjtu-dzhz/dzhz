@@ -41,7 +41,7 @@ object LibraryStatus {
         account: String? = AccountContext.activeAccountId,
         bookedAtDesk: Boolean = false,
     ) {
-        LibraryReminderScheduler.sync(context, booking)
+        LibraryReminderScheduler.sync(context, booking, account)
 
         // 只认当前账号的预约：别的账号那一轮不能改这个账号的勿扰
         val isCurrent = account == AccountContext.activeAccountId

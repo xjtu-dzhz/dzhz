@@ -69,7 +69,7 @@ private fun openDownloadedFile(context: Context, uri: android.net.Uri, mimeType:
         context.startActivity(Intent.createChooser(intent, "打开文件").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.onFailure {
         Log.w(TAG, "open $uri failed", it)
-        android.widget.Toast.makeText(context, "文件已被移动或删除", android.widget.Toast.LENGTH_SHORT).show()
+        com.xjtu.toolbox.platform.showBriefMessage("文件已被移动或删除")
     }.isSuccess
 
 /** 播放一个已下载完的回放文件。 */
@@ -77,7 +77,7 @@ fun openReplayFile(context: Context, task: DownloadTask) {
     try {
         val file = File(task.filePath)
         if (!file.exists()) {
-            android.widget.Toast.makeText(context, "视频文件不存在", android.widget.Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("视频文件不存在")
             return
         }
         val mime = MimeTypeMap.getSingleton()
@@ -113,19 +113,11 @@ fun openReplayFile(context: Context, task: DownloadTask) {
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             } catch (_: Exception) {
-                android.widget.Toast.makeText(
-                    context,
-                    "无法启动播放器，请使用系统文件管理器查看",
-                    android.widget.Toast.LENGTH_LONG,
-                ).show()
+                com.xjtu.toolbox.platform.showBriefMessage("无法启动播放器，请使用系统文件管理器查看")
             }
         }
     } catch (e: Exception) {
         Log.e(TAG, "Play video error", e)
-        android.widget.Toast.makeText(
-            context,
-            com.xjtu.toolbox.error.FriendlyError.of(e, "播放视频"),
-            android.widget.Toast.LENGTH_SHORT,
-        ).show()
+        com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, "播放视频"))
     }
 }

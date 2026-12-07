@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.components.AppPageScaffold
+
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,6 +64,7 @@ internal fun CourseListPage(
     onDismissFirstUseHint: () -> Unit = {},
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val lmsRoute = LocalLmsRoute.current
     val courses = cache.courses
     var isLoading by remember { mutableStateOf(cache.courses.isEmpty()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -86,7 +88,7 @@ internal fun CourseListPage(
                 cache.syncCourses(source)
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(AppRoute.Lms(), onBack)
+                    authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadCourses error", e)
                     errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程")
@@ -122,28 +124,22 @@ internal fun CourseListPage(
             .sortedBy { pendingByCourse[it.id]?.firstOrNull()?.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE }
     }
 
-    AppPageScaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "思源学堂",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+    PageScaffold(
+        title = "思源学堂",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
+        Box(Modifier.fillMaxSize()) {
             when {
                 isLoading && courses.isEmpty() -> LoadingIndicator("加载课程列表…")
                 errorMsg != null && courses.isEmpty() -> ErrorRetry(errorMsg!!) { loadCourses() }
-                courses.isEmpty() -> EmptyState(Icons.Default.School, "没有课程", "暂未加入任何课程")
+                courses.isEmpty() -> EmptyState(Icons.Default.School, "暂无课程", "")
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = glassTop, bottom = 16.dp),
+                        contentPadding = PaddingValues(top = page.top, bottom = 16.dp),
                         spacing = 0.dp,
                         horizontalSpacing = 0.dp,
                     ) {
@@ -168,21 +164,17 @@ internal fun CourseListPage(
                                 )
                             }
                         }
-                        // 本学期的待交：接了屁岱就让它排先后，否则给本地的一览
+                        // 本学期的待交一览
                         if (semester == currentSemester) {
                             val cardPadding = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)
                             fullLineItem(key = "todos") {
-                                if (com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
-                                    LmsTodoCard(source, courses, cache, onCourseSelected, cardPadding.enterOnce(0))
-                                } else {
-                                    DueOverviewCard(
-                                        scanned = cache.openHomework != null,
-                                        pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
-                                            .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
-                                        onOpenCourse = onCourseSelected,
-                                        modifier = cardPadding.enterOnce(0),
-                                    )
-                                }
+                                DueOverviewCard(
+                                    scanned = cache.openHomework != null,
+                                    pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
+                                        .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
+                                    onOpenCourse = onCourseSelected,
+                                    modifier = cardPadding.enterOnce(0),
+                                )
                             }
                         }
                         itemsIndexed(filtered, key = { _, it -> it.id }) { index, course ->

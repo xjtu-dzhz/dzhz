@@ -141,23 +141,17 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
     var schoolRecordsChecked by remember(vm, releaseCandidate) { mutableStateOf(false) }
     var releaseRiskAccepted by remember(vm, releaseCandidate) { mutableStateOf(false) }
     val scroll = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
     val listState = if (target is SportsDestination.Run) {
         val lists = key(runTerm) { rememberLazyListState() to rememberLazyListState() }
         (if (target.records) lists.second else lists.first).also { ReportScrollPosition(it, scroll) }
     } else rememberReportedLazyListState(scroll)
-    Scaffold(topBar = {
-        GlassTopAppBar(
-            title = target.title(), glass = glass, scrollBehavior = scroll,
-            onBack = { vm.back(onBack) },
-        )
-    }) { padding ->
-        val top = padding.glassTop(glass)
+    PageScaffold(title = target.title(), onBack = { vm.back(onBack) }, scrollBehavior = scroll) { page ->
+        val top = page.top
         AppPullToRefresh(
             isRefreshing = state.loading && !state.loadingMore && state.data != null,
             onRefresh = { vm.load(refresh = true) },
             scrollBehavior = scroll, topPadding = top,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
                 state = listState,
@@ -169,7 +163,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     SportsCard {
                         Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (vm.unknownWrite) "办理标识无法读取，请先核对学校平台记录或联系学校。刷新相关列表不能证明学校已停止处理。"
+                            if (vm.unknownWrite) "未能获取办理状态，学校可能仍在处理中，请以学校平台记录为准，勿重复提交。"
                             else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
                             style = MiuixTheme.textStyles.body2,
                         )

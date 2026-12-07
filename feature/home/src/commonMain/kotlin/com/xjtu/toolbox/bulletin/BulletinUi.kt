@@ -70,15 +70,25 @@ internal fun bulletinLevelLabel(level: BulletinLevel) = when (level) {
 
 private val NOTICE_PANEL_RADIUS = 18.dp
 
+/** 通知、小贴士嵌进首页头卡当一行时用的颜色（跟头卡的字色走）。 */
+class HeroRowInk(val ink: Color, val muted: Color, val rule: Color)
+
+/**
+ * [embedded] 非 null = 嵌在头卡里：不画自己的卡面，颜色跟头卡，默认收起只占一行。
+ */
 @Composable
 fun BulletinNoticePanel(
     bulletins: List<Bulletin>,
     onTap: (Bulletin) -> Unit,
     onDetail: (Bulletin, SeamlessCardSource?) -> Unit,
     onDismiss: (Bulletin) -> Unit,
+    embedded: HeroRowInk? = null,
 ) {
     if (bulletins.isEmpty()) return
-    var expandedId by remember { mutableStateOf<String?>(bulletins.first().id) }
+    var expandedId by remember { mutableStateOf(if (embedded != null) null else bulletins.first().id) }
+    val titleColor = embedded?.ink ?: MiuixTheme.colorScheme.onSurface
+    val mutedColor = embedded?.muted ?: MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val edge = if (embedded != null) 18.dp else 14.dp
     LaunchedEffect(bulletins.map { it.id }) {
         if (expandedId != null && bulletins.none { it.id == expandedId }) {
             expandedId = bulletins.first().id
@@ -89,22 +99,18 @@ fun BulletinNoticePanel(
     val origin = rememberExpandOriginSource()
     val density = LocalDensity.current
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .expandOriginSource(origin),
-        cornerRadius = NOTICE_PANEL_RADIUS,
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    val rows: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
             bulletins.forEachIndexed { index, bulletin ->
                 if (index > 0) {
                     HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        color = MiuixTheme.colorScheme.outline.copy(alpha = 0.18f),
+                        modifier = Modifier.padding(horizontal = edge),
+                        color = embedded?.rule ?: MiuixTheme.colorScheme.outline.copy(alpha = 0.18f),
                     )
                 }
-                val accent = bulletinAccent(bulletin.level)
+                val dot = bulletinAccent(bulletin.level)
+                // 头卡是深色花底，级别色压上去看不清：圆点留级别色，字用头卡的字色
+                val accent = embedded?.ink ?: dot
                 val expanded = expandedId == bulletin.id
                 // 返回转场的源元素快照：缩回时画在原位，和卡面同一套内容与底色。
                 val snapshot: @Composable (Modifier) -> Unit = { m -> NoticePanelSnapshot(bulletin, m) }
@@ -119,14 +125,14 @@ fun BulletinNoticePanel(
                                     expandedId = if (expanded) null else bulletin.id
                                 },
                             )
-                            .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            .padding(start = edge, end = 8.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
                             Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(accent),
+                                .background(dot),
                         )
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
@@ -140,6 +146,7 @@ fun BulletinNoticePanel(
                                 bulletin.title,
                                 style = MiuixTheme.textStyles.body2,
                                 fontWeight = FontWeight.Bold,
+                                color = titleColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -147,7 +154,7 @@ fun BulletinNoticePanel(
                         Icon(
                             imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = if (expanded) "收起" else "展开",
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            tint = mutedColor,
                             modifier = Modifier.size(22.dp),
                         )
                         if (!bulletin.isPoll && (
@@ -160,7 +167,7 @@ fun BulletinNoticePanel(
                                 Icon(
                                     Icons.Default.Close,
                                     contentDescription = "关闭",
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    tint = mutedColor,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
@@ -170,12 +177,12 @@ fun BulletinNoticePanel(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(start = 32.dp, end = 14.dp, bottom = 14.dp)
+                                .padding(start = edge + 18.dp, end = edge, bottom = 14.dp)
                         ) {
                             if (bulletin.body.isNotBlank()) {
                                 GithubMarkdown(
                                     bulletin.body,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    color = mutedColor,
                                     textStyle = MiuixTheme.textStyles.footnote1,
                                 )
                                 Spacer(Modifier.height(12.dp))
@@ -266,6 +273,17 @@ fun BulletinNoticePanel(
                 }
             }
         }
+    }
+    if (embedded != null) {
+        Box(Modifier.fillMaxWidth().expandOriginSource(origin)) { rows() }
+    } else {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .expandOriginSource(origin),
+            cornerRadius = NOTICE_PANEL_RADIUS,
+            colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
+        ) { rows() }
     }
 }
 

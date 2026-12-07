@@ -52,6 +52,11 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     /** 目录栈。栈底是根目录，用于面包屑和返回。 */
     val stack = mutableStateListOf(Crumb(0, "全部资料"))
     var entries by mutableStateOf<List<ZyxfApi.Entry>>(emptyList()); private set
+
+    /** 各目录上次拉到的内容（目录 ID → 列表）：进出文件夹时两页同时在画，退出的那页和退回去的那页都从这里取，不用等网络。 */
+    private val listings = mutableStateMapOf<Int, List<ZyxfApi.Entry>>()
+
+    fun listingOf(folder: Int): List<ZyxfApi.Entry>? = listings[folder]
     var loading by mutableStateOf(true); private set
     var error by mutableStateOf<String?>(null); private set
 
@@ -146,10 +151,10 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         val folder = stack.last().id
         val sort = sort
         val desc = desc
-        load { ZyxfApi.listFolder(folder, sort, desc) to false }
+        load(folder) { ZyxfApi.listFolder(folder, sort, desc) to false }
     }
 
-    private fun load(fetch: suspend () -> Pair<List<ZyxfApi.Entry>, Boolean>) {
+    private fun load(folder: Int? = null, fetch: suspend () -> Pair<List<ZyxfApi.Entry>, Boolean>) {
         job?.cancel()
         loading = true
         error = null
@@ -158,6 +163,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
                 val (list, cut) = withContext(Dispatchers.IO) { fetch() }
                 entries = list
                 truncated = cut
+                if (folder != null) listings[folder] = list
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -175,6 +181,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         query = ""
         searching = false
         stack.add(Crumb(entry.id, entry.name))
+        entries = listings[entry.id].orEmpty()
         reload()
     }
 
@@ -185,6 +192,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         while (stack.lastIndex > index) stack.removeAt(stack.lastIndex)
         query = ""
         searching = false
+        entries = listings[stack.last().id].orEmpty()
         reload()
     }
 

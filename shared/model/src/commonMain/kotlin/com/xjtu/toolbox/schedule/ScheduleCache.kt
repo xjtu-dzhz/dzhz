@@ -85,14 +85,6 @@ object ScheduleCache {
         runCatching { cache.write("unscheduled_$termCode", courses) }
     }
 
-    /** 用户点了「忽略」的未排课（[UnscheduledCourse.id]）。 */
-    fun readDismissedUnscheduled(cache: ScheduleCacheStore, termCode: String): Set<String> =
-        cache.read<Set<String>>("unscheduled_dismissed_$termCode", FOREVER).orEmpty()
-
-    fun writeDismissedUnscheduled(cache: ScheduleCacheStore, termCode: String, ids: Set<String>) {
-        runCatching { cache.write("unscheduled_dismissed_$termCode", ids) }
-    }
-
     fun readOptimizedCourses(cache: ScheduleCacheStore, termCode: String, ttlMs: Long = TERM_TTL_MS): List<CourseItem>? =
         if (termCode.isBlank()) null
         else cache.read<List<CourseItem>>(optimizedScheduleKey(termCode), ttlMs)
@@ -111,18 +103,18 @@ object ScheduleCache {
     }
 
     /** 优先剔除过节假日的版本，没有再用原样的。 */
-    fun readCourses(cache: ScheduleCacheStore, termCode: String): List<CourseItem>? =
+    fun readCourses(cache: ScheduleCacheStore, termCode: String, rememberCourseNames: Boolean = true): List<CourseItem>? =
         (readOptimizedCourses(cache, termCode, FOREVER) ?: readRawCourses(cache, termCode, FOREVER))
             // 顺手记下这学期出现过的课名：收纳里「自建待办」的快捷色片按这些课名算颜色
             // （见 [ScheduleColorSeen]）。只记不读，读不到课表时什么也不发生。
-            ?.also { courses -> ScheduleColorSeen.note(courses.map { it.courseName }) }
+            ?.also { courses -> if (rememberCourseNames) ScheduleColorSeen.note(courses.map { it.courseName }) }
 
     /** 本学期的课表和开学日期：首页、屁岱、桌面小组件共用。 */
     data class TermSchedule(val code: String, val courses: List<CourseItem>, val start: LocalDate?)
 
-    fun readCurrentTermSchedule(cache: ScheduleCacheStore): TermSchedule? {
+    fun readCurrentTermSchedule(cache: ScheduleCacheStore, rememberCourseNames: Boolean = true): TermSchedule? {
         val code = readCurrentTerm(cache) ?: return null
-        return TermSchedule(code, readCourses(cache, code).orEmpty(), readStartDate(cache, code))
+        return TermSchedule(code, readCourses(cache, code, rememberCourseNames).orEmpty(), readStartDate(cache, code))
     }
 
     /** [term]（默认本学期）的课表和开学日期都在，首页才算得出下一项安排。 */
@@ -182,10 +174,10 @@ object ScheduleCache {
     }
 
     /** 已结束且本地该有的都有：封存后不再为它发请求。 */
-    fun isSealed(cache: ScheduleCacheStore, term: String): Boolean {
+    fun isSealed(cache: ScheduleCacheStore, term: String, rememberCourseNames: Boolean = true): Boolean {
         if (term.isBlank()) return false
         val start = readStartDate(cache, term) ?: return false
-        val courses = readCourses(cache, term) ?: return false
+        val courses = readCourses(cache, term, rememberCourseNames) ?: return false
         return isFinishedByDate(start, totalWeeks(cache, term, courses))
     }
 }

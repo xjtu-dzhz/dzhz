@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * 小岱的「这一页」：页面用 [ReportToPidai] 报上自己叫什么、此刻在显示什么。
- * 用户在这页点小岱球或按住说话时，把这页内容（和一张截图）一并交给小岱；对话里小岱也能用工具随时重读。
+ * 发消息时只告诉小岱用户在哪一页（[title]），内容和截图由它自己用工具取。
  */
 object PidaiPageContext {
     class Entry internal constructor(
@@ -44,16 +44,37 @@ object PidaiPageContext {
     /** 没登记的页面上看得见的文字（宿主在点球那一刻从界面读一遍存下）。 */
     var fallbackText: () -> String? = { null }
 
+    /** 用户叫出小岱那一刻的页面截图（本机文件路径）；宿主在点球时存、小岱收起时删。 */
+    @kotlin.concurrent.Volatile
+    var screenshot: String? = null
+
+    /** 用户此刻在哪一页；不在任何功能页上（首页、小岱页）时为 null。 */
+    fun title(): String? = current()?.title ?: fallbackTitle()
+
     /** 给小岱的「这一页」：登记过的给快照，没登记的给页名和读到的界面文字；什么都不知道返回 null。 */
     fun describe(): Pair<String, String>? {
         current()?.let { return it.title to (it.snapshot() ?: "（这页此刻没有可读的数据）") }
         return fallbackTitle()?.let { it to (fallbackText()?.let { t -> "页面上看得见的文字：\n$t" } ?: "（这页没有登记数据，只知道页名）") }
     }
 
+    /** 各页登记的专属面板（见 [RegisterPidaiPanel]）；最后一个看得见的那个就是这一页的。 */
+    private var panels: List<Pair<PidaiPanel, PageSignal>> by androidx.compose.runtime.mutableStateOf(emptyList())
+
+    /** 这一页点小岱球时先出来的面板；null = 这页没有，直接进对话。 */
+    fun panel(): PidaiPanel? = panels.lastOrNull { it.second.value }?.first
+
+    /** 面板里这次的数据和结果，交给对话（用户在面板底部一开口就带上）；还没结果时返回 null。是状态：外壳据此决定出不出推荐问法。 */
+    var panelChat: () -> String? by androidx.compose.runtime.mutableStateOf({ null })
+
+    internal fun addPanel(p: Pair<PidaiPanel, PageSignal>) { panels = panels + p }
+    internal fun removePanel(p: Pair<PidaiPanel, PageSignal>) { panels = panels - p }
+
     internal fun add(e: Entry) { entries = entries + e }
 
     internal fun remove(e: Entry) { entries = entries - e }
 }
+
+val LocalReportToPidaiEnabled = androidx.compose.runtime.staticCompositionLocalOf { true }
 
 /**
  * 把这页登记给小岱。放在页面算完要显示的列表**之后**，[snapshot] 读的就是用户此刻看到的那几份
@@ -69,6 +90,7 @@ fun ReportToPidai(
     orbBottomClearance: () -> Dp = { 0.dp },
     snapshot: () -> String?,
 ) {
+    if (!LocalReportToPidaiEnabled.current) return
     val visible = LocalPageVisible.current
     val read by rememberUpdatedState(snapshot)
     val shootable by rememberUpdatedState(screenshotAllowed)
@@ -111,3 +133,25 @@ class PidaiSnapshotBuilder internal constructor() {
 }
 
 fun pidaiSnapshot(block: PidaiSnapshotBuilder.() -> Unit): String = PidaiSnapshotBuilder().apply(block).build()
+
+/** 面板里能用的：收起大半屏（点了跳页的条目先收起），头部最右边放的东西（「直接聊」）。 */
+@androidx.compose.runtime.Stable
+class PidaiPanelScope(val close: () -> Unit, val trailing: @Composable () -> Unit)
+
+/**
+ * 一页的专属面板：点小岱球先出来它，不是对话。[content] 画在大半屏里，读页面数据要经 rememberUpdatedState。
+ * [ask] 是面板有了结果之后，底部输入框上方给的一句推荐问法，点一下就问。
+ */
+class PidaiPanel(val title: String, val ask: String = "帮我看看这些", val content: @Composable (PidaiPanelScope) -> Unit)
+
+/** 这一页看得见时登记 [panel]；这一端没有小岱时不登记。 */
+@Composable
+fun RegisterPidaiPanel(panel: PidaiPanel) {
+    if (!com.xjtu.toolbox.agent.AgentInsightHub.insights.available) return
+    val visible = LocalPageVisible.current
+    DisposableEffect(panel, visible) {
+        val p = panel to visible
+        PidaiPageContext.addPanel(p)
+        onDispose { PidaiPageContext.removePanel(p) }
+    }
+}

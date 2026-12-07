@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.core.net.TermStartData
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
@@ -492,6 +493,35 @@ class ScheduleTermSwitchTest {
             assertEquals(listOf(course), ScheduleCache.readRawCourses(cache, "old"))
             assertEquals(listOf(course.copy(weekBits = "01")), ScheduleCache.readOptimizedCourses(cache, "old"))
             assertEquals(listOf(course.copy(weekBits = "01")), vm.courses)
+        }
+    }
+
+    @Test
+    fun lateExamRefreshIsDiscardedAfterSwitchingAwayAndBack() {
+        val response = CompletableDeferred<List<ExamItem>>()
+        val original = ExamItem(courseName = "当前考试")
+        var refresh = false
+        val source = object : TermSwitchSource() {
+            override suspend fun schedule(term: String?) = SourceSchedule(listOf(CourseItem(courseName = "测试课程")))
+            override suspend fun examSchedule(term: String?) = if (refresh) response.await() else listOf(original)
+        }
+        withSchedule(source) { vm, cache ->
+            val epoch = AccountContext.switchEpoch
+            try {
+                vm.bind()
+                runCurrent()
+                refresh = true
+                vm.refreshExams()
+                runCurrent()
+                AccountContext.switchEpoch += 2
+                response.complete(listOf(ExamItem(courseName = "过期结果")))
+                runCurrent()
+
+                assertEquals(listOf(original), ScheduleCache.readExams(cache, "new"))
+                assertEquals(listOf(original), vm.exams)
+            } finally {
+                AccountContext.switchEpoch = epoch
+            }
         }
     }
 

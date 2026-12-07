@@ -15,12 +15,12 @@ fun defaultCourseColor(courseName: String): Color =
     COURSE_COLORS[(courseName.trim().hashCode() and Int.MAX_VALUE) % COURSE_COLORS.size]
 
 /** 一批课程的「课名 → 颜色」表。 */
-fun courseColorMap(names: Collection<String>): Map<String, Color> {
+fun courseColorMap(names: Collection<String>, useSavedColors: Boolean = true): Map<String, Color> {
     val n = COURSE_COLORS.size
     val used = BooleanArray(n)
     val out = HashMap<String, Color>()
     for (name in names.distinct().sorted()) {
-        val custom = CourseColors.of(name)
+        val custom = if (useSavedColors) CourseColors.of(name) else null
         if (custom != null) {
             out[name] = custom
             continue

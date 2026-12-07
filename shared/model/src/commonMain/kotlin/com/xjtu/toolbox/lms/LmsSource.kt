@@ -6,6 +6,9 @@ package com.xjtu.toolbox.lms
 /** 思源学堂（`lms.xjtu.edu.cn`）的取数端口 —— 屏与批量下载的编排都在 `:core`，「谁来取数、谁把文件落到哪儿」由各端自己实现。 */
 interface LmsSource {
 
+    /** 站点根，富文本相对地址和视频同源头按它补；新思源是 `lms-new.xjtu.edu.cn`。 */
+    val siteUrl: String get() = "https://lms.xjtu.edu.cn"
+
     /** 我的课程列表（`POST /api/my-courses`）。 */
     suspend fun myCourses(): List<LmsCourseSummary>
 
@@ -39,6 +42,9 @@ interface LmsSource {
      */
     suspend fun currentUserId(): Int? = null
 
+    val supportsLocalSubmission: Boolean get() = false
+    suspend fun submitLocally(activityId: Int): LmsActivity = error("本端不支持本地提交")
+
     /** 活动正文（HTML）转纯文本。 */
     suspend fun htmlToPlainText(html: String): String
 
@@ -53,6 +59,7 @@ interface LmsSource {
 
     /** 本端能不能把附件落下来（[uploadBytes] 的图片预览与 [saveDownload] 的下载那一整档）。 */
     val supportsDownload: Boolean get() = true
+    val supportsImagePreview: Boolean get() = supportsDownload
 
     /** 本端能不能拿到作业的提交记录（详情里的 `submissionList`）。 */
     val supportsSubmissionList: Boolean get() = true

@@ -127,7 +127,6 @@ internal fun DesktopZyxfPage(auth: DesktopAuth, bottomPadding: Dp) {
     ZyxfBrowseScreen(
         vm = vm,
         preview = DesktopZyxfPreview,
-        cache = remember(auth.activeAccountId) { desktopAccountCache(auth.activeAccountId) },
         contentPadding = PaddingValues(bottom = bottomPadding),
     )
 }

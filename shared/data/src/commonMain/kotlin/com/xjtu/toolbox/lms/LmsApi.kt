@@ -138,7 +138,7 @@ internal fun extractBulletin(obj: JsonObject, courseId: Int, baseUrl: String = "
 
 class LmsApi(private val site: SiteSession) {
 
-    private val baseUrl = "https://lms.xjtu.edu.cn"
+    private val baseUrl = if (site is com.xjtu.toolbox.auth.LmsNewSession) com.xjtu.toolbox.auth.LmsNewLogin.BASE_URL else LmsLogin.BASE_URL
     private val rmsBaseUrl = "https://rms-v5.xjtu.edu.cn"
 
     // 缓存
@@ -177,8 +177,14 @@ class LmsApi(private val site: SiteSession) {
                 code = extractJsKeyValue(deptBlock, "code") ?: ""
             )
         )
-        cachedUserInfo = info
-        return info
+        // 新思源的 /user/index 不一定还是旧版服务端页面，取不到 id 就退到 /api/profile（#826 记的 uid 来源）
+        val resolved = if (info.id == 0 && site is com.xjtu.toolbox.auth.LmsNewSession) {
+            getJson("$baseUrl/api/profile")?.let { p ->
+                info.copy(id = p.get("id").safeInt(), name = p.get("name").safeString() ?: info.name)
+            } ?: info
+        } else info
+        cachedUserInfo = resolved
+        return resolved
     }
 
     /**
@@ -259,7 +265,7 @@ class LmsApi(private val site: SiteSession) {
         return bulletins.mapNotNull { elem ->
             try {
                 val obj = elem.jsonObject
-                extractBulletin(obj, courseId)
+                extractBulletin(obj, courseId, baseUrl)
             } catch (e: Exception) {
                 Log.w(TAG, "getCourseBulletins: skip bad bulletin", e)
                 null
@@ -478,7 +484,8 @@ class LmsApi(private val site: SiteSession) {
     suspend fun downloadBytes(url: String): ByteArray? = pullToBytes(url)
 
     suspend fun downloadUploadBytes(upload: LmsUpload): ByteArray? {
-        val url = blobUrl(upload) ?: return null
+        // 没有 blob 地址时按旧顺序退到附件/预览地址（id ≤ 0 只有 previewUrl 的那类）
+        val url = blobUrl(upload) ?: upload.attachmentUrl.ifBlank { upload.previewUrl }.ifBlank { return null }
         return pullToBytes(url)
     }
 
@@ -795,7 +802,7 @@ class LmsApi(private val site: SiteSession) {
         val activityId = obj.get("id").safeInt()
         val courseId = obj.get("course_id").safeInt()
         val uploads = obj.get("uploads").safeArray().mapNotNull { elem ->
-            try { extractUpload(elem.jsonObject).copy(activityId = activityId, courseId = courseId) } catch (_: Exception) { null }
+            try { extractUpload(elem.jsonObject, baseUrl).copy(activityId = activityId, courseId = courseId) } catch (_: Exception) { null }
         }
 
         // 正文：作业/课件在 description，页面型在 content（见 lmsActivityBody）
@@ -966,12 +973,12 @@ class LmsApi(private val site: SiteSession) {
             try {
                 val obj = elem.jsonObject
                 val uploads = obj.get("uploads").safeArray().mapNotNull { u ->
-                    try { extractUpload(u.jsonObject) } catch (_: Exception) { null }
+                    try { extractUpload(u.jsonObject, baseUrl) } catch (_: Exception) { null }
                 }
                 val createdBy = obj.get("created_by").safeObject()
                 val sc = obj.get("submission_correct").safeObject()
                 val scUploads = sc?.get("uploads").safeArray()?.mapNotNull { u ->
-                    try { extractUpload(u.jsonObject) } catch (_: Exception) { null }
+                    try { extractUpload(u.jsonObject, baseUrl) } catch (_: Exception) { null }
                 } ?: emptyList()
 
                 LmsSubmissionItem(
@@ -1018,7 +1025,7 @@ class LmsApi(private val site: SiteSession) {
         }
 
         val topUploads = data.get("uploads").safeArray().mapNotNull { u ->
-            try { extractUpload(u.jsonObject) } catch (_: Exception) { null }
+            try { extractUpload(u.jsonObject, baseUrl) } catch (_: Exception) { null }
         }
 
         return LmsSubmissionListResponse(list = items, uploads = topUploads)

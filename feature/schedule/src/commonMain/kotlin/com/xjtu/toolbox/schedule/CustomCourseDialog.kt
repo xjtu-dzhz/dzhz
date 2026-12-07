@@ -90,8 +90,10 @@ fun CustomCourseDialog(
         mutableStateOf(if (existing != null) existing.courseName else draft.courseName)
     }
     val teacher = existing?.teacher.orEmpty()
-    var color by remember(existing, draft) {
-        mutableStateOf(existing?.let { CourseColors.of(it.courseName) } ?: draft.colorHex?.let(CourseColors::parseHex))
+    val useSavedColors = LocalUseSavedCourseColors.current
+    var color by remember(existing, draft, useSavedColors) {
+        mutableStateOf(existing?.takeIf { useSavedColors }?.let { CourseColors.of(it.courseName) }
+            ?: draft.colorHex?.let(CourseColors::parseHex))
     }
     var location by remember(existing, draft) {
         mutableStateOf(if (existing != null) existing.location else draft.location)
@@ -249,7 +251,10 @@ fun CustomCourseDialog(
                         .size(48.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
-                        .clickable { showColorPicker = true },
+                        .clickable {
+                            if (useSavedColors) showColorPicker = true
+                            else com.xjtu.toolbox.platform.showBriefMessage("演示模式下该功能暂不可用")
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(Modifier.size(22.dp).clip(CircleShape).background(color ?: defaultCourseColor(courseName)))
@@ -399,7 +404,7 @@ fun CustomCourseDialog(
                     termCode = termCode,
                     note = encodeAgendaNote(note)
                 )
-                CourseColors.set(entity.courseName, color)
+                if (useSavedColors) CourseColors.set(entity.courseName, color)
                 onSave(entity)
                 if (!isEdit) onAutoSave?.invoke(CustomCourseDraft())
                 show.value = false
