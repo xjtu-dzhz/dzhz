@@ -182,7 +182,8 @@ fun HomeCardGroupScreen(
     val layout = remember(draft, stored, shownRoutes) { (draft ?: stored).onlyRoutes(shownRoutes) }
     val grid = layoutStore.grid
     val look = rememberCardGroupLook(settings, layoutStore, settingsRevision, revision)
-    val scroll = scrollState
+    // 只认第一次传进来的那个：看板、手势和顶栏都抓着它，中途换一个只会让它们各滚各的
+    val scroll = remember { scrollState }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -203,8 +204,7 @@ fun HomeCardGroupScreen(
     val visibleGroups = layout.groups.filter(::groupVisible)
 
     val metrics = density.boardMetrics()
-    // 宿主换了 scrollState 就重建，正文和顶栏才滚的是同一个；编辑草稿在 editing 里，不受影响
-    val board = remember(scroll) {
+    val board = remember {
         CardGroupBoard(layoutStore, editing, motion, scroll, scope, layout, grid, visibleGroups, metrics, stored, shownRoutes, ::groupVisible)
     }
     board.sync(layout, grid, visibleGroups, metrics, stored, shownRoutes, ::groupVisible)
