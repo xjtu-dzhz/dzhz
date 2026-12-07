@@ -203,7 +203,8 @@ fun HomeCardGroupScreen(
     val visibleGroups = layout.groups.filter(::groupVisible)
 
     val metrics = density.boardMetrics()
-    val board = remember {
+    // 宿主换了 scrollState 就重建，正文和顶栏才滚的是同一个；编辑草稿在 editing 里，不受影响
+    val board = remember(scroll) {
         CardGroupBoard(layoutStore, editing, motion, scroll, scope, layout, grid, visibleGroups, metrics, stored, shownRoutes, ::groupVisible)
     }
     board.sync(layout, grid, visibleGroups, metrics, stored, shownRoutes, ::groupVisible)

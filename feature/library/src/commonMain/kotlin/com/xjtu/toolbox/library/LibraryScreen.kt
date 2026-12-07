@@ -928,7 +928,7 @@ private fun LibraryFloorSelector(s: LibraryPageState) {
  *
  * 座位列表模式下它们是座位网格的第一项，和座位一起滚：以前固定在顶部，
  * 占掉大半屏，往上划只有下面一小块座位在动，半个屏幕纹丝不动，很别扭。
- * 加载中、出错、没有座位时没有可滚的列表，它们仍然钉在顶上。
+ * 加载中、出错、没有座位时也留在网格里：数据到了再挪位置的话，入场动画会重播一遍。
  */
 @Composable
 private fun ColumnScope.LibraryHeader(s: LibraryPageState, loans: List<Pair<String, String>>, onFirstUseHintRead: () -> Unit) {

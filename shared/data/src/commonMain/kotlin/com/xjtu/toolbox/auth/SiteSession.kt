@@ -243,7 +243,8 @@ abstract class SiteSession(
                 Log.d(TAG, "[$siteKey] login ok (mode=${currentAccessMode.key})")
                 manager?.recordDiagnostic("INFO", siteKey, "登录成功（${currentAccessMode.key}）")
             } catch (e: IOException) {
-                // 取消打断的请求也抛 IOException，不算登录失败
+                // 取消打断的请求也抛 IOException，不算登录失败；切过号的话先清掉旧账号的 token
+                if (switched()) forget()
                 currentCoroutineContext().ensureActive()
                 if (switched()) {
                     forget()

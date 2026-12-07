@@ -563,6 +563,8 @@ abstract class CampusAgentTools(
             text
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             agentStaleFallback(dataCache, "agent_exam", ToolReply.failed("get_exam_schedule", e.message))
         }
