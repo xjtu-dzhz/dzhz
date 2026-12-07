@@ -44,36 +44,41 @@ object LmsDueCollector {
         if (!isCurrent()) return emptyList()
         val todos = api.getTodos()
         val now = Instant.now()
-        val fetchedAt = now.toEpochMilli()
-        val listed = todos.filter { it.type == HOMEWORK || it.type == EXAM }
-        // 还在待办里就是没交，哪怕截止解析不了（那样只是这一轮不更新它）
-        val listedKeys = listed.mapTo(HashSet()) { Triple(it.courseId, it.id, it.type == EXAM) }
-        val pending = listed.mapNotNull { t ->
-            val deadline = t.endTime?.let { runCatching { ZonedDateTime.parse(it).toInstant() }.getOrNull() }
-                ?: return@mapNotNull null
-            LmsDue(
-                courseId = t.courseId, courseName = t.courseName, activityId = t.id, title = t.title,
-                deadline = deadline.toString(), fetchedAt = fetchedAt, exam = t.type == EXAM,
-            )
-        }
-        // 身份与 LmsDueStore.mergeDue 一致：同一门课里作业和测试可以同号
-        val pendingKeys = pending.mapTo(HashSet()) { it.key }
-        val keepAfter = now.minusMillis(HISTORY_KEEP.inWholeMilliseconds)
-        val history = LmsDueStore.load(account)
-            .filter { it.key !in pendingKeys }
-            .mapNotNull { d ->
-                when {
-                    d.key in listedKeys -> d
-                    !isPast(d, now) -> d.copy(submitted = true, fetchedAt = fetchedAt)
-                    runCatching { Instant.parse(d.deadline) }.getOrNull()?.isBefore(keepAfter) == true -> null
-                    else -> d
-                }
-            }
-        val items = pending + history
-        Log.d(TAG, "学校待办 ${pending.size} 条，旧记录 ${history.size} 条")
+        val items = merge(todos, LmsDueStore.load(account), now)
+        Log.d(TAG, "学校待办 ${todos.size} 条，合并后 ${items.size} 条")
         if (!isCurrent()) return emptyList()
         publish { if (isCurrent()) LmsDueStore.save(items, account) }
         return items.filter { !it.exam }
+    }
+
+    /**
+     * 学校待办与盘上旧记录合并。身份与 [LmsDueStore] 一致：（课、编号、是否测试），同一门课里作业和测试可以同号。
+     *
+     * 在待办里的一律算没交；截止解析不了就沿用旧记录的截止，没有旧记录就留原文（解析不了的截止各处都当「没到」）。
+     * 不在待办里的旧记录：截止没到就是交了；截止已过的原样留着，[HISTORY_KEEP] 之后清掉。
+     */
+    internal fun merge(todos: List<LmsTodo>, stored: List<LmsDue>, now: Instant): List<LmsDue> {
+        val fetchedAt = now.toEpochMilli()
+        val storedByKey = stored.associateBy { it.key }
+        val pending = todos.filter { it.type == HOMEWORK || it.type == EXAM }.map { t ->
+            val exam = t.type == EXAM
+            val parsed = t.endTime?.let { runCatching { ZonedDateTime.parse(it).toInstant().toString() }.getOrNull() }
+            LmsDue(
+                courseId = t.courseId, courseName = t.courseName, activityId = t.id, title = t.title,
+                deadline = parsed ?: storedByKey[Triple(t.courseId, t.id, exam)]?.deadline ?: t.endTime.orEmpty(),
+                fetchedAt = fetchedAt, exam = exam,
+            )
+        }
+        val pendingKeys = pending.mapTo(HashSet()) { it.key }
+        val keepAfter = now.minusMillis(HISTORY_KEEP.inWholeMilliseconds)
+        val history = stored.filter { it.key !in pendingKeys }.mapNotNull { d ->
+            when {
+                !isPast(d, now) -> d.copy(submitted = true, fetchedAt = fetchedAt)
+                runCatching { Instant.parse(d.deadline) }.getOrNull()?.isBefore(keepAfter) == true -> null
+                else -> d
+            }
+        }
+        return pending + history
     }
 
     /**
