@@ -115,8 +115,7 @@ internal object AttendanceWidgetSync {
         if (DemoOptions.isActive()) return
         val now = System.currentTimeMillis()
         if (now - lastCheckAt(context) < RAPID_TAP_MS && isQuerying(context)) return
-        // 手动尝试也记模式：手动查失败后紧跟的自动补查同样受五分钟节流
-        syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).putString(KEY_LAST_ATTEMPT_MODE, DemoOptions.modeToken).apply()
+        recordAttempt(context, now)
         enqueue(context, manual = true)
     }
 
@@ -129,11 +128,19 @@ internal object AttendanceWidgetSync {
     fun requestAutoSync(context: Context) {
         if (DemoOptions.isActive()) return
         val now = System.currentTimeMillis()
-        val prefs = syncPrefs(context)
-        val mode = DemoOptions.modeToken
-        if (autoThrottled(now, prefs.getLong(KEY_LAST_ATTEMPT, 0L), prefs.getString(KEY_LAST_ATTEMPT_MODE, null), mode)) return
-        prefs.edit().putLong(KEY_LAST_ATTEMPT, now).putString(KEY_LAST_ATTEMPT_MODE, mode).apply()
+        if (autoBlocked(context, now)) return
+        recordAttempt(context, now)
         enqueue(context)
+    }
+
+    /** 手动、自动两个入口共用：尝试时刻连同模式一起记，手动查失败后紧跟的自动补查同样受节流。 */
+    internal fun recordAttempt(context: Context, now: Long) {
+        syncPrefs(context).edit().putLong(KEY_LAST_ATTEMPT, now).putString(KEY_LAST_ATTEMPT_MODE, DemoOptions.modeToken).apply()
+    }
+
+    internal fun autoBlocked(context: Context, now: Long): Boolean {
+        val prefs = syncPrefs(context)
+        return autoThrottled(now, prefs.getLong(KEY_LAST_ATTEMPT, 0L), prefs.getString(KEY_LAST_ATTEMPT_MODE, null), DemoOptions.modeToken)
     }
 
     /** 节流只认同一模式下的尝试：演示模式进出会换 modeToken，演示期间提前收工的任务不拖住退出后的补查。 */
