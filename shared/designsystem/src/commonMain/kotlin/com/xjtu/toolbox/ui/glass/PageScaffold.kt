@@ -130,6 +130,8 @@ fun PageScaffold(
     titleTabs: (@Composable () -> Unit)? = null,
     scrollBehavior: CouiTopBarScrollBehavior? = null,
     titleSize: TextUnit? = null,
+    /// 不画顶栏，正文铺满（横屏的座位图、点一下收起顶栏的阅读器）。
+    /// 可以随时切换：采样层不随它重建，只是隐藏时不挂。
     showTopBar: Boolean = true,
     /// 页面自己的 snackbar 宿主。底部让位由骨架统一加（见 tabContentBottomPadding），
     /// 迁移时把页面里那份让位 modifier 删掉，避免叠加。
@@ -148,7 +150,8 @@ fun PageScaffold(
     contentWindowInsets: WindowInsets = DefaultPageWindowInsets,
     content: @Composable (PageContentPadding) -> Unit,
 ) {
-    val glass = if (showTopBar) rememberPageGlass() else null
+    // 先建再挑：放进 if 里的话每切一次顶栏就重建一次采样层
+    val glass = rememberPageGlass().takeIf { showTopBar }
     // 顶栏那几个槽（尤其是 bottomContent）要在正文的 `page ->` 作用域外面求值，
     // 拿不到 page.glass，所以玻璃有没有也走 Local：槽里要按玻璃与否调整观感时读它。
     val spec = PageTopBarSpec(
