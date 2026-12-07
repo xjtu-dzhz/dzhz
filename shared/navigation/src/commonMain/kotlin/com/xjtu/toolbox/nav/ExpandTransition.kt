@@ -757,6 +757,12 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
     navGraphicsTransition(motion = ExpandMotion) { scope ->
         val d = scope.relativeDepth
         val origin = ExpandOrigins.originOf(type)
+        val popping = scope.change is NavChange.Pop
+        // 没有起点的滑入只在程序跳转时叠减速曲线；跟手和松手后的落定保持线性，免得松手那一帧跳一下
+        val slideEased = scope.gesture == null && scope.settle?.phase.let {
+            it != top.yukonga.miuix.kmp.nav.transition.NavSettlePhase.Commit &&
+                it != top.yukonga.miuix.kmp.nav.transition.NavSettlePhase.Cancel
+        }
         val width = scope.layoutSize.width.toFloat()
         val rtl = scope.layoutDirection == LayoutDirection.Rtl
         if (d > 0f) {
@@ -764,7 +770,12 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
                 // 和 NavTransitions.MiuixDefault 一样：被盖住时往前缘视差四分之一屏宽，略微变淡；
                 // 程序跳转时和上面那页同一条减速曲线
                 val covered = d.coerceIn(0f, 1f)
-                val cover = if (scope.gesture == null) 1f - (1f - covered).let { it * it * it } else covered
+                // 时钟是匀速的，进场和返回在 d 上方向相反：返回时曲线镜像，才同样先快后稳
+                val cover = when {
+                    !slideEased -> covered
+                    popping -> covered * covered * covered
+                    else -> 1f - (1f - covered).let { it * it * it }
+                }
                 translationX = (if (rtl) 1f else -1f) * cover * width * 0.25f
                 alpha = 1f - 0.1f * cover
             } else {
@@ -787,10 +798,14 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
             return@navGraphicsTransition
         }
         if (origin == null) {
-            // 默认转场的进场：从后缘整屏滑入。时钟接近匀速，程序跳转时再叠一层减速（先快后稳），
-            // 整屏匀速平移显得拖；手势跟手不叠。取整到整像素，避免圆角边缘在小数位置上闪一条细线
+            // 默认转场的进出场：从后缘整屏滑入、滑出。时钟接近匀速，程序跳转时再叠一层减速（先快后稳，
+            // 返回时曲线镜像），整屏匀速平移显得拖。取整到整像素，避免圆角边缘在小数位置上闪一条细线
             val t = (-d).coerceIn(0f, 1f)
-            val offset = if (scope.gesture == null) t * t * t else t
+            val offset = when {
+                !slideEased -> t
+                popping -> 1f - (1f - t).let { it * it * it }
+                else -> t * t * t
+            }
             translationX = kotlin.math.round((if (rtl) -1f else 1f) * offset * width)
             return@navGraphicsTransition
         }
@@ -805,23 +820,22 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
             alpha = 0f
             return@navGraphicsTransition
         }
-        val isPop = scope.change is NavChange.Pop
         // 0 = 还在那一格里，1 = 全屏。时钟是线性的：卡片的节奏全在 CardZoom 的弹簧里
         val u = (1f + d).coerceIn(0f, 1f)
         // 圆钮沿用自己的分段曲线：补回那层接近匀速的时钟（跟手时不叠），返回另走一条节奏（见 popProgress）
         val p = if (!ButtonZoom.isCircle(origin)) u else {
             val eased = when {
                 scope.gesture != null -> u
-                isPop -> 1f - ButtonZoom.Easing.transform(1f - u)
+                popping -> 1f - ButtonZoom.Easing.transform(1f - u)
                 else -> ButtonZoom.Easing.transform(u)
             }
-            if (isPop) ButtonZoom.popProgress(eased) else eased
+            if (popping) ButtonZoom.popProgress(eased) else eased
         }
         val full = Size(width, scope.layoutSize.height.toFloat())
         if (full.width <= 0f || full.height <= 0f) return@navGraphicsTransition
 
         // 登记进度：叠加层和「藏原件」都读它
-        val frame = ExpandOrigins.report(origin, p, full, isPop, running = scope.isRunning, held = scope.gesture != null)
+        val frame = ExpandOrigins.report(origin, p, full, popping, running = scope.isRunning, held = scope.gesture != null)
         if (frame == ExpandOrigins.Frame.Hide) {
             alpha = 0f
             return@navGraphicsTransition
@@ -863,8 +877,8 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
         // 逐条绘制指令调透明度，避免整页先进离屏缓冲再合成。
         alpha = if (origin.snapshot != null) {
             // 卡片贴近原位时是透明玻璃，页面不能垫在下面透出来：面板底色铺满后才出现（见 CardZoom）
-            CardZoom.pageAlpha(grown, isPop)
-        } else if (isPop) {
+            CardZoom.pageAlpha(grown, popping)
+        } else if (popping) {
             ((p - POP_FADE_END) / (POP_FADE_START - POP_FADE_END)).coerceIn(0f, 1f)
         } else {
             val fade = (p / ORIGIN_FADE_END).coerceIn(0f, 1f)
@@ -908,16 +922,14 @@ object AppPageMotion {
     val Easing: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 }
 
-/** 格子放大 / 缩回的时钟，匀速：节奏在 [CardZoom]（卡片）和 [ButtonZoom]（圆钮）里。返回手势松手后的落定也一样。 */
+/**
+ * 格子放大 / 缩回的时钟，匀速：节奏在 [CardZoom]（卡片）和 [ButtonZoom]（圆钮）里。
+ * 返回手势松手后的落定用 miuix 默认的临界阻尼弹簧，接着松手时的手指速度走：只有没有起点的滑入页能跟手返回
+ * （有起点的页在 `AppNavHost.page()` 里截掉了手势），固定时长的匀速落定和手速脱节，甩得再快也慢吞吞。
+ */
 private val ExpandMotion = top.yukonga.miuix.kmp.nav.transition.NavMotion(
-    commit = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Tween(
-        durationMillis = GESTURE_SETTLE_MS,
-        easing = LinearEasing,
-    ),
-    cancel = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Tween(
-        durationMillis = GESTURE_SETTLE_MS,
-        easing = LinearEasing,
-    ),
+    commit = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Spring(),
+    cancel = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Spring(),
     programmatic = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Tween(
         durationMillis = EXPAND_DURATION_MS,
         easing = LinearEasing,
@@ -925,7 +937,6 @@ private val ExpandMotion = top.yukonga.miuix.kmp.nav.transition.NavMotion(
 )
 
 private const val EXPAND_DURATION_MS = 460
-private const val GESTURE_SETTLE_MS = 400
 
 /** 裁剪用的形状：页面上的一块圆角矩形，[radius] 是缩放前的像素半径。 */
 private class PixelRoundRectShape(private val rect: Rect, private val radius: Float) : Shape {
