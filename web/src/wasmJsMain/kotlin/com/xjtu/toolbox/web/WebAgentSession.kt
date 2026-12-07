@@ -198,9 +198,11 @@ internal class WebAgentSession(
         errorMessage = null
         val sessionId = currentSessionId
         if (sessionId == null) {
+            // 建会话期间切了模式（dispose 推进代数）就不再发这一轮
+            val generation = turnGeneration
             scope.launch {
                 ensureSession()
-                    .onSuccess { startTurn(it, userText) }
+                    .onSuccess { if (generation == turnGeneration) startTurn(it, userText) }
                     .onFailure { state.fail(it.message ?: "新建会话失败") }
             }
         } else {

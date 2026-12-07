@@ -25,6 +25,8 @@ fun demoAgentTools(
     documents: AgentDocBackend,
     host: AgentHost = AgentHost.None,
     interactive: Boolean = false,
+    /** 这一端有没有这一屏；与演示可用取交集。 */
+    pageOpenable: (com.xjtu.toolbox.nav.AppRoute) -> Boolean = { true },
     yellowPage: () -> YellowPageSource,
 ): AgentTools =
     CompositeAgentTools(
@@ -48,7 +50,7 @@ fun demoAgentTools(
                     override fun save(fileName: String, mimeType: String, write: (OutputStream) -> Long): String? = null
                 }
                 override fun saveDownload(name: String, bytes: ByteArray): String? = null
-                override fun canOpen(route: com.xjtu.toolbox.nav.AppRoute) = route.isAvailableInDemo()
+                override fun canOpen(route: com.xjtu.toolbox.nav.AppRoute) = route.isAvailableInDemo() && pageOpenable(route)
             },
             memory = memory,
             host = host,

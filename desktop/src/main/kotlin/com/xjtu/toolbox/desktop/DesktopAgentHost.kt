@@ -40,7 +40,7 @@ internal class DesktopAgentHost(
     /** 桌面没有系统闹钟（`set_alarm`），其余档都接得上：挑图、改设置（见 [DESKTOP_SETTING_KEYS]）、写自建日程、存文件、活动报名、打开页面（只开桌面打得开的）、读当前页。 */
     override fun captureSession() = current
 
-    override val honored: Set<AgentCapability> = if (demo != null) setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE, AgentCapability.PAGE_CONTEXT) else setOf(
+    override val honored: Set<AgentCapability> = if (demo != null) setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE) else setOf(
         AgentCapability.IMAGE_INPUT,
         AgentCapability.APP_SETTINGS,
         AgentCapability.SCHEDULE_EVENT_WRITE,
@@ -69,7 +69,7 @@ internal class DesktopAgentHost(
     override fun interactiveTools(config: AgentConfig): AgentTools = buildTools(config, interactive = true)
 
     private fun buildTools(config: AgentConfig, interactive: Boolean): AgentTools =
-        demo?.let { com.xjtu.toolbox.agent.demoAgentTools(it, memory(), DesktopDocBackend, this, interactive) { com.xjtu.toolbox.yellowpage.YellowPageApi(yellowPageClient) } } ?: CompositeAgentTools(
+        demo?.let { com.xjtu.toolbox.agent.demoAgentTools(it, memory(), DesktopDocBackend, this, interactive, pageOpenable = { r -> r.id in DESKTOP_OPENABLE_ROUTE_IDS }) { com.xjtu.toolbox.yellowpage.YellowPageApi(yellowPageClient) } } ?: CompositeAgentTools(
         primary = AgentToolRegistry(
             // 每次调用重建一份：env 与 `AgentMemory` 都按当前账号解析存储（切账号即切文件）。
             env = DesktopAgentToolEnv(auth),

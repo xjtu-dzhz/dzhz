@@ -31,9 +31,10 @@ internal object LauncherShortcuts {
 
     fun limit(context: Context): Int = minOf(4, context.getSystemService(ShortcutManager::class.java).maxShortcutCountPerActivity)
 
+    /** 全部已选（不截断：演示里看不到的那几项排在后面，截掉就丢了）；发布时才按 [limit] 截。 */
     fun selected(context: Context): List<String> {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(SELECTED, null)
-        return (saved?.split(',') ?: defaults).filter { id -> candidates().any { it.route.id == id } }.distinct().take(limit(context))
+        return (saved?.split(',') ?: defaults).filter { id -> candidates().any { it.route.id == id } }.distinct()
     }
 
     fun save(context: Context, ids: List<String>) {
@@ -45,7 +46,7 @@ internal object LauncherShortcuts {
         val manager = context.getSystemService(ShortcutManager::class.java)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val iconsCurrent = prefs.getInt(ICON_STYLE, 0) == ICON_STYLE_VERSION
-        val wanted = selected(context).mapNotNull { id -> candidates().firstOrNull { it.route.id == id } }
+        val wanted = selected(context).take(limit(context)).mapNotNull { id -> candidates().firstOrNull { it.route.id == id } }
         if (iconsCurrent && manager.dynamicShortcuts.sortedBy { it.rank }.map { it.id } == wanted.map { shortcutId(it.route) }) return true
         val updated = manager.setDynamicShortcuts(wanted.mapIndexed { rank, service -> info(context, service).setRank(rank).build() })
         if (!iconsCurrent) {
