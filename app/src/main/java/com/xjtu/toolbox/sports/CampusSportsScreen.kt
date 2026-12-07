@@ -214,7 +214,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     }
                 }
                 if (target == SportsDestination.Home) {
-                    item("live-run") { SportsStartRunButton(onStartRun, !vm.busy) }
+                    item("live-run") { SportsStartRunButton(onStartRun) { vm.busy } }
                     sportsServiceDirectory(sportsHomeGroups(vm), !vm.busy)
                 }
                 if (target == SportsDestination.Standards) {
