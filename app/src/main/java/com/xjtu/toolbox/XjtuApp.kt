@@ -120,6 +120,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             val options = com.xjtu.toolbox.dev.DemoOptions
             options.publishIfCurrent(options.generation) {
                 if (options.isActive()) com.xjtu.toolbox.notification.ReminderNotifier.clearForDemo(app)
+                // 退出演示途中进程被杀时，剧本通知可能还挂着
+                else com.xjtu.toolbox.notification.ReminderNotifier.clearDemoScript(app)
             }
             options.refreshWidgets(app, redrawOnly = true)
         }

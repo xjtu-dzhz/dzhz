@@ -69,7 +69,6 @@ internal object ReminderNotifier {
     fun cancelLibrary(context: Context) {
         NotificationManagerCompat.from(context).apply {
             cancel(TAG_PERSONAL, ID_LIBRARY)
-            cancel(TAG_DEMO, ID_LIBRARY)
             cancel(ID_LIBRARY)
         }
     }
@@ -106,6 +105,9 @@ internal object ReminderNotifier {
     private const val KEY_LIBRARY_OWNER = "library_owner_account"
     private fun demoPrefs(context: Context) = context.getSharedPreferences("reminder_demo", Context.MODE_PRIVATE)
 
+    /** 只撤剧本里的签到通知，不碰真实提醒。 */
+    fun cancelDemoLibrary(context: Context) = NotificationManagerCompat.from(context).cancel(TAG_DEMO, ID_LIBRARY)
+
     fun clearDemoScript(context: Context) {
         val manager = context.getSystemService(android.app.NotificationManager::class.java)
         manager.activeNotifications.filter { it.tag == TAG_DEMO }.forEach { manager.cancel(it.tag, it.id) }
@@ -121,7 +123,7 @@ internal object ReminderNotifier {
         }
         val pending = PendingIntent.getBroadcast(
             context,
-            RequestCodes.REMINDER_LIBRARY_ACTION,
+            if (demoScript) RequestCodes.REMINDER_LIBRARY_DEMO_ACTION else RequestCodes.REMINDER_LIBRARY_ACTION,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

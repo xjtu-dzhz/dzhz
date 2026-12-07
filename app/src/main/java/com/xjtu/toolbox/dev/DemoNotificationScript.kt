@@ -36,7 +36,9 @@ internal object DemoNotificationScript {
         if (!DemoOptions.isActive()) return showBriefMessage("先切到演示账号小岱")
         if (!ReminderNotifier.canPost(app)) return showBriefMessage("先在系统设置里允许通知")
         showBriefMessage("${DELAY_MS / 1000} 秒后弹出，可以切到桌面")
-        main.postDelayed({ post(app, notice) }, DELAY_MS)
+        val generation = DemoOptions.generation
+        // 倒数期间退出或重进演示，这一枪作废
+        main.postDelayed({ DemoOptions.publishIfCurrent(generation) { post(app, notice) } }, DELAY_MS)
     }
 
     private fun post(app: Context, notice: DemoNotice) {
@@ -66,10 +68,12 @@ internal object DemoNotificationScript {
             app, DEMO_ACCOUNT_ID, action, SEAT, status = status, withAction = false, demoScript = true,
         )
         if (!DemoOptions.isActive()) return pending.finish()
+        val generation = DemoOptions.generation
         show("正在签到…")
-        main.postDelayed({ show("签到成功") }, 1_500)
+        // 延迟回调只动本次演示会话里的剧本通知；退出演示后作废，真实提醒不受影响
+        main.postDelayed({ DemoOptions.publishIfCurrent(generation) { show("签到成功") } }, 1_500)
         main.postDelayed({
-            ReminderNotifier.cancelLibrary(app)
+            DemoOptions.publishIfCurrent(generation) { ReminderNotifier.cancelDemoLibrary(app) }
             pending.finish()
         }, 3_300)
     }
