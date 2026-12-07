@@ -41,7 +41,7 @@ internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
         // This endpoint uses result/msg, unlike the usual status/info envelope.
         val root = read("fitness/getGraduationScore").sportsObject()
         // 未到毕业学年时学校给 result=false 或空 data，原样展示学校说明
-        val data = root["data"] as? JsonObject
+        val data = (root["data"] as? JsonObject)?.takeIf { it.isNotEmpty() }
         if (root.sportsText("result") !in setOf("1", "true") || data == null)
             throw CampusSportsFailure(root.sportsText("msg").ifBlank { "学校暂未返回毕业分数" })
         val defs = listOf("scoreTotal" to "毕业分数", "scoreGrade" to "毕业等级") +

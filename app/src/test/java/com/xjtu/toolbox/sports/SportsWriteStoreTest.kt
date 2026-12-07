@@ -60,8 +60,10 @@ class SportsWriteStoreTest {
             write("""{"kind":"book","id":"class","date":"2026-12-05","time":"10:00","appointment":"a","attempt":"x"}""")
         }
         assertNull(SportsWriteStore(journal).read())
+        assertEquals("null", journal.read())
         journal.write("""{"kind":"exemption","term":"2026","previousIds":["r"],"attempt":"y"}""")
         assertNull(SportsWriteStore(journal).read())
+        assertEquals("null", journal.read())
     }
 
     @Test fun unrelatedCourseDetailCannotOfferManualReview() {

@@ -142,6 +142,8 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
         val lists = key(runTerm) { rememberLazyListState() to rememberLazyListState() }
         (if (target.records) lists.second else lists.first).also { ReportScrollPosition(it, scroll) }
     } else rememberReportedLazyListState(scroll)
+    // 提示插在列表顶部，已滚动时要滚回去才看得见
+    LaunchedEffect(vm.notice) { if (vm.notice != null) listState.animateScrollToItem(0) }
     PageScaffold(title = target.title(), onBack = { vm.back(onBack) }, scrollBehavior = scroll) { page ->
         val top = page.top
         AppPullToRefresh(
@@ -173,7 +175,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 // 放在最前：学校停用说明、外链失败等提示不能被下方入口挤出屏幕
                 vm.notice?.let { message -> item("notice") { SportsCard { Text(message, style = MiuixTheme.textStyles.body2) } } }
                 if (target == SportsDestination.Home) {
-                    item("live-run") { SportsStartRunButton(onStartRun) }
+                    item("live-run") { SportsStartRunButton(onStartRun, !vm.busy) }
                     sportsServiceDirectory(sportsHomeGroups(vm, onOpenWeb), !vm.busy)
                 }
                 if (target == SportsDestination.Standards) {
@@ -184,7 +186,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 }
                 if (target is SportsDestination.Run) {
                     sportsRunFilters(state.data as? SportsPage.Run ?: vm.runOptions(), target, vm)
-                    if (!target.records) item("live-run") { SportsStartRunButton(onStartRun) }
+                    if (!target.records) item("live-run") { SportsStartRunButton(onStartRun, !vm.busy) }
                 }
                 if (state.loading && state.data == null) item("loading") {
                     SkeletonList(Modifier.semantics { contentDescription = "正在加载体育栏目" }, rows = 4, rowHeight = 96.dp)

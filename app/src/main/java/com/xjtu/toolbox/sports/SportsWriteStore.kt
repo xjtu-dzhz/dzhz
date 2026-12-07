@@ -111,7 +111,8 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
             if (decoded.isSuccess && (kind == null || kind in setOf("favorite", "course"))) {
                 decoded.getOrNull()
             } else if (kind in retiredKinds) {
-                // 体测预约与免测已下线，旧记录无处核对，留着只会永久锁住选课
+                // 体测预约与免测已下线，旧记录无处核对，留着只会永久锁住选课；读到即清空，删账号时也不会残留
+                runCatching { journal.write(Json.encodeToString(null)) }
                 null
             } else {
                 // Bind recovery to these exact bytes, so an old dialog cannot erase a replacement journal.

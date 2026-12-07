@@ -31,6 +31,8 @@ class CampusFitnessApiTest {
         assertEquals("尚未毕业", assertFailsWith<CampusSportsFailure> { denied.graduation() }.message)
         val empty = CampusFitnessApi { _, _, _, _ -> Json.parseToJsonElement("""{"result":true,"data":[]}""") }
         assertEquals("学校暂未返回毕业分数", assertFailsWith<CampusSportsFailure> { empty.graduation() }.message)
+        val blank = CampusFitnessApi { _, _, _, _ -> Json.parseToJsonElement("""{"result":true,"msg":"尚未毕业","data":{}}""") }
+        assertEquals("尚未毕业", assertFailsWith<CampusSportsFailure> { blank.graduation() }.message)
     }
 
     @Test fun qrCodeUsesOfficialStudentNumberRatherThanOtherQrMetadata() = runBlocking<Unit> {
