@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -306,7 +305,7 @@ class MainActivity : ComponentActivity() {
                     target.imageCount > target.imageUris.size -> "已接收前 ${target.imageUris.size} 张图片，每次最多 ${target.imageUris.size} 张"
                     else -> null
                 }
-                notice?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_SHORT).show() }
+                notice?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
             } finally {
                 if (!delivered) imported?.images?.forEach { File(it).delete() }
             }
@@ -331,14 +330,13 @@ class MainActivity : ComponentActivity() {
                 if (account != AccountContext.activeAccountId || epoch != AccountContext.switchEpoch ||
                     generation != com.xjtu.toolbox.dev.DemoOptions.generation || com.xjtu.toolbox.dev.DemoOptions.isActive()) return@launch
                 if (paths.isEmpty()) {
-                    Toast.makeText(this@MainActivity, "图片读取失败，请重新分享", Toast.LENGTH_SHORT).show()
+                    com.xjtu.toolbox.platform.showBriefMessage("图片读取失败，请重新分享")
                 } else {
                     AgentPendingPrompt.set(target.prompt.orEmpty(), images = paths, draftOnly = !target.autoSend)
                     delivered = true
                 }
-                if (delivered && target.imageCount > paths.size) Toast.makeText(this@MainActivity,
-                    if (target.imageCount > 4) "已接收前 ${paths.size} 张图片，每次最多 4 张"
-                    else "已接收 ${paths.size} 张图片，其余图片读取失败", Toast.LENGTH_SHORT).show()
+                if (delivered && target.imageCount > paths.size) com.xjtu.toolbox.platform.showBriefMessage(if (target.imageCount > 4) "已接收前 ${paths.size} 张图片，每次最多 4 张"
+                    else "已接收 ${paths.size} 张图片，其余图片读取失败")
             } finally {
                 if (!delivered) paths.forEach { File(it).delete() }
             }

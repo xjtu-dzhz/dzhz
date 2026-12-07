@@ -47,7 +47,6 @@ import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.*
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -236,7 +235,7 @@ fun BrowserScreen(
         val referer = currentUrlState.value.ifBlank { url }
         scope.launch {
             if (policy?.active?.invoke() == false) return@launch
-            Toast.makeText(context, "开始下载 ${fallbackName.ifBlank { "文件" }}", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("开始下载 ${fallbackName.ifBlank { "文件" }}")
             val ok = withContext(Dispatchers.IO) {
                 if (policy?.active?.invoke() == false) return@withContext null
                 ZyxfDownloader.download(
@@ -248,11 +247,7 @@ fun BrowserScreen(
                     referer = referer,
                 )
             }
-            Toast.makeText(
-                context,
-                if (ok != null) "已保存 ${ok.name}" else "下载失败",
-                Toast.LENGTH_SHORT
-            ).show()
+            com.xjtu.toolbox.platform.showBriefMessage(if (ok != null) "已保存 ${ok.name}" else "下载失败")
         }
     }
 
@@ -350,7 +345,7 @@ fun BrowserScreen(
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!granted) Toast.makeText(context, "请在应用设置中允许精确定位，再重试网页定位", Toast.LENGTH_LONG).show()
+        if (!granted) com.xjtu.toolbox.platform.showBriefMessage("请在应用设置中允许精确定位，再重试网页定位")
         answerLocation(granted)
     }
     fun injectPage(view: WebView, url: String) {
@@ -468,7 +463,7 @@ fun BrowserScreen(
                                         runCatching {
                                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                                                 android.net.Uri.parse(browserActionUrl(currentUrl))))
-                                        }.onFailure { Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show() }
+                                        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
                                     }
                                 }
                             }
@@ -539,7 +534,7 @@ fun BrowserScreen(
                         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
                             view.recoverFromRendererGone {
                                 webViewRef = null
-                                android.widget.Toast.makeText(context, "网页崩溃了，已关闭", android.widget.Toast.LENGTH_SHORT).show()
+                                com.xjtu.toolbox.platform.showBriefMessage("网页崩溃了，已关闭")
                                 onBack()
                             }
 
@@ -549,11 +544,7 @@ fun BrowserScreen(
                             url?.let {
                                 // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
                                 if (it.contains("servicewechat.com")) {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "小程序链接请用外部浏览器打开",
-                                        android.widget.Toast.LENGTH_LONG,
-                                    ).show()
+                                    com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                 }
                                 val host = hostOf(it)
                                 syncCookiesToWebView(site, listOfNotNull(host))
@@ -603,11 +594,7 @@ fun BrowserScreen(
                                 if (request.isForMainFrame &&
                                     !isOriginAllowed(url, allowedOrigins, allowSubdomains)
                                 ) {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "这个插件只能待在 ${allowedOrigins.joinToString("、")} 里",
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
+                                    com.xjtu.toolbox.platform.showBriefMessage("这个插件只能待在 ${allowedOrigins.joinToString("、")} 里")
                                     return true
                                 }
                                 return false
@@ -694,13 +681,13 @@ fun BrowserScreen(
                             if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_FOLDER) {
                                 pendingFilePick.value = null
                                 callback.onReceiveValue(null)
-                                Toast.makeText(context, "这个网页想选整个文件夹，暂不支持", Toast.LENGTH_SHORT).show()
+                                com.xjtu.toolbox.platform.showBriefMessage("这个网页想选整个文件夹，暂不支持")
                                 return true
                             }
                             if (runCatching { filePicker.launch(webFileChooserIntent(fileChooserParams)) }.isFailure) {
                                 pendingFilePick.value = null
                                 callback.onReceiveValue(null)
-                                Toast.makeText(context, "没有可用的文件选择器", Toast.LENGTH_SHORT).show()
+                                com.xjtu.toolbox.platform.showBriefMessage("没有可用的文件选择器")
                             }
                             return true
                         }
@@ -716,7 +703,7 @@ fun BrowserScreen(
 
                     setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                         if (url.startsWith("blob:")) {
-                            Toast.makeText(context, "无法保存此链接，请用系统浏览器打开", Toast.LENGTH_SHORT).show()
+                            com.xjtu.toolbox.platform.showBriefMessage("无法保存此链接，请用系统浏览器打开")
                             return@setDownloadListener
                         }
                         val name = runCatching {
@@ -871,7 +858,7 @@ private fun openExternalScheme(context: android.content.Context, url: String, we
     } catch (_: android.content.ActivityNotFoundException) {
         val fallback = intent.getStringExtra("browser_fallback_url")
         if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) web?.loadUrl(fallback)
-        else Toast.makeText(context, "没有可以打开这个链接的应用", Toast.LENGTH_SHORT).show()
+        else com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用")
     } catch (_: Exception) {
     }
 }
@@ -959,7 +946,7 @@ internal fun shareWebPage(context: android.content.Context, title: String, url: 
         cleanTitle?.let { putExtra(android.content.Intent.EXTRA_SUBJECT, it) }
     }
     runCatching { context.startActivity(android.content.Intent.createChooser(send, "分享网页")) }
-        .onFailure { Toast.makeText(context, "没有可以分享到的应用", Toast.LENGTH_SHORT).show() }
+        .onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可以分享到的应用") }
 }
 
 internal fun browserRequiresConfirmedStorage(

@@ -15,7 +15,7 @@ import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * 首页副标题「第 N 周」后面那颗版本 Badge（#723）：Beta 琥珀 `#EAB308` / Dev 紫 `#8B5CF6`，
- * 文案是「频道 - v版本号」，点击由宿主弹提示（Toast 在端上弹）。
+ * 文案是「频道 - v版本号」，点击由宿主弹短提示。
  */
 @Composable
 fun HomeChannelBadgePill(badge: HomeChannelBadge, onClick: () -> Unit, modifier: Modifier = Modifier) {

@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -57,11 +56,11 @@ internal fun DynamicSchedulePreference() {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         canPost = DynamicScheduleNotifier.canPost(context)
         if (granted) commit(true)
-        else Toast.makeText(context, "未授予通知权限，动态通知未开启", Toast.LENGTH_SHORT).show()
+        else com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，动态通知未开启")
     }
     fun openSettings(intent: Intent) {
         if (runCatching { context.startActivity(intent) }.isFailure) {
-            Toast.makeText(context, "无法打开系统设置，请在应用信息中调整", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("无法打开系统设置，请在应用信息中调整")
         }
     }
     SmallTitle("动态通知")

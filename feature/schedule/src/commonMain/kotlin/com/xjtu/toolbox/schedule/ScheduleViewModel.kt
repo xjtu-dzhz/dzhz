@@ -601,10 +601,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         val lastTerm = ScheduleCache.readLastTerm(cache) ?: cachedTerms.firstOrNull().orEmpty()
                         currentTermCode = ScheduleCache.readCurrentTerm(cache).orEmpty()
                         val hasCachedCourses = paintCache(lastTerm)
+                        // 先画缓存、再联网：这时还不知道网络行不行，「仅展示缓存」等真失败了再标（见 fallBackToCache）
                         if (hasCachedCourses) {
                             isLoading = false
                             isRefreshingFromNetwork = source != null
-                            showingStaleData = true
                         }
                         if (source == null) {
                             if (!hasCachedCourses) throw RuntimeException("所选学期暂无缓存课表，请联网后重试")
@@ -738,7 +738,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             if (paintCache(termCode)) {
                 isLoading = false
                 isRefreshingFromNetwork = true
-                showingStaleData = true
             }
             schedulePrefetch?.cancel()
             examsDeferred.cancel()
@@ -871,6 +870,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                             throw e
                         } catch (e: Exception) {
                             Log.w(TAG, "refreshSchedule getSchedule failed", e)
+                            // 手动刷新失败也要说一声，不然下拉转一圈什么都没发生
+                            if (current() && gen == loadGen) {
+                                showingStaleData = courses.isNotEmpty()
+                                send(ScheduleEvent.Message(FriendlyError.of(e, "刷新课表")))
+                            }
                             return@guarded
                         }
                         ScheduleCache.courseWriteMutex.withLock {

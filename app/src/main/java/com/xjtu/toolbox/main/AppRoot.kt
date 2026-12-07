@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.Text
@@ -82,6 +85,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.ui.components.showReplacing
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -264,6 +268,8 @@ private fun AppSessionContent(
 
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
         PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
+        // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
+        BriefMessageHost(dockVisible = topRoute == null)
         }
         SessionOverlays(router, loginState)
     }
@@ -654,5 +660,43 @@ private fun NetworkChangeWatcher(loginState: AppLoginState, navigator: AppNaviga
         runCatching { cm?.registerDefaultNetworkCallback(callback) }
             .onFailure { Log.w("Network", "registerDefaultNetworkCallback failed: ${it.message}") }
         onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }
+}
+
+/** 主界面底栏 dock 的预留高度：[MainScreen] 每次排版写入，[BriefMessageHost] 读。底栏藏起来时是 0。 */
+internal object BriefMessageDock {
+    var reserve by androidx.compose.runtime.mutableStateOf(0.dp)
+}
+
+/**
+ * [com.xjtu.toolbox.platform.showBriefMessage] 在安卓上的落点。只在窗口前台时挂 sink：
+ * 退到后台（下载完成、接收器之类）照旧走系统 Toast，不然提示排进一个看不见的宿主里。
+ */
+@Composable
+private fun BriefMessageHost(dockVisible: Boolean) {
+    val state = remember { top.yukonga.miuix.kmp.basic.SnackbarHostState() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle, state) {
+        val sink: (String) -> Unit = { message -> scope.launch { state.showReplacing(message) } }
+        fun attach() { com.xjtu.toolbox.platform.BriefMessages.sink = sink }
+        fun detach() { if (com.xjtu.toolbox.platform.BriefMessages.sink === sink) com.xjtu.toolbox.platform.BriefMessages.sink = null }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> attach()
+                Lifecycle.Event.ON_STOP -> detach()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); detach() }
+    }
+    // 与底栏页 Snackbar 同一个让位（见 BarPages 的 LocalTabBottomPadding）；没有 dock 时只让导航栏
+    val dock = BriefMessageDock.reserve.takeIf { dockVisible && it > 0.dp }?.let { it + 12.dp }
+    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
+        com.xjtu.toolbox.ui.components.AppSnackbarHost(
+            state,
+            if (dock != null) Modifier.padding(bottom = dock) else Modifier.navigationBarsPadding(),
+        )
     }
 }

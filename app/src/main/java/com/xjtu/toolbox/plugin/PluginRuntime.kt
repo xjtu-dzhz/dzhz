@@ -12,7 +12,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.widget.Toast
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentHost
@@ -202,7 +201,7 @@ internal class PluginRuntime(
 
     override fun toast(message: String) {
         mainHandler.post {
-            runCatching { Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show() }
+            runCatching { com.xjtu.toolbox.platform.showBriefMessage(message) }
         }
     }
 

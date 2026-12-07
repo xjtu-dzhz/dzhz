@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -151,7 +150,7 @@ private class AppSettingsHost(
 
     override val onDevOptionsUnlocked: () -> Unit = {
         val message = if (com.xjtu.toolbox.dev.DemoOptions.unlock(context)) "开发者选项已打开" else "保存失败，请重试"
-        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        com.xjtu.toolbox.platform.showBriefMessage(message)
     }
 
     override val versionText: String =
@@ -257,7 +256,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         pendingReminder = null
         commitReminder(kind, true)
         if (!granted) {
-            Toast.makeText(context, "未授予通知权限，提醒发不出来", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，提醒发不出来")
         }
     }
 
@@ -281,11 +280,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     ) { granted ->
         applyNoticeWatch(enabled = true)
         if (!granted) {
-            Toast.makeText(
-                context,
-                "未授予通知权限，不会弹出系统通知",
-                Toast.LENGTH_SHORT
-            ).show()
+            com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，不会弹出系统通知")
         }
     }
 
@@ -364,7 +359,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
                 val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                 val opened = runCatching { context.startActivity(intent) }.isSuccess
                 if (!opened) {
-                    Toast.makeText(context, "这台设备没有电池优化设置页", Toast.LENGTH_SHORT).show()
+                    com.xjtu.toolbox.platform.showBriefMessage("这台设备没有电池优化设置页")
                 }
             }
         )
@@ -435,7 +430,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
                     } else {
                         "已导出 zip，同时落了一份目录副本（${dir.path}）"
                     }
-                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    com.xjtu.toolbox.platform.showBriefMessage(message)
                 }
             }
         }
@@ -450,7 +445,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
                 }
                 withContext(Dispatchers.Main) {
                     if (staged == null) {
-                        Toast.makeText(context, "导入失败", Toast.LENGTH_SHORT).show()
+                        com.xjtu.toolbox.platform.showBriefMessage("导入失败")
                     } else {
                         pendingImportMode = ArchiveImportMode.MERGE
                         pendingImportPlan = null
@@ -499,7 +494,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
                 scope.launch {
                     val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchive(context) }.getOrNull() }
                     if (archive == null) {
-                        Toast.makeText(context, "导出失败", Toast.LENGTH_SHORT).show()
+                        com.xjtu.toolbox.platform.showBriefMessage("导出失败")
                     } else {
                         // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
                         pendingExportArchive = archive
@@ -545,7 +540,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
             pendingImportMode = ArchiveImportMode.MERGE
             if (file != null) {
                 scope.launch(Dispatchers.IO) { runCatching { file.delete() } }
-                Toast.makeText(context, "已取消导入，本机数据未改动", Toast.LENGTH_SHORT).show()
+                com.xjtu.toolbox.platform.showBriefMessage("已取消导入，本机数据未改动")
             }
         }
         OverlayDialog(
@@ -607,7 +602,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
                                             outcome is ArchiveImportOutcome.Failed -> "导入没做成：${outcome.reason}（本机数据未改动）"
                                             else -> "导入没做成（本机数据未改动）"
                                         }
-                                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                        com.xjtu.toolbox.platform.showBriefMessage(message)
                                     }
                                 }
                             },
@@ -646,11 +641,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
                             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
                             withContext(Dispatchers.Main) {
                                 cacheSizeText = newSize
-                                Toast.makeText(
-                                    context,
-                                    if (cleared) "缓存已清除" else "清除失败",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                com.xjtu.toolbox.platform.showBriefMessage(if (cleared) "缓存已清除" else "清除失败")
                             }
                         }
                     },
@@ -722,15 +713,11 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                             if (update != null) {
                                 pendingUpdate = update
                             } else {
-                                Toast.makeText(
-                                    context,
-                                    "已是最新版本 v${BuildConfig.VERSION_NAME}",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                com.xjtu.toolbox.platform.showBriefMessage("已是最新版本 v${BuildConfig.VERSION_NAME}")
                             }
                         },
                         onFailure = {
-                            Toast.makeText(context, com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"), Toast.LENGTH_SHORT).show()
+                            com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
                         }
                     )
                 }

@@ -83,7 +83,8 @@ internal fun JiaocaiSearchContent(
     Column(
         modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface)
+            // 有壁纸时透明（同 #852 的「局部底色挡壁纸」）
+            .background(com.xjtu.toolbox.ui.components.pageBackgroundColor)
     ) {
         AppSearchBar(
             query = keyword,

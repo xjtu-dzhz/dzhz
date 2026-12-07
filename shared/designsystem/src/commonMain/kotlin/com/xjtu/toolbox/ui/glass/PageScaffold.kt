@@ -60,7 +60,8 @@ private class PageTopBarSpec(
     val actions: (@Composable RowScope.() -> Unit)?,
     val bottomContent: (@Composable () -> Unit)?,
     val titleTabs: (@Composable () -> Unit)?,
-    val scrollBehavior: CouiTopBarScrollBehavior?,
+    val scrollBehavior: CouiTopBarScrollBehavior,
+    val pinned: Boolean,
     val titleSize: TextUnit?,
 )
 
@@ -78,11 +79,11 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: LayerBackdrop?) {
         subtitle = spec.subtitle,
         scrollBehavior = spec.scrollBehavior,
         pageBackdrop = couiPageBackdropFor(glass),
-        // 折不折叠只看正文接没接 behavior：没接就钉住（棋牌、阅读器那类小标题页），
-        // 接了才上滑收。**与有没有返回键无关**——那 8 个自定义导航按钮的页
-        // （GoScreen / MergeGame / QrLogin / Jiaocai1Reader …）都是 pinned=true 且没有 onBack，
+        // 折不折叠只看页面交没交 behavior：没交就钉住（棋牌、阅读器那类小标题页），
+        // 交了才上滑收。**与有没有返回键无关**——那几个自定义导航按钮的页
+        // （GoScreen / MergeGame / QrLogin / Jiaocai1Reader …）都没有 onBack，
         // 若按「有返回键才钉住」判，它们会突然变成可折叠的大标题。
-        pinned = spec.scrollBehavior == null,
+        pinned = spec.pinned,
         titleSize = spec.titleSize,
         navigationIcon = {
             val custom = spec.navigationIcon
@@ -153,6 +154,10 @@ fun PageScaffold(
 ) {
     // 先建再挑：放进 if 里的话每切一次顶栏就重建一次采样层
     val glass = rememberPageGlass().takeIf { showTopBar }
+    // 页面没交折叠行为也备一份：钉住的顶栏不折叠，但起不起雾（玻璃底、往下延伸的那截渐隐）
+    // 要看正文有没有压到栏下面。没有这一份，雾就一直满着，盖住棋盘、2048 这类不滚的正文顶部
+    val ownBehavior = rememberCouiTopAppBarScrollBehavior()
+    val behavior = scrollBehavior ?: ownBehavior
     // 顶栏那几个槽（尤其是 bottomContent）要在正文的 `page ->` 作用域外面求值，
     // 拿不到 page.glass，所以玻璃有没有也走 Local：槽里要按玻璃与否调整观感时读它。
     val spec = PageTopBarSpec(
@@ -164,7 +169,8 @@ fun PageScaffold(
         actions = actions,
         bottomContent = bottomContent,
         titleTabs = titleTabs,
-        scrollBehavior = scrollBehavior,
+        scrollBehavior = behavior,
+        pinned = scrollBehavior == null,
         titleSize = titleSize,
     )
     AppPageScaffold(
@@ -190,8 +196,8 @@ fun PageScaffold(
         // 不按它放行的话，滚不动的页上滑也会把标题收起来
         val gate = remember { TopBarScrollGate() }
         // 顶栏隐藏时不接：否则上滑先被拿去折叠一块看不见的顶栏（图书馆横屏座位图的侧栏）
-        val connection = remember(scrollBehavior, gate, showTopBar) {
-            scrollBehavior?.nestedScrollConnection?.takeIf { showTopBar }?.let(gate::wrap)
+        val connection = remember(behavior, gate, showTopBar) {
+            behavior.nestedScrollConnection.takeIf { showTopBar }?.let(gate::wrap)
         }
         Box(
             Modifier

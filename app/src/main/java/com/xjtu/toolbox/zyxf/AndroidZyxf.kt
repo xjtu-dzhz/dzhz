@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.media.AppDownloadedFilesHost
@@ -55,7 +54,7 @@ fun androidZyxfHost(context: Context): ZyxfBrowseHost {
         override fun openDownloaded(ref: String): Boolean = downloadedFilesHost.openUri(ref)
 
         override fun notifyDownloadComplete() {
-            Toast.makeText(app, "下载完成，已保存到下载", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("下载完成，已保存到下载")
         }
 
         override val share: (ZyxfApi.Entry, String) -> Unit = { entry, uri ->

@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.main
 
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -216,7 +215,7 @@ internal class PidaiStage(
         if (!isCurrent()) return
         val key = runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load().deepSeekToolKey }.getOrDefault("")
         if (key.isBlank()) {
-            Toast.makeText(context, "语音要用 DeepSeek Key：在小岱设置里填上就能按住说话", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("语音要用 DeepSeek Key：在小岱设置里填上就能按住说话")
             return
         }
         ProactiveBubbleHost.clear()
