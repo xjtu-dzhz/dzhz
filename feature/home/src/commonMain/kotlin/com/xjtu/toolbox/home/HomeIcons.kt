@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContactPhone
@@ -134,6 +135,7 @@ object HomeIcons {
         AppRoute.Zyxf -> Icons.Default.AutoStories
         AppRoute.Transcript -> Icons.Default.WorkspacePremium
         AppRoute.Certificates -> Icons.Default.Description
+        AppRoute.StudentInfo -> Icons.Default.Badge
         AppRoute.Notification -> Icons.Default.Notifications
         AppRoute.Faculty -> Icons.Default.PersonSearch
         AppRoute.CampusCard -> Icons.Default.CreditCard

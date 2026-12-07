@@ -28,7 +28,7 @@ const val DEMO_UNAVAILABLE = "演示模式下该功能暂不可用"
 
 private val demoRoutes = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.JwappScore, AppRoute.CampusCard,
-    AppRoute.Attendance, AppRoute.SchoolCourse, AppRoute.Jiaocai, AppRoute.Accounts, AppRoute.Settings,
+    AppRoute.Attendance, AppRoute.SchoolCourse, AppRoute.Jiaocai, AppRoute.Accounts, AppRoute.Settings, AppRoute.StudentInfo,
 )
 
 fun AppRoute.isAvailableInDemo(): Boolean = this in demoRoutes
