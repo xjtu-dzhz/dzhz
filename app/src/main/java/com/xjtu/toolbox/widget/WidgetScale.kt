@@ -104,11 +104,13 @@ internal object WidgetScale {
         val sized get() = textPx > 0f || maxWidth > 0 || padding != null || margins.isNotEmpty() || width > 0 || height > 0
     }
 
-    private val specs = ConcurrentHashMap<Pair<Int, Float>, List<Spec>>()
+    private val specs = ConcurrentHashMap<Triple<Int, Float, Float>, List<Spec>>()
 
-    /** 按 [scale] 改写 [views]（由 [layout] 建的）里带 id 控件的尺寸。 */
+    /**
+     * 按 [scale] 改写 [views]（由 [layout] 建的）里带 id 控件的尺寸。比例为 1 也照写一遍：
+     * 桌面对同一布局是在旧视图上 reapply，不会退回 XML 的默认值，缩小后要靠这里写回原尺寸。
+     */
     fun apply(context: Context, views: RemoteViews, @LayoutRes layout: Int, scale: Float) {
-        if (scale <= 1f) return
         fun px(v: Int) = (v * scale).roundToInt()
         for (s in specsOf(context, layout)) {
             if (s.textPx > 0f) views.setTextViewTextSize(s.id, TypedValue.COMPLEX_UNIT_PX, s.textPx * scale)
@@ -140,7 +142,7 @@ internal object WidgetScale {
     }
 
     internal fun specsOf(context: Context, @LayoutRes layout: Int): List<Spec> =
-        specs.getOrPut(layout to context.resources.configuration.fontScale) {
+        specs.getOrPut(Triple(layout, context.resources.configuration.fontScale, context.resources.displayMetrics.density)) {
             buildList { collect(inflate(context, layout), this) }.filter { it.id != View.NO_ID && it.sized }
         }
 

@@ -78,4 +78,27 @@ class WidgetScaleLayoutTest {
         val baseAccent = base.findViewById<View>(R.id.widget_todo_accent).layoutParams.height
         assertEquals(baseAccent * 1.5f, applied.findViewById<View>(R.id.widget_todo_accent).layoutParams.height.toFloat(), 1f)
     }
+
+    @Test
+    fun `缩回比例 1 时在旧视图上写回原尺寸`() {
+        val base = WidgetScale.inflate(context, R.layout.widget_todo_row)
+        val big = RemoteViews(context.packageName, R.layout.widget_todo_row).also { WidgetScale.apply(context, it, R.layout.widget_todo_row, 1.6f) }
+        val view = big.apply(context, FrameLayout(context))
+        // 桌面对同一布局走 reapply，不会重新 inflate
+        RemoteViews(context.packageName, R.layout.widget_todo_row).also { WidgetScale.apply(context, it, R.layout.widget_todo_row, 1f) }
+            .reapply(context, view)
+        assertEquals(base.findViewById<TextView>(R.id.widget_todo_title).textSize, view.findViewById<TextView>(R.id.widget_todo_title).textSize, 0.5f)
+        assertEquals(base.findViewById<View>(R.id.widget_todo_accent).layoutParams.height, view.findViewById<View>(R.id.widget_todo_accent).layoutParams.height)
+    }
+
+    @Test
+    fun `重建列表前清空，reapply 不会把新行接在旧行后面`() {
+        fun build(n: Int) = RemoteViews(context.packageName, R.layout.widget_todo).apply {
+            removeAllViews(R.id.widget_todo_list)
+            repeat(n) { addView(R.id.widget_todo_list, RemoteViews(context.packageName, R.layout.widget_todo_row)) }
+        }
+        val view = build(3).apply(context, FrameLayout(context))
+        build(1).reapply(context, view)
+        assertEquals(1, view.findViewById<android.view.ViewGroup>(R.id.widget_todo_list).childCount)
+    }
 }

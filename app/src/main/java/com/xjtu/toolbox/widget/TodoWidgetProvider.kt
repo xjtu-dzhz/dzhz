@@ -79,6 +79,8 @@ object TodoWidgetUpdater {
                         WidgetScale.apply(context, views, R.layout.widget_todo, scale)
                         views.setTextViewText(R.id.widget_todo_count, if (todos.isEmpty()) "" else "${todos.size} 项")
                         val rows = WidgetScale.rows(context, R.layout.widget_todo, R.id.widget_todo_list, w, h, scale)
+                        // 桌面在旧视图上 reapply，不清空的话新行接在旧行后面
+                        views.removeAllViews(R.id.widget_todo_list)
                         todos.take(rows).forEachIndexed { i, item ->
                             views.addView(R.id.widget_todo_list, row(context, item, i, now, accent(item), scale))
                         }

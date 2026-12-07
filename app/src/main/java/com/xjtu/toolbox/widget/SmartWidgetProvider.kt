@@ -39,9 +39,6 @@ import com.xjtu.toolbox.widget.smart.SmartFacts
 import com.xjtu.toolbox.widget.smart.SmartKey
 import com.xjtu.toolbox.widget.smart.SmartKeyKind
 import com.xjtu.toolbox.widget.smart.SmartLayout
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
@@ -474,15 +471,8 @@ object SmartWidgetUpdater {
  */
 class SmartWidgetProvider : AppWidgetProvider() {
     private fun updateAsync(context: Context, redrawOnly: Boolean = false, ids: () -> IntArray) {
-        val pending = goAsync()
         val app = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                SmartWidgetUpdater.update(app, AppWidgetManager.getInstance(app), ids(), redrawOnly)
-            } finally {
-                pending?.finish()
-            }
-        }
+        updateWidgetsAsync { SmartWidgetUpdater.update(app, AppWidgetManager.getInstance(app), ids(), redrawOnly) }
     }
 
     private fun ids(context: Context): IntArray =

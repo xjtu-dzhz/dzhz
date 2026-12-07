@@ -81,6 +81,8 @@ object NoticeWidgetUpdater {
                     WidgetScale.apply(context, views, R.layout.widget_notice, scale)
                     views.setTextViewText(R.id.widget_notice_update_time, timeText)
                     val rows = WidgetScale.rows(context, R.layout.widget_notice, R.id.widget_notice_list, w, h, scale)
+                    // 桌面在旧视图上 reapply，不清空的话新行接在旧行后面
+                    views.removeAllViews(R.id.widget_notice_list)
                     entries.take(rows).forEachIndexed { i, entry ->
                         val row = RemoteViews(context.packageName, R.layout.widget_notice_row)
                         WidgetScale.apply(context, row, R.layout.widget_notice_row, scale)

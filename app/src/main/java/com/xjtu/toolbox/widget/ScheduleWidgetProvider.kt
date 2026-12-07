@@ -933,15 +933,8 @@ abstract class ScheduleWidgetProviderBase(
 ) : AppWidgetProvider() {
 
     private fun updateAsync(context: Context, ids: () -> IntArray) {
-        val pending = goAsync()
         val app = context.applicationContext
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            try {
-                ScheduleWidgetUpdater.updateSpecific(app, AppWidgetManager.getInstance(app), ids(), size)
-            } finally {
-                pending?.finish()
-            }
-        }
+        updateWidgetsAsync { ScheduleWidgetUpdater.updateSpecific(app, AppWidgetManager.getInstance(app), ids(), size) }
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
