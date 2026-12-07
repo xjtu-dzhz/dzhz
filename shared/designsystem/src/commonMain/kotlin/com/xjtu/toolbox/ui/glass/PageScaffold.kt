@@ -189,7 +189,10 @@ fun PageScaffold(
         // 页面经 reportScrollToTopBar 登记「正文滚不滚得动」：骨架这一份在外层、先收到滚动，
         // 不按它放行的话，滚不动的页上滑也会把标题收起来
         val gate = remember { TopBarScrollGate() }
-        val connection = remember(scrollBehavior, gate) { scrollBehavior?.nestedScrollConnection?.let(gate::wrap) }
+        // 顶栏隐藏时不接：否则上滑先被拿去折叠一块看不见的顶栏（图书馆横屏座位图的侧栏）
+        val connection = remember(scrollBehavior, gate, showTopBar) {
+            scrollBehavior?.nestedScrollConnection?.takeIf { showTopBar }?.let(gate::wrap)
+        }
         Box(
             Modifier
                 .fillMaxSize()
