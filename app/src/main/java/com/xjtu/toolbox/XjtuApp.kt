@@ -115,6 +115,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         applicationScope.launch { CrashReporter.uploadPending(this@XjtuApp) }
         applicationScope.launch { removeRetiredFeatureData() }
         AppNotificationChannels.ensureChannels(this)
+        // 同步清：进程被杀后剧本通知的延迟收尾已丢失（签到进度会卡住），要赶在接收器处理按钮之前
+        com.xjtu.toolbox.notification.ReminderNotifier.clearDemoScript(this)
         applicationScope.launch {
             val app = this@XjtuApp
             val options = com.xjtu.toolbox.dev.DemoOptions

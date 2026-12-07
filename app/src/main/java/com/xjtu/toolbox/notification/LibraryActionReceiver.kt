@@ -37,6 +37,10 @@ class LibraryActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != INTENT_ACTION) return
         val action = intent.getStringExtra(LibraryReminderWorker.KEY_ACTION) ?: return
+        if (intent.getBooleanExtra(KEY_DEMO, false)) {
+            com.xjtu.toolbox.dev.DemoNotificationScript.signIn(context, action, intent.getStringExtra(KEY_MODE), goAsync())
+            return
+        }
         val account = intent.getStringExtra(KEY_ACCOUNT) ?: return
         val mode = intent.getStringExtra(KEY_MODE) ?: return
         val generation = DemoOptions.generation
@@ -76,6 +80,7 @@ class LibraryActionReceiver : BroadcastReceiver() {
         const val INTENT_ACTION = "com.xjtu.toolbox.action.LIBRARY_SIGN"
         internal const val KEY_ACCOUNT = "library_action_account"
         internal const val KEY_MODE = "library_action_mode"
+        internal const val KEY_DEMO = "library_action_demo"
         private const val UNIQUE_WORK = "library_notification_action"
     }
 }

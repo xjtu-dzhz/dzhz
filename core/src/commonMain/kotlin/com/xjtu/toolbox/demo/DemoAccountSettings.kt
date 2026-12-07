@@ -83,7 +83,13 @@ fun rememberGuestSettingsHost(version: String, onAppearanceChanged: () -> Unit =
 }
 
 @Composable
-fun DeveloperOptions(options: DemoAccountSettings, forced: Boolean, onBack: () -> Unit) {
+fun DeveloperOptions(
+    options: DemoAccountSettings,
+    forced: Boolean,
+    onBack: () -> Unit,
+    /** 端上自己的开发者工具（如安卓的通知剧本），排在演示账号之后。 */
+    extra: (@Composable () -> Unit)? = null,
+) {
     var master by remember { mutableStateOf(forced || options.enabled) }
     var confirming by remember { mutableStateOf(false) }
     fun close() {
@@ -97,6 +103,7 @@ fun DeveloperOptions(options: DemoAccountSettings, forced: Boolean, onBack: () -
         if (master) CouiSettingsCard {
             ArrowPreference(title = "添加演示账号", enabled = !options.added, onClick = { confirming = true })
         }
+        if (master) extra?.invoke()
         if (confirming) ConfirmDialog(
             title = "添加演示账号？",
             summary = "添加后可在账号管理中切换到小岱。",
