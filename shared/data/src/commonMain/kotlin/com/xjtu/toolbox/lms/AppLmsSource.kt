@@ -12,7 +12,8 @@ class AppLmsSource private constructor(
     override val siteUrl: String = LmsLogin.BASE_URL,
 ) : LmsSource {
 
-    constructor(site: SiteSession, sink: LmsDownloadSink = LmsDownloadSink.Unsupported) : this({ site }, sink)
+    constructor(site: SiteSession, sink: LmsDownloadSink = LmsDownloadSink.Unsupported) :
+        this({ site }, sink, if (site is com.xjtu.toolbox.auth.LmsNewSession) com.xjtu.toolbox.auth.LmsNewLogin.BASE_URL else LmsLogin.BASE_URL)
 
     companion object {
         fun lazy(siteProvider: suspend () -> SiteSession, sink: LmsDownloadSink, siteUrl: String = LmsLogin.BASE_URL): AppLmsSource =
