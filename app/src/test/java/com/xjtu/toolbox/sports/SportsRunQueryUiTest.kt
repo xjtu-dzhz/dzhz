@@ -125,7 +125,7 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText("计次与进度").assertIsDisplayed()
         capture("rules-light")
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("乐跑记录").assertIsSelected()
+        compose.onNode(hasText("乐跑记录") and isSelectable()).assertIsSelected()
         compose.onNodeWithText("B 类记录").assertIsSelected()
     }
 

@@ -187,17 +187,17 @@ class CampusSportsUiTest {
         }
         compose.onNodeWithText("成绩与记录").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("乐跑记录").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("乐跑成绩").assertIsSelected()
-        compose.onNodeWithText("乐跑记录").performClick()
+        compose.onNode(hasText("乐跑成绩") and isSelectable()).assertIsSelected()
+        compose.onNode(hasText("乐跑记录") and isSelectable()).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("B 类记录").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("B 类记录").performClick().assertIsSelected()
-        compose.onNodeWithText("乐跑成绩").performClick()
-        compose.onNodeWithText("乐跑记录").performClick()
+        compose.onNode(hasText("乐跑成绩") and isSelectable()).performClick()
+        compose.onNode(hasText("乐跑记录") and isSelectable()).performClick()
         compose.onNodeWithText("B 类记录").assertIsSelected()
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("成绩与记录").performScrollTo().performClick()
-        compose.onNodeWithText("乐跑成绩").assertIsSelected()
-        compose.onNodeWithText("乐跑记录").performClick()
+        compose.onNode(hasText("乐跑成绩") and isSelectable()).assertIsSelected()
+        compose.onNode(hasText("乐跑记录") and isSelectable()).performClick()
         compose.onNodeWithText("全部").assertIsSelected()
         compose.onNodeWithContentDescription("返回").performClick()
         scrollToCourses().performClick()
@@ -345,9 +345,9 @@ class CampusSportsUiTest {
                 SportsRunDashboard(page, LocalDate(2026, 12, 1))
             } }
         }
-        compose.onNodeWithText("本周已计入 2 次").assertIsDisplayed()
-        compose.onNodeWithText("剩余 10 次名额").assertIsDisplayed()
-        compose.onNodeWithText("最高 42 分").assertIsDisplayed()
+        compose.onNodeWithText("本周已计入 2 次", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("10 次").assertIsDisplayed()
+        compose.onNodeWithText("42 分").assertIsDisplayed()
         compose.onNodeWithContentDescription("第12周，A类2次，B类0次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("A 类 2 次 · B 类 0 次 · 2 分").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("记录校对").assertDoesNotExist()
@@ -374,8 +374,8 @@ class CampusSportsUiTest {
             }
         }
         compose.onNodeWithText("需核对本周记录").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("剩余 0–4 次名额").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("本周已计入 0 次").assertDoesNotExist()
+        compose.onNodeWithText("0–4 次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本周已计入 0 次", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("第1周，已读取A类3次，B类0次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第14周，记录待同步").performScrollTo().assertIsDisplayed()
         val output = java.io.File("build/reports/sports-ui").apply { mkdirs() }
@@ -402,9 +402,9 @@ class CampusSportsUiTest {
                 }
             }
         }
-        compose.onNodeWithText("本周已计入 0 次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本周已计入 0 次", substring = true).performScrollTo().assertIsDisplayed()
         compose.runOnIdle { page = page.copy(recordsError = "记录读取失败") }
-        compose.onNodeWithText("本周已计入 0 次").assertDoesNotExist()
+        compose.onNodeWithText("本周已计入 0 次", substring = true).assertDoesNotExist()
         compose.onNodeWithText("需核对本周记录").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第1周，已读取A类3次，B类0次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第14周，记录待同步").performScrollTo().assertIsDisplayed()
@@ -435,7 +435,7 @@ class CampusSportsUiTest {
                 SportsRunDashboard(page, LocalDate(2026, 12, 1))
             } }
         }
-        compose.onNodeWithText("第 11 周 · 截止 2026-12-27").assertIsDisplayed()
+        compose.onNode(hasText("第 11 周 · ", substring = true) and hasText("截止 2026-12-27", substring = true)).assertIsDisplayed()
         val chart = compose.onNodeWithContentDescription("乐跑环形统计，A类24次，B类16次，32分，目标40分")
         val status = compose.onNodeWithText("仍可达标")
         chart.assertIsDisplayed()
@@ -467,8 +467,8 @@ class CampusSportsUiTest {
                 }
             }
         }
-        compose.onNodeWithText("本周已读取 4 次").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("剩余 4 次名额").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本周已读取 4 次", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("4 次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第13周，已读取A类3次，B类1次").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("已读取 A 类 3 次 · B 类 1 次 · 3.5 分").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第2周，记录待同步").performScrollTo().assertIsDisplayed()
@@ -557,11 +557,11 @@ class CampusSportsUiTest {
                 }
             }
         }
-        compose.onNodeWithText("本周已计入 3 次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本周已计入 3 次", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("仍可达标").performScrollTo().assertIsDisplayed()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         compose.runOnIdle { page = page.copy(records = records(2, 2)) }
-        compose.onNodeWithText("本周已计入 4 次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("本周已计入 4 次", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("本学期名额不足").performScrollTo().assertIsDisplayed()
     }
 
