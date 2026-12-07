@@ -66,12 +66,13 @@ internal object DemoNotificationScript {
     }
 
     /** 剧本通知上的「签到」：正在签到 → 签到成功 → 收起，不碰图书馆接口。 */
-    fun signIn(context: Context, action: String, pending: BroadcastReceiver.PendingResult) {
+    fun signIn(context: Context, action: String, mode: String?, pending: BroadcastReceiver.PendingResult) {
         val app = context.applicationContext
         fun show(status: String) = ReminderNotifier.notifyLibrary(
             app, DEMO_ACCOUNT_ID, action, SEAT, status = status, withAction = false, demoScript = true,
         )
-        if (!DemoOptions.isActive()) return pending.finish()
+        // 只认本次演示会话发出的按钮：退出后再进演示，旧按钮不再生效
+        if (!DemoOptions.isActive() || mode != DemoOptions.modeToken) return pending.finish()
         val generation = DemoOptions.generation
         val run = ++libraryRun
         show("正在签到…")

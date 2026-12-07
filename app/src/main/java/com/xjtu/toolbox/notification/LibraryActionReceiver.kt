@@ -38,7 +38,7 @@ class LibraryActionReceiver : BroadcastReceiver() {
         if (intent.action != INTENT_ACTION) return
         val action = intent.getStringExtra(LibraryReminderWorker.KEY_ACTION) ?: return
         if (intent.getBooleanExtra(KEY_DEMO, false)) {
-            com.xjtu.toolbox.dev.DemoNotificationScript.signIn(context, action, goAsync())
+            com.xjtu.toolbox.dev.DemoNotificationScript.signIn(context, action, intent.getStringExtra(KEY_MODE), goAsync())
             return
         }
         val account = intent.getStringExtra(KEY_ACCOUNT) ?: return
