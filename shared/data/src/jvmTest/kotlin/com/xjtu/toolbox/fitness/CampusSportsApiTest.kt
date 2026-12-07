@@ -11,12 +11,6 @@ class CampusSportsApiTest {
         val calls = mutableListOf<Call>()
         var buttonCode = "221"
         var currentTerm = "term"
-        var batch = "0"
-        var bookingStatus = "1"
-        var planType = "1"
-        var tips = "1"
-        var notice = "<p>请携带证件</p><p>按时到场</p>"
-        var eligible = true
         var failWrite = false
         var courseResponse: String? = null
 
@@ -29,23 +23,13 @@ class CampusSportsApiTest {
                     """[{"course_id":"course","course_name":"篮球","course_teacher":"教师","course_time":"周二","course_address":"篮球场"}]"""
                 "WpCourse/courseDetail" -> courseResponse ?: """{"course_id":"course","course_name":"篮球","pass_code":"secret",
                     "favorite":0,"is_choose_course":0,"button_info":{"code":"$buttonCode","name":"加入课程","desc":"确认加入","is_request":1}}"""
-                "WpCourse/taskCourse", "WpCourse/addFavorite", "Appoint/setOnAppointment", "Appoint/setOffAppointment" -> "{}"
+                "WpCourse/taskCourse", "WpCourse/addFavorite" -> "{}"
                 "WpCourse/getStudentGymScore" -> """{"data":{"total_score":0},"detail":[{"name":"平时","original_score":10,"weight":20,"score":2}]}"""
                 "extracurricular_activity/getTermList" -> """[{"id":"score-term","name":"成绩学期"}]"""
                 "extracurricular_activity/getTermScoreDetails" -> """[{"month":"2026年11月","list":[{"day":"28日","run_type":1,"desc":"有效","val":"${if (fields["type"] == "0") 2 else 1}次"}]}]"""
                 "extracurricular_activity/getTermScore" -> """{"score":"免跑","total_score_num":0,"activity_run_nm":0}"""
                 "Run/recordDetailV270" -> """{"type":1,"record_status":0,"distance":2,"reason":"里程不足"}"""
                 "Run2/beforeRunV260" -> """{"term_num":40,"total_num":2,"run_notes":["须知","<b>注意安全</b>"]}"""
-                "fitness/getPlan" -> """{"plan_id":"plan","plan_name":"体测","plan_class":[{"plan_class_id":"location","plan_class_name":"兴庆"}],"black_status":0}"""
-                "fitness/getPlanByDate" -> """[{"class_id":"class","class_time":"2026-12-05","test_time":"08:00-09:00","appoint_date":["2026-12-05"],"location_id":"location","appoint_num":0,"maxnum":20}]"""
-                "Appoint/getStudentClass" -> """[[{"class_id":"class","appoint_date":"2026-12-05","test_time":"08:00-09:00","appoint_id":"appointment"}]]"""
-                "Appoint/getSchoolFitClassDetail" -> """{"plan_name":"体测","class_name":"班级","location_id":"location","test_time":"08:00-09:00",
-                    "button_status":$bookingStatus,"is_batch":$batch,"plan_type":"$planType","tips":$tips}"""
-                "Appoint/checkAppoint" -> {
-                    if (!eligible) throw CampusSportsFailure("不在预约范围")
-                    """{"school_id":"school"}"""
-                }
-                "appoint/tips" -> buildJsonObject { put("title", "预约须知"); put("content", notice) }.toString()
                 else -> error("Unexpected endpoint $path")
             }
             return Json.parseToJsonElement(data)
@@ -53,8 +37,6 @@ class CampusSportsApiTest {
         fun api() = CampusSportsApi(this)
         fun writes() = calls.filter { it.write }
     }
-    private val slot = SportsBookingSlot("class", "2026-12-05", "08:00-09:00", "location")
-
     @Test fun courseListsUseSchoolTypesAndSelectedTerm() = runBlocking {
         val f = Fixture()
         val api = f.api()
@@ -216,90 +198,6 @@ class CampusSportsApiTest {
     @Test fun runNotesAreReadableTextRatherThanJsonOrHtml() = runBlocking {
         val page = Fixture().api().runRules()
         assertEquals("须知\n注意安全", page.fields.first { it.label == "跑步须知" }.value)
-    }
-
-    @Test fun bookingDatesAndMineUseDifferentSchoolDateFields() = runBlocking {
-        val api = Fixture().api()
-        val plan = api.bookingPlan()
-        assertEquals("location", plan.locations.single().id)
-        val slots = api.bookingSlots(plan.id, "location", "2099-01-01")
-        assertEquals(listOf("2026-12-05"), slots.dates)
-        assertEquals(slot, slots.items.single().copy(summary = ""))
-        val mine = api.bookings().single()
-        assertEquals("2026-12-05", mine.date)
-        assertEquals("appointment", mine.appointmentId)
-        assertEquals("location", api.bookingDetail(mine).slot.locationId)
-    }
-
-    @Test fun bookingPreflightOnlyReadsThenConfirmationWritesExactlyOnce() = runBlocking {
-        val f = Fixture()
-        val api = f.api()
-        val prepared = api.prepareBooking(api.bookingDetail(slot))
-        assertEquals("请携带证件\n按时到场", prepared.notice)
-        assertTrue(f.writes().isEmpty())
-        api.book(prepared)
-        assertEquals("Appoint/setOnAppointment", f.writes().single().path)
-        assertEquals(mapOf("class_id" to "class", "class_time" to "2026-12-05", "location_id" to "location"), f.writes().single().fields)
-        assertFailsWith<IllegalStateException> { api.book(prepared) }
-        assertEquals(1, f.writes().size)
-    }
-
-    @Test fun missingOrChangedNoticeBlocksBooking() = runBlocking {
-        val f = Fixture()
-        val api = f.api()
-        val detail = api.bookingDetail(slot)
-        f.notice = ""
-        assertFailsWith<IllegalStateException> { api.prepareBooking(detail) }
-        f.notice = "原须知"
-        val prepared = api.prepareBooking(detail)
-        f.notice = "更新后的须知"
-        assertFailsWith<IllegalStateException> { api.book(prepared) }
-        assertTrue(f.writes().isEmpty())
-    }
-
-    @Test fun tamperedConfirmationCannotWriteAndConsumesHandle() = runBlocking {
-        val f = Fixture()
-        val api = f.api()
-        val prepared = api.prepareBooking(api.bookingDetail(slot))
-        assertFailsWith<IllegalStateException> { api.book(prepared.copy(notice = "changed")) }
-        assertFailsWith<IllegalStateException> { api.book(prepared) }
-        assertTrue(f.writes().isEmpty())
-    }
-
-    @Test fun revokedEligibilityAndFullSlotsCannotWrite() = runBlocking {
-        val f = Fixture()
-        val api = f.api()
-        val prepared = api.prepareBooking(api.bookingDetail(slot))
-        f.eligible = false
-        assertFailsWith<CampusSportsFailure> { api.book(prepared) }
-        f.bookingStatus = "3"
-        assertFailsWith<IllegalStateException> { api.prepareBooking(api.bookingDetail(slot)) }
-        assertTrue(f.writes().isEmpty())
-    }
-
-    @Test fun batchAndPlanTypeTwoCannotBeCancelled() = runBlocking {
-        val f = Fixture()
-        val api = f.api()
-        f.bookingStatus = "2"
-        f.planType = "2"
-        assertFailsWith<IllegalStateException> { api.cancelBooking(api.bookingDetail(slot)) }
-        f.planType = "1"
-        f.batch = "1"
-        assertFailsWith<IllegalStateException> { api.cancelBooking(api.bookingDetail(slot)) }
-        assertTrue(f.writes().isEmpty())
-        f.batch = "0"
-        api.cancelBooking(api.bookingDetail(slot))
-        assertEquals("Appoint/setOffAppointment", f.writes().single().path)
-    }
-
-    @Test fun ambiguousWriteIsNotRetriedAndConfirmationCannotBeReused() = runBlocking {
-        val f = Fixture()
-        val api = f.api()
-        val prepared = api.prepareBooking(api.bookingDetail(slot))
-        f.failWrite = true
-        assertFailsWith<SportsWriteUncertainException> { api.book(prepared) }
-        assertFailsWith<IllegalStateException> { api.book(prepared) }
-        assertEquals(1, f.writes().size)
     }
 
     @Test fun decoderSupportsArraysObjectsAndEncryptedDataButRejectsFailureAndMissingAcknowledgement() {

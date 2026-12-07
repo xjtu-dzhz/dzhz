@@ -130,7 +130,7 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
             }
             return try {
                 decodeSportsResponse(text, requireAcknowledgement = write,
-                    keepEnvelope = path == "Free/getYear" || path == "fitness/getGraduationScore")
+                    keepEnvelope = path == "fitness/getGraduationScore")
             } catch (e: CampusSportsFailure) {
                 throw e
             } catch (e: Exception) {
@@ -164,7 +164,7 @@ internal fun decodeSportsResponse(text: String, requireAcknowledgement: Boolean 
     }
     if (root.sportsText("status") != "1") {
         val info = root.sportsText("info").ifBlank { "学校未允许此次操作" }
-        throw CampusSportsFailure(if (info == "notface") "预约体测前，请先在学校平台完成人脸信息注册。" else info)
+        throw CampusSportsFailure(info)
     }
     if (keepEnvelope) return root
     val data = root["data"] ?: return JsonObject(emptyMap())

@@ -18,15 +18,11 @@ import java.util.UUID
 internal sealed interface SportsDestination {
     data object Home : SportsDestination
     data object Fitness : SportsDestination
-    data object FitnessHome : SportsDestination
     data object Standards : SportsDestination
     data class Notices(val page: Int = 1) : SportsDestination
     data class Notice(val id: String) : SportsDestination
     data object Graduation : SportsDestination
     data object QrCode : SportsDestination
-    data object ExemptionForm : SportsDestination
-    data object Exemptions : SportsDestination
-    data class Exemption(val id: String) : SportsDestination
     data class FitnessItem(val year: String, val item: Int) : SportsDestination
     data class Courses(val term: String = "", val list: SportsCourseList = SportsCourseList.MINE) : SportsDestination
     data class Course(val id: String, val term: String) : SportsDestination
@@ -34,30 +30,18 @@ internal sealed interface SportsDestination {
     data class Run(val term: String = "", val records: Boolean = false) : SportsDestination
     data class RunRecord(val record: SportsRunRecord) : SportsDestination
     data object RunRules : SportsDestination
-    data object Booking : SportsDestination
-    data class Slots(val plan: String, val location: String, val date: String) : SportsDestination
-    data object MyBookings : SportsDestination
-    data class BookingDetail(val slot: SportsBookingSlot) : SportsDestination
 }
 
 internal sealed interface SportsPage {
-    data class Modules(val value: List<SportsFitnessModule>) : SportsPage
     data class Notices(val value: List<SportsFitnessRecord>) : SportsPage
     data class Document(val value: SportsFitnessDocument) : SportsPage
     data class QrCode(val value: String) : SportsPage
-    data class ExemptionForm(val value: SportsExemptionForm) : SportsPage
-    data class Exemptions(val value: List<SportsFitnessRecord>) : SportsPage
-    data class Exemption(val value: SportsExemptionDetail) : SportsPage
     data class Courses(val value: SportsCourses) : SportsPage
     data class Course(val value: SportsCourseDetail) : SportsPage
     data class Information(val value: SportsInformation) : SportsPage
     data class Run(val terms: List<SportsTerm>, val term: String, val score: SportsInformation?,
         val records: SportsRunRecords?, val recordsError: String? = null,
         val start: LocalDate? = null, val calendarError: String? = null, val scoreError: String? = null) : SportsPage
-    data class Plan(val value: SportsBookingPlan) : SportsPage
-    data class Slots(val value: SportsBookingSlots) : SportsPage
-    data class Bookings(val value: List<SportsBookingSlot>) : SportsPage
-    data class BookingDetail(val value: SportsBookingDetail) : SportsPage
 }
 
 internal data class SportsPageState(
@@ -67,17 +51,7 @@ internal data class SportsPageState(
     val loadingMore: Boolean = false,
 )
 
-internal class SportsExemptionMaterials {
-    var photos by mutableStateOf<List<String>>(emptyList())
-}
-
-internal sealed interface SportsConfirmation {
-    data class Exemption(val form: SportsExemptionForm, val value: SportsExemptionSubmission) : SportsConfirmation
-    data class CancelExemption(val id: String) : SportsConfirmation
-    data class Course(val detail: SportsCourseDetail, val action: SportsCourseAction) : SportsConfirmation
-    data class Booking(val value: SportsBookingConfirmation) : SportsConfirmation
-    data class Cancel(val detail: SportsBookingDetail) : SportsConfirmation
-}
+internal data class SportsConfirmation(val detail: SportsCourseDetail, val action: SportsCourseAction)
 
 internal class CampusSportsViewModel(
     private var source: CampusSportsSource,
@@ -96,9 +70,6 @@ internal class CampusSportsViewModel(
     val writeReleaseCandidate: PendingSportsWrite? get() =
         pendingWrite.takeIf { canConfirmWriteReview || canRecoverUnknownWrite }
     private var history = listOf<SportsDestination>(SportsDestination.Home)
-    private val exemptionMaterials = mutableMapOf<SportsExemptionForm, SportsExemptionMaterials>()
-    fun exemptionMaterials(form: SportsExemptionForm): SportsExemptionMaterials =
-        exemptionMaterials.getOrPut(form) { SportsExemptionMaterials() }
     val navigationDepth: Int get() = history.size
     var destination by mutableStateOf<SportsDestination>(SportsDestination.Home)
         private set
@@ -124,10 +95,6 @@ internal class CampusSportsViewModel(
 
     fun courseOptions(): SportsCourses? = pages.values.mapNotNull { (it.data as? SportsPage.Courses)?.value }.firstOrNull()
     fun runOptions(): SportsPage.Run? = pages.values.mapNotNull { it.data as? SportsPage.Run }.firstOrNull()
-    fun slotDates(target: SportsDestination.Slots): List<String> = pages.entries.firstNotNullOfOrNull { (key, state) ->
-        if (key is SportsDestination.Slots && key.plan == target.plan && key.location == target.location)
-            (state.data as? SportsPage.Slots)?.value?.dates else null
-    }.orEmpty()
     var confirmation by mutableStateOf<SportsConfirmation?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -157,7 +124,6 @@ internal class CampusSportsViewModel(
     fun enter(target: SportsDestination) {
         if (busy) return
         moduleVisit++
-        exemptionMaterials.clear()
         confirmation = null
         open(when (target) {
             is SportsDestination.Run -> SportsDestination.Run()
@@ -242,22 +208,14 @@ internal class CampusSportsViewModel(
         is SportsDestination.Run -> fetchRun(target, previous, source)
         is SportsDestination.RunRecord -> SportsPage.Information(source.runDetail(target.record))
         SportsDestination.RunRules -> SportsPage.Information(source.runRules())
-        SportsDestination.Booking -> SportsPage.Plan(source.bookingPlan())
-        is SportsDestination.Slots -> SportsPage.Slots(source.bookingSlots(target.plan, target.location, target.date))
-        SportsDestination.MyBookings -> SportsPage.Bookings(source.bookings())
-        is SportsDestination.BookingDetail -> SportsPage.BookingDetail(source.bookingDetail(target.slot))
         else -> fetchFitness(target, source)
     }
 
     private suspend fun fetchFitness(target: SportsDestination, source: CampusSportsSource): SportsPage = when (target) {
-        SportsDestination.FitnessHome -> SportsPage.Modules(source.fitnessModules())
         is SportsDestination.Notices -> SportsPage.Notices(source.fitnessNotices(target.page))
         is SportsDestination.Notice -> SportsPage.Document(source.fitnessNotice(target.id))
         SportsDestination.Graduation -> SportsPage.Information(source.graduationScore())
         SportsDestination.QrCode -> SportsPage.QrCode(source.fitnessQrCode())
-        SportsDestination.ExemptionForm -> SportsPage.ExemptionForm(source.exemptionForm())
-        SportsDestination.Exemptions -> SportsPage.Exemptions(source.exemptions())
-        is SportsDestination.Exemption -> SportsPage.Exemption(source.exemption(target.id))
         is SportsDestination.FitnessItem -> SportsPage.Information(source.fitnessItem(target.year, target.item))
         else -> error("No remote fitness page")
     }
@@ -345,30 +303,7 @@ internal class CampusSportsViewModel(
     }
 
     fun confirmCourse(detail: SportsCourseDetail, action: SportsCourseAction) {
-        if (!busy && !writeUncertain) confirmation = SportsConfirmation.Course(detail, action)
-    }
-
-    fun confirmExemption(form: SportsExemptionForm, value: SportsExemptionSubmission) {
-        if (!busy && !writeUncertain) confirmation = SportsConfirmation.Exemption(form, value)
-    }
-
-    fun confirmExemptionCancellation(id: String) {
-        if (!busy && !writeUncertain) confirmation = SportsConfirmation.CancelExemption(id)
-    }
-
-    fun openModule(module: SportsFitnessModule, onOpen: (String) -> Unit) {
-        if (busy) return
-        if (module.message.isNotBlank()) { notice = module.message; return }
-        busy = true
-        viewModelScope.launch {
-            try {
-                onOpen(source.fitnessModuleUrl(module))
-            } catch (e: CancellationException) { throw e
-            } catch (e: Exception) {
-                failure(e)
-                notice = FriendlyError.of(e, "打开学校功能")
-            } finally { busy = false }
-        }
+        if (!busy && !writeUncertain) confirmation = SportsConfirmation(detail, action)
     }
 
     fun openModuleByName(name: String, onOpen: (String) -> Unit) {
@@ -424,28 +359,6 @@ internal class CampusSportsViewModel(
         }
     }
 
-    fun confirmCancellation(detail: SportsBookingDetail) {
-        if (!busy && !writeUncertain && detail.canCancel) confirmation = SportsConfirmation.Cancel(detail)
-    }
-
-    fun prepareBooking(detail: SportsBookingDetail) {
-        if (busy || writeUncertain || !detail.canBook) return
-        busy = true
-        notice = null
-        viewModelScope.launch {
-            try {
-                confirmation = SportsConfirmation.Booking(source.prepareBooking(detail))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failure(e)
-                notice = FriendlyError.of(e, "检查体测预约资格")
-            } finally {
-                busy = false
-            }
-        }
-    }
-
     fun dismissConfirmation() {
         if (!busy) confirmation = null
     }
@@ -476,13 +389,7 @@ internal class CampusSportsViewModel(
                 reviewedDestination = null
                 dataEpoch++
                 pages.keys.toList().forEach { key -> pages[key] = pages.getValue(key).copy(loading = false, loadingMore = false) }
-                when (selected) {
-                    is SportsConfirmation.Exemption -> source.submitExemption(selected.form, selected.value)
-                    is SportsConfirmation.CancelExemption -> source.cancelExemption(selected.id)
-                    is SportsConfirmation.Course -> source.courseAction(selected.detail, selected.action, passCode)
-                    is SportsConfirmation.Booking -> source.book(selected.value)
-                    is SportsConfirmation.Cancel -> source.cancelBooking(selected.detail)
-                }
+                source.courseAction(selected.detail, selected.action, passCode)
                 acknowledged = true
                 writeStore.finish(pendingWriteValue, clear = true)
                 pendingWrite = writeStore.read()
@@ -490,11 +397,6 @@ internal class CampusSportsViewModel(
                 confirmation = null
                 dataEpoch++
                 pages.clear()
-                if (selected is SportsConfirmation.Exemption) {
-                    exemptionMaterials.remove(selected.form)
-                    history = history.dropLast(1) + SportsDestination.Exemptions
-                    destination = SportsDestination.Exemptions
-                }
                 notice = "操作成功"
             } catch (e: CancellationException) {
                 writeUncertain = pendingWrite != null
@@ -504,10 +406,6 @@ internal class CampusSportsViewModel(
                 if (started && (acknowledged || e is SportsWriteUncertainException || e is com.xjtu.toolbox.auth.AccountSwitchedException)) {
                     writeUncertain = true
                     confirmation = null
-                    if (selected is SportsConfirmation.Exemption) {
-                        history = history.dropLast(1) + SportsDestination.Exemptions
-                        destination = SportsDestination.Exemptions
-                    }
                 } else if (started) {
                     try {
                         write?.let { writeStore.finish(it, clear = true) }
@@ -518,33 +416,21 @@ internal class CampusSportsViewModel(
                         confirmation = null
                     }
                 }
-                // Preparation handles are single-use even when the submission is rejected.
-                if (selected is SportsConfirmation.Booking) confirmation = null
                 notice = FriendlyError.of(e, "办理校园体育业务")
             } finally {
                 if (started) write?.let { writeStore.finish(it) }
                 busy = false
             }
-            if (!writeUncertain || destination == SportsDestination.Exemptions) load(refresh = writeUncertain)
+            if (!writeUncertain) load()
         }
     }
 
-    private suspend fun pendingFor(selected: SportsConfirmation): PendingSportsWrite = when (selected) {
-        is SportsConfirmation.Course -> PendingSportsWrite(
-            if (selected.action == SportsCourseAction.FAVORITE) "favorite" else "course",
-            selected.detail.course.id, selected.detail.termId,
-            before = if (selected.action == SportsCourseAction.FAVORITE) selected.detail.favorite.toString()
-                else source.courses(selected.detail.termId, SportsCourseList.MINE).items.any { it.id == selected.detail.course.id }.toString(),
-        )
-        is SportsConfirmation.Booking -> selected.value.detail.slot.pending("book")
-        is SportsConfirmation.Cancel -> selected.detail.slot.pending("cancelBooking")
-        is SportsConfirmation.CancelExemption -> PendingSportsWrite("cancelExemption", selected.id)
-        is SportsConfirmation.Exemption -> PendingSportsWrite("exemption", term = selected.form.year,
-            previousIds = source.exemptions().map { it.id }.toSet())
-    }.copy(attempt = UUID.randomUUID().toString())
-
-    private fun SportsBookingSlot.pending(kind: String) =
-        PendingSportsWrite(kind, classId, date = date, time = testTime, appointment = appointmentId)
+    private suspend fun pendingFor(selected: SportsConfirmation): PendingSportsWrite = PendingSportsWrite(
+        if (selected.action == SportsCourseAction.FAVORITE) "favorite" else "course",
+        selected.detail.course.id, selected.detail.termId,
+        before = if (selected.action == SportsCourseAction.FAVORITE) selected.detail.favorite.toString()
+            else source.courses(selected.detail.termId, SportsCourseList.MINE).items.any { it.id == selected.detail.course.id }.toString(),
+    ).copy(attempt = UUID.randomUUID().toString())
 
     private fun failure(error: Exception) {
         if (error is SessionExpiredFailure) authExpired = true

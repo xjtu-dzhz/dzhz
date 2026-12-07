@@ -45,14 +45,22 @@ class SportsWriteStoreTest {
     @Test fun restoredJournalOnlyOffersManualReviewOnRelevantPages() {
         val journal = SportsWriteJournal()
         val store = SportsWriteStore(journal)
-        val pending = PendingSportsWrite("cancelExemption", "request")
+        val pending = PendingSportsWrite("course", "course", "term", before = "false")
         store.save(pending)
         assertEquals(pending, SportsWriteStore(journal).read())
-        val other = SportsPage.Exemptions(listOf(SportsFitnessRecord("request", "2026年", "")))
-        assertTrue(pending.canReview(SportsDestination.Exemptions, other))
+        val mine = SportsPage.Courses(SportsCourses(emptyList(), "term", emptyList()))
+        assertTrue(pending.canReview(SportsDestination.Courses("term", SportsCourseList.MINE), mine))
         assertFalse(pending.canReview(SportsDestination.Notices(), SportsPage.Notices(emptyList())))
-        assertTrue(pending.canReview(SportsDestination.Exemptions, SportsPage.Exemptions(emptyList())))
         store.save(null)
+        assertNull(SportsWriteStore(journal).read())
+    }
+
+    @Test fun retiredBookingAndExemptionJournalsNoLongerBlockCourses() {
+        val journal = SportsWriteJournal().apply {
+            write("""{"kind":"book","id":"class","date":"2026-12-05","time":"10:00","appointment":"a","attempt":"x"}""")
+        }
+        assertNull(SportsWriteStore(journal).read())
+        journal.write("""{"kind":"exemption","term":"2026","previousIds":["r"],"attempt":"y"}""")
         assertNull(SportsWriteStore(journal).read())
     }
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.*
@@ -15,140 +16,90 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.fitness.SportsFitnessModule
 import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.EmptyState
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class SportsService(
     val title: String,
+    val summary: String,
     val icon: ImageVector,
+    val external: Boolean = false,
     val onOpen: () -> Unit,
 )
 
-internal data class SportsServiceGroup(
-    val title: String,
-    val color: Color,
-    val services: List<SportsService>,
-    val onOpen: (() -> Unit)? = null,
-)
+internal data class SportsServiceGroup(val title: String, val color: Color, val services: List<SportsService>)
 
 private val courseColor = Color(0xFF346CC5)
 private val runColor = Color(0xFF288577)
 private val fitnessColor = Color(0xFF7860B4)
 
-internal fun sportsHomeGroups(vm: CampusSportsViewModel, onOpenWeb: (String) -> Unit): List<SportsServiceGroup> = listOf(
-    SportsServiceGroup("体育课程", courseColor, listOf(
-        SportsService("课程查询", Icons.Outlined.SportsBasketball) { vm.enter(SportsDestination.Courses()) },
-    ), { vm.enter(SportsDestination.Courses()) }),
-    SportsServiceGroup("乐跑", runColor, listOf(
-        SportsService("成绩与记录", Icons.Outlined.Insights) { vm.enter(SportsDestination.Run()) },
-        SportsService("学校规则", Icons.AutoMirrored.Outlined.Rule) { vm.enter(SportsDestination.RunRules) },
-    ), { vm.enter(SportsDestination.Run()) }),
-    SportsServiceGroup("体质测试", fitnessColor, sportsFitnessServices(vm, emptyList(), onOpenWeb),
-        { vm.enter(SportsDestination.FitnessHome) }),
-)
-
-internal fun sportsFitnessGroups(
-    vm: CampusSportsViewModel, modules: List<SportsFitnessModule>, onOpenWeb: (String) -> Unit,
-): List<SportsServiceGroup> {
-    val entries = sportsFitnessServices(vm, modules, onOpenWeb)
-    val bookings = setOf("体测预约", "我的预约")
-    val scores = setOf("一年多测成绩", "补测查询", "毕业分数", "评分标准")
-    val groups = listOf(
-        SportsServiceGroup("预约办理", courseColor, entries.filter { it.title in bookings }),
-        SportsServiceGroup("成绩与标准", fitnessColor, entries.filter { it.title in scores }),
-        SportsServiceGroup("体测服务", runColor, entries.filter { it.title !in bookings && it.title !in scores }),
-    )
-    val extra = modules.filter { module -> entries.none { it.title == module.name } && module.id != "1415" }
-        .map { module -> SportsService(module.name, Icons.Outlined.Apps) { vm.openModule(module, onOpenWeb) } }
-    return groups + if (extra.isEmpty()) emptyList() else listOf(SportsServiceGroup("其他服务", fitnessColor, extra))
-}
-
-private fun sportsFitnessServices(
-    vm: CampusSportsViewModel, modules: List<SportsFitnessModule>, onOpenWeb: (String) -> Unit,
-): List<SportsService> {
-    fun native(name: String, icon: ImageVector, target: SportsDestination) = SportsService(name, icon) {
-        val module = modules.firstOrNull { it.name == name || name == "体测二维码" && it.id == "1415" }
-        if (target == SportsDestination.Standards) vm.enter(target)
-        else if (module != null && module.message.isNotBlank()) vm.reportLocalFailure(module.message)
-        else vm.enterFitnessService(name, target)
-    }
+/** 首页只留查成绩、看规则、开始跑步三类高频入口；module 是学校菜单里的名字，用于读取停用说明。 */
+internal fun sportsHomeGroups(vm: CampusSportsViewModel, onOpenWeb: (String) -> Unit): List<SportsServiceGroup> {
+    fun fitness(title: String, summary: String, icon: ImageVector, target: SportsDestination, module: String = title) =
+        SportsService(title, summary, icon) { vm.enterFitnessService(module, target) }
     return listOf(
-        native("体测公告", Icons.Outlined.Campaign, SportsDestination.Notices()),
-        native("体测预约", Icons.Outlined.CalendarMonth, SportsDestination.Booking),
-        native("我的预约", Icons.Outlined.EventAvailable, SportsDestination.MyBookings),
-        native("一年多测成绩", Icons.Outlined.Assessment, SportsDestination.Fitness),
-        native("免测申请", Icons.Outlined.HealthAndSafety, SportsDestination.ExemptionForm),
-        SportsService("补测查询", Icons.AutoMirrored.Outlined.OpenInNew) {
-            modules.firstOrNull { it.name == "补测查询" }?.let { vm.openModule(it, onOpenWeb) }
-                ?: vm.openModuleByName("补测查询", onOpenWeb)
-        },
-        native("毕业分数", Icons.Outlined.School, SportsDestination.Graduation),
-        native("评分标准", Icons.Outlined.Equalizer, SportsDestination.Standards),
-        native("体测二维码", Icons.Outlined.QrCode2, SportsDestination.QrCode),
+        SportsServiceGroup("乐跑", runColor, listOf(
+            SportsService("成绩与记录", "学期成绩、A/B 类计次与每日记录", Icons.Outlined.Insights) { vm.enter(SportsDestination.Run()) },
+            SportsService("规则与进度", "学校跑步要求与本学期进度", Icons.AutoMirrored.Outlined.Rule) { vm.enter(SportsDestination.RunRules) },
+        )),
+        SportsServiceGroup("体质测试", fitnessColor, listOf(
+            fitness("体测成绩", "各学年成绩与分项历史", Icons.Outlined.Assessment, SportsDestination.Fitness, module = "一年多测成绩"),
+            fitness("毕业分数", "学校核定的毕业体测成绩", Icons.Outlined.School, SportsDestination.Graduation),
+            SportsService("评分标准", "单项评分与附加分试算", Icons.Outlined.Equalizer) { vm.enter(SportsDestination.Standards) },
+            fitness("体测公告", "学校发布的体测通知", Icons.Outlined.Campaign, SportsDestination.Notices()),
+            SportsService("补测查询", "打开学校补测页面", Icons.Outlined.EventRepeat, external = true) {
+                vm.openModuleByName("补测查询", onOpenWeb)
+            },
+            fitness("体测二维码", "测试现场出示", Icons.Outlined.QrCode2, SportsDestination.QrCode),
+        )),
+        SportsServiceGroup("体育课程", courseColor, listOf(
+            SportsService("课程查询", "我的课程、选课与课程成绩", Icons.Outlined.SportsBasketball) { vm.enter(SportsDestination.Courses()) },
+        )),
     )
 }
 
-internal fun LazyListScope.sportsServiceDirectory(
-    groups: List<SportsServiceGroup>, query: String, onQuery: (String) -> Unit, enabled: Boolean,
-) {
-    item {
-        AppSearchBar(query, onQuery, label = "搜索 ${groups.sumOf { it.services.size }} 项体育服务",
-            modifier = Modifier.fillMaxWidth())
-    }
-    val visible = groups.map { group -> group.copy(services = group.services.filter { it.title.contains(query.trim(), ignoreCase = true) }) }
-        .filter { it.services.isNotEmpty() }
-    if (visible.isEmpty()) item { EmptyState("没有找到相关服务") }
-    visible.forEach { group ->
-        item(key = group.title) { SportsDirectorySection(group, enabled) }
+internal fun LazyListScope.sportsServiceDirectory(groups: List<SportsServiceGroup>, enabled: Boolean) {
+    groups.forEach { group -> item(key = group.title) { SportsDirectorySection(group, enabled) } }
+}
+
+@Composable
+internal fun SportsStartRunButton(onStartRun: () -> Unit) {
+    Button(onClick = onStartRun, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        colors = ButtonDefaults.buttonColorsPrimary()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onPrimary)
+            Text("开始实时乐跑", color = MiuixTheme.colorScheme.onPrimary)
+        }
     }
 }
 
-/** 分区间距、彩色图标与服务格。 */
+/** 一组一张卡：组名在卡外，入口在卡内按行排列。 */
 @Composable
 private fun SportsDirectorySection(group: SportsServiceGroup, enabled: Boolean) {
-    val fontScale = LocalDensity.current.fontScale
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCardColor)
-        .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
-        val heading = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-        Row((group.onOpen?.let { heading.clickable(enabled = enabled, onClick = it) } ?: heading)
-            .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(group.title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(6.dp))
-            Text("${group.services.size}", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
-        Spacer(Modifier.height(6.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = if (fontScale > 1.3f) (maxWidth / (84.dp * fontScale)).toInt().coerceIn(2, 8)
-                else (maxWidth / 84.dp).toInt().coerceIn(4, 8)
-            Column {
-                group.services.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth()) {
-                        row.forEach { service ->
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                                .clickable(enabled = enabled, role = Role.Button, onClickLabel = "打开${service.title}", onClick = service.onOpen)
-                                .padding(horizontal = 2.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(group.color.copy(alpha = .12f)),
-                                    contentAlignment = Alignment.Center) {
-                                    Icon(service.icon, null, Modifier.size(27.dp), tint = group.color)
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(service.title, style = MiuixTheme.textStyles.footnote1, textAlign = TextAlign.Center,
-                                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SportsSectionTitle(group.title)
+        Card(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
+            colors = CardDefaults.defaultColors(color = AppCardColor)) {
+            group.services.forEachIndexed { index, service ->
+                if (index > 0) HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
+                Row(Modifier.fillMaxWidth()
+                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "打开${service.title}", onClick = service.onOpen)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(group.color.copy(alpha = .12f)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(service.icon, null, Modifier.size(22.dp), tint = group.color)
                     }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(service.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                        Text(service.summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                    Icon(if (service.external) Icons.AutoMirrored.Outlined.OpenInNew else Icons.Outlined.ChevronRight, null,
+                        Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
         }

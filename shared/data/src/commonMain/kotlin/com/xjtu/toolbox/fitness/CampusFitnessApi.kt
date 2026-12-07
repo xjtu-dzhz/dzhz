@@ -5,7 +5,7 @@ import org.jsoup.Jsoup
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** Verified against the public notice, apply, item and graduation pages; no local score estimates. */
+/** Verified against the public notice, item and graduation pages; no local score estimates. */
 internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
     private suspend fun read(path: String, vararg fields: Pair<String, String>, legacy: Boolean = true) =
         transport.request(path, fields.toMap(), legacy, false)
@@ -40,8 +40,10 @@ internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
     suspend fun graduation(): SportsInformation {
         // This endpoint uses result/msg, unlike the usual status/info envelope.
         val root = read("fitness/getGraduationScore").sportsObject()
-        check(root.sportsText("result") in setOf("1", "true")) { root.sportsText("msg").ifBlank { "学校暂未返回毕业分数" } }
-        val data = root["data"]?.sportsObject() ?: throw CampusSportsFailure("学校未返回毕业分数")
+        // 未到毕业学年时学校给 result=false 或空 data，原样展示学校说明
+        val data = root["data"] as? JsonObject
+        if (root.sportsText("result") !in setOf("1", "true") || data == null)
+            throw CampusSportsFailure(root.sportsText("msg").ifBlank { "学校暂未返回毕业分数" })
         val defs = listOf("scoreTotal" to "毕业分数", "scoreGrade" to "毕业等级") +
             if (data.sportsText("allScore") in setOf("1", "true")) listOf(
                 "score1" to "大一分数", "score2" to "大二分数", "score3" to "大三分数", "score4" to "大四分数",
@@ -54,52 +56,6 @@ internal class CampusFitnessApi(private val transport: CampusSportsTransport) {
         // pages_mine/ewm renders studentNum, rather than qrcode_info.
         return data.sportsText("number").ifBlank { data.sportsText("student_num") }
             .ifBlank { throw CampusSportsFailure("学校暂未返回学号，无法生成体测二维码。") }
-    }
-
-    suspend fun form(): SportsExemptionForm {
-        // Keep sibling policy fields (freeType/miance/hideBmi), which the generic data unwrap would lose.
-        val root = read("Free/getYear").sportsObject()
-        val year = (root["data"] as? JsonPrimitive)?.content.orEmpty()
-        check(year.isNotBlank()) { "学校未返回可申请学年" }
-        return SportsExemptionForm(year, root.sportsText("freeType") == "2", root.sportsText("miance") != "0",
-            root.sportsText("hideBmi") in setOf("1", "true"))
-    }
-
-    suspend fun exemptions(): List<SportsFitnessRecord> =
-        read("Free/getFreeRecord").sportsList().map {
-            SportsFitnessRecord(it.sportsText("free_id"), "${it.sportsText("year_num")}年", sportsPlainText(it.sportsText("type")))
-        }
-
-    suspend fun exemption(id: String): SportsExemptionDetail {
-        require(id.isNotBlank())
-        val data = read("Free/getFreeRecordDetail", "free_id" to id).sportsObject()
-        val links = (data["photo"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.sportsText("photo_url") }
-        return SportsExemptionDetail(SportsFitnessDocument(SportsInformation("申请详情", sportsFields(data, listOf(
-            "year_num" to "学年", "free_type" to "申请类型", "describe" to "申请原因", "free_time" to "申请时间",
-            "deal_time" to "审核时间", "reason" to "备注", "type1" to "院系初审", "type2" to "学校终审",
-        ))), links), data.sportsText("showCancel") in setOf("1", "true"))
-    }
-
-    suspend fun submit(form: SportsExemptionForm, value: SportsExemptionSubmission) {
-        check(form == form()) { "申请学年或条件已变化，请刷新后重新填写。" }
-        require(!value.deferred || form.allowDeferred) { "学校未开放缓测申请" }
-        require(value.reason.isNotBlank()) { "请填写申请原因" }
-        require(value.items.isNotEmpty() && value.items.all { it in 1..7 }) { "请选择申请项目" }
-        val permitted = (1..7).filter { !form.hideBmi || it !in 1..2 }.toSet()
-        require(if (form.wholeTest) value.items == (1..7).toSet() else permitted.containsAll(value.items)) { "申请项目不符合学校要求" }
-        require(value.photos.size <= 3 && value.photos.all { it.startsWith("data:image/jpeg;base64,") && it.length <= 3_000_000 })
-        val fields = buildMap {
-            put("free_type", if (value.deferred) "2" else "1")
-            put("describe", value.reason.trim())
-            put("item", value.items.sorted().joinToString(","))
-            value.photos.forEachIndexed { index, photo -> put("photo[$index]", photo) }
-        }
-        transport.request("Free/setFree", fields, true, true)
-    }
-
-    suspend fun cancel(id: String) {
-        check(exemption(id).canCancel) { "申请已不允许取消，请刷新查看审核状态。" }
-        transport.request("Free/cancelFreeApply", mapOf("id" to id), true, true)
     }
 
     suspend fun item(year: String, item: Int): SportsInformation {

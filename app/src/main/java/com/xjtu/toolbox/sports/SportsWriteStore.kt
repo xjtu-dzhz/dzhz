@@ -19,25 +19,14 @@ internal data class PendingSportsWrite(
     val kind: String,
     val id: String = "",
     val term: String = "",
-    val date: String = "",
-    val time: String = "",
-    val appointment: String = "",
     val before: String = "",
-    val previousIds: Set<String> = emptySet(),
     val attempt: String = "",
 ) {
-    private fun matches(slot: SportsBookingSlot): Boolean =
-        if (appointment.isNotBlank() && slot.appointmentId.isNotBlank()) appointment == slot.appointmentId
-        else slot.classId == id && slot.date == date && slot.testTime == time
-
     fun canReview(target: SportsDestination, data: SportsPage): Boolean = when (kind) {
         "favorite", "course" -> target == SportsDestination.Course(id, term) && data is SportsPage.Course ||
             kind == "course" && target is SportsDestination.Courses && target.list == SportsCourseList.MINE &&
             data is SportsPage.Courses && data.value.termId == term
-        "book", "cancelBooking" -> target == SportsDestination.MyBookings && data is SportsPage.Bookings ||
-            target is SportsDestination.BookingDetail && matches(target.slot) && data is SportsPage.BookingDetail
-        "exemption", "cancelExemption" -> target == SportsDestination.Exemptions && data is SportsPage.Exemptions
-        "unknown" -> data is SportsPage.Courses || data is SportsPage.Bookings || data is SportsPage.Exemptions
+        "unknown" -> data is SportsPage.Courses
         else -> false
     }
 }
@@ -117,10 +106,13 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
 
     private fun readUnlocked(): PendingSportsWrite? = runCatching {
         executing[journal.coordinationKey] ?: journal.read()?.let { text ->
-            val decoded = runCatching { Json.decodeFromString<PendingSportsWrite?>(text) }
-            if (decoded.isSuccess && (decoded.getOrNull() == null ||
-                decoded.getOrNull()?.kind in setOf("favorite", "course", "book", "cancelBooking", "exemption", "cancelExemption"))) {
+            val decoded = runCatching { journalJson.decodeFromString<PendingSportsWrite?>(text) }
+            val kind = decoded.getOrNull()?.kind
+            if (decoded.isSuccess && (kind == null || kind in setOf("favorite", "course"))) {
                 decoded.getOrNull()
+            } else if (kind in retiredKinds) {
+                // 体测预约与免测已下线，旧记录无处核对，留着只会永久锁住选课
+                null
             } else {
                 // Bind recovery to these exact bytes, so an old dialog cannot erase a replacement journal.
                 val snapshot = "${journal.coordinationKey}\u0000$text"
@@ -133,6 +125,8 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
 
     companion object {
         private val lock = Any()
+        private val journalJson = Json { ignoreUnknownKeys = true }
+        private val retiredKinds = setOf("book", "cancelBooking", "exemption", "cancelExemption")
         // Process death ends local transports; persisted attempts remain uncertain and are never replayed.
         private val executing = mutableMapOf<Any, PendingSportsWrite>()
 
