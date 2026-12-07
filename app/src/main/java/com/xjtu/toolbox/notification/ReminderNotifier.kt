@@ -32,7 +32,8 @@ internal object ReminderNotifier {
     private const val ID_EXAM_CHANGE = 3205
     private const val ID_GRADE = 3206
     private const val ID_CAMPUS_CARD = 3207
-    private const val ID_LMS_MESSAGE = 3208
+    /** 学堂消息按组各占一个 id：3300 起，顺序同 [com.xjtu.toolbox.lms.LmsNotificationGroups.ALL]。 */
+    private const val ID_LMS_MESSAGE_BASE = 3300
 
     fun canPost(context: Context): Boolean = NoticeNotifier.canPost(context)
 
@@ -218,16 +219,20 @@ internal object ReminderNotifier {
         )
     }
 
-    /** 学堂新消息（作业被退回、成绩更新、讨论回复、公告……）；快截止的作业和测试由 [notifyLmsDeadlines] 管。 */
-    fun notifyLmsMessages(context: Context, title: String, items: List<String>): Boolean {
+    /**
+     * 学堂新消息的一组（[groupKey] 见 [com.xjtu.toolbox.lms.LmsNotificationGroups]）：每组一条通知、走各自的系统渠道，
+     * 用户能在系统设置里单独关掉某一组。
+     */
+    fun notifyLmsMessages(context: Context, groupKey: String, title: String, items: List<String>): Boolean {
         if (items.isEmpty()) return false
+        val index = com.xjtu.toolbox.lms.LmsNotificationGroups.ALL.indexOfFirst { it.key == groupKey }.coerceAtLeast(0)
         val inbox = NotificationCompat.InboxStyle()
         items.take(5).forEach { inbox.addLine(it) }
         return post(
             context = context,
-            id = ID_LMS_MESSAGE,
+            id = ID_LMS_MESSAGE_BASE + index,
             requestCode = RequestCodes.REMINDER_LMS_MESSAGE,
-            channel = AppNotificationChannels.CHANNEL_APP,
+            channel = AppNotificationChannels.lmsChannel(groupKey),
             icon = R.drawable.ic_notification_app,
             title = title,
             text = items.first(),

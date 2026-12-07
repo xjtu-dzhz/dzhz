@@ -562,3 +562,42 @@ data class LmsNotification(
     val deadline: String? = null,
     val score: String? = null,
 )
+
+/**
+ * 学堂消息的一组，照新站消息页的分组（`activityNotificationTypes`）：通知按组发、按组各占一个系统通知渠道。
+ * 消息接口要客户端点名类型，所以这份清单只能跟着新站前端走；学校新增的类型落进 [LmsNotificationGroups.OTHER]。
+ */
+data class LmsNotificationGroup(val key: String, val title: String, val types: List<String>)
+
+object LmsNotificationGroups {
+    val BULLETIN = LmsNotificationGroup("bulletin", "公告", listOf("bulletin_created", "bulletin_updated"))
+    val ALERT = LmsNotificationGroup(
+        "alert", "签到与学习提醒",
+        listOf("rollcall_alert", "learning_activity_alert", "course_completeness_alert", "course_attendance_rate_alert"),
+    )
+    val HOMEWORK = LmsNotificationGroup(
+        "homework", "作业",
+        listOf(
+            "homework_expiring", "homework_review_started", "course_homework_review_remind", "homework_redo",
+            "course_homework_make_up", "course_homework_remind", "homework_score_updated", "homework_opened_for_submission",
+            "homework_submitted", "inter_score_ended", "intra_score_ended",
+        ),
+    )
+    val EXAM = LmsNotificationGroup(
+        "exam", "测试",
+        listOf("exam_submit_started", "exam_score_updated", "exam_expiring", "exam_make_up", "exam_submission_info"),
+    )
+    val FORUM = LmsNotificationGroup(
+        "forum", "讨论",
+        listOf("discussion_create", "topic_replies", "topic_secondary_replies", "topic_like", "discussion_score_updated"),
+    )
+    val LIVE = LmsNotificationGroup("live", "直播与录播", listOf("video_clipped", "video_generated", "book_live_will_begin"))
+    val OTHER = LmsNotificationGroup(
+        "other", "其他",
+        listOf("activity_opened", "activity_expiring", "course_deleted", "questionnaire_remind"),
+    )
+    val ALL = listOf(BULLETIN, ALERT, HOMEWORK, EXAM, FORUM, LIVE, OTHER)
+
+    /** 消息类型属于哪一组；认不出的归「其他」。 */
+    fun of(type: String): LmsNotificationGroup = ALL.firstOrNull { type in it.types } ?: OTHER
+}

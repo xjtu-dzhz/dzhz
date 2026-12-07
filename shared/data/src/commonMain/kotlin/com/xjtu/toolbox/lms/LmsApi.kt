@@ -34,21 +34,8 @@ private const val MAX_PAGES = 50
 /** 公告列表的查询条件，照新站公告页。 */
 private const val BULLETIN_CONDITIONS = """{"start_date":null,"end_date":null,"keyword":""}"""
 
-/**
- * 学生能收到的学堂消息类型，照新站消息页的分组（公告、提醒、作业、测试、讨论、直播、其他）。
- * 消息接口要客户端点名类型，这份清单只能跟着新站前端走。
- */
-private val NOTIFICATION_TYPES = listOf(
-    "bulletin_created", "bulletin_updated",
-    "rollcall_alert", "learning_activity_alert", "course_completeness_alert", "course_attendance_rate_alert",
-    "homework_expiring", "homework_review_started", "course_homework_review_remind", "homework_redo",
-    "course_homework_make_up", "course_homework_remind", "homework_score_updated", "homework_opened_for_submission",
-    "homework_submitted", "inter_score_ended", "intra_score_ended",
-    "exam_submit_started", "exam_score_updated", "exam_expiring", "exam_make_up", "exam_submission_info",
-    "discussion_create", "topic_replies", "topic_secondary_replies", "topic_like", "discussion_score_updated",
-    "video_clipped", "video_generated", "book_live_will_begin",
-    "activity_opened", "activity_expiring", "course_deleted", "questionnaire_remind",
-)
+/** 学生能收到的学堂消息类型（消息接口要客户端点名），分组见 [LmsNotificationGroups]。 */
+private val NOTIFICATION_TYPES = LmsNotificationGroups.ALL.flatMap { it.types }
 
 // ════════════════════════════════════════
 //  JSON 安全扩展

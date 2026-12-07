@@ -286,16 +286,17 @@ private fun notificationHeadline(type: String): String = when (type) {
     "questionnaire_remind" -> "问卷提醒"
     "rollcall_alert" -> "签到提醒"
     "course_deleted" -> "课程已删除"
-    else -> if (type.endsWith("_alert")) "学习提醒" else "学堂消息"
+    else -> LmsNotificationGroups.of(type).let { if (it == LmsNotificationGroups.OTHER) "学堂消息" else it.title }
 }
 
+/** 图标与颜色按新站分组（[LmsNotificationGroups]）给，不按类型名猜。 */
 @Composable
-private fun notificationVisual(type: String): Pair<ImageVector, Color> = when {
-    type.startsWith("bulletin") -> Icons.Default.Campaign to MiuixTheme.colorScheme.primary
-    type.contains("homework") || type.endsWith("score_ended") -> Icons.AutoMirrored.Filled.Assignment to Color(0xFF1E88E5)
-    type.startsWith("exam") -> Icons.Default.Quiz to Color(0xFF8E24AA)
-    type.startsWith("topic") || type.startsWith("discussion") -> Icons.Default.Forum to Color(0xFF00897B)
-    type.startsWith("video") || type.startsWith("book_live") -> Icons.Default.LiveTv to Color(0xFFC62828)
-    type.endsWith("_alert") -> Icons.Default.NotificationImportant to Color(0xFFF4511E)
+private fun notificationVisual(type: String): Pair<ImageVector, Color> = when (LmsNotificationGroups.of(type)) {
+    LmsNotificationGroups.BULLETIN -> Icons.Default.Campaign to MiuixTheme.colorScheme.primary
+    LmsNotificationGroups.HOMEWORK -> Icons.AutoMirrored.Filled.Assignment to Color(0xFF1E88E5)
+    LmsNotificationGroups.EXAM -> Icons.Default.Quiz to Color(0xFF8E24AA)
+    LmsNotificationGroups.FORUM -> Icons.Default.Forum to Color(0xFF00897B)
+    LmsNotificationGroups.LIVE -> Icons.Default.LiveTv to Color(0xFFC62828)
+    LmsNotificationGroups.ALERT -> Icons.Default.NotificationImportant to Color(0xFFF4511E)
     else -> Icons.Default.Notifications to MiuixTheme.colorScheme.onSurfaceVariantSummary
 }
