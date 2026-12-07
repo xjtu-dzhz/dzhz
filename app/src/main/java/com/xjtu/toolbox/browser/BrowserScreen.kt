@@ -207,6 +207,12 @@ fun BrowserScreen(
     val allCookieClients = remember(cookieClient, extraCookieClients) {
         (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
     }
+    // 外部带来的 cookie 仓库属于收集时的账号：切号后不再同步进共享的 CookieManager，返回 false
+    fun syncExtraCookies(domains: List<String>): Boolean {
+        if (expectedAccountEpoch != null && expectedAccountEpoch != com.xjtu.toolbox.account.AccountContext.switchEpoch) return false
+        allCookieClients.forEach { syncCookiesToWebView(it, domains) }
+        return true
+    }
     if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
     // 桌面版：只改写 viewport、不换 UA（统一认证登录态绑定 UA）
     var desktop by remember { mutableStateOf(DESKTOP_HOSTS.any { hostOf(initialUrl)?.endsWith(it) == true }) }
@@ -328,7 +334,7 @@ fun BrowserScreen(
     LaunchedEffect(site, allCookieClients, cookieDomains, storageReady) {
         if (!storageReady) return@LaunchedEffect
         syncCookiesToWebView(site, cookieDomains)
-        allCookieClients.forEach { syncCookiesToWebView(it, cookieDomains) }
+        syncExtraCookies(cookieDomains)
     }
 
     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
@@ -341,7 +347,7 @@ fun BrowserScreen(
         if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
         initialLoaded = true
         syncCookiesToWebView(site, cookieDomains)
-        allCookieClients.forEach { syncCookiesToWebView(it, cookieDomains) }
+        syncExtraCookies(cookieDomains)
         web.loadUrl(normalizeUrl(initialUrl))
     }
 
@@ -587,7 +593,12 @@ fun BrowserScreen(
                                 }
                                 val host = hostOf(it)
                                 syncCookiesToWebView(site, listOfNotNull(host))
-                                allCookieClients.forEach { syncCookiesToWebView(it, listOfNotNull(host)) }
+                                if (!syncExtraCookies(listOfNotNull(host))) {
+                                    view?.stopLoading()
+                                    com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
+                                    onBack()
+                                    return
+                                }
                                 currentUrl = it
                             }
                         }
@@ -763,7 +774,7 @@ fun BrowserScreen(
                         // 第一个请求不带网关票据，被 302 到网关的登录前页，要用户再点一次「登录」
                         // （那时 onPageStarted 已经把 cookie 补进去了，所以一点就过）。
                         syncCookiesToWebView(site, cookieDomains)
-                        allCookieClients.forEach { syncCookiesToWebView(it, cookieDomains) }
+                        syncExtraCookies(cookieDomains)
                         Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
                         loadUrl(normalizedInitialUrl)
                     }

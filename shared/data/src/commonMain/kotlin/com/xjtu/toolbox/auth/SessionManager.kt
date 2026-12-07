@@ -148,8 +148,7 @@ class SessionManager {
 
     /**
      * 注销站点并清掉它在当前账号两个 backend 上的会话快照（插件站点停用/卸载时用，#631；
-     * 内置站点常驻不注销）。其它账号命名空间里的快照不动：切回那个账号时站点多半已注销，
-     * 届时的 [unregister] 会再清一遍。
+     * 内置站点常驻不注销）。其它账号命名空间里的快照由调用方经 [SessionBackend.removeSnapshots] 清。
      */
     fun unregister(siteKey: String) {
         val site = sites.remove(siteKey) ?: return

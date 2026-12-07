@@ -94,7 +94,7 @@ private suspend fun resolveWebState(
     if (demo && (manifest.webVpn == "required" || WebVpnUtil.isWebVpnUrl(startUrl))) {
         return WebState.Error("这个插件需要先登录校园账号才能使用 WebVPN。")
     }
-    val cookies = if (demo) SiteCookies() else prepareCasSites(pluginId, manifest, loginState)
+    val cookies = if (demo) SiteCookies() else prepareCasSites(manager, record, loginState)
     if (demo || !record.webVpnEnabled()) {
         return WebState.Ready(
             url = startUrl,
@@ -129,7 +129,8 @@ private suspend fun resolveWebState(
  * 的 cookie，并带全 Domain / Path / Expires / Secure 属性；手动注入会被清理流程删掉。
  * 直连与 WebVPN 各有一份 cookie 仓库，声明的站点分布两边时逐个 client 都要同步。
  */
-private suspend fun prepareCasSites(pluginId: String, manifest: PluginManifest, loginState: AppLoginState): SiteCookies {
+private suspend fun prepareCasSites(manager: PluginManager, record: PluginRecord, loginState: AppLoginState): SiteCookies {
+    val manifest = record.manifest
     val sites = manifest.casSites.filter { it.id in manifest.webCasSites }
     if (sites.isEmpty()) return SiteCookies()
     return withContext(Dispatchers.IO) {
@@ -139,10 +140,15 @@ private suspend fun prepareCasSites(pluginId: String, manifest: PluginManifest, 
         val snapshot = sm?.credentialsWithEpoch()
         val epoch = snapshot?.second ?: com.xjtu.toolbox.account.AccountContext.switchEpoch
         val sessions = sites.mapNotNull { site ->
-            val key = pluginSiteKey(pluginId, site.id)
-            val session = sm?.getSiteOrNull(key) as? PluginCasSiteSession
-                ?: runCatching { sm?.register(PluginCasSiteSession(key, site.id, site.entryUrl, site.mustUseWebVpn)) }.getOrNull()
-                ?: return@mapNotNull null
+            val key = pluginSiteKey(record.id, site.id)
+            val session = sm?.let {
+                runCatching {
+                    manager.gateSiteRegistration(record.id, record.versionCode, site) {
+                        sm.getSiteOrNull(key) as? PluginCasSiteSession
+                            ?: sm.register(PluginCasSiteSession(key, site.id, site.entryUrl, site.mustUseWebVpn))
+                    }
+                }.getOrNull()
+            } ?: return@mapNotNull null
             snapshot?.first?.let { creds ->
                 try {
                     session.ensureLogin(creds.first, creds.second, userInitiated = true, accountEpoch = epoch)

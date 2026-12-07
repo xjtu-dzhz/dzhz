@@ -480,6 +480,9 @@ abstract class SiteSession(
     ): Response {
         // 已注销的会话不再执行任何请求：unregister 后残留的运行时调用直接报失效
         if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+        // 先捕获 client 再校验代数，之后只用捕获值：校验后才切号的话请求仍走发起账号的 cookie 仓库，
+        // 不会以新账号身份执行旧请求
+        val boundClient = client
         if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
             throw AccountSwitchedException(siteName)
         }
@@ -488,7 +491,7 @@ abstract class SiteSession(
             withContext(Dispatchers.IO) {
                 checkSessionGuard()
                 val finalRequest = decorateRequest(request.newBuilder()).build()
-                val callClient = if (followRedirects) client else client.newBuilder()
+                val callClient = if (followRedirects) boundClient else boundClient.newBuilder()
                     .followRedirects(false)
                     .followSslRedirects(false)
                     .build()

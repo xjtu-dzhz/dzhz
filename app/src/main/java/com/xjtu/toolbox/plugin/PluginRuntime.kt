@@ -58,6 +58,8 @@ internal class PluginRuntime(
     private val apkFile: File,
     /** 插件包解压后的目录（`files/plugins/<id>/<versionCode>`），[openPackageFile] 从这里读。 */
     private val packageDir: File,
+    /** 本运行时加载的插件版本：[siteRequest] 的注册闸门拿它对照当前记录，旧版本残留的运行时被拒。 */
+    private val versionCode: Int,
     /** 清单里声明的统一认证站点（#631），[siteRequest] 按它校验 siteId 与域名。 */
     private val casSites: List<PluginCasSite> = emptyList(),
     private val demo: DemoScheduleHost?,
@@ -72,11 +74,19 @@ internal class PluginRuntime(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     /**
-     * 小岱工具在执行期间为 true（[PluginManager.executeTool] 设置，#631）。
-     * [siteRequest] 据此走静默路径：需要 MFA 时直接返回错误，不弹窗。
-     * 插件页面（render / onAction）发起的调用保持 false，可以弹 MFA。
+     * 进行中的小岱工具调用数（#631）：大于 0 时 [siteRequest] 走静默路径，需要 MFA 直接返回错误、不弹窗。
+     * 用计数而非布尔：并发的两次调用里先结束的那次不能把另一次改回可弹窗。
      */
-    @Volatile var agentToolCall: Boolean = false
+    private val agentToolCalls = java.util.concurrent.atomic.AtomicInteger()
+
+    fun <T> asAgentTool(block: () -> T): T {
+        agentToolCalls.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            agentToolCalls.decrementAndGet()
+        }
+    }
 
     fun applyTheme(dark: Boolean, colorArgb: Int) {
         isDarkTheme = dark
@@ -140,6 +150,8 @@ internal class PluginRuntime(
 
     override fun siteRequest(siteId: String, method: String, url: String, headersJson: String, body: String?): String {
         if (Looper.myLooper() == Looper.getMainLooper()) return siteErrorJson("main_thread")
+        if (demo != null) return siteErrorJson("demo_unavailable")
+        if (!current()) return siteErrorJson("session_changed")
         val site = casSites.firstOrNull { it.id == siteId.trim() }
             ?: return siteErrorJson("unknown_site")
         val httpUrl = url.trim().toHttpUrlOrNull() ?: return siteErrorJson("bad_url")
@@ -188,61 +200,61 @@ internal class PluginRuntime(
         }
 
         val mgr = loginState.sessionManager ?: return siteErrorJson("unavailable")
-        val silent = agentToolCall
+        val silent = agentToolCalls.get() > 0
         return try {
-            runBlocking<String> {
-                // 注册闸门（CodeRabbit 六轮）：在插件生命周期互斥锁内确认可用后注册，检查与注册
-                // 对卸载/停用原子——已卸载（记录已加载但不存在）和已停用都被拒绝；记录尚未加载
-                // （进程冷启动、首次 syncCasSites 完成前）放行，保留启动阶段按需补注册路径。
-                val session = when (
-                    val gate = PluginManager.get(appContext).gateSiteRegistration(pluginId) {
-                        mgr.getSiteOrNull(pluginSiteKey(pluginId, site.id))?.let { it as? PluginCasSiteSession }
-                            ?: runCatching {
-                                mgr.register(PluginCasSiteSession(pluginSiteKey(pluginId, site.id), site.id, site.entryUrl, site.mustUseWebVpn))
-                            }.getOrNull()
-                    }
-                ) {
-                    is SiteRegistrationGate.Allowed -> gate.value ?: return@runBlocking siteErrorJson("unavailable")
-                    SiteRegistrationGate.Denied -> return@runBlocking siteErrorJson("plugin_disabled")
-                }
-                session.requestMutex.withLock {
-                    session.reAuthSilent = silent
-                    try {
-                        // 凭据与代数取原子快照（CodeRabbit 五轮）：必然同属一个账号。整个
-                        // 「登录 → 请求 → 失效重认证 → 重放」都绑定在这份代数上，中途切号立即报错
-                        val (creds, accountEpoch) = mgr.credentialsWithEpoch()
-                            ?: return@runBlocking siteErrorJson("not_logged_in")
-                        session.ensureLogin(
-                            creds.first, creds.second,
-                            silent = silent, userInitiated = !silent,
-                            accountEpoch = accountEpoch,
-                        )
-                        // 不跟随重定向：声明站点的 302 能把请求带到未声明主机，3xx 原样回给插件自己判（CodeRabbit #195）
-                        val response = session.executeWithReAuth(request, followRedirects = false, accountEpoch = accountEpoch)
-                        val (status, responseBody) = response.use { resp ->
-                            val source = resp.body.source()
-                            source.request(SITE_RESPONSE_MAX_BYTES + 1)
-                            val bytes = source.readByteArray(minOf(source.buffer.size, SITE_RESPONSE_MAX_BYTES.toLong()))
-                            resp.code to String(bytes, Charsets.UTF_8)
-                        }
-                        // 正文读取也可能横跨切号：返回前最后校验一次，旧账号的响应绝不交给插件（CodeRabbit 七轮）
-                        if (com.xjtu.toolbox.account.AccountContext.switchEpoch != accountEpoch) {
-                            throw AccountSwitchedException(site.id)
-                        }
-                        buildJsonObject {
-                            put("ok", true)
-                            put("status", status)
-                            put("body", responseBody)
-                        }.toString()
-                    } finally {
-                        session.reAuthSilent = false
-                    }
-                }
-            }
+            runBlocking { withSessionGuard(current) { siteCall(site, request, mgr, silent) } }
+        } catch (_: StaleSessionOperation) {
+            siteErrorJson("session_changed")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             siteErrorJson(siteErrorReason(e))
+        }
+    }
+
+    private suspend fun siteCall(
+        site: PluginCasSite,
+        request: okhttp3.Request,
+        mgr: com.xjtu.toolbox.auth.SessionManager,
+        silent: Boolean,
+    ): String {
+        val key = pluginSiteKey(pluginId, site.id)
+        val session = PluginManager.get(appContext).gateSiteRegistration(pluginId, versionCode, site) {
+            mgr.getSiteOrNull(key) as? PluginCasSiteSession
+                ?: mgr.register(PluginCasSiteSession(key, site.id, site.entryUrl, site.mustUseWebVpn))
+        } ?: return siteErrorJson("plugin_disabled")
+        return session.requestMutex.withLock {
+            session.reAuthSilent = silent
+            try {
+                // 凭据与代数取原子快照（CodeRabbit 五轮）：必然同属一个账号。整个
+                // 「登录 → 请求 → 失效重认证 → 重放」都绑定在这份代数上，中途切号立即报错
+                val (creds, accountEpoch) = mgr.credentialsWithEpoch()
+                    ?: return siteErrorJson("not_logged_in")
+                session.ensureLogin(
+                    creds.first, creds.second,
+                    silent = silent, userInitiated = !silent,
+                    accountEpoch = accountEpoch,
+                )
+                // 不跟随重定向：声明站点的 302 能把请求带到未声明主机，3xx 原样回给插件自己判（CodeRabbit #195）
+                val response = session.executeWithReAuth(request, followRedirects = false, accountEpoch = accountEpoch)
+                val (status, responseBody) = response.use { resp ->
+                    val source = resp.body.source()
+                    source.request(SITE_RESPONSE_MAX_BYTES + 1)
+                    val bytes = source.readByteArray(minOf(source.buffer.size, SITE_RESPONSE_MAX_BYTES.toLong()))
+                    resp.code to String(bytes, Charsets.UTF_8)
+                }
+                // 正文读取也可能横跨切号：返回前最后校验一次，旧账号的响应绝不交给插件（CodeRabbit 七轮）
+                if (com.xjtu.toolbox.account.AccountContext.switchEpoch != accountEpoch) {
+                    throw AccountSwitchedException(site.id)
+                }
+                buildJsonObject {
+                    put("ok", true)
+                    put("status", status)
+                    put("body", responseBody)
+                }.toString()
+            } finally {
+                session.reAuthSilent = false
+            }
         }
     }
 
