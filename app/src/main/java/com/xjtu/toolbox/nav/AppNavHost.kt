@@ -3,6 +3,7 @@ package com.xjtu.toolbox.nav
 import com.xjtu.toolbox.main.showsBeforeLogin
 import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.DemoScoreSupplement
 import com.xjtu.toolbox.demo.withDemoCapabilities
@@ -416,6 +417,10 @@ private class PageEnv(
     val expand: (KClass<out AppRoute>) -> NavTransition,
 ) {
     val demo = deps.demo
+    val demoNoticePreferences = if (demo != null) com.xjtu.toolbox.platform.keyValueStore("notification_sources_demo") else null
+    fun openPublicUrl(context: Context, url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
     val router = deps.router
     val loginState = deps.loginState
     val credentialStore = deps.credentialStore
@@ -466,27 +471,33 @@ private class PageEnv(
             ScheduleRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
         }
         page<AppRoute.Agent>(transition = expand(AppRoute.Agent::class)) {
-            AgentRoutePage(loginState, onNavigate = router::open, onBack = back)
+            AgentRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
         }
         page<AppRoute.Zyxf>(transition = expand(AppRoute.Zyxf::class)) {
-            ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) })
+            ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) }, demo = demo != null)
         }
 
         page<AppRoute.EmptyRoom>(transition = expand(AppRoute.EmptyRoom::class)) {
             val context = LocalContext.current
             EmptyRoomScreen(
-                source = remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) },
+                source = demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) },
                 accountType = remember { credentialStore.accountType },
                 onBack = back,
-                showCdnTip = !credentialStore.hasReadEmptyRoomCdnTip,
+                showCdnTip = demo == null && !credentialStore.hasReadEmptyRoomCdnTip,
                 onCdnTipRead = { credentialStore.hasReadEmptyRoomCdnTip = true },
             )
         }
         page<AppRoute.Notification>(transition = expand(AppRoute.Notification::class)) {
+            val context = LocalContext.current
             NotificationScreen(
                 source = remember { AppNoticeSource() },
                 onBack = back,
-                onNavigate = router::open,
+                onNavigate = { route ->
+                    if (demo != null && route is AppRoute.Browser) {
+                        route.url.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { openPublicUrl(context, it) }
+                    } else router.open(route)
+                },
+                preferences = demoNoticePreferences,
                 onAskAgent = { sendToPidai(it, router::open) },
             )
         }
@@ -552,7 +563,9 @@ private class PageEnv(
     fun NavEntryBuilder.campusLifePages() {
         page<AppRoute.Library>(transition = expand(AppRoute.Library::class)) {
             val libraryContext = LocalContext.current
-            WithSite("library") { site ->
+            if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true,
+                loans = demo.library.loans.map { it.title to it.due.toString() })
+            else WithSite("library") { site ->
                 val hintPrefs = remember(libraryContext) {
                     libraryContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE)
                 }
@@ -721,7 +734,9 @@ private class PageEnv(
         // 旧思源与新思源同一套页面，只换站点会话和基础地址
         val lmsPage: @Composable (AppRoute, Int?, Int?) -> Unit = { route, courseId, activityId ->
             val manager = loginState.sessionManager
-            if (manager == null) {
+            if (demo != null) {
+                LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+            } else if (manager == null) {
                 LaunchedEffect(Unit) { back() }
             } else {
                 val lmsContext = LocalContext.current
@@ -844,9 +859,11 @@ private class PageEnv(
         }
         page<AppRoute.SchoolCalendar>(transition = expand(AppRoute.SchoolCalendar::class)) {
             SchoolCalendarScreen(
-                source = remember { com.xjtu.toolbox.calendar.SchoolCalendarApi() },
+                source = demo?.schoolCalendar ?: remember { com.xjtu.toolbox.calendar.SchoolCalendarApi() },
                 onBack = back,
-                calendarImage = { year -> com.xjtu.toolbox.calendar.AppSchoolCalendarImage(year) },
+                calendarImage = if (demo == null) {
+                    { year -> com.xjtu.toolbox.calendar.AppSchoolCalendarImage(year) }
+                } else null,
             )
         }
         page<AppRoute.YellowPage>(transition = expand(AppRoute.YellowPage::class)) {
@@ -862,7 +879,7 @@ private class PageEnv(
         }
         page<AppRoute.DegreeProgress>(transition = expand(AppRoute.DegreeProgress::class)) {
             val degreeContext = LocalContext.current
-            val degreeSource = remember(loginState.sessionManager) {
+            val degreeSource = demo?.degree ?: remember(loginState.sessionManager) {
                 loginState.sessionManager?.let { com.xjtu.toolbox.degree.appDegreeSource(degreeContext, it) }
             }
             if (degreeSource != null) {
@@ -874,7 +891,10 @@ private class PageEnv(
             }
         }
         page<AppRoute.CampusBus>(transition = expand(AppRoute.CampusBus::class)) {
-            com.xjtu.toolbox.bus.BusScreen(source = com.xjtu.toolbox.bus.appBusApi, onBack = back)
+            com.xjtu.toolbox.bus.BusScreen(
+                source = if (demo != null) DemoBusSource else com.xjtu.toolbox.bus.appBusApi,
+                onBack = back,
+            )
         }
         page<AppRoute.Fitness>(transition = expand(AppRoute.Fitness::class)) {
             val fitnessContext = LocalContext.current
@@ -933,6 +953,7 @@ private class PageEnv(
             com.xjtu.toolbox.plugin.PluginWebScreen(
                 pluginId = web.pluginId,
                 loginState = loginState,
+                demo = demo != null,
                 onBack = back,
             )
         }
@@ -990,10 +1011,10 @@ private class PageEnv(
                         val agentContext = androidx.compose.ui.platform.LocalContext.current
                         com.xjtu.toolbox.agent.AgentSettingsStandalone(
                             host = remember(agentContext, loginState) {
-                                com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState)
+                                com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
                             },
                             onBack = onAgentBack,
-                            appearanceSection = { com.xjtu.toolbox.agent.PidaiAppearancePanel() },
+                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel() }) else null,
                         )
                     },
                 ).let { if (demo != null) it.withDemoCapabilities() else it },
@@ -1023,15 +1044,17 @@ private class PageEnv(
         }
         // 小贴士与常见问题：首页小贴士的「更多」、我的页入口
         page<AppRoute.Tips>(transition = expand(AppRoute.Tips::class)) {
-            com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { router.open(it) })
+            com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { router.open(it) },
+                openableRouteIds = demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() })
         }
         // 公告详情：首页公告条「查看详情」的落点。ROM 支持金标联盟一镜到底时由
         // sharedview.SeamlessPageActivity 承载同一个屏；其余设备压这条路由，从公告卡放大进来。
         page<AppRoute.NoticeDetail>(transition = expand(AppRoute.NoticeDetail::class)) { route ->
+            val context = LocalContext.current
             NoticeDetailScreen(
                 notice = route,
                 onBack = back,
-                onOpenUrl = { url -> router.open(AppRoute.Browser(url)) },
+                onOpenUrl = { url -> if (demo != null) openPublicUrl(context, url) else router.open(AppRoute.Browser(url)) },
                 resolveBulletin = { noticeId ->
                     val fetched = com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)
                     if (fetched != null) {
@@ -1068,13 +1091,14 @@ private class PageEnv(
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(context.applicationContext) }) {
             FeedbackScreen(
                 source = AppFeedbackSource,
+                store = if (demo != null) com.xjtu.toolbox.feedback.FeedbackStore.demo else com.xjtu.toolbox.feedback.FeedbackStore,
                 onOpenUrl = { url ->
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 },
                 onBack = back,
-                onOpenCommunity = { router.open(AppRoute.Community) },
+                onOpenCommunity = if (demo == null) ({ router.open(AppRoute.Community) }) else null,
                 polls = com.xjtu.toolbox.feedback.AppFeedbackPolls,
             )
             }

@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import com.xjtu.toolbox.agent.feedPidaiTouch
 import androidx.compose.ui.text.font.FontWeight
 import top.yukonga.miuix.kmp.basic.Text
@@ -26,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +86,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.ui.components.showReplacing
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -259,11 +264,13 @@ private fun AppSessionContent(
             )
         }
         // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉
-        if (demo == null) com.xjtu.toolbox.plugin.PluginPageOverlayHost()
+        com.xjtu.toolbox.plugin.PluginPageOverlayHost()
         }
 
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
         PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
+        // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
+        BriefMessageHost(dockVisible = topRoute == null)
         }
         SessionOverlays(router, loginState)
     }
@@ -654,5 +661,48 @@ private fun NetworkChangeWatcher(loginState: AppLoginState, navigator: AppNaviga
         runCatching { cm?.registerDefaultNetworkCallback(callback) }
             .onFailure { Log.w("Network", "registerDefaultNetworkCallback failed: ${it.message}") }
         onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }
+}
+
+/** 主界面底栏离屏幕底边的高度：[MainScreen] 每次排版写入，[BriefMessageHost] 读。底栏藏起来时是 0。 */
+internal object BriefMessageDock {
+    var clearance by androidx.compose.runtime.mutableStateOf(0.dp)
+}
+
+/**
+ * [com.xjtu.toolbox.platform.showBriefMessage] 在安卓上的落点。宿主画在 Activity 窗口里，
+ * 弹窗（独立窗口）和跳出去的系统页都会盖住它，所以只在窗口前台且有焦点时接：
+ * 弹窗开着、App 在后台时走系统 Toast；正在显示的这条遇到失焦（随后要开弹窗或跳设置页），
+ * 也改交系统 Toast，免得刚弹出就被盖住。
+ */
+@Composable
+private fun BriefMessageHost(dockVisible: Boolean) {
+    val state = remember { top.yukonga.miuix.kmp.basic.SnackbarHostState() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val started by lifecycle.currentStateFlow.collectAsState()
+    val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val live = focused && started.isAtLeast(Lifecycle.State.STARTED)
+    androidx.compose.runtime.DisposableEffect(live, state) {
+        val sink: (String) -> Unit = { message -> scope.launch { state.showReplacing(message) } }
+        if (live) {
+            com.xjtu.toolbox.platform.BriefMessages.sink = sink
+        } else {
+            scope.launch {
+                val shown = state.newestSnackbarData() ?: return@launch
+                android.widget.Toast.makeText(context, shown.visuals.message, android.widget.Toast.LENGTH_SHORT).show()
+                shown.dismiss()
+            }
+        }
+        onDispose { if (com.xjtu.toolbox.platform.BriefMessages.sink === sink) com.xjtu.toolbox.platform.BriefMessages.sink = null }
+    }
+    // 与底栏页 Snackbar 同一个让位；没有底栏（压栈页、侧栏）时只让导航栏
+    val dock = BriefMessageDock.clearance.takeIf { dockVisible && it > 0.dp }
+    Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.BottomCenter) {
+        com.xjtu.toolbox.ui.components.AppSnackbarHost(
+            state,
+            if (dock != null) Modifier.padding(bottom = dock) else Modifier.navigationBarsPadding(),
+        )
     }
 }

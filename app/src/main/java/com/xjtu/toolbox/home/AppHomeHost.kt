@@ -2,7 +2,6 @@ package com.xjtu.toolbox.home
 
 import android.app.Activity
 import android.content.Context
-import android.widget.Toast
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.demo.DemoScheduleHost
@@ -14,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -113,8 +113,7 @@ internal fun rememberAppHome(
     // 这里跟着重读课表缓存，Hero 的「下一项安排」不用退出重登才更新。
     LaunchedEffect(loginState.accountId, demo?.scheduleRevision ?: HomeSignals.scheduleVersion, campusNow) {
         if (demo != null) {
-            val schedule = demo.currentSchedule()
-            currentWeekNumber = HomeHero.weekNumber(schedule.start, campusNow.date)
+            currentWeekNumber = demo.schoolCalendar.currentTerm.currentWeek(campusNow.date)
             scheduleReminder = demo.nextUp(campusNow)
             isScheduleReminderLoaded = true
             return@LaunchedEffect
@@ -201,11 +200,13 @@ internal fun rememberAppHome(
     }
 
     // 首帧就显示上次的内容，不从空白跳过来；冷启动时已在后台读进内存（见 HomeStats.preloadSnapshot）
+    val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
     var homeStats by remember(loginState.accountId) { mutableStateOf(demo?.homeStats() ?: HomeStats.snapshot(context)) }
     LaunchedEffect(
         loginState.accountId,
         loginState.campusCardCacheVersion,
         HomeSignals.statsVersion,
+        demoBooking,
         com.xjtu.toolbox.game.GameStore.version,
         campusNow.date,
         campusNow.hour,
@@ -335,7 +336,7 @@ internal fun rememberAppHome(
                 null
             }
         override val onChannelBadgeTap: () -> Unit
-            get() = { Toast.makeText(context, "可在「设置 › 外观」中关闭版本角标", Toast.LENGTH_SHORT).show() }
+            get() = { com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
         override val bulletins: List<Bulletin> get() = bulletinsNow.value
         override val stats: Map<String, HomeStat> get() = statsNow.value
         override val quickRoutes: List<AppRoute> get() = quickNow.value

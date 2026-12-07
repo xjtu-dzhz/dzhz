@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.web
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -51,7 +52,8 @@ internal fun WebHomeScreen(
     val cache = remember(scheduleHost) { scheduleHost.cache(null) }
     val state = remember { WebHomeState() }
 
-    LaunchedEffect(scheduleHost, demo?.scheduleRevision, campusNow) {
+    val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
+    LaunchedEffect(scheduleHost, demo?.scheduleRevision, campusNow, demoBooking) {
         // wasm 是单线程、localStorage 是同步的 ⇒ 这一段不需要切线程（桌面那一份要 withContext，
         // 因为它的键值缝是文件）。读的还是「进这一屏」这一下，不发请求。
         val today = todayOnCampus()
@@ -68,9 +70,9 @@ internal fun WebHomeScreen(
             route = AppRoute.Schedule,
         )
         state.scheduleDataMissing = missing
-        state.weekNumber = HomeHero.weekNumber(start, today)
+        state.weekNumber = demo?.schoolCalendar?.currentTerm?.currentWeek(today) ?: HomeHero.weekNumber(start, today)
         // 各功能此刻的状态：本端只有「课表族缓存本地推算」那几格（见文件头那张表）
-        state.stats = demo?.homeStats() ?: HomeScheduleStats.of(cache, term, today)
+        state.stats = demo?.homeStats(today) ?: HomeScheduleStats.of(cache, term, today)
         state.isLoaded = true
     }
 

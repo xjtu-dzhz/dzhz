@@ -333,7 +333,7 @@ internal class PluginManager private constructor(private val appContext: Context
             Log.w(TAG, "无法加载插件 $id：$it")
             return null
         }
-        loaded[id]?.takeIf { it.record.versionCode == record.versionCode }?.let { return it }
+        loaded[id]?.takeIf { it.record.versionCode == record.versionCode && it.current() }?.let { return it }
 
         if (record.manifest.type != "dex") return null
         val apk = PluginRegistry.apkFile(appContext, record)
@@ -343,6 +343,9 @@ internal class PluginManager private constructor(private val appContext: Context
             Log.w(TAG, "无法创建 dex 目录 $dexDir")
             return null
         }
+        val demo = com.xjtu.toolbox.dev.DemoOptions.schedule
+        val current = com.xjtu.toolbox.dev.DemoOptions.captureSession(demo)
+        if (!current()) return null
         return try {
             val loader = PluginDexLoader(apk.absolutePath, dexDir, appContext.classLoader)
             val cls = Class.forName(record.manifest.entryClass, true, loader)
@@ -353,9 +356,11 @@ internal class PluginManager private constructor(private val appContext: Context
                 loginState = ProcessLoginState.get(appContext).loginState,
                 apkFile = apk,
                 packageDir = PluginRegistry.packageDir(appContext, record),
+                demo = demo,
+                current = current,
             )
             val plugin: Plugin = entry.create(runtime)
-            LoadedPlugin(record, loader, plugin, runtime).also { loaded[id] = it }
+            LoadedPlugin(record, loader, plugin, runtime, current).takeIf { current() }?.also { loaded[id] = it }
         } catch (e: VirtualMachineError) {
             throw e
         } catch (t: Throwable) {
@@ -403,6 +408,7 @@ internal class PluginManager private constructor(private val appContext: Context
         @Suppress("unused") val loader: PluginDexLoader,
         val plugin: Plugin,
         val runtime: PluginRuntime,
+        val current: () -> Boolean,
     )
 
     companion object {

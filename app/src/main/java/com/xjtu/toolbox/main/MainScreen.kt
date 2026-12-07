@@ -211,7 +211,7 @@ internal fun MainScreen(
         snapshotFlow { bar.selectedOf(tabs.selectedId).id }.collect { tabs.selectedId = it }
     }
     // 学辅的搜索在顶栏里，ViewModel 提到这一层和页面共用；第一次上屏才发请求（见 ensureStarted）
-    val zyxfVm: ZyxfBrowseViewModel? = if (demo == null) viewModel(key = "zyxf") { ZyxfBrowseViewModel(androidZyxfHost(context)) } else null
+    val zyxfVm: ZyxfBrowseViewModel? = viewModel(key = "zyxf-${demo != null}") { ZyxfBrowseViewModel(androidZyxfHost(context, demo != null)) }
     val zyxfSearchState = rememberCouiSearchBarState(expanded = true)
     // 在宿主层读：顶栏是子组合，这样排序胶囊不会拿到旧的选中态
     val zyxfSearching = zyxfVm?.searching == true
@@ -428,6 +428,7 @@ internal fun MainScreen(
         restoring = isRestoring,
         restoreStep = restoreStep,
         page = { shellPage, insets ->
+            androidx.compose.runtime.SideEffect { BriefMessageDock.clearance = insets.messageClearance }
             Box(Modifier.fillMaxSize().graphicsLayer {
                 // 扫一扫覆盖层放大时，底下的页面慢慢往后退（搜索页只做淡入，不后退）
                 val reveal = qr.progress.value
@@ -479,7 +480,8 @@ internal fun MainScreen(
                         },
                     )
 
-                    BottomTab.PIDAI.name -> if (demo == null) AndroidAgentScreen(
+                    BottomTab.PIDAI.name -> AndroidAgentScreen(
+                        demo = demo,
                         loginState = loginState,
                         onNavigate = router::open,
                         // 输入栏钉在底边，要让开浮在上面的底栏
@@ -744,7 +746,7 @@ private fun onMainBack(
                 (context as? android.app.Activity)?.finishAffinity()
             } else {
                 lastBackPressTime.longValue = now
-                android.widget.Toast.makeText(context, "再按一次返回退出", android.widget.Toast.LENGTH_SHORT).show()
+                com.xjtu.toolbox.platform.showBriefMessage("再按一次返回退出")
             }
         }
     }

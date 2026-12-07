@@ -109,13 +109,15 @@ fun LibraryScreen(
     onFirstUseHintRead: () -> Unit = {},
     /** 顶栏「扫一扫」：宿主打开扫码层，扫到座位码时调传进去的回调。`null` = 这一端扫不了码。 */
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)? = null,
+    loans: List<Pair<String, String>> = emptyList(),
+    demo: Boolean = false,
 ) {
     val appAuthExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
     val seatPlanUi = remember { SeatPlanUiState() }
     // 换会话 = 换 source ⇒ 换 ViewModel。
     val vm: LibraryViewModel = viewModel(key = "library-${source.hashCode()}") {
-        LibraryViewModel(source)
+        LibraryViewModel(source, demo)
     }
     com.xjtu.toolbox.ui.components.ReportToPidai("图书馆", hint = "要我帮你找个空座多的区域吗？") {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
@@ -191,6 +193,7 @@ fun LibraryScreen(
             hideBottomBar = hideBottomBar,
             canRotate = isPhone && orientationControl != null,
             onScan = onScan,
+            loans = loans,
             onFirstUseHintRead = onFirstUseHintRead,
             reAuthenticate = reAuthenticate,
         )
@@ -405,6 +408,7 @@ private fun LibraryPageContent(
     hideBottomBar: Boolean,
     canRotate: Boolean,
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)?,
+    loans: List<Pair<String, String>>,
     onFirstUseHintRead: () -> Unit,
     reAuthenticate: (suspend () -> Unit)?,
 ) {
@@ -429,7 +433,7 @@ private fun LibraryPageContent(
         if (planLandscape) {
             LibraryLandscapeWorkspace(s, canRotate, onScan)
         } else {
-            LibraryPortraitBody(s, topPadding, scrollBehavior, canRotate, onFirstUseHintRead, reAuthenticate)
+            LibraryPortraitBody(s, topPadding, scrollBehavior, canRotate, loans, onFirstUseHintRead, reAuthenticate)
         }
         // 预约 / 操作结果只在这里出一次：浮在底部，列表滚到哪都看得见，点一下收起
         ResultBanner(
@@ -612,6 +616,7 @@ private fun LibraryPortraitBody(
     topPadding: androidx.compose.ui.unit.Dp,
     scrollBehavior: CouiTopBarScrollBehavior,
     canRotate: Boolean,
+    loans: List<Pair<String, String>>,
     onFirstUseHintRead: () -> Unit,
     reAuthenticate: (suspend () -> Unit)?,
 ) {
@@ -642,7 +647,7 @@ private fun LibraryPortraitBody(
                         .verticalScroll(rememberScrollState()).tabContentBottomPadding()
                 ) {
                     Spacer(Modifier.height(topPadding))
-                    LibraryHeader(s, onFirstUseHintRead)
+                    LibraryHeader(s, loans, onFirstUseHintRead)
                     Spacer(Modifier.height(16.dp))
                 }
             }
@@ -678,7 +683,7 @@ private fun LibraryPortraitBody(
                             }
                         ) {
                             Spacer(Modifier.height(topPadding))
-                            LibraryHeader(s, onFirstUseHintRead)
+                            LibraryHeader(s, loans, onFirstUseHintRead)
                         }
                     }
                     libraryGridBody(s, viewportHeight, topPadding, wideLibrary, canRotate, reAuthenticate)
@@ -926,8 +931,15 @@ private fun LibraryFloorSelector(s: LibraryPageState) {
  * 加载中、出错、没有座位时没有可滚的列表，它们仍然钉在顶上。
  */
 @Composable
-private fun ColumnScope.LibraryHeader(s: LibraryPageState, onFirstUseHintRead: () -> Unit) {
+private fun ColumnScope.LibraryHeader(s: LibraryPageState, loans: List<Pair<String, String>>, onFirstUseHintRead: () -> Unit) {
     val vm = s.vm
+    if (loans.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("当前借阅", style = MiuixTheme.textStyles.title3)
+            loans.forEach { (title, due) -> Text("$title · $due 到期", style = MiuixTheme.textStyles.body2) }
+        }
+    }
     // 首次使用改为卡片头部非阻塞提示条，不再弹窗拦截首屏
     val hintTips = buildList {
         if (s.source.canBook) add("预约成功后请在 30 分钟内入馆签到，否则当日将被禁止线上预约。")

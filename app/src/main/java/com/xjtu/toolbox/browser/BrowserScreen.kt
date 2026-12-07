@@ -47,7 +47,6 @@ import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.*
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -173,6 +172,7 @@ fun BrowserScreen(
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
     /** 受控站点的定位、离开确认、注入脚本等约定。 */
     policy: BrowserSitePolicy? = null,
+    demoProfile: Boolean = false,
     onBack: () -> Unit
 ) {
     var currentUrl by remember { mutableStateOf(initialUrl) }
@@ -206,7 +206,11 @@ fun BrowserScreen(
         var preparationStarted = false
         try {
             // Native sessions and campus entries must not mix credentials with an unconfirmed profile.
-            if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
+            if (demoProfile) {
+                check(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
+                    "当前系统 WebView 不支持独立网页会话，请更新后重试。"
+                }
+            } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
                 storageWarning = "网页存储清理未确认，当前网页可能保留旧登录状态。校园业务请从应用对应入口重新打开。"
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
@@ -232,11 +236,14 @@ fun BrowserScreen(
     val saveHttpDownload = rememberUpdatedState { url: String, fallbackName: String, userAgent: String? ->
         if (policy?.active?.invoke() == false) return@rememberUpdatedState
         if (!url.startsWith("http://") && !url.startsWith("https://")) return@rememberUpdatedState
-        val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+        val cookie = runCatching {
+            if (demoProfile) webViewRef?.let { androidx.webkit.WebViewCompat.getProfile(it).cookieManager.getCookie(url) }
+            else CookieManager.getInstance().getCookie(url)
+        }.getOrNull()
         val referer = currentUrlState.value.ifBlank { url }
         scope.launch {
             if (policy?.active?.invoke() == false) return@launch
-            Toast.makeText(context, "开始下载 ${fallbackName.ifBlank { "文件" }}", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("开始下载 ${fallbackName.ifBlank { "文件" }}")
             val ok = withContext(Dispatchers.IO) {
                 if (policy?.active?.invoke() == false) return@withContext null
                 ZyxfDownloader.download(
@@ -248,11 +255,7 @@ fun BrowserScreen(
                     referer = referer,
                 )
             }
-            Toast.makeText(
-                context,
-                if (ok != null) "已保存 ${ok.name}" else "下载失败",
-                Toast.LENGTH_SHORT
-            ).show()
+            com.xjtu.toolbox.platform.showBriefMessage(if (ok != null) "已保存 ${ok.name}" else "下载失败")
         }
     }
 
@@ -350,7 +353,7 @@ fun BrowserScreen(
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!granted) Toast.makeText(context, "请在应用设置中允许精确定位，再重试网页定位", Toast.LENGTH_LONG).show()
+        if (!granted) com.xjtu.toolbox.platform.showBriefMessage("请在应用设置中允许精确定位，再重试网页定位")
         answerLocation(granted)
     }
     fun injectPage(view: WebView, url: String) {
@@ -461,14 +464,14 @@ fun BrowserScreen(
                                         } ?: send("")
                                     }
                                     // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
-                                    if (policy == null && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
+                                    if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
                                         webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
                                     }
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
                                         runCatching {
                                             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                                                 android.net.Uri.parse(browserActionUrl(currentUrl))))
-                                        }.onFailure { Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show() }
+                                        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
                                     }
                                 }
                             }
@@ -497,6 +500,7 @@ fun BrowserScreen(
             AndroidView(
             factory = { context ->
                 (if (policy != null) GestureLockedWebView(context) else WebView(context)).apply {
+                    if (demoProfile) androidx.webkit.WebViewCompat.setProfile(this, DEMO_WEB_PROFILE)
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
@@ -517,7 +521,9 @@ fun BrowserScreen(
                     settings.javaScriptCanOpenWindowsAutomatically = policy == null
                     settings.setGeolocationEnabled(policy?.location == true)
 
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, policy == null)
+                    val cookieManager = if (demoProfile) androidx.webkit.WebViewCompat.getProfile(this).cookieManager
+                    else CookieManager.getInstance()
+                    cookieManager.setAcceptThirdPartyCookies(this, policy == null && !demoProfile)
 
                     webViewClient = object : WebViewClient() {
                         /** 自动跳过 WebVPN 登录前页的次数上限：统一认证失败时网关会再把人送回来，别来回兜圈。 */
@@ -539,7 +545,7 @@ fun BrowserScreen(
                         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
                             view.recoverFromRendererGone {
                                 webViewRef = null
-                                android.widget.Toast.makeText(context, "网页崩溃了，已关闭", android.widget.Toast.LENGTH_SHORT).show()
+                                com.xjtu.toolbox.platform.showBriefMessage("网页崩溃了，已关闭")
                                 onBack()
                             }
 
@@ -549,11 +555,7 @@ fun BrowserScreen(
                             url?.let {
                                 // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
                                 if (it.contains("servicewechat.com")) {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "小程序链接请用外部浏览器打开",
-                                        android.widget.Toast.LENGTH_LONG,
-                                    ).show()
+                                    com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                 }
                                 val host = hostOf(it)
                                 syncCookiesToWebView(site, listOfNotNull(host))
@@ -585,6 +587,7 @@ fun BrowserScreen(
                             // WebVPN 网关的「登录前页」（/login，不带参数）只有一颗「登录」按钮，
                             // 按下去就是 /login?cas_login=true：走统一认证，拿到 ticket 后网关按事先记下的
                             // 目标地址跳回去。网关会话过期时直接替用户按下这一步，不在中间停一页。
+                            if (demoProfile && request.isForMainFrame && WebVpnUtil.isWebVpnUrl(url)) return true
                             if (request.isForMainFrame && url.toHttpUrlOrNull()?.let(WebVpnUtil::isLoginLanding) == true &&
                                 webVpnAutoLogins < 2
                             ) {
@@ -603,11 +606,7 @@ fun BrowserScreen(
                                 if (request.isForMainFrame &&
                                     !isOriginAllowed(url, allowedOrigins, allowSubdomains)
                                 ) {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "这个插件只能待在 ${allowedOrigins.joinToString("、")} 里",
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
+                                    com.xjtu.toolbox.platform.showBriefMessage("这个插件只能待在 ${allowedOrigins.joinToString("、")} 里")
                                     return true
                                 }
                                 return false
@@ -648,6 +647,7 @@ fun BrowserScreen(
                             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                             val parent = view ?: return false
                             val tmp = WebView(parent.context)
+                            if (demoProfile) androidx.webkit.WebViewCompat.setProfile(tmp, DEMO_WEB_PROFILE)
                             tmp.webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
                                     v: WebView?,
@@ -655,6 +655,8 @@ fun BrowserScreen(
                                 ): Boolean {
                                     val u = req?.url?.toString() ?: return true
                                     when {
+                                        demoProfile && (WebVpnUtil.isWebVpnUrl(u) ||
+                                            !isOriginAllowed(u, allowedOrigins, allowSubdomains)) -> Unit
                                         isCmsOneShotDownload(u) -> {
                                             val name = URLUtil.guessFileName(u, null, null)
                                             saveHttpDownload.value(u, name, parent.settings.userAgentString)
@@ -694,13 +696,13 @@ fun BrowserScreen(
                             if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_FOLDER) {
                                 pendingFilePick.value = null
                                 callback.onReceiveValue(null)
-                                Toast.makeText(context, "这个网页想选整个文件夹，暂不支持", Toast.LENGTH_SHORT).show()
+                                com.xjtu.toolbox.platform.showBriefMessage("这个网页想选整个文件夹，暂不支持")
                                 return true
                             }
                             if (runCatching { filePicker.launch(webFileChooserIntent(fileChooserParams)) }.isFailure) {
                                 pendingFilePick.value = null
                                 callback.onReceiveValue(null)
-                                Toast.makeText(context, "没有可用的文件选择器", Toast.LENGTH_SHORT).show()
+                                com.xjtu.toolbox.platform.showBriefMessage("没有可用的文件选择器")
                             }
                             return true
                         }
@@ -716,7 +718,7 @@ fun BrowserScreen(
 
                     setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                         if (url.startsWith("blob:")) {
-                            Toast.makeText(context, "无法保存此链接，请用系统浏览器打开", Toast.LENGTH_SHORT).show()
+                            com.xjtu.toolbox.platform.showBriefMessage("无法保存此链接，请用系统浏览器打开")
                             return@setDownloadListener
                         }
                         val name = runCatching {
@@ -871,7 +873,7 @@ private fun openExternalScheme(context: android.content.Context, url: String, we
     } catch (_: android.content.ActivityNotFoundException) {
         val fallback = intent.getStringExtra("browser_fallback_url")
         if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) web?.loadUrl(fallback)
-        else Toast.makeText(context, "没有可以打开这个链接的应用", Toast.LENGTH_SHORT).show()
+        else com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用")
     } catch (_: Exception) {
     }
 }
@@ -959,7 +961,7 @@ internal fun shareWebPage(context: android.content.Context, title: String, url: 
         cleanTitle?.let { putExtra(android.content.Intent.EXTRA_SUBJECT, it) }
     }
     runCatching { context.startActivity(android.content.Intent.createChooser(send, "分享网页")) }
-        .onFailure { Toast.makeText(context, "没有可以分享到的应用", Toast.LENGTH_SHORT).show() }
+        .onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可以分享到的应用") }
 }
 
 internal fun browserRequiresConfirmedStorage(
@@ -1059,3 +1061,5 @@ private fun PidaiBrowserReport(web: WebView?, url: () -> String, title: () -> St
 /** 页面可见文字（前 4000 字）+ 页面上有没有密码框。返回 JSON 字符串。 */
 private const val PIDAI_PAGE_JS = "JSON.stringify({t: document.body ? document.body.innerText.slice(0, 4000) : '', " +
     "pw: !!document.querySelector('input[type=password]')})"
+
+private const val DEMO_WEB_PROFILE = "demo-plugin"

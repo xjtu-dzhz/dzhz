@@ -132,6 +132,31 @@ class AppUpdaterPickReleaseTest {
     }
 
     @Test
+    fun devTrackComparesLocalBuildByCommitTime() {
+        fun info(version: String, publishedAt: Long) = AppUpdateInfo(
+            version = version,
+            notes = "",
+            downloadUrl = "https://example.com/$version.apk",
+            releaseUrl = "https://example.com/$version",
+            isPreview = true,
+            publishedAtMillis = publishedAt,
+        )
+        val commit = 1_000_000L
+        // 远端 dev 发布在本机提交之后：要提示（按语义号 local 会压过所有数字序号，以前永远检测不到）
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1-dev.48", commit + 1), UpdateTrack.DEV, commit))
+        // 发布在本机提交之前：本地已经更新，不提示
+        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1-dev.47", commit - 1), UpdateTrack.DEV, commit))
+        // 时间不明：宁可多提示一次
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1-dev.47", 0), UpdateTrack.DEV, commit))
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1-dev.47", commit + 1), UpdateTrack.DEV, 0))
+        // 跨核心照常按核心号
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.2-dev.1", commit - 1), UpdateTrack.DEV, commit))
+        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.0-dev.9", commit + 1), UpdateTrack.DEV, commit))
+        // 同核心正式版仍高于本地预发布
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1", commit - 1).copy(isPreview = false), UpdateTrack.DEV, commit))
+    }
+
+    @Test
     fun pickRelease_previewEnabled_ignoresLegacyRolloutField() {
         // 旧 Release 说明里可能还留着 rollout: 0；新客户端不再按它分桶，开启预览就必须能收到。
         val releases = buildJsonArray {

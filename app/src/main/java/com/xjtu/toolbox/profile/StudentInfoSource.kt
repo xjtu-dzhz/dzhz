@@ -31,6 +31,16 @@ internal data class StudentInfoDoc(val parts: List<StudentInfoPart>)
  * 这里是敏感字段唯一的取数路径——不落盘、不进 DataCache、不打日志，取完只活在内存里。
  */
 internal object StudentInfoSource {
+    fun demo(student: com.xjtu.toolbox.demo.DemoStudent): StudentInfoDoc {
+        val fields = listOf(
+            "姓名" to student.name, "学号" to student.studentId, "学院" to student.department,
+            "专业" to student.major, "书院" to student.academy, "校区" to student.campus,
+            "年级" to "${student.grade}级", "学制" to "${student.schoolingYears}年", "班级" to student.className,
+            "校园卡号" to student.cardNumber,
+        ).map { (caption, value) -> StudentInfoField(caption, caption, value, StudentInfoPrivacy.levelOf(caption)) }
+        return StudentInfoDoc(listOf(StudentInfoPart("基本信息", listOf(fields), false)))
+    }
+
 
     /** 未登录统一认证或学工系统不可用时返回 null；学校拒绝的栏目按缺省跳过。 */
     suspend fun fetch(loginState: AppLoginState): StudentInfoDoc? {

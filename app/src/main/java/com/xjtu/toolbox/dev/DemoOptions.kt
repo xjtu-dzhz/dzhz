@@ -25,12 +25,14 @@ internal object DemoOptions {
     val added get() = state.added
     fun isActive() = schedule != null
 
+    fun captureNormalSession(): () -> Boolean = captureSession(null)
+
     @Synchronized
-    fun captureNormalSession(): () -> Boolean {
+    fun captureSession(demo: DemoScheduleHost?): () -> Boolean {
         val expected = generation
         val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
         return {
-            !isActive() && generation == expected && com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch
+            schedule === demo && generation == expected && com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch
         }
     }
 

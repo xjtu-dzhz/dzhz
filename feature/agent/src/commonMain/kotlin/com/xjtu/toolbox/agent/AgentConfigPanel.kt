@@ -56,6 +56,7 @@ internal fun ConfigPanel(
     var apiKey by remember { mutableStateOf(config.apiKey) }
     var model by remember { mutableStateOf(config.model) }
     var baseUrl by remember { mutableStateOf(config.baseUrl) }
+    var persona by remember { mutableStateOf(config.persona) }
     var assistantName by remember { mutableStateOf(config.assistantName) }
     var searchEngine by remember { mutableStateOf(config.searchEngine) }
     var searchApiKey by remember { mutableStateOf(config.searchApiKey) }
@@ -88,6 +89,7 @@ internal fun ConfigPanel(
             mcpEndpoint = mcpEndpoint.trim(),
             mcpToken = mcpToken.trim(),
             apiFormat = apiFormat,
+            persona = persona.trim(),
         ))
     }
 
@@ -145,6 +147,15 @@ internal fun ConfigPanel(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { saveNow() })
                     )
+                    if (host.accountId == com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) {
+                        TextField(
+                            value = persona,
+                            onValueChange = { persona = it.take(4000); scheduleSave() },
+                            label = "角色提示词（新对话生效）",
+                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = 6,
+                        )
+                    }
                     // API Key 那一行：默认 = 下面这个可输入的框（Android / 桌面逐字不变）。
                     // 浏览器那一端拿不到 key（它存在运行 serve 的那台机器上）⇒ 宿主交一格
                     // 「只读徽标 + 一句指路」把整行换掉。
@@ -467,7 +478,7 @@ internal fun ConfigPanel(
         // 内置那一份读的是**本端**的 [AgentMemory]；浏览器上模型用的记忆在 serve ⇒ 那一块由宿主整块交进来
         //（见 [memorySection]）。
         item {
-            if (memorySection != null) memorySection() else AgentMemorySection()
+            if (memorySection != null) memorySection() else AgentMemorySection(host)
         }
         // 所有配置已改为即时保存，无需底部按钮
     }
@@ -475,8 +486,8 @@ internal fun ConfigPanel(
 
 /** 「记住的偏好」那一块的内置实现：读本端的 [AgentMemory]（落盘在本端数据根目录里）。 */
 @Composable
-private fun AgentMemorySection() {
-    val memory = remember { AgentMemory() }
+private fun AgentMemorySection(host: AgentHost) {
+    val memory = remember(host) { host.memory() }
     var memories by remember { mutableStateOf(memory.all()) }
     if (memories.isNotEmpty()) {
         Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {

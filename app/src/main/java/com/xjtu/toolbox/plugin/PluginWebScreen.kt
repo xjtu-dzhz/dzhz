@@ -37,6 +37,7 @@ import com.xjtu.toolbox.ui.glass.toPaddingValues
 internal fun PluginWebScreen(
     pluginId: String,
     loginState: AppLoginState,
+    demo: Boolean,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -45,7 +46,7 @@ internal fun PluginWebScreen(
     var pluginName by remember(pluginId) { mutableStateOf("插件") }
 
     LaunchedEffect(pluginId) {
-        state = resolveWebState(manager, pluginId, loginState) { pluginName = it }
+        state = resolveWebState(manager, pluginId, loginState, demo) { pluginName = it }
     }
 
     when (val current = state) {
@@ -56,6 +57,7 @@ internal fun PluginWebScreen(
             initialUrl = current.url,
             allowedOrigins = current.origins,
             allowSubdomains = current.allowSubdomains,
+            demoProfile = demo,
             onBack = onBack,
         )
     }
@@ -66,6 +68,7 @@ private suspend fun resolveWebState(
     manager: PluginManager,
     pluginId: String,
     loginState: AppLoginState,
+    demo: Boolean,
     onName: (String) -> Unit,
 ): WebState {
     val record = withContext(Dispatchers.IO) {
@@ -80,7 +83,10 @@ private suspend fun resolveWebState(
     val startUrl = manifest.webStartUrl
     if (startUrl.isBlank()) return WebState.Error("这个插件没有声明网页地址")
 
-    if (!record.webVpnEnabled()) {
+    if (demo && (manifest.webVpn == "required" || WebVpnUtil.isWebVpnUrl(startUrl))) {
+        return WebState.Error("这个插件需要先登录校园账号才能使用 WebVPN。")
+    }
+    if (demo || !record.webVpnEnabled()) {
         return WebState.Ready(
             url = startUrl,
             origins = manifest.webOrigins,

@@ -5,6 +5,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
+import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
 import com.xjtu.toolbox.emptyroom.EmptyRoomApi
 import com.xjtu.toolbox.emptyroom.EmptyRoomDirectQuery
@@ -36,6 +37,8 @@ abstract class CampusAgentTools(
     protected val memory: AgentMemory,
     /** 教师检索（公开站点）；测试可换成夹具。 */
     protected val faculty: FacultyApi,
+    /** 演示账号的数据；非空时课表、校历、考试、空教室都从它取，不碰学校系统。 */
+    protected val demo: DemoScheduleHost? = null,
 ) : AgentTools {
     protected abstract val sessionManager: SessionManager?
 
@@ -125,7 +128,10 @@ abstract class CampusAgentTools(
      * 卡片同样只放这两类——上课中的教室列出来也进不去。
      */
     protected suspend fun liveRoomsReply(site: SiteSession, campus: String, building: String?): String? {
-        val snap = LiveRoomApi(site, emptyRoomStore).fetchCampus(campus)
+        return liveRoomsReply(LiveRoomApi(site, emptyRoomStore).fetchCampus(campus), campus, building)
+    }
+
+    protected fun liveRoomsReply(snap: com.xjtu.toolbox.emptyroom.LiveSnapshot, campus: String, building: String?): String? {
         val key = building?.trim().orEmpty()
         val wanted = when {
             key.isEmpty() -> null
@@ -280,7 +286,8 @@ abstract class CampusAgentTools(
                 val daysSince = java.time.temporal.ChronoUnit.DAYS.between(sd, today).toInt()
                 val w = com.xjtu.toolbox.schedule.TermWeeks.weekOf(sd.toKx(), today.toKx())
                 // 含起始日与已过天数，便于推算"整学期"区间（如校园卡整学期账单天数）
-                if (w in 1..25) "第${w}周（起始 $startStr，开学至今 $daysSince 天）" else null
+                val maxWeek = demo?.schoolCalendar?.currentTerm?.totalWeeks ?: 25
+                if (w in 1..maxWeek) "第${w}周（起始 $startStr，开学至今 $daysSince 天）" else null
             }
         }
 
@@ -315,13 +322,17 @@ abstract class CampusAgentTools(
 
     protected suspend fun getSchoolCalendar(term: String?): String {
         return try {
-            val terms = calendar.terms()
+            val terms = (demo?.schoolCalendar ?: calendar).terms()
             if (terms.isEmpty()) return ToolReply.empty("school_calendar")
             val today = com.xjtu.toolbox.util.todayOnCampus()
             val selected = if (term.isNullOrBlank()) {
-                terms.firstOrNull { today in it.startDate..it.endDate }
-                    ?: terms.lastOrNull { it.startDate <= today }
-                    ?: terms.last()
+                if (demo != null) {
+                    terms[com.xjtu.toolbox.calendar.defaultTermIndex(terms, today)]
+                } else {
+                    terms.firstOrNull { today in it.startDate..it.endDate }
+                        ?: terms.lastOrNull { it.startDate <= today }
+                        ?: terms.last()
+                }
             } else {
                 terms.firstOrNull {
                     it.id.contains(term, ignoreCase = true) ||
@@ -348,6 +359,8 @@ abstract class CampusAgentTools(
                     }
                 }
             }.trimEnd()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             ToolReply.failed("get_calendar", e.message)
         }
@@ -401,6 +414,13 @@ abstract class CampusAgentTools(
         val term = targetTerm?.takeIf { it.isNotBlank() }
         if (ScheduleCache.isReady(dataCache, term)) return null
 
+        if (demo != null) {
+            val source = checkNotNull(demo.session.source)
+            if (term == null || term !in source.termList()) return ToolReply.notFound("term", term.orEmpty())
+            ScheduleCache.writeRawCourses(dataCache, term, source.schedule(term).courses)
+            ScheduleCache.writeStartDate(dataCache, term, source.termStartDate(term), source.termWeeksOf(term) ?: 0)
+            return null
+        }
         val site = ensureSite(LoginType.JWXT)
             ?: return ToolReply.noCache(ToolReply.loginFailed("教务系统", "unreachable"))
         return try {
@@ -424,15 +444,16 @@ abstract class CampusAgentTools(
         val termCode = requested ?: currentTerm
         val isHistorical = termCode != currentTerm
 
-        val cachedCourses = ScheduleCache.readCourses(dataCache, termCode)
+        val cachedCourses = ScheduleCache.readCourses(dataCache, termCode, rememberCourseNames = demo == null)
             ?: return ToolReply.failed("get_schedule", "bad_cache")
         // 合并该学期用户手动添加的日程（历史学期同样按该学期读取）
         val customCourses = runCatching {
-            customCourses.getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: "", termCode)
+            customCourses
+                .getByTerm(demo?.login?.accountId ?: com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty(), termCode)
                 .map { it.toCourseItem() }
         }.getOrDefault(emptyList())
         val courses = cachedCourses + customCourses
-        val changeNote = scheduleChangeNote(termCode, courses)
+        val changeNote = if (demo == null) scheduleChangeNote(termCode, courses) else null
 
         val dayNames = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -455,7 +476,10 @@ abstract class CampusAgentTools(
             cachedStartDate(termCode)
         }.getOrNull() ?: return ToolReply.failed("get_schedule", "no_term_start_date")
 
-        val holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(dataCache) }
+        val holidays = runCatching {
+            if (demo != null) demo.holidays.peekCached(dataCache)
+            else com.xjtu.toolbox.schedule.HolidayApi.getHolidayDates(dataCache)
+        }
             .getOrDefault(emptyMap())
             .mapKeys { it.key.toJavaTime() }
 
@@ -522,10 +546,11 @@ abstract class CampusAgentTools(
     }
 
     protected suspend fun getExamSchedule(): String {
-        val site = ensureSite(LoginType.JWXT)
-            ?: return loginHint(LoginType.JWXT)
         return try {
-            val exams = JwxtScheduleApi(site).examSchedule()
+            val source = demo?.session?.source ?: JwxtScheduleApi(
+                ensureSite(LoginType.JWXT) ?: return loginHint(LoginType.JWXT),
+            )
+            val exams = source.examSchedule()
             if (exams.isEmpty()) return ToolReply.empty("exams")
             pendingWidgets.add(ExamWidget(exams))
             val text = buildString {
@@ -574,7 +599,11 @@ abstract class CampusAgentTools(
             } else buildings
 
             val timetable = try {
-                com.xjtu.toolbox.emptyroom.queryRoomTimetable(
+                demo?.let {
+                    com.xjtu.toolbox.emptyroom.RoomTimetable(
+                        it.emptyRooms.rooms(targetCampus, targetBuildings.toSet(), dateStr, false, false) { _, _ -> }, false,
+                    )
+                } ?: com.xjtu.toolbox.emptyroom.queryRoomTimetable(
                     targetCampus, targetBuildings.toSet(), dateStr, api, preferDirect = sourcePref == "direct",
                 ) {
                     val directClient = ensureSite(LoginType.JWXT)?.client ?: error("教务登录失败")
@@ -632,9 +661,14 @@ abstract class CampusAgentTools(
     private class LiveStep(val reply: String? = null, val snapshot: LiveRoomWidget? = null, val note: String? = null)
 
     private suspend fun liveStep(view: String, campus: String, building: String?): LiveStep {
-        val site = ensureSiteKey(com.xjtu.toolbox.auth.JsSession.SITE_KEY)
-            ?: return LiveStep(note = "实时状态登录不上（${lastSiteError?.javaClass?.simpleName ?: "未登录"}），以下按课表")
-        val live = runCatching { liveRoomsReply(site, campus, building) }
+        val site = if (demo == null) ensureSiteKey(com.xjtu.toolbox.auth.JsSession.SITE_KEY) else null
+        if (demo == null && site == null) {
+            return LiveStep(note = "实时状态登录不上（${lastSiteError?.javaClass?.simpleName ?: "未登录"}），以下按课表")
+        }
+        val live = runCatching {
+            demo?.let { liveRoomsReply(it.emptyRooms.liveSnapshot(campus, false), campus, building) }
+                ?: if (site != null) liveRoomsReply(site, campus, building) else null
+        }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         live.getOrNull()?.let { reply ->
             if (view != "both") return LiveStep(reply = reply)

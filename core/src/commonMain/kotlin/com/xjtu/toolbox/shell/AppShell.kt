@@ -235,6 +235,10 @@ fun AppShell(
                                         contentTopPadding = contentTop,
                                         contentTopShift = contentShift,
                                         bottomBarReserve = effectiveBottomBarReserve,
+                                        // 浮在上面的底栏按预留让（与底栏页 Snackbar 同一个 +12dp）；
+                                        // 经典底栏的预留是 0，但它占着 Scaffold 底部，按 Scaffold 量出来的底边让
+                                        messageClearance = if (effectiveBottomBarReserve > 0.dp) effectiveBottomBarReserve + 12.dp
+                                            else padding.calculateBottomPadding(),
                                     ),
                                 )
                             }
@@ -272,6 +276,8 @@ data class ShellPageInsets(
     val contentTopPadding: Dp,
     /** 浮在上面的底栏一共占掉多少（滚动内容末尾要留出来）。见 [ShellLayout.bottomBarReserve]。 */
     val bottomBarReserve: Dp,
+    /** 全 App 短提示要离屏幕底边多高才不压住底栏（浮空底栏或经典底栏都算）。 */
+    val messageClearance: Dp = 0.dp,
     /**
      * 壳为了对齐 [contentTopPadding] 把这一页整体上移的量（稳定值 − 当前实际顶栏高度）。
      * 页面里贴着屏幕顶边画的装饰（比如首页的渐进模糊带）要自己补回这段，不然会被顶出屏幕。

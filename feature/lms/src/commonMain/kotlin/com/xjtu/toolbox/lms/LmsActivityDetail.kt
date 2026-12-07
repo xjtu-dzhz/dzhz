@@ -88,7 +88,7 @@ internal fun ActivityDetailPage(
     val lmsRoute = LocalLmsRoute.current
     // 本端能不能把附件落下来（见 `LmsSource.supportsDownload` 的 KDoc）：serve 形态的附件只有
     // 元数据（serve 契约不投影三个地址）⇒ 附件卡只展示名字与大小，不画预览/下载那两个入口。
-    val uploadSource = if (source.supportsDownload) source else null
+    val uploadSource = if (source.supportsImagePreview || source.supportsDownload) source else null
     val detail = cache.details[activity.id]
     var isLoading by remember { mutableStateOf(cache.details[activity.id] == null) }
     val listState = rememberRetainedLazyListState("lms_detail_${activity.id}")
@@ -277,7 +277,26 @@ internal fun ActivityDetailPage(
                             // （选附件、填正文、点提交都在官方页里）。活动已结束时不给这个入口 ——
                             // 学堂自己在那一侧也会拒，画一个点了只会报错的按钮没有任何意义。
                             val openUrl = onOpenUrl
-                            if (openUrl != null && !d.isClosed) {
+                            if (source.supportsLocalSubmission && !d.isClosed && d.userSubmitCount == 0) {
+                                item(key = "hw_submit") {
+                                    var submitting by remember { mutableStateOf(false) }
+                                    Button(enabled = !submitting, onClick = {
+                                        submitting = true
+                                        scope.launch {
+                                            try {
+                                                cache.details[activity.id] = source.submitLocally(activity.id)
+                                                showBriefMessage("演示作业已提交")
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                showBriefMessage(e.message ?: "提交失败")
+                                            } finally {
+                                                submitting = false
+                                            }
+                                        }
+                                    }) { Text("提交演示作业") }
+                                }
+                            } else if (openUrl != null && !d.isClosed) {
                                 item(key = "hw_submit") {
                                     OpenOfficialPageButton(
                                         text = if (d.userSubmitCount > 0) "再交一次（学堂网页）" else "去提交作业",
@@ -558,7 +577,7 @@ internal fun UploadCard(
                         isDownloading = false
                     }
                 }
-            } else if (source != null) {
+            } else if (source?.supportsDownload == true) {
                 if (!isDownloading) {
                     isDownloading = true
                     scope.launch {
@@ -598,7 +617,7 @@ internal fun UploadCard(
             } else if (saved != null) {
                 // 已经下过：图标换成「打开」，点一下就走「我的-下载管理」里那同一条 ACTION_VIEW
                 Icon(Icons.Default.OpenInNew, null, tint = Color(0xFF22C55E))
-            } else if (source != null) {
+            } else if (source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload)) {
                 // 只有真能取字节时才画那个图标：取不到还画一个下载/放大图标，就是许一个点了不会动的东西
                 // （serve 形态不端附件的三个地址）
                 Icon(

@@ -3,7 +3,6 @@ package com.xjtu.toolbox.dev
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import com.xjtu.toolbox.MainActivity
 
 class SecretCodeReceiver : BroadcastReceiver() {
@@ -14,7 +13,7 @@ class SecretCodeReceiver : BroadcastReceiver() {
             else -> return
         }
         if (!DemoOptions.unlock(context)) return
-        Toast.makeText(context, "开发者选项已打开", Toast.LENGTH_SHORT).show()
+        com.xjtu.toolbox.platform.showBriefMessage("开发者选项已打开")
         context.startActivity(MainActivity.internalLaunchIntent(context, DemoOptions.LAUNCH_ID))
     }
 }

@@ -2,7 +2,6 @@ package com.xjtu.toolbox.calendar
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -174,11 +173,7 @@ fun SchoolCalendarImageViewer(loaded: LoadedCalendarImage, onDismiss: () -> Unit
                                 )
                             }
                             saving = false
-                            Toast.makeText(
-                                context,
-                                if (uri != null) "已保存到下载管理" else "保存失败",
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            com.xjtu.toolbox.platform.showBriefMessage(if (uri != null) "已保存到下载管理" else "保存失败")
                         }
                     },
                 ) {
