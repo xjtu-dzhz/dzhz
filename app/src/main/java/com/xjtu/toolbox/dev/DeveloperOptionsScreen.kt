@@ -8,5 +8,7 @@ import com.xjtu.toolbox.demo.DeveloperOptions
 @Composable
 internal fun DeveloperOptionsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    DeveloperOptions(remember(context) { DemoOptions.settings(context) }, forced = false, onBack = onBack)
+    DeveloperOptions(remember(context) { DemoOptions.settings(context) }, forced = false, onBack = onBack) {
+        DemoNotificationScriptCard()
+    }
 }

@@ -22,6 +22,9 @@ internal object ReminderNotifier {
     private val options = com.xjtu.toolbox.dev.DemoOptions
     private const val TAG_PERSONAL = "personal_reminder"
 
+    /** 演示模式的「通知剧本」（开发者选项）：只在演示期间发，退出演示即撤，和真实个人通知分开打标。 */
+    private const val TAG_DEMO = "demo_script"
+
     private const val ID_LIBRARY = 3201
     private const val ID_SCHEDULE = 3202
     private const val ID_EXAM = 3203
@@ -42,6 +45,7 @@ internal object ReminderNotifier {
         seat: String?,
         status: String? = null,
         withAction: Boolean = true,
+        demoScript: Boolean = false,
     ): Boolean = post(
         context = context,
         id = ID_LIBRARY,
@@ -54,16 +58,18 @@ internal object ReminderNotifier {
             append(if (action == "入馆签到") "超时没签到今天就不能再线上预约了" else "还没返座，记得回去签一下")
         },
         route = AppRoute.Library,
-        actions = if (withAction) listOf(librarySignAction(context, owner, action)) else emptyList(),
+        actions = if (withAction) listOf(librarySignAction(context, owner, action, demoScript)) else emptyList(),
+        demoScript = demoScript,
     ).also { posted ->
         // 记下这条通知属于谁：撤下时按它记录，切号后进演示不会把 A 的通知算到 B 头上
-        if (posted) demoPrefs(context).edit().putString(KEY_LIBRARY_OWNER, owner).apply()
+        if (posted && !demoScript) demoPrefs(context).edit().putString(KEY_LIBRARY_OWNER, owner).apply()
     }
 
     /** 撤掉图书馆提醒（#203）。 */
     fun cancelLibrary(context: Context) {
         NotificationManagerCompat.from(context).apply {
             cancel(TAG_PERSONAL, ID_LIBRARY)
+            cancel(TAG_DEMO, ID_LIBRARY)
             cancel(ID_LIBRARY)
         }
     }
@@ -86,6 +92,7 @@ internal object ReminderNotifier {
 
     /** 退出演示：同一账号且图书馆提醒仍开着，才排一次现查补发；预约已签 / 取消时现查后不发。 */
     fun restoreAfterDemo(context: Context) {
+        clearDemoScript(context)
         val prefs = demoPrefs(context)
         val owner = prefs.getString(KEY_LIBRARY_WITHDRAWN, null) ?: return
         val applicable = owner == com.xjtu.toolbox.account.AccountStore().activeAccountId() &&
@@ -99,12 +106,18 @@ internal object ReminderNotifier {
     private const val KEY_LIBRARY_OWNER = "library_owner_account"
     private fun demoPrefs(context: Context) = context.getSharedPreferences("reminder_demo", Context.MODE_PRIVATE)
 
-    private fun librarySignAction(context: Context, owner: String, action: String): NotificationCompat.Action {
+    fun clearDemoScript(context: Context) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter { it.tag == TAG_DEMO }.forEach { manager.cancel(it.tag, it.id) }
+    }
+
+    private fun librarySignAction(context: Context, owner: String, action: String, demoScript: Boolean): NotificationCompat.Action {
         val intent = Intent(context, LibraryActionReceiver::class.java).apply {
             this.action = LibraryActionReceiver.INTENT_ACTION
             putExtra(LibraryReminderWorker.KEY_ACTION, action)
             putExtra(LibraryActionReceiver.KEY_ACCOUNT, owner)
             putExtra(LibraryActionReceiver.KEY_MODE, options.modeToken)
+            putExtra(LibraryActionReceiver.KEY_DEMO, demoScript)
         }
         val pending = PendingIntent.getBroadcast(
             context,
@@ -116,7 +129,7 @@ internal object ReminderNotifier {
         return NotificationCompat.Action.Builder(0, label, pending).build()
     }
 
-    fun notifyScheduleChange(context: Context, summary: String): Boolean = post(
+    fun notifyScheduleChange(context: Context, summary: String, demoScript: Boolean = false): Boolean = post(
         context = context,
         id = ID_SCHEDULE,
         requestCode = RequestCodes.REMINDER_SCHEDULE,
@@ -125,6 +138,7 @@ internal object ReminderNotifier {
         title = "课表有变动",
         text = summary,
         route = AppRoute.Schedule,
+        demoScript = demoScript,
     )
 
     /** 自建待办快截止。一条待办一个通知 id，同一条重复提醒时覆盖上一条而不是堆叠。 */
@@ -183,7 +197,7 @@ internal object ReminderNotifier {
         )
     }
 
-    fun notifyLmsDeadlines(context: Context, items: List<String>): Boolean {
+    fun notifyLmsDeadlines(context: Context, items: List<String>, demoScript: Boolean = false): Boolean {
         if (items.isEmpty()) return false
         val inbox = NotificationCompat.InboxStyle()
         items.take(5).forEach { inbox.addLine(it) }
@@ -197,6 +211,7 @@ internal object ReminderNotifier {
             text = items.first(),
             route = AppRoute.Lms(),
             style = inbox,
+            demoScript = demoScript,
         )
     }
 
@@ -204,7 +219,7 @@ internal object ReminderNotifier {
      * 出新成绩（#428）。只写课名和门数，不写分数：通知在锁屏上也看得见。点开跳成绩页。
      * @param summary 形如「高等数学 等 2 门出分了」，见 [com.xjtu.toolbox.jwapp.NewGradeCursor.summary]。
      */
-    fun notifyNewGrades(context: Context, summary: String): Boolean = post(
+    fun notifyNewGrades(context: Context, summary: String, demoScript: Boolean = false): Boolean = post(
         context = context,
         id = ID_GRADE,
         requestCode = RequestCodes.REMINDER_GRADE,
@@ -213,10 +228,11 @@ internal object ReminderNotifier {
         title = "出新成绩了",
         text = summary,
         route = AppRoute.JwappScore,
+        demoScript = demoScript,
     )
 
     /** 校园卡余额低于提醒线（#606）。点开跳校园卡页。 */
-    fun notifyCampusCardLow(context: Context, title: String, detail: String): Boolean = post(
+    fun notifyCampusCardLow(context: Context, title: String, detail: String, demoScript: Boolean = false): Boolean = post(
         context = context,
         id = ID_CAMPUS_CARD,
         requestCode = RequestCodes.REMINDER_CAMPUS_CARD,
@@ -225,6 +241,7 @@ internal object ReminderNotifier {
         title = title,
         text = detail,
         route = AppRoute.CampusCard,
+        demoScript = demoScript,
     )
 
     private fun post(
@@ -239,9 +256,11 @@ internal object ReminderNotifier {
         style: NotificationCompat.Style? = null,
         actions: List<NotificationCompat.Action> = emptyList(),
         extras: Map<String, Long> = emptyMap(),
+        demoScript: Boolean = false,
     ): Boolean {
         val generation = options.generation
-        if (options.isActive() || !canPost(context)) return false
+        // 真实通知只在非演示时发，剧本通知只在演示时发
+        if (options.isActive() != demoScript || !canPost(context)) return false
         val launch = MainActivity.internalLaunchIntent(context, route.id).apply {
             extras.forEach { (k, v) -> putExtra(k, v) }
         }
@@ -263,12 +282,14 @@ internal object ReminderNotifier {
         if (style != null) builder.setStyle(style) else builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
         var posted = false
         options.publishIfCurrent(generation) {
-            if (!options.isActive()) {
+            if (options.isActive() == demoScript) {
                 val manager = context.getSystemService(android.app.NotificationManager::class.java)
-                if (id != NoticeNotifier.NOTIFICATION_ID && manager.activeNotifications.any {
+                if (!demoScript && id != NoticeNotifier.NOTIFICATION_ID && manager.activeNotifications.any {
                     it.id == id && it.tag == null && it.notification.channelId == channel
                 }) manager.cancel(id)
-                NotificationManagerCompat.from(context).notify(TAG_PERSONAL, id, builder.build())
+                // 剧本每次触发都要重新弹横幅：先撤掉同一条再发；签到进度这类不带按钮的更新照常静默替换
+                if (demoScript && (id != ID_LIBRARY || actions.isNotEmpty())) manager.cancel(TAG_DEMO, id)
+                NotificationManagerCompat.from(context).notify(if (demoScript) TAG_DEMO else TAG_PERSONAL, id, builder.build())
                 posted = true
             }
         }
