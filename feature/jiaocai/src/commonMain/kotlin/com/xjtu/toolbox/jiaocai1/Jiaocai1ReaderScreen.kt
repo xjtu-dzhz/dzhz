@@ -26,6 +26,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.runtime.Composable
@@ -85,6 +86,7 @@ fun Jiaocai1ReaderScreen(
     ssno: String,
     fallbackTitle: String = "",
     onBack: () -> Unit,
+    onOpenPageTools: ((title: String, pageIndex: Int) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     val vm: Jiaocai1ReaderViewModel = viewModel(key = "jiaocai1-reader-$ssno") {
@@ -116,6 +118,7 @@ fun Jiaocai1ReaderScreen(
             images = images,
             title = title,
             onBack = onBack,
+            onOpenPageTools = onOpenPageTools,
         )
     }
 }
@@ -137,6 +140,7 @@ private fun ReaderContent(
     images: Jiaocai1PageImages,
     title: String,
     onBack: () -> Unit,
+    onOpenPageTools: ((String, Int) -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
     val pages = handle.pages
@@ -204,6 +208,11 @@ private fun ReaderContent(
                                 jumpTo(start)
                             }
                         }
+                    }
+                }
+                if (onOpenPageTools != null && vm.pageIndex in pages.indices) {
+                    CouiToolbarActionButton(onClick = { onOpenPageTools(title, vm.pageIndex) }) {
+                        Icon(Icons.Default.Edit, contentDescription = "教材助手")
                     }
                 }
                 CouiToolbarActionButton(

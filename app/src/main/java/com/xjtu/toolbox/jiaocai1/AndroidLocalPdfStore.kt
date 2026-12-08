@@ -32,6 +32,37 @@ private const val RENDER_MAX_PIXELS = 8_000_000f
 private const val JPEG_QUALITY = 88
 private const val IMPORT_MAX_BYTES = 512L * 1024 * 1024
 
+private fun localPdfDirectory(context: Context): File = File(context.filesDir, "local_pdfs")
+
+internal fun readLocalTextbookPage(context: Context, ssno: String, index: Int): String? {
+    if (android.os.Build.VERSION.SDK_INT < 35 || !isLocalPdfSsno(ssno)) return null
+    val id = ssno.removePrefix(LOCAL_PDF_PREFIX)
+    if (!id.matches(Regex("[a-f0-9]{16}"))) return null
+    val file = File(localPdfDirectory(context), "$id.pdf")
+    return runCatching {
+        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = try {
+            PdfRenderer(descriptor)
+        } catch (failure: Exception) {
+            descriptor.close()
+            throw failure
+        }
+        renderer.use { pdf ->
+            if (index !in 0 until pdf.pageCount) return@use null
+            pdf.openPage(index).use { page ->
+                buildString {
+                    for (block in page.textContents) {
+                        val remaining = TextbookPluginBridge.MAX_PAGE_TEXT - length
+                        if (remaining <= 1) break
+                        if (isNotEmpty()) append('\n')
+                        append(block.text.take(remaining - 1))
+                    }
+                }.trim()
+            }
+        }
+    }.getOrNull()
+}
+
 /**
  * Android 端本地 PDF 书架存储与页图渲染（#548）。
  *
@@ -46,7 +77,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetchJobs = mutableMapOf<Int, Job>()
 
-    private fun pdfDir(): File = File(appContext.filesDir, "local_pdfs").apply { mkdirs() }
+    private fun pdfDir(): File = localPdfDirectory(appContext).apply { mkdirs() }
 
     private fun pdfFile(ssno: String): File {
         val id = ssno.removePrefix(LOCAL_PDF_PREFIX).replace(Regex("[^a-zA-Z0-9_-]"), "_")
@@ -202,7 +233,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
             shelfStore: Jiaocai1ShelfStore,
         ): Jiaocai1ShelfRecord = withContext(Dispatchers.IO) {
             val app = context.applicationContext
-            val dir = File(app.filesDir, "local_pdfs").apply { mkdirs() }
+            val dir = localPdfDirectory(app).apply { mkdirs() }
             val tmp = File.createTempFile("import-", ".pdf", dir)
             val digest = MessageDigest.getInstance("SHA-256")
             try {

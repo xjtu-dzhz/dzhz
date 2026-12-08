@@ -30,6 +30,7 @@ import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.hello.HelloProfileStore
+import com.xjtu.toolbox.jiaocai1.TextbookPluginBridge
 import com.xjtu.toolbox.plugin.api.PluginContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -80,6 +81,14 @@ internal class PluginRuntime(
 
     override fun schoolTool(name: String, argsJson: String): String {
         val tool = name.trim()
+        if (TextbookPluginBridge.handles(tool)) {
+            if (pluginId != TextbookPluginBridge.ID) return errorJson(tool, "not_allowed")
+            if (Looper.myLooper() == Looper.getMainLooper()) return errorJson(tool, "main_thread")
+            if (!current() || demo != null) return errorJson(tool, "session_changed")
+            val manager = PluginManager.get(appContext)
+            val response = TextbookPluginBridge.call(appContext, tool, argsJson, manager.inAgentToolCall())
+            return if (current()) response else errorJson(tool, "session_changed")
+        }
         if (tool !in READ_ONLY_TOOLS) {
             return errorJson(tool, "not_allowed")
         }

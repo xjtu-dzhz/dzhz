@@ -103,6 +103,9 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ReaderScreen
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
 import com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source
+import com.xjtu.toolbox.jiaocai1.TextbookPluginBridge
+import com.xjtu.toolbox.plugin.PluginManager
+import com.xjtu.toolbox.plugin.PluginOverlay
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.judge.JudgeScreen
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
@@ -814,6 +817,18 @@ private class PageEnv(
         ) { reader ->
             val jiaocai1Context = LocalContext.current
             if (isLocalPdfSsno(reader.ssno)) {
+                val plugins = remember(jiaocai1Context) { PluginManager.get(jiaocai1Context) }
+                LaunchedEffect(plugins) { plugins.refresh() }
+                val pageTools: ((String, Int) -> Unit)? = if (
+                    demo == null && plugins.records.any { it.id == TextbookPluginBridge.ID && it.enabled } &&
+                    TextbookPluginBridge.ID !in plugins.brokenIds
+                ) {
+                    { title, index ->
+                        if (TextbookPluginBridge.select(reader.ssno, title, index)) {
+                            PluginOverlay.open(TextbookPluginBridge.ID, TextbookPluginBridge.PAGE)
+                        }
+                    }
+                } else null
                 val localSource = remember(jiaocai1Context) {
                     LocalPdfJiaocai1Source(null, AndroidLocalPdfStore(jiaocai1Context))
                 }
@@ -823,6 +838,7 @@ private class PageEnv(
                     ssno = reader.ssno,
                     fallbackTitle = reader.title,
                     onBack = back,
+                    onOpenPageTools = pageTools,
                 )
             } else {
                 WithSite("jiaocai") {
