@@ -753,13 +753,21 @@ fun Modifier.expandOriginSource(source: ExpandOriginSource): Modifier =
 // lazy：[ExpandMotion] 在本文件靠后声明，顶层属性按书写顺序初始化
 val TabPageTransition: NavTransition by lazy { navGraphicsTransition(motion = ExpandMotion) { } }
 
-fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTransition =
-    navGraphicsTransition(motion = ExpandMotion) { scope ->
+/**
+ * 有起点（放大 / 缩回）和没起点（整屏平移）的页要两种不同的时钟，转场却是按页面类型注册的一份。
+ * 导航库在栈顶那一页换了之后才读 [NavTransition.motion]（压栈时 [ExpandOrigins.onPush] 已经记好起点），
+ * 所以这里按此刻有没有起点现给：没起点的走 [PageSlideMotion]，和页内二级页、设置子页同一条安卓标准曲线。
+ */
+fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTransition {
+    // 导航库这一次实际拿去跑的时钟：起点后来被清掉（切了 tab）时，返回仍按压栈那会儿的时钟画
+    var clock: top.yukonga.miuix.kmp.nav.transition.NavMotion = ExpandMotion
+    val base = navGraphicsTransition(motion = ExpandMotion) { scope ->
         val d = scope.relativeDepth
         val origin = ExpandOrigins.originOf(type)
         val popping = scope.change is NavChange.Pop
-        // 没有起点的滑入只在程序跳转时叠曲线（和收纳圆钮同一条 ButtonZoom.Easing）；跟手和松手后的落定保持线性，免得松手那一帧跳一下
-        val slideEased = scope.gesture == null && scope.settle?.phase.let {
+        // 平移页正常走的是 PageSlideMotion，曲线已经在时钟里，d 直接用。
+        // 只有起点被清掉、库还在跑匀速时钟的那种返回，才在程序跳转时补一条曲线；跟手和松手后的落定保持线性
+        val slideEased = clock === ExpandMotion && scope.gesture == null && scope.settle?.phase.let {
             it != top.yukonga.miuix.kmp.nav.transition.NavSettlePhase.Commit &&
                 it != top.yukonga.miuix.kmp.nav.transition.NavSettlePhase.Cancel
         }
@@ -770,7 +778,7 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
                 // 和 NavTransitions.MiuixDefault 一样：被盖住时往前缘视差四分之一屏宽，略微变淡；
                 // 程序跳转时和上面那页同一条曲线
                 val covered = d.coerceIn(0f, 1f)
-                // 时钟是匀速的，进场和返回在 d 上方向相反：曲线按时间先后套，返回时镜像
+                // 补曲线时（见 slideEased）进场和返回在 d 上方向相反：曲线按时间先后套，返回时镜像
                 val cover = when {
                     !slideEased -> covered
                     popping -> 1f - ButtonZoom.Easing.transform(1f - covered)
@@ -798,8 +806,7 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
             return@navGraphicsTransition
         }
         if (origin == null) {
-            // 默认转场的进出场：从后缘整屏滑入、滑出。时钟匀速，程序跳转时叠和收纳圆钮同一条曲线（返回时镜像），
-            // 整屏匀速平移显得拖。取整到整像素，避免圆角边缘在小数位置上闪一条细线
+            // 默认转场的进出场：从后缘整屏滑入、滑出。取整到整像素，避免圆角边缘在小数位置上闪一条细线
             val t = (-d).coerceIn(0f, 1f)
             val offset = when {
                 !slideEased -> t
@@ -886,6 +893,11 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
         }
         compositingStrategy = modulateUnlessHidden(alpha)
     }
+    return object : NavTransition by base {
+        override val motion: top.yukonga.miuix.kmp.nav.transition.NavMotion
+            get() = (if (ExpandOrigins.originOf(type) == null) PageSlideMotion else ExpandMotion).also { clock = it }
+    }
+}
 
 /**
  * 逐条指令调透明度（ModulateAlpha）省掉整页离屏，但它只淡这一层自己的绘制指令：页面里嵌套的子图层
@@ -937,6 +949,20 @@ private val ExpandMotion = top.yukonga.miuix.kmp.nav.transition.NavMotion(
 )
 
 private const val EXPAND_DURATION_MS = 460
+
+/**
+ * 没有起点的整屏平移：安卓标准的 360ms、(0.4, 0, 0.2, 1)（[AppPageMotion]），曲线直接放在时钟里，
+ * 和设置子页那些 Compose tween 一模一样。以前是 460ms 匀速时钟上再在转场里叠一条起步偏慢的 S 形，
+ * 观感和页内二级页对不上。返回手势的跟手与落定照旧（和 [ExpandMotion] 同一组弹簧）。
+ */
+private val PageSlideMotion = top.yukonga.miuix.kmp.nav.transition.NavMotion(
+    commit = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Spring(),
+    cancel = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Spring(),
+    programmatic = top.yukonga.miuix.kmp.nav.transition.NavSettleSpec.Tween(
+        durationMillis = AppPageMotion.DurationMillis,
+        easing = AppPageMotion.Easing,
+    ),
+)
 
 /** 裁剪用的形状：页面上的一块圆角矩形，[radius] 是缩放前的像素半径。 */
 private class PixelRoundRectShape(private val rect: Rect, private val radius: Float) : Shape {
