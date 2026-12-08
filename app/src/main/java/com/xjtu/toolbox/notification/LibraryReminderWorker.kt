@@ -80,6 +80,8 @@ class LibraryReminderWorker(
 
     private fun publishBooking(booking: MyBookingInfo?, action: String, attempt: Int, owner: String) {
         val app = applicationContext
+        // 顺带告诉自动勿扰：到点一查发现已经在闸机签过到（「使用中」）就该开了，离馆了就该关
+        com.xjtu.toolbox.library.LibraryStatus.publishPresence(app, booking, owner)
         val pending = pendingAction(action, booking?.actionUrls?.keys.orEmpty())
         if (pending == null) {
             ReminderNotifier.cancelLibrary(app)
