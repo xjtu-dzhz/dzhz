@@ -34,6 +34,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.flow.drop
@@ -1403,17 +1404,31 @@ private fun ScheduleTabContent(
                 val targetPage = (currentWeek - 1).coerceIn(0, pageWeeks - 1)
                 val pagerState = rememberPagerState(initialPage = targetPage, pageCount = { pageWeeks })
                 val selectWeek by rememberUpdatedState(onWeekChange)
-                LaunchedEffect(pagerState, targetPage, pageWeeks) {
-                    // 箭头和选周菜单立即定位，随后只把已经停稳的手势翻页写回周次。
-                    if (pagerState.settledPage != targetPage || pagerState.isScrollInProgress) {
-                        pagerState.scrollToPage(targetPage)
-                    }
-                    snapshotFlow { pagerState.settledPage }
+                // 最近一次由翻页自己写回的页：周次跟着它变时不是外面要跳，不能再去拽 Pager。
+                // 不是 State，只在两个副作用之间传话
+                val swiped = remember(pagerState) { intArrayOf(targetPage) }
+                val dragging by pagerState.interactionSource.collectIsDraggedAsState()
+                LaunchedEffect(pagerState) {
+                    // 周名不等停稳：手指按着拖时跟离中间最近的那一页（过半就换），松手惯性滑时直接报要落到的那一页。
+                    // 连着快滑也一路跟上，不死守上一周。收集不随周次重启：重启时连滑的下一下可能已经在拖了
+                    snapshotFlow { if (dragging) pagerState.currentPage else pagerState.targetPage }
                         .drop(1)
                         .collect { page ->
+                            // 箭头、选周菜单定位过来的那一页：周次已经是它，也不再震一下
+                            if (page == swiped[0]) return@collect
+                            swiped[0] = page
                             haptics.tick()
                             selectWeek(page + 1)
                         }
+                }
+                LaunchedEffect(pagerState, targetPage, pageWeeks) {
+                    // 箭头和选周菜单立即定位。周次是刚才滑出来的就不动：连着快滑时上一页刚停稳、
+                    // 下一下已经按上去，这时 scrollToPage 会掐断正在拖的那一下，把页面拽回去
+                    if (targetPage == swiped[0]) return@LaunchedEffect
+                    swiped[0] = targetPage
+                    if (pagerState.currentPage != targetPage || pagerState.isScrollInProgress) {
+                        pagerState.scrollToPage(targetPage)
+                    }
                 }
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                     val weekN = page + 1
