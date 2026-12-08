@@ -448,7 +448,7 @@ internal fun ChatPanel(
             )
         }
         // 识别走 DeepSeek，没有 Key 就不给麦克风
-        val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && config.deepSeekToolKey.isNotBlank() }
+        val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && config.voiceKey.isNotBlank() }
         // 推送记录只收小岱推来的消息，不在这里对话：换成一行说明和开新对话的入口
         if (vm.currentSessionId == AgentPushFocus.SESSION_ID) {
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })
@@ -483,7 +483,7 @@ internal fun ChatPanel(
             onVoiceStart = {
                 keyboard?.hide()
                 // 松手识别完直接发出去；输入框里已经打了字的，接在后面一起发
-                voice?.begin(config.deepSeekToolKey) { text ->
+                voice?.begin(config.voiceKey) { text ->
                     input = if (input.isBlank()) text else "${input.trimEnd()} $text"
                     send()
                 }

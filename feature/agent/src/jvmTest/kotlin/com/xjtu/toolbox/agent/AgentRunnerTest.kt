@@ -96,7 +96,7 @@ class AgentRunnerTest {
         val messages = messages()
         val usage = mutableListOf<Long>()
         val out = AgentRunner(FakeTools { _, _ -> "不该被调用" }, transport)
-            .run(messages, AgentConfig(apiKey = "sk-fake-runner-001"), onUsage = { usage += it })
+            .run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT, apiKey = "sk-fake-runner-001"), onUsage = { usage += it })
 
         assertEquals("你好", out)
         assertEquals(listOf("user", "assistant"), messages.map { it.role() })
@@ -130,7 +130,7 @@ class AgentRunnerTest {
         }
         val messages = messages()
         val runner = AgentRunner(tools, transport)
-        runner.run(messages, AgentConfig())
+        runner.run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT))
 
         assertEquals(1, runner.shownWidgets.size)
         assertEquals(listOf("get_grades"), runner.shownTools)
@@ -154,7 +154,7 @@ class AgentRunnerTest {
         val toolResults = mutableListOf<Triple<String, Boolean, String?>>()
 
         val out = AgentRunner(tools, transport).run(
-            messages, AgentConfig(),
+            messages, AgentConfig(apiFormat = AgentConfig.API_CHAT),
             onToolCall = { toolCalls += it },
             onToolResult = { name, ok, msg -> toolResults += Triple(name, ok, msg) },
         )
@@ -186,7 +186,7 @@ class AgentRunnerTest {
         val messages = messages()
         var failure: String? = null
         AgentRunner(FakeTools { _, _ -> throw IllegalStateException("站点 502") }, transport).run(
-            messages, AgentConfig(),
+            messages, AgentConfig(apiFormat = AgentConfig.API_CHAT),
             onToolResult = { _, ok, msg -> if (!ok) failure = msg },
         )
         assertEquals("站点 502", failure)
@@ -200,7 +200,7 @@ class AgentRunnerTest {
             listOf(reply("", listOf(call("c1", "get_grades")), finish = "tool_calls"), reply("看完了"))
         )
         val messages = messages()
-        AgentRunner(FakeTools { _, _ -> long }, transport).run(messages, AgentConfig())
+        AgentRunner(FakeTools { _, _ -> long }, transport).run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT))
 
         val content = messages[2].jsonObject.text("content")
         assertEquals(4000, AgentRunner.toolResultCap("get_grades"))
@@ -221,7 +221,7 @@ class AgentRunnerTest {
         val messages = messages()
         var executions = 0
 
-        val out = AgentRunner(FakeTools { _, _ -> executions++; "结果" }, transport).run(messages, AgentConfig())
+        val out = AgentRunner(FakeTools { _, _ -> executions++; "结果" }, transport).run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT))
 
         assertEquals("算了，直接答", out)
         assertEquals(AgentRunner.TOOL_CALL_FUSE, executions)
@@ -249,7 +249,7 @@ class AgentRunnerTest {
                 reply("", listOf(call("c1", "get_grades"), call("c2", "get_grades")), finish = "tool_calls"),
                 reply("好"),
             )
-        )).run(messages(), AgentConfig())
+        )).run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertEquals(2, sameSite.size)
         assertTrue(
             sameSite[1] - sameSite[0] >= 700,
@@ -265,7 +265,7 @@ class AgentRunnerTest {
                 reply("", listOf(call("c1", "get_grades"), call("c2", "get_schedule")), finish = "tool_calls"),
                 reply("好"),
             )
-        )).run(messages(), AgentConfig())
+        )).run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertEquals(2, mixed.size)
         assertTrue(mixed[1] - mixed[0] < 700, "不同站点之间不该等（实测 ${mixed[1] - mixed[0]}ms）")
 
@@ -277,7 +277,7 @@ class AgentRunnerTest {
                 reply("", listOf(call("c1", "calculate"), call("c2", "calculate")), finish = "tool_calls"),
                 reply("好"),
             )
-        )).run(messages(), AgentConfig())
+        )).run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertTrue(local[1] - local[0] < 700)
     }
 
@@ -288,7 +288,7 @@ class AgentRunnerTest {
         val transport = FakeTransport(listOf(reply("", listOf(call("c1", "get_grades")), finish = "tool_calls")))
         val messages = messages()
         assertFailsWith<FakeExpired> {
-            AgentRunner(FakeTools { _, _ -> throw FakeExpired() }, transport).run(messages, AgentConfig())
+            AgentRunner(FakeTools { _, _ -> throw FakeExpired() }, transport).run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         }
         // 「有 tool_calls 却没 tool 回应」的残体会让后续请求永久报 must be followed by tool messages
         assertEquals(listOf("user"), messages.map { it.role() })
@@ -300,7 +300,7 @@ class AgentRunnerTest {
         val messages = messages()
         assertFailsWith<kotlinx.coroutines.CancellationException> {
             AgentRunner(FakeTools { _, _ -> throw kotlinx.coroutines.CancellationException("用户点了停止") }, transport)
-                .run(messages, AgentConfig())
+                .run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         }
         assertEquals(listOf("user", "assistant", "tool", "assistant"), messages.map { it.role() })
         assertTrue(messages[2].jsonObject.text("content").contains("execution: unknown"))
@@ -311,7 +311,7 @@ class AgentRunnerTest {
     fun 思考开关与强度按原口径下发() = runBlocking {
         val off = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, off)
-            .run(messages(), AgentConfig(thinkingEnabled = false, model = "deepseek-flash"))
+            .run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT, thinkingEnabled = false, model = "deepseek-flash"))
         val body = off.bodies[0]
         assertEquals("disabled", body["thinking"]!!.jsonObject.text("type"))
         assertEquals("none", body.text("reasoning_effort"))
@@ -320,13 +320,13 @@ class AgentRunnerTest {
         // 关思考时强度就是 none；开了思考又选了具体档位才下发强度
         val high = FakeTransport(listOf(reply("好")))
         AgentRunner(FakeTools { _, _ -> "" }, high)
-            .run(messages(), AgentConfig(thinkingEnabled = true, reasoningEffort = AgentConfig.REASONING_HIGH))
+            .run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT, thinkingEnabled = true, reasoningEffort = AgentConfig.REASONING_HIGH))
         assertEquals("enabled", high.bodies[0]["thinking"]!!.jsonObject.text("type"))
         assertEquals("high", high.bodies[0].text("reasoning_effort"))
 
         // 自动档：不发强度（服务端默认 high），thinking 照发
         val auto = FakeTransport(listOf(reply("好")))
-        AgentRunner(FakeTools { _, _ -> "" }, auto).run(messages(), AgentConfig())
+        AgentRunner(FakeTools { _, _ -> "" }, auto).run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertNull(auto.bodies[0]["reasoning_effort"])
         assertEquals("enabled", auto.bodies[0]["thinking"]!!.jsonObject.text("type"))
 
@@ -352,7 +352,7 @@ class AgentRunnerTest {
         }
 
         val deepseek = FakeTransport(listOf(reply("好")))
-        AgentRunner(FakeTools { _, _ -> "" }, deepseek).run(history(), AgentConfig())
+        AgentRunner(FakeTools { _, _ -> "" }, deepseek).run(history(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertTrue(
             deepseek.bodies[0]["messages"].toString().contains("reasoning_content"),
             "DeepSeek 系带 tools 时要求历史思维链完整回传，删了会 400"
@@ -458,7 +458,7 @@ class AgentRunnerTest {
     fun 空正文的几种结束原因各给一句话() = runBlocking {
         suspend fun runWith(finish: String, content: String = "") =
             AgentRunner(FakeTools { _, _ -> "" }, FakeTransport(listOf(reply(content, finish = finish))))
-                .run(messages(), AgentConfig())
+                .run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
 
         assertTrue(runWith("length").startsWith("回复被截断"))
         assertEquals("[网络中断]", runWith("aborted"))
@@ -494,7 +494,7 @@ class AgentRunnerTest {
             reply("好了"),
         ))
         val runner = AgentRunner(tools, transport)
-        runner.run(messages(), AgentConfig())
+        runner.run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertEquals(1, queries)
         val firstResult = transport.bodies[1]["messages"]!!.jsonArray.last().jsonObject.text("content")
         assertTrue(firstResult.contains("result_id: r1"))
@@ -515,7 +515,7 @@ class AgentRunnerTest {
             reply("查完了"),
         ))
         val runner = AgentRunner(tools, transport)
-        runner.run(history, AgentConfig())
+        runner.run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertEquals(1, tools.calls.size)
         assertEquals(listOf("get_coupons"), runner.shownTools)
         assertTrue(runner.shownWidgets.isEmpty())
@@ -533,7 +533,7 @@ class AgentRunnerTest {
         ))
         val toolCalls = mutableListOf<String>()
         val runner = AgentRunner(tools, transport)
-        val out = runner.run(history, AgentConfig(), onToolCall = { toolCalls += it })
+        val out = runner.run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT), onToolCall = { toolCalls += it })
         assertEquals("目前没有可领的加餐券。", out)
         assertEquals(2, transport.bodies.size)
         assertEquals(listOf("get_coupons"), runner.shownTools)
@@ -550,7 +550,7 @@ class AgentRunnerTest {
         ))
         val toolResults = mutableListOf<Boolean>()
         val out = AgentRunner(FakeTools { _, _ -> "" }, transport)
-            .run(history, AgentConfig(), onToolResult = { _, ok, _ -> toolResults += ok })
+            .run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT), onToolResult = { _, ok, _ -> toolResults += ok })
         assertEquals("没查到可展示的结果", out)
         assertEquals(2, transport.bodies.size)
         assertEquals(listOf(false), toolResults)
@@ -564,7 +564,7 @@ class AgentRunnerTest {
         ))
         val successes = mutableListOf<Boolean>()
         val out = AgentRunner(FakeTools { _, _ -> error("Must not execute") }, transport)
-            .run(history, AgentConfig(), onToolResult = { _, ok, _ -> successes += ok })
+            .run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT), onToolResult = { _, ok, _ -> successes += ok })
         assertEquals("暂时没有可展示的结果。", out)
         assertEquals(2, transport.bodies.size)
         assertEquals(listOf(false), successes)
@@ -578,7 +578,7 @@ class AgentRunnerTest {
             reply("高数 90"),
         ))
         val out = AgentRunner(FakeTools { _, _ -> "高数 90" }, transport)
-            .run(messages(), AgentConfig(), retitle = { _, _ -> "ok" })
+            .run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT), retitle = { _, _ -> "ok" })
         assertEquals("高数 90", out)
         assertEquals(3, transport.bodies.size)
     }
@@ -590,7 +590,7 @@ class AgentRunnerTest {
             reply("目前没有可领", listOf(call("show", "present_result", """{"result_id":"coupons"}""")), finish = "length"),
             reply("的加餐券。"),
         ))
-        val out = AgentRunner(tools, transport).run(messages(), AgentConfig())
+        val out = AgentRunner(tools, transport).run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertEquals("的加餐券。", out)
         assertEquals(3, transport.bodies.size)
     }
@@ -613,7 +613,7 @@ class AgentRunnerTest {
             reply("点卡片确认报名"),
         ))
         val runner = AgentRunner(tools, transport)
-        runner.run(messages(), AgentConfig())
+        runner.run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertFalse(USER_CONFIRMED_ARG in seenArgs.single())
         assertTrue(runner.shownWidgets.single() is ActivityConfirmWidget)
     }
@@ -626,7 +626,7 @@ class AgentRunnerTest {
         ))
         val history = messages()
         val tools = FakeTools { _, _ -> "结果" }
-        AgentRunner(tools, transport).run(history, AgentConfig())
+        AgentRunner(tools, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertEquals(AgentRunner.TOOL_CALL_FUSE, tools.calls.size)
         val toolMsgs = history.filter { it.role() == "tool" }.map { it.jsonObject.text("content") }
         assertEquals(n, toolMsgs.size, "每个 tool_call 都要有回应")
@@ -644,14 +644,14 @@ class AgentRunnerTest {
             }
         }
         val history = messages()
-        assertFailsWith<kotlinx.coroutines.CancellationException> { AgentRunner(FakeTools { _, _ -> "" }, transport).run(history, AgentConfig()) }
+        assertFailsWith<kotlinx.coroutines.CancellationException> { AgentRunner(FakeTools { _, _ -> "" }, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT)) }
         val partial = history.last().jsonObject
         assertEquals("已经生成的正文\n\n[用户打断]", partial.text("content"))
         assertNull(partial["reasoning_content"])
         val previous = history.toList()
         history += buildJsonObject { put("role", "user"); put("content", "插话") }
         val next = FakeTransport(listOf(reply("接着说")))
-        AgentRunner(FakeTools { _, _ -> "" }, next).run(history, AgentConfig())
+        AgentRunner(FakeTools { _, _ -> "" }, next).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertEquals(previous, next.bodies.single()["messages"]!!.jsonArray.take(previous.size))
     }
 
@@ -674,7 +674,7 @@ class AgentRunnerTest {
         ))
         val history = messages()
         val runner = AgentRunner(tools, transport)
-        runner.run(history, AgentConfig())
+        runner.run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         val results = history.map { it.jsonObject }.filter { it.text("role") == "tool" }.map { it.text("content") }
         assertTrue(results[0].contains("snapshot: realtime_only"))
         assertTrue(results[1].contains("slots 字段请查询 view=slots/both"))
@@ -692,7 +692,7 @@ class AgentRunnerTest {
             }
         }
         val history = messages()
-        assertFailsWith<java.io.IOException> { AgentRunner(FakeTools { _, _ -> "" }, transport).run(history, AgentConfig()) }
+        assertFailsWith<java.io.IOException> { AgentRunner(FakeTools { _, _ -> "" }, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT)) }
         assertEquals("前半句\n\n[网络中断]", history.last().jsonObject.text("content"))
     }
 
@@ -700,7 +700,7 @@ class AgentRunnerTest {
     fun 有正文却被长度截断时续写一轮() = runBlocking {
         val transport = FakeTransport(listOf(reply("前半句", finish = "length"), reply("后半句")))
         val messages = messages()
-        val out = AgentRunner(FakeTools { _, _ -> "" }, transport).run(messages, AgentConfig())
+        val out = AgentRunner(FakeTools { _, _ -> "" }, transport).run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT))
 
         assertEquals("前半句后半句", out)
         assertEquals(listOf("user", "assistant", "user", "assistant"), messages.map { it.role() })
@@ -793,9 +793,9 @@ class AgentRunnerTest {
         ))
         val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "高数 90" }
         val history = messages()
-        AgentRunner(tools, transport).run(history, AgentConfig())
+        AgentRunner(tools, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         history += buildJsonObject { put("role", "user"); put("content", "再说") }
-        AgentRunner(tools, transport).run(history, AgentConfig())
+        AgentRunner(tools, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         val tables = transport.bodies.map { it["tools"].toString() }
         assertEquals(4, tables.size)
         assertEquals(1, tables.toSet().size)
@@ -815,7 +815,7 @@ class AgentRunnerTest {
         val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "ok" }
         val started = mutableListOf<String>()
         val history = messages()
-        AgentRunner(tools, transport).run(history, AgentConfig(), onToolCall = { started += it })
+        AgentRunner(tools, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT), onToolCall = { started += it })
         val results = history.filter { it.role() == "tool" }.map { it.jsonObject.text("content") }
         assertTrue(results[0].startsWith(AgentToolDeck.NOT_EXECUTED) && "- name: set_alarm" in results[0])
         assertTrue(results[1].startsWith("error: bad_args") && "input.hour: 必填" in results[1])
@@ -834,10 +834,10 @@ class AgentRunnerTest {
         ))
         val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "ok" }
         val history = messages()
-        AgentRunner(tools, transport).run(history, AgentConfig())
+        AgentRunner(tools, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertTrue("- name: set_alarm" in history.first { it.role() == "tool" }.jsonObject.text("content"))
         history += buildJsonObject { put("role", "user"); put("content", "定 8 点") }
-        AgentRunner(tools, transport).run(history, AgentConfig())
+        AgentRunner(tools, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         // 写成字符串的整数按 schema 换成原生类型再交给工具层（插件侧不收字符串）
         assertEquals(listOf("set_alarm" to """{"hour":8}"""), tools.calls)
     }
@@ -854,7 +854,7 @@ class AgentRunnerTest {
         ))
         val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "ok" }
         val history = messages()
-        AgentRunner(tools, transport).run(history, AgentConfig())
+        AgentRunner(tools, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertEquals(listOf("set_alarm" to """{"hour":8}"""), tools.calls)
         val results = history.filter { it.role() == "tool" }.map { it.jsonObject.text("content") }
         assertEquals(1, results.count { "input_schema:" in it })
@@ -866,7 +866,7 @@ class AgentRunnerTest {
         val history = messages()
         val old = FakeTools(toolDefinitions = deckTools, discoveryScope = "old") { _, _ -> "ok" }
         val search = reply("", listOf(call("s", "tool_search", """{"query":"闹钟"}""")))
-        AgentRunner(old, FakeTransport(listOf(search, reply("找到了")))).run(history, AgentConfig())
+        AgentRunner(old, FakeTransport(listOf(search, reply("找到了")))).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         history += buildJsonObject { put("role", "user"); put("content", "定闹钟") }
         val replacement = FakeTools(toolDefinitions = deckTools, discoveryScope = "replacement") { _, _ -> "ok" }
         val attempts = FakeTransport(listOf(
@@ -874,7 +874,7 @@ class AgentRunnerTest {
             reply("", listOf(call("new", "call_tool", """{"name":"set_alarm","input":{"hour":8}}"""))),
             reply("定好了"),
         ))
-        AgentRunner(replacement, attempts).run(history, AgentConfig())
+        AgentRunner(replacement, attempts).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertEquals(listOf("set_alarm" to """{"hour":8}"""), replacement.calls)
     }
 
@@ -887,7 +887,7 @@ class AgentRunnerTest {
             reply("完成"),
         ))
         val tools = FakeTools(toolDefinitions = definitions) { _, _ -> "ok" }
-        AgentRunner(tools, transport).run(messages(), AgentConfig())
+        AgentRunner(tools, transport).run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertTrue(transport.bodies[1].toString().contains(large))
         assertEquals(listOf("large_tool" to "{}"), tools.calls)
     }
@@ -899,7 +899,7 @@ class AgentRunnerTest {
         ))
         val tools = FakeTools(toolDefinitions = deckTools) { _, _ -> "unexpected" }
         val history = messages()
-        AgentRunner(tools, transport).run(history, AgentConfig())
+        AgentRunner(tools, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertTrue(tools.calls.isEmpty())
         assertTrue(history.single { it.role() == "tool" }.jsonObject.text("content").startsWith("error: bad_args"))
     }
@@ -911,7 +911,7 @@ class AgentRunnerTest {
             reply("好"),
         ))
         val history = messages()
-        AgentRunner(FakeTools { _, _ -> "高数 90" }, transport).run(history, AgentConfig())
+        AgentRunner(FakeTools { _, _ -> "高数 90" }, transport).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         val shown = history.last { it.role() == "tool" }.jsonObject.text("content")
         assertTrue("本轮可用：g" in shown, shown)
     }
@@ -927,7 +927,7 @@ class AgentRunnerTest {
 
         history += buildJsonObject { put("role", "user"); put("content", "再说") }
         val chat = FakeTransport(listOf(reply("好")))
-        AgentRunner(FakeTools { _, _ -> "" }, chat).run(history, AgentConfig())
+        AgentRunner(FakeTools { _, _ -> "" }, chat).run(history, AgentConfig(apiFormat = AgentConfig.API_CHAT))
         assertFalse(AgentAnthropicFormat.NATIVE_KEY in chat.bodies[0]["messages"].toString())
     }
 }

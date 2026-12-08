@@ -214,9 +214,13 @@ internal class PidaiStage(
     fun holdStart(open: () -> Unit) {
         val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
         if (!isCurrent()) return
-        val key = runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load().deepSeekToolKey }.getOrDefault("")
+        val config = runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load() }.getOrNull()
+        val key = config?.voiceKey.orEmpty()
         if (key.isBlank()) {
-            com.xjtu.toolbox.platform.showBriefMessage("语音要用 DeepSeek Key：在小岱设置里填上就能按住说话")
+            com.xjtu.toolbox.platform.showBriefMessage(
+                if (config != null && !config.voiceInputEnabled) "语音输入已关闭：在小岱设置里打开就能按住说话"
+                else "语音要用 DeepSeek Key：在小岱设置里填上就能按住说话",
+            )
             return
         }
         ProactiveBubbleHost.clear()

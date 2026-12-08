@@ -67,6 +67,7 @@ internal fun ConfigPanel(
     var mcpEndpoint by remember { mutableStateOf(config.mcpEndpoint) }
     var mcpToken by remember { mutableStateOf(config.mcpToken) }
     var apiFormat by remember { mutableStateOf(config.apiFormat) }
+    var voiceInputEnabled by remember { mutableStateOf(config.voiceInputEnabled) }
     var mcpTesting by remember { mutableStateOf(false) }
     var mcpStatus by remember { mutableStateOf<String?>(null) }
     val uiPrefs = remember { keyValueStore("agent_config_ui") }
@@ -90,6 +91,7 @@ internal fun ConfigPanel(
             mcpToken = mcpToken.trim(),
             apiFormat = apiFormat,
             persona = persona.trim(),
+            voiceInputEnabled = voiceInputEnabled,
         ))
     }
 
@@ -131,7 +133,15 @@ internal fun ConfigPanel(
                         items = providerItems,
                         selectedIndex = providerIndex,
                         onSelectedIndexChange = {
-                            provider = AgentConfig.PROVIDERS[it]
+                            val next = AgentConfig.PROVIDERS[it]
+                            if (next != provider) {
+                                provider = next
+                                // 接口格式回到新服务商的默认：DeepSeek 选过的 Chat 带到 OpenAI，就不是它的默认 Responses 了
+                                apiFormat = ""
+                                // 上一家拉到的模型列表不适用了
+                                availableModels = emptyList()
+                                fetchError = null
+                            }
                             saveNow()
                         }
                     )
@@ -213,8 +223,10 @@ internal fun ConfigPanel(
                                     modifier = Modifier.padding(end = 12.dp),
                                 )
                             } else {
+                                // 看框里此刻的 Key：刚粘进来还没存盘也能拉
+                                val canFetch = apiKey.isNotBlank() || config.keyConfigured
                                 IconButton(
-                                    enabled = config.isConfigured,
+                                    enabled = canFetch,
                                     onClick = {
                                         fetchError = null
                                         fetchingModels = true
@@ -235,7 +247,7 @@ internal fun ConfigPanel(
                                     Icon(
                                         Icons.Default.Refresh,
                                         contentDescription = "拉取模型列表",
-                                        tint = if (config.isConfigured) MiuixTheme.colorScheme.primary
+                                        tint = if (canFetch) MiuixTheme.colorScheme.primary
                                         else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     )
                                 }
@@ -268,17 +280,20 @@ internal fun ConfigPanel(
                     }
                     run {
                         // 接口格式：OpenAI 默认 Responses，中转大多只有 Chat Completions（#427）；
-                        // DeepSeek 可切到 Anthropic 兼容线，联网搜索走服务端、不按次计费（#790）
+                        // DeepSeek 默认 Anthropic 兼容线（#790），可切回 Chat Completions
                         val formats = AgentConfig.apiFormatsFor(provider)
                         val effectiveFormat = AgentConfig(provider = provider, apiFormat = apiFormat).effectiveApiFormat
+                        val defaultFormat = AgentConfig(provider = provider).effectiveApiFormat
+                        fun formatLabel(f: String) = AgentConfig.apiFormatLabel(f) + if (f == defaultFormat) "（默认）" else ""
                         val formatIdx = formats.indexOf(effectiveFormat).coerceAtLeast(0)
                         com.xjtu.toolbox.ui.components.AppDropdownPreference(
                             title = "接口格式",
-                            summary = AgentConfig.apiFormatLabel(effectiveFormat),
-                            items = formats.map { AgentConfig.apiFormatLabel(it) },
+                            summary = formatLabel(effectiveFormat),
+                            items = formats.map { formatLabel(it) },
                             selectedIndex = formatIdx,
                             onSelectedIndexChange = {
-                                apiFormat = formats[it]
+                                // 选回默认就存空串：以后默认再变，跟着走
+                                apiFormat = formats[it].takeIf { f -> f != defaultFormat }.orEmpty()
                                 saveNow()
                             }
                         )
@@ -383,7 +398,14 @@ internal fun ConfigPanel(
                 }
             }
         }
+        // 聊天之外用 DeepSeek 的几件事（联网搜索、扫描件识别、语音识别）放在一张卡上，共用下面那一把 Key。
+        // 各自有开关、互不牵连：关掉搜索不会顺带关掉语音，反过来也一样
         item {
+            val supportsVoice = AgentCapability.VOICE_INPUT in host.honored
+            val searchOn = searchEngine != AgentConfig.SEARCH_OFF
+            val voiceOn = supportsVoice && voiceInputEnabled
+            // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
+            val ownKey = provider != AgentConfig.PROVIDER_DEEPSEEK
             Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
                 Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     com.xjtu.toolbox.ui.components.AppDropdownPreference(
@@ -396,17 +418,24 @@ internal fun ConfigPanel(
                             saveNow()
                         }
                     )
-                    val needsOwnKey = searchEngine == AgentConfig.SEARCH_DEEPSEEK && provider != AgentConfig.PROVIDER_DEEPSEEK
+                    if (supportsVoice) {
+                        top.yukonga.miuix.kmp.preference.SwitchPreference(
+                            title = "语音输入",
+                            summary = "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
+                            checked = voiceInputEnabled,
+                            onCheckedChange = { voiceInputEnabled = it; saveNow() },
+                        )
+                    }
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Key 不在这一端（浏览器）时只报状态，跟 API Key 那一行同理
-                        if (needsOwnKey && apiKeySection == null) {
+                        if (ownKey && apiKeySection == null) {
                             TextField(
                                 value = searchApiKey,
                                 onValueChange = {
                                     searchApiKey = it
                                     scheduleSave()
                                 },
-                                label = "DeepSeek API Key（联网搜索用）",
+                                label = "DeepSeek API Key（搜索、识别、语音用）",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().sensitive(),
                                 visualTransformation = PasswordVisualTransformation(),
@@ -417,16 +446,24 @@ internal fun ConfigPanel(
                                 keyboardActions = KeyboardActions(onDone = { saveNow() })
                             )
                         }
+                        val uses = listOfNotNull(
+                            "联网搜索（每千次 5 元）与扫描件识别（每千页 1.5 元）".takeIf { searchOn },
+                            "语音识别".takeIf { voiceOn },
+                        ).joinToString("、")
                         Text(
-                            when {
-                                searchEngine == AgentConfig.SEARCH_OFF ->
-                                    "不联网搜索、不读网页，也不识别扫描件。"
-                                needsOwnKey && apiKeySection != null ->
-                                    "搜索用的 DeepSeek Key${if (config.searchKeyConfigured) "已配置" else "未配置"}，在运行 serve 的机器上设置。"
-                                needsOwnKey ->
-                                    "聊天没走 DeepSeek，联网搜索和扫描件识别要单独一个 DeepSeek Key；留空则都不用。"
-                                else ->
-                                    "DeepSeek 官方搜索（每千次 5 元）与扫描件识别（每千页 1.5 元），和聊天共用 Key。"
+                            buildString {
+                                if (!searchOn) append("不联网搜索、不读网页，也不识别扫描件。")
+                                when {
+                                    uses.isEmpty() -> append(
+                                        if (ownKey && searchApiKey.isNotBlank()) "现在用不到 DeepSeek Key，填着的可以清空。"
+                                        else "现在用不到 DeepSeek Key。"
+                                    )
+                                    ownKey && apiKeySection != null -> append(
+                                        "${uses}用的 DeepSeek Key${if (config.searchKeyConfigured) "已配置" else "未配置"}，在运行 serve 的机器上设置。"
+                                    )
+                                    ownKey -> append("聊天没走 DeepSeek，${uses}用上面这把单独的 DeepSeek Key；留空则都不用。")
+                                    else -> append("${uses}和聊天共用 DeepSeek Key。")
+                                }
                             },
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
