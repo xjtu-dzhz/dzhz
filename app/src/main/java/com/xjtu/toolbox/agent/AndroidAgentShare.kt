@@ -12,24 +12,41 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
-internal fun androidAgentShareStore(): AgentShareStore {
-    AccountContext.restoreIfNeeded()
-    return AgentShareStore(keyValueStore("agent_shares" + AccountContext.safeSuffix()),
-        deleteImages = { paths -> paths.forEach { File(it).delete() } })
+internal fun androidAgentShareStore(context: Context, account: String? = AccountContext.activeAccountId): AgentShareStore {
+    return AgentShareStore(keyValueStore("agent_shares" + AccountContext.suffixFor(account)),
+        deleteImages = { paths -> paths.forEach { File(it).delete() } },
+        deletePdfs = { pdfs -> pdfs.forEach { deleteSharedPdf(context, account, it) } })
 }
 
-internal fun receiveAgentShare(text: String, images: List<String> = emptyList()) {
-    if (androidAgentShareStore().add(text, images) != null) AgentShareInbox.received()
+internal fun receiveAgentShare(context: Context, material: ImportedAgentShare): Boolean {
+    if (AccountContext.activeAccountId != material.account) return false
+    if (androidAgentShareStore(context, material.account).add(material.text, material.images, material.pdf) == null) return false
+    AgentShareInbox.received()
+    return true
 }
 
-internal data class ImportedAgentShare(val text: String, val images: List<String>, val unsupported: Boolean)
+internal data class ImportedAgentShare(
+    val text: String,
+    val images: List<String>,
+    val unsupported: Boolean,
+    val account: String?,
+    val pdf: AgentSharedPdf?,
+) {
+    fun deleteAttachments(context: Context) {
+        images.forEach { File(it).delete() }
+        pdf?.let { deleteSharedPdf(context, account, it) }
+    }
+}
 
 /**
  * 把分享或拖入的附件读成文字与图片。类型先看提供方、再看文件名；
  * 两者都说不清（空或 octet-stream，QQ 等常见）时先按图片解码，不行再按文本读。
  */
 internal suspend fun importAgentShare(context: Context, text: String, uris: List<String>, mime: String?): ImportedAgentShare = withContext(Dispatchers.IO) {
+    AccountContext.restoreIfNeeded()
+    val account = AccountContext.activeAccountId
     val texts = mutableListOf(text)
+    var pdf: AgentSharedPdf? = null
     val images = mutableListOf<String>()
     var unsupported = false
     try {
@@ -40,6 +57,11 @@ internal suspend fun importAgentShare(context: Context, text: String, uris: List
                 val type = (context.contentResolver.getType(uri) ?: mime).orEmpty().lowercase()
                 val name = displayName(context, uri)
                 val extension = name.substringAfterLast('.', "").lowercase()
+                if (type == "application/pdf" || extension == "pdf") {
+                    if (pdf != null || uri.scheme != "content") unsupported = true
+                    else pdf = importSharedPdf(context, uri, name, account)
+                    continue
+                }
                 val isImage = type.startsWith("image/") || extension in IMAGE_EXTENSIONS
                 val isText = type.startsWith("text/") || type == "message/rfc822" || extension in TEXT_EXTENSIONS
                 val unknown = !isImage && !isText && (type.isEmpty() || type == "application/octet-stream" || type == "*/*")
@@ -53,9 +75,10 @@ internal suspend fun importAgentShare(context: Context, text: String, uris: List
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { unsupported = true }
         }
-        ImportedAgentShare(texts.filter { it.isNotBlank() }.joinToString("\n\n").take(MAX_CHARS), images, unsupported)
+        ImportedAgentShare(texts.filter { it.isNotBlank() }.joinToString("\n\n").take(MAX_CHARS), images, unsupported, account, pdf)
     } catch (cancelled: CancellationException) {
         images.forEach { File(it).delete() }
+        pdf?.let { deleteSharedPdf(context, account, it) }
         throw cancelled
     }
 }

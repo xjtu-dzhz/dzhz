@@ -43,7 +43,7 @@ internal fun AgentShareSheet(
     supportsImages: Boolean,
     sendHint: String?,
     /** 发送时总是新开对话。 */
-    onSend: (AgentSharedMaterial) -> Unit,
+    onSend: (AgentSharedMaterial, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -70,7 +70,7 @@ internal fun AgentShareSheet(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = windowHeight * if (expanded) .75f else .5f), state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                 if (entries.isEmpty()) item {
-                    Text("从其他应用分享或拖入文字、链接、图片，会先收在这里。", style = MiuixTheme.textStyles.body2, color = summary,
+                    Text("从其他应用分享或拖入文字、链接、图片或 PDF，会先收在这里。", style = MiuixTheme.textStyles.body2, color = summary,
                         modifier = Modifier.padding(vertical = 24.dp))
                 }
                 items(entries, key = { it.id }) { item ->
@@ -81,7 +81,7 @@ internal fun AgentShareSheet(
                             copy(text); store.touch(item.id, text); entries = store.all()
                             scope.launch { listState.scrollToItem(0) }
                         },
-                        onSend = { text -> store.touch(item.id, text); onSend(item.copy(text = text)) },
+                        onSend = { text, pages -> store.touch(item.id, text); onSend(item.copy(text = text), pages) },
                     )
                 }
             }
@@ -98,16 +98,21 @@ private fun MaterialCard(
     supportsImages: Boolean,
     onRemove: () -> Unit,
     onCopy: (String) -> Unit,
-    onSend: (String) -> Unit,
+    onSend: (String, String) -> Unit,
 ) {
     var text by remember(item.id) { mutableStateOf(item.text) }
     var editing by remember(item.id) { mutableStateOf(false) }
+    var pages by remember(item.id) { mutableStateOf("1") }
+    val pdf = item.pdf
+    val validPages = pdf == null || (pages.isNotBlank() && runCatching {
+        AgentDocumentPages.select(pages, pdf.pageCount, SHARED_PDF_PAGE_LIMIT)
+    }.isSuccess)
     var confirmed by remember(item.id, text) { mutableStateOf(false) }
     val hints = remember(text) { sharePrivacyHints(text) }
     val ink = MiuixTheme.colorScheme.onSurface
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val lines = remember(text) { text.trim().lines().map { it.trim() }.filter { it.isNotEmpty() } }
-    val allowed = canSend && (text.isNotBlank() || item.images.isNotEmpty()) &&
+    val allowed = canSend && validPages && (text.isNotBlank() || item.images.isNotEmpty() || pdf != null) &&
         (hints.isEmpty() || confirmed) && (item.images.isEmpty() || supportsImages)
 
     Column(
@@ -116,17 +121,26 @@ private fun MaterialCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.Top) {
-            Text(lines.firstOrNull() ?: "图片", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+            Text(pdf?.name ?: lines.firstOrNull() ?: "图片", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             Text(shareTimeLabel(item.updatedAt), style = MiuixTheme.textStyles.footnote2, color = summary)
         }
-        if (editing) {
+        if (editing || pdf != null) {
             TextField(value = text, onValueChange = { text = it.take(30_000) }, maxLines = if (expanded) 14 else 8,
                 textStyle = MiuixTheme.textStyles.body2, modifier = Modifier.fillMaxWidth().padding(end = 6.dp))
         } else if (lines.size > 1) {
             Text(lines.drop(1).joinToString("\n"), style = MiuixTheme.textStyles.footnote1, color = summary,
                 maxLines = if (expanded) 14 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 6.dp))
+        }
+        if (pdf != null) {
+            Text("共 ${pdf.pageCount} 页。输入 PDF 页码，如 5 或 3-5，最多选 $SHARED_PDF_PAGE_LIMIT 页。",
+                style = MiuixTheme.textStyles.footnote1, color = summary)
+            TextField(value = pages, onValueChange = { pages = it.take(64) }, maxLines = 1,
+                textStyle = MiuixTheme.textStyles.body2, modifier = Modifier.fillMaxWidth().padding(end = 6.dp))
+            if (!validPages) Text("页码无效或超过每次可发送的页数。", color = MiuixTheme.colorScheme.error,
+                style = MiuixTheme.textStyles.footnote2)
+            Text("发送后，所选页的文字或页图会交给当前 AI 服务。", style = MiuixTheme.textStyles.footnote2, color = summary)
         }
         if (item.images.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item.images.forEach { AttachmentThumb(it, host, 52.dp) }
@@ -149,11 +163,13 @@ private fun MaterialCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             CardIcon(Icons.Outlined.DeleteOutline, "删除材料", onClick = onRemove)
             CardIcon(Icons.Outlined.ContentCopy, "复制材料", enabled = text.isNotBlank()) { onCopy(text) }
-            CardIcon(if (editing) Icons.Outlined.EditOff else Icons.Outlined.Edit, if (editing) "完成编辑" else "编辑材料") {
-                editing = !editing
+            if (pdf == null) {
+                CardIcon(if (editing) Icons.Outlined.EditOff else Icons.Outlined.Edit, if (editing) "完成编辑" else "编辑材料") {
+                    editing = !editing
+                }
             }
             Spacer(Modifier.weight(1f))
-            SendChip("发给小岱", enabled = allowed) { onSend(text) }
+            SendChip("发给小岱", enabled = allowed) { onSend(text, pages) }
         }
     }
 }

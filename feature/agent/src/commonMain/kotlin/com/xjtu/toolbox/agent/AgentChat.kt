@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -191,22 +192,54 @@ internal fun ChatPanel(
     val widgetTools = remember(config) {
         toolScope.async(host.io, start = CoroutineStart.LAZY) { host.interactiveTools(config) }
     }
+    var preparingSharedMaterial by remember { mutableStateOf(false) }
     val glass = LocalGlassStyle.current
     if (showSharedMaterials && pageVisible && sharedMaterials != null) AgentShareSheet(
-        store = sharedMaterials, host = host, canSend = config.isConfigured && !vm.isLoading,
+        store = sharedMaterials, host = host, canSend = config.isConfigured && !vm.isLoading && !preparingSharedMaterial,
         supportsImages = visionEnabled,
-        sendHint = when { !config.isConfigured -> "尚未配置 AI 服务，请先在小岱设置中配置"; vm.isLoading -> "正在生成，完成后可发送"; else -> null },
+        sendHint = when {
+            preparingSharedMaterial -> "正在准备选中的页…"
+            !config.isConfigured -> "尚未配置 AI 服务，请先在小岱设置中配置"
+            vm.isLoading -> "正在生成，完成后可发送"
+            else -> null
+        },
         onDismiss = { showSharedMaterials = false },
         // 材料各自成一段对话，不接在手头的话题后面
-        onSend = { material ->
-            val images = host.copySharedImages(material.images)
-            if (images.size != material.images.size) {
-                host.deleteImageFiles(images)
-                showBriefMessage("图片已失效，请重新分享")
-            } else {
-                vm.newSession()
-                showSharedMaterials = false
-                vm.sendMessage(material.text, config, llmAnnex = AgentAnnex.SHARED_MATERIAL, images = images, contextLabel = "分享材料")
+        onSend = { material, pages ->
+            if (!preparingSharedMaterial) {
+                preparingSharedMaterial = true
+                val account = host.accountId
+                toolScope.launch {
+                    val images = mutableListOf<String>()
+                    var delivered = false
+                    try {
+                        val pdf = material.pdf?.let {
+                            host.prepareSharedPdf(it, pages, visionEnabled, AgentVision.MAX_IMAGES_PER_MESSAGE - material.images.size)
+                        }
+                        images += pdf?.images.orEmpty()
+                        val sharedImages = host.copySharedImages(material.images)
+                        images += sharedImages
+                        require(sharedImages.size == material.images.size) { "图片已失效，请重新分享。" }
+                        if (account == host.accountId && showSharedMaterials && !vm.isLoading) {
+                            val question = material.text.ifBlank { if (pdf == null) "" else "请讲解所选 PDF 页面。" }
+                            val annex = pdf?.let { AgentAnnex.sharedPdf(it.text) } ?: AgentAnnex.SHARED_MATERIAL
+                            vm.newSession()
+                            showSharedMaterials = false
+                            vm.sendMessage(question, config, llmAnnex = annex, images = images.toList(),
+                                contextLabel = if (pdf == null) "分享材料" else "PDF 教材")
+                            delivered = true
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: IllegalArgumentException) {
+                        showBriefMessage(error.message ?: "材料读取失败")
+                    } catch (_: Exception) {
+                        showBriefMessage("暂时无法读取材料，请重新分享。")
+                    } finally {
+                        if (!delivered) host.deleteImageFiles(images)
+                        preparingSharedMaterial = false
+                    }
+                }
             }
         },
     )

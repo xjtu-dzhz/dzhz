@@ -9,36 +9,45 @@ import com.xjtu.toolbox.util.singletonState
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 
+const val SHARED_PDF_PAGE_LIMIT = 4
+
+@Serializable
+data class AgentSharedPdf(val id: String, val name: String, val pageCount: Int)
+
+data class AgentPreparedPdf(val text: String, val images: List<String>)
+
 @Serializable
 data class AgentSharedMaterial(
     val id: Long,
     val text: String,
     val images: List<String> = emptyList(),
     val updatedAt: Long,
+    val pdf: AgentSharedPdf? = null,
 )
 
 class AgentShareStore(
     private val prefs: KeyValueStore,
     private val deleteImages: (List<String>) -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val deletePdfs: (List<AgentSharedPdf>) -> Unit = {},
 ) {
     fun all(): List<AgentSharedMaterial> {
         val saved = runCatching { AppJson.decodeFromString<List<AgentSharedMaterial>>(prefs.getString(KEY) ?: "[]") }.getOrDefault(emptyList())
         val kept = saved.filter { now() - it.updatedAt < EXPIRY_MS }.sortedByDescending { it.updatedAt }.take(MAX_ITEMS)
         if (kept != saved) {
-            deleteImages(saved.filter { old -> kept.none { it.id == old.id } }.flatMap { it.images })
+            deleteAttachments(saved.filter { old -> kept.none { it.id == old.id } })
             write(kept)
         }
         return kept
     }
 
-    fun add(text: String, images: List<String> = emptyList()): AgentSharedMaterial? {
-        if (text.isBlank() && images.isEmpty()) return null
+    fun add(text: String, images: List<String> = emptyList(), pdf: AgentSharedPdf? = null): AgentSharedMaterial? {
+        if (text.isBlank() && images.isEmpty() && pdf == null) return null
         val saved = all()
         val stamp = maxOf(now(), (saved.maxOfOrNull { it.id } ?: 0) + 1)
-        val item = AgentSharedMaterial(stamp, text.trim().take(30_000), images.take(AgentVision.MAX_IMAGES_PER_MESSAGE), stamp)
+        val item = AgentSharedMaterial(stamp, text.trim().take(30_000), images.take(AgentVision.MAX_IMAGES_PER_MESSAGE), stamp, pdf)
         val next = listOf(item) + saved
-        deleteImages(next.drop(MAX_ITEMS).flatMap { it.images })
+        deleteAttachments(next.drop(MAX_ITEMS))
         write(next.take(MAX_ITEMS))
         return item
     }
@@ -51,8 +60,13 @@ class AgentShareStore(
 
     fun remove(id: Long) {
         val saved = all()
-        deleteImages(saved.filter { it.id == id }.flatMap { it.images })
+        deleteAttachments(saved.filter { it.id == id })
         write(saved.filterNot { it.id == id })
+    }
+
+    private fun deleteAttachments(items: List<AgentSharedMaterial>) {
+        deleteImages(items.flatMap { it.images })
+        deletePdfs(items.mapNotNull { it.pdf })
     }
 
     private fun write(items: List<AgentSharedMaterial>) { prefs.putString(KEY, AppJson.encodeToString(items)) }

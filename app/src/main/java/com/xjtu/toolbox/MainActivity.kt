@@ -276,18 +276,15 @@ class MainActivity : ComponentActivity() {
                 imported = material
                 ensureActive()
                 if (account != AccountContext.activeAccountId) return@launch
-                if (material.text.isNotBlank() || material.images.isNotEmpty()) {
-                    com.xjtu.toolbox.agent.receiveAgentShare(material.text, material.images)
-                    delivered = true
-                }
+                delivered = com.xjtu.toolbox.agent.receiveAgentShare(this@MainActivity, material)
                 val notice = when {
-                    material.unsupported -> if (delivered) "已导入可读取内容，部分附件暂不支持" else "暂不支持此文件，请分享文字、链接或图片"
+                    material.unsupported -> if (delivered) "已导入可读取内容，部分附件暂不支持" else "无法导入此文件。支持文字、链接、图片及16 MB 以内的未加密 PDF"
                     target.imageCount > target.imageUris.size -> "已接收前 ${target.imageUris.size} 张图片，每次最多 ${target.imageUris.size} 张"
                     else -> null
                 }
                 notice?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_SHORT).show() }
             } finally {
-                if (!delivered) imported?.images?.forEach { File(it).delete() }
+                if (!delivered) imported?.deleteAttachments(this@MainActivity)
             }
         }
     }

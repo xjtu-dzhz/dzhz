@@ -14,7 +14,6 @@ import com.xjtu.toolbox.nav.DeepLinkRouter
 import com.xjtu.toolbox.account.AccountContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import java.io.File
 
 @Composable
 internal fun rememberAgentDropTarget(): Modifier {
@@ -39,14 +38,11 @@ internal fun rememberAgentDropTarget(): Modifier {
                         imported = material
                         ensureActive()
                         if (account != AccountContext.activeAccountId) return@launch
-                        if (material.text.isNotBlank() || material.images.isNotEmpty()) {
-                            receiveAgentShare(material.text, material.images)
-                            saved = true
-                        }
-                        if (material.unsupported) com.xjtu.toolbox.platform.showBriefMessage("部分内容暂不支持，请分享文字、链接或图片")
+                        saved = receiveAgentShare(context, material)
+                        if (material.unsupported) com.xjtu.toolbox.platform.showBriefMessage("部分附件无法导入")
                     } finally {
                         permission?.release()
-                        if (!saved) imported?.images?.forEach { File(it).delete() }
+                        if (!saved) imported?.deleteAttachments(context)
                     }
                 }
                 return true
@@ -55,7 +51,7 @@ internal fun rememberAgentDropTarget(): Modifier {
     }
     return Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = { event -> event.toAndroidDragEvent().clipDescription?.let {
-            it.hasMimeType("text/*") || it.hasMimeType("image/*")
+            it.hasMimeType("text/*") || it.hasMimeType("image/*") || it.hasMimeType("application/pdf")
         } == true },
         target = target,
     )

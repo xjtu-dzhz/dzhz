@@ -31,6 +31,19 @@ class AgentShareStoreTest {
         assertEquals(31, deleted.size)
     }
 
+    @Test fun pdfOnlyMaterialSurvivesReloadAndIsDeletedWhenExpired() {
+        val prefs = MemoryPrefs()
+        val pdf = AgentSharedPdf("test-pdf-id", "高等数学.pdf", 12)
+        val removed = mutableListOf<AgentSharedPdf>()
+        val store = AgentShareStore(prefs, now = { 1000L })
+        assertNotNull(store.add("", pdf = pdf))
+        assertEquals(pdf, AgentShareStore(prefs, now = { 1000L }).all().single().pdf)
+
+        val expired = AgentShareStore(prefs, now = { 1000L + AgentShareStore.EXPIRY_MS }, deletePdfs = { removed += it })
+        assertTrue(expired.all().isEmpty())
+        assertEquals(listOf(pdf), removed)
+    }
+
     @Test fun sensitiveKeywordsAndIdentifiersRequireReview() {
         assertTrue(sharePrivacyHints("验证码：123456").contains("密码或验证码"))
         assertTrue(sharePrivacyHints("联系电话 13812345678").contains("手机号"))

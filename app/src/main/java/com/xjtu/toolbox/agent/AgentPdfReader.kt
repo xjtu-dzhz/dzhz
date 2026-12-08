@@ -9,6 +9,8 @@ import java.io.File
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * PDF 用系统 [PdfRenderer]（API 35 起能取文字、检索，更低版本只能转图或 OCR）：文字页直接读；空文字页有 DeepSeek Key 时逐页 OCR，
@@ -86,6 +88,43 @@ internal object AgentPdfReader {
         }
         text.append("\nocr_note: 扫描页已识别为文字；公式、图表要看原样用 mode=images")
         return images(text.toString(), fallback)
+    }
+
+    /** 仅准备发送页，附件原件留在本地分享资料库。 */
+    suspend fun readSharedPages(
+        file: File,
+        title: String,
+        pages: String,
+        supportsImages: Boolean,
+        imageSlots: Int,
+        saveImage: (ByteArray) -> Unit,
+    ): String = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+        PdfRenderer(fd).use { pdf ->
+            val selected = AgentDocumentPages.select(pages, pdf.pageCount, SHARED_PDF_PAGE_LIMIT)
+            val textByPage = selected.associateWith { page ->
+                currentCoroutineContext().ensureActive()
+                pageText(pdf, page)
+            }
+            val imagePages = selected.filter { textByPage.getValue(it).isBlank() }
+            require(imagePages.isEmpty() || supportsImages) { "第 ${imagePages.joinToString("、")} 页需要看图，请切换支持图片的模型。" }
+            require(imagePages.size <= imageSlots) { "页面图和已选图片超过附件上限，请减少页数或单独分享 PDF。" }
+            for (page in imagePages) {
+                currentCoroutineContext().ensureActive()
+                saveImage(render(pdf, page))
+            }
+            buildString {
+                appendLine("PDF：$title")
+                appendLine("选中物理页：${selected.joinToString("、")}")
+                if (imagePages.isNotEmpty()) appendLine("页面图按此顺序对应 PDF 第 ${imagePages.joinToString("、")} 页。")
+                for ((page, text) in textByPage) {
+                    if (text.isBlank()) continue
+                    appendLine("【PDF 第 $page 页】")
+                    val budget = TEXT_LIMIT / selected.size
+                    appendLine(text.take(budget))
+                    if (text.length > budget) appendLine("（本页文字已截断）")
+                }
+            }
+        }
     }
 
     private fun <T> open(context: Context, bytes: ByteArray, block: (PdfRenderer) -> T): T {

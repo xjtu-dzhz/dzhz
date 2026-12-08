@@ -279,7 +279,31 @@ internal class AndroidAgentHost(
         paths.forEach { runCatching { File(it).delete() } }
     }
 
-    override fun sharedMaterials(): AgentShareStore = androidAgentShareStore()
+    override fun sharedMaterials(): AgentShareStore = androidAgentShareStore(context)
+
+    override suspend fun prepareSharedPdf(pdf: AgentSharedPdf, pages: String, supportsImages: Boolean, imageSlots: Int): AgentPreparedPdf {
+        val account = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
+        require(androidAgentShareStore(context, account).all().any { it.pdf == pdf }) { "PDF 已失效，请重新分享。" }
+        val rendered = mutableListOf<String>()
+        var prepared = false
+        try {
+            val text = withContext(Dispatchers.IO) {
+                val source = sharedPdfFile(context, account, pdf.id)
+                require(source.isFile && source.length() in 1L..MAX_SHARED_PDF_BYTES) { "PDF 已失效或超过大小限制。" }
+                AgentPdfReader.readSharedPages(source, pdf.name, pages, supportsImages, imageSlots) { bytes ->
+                    val image = File(agentImageDir(context, account), "${UUID.randomUUID()}.jpg")
+                    rendered += image.absolutePath
+                    image.writeBytes(bytes)
+                }
+            }
+            require(account == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch) { "账号已切换，请重新打开材料。" }
+            prepared = true
+            return AgentPreparedPdf(text, rendered.toList())
+        } finally {
+            if (!prepared) deleteImageFiles(rendered)
+        }
+    }
 
     override fun copySharedImages(paths: List<String>): List<String> = paths.mapNotNull { path ->
         runCatching { File(path).copyTo(File(agentImageDir(context), "${UUID.randomUUID()}.jpg")).absolutePath }.getOrNull()
@@ -357,8 +381,8 @@ private const val AGENT_IMAGE_DIR = "agent_images"
 
 private const val AGENT_IMAGE_TAG = "AgentVision"
 
-private fun agentImageDir(context: Context): File =
-    File(context.filesDir, "$AGENT_IMAGE_DIR${AccountContext.safeSuffix()}")
+private fun agentImageDir(context: Context, account: String? = AccountContext.activeAccountId): File =
+    File(context.filesDir, "$AGENT_IMAGE_DIR${AccountContext.suffixFor(account)}")
         .apply { mkdirs() }
 
 /** 把用户选中的图片压好存进私有目录，返回文件绝对路径；失败返回 null。 */

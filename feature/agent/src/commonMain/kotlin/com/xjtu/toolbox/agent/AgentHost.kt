@@ -128,6 +128,8 @@ interface AgentHost {
 
     fun sharedMaterials(): AgentShareStore? = null
     fun copySharedImages(paths: List<String>): List<String> = emptyList()
+    suspend fun prepareSharedPdf(pdf: AgentSharedPdf, pages: String, supportsImages: Boolean, imageSlots: Int): AgentPreparedPdf =
+        throw IllegalArgumentException("此平台暂不支持读取分享的 PDF。")
 
     /** 读工具落下的平面图缓存（图书馆座位卡的底图，`:app` = `cacheDir/library_plan/<name>`）。 */
     suspend fun readPlanImage(name: String): DecodedPlanImage? = null
