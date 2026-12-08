@@ -321,9 +321,35 @@ private const val DIAGNOSTICS_HEADER = "> ### 诊断信息"
 internal fun hasDiagnostics(body: String): Boolean = body.lines().any { it.trim() == DIAGNOSTICS_HEADER }
 
 /** 正文末尾换行后接上诊断引用块；[info] 是「键：值」的多行文本，可带折叠的日志块（空行保留，`<details>` 要靠它分段）。 */
-internal fun withDiagnostics(body: String, info: String): String {
-    val block = (listOf(DIAGNOSTICS_HEADER) + info.trim().lines().map { if (it.isBlank()) ">" else "> $it" }).joinToString("\n")
-    return if (body.isBlank()) block else body.trimEnd() + "\n\n" + block
+internal fun withDiagnostics(body: String, info: String): String =
+    joinDiagnostics(if (body.isBlank()) "" else body.trimEnd(), diagnosticsBlock(info))
+
+private fun diagnosticsBlock(info: String): String =
+    (listOf(DIAGNOSTICS_HEADER) + info.trim().lines().map { if (it.isBlank()) ">" else "> $it" }).joinToString("\n")
+
+/** 用户写的正文接上诊断块；[splitDiagnostics] 能原样拆回来（输入框里行尾的换行也不丢）。 */
+internal fun joinDiagnostics(written: String, block: String?): String = when {
+    block == null -> written
+    written.isEmpty() -> block
+    else -> written + "\n\n" + block
+}
+
+/**
+ * 正文拆成用户写的部分和末尾的诊断块（没附时为 null）。只认「从诊断标题到结尾都是引用行」的块：
+ * 标题后面还跟着别的文字（旧草稿里手打过）就不拆，整段照原样给输入框，免得把用户写的藏起来。
+ */
+internal fun splitDiagnostics(body: String): Pair<String, String?> {
+    var lineStart = 0
+    while (lineStart <= body.length) {
+        val lineEnd = body.indexOf('\n', lineStart).let { if (it < 0) body.length else it }
+        if (body.substring(lineStart, lineEnd).trim() == DIAGNOSTICS_HEADER) {
+            val block = body.substring(lineStart)
+            if (!block.lines().all { it.trimStart().startsWith(">") }) return body to null
+            return body.substring(0, lineStart).removeSuffix("\n\n") to block
+        }
+        lineStart = lineEnd + 1
+    }
+    return body to null
 }
 
 /** 发帖页：选分类、写标题和正文，可切到预览看 Markdown 效果。 */
@@ -524,6 +550,36 @@ private fun DiscussionCategoryRow(
     }
 }
 
+/** 输入框下面那一条：诊断信息已经附上，发出去时在正文末尾（预览里能看到，日志是折叠的）。 */
+@Composable
+private fun AttachedDiagnosticsChip(enabled: Boolean, onRemove: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.secondaryContainer)
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "已附诊断信息：版本、机型、系统和最近一次崩溃日志，发布时接在正文末尾",
+            style = MiuixTheme.textStyles.footnote1,
+            color = colors.onSurfaceVariantSummary,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "移除",
+            style = MiuixTheme.textStyles.footnote1,
+            color = colors.primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = enabled, onClick = onRemove)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+    }
+}
+
 /**
 * 编辑 / 预览两态的 Markdown 输入框，发帖和回帖共用。
 * 输入 @ 时在上方列出 [mentionCandidates] 里匹配的人，点一下补全成「@用户名 」。
@@ -541,9 +597,13 @@ fun MarkdownEditor(
     /** 非 null 时显示「插入诊断信息」，返回要插的引用块。 */
     diagnostics: (() -> String)? = null,
 ) {
+    // 附上的诊断信息（含整段崩溃日志）不进输入框：框里只有用户自己写的，诊断块挂在下面一条小条上，
+    // 改字时原样接回末尾。整段堆栈摊在输入框里，发帖页会长得翻不到底
+    val (written, attached) = remember(value) { splitDiagnostics(value) }
+    val emit: (String) -> Unit = { text -> onValueChange(joinDiagnostics(text, attached)) }
     // 要知道光标位置才能判断「正在输 @」，所以内部用 TextFieldValue；外部仍只关心字符串
-    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+    var field by remember { mutableStateOf(TextFieldValue(written, TextRange(written.length))) }
+    if (field.text != written) field = TextFieldValue(written, TextRange(written.length))
     val query = remember(field) { if (field.selection.collapsed) mentionQuery(field.text, field.selection.start) else null }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -557,7 +617,7 @@ fun MarkdownEditor(
             )
             Spacer(Modifier.weight(1f))
             // 反馈类分类：图片左边一个「插入诊断信息」，已插过就不再显示（#463）
-            if (diagnostics != null && !hasDiagnostics(value)) {
+            if (diagnostics != null && attached == null && !hasDiagnostics(value)) {
                 Text(
                     "插入诊断信息",
                     style = MiuixTheme.textStyles.footnote1,
@@ -565,11 +625,8 @@ fun MarkdownEditor(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(enabled = enabled) {
-                            val text = withDiagnostics(field.text, diagnostics())
-                            if (text.length <= 65536) {
-                                field = TextFieldValue(text, TextRange(text.length))
-                                onValueChange(text)
-                            }
+                            val text = joinDiagnostics(field.text, diagnosticsBlock(diagnostics()))
+                            if (text.length <= 65536) onValueChange(text)
                         }
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                 )
@@ -578,9 +635,9 @@ fun MarkdownEditor(
                 val start = field.selection.min
                 val end = field.selection.max
                 val text = field.text.replaceRange(start, end, markdown)
-                require(text.length <= 65536) { "正文已接近长度上限，请缩短后再插入图片" }
+                require(joinDiagnostics(text, attached).length <= 65536) { "正文已接近长度上限，请缩短后再插入图片" }
                 field = TextFieldValue(text, TextRange(start + markdown.length))
-                onValueChange(text)
+                emit(text)
                 onPreviewChange(false)
             }
         }
@@ -608,15 +665,15 @@ fun MarkdownEditor(
                             val inserted = "@${user.login} "
                             val text = field.text.replaceRange(start, cursor, inserted)
                             field = TextFieldValue(text, TextRange(start + inserted.length))
-                            onValueChange(text)
+                            emit(text)
                         }
                     }
                     TextField(
                         value = field,
                         onValueChange = {
-                            if (it.text.length <= 65536) {
+                            if (joinDiagnostics(it.text, attached).length <= 65536) {
                                 field = it
-                                if (it.text != value) onValueChange(it.text)
+                                if (it.text != written) emit(it.text)
                             }
                         },
                         label = label,
@@ -624,6 +681,7 @@ fun MarkdownEditor(
                         enabled = enabled,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (attached != null) AttachedDiagnosticsChip(enabled) { onValueChange(field.text) }
                 }
             }
         }
