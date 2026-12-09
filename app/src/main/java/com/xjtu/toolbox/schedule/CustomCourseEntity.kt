@@ -95,6 +95,12 @@ interface CustomCourseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(course: CustomCourseEntity): Long
 
+    @Transaction
+    suspend fun saveTogether(courses: List<CustomCourseEntity>, replacing: List<CustomCourseEntity>) {
+        replacing.forEach { delete(it) }
+        courses.forEach { if (it.id == 0L) insert(it) else update(it) }
+    }
+
     @Update
     suspend fun update(course: CustomCourseEntity)
 

@@ -30,6 +30,9 @@ interface CustomCourseStore {
     /** 新增，返回落库后的自增主键。 */
     suspend fun insert(course: CustomCourse): Long
 
+    /** 一次保存这一批日程，以及用户确认要替换的条目。 */
+    suspend fun saveTogether(courses: List<CustomCourse>, replacing: List<CustomCourse>)
+
     suspend fun update(course: CustomCourse)
 
     suspend fun delete(course: CustomCourse)
@@ -68,6 +71,16 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
         val id = (rows.maxOfOrNull { it.id } ?: 0L) + 1
         write(rows + course.copy(id = id))
         id
+    }
+
+    override suspend fun saveTogether(courses: List<CustomCourse>, replacing: List<CustomCourse>) = lock.withLock {
+        val rows = all()
+        var lastId = rows.maxOfOrNull { it.id } ?: 0L
+        val replacedIds = replacing.map { it.id }.toSet()
+        val updated = courses.filter { it.id != 0L }.associateBy { it.id }
+        val remaining = rows.filterNot { it.id in replacedIds }.map { updated[it.id] ?: it }
+        val added = courses.filter { it.id == 0L }.map { it.copy(id = ++lastId) }
+        write(remaining + added)
     }
 
     override suspend fun update(course: CustomCourse) = lock.withLock {
