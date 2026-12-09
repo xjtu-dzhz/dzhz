@@ -1120,8 +1120,8 @@ class LmsApi(private val site: SiteSession) {
                             mute = v.get("mute").safeBoolean() || v.get("mute").safeInt() == 1,
                             isBestAudio = v.get("is_best_audio").safeBoolean(),
                             playType = v.get("play_type").safeString() ?: v.get("media_protocol").safeString() ?: "",
-                            downloadUrl = v.get("download_url").safeString() ?: url ?: "",
-                            playUrl = v.get("play_url").safeString() ?: url ?: "",
+                            downloadUrl = v.get("download_url").safeString().orEmpty(),
+                            playUrl = v.get("play_url").safeString()?.takeIf { it.isNotBlank() } ?: url.orEmpty(),
                             fileKey = v.get("file_key").safeString() ?: "",
                             size = v.get("size").safeInt()
                         )
