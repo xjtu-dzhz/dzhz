@@ -77,7 +77,8 @@ internal object TextbookPluginBridge {
         agentCall: Boolean,
         readPage: (Context, String, Int) -> String? = ::readLocalTextbookPage,
     ): String {
-        if ((tool == READ) != agentCall) return failure("not_allowed")
+        val requestsRead = tool == READ
+        if (requestsRead != agentCall) return failure("not_allowed")
         val selection = synchronized(lock) { currentSelection() } ?: return failure("no_selection")
         return when (tool) {
             INFO -> {

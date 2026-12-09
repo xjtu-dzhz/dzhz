@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -69,8 +70,7 @@ internal fun AnnotatedTextbookPage(
     var saving by remember(store, pageId) { mutableStateOf(false) }
     var error by remember(store, pageId) { mutableStateOf<String?>(null) }
     var editor by remember(store, pageId) { mutableStateOf<NoteEditor?>(null) }
-    val draft = remember(store, pageId) { mutableStateListOf<Offset>() }
-    var draftTool by remember(store, pageId) { mutableStateOf<TextbookPenTool?>(null) }
+    val draft = remember(store, pageId) { TextbookStrokeDraft() }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(store, pageId) {
@@ -127,6 +127,35 @@ internal fun AnnotatedTextbookPage(
         }
     }
 
+    TextbookAnnotationCanvas(
+        bitmap = bitmap,
+        label = label,
+        marks = marks.orEmpty(),
+        draft = draft,
+        error = error,
+        pen = Modifier.textbookPenInput(draft, tool, { acceptPen }, { active, points -> finishPen(active, points) }),
+    )
+
+    editor?.let { target ->
+        TextbookNoteEditor(target, onDismiss = { editor = null }) { note ->
+            when (val existing = target.existing) {
+                null -> add(Jiaocai1Annotation(Jiaocai1AnnotationKind.Note, listOf(target.point), note))
+                else -> change { pageMarks -> pageMarks.map { if (it.id == existing.id) it.copy(text = note) else it } }
+            }
+            editor = null
+        }
+    }
+}
+
+@Composable
+private fun TextbookAnnotationCanvas(
+    bitmap: ImageBitmap,
+    label: String,
+    marks: List<Jiaocai1Annotation>,
+    draft: TextbookStrokeDraft,
+    error: String?,
+    pen: Modifier,
+) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val frame = fitTextbookPage(
             IntSize(constraints.maxWidth, constraints.maxHeight),
@@ -137,66 +166,12 @@ internal fun AnnotatedTextbookPage(
             Box(
                 Modifier.size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() })
                     .clipToBounds()
-                    .pointerInput(store, pageId, tool) {
-                        val penMode = tool ?: return@pointerInput
-                        awaitEachGesture {
-                            var pen: PointerId? = null
-                            var activeTool: TextbookPenTool = penMode
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = if (pen != null) event.changes.firstOrNull { it.id == pen }
-                                    else event.changes.firstOrNull {
-                                        acceptPen && !it.isConsumed && it.changedToDownIgnoreConsumed() &&
-                                            (it.type == PointerType.Stylus || it.type == PointerType.Eraser) &&
-                                            it.position.x in 0f..size.width.toFloat() &&
-                                            it.position.y in 0f..size.height.toFloat()
-                                    }
-                                    if (change != null) {
-                                        if (pen == null) {
-                                            pen = change.id
-                                            if (change.type == PointerType.Eraser) activeTool = TextbookPenTool.Erase
-                                            draftTool = activeTool
-                                        }
-                                        // Suppress pan/zoom and stray touch events while the pen owns this gesture.
-                                        event.changes.forEach { it.consume() }
-                                        val point = normalizedPagePoint(change.position, size)
-                                        val previous = draft.lastOrNull()
-                                        if (previous == null || (point - previous).getDistanceSquared() > 0.000001f) {
-                                            if (draft.size == JIAOCAI_MAX_STROKE_POINTS) {
-                                                val sampled = draft.filterIndexed { index, _ -> index % 2 == 0 }
-                                                draft.clear()
-                                                draft.addAll(sampled)
-                                            }
-                                            draft.add(point)
-                                        }
-                                        if (!change.pressed) {
-                                            if ((activeTool != TextbookPenTool.Note && activeTool != TextbookPenTool.Erase) ||
-                                                (point - draft.first()).getDistance() < 0.025f) {
-                                                finishPen(activeTool, draft.toList())
-                                            }
-                                            break
-                                        }
-                                    }
-                                    if (event.changes.none { it.pressed }) break
-                                }
-                            } finally {
-                                draftTool = null
-                                draft.clear()
-                            }
-                        }
-                    },
+                    .then(pen),
             ) {
                 Image(bitmap, label, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
                 Canvas(Modifier.matchParentSize()) {
-                    marks.orEmpty().forEach { drawAnnotation(it.kind, it.points) }
-                    if (draft.isNotEmpty()) {
-                        when (draftTool) {
-                            TextbookPenTool.Ink -> drawAnnotation(Jiaocai1AnnotationKind.Ink, draft)
-                            TextbookPenTool.Highlight -> drawAnnotation(Jiaocai1AnnotationKind.Highlight, draft)
-                            else -> Unit
-                        }
-                    }
+                    marks.forEach { drawAnnotation(it.kind, it.points) }
+                    draft.previewKind()?.let { kind -> drawAnnotation(kind, draft.points) }
                 }
             }
         }
@@ -204,27 +179,104 @@ internal fun AnnotatedTextbookPage(
             Text(it, color = MiuixTheme.colorScheme.error, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
+}
 
-    editor?.let { target ->
-        var note by remember(target) { mutableStateOf(target.existing?.text.orEmpty()) }
-        OverlayDialog(show = true, title = "点位批注", onDismissRequest = { editor = null }) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextField(note, { note = it.take(JIAOCAI_MAX_NOTE_LENGTH) }, label = "批注内容",
-                    maxLines = 5, modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton("取消", { editor = null }, modifier = Modifier.weight(1f))
-                    TextButton("保存", {
-                        when (val existing = target.existing) {
-                            null -> add(Jiaocai1Annotation(Jiaocai1AnnotationKind.Note, listOf(target.point), note.trim()))
-                            else -> change { marks -> marks.map { if (it.id == existing.id) it.copy(text = note.trim()) else it } }
-                        }
-                        editor = null
-                    }, modifier = Modifier.weight(1f), enabled = note.isNotBlank())
-                }
+@Composable
+private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var note by remember(target) { mutableStateOf(target.existing?.text.orEmpty()) }
+    OverlayDialog(show = true, title = "点位批注", onDismissRequest = onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextField(note, { note = it.take(JIAOCAI_MAX_NOTE_LENGTH) }, label = "批注内容",
+                maxLines = 5, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton("取消", onDismiss, modifier = Modifier.weight(1f))
+                TextButton("保存", { onSave(note.trim()) }, modifier = Modifier.weight(1f), enabled = note.isNotBlank())
             }
         }
     }
 }
+
+private class TextbookStrokeDraft {
+    val points = mutableStateListOf<Offset>()
+    private var activeTool by mutableStateOf<TextbookPenTool?>(null)
+
+    fun begin(tool: TextbookPenTool) { activeTool = tool }
+
+    fun add(point: Offset) {
+        val previous = points.lastOrNull()
+        if (previous != null && (point - previous).getDistanceSquared() <= 0.000001f) return
+        if (points.size == JIAOCAI_MAX_STROKE_POINTS) {
+            val sampled = points.filterIndexed { index, _ -> index % 2 == 0 }
+            points.clear()
+            points.addAll(sampled)
+        }
+        points.add(point)
+    }
+
+    fun previewKind(): Jiaocai1AnnotationKind? {
+        if (points.isEmpty()) return null
+        return when (activeTool) {
+            TextbookPenTool.Ink -> Jiaocai1AnnotationKind.Ink
+            TextbookPenTool.Highlight -> Jiaocai1AnnotationKind.Highlight
+            else -> null
+        }
+    }
+
+    fun finish(point: Offset, action: (TextbookPenTool, List<Offset>) -> Unit) {
+        val tool = activeTool ?: return
+        val tapRequired = tool == TextbookPenTool.Note || tool == TextbookPenTool.Erase
+        if (!tapRequired || (point - points.first()).getDistance() < 0.025f) action(tool, points.toList())
+    }
+
+    fun clear() {
+        activeTool = null
+        points.clear()
+    }
+}
+
+private fun Modifier.textbookPenInput(
+    draft: TextbookStrokeDraft,
+    tool: TextbookPenTool?,
+    acceptPen: () -> Boolean,
+    finishPen: (TextbookPenTool, List<Offset>) -> Unit,
+): Modifier = pointerInput(draft, tool) {
+    val penMode = tool ?: return@pointerInput
+    awaitEachGesture {
+        var pen: PointerId? = null
+        try {
+            do {
+                val event = awaitPointerEvent()
+                val activePen = pen
+                val change = when {
+                    activePen != null -> event.changes.firstOrNull { it.id == activePen }
+                    acceptPen() -> event.changes.firstOrNull { it.startsTextbookStroke(size) }
+                    else -> null
+                }
+                if (change != null) {
+                    if (activePen == null) {
+                        pen = change.id
+                        draft.begin(if (change.type == PointerType.Eraser) TextbookPenTool.Erase else penMode)
+                    }
+                    // The zoom container only receives unconsumed gestures.
+                    event.changes.forEach { it.consume() }
+                    val point = normalizedPagePoint(change.position, size)
+                    draft.add(point)
+                    if (!change.pressed) {
+                        draft.finish(point, finishPen)
+                        break
+                    }
+                }
+            } while (event.changes.any { it.pressed })
+        } finally {
+            draft.clear()
+        }
+    }
+}
+
+private fun PointerInputChange.startsTextbookStroke(size: IntSize): Boolean =
+    (type == PointerType.Stylus || type == PointerType.Eraser) &&
+        !isConsumed && changedToDownIgnoreConsumed() &&
+        position.x in 0f..size.width.toFloat() && position.y in 0f..size.height.toFloat()
 
 private fun DrawScope.drawAnnotation(kind: Jiaocai1AnnotationKind, points: List<Offset>) {
     val start = renderedPagePoint(points.first(), size)

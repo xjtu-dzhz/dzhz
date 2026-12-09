@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -70,35 +71,25 @@ internal fun AndroidTextbookAgentLayout(
                 assistant == currentAssistant && epoch == AccountContext.switchEpoch && account == AccountContext.activeAccountId &&
                     generation == DemoOptions.generation && !DemoOptions.isActive()
             }
-            if (!current() || !router.canOpen(AppRoute.Agent)) return@ask
-            var staged: String? = null
-            var handedOff = false
-            try {
-                val bytes = loadPage()
-                currentCoroutineContext().ensureActive()
-                if (!current()) return@ask
-                if (bytes != null) withContext(Dispatchers.IO) {
-                    staged = attachTextbookPageImage(context, bytes, account, current)
-                }
-                currentCoroutineContext().ensureActive()
-                if (!current() || !router.canOpen(AppRoute.Agent)) return@ask
-                val path = staged
-                if (path == null) {
-                    showBriefMessage("当前页图读取失败，请稍后重试")
-                    return@ask
-                }
-                val useSidebar = wideNow && assistant.presentation == PluginReaderPresentation.SidebarOnWide
-                val draft = textbookPageDraft(label, path, useSidebar, assistant.prompt, current)
-                if (useSidebar) {
-                    inbox.offer(draft)
-                    sidebarOpen = true
-                } else {
-                    AgentPendingPrompt.offer(draft)
-                    router.open(AppRoute.Agent)
-                }
-                handedOff = true
-            } finally {
-                if (!handedOff) staged?.let { File(it).delete() }
+            val canOpenAgent = { current() && router.canOpen(AppRoute.Agent) }
+            if (!canOpenAgent()) return@ask
+            val path = prepareTextbookPage(context, account, current, loadPage)
+            if (!canOpenAgent()) {
+                path?.let { File(it).delete() }
+                return@ask
+            }
+            if (path == null) {
+                showBriefMessage("当前页图读取失败，请稍后重试")
+                return@ask
+            }
+            val useSidebar = wideNow && assistant.presentation == PluginReaderPresentation.SidebarOnWide
+            val draft = textbookPageDraft(label, path, useSidebar, assistant.prompt, current)
+            if (useSidebar) {
+                inbox.offer(draft)
+                sidebarOpen = true
+            } else {
+                AgentPendingPrompt.offer(draft)
+                router.open(AppRoute.Agent)
             }
         } else null
 
@@ -120,6 +111,30 @@ internal fun AndroidTextbookAgentLayout(
                 }
             }
         }
+    }
+}
+
+private suspend fun prepareTextbookPage(
+    context: Context,
+    account: String?,
+    isCurrent: () -> Boolean,
+    loadPage: suspend () -> ByteArray?,
+): String? {
+    val bytes = loadPage() ?: return null
+    currentCoroutineContext().ensureActive()
+    if (!isCurrent()) return null
+
+    var path: String? = null
+    var ready = false
+    try {
+        withContext(Dispatchers.IO) {
+            path = attachTextbookPageImage(context, bytes, account, isCurrent)
+        }
+        currentCoroutineContext().ensureActive()
+        ready = isCurrent()
+        return path.takeIf { ready }
+    } finally {
+        if (!ready) path?.let { File(it).delete() }
     }
 }
 
