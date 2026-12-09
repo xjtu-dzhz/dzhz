@@ -470,10 +470,19 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
         WindowDialog(
             show = true,
             title = "时间冲突",
-            summary = summary,
             onDismissRequest = { vm.pendingSave = null },
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = summary,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp)
+                        .verticalScroll(rememberScrollState()),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
                 TextButton(
                     text = if (overlaps.isEmpty()) "都保留" else "保留重叠时段",
                     onClick = { vm.commitCustomCourses(courses, emptyList()) },
