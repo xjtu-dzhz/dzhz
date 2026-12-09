@@ -14,6 +14,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class CustomCourseStoreJvmTest {
@@ -30,6 +31,10 @@ class CustomCourseStoreJvmTest {
                     writes++
                     backing.putString(key, value)
                 }
+                override fun putStringDurably(key: String, value: String?) {
+                    writes++
+                    backing.putStringDurably(key, value)
+                }
             })
             val existing = CustomCourse(
                 accountId = "account", courseName = "旧日程", weekBits = "10",
@@ -38,11 +43,29 @@ class CustomCourseStoreJvmTest {
             val oldId = store.insert(existing)
             val first = existing.copy(courseName = "活动", location = "东教")
             val second = first.copy(location = "西教", dayOfWeek = 2, weekBits = "01")
-            store.saveTogether(listOf(first, second), listOf(existing.copy(id = oldId)))
+            val original = existing.copy(id = oldId)
+            val addedAfterReview = existing.copy(courseName = "新冲突")
+            val newConflict = addedAfterReview.copy(id = store.insert(addedAfterReview))
+            val pending = store.saveTogether(listOf(first, second), listOf(original)) { current ->
+                current.filter { it.id != oldId }.takeIf { it.isNotEmpty() }
+            }
+            assertEquals(listOf(newConflict), pending)
+            assertEquals(setOf(original, newConflict), store.getByTerm("account", "term").toSet())
+            assertEquals(2, writes)
+
+            val readOnlyStore = KeyValueCustomCourseStore(object : KeyValueStore by backing {
+                override fun putStringDurably(key: String, value: String?) = error("只读")
+            })
+            assertFailsWith<IllegalStateException> {
+                readOnlyStore.saveTogether(listOf(first, second), listOf(original, newConflict))
+            }
+            assertEquals(setOf(original, newConflict), store.getByTerm("account", "term").toSet())
+
+            store.saveTogether(listOf(first, second), listOf(original, newConflict))
             val rows = store.getByTerm("account", "term")
             assertEquals(listOf(first, second), rows.map { it.copy(id = 0) })
             assertEquals(2, rows.map { it.id }.distinct().size)
-            assertEquals(2, writes)
+            assertEquals(3, writes)
         } finally {
             keyValueStoreRootOverride = previous
             root.deleteRecursively()

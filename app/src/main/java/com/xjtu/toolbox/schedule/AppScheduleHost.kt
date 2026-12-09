@@ -159,9 +159,14 @@ internal class RoomCustomCourseStore(
 
     override suspend fun insert(course: CustomCourse): Long = dao.insert(course.toEntity()).also { onChanged() }
 
-    override suspend fun saveTogether(courses: List<CustomCourse>, replacing: List<CustomCourse>) {
-        dao.saveTogether(courses.map { it.toEntity() }, replacing.map { it.toEntity() })
-        onChanged()
+    override suspend fun saveTogether(
+        courses: List<CustomCourse>,
+        replacing: List<CustomCourse>,
+        conflictsToReview: (List<CustomCourse>) -> List<CustomCourse>?,
+    ): List<CustomCourse>? {
+        val conflicts = dao.saveTogether(courses.map { it.toEntity() }, replacing.map { it.toEntity() }, conflictsToReview)
+        if (conflicts == null) onChanged()
+        return conflicts
     }
 
     override suspend fun update(course: CustomCourse) = dao.update(course.toEntity()).also { onChanged() }

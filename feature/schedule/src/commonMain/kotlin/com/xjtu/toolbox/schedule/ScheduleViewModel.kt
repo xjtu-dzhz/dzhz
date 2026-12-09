@@ -1174,32 +1174,48 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         viewModelScope.launch {
             val account = accountId
             val courses = entities.map { if (it.accountId.isBlank()) it.copy(accountId = account) else it }
-            val conflicts = courses.flatMap { course ->
-                host.customCourses
-                    .getConflicts(account, course.termCode, course.dayOfWeek, course.startSection, course.endSection)
-                    .filter { it.id != course.id && CustomCourseConflicts.conflicts(
-                        course.toCourseItem(), it.toCourseItem(), sameTerm = course.termCode == it.termCode,
-                    ) }
-            }.distinctBy { it.id }
             val batchOverlaps = CustomCourseConflicts.withinBatch(courses)
-            if (conflicts.isEmpty() && batchOverlaps.isEmpty()) {
-                commitCustomCourses(courses, emptyList())
+            if (batchOverlaps.isEmpty()) {
+                commitCustomCourses(PendingCustomCourseSave(courses, emptyList(), batchOverlaps), replaceExisting = false)
             } else {
-                pendingSave = PendingCustomCourseSave(courses, conflicts, batchOverlaps)
+                val saved = host.customCourses.getByTerm(account, courses.first().termCode)
+                pendingSave = PendingCustomCourseSave(courses, savedConflicts(courses, saved), batchOverlaps)
             }
         }
     }
 
-    fun commitCustomCourses(courses: List<CustomCourse>, replacing: List<CustomCourse>) {
+    private fun savedConflicts(courses: List<CustomCourse>, saved: List<CustomCourse>): List<CustomCourse> =
+        saved.filter { other ->
+            courses.any { course ->
+                course.id != other.id && CustomCourseConflicts.conflicts(
+                    course.toCourseItem(), other.toCourseItem(), sameTerm = course.termCode == other.termCode,
+                )
+            }
+        }
+
+    internal fun commitCustomCourses(submission: PendingCustomCourseSave, replaceExisting: Boolean) {
         pendingSave = null
         viewModelScope.launch {
+            val (courses, confirmed, overlaps) = submission
             val first = courses.first()
-            try {
-                host.customCourses.saveTogether(courses, replacing)
+            val replacing = if (replaceExisting) confirmed else emptyList()
+            val updatedConflicts = try {
+                host.customCourses.saveTogether(courses, replacing) { current ->
+                    val conflicts = savedConflicts(courses, current)
+                    conflicts.takeUnless { confirmed.toSet() == it.toSet() }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, "保存日程")))
+                return@launch
+            }
+            if (updatedConflicts != null) {
+                if (updatedConflicts.isEmpty() && overlaps.isEmpty()) {
+                    commitCustomCourses(submission.copy(savedConflicts = emptyList()), replaceExisting = false)
+                } else {
+                    pendingSave = submission.copy(savedConflicts = updatedConflicts)
+                }
                 return@launch
             }
             if (first.id == 0L) addScheduleDraft = CustomCourseDraft()

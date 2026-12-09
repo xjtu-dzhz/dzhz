@@ -445,7 +445,8 @@ private fun ScheduleDialogs(
 /** 新增的自定义日程和已有日程时间冲突：都保留 / 替换 / 取消。 */
 @Composable
 private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
-    vm.pendingSave?.let { (courses, conflicts, overlaps) ->
+    vm.pendingSave?.let { submission ->
+        val (courses, conflicts, overlaps) = submission
         val lines = conflicts.joinToString("\n") { other ->
             val weeks = courses.filter { course ->
                 CustomCourseConflicts.conflicts(course.toCourseItem(), other.toCourseItem(), sameTerm = course.termCode == other.termCode)
@@ -485,14 +486,14 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
                 )
                 TextButton(
                     text = if (overlaps.isEmpty()) "都保留" else "保留重叠时段",
-                    onClick = { vm.commitCustomCourses(courses, emptyList()) },
+                    onClick = { vm.commitCustomCourses(submission, replaceExisting = false) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
                 if (conflicts.isNotEmpty()) {
                     TextButton(
                         text = if (overlaps.isEmpty()) "替换原有日程" else "保留重叠时段并替换原日程",
-                        onClick = { vm.commitCustomCourses(courses, conflicts) },
+                        onClick = { vm.commitCustomCourses(submission, replaceExisting = true) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
                     )
