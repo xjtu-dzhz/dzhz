@@ -19,6 +19,11 @@ interface AgentChatSession {
     /** 要填进输入框的话（外部深链带来的，只填不发），输入框取走后置回 `null`。 */
     var draft: String?
 
+    /** 由页面交给对话草稿的本地附件，发送前可以移除。 */
+    var draftImages: List<String>
+        get() = emptyList()
+        set(_) = Unit
+
     /** 草稿附带的 App 上下文（「问小岱」带进来的页面内容）：输入框上方显示成标签，发送时随消息发给模型。 */
     var draftContext: AgentDraftContext?
         get() = null

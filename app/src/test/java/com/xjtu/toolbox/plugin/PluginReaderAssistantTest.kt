@@ -1,0 +1,47 @@
+package com.xjtu.toolbox.plugin
+
+import com.xjtu.toolbox.plugin.api.PluginApi
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class PluginReaderAssistantTest {
+    @Test
+    fun declaredReaderAssistantSurvivesValidationAndInstallationMapping() {
+        val manifest = parse(
+            ""","readerAssistant":{"actionLabel":"讲解本页","presentation":"agent_panel","prompt":"解释{page}"}""",
+        )
+        validatePackageManifest(manifest)
+
+        assertEquals(
+            PluginReaderAssistant("讲解本页", PluginReaderPresentation.AgentPanel, "解释{page}"),
+            manifest.toRuntimeManifest().readerAssistant,
+        )
+    }
+
+    @Test
+    fun olderManifestsStillParseAndInvalidDeclarationsAreRejected() {
+        val existing = parse("")
+        validatePackageManifest(existing)
+        assertNull(existing.toRuntimeManifest().readerAssistant)
+        assertThrows(IllegalArgumentException::class.java) {
+            validatePackageManifest(parse(""","readerAssistant":{"actionLabel":" ","prompt":"解释这一页"}"""))
+        }
+    }
+
+    private fun parse(extension: String): PluginPackageManifest = parsePackageManifest(
+        """
+        {
+          "id":"top.dzhz.plugin.sample",
+          "name":"测试插件",
+          "versionCode":1,
+          "apiVersion":${PluginApi.VERSION},
+          "pubkey":"placeholder",
+          "files":[{"path":"plugin.apk","sha256":"${"0".repeat(64)}","size":1}],
+          "dex":{"apk":"plugin.apk","entryClass":"Sample",
+                 "pages":[{"id":"index","title":"测试"}]$extension}
+        }
+        """.trimIndent().encodeToByteArray(),
+    )
+}

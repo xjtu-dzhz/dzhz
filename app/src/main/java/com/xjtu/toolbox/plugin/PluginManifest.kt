@@ -59,7 +59,22 @@ internal data class PluginDexPart(
     val entryClass: String,
     val pages: List<PluginPageManifest> = emptyList(),
     val tools: List<PluginToolManifest> = emptyList(),
+    val readerAssistant: PluginReaderAssistant? = null,
 )
+
+/** 教材阅读器入口。宿主在用户点击后准备单页图及可编辑的小岱草稿。 */
+@Serializable
+internal data class PluginReaderAssistant(
+    val actionLabel: String = "问小岱",
+    val presentation: PluginReaderPresentation = PluginReaderPresentation.SidebarOnWide,
+    val prompt: String = "请讲解教材的{page}，概括主要内容，解释难懂的概念。看不清的部分请指出。",
+)
+
+@Serializable
+internal enum class PluginReaderPresentation {
+    @SerialName("sidebar_on_wide") SidebarOnWide,
+    @SerialName("agent_panel") AgentPanel,
+}
 
 /** web 插件：宿主用内置浏览器打开 [startUrl]，只允许 [origins] 里的站点。 */
 @Serializable
@@ -216,6 +231,7 @@ internal data class PluginManifest(
     val casSites: List<PluginCasSite> = emptyList(),
     /** web 插件关联的统一认证站点 id（引用 [casSites]）。 */
     val webCasSites: List<String> = emptyList(),
+    val readerAssistant: PluginReaderAssistant? = null,
 ) {
     val isWeb: Boolean get() = type == "web"
     val isWebUi: Boolean get() = type == "web-ui"
@@ -260,6 +276,7 @@ internal fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (t
             tools = part.tools,
             dexApk = part.apk,
             casSites = casSites,
+            readerAssistant = part.readerAssistant,
         )
     }
     "web" -> {
@@ -393,6 +410,15 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
                 "dex.apk 没有在 files 里声明：${part.apk}"
             }
             require(part.entryClass.isNotBlank()) { "entryClass 不能为空" }
+            part.readerAssistant?.let { reader ->
+                require(reader.actionLabel.isNotBlank() && reader.actionLabel.length <= 24 &&
+                    reader.actionLabel.none { it.isISOControl() }) {
+                    "dex.readerAssistant.actionLabel 必须是 1–24 个单行字符"
+                }
+                require(reader.prompt.isNotBlank() && reader.prompt.length <= 1000) {
+                    "dex.readerAssistant.prompt 必须是 1–1000 个字符"
+                }
+            }
             require(part.pages.isNotEmpty() || part.tools.isNotEmpty()) {
                 "插件至少要有 1 个页面或 1 个工具"
             }

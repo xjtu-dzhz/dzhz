@@ -112,10 +112,14 @@ internal fun ChatPanel(
             AgentShareInbox.consumeOpen()
         }
     }
-    LaunchedEffect(vm.draft) {
-        vm.draft?.let { input = it; vm.draft = null }
-    }
     var editingLast by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(vm.draft) {
+        vm.draft?.let {
+            input = it
+            editingLast = false
+            vm.draft = null
+        }
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     // open_page 工具要跳的页
     val navigate by rememberUpdatedState(onNavigate)
@@ -134,7 +138,16 @@ internal fun ChatPanel(
         AgentVision.supportsVision(config) && AgentCapability.IMAGE_INPUT in host.honored
     }
     LaunchedEffect(visionEnabled) {
-        if (!visionEnabled && attachments.isNotEmpty()) attachments = emptyList()
+        if (!visionEnabled && attachments.isNotEmpty()) {
+            host.deleteImageFiles(attachments)
+            attachments = emptyList()
+        }
+    }
+    LaunchedEffect(vm.draftImages) {
+        if (vm.draftImages.isNotEmpty() && attachments.isNotEmpty()) {
+            host.deleteImageFiles(attachments)
+            attachments = emptyList()
+        }
     }
     // 输入框空着时的推荐问法，空着点发送就发它：新对话里，在某一页上叫出小岱是「问这页」
     // （按这页登记的提议换成用户的口吻），在小岱页是随机一句常用问法；聊开了之后不推荐
@@ -147,7 +160,7 @@ internal fun ChatPanel(
     }
     fun send() {
         val typed = input.trim()
-        val images = attachments
+        val images = vm.draftImages + attachments
         val bySuggestion = typed.isEmpty() && images.isEmpty() && suggestion != null
         val text = if (bySuggestion) suggestion!! else typed
         if ((text.isBlank() && images.isEmpty()) || vm.contextExhausted) return
@@ -159,8 +172,20 @@ internal fun ChatPanel(
         }
         // 没有 key 时点发送，直接把人送到配置页，而不是让消息石沉大海
         if (!config.isConfigured) { onOpenConfig(); return }
+        if (images.isNotEmpty() && !visionEnabled) {
+            showBriefMessage("当前模型不支持图片，请切换到视觉模型")
+            onOpenConfig()
+            return
+        }
+        if (vm.draftImages.any { !host.imageFileExists(it) }) {
+            host.deleteImageFiles(vm.draftImages)
+            vm.draftImages = emptyList()
+            showBriefMessage("教材页图已失效，请从阅读器重新打开草稿")
+            return
+        }
         input = ""
         attachments = emptyList()
+        vm.draftImages = emptyList()
         keyboard?.hide()
         if (editingLast) {
             editingLast = false
@@ -333,7 +358,7 @@ internal fun ChatPanel(
                         host = host,
                         showReasoning = config.showReasoning,
                         onNavigate = onNavigate,
-                        canEdit = live && !loading && row.msg === lastUser,
+                        canEdit = live && !loading && vm.draftImages.isEmpty() && row.msg === lastUser,
                         onEdit = {
                             input = row.msg.content
                             editingLast = true
@@ -463,17 +488,22 @@ internal fun ChatPanel(
             isLoading = vm.isLoading,
             contextExhausted = vm.contextExhausted,
             bottomReserve = bottomReserve,
-            attachments = attachments,
+            attachments = vm.draftImages + attachments,
             visionEnabled = visionEnabled,
             onPickImage = {
                 // 压好落盘那一步在宿主那边（`:app` = AgentVision.attach）：选中的图直接给本地路径。
-                imagePicker.pick(AgentVision.MAX_IMAGES_PER_MESSAGE - attachments.size) { added ->
+                imagePicker.pick((AgentVision.MAX_IMAGES_PER_MESSAGE - attachments.size - vm.draftImages.size).coerceAtLeast(0)) { added ->
                     if (added.isEmpty()) showBriefMessage("图片读取失败")
-                    else attachments = attachments + added
+                    else {
+                        val room = (AgentVision.MAX_IMAGES_PER_MESSAGE - vm.draftImages.size - attachments.size).coerceAtLeast(0)
+                        attachments = attachments + added.take(room)
+                        host.deleteImageFiles(added.drop(room))
+                    }
                 }
             },
             onRemoveAttachment = { path ->
                 attachments = attachments - path
+                vm.draftImages = vm.draftImages - path
                 // 还没发出去就撤了，压缩件留着没用。
                 host.deleteImageFiles(listOf(path))
             },
@@ -485,7 +515,7 @@ internal fun ChatPanel(
                 // 松手识别完直接发出去；输入框里已经打了字的，接在后面一起发
                 voice?.begin(config.voiceKey) { text ->
                     input = if (input.isBlank()) text else "${input.trimEnd()} $text"
-                    send()
+                    if (vm.draftImages.isEmpty()) send()
                 }
             },
             onVoiceEnd = { cancel -> voice?.end(cancel) },

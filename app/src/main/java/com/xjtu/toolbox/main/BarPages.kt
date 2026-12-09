@@ -139,6 +139,7 @@ internal fun AndroidAgentScreen(
     onNavIconChange: ((@Composable () -> Unit)?) -> Unit,
     overlays: AgentOverlays,
     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+    localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
     val context = LocalContext.current
     AgentScreen(
@@ -161,6 +162,7 @@ internal fun AndroidAgentScreen(
         overlays = overlays,
         onNavigate = onNavigate,
         contentTopPadding = contentTopPadding,
+        localPromptInbox = localPromptInbox,
     )
 }
 
@@ -172,6 +174,7 @@ internal fun AgentRoutePage(
     onBack: () -> Unit,
     inHoverPanel: Boolean = false,
     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+    localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
     var title by remember { mutableStateOf("") }
@@ -215,6 +218,7 @@ internal fun AgentRoutePage(
             onNavIconChange = { navIcon = it },
             overlays = overlays,
             demo = demo,
+            localPromptInbox = localPromptInbox,
         )
     }
     overlays.Content()

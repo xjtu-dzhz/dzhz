@@ -75,6 +75,7 @@ fun AgentScreen(
      * 顶栏下面、把这段留白放进列表里；不滚动的宽屏会话栏自己让出这段高度。
      */
     contentTopPadding: Dp = 0.dp,
+    localPromptInbox: AgentPendingPrompt.LocalInbox? = null,
 ) {
     var config by remember { mutableStateOf(host.loadConfig()) }
     // 不要 rememberSaveable：冷启动第一帧可能读到空 key，之后会把设置页钉死。
@@ -125,9 +126,15 @@ fun AgentScreen(
     // 只在这一页真显示着时取：底栏会在后台提前落地这一页，不看可见性的话，用户还没切过来消息就发出去了
     // （在副作用里等，不在组合里读：读了整页每次切底栏都要重组）
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    LaunchedEffect(config.isConfigured, AgentPendingPrompt.generation) {
+    val promptKey = if (localPromptInbox == null) AgentPendingPrompt.generation else localPromptInbox.pending
+    LaunchedEffect(config.isConfigured, promptKey) {
         androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
-        val pending = AgentPendingPrompt.consume() ?: return@LaunchedEffect
+        val pending = (if (localPromptInbox == null) AgentPendingPrompt.consume() else localPromptInbox.take())
+            ?: return@LaunchedEffect
+        if (!pending.isCurrent()) {
+            pending.abandon()
+            return@LaunchedEffect
+        }
         showConfig = false
         val page = pending.label.takeIf { pending.fromPage }
         val context = pending.snapshot?.let {
@@ -141,8 +148,11 @@ fun AgentScreen(
                 vm.messages.isNotEmpty() -> vm.newSession()
             }
         }
-        if (page == null) vm.newSession()
+        if (page == null && (!pending.keepSession || vm.contextExhausted ||
+                vm.currentSessionId == AgentPushFocus.SESSION_ID)) vm.newSession()
         if (pending.draftOnly || !config.isConfigured) {
+            host.deleteImageFiles(vm.draftImages)
+            vm.draftImages = pending.images
             // 只填进输入框等用户自己发；未配置密钥时也先把内容与上下文放好，点发送再去配密钥
             vm.draft = pending.text
             vm.draftContext = context

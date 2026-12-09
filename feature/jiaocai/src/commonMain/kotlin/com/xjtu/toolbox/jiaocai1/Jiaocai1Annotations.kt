@@ -1,0 +1,47 @@
+package com.xjtu.toolbox.jiaocai1
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+
+enum class Jiaocai1AnnotationKind { Ink, Highlight, Note }
+
+@OptIn(ExperimentalUuidApi::class)
+data class Jiaocai1Annotation(
+    val kind: Jiaocai1AnnotationKind,
+    val points: List<Offset>,
+    val text: String = "",
+    val id: String = Uuid.random().toString(),
+)
+
+interface Jiaocai1AnnotationStore {
+    suspend fun load(page: String): List<Jiaocai1Annotation>
+    suspend fun update(
+        page: String,
+        change: (List<Jiaocai1Annotation>) -> List<Jiaocai1Annotation>,
+    ): List<Jiaocai1Annotation>
+}
+
+const val JIAOCAI_MAX_ANNOTATIONS = 256
+const val JIAOCAI_MAX_STROKE_POINTS = 768
+const val JIAOCAI_MAX_NOTE_LENGTH = 1000
+
+internal fun fitTextbookPage(viewport: IntSize, bitmap: IntSize): IntSize {
+    val scale = min(viewport.width.toFloat() / bitmap.width, viewport.height.toFloat() / bitmap.height)
+    return IntSize(
+        (bitmap.width * scale).roundToInt().coerceIn(0, viewport.width),
+        (bitmap.height * scale).roundToInt().coerceIn(0, viewport.height),
+    )
+}
+
+internal fun normalizedPagePoint(point: Offset, size: IntSize): Offset = Offset(
+    (point.x / size.width).coerceIn(0f, 1f),
+    (point.y / size.height).coerceIn(0f, 1f),
+)
+
+internal fun renderedPagePoint(point: Offset, size: Size): Offset =
+    Offset(point.x * size.width, point.y * size.height)

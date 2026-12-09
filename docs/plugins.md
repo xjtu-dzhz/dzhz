@@ -272,6 +272,23 @@ error     success bug    tool      code      lightbulb
 
 ---
 
+### 教材阅读器与小岱
+
+DEX 插件可以在签名清单的 `dex` 段加可选的 `readerAssistant`，在教材阅读器的顶栏提供一个小岱入口。
+
+```json
+"readerAssistant": {
+  "actionLabel": "问小岱",
+  "presentation": "sidebar_on_wide",
+  "prompt": "请讲解教材的{page}，总结主要概念。"
+}
+```
+
+- `actionLabel` 是入口的无障碍名称，限 1–24 个单行字符，默认「问小岱」。
+- `presentation` 取 `sidebar_on_wide`（默认）或 `agent_panel`。前者在可用宽度达到 840 dp 的平板布局中并排展示阅读器和小岱，其余情况使用普通小岱面板。
+- `prompt` 是填写进输入框的默认问题，限 1–1000 个字符，`{page}` 会被当前页的页标替换。
+- 同时启用多个声明时，宿主使用已安装列表中第一个可用的声明。用户点击入口后，宿主把当前页图加到可编辑的本地草稿，用户点发送时才会把页图交给当前视觉模型。此声明无需更改 DEX API 版本。
+
 ## web 插件
 
 ```json
