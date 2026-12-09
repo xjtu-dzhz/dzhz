@@ -144,8 +144,7 @@ internal fun ActivityDetailPage(
     // download_url 本身就是直链，不必再解析。
     // 直播流（HLS/m3u8）不提供下载——它不是单文件，按分片下载另属一套实现。
     fun enqueueDownload(video: LmsReplayVideo, title: String) {
-        val url = video.downloadUrl
-        if (url.isBlank() || url.contains(".m3u8", ignoreCase = true)) {
+        if (video.fileDownloadUrl == null) {
             showBriefMessage("该视频不支持下载")
             return
         }
@@ -259,6 +258,7 @@ internal fun ActivityDetailPage(
                         "Origin" to source.siteUrl,
                         "Referer" to "${source.siteUrl}/",
                     )
+                    val enqueueReplay = if (source.supportsVideoQueue) ::enqueueDownload else null
                     com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
                     LazyColumn(
                         state = listState,
@@ -356,7 +356,7 @@ internal fun ActivityDetailPage(
                         if (d.type == LmsActivityType.LESSON && d.replayVideos.isNotEmpty()) {
                             item(key = "replay_header") { SectionHeader("课堂回放 (${d.replayVideos.size})") }
 
-                            replayItems("replay", d.title, d.replayVideos, lmsVideoHeaders, replayStates, ::enqueueDownload, onPlayVideo)
+                            replayItems("replay", d.title, d.replayVideos, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
                         }
 
                         // 直播/录播信息 (LECTURE_LIVE 类型)
@@ -405,7 +405,7 @@ internal fun ActivityDetailPage(
                                 .ifEmpty { siblingReplay?.liveReplayVideos?.filter(LmsReplayPlayback::playable).orEmpty() }
                             if (replays.isNotEmpty()) {
                                 item(key = "live_replay_header") { SectionHeader("课堂录播 (${replays.size})") }
-                                replayItems("live_replay", d.title, replays, lmsVideoHeaders, replayStates, ::enqueueDownload, onPlayVideo)
+                                replayItems("live_replay", d.title, replays, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
                             } else {
                                 val lesson = lessonReplay
                                 if (lesson != null && onOpenActivity != null) {
@@ -949,7 +949,7 @@ private fun LazyListScope.replayItems(
     videos: List<LmsReplayVideo>,
     headers: Map<String, String>,
     downloadStates: Map<String, String>,
-    enqueueDownload: (LmsReplayVideo, String) -> Unit,
+    enqueueDownload: ((LmsReplayVideo, String) -> Unit)?,
     onPlayVideo: (VideoPlayRequest) -> Unit,
 ) {
     LmsReplayPlayback.dual(title, videos, headers)?.let { playback ->
@@ -967,10 +967,13 @@ private fun LazyListScope.replayItems(
     }
     videos.forEachIndexed { index, video ->
         item(key = "${keyPrefix}_${index}_${video.id}") {
+            val downloadUrl = video.fileDownloadUrl
             ReplayVideoCard(
                 video,
-                downloadState = downloadStates[replayDownloadKey(video.downloadUrl)],
-                onDownload = { enqueueDownload(video, title) },
+                downloadState = downloadUrl?.let { downloadStates[replayDownloadKey(it)] },
+                onDownload = enqueueDownload?.takeIf { downloadUrl != null }?.let { enqueue ->
+                    { enqueue(video, title) }
+                },
             ) {
                 val playback = LmsReplayPlayback.single(title, video, headers)
                 if (playback != null) onPlayVideo(playback) else showBriefMessage("暂无可播放的回放地址")

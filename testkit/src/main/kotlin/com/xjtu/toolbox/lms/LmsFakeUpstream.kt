@@ -34,6 +34,7 @@ class LmsFakeUpstream {
         const val MATERIAL_ID = 201
         const val MATERIAL_TITLE = "第一章课件"
 
+        const val LIVE_REPLAY_ID = 401
         const val PAGE_ID = 301
         const val PAGE_TITLE = "课程简介"
 
@@ -223,6 +224,16 @@ window.__TI_GLOBAL_DATA__ = {
                         HOMEWORK_ID.toString() -> HOMEWORK_DETAIL_JSON
                         MATERIAL_ID.toString() -> MATERIAL_DETAIL_JSON
                         PAGE_ID.toString() -> PAGE_DETAIL_JSON
+                        LIVE_REPLAY_ID.toString() -> """
+                            {"id":$LIVE_REPLAY_ID,"course_id":$COURSE_ID,"type":"lecture_live","title":"Replay",
+                             "data":{"external_live_detail":{"replay_videos":[
+                               {"camera_id":1,"url":"https://video.example/preview1"},
+                               {"camera_id":2,"url":"https://video.example/preview2","play_url":"",
+                                "download_url":"https://video.example/camera2.mp4"},
+                               {"camera_id":3,"play_url":"https://video.example/play3",
+                                "download_url":"https://video.example/camera3.m3u8?token=test"}
+                             ]}}}
+                        """.trimIndent()
                         else -> "{\"id\":0,\"type\":\"page\",\"title\":\"未知活动\"}"
                     },
                 )

@@ -28,6 +28,21 @@ import kotlinx.coroutines.runBlocking
 
 /** 思源学堂取数（`LmsApi`）的字段级口径：对着 `:testkit` 的 [LmsFakeUpstream] 逐行读。 */
 class LmsApiJvmTest {
+    @Test
+    fun `直播回放的预览地址只用于播放，单文件下载使用独立地址`() {
+        withLmsLogin { site, _ ->
+            val detail = runBlocking { LmsApi(site).getActivityDetail(LmsFakeUpstream.LIVE_REPLAY_ID) }
+            val (previewOnly, downloadable, playlist) = detail.liveReplayVideos
+            assertEquals("https://video.example/preview1", previewOnly.playUrl)
+            assertEquals("", previewOnly.downloadUrl)
+            assertEquals(null, previewOnly.fileDownloadUrl)
+            assertEquals("https://video.example/preview2", downloadable.playUrl)
+            assertEquals("https://video.example/camera2.mp4", downloadable.fileDownloadUrl)
+            assertEquals("https://video.example/play3", playlist.playUrl)
+            assertEquals(null, playlist.fileDownloadUrl)
+        }
+    }
+
 
     @Test
     fun `登录：直接 CAS 回跳落点在 lms 上，getUserInfo 从 user-index 的 globalData 解析学号`() {

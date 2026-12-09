@@ -399,6 +399,10 @@ data class LmsReplayVideo(
     val size: Int = 0
 ) {
 
+    /** 单文件下载地址。HLS 播放列表不能由文件下载队列处理。 */
+    val fileDownloadUrl: String?
+        get() = downloadUrl.trim().takeIf { it.isNotEmpty() && !it.contains(".m3u8", ignoreCase = true) }
+
     /** 人类可读的标签 */
     val readableLabel: String
         get() = when {
