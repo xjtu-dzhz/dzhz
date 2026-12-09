@@ -393,7 +393,7 @@ private fun ScheduleDialogs(
 ) {
     val vm = s.vm
     val host = s.host
-    ConflictDialog(vm)
+    ConflictDialog(vm) { s.showAddCourseDialog = true }
 
     s.openedEvent?.let { event ->
         SystemCalendarEventDialog(
@@ -444,36 +444,58 @@ private fun ScheduleDialogs(
 
 /** 新增的自定义日程和已有日程时间冲突：都保留 / 替换 / 取消。 */
 @Composable
-private fun ConflictDialog(vm: ScheduleViewModel) {
-    vm.pendingSave?.let { (courses, conflicts) ->
+private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
+    vm.pendingSave?.let { (courses, conflicts, overlaps) ->
         val lines = conflicts.joinToString("\n") { other ->
             val weeks = courses.filter { course ->
                 CustomCourseConflicts.conflicts(course.toCourseItem(), other.toCourseItem(), sameTerm = course.termCode == other.termCode)
             }.flatMap { CustomCourseConflicts.sharedWeeks(it.weekBits, other.weekBits) }.distinct().sorted()
             "「${other.courseName}」：${CustomCourseConflicts.describeWeeks(weeks)}"
         }
+        val summary = buildList {
+            if (overlaps.isNotEmpty()) {
+                add(overlaps.joinToString("\n", prefix = "本次添加的时段有重叠：\n") { overlap ->
+                    val weeks = CustomCourseConflicts.describeWeeks(overlap.weeks)
+                    val first = courseDetailTime(courses[overlap.firstIndex].toCourseItem(), null, isAgenda = true)
+                    val second = courseDetailTime(courses[overlap.secondIndex].toCourseItem(), null, isAgenda = true)
+                    "$first 与 $second（$weeks）"
+                })
+            }
+            if (conflicts.isNotEmpty()) {
+                add("「${courses.first().courseName}」与以下日程在同一时段重叠：\n$lines")
+            }
+        }.joinToString("\n\n")
         // Window* 自带窗口，不依赖外层 Scaffold 宿主
         BackHandler { vm.pendingSave = null }
         WindowDialog(
             show = true,
             title = "时间冲突",
-            summary = "「${courses.first().courseName}」与以下日程在同一时段重叠：\n$lines",
+            summary = summary,
             onDismissRequest = { vm.pendingSave = null },
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
-                    text = "都保留",
+                    text = if (overlaps.isEmpty()) "都保留" else "保留重叠时段",
                     onClick = { vm.commitCustomCourses(courses, emptyList()) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
+                if (conflicts.isNotEmpty()) {
+                    TextButton(
+                        text = if (overlaps.isEmpty()) "替换原有日程" else "保留重叠时段并替换原日程",
+                        onClick = { vm.commitCustomCourses(courses, conflicts) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                    )
+                }
                 TextButton(
-                    text = "替换原有日程",
-                    onClick = { vm.commitCustomCourses(courses, conflicts) },
+                    text = if (overlaps.isEmpty()) "取消" else "返回修改",
+                    onClick = {
+                        vm.pendingSave = null
+                        if (overlaps.isNotEmpty()) onReviseBatch()
+                    },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
                 )
-                TextButton(text = "取消", onClick = { vm.pendingSave = null }, modifier = Modifier.fillMaxWidth())
             }
         }
     }

@@ -172,7 +172,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         )
     }
     /** 待确认的冲突：(要保存的, 与之冲突的)。 */
-    var pendingSave by mutableStateOf<Pair<List<CustomCourse>, List<CustomCourse>>?>(null)
+    internal data class PendingCustomCourseSave(
+        val courses: List<CustomCourse>,
+        val savedConflicts: List<CustomCourse>,
+        val batchOverlaps: List<CustomCourseConflicts.BatchOverlap>,
+    )
+
+    internal var pendingSave by mutableStateOf<PendingCustomCourseSave?>(null)
 
     /** 教务给的当前所选学期总周数（含考试周），随开学日期一起查到；0 为不知道。 */
     private var termWeeks by mutableIntStateOf(0)
@@ -1175,7 +1181,12 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         course.toCourseItem(), it.toCourseItem(), sameTerm = course.termCode == it.termCode,
                     ) }
             }.distinctBy { it.id }
-            if (conflicts.isEmpty()) commitCustomCourses(courses, emptyList()) else pendingSave = courses to conflicts
+            val batchOverlaps = CustomCourseConflicts.withinBatch(courses)
+            if (conflicts.isEmpty() && batchOverlaps.isEmpty()) {
+                commitCustomCourses(courses, emptyList())
+            } else {
+                pendingSave = PendingCustomCourseSave(courses, conflicts, batchOverlaps)
+            }
         }
     }
 
