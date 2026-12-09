@@ -172,7 +172,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         )
     }
     /** 待确认的冲突：(要保存的, 与之冲突的)。 */
-    var pendingSave by mutableStateOf<Pair<CustomCourse, List<CustomCourse>>?>(null)
+    internal data class PendingCustomCourseSave(
+        val courses: List<CustomCourse>,
+        val savedConflicts: List<CustomCourse>,
+        val batchOverlaps: List<CustomCourseConflicts.BatchOverlap>,
+    )
+
+    internal var pendingSave by mutableStateOf<PendingCustomCourseSave?>(null)
 
     /** 教务给的当前所选学期总周数（含考试周），随开学日期一起查到；0 为不知道。 */
     private var termWeeks by mutableIntStateOf(0)
@@ -1163,31 +1169,63 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     //
     // 冲突只在周次、星期、时间都重叠时才算，交给用户选：替换 / 都保留 / 取消
 
-    fun saveCustomCourse(entity: CustomCourse) {
+    fun saveCustomCourses(entities: List<CustomCourse>) {
+        if (entities.isEmpty()) return
         viewModelScope.launch {
-            val withAccount = if (entity.accountId.isBlank()) entity.copy(accountId = accountId) else entity
-            // DAO 只按星期和节次粗筛，周次与分钟级时间在这里精判
-            val conflicts = host.customCourses
-                .getConflicts(accountId, withAccount.termCode, withAccount.dayOfWeek, withAccount.startSection, withAccount.endSection)
-                .filter { it.id != withAccount.id && CustomCourseConflicts.conflicts(withAccount.toCourseItem(), it.toCourseItem(), sameTerm = withAccount.termCode == it.termCode) }
-            if (conflicts.isEmpty()) commitCustomCourse(withAccount, emptyList()) else pendingSave = withAccount to conflicts
+            val account = accountId
+            val courses = entities.map { if (it.accountId.isBlank()) it.copy(accountId = account) else it }
+            val batchOverlaps = CustomCourseConflicts.withinBatch(courses)
+            if (batchOverlaps.isEmpty()) {
+                commitCustomCourses(PendingCustomCourseSave(courses, emptyList(), batchOverlaps), replaceExisting = false)
+            } else {
+                val saved = host.customCourses.getByTerm(account, courses.first().termCode)
+                pendingSave = PendingCustomCourseSave(courses, savedConflicts(courses, saved), batchOverlaps)
+            }
         }
     }
 
-    fun commitCustomCourse(entity: CustomCourse, replacing: List<CustomCourse>) {
+    private fun savedConflicts(courses: List<CustomCourse>, saved: List<CustomCourse>): List<CustomCourse> =
+        saved.filter { other ->
+            courses.any { course ->
+                course.id != other.id && CustomCourseConflicts.conflicts(
+                    course.toCourseItem(), other.toCourseItem(), sameTerm = course.termCode == other.termCode,
+                )
+            }
+        }
+
+    internal fun commitCustomCourses(submission: PendingCustomCourseSave, replaceExisting: Boolean) {
         pendingSave = null
         viewModelScope.launch {
-            replacing.forEach { host.customCourses.delete(it) }
-            if (entity.id == 0L) {
-                host.customCourses.insert(entity)
-                // 草稿等真正写库后再清：撞上冲突选「取消」时重新打开还能看到
-                addScheduleDraft = CustomCourseDraft()
-            } else {
-                host.customCourses.update(entity)
+            val (courses, confirmed, overlaps) = submission
+            val first = courses.first()
+            val replacing = if (replaceExisting) confirmed else emptyList()
+            val updatedConflicts = try {
+                host.customCourses.saveTogether(courses, replacing) { current ->
+                    val conflicts = savedConflicts(courses, current)
+                    conflicts.takeUnless { confirmed.toSet() == it.toSet() }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                eventChannel.send(ScheduleEvent.Message(FriendlyError.of(e, "保存日程")))
+                return@launch
             }
-            customCourses = host.customCourses.getByTerm(entity.accountId, selectedTermCode)
+            if (updatedConflicts != null) {
+                if (updatedConflicts.isEmpty() && overlaps.isEmpty()) {
+                    commitCustomCourses(submission.copy(savedConflicts = emptyList()), replaceExisting = false)
+                } else {
+                    pendingSave = submission.copy(savedConflicts = updatedConflicts)
+                }
+                return@launch
+            }
+            if (first.id == 0L) addScheduleDraft = CustomCourseDraft()
+            customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
             host.onScheduleSynced()
-            val verb = if (entity.id == 0L) "已添加日程" else "已更新日程"
+            val verb = when {
+                courses.size > 1 -> "已添加 ${courses.size} 段日程"
+                first.id == 0L -> "已添加日程"
+                else -> "已更新日程"
+            }
             eventChannel.send(ScheduleEvent.Message(
                 if (replacing.isEmpty()) verb else "$verb，并替换了「${replacing.joinToString("、") { it.courseName }}」"
             ))

@@ -30,6 +30,16 @@ interface CustomCourseStore {
     /** 新增，返回落库后的自增主键。 */
     suspend fun insert(course: CustomCourse): Long
 
+    /**
+     * 一次保存同账号、同学期的日程和替换项。验证在写入保护范围内读取最新日程；
+     * 返回 null 表示已保存，返回列表表示有变化、需要重新确认（空列表表示冲突已消失）。
+     */
+    suspend fun saveTogether(
+        courses: List<CustomCourse>,
+        replacing: List<CustomCourse>,
+        conflictsToReview: (List<CustomCourse>) -> List<CustomCourse>? = { null },
+    ): List<CustomCourse>?
+
     suspend fun update(course: CustomCourse)
 
     suspend fun delete(course: CustomCourse)
@@ -68,6 +78,25 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
         val id = (rows.maxOfOrNull { it.id } ?: 0L) + 1
         write(rows + course.copy(id = id))
         id
+    }
+
+    override suspend fun saveTogether(
+        courses: List<CustomCourse>,
+        replacing: List<CustomCourse>,
+        conflictsToReview: (List<CustomCourse>) -> List<CustomCourse>?,
+    ): List<CustomCourse>? = lock.withLock {
+        val rows = all()
+        val first = courses.first()
+        val termRows = rows.filter { it.accountId == first.accountId && it.termCode == first.termCode }
+        conflictsToReview(termRows)?.let { return@withLock it }
+        var lastId = rows.maxOfOrNull { it.id } ?: 0L
+        val replacedIds = replacing.map { it.id }.toSet()
+        val updated = courses.filter { it.id != 0L }.associateBy { it.id }
+        val remaining = rows.filterNot { it.id in replacedIds }.map { updated[it.id] ?: it }
+        val added = courses.filter { it.id == 0L }.map { it.copy(id = ++lastId) }
+        store.putStringDurably(KEY, AppJson.encodeToString(remaining + added))
+        version.value++
+        null
     }
 
     override suspend fun update(course: CustomCourse) = lock.withLock {

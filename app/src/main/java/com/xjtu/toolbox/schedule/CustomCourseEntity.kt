@@ -95,6 +95,20 @@ interface CustomCourseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(course: CustomCourseEntity): Long
 
+    @Transaction
+    suspend fun saveTogether(
+        courses: List<CustomCourseEntity>,
+        replacing: List<CustomCourseEntity>,
+        conflictsToReview: (List<CustomCourse>) -> List<CustomCourse>?,
+    ): List<CustomCourse>? {
+        val first = courses.first()
+        val current = getByTerm(first.accountId, first.termCode).map { it.toCustomCourse() }
+        conflictsToReview(current)?.let { return it }
+        replacing.forEach { delete(it) }
+        courses.forEach { if (it.id == 0L) insert(it) else update(it) }
+        return null
+    }
+
     @Update
     suspend fun update(course: CustomCourseEntity)
 
