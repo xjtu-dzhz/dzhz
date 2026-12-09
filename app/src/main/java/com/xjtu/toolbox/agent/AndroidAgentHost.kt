@@ -430,6 +430,7 @@ internal fun rememberAndroidAgentImagePicker(demo: com.xjtu.toolbox.demo.DemoSch
 
 /** 压缩后最长边。对齐服务端的重采样尺寸，再大不会提高识别效果，只会更慢。 */
 private const val AGENT_IMAGE_MAX_EDGE = 1300
+private const val AGENT_TEXTBOOK_IMAGE_MAX_EDGE = 2000
 
 private const val AGENT_IMAGE_JPEG_QUALITY = 88
 
@@ -447,46 +448,59 @@ internal fun attachAgentImage(
     uri: Uri,
     directory: File = agentImageDir(context),
     isCurrent: () -> Boolean = { true },
-): String? = try {
-    val source = decodeAgentImageScaled(context, uri)
-    if (source == null) {
-        null
-    } else {
-        try {
-            if (!isCurrent()) null else {
-                val out = File(directory, "${UUID.randomUUID()}.jpg")
-                var keep = false
-                try {
-                    keep = out.outputStream().use { source.compress(Bitmap.CompressFormat.JPEG, AGENT_IMAGE_JPEG_QUALITY, it) }
-                    out.absolutePath.takeIf { keep }
-                } finally {
-                    if (!keep) out.delete()
-                }
-            }
-        } finally {
-            source.recycle()
-        }
-    }
-} catch (e: Exception) {
-    Log.w(AGENT_IMAGE_TAG, "attach failed: $uri", e)
-    null
-}
+): String? = runCatching {
+    writeAgentImage(ImageDecoder.createSource(context.contentResolver, uri), directory, isCurrent)
+}.onFailure { Log.w(AGENT_IMAGE_TAG, "attach failed: $uri", it) }.getOrNull()
 
-private fun decodeAgentImageScaled(context: Context, uri: Uri): Bitmap? = runCatching {
-    val source = ImageDecoder.createSource(context.contentResolver, uri)
-    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+/** 阅读器的页图直接解码，原图字节无需额外落盘。 */
+internal fun attachTextbookPageImage(
+    context: Context,
+    bytes: ByteArray,
+    account: String?,
+    isCurrent: () -> Boolean,
+): String? = runCatching {
+    if (isCurrent()) writeAgentImage(
+        ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)),
+        agentImageDir(context, AccountContext.suffixFor(account)),
+        isCurrent,
+        maxEdge = AGENT_TEXTBOOK_IMAGE_MAX_EDGE,
+    ) else null
+}.onFailure { Log.w(AGENT_IMAGE_TAG, "attach textbook page failed", it) }.getOrNull()
+
+private fun writeAgentImage(
+    source: ImageDecoder.Source,
+    directory: File,
+    isCurrent: () -> Boolean,
+    maxEdge: Int = AGENT_IMAGE_MAX_EDGE,
+): String? {
+    if (!isCurrent()) return null
+    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.isMutableRequired = false
         val longEdge = maxOf(info.size.width, info.size.height)
-        if (longEdge > AGENT_IMAGE_MAX_EDGE) {
-            val scale = AGENT_IMAGE_MAX_EDGE.toFloat() / longEdge
+        if (longEdge > maxEdge) {
+            val scale = maxEdge.toFloat() / longEdge
             decoder.setTargetSize(
                 (info.size.width * scale).toInt().coerceAtLeast(1),
                 (info.size.height * scale).toInt().coerceAtLeast(1),
             )
         }
     }
-}.onFailure { Log.w(AGENT_IMAGE_TAG, "decode failed: $uri", it) }.getOrNull()
+    try {
+        if (!isCurrent()) return null
+        val out = File(directory, "${UUID.randomUUID()}.jpg")
+        var keep = false
+        try {
+            keep = out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, AGENT_IMAGE_JPEG_QUALITY, it) } &&
+                isCurrent()
+            return out.absolutePath.takeIf { keep }
+        } finally {
+            if (!keep) out.delete()
+        }
+    } finally {
+        bitmap.recycle()
+    }
+}
 
 // ── 回复里的远程图─────────────────────
 

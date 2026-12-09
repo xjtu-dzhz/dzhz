@@ -107,6 +107,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
 
     /** 要填进输入框的话（外部深链带来的），输入框取走后置回 null。 */
     override var draft by mutableStateOf<String?>(null)
+    override var draftImages by mutableStateOf<List<String>>(emptyList())
     override var draftContext by mutableStateOf<AgentDraftContext?>(null)
     /**
      * 上下文耗尽标记。变 true 时 UI 应主动弹窗提醒用户"请新开对话"，
@@ -236,6 +237,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     }
 
     override fun newSession() {
+        clearDraftImages()
         pendingInputs.clear()
         if (store == null) return
         currentJob?.cancel(); applyLoading(false)   // 取消进行中的生成，避免写入新会话造成错乱
@@ -252,6 +254,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         if (id == currentSessionId && messages.isNotEmpty() && !isLoading) return
         currentJob?.cancel(); applyLoading(false)   // 切换前停掉旧生成，避免两个会话内容串台
         val convo = store.load(id) ?: return
+        clearDraftImages()
         currentSessionId = id
         draftContext = null
         messages.clear()
@@ -279,6 +282,16 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         contextExhaustedJustTriggered = false
         // 落盘的 system prompt 原样沿用，缺了才在下一轮生成（见 sendMessage）
         tools = null; errorMessage = null
+    }
+
+    private fun clearDraftImages() {
+        host.deleteImageFiles(draftImages)
+        draftImages = emptyList()
+    }
+
+    override fun onCleared() {
+        clearDraftImages()
+        super.onCleared()
     }
 
     override fun reloadSession(id: String): Boolean {

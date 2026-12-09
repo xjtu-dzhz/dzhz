@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.util.singletonState
 import kotlin.concurrent.Volatile
@@ -20,7 +21,25 @@ object AgentPendingPrompt {
         val label: String? = null,
         /** [snapshot] 是用户正在看的那一页（页面气泡带进来的），模型据此理解「这页」「这个」。 */
         val fromPage: Boolean = false,
+        val keepSession: Boolean = false,
+        val isCurrent: () -> Boolean = { true },
+        val abandon: () -> Unit = {},
     )
+
+    /** 用在自带小岱的页面，让外层小岱不会取走分屏的草稿。 */
+    class LocalInbox {
+        var pending by mutableStateOf<Pending?>(null)
+            private set
+
+        fun offer(draft: Pending) {
+            pending?.abandon?.invoke()
+            pending = draft
+        }
+
+        fun take(): Pending? = pending.also { pending = null }
+
+        fun clear() { take()?.abandon?.invoke() }
+    }
 
     @Volatile
     private var pending: Pending? = null
@@ -29,13 +48,17 @@ object AgentPendingPrompt {
         private set
 
     fun set(text: String, snapshot: String? = null, draftOnly: Boolean = false, images: List<String> = emptyList(), label: String? = null) {
-        pending = Pending(text, snapshot, draftOnly, images.toList(), label)
-        generation++
+        offer(Pending(text, snapshot, draftOnly, images.toList(), label))
     }
 
     /** 页面气泡里点了提议：带着用户正在看的这一页把 [text] 直接发出去。 */
     fun fromPage(title: String, snapshot: String, text: String) {
-        pending = Pending(text, snapshot, label = title, fromPage = true)
+        offer(Pending(text, snapshot, label = title, fromPage = true))
+    }
+
+    fun offer(next: Pending) {
+        pending?.abandon?.invoke()
+        pending = next
         generation++
     }
 

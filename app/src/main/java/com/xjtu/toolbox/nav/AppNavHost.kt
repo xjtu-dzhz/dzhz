@@ -99,6 +99,8 @@ import com.xjtu.toolbox.iclassface.IclassfaceScreen
 import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.jiaocai.AppJiaocaiScreen
 import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
+import com.xjtu.toolbox.jiaocai1.AndroidTextbookAgentLayout
+import com.xjtu.toolbox.jiaocai1.AndroidTextbookAnnotations
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ReaderScreen
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
@@ -106,6 +108,9 @@ import com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source
 import com.xjtu.toolbox.jiaocai1.TextbookPluginBridge
 import com.xjtu.toolbox.plugin.PluginManager
 import com.xjtu.toolbox.plugin.PluginOverlay
+import com.xjtu.toolbox.plugin.PluginReaderAssistant
+import com.xjtu.toolbox.plugin.apiVersionError
+import com.xjtu.toolbox.plugin.hostVersionError
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.judge.JudgeScreen
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
@@ -816,45 +821,61 @@ private class PageEnv(
             swipeDismiss = NavSwipeDirection.None,
         ) { reader ->
             val jiaocai1Context = LocalContext.current
-            if (isLocalPdfSsno(reader.ssno)) {
-                val plugins = remember(jiaocai1Context) { PluginManager.get(jiaocai1Context) }
-                LaunchedEffect(plugins) { plugins.refresh() }
-                val pageTools: ((String, Int) -> Unit)? = if (
-                    demo == null && plugins.records.any { it.id == TextbookPluginBridge.ID && it.enabled } &&
-                    TextbookPluginBridge.ID !in plugins.brokenIds
-                ) {
-                    { title, index ->
-                        if (TextbookPluginBridge.select(reader.ssno, title, index)) {
-                            PluginOverlay.open(TextbookPluginBridge.ID, TextbookPluginBridge.PAGE)
+            val plugins = remember(jiaocai1Context) { PluginManager.get(jiaocai1Context) }
+            LaunchedEffect(plugins) { plugins.refresh() }
+            val compatiblePlugins = if (demo == null) plugins.records.filter {
+                it.enabled && it.id !in plugins.brokenIds &&
+                    it.manifest.apiVersionError() == null && it.manifest.hostVersionError() == null
+            } else emptyList()
+            val textbookPluginEnabled = compatiblePlugins.any { it.id == TextbookPluginBridge.ID }
+            val readerAssistant = compatiblePlugins.firstNotNullOfOrNull { it.manifest.readerAssistant }
+                ?: PluginReaderAssistant().takeIf { textbookPluginEnabled }
+            val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+            val annotationStore = remember(jiaocai1Context, reader.ssno, textbookPluginEnabled, epoch) {
+                if (textbookPluginEnabled) AndroidTextbookAnnotations(jiaocai1Context, reader.ssno) else null
+            }
+            AndroidTextbookAgentLayout(readerAssistant, loginState, router) { askAgent ->
+                if (isLocalPdfSsno(reader.ssno)) {
+                    val pageTools: ((String, Int) -> Unit)? = if (textbookPluginEnabled) {
+                        { title, index ->
+                            if (TextbookPluginBridge.select(reader.ssno, title, index)) {
+                                PluginOverlay.open(TextbookPluginBridge.ID, TextbookPluginBridge.PAGE)
+                            }
                         }
-                    }
-                } else null
-                val localSource = remember(jiaocai1Context) {
-                    LocalPdfJiaocai1Source(null, AndroidLocalPdfStore(jiaocai1Context))
-                }
-                Jiaocai1ReaderScreen(
-                    source = localSource,
-                    shelfStore = remember(jiaocai1Context) { AppJiaocai1ShelfStore(jiaocai1Context) },
-                    ssno = reader.ssno,
-                    fallbackTitle = reader.title,
-                    onBack = back,
-                    onOpenPageTools = pageTools,
-                )
-            } else {
-                WithSite("jiaocai") {
-                    val jiaocai1Source = remember(it, jiaocai1Context) {
-                        LocalPdfJiaocai1Source(
-                            AppJiaocai1Source(it, jiaocai1Context.cacheDir),
-                            AndroidLocalPdfStore(jiaocai1Context),
-                        )
+                    } else null
+                    val localSource = remember(jiaocai1Context) {
+                        LocalPdfJiaocai1Source(null, AndroidLocalPdfStore(jiaocai1Context))
                     }
                     Jiaocai1ReaderScreen(
-                        source = jiaocai1Source,
+                        source = localSource,
                         shelfStore = remember(jiaocai1Context) { AppJiaocai1ShelfStore(jiaocai1Context) },
                         ssno = reader.ssno,
                         fallbackTitle = reader.title,
                         onBack = back,
+                        onOpenPageTools = pageTools,
+                        annotationStore = annotationStore,
+                        onAskAgent = askAgent,
+                        askAgentLabel = readerAssistant?.actionLabel.orEmpty(),
                     )
+                } else {
+                    WithSite("jiaocai") {
+                        val jiaocai1Source = remember(it, jiaocai1Context) {
+                            LocalPdfJiaocai1Source(
+                                AppJiaocai1Source(it, jiaocai1Context.cacheDir),
+                                AndroidLocalPdfStore(jiaocai1Context),
+                            )
+                        }
+                        Jiaocai1ReaderScreen(
+                            source = jiaocai1Source,
+                            shelfStore = remember(jiaocai1Context) { AppJiaocai1ShelfStore(jiaocai1Context) },
+                            ssno = reader.ssno,
+                            fallbackTitle = reader.title,
+                            onBack = back,
+                            annotationStore = annotationStore,
+                            onAskAgent = askAgent,
+                            askAgentLabel = readerAssistant?.actionLabel.orEmpty(),
+                        )
+                    }
                 }
             }
         }

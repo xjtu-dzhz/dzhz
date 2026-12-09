@@ -37,6 +37,9 @@ class Jiaocai1ReaderViewModel(
     /** 页图（字节来自 [source]，解码与内存 LRU 在这一层）。屏用它取页面与封面。 */
     val images: Jiaocai1PageImages by lazy { Jiaocai1PageImages(source) }
 
+    suspend fun pageBytes(book: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? =
+        source.pageBytes(book, page)
+
     private var bound = false
     private var progressJob: Job? = null
 
