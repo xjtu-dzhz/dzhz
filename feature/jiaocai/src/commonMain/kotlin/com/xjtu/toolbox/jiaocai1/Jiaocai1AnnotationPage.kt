@@ -517,8 +517,7 @@ private fun DrawScope.drawAnnotation(
         else -> 0.0045f
     }
     if (points.size == 1) {
-        val pressureScale = if (!highlighter) pressures.firstOrNull()?.let { 0.55f + it * 1.1f } ?: 1f else 1f
-        drawCircle(color, width * pressureScale / 2, start)
+        drawCircle(color, fallbackDotRadius(width, kind, strokeWidthPercent, pressures.firstOrNull()), start)
         return
     }
     if (pressures.size == points.size && !highlighter) {
@@ -541,6 +540,20 @@ private fun DrawScope.drawAnnotation(
         }
         drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
+}
+
+internal fun fallbackDotRadius(
+    width: Float,
+    kind: Jiaocai1AnnotationKind,
+    strokeWidthPercent: Float?,
+    pressure: Float?,
+): Float {
+    val pressureScale = if (kind == Jiaocai1AnnotationKind.Ink && strokeWidthPercent != null && pressure != null) {
+        0.55f + pressure * 1.1f
+    } else {
+        1f
+    }
+    return width * pressureScale / 2f
 }
 
 internal fun legacyEraseTarget(marks: List<Jiaocai1Annotation>, start: Offset, end: Offset): String? {

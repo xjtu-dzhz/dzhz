@@ -123,4 +123,14 @@ class Jiaocai1AnnotationCoordinatesTest {
         assertTrue(wide.isNear(Offset(0.5f, 0.52f), page))
     }
 
+    @Test
+    fun fallbackDotsOnlyApplyPressureToHandwritingWithAnExplicitWidth() {
+        val width = 8f
+        val ink = Jiaocai1AnnotationKind.Ink
+        assertEquals(4f, fallbackDotRadius(width, ink, null, 1f))
+        assertEquals(4f, fallbackDotRadius(width, ink, null, 0.1f))
+        assertEquals(6.6f, fallbackDotRadius(width, ink, 100f, 1f), absoluteTolerance = 0.001f)
+        assertEquals(4f, fallbackDotRadius(width, Jiaocai1AnnotationKind.Highlighter, 100f, 1f))
+    }
+
 }

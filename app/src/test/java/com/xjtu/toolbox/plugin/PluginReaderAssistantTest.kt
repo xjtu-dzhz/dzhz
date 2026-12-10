@@ -75,6 +75,24 @@ class PluginReaderAssistantTest {
         }
     }
 
+    @Test
+    fun expandedPalettesRequireHost107EvenWithoutBrushWidths() {
+        fun colors(count: Int) = (1..count).joinToString(",") {
+            """{"label":"Color $it","rgb":"#${it.toString(16).padStart(6, '0')}"}"""
+        }
+        fun profile(ink: Int, highlighter: Int) = ""","readerAnnotations":{
+            "ink":[${colors(ink)}],"highlighter":[${colors(highlighter)}]
+        }"""
+        validatePackageManifest(parse(profile(6, 6), minHost = 106))
+        validatePackageManifest(parse(profile(16, 16), minHost = 107))
+        assertThrows(IllegalArgumentException::class.java) {
+            validatePackageManifest(parse(profile(7, 6), minHost = 106))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validatePackageManifest(parse(profile(6, 7), minHost = 106))
+        }
+    }
+
     private fun parse(extension: String, minHost: Int = 0): PluginPackageManifest = parsePackageManifest(
         """
         {

@@ -446,6 +446,9 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
                             Regex("#[0-9a-fA-F]{6}").matches(it.rgb)
                     }) { "dex.readerAnnotations 颜色须有简短标签及 #RRGGBB 色值" }
                 }
+                require(manifest.minAppVersionCode >= 107 || (reader.ink.size <= 6 && reader.highlighter.size <= 6)) {
+                    "dex.readerAnnotations 每个工具声明超过 6 种颜色时，minAppVersionCode 须至少为 107"
+                }
                 val widthSets = listOfNotNull(reader.inkWidths, reader.highlighterWidths)
                 require(widthSets.isEmpty() || manifest.minAppVersionCode >= 107) {
                     "dex.readerAnnotations 笔宽需声明 minAppVersionCode 至少为 107"
