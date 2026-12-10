@@ -35,6 +35,20 @@ class AndroidTextbookAnnotationsTest {
     }
 
     @Test
+    fun keepsColoredStrokesAlongsideUnstyledAnnotations() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val book = UUID.randomUUID().toString()
+        val points = listOf(Offset(0.1f, 0.2f), Offset(0.6f, 0.2f))
+        val old = Jiaocai1Annotation(Jiaocai1AnnotationKind.Highlight, points)
+        val ink = Jiaocai1Annotation(
+            Jiaocai1AnnotationKind.Ink, points, argb = 0xFFC22C34.toInt(), pressures = listOf(0.2f, 0.75f),
+        )
+        val highlight = Jiaocai1Annotation(Jiaocai1AnnotationKind.Highlighter, points, argb = 0xFF76D46E.toInt())
+        AndroidTextbookAnnotations(context, book).update("1") { listOf(old, ink, highlight) }
+        assertEquals(listOf(old, ink, highlight), AndroidTextbookAnnotations(context, book).load("1"))
+    }
+
+    @Test
     fun changingAccountRejectsOldStoreAndKeepsPagesSeparate() {
         val context = RuntimeEnvironment.getApplication()
         val book = UUID.randomUUID().toString()

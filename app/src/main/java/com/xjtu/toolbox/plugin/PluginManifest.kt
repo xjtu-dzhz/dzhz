@@ -60,7 +60,17 @@ internal data class PluginDexPart(
     val pages: List<PluginPageManifest> = emptyList(),
     val tools: List<PluginToolManifest> = emptyList(),
     val readerAssistant: PluginReaderAssistant? = null,
+    val readerAnnotations: PluginReaderAnnotations? = null,
 )
+
+@Serializable
+internal data class PluginReaderAnnotations(
+    val ink: List<PluginReaderColor>,
+    val highlighter: List<PluginReaderColor>,
+)
+
+@Serializable
+internal data class PluginReaderColor(val label: String, val rgb: String)
 
 /** 教材阅读器入口。宿主在用户点击后准备单页图及可编辑的小岱草稿。 */
 @Serializable
@@ -232,6 +242,7 @@ internal data class PluginManifest(
     /** web 插件关联的统一认证站点 id（引用 [casSites]）。 */
     val webCasSites: List<String> = emptyList(),
     val readerAssistant: PluginReaderAssistant? = null,
+    val readerAnnotations: PluginReaderAnnotations? = null,
 ) {
     val isWeb: Boolean get() = type == "web"
     val isWebUi: Boolean get() = type == "web-ui"
@@ -277,6 +288,7 @@ internal fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (t
             dexApk = part.apk,
             casSites = casSites,
             readerAssistant = part.readerAssistant,
+            readerAnnotations = part.readerAnnotations,
         )
     }
     "web" -> {
@@ -417,6 +429,17 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
                 }
                 require(reader.prompt.isNotBlank() && reader.prompt.length <= 1000) {
                     "dex.readerAssistant.prompt 必须是 1–1000 个字符"
+                }
+            }
+            part.readerAnnotations?.let { reader ->
+                listOf(reader.ink, reader.highlighter).forEach { colors ->
+                    require(colors.size in 1..6 && colors.map { it.rgb.lowercase() }.distinct().size == colors.size) {
+                        "dex.readerAnnotations 每个工具须有 1–6 种不同颜色"
+                    }
+                    require(colors.all {
+                        it.label.isNotBlank() && it.label.length <= 12 && it.label.none { char -> char.isISOControl() } &&
+                            Regex("#[0-9a-fA-F]{6}").matches(it.rgb)
+                    }) { "dex.readerAnnotations 颜色须有简短标签及 #RRGGBB 色值" }
                 }
             }
             require(part.pages.isNotEmpty() || part.tools.isNotEmpty()) {

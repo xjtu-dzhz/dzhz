@@ -827,7 +827,20 @@ private class PageEnv(
                 it.enabled && it.id !in plugins.brokenIds &&
                     it.manifest.apiVersionError() == null && it.manifest.hostVersionError() == null
             } else emptyList()
-            val textbookPluginEnabled = compatiblePlugins.any { it.id == TextbookPluginBridge.ID }
+            val textbookPlugin = compatiblePlugins.firstOrNull { it.id == TextbookPluginBridge.ID }
+            val textbookPluginEnabled = textbookPlugin != null
+            val annotationProfile = textbookPlugin?.manifest?.readerAnnotations
+            val penPalette = remember(annotationProfile) {
+                annotationProfile?.let { profile ->
+                    fun colors(values: List<com.xjtu.toolbox.plugin.PluginReaderColor>) = values.map {
+                        com.xjtu.toolbox.jiaocai1.Jiaocai1PenColor(
+                            it.label,
+                            it.rgb.drop(1).toInt(16) or (0xFF shl 24),
+                        )
+                    }
+                    com.xjtu.toolbox.jiaocai1.Jiaocai1PenPalette(colors(profile.ink), colors(profile.highlighter))
+                }
+            }
             val readerAssistant = compatiblePlugins.firstNotNullOfOrNull { it.manifest.readerAssistant }
                 ?: PluginReaderAssistant().takeIf { textbookPluginEnabled }
             val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
@@ -854,6 +867,7 @@ private class PageEnv(
                         onBack = back,
                         onOpenPageTools = pageTools,
                         annotationStore = annotationStore,
+                        penPalette = penPalette,
                         onAskAgent = askAgent,
                         askAgentLabel = readerAssistant?.actionLabel.orEmpty(),
                     )
@@ -872,6 +886,7 @@ private class PageEnv(
                             fallbackTitle = reader.title,
                             onBack = back,
                             annotationStore = annotationStore,
+                            penPalette = penPalette,
                             onAskAgent = askAgent,
                             askAgentLabel = readerAssistant?.actionLabel.orEmpty(),
                         )

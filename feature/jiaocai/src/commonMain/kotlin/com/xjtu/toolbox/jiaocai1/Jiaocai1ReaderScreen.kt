@@ -4,8 +4,18 @@ package com.xjtu.toolbox.jiaocai1
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -56,6 +67,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -93,6 +105,7 @@ fun Jiaocai1ReaderScreen(
     onBack: () -> Unit,
     onOpenPageTools: ((title: String, pageIndex: Int) -> Unit)? = null,
     annotationStore: Jiaocai1AnnotationStore? = null,
+    penPalette: Jiaocai1PenPalette? = null,
     onAskAgent: Jiaocai1AskAgent? = null,
     askAgentLabel: String = "问小岱",
 ) {
@@ -128,6 +141,7 @@ fun Jiaocai1ReaderScreen(
             onBack = onBack,
             onOpenPageTools = onOpenPageTools,
             annotationStore = annotationStore,
+            penPalette = penPalette,
             onAskAgent = onAskAgent,
             askAgentLabel = askAgentLabel,
         )
@@ -153,6 +167,7 @@ private fun ReaderContent(
     onBack: () -> Unit,
     onOpenPageTools: ((String, Int) -> Unit)?,
     annotationStore: Jiaocai1AnnotationStore?,
+    penPalette: Jiaocai1PenPalette?,
     onAskAgent: Jiaocai1AskAgent?,
     askAgentLabel: String,
 ) {
@@ -164,7 +179,8 @@ private fun ReaderContent(
     var showToc by remember { mutableStateOf(false) }
     var showPenTools by remember { mutableStateOf(false) }
     var preparingPage by remember(handle.ssno) { mutableStateOf(false) }
-    var penTool by remember(handle.ssno, annotationStore) { mutableStateOf<TextbookPenTool?>(null) }
+    val pen = remember(handle.ssno, annotationStore, penPalette) { TextbookPenControls(penPalette) }
+    val pageEditor = pages.getOrNull(vm.pageIndex)?.let { pen.pages[it.fileName] }
     var aspect by remember(handle.ssno) { mutableFloatStateOf(DEFAULT_ASPECT) }
     var currentScale by remember { mutableFloatStateOf(1f) }
     var sliderValue by remember { mutableFloatStateOf(vm.pageIndex.toFloat()) }
@@ -235,17 +251,19 @@ private fun ReaderContent(
                             icon = {
                                 Icon(
                                     Icons.Default.Edit,
-                                    contentDescription = penTool?.let { "触控笔 · ${it.label}" } ?: "触控笔批注",
-                                    tint = if (penTool == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.primary,
+                                    contentDescription = pen.tool?.let { "触控笔 · ${it.label}" } ?: "触控笔批注",
+                                    tint = if (pen.tool == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.primary,
                                 )
                             },
                         ) {
                             TextbookPenTool.entries.forEach { candidate ->
-                                option(if (penTool == candidate) "${candidate.label}（当前）" else candidate.label) {
-                                    penTool = candidate
+                                val label = if (candidate == TextbookPenTool.Highlight && penPalette == null) "矩形高亮"
+                                    else candidate.label
+                                option(label, selected = pen.tool == candidate) {
+                                    pen.tool = candidate
                                 }
                             }
-                            if (penTool != null) option("退出批注模式") { penTool = null }
+                            if (pen.tool != null) option("退出批注模式") { pen.tool = null }
                         }
                     }
                 }
@@ -291,7 +309,8 @@ private fun ReaderContent(
             }
         },
     ) { chrome ->
-        val glassTop = chrome.top
+        val showAnnotationBar = chromeVisible && penPalette != null && pen.tool != null
+        val glassTop = chrome.top + if (showAnnotationBar) 48.dp else 0.dp
         Box(
             Modifier
                 .fillMaxSize()
@@ -324,7 +343,8 @@ private fun ReaderContent(
                                     isCurrent = index == vm.pageIndex,
                                     currentScale = if (index == vm.pageIndex) currentScale else 1f,
                                     annotationStore = annotationStore,
-                                    penTool = penTool,
+                                    pen = pen,
+                                    scope = scope,
                                     passHorizontalAtEdge = false,
                                     passVerticalAtEdge = true,
                                     onAspectResolved = { if (page.index == 0 || aspect == DEFAULT_ASPECT) aspect = it },
@@ -352,7 +372,8 @@ private fun ReaderContent(
                             isCurrent = index == vm.pageIndex,
                             currentScale = if (index == vm.pageIndex) currentScale else 1f,
                             annotationStore = annotationStore,
-                            penTool = penTool,
+                            pen = pen,
+                            scope = scope,
                             passHorizontalAtEdge = true,
                             passVerticalAtEdge = false,
                             onAspectResolved = { if (page.index == 0 || aspect == DEFAULT_ASPECT) aspect = it },
@@ -361,6 +382,10 @@ private fun ReaderContent(
                         )
                     }
                 }
+            }
+
+            if (showAnnotationBar) {
+                TextbookAnnotationBar(pen, pageEditor, Modifier.align(Alignment.TopCenter).padding(top = chrome.top))
             }
 
             if (chromeVisible && pages.isNotEmpty()) {
@@ -384,6 +409,47 @@ private fun ReaderContent(
 }
 
 @Composable
+private fun TextbookAnnotationBar(
+    pen: TextbookPenControls,
+    editor: TextbookAnnotationEditor?,
+    modifier: Modifier,
+) {
+    val colors = when (pen.tool) {
+        TextbookPenTool.Ink -> pen.palette?.ink.orEmpty()
+        TextbookPenTool.Highlight -> pen.palette?.highlighter.orEmpty()
+        else -> emptyList()
+    }
+    val selected = if (pen.tool == TextbookPenTool.Ink) pen.ink else pen.highlighter
+    Row(
+        modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface).height(48.dp)
+            .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            colors.forEach { color ->
+                val active = color == selected
+                Box(
+                    Modifier.size(44.dp).selectable(active, role = Role.RadioButton) {
+                        if (pen.tool == TextbookPenTool.Ink) pen.ink = color else pen.highlighter = color
+                    }.semantics { contentDescription = color.label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(24.dp).background(Color(color.argb), CircleShape)
+                            .border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.3f), CircleShape),
+                    )
+                    if (active) {
+                        Box(Modifier.size(32.dp).border(2.dp, MiuixTheme.colorScheme.onSurface, CircleShape))
+                    }
+                }
+            }
+        }
+        TextButton("撤销", { editor?.undo() }, enabled = editor?.canUndo == true)
+        TextButton("重做", { editor?.redo() }, enabled = editor?.canRedo == true)
+    }
+}
+
+@Composable
 private fun PageSlot(
     handle: Jiaocai1BookHandle,
     page: Jiaocai1Page,
@@ -394,7 +460,8 @@ private fun PageSlot(
     isCurrent: Boolean,
     currentScale: Float,
     annotationStore: Jiaocai1AnnotationStore?,
-    penTool: TextbookPenTool?,
+    pen: TextbookPenControls,
+    scope: CoroutineScope,
     passHorizontalAtEdge: Boolean,
     passVerticalAtEdge: Boolean,
     onAspectResolved: (Float) -> Unit,
@@ -417,7 +484,8 @@ private fun PageSlot(
             onAspectResolved = onAspectResolved,
             onFailed = { vm.onTokenExpired() },
             annotationStore = annotationStore,
-            penTool = penTool,
+            pen = pen,
+            scope = scope,
         )
     }
 }
@@ -432,7 +500,8 @@ private fun PageImage(
     onAspectResolved: (Float) -> Unit,
     onFailed: () -> Unit,
     annotationStore: Jiaocai1AnnotationStore?,
-    penTool: TextbookPenTool?,
+    pen: TextbookPenControls,
+    scope: CoroutineScope,
 ) {
     var bitmap by remember(page.fileName) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(page.fileName) { mutableStateOf(false) }
@@ -457,7 +526,7 @@ private fun PageImage(
     ) {
         val bmp = bitmap
         when {
-            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, annotationStore, penTool)
+            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, annotationStore, pen, scope)
             bmp != null -> Image(
                 bitmap = bmp,
                 contentDescription = page.label,

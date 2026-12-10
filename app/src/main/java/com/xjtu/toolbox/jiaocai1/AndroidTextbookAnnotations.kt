@@ -20,7 +20,6 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import kotlin.math.roundToInt
 
-private const val POSITION_UNITS = 10_000
 private const val MAX_FILE_BYTES = 3 * 1024 * 1024
 private val annotationId = Regex("[a-f0-9-]{36}")
 private val annotationWrites = Mutex()
@@ -105,11 +104,19 @@ internal class AndroidTextbookAnnotations(
                 Offset(decodeCoordinate(values.getInt(point * 2)), decodeCoordinate(values.getInt(point * 2 + 1)))
             }
             val note = entry.optString("text")
-            val kind = Jiaocai1AnnotationKind.valueOf(entry.getString("kind"))
+            val storedKind = Jiaocai1AnnotationKind.valueOf(entry.getString("kind"))
+            val kind = if (storedKind == Jiaocai1AnnotationKind.Ink && entry.optBoolean("freehandHighlight")) {
+                Jiaocai1AnnotationKind.Highlighter
+            } else storedKind
             val id = entry.getString("id")
             require(note.length <= JIAOCAI_MAX_NOTE_LENGTH && annotationId.matches(id))
             require(kind != Jiaocai1AnnotationKind.Note || points.size == 1)
-            Jiaocai1Annotation(kind, points, note, id)
+            val pressures = entry.optJSONArray("pressures")?.let { samples ->
+                require(samples.length() == points.size)
+                List(samples.length()) { decodeCoordinate(samples.getInt(it)) }
+            }.orEmpty()
+            val argb = if (entry.has("argb")) entry.getInt("argb") else null
+            Jiaocai1Annotation(kind, points, note, id, argb, pressures)
         }
     }
 
@@ -121,17 +128,29 @@ internal class AndroidTextbookAnnotations(
             entry.points.forEach { point ->
                 points.put(encodeCoordinate(point.x)).put(encodeCoordinate(point.y))
             }
-            put(JSONObject().put("id", entry.id).put("kind", entry.kind.name).put("points", points).put("text", entry.text))
+            val freehand = entry.kind == Jiaocai1AnnotationKind.Highlighter
+            val kind = if (freehand) Jiaocai1AnnotationKind.Ink else entry.kind
+            val record = JSONObject().put("id", entry.id).put("kind", kind.name)
+                .put("points", points).put("text", entry.text)
+            if (freehand) record.put("freehandHighlight", true)
+            entry.argb?.let { record.put("argb", it) }
+            if (entry.pressures.isNotEmpty()) {
+                require(entry.pressures.size == entry.points.size)
+                val pressures = JSONArray()
+                entry.pressures.forEach { pressures.put(encodeCoordinate(it)) }
+                record.put("pressures", pressures)
+            }
+            put(record)
         }
     }
 
     private fun encodeCoordinate(value: Float): Int {
         require(value in 0f..1f)
-        return (value * POSITION_UNITS).roundToInt()
+        return (value * JIAOCAI_ANNOTATION_UNITS).roundToInt()
     }
 
     private fun decodeCoordinate(value: Int): Float {
-        require(value in 0..POSITION_UNITS)
-        return value.toFloat() / POSITION_UNITS
+        require(value in 0..JIAOCAI_ANNOTATION_UNITS)
+        return value.toFloat() / JIAOCAI_ANNOTATION_UNITS
     }
 }
