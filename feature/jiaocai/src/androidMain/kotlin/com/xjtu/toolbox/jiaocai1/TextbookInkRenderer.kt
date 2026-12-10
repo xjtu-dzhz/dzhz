@@ -40,6 +40,8 @@ private class AndroidTextbookInkRenderer : TextbookInkRenderer {
         argb: Int,
         pressures: List<Float>,
         strokeKey: Any,
+        strokeWidthPercent: Float?,
+        zoom: Float,
     ) {
         if (pageSize != scope.size) {
             pageSize = scope.size
@@ -48,12 +50,13 @@ private class AndroidTextbookInkRenderer : TextbookInkRenderer {
         }
         scope.drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
-            @Suppress("DEPRECATION")
-            native.getMatrix(transform)
+            // The Compose graphics layer applies the zoom outside the canvas. Ink needs its
+            // scale to size edge antialiasing in screen pixels. Translation does not affect it.
+            transform.setScale(zoom, zoom)
             if (strokeKey is String) {
                 val stroke = finished[strokeKey] ?: run {
                     fillBatch(points, pressures, 0)
-                    Stroke(brush(kind, argb), batch).also { finished.put(strokeKey, it) }
+                    Stroke(brush(kind, argb, strokeWidthPercent), batch).also { finished.put(strokeKey, it) }
                 }
                 renderer.draw(native, stroke, transform)
             } else {
@@ -61,7 +64,7 @@ private class AndroidTextbookInkRenderer : TextbookInkRenderer {
                 if (liveKey !== strokeKey || liveCount > points.size ||
                     liveFirst != points.first() || (liveCount > 0 && liveLast != points[liveCount - 1])) {
                     live.clear()
-                    live.start(brush(kind, argb))
+                    live.start(brush(kind, argb, strokeWidthPercent))
                     liveKey = strokeKey
                     liveCount = 0
                     liveFirst = points.first()
@@ -86,13 +89,14 @@ private class AndroidTextbookInkRenderer : TextbookInkRenderer {
         }
     }
 
-    private fun brush(kind: Jiaocai1AnnotationKind, argb: Int): Brush {
+    private fun brush(kind: Jiaocai1AnnotationKind, argb: Int, strokeWidthPercent: Float?): Brush {
         val highlighter = kind == Jiaocai1AnnotationKind.Highlighter
+        val size = pageSize.minDimension * kind.strokeWidthFraction(strokeWidthPercent)
         return Brush.createWithColorIntArgb(
             if (highlighter) StockBrushes.highlighter() else StockBrushes.pressurePen(),
             if (highlighter) (argb and 0x00FFFFFF) or 0x66000000 else argb,
-            pageSize.minDimension * if (highlighter) 0.023f else 0.0055f,
-            epsilon = 0.1f,
+            size,
+            epsilon = minOf(0.075f, size * 0.1f),
         )
     }
 }

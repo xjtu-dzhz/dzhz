@@ -72,6 +72,8 @@ internal class TextbookPenControls(
     var tool by mutableStateOf<TextbookPenTool?>(null)
     var ink by mutableStateOf(palette?.ink?.first())
     var highlighter by mutableStateOf(palette?.highlighter?.first())
+    var inkWidth by mutableStateOf(palette?.inkWidths?.defaultPercent?.toFloat())
+    var highlighterWidth by mutableStateOf(palette?.highlighterWidths?.defaultPercent?.toFloat())
     private val pages = mutableMapOf<String, TextbookAnnotationEditor>()
     var activePage by mutableStateOf<Pair<String, String>?>(null)
         private set
@@ -85,6 +87,18 @@ internal class TextbookPenControls(
 
     val activeEditor: TextbookAnnotationEditor?
         get() = activePage?.let { pages[it.first] }
+
+    fun widthsFor(tool: TextbookPenTool?): Jiaocai1PenWidthRange? = when (tool) {
+        TextbookPenTool.Ink -> palette?.inkWidths
+        TextbookPenTool.Highlight -> palette?.highlighterWidths
+        else -> null
+    }
+
+    fun widthFor(tool: TextbookPenTool?): Float? = when (tool) {
+        TextbookPenTool.Ink -> inkWidth
+        TextbookPenTool.Highlight -> highlighterWidth
+        else -> null
+    }
 }
 
 internal class TextbookAnnotationEditor(
@@ -200,6 +214,7 @@ internal fun AnnotatedTextbookPage(
     label: String,
     pageId: String,
     controls: TextbookPenControls,
+    zoom: () -> Float,
 ) {
     val editor = remember(controls, pageId) { controls.editorFor(pageId) }
     var noteEditor by remember(editor) { mutableStateOf<NoteEditor?>(null) }
@@ -215,10 +230,13 @@ internal fun AnnotatedTextbookPage(
             TextbookPenTool.Ink -> editor.add(Jiaocai1Annotation(
                 Jiaocai1AnnotationKind.Ink, points, argb = stroke.argb,
                 pressures = if (controls.palette != null) stroke.pressures.toList() else emptyList(),
+                strokeWidthPercent = stroke.strokeWidthPercent,
             ))
             TextbookPenTool.Highlight -> editor.add(
                 if (controls.palette != null) {
-                    Jiaocai1Annotation(Jiaocai1AnnotationKind.Highlighter, points, argb = stroke.argb)
+                    Jiaocai1Annotation(
+                        Jiaocai1AnnotationKind.Highlighter, points, argb = stroke.argb, strokeWidthPercent = stroke.strokeWidthPercent,
+                    )
                 } else {
                     Jiaocai1Annotation(Jiaocai1AnnotationKind.Highlight, listOf(points.first(), end))
                 },
@@ -243,6 +261,7 @@ internal fun AnnotatedTextbookPage(
         label = label,
         marks = editor.marks.orEmpty(),
         draft = draft,
+        zoom = zoom,
         freehandHighlight = controls.palette != null,
         error = editor.error,
         pen = Modifier.textbookPenInput(
@@ -269,6 +288,7 @@ private fun TextbookAnnotationCanvas(
     label: String,
     marks: List<Jiaocai1Annotation>,
     draft: TextbookStrokeDraft,
+    zoom: () -> Float,
     freehandHighlight: Boolean,
     error: String?,
     pen: Modifier,
@@ -288,12 +308,15 @@ private fun TextbookAnnotationCanvas(
             ) {
                 Image(bitmap, label, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
                 Canvas(Modifier.matchParentSize()) {
+                    val pageZoom = if (inkRenderer != null) zoom() else 1f
                     marks.forEach { mark ->
                         if (mark.id !in draft.erased) {
                             if (inkRenderer != null && mark.argb != null) {
-                                inkRenderer.draw(this, mark.kind, mark.points, mark.argb, mark.pressures, mark.id)
+                                inkRenderer.draw(
+                                    this, mark.kind, mark.points, mark.argb, mark.pressures, mark.id, mark.strokeWidthPercent, pageZoom,
+                                )
                             } else {
-                                drawAnnotation(mark.kind, mark.points, mark.argb, mark.pressures)
+                                drawAnnotation(mark.kind, mark.points, mark.argb, mark.pressures, mark.strokeWidthPercent)
                             }
                         }
                     }
@@ -305,9 +328,13 @@ private fun TextbookAnnotationCanvas(
                     if (preview != null && draft.points.isNotEmpty()) {
                         val color = draft.argb
                         if (inkRenderer != null && color != null) {
-                            inkRenderer.draw(this, preview, draft.points, color, draft.pressures, draft.key)
+                            inkRenderer.draw(
+                                this, preview, draft.points, color, draft.pressures, draft.key, draft.strokeWidthPercent, pageZoom,
+                            )
                         } else {
-                            drawAnnotation(preview, draft.points, color, if (freehandHighlight) draft.pressures else emptyList())
+                            drawAnnotation(
+                                preview, draft.points, color, if (freehandHighlight) draft.pressures else emptyList(), draft.strokeWidthPercent,
+                            )
                         }
                     }
                 }
@@ -344,10 +371,12 @@ private class TextbookStrokeDraft {
         private set
     var argb: Int? = null
         private set
+    var strokeWidthPercent: Float? = null
+        private set
 
     private var eraseCandidates = emptyList<Pair<Jiaocai1Annotation, Rect>>()
 
-    fun begin(tool: TextbookPenTool, color: Int?, erasing: List<Jiaocai1Annotation>) {
+    fun begin(tool: TextbookPenTool, color: Int?, widthPercent: Float?, erasing: List<Jiaocai1Annotation>) {
         eraseCandidates = erasing.map { mark ->
             mark to Rect(
                 left = mark.points.minOf { it.x }, top = mark.points.minOf { it.y },
@@ -356,6 +385,7 @@ private class TextbookStrokeDraft {
         }
         key = Any()
         argb = color
+        strokeWidthPercent = widthPercent
         activeTool = tool
     }
 
@@ -427,7 +457,7 @@ private fun Modifier.textbookPenInput(
                             else -> null
                         }
                         val erasing = if (tool == TextbookPenTool.Erase && controls.palette != null) marks() else emptyList()
-                        draft.begin(tool, color?.argb, erasing)
+                        draft.begin(tool, color?.argb, controls.widthFor(tool), erasing)
                         startPen()
                     }
                     // The zoom container only receives unconsumed gestures.
@@ -459,6 +489,7 @@ private fun DrawScope.drawAnnotation(
     points: List<Offset>,
     argb: Int?,
     pressures: List<Float>,
+    strokeWidthPercent: Float?,
 ) {
     val start = renderedPagePoint(points.first(), size)
     if (kind == Jiaocai1AnnotationKind.Note) {
@@ -480,9 +511,13 @@ private fun DrawScope.drawAnnotation(
     val highlighter = kind == Jiaocai1AnnotationKind.Highlighter
     val color = if (highlighter) Color(argb ?: 0xFFFFC107.toInt()).copy(alpha = 0.35f)
         else Color(argb ?: 0xFF1943B5.toInt())
-    val width = size.minDimension * if (highlighter) 0.022f else 0.0045f
+    val width = size.minDimension * when {
+        strokeWidthPercent != null -> kind.strokeWidthFraction(strokeWidthPercent)
+        highlighter -> 0.022f
+        else -> 0.0045f
+    }
     if (points.size == 1) {
-        drawCircle(color, width / 2, start)
+        drawCircle(color, fallbackDotRadius(width, kind, strokeWidthPercent, pressures.firstOrNull()), start)
         return
     }
     if (pressures.size == points.size && !highlighter) {
@@ -507,6 +542,20 @@ private fun DrawScope.drawAnnotation(
     }
 }
 
+internal fun fallbackDotRadius(
+    width: Float,
+    kind: Jiaocai1AnnotationKind,
+    strokeWidthPercent: Float?,
+    pressure: Float?,
+): Float {
+    val pressureScale = if (kind == Jiaocai1AnnotationKind.Ink && strokeWidthPercent != null && pressure != null) {
+        0.55f + pressure * 1.1f
+    } else {
+        1f
+    }
+    return width * pressureScale / 2f
+}
+
 internal fun legacyEraseTarget(marks: List<Jiaocai1Annotation>, start: Offset, end: Offset): String? {
     if ((end - start).getDistance() >= 0.025f) return null
     return marks.lastOrNull { it.isNear(end, Size(1f, 1f), 0.025f) }?.id
@@ -519,9 +568,13 @@ internal fun sweepOverlapsBounds(start: Offset, end: Offset, bounds: Rect, size:
         minOf(start.y, end.y) <= bounds.bottom + y && maxOf(start.y, end.y) >= bounds.top - y
 }
 
-private fun Jiaocai1Annotation.hitRadius(size: Size): Float = size.minDimension * when (kind) {
-    Jiaocai1AnnotationKind.Highlighter, Jiaocai1AnnotationKind.Note -> 0.018f
-    else -> 0.012f
+private fun Jiaocai1Annotation.hitRadius(size: Size): Float {
+    val base = when (kind) {
+        Jiaocai1AnnotationKind.Highlighter, Jiaocai1AnnotationKind.Note -> 0.018f
+        else -> 0.012f
+    }
+    val halfStroke = if (strokeWidthPercent != null) kind.strokeWidthFraction(strokeWidthPercent) / 2 else 0f
+    return size.minDimension * maxOf(base, halfStroke)
 }
 
 internal fun Jiaocai1Annotation.isNear(pagePoint: Offset, size: Size, threshold: Float = hitRadius(size)): Boolean {

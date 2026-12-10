@@ -67,10 +67,15 @@ internal data class PluginDexPart(
 internal data class PluginReaderAnnotations(
     val ink: List<PluginReaderColor>,
     val highlighter: List<PluginReaderColor>,
+    val inkWidths: PluginReaderWidths? = null,
+    val highlighterWidths: PluginReaderWidths? = null,
 )
 
 @Serializable
 internal data class PluginReaderColor(val label: String, val rgb: String)
+
+@Serializable
+internal data class PluginReaderWidths(val minPercent: Int, val maxPercent: Int, val defaultPercent: Int)
 
 /** 教材阅读器入口。宿主在用户点击后准备单页图及可编辑的小岱草稿。 */
 @Serializable
@@ -433,13 +438,26 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
             }
             part.readerAnnotations?.let { reader ->
                 listOf(reader.ink, reader.highlighter).forEach { colors ->
-                    require(colors.size in 1..6 && colors.map { it.rgb.lowercase() }.distinct().size == colors.size) {
-                        "dex.readerAnnotations 每个工具须有 1–6 种不同颜色"
+                    require(colors.size in 1..16 && colors.map { it.rgb.lowercase() }.distinct().size == colors.size) {
+                        "dex.readerAnnotations 每个工具须有 1–16 种不同颜色"
                     }
                     require(colors.all {
                         it.label.isNotBlank() && it.label.length <= 12 && it.label.none { char -> char.isISOControl() } &&
                             Regex("#[0-9a-fA-F]{6}").matches(it.rgb)
                     }) { "dex.readerAnnotations 颜色须有简短标签及 #RRGGBB 色值" }
+                }
+                require(manifest.minAppVersionCode >= 107 || (reader.ink.size <= 6 && reader.highlighter.size <= 6)) {
+                    "dex.readerAnnotations 每个工具声明超过 6 种颜色时，minAppVersionCode 须至少为 107"
+                }
+                val widthSets = listOfNotNull(reader.inkWidths, reader.highlighterWidths)
+                require(widthSets.isEmpty() || manifest.minAppVersionCode >= 107) {
+                    "dex.readerAnnotations 笔宽需声明 minAppVersionCode 至少为 107"
+                }
+                widthSets.forEach { widths ->
+                    val allowed = com.xjtu.toolbox.jiaocai1.JIAOCAI_STROKE_WIDTH_RANGE
+                    require(widths.minPercent.toFloat() in allowed && widths.maxPercent.toFloat() in allowed &&
+                        widths.minPercent < widths.maxPercent && widths.defaultPercent in widths.minPercent..widths.maxPercent
+                    ) { "dex.readerAnnotations 笔宽上下限须在 20–300% 内，默认值须在范围内" }
                 }
             }
             require(part.pages.isNotEmpty() || part.tools.isNotEmpty()) {

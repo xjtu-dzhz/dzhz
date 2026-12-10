@@ -11,6 +11,8 @@ internal interface TextbookInkRenderer {
         argb: Int,
         pressures: List<Float>,
         strokeKey: Any,
+        strokeWidthPercent: Float?,
+        zoom: Float,
     )
 }
 

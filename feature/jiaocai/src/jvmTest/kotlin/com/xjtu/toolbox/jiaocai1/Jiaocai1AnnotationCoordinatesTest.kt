@@ -109,4 +109,28 @@ class Jiaocai1AnnotationCoordinatesTest {
         assertFalse(sweepOverlapsBounds(Offset(0.2f, 0.4f), Offset(0.8f, 0.4f), bounds, page, 10f))
     }
 
+    @Test
+    fun oldStrokesKeepTheirWidthAndWideHighlighterCanBeErasedAtItsEdge() {
+        val points = listOf(Offset(0.2f, 0.5f), Offset(0.8f, 0.5f))
+        val kind = Jiaocai1AnnotationKind.Highlighter
+        val legacy = Jiaocai1Annotation(kind, points)
+        val wide = legacy.copy(strokeWidthPercent = 200f)
+        val page = Size(1000f, 1000f)
+        assertEquals(kind.strokeWidthFraction(100f), kind.strokeWidthFraction(null))
+        assertTrue(Jiaocai1AnnotationKind.Ink.strokeWidthFraction(70f) <
+            Jiaocai1AnnotationKind.Ink.strokeWidthFraction(null))
+        assertFalse(legacy.isNear(Offset(0.5f, 0.52f), page))
+        assertTrue(wide.isNear(Offset(0.5f, 0.52f), page))
+    }
+
+    @Test
+    fun fallbackDotsOnlyApplyPressureToHandwritingWithAnExplicitWidth() {
+        val width = 8f
+        val ink = Jiaocai1AnnotationKind.Ink
+        assertEquals(4f, fallbackDotRadius(width, ink, null, 1f))
+        assertEquals(4f, fallbackDotRadius(width, ink, null, 0.1f))
+        assertEquals(6.6f, fallbackDotRadius(width, ink, 100f, 1f), absoluteTolerance = 0.001f)
+        assertEquals(4f, fallbackDotRadius(width, Jiaocai1AnnotationKind.Highlighter, 100f, 1f))
+    }
+
 }

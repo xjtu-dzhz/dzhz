@@ -838,7 +838,14 @@ private class PageEnv(
                             it.rgb.drop(1).toInt(16) or (0xFF shl 24),
                         )
                     }
-                    com.xjtu.toolbox.jiaocai1.Jiaocai1PenPalette(colors(profile.ink), colors(profile.highlighter))
+                    fun widths(value: com.xjtu.toolbox.plugin.PluginReaderWidths?) = value?.let { widthSet ->
+                        com.xjtu.toolbox.jiaocai1.Jiaocai1PenWidthRange(
+                            widthSet.minPercent, widthSet.maxPercent, widthSet.defaultPercent,
+                        )
+                    }
+                    com.xjtu.toolbox.jiaocai1.Jiaocai1PenPalette(
+                        colors(profile.ink), colors(profile.highlighter), widths(profile.inkWidths), widths(profile.highlighterWidths),
+                    )
                 }
             }
             val readerAssistant = compatiblePlugins.firstNotNullOfOrNull { it.manifest.readerAssistant }

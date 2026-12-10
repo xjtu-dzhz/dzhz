@@ -37,7 +37,7 @@ internal class AndroidTextbookAnnotations(
     override suspend fun load(page: String): List<Jiaocai1Annotation> = withContext(Dispatchers.IO) {
         annotationWrites.withLock {
             checkSession()
-            read(currentPageFile(page)).also { checkSession() }
+            read(currentPageFile(pageFile(page))).also { checkSession() }
         }
     }
 
@@ -47,8 +47,8 @@ internal class AndroidTextbookAnnotations(
     ): List<Jiaocai1Annotation> = withContext(Dispatchers.IO + NonCancellable) {
         annotationWrites.withLock {
             checkSession()
-            val file = pageFile(page, "annotations-v2")
-            val current = read(currentPageFile(page))
+            val file = pageFile(page)
+            val current = read(currentPageFile(file))
             val next = change(current)
             require(next.size <= JIAOCAI_MAX_ANNOTATIONS)
             if (next != current) {
@@ -78,17 +78,19 @@ internal class AndroidTextbookAnnotations(
             demoGeneration == DemoOptions.generation && !DemoOptions.isActive())
     }
 
-    // Once a page is updated, older hosts can only edit the old copy. An empty v2 page is authoritative too.
-    private fun currentPageFile(page: String): File {
-        val current = pageFile(page, "annotations-v2")
-        return if (current.exists()) current else pageFile(page, "annotations-v1")
+    // Newer formats stay authoritative, even after all marks on the page have been erased.
+    private fun currentPageFile(file: File): File {
+        if (file.exists()) return file
+        val dataDir = checkNotNull(file.parentFile?.parentFile)
+        val v2 = File(dataDir, "annotations-v2/${file.name}")
+        return if (v2.exists()) v2 else File(dataDir, "annotations-v1/${file.name}")
     }
 
-    private fun pageFile(page: String, directory: String): File {
+    private fun pageFile(page: String): File {
         val identity = JSONArray().put(account ?: JSONObject.NULL).put(bookId).put(page).toString()
         val id = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        val dir = File(PluginRegistry.dataDir(app, TextbookPluginBridge.ID), directory)
+        val dir = File(PluginRegistry.dataDir(app, TextbookPluginBridge.ID), "annotations-v3")
         return File(dir, "$id.json")
     }
 
@@ -124,7 +126,8 @@ internal class AndroidTextbookAnnotations(
                 List(samples.length()) { decodeCoordinate(samples.getInt(it)) }
             }.orEmpty()
             val argb = if (entry.has("argb")) entry.getInt("argb") else null
-            Jiaocai1Annotation(kind, points, note, id, argb, pressures)
+            val width = entry.optDouble("strokeWidthPercent").toFloat().takeIf { it in JIAOCAI_STROKE_WIDTH_RANGE }
+            Jiaocai1Annotation(kind, points, note, id, argb, pressures, width)
         }
     }
 
@@ -142,6 +145,10 @@ internal class AndroidTextbookAnnotations(
                 .put("points", points).put("text", entry.text)
             if (freehand) record.put("freehandHighlight", true)
             entry.argb?.let { record.put("argb", it) }
+            entry.strokeWidthPercent?.let {
+                require(it in JIAOCAI_STROKE_WIDTH_RANGE)
+                record.put("strokeWidthPercent", it)
+            }
             if (entry.pressures.isNotEmpty()) {
                 require(entry.pressures.size == entry.points.size)
                 val pressures = JSONArray()
