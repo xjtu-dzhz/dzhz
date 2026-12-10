@@ -126,10 +126,7 @@ internal class AndroidTextbookAnnotations(
                 List(samples.length()) { decodeCoordinate(samples.getInt(it)) }
             }.orEmpty()
             val argb = if (entry.has("argb")) entry.getInt("argb") else null
-            val width = if (entry.has("strokeWidthPercent")) {
-                val percent = entry.getInt("strokeWidthPercent")
-                Jiaocai1PenWidth.entries.firstOrNull { it.percent == percent }
-            } else null
+            val width = entry.optDouble("strokeWidthPercent").toFloat().takeIf { it in JIAOCAI_STROKE_WIDTH_RANGE }
             Jiaocai1Annotation(kind, points, note, id, argb, pressures, width)
         }
     }
@@ -148,7 +145,10 @@ internal class AndroidTextbookAnnotations(
                 .put("points", points).put("text", entry.text)
             if (freehand) record.put("freehandHighlight", true)
             entry.argb?.let { record.put("argb", it) }
-            entry.strokeWidth?.let { record.put("strokeWidthPercent", it.percent) }
+            entry.strokeWidthPercent?.let {
+                require(it in JIAOCAI_STROKE_WIDTH_RANGE)
+                record.put("strokeWidthPercent", it)
+            }
             if (entry.pressures.isNotEmpty()) {
                 require(entry.pressures.size == entry.points.size)
                 val pressures = JSONArray()

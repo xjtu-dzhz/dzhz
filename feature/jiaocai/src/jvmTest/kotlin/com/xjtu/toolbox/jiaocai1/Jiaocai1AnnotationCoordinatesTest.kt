@@ -114,10 +114,10 @@ class Jiaocai1AnnotationCoordinatesTest {
         val points = listOf(Offset(0.2f, 0.5f), Offset(0.8f, 0.5f))
         val kind = Jiaocai1AnnotationKind.Highlighter
         val legacy = Jiaocai1Annotation(kind, points)
-        val wide = legacy.copy(strokeWidth = Jiaocai1PenWidth.ExtraBroad)
+        val wide = legacy.copy(strokeWidthPercent = 200f)
         val page = Size(1000f, 1000f)
-        assertEquals(kind.strokeWidthFraction(Jiaocai1PenWidth.Medium), kind.strokeWidthFraction(null))
-        assertTrue(Jiaocai1AnnotationKind.Ink.strokeWidthFraction(Jiaocai1PenWidth.Fine) <
+        assertEquals(kind.strokeWidthFraction(100f), kind.strokeWidthFraction(null))
+        assertTrue(Jiaocai1AnnotationKind.Ink.strokeWidthFraction(70f) <
             Jiaocai1AnnotationKind.Ink.strokeWidthFraction(null))
         assertFalse(legacy.isNear(Offset(0.5f, 0.52f), page))
         assertTrue(wide.isNear(Offset(0.5f, 0.52f), page))

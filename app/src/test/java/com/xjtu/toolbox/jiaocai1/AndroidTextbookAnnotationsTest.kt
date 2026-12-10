@@ -47,10 +47,10 @@ class AndroidTextbookAnnotationsTest {
         val old = Jiaocai1Annotation(Jiaocai1AnnotationKind.Highlight, points)
         val ink = Jiaocai1Annotation(
             Jiaocai1AnnotationKind.Ink, points, argb = 0xFFC22C34.toInt(), pressures = listOf(0.2f, 0.75f),
-            strokeWidth = Jiaocai1PenWidth.Fine,
+            strokeWidthPercent = 68.125f,
         )
         val highlight = Jiaocai1Annotation(
-            Jiaocai1AnnotationKind.Highlighter, points, argb = 0xFF76D46E.toInt(), strokeWidth = Jiaocai1PenWidth.ExtraBroad,
+            Jiaocai1AnnotationKind.Highlighter, points, argb = 0xFF76D46E.toInt(), strokeWidthPercent = 206.375f,
         )
         AndroidTextbookAnnotations(context, book).update("1") { listOf(old, ink, highlight) }
         assertEquals(listOf(old, ink, highlight), AndroidTextbookAnnotations(context, book).load("1"))
@@ -91,7 +91,7 @@ class AndroidTextbookAnnotationsTest {
         v2File.writeText(rawLegacy.replace("\"text\":\"\"", "\"text\":\"v2\""))
         val migrated = legacy.copy(text = "v2")
         assertEquals(listOf(migrated), store.load(page))
-        val colored = migrated.copy(argb = 0xFF1943B5.toInt(), pressures = listOf(1f), strokeWidth = Jiaocai1PenWidth.Fine)
+        val colored = migrated.copy(argb = 0xFF1943B5.toInt(), pressures = listOf(1f), strokeWidthPercent = 68.125f)
         store.update(page) { listOf(colored) }
         assertEquals(rawLegacy, oldFile.readText())
         oldFile.writeText("[]")

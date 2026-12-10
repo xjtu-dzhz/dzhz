@@ -10,17 +10,17 @@ import kotlin.uuid.Uuid
 
 enum class Jiaocai1AnnotationKind { Ink, Highlight, Note, Highlighter }
 
-enum class Jiaocai1PenWidth(val label: String, val percent: Int) {
-    ExtraFine("极细", 45),
-    Fine("细", 70),
-    Medium("中", 100),
-    Broad("粗", 145),
-    ExtraBroad("极粗", 200),
-}
+data class Jiaocai1PenWidthRange(
+    val minPercent: Int,
+    val maxPercent: Int,
+    val defaultPercent: Int,
+)
 
-internal fun Jiaocai1AnnotationKind.strokeWidthFraction(width: Jiaocai1PenWidth?): Float {
+val JIAOCAI_STROKE_WIDTH_RANGE = 20f..300f
+
+internal fun Jiaocai1AnnotationKind.strokeWidthFraction(percent: Float?): Float {
     val base = if (this == Jiaocai1AnnotationKind.Highlighter) 0.023f else 0.0055f
-    return base * ((width?.percent ?: 100) / 100f)
+    return base * ((percent ?: 100f) / 100f)
 }
 
 data class Jiaocai1PenColor(val label: String, val argb: Int)
@@ -28,6 +28,8 @@ data class Jiaocai1PenColor(val label: String, val argb: Int)
 data class Jiaocai1PenPalette(
     val ink: List<Jiaocai1PenColor>,
     val highlighter: List<Jiaocai1PenColor>,
+    val inkWidths: Jiaocai1PenWidthRange? = null,
+    val highlighterWidths: Jiaocai1PenWidthRange? = null,
 )
 
 @OptIn(ExperimentalUuidApi::class)
@@ -38,7 +40,7 @@ data class Jiaocai1Annotation(
     val id: String = Uuid.random().toString(),
     val argb: Int? = null,
     val pressures: List<Float> = emptyList(),
-    val strokeWidth: Jiaocai1PenWidth? = null,
+    val strokeWidthPercent: Float? = null,
 )
 
 interface Jiaocai1AnnotationStore {

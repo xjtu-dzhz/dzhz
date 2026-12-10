@@ -4,12 +4,15 @@ package com.xjtu.toolbox.jiaocai1
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -67,10 +70,10 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
 import androidx.compose.foundation.layout.PaddingValues
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownOption
 import com.xjtu.toolbox.ui.components.MenuMorph
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -453,24 +456,45 @@ private fun TextbookAnnotationBar(
         }
         val tool = pen.tool
         val width = pen.widthFor(tool)
-        if (width != null) {
+        val widths = pen.widthsFor(tool)
+        if (width != null && widths != null) {
             Box {
                 var widthMenu by remember(tool) { mutableStateOf(false) }
                 TextButton(
                     "笔宽",
                     { widthMenu = true },
-                    modifier = Modifier.semantics { stateDescription = width.label },
+                    modifier = Modifier.semantics { stateDescription = "${width.roundToInt()}%" },
                 )
                 AppDropdownMenu(
                     expanded = widthMenu,
                     onDismissRequest = { widthMenu = false },
                     morph = MenuMorph.FromRow,
                 ) {
-                    Jiaocai1PenWidth.entries.forEach { candidate ->
-                        AppDropdownOption(candidate.label, selected = width == candidate) {
-                            if (tool == TextbookPenTool.Ink) pen.inkWidth = candidate else pen.highlighterWidth = candidate
-                            widthMenu = false
+                    Column(
+                        Modifier.widthIn(min = 200.dp, max = 250.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("笔宽 ${width.roundToInt()}%")
+                        val kind = if (tool == TextbookPenTool.Ink) Jiaocai1AnnotationKind.Ink
+                            else Jiaocai1AnnotationKind.Highlighter
+                        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+                            val previewWidth = 480.dp.toPx() * kind.strokeWidthFraction(width)
+                            drawLine(
+                                color = selected?.let { Color(it.argb) } ?: Color.Black,
+                                start = Offset(size.width * 0.2f, size.height / 2),
+                                end = Offset(size.width * 0.8f, size.height / 2),
+                                strokeWidth = previewWidth,
+                                cap = StrokeCap.Round,
+                            )
                         }
+                        Slider(
+                            value = width,
+                            onValueChange = {
+                                if (tool == TextbookPenTool.Ink) pen.inkWidth = it else pen.highlighterWidth = it
+                            },
+                            valueRange = widths.minPercent.toFloat()..widths.maxPercent.toFloat(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }

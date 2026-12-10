@@ -40,7 +40,7 @@ private class AndroidTextbookInkRenderer : TextbookInkRenderer {
         argb: Int,
         pressures: List<Float>,
         strokeKey: Any,
-        strokeWidth: Jiaocai1PenWidth?,
+        strokeWidthPercent: Float?,
         zoom: Float,
     ) {
         if (pageSize != scope.size) {
@@ -56,7 +56,7 @@ private class AndroidTextbookInkRenderer : TextbookInkRenderer {
             if (strokeKey is String) {
                 val stroke = finished[strokeKey] ?: run {
                     fillBatch(points, pressures, 0)
-                    Stroke(brush(kind, argb, strokeWidth), batch).also { finished.put(strokeKey, it) }
+                    Stroke(brush(kind, argb, strokeWidthPercent), batch).also { finished.put(strokeKey, it) }
                 }
                 renderer.draw(native, stroke, transform)
             } else {
@@ -64,7 +64,7 @@ private class AndroidTextbookInkRenderer : TextbookInkRenderer {
                 if (liveKey !== strokeKey || liveCount > points.size ||
                     liveFirst != points.first() || (liveCount > 0 && liveLast != points[liveCount - 1])) {
                     live.clear()
-                    live.start(brush(kind, argb, strokeWidth))
+                    live.start(brush(kind, argb, strokeWidthPercent))
                     liveKey = strokeKey
                     liveCount = 0
                     liveFirst = points.first()
@@ -89,9 +89,9 @@ private class AndroidTextbookInkRenderer : TextbookInkRenderer {
         }
     }
 
-    private fun brush(kind: Jiaocai1AnnotationKind, argb: Int, strokeWidth: Jiaocai1PenWidth?): Brush {
+    private fun brush(kind: Jiaocai1AnnotationKind, argb: Int, strokeWidthPercent: Float?): Brush {
         val highlighter = kind == Jiaocai1AnnotationKind.Highlighter
-        val size = pageSize.minDimension * kind.strokeWidthFraction(strokeWidth)
+        val size = pageSize.minDimension * kind.strokeWidthFraction(strokeWidthPercent)
         return Brush.createWithColorIntArgb(
             if (highlighter) StockBrushes.highlighter() else StockBrushes.pressurePen(),
             if (highlighter) (argb and 0x00FFFFFF) or 0x66000000 else argb,

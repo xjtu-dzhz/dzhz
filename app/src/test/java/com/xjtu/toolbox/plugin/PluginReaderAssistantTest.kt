@@ -51,12 +51,37 @@ class PluginReaderAssistantTest {
         }
     }
 
-    private fun parse(extension: String): PluginPackageManifest = parsePackageManifest(
+    @Test
+    fun brushWidthsComeFromTheSignedProfileAndRequireCompatibleHost() {
+        val profile = ""","readerAnnotations":{
+            "ink":[{"label":"蓝色","rgb":"#1943B5"}],
+            "highlighter":[{"label":"黄色","rgb":"#FFC107"}],
+            "inkWidths":{"minPercent":30,"maxPercent":230,"defaultPercent":68}
+        }"""
+        val valid = parse(profile, minHost = 107)
+        validatePackageManifest(valid)
+        assertEquals(
+            PluginReaderWidths(30, 230, 68),
+            valid.toRuntimeManifest().readerAnnotations?.inkWidths,
+        )
+        assertNull(valid.toRuntimeManifest().readerAnnotations?.highlighterWidths)
+        for (invalid in listOf(
+            parse(profile, minHost = 106),
+            parse(profile.replace("\"defaultPercent\":68", "\"defaultPercent\":231"), minHost = 107),
+            parse(profile.replace("\"maxPercent\":230", "\"maxPercent\":30"), minHost = 107),
+            parse(profile.replace("\"maxPercent\":230", "\"maxPercent\":301"), minHost = 107),
+        )) {
+            assertThrows(IllegalArgumentException::class.java) { validatePackageManifest(invalid) }
+        }
+    }
+
+    private fun parse(extension: String, minHost: Int = 0): PluginPackageManifest = parsePackageManifest(
         """
         {
           "id":"top.dzhz.plugin.sample",
           "name":"测试插件",
           "versionCode":1,
+          "minAppVersionCode":$minHost,
           "apiVersion":${PluginApi.VERSION},
           "pubkey":"placeholder",
           "files":[{"path":"plugin.apk","sha256":"${"0".repeat(64)}","size":1}],
