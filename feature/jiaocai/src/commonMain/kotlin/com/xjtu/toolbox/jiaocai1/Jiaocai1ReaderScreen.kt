@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -67,7 +68,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -179,8 +179,9 @@ private fun ReaderContent(
     var showToc by remember { mutableStateOf(false) }
     var showPenTools by remember { mutableStateOf(false) }
     var preparingPage by remember(handle.ssno) { mutableStateOf(false) }
-    val pen = remember(handle.ssno, annotationStore, penPalette) { TextbookPenControls(penPalette) }
-    val pageEditor = pages.getOrNull(vm.pageIndex)?.let { pen.pages[it.fileName] }
+    val pen = remember(handle.ssno, annotationStore, penPalette, scope) {
+        TextbookPenControls(penPalette, annotationStore, scope)
+    }
     var aspect by remember(handle.ssno) { mutableFloatStateOf(DEFAULT_ASPECT) }
     var currentScale by remember { mutableFloatStateOf(1f) }
     var sliderValue by remember { mutableFloatStateOf(vm.pageIndex.toFloat()) }
@@ -344,7 +345,6 @@ private fun ReaderContent(
                                     currentScale = if (index == vm.pageIndex) currentScale else 1f,
                                     annotationStore = annotationStore,
                                     pen = pen,
-                                    scope = scope,
                                     passHorizontalAtEdge = false,
                                     passVerticalAtEdge = true,
                                     onAspectResolved = { if (page.index == 0 || aspect == DEFAULT_ASPECT) aspect = it },
@@ -373,7 +373,6 @@ private fun ReaderContent(
                             currentScale = if (index == vm.pageIndex) currentScale else 1f,
                             annotationStore = annotationStore,
                             pen = pen,
-                            scope = scope,
                             passHorizontalAtEdge = true,
                             passVerticalAtEdge = false,
                             onAspectResolved = { if (page.index == 0 || aspect == DEFAULT_ASPECT) aspect = it },
@@ -385,7 +384,7 @@ private fun ReaderContent(
             }
 
             if (showAnnotationBar) {
-                TextbookAnnotationBar(pen, pageEditor, Modifier.align(Alignment.TopCenter).padding(top = chrome.top))
+                TextbookAnnotationBar(pen, Modifier.align(Alignment.TopCenter).padding(top = chrome.top))
             }
 
             if (chromeVisible && pages.isNotEmpty()) {
@@ -411,7 +410,6 @@ private fun ReaderContent(
 @Composable
 private fun TextbookAnnotationBar(
     pen: TextbookPenControls,
-    editor: TextbookAnnotationEditor?,
     modifier: Modifier,
 ) {
     val colors = when (pen.tool) {
@@ -420,12 +418,17 @@ private fun TextbookAnnotationBar(
         else -> emptyList()
     }
     val selected = if (pen.tool == TextbookPenTool.Ink) pen.ink else pen.highlighter
+    val editor = pen.activeEditor
+    val pageLabel = pen.activePage?.second
     Row(
         modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface).height(48.dp)
-            .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             colors.forEach { color ->
                 val active = color == selected
                 Box(
@@ -444,6 +447,15 @@ private fun TextbookAnnotationBar(
                 }
             }
         }
+        if (pageLabel != null) {
+            Text(
+                editor?.error?.let { "$pageLabel · $it" } ?: pageLabel,
+                modifier = Modifier.widthIn(max = 112.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (editor?.error == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.error,
+            )
+        }
         TextButton("撤销", { editor?.undo() }, enabled = editor?.canUndo == true)
         TextButton("重做", { editor?.redo() }, enabled = editor?.canRedo == true)
     }
@@ -461,7 +473,6 @@ private fun PageSlot(
     currentScale: Float,
     annotationStore: Jiaocai1AnnotationStore?,
     pen: TextbookPenControls,
-    scope: CoroutineScope,
     passHorizontalAtEdge: Boolean,
     passVerticalAtEdge: Boolean,
     onAspectResolved: (Float) -> Unit,
@@ -485,7 +496,6 @@ private fun PageSlot(
             onFailed = { vm.onTokenExpired() },
             annotationStore = annotationStore,
             pen = pen,
-            scope = scope,
         )
     }
 }
@@ -501,7 +511,6 @@ private fun PageImage(
     onFailed: () -> Unit,
     annotationStore: Jiaocai1AnnotationStore?,
     pen: TextbookPenControls,
-    scope: CoroutineScope,
 ) {
     var bitmap by remember(page.fileName) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(page.fileName) { mutableStateOf(false) }
@@ -526,7 +535,7 @@ private fun PageImage(
     ) {
         val bmp = bitmap
         when {
-            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, annotationStore, pen, scope)
+            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen)
             bmp != null -> Image(
                 bitmap = bmp,
                 contentDescription = page.label,

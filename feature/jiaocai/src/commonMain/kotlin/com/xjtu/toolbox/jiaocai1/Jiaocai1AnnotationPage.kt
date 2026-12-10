@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -24,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -64,11 +64,27 @@ internal enum class TextbookPenTool(val label: String) {
 
 private data class NoteEditor(val point: Offset, val existing: Jiaocai1Annotation?)
 
-internal class TextbookPenControls(val palette: Jiaocai1PenPalette?) {
+internal class TextbookPenControls(
+    val palette: Jiaocai1PenPalette?,
+    private val store: Jiaocai1AnnotationStore?,
+    private val scope: CoroutineScope,
+) {
     var tool by mutableStateOf<TextbookPenTool?>(null)
     var ink by mutableStateOf(palette?.ink?.first())
     var highlighter by mutableStateOf(palette?.highlighter?.first())
-    val pages = mutableStateMapOf<String, TextbookAnnotationEditor>()
+    private val pages = mutableMapOf<String, TextbookAnnotationEditor>()
+    var activePage by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
+    fun editorFor(page: String): TextbookAnnotationEditor =
+        pages.getOrPut(page) { TextbookAnnotationEditor(checkNotNull(store), page, scope) }
+
+    fun selectPage(page: String, label: String) {
+        activePage = page to label
+    }
+
+    val activeEditor: TextbookAnnotationEditor?
+        get() = activePage?.let { pages[it.first] }
 }
 
 internal class TextbookAnnotationEditor(
@@ -84,17 +100,25 @@ internal class TextbookAnnotationEditor(
     private val redo = mutableStateListOf<List<Jiaocai1Annotation>>()
     private val pending = ArrayDeque<List<Jiaocai1Annotation>>()
     private var writing = false
+    private var loading = false
 
     val canUndo get() = undo.isNotEmpty()
     val canRedo get() = redo.isNotEmpty()
 
-    suspend fun load() {
-        try {
-            marks = store.load(page)
-        } catch (failure: CancellationException) {
-            throw failure
-        } catch (_: Exception) {
-            error = "无法读取本页批注"
+    fun load() {
+        if (marks != null || loading || writing) return
+        loading = true
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                marks = store.load(page)
+                error = null
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                error = "无法读取本页批注"
+            } finally {
+                loading = false
+            }
         }
     }
 
@@ -175,20 +199,11 @@ internal fun AnnotatedTextbookPage(
     bitmap: ImageBitmap,
     label: String,
     pageId: String,
-    store: Jiaocai1AnnotationStore,
     controls: TextbookPenControls,
-    scope: CoroutineScope,
 ) {
-    val editor = remember(store, pageId, controls) { TextbookAnnotationEditor(store, pageId, scope) }
+    val editor = remember(controls, pageId) { controls.editorFor(pageId) }
     var noteEditor by remember(editor) { mutableStateOf<NoteEditor?>(null) }
     val draft = remember(editor) { TextbookStrokeDraft() }
-
-    DisposableEffect(controls, pageId, editor) {
-        controls.pages[pageId] = editor
-        onDispose {
-            if (controls.pages[pageId] === editor) controls.pages.remove(pageId)
-        }
-    }
     LaunchedEffect(editor) { editor.load() }
 
     val acceptPen by rememberUpdatedState(editor.marks != null && noteEditor == null)
@@ -216,7 +231,7 @@ internal fun AnnotatedTextbookPage(
             }
             TextbookPenTool.Erase -> {
                 val targets = if (controls.palette != null) stroke.erased.keys else
-                    listOfNotNull(marks.lastOrNull { it.id in stroke.erased }?.id)
+                    listOfNotNull(legacyEraseTarget(marks, points.first(), end))
                 editor.edit(marks.filterNot { it.id in targets })
             }
             null -> Unit
@@ -230,7 +245,11 @@ internal fun AnnotatedTextbookPage(
         draft = draft,
         freehandHighlight = controls.palette != null,
         error = editor.error,
-        pen = Modifier.textbookPenInput(draft, controls, { acceptPen }, { editor.marks.orEmpty() }) { finishPen(it) },
+        pen = Modifier.textbookPenInput(
+            draft, controls, { acceptPen }, { editor.marks.orEmpty() },
+            startPen = { controls.selectPage(pageId, label) },
+            finishPen = { finishPen(it) },
+        ),
     )
 
     noteEditor?.let { target ->
@@ -326,21 +345,32 @@ private class TextbookStrokeDraft {
     var argb: Int? = null
         private set
 
-    fun begin(tool: TextbookPenTool, color: Int?) {
+    private var eraseCandidates = emptyList<Pair<Jiaocai1Annotation, Rect>>()
+
+    fun begin(tool: TextbookPenTool, color: Int?, erasing: List<Jiaocai1Annotation>) {
+        eraseCandidates = erasing.map { mark ->
+            mark to Rect(
+                left = mark.points.minOf { it.x }, top = mark.points.minOf { it.y },
+                right = mark.points.maxOf { it.x }, bottom = mark.points.maxOf { it.y },
+            )
+        }
         key = Any()
         argb = color
         activeTool = tool
     }
 
-    fun add(point: Offset, pressure: Float, marks: List<Jiaocai1Annotation>, frame: IntSize) {
+    fun add(point: Offset, pressure: Float, frame: IntSize) {
         val previous = points.lastOrNull()
-        if (activeTool == TextbookPenTool.Erase) {
+        if (eraseCandidates.isNotEmpty()) {
             val start = previous ?: point
             val scale = Size(frame.width.toFloat(), frame.height.toFloat())
             val distance = renderedPagePoint(point - start, scale).getDistance()
             val steps = ceil(distance / (scale.minDimension * 0.009f)).toInt().coerceAtLeast(1)
-            marks.forEach { mark ->
-                if (mark.id !in erased && (0..steps).any { mark.isNear(start + (point - start) * (it.toFloat() / steps), scale) }) {
+            eraseCandidates.forEach { (mark, bounds) ->
+                val radius = mark.hitRadius(scale)
+                if (mark.id !in erased && sweepOverlapsBounds(start, point, bounds, scale, radius) &&
+                    (0..steps).any { mark.isNear(start + (point - start) * (it.toFloat() / steps), scale, radius) }
+                ) {
                     erased[mark.id] = Unit
                 }
             }
@@ -363,6 +393,7 @@ private class TextbookStrokeDraft {
         points.clear()
         pressures.clear()
         erased.clear()
+        eraseCandidates = emptyList()
     }
 }
 
@@ -371,6 +402,7 @@ private fun Modifier.textbookPenInput(
     controls: TextbookPenControls,
     acceptPen: () -> Boolean,
     marks: () -> List<Jiaocai1Annotation>,
+    startPen: () -> Unit,
     finishPen: (TextbookStrokeDraft) -> Unit,
 ): Modifier = pointerInput(draft, controls, controls.tool) {
     val penMode = controls.tool ?: return@pointerInput
@@ -394,16 +426,17 @@ private fun Modifier.textbookPenInput(
                             TextbookPenTool.Highlight -> controls.highlighter
                             else -> null
                         }
-                        draft.begin(tool, color?.argb)
+                        val erasing = if (tool == TextbookPenTool.Erase && controls.palette != null) marks() else emptyList()
+                        draft.begin(tool, color?.argb, erasing)
+                        startPen()
                     }
                     // The zoom container only receives unconsumed gestures.
                     event.changes.forEach { it.consume() }
-                    val current = marks()
                     change.historical.forEach {
-                        draft.add(normalizedPagePoint(it.position, size), change.pressure, current, size)
+                        draft.add(normalizedPagePoint(it.position, size), change.pressure, size)
                     }
                     val pressure = if (change.pressed) change.pressure else draft.pressures.lastOrNull() ?: 0.5f
-                    draft.add(normalizedPagePoint(change.position, size), pressure, current, size)
+                    draft.add(normalizedPagePoint(change.position, size), pressure, size)
                     if (!change.pressed) {
                         finishPen(draft)
                         break
@@ -452,16 +485,6 @@ private fun DrawScope.drawAnnotation(
         drawCircle(color, width / 2, start)
         return
     }
-    val path = Path().apply {
-        moveTo(start.x, start.y)
-        for (index in 1 until points.size - 1) {
-            val point = renderedPagePoint(points[index], size)
-            val middle = (point + renderedPagePoint(points[index + 1], size)) / 2f
-            quadraticTo(point.x, point.y, middle.x, middle.y)
-        }
-        val end = renderedPagePoint(points.last(), size)
-        lineTo(end.x, end.y)
-    }
     if (pressures.size == points.size && !highlighter) {
         for (index in 1 until points.size) {
             drawLine(
@@ -473,16 +496,36 @@ private fun DrawScope.drawAnnotation(
             )
         }
     } else {
+        val path = Path().apply {
+            moveTo(start.x, start.y)
+            for (index in 1 until points.size) {
+                val point = renderedPagePoint(points[index], size)
+                lineTo(point.x, point.y)
+            }
+        }
         drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
-internal fun Jiaocai1Annotation.isNear(pagePoint: Offset, size: Size): Boolean {
+internal fun legacyEraseTarget(marks: List<Jiaocai1Annotation>, start: Offset, end: Offset): String? {
+    if ((end - start).getDistance() >= 0.025f) return null
+    return marks.lastOrNull { it.isNear(end, Size(1f, 1f), 0.025f) }?.id
+}
+
+internal fun sweepOverlapsBounds(start: Offset, end: Offset, bounds: Rect, size: Size, radius: Float): Boolean {
+    val x = radius / size.width
+    val y = radius / size.height
+    return minOf(start.x, end.x) <= bounds.right + x && maxOf(start.x, end.x) >= bounds.left - x &&
+        minOf(start.y, end.y) <= bounds.bottom + y && maxOf(start.y, end.y) >= bounds.top - y
+}
+
+private fun Jiaocai1Annotation.hitRadius(size: Size): Float = size.minDimension * when (kind) {
+    Jiaocai1AnnotationKind.Highlighter, Jiaocai1AnnotationKind.Note -> 0.018f
+    else -> 0.012f
+}
+
+internal fun Jiaocai1Annotation.isNear(pagePoint: Offset, size: Size, threshold: Float = hitRadius(size)): Boolean {
     val point = renderedPagePoint(pagePoint, size)
-    val threshold = size.minDimension * when (kind) {
-        Jiaocai1AnnotationKind.Highlighter, Jiaocai1AnnotationKind.Note -> 0.018f
-        else -> 0.012f
-    }
     if (kind == Jiaocai1AnnotationKind.Highlight) {
         val start = renderedPagePoint(points.first(), size)
         val end = renderedPagePoint(points.last(), size)

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.jiaocai1
 
 import androidx.compose.ui.geometry.Offset
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.plugin.PluginRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -12,6 +13,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.UUID
+import java.io.File
+import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -46,6 +51,47 @@ class AndroidTextbookAnnotationsTest {
         val highlight = Jiaocai1Annotation(Jiaocai1AnnotationKind.Highlighter, points, argb = 0xFF76D46E.toInt())
         AndroidTextbookAnnotations(context, book).update("1") { listOf(old, ink, highlight) }
         assertEquals(listOf(old, ink, highlight), AndroidTextbookAnnotations(context, book).load("1"))
+    }
+
+    @Test
+    fun aFullPageOfMaximumPressureStrokesRoundTrips() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val book = UUID.randomUUID().toString()
+        val points = List(JIAOCAI_MAX_STROKE_POINTS) {
+            if (it % 2 == 0) Offset(0.2f, 0.2f) else Offset(0.6f, 0.6f)
+        }
+        val presses = List(points.size) { 1f }
+        val marks = List(JIAOCAI_MAX_ANNOTATIONS) {
+            Jiaocai1Annotation(Jiaocai1AnnotationKind.Ink, points, argb = 0xFF1943B5.toInt(), pressures = presses)
+        }
+        AndroidTextbookAnnotations(context, book).update("1") { marks }
+        assertEquals(marks, AndroidTextbookAnnotations(context, book).load("1"))
+    }
+
+    @Test
+    fun oldHostWritesCannotOverwriteMigratedPressureOrResurrectDeletedMarks() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val book = UUID.randomUUID().toString()
+        val page = "1"
+        val identity = JSONArray().put(AccountContext.activeAccountId ?: JSONObject.NULL).put(book).put(page).toString()
+        val id = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val dir = File(PluginRegistry.dataDir(context, TextbookPluginBridge.ID), "annotations-v1").apply { mkdirs() }
+        val oldFile = File(dir, "$id.json")
+        val point = Offset(0.5f, 0.5f)
+        val legacy = Jiaocai1Annotation(Jiaocai1AnnotationKind.Ink, listOf(point))
+        val rawLegacy = """[{"id":"${legacy.id}","kind":"Ink","points":[5000,5000],"text":""}]"""
+        oldFile.writeText(rawLegacy)
+        val store = AndroidTextbookAnnotations(context, book)
+        assertEquals(listOf(legacy), store.load(page))
+        val colored = legacy.copy(argb = 0xFF1943B5.toInt(), pressures = listOf(1f))
+        store.update(page) { listOf(colored) }
+        assertEquals(rawLegacy, oldFile.readText())
+        oldFile.writeText("[]")
+        assertEquals(listOf(colored), store.load(page))
+        store.update(page) { emptyList() }
+        oldFile.writeText(rawLegacy)
+        assertEquals(emptyList<Jiaocai1Annotation>(), store.load(page))
     }
 
     @Test

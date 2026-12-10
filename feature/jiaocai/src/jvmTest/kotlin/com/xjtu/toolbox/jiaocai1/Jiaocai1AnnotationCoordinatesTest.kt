@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.jiaocai1
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
@@ -8,6 +9,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 
@@ -48,19 +51,31 @@ class Jiaocai1AnnotationCoordinatesTest {
                 return saved
             }
         }
-        val editor = TextbookAnnotationEditor(store, "1", this)
+        val controls = TextbookPenControls(null, store, this)
+        val editor = controls.editorFor("1")
         editor.load()
+        val otherPage = controls.editorFor("2")
         val ink = Jiaocai1Annotation(Jiaocai1AnnotationKind.Ink, listOf(Offset(0.4f, 0.5f)))
         val highlighter = Jiaocai1Annotation(Jiaocai1AnnotationKind.Highlighter, listOf(Offset(0.2f, 0.4f)))
-        editor.add(ink)
-        editor.add(highlighter)
-        editor.undo()
-        assertEquals(listOf(ink), editor.marks)
-        assertTrue(editor.canRedo)
-        editor.redo()
-        assertEquals(listOf(ink, highlighter), editor.marks)
-        assertFalse(editor.canRedo)
-        firstWrite.complete(Unit)
+        try {
+            editor.add(ink)
+            editor.add(highlighter)
+            val reopened = controls.editorFor("1")
+            reopened.load()
+            assertSame(editor, reopened)
+            controls.selectPage("2", "第二页")
+            assertSame(otherPage, controls.activeEditor)
+            controls.selectPage("1", "第一页")
+            assertSame(reopened, controls.activeEditor)
+            reopened.undo()
+            assertEquals(listOf(ink), reopened.marks)
+            assertTrue(reopened.canRedo)
+            reopened.redo()
+            assertEquals(listOf(ink, highlighter), reopened.marks)
+            assertFalse(reopened.canRedo)
+        } finally {
+            firstWrite.complete(Unit)
+        }
         yield()
         assertEquals(listOf(ink, highlighter), saved)
     }
@@ -74,6 +89,24 @@ class Jiaocai1AnnotationCoordinatesTest {
         assertTrue(freehand.isNear(Offset(0.5f, 0.5f), page))
         assertFalse(freehand.isNear(Offset(0.25f, 0.75f), page))
         assertTrue(legacy.isNear(Offset(0.25f, 0.75f), page))
+    }
+
+    @Test
+    fun legacyEraserRequiresATapOnTheMark() {
+        val mark = Jiaocai1Annotation(Jiaocai1AnnotationKind.Ink, listOf(Offset(0.5f, 0.5f)))
+        val point = mark.points.single()
+        assertEquals(mark.id, legacyEraseTarget(listOf(mark), point, Offset(0.51f, 0.51f)))
+        assertNull(legacyEraseTarget(listOf(mark), point, Offset(0.8f, 0.8f)))
+        assertNull(legacyEraseTarget(listOf(mark), Offset(0.52f, 0.52f), Offset(0.53f, 0.53f)))
+    }
+
+    @Test
+    fun eraseSweepKeepsCrossingsWithBothEndpointsOutsideTheBounds() {
+        val page = Size(600f, 900f)
+        val bounds = Rect(0.4f, 0.45f, 0.6f, 0.55f)
+        assertTrue(sweepOverlapsBounds(Offset(0.2f, 0.5f), Offset(0.8f, 0.5f), bounds, page, 10f))
+        assertTrue(sweepOverlapsBounds(Offset(0.2f, 0.44f), Offset(0.8f, 0.44f), bounds, page, 10f))
+        assertFalse(sweepOverlapsBounds(Offset(0.2f, 0.4f), Offset(0.8f, 0.4f), bounds, page, 10f))
     }
 
 }

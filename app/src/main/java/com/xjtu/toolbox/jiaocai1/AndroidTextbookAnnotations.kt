@@ -20,7 +20,8 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import kotlin.math.roundToInt
 
-private const val MAX_FILE_BYTES = 3 * 1024 * 1024
+// 256 records can each contain 768 triples of five-digit integers and up to 1000 escaped characters.
+private const val MAX_FILE_BYTES = 5 * 1024 * 1024
 private val annotationId = Regex("[a-f0-9-]{36}")
 private val annotationWrites = Mutex()
 
@@ -36,7 +37,7 @@ internal class AndroidTextbookAnnotations(
     override suspend fun load(page: String): List<Jiaocai1Annotation> = withContext(Dispatchers.IO) {
         annotationWrites.withLock {
             checkSession()
-            read(pageFile(page)).also { checkSession() }
+            read(currentPageFile(page)).also { checkSession() }
         }
     }
 
@@ -46,15 +47,17 @@ internal class AndroidTextbookAnnotations(
     ): List<Jiaocai1Annotation> = withContext(Dispatchers.IO + NonCancellable) {
         annotationWrites.withLock {
             checkSession()
-            val file = pageFile(page)
-            val current = read(file)
+            val file = pageFile(page, "annotations-v2")
+            val current = read(currentPageFile(page))
             val next = change(current)
             require(next.size <= JIAOCAI_MAX_ANNOTATIONS)
             if (next != current) {
                 val raw = encode(next).toString().toByteArray(Charsets.UTF_8)
                 require(raw.size <= MAX_FILE_BYTES)
                 checkSession()
-                val staged = File.createTempFile("annotation-", ".json.tmp", file.parentFile)
+                val dir = checkNotNull(file.parentFile)
+                check(dir.isDirectory || dir.mkdirs())
+                val staged = File.createTempFile("annotation-", ".json.tmp", dir)
                 try {
                     staged.outputStream().use { stream ->
                         stream.write(raw)
@@ -75,12 +78,17 @@ internal class AndroidTextbookAnnotations(
             demoGeneration == DemoOptions.generation && !DemoOptions.isActive())
     }
 
-    private fun pageFile(page: String): File {
+    // Once a page is updated, older hosts can only edit the old copy. An empty v2 page is authoritative too.
+    private fun currentPageFile(page: String): File {
+        val current = pageFile(page, "annotations-v2")
+        return if (current.exists()) current else pageFile(page, "annotations-v1")
+    }
+
+    private fun pageFile(page: String, directory: String): File {
         val identity = JSONArray().put(account ?: JSONObject.NULL).put(bookId).put(page).toString()
         val id = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        val dir = File(PluginRegistry.dataDir(app, TextbookPluginBridge.ID), "annotations-v1")
-        check(dir.isDirectory || dir.mkdirs())
+        val dir = File(PluginRegistry.dataDir(app, TextbookPluginBridge.ID), directory)
         return File(dir, "$id.json")
     }
 
