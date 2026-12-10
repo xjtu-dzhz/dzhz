@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -65,6 +66,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
 import androidx.compose.foundation.layout.PaddingValues
+import com.xjtu.toolbox.ui.components.AppDropdownMenu
+import com.xjtu.toolbox.ui.components.AppDropdownOption
+import com.xjtu.toolbox.ui.components.MenuMorph
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import kotlinx.coroutines.CancellationException
@@ -447,10 +451,34 @@ private fun TextbookAnnotationBar(
                 }
             }
         }
+        val tool = pen.tool
+        val width = pen.widthFor(tool)
+        if (width != null) {
+            Box {
+                var widthMenu by remember(tool) { mutableStateOf(false) }
+                TextButton(
+                    "笔宽",
+                    { widthMenu = true },
+                    modifier = Modifier.semantics { stateDescription = width.label },
+                )
+                AppDropdownMenu(
+                    expanded = widthMenu,
+                    onDismissRequest = { widthMenu = false },
+                    morph = MenuMorph.FromRow,
+                ) {
+                    Jiaocai1PenWidth.entries.forEach { candidate ->
+                        AppDropdownOption(candidate.label, selected = width == candidate) {
+                            if (tool == TextbookPenTool.Ink) pen.inkWidth = candidate else pen.highlighterWidth = candidate
+                            widthMenu = false
+                        }
+                    }
+                }
+            }
+        }
         if (pageLabel != null) {
             Text(
                 editor?.error?.let { "$pageLabel · $it" } ?: pageLabel,
-                modifier = Modifier.widthIn(max = 112.dp),
+                modifier = Modifier.widthIn(max = 76.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = if (editor?.error == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.error,
@@ -485,7 +513,7 @@ private fun PageSlot(
         passVerticalAtEdge = passVerticalAtEdge,
         onTap = onTap,
         onScaleChange = onScaleChange,
-    ) {
+    ) { zoom ->
         PageImage(
             handle = handle,
             page = page,
@@ -496,6 +524,7 @@ private fun PageSlot(
             onFailed = { vm.onTokenExpired() },
             annotationStore = annotationStore,
             pen = pen,
+            zoom = zoom,
         )
     }
 }
@@ -511,6 +540,7 @@ private fun PageImage(
     onFailed: () -> Unit,
     annotationStore: Jiaocai1AnnotationStore?,
     pen: TextbookPenControls,
+    zoom: () -> Float,
 ) {
     var bitmap by remember(page.fileName) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(page.fileName) { mutableStateOf(false) }
@@ -535,7 +565,7 @@ private fun PageImage(
     ) {
         val bmp = bitmap
         when {
-            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen)
+            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen, zoom)
             bmp != null -> Image(
                 bitmap = bmp,
                 contentDescription = page.label,

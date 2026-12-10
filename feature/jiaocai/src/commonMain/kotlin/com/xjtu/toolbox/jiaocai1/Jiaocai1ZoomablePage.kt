@@ -49,10 +49,11 @@ fun Jiaocai1ZoomablePage(
     passVerticalAtEdge: Boolean = false,
     onTap: () -> Unit,
     onScaleChange: (Float) -> Unit = {},
-    content: @Composable () -> Unit,
+    content: @Composable (zoom: () -> Float) -> Unit,
 ) {
     var container by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(1f) }
+    val readZoom = remember { { scale } }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var stop by remember { mutableStateOf<Jiaocai1ZoomStop?>(null) }
     var lastTapAt by remember { mutableStateOf(0L) }
@@ -208,6 +209,6 @@ fun Jiaocai1ZoomablePage(
                 translationY = offset.y
             }
     ) {
-        content()
+        content(readZoom)
     }
 }

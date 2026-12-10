@@ -11,6 +11,8 @@ internal interface TextbookInkRenderer {
         argb: Int,
         pressures: List<Float>,
         strokeKey: Any,
+        strokeWidth: Jiaocai1PenWidth?,
+        zoom: Float,
     )
 }
 
