@@ -8,7 +8,14 @@ import kotlin.math.roundToInt
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-enum class Jiaocai1AnnotationKind { Ink, Highlight, Note }
+enum class Jiaocai1AnnotationKind { Ink, Highlight, Note, Highlighter }
+
+data class Jiaocai1PenColor(val label: String, val argb: Int)
+
+data class Jiaocai1PenPalette(
+    val ink: List<Jiaocai1PenColor>,
+    val highlighter: List<Jiaocai1PenColor>,
+)
 
 @OptIn(ExperimentalUuidApi::class)
 data class Jiaocai1Annotation(
@@ -16,6 +23,8 @@ data class Jiaocai1Annotation(
     val points: List<Offset>,
     val text: String = "",
     val id: String = Uuid.random().toString(),
+    val argb: Int? = null,
+    val pressures: List<Float> = emptyList(),
 )
 
 interface Jiaocai1AnnotationStore {
@@ -26,6 +35,7 @@ interface Jiaocai1AnnotationStore {
     ): List<Jiaocai1Annotation>
 }
 
+const val JIAOCAI_ANNOTATION_UNITS = 10_000
 const val JIAOCAI_MAX_ANNOTATIONS = 256
 const val JIAOCAI_MAX_STROKE_POINTS = 768
 const val JIAOCAI_MAX_NOTE_LENGTH = 1000

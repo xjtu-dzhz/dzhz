@@ -30,6 +30,27 @@ class PluginReaderAssistantTest {
         }
     }
 
+    @Test
+    fun annotationPalettesAreOptInAndValidateTheirColors() {
+        val extension = ""","readerAnnotations":{
+            "ink":[{"label":"蓝色","rgb":"#1943B5"}],
+            "highlighter":[{"label":"黄色","rgb":"#FFC107"}]
+        }"""
+        val current = parse(extension)
+        validatePackageManifest(current)
+        assertEquals(
+            PluginReaderAnnotations(
+                listOf(PluginReaderColor("蓝色", "#1943B5")),
+                listOf(PluginReaderColor("黄色", "#FFC107")),
+            ),
+            current.toRuntimeManifest().readerAnnotations,
+        )
+        assertNull(parse("").toRuntimeManifest().readerAnnotations)
+        assertThrows(IllegalArgumentException::class.java) {
+            validatePackageManifest(parse(extension.replace("#FFC107", "yellow")))
+        }
+    }
+
     private fun parse(extension: String): PluginPackageManifest = parsePackageManifest(
         """
         {
