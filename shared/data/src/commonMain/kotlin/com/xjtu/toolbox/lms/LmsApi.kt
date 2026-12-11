@@ -1120,7 +1120,9 @@ class LmsApi(private val site: SiteSession) {
                             mute = v.get("mute").safeBoolean() || v.get("mute").safeInt() == 1,
                             isBestAudio = v.get("is_best_audio").safeBoolean(),
                             playType = v.get("play_type").safeString() ?: v.get("media_protocol").safeString() ?: "",
-                            downloadUrl = v.get("download_url").safeString().orEmpty(),
+                            // 新站只给预览 url（302 到 mp4）：它就是单文件，下载器带上学堂的 Origin / Referer 就能下
+                            //（见 lmsVideoRequestHeaders）。是 m3u8 时由 fileDownloadUrl 排除
+                            downloadUrl = v.get("download_url").safeString()?.takeIf { it.isNotBlank() } ?: url.orEmpty(),
                             playUrl = v.get("play_url").safeString()?.takeIf { it.isNotBlank() } ?: url.orEmpty(),
                             fileKey = v.get("file_key").safeString() ?: "",
                             size = v.get("size").safeInt()

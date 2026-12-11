@@ -35,6 +35,8 @@ class AppDownloadEngine : DownloadEngine {
             .url(request.url)
             .header("Accept", "*/*")
             .header("User-Agent", "XJTUToolbox/1.0")
+        // 学堂视频和播放器带同样的 Origin / Referer，否则回 403（见 lmsVideoRequestHeaders）
+        com.xjtu.toolbox.lms.lmsVideoRequestHeaders(request.url).forEach { (k, v) -> requestBuilder.header(k, v) }
         if (existingBytes > 0) requestBuilder.header("Range", "bytes=$existingBytes-")
 
         httpClient.newCall(requestBuilder.build()).execute().use { response ->

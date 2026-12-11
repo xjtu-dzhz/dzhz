@@ -385,6 +385,20 @@ data class LmsLiveStream(
 //  回放视频
 // ════════════════════════════════════════
 
+/**
+ * 学堂的视频地址（课堂回放、直播回放的 rms 预览地址）要带学堂的 Origin / Referer 才放行，
+ * 不带就回 403。播放器一直带着；下载器也得带，不然同一个地址能播却下不了（#907）。
+ * 只给校内域名加，外站地址原样请求。
+ */
+fun lmsVideoRequestHeaders(url: String, siteUrl: String = LMS_SITE_URL): Map<String, String> {
+    val host = url.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore(':').lowercase()
+    if (host != "xjtu.edu.cn" && !host.endsWith(".xjtu.edu.cn")) return emptyMap()
+    return mapOf("Origin" to siteUrl, "Referer" to "$siteUrl/")
+}
+
+/** 思源学堂站点（与登录用的 `LmsLogin.BASE_URL` 同一个）。 */
+const val LMS_SITE_URL = "https://lms.xjtu.edu.cn"
+
 @Serializable
 data class LmsReplayVideo(
     val id: Int = 0,

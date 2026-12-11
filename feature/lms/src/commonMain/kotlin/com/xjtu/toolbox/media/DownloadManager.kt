@@ -81,6 +81,10 @@ class DownloadManager(
         videos: List<DownloadItem>,
     ): List<Long> {
         val taskIds = mutableListOf<Long>()
+        // 路径 → 占着它的视频（按去掉签名的地址认）。两路回放同被归成「电脑屏幕」时文件名会一样，
+        // 不分开的话两条任务写同一个文件：续传把两段视频接在一起，删一条连另一条的文件也删了
+        val taken = HashMap<String, String>()
+        store.getAll().forEach { taken[it.filePath] = com.xjtu.toolbox.lms.replayDownloadKey(it.videoUrl) }
 
         for (item in videos) {
             val videoInfo = item
@@ -93,11 +97,18 @@ class DownloadManager(
                 "encoder" -> "电脑屏幕"
                 else -> sanitizeFileName(videoInfo.cameraType)
             }
-            val fileName = "${safeActivityTitle}_${cameraLabel}.mp4"
             // `File(downloadDir, safeCourseName)` 的等价物：目录名为空时就是根本身（不留一条多余的 `/`）
             val courseDir = joinPath(fileSystem.downloadRoot, safeCourseName)
             fileSystem.ensureDirectory(courseDir)
-            val filePath = joinPath(courseDir, fileName)
+            // 同一个视频再排一次沿用原路径（接着续传）；被别的视频占着就加序号
+            val key = com.xjtu.toolbox.lms.replayDownloadKey(videoUrl)
+            var filePath = joinPath(courseDir, "${safeActivityTitle}_${cameraLabel}.mp4")
+            var n = 2
+            while (taken[filePath].let { it != null && it != key }) {
+                filePath = joinPath(courseDir, "${safeActivityTitle}_${cameraLabel}_$n.mp4")
+                n++
+            }
+            taken[filePath] = key
 
             val task = DownloadTask(
                 activityId = activityId,
@@ -150,6 +161,9 @@ class DownloadManager(
     /** 执行实际下载逻辑（断点续传）—— 搬运本身交给 [engine]，这里只管状态与进度。 */
     private suspend fun executeDownload(taskId: Long) {
         val task = store.getAll().find { it.id == taskId } ?: return
+        // 已经下完或取消的不再开始（重复点「恢复」、旧任务被再次拉起）。排队中被暂停的那次，
+        // pauseDownload 会取消还卡在名额上的协程，走不到这里
+        if (task.status == DownloadStatus.COMPLETED || task.status == DownloadStatus.CANCELLED) return
 
         try {
             store.updateStatus(taskId, DownloadStatus.DOWNLOADING)
@@ -212,7 +226,8 @@ class DownloadManager(
     override suspend fun pauseAll() {
         val activeTasks = store.getActiveTasks()
         activeTasks.forEach { task ->
-            if (task.status == DownloadStatus.DOWNLOADING) {
+            // 排队中的也停：只停正在下的，名额一空出来排队的就接着开始下了
+            if (task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.PENDING) {
                 pauseDownload(task.id)
             }
         }

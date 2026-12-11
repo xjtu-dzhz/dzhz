@@ -29,13 +29,13 @@ import kotlinx.coroutines.runBlocking
 /** 思源学堂取数（`LmsApi`）的字段级口径：对着 `:testkit` 的 [LmsFakeUpstream] 逐行读。 */
 class LmsApiJvmTest {
     @Test
-    fun `直播回放的预览地址只用于播放，单文件下载使用独立地址`() {
+    fun `直播回放：有独立下载地址用它，只有预览地址时预览地址也能下，m3u8 不下`() {
         withLmsLogin { site, _ ->
             val detail = runBlocking { LmsApi(site).getActivityDetail(LmsFakeUpstream.LIVE_REPLAY_ID) }
             val (previewOnly, downloadable, playlist) = detail.liveReplayVideos
+            // 新站只给预览地址（302 到 mp4）：下载器带上学堂的 Origin / Referer 就能下（#907 的 403 是少了这两个头）
             assertEquals("https://video.example/preview1", previewOnly.playUrl)
-            assertEquals("", previewOnly.downloadUrl)
-            assertEquals(null, previewOnly.fileDownloadUrl)
+            assertEquals("https://video.example/preview1", previewOnly.fileDownloadUrl)
             assertEquals("https://video.example/preview2", downloadable.playUrl)
             assertEquals("https://video.example/camera2.mp4", downloadable.fileDownloadUrl)
             assertEquals("https://video.example/play3", playlist.playUrl)
