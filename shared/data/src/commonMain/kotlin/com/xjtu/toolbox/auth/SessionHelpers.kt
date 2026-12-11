@@ -32,8 +32,9 @@ suspend fun SessionManager.ensureSite(
     silent: Boolean = false,
 ): SiteSession {
     val site = getSite(siteKey)
-    val creds = credentials ?: throw AuthExpiredException(site.siteName, "未配置凭据")
-    site.ensureLogin(creds.first, creds.second, userInitiated = userInitiated, silent = silent)
+    // 凭据连同它所属的账号代数一起取：登录途中切了号，这份凭据就不会被放进新账号的会话
+    val (creds, epoch) = credentialsWithEpoch() ?: throw AuthExpiredException(site.siteName, "未配置凭据")
+    site.ensureLogin(creds.first, creds.second, userInitiated = userInitiated, silent = silent, accountEpoch = epoch)
     return site
 }
 

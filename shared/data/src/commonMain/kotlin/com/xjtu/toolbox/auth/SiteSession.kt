@@ -230,6 +230,9 @@ abstract class SiteSession(
         accountEpoch: Long? = null,
     ) {
         checkSessionGuard()
+        // 凭据属于哪个账号代数：调用方没传就按进门这一刻算。不能等到后面（等 WebVPN、等锁、探活之后）
+        // 才记——那时可能已经切了号，记下的是新账号的代数，旧账号的密码就会被放进新账号的会话里
+        val expectedEpoch = accountEpoch ?: AccountContext.switchEpoch
         // 快路径：会话新鲜且非强制时，连 manager 的各项检查与 WebVPN 网关确认都不必做。
         if (!force && hasLogin && isFresh()) return
 
@@ -252,7 +255,7 @@ abstract class SiteSession(
         loginLock.withLock {
             checkSessionGuard()
             // 传入凭据所属账号的代数校验：排队等锁期间切了账号，旧凭据绝不能登进新账号的会话
-            if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+            if (AccountContext.switchEpoch != expectedEpoch) {
                 throw AccountSwitchedException(siteName)
             }
             val bound = backend
@@ -296,7 +299,7 @@ abstract class SiteSession(
             // A 的凭据就会落在 B 的 backend 上；先捕获的话，切号要么让校验拒绝，要么 runLogin
             // 仍然用捕获时的旧账号 backend，凭据与 backend 必然同源。
             val boundBackend = backend
-            if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+            if (AccountContext.switchEpoch != expectedEpoch) {
                 throw AccountSwitchedException(siteName)
             }
             try {
@@ -628,10 +631,13 @@ abstract class SiteSession(
                 Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")
                 manager?.recordDiagnostic("WARN", siteKey, "业务请求认证失效，准备重认证并重放请求")
                 val mgr = manager ?: throw AuthExpiredException(siteName)
-                val creds = mgr.credentials ?: throw AuthExpiredException(siteName, "未配置凭据")
+                val (creds, accountEpoch) = mgr.credentialsWithEpoch() ?: throw AuthExpiredException(siteName, "未配置凭据")
                 // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
                 // 由 ensureLogin 依据代数决定是复用还是真正重登录。
-                ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent)
+                ensureLogin(
+                    creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent,
+                    accountEpoch = accountEpoch,
+                )
             },
             beforeSend = ::checkSessionGuard,
             onRepeatFailure = { throw AuthExpiredException(siteName, "$siteName 登录态已失效") },

@@ -295,6 +295,9 @@ class SessionManager {
 
     private suspend fun ensureWebVpnLoginOnIo(foreground: Boolean) {
         checkSessionGuard()
+        // 先记账号代数、再取 backend：等网关门闩、续网关期间切了号，就不能拿新账号的密码去登旧账号的
+        // 网关 cookie（或反过来）。提交密码前对一遍代数和 backend 都还是进门时那一份
+        val entryEpoch = AccountContext.switchEpoch
         val backend = backend(AccessMode.WEBVPN)
         if (isWebVpnGatewayFresh(backend)) return
         backend.loginGate.withLock(foreground) {
@@ -312,7 +315,8 @@ class SessionManager {
             }
             checkPasswordValid()
             checkLoginCooldown("webvpn", "WebVPN")
-            val creds = credentials ?: throw IOException("还没登录校园账号")
+            val (creds, credEpoch) = credentialsWithEpoch() ?: throw IOException("还没登录校园账号")
+            if (credEpoch != entryEpoch || backend(AccessMode.WEBVPN) !== backend) throw AccountSwitchedException("WebVPN")
             val login = XJTULogin(
                 WebVpnUtil.WEBVPN_LOGIN_URL,
                 existingClient = backend.client,
