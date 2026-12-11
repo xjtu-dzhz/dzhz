@@ -203,19 +203,10 @@ object HomeStatsRefresher {
             site ?: return@Source null
             withContext(Dispatchers.IO) {
                 val (unfinished, finished) = com.xjtu.toolbox.judge.QmsJudgeApi(site).questionnaires()
-                val todo = unfinished.size
-                val all = todo + finished.size
-                Log.d(TAG, "judge: todo=$todo done=${finished.size}")
-                InboxStore.setTodos(
-                    InboxCategories.JUDGE,
-                    if (todo > 0) listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", "评教", "还有 $todo 门课没评教", AppRoute.Judge.id)) else emptyList(),
-                    roundAccount,
-                )
-                if (all == 0) null
-                else HomeStat(
-                    if (todo == 0) "已评完" else "$todo/$all 门待评",
-                    if (todo == 0) "本学期评教已完成" else "共 $all 门"
-                )
+                Log.d(TAG, "judge: todo=${unfinished.size} done=${finished.size}")
+                // 与评教页同一处写（评完当场更新，见 JudgeStatus）
+                com.xjtu.toolbox.judge.JudgeStatus.publishTodo(unfinished.size, roundAccount)
+                com.xjtu.toolbox.judge.JudgeStatus.stat(unfinished.size, finished.size)
             }
         },
 
