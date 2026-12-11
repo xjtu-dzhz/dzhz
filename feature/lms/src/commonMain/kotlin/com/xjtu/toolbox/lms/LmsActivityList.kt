@@ -143,7 +143,8 @@ internal fun ActivityListPage(
     val categories = cache.outlines[course.id]?.categories ?: remember(activities) { lmsCategoriesByType(activities) }
 
     val sortedBulletins = remember(bulletins) {
-        bulletins.sortedByDescending { it.createdAt }
+        // 列表键是 `b_<id>`，接口偶尔回同一条两遍时重复键会让 LazyColumn 直接崩
+        bulletins.distinctBy { it.id }.sortedByDescending { it.createdAt }
     }
 
     // 只看作业时（筛了「作业」，或这门课只有作业且当前全览）补查提交态，交过的沉底
@@ -164,7 +165,9 @@ internal fun ActivityListPage(
     val typeFilterKey = "${course.id}/$selectedCategory"
     // 刷新后这一栏没有这种类型了就当「全部」，免得列表空着、筛选行又藏起来清不掉
     val typeFilter = cache.selectedTypes[typeFilterKey]?.takeIf { it in typesInCategory }
+    // 列表键就是活动 id：同一条重复出现会让列表直接崩，先去重
     val filteredActivities = categoryActivities.filter { typeFilter == null || typeKey(it) == typeFilter }
+        .distinctBy { it.id }
         .sortedByDescending { a -> a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt }
         .let { list -> if (homeworkOnly) list.sortedBy { cache.submitted(it) == true } else list }
 

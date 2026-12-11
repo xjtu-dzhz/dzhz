@@ -387,7 +387,8 @@ internal fun ActivityDetailPage(
                                     }
                                 }
                                 // 单独的流列表
-                                items(d.liveStreams, key = { "stream_${it.label}" }) { stream ->
+                                // label 可能缺（解析时填空串）、几路同名：按地址认，同一地址只留一路
+                                items(d.liveStreams.distinctBy { it.src }, key = { "stream_${it.src}" }) { stream ->
                                     LiveStreamCard(stream) {
                                         onPlayVideo(VideoPlayRequest(
                                             title = "${d.title} - ${stream.readableLabel}",

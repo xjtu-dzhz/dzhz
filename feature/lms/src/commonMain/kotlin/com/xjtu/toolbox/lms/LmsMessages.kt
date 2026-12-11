@@ -35,6 +35,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val TAG = "LmsMessages"
 
+/** 学堂消息列表多久算旧：再进页时超过它就重拉第一页。 */
+private val STALE_AFTER = kotlin.time.Duration.parse("2m")
+
 /** 学校公告与学堂消息，跟着 [LmsPageCache] 走：切页回来不重拉。消息按条数、两种公告各按页往下翻。 */
 internal class LmsMessagesState {
     var notifications by mutableStateOf<List<LmsNotification>?>(null)
@@ -57,10 +60,21 @@ internal class LmsMessagesState {
 
     val unreadTotal: Int get() = unreadNotifications + unreadBulletins.size
 
-    /** 两种公告按发布时间新到旧合并；两路都还没拉到时为 null。 */
-    val bulletins: List<LmsBulletin>?
-        get() = if (orgBulletins == null && courseBulletins == null) null
-        else (orgBulletins.orEmpty() + courseBulletins.orEmpty()).sortedByDescending { it.createdAt }
+    /**
+     * 整页重拉的代数：[refresh] 一开始就加一，翻页拿回来时代数变了就丢掉那一页。
+     * 不丢的话，重拉把页码归零后，在途的「下一页」会按旧页码接上去，同一页公告追加两遍，
+     * 列表键 `b_<id>` 重复，LazyColumn 直接抛异常（从公告详情返回时最容易撞上）。
+     */
+    private var generation = 0
+
+    /** 两种公告按发布时间新到旧合并（同一条只留一份）；两路都还没拉到时为 null。只在两路变了时重算。 */
+    private val mergedBulletins by derivedStateOf {
+        if (orgBulletins == null && courseBulletins == null) null
+        else (orgBulletins.orEmpty() + courseBulletins.orEmpty())
+            .distinctBy { it.unreadKey() }
+            .sortedByDescending { it.createdAt }
+    }
+    val bulletins: List<LmsBulletin>? get() = mergedBulletins
 
     val bulletinsEnd: Boolean get() = orgEnd && courseEnd
 
@@ -77,38 +91,72 @@ internal class LmsMessagesState {
     }
 
     /** 从头拉消息和两种公告的第一页；消息拉不下来才算整页失败。 */
-    suspend fun refresh(source: LmsSource) = coroutineScope {
+    suspend fun refresh(source: LmsSource) {
+        refreshing++
+        try {
+            refreshOnce(source)
+            refreshedAt = kotlin.time.TimeSource.Monotonic.markNow()
+        } finally {
+            refreshing--
+        }
+    }
+
+    /** 上次整页拉到的时刻；null = 还没拉成过。 */
+    private var refreshedAt: kotlin.time.TimeSource.Monotonic.ValueTimeMark? = null
+
+    /** 进页时要不要重拉：没拉过、有没看的新消息、或者离上次拉已经有一会儿了。 */
+    fun needsRefresh(): Boolean {
+        val at = refreshedAt ?: return true
+        return notifications == null || unreadNotifications > 0 || at.elapsedNow() > STALE_AFTER
+    }
+
+    /** 正在整页重拉的轮数；期间不翻页（翻页按的是马上要被归零的旧页码）。 */
+    private var refreshing = 0
+
+    private suspend fun refreshOnce(source: LmsSource) = coroutineScope {
+        val gen = ++generation
         val n = async { source.notifications() }
         val org = async { attempt { source.orgBulletins(1) } }
         val course = async { attempt { source.allCourseBulletins(1) } }
         val list = n.await()
-        notifications = list
+        // 又来了一轮重拉：这一轮作废，别拿旧结果盖新的
+        if (gen != generation) return@coroutineScope
+        // 消息先上屏，不等公告
+        notifications = list.distinctBy { it.id }
         notificationsEnd = list.size < LMS_MESSAGE_PAGE_SIZE
+        val orgResult = org.await()
+        val courseResult = course.await()
+        if (gen != generation) return@coroutineScope
+        // 页码归零与第一页落地放在同一处（中间不挂起），在途翻页回来时代数已变、会被丢掉
         orgPage = 0
         coursePage = 0
         orgEnd = false
         courseEnd = false
-        applyBulletins(org.await(), course.await())
+        applyBulletins(orgResult, courseResult)
         refreshUnread(source)
     }
 
     /** 往下翻一页：消息接着已有条数取；公告两路各取下一页（没拉到过的那路从第一页重试）。 */
     suspend fun loadMore(source: LmsSource, tab: MessagesTab) {
-        if (loadingMore) return
+        if (loadingMore || refreshing > 0) return
         loadingMore = true
         moreError = null
+        val gen = generation
         try {
             when (tab) {
                 MessagesTab.Notifications -> if (!notificationsEnd) {
                     val current = notifications.orEmpty()
                     val next = source.notifications(current.size)
-                    notifications = (current + next).distinctBy { it.id }
+                    if (gen != generation) return
+                    notifications = (notifications.orEmpty() + next).distinctBy { it.id }
                     notificationsEnd = next.size < LMS_MESSAGE_PAGE_SIZE
                 }
                 MessagesTab.Bulletins -> coroutineScope {
                     val org = if (orgEnd) null else async { attempt { source.orgBulletins(orgPage + 1) } }
                     val course = if (courseEnd) null else async { attempt { source.allCourseBulletins(coursePage + 1) } }
-                    applyBulletins(org?.await(), course?.await())
+                    val orgResult = org?.await()
+                    val courseResult = course?.await()
+                    if (gen == generation) applyBulletins(orgResult, courseResult)
                 }
             }
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
@@ -122,14 +170,15 @@ internal class LmsMessagesState {
     }
 
     private fun applyBulletins(org: Result<List<LmsBulletin>>?, course: Result<List<LmsBulletin>>?) {
+        // 翻页期间学校发了新公告，整页会往后挪一条，下一页的头一条就是上一页的尾巴：按 id 去重
         org?.onSuccess {
             orgPage += 1
-            orgBulletins = if (orgPage == 1) it else orgBulletins.orEmpty() + it
+            orgBulletins = (if (orgPage == 1) it else orgBulletins.orEmpty() + it).distinctBy { b -> b.id }
             orgEnd = it.size < LMS_MESSAGE_PAGE_SIZE
         }
         course?.onSuccess {
             coursePage += 1
-            courseBulletins = if (coursePage == 1) it else courseBulletins.orEmpty() + it
+            courseBulletins = (if (coursePage == 1) it else courseBulletins.orEmpty() + it).distinctBy { b -> b.id }
             courseEnd = it.size < LMS_MESSAGE_PAGE_SIZE
         }
         bulletinError = (org?.exceptionOrNull() ?: course?.exceptionOrNull())?.let {
@@ -204,12 +253,17 @@ internal fun LmsMessagesPage(
     val tab = state.tab
     var loading by remember { mutableStateOf(state.notifications == null) }
     var error by remember { mutableStateOf<String?>(null) }
+    /** 这次进页后列表拉到过最新的：没拉到之前不标已读，免得把用户还没看见的新消息标掉。 */
+    var fresh by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun load() = scope.launch {
         loading = true
         error = null
         try {
             state.refresh(source)
+            fresh = true
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "load messages failed", e)
             error = com.xjtu.toolbox.error.FriendlyError.of(e, "加载学堂消息")
@@ -217,11 +271,16 @@ internal fun LmsMessagesPage(
             loading = false
         }
     }
-    LaunchedEffect(Unit) { load() }
+    // 只在还没拉过时整页拉：从公告详情返回是新的一次组合，再整页重拉会把列表打回第一页，
+    // 还和底部自动翻页撞在一起（见 LmsMessagesState.generation）。数据跟着 LmsPageCache 走，切页回来不重拉。
+    // 进页要不要重拉第一页（已有的列表先留着，不闪成转圈）：没拉过、离开期间来了新消息（入口数字变了）、
+    // 或者隔得久了才拉；从公告详情退回来这种马上回来的不拉，列表停在原处。
+    // 重拉期间底部不翻页、在途的翻页作废（见 LmsMessagesState.generation），不会重复
+    LaunchedEffect(Unit) { if (state.needsRefresh()) load() else fresh = true }
     // 看了消息栏就算读过；成功了本地未读数清零
     // 未读数晚到也要触发；成功后清零，effect 重启时条件不再成立
-    LaunchedEffect(tab, state.notifications, state.unreadNotifications) {
-        if (tab == MessagesTab.Notifications && state.unreadNotifications > 0 && state.notifications != null) {
+    LaunchedEffect(tab, state.notifications, state.unreadNotifications, fresh) {
+        if (fresh && tab == MessagesTab.Notifications && state.unreadNotifications > 0 && state.notifications != null) {
             if (runCatching { source.markNotificationsRead() }.getOrDefault(false)) state.markNotificationsReadLocally()
         }
     }
