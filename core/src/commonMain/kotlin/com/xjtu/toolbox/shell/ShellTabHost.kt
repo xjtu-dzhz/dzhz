@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.ui.components.PageSignal
+import com.xjtu.toolbox.ui.components.excludeFromPageText
 
 /**
  * 页面底色跟着内容一起画。
@@ -192,6 +193,8 @@ fun ShellTabHost(
                         .fillMaxSize()
                         // 隐藏的 tab 冻结测量约束，侧栏动画时不跟着逐帧重排
                         .freezeLayoutWhile { hidden.value }
+                        // 预组合着、藏起来的页签：小岱读「这页看得见的字」时别把它们一起读进去
+                        .excludeFromPageText(!isActive)
                         .zIndex(if (isClosing) 2f else if (isActive) 1f else 0f)
                         .graphicsLayer {
                             val z = zoom?.progress ?: 1f

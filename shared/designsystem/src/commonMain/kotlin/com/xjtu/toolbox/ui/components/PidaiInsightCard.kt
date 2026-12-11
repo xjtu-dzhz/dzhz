@@ -201,8 +201,10 @@ fun PidaiInsightPanel(
     val ok = state.outcome as? InsightOutcome.Ok
     val latestOk by androidx.compose.runtime.rememberUpdatedState(ok)
     DisposableEffect(state) {
-        PidaiPageContext.panelChat = { latestOk?.let { insightSnapshot(title, state.input, it) } }
-        onDispose { PidaiPageContext.panelChat = { null } }
+        val mine: () -> String? = { latestOk?.let { insightSnapshot(title, state.input, it) } }
+        PidaiPageContext.panelChat = mine
+        // 只清自己登的那份：另一个面板（换页、另一个窗口）已经接手时别把它的数据清掉
+        onDispose { if (PidaiPageContext.panelChat === mine) PidaiPageContext.panelChat = { null } }
     }
     val primaryColor = MiuixTheme.colorScheme.primary
     // 「几分钟前」每半分钟重算一次：面板开着不动，这行字也得往前走
@@ -289,11 +291,13 @@ fun PidaiBadge(thinking: Boolean = false, size: Dp = 26.dp) {
     val phase = if (thinking) rememberLoopPhase(1200L) else null
     Box(Modifier.size(size + 8.dp), contentAlignment = Alignment.Center) {
         if (phase != null) {
+            // 光弧的渐变只随主色变，不必每帧新建
+            val arc = remember(primary) { Brush.sweepGradient(listOf(Color.Transparent, primary)) }
             Canvas(Modifier.size(size + 8.dp)) {
                 val stroke = 1.6.dp.toPx()
                 rotate(phase.value * 360f) {
                     drawArc(
-                        Brush.sweepGradient(listOf(Color.Transparent, primary)),
+                        arc,
                         startAngle = 0f, sweepAngle = 300f, useCenter = false,
                         topLeft = Offset(stroke / 2, stroke / 2),
                         size = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke),

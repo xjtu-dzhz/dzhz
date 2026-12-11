@@ -238,7 +238,7 @@ private fun AppSessionContent(
                 elsewhere
             }
         }
-        CompositionLocalProvider(LocalPidaiStage provides pidaiStage) {
+        ProvidePidaiStage(pidaiStage) {
         // 别在这里套 Scaffold 给弹窗当宿主：SubcomposeLayout 会让整棵导航树被丢弃重建。
         // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算；玻璃风格下它还是子页悬浮球的采样源
         val pageBackdrop = if (LocalGlassStyle.current) com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop() else null

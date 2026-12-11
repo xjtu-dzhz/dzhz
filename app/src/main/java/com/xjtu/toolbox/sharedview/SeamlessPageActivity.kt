@@ -189,7 +189,7 @@ private fun SeamlessPageHost(initialRoute: AppRoute, onExit: () -> Unit) {
         }
         val pidaiStage = com.xjtu.toolbox.main.rememberPidaiStage(top = { topRoute }, tabTitle = { null })
         val pageBackdrop = if (LocalGlassStyle.current) com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop() else null
-        androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.main.LocalPidaiStage provides pidaiStage) {
+        com.xjtu.toolbox.main.ProvidePidaiStage(pidaiStage) {
             Box(
                 Modifier.fillMaxSize().feedPidaiTouch()
                     .then(if (pageBackdrop != null) Modifier.couiBackdrop(pageBackdrop) else Modifier),

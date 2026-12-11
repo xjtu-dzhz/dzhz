@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.main.showsBeforeLogin
+import com.xjtu.toolbox.ui.components.excludeFromPageText
 import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.demo.DemoBusSource
@@ -256,9 +257,13 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
         // 归零的话悬浮球会回到底栏那颗的位置并完全透明，第二层及更深的子页就看不到小岱了
         onDispose { pidaiStage.mainDepth = { if (backStack.size > 1) 1f else 0f } }
     }
-    Box(Modifier.fillMaxSize().graphicsLayer {
-        if (systemWallpaper) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
-    }) {
+    // 被子页盖着时整棵不算「这页看得见的字」：否则小岱读子页时把底下首页的卡片一起读进去
+    val hiddenUnder = covered || backStack.size > 1
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            if (systemWallpaper) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
+        }.excludeFromPageText(hiddenUnder),
+    ) {
         androidx.compose.runtime.CompositionLocalProvider(
             com.xjtu.toolbox.ui.components.LocalPageVisible provides visible,
         ) { mainContent() }
@@ -382,9 +387,17 @@ private fun SettlingGate(content: @Composable () -> Unit) {
         com.xjtu.toolbox.ui.components.PageSignal { !settling && outerEnter.value }
     }
     val settlingSignal = remember(navScope) { com.xjtu.toolbox.ui.components.PageSignal { settling } }
+    // 被上面的子页盖住（> 0）就不算看得见：和栈底主界面同一个口径。否则盖在下面的子页仍报「我在显示」，
+    // 小岱读「这一页」可能读到它；页内的常驻动画也不必在底下空转
+    val covered by remember(navScope) { derivedStateOf { navScope.relativeDepth > 0.001f } }
+    val outerVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val visible = remember(navScope, outerVisible) {
+        com.xjtu.toolbox.ui.components.PageSignal { outerVisible.value && !covered }
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         com.xjtu.toolbox.ui.components.LocalEnterAnimations provides enter,
         com.xjtu.toolbox.ui.components.LocalPageSettling provides settlingSignal,
+        com.xjtu.toolbox.ui.components.LocalPageVisible provides visible,
     ) {
         // 进场、退场途中这一页不接触摸：转场只改画出来的样子，命中区域还是整屏原位，
         // 页面缩回卡片的路上点屏幕，会点中它原位置上的按钮

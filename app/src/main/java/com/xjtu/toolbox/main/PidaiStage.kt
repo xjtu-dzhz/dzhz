@@ -78,11 +78,16 @@ internal class PidaiStage(
     private val context: Context,
     /** 没登记快照的子页：至少告诉小岱是哪一页。 */
     private val routeTitle: () -> String?,
+    /**
+     * 「哪一页」的身份：压栈页是栈顶那个路由对象（同名的两次打开是两页），栈底主界面是底栏那一格。
+     * 读到的界面文字、截图都记着身份，页换了就不再拿出来——只按页名比，同名的另一页会读到上一页的内容。
+     */
+    private val pageKey: () -> Any?,
     /** 截图用的窗口。 */
     private val window: () -> android.view.Window?,
     /** 此刻这页不许截图（账号页这类）。 */
     private val noScreenshot: () -> Boolean,
-) {
+) : com.xjtu.toolbox.ui.components.PidaiPageHost {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val shotDir = java.io.File(context.cacheDir, "pidai_page")
 
@@ -105,27 +110,48 @@ internal class PidaiStage(
     /** 悬浮球接手了多少（0..1）：底栏那颗按它淡出，两颗在同一个位置上交叠着换，不是一下子切。 */
     var orbLift: () -> Float by mutableStateOf({ 0f })
 
-    /** 没登记的页最近一次从界面读到的文字：(页名, 文字)。工具在后台线程重读这页时用它。 */
-    private var scanned: Pair<String, String>? = null
+    /** 一份「属于哪一页」的东西：页面身份变了就作废。 */
+    private class PageBound<T>(val key: Any?, val value: T)
+
+    /**
+     * 没登记的页在点球那一刻从界面读到的文字。之后工具在后台线程读这页时用它——那时大半屏小岱盖在页面上，
+     * 不能再现读（会把对话内容当成页面读进去）。页已经换了就不给，见 [pageKey]。
+     */
+    @kotlin.concurrent.Volatile
+    private var scanned: PageBound<String>? = null
+
+    /** 点球那一刻这页的截图（本机文件路径）。 */
+    @kotlin.concurrent.Volatile
+    private var shot: PageBound<String>? = null
 
     /** 这页上有密码框：不读文字、不截图。 */
     private var scannedPassword = false
 
     init {
-        PidaiPageContext.fallbackTitle = routeTitle
-        PidaiPageContext.fallbackText = { scanned?.takeIf { it.first == routeTitle() }?.second }
         // 兜底：上次进程没来得及删的截图，启动时整个清掉
         Thread { shotDir.deleteRecursively() }.start()
     }
 
-    /** 没登记的页：在主线程从界面的无障碍语义树里读一遍看得见的文字，存给 [PidaiPageContext.fallbackText]。 */
+    /** 压栈路由按对象认（同一个路由打开两次是两页），底栏格按名字认。 */
+    private fun samePage(a: Any?, b: Any?): Boolean = if (a is AppRoute || b is AppRoute) a === b else a == b
+
+    override fun fallbackTitle(): String? = routeTitle()
+
+    override fun fallbackText(): String? = scanned?.takeIf { samePage(it.key, pageKey()) }?.value
+
+    override fun screenshot(): String? = shot?.takeIf { samePage(it.key, pageKey()) }?.value
+
+    /** 没登记的页：在主线程从界面的无障碍语义树里读一遍看得见的文字，存给 [fallbackText]。 */
     private fun scanPage() {
         scannedPassword = false
+        // 先作废上一页的：这页读不出来（或这页登记了快照）时别让旧的顶上
+        scanned = null
         if (PidaiPageContext.current() != null) return
-        val title = routeTitle() ?: return
+        val key = pageKey()
+        if (routeTitle() == null) return
         val read = PageTextReader.read(window())
         scannedPassword = read == PageTextReader.PASSWORD
-        scanned = title to (if (scannedPassword) "（这页有密码输入，内容没有读取）" else read ?: return)
+        scanned = PageBound(key, if (scannedPassword) "（这页有密码输入，内容没有读取）" else read ?: return)
     }
 
     private fun page(): Pair<String, String>? {
@@ -164,17 +190,21 @@ internal class PidaiStage(
             return
         }
         capturing = true
-        captureWindow(isCurrent) { shot ->
+        val key = pageKey()
+        captureWindow(isCurrent) { path ->
             capturing = false
-            if (!isCurrent()) return@captureWindow
-            PidaiPageContext.screenshot = shot
+            if (!isCurrent()) {
+                path?.let { java.io.File(it).delete() }
+                return@captureWindow
+            }
+            shot = path?.let { PageBound(key, it) }
             then()
         }
     }
 
     private fun dropShot() {
-        PidaiPageContext.screenshot?.let { java.io.File(it).delete() }
-        PidaiPageContext.screenshot = null
+        shot?.let { java.io.File(it.value).delete() }
+        shot = null
     }
 
     /** 气泡是小岱的口吻（「要我帮你看看…吗？」），发出去要换成用户的口吻（「帮我看看…」），不然模型以为是它自己问的。 */
@@ -241,6 +271,31 @@ internal class PidaiStage(
 
 internal val LocalPidaiStage = staticCompositionLocalOf<PidaiStage> { error("PidaiStage 没装") }
 
+/**
+ * 装上这个窗口的小岱：本窗口的页面登记时记下它（[com.xjtu.toolbox.ui.components.LocalPidaiPageHost]），
+ * 窗口回到前台时把它设为当前窗口，小岱读页面只读它这边的。窗口销毁时撤下，回到上一个窗口。
+ */
+@Composable
+internal fun ProvidePidaiStage(stage: PidaiStage, content: @Composable () -> Unit) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(stage, lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) PidaiPageContext.activate(stage)
+        }
+        // 已经在前台时 addObserver 会立刻补发 ON_RESUME
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            PidaiPageContext.deactivate(stage)
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalPidaiStage provides stage,
+        com.xjtu.toolbox.ui.components.LocalPidaiPageHost provides stage,
+        content = content,
+    )
+}
+
 @Composable
 internal fun rememberPidaiStage(top: () -> AppRoute?, tabTitle: () -> String?): PidaiStage {
     val context = LocalContext.current
@@ -261,6 +316,7 @@ internal fun rememberPidaiStage(top: () -> AppRoute?, tabTitle: () -> String?): 
                         ?: fallbackRouteTitle(route)
                 }
             },
+            pageKey = { top() ?: tabTitle() },
             window = {
                 var c: Context? = context
                 while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
