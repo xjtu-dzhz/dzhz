@@ -2,6 +2,7 @@ package com.xjtu.toolbox.bus
 
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.AgentWidget
+import com.xjtu.toolbox.agent.emitWidget
 import com.xjtu.toolbox.agent.BusWidget
 import com.xjtu.toolbox.agent.BusWidgetItem
 import com.xjtu.toolbox.agent.ToolReply
@@ -41,6 +42,8 @@ class BusAgentTools(
 
     override fun rateLimitKeyOf(toolName: String): String? = "campus_bus"
 
+    override fun runsInParallel(toolName: String): Boolean = toolName == TOOL
+
     private val pendingWidgets = mutableListOf<AgentWidget>()
 
     override fun drainWidgets(): List<AgentWidget> = pendingWidgets.toList().also { pendingWidgets.clear() }
@@ -71,12 +74,12 @@ class BusAgentTools(
         if (shown.isEmpty()) {
             return ToolReply.empty(scope) + if (matched.isNotEmpty()) "; departed_hidden: ${matched.size}" else ""
         }
-        pendingWidgets += BusWidget(
+        pendingWidgets.emitWidget(BusWidget(
             title = date.toString(),
             items = shown.map {
                 BusWidgetItem(it.time, BusRules.shortLineName(it.lineName), "${it.from} → ${it.to}", it.seatsLeft, it.seats, it.plate, it.isTight)
             },
-        )
+        ))
         return buildString {
             appendLine("date: $date; runs: ${shown.size}; boarding: ${BusRules.BOARDING_TIP}")
             if (shown.size < matched.size) appendLine("departed_hidden: ${matched.size - shown.size}")

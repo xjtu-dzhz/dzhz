@@ -152,6 +152,9 @@ private class FilteredAgentTools(
 
     override fun rateLimitKeyOf(toolName: String): String? = inner.rateLimitKeyOf(toolName)
 
+    // 并行时调用日志 log 会被几个调用同时追加：这层不放行并行
+    override fun runsInParallel(toolName: String): Boolean = false
+
     override fun drainImages(): List<String> = inner.drainImages()
 
     override fun drainWidgets(): List<AgentWidget> = inner.drainWidgets()

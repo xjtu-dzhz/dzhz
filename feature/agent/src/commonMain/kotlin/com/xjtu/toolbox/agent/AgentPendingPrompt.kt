@@ -88,7 +88,7 @@ internal object AgentAnnex {
         "用户是在 App 的「$title」页叫的你，下面是这页此刻显示的内容。\n" +
         snapshot.trim()
 
-    fun where(title: String) = "[当前页面]\n用户此刻在 App 的「$title」页。"
+    fun where(title: String) = "[当前页面]\n用户正在看 App 的「$title」页。"
 
     fun snapshot(snapshot: String) = "[App 快照]\n" +
         "用户从 App 里的提醒或小岱卡片点进来，快照是他当时在看的东西，接着它聊。" +

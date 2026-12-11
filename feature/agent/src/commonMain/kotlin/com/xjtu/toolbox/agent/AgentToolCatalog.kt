@@ -242,7 +242,7 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
         )))
     if (AgentCapability.OPEN_PAGE in honored) {
         arr.add(agentTool("open_page",
-            "跳到本 App 的功能页。",
+            "把用户带到本 App 的某个功能页，对话随之收起。用于用户要亲自去那一页的时候。",
             agentParams(
                 "page" to agentEnumProp("本 App 的功能页。", *agentOpenablePages.map { it.title }.distinct().toTypedArray()),
             )))

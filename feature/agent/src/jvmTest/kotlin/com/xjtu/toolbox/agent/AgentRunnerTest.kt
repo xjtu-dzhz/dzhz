@@ -110,6 +110,79 @@ class AgentRunnerTest {
         assertEquals("auto", transport.bodies[0].text("tool_choice"))
     }
 
+    /** 声明能并行的工具集：每次调用等 [latch] 放行，记下同时在跑的最多几个；卡片经 emitWidget 记。 */
+    private class ParallelTools(private val sites: Map<String, String>) : AgentTools {
+        private val pending = mutableListOf<AgentWidget>()
+        val running = java.util.concurrent.atomic.AtomicInteger()
+        val peak = java.util.concurrent.atomic.AtomicInteger()
+        override val toolDefinitions: String =
+            """[{"type":"function","function":{"name":"get_grades"}},{"type":"function","function":{"name":"get_card_info"}},{"type":"function","function":{"name":"get_lms"}}]"""
+        override fun rateLimitKeyOf(toolName: String): String? = sites[toolName]
+        override fun runsInParallel(toolName: String) = true
+        override suspend fun execute(name: String, argsJson: String): String {
+            val now = running.incrementAndGet()
+            peak.accumulateAndGet(now) { a, b -> maxOf(a, b) }
+            kotlinx.coroutines.delay(150)
+            pending.emitWidget(GradeWidget())
+            running.decrementAndGet()
+            return "结果:$name"
+        }
+        override fun drainWidgets(): List<AgentWidget> = pending.toList().also { pending.clear() }
+    }
+
+    @Test
+    fun 不同站点的只读查询同一轮并行跑_卡片各归各的调用() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("g", "get_grades"), call("c", "get_card_info"), call("l", "get_lms")), finish = "tool_calls"),
+            reply("好了"),
+        ))
+        val tools = ParallelTools(mapOf("get_grades" to "grades", "get_card_info" to "card", "get_lms" to "lms"))
+        val messages = messages()
+        AgentRunner(tools, transport).run(messages, AgentConfig(apiFormat = AgentConfig.API_CHAT))
+
+        assertEquals(3, tools.peak.get(), "三个不同站点应同时在跑")
+        val results = messages.filter { it.role() == "tool" }.map { it.jsonObject }
+        // 结果按原调用顺序落进历史，各自带着自己的卡片
+        assertEquals(listOf("g", "c", "l"), results.map { it.text("tool_call_id") })
+        assertTrue(results[0].text("content").startsWith("结果:get_grades"))
+        assertTrue(results[0].text("content").contains("type: data_card"))
+        assertTrue(results[1].text("content").startsWith("结果:get_card_info"))
+        assertTrue(results[2].text("content").startsWith("结果:get_lms"))
+    }
+
+    @Test
+    fun 写操作之后的读不预取_看得见前面写的结果() = runBlocking {
+        val order = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val tools = object : AgentTools {
+            override val toolDefinitions: String =
+                """[{"type":"function","function":{"name":"get_grades"}},{"type":"function","function":{"name":"preference"}},{"type":"function","function":{"name":"get_lms"}}]"""
+            override fun rateLimitKeyOf(toolName: String): String? = toolName
+            override fun runsInParallel(toolName: String) = toolName != "preference"
+            override suspend fun execute(name: String, argsJson: String): String {
+                order += name
+                return "ok"
+            }
+        }
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("a", "get_grades"), call("p", "preference"), call("b", "get_lms")), finish = "tool_calls"),
+            reply("好了"),
+        ))
+        AgentRunner(tools, transport).run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
+        // get_lms 排在写偏好之后，必须在它之后执行
+        assertTrue(order.indexOf("preference") < order.indexOf("get_lms"), "执行顺序：$order")
+    }
+
+    @Test
+    fun 同一站点的调用仍一个接一个跑() = runBlocking {
+        val transport = FakeTransport(listOf(
+            reply("", listOf(call("a", "get_grades"), call("b", "get_card_info")), finish = "tool_calls"),
+            reply("好了"),
+        ))
+        val tools = ParallelTools(mapOf("get_grades" to "same", "get_card_info" to "same"))
+        AgentRunner(tools, transport).run(messages(), AgentConfig(apiFormat = AgentConfig.API_CHAT))
+        assertEquals(1, tools.peak.get())
+    }
+
     @Test
     fun 卡片只留模型点名show的那次() = runBlocking {
         val transport = FakeTransport(

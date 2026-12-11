@@ -58,6 +58,8 @@ class CompositeAgentTools(
 
     override fun rateLimitKeyOf(toolName: String): String? = (catalog().owners[toolName] ?: primary).rateLimitKeyOf(toolName)
 
+    override fun runsInParallel(toolName: String): Boolean = (catalog().owners[toolName] ?: primary).runsInParallel(toolName)
+
     override suspend fun execute(name: String, argsJson: String): String =
         (catalog().owners[name] ?: primary).execute(name, argsJson)
 

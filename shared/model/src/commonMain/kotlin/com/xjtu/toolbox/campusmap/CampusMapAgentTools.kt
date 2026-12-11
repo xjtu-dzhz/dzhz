@@ -2,6 +2,7 @@ package com.xjtu.toolbox.campusmap
 
 import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.AgentWidget
+import com.xjtu.toolbox.agent.emitWidget
 import com.xjtu.toolbox.agent.CampusMapWidget
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.util.AppJson
@@ -69,6 +70,8 @@ class CampusMapAgentTools(
 
     override fun rateLimitKeyOf(toolName: String): String? = null
 
+    override fun runsInParallel(toolName: String): Boolean = true
+
     override suspend fun execute(name: String, argsJson: String): String {
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrDefault(JsonObject(emptyMap()))
         fun arg(k: String) = args[k].safeStringOrNull()?.trim()?.takeIf { it.isNotEmpty() }
@@ -93,7 +96,7 @@ class CampusMapAgentTools(
         val (lat, lon) = here() ?: return ToolReply.failed("my_location", "no_permission_or_no_fix")
         val (map, hit) = CampusMaps.locate(lat, lon) ?: return "result: off_campus"
         val (place, meters) = hit
-        pendingWidgets += CampusMapWidget(map.campus, listOf(place.name), here = listOf(lat, lon))
+        pendingWidgets.emitWidget(CampusMapWidget(map.campus, listOf(place.name), here = listOf(lat, lon)))
         return "${map.campus}｜离 ${place.name} 约 $meters 米"
     }
 
@@ -131,13 +134,13 @@ class CampusMapAgentTools(
                 }
             }
         }.trimEnd()
-        pendingWidgets += CampusMapWidget(
+        pendingWidgets.emitWidget(CampusMapWidget(
             campus = map.campus,
             places = shown.distinct(),
             route = toQ != null && nearKind == null,
             caption = caption,
             here = herePoint?.let { listOf(it.first, it.second) },
-        )
+        ))
         return text
     }
 

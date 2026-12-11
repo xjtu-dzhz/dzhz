@@ -124,11 +124,25 @@ abstract class CampusAgentTools(
     /**
      * 最近一次 [ensureSite] 失败的原因。给 [loginHint] 用。
      *
-     * 单字段而不是让 ensureSite 返回 sealed，是为了保住 `ensureSite(X) ?: return ...`
-     * 这个已经用了几十处的调用形状；工具调用是严格串行的（见 AgentRunner），
-     * 不存在两次 ensureSite 交叉覆盖这个字段的情况。
+     * 不让 ensureSite 返回 sealed，是为了保住 `ensureSite(X) ?: return ...` 这个已经用了几十处的调用形状。
+     * 只读查询可能同一轮并行跑（见 AgentRunner.prefetchParallel），所以原因记在这次调用自己的格子里
+     * （[AgentCallSink.state]）；没有格子（一个接一个跑）时才用工具集共用的这一份。
      */
-    protected var lastSiteError: Throwable? = null
+    private var sharedSiteError: Throwable? = null
+
+    protected suspend fun lastSiteError(): Throwable? {
+        val sink = kotlinx.coroutines.currentCoroutineContext()[AgentCallSink] ?: return sharedSiteError
+        return sink.state[SITE_ERROR] as? Throwable
+    }
+
+    private companion object SiteErrorKey {
+        const val SITE_ERROR = "site_error"
+    }
+
+    private suspend fun setSiteError(error: Throwable?) {
+        val sink = kotlinx.coroutines.currentCoroutineContext()[AgentCallSink]
+        if (sink != null) sink.state[SITE_ERROR] = error else sharedSiteError = error
+    }
 
     /** 当前节次的 0 基索引；不在上课时段返回 -1。 */
     protected fun currentPeriodIndex(): Int {
@@ -148,21 +162,21 @@ abstract class CampusAgentTools(
      * 对话中的查询允许宿主处理短信验证；自动卡片和后台任务保持静默。
      */
     protected suspend fun ensureSite(type: LoginType): SiteSession? = try {
-        lastSiteError = null
+        setSiteError(null)
         sessionManager?.ensureSite(type, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)
     } catch (e: Throwable) {
         if (e is kotlinx.coroutines.CancellationException) throw e
-        lastSiteError = e
+        setSiteError(e)
         null
     }
 
     /** 同 [ensureSite]，给不在 [LoginType] 里的站点（智慧教室等）用。 */
     protected suspend fun ensureSiteKey(siteKey: String): SiteSession? = try {
-        lastSiteError = null
+        setSiteError(null)
         sessionManager?.ensureSite(siteKey, silent = !allowInteractiveLogin, userInitiated = allowInteractiveLogin)
     } catch (e: Throwable) {
         if (e is kotlinx.coroutines.CancellationException) throw e
-        lastSiteError = e
+        setSiteError(e)
         null
     }
 
@@ -180,7 +194,7 @@ abstract class CampusAgentTools(
      * 给模型的文字只列空闲的和其它使用的（没排课但有人）；上课中的只给个数。有 [walk] 时近的在前。
      * 卡片同样只放这两类——上课中的教室列出来也进不去。
      */
-    protected fun liveRoomsReply(
+    protected suspend fun liveRoomsReply(
         snap: com.xjtu.toolbox.emptyroom.LiveSnapshot,
         campus: String,
         buildings: List<String>?,
@@ -200,7 +214,7 @@ abstract class CampusAgentTools(
         val inClass = scope.count { it.isInClass }
         val cond = campus + (buildings?.let { " " + it.joinToString("、") } ?: "")
 
-        pendingWidgets.add(LiveRoomWidget("$cond · $time 实时", (free + inUse).take(40), snap.fetchedAt))
+        pendingWidgets.emitWidget(LiveRoomWidget("$cond · $time 实时", (free + inUse).take(40), snap.fetchedAt))
         fun line(name: String, b: String, tail: String) = buildString {
             append("$name｜$tail")
             walk.entries.firstOrNull { same(b, it.key) }?.let { append("｜步行约 ${it.value} 分钟") }
@@ -225,7 +239,7 @@ abstract class CampusAgentTools(
      *
      * 原因要分开写：被熔断、撞 MFA、单纯断网时，一律说「去登录」会把用户支去做一件解决不了问题的事。
      */
-    protected fun loginHint(type: LoginType): String = when (val e = lastSiteError) {
+    protected suspend fun loginHint(type: LoginType): String = when (val e = lastSiteError()) {
         is com.xjtu.toolbox.auth.MfaRequiredException ->
             ToolReply.loginFailed(type.label, "sms_verification_required_in_app")
         is com.xjtu.toolbox.auth.CasGate.ThrottledException ->
@@ -523,7 +537,7 @@ abstract class CampusAgentTools(
         // 指定历史学期且未指定日期：给整学期总览（"本周"对历史学期无意义）
         if (isHistorical && dateStr == null) {
             if (courses.isEmpty()) return "${termCode}学期没有课程记录。"
-            pendingWidgets.add(ScheduleWidget("${termCode}学期课表", courses))
+            pendingWidgets.emitWidget(ScheduleWidget("${termCode}学期课表", courses))
             return buildString {
                 // 一门课一周上几次、临时换过教室，都会是好几条；"共几门"按课程数，不按条数
                 val courseCount = courses.map { it.courseCode.ifBlank { it.courseName } }.distinct().size
@@ -558,7 +572,7 @@ abstract class CampusAgentTools(
                 return "${targetDate} 第${weekNum}周${dayNames[targetDate.dayOfWeek.value]}｜无课" +
                     (holiday?.let { "｜法定假日 $it" } ?: "") + calendarNote.ifNotEmpty { "\n$it" }
             }
-            pendingWidgets.add(ScheduleWidget("${targetDate} 第${weekNum}周${dayNames[targetDate.dayOfWeek.value]}", dayCourses))
+            pendingWidgets.emitWidget(ScheduleWidget("${targetDate} 第${weekNum}周${dayNames[targetDate.dayOfWeek.value]}", dayCourses))
             return buildString {
                 append("${targetDate} 第${weekNum}周${dayNames[targetDate.dayOfWeek.value]}")
                 holiday?.let { h ->
@@ -587,7 +601,7 @@ abstract class CampusAgentTools(
                 }))
             val calendarNote = systemCalendarNote(monday, 7, termCode, startDate)
             if (weekCourses.isEmpty()) return "第${weekNum}周没有课。" + calendarNote.ifNotEmpty { "\n$it" }
-            pendingWidgets.add(ScheduleWidget("第${weekNum}周课表", weekCourses))
+            pendingWidgets.emitWidget(ScheduleWidget("第${weekNum}周课表", weekCourses))
             val lms = lmsLinks()
             return buildString {
                 append("第${weekNum}周（${monday} 至 ${monday.plusDays(6)}，今天 $today ${dayNames[today.dayOfWeek.value]}）：\n")
@@ -640,7 +654,7 @@ abstract class CampusAgentTools(
             )
             val exams = source.examSchedule()
             if (exams.isEmpty()) return ToolReply.empty("exams")
-            pendingWidgets.add(ExamWidget(exams))
+            pendingWidgets.emitWidget(ExamWidget(exams))
             val text = examScheduleText(exams)
             dataCache.writeJson("agent_exam", text)
             text
@@ -768,8 +782,8 @@ abstract class CampusAgentTools(
                 append(" $dateStr")
                 if (timetable.direct) append(" · 教务直连")
             }
-            liveSnapshot?.let { pendingWidgets.remove(it) }
-            pendingWidgets.add(RoomWidget(
+            liveSnapshot?.let { pendingWidgets.forThisCall().remove(it) }
+            pendingWidgets.emitWidget(RoomWidget(
                 cond, selected,
                 if (isToday) section?.minus(1) ?: currentPeriodIndex() else -1,
                 display = WidgetDisplay(view = if (liveSnapshot != null) "both" else "slots", sections = sections),
@@ -803,7 +817,7 @@ abstract class CampusAgentTools(
     private suspend fun liveStep(view: String, campus: String, buildings: List<String>?, walk: Map<String, Int>): LiveStep {
         val site = if (demo == null) ensureSiteKey(com.xjtu.toolbox.auth.JsSession.SITE_KEY) else null
         if (demo == null && site == null) {
-            return LiveStep(note = "basis: timetable; live: unavailable（${lastSiteError?.javaClass?.simpleName ?: "未登录"}）")
+            return LiveStep(note = "basis: timetable; live: unavailable（${lastSiteError()?.javaClass?.simpleName ?: "未登录"}）")
         }
         val live = runCatching {
             val snap = demo?.emptyRooms?.liveSnapshot(campus, false)
@@ -813,7 +827,7 @@ abstract class CampusAgentTools(
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         live.getOrNull()?.let { reply ->
             if (view != "both") return LiveStep(reply = reply)
-            (pendingWidgets.lastOrNull() as? LiveRoomWidget)?.let { return LiveStep(snapshot = it) }
+            (pendingWidgets.forThisCall().lastOrNull() as? LiveRoomWidget)?.let { return LiveStep(snapshot = it) }
         }
         return LiveStep(note = if (live.isSuccess) {
             // 楼不在智慧教室平台上（仲英楼、中1 等），课表里有

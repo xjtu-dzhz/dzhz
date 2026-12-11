@@ -36,6 +36,8 @@ import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.score.ScoreReportApi
 import com.xjtu.toolbox.schedule.XjtuTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.util.CampusZoneId
 import java.time.LocalDate
@@ -111,6 +113,17 @@ class AgentToolRegistry(
      * 返回 null 表示纯本地工具（算术、设闹钟、记偏好等），不需要间隔。
      */
     override fun rateLimitKeyOf(toolName: String): String? = toolSites[toolName]
+
+    /** 只读取数、卡片经 emitWidget 记的这些可以同一轮并行（不同站点同时跑，同一站点仍串行）。 */
+    override fun runsInParallel(toolName: String): Boolean = toolName in parallelReads
+
+    private val parallelReads = setOf(
+        "get_calendar", "get_schedule", "get_exam_schedule", "search_school_courses", "get_empty_rooms",
+        "get_attendance", "get_grades", "get_card_info", "get_notifications", "search_yellow_page",
+        "find_faculty", "get_library", "list_zyxf", "read_zyxf_file", "get_textbooks", "get_coupons",
+        "get_lms", "get_lms_activity", "get_fitness_score", "calculate", "app_guide", "search_campus_guide",
+        "read_current_page",
+    )
 
     /** 工具 → 它访问的后端系统。只用于限流分组。 */
     private val toolSites = mapOf(
@@ -369,7 +382,7 @@ class AgentToolRegistry(
             "open_page" -> openPage(args.argStr("page"))
             "read_current_page" -> com.xjtu.toolbox.ui.components.PidaiPageContext.describe()?.let { (title, body) ->
                 val shot = com.xjtu.toolbox.ui.components.PidaiPageContext.screenshot
-                val sent = shot?.takeIf { args.argBool("screenshot") == true }?.let(host::imageDataUri)?.also { pendingImages += it }
+                val sent = shot?.takeIf { args.argBool("screenshot") == true }?.let(host::imageDataUri)?.also { pendingImages.emitImage(listOf(it)) }
                 "page: $title\n$body\nscreenshot: " + when {
                     sent != null -> "attached"
                     shot != null -> "available"
@@ -528,7 +541,7 @@ class AgentToolRegistry(
             )
             val records = all.take(limit.coerceIn(1, 200))
             if (records.isEmpty()) return ToolReply.empty("attendance")
-            pendingWidgets.add(AttendanceWidget(records))
+            pendingWidgets.emitWidget(AttendanceWidget(records))
             val text = attendanceText(all, records)
             dataCache.writeJson("agent_attendance", text)
             text
@@ -591,7 +604,7 @@ class AgentToolRegistry(
             val weightedAvg = if (numericCredit > 0) numeric.sumOf { it.first * it.second } / numericCredit else null
             val notInGpa = contributions.count { it.credit <= 0.0 }
 
-            pendingWidgets.add(GradeWidget(grades, gpa, totalPoints))
+            pendingWidgets.emitWidget(GradeWidget(grades, gpa, totalPoints))
             val text = buildString {
                 // 统计先算好放第一行（仿问舟的做法），模型不用自己心算
                 append("${grades.size} 门｜总学分 %.1f".format(grades.sumOf { it.coursePoint }))
@@ -652,7 +665,25 @@ class AgentToolRegistry(
             val source = demo?.student?.campusCard ?: AppCampusCardSource(
                 ensureSite(LoginType.CAMPUS_CARD) ?: return loginHint(LoginType.CAMPUS_CARD), env.cardStore,
             )
-            val info = source.card()
+            // 余额和流水是两个接口、互不依赖：一起取，不先等余额回来再翻流水
+            val (info, flow) = kotlinx.coroutines.coroutineScope {
+                val flow = days?.let { d ->
+                    async {
+                        runCatching {
+                            // 与校园卡页同一条取数路径（同一个 ncard 接口、80 页上限、allowIncomplete=false）。
+                            source.allTransactions(
+                                // :core 那条分页编排收 kotlinx-datetime 的日期，这里从 java.time 转过去
+                                //（本文件其余地方仍是 java.time，边界转换用 `:app` 的 toKx()，见 util/TimeBridge.kt）
+                                startDate = LocalDate.now(CampusZoneId).minusDays(d.coerceIn(1, 180).toLong()).toKx(),
+                                endDate = LocalDate.now(CampusZoneId).toKx(),
+                                maxPages = 80,
+                                allowIncomplete = false,
+                            )
+                        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    }
+                }
+                source.card() to flow?.await()
+            }
             var transactions = emptyList<com.xjtu.toolbox.card.Transaction>()
             var transactionsLoaded = false
             val text = buildString {
@@ -660,19 +691,9 @@ class AgentToolRegistry(
                 if (info.pendingAmount > 0) append("，待入账¥%.2f".format(info.pendingAmount))
                 if (info.lostFlag) append("（已挂失）")
                 if (info.frozenFlag) append("（已冻结）")
-                if (days != null) {
+                if (days != null && flow != null) {
                     val d = days.coerceIn(1, 180)   // 放宽：用户可能要看整月/整学期账单
-                    runCatching {
-                        // 与校园卡页同一条取数路径（同一个 ncard 接口、80 页上限、allowIncomplete=false）。
-                        source.allTransactions(
-                            // :core 那条分页编排收 kotlinx-datetime 的日期，这里从 java.time 转过去
-                            //（本文件其余地方仍是 java.time，边界转换用 `:app` 的 toKx()，见 util/TimeBridge.kt）
-                            startDate = LocalDate.now(CampusZoneId).minusDays(d.toLong()).toKx(),
-                            endDate = LocalDate.now(CampusZoneId).toKx(),
-                            maxPages = 80,
-                            allowIncomplete = false,
-                        )
-                    }.onSuccess { txs ->
+                    flow.onSuccess { txs ->
                         transactions = txs
                         transactionsLoaded = true
                         if (txs.isEmpty()) append("\n最近${d}天无消费记录。") else appendCardFlow(txs, d, detail)
@@ -681,7 +702,7 @@ class AgentToolRegistry(
                     }
                 }
             }.trimEnd()
-            pendingWidgets.add(CardWidget(
+            pendingWidgets.emitWidget(CardWidget(
                 info, transactions, days?.let { "最近${it.coerceIn(1, 180)}天" }.orEmpty(), transactionsLoaded,
                 spend = transactions.filter { it.amount < 0 }.sumOf { -it.amount },
                 income = transactions.filter { it.amount > 0 }.sumOf { it.amount },
@@ -748,7 +769,7 @@ class AgentToolRegistry(
                 if (hits.isEmpty()) return if (found.skipped.isNotEmpty()) {
                     ToolReply.failed("get_notifications", "部分来源暂时搜索失败：${found.skipped.joinToString("、") { it.displayName }}；已完成的来源未找到匹配，不能认定全站没有结果。")
                 } else ToolReply.empty("notifications: $keyword（已查：$scope）")
-                pendingWidgets.add(NoticeWidget(hits.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description) }, query = keyword))
+                pendingWidgets.emitWidget(NoticeWidget(hits.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description) }, query = keyword))
                 return buildString {
                     append("「$keyword」站内搜索结果（${hits.size}条，按日期从新到旧")
                     if (found.skipped.isNotEmpty()) append("；${found.skipped.joinToString("、") { it.displayName }}这次没搜成")
@@ -760,14 +781,17 @@ class AgentToolRegistry(
                     append("\n" + ToolReply.EXTERNAL_DATA)
                 }
             }
-            val list = api
-                .getMergedNotifications(sources, 1)
+            // 限时取：慢的学院站不拖住整轮，到点没回来的写明这次没取到
+            val merged = api.getMergedNotificationsWithSkipped(sources, 1, deadlineMs = NOTICE_DEADLINE_MS)
+            val list = merged.items
                 .sortedByDescending { it.date }
                 .take(limit.coerceIn(1, 20))
-            if (list.isEmpty()) return ToolReply.empty("notifications（已查：$scope）")
-            pendingWidgets.add(NoticeWidget(list.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description) }))
+            val missed = merged.skipped.takeIf { it.isNotEmpty() }?.joinToString("、") { it.displayName }
+            if (list.isEmpty()) return ToolReply.empty("notifications（已查：$scope${missed?.let { "；没取到：$it" }.orEmpty()}）")
+            pendingWidgets.emitWidget(NoticeWidget(list.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description) }))
             val text = buildString {
                 append("校内最新通知（${list.size}条）\n已查：$scope\n")
+                missed?.let { append("这次没取到：$it\n") }
                 list.forEach { n ->
                     append("${n.date}｜${n.source.displayName}｜${n.title}｜${n.link}\n")
                     noticeExcerpt(n.description)?.let { append("  摘要：$it\n") }
@@ -850,7 +874,7 @@ class AgentToolRegistry(
             if (r.entries.isEmpty()) {
                 return@withContext ToolReply.empty("keyword: $keyword")
             }
-            pendingWidgets.add(zyxfWidgetOf(keyword, r.entries))
+            pendingWidgets.emitWidget(zyxfWidgetOf(keyword, r.entries))
             buildString {
                 append("仲英学辅资料站「$keyword」检索结果（共 ${r.entries.size} 条")
                 if (r.truncated) append("，服务端已截断")
@@ -869,7 +893,7 @@ class AgentToolRegistry(
             val where = if (folderId <= 0) "根目录"
                 else com.xjtu.toolbox.zyxf.ZyxfApi.breadcrumb(folderId).ifBlank { "目录 $folderId" }
             if (entries.isEmpty()) return@withContext "仲英学辅资料站 $where 是空的。"
-            pendingWidgets.add(zyxfWidgetOf(where, entries))
+            pendingWidgets.emitWidget(zyxfWidgetOf(where, entries))
             buildString {
                 append("仲英学辅资料站 · $where（${entries.size} 项）：\n")
                 entries.take(40).forEach { append("• ${zyxfLine(it)}\n") }
@@ -892,7 +916,7 @@ class AgentToolRegistry(
     /** 读一份文档：转成文字或页面图（见 [AgentDocReader]），图先攒着等循环来取。 */
     private suspend fun readDoc(name: String, bytes: ByteArray, options: AgentDocReader.Options): String {
         val doc = AgentDocReader.read(env.docBackend, name, bytes, options, ocr)
-        pendingImages += doc.images
+        pendingImages.emitImage(doc.images)
         return doc.text
     }
 
@@ -962,10 +986,12 @@ class AgentToolRegistry(
             return ToolReply.failed("get_library.campus", "切到${campus.displayName}查询失败")
         }
         try {
-            val firstWidget = pendingWidgets.size
+            // 卡片记在这次调用自己的那份里（并行时是格子）；回写本人预约也对着它
+            val mine = pendingWidgets.forThisCall()
+            val firstWidget = mine.size
             val result = withContext(Dispatchers.IO) { librarySeatsIn(api, campus, area) }
-            for (index in firstWidget until pendingWidgets.size) {
-                (pendingWidgets[index] as? LibraryWidget)?.let { pendingWidgets[index] = it.copy(booking = booking) }
+            for (index in firstWidget until mine.size) {
+                (mine[index] as? LibraryWidget)?.let { mine[index] = it.copy(booking = booking) }
             }
             return result + (booking?.let { "\n本人预约：$it" } ?: "")
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
@@ -987,7 +1013,7 @@ class AgentToolRegistry(
         val areas = campus.floorCodes.flatMap { library.areas(it).keys }.associateWith(library::areaNameOf)
         val stats = library.areaStats()
         if (area.isNullOrBlank()) {
-            pendingWidgets.add(LibraryWidget(
+            pendingWidgets.emitWidget(LibraryWidget(
                 campusId = campus.id, campusName = campus.displayName, areaName = "图书馆空座",
                 display = WidgetDisplay(view = "summary"),
                 areas = areas.map { (code, name) -> LibraryAreaRef(code, name, stats[code]?.available, stats[code]?.total) },
@@ -1021,7 +1047,7 @@ class AgentToolRegistry(
         val areaMap = discovered.ifEmpty { com.xjtu.toolbox.library.LibraryApi.AREA_MAP }
         val where = "${campus.displayName}校区"
         if (area.isNullOrBlank()) {
-            pendingWidgets.add(LibraryWidget(
+            pendingWidgets.emitWidget(LibraryWidget(
                 campusId = campus.id, campusName = campus.displayName, areaName = "图书馆空座",
                 display = WidgetDisplay(view = "summary"),
                 areas = areaMap.map { (name, code) -> LibraryAreaRef(code, name, stats[code]?.available, stats[code]?.total) },
@@ -1048,7 +1074,7 @@ class AgentToolRegistry(
                     val imageName = com.xjtu.toolbox.library.LibraryPages.planImageNames(entry.value).getValue(null)
                     val cached = env.planImage(imageName) { api.getPlanImage(it) }
                     if (layout.seats.isNotEmpty() && cached != null) {
-                        pendingWidgets.add(
+                        pendingWidgets.emitWidget(
                             LibraryWidget(
                                 campusId = campus.id,
                                 campusName = campus.displayName,
@@ -1173,8 +1199,9 @@ class AgentToolRegistry(
         val hd = id?.trim()?.takeIf { it.isNotEmpty() } ?: return ToolReply.missing("id")
         val d = api.detail(hd)
         fun confirmCard(note: String): String {
-            pendingWidgets += ActivityConfirmWidget(hd, action, d.base.title, d.base.start, d.place, note,
-                cardId = kotlin.random.Random.nextLong().toULong().toString(36))
+            // 活动报名不并行跑（见 runsInParallel），确认卡照旧记进共用缓冲
+            pendingWidgets.add(ActivityConfirmWidget(hd, action, d.base.title, d.base.start, d.place, note,
+                cardId = kotlin.random.Random.nextLong().toULong().toString(36)))
             return ToolReply.CARD_SHOWN + "\ncard_display: activity_confirm; action=$action; user_taps_to_confirm; not_submitted_yet"
         }
         return when (action) {
@@ -1389,10 +1416,17 @@ class AgentToolRegistry(
                 is LmsCourseHit.Error -> return hit.reply
             }
             val course = c.course
-            val outline = source.courseOutline(course.id)
+            // 活动和待办是两次请求，一起发
+            val (outline, due) = kotlinx.coroutines.coroutineScope {
+                val due = async {
+                    runCatching { lmsDueView(source) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                        .getOrElse { LmsDueView(null, emptyList()) }
+                }
+                source.courseOutline(course.id) to due.await()
+            }
             val acts = outline.activities
             if (acts.isEmpty()) return ToolReply.empty("lms_activities; course: ${course.agentLabel()}")
-            val due = runCatching { lmsDueView(source) }.getOrElse { LmsDueView(null, emptyList()) }
             buildString {
                 c.note?.let { append(it).append('\n') }
                 append("${course.agentLabel()} 活动（${acts.size} 项，时间为北京时间）：\n")
@@ -1459,11 +1493,21 @@ class AgentToolRegistry(
         val terms = com.xjtu.toolbox.lms.lmsTerms(lmsCourses(source))
         val current = com.xjtu.toolbox.lms.currentLmsSemester(com.xjtu.toolbox.util.todayOnCampus())
         val term = terms.firstOrNull { it.label == current } ?: return ToolReply.empty("lms_assignments; term: $current")
-        val failed = mutableListOf<String>()
-        val due = term.courses.flatMap { c ->
-            runCatching { source.courseOutline(c.id).activities }
-                .onFailure { if (it is kotlinx.coroutines.CancellationException || it is com.xjtu.toolbox.auth.AuthExpiredException) throw it }
-                .getOrElse { failed += c.name; emptyList() }
+        // 每门课一个请求：限 4 个同时发，不再一门一门排队
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        val outlines = kotlinx.coroutines.coroutineScope {
+            term.courses.map { c ->
+                async {
+                    c to gate.withPermit {
+                        runCatching { source.courseOutline(c.id).activities }
+                            .onFailure { if (it is kotlinx.coroutines.CancellationException || it is com.xjtu.toolbox.auth.AuthExpiredException) throw it }
+                    }
+                }
+            }.map { it.await() }
+        }
+        val failed = outlines.filter { it.second.isFailure }.map { it.first.name }
+        val due = outlines.flatMap { (c, result) ->
+            result.getOrElse { emptyList() }
                 .filter { it.type == com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK || it.type == com.xjtu.toolbox.lms.LmsActivityType.EXAM }
                 .map { c to it }
         }
@@ -1498,7 +1542,7 @@ class AgentToolRegistry(
             val a = if (brief.type == com.xjtu.toolbox.lms.LmsActivityType.EXAM) brief else source.activityDetail(brief.id, brief)
             val files = a.uploads.map { LmsFileRef(it.id, it.name, it.readableSize) } +
                 a.submissionList?.list?.firstOrNull()?.uploads.orEmpty().map { LmsFileRef(it.id, it.name, it.readableSize, mine = true) }
-            if (files.isNotEmpty()) pendingWidgets.add(LmsFileWidget(c.name, a.title, c.id, brief.id, files.distinctBy { it.id }))
+            if (files.isNotEmpty()) pendingWidgets.emitWidget(LmsFileWidget(c.name, a.title, c.id, brief.id, files.distinctBy { it.id }))
             buildString {
                 courseHit.note?.let { append(it).append('\n') }
                 append("${c.agentLabel()} ${agentLmsTypeName(a.type)}详情：${a.title}（id ${a.id}；时间为北京时间）\n")
@@ -1730,3 +1774,6 @@ class AgentToolRegistry(
         }
     }
 }
+
+/** 小岱取通知最多等这么久：学院站偶尔很慢，到点没回来的写明没取到，不拖住整轮。 */
+private const val NOTICE_DEADLINE_MS = 6_000L

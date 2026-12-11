@@ -47,6 +47,40 @@ interface AgentTransport {
     }
 }
 
+/**
+ * 一次工具调用自己的产出格子（卡片、读到的图），挂在这次调用的协程上下文里。
+ *
+ * 各工具集的 `pendingWidgets` / `pendingImages` 是整个工具集共用的一份，调度循环每跑完一个调用就
+ * [AgentTools.drainWidgets] 一次——这只在一个接一个跑时才分得清是谁的。几个调用同时跑时，每个调用带一个
+ * 自己的格子，产出经 [emitWidget] / [emitImage] 记进格子，就不会串到同时在跑的别的调用上。
+ */
+class AgentCallSink : kotlin.coroutines.AbstractCoroutineContextElement(AgentCallSink) {
+    val widgets: MutableList<AgentWidget> = mutableListOf()
+    val images: MutableList<String> = mutableListOf()
+
+    /**
+     * 这次调用自己的零碎状态（如最近一次登录失败的原因）。工具集里原本按「一次只跑一个调用」写成字段的东西，
+     * 并行时放这里，免得同时在跑的调用互相覆盖。
+     */
+    val state: MutableMap<String, Any?> = HashMap()
+
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<AgentCallSink>
+}
+
+/** 这次调用的卡片记在哪：带了格子就是格子，否则是工具集共用的这份。读回或撤掉自己刚记的卡片要对着它。 */
+suspend fun MutableList<AgentWidget>.forThisCall(): MutableList<AgentWidget> =
+    kotlinx.coroutines.currentCoroutineContext()[AgentCallSink]?.widgets ?: this
+
+/** 工具集记一张卡片：这次调用带了格子（并行执行）就记进格子，否则记进工具集共用的这份，由 drainWidgets 取走。 */
+suspend fun MutableList<AgentWidget>.emitWidget(widget: AgentWidget) {
+    forThisCall().add(widget)
+}
+
+/** 同 [emitWidget]，记的是读到的图。 */
+suspend fun MutableList<String>.emitImage(images: Collection<String>) {
+    (kotlinx.coroutines.currentCoroutineContext()[AgentCallSink]?.images ?: this).addAll(images)
+}
+
 /** 调度循环要工具层做的三件事：报出工具清单、报出限流分组键、执行一次调用。 */
 interface AgentTools {
 
@@ -61,6 +95,12 @@ interface AgentTools {
 
     /** 这次调用打的是哪个后端系统（限流用）。null = 纯本地工具，不需要间隔。 */
     fun rateLimitKeyOf(toolName: String): String?
+
+    /**
+     * 这个工具能不能和同一轮里别的调用同时跑：只读取数、产出经 [emitWidget] / [emitImage] 记的才答 true。
+     * 默认 false，照旧一个接一个跑（产出写在共用缓冲里的工具集同时跑会串卡片）。
+     */
+    fun runsInParallel(toolName: String): Boolean = false
 
     /** 执行一次工具调用，返回给模型看的文本。失败就抛，由循环决定怎么记。 */
     suspend fun execute(name: String, argsJson: String): String

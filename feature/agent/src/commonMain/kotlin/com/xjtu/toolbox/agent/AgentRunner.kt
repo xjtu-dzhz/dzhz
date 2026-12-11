@@ -6,6 +6,7 @@ import com.xjtu.toolbox.util.stringValue
 import kotlin.time.Clock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -134,6 +135,77 @@ class AgentRunner(
 
         /** 循环自己处理、不经工具层的调用：不取卡片快照。 */
         private val LOCAL_TOOLS = DISPLAY_ONLY_TOOLS + AgentToolDeck.SEARCH
+    }
+
+    /** 预先并行跑的一次调用：结果和它自己的产出格子（见 [AgentCallSink]）。 */
+    private class Prefetched(
+        val name: String,
+        val arguments: String,
+        val sink: AgentCallSink = AgentCallSink(),
+        val result: kotlinx.coroutines.CompletableDeferred<Result<String>> = kotlinx.coroutines.CompletableDeferred(),
+    )
+
+    /**
+     * 模型一轮里同时要了几样数据（课表、校园卡、思源、通知…）时，不同站点的只读查询同时开跑，
+     * 一轮的等待从「各家加起来」变成「最慢那家」。同一站点内仍一个接一个、守着 [SAME_SITE_MIN_INTERVAL_MS]。
+     * 哪些能并行由工具层自己说（[AgentTools.runsInParallel]）：只读、产出按调用分格的才算。
+     *
+     * 只是提前把结果算好：循环照旧按顺序走每个调用（界面气泡、熔断、历史写入都不变），
+     * 轮到预取过的那个就直接取结果和它格子里的卡片。可并行的不足两组时什么都不做，和以前一模一样。
+     */
+    private suspend fun prefetchParallel(
+        calls: List<AgentToolCall>,
+        deck: AgentToolDeck,
+        surfaced: Set<String>,
+        attached: Set<String>,
+        native: Boolean,
+        used: Int,
+        jobs: MutableList<kotlinx.coroutines.Job>,
+    ): Map<Int, Prefetched> {
+        if (calls.size < 2) return emptyMap()
+        // 只预取排在第一个「会改东西」的调用之前的那段：之后的读要看见前面写的结果
+        //（先记偏好再按偏好查、先加日程再查日程），留给循环按顺序跑
+        val eligible = ArrayList<Triple<Int, String, String>>()
+        for ((index, tc) in calls.withIndex()) {
+            if (used + index >= TOOL_CALL_FUSE) break
+            val call = resolveCall(tc, deck, surfaced, attached, native)
+            // 不执行的（参数错、未放出）和展示类不改数据，不挡后面的
+            if (call.early != null || call.name in LOCAL_TOOLS) continue
+            if (!tools.runsInParallel(call.name)) break
+            eligible += Triple(index, call.name, call.arguments)
+        }
+        val groups = eligible.groupBy { (index, name, _) -> tools.rateLimitKeyOf(name) ?: "#$index" }
+        if (groups.size < 2) return emptyMap()
+        val context = kotlin.coroutines.coroutineContext.minusKey(kotlinx.coroutines.Job)
+        val out = HashMap<Int, Prefetched>()
+        for (members in groups.values) {
+            val site = tools.rateLimitKeyOf(members.first().second)
+            val slots = members.map { (index, name, args) -> Prefetched(name, args).also { out[index] = it } }
+            var lastStart = site?.let { lastCallAt[it] }
+            jobs += toolScope.launch(context) {
+                for ((i, slot) in slots.withIndex()) {
+                    lastStart?.let { last ->
+                        val gap = Clock.System.now().toEpochMilliseconds() - last
+                        if (gap < SAME_SITE_MIN_INTERVAL_MS) delay(SAME_SITE_MIN_INTERVAL_MS - gap)
+                    }
+                    lastStart = Clock.System.now().toEpochMilliseconds()
+                    val result = try {
+                        com.xjtu.toolbox.auth.checkSessionGuard()
+                        Result.success(kotlinx.coroutines.withContext(slot.sink) {
+                            tools.execute(slot.name, withoutUserConfirmed(slot.arguments))
+                        })
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        // 会话切换 / 停止：这一组后面的都不跑了，等它们的那一步照样收到取消
+                        slots.drop(i).forEach { it.result.cancel(cancelled) }
+                        throw cancelled
+                    } catch (e: Throwable) {
+                        Result.failure(e)
+                    }
+                    slot.result.complete(result)
+                }
+            }
+        }
+        return out
     }
 
     /** 站点 -> 上次调用时刻，用于按站点限流。 */
@@ -332,6 +404,10 @@ class AgentRunner(
                 toolCallCount + sr.toolCalls.size <= TOOL_CALL_FUSE &&
                 sr.toolCalls.all { it.name in DISPLAY_ONLY_TOOLS }
             var displayOnly = displayBatch
+            // 不同站点的只读查询先一起开跑（见 prefetchParallel）；循环轮到它们时直接取结果
+            val prefetchJobs = mutableListOf<kotlinx.coroutines.Job>()
+            val prefetched = if (displayBatch) emptyMap()
+                else prefetchParallel(sr.toolCalls, deck, surfaced, attached, native, toolCallCount, prefetchJobs)
             try {
             for ((callIndex, tc) in sr.toolCalls.withIndex()) {
                 activeCallIndex = callIndex
@@ -351,8 +427,11 @@ class AgentRunner(
                 val args = call.arguments
                 var released = call.released
                 if (!displayBatch) onToolCall(name)
+                val pre = prefetched[callIndex]?.takeIf { call.early == null && it.name == name && it.arguments == args }
+                // 预取过的已在自己那组里守过间隔，这里只记下时刻
+                if (pre != null) tools.rateLimitKeyOf(name)?.let { lastCallAt[it] = Clock.System.now().toEpochMilliseconds() }
                 // 限流按站点算，不同系统互不等待；登录侧防刷由 CasGate 负责
-                if (call.early == null) tools.rateLimitKeyOf(name)?.let { site ->
+                else if (call.early == null) tools.rateLimitKeyOf(name)?.let { site ->
                     val last = lastCallAt[site]
                     val now = Clock.System.now().toEpochMilliseconds()
                     if (last != null && now - last < SAME_SITE_MIN_INTERVAL_MS) {
@@ -364,6 +443,7 @@ class AgentRunner(
                 executingCall = true
                 val toolResult = runCatching {
                     if (call.early != null) call.early
+                    else if (pre != null) pre.result.await().getOrThrow()
                     else if (name == AgentToolDeck.SEARCH) {
                         val found = deck.search(AgentSchemaCheck.parseObject(args)?.argStr("query").orEmpty())
                         deck.discoveryReply(found, attached).let { reply ->
@@ -400,7 +480,12 @@ class AgentRunner(
                     } else interruptible { tools.execute(name, withoutUserConfirmed(args)) }
                 }
                 // 查询保留快照，展示在拿到结果后单独决定。
-                val drained = if (call.early != null || name in LOCAL_TOOLS) emptyList() else tools.drainWidgets()
+                val drained = when {
+                    call.early != null || name in LOCAL_TOOLS -> emptyList()
+                    // 并行跑的那次卡片记在它自己的格子里，不在共用缓冲里
+                    pre != null -> pre.sink.widgets.toList()
+                    else -> tools.drainWidgets()
+                }
                 // 确认卡直接展示，和待办卡一样不经 present_result；单独的 key，免得被同一调用的快照展示替换掉
                 val (confirms, made) = drained.partition { it is ActivityConfirmWidget }
                 if (confirms.isNotEmpty()) present("${tc.id}#confirm", confirms)
@@ -471,13 +556,16 @@ class AgentRunner(
                 messages.addAll(toolResults)
                 messages.add(buildJsonObject { put("role", "assistant"); put("content", if (reason == "session_changed") "[会话已切换]" else "[用户打断]") })
                 throw cancelled
+            } finally {
+                // 停止、熔断、出错提前收尾时，还没轮到的预取不再跑
+                prefetchJobs.forEach { it.cancel() }
             }
             remainingToolHint(toolCallCount)?.let { hint ->
                 val last = toolResults.lastOrNull() ?: return@let
                 toolResults[toolResults.lastIndex] = JsonObject(last + ("content" to JsonPrimitive(last["content"].stringValue + hint)))
             }
             // 工具读到的图（PDF 页面等）只能放在 user 消息里交给模型；模型不认图就在结果里说一声
-            val images = tools.drainImages()
+            val images = prefetched.entries.sortedBy { it.key }.flatMap { it.value.sink.images } + tools.drainImages()
             val canSee = images.isNotEmpty() && AgentVision.supportsVision(config)
             if (images.isNotEmpty() && !canSee) {
                 val last = toolResults.last()
