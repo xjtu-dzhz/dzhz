@@ -21,7 +21,12 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
         if (isCurrent()) publish()
     }
 
-    override val account: String? get() = AccountContext.activeAccountId
+    // 后台冷进程里 AccountContext 还没恢复（为空），要等第一次取会话（HeadlessSessions）才补上：
+    // 按账号表里的当前账号算，取会话前后读到的是同一个，不会被当成「中途换了号」整轮放弃，
+    // 写收纳也不会落进无主的那份
+    override val account: String?
+        get() = AccountContext.activeAccountId
+            ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull()
 
     override suspend fun site(type: LoginType): SiteSession? = if (isCurrent()) HeadlessSessions.site(type)?.takeIf { isCurrent() } else null
 

@@ -336,9 +336,17 @@ object SmartWidgetUpdater {
     private fun keyIntent(context: Context, widgetId: Int, slot: Int, key: SmartKey): PendingIntent = when (key) {
         is SeatKey -> PendingIntent.getBroadcast(
             context, requestCode(widgetId, slot),
+            // 和通知栏上的签到按钮（ReminderNotifier.librarySignAction）带同样几样：接收端缺账号或模式就直接不办
             Intent(context, LibraryActionReceiver::class.java)
                 .setAction(LibraryActionReceiver.INTENT_ACTION)
-                .putExtra(LibraryReminderWorker.KEY_ACTION, key.action),
+                .putExtra(LibraryReminderWorker.KEY_ACTION, key.action)
+                .putExtra(
+                    LibraryActionReceiver.KEY_ACCOUNT,
+                    com.xjtu.toolbox.account.AccountContext.activeAccountId
+                        ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull(),
+                )
+                .putExtra(LibraryActionReceiver.KEY_MODE, com.xjtu.toolbox.dev.DemoOptions.modeToken)
+                .putExtra(LibraryActionReceiver.KEY_DEMO, com.xjtu.toolbox.dev.DemoOptions.isActive()),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         is NavKey -> contentIntent(context, widgetId, key.route, slot)

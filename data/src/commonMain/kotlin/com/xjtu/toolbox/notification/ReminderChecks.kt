@@ -431,7 +431,8 @@ class ReminderChecks(
             seen = enabled.associateWith { state.seen(it.reminder) },
             baselined = CommunityActivityKind.entries.filterTo(mutableSetOf()) { state.isBaselined(it.reminder) },
         )
-        InboxStore.post(delta.fresh.map(OwnInbox::community))
+        // 显式写进当前账号那份：后台冷进程里默认账号可能还是空的
+        host.account?.let { InboxStore.post(delta.fresh.map(OwnInbox::community), it) }
         delta.seen.forEach { (kind, ids) -> state.markSeen(kind.reminder, ids) }
         delta.baselined.forEach { state.setBaselined(it.reminder) }
     }
