@@ -1035,30 +1035,34 @@ private fun DropSlot(
     /** 占位框跟着卡片圆角走，松手前看到的「空位」才和真身一个形状。 */
     cardCorner: Dp = 22.dp,
 ) {
-    val density = LocalDensity.current
-    val x by animateFloatAsState(targetValue = tile.x, animationSpec = HomeReorderMotion, label = "dropX")
-    val y by animateFloatAsState(targetValue = tile.y, animationSpec = HomeReorderMotion, label = "dropY")
-    val w by animateFloatAsState(targetValue = tile.w, animationSpec = HomeReorderMotion, label = "dropW")
-    val h by animateFloatAsState(targetValue = tile.h, animationSpec = HomeReorderMotion, label = "dropH")
+    // 四个弹簧只在布局、绘制阶段读：弹的每一帧只重排这一块，不让占位框所在的整块重组
+    val x = animateFloatAsState(targetValue = tile.x, animationSpec = HomeReorderMotion, label = "dropX")
+    val y = animateFloatAsState(targetValue = tile.y, animationSpec = HomeReorderMotion, label = "dropY")
+    val w = animateFloatAsState(targetValue = tile.w, animationSpec = HomeReorderMotion, label = "dropW")
+    val h = animateFloatAsState(targetValue = tile.h, animationSpec = HomeReorderMotion, label = "dropH")
     // 拿起时淡入、松手时淡出；五次减速前快后慢，幽灵飞到之前它已经淡得差不多了
     val fade = remember { Animatable(0f) }
     LaunchedEffect(settling) { fade.animateTo(if (settling) 0f else 1f, DropSlotFade) }
-    val frame = cellFrame(x, y, w, h, colUnit, rowUnit, gapPx)
-    // 圆角跟卡片同一条设置；上限是**短边的一半**，所以滑到顶时占位框也是圆饼
-    val radius = cardCorner.coerceAtMost(
-        with(density) { minOf(frame.widthPx, frame.heightPx).toDp() } / 2,
-    )
-    val accent = MiuixTheme.colorScheme.primary
+    val fill = MiuixTheme.colorScheme.primary.copy(alpha = 0.13f)
     Box(
         Modifier
             // 占位框必须压在同组其它块**之上**：它是"松手会落到这"的唯一提示，
             // 被邻居盖住就等于没有。层级只有 2，仍然在顶层幽灵块（20）之下。
             .zIndex(2f)
-            .offset { frame.leftTop }
-            .size(with(density) { frame.widthPx.toDp() }, with(density) { frame.heightPx.toDp() })
+            .layout { measurable, _ ->
+                val frame = cellFrame(x.value, y.value, w.value, h.value, colUnit, rowUnit, gapPx)
+                val width = frame.widthPx.roundToInt().coerceAtLeast(0)
+                val height = frame.heightPx.roundToInt().coerceAtLeast(0)
+                val placeable = measurable.measure(Constraints.fixed(width, height))
+                layout(width, height) { placeable.place(frame.leftTop) }
+            }
             .graphicsLayer { alpha = fade.value }
-            // 只铺一层很淡的主题色、不描边：是「这里空着」的提示，不是又一张卡
-            .background(accent.copy(alpha = 0.13f), RoundedCornerShape(radius)),
+            // 只铺一层很淡的主题色、不描边：是「这里空着」的提示，不是又一张卡。
+            // 圆角跟卡片同一条设置；上限是**短边的一半**，所以滑到顶时占位框也是圆饼
+            .drawBehind {
+                val r = minOf(cardCorner.toPx(), minOf(size.width, size.height) / 2)
+                drawRoundRect(fill, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r))
+            },
     )
 }
 

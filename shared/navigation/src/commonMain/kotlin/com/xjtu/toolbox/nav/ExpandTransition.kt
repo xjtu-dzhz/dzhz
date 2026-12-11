@@ -786,6 +786,8 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
                 }
                 translationX = (if (rtl) 1f else -1f) * cover * width * 0.25f
                 alpha = 1f - 0.1f * cover
+                // 只淡一成：直接把透明度乘到每次绘制上，不必每帧开一块整屏离屏缓冲再合成
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
             } else {
                 // 上面那页放大时，底下这页慢慢往后退一点（压暗由主界面按深度自己画）
                 val depth = ButtonZoom.recedeDepth(d).coerceIn(0f, 1f)
