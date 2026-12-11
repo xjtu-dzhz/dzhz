@@ -655,7 +655,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
                 // 结果一出来就放开按钮，刷新放后面
                 isBooking = false
                 if (result.success) delay(400)
-                refreshAfterBooking()
+                refreshAfterSeatAction()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -666,13 +666,27 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         }
     }
 
+    /**
+     * 约座 / 换座 / 签到之后的刷新。它失败（会话过期、网络抖一下）不能把已经成功的结果改成「失败」：
+     * 用户会以为没约上再约一次，autoSwap 还会把刚约到的座换掉。刷新失败只记日志，界面下次进来再取。
+     */
+    private suspend fun refreshAfterSeatAction() {
+        try {
+            refreshAfterBooking()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            com.xjtu.toolbox.platform.Log.w("LibraryViewModel", "refresh after seat action failed", e)
+        }
+    }
+
     fun executeAction(label: String, url: String) {
         isBooking = true
         viewModelScope.launch {
             try {
                 val result = source.action(url)
                 bookingResult = BookResult(result.success, "$label: ${result.message}")
-                refreshAfterBooking()
+                refreshAfterSeatAction()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

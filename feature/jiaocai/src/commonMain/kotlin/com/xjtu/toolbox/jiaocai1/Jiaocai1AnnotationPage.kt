@@ -448,6 +448,11 @@ private fun Modifier.textbookPenInput(
                     else -> null
                 }
                 if (change != null) {
+                    // 系统收走了这次触摸（边缘返回手势、弹窗抢焦点、父视图拦截）：Compose 补发一个「全部抬起」，
+                    // 和真抬笔的区别是它一来就已被消费、时间戳没往前走。这半笔不算数，不落盘
+                    if (activePen != null && !change.pressed && change.isConsumed &&
+                        change.uptimeMillis == change.previousUptimeMillis
+                    ) break
                     if (activePen == null) {
                         pen = change.id
                         val tool = if (change.type == PointerType.Eraser) TextbookPenTool.Erase else penMode

@@ -1196,7 +1196,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     internal fun commitCustomCourses(submission: PendingCustomCourseSave, replaceExisting: Boolean) {
         pendingSave = null
         viewModelScope.launch {
-            val (courses, confirmed, overlaps) = submission
+            val (courses, confirmed) = submission
             val first = courses.first()
             val replacing = if (replaceExisting) confirmed else emptyList()
             val updatedConflicts = try {
@@ -1211,7 +1211,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 return@launch
             }
             if (updatedConflicts != null) {
-                if (updatedConflicts.isEmpty() && overlaps.isEmpty()) {
+                // 和已存日程的冲突这期间没了：直接存。本批内部的重叠（overlaps）走到这里时用户已经确认过，不再弹一次
+                if (updatedConflicts.isEmpty()) {
                     commitCustomCourses(submission.copy(savedConflicts = emptyList()), replaceExisting = false)
                 } else {
                     pendingSave = submission.copy(savedConflicts = updatedConflicts)

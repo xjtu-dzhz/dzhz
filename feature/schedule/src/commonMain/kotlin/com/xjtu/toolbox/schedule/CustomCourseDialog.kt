@@ -433,6 +433,8 @@ fun CustomCourseDialog(
                 WeekPresetChip("选一周", customWeeks && singleWeek, Modifier.weight(1f)) {
                     customWeeks = true
                     singleWeek = true
+                    // 只留一周：原来选着好几周时收成最早那周，免得显示「选一周」却按多周保存
+                    selectedWeeks = selectedWeeks.minOrNull()?.let(::setOf) ?: emptySet()
                 }
             }
             androidx.compose.animation.AnimatedVisibility(customWeeks) {
@@ -474,7 +476,8 @@ fun CustomCourseDialog(
             colors = ButtonDefaults.textButtonColorsPrimary(),
             onClick = {
                 val summer = XjtuTime.isSummerTime()
-                val entities = allSlots().distinct().map { slot ->
+                // 按真正决定日程的字段去重：duration 只是时间轮的辅助值（结束被夹到 24:00 时不跟着变），不该让两段一样的时段都存下
+                val entities = allSlots().distinctBy { listOf(it.location.trim(), it.dayOfWeek, it.startMinute, it.endMinute, it.weeks) }.map { slot ->
                     val startScale = XjtuTime.sectionScaleOf(slot.startMinute, summer)
                     val endScale = XjtuTime.sectionScaleOf(slot.endMinute, summer)
                     val startSection = floor(startScale).toInt().coerceIn(1, MAX_SECTIONS)
