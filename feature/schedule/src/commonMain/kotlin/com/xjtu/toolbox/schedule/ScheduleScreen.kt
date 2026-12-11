@@ -91,6 +91,7 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.VerticalDivider
+import top.yukonga.miuix.kmp.basic.DividerDefaults
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.launch
@@ -102,6 +103,8 @@ import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
+
+private val scheduleSidePaneWidth = 360.dp
 
 @Composable
 fun ScheduleScreen(
@@ -184,7 +187,11 @@ fun ScheduleScreen(
         ScheduleHeaderActions(s, d, hasWallpaper = wallpaperEditor != null, hasCalendarPanel = systemCalendarPanel != null)
     }
     // 今日 / 周 / 学期三格分段条，挂在可折叠大标题顶栏下方
-    val headerBottomContent: (@Composable () -> Unit) = { ScheduleTabStrip(s, d) }
+    val headerBottomContent: (@Composable () -> Unit) = {
+        // 顶栏横跨整个页面，日程分段条和选周菜单只占课表栏。
+        val detailsWidth = if (isWideLayout) scheduleSidePaneWidth + DividerDefaults.Thickness else 0.dp
+        ScheduleTabStrip(s, d, Modifier.padding(end = detailsWidth))
+    }
 
     // 顶栏按钮、标签行交给外层顶栏去画。交出去的是固定的转发，转发时读本页最新那一版：
     // 直接交出闭包的话，外层拿着的是交出那一刻的值（currentContent、vm.api 之类都是旧的）。
@@ -724,13 +731,13 @@ private fun exportIcs(s: ScheduleScreenState, courses: List<CourseItem>) {
 
 /** 标签行：今日 / 周 / 学期三格分段条，已选中周格时再点弹出选周菜单。 */
 @Composable
-private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData) {
+private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: Modifier) {
     val vm = s.vm
     val haptics = com.xjtu.toolbox.ui.rememberHaptics()
     val firstTab = s.firstTab
     // 中间一格直接写看的是哪一周；已选中时再点弹出选周，不另占位置
     val weekLabel = if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周"
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         AppSegmentedTabs(
             // 今日 / 周 / 学期三格；非本学期去掉今日
             tabs = listOf("今日", if (s.selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
@@ -1158,7 +1165,7 @@ private fun ScheduleSidePane(
     val campusNow = d.now
     Column(
         Modifier
-            .width(360.dp)
+            .width(scheduleSidePaneWidth)
             .fillMaxHeight()
             .background(pageBackgroundColor)
             .padding(top = contentTopPadding),

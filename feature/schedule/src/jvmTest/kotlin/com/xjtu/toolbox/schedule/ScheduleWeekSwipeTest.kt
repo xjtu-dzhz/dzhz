@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import java.nio.file.Files
@@ -46,7 +47,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class ScheduleWeekSwipeTest {
     @Test
-    fun fixedWidthTabsKeepWeekSwipesAndWeekPickerWorking() {
+    fun fixedWidthTabsKeepWeekSwipesAndWeekPickerWorking() = verifyScheduleTabs(wide = false)
+
+    @Test
+    fun tabletTabsStayInsideTheSchedulePane() = verifyScheduleTabs(wide = true)
+
+    private fun verifyScheduleTabs(wide: Boolean) {
+        val width = if (wide) 900 else 390
         val root = Files.createTempDirectory("schedule-week-swipe").toFile()
         val previousRoot = keyValueStoreRootOverride
         keyValueStoreRootOverride = root
@@ -64,11 +71,12 @@ class ScheduleWeekSwipeTest {
         try {
             val host = fixtureHost()
             edt {
-                scene = ImageComposeScene(390, 844, Density(1f)) {
+                scene = ImageComposeScene(width, 844, Density(1f)) {
                     XJTUToolBoxTheme(darkModeOverride = "light") {
                         CompositionLocalProvider(
                             LocalViewModelStoreOwner provides viewModels,
                             LocalLifecycleOwner provides lifecycle,
+                            LocalIsWideLayout provides wide,
                         ) {
                             Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
                                 header.value?.invoke()
@@ -142,6 +150,7 @@ class ScheduleWeekSwipeTest {
             }
 
             fun saveFrame(name: String) {
+                if (wide) return
                 edt {
                     val out = File("build/reports/layout/schedule-tabs-$name.png")
                     out.parentFile.mkdirs()
@@ -151,6 +160,9 @@ class ScheduleWeekSwipeTest {
 
             renderFrames()
             val initialEdges = tabEdges()
+            if (wide) {
+                assertTrue(initialEdges.second < width - 360f, "学期标签应位于右栏分隔线左侧")
+            }
             val assertFixedWidth = { assertEquals(initialEdges, tabEdges()) }
             saveFrame("today")
 
