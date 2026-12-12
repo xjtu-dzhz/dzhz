@@ -51,7 +51,7 @@ object FacultyPhotoLoader {
     private const val CACHE_SIZE_BYTES = 12 * 1024 * 1024
 
     /** 证件照原图偶有几 MB 的，按目标尺寸采样后再解码，避免列表滚动时 OOM */
-    private const val TARGET_PX = 256
+    private const val TARGET_PX = 360
 
     private val cache = object : LruCache<String, Bitmap>(CACHE_SIZE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -100,52 +100,26 @@ object FacultyPhotoLoader {
 }
 
 /**
- * 教师头像。取不到照片时回退到姓名首字，与账号页的 AccountAvatar 视觉保持一致。
+ * 教师照片。尺寸和形状由 [modifier] 给（列表里是方角大图，详情里是圆头像）；取不到照片时回退到姓名首字。
  */
 @Composable
-fun FacultyAvatar(
-    member: FacultyMember,
-    size: Int = 56,
-    modifier: Modifier = Modifier,
-) {
+fun FacultyPhoto(member: FacultyMember, modifier: Modifier) {
     val url = remember(member.picUrl) { FacultyApi.absoluteUrl(member.picUrl) }
     var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(url) {
         if (url.isNotBlank()) bitmap = FacultyPhotoLoader.load(url)
     }
-
-    val accent = MiuixTheme.colorScheme.primary
-    val gradient = Brush.verticalGradient(
-        listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.10f))
-    )
-    Box(
-        modifier = modifier
-            .size(size.dp)
-            .border(1.dp, accent.copy(alpha = 0.16f), CircleShape)
-            .clip(CircleShape)
-            .background(gradient),
-        contentAlignment = Alignment.Center,
-    ) {
-        val photo = bitmap
-        when {
-            photo != null -> Image(
-                bitmap = photo.asImageBitmap(),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-            member.name.isNotBlank() -> Text(
-                member.name.take(1),
-                color = accent,
-                style = MiuixTheme.textStyles.title3,
-                fontWeight = FontWeight.Bold,
-            )
-            else -> Icon(
-                Icons.Default.Person,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size((size * 0.46f).dp),
-            )
-        }
+    val photo = bitmap
+    if (photo == null) {
+        InitialsFacultyPhoto(member, modifier)
+        return
     }
+    Image(
+        bitmap = photo.asImageBitmap(),
+        contentDescription = null,
+        modifier = modifier.background(MiuixTheme.colorScheme.surfaceContainer),
+        contentScale = ContentScale.Crop,
+        // 证件照的脸在上半：裁剪时对齐顶部，不把头顶裁掉
+        alignment = Alignment.TopCenter,
+    )
 }

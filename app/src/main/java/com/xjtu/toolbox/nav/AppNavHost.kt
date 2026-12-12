@@ -81,7 +81,7 @@ import com.xjtu.toolbox.emptyroom.EmptyRoomCache
 import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultyApiSource
-import com.xjtu.toolbox.faculty.FacultyAvatar
+import com.xjtu.toolbox.faculty.FacultyPhoto
 import com.xjtu.toolbox.faculty.FacultyScreen
 import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackScreen
@@ -1192,7 +1192,7 @@ private class PageEnv(
                 source = remember { FacultyApiSource() },
                 onBack = back,
                 onOpenUrl = { url -> router.open(AppRoute.Browser(url)) },
-                avatar = { member, size -> FacultyAvatar(member, size) },
+                photo = { member, modifier -> FacultyPhoto(member, modifier) },
             )
         }
     }
