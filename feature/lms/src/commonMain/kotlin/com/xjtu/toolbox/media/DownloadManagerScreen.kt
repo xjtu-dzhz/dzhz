@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.util.formatByteSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -910,15 +911,15 @@ private fun DownloadTaskCard(
                         append("${(task.progress * 100).toInt()}%")
                         if (task.downloadedSize > 0) {
                             append(" · ")
-                            append(formatDownloadSize(task.downloadedSize))
+                            append(formatByteSize(task.downloadedSize))
                             if (task.fileSize > 0) {
                                 append(" / ")
-                                append(formatDownloadSize(task.fileSize))
+                                append(formatByteSize(task.fileSize))
                             }
                         }
                         if (task.status == DownloadStatus.DOWNLOADING && task.downloadSpeed > 0) {
                             append(" · ")
-                            append("${formatDownloadSize(task.downloadSpeed)}/s")
+                            append("${formatByteSize(task.downloadSpeed)}/s")
                         }
                         if (task.status == DownloadStatus.PAUSED) append(" · 已暂停")
                     },
@@ -928,7 +929,7 @@ private fun DownloadTaskCard(
             } else if (task.status == DownloadStatus.COMPLETED) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    formatDownloadSize(task.downloadedSize),
+                    formatByteSize(task.downloadedSize),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

@@ -137,6 +137,3 @@ internal fun formatDownloadTime(timestamp: Long): String {
     fun pad(value: Int) = value.toString().padStart(2, '0')
     return "${pad(at.monthNumber)}/${pad(at.dayOfMonth)} ${pad(at.hour)}:${pad(at.minute)}"
 }
-
-/** 文件大小的人类可读写法（全仓同一种，见 [com.xjtu.toolbox.util.formatByteSize]）。 */
-internal fun formatDownloadSize(bytes: Long): String = com.xjtu.toolbox.util.formatByteSize(bytes)

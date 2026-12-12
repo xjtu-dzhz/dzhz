@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.util.formatByteSize
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -405,7 +406,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                     Text(
                         text = when {
                             flow.committing -> "正在$verb…"
-                            entry != null -> "正在下载并校验" + if (entry.size > 0) "（${formatSize(entry.size)}）…" else "…"
+                            entry != null -> "正在下载并校验" + if (entry.size > 0) "（${formatByteSize(entry.size)}）…" else "…"
                             else -> "正在读取并校验…"
                         },
                         style = MiuixTheme.textStyles.footnote1,
@@ -1169,7 +1170,6 @@ private fun marketStatus(entry: MarketEntry, installed: Map<String, Int>): Marke
     return if (entry.versionCode > have) MarketStatus.Updatable else MarketStatus.Installed
 }
 
-private fun formatSize(bytes: Long): String = com.xjtu.toolbox.util.formatByteSize(bytes)
 
 // ── 设置 ────────────────────────────────────────────────────────────────────
 
@@ -1582,7 +1582,7 @@ internal fun DetailPage(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = when {
-                                    record == null -> listOfNotNull("未安装", market?.size?.takeIf { it > 0 }?.let(::formatSize)).joinToString(" · ")
+                                    record == null -> listOfNotNull("未安装", market?.size?.takeIf { it > 0 }?.let(::formatByteSize)).joinToString(" · ")
                                     broken -> "插件包已损坏，需卸载后重装"
                                     offer != null -> "有新版本 ${offer.version}"
                                     !record.enabled -> "已停用"
@@ -1620,7 +1620,7 @@ internal fun DetailPage(
                         title = if (record == null) "安装" else "更新到 ${offer.version}",
                         summary = when {
                             offer.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE -> "需要先更新岱宗盒子"
-                            else -> "先下载并校验签名，确认后才装" + if (offer.size > 0) "（${formatSize(offer.size)}）" else ""
+                            else -> "先下载并校验签名，确认后才装" + if (offer.size > 0) "（${formatByteSize(offer.size)}）" else ""
                         },
                         onClick = { onInstall(offer) },
                         enabled = !uninstalling,
@@ -1768,7 +1768,7 @@ internal fun DetailPage(
                         value = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(record.installedAt)),
                     )
                 }
-                installedSize?.let { CouiPreferenceItem(title = "占用空间", value = formatSize(it)) }
+                installedSize?.let { CouiPreferenceItem(title = "占用空间", value = formatByteSize(it)) }
                 if (record != null && record.signerSha256.isNotBlank()) {
                     CouiPreferenceItem(title = "签名指纹", summary = record.signerSha256.take(32).chunked(4).joinToString(" "))
                 }

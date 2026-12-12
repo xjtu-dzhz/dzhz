@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.util.formatByteSize
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -411,7 +412,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
-            cacheSizeText = runCatching { clearableCacheBytes(context) }.map(::formatFileSize).getOrDefault("无法获取")
+            cacheSizeText = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("无法获取")
         }
     }
 
@@ -644,7 +645,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
                         scope.launch(Dispatchers.IO) {
                             val cleared = runCatching { clearableCacheFiles(context).forEach { it.deleteRecursively() } }.isSuccess
                             // 重新计算实际缓存大小，刷新 UI
-                            val newSize = runCatching { clearableCacheBytes(context) }.map(::formatFileSize).getOrDefault("0 B")
+                            val newSize = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("0 B")
                             com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
                             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
                             withContext(Dispatchers.Main) {
@@ -891,4 +892,3 @@ private fun clearableCacheFiles(context: Context): List<java.io.File> =
 private fun clearableCacheBytes(context: Context): Long =
     clearableCacheFiles(context).sumOf { root -> root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
-private fun formatFileSize(bytes: Long): String = com.xjtu.toolbox.util.formatByteSize(bytes)
