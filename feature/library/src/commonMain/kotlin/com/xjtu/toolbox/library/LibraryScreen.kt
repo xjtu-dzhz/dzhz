@@ -178,20 +178,6 @@ fun LibraryScreen(
         showTopBar = !planLandscape,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
-        // 楼层当标题标签：顶栏只占一行，地图多出一截；校区在右上角菜单里
-        titleTabs = if (!planLandscape && s.campus.floorCodes.size > 1) {
-            {
-                val campus = s.campus
-                com.xjtu.toolbox.ui.components.TitleTabs(
-                    tabs = campus.floorCodes.map { campus.floorLabel(it) },
-                    selectedTabIndex = campus.floorCodes.indexOf(vm.selectedFloorCode).coerceAtLeast(0),
-                    onTabSelected = { index ->
-                        s.floorMapOpen = false
-                        campus.floorCodes.getOrNull(index)?.let { vm.loadFloor(it) }
-                    },
-                )
-            }
-        } else null,
         actions = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -708,8 +694,8 @@ private fun LibraryLandscapeWorkspace(
     )
 }
 
-/** 位置栏（区域那一行）的大致高度：结果条从这下面出来。 */
-private val LocationBarHeight = 56.dp
+/** 位置栏（楼层 + 区域）的大致高度：结果条从这下面出来。 */
+private val LocationBarHeight = 104.dp
 
 /**
  * 竖屏 / 宽屏的主体，从上到下：预约条（有预约才有）→ 位置栏（楼层 + 一行可横滑的区域）→ 内容。
@@ -929,14 +915,27 @@ private fun LibraryErrorBlock(s: LibraryPageState, reAuthenticate: (suspend () -
 }
 
 /**
- * 位置栏：一行可横滑的区域按钮（楼层在顶栏的标题标签里）。区域按钮上直接写空座数，没空座的灰掉；
+ * 位置栏：楼层分段切换条 + 一行可横滑的区域按钮。区域按钮上直接写空座数，没空座的灰掉；
  * 平面图模式下有整层图时，行首多一个「整层」按钮，在地图上盖一层整层图点选。
  * 固定在内容上方不随内容滚，换区域不用先往上翻。
  */
 @Composable
 private fun LibraryLocationBar(s: LibraryPageState) {
     val vm = s.vm
+    val campus = s.campus
+    val floors = remember(campus) { campus.floorCodes.map { campus.floorLabel(it) } }
     Column(Modifier.fillMaxWidth()) {
+        if (floors.size > 1) {
+            AppSegmentedTabs(
+                tabs = floors,
+                selectedTabIndex = campus.floorCodes.indexOf(vm.selectedFloorCode).coerceAtLeast(0),
+                onTabSelected = { index ->
+                    s.floorMapOpen = false
+                    campus.floorCodes.getOrNull(index)?.let { vm.loadFloor(it) }
+                },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
         val codes = s.areaCodes
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         val withFloorMap = s.planMode && s.floorAreasOnPlan != null
