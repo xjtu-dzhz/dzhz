@@ -22,6 +22,8 @@ import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.bulletin.BulletinRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
@@ -468,87 +470,97 @@ object AppUpdater {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /** 同一时间只下一个安装包：连点两次不会两路同时写，第二次等第一次下完直接用它的结果。 */
+    private val downloadLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * 下载安装包并核对 SHA-256。拿不到校验值（某个线路没给哈希）就不交给安装：
+     * 装一个没核对过的安装包，等于把升级的安全交给了下载线路。取消（离开页面、点停止）会立刻断开连接。
+     */
     suspend fun download(
         context: Context,
         info: AppUpdateInfo,
         onProgress: (Float) -> Unit,
-    ): File = withContext(Dispatchers.IO) {
-        android.util.Log.d("AppUpdater", "准备下载，版本: ${info.version}, 期望哈希: ${info.sha256}")
-        val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val safeVersion = info.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val target = File(updateDir, "xjtu-toolbox-$safeVersion.apk")
-        val partial = File(updateDir, "${target.name}.part")
+    ): File = downloadLock.withLock {
+        withContext(Dispatchers.IO) {
+            val expected = info.sha256?.trim()?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+                ?: error("这个版本没有安装包校验值，为安全起见不安装；可以换个下载线路再试")
+            val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val safeVersion = info.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val target = File(updateDir, "xjtu-toolbox-$safeVersion.apk")
+            // 上一次已经下好、核对过的同一个包：不再下一遍
+            if (target.isFile && sha256Hex(target) == expected) return@withContext target
+            val partial = File(updateDir, "${target.name}.${System.nanoTime()}.part")
 
-        val urls = (listOf(info.downloadUrl) + info.mirrors)
-            .filter { it.isNotBlank() }
-            .distinct()
-        var lastError: Exception? = null
-        for (url in urls) {
+            val urls = (listOf(info.downloadUrl) + info.mirrors)
+                .filter { it.isNotBlank() }
+                .distinct()
+            var lastError: Exception? = null
             try {
-                downloadTo(url, partial, onProgress)
-                if (partial.length() < 100_000L || partial.inputStream().use {
-                        it.read() != 0x50 || it.read() != 0x4B
-                    }) {
-                    error("下载内容不是有效安装包")
+                for (url in urls) {
+                    try {
+                        downloadTo(url, partial, onProgress)
+                        if (partial.length() < 100_000L || partial.inputStream().use {
+                                it.read() != 0x50 || it.read() != 0x4B
+                            }) {
+                            error("下载内容不是有效安装包")
+                        }
+                        if (sha256Hex(partial) != expected) error("安装包 SHA-256 校验失败")
+                        lastError = null
+                        break
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("AppUpdater", "下载失败，尝试下一个源: $url", e)
+                        lastError = e
+                        partial.delete()
+                    }
                 }
-                lastError = null
-                break
-            } catch (e: Exception) {
-                android.util.Log.w("AppUpdater", "下载失败，尝试下一个源: $url", e)
-                lastError = e
+                if (lastError != null || !partial.exists()) throw lastError ?: IllegalStateException("下载失败")
+                if (target.exists()) target.delete()
+                if (!partial.renameTo(target)) error("无法保存安装包")
+            } finally {
                 partial.delete()
             }
+            withContext(Dispatchers.Main) { com.xjtu.toolbox.platform.showBriefMessage("安装包 SHA-256 校验通过") }
+            target
         }
-        if (lastError != null || !partial.exists()) {
-            throw lastError ?: error("下载失败")
-        }
-
-        val expected = info.sha256
-        var toastMsg: String?
-        if (!expected.isNullOrBlank()) {
-            val actual = sha256Hex(partial)
-            if (!actual.equals(expected, ignoreCase = true)) {
-                partial.delete()
-                error("安装包 SHA-256 校验失败")
-            }
-            toastMsg = "安装包 SHA-256 校验通过"
-        } else {
-            toastMsg = "未获取到哈希，已跳过校验"
-        }
-
-        if (target.exists()) target.delete()
-        if (!partial.renameTo(target)) error("无法保存安装包")
-
-        toastMsg.let { msg ->
-            withContext(Dispatchers.Main) {
-                com.xjtu.toolbox.platform.showBriefMessage(msg)
-            }
-        }
-        target
     }
 
-    private fun downloadTo(
+    /** 边下边看协程还在不在：取消时断开连接，不在后台把整个安装包下完。 */
+    private suspend fun downloadTo(
         url: String,
         partial: File,
         onProgress: (Float) -> Unit,
     ) {
-        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            if (!response.isSuccessful) error("下载失败（${response.code}）")
-            val body = response.body ?: error("下载内容为空")
-            val total = body.contentLength()
-            body.byteStream().use { input ->
-                partial.outputStream().use { output ->
-                    val buffer = ByteArray(32 * 1024)
-                    var downloaded = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        downloaded += count
-                        if (total > 0) onProgress(downloaded.toFloat() / total)
+        val call = client.newCall(Request.Builder().url(url).build())
+        val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+        val cancelHook = job?.invokeOnCompletion { if (job.isCancelled) call.cancel() }
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) error("下载失败（${response.code}）")
+                val body = response.body ?: error("下载内容为空")
+                val total = body.contentLength()
+                body.byteStream().use { input ->
+                    partial.outputStream().use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        var downloaded = 0L
+                        while (true) {
+                            job?.ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            downloaded += count
+                            if (total > 0) onProgress(downloaded.toFloat() / total)
+                        }
                     }
                 }
             }
+        } catch (e: java.io.IOException) {
+            job?.ensureActive()
+            throw e
+        } finally {
+            cancelHook?.dispose()
         }
     }
 

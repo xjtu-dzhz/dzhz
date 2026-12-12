@@ -543,8 +543,9 @@ fun BrowserScreen(
                     )
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    // 受控站点不混入 http 资源；缩放交给页面自己（地图手势会和 WebView 内置缩放打架）
-                    settings.mixedContentMode = if (policy != null) WebSettings.MIXED_CONTENT_NEVER_ALLOW else WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                    // 受控站点不混入 http 资源；通用浏览器按兼容模式（https 页面里的 http 脚本、表单不加载，图片照常），
+                    // 不再整页放开。缩放交给页面自己（地图手势会和 WebView 内置缩放打架）
+                    settings.mixedContentMode = if (policy != null) WebSettings.MIXED_CONTENT_NEVER_ALLOW else WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     settings.useWideViewPort = true
                     settings.loadWithOverviewMode = true
                     settings.builtInZoomControls = policy == null

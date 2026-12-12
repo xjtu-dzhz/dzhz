@@ -440,6 +440,16 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                         text = if (manifest.isWebUi) webUiInstallNotice(ready.startsEnabled) else pluginInstallSecurityNotice(manifest.isWeb),
                         color = if (manifest.isWeb) cs.onSurfaceVariantSummary else cs.error,
                     )
+                    // 市场地址用户可改：不是官方目录时，dex 插件的信任就落在那个第三方目录上，明说
+                    val context = LocalContext.current
+                    val catalog = remember { PluginSettings.indexUrl(context) }
+                    if (entry != null && !manifest.isWeb && catalog != PluginSettings.DEFAULT_INDEX_URL) {
+                        Callout(
+                            text = "这个插件来自第三方目录（${catalog.substringAfter("://").substringBefore('/')}），岱宗盒子没有审核过。" +
+                                "安装后它可以读取你的账号数据和登录会话。",
+                            color = cs.error,
+                        )
+                    }
                 }
             }
             val notes = entry?.notes?.takeIf { it.isNotBlank() }
