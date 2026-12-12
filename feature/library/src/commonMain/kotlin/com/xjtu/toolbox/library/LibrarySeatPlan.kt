@@ -600,6 +600,12 @@ fun SeatPlanPanel(
     val seats = scene?.seats ?: layout?.seats.orEmpty()
     val selectedSeat = seats.firstOrNull { it.seatId == selected }
     val palette = rememberPlanPalette()
+    // 选中的座位若被刚弹出的选座条盖住，挪到可见区（缩放不变）
+    LaunchedEffect(selectedSeat?.seatId) {
+        val target = selectedSeat ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(60) // 等选座条量出高度
+        ui.transform.reveal(target.center)
+    }
 
     androidx.compose.foundation.layout.Box(modifier.clipToBounds().background(palette.outside)) {
         when {
@@ -629,8 +635,11 @@ fun SeatPlanPanel(
                     }
                     PanelCornerButtons(ui, selectedArea, onRefresh, onRequestLandscape)
                 }
+                // 底部浮层量出来的高度交给地图：取景、拖动边界按它让开，最底下一排座位不会被盖住
                 Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(barModifier).padding(12.dp),
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .onSizeChanged { ui.transform.updateInsets(top = 0, bottom = it.height) }
+                        .then(barModifier).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // 没选座、没开热力时只留图例：「点座位查看」不用说，点了就知道

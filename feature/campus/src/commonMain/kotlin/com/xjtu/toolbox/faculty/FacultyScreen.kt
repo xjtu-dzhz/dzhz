@@ -35,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -268,7 +269,7 @@ fun FacultyScreen(
         val pickerOptions = when (pickerTarget) {
             PickerTarget.COLLEGE -> vm.filters.colleges
             PickerTarget.DISCIPLINE -> vm.filters.disciplines
-            PickerTarget.PRO_RANK -> FacultyFilters.proRanksFrom(members)
+            PickerTarget.PRO_RANK -> vm.proRanks
                 .mapIndexed { i, name -> FacultyOption(id = i + 1, name = name, depth = 0) }
             null -> emptyList()
         }
@@ -281,6 +282,12 @@ fun FacultyScreen(
                 null -> ""
             },
             options = pickerOptions,
+            selected = when (pickerTarget) {
+                PickerTarget.COLLEGE -> vm.college?.name
+                PickerTarget.DISCIPLINE -> vm.discipline?.name
+                PickerTarget.PRO_RANK -> vm.proRank.ifBlank { null }
+                null -> null
+            },
             // 职称候选来自已加载结果，翻页越多越全——说明一句，免得用户以为列表缺项
             hint = if (pickerTarget == PickerTarget.PRO_RANK)
                 "职称取自当前已加载的教师，向下翻页可发现更多" else "",
@@ -645,6 +652,8 @@ private fun OptionPickerSheet(
     title: String,
     options: List<FacultyOption>,
     hint: String = "",
+    /** 当前选中的那一项（名字）；null = 不限。弹窗里打勾，换一项直接点，不用先清除。 */
+    selected: String? = null,
     onPick: (FacultyOption?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -682,37 +691,33 @@ private fun OptionPickerSheet(
                 modifier = Modifier.heightIn(max = 420.dp).overScrollVertical(),
             ) {
                 item {
-                    Text(
-                        "不限",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onPick(null) }
-                            .padding(vertical = 12.dp, horizontal = 8.dp),
-                    )
+                    PickerRow("不限", chosen = selected == null, indent = 0.dp) { onPick(null) }
                     HorizontalDivider()
                 }
                 items(filtered, key = { it.id }) { option ->
-                    Text(
-                        option.name,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onPick(option) }
-                            // depth 是服务端 `|--` 前缀的字符数，除以 2 换算成层级
-                            .padding(
-                                start = (option.depth / 2 * 14).dp,
-                                top = 12.dp, bottom = 12.dp, end = 8.dp,
-                            ),
-                    )
+                    // depth 是服务端 `|--` 前缀的字符数，除以 2 换算成层级
+                    PickerRow(option.name, chosen = option.name == selected, indent = (option.depth / 2 * 14).dp) { onPick(option) }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PickerRow(text: String, chosen: Boolean, indent: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+            .padding(start = indent + 8.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = if (chosen) FontWeight.Medium else FontWeight.Normal,
+            color = if (chosen) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (chosen) Icon(Icons.Default.Check, null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
     }
 }
 

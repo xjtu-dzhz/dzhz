@@ -24,6 +24,9 @@ import kotlin.math.min
  * 进来时和双击复位时框住 [reset] 给的那块（home）；最多能缩到整张图放下或 home 放下（取小的），
  * 最多放大到 home 的 8 倍。平移范围是「整张图 ∪ home」（`clipToHome` 时只有 home），所以区域框超出图片时也拖得到。
  *
+ * **可见区**：底部浮层（图例、选座条）盖住的那一截由 [updateInsets] 告知。地图照样画满整个视口（浮层下面也有图），
+ * 但取景、居中、拖动边界和聚焦都按可见区算：图的下边缘最多拖到浮层上沿，最底下一排座位永远拖得出来。
+ *
  * 视口尺寸变化（横竖屏切换、折叠/展开侧边栏、桌面改窗口大小）走 [updateViewport]：
  * - 之前处于默认全览态（未放大）：重新框住 home 铺满新视口；
  * - 之前已放大查看局部：保持视口中心对准的图像像素与物理缩放比例不变，多出的空间自然向四周展开。
@@ -39,6 +42,14 @@ internal class PlanTransform {
         private set
     internal var minScale = 1f
         private set
+    /** 视口顶上 / 底下被浮层盖住的像素（见 [updateInsets]）。 */
+    private var insetTop = 0
+    private var insetBottom = 0
+    /** 可见区的上下沿（视口像素）。 */
+    private val safeTop: Float get() = insetTop.coerceAtMost(viewport.height / 2).toFloat()
+    private val safeBottom: Float get() = (viewport.height - insetBottom).toFloat().coerceAtLeast(safeTop + viewport.height / 4f)
+    private val safeHeight: Float get() = safeBottom - safeTop
+    private val safeCenterY: Float get() = (safeTop + safeBottom) / 2f
     /** 0 不转；1 顺时针 90°；-1 逆时针 90°。 */
     var quarterTurns by mutableStateOf(0)
         private set
@@ -63,7 +74,7 @@ internal class PlanTransform {
 
     /** 当前视口正中心对应的图像原始像素坐标。 */
     val viewCenterInImage: Offset
-        get() = if (!ready) homeImage.center else toImage(Offset(viewport.width / 2f, viewport.height / 2f))
+        get() = if (!ready) homeImage.center else toImage(Offset(viewport.width / 2f, safeCenterY))
 
     /**
      * 绑定一张平面图：同一张图重复调用不重置视野；只换朝向时保留已放大的视野；换区域（[key] 变化）重置为默认全览。
@@ -82,7 +93,7 @@ internal class PlanTransform {
         scale = s.coerceIn(minScale, maxScale)
         val v = toView(center)
         offsetX = viewport.width / 2f - v.x * scale
-        offsetY = viewport.height / 2f - v.y * scale
+        offsetY = safeCenterY - v.y * scale
         clamp()
     }
 
@@ -102,12 +113,48 @@ internal class PlanTransform {
             initialized = false
             return
         }
-        homeScale = min(viewport.width / home.width, viewport.height / home.height)
-        minScale = min(homeScale, min(viewport.width / extent.width, viewport.height / extent.height))
-        scale = homeScale
-        offsetX = viewport.width / 2f - home.center.x * homeScale
-        offsetY = viewport.height / 2f - home.center.y * homeScale
+        fitScales()
+        goHome()
         initialized = true
+    }
+
+    /** 按当前视口和可见区重算 home / 最小缩放。 */
+    private fun fitScales() {
+        homeScale = min(viewport.width / home.width, safeHeight / home.height)
+        minScale = min(homeScale, min(viewport.width / extent.width, safeHeight / extent.height))
+    }
+
+    private fun homeOffsetX(s: Float) = viewport.width / 2f - home.center.x * s
+    private fun homeOffsetY(s: Float) = safeCenterY - home.center.y * s
+
+    private fun goHome() {
+        scale = homeScale
+        offsetX = homeOffsetX(homeScale)
+        offsetY = homeOffsetY(homeScale)
+    }
+
+    /**
+     * 底部 / 顶部浮层的高度变了（选座条出现、收起）。没放大时重新框住 home；放大时视野不动，只更新拖动边界。
+     */
+    fun updateInsets(top: Int, bottom: Int) {
+        if (top == insetTop && bottom == insetBottom) return
+        val atHome = ready && !zoomedIn
+        insetTop = top
+        insetBottom = bottom
+        if (!initialized || viewport.width <= 0 || viewport.height <= 0 || home.width <= 0f) return
+        animationToken++
+        fitScales()
+        if (atHome) goHome() else clamp()
+    }
+
+    /** 图像上这一点被浮层盖住（或在视口外）时，平移到可见区正中；缩放不变。 */
+    suspend fun reveal(imagePoint: Offset) {
+        if (!ready) return
+        val p = toScreen(imagePoint)
+        val margin = 24f
+        if (p.y in (safeTop + margin)..(safeBottom - margin) && p.x in margin..(viewport.width - margin)) return
+        val v = toView(imagePoint)
+        animateTo(scale, clampX(viewport.width / 2f - v.x * scale, scale), clampY(safeCenterY - v.y * scale, scale))
     }
 
     /**
@@ -120,7 +167,7 @@ internal class PlanTransform {
         val oldViewport = viewport
         val wasReady = initialized && oldViewport.width > 0 && oldViewport.height > 0 && home.width > 0f && home.height > 0f
         val wasZoomedIn = wasReady && scale > homeScale * 1.02f
-        val prevCenter = if (wasReady) toImage(Offset(oldViewport.width / 2f, oldViewport.height / 2f)) else homeImage.center
+        val prevCenter = if (wasReady) viewCenterInImage else homeImage.center
         val prevScale = scale
 
         viewport = newViewport
@@ -132,25 +179,17 @@ internal class PlanTransform {
         }
         val center = toView(prevCenter)
 
-        val newHomeScale = min(newViewport.width / home.width, newViewport.height / home.height)
-        val newMinScale = min(newHomeScale, min(newViewport.width / extent.width, newViewport.height / extent.height))
-        homeScale = newHomeScale
-        minScale = newMinScale
-
+        fitScales()
         if (!wasZoomedIn) {
-            scale = newHomeScale
-            offsetX = newViewport.width / 2f - home.center.x * newHomeScale
-            offsetY = newViewport.height / 2f - home.center.y * newHomeScale
+            goHome()
         } else {
-            val targetScale = prevScale.coerceIn(newMinScale, newHomeScale * 8f)
-            if (targetScale <= newHomeScale * 1.02f) {
-                scale = newHomeScale
-                offsetX = newViewport.width / 2f - home.center.x * newHomeScale
-                offsetY = newViewport.height / 2f - home.center.y * newHomeScale
+            val targetScale = prevScale.coerceIn(minScale, maxScale)
+            if (targetScale <= homeScale * 1.02f) {
+                goHome()
             } else {
                 scale = targetScale
                 offsetX = newViewport.width / 2f - center.x * targetScale
-                offsetY = newViewport.height / 2f - center.y * targetScale
+                offsetY = safeCenterY - center.y * targetScale
                 clamp()
             }
         }
@@ -190,14 +229,20 @@ internal class PlanTransform {
 
     fun clamp() {
         if (viewport.width <= 0 || viewport.height <= 0) return
-        offsetX = clampAxis(offsetX, extent.left, extent.right, viewport.width, scale)
-        offsetY = clampAxis(offsetY, extent.top, extent.bottom, viewport.height, scale)
+        offsetX = clampX(offsetX, scale)
+        offsetY = clampY(offsetY, scale)
     }
 
-    private fun clampAxis(offset: Float, lo: Float, hi: Float, view: Int, s: Float): Float {
+    private fun clampX(offset: Float, s: Float) = clampAxis(offset, extent.left, extent.right, 0f, viewport.width.toFloat(), s)
+
+    /** 竖直方向按可见区夹：图的上下沿最多到浮层边上。 */
+    private fun clampY(offset: Float, s: Float) = clampAxis(offset, extent.top, extent.bottom, safeTop, safeBottom, s)
+
+    /** 内容 [lo, hi]（视图坐标）在屏幕区间 [start, end] 里：放得下就居中，放不下时边缘不进区间。 */
+    private fun clampAxis(offset: Float, lo: Float, hi: Float, start: Float, end: Float, s: Float): Float {
         val len = (hi - lo) * s
-        return if (len <= view) (view - len) / 2f - lo * s
-        else offset.coerceIn(view - hi * s, -lo * s)
+        return if (len <= end - start) (start + end - len) / 2f - lo * s
+        else offset.coerceIn(end - hi * s, start - lo * s)
     }
 
     /** 以屏幕点 [c] 为中心缩放到 [target]。 */
@@ -213,10 +258,7 @@ internal class PlanTransform {
     /** 平滑复位到默认全览视野。 */
     suspend fun animateToHome() {
         if (!ready) return
-        val toS = homeScale
-        val toX = viewport.width / 2f - home.center.x * homeScale
-        val toY = viewport.height / 2f - home.center.y * homeScale
-        animateTo(toS, toX, toY)
+        animateTo(homeScale, homeOffsetX(homeScale), homeOffsetY(homeScale))
     }
 
     /** 平滑聚焦到图像上的某个点（例如点击推荐座或收藏座）。 */
@@ -224,11 +266,7 @@ internal class PlanTransform {
         if (!ready) return
         val v = toView(imagePoint)
         val toS = max(scale, (homeScale * minZoomFactor).coerceAtMost(maxScale))
-        val rawX = viewport.width / 2f - v.x * toS
-        val rawY = viewport.height / 2f - v.y * toS
-        val toX = clampAxis(rawX, extent.left, extent.right, viewport.width, toS)
-        val toY = clampAxis(rawY, extent.top, extent.bottom, viewport.height, toS)
-        animateTo(toS, toX, toY)
+        animateTo(toS, clampX(viewport.width / 2f - v.x * toS, toS), clampY(safeCenterY - v.y * toS, toS))
     }
 
     /** 双击：[startScale]（第一下点按前的缩放）已放大就回到 home，否则在 [c] 处放大。 */
@@ -239,14 +277,14 @@ internal class PlanTransform {
         val toY: Float
         if (startScale > homeScale * 1.3f) {
             toS = homeScale
-            toX = viewport.width / 2f - home.center.x * homeScale
-            toY = viewport.height / 2f - home.center.y * homeScale
+            toX = homeOffsetX(homeScale)
+            toY = homeOffsetY(homeScale)
         } else {
             toS = (startScale * 2.5f).coerceAtMost(maxScale).coerceAtLeast(scale)
             val rawX = c.x - (c.x - offsetX) * (toS / scale)
             val rawY = c.y - (c.y - offsetY) * (toS / scale)
-            toX = clampAxis(rawX, extent.left, extent.right, viewport.width, toS)
-            toY = clampAxis(rawY, extent.top, extent.bottom, viewport.height, toS)
+            toX = clampX(rawX, toS)
+            toY = clampY(rawY, toS)
         }
         animateTo(toS, toX, toY)
     }

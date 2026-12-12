@@ -108,4 +108,44 @@ class PlanTransformTest {
         assertFalse(t.zoomedIn)
         assertNear(0.4f, t.scale, 1e-4f)
     }
+
+    @Test
+    fun bottomOverlayShrinksFitAndLetsLastRowBeDraggedAboveIt() {
+        val t = PlanTransform()
+        // 竖长的一片：400 × 1000，视口 400 × 800，底下浮层盖住 200
+        val home = Rect(0f, 0f, 400f, 1000f)
+        t.bind("area-1", 400, 1000, home)
+        t.updateViewport(IntSize(400, 800))
+        t.updateInsets(top = 0, bottom = 200)
+
+        // 未放大：整片框在可见区（600 高）里，下沿不进浮层
+        assertNear(0.6f, t.scale, 1e-4f)
+        assertTrue(t.toScreen(Offset(200f, 1000f)).y <= 600.5f, "图的下沿应在浮层上沿之上")
+
+        // 放大后拖到最底：最后一排（y=990）要能露在浮层上面
+        t.zoomAround(t.homeScale * 3f, Offset(200f, 300f))
+        t.offsetY = -1e6f
+        t.clamp()
+        assertNear(600f, t.toScreen(Offset(200f, 1000f)).y)
+        assertTrue(t.toScreen(Offset(200f, 990f)).y < 600f)
+    }
+
+    @Test
+    fun overlayAppearingAtHomeRefitsButKeepsZoomedView() {
+        val t = PlanTransform()
+        t.bind("area-1", 1000, 600, Rect(0f, 0f, 1000f, 600f))
+        t.updateViewport(IntSize(400, 800))
+        val before = t.scale
+        t.updateInsets(top = 0, bottom = 300)
+        assertFalse(t.zoomedIn)
+        assertNear(before, t.scale, 1e-4f) // 宽度受限，缩放不变，只是在可见区里居中
+        assertNear(250f, t.toScreen(Offset(500f, 300f)).y)
+
+        t.zoomAround(t.homeScale * 3f, Offset(200f, 250f))
+        val zoomed = t.scale
+        val center = t.viewCenterInImage
+        t.updateInsets(top = 0, bottom = 100)
+        assertNear(zoomed, t.scale, 1e-4f)
+        assertTrue(abs(center.x - t.viewCenterInImage.x) < 1f, "放大时浮层变化不挪横向视野")
+    }
 }

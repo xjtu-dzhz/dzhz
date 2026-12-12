@@ -22,6 +22,12 @@ internal class FacultyViewModel(val source: FacultySource) : ViewModel() {
     var proRank by mutableStateOf(""); private set
 
     var filters by mutableStateOf(FacultyFilters()); private set
+    /**
+     * 职称候选：上游没有职称表，只能从查到的老师里攒。**只增不减**——选了「教授」后列表里只剩教授，
+     * 若照当前结果取，弹窗里就只剩「教授」，想换「副教授」得先清掉条件。
+     */
+    var proRanks by mutableStateOf<List<String>>(emptyList()); private set
+    private val proRankCounts = mutableMapOf<String, Int>()
     var members by mutableStateOf<List<FacultyMember>>(emptyList()); private set
     var total by mutableIntStateOf(0); private set
     /** [members] 是按哪组条件查出来的：翻页接着它往下翻，而不是接着输入框里还没查的新条件。 */
@@ -89,6 +95,7 @@ internal class FacultyViewModel(val source: FacultySource) : ViewModel() {
                 if (!isCurrent) return@restart
                 listedQuery = q
                 members = result.members
+                learnProRanks(result.members)
                 total = result.total
                 page = 1
                 totalPage = result.totalPage
@@ -114,7 +121,9 @@ internal class FacultyViewModel(val source: FacultySource) : ViewModel() {
                 val result = source.search(q, page = next)
                 if (!isCurrent || listedQuery != q || page != next - 1) return@launch
                 val seen = members.mapTo(mutableSetOf()) { it.teacherId }
-                members = members + result.members.filter { seen.add(it.teacherId) }
+                val fresh = result.members.filter { seen.add(it.teacherId) }
+                members = members + fresh
+                learnProRanks(fresh)
                 page = next
             } catch (e: CancellationException) {
                 throw e
@@ -124,6 +133,11 @@ internal class FacultyViewModel(val source: FacultySource) : ViewModel() {
                 if (isCurrent) loadingMore = false
             }
         }
+    }
+
+    private fun learnProRanks(batch: List<FacultyMember>) {
+        batch.forEach { m -> m.proRank.trim().takeIf { it.isNotEmpty() }?.let { proRankCounts[it] = (proRankCounts[it] ?: 0) + 1 } }
+        proRanks = proRankCounts.entries.sortedByDescending { it.value }.map { it.key }
     }
 
     private companion object {
