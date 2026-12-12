@@ -90,6 +90,7 @@ import com.xjtu.toolbox.archive.AppArchivePlanOutcome
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportOutcome
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
+import com.xjtu.toolbox.archive.ArchiveImportDialog
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -418,12 +419,12 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
 
     var pendingExportArchive by remember { mutableStateOf<Map<String, String>?>(null) }
 
-    // 显式镜像档：导入那一刻先让用户选一次档位。默认恒为 MERGE（默认档行为一个字不变）。
-    // 镜像档只能由用户主动点出来，不会预先选中。
+    // 导入两步：选完文件先算合并的差异弹窗说结果；「用备份替换本机」要用户自己点进去才算镜像那一份
     var pendingImportFile by remember { mutableStateOf<File?>(null) }
-    var pendingImportMode by remember { mutableStateOf(ArchiveImportMode.MERGE) }
-    var pendingImportPlan by remember { mutableStateOf<AppArchivePlanOutcome.Planned?>(null) }
+    var mergeImportPlan by remember { mutableStateOf<AppArchivePlanOutcome.Planned?>(null) }
+    var mirrorImportPlan by remember { mutableStateOf<AppArchivePlanOutcome.Planned?>(null) }
     var pendingImportNote by remember { mutableStateOf<String?>(null) }
+    var importBusy by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(AppArchiveUx.ARCHIVE_MIME),
@@ -445,22 +446,20 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
         }
     }
 
-    // 选完 zip：先复制进暂存区（不写任何 store），再按默认档 MERGE 算一次差异，弹窗默认就停在默认档上。
+    // 选完 zip：复制进预览目录（不写任何数据，启动时也不会导入它），再算合并会发生什么
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                val staged = withContext(Dispatchers.IO) {
-                    runCatching { AppArchiveUx.copyImportToStaging(context, uri) }.getOrNull()
+                val preview = withContext(Dispatchers.IO) {
+                    runCatching { AppArchiveUx.copyImportToPreview(context, uri) }.getOrNull()
                 }
-                withContext(Dispatchers.Main) {
-                    if (staged == null) {
-                        com.xjtu.toolbox.platform.showBriefMessage("导入失败")
-                    } else {
-                        pendingImportMode = ArchiveImportMode.MERGE
-                        pendingImportPlan = null
-                        pendingImportNote = null
-                        pendingImportFile = staged
-                    }
+                if (preview == null) {
+                    com.xjtu.toolbox.platform.showBriefMessage("没能读取这份文件")
+                } else {
+                    mergeImportPlan = null
+                    mirrorImportPlan = null
+                    pendingImportNote = null
+                    pendingImportFile = preview
                 }
             }
         }
@@ -522,106 +521,58 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
 
     val importFile = pendingImportFile
     if (importFile != null) {
-        // 换档位就重算一次：算的只是「会发生什么」，端内一个字节不动。
-        // 首次进这个块时档位是 MERGE ⇒ 先算的就是默认档那一次（行为与以前一致）。
-        LaunchedEffect(importFile, pendingImportMode) {
-            pendingImportPlan = null
-            pendingImportNote = null
+        LaunchedEffect(importFile) {
             val outcome = withContext(Dispatchers.IO) {
-                runCatching { AppArchiveUx.planImport(context, importFile, pendingImportMode) }.getOrNull()
+                runCatching { AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MERGE) }.getOrNull()
             }
             when (outcome) {
-                is AppArchivePlanOutcome.Planned -> pendingImportPlan = outcome
-                is AppArchivePlanOutcome.AlreadyImported ->
-                    pendingImportNote = "这份档案已经导过（标记与它一致），本次不会改动任何数据"
-                is AppArchivePlanOutcome.Failed -> pendingImportNote = "档案不可用：${outcome.reason}（本机数据未改动）"
-                null -> pendingImportNote = "读不出来这份档案（本机数据未改动）"
+                is AppArchivePlanOutcome.Planned -> mergeImportPlan = outcome
+                is AppArchivePlanOutcome.AlreadyImported -> pendingImportNote = "这份备份已经导入过，不会再改动什么。"
+                is AppArchivePlanOutcome.Failed -> pendingImportNote = "这份备份用不了：${outcome.reason}"
+                null -> pendingImportNote = "读不出这份文件。"
             }
         }
-
-        val planned = pendingImportPlan
-        // 取消 = 什么都不做：只把这次挑的 zip 从暂存区拿回来（不然下次启动会静默导它），store 一概不碰。
-        val cancelImport: () -> Unit = {
-            val file = pendingImportFile
+        // 关掉弹窗（取消或导完）：预览副本删掉，什么都不留
+        val closeImport: () -> Unit = {
             pendingImportFile = null
-            pendingImportPlan = null
+            mergeImportPlan = null
+            mirrorImportPlan = null
             pendingImportNote = null
-            pendingImportMode = ArchiveImportMode.MERGE
-            if (file != null) {
-                scope.launch(Dispatchers.IO) { runCatching { file.delete() } }
-                com.xjtu.toolbox.platform.showBriefMessage("已取消导入，本机数据未改动")
-            }
+            scope.launch(Dispatchers.IO) { AppArchiveUx.discardPreview(context) }
         }
-        OverlayDialog(
-            show = true,
-            title = ArchiveImportPrompt.TITLE,
-            summary = planned?.plan?.summary ?: pendingImportNote ?: "正在读这份档案…",
-            onDismissRequest = cancelImport,
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                if (planned != null) {
-                    ArchiveImportMode.values().forEach { mode ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = pendingImportMode == mode,
-                                onClick = { pendingImportMode = mode },
-                            )
-                            Column(Modifier.padding(start = 10.dp)) {
-                                Text(ArchiveImportPrompt.label(mode), style = MiuixTheme.textStyles.body1)
-                                Text(
-                                    ArchiveImportPrompt.detail(mode),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                                )
-                            }
-                        }
-                    }
-                    ArchiveImportPrompt.warning(pendingImportMode, planned.plan.diff)?.let {
-                        Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
-                    }
+        ArchiveImportDialog(
+            mergeDiff = mergeImportPlan?.plan?.diff,
+            mirrorDiff = mirrorImportPlan?.plan?.diff,
+            note = pendingImportNote,
+            busy = importBusy,
+            onNeedMirror = {
+                if (mirrorImportPlan == null) scope.launch {
+                    mirrorImportPlan = withContext(Dispatchers.IO) {
+                        runCatching { AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MIRROR) }.getOrNull()
+                    } as? AppArchivePlanOutcome.Planned
                 }
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(
-                        text = ArchiveImportPrompt.CANCEL,
-                        onClick = cancelImport,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (planned != null) {
-                        Spacer(Modifier.width(20.dp))
-                        TextButton(
-                            text = ArchiveImportPrompt.CONFIRM,
-                            onClick = {
-                                pendingImportFile = null
-                                pendingImportPlan = null
-                                pendingImportNote = null
-                                pendingImportMode = ArchiveImportMode.MERGE
-                                scope.launch {
-                                    val outcome = withContext(Dispatchers.IO) {
-                                        runCatching { AppArchiveUx.finishImport(planned) }.getOrNull()
-                                    }
-                                    withContext(Dispatchers.Main) {
-                                        val result = (outcome as? ArchiveImportOutcome.Imported)?.result
-                                        val message = when {
-                                            result != null -> "导入完成：写入 ${result.keysWritten} 个键，保持 ${result.keysKept} 个" +
-                                                if (result.filesSkipped > 0) "，${result.filesSkipped} 条转不到本机" else ""
-                                            outcome is ArchiveImportOutcome.AlreadyImported -> "这份档案已经导过，本次未改动任何数据"
-                                            outcome is ArchiveImportOutcome.Failed -> "导入没做成：${outcome.reason}（本机数据未改动）"
-                                            else -> "导入没做成（本机数据未改动）"
-                                        }
-                                        com.xjtu.toolbox.platform.showBriefMessage(message)
-                                    }
-                                }
+            },
+            onImport = { mode ->
+                val planned = if (mode == ArchiveImportMode.MIRROR) mirrorImportPlan else mergeImportPlan
+                if (planned != null) {
+                    importBusy = true
+                    scope.launch {
+                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(planned) }.getOrNull() }
+                        importBusy = false
+                        closeImport()
+                        com.xjtu.toolbox.platform.showBriefMessage(
+                            when (outcome) {
+                                is ArchiveImportOutcome.Imported -> ArchiveImportPrompt.resultMessage(outcome.result)
+                                is ArchiveImportOutcome.AlreadyImported -> "这份备份已经导入过，没有改动"
+                                is ArchiveImportOutcome.Failed -> "导入没做成：${outcome.reason}"
+                                null -> "导入没做成，本机数据没有改动"
                             },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
                         )
                     }
                 }
-            }
-        }
+            },
+            onCancel = closeImport,
+        )
     }
 
     if (showClearCacheDialog) {

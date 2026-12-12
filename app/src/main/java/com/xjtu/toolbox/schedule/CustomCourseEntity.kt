@@ -131,4 +131,7 @@ interface CustomCourseDao {
     /** 删除某账号的全部自定义课程（删除账号时调用）。 */
     @Query("DELETE FROM custom_courses WHERE accountId = :accountId")
     suspend fun deleteByAccount(accountId: String)
+
+    @Query("DELETE FROM custom_courses WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }
