@@ -204,6 +204,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
+    AppRoute.OfficialServices,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
     AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
     AppRoute.Match,
@@ -1061,12 +1062,25 @@ private class PageEnv(
             BrowserScreen(
                 initialUrl = url,
                 thenUrl = browser.then,
+                autoSso = browser.autoSso,
                 site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
                     ?: loginState.sessionManager?.getSiteOrNull("jwxt"),
                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
                 extraCookieDomains = listOfNotNull(host, destinationHost),
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
+            )
+        }
+        // 官方服务：学校官方服务入口宫格。点服务走 Browser——内置浏览器注入统一认证的 TGC，
+        // 接入统一认证的服务免密直达；站点登录页默认停在自家账号时由 autoSso 自动走统一身份认证。
+        page<AppRoute.OfficialServices>(transition = expand(AppRoute.OfficialServices::class)) {
+            com.xjtu.toolbox.officialservices.OfficialServicesScreen(
+                site = loginState.sessionManager?.getSiteOrNull("ywtb"),
+                manager = loginState.sessionManager,
+                onBack = back,
+                // autoSso：登录页默认停在站点自家「内部认证」时，自动点「统一身份认证」入口，
+                // 带到学校 CAS 让 TGC 放行（不填密码，只点导航）
+                onOpen = { url -> router.open(AppRoute.Browser(url, autoSso = true)) },
             )
         }
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
