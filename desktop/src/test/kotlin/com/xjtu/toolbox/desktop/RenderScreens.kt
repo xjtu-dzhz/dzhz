@@ -269,15 +269,15 @@ fun main(args: Array<String>) {
         }
         println("付款码模块阵列：${codeMatrix.width}x${codeMatrix.height}（解回来见 DesktopAuthPaymentCodeJvmTest）")
 
-        // 空闲教室：会话由源自己 ensure；默认只筛「空闲」，点「全部 N」把四间都摆出来。
+        // 空闲教室：会话由源自己 ensure；默认只筛「现在空闲」，点「全部」把夹具里的教室都摆出来。
         var pickedAll = false
         shot(
             "emptyroom.png",
             frames = 22,
-            // 计数来自夹具那四间（`EmptyRoomFakeUpstream.liveJson`）；夹具改了这里就会响亮地失败
-            onFrame = { frame, scene -> if (!pickedAll && frame >= 6) pickedAll = clickByLabel(scene, "全部 4") },
+            // 筛选胶囊不带计数（总数在列表头「共 N」里）
+            onFrame = { frame, scene -> if (!pickedAll && frame >= 6) pickedAll = clickByLabel(scene, "全部") },
         ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.EmptyRoom)) }
-        check(pickedAll) { "emptyroom.png：没点到「全部 4」这个筛选（semantics 里没找到）" }
+        check(pickedAll) { "emptyroom.png：没点到「全部」这个筛选（semantics 里没找到）" }
         shot("venue.png", frames = 20) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.Venue)) }
 
         // 消息收纳：屏没有 VM，进屏那一发由外壳打；图上必须有夹具那条待办。
