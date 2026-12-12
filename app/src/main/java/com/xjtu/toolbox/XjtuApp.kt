@@ -90,6 +90,17 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 共用的模块）⇒ 宿主在这里注入一次。必须在下面那发 CrashReporter 上传之前。
         com.xjtu.toolbox.feedback.AppFeedback.install(this)
         CrashReporter.install(this)
+        // 自动勿扰在亮屏时会推迟（免得把眼前的通知藏掉）：进程活着时一熄屏就补切，不用等复查闹钟
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                    com.xjtu.toolbox.notification.AutoDndScheduler.onScreenOff(context)
+                }
+            },
+            android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         // 桌面小组件那条缝：InboxStore 在 :core，写一次收纳就该重画一次小组件，
         // 而重画要 Context 与 AppWidgetManager（都在 :app）⇒ 用回调挂上去（见 InboxWidgetHook）。
         com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = {

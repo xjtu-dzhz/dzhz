@@ -704,17 +704,16 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             ensureSameAccount()
             val holidays = holidayDates.ifEmpty { host.holidays.peekCached(cache) }
             if (holidays.isNotEmpty()) holidayDates = holidays
-            val optimized = ScheduleCache.filterByHolidays(freshCourses, startDate, holidays)
             // 比对象不比 JSON 文本：新旧版本写出的格式不同，逐字比较会误报「日程有更新」
             val cachedOptimized = ScheduleCache.readOptimizedCourses(cache, termCode, Long.MAX_VALUE)
+            val optimized = ScheduleCache.filterByHolidays(freshCourses, startDate, holidays)
             val contentChanged = cachedOptimized == null || cachedOptimized != optimized
             if (courses.isEmpty() || contentChanged) courses = optimized
             showingStaleData = false
             isLoading = false
             isRefreshingFromNetwork = false
             send(ScheduleEvent.Loaded)
-            ScheduleCache.writeRawCourses(cache, termCode, freshCourses)
-            ScheduleCache.writeOptimizedCourses(cache, termCode, optimized)
+            ScheduleCache.storeFreshCourses(cache, termCode, freshCourses, holidays, startDate)
             // 开学日期先落盘再叫醒首页：Hero 缺它就显示「课表还没同步」
             if (startDate != null) saveTermStart(source, termCode, startDate)
             host.onScheduleSynced()

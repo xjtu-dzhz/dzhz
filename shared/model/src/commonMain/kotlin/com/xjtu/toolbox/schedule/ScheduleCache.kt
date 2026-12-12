@@ -111,6 +111,24 @@ object ScheduleCache {
         if (termCode.isNotBlank()) runCatching { cache.write(rawKey(termCode), courses) }
     }
 
+    /**
+     * 一份刚从网络取到的整学期课表落盘：原样一份（变更检测用）+ 剔除节假日的一份（展示用）。
+     * 日程页、后台补缓存、后台课表变更检查都走这一处，首页、小组件、提醒读到的永远是同一份。
+     * 调用方持有 [courseWriteMutex]，并在里面确认过还是同一个账号。返回剔除节假日后的那份。
+     */
+    fun storeFreshCourses(
+        cache: ScheduleCacheStore,
+        termCode: String,
+        fresh: List<CourseItem>,
+        holidays: Map<LocalDate, String>,
+        startOfTerm: LocalDate? = readStartDate(cache, termCode),
+    ): List<CourseItem> {
+        val optimized = filterByHolidays(fresh, startOfTerm, holidays)
+        writeRawCourses(cache, termCode, fresh)
+        writeOptimizedCourses(cache, termCode, optimized)
+        return optimized
+    }
+
     /** 优先剔除过节假日的版本，没有再用原样的。 */
     fun readCourses(cache: ScheduleCacheStore, termCode: String, rememberCourseNames: Boolean = true): List<CourseItem>? =
         (readOptimizedCourses(cache, termCode, FOREVER) ?: readRawCourses(cache, termCode, FOREVER))

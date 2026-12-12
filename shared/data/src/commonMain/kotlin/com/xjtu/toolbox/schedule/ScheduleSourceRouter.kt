@@ -141,10 +141,8 @@ object ScheduleSourceRouter {
             ScheduleCache.courseWriteMutex.withLock {
                 if (!isCurrent()) return
                 if (ScheduleCache.readCourses(cache, code) == null) {
-                    val start = ScheduleCache.readStartDate(cache, code)
-                    ScheduleCache.writeRawCourses(cache, code, fresh)
-                    // 和日程页一样剔除节假日，否则它下次落地会误报「日程有更新」
-                    ScheduleCache.writeOptimizedCourses(cache, code, ScheduleCache.filterByHolidays(fresh, start, HolidayApi.peekCached(cache)))
+                    // 和日程页同一处落盘（剔除节假日），否则它下次落地会误报「日程有更新」
+                    ScheduleCache.storeFreshCourses(cache, code, fresh, HolidayApi.peekCached(cache))
                 }
             }
         }

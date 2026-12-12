@@ -27,9 +27,20 @@ internal object AutoDndScheduler {
     /** 本应用是否真的把勿扰切了上去：只是记账（勿扰本来就是开的）时不能在窗口结束时动过滤器。 */
     private const val KEY_SWITCHED = "switched"
     private const val KEY_LIBRARY_INSIDE = "library_inside"
+    /** 最近一次确认「人在馆里」的时刻：过了 [LIBRARY_STALE_MS] 没再确认就不算数。 */
+    private const val KEY_LIBRARY_CONFIRMED_AT = "library_confirmed_at"
+    /** 亮屏推迟中：熄屏时要立刻补切（见 [onScreenOff]）。 */
+    private const val KEY_DEFERRED = "deferred_for_screen"
     private const val MARGIN_MS = 3 * 60_000L
-    /** 亮屏暂不切勿扰时，隔多久复查一次（熄屏了就切上去）。 */
-    private const val SCREEN_ON_RETRY_MS = 10 * 60_000L
+    /** 亮屏暂不切勿扰时，隔多久复查一次；进程活着时熄屏会立刻补切，这只是兜底。 */
+    private const val SCREEN_ON_RETRY_MS = 2 * 60_000L
+    /**
+     * 「在馆」的确认有效期。入座后人可能直接刷闸机走了、再没打开 App：兜底任务每 30 分钟查一次预约续期，
+     * 查不到（断网、掉登录）就在这之后还原，不让勿扰一直开到第二天。
+     */
+    internal const val LIBRARY_STALE_MS = 90 * 60_000L
+    /** 闭馆时刻（校园时间，分钟）：过了这个点「在馆」一律不算。 */
+    private const val LIBRARY_CLOSE_MINUTE = 23 * 60
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
@@ -49,12 +60,35 @@ internal object AutoDndScheduler {
         if (!enabled) restore(context)
     }
 
-    /** 图书馆预约状态变了就记一笔（入座 = 「使用中」，暂离、离馆都不算），变了才重排。 */
-    fun setLibraryInside(context: Context, inside: Boolean) {
+    /**
+     * 图书馆预约状态查到一次就记一笔（入座 = 「使用中」，暂离、离馆都不算）。在馆时每次确认都续期，
+     * 状态变了或续期都重排闹钟（还原时刻跟着确认时间走）。
+     */
+    fun setLibraryInside(context: Context, inside: Boolean, nowMs: Long = System.currentTimeMillis()) {
         val p = prefs(context)
-        if (p.getBoolean(KEY_LIBRARY_INSIDE, false) == inside) return
-        p.edit().putBoolean(KEY_LIBRARY_INSIDE, inside).apply()
+        val was = p.getBoolean(KEY_LIBRARY_INSIDE, false)
+        if (!was && !inside) return
+        p.edit().putBoolean(KEY_LIBRARY_INSIDE, inside).putLong(KEY_LIBRARY_CONFIRMED_AT, if (inside) nowMs else 0L).apply()
         DynamicScheduleScheduler.requestRefresh(context)
+    }
+
+    /** 记着「在馆」：兜底任务据此决定要不要顺带查一次预约。 */
+    fun isLibraryInsideRecorded(context: Context): Boolean = prefs(context).getBoolean(KEY_LIBRARY_INSIDE, false)
+
+    /** 「在馆」这一条现在还作数吗；作数时返回它失效的时刻（过期或闭馆，取早的）。 */
+    private fun libraryInsideUntil(context: Context, nowMs: Long): Long? {
+        val p = prefs(context)
+        if (!p.getBoolean(KEY_LIBRARY_INSIDE, false)) return null
+        val stale = p.getLong(KEY_LIBRARY_CONFIRMED_AT, 0L) + LIBRARY_STALE_MS
+        val at = com.xjtu.toolbox.util.campusDateTimeOf(nowMs)
+        val minuteOfDay = at.hour * 60 + at.minute
+        val close = nowMs + (LIBRARY_CLOSE_MINUTE - minuteOfDay) * 60_000L - at.second * 1000L
+        return minOf(stale, close).takeIf { it > nowMs }
+    }
+
+    /** 熄屏了：亮屏推迟中的那一次马上补切（进程活着时由 App 注册的熄屏广播调）。 */
+    fun onScreenOff(context: Context) {
+        if (prefs(context).getBoolean(KEY_DEFERRED, false)) DynamicScheduleScheduler.requestRefresh(context)
     }
 
     /**
@@ -69,7 +103,9 @@ internal object AutoDndScheduler {
         }
         val windows = items.map { it.startAt - MARGIN_MS to it.endAt + MARGIN_MS }
         val p = prefs(context)
-        val inside = windows.any { nowMs in it.first until it.second } || p.getBoolean(KEY_LIBRARY_INSIDE, false)
+        val libraryUntil = libraryInsideUntil(context, nowMs)
+        val inside = windows.any { nowMs in it.first until it.second } || libraryUntil != null
+        p.edit().putBoolean(KEY_DEFERRED, false).apply()
         if (inside && !p.getBoolean(KEY_APPLIED, false)) {
             val current = nm.currentInterruptionFilter
             // 勿扰已经开着（多半是用户自己切的）：记一笔就当本应用管过了——复查不再替他开、
@@ -80,6 +116,7 @@ internal object AutoDndScheduler {
             // 系统会把他眼前的通知整个从通知栏藏掉，看起来像被撤回（#794）。
             // 先不切，隔几分钟复查一次，等熄屏了再生效。
             if (!alreadyOn && context.getSystemService(PowerManager::class.java)?.isInteractive == true) {
+                p.edit().putBoolean(KEY_DEFERRED, true).apply()
                 return nowMs + SCREEN_ON_RETRY_MS
             }
             p.edit()
@@ -93,7 +130,8 @@ internal object AutoDndScheduler {
         } else if (!inside) {
             restore(context)
         }
-        return windows.flatMap { listOf(it.first, it.second) }.filter { it > nowMs }.minOrNull()
+        // 下一次要醒来的时刻：上下课边界，以及「在馆」失效（过期 / 闭馆）那一刻
+        return (windows.flatMap { listOf(it.first, it.second) } + listOfNotNull(libraryUntil)).filter { it > nowMs }.minOrNull()
     }
 
     /** 窗口结束或功能关闭时调用；只还原本应用实际切上去的那一次，用户中途手动改过就不动。 */

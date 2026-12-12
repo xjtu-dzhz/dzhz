@@ -1,12 +1,23 @@
 package com.xjtu.toolbox.widget
 
 import android.content.BroadcastReceiver
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** 小组件更新逐个执行：连续拖动尺寸时，先读到旧尺寸的那次不会晚于后一次提交、把卡片盖回旧比例。 */
 private val widgetUpdates = Dispatchers.IO.limitedParallelism(1)
+
+/**
+ * 小组件更新共用的作用域：一次更新失败（跨进程 `updateAppWidget` 出错、冷进程里读加密存储抛异常）
+ * 只记日志，不让它变成未捕获异常把整个进程带走；下一次广播照常重画。
+ */
+private val widgetScope = CoroutineScope(
+    widgetUpdates + SupervisorJob() + CoroutineExceptionHandler { _, e -> Log.w("Widget", "小组件更新失败", e) },
+)
 
 /**
  * 小组件更新放到 IO 线程做，广播用 [goAsync] 撑到做完。
@@ -16,7 +27,7 @@ private val widgetUpdates = Dispatchers.IO.limitedParallelism(1)
  */
 internal fun BroadcastReceiver.updateWidgetsAsync(block: () -> Unit) {
     val pending = goAsync()
-    CoroutineScope(widgetUpdates).launch {
+    widgetScope.launch {
         try {
             block()
         } finally {
@@ -43,5 +54,5 @@ internal fun BroadcastReceiver.updateWidgetLatest(key: String, block: () -> Unit
  * 跨进程的 `updateAppWidget` 不该卡在那里，也不和广播触发的更新抢锁。
  */
 internal fun launchWidgetUpdate(block: () -> Unit) {
-    CoroutineScope(widgetUpdates).launch { runCatching(block) }
+    widgetScope.launch { block() }
 }

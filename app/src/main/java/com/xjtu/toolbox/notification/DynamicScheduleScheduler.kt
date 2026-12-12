@@ -197,6 +197,8 @@ class DynamicScheduleWatchdogWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        // 记着在馆时顺带现查一次预约：入座后直接离馆、不再开 App 的人，勿扰靠这一下还原
+        LibraryPresenceCheck.run(applicationContext)
         DynamicScheduleScheduler.refresh(applicationContext)
         return Result.success()
     }

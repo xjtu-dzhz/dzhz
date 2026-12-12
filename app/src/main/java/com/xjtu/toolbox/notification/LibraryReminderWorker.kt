@@ -59,6 +59,11 @@ class LibraryReminderWorker(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // 座位有硬截止时间，过了就没意义：重试几次还不行就放弃，不无限重试
+            if (runAttemptCount >= MAX_ERROR_RETRIES) {
+                Log.w(TAG, "查预约连续失败，放弃这一次提醒：${e.message}")
+                return Result.success()
+            }
             Log.w(TAG, "查预约失败，稍后重试：${e.message}")
             return Result.retry()
         }
@@ -92,6 +97,10 @@ class LibraryReminderWorker(
         if (action == ACTION_RETURN && attempt < MAX_RETURN_CHECKS) {
             LibraryReminderScheduler.scheduleReturnCheck(app, attempt + 1, owner)
         }
+        // 签到第一次提醒之后还没签：快到 30 分钟时再叫一次（同一条通知原地更新）
+        if (action == ACTION_CHECK_IN && attempt == 1) {
+            LibraryReminderScheduler.scheduleLastCheckIn(app, owner)
+        }
     }
 
     companion object {
@@ -110,6 +119,41 @@ class LibraryReminderWorker(
 
         /** 中途返回最多复查这么多轮；配合 [LibraryReminderScheduler.RETURN_INTERVAL_MINUTES] 约 4 小时封顶。 */
         const val MAX_RETURN_CHECKS = 12
+
+        /** 查预约出错时最多重试几次（退避 10 秒起线性增长，几分钟内放弃）。 */
+        const val MAX_ERROR_RETRIES = 5
+    }
+}
+
+/**
+ * 「人还在不在馆」的后台确认：自动勿扰记着在馆时，30 分钟一轮的兜底任务（[DynamicScheduleWatchdogWorker]）
+ * 顺带现查一次预约。离馆了就把勿扰还原；查到还是「使用中」就给在馆状态续期。
+ * 查不到（断网、掉登录）什么也不做，等在馆状态过期自己还原（见 [AutoDndScheduler.LIBRARY_STALE_MS]）。
+ */
+internal object LibraryPresenceCheck {
+    suspend fun run(context: Context) {
+        if (!AutoDndScheduler.isLibraryInsideRecorded(context)) return
+        if (DemoOptions.isActive()) return
+        val owner = AccountStore().activeAccountId() ?: return
+        val generation = DemoOptions.generation
+        try {
+            withContext(Dispatchers.IO) {
+                HeadlessSessions.manager() ?: return@withContext
+                val current = DemoOptions.captureNormalSession()
+                fun owns() = current() && generation == DemoOptions.generation && AccountContext.activeAccountId == owner
+                withSessionGuard(::owns) {
+                    val site = HeadlessSessions.site(LoginType.LIBRARY) ?: return@withSessionGuard
+                    val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
+                    DemoOptions.publishIfCurrent(generation) {
+                        if (owns()) com.xjtu.toolbox.library.LibraryStatus.publishPresence(context, booking, owner)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "在馆确认没查到预约，等它自己过期：${e.message}")
+        }
     }
 }
 
@@ -125,8 +169,13 @@ object LibraryReminderScheduler {
     private const val UNIQUE_RETURN = "library_return"
     private const val WORK_TAG = "library_reminders"
 
-    /** 学校给 30 分钟签到，提前几分钟叫，留出走到图书馆的时间。 */
-    private const val CHECK_IN_DELAY_MINUTES = 25L
+    /**
+     * 学校给 30 分钟签到。可 App 不知道预约是几点约的（页面上不给时间），只知道自己第一次看到它的时刻——
+     * 在自助机或别的设备上约的座，App 看到时可能已经过去一阵了。所以叫两次：
+     * 看到后 [CHECK_IN_FIRST_MINUTES] 分钟先叫一次，[CHECK_IN_LAST_MINUTES] 分钟还没签再叫一次。
+     */
+    private const val CHECK_IN_FIRST_MINUTES = 15L
+    private const val CHECK_IN_LAST_MINUTES = 25L
 
     internal const val RETURN_INTERVAL_MINUTES = 20L
 
@@ -169,10 +218,11 @@ object LibraryReminderScheduler {
             wm.enqueueUniqueWork(
                 checkInWork,
                 ExistingWorkPolicy.KEEP,
-                request(LibraryReminderWorker.ACTION_CHECK_IN, 1, CHECK_IN_DELAY_MINUTES, owner),
+                request(LibraryReminderWorker.ACTION_CHECK_IN, 1, CHECK_IN_FIRST_MINUTES, owner),
             )
         } else {
             wm.cancelUniqueWork(checkInWork)
+            wm.cancelUniqueWork("$checkInWork:last")
         }
 
         if (LibraryReminderWorker.ACTION_RETURN in pending) {
@@ -194,6 +244,15 @@ object LibraryReminderScheduler {
             "library_restore:$owner",
             ExistingWorkPolicy.REPLACE,
             request(LibraryReminderWorker.ACTION_RESTORE, 1, 0, owner),
+        )
+    }
+
+    /** 签到的第二次提醒：第一次提醒之后接着排，到点仍没签才发。 */
+    internal fun scheduleLastCheckIn(context: Context, owner: String) {
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            "$UNIQUE_CHECK_IN:$owner:last",
+            ExistingWorkPolicy.KEEP,
+            request(LibraryReminderWorker.ACTION_CHECK_IN, 2, CHECK_IN_LAST_MINUTES - CHECK_IN_FIRST_MINUTES, owner),
         )
     }
 

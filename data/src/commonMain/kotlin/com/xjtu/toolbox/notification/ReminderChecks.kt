@@ -30,6 +30,8 @@ import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ExamItem
 import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.HolidayApi
+import kotlinx.coroutines.sync.withLock
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.ScheduleSourceRouter
@@ -257,14 +259,22 @@ class ReminderChecks(
         }
     }
 
-    /** 往下翻到时间窗之外或列表到底（新到旧）：不设页数上限，否则窗口内第 N 页之后的消息每轮都读不到。 */
+    /**
+     * 往下翻到时间窗之外或列表到底（新到旧）。按「这一页有没有新消息」判断还要不要翻，不按固定页数截断：
+     * 窗口里第 N 页之后的消息照样读得到；上游万一忽略 offset、一直回同一满页，第二页没有新 ID 就停，
+     * 不会一直往列表里追加重复项、拖住后面的截止提醒。[MAX_MESSAGE_PAGES] 只是最后一道保险。
+     */
     private suspend fun recentNotifications(api: LmsApi, since: Long): List<LmsNotification> {
-        val all = ArrayList<LmsNotification>()
-        while (true) {
-            val page = api.getNotifications(offset = all.size)
-            all += page
-            if (page.size < LMS_MESSAGE_PAGE_SIZE || page.last().timestamp < since) return all
+        val all = LinkedHashMap<String, LmsNotification>()
+        var offset = 0
+        repeat(MAX_MESSAGE_PAGES) {
+            val page = api.getNotifications(offset = offset)
+            offset += page.size
+            val added = page.count { all.putIfAbsent(it.id, it) == null }
+            if (added == 0 || page.size < LMS_MESSAGE_PAGE_SIZE || page.last().timestamp < since) return all.values.toList()
         }
+        Log.w(TAG, "学堂消息翻了 $MAX_MESSAGE_PAGES 页还没到两周前，先报这些")
+        return all.values.toList()
     }
 
     /** 课表被改、考试表被改、考试临近。 */
@@ -278,8 +288,19 @@ class ReminderChecks(
         val api = JwxtScheduleApi(site)
         val term = api.currentTerm()
         if (!isCurrent()) return
-        scheduleChange(api, term, ::isCurrent)
+        // 课表和考试各查各的：课表源出错（比如备选源这轮超时）不能连带跳过考试提醒。
+        // 课表的错留到考试查完再抛，任务照常重试；取消、切号这类「整轮作废」的照常立刻退出
+        val scheduleError = try {
+            scheduleChange(api, term, ::isCurrent)
+            null
+        } catch (e: CancellationException) {
+            throw e // 含切号（StaleSessionOperation 也是取消）
+        } catch (e: Exception) {
+            Log.w(TAG, "课表检查失败，考试照常查：${e.message}")
+            e
+        }
         if (isCurrent()) upcomingExam(api, term, account, epoch)
+        scheduleError?.let { throw it }
     }
 
     /**
@@ -292,6 +313,14 @@ class ReminderChecks(
         val courses = ScheduleSourceRouter.getSchedule(jwxt = api, termCode = term, manager = host.manager(), isCurrent = isCurrent)
         if (courses.isEmpty()) return
         if (!isCurrent()) return
+        // 先把新课表写进展示缓存（和日程页同一处落盘），再报变更、叫小组件重画：
+        // 不写的话通知说换了教室，小组件和首页读到的还是旧课表；同一次变化又已被快照消费，不会再报
+        val cache = host.cache
+        if (term == ScheduleCache.readCurrentTerm(cache)) ScheduleCache.courseWriteMutex.withLock {
+            if (isCurrent() && ScheduleCache.readRawCourses(cache, term, Long.MAX_VALUE) != courses) {
+                ScheduleCache.storeFreshCourses(cache, term, courses, HolidayApi.peekCached(cache))
+            }
+        }
         host.publishIfCurrent {
             if (!isCurrent()) return@publishIfCurrent
             val diff = ScheduleDiff.diffAndStore(scheduleDiffStore(), term, courses, ScheduleSourceRouter.servedSource().key)
@@ -431,8 +460,10 @@ class ReminderChecks(
             seen = enabled.associateWith { state.seen(it.reminder) },
             baselined = CommunityActivityKind.entries.filterTo(mutableSetOf()) { state.isBaselined(it.reminder) },
         )
-        // 显式写进当前账号那份：后台冷进程里默认账号可能还是空的
-        host.account?.let { InboxStore.post(delta.fresh.map(OwnInbox::community), it) }
+        // 显式写进当前账号那份：后台冷进程里默认账号可能还是空的。
+        // 没有账号就写不进收纳，那这批也别标成已读，留到下一轮
+        val account = host.account ?: return
+        InboxStore.post(delta.fresh.map(OwnInbox::community), account)
         delta.seen.forEach { (kind, ids) -> state.markSeen(kind.reminder, ids) }
         delta.baselined.forEach { state.setBaselined(it.reminder) }
     }
@@ -478,3 +509,6 @@ private val DUE_NOTIFICATION_TYPES = setOf("homework_expiring")
 
 /** 学堂消息只报这么近的（毫秒）。 */
 private const val MESSAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
+
+/** 学堂消息最多翻这么多页（每页 20 条）：正常两周用不了这么多，只防上游一直回满页。 */
+private const val MAX_MESSAGE_PAGES = 50
