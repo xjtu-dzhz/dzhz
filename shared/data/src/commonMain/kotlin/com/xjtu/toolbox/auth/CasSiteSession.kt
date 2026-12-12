@@ -62,7 +62,8 @@ abstract class CasSiteSession(
                 }
                 LoginState.FAIL -> {
                     val msg = result.message
-                    if (isCredentialFailure(msg)) {
+                    // 只有统一认证明确拒了账号密码才熔断（见 LoginResult.credentialRejected）
+                    if (result.credentialRejected) {
                         throw PasswordInvalidatedException(siteName, msg)
                     }
                     throw IOException("$siteName 登录失败：${msg.ifBlank { "未知错误" }}")
@@ -97,10 +98,4 @@ abstract class CasSiteSession(
             }
         }
     }
-
-    private fun isCredentialFailure(msg: String): Boolean =
-        msg.contains("用户名或密码", ignoreCase = true) ||
-            msg.contains("密码错误", ignoreCase = true) ||
-            msg.contains("账号或密码", ignoreCase = true) ||
-            msg.contains("401")
 }

@@ -186,7 +186,8 @@ class DesktopAuth(
         writeActiveAccountId(user)
         AccountContext.activeAccountType = accountType.toCoreAccountType()
         sessionManager.reconfigureForAccount(suffix)
-        sessionManager.setCredentials(user, pass)
+        // 用户亲手输入的：即使和原来一样也解除熔断，去统一认证实际验一次
+        sessionManager.setCredentials(user, pass, userConfirmed = true)
         sessionManager.accountType = accountType
         sessionManager.fpVisitorId = credentials.fpVisitorId
         sessionManager.cachedRsaKey = credentials.rsaPublicKey

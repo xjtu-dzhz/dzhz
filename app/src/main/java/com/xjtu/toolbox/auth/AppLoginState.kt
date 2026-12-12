@@ -113,36 +113,18 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         }
     }
 
-    init {
-        // 密码失效熔断接入 CAS 闸门：熔断中 XJTULogin/casAuthenticate 一律拒绝提交凭据
-        val weakSelf = java.lang.ref.WeakReference(this)
-        com.xjtu.toolbox.auth.CasGate.passwordLatch = {
-            weakSelf.get()?.passwordInvalidatedLatch == true
-        }
-    }
-
     // ── 密码全局失效熔断 ──────────────────────────────────────────
-    // 任一子系统确认凭据无效时设置，后续 autoLogin 立即短路返回，
-    // 避免对同一错密并行重试触发服务端风控。用户更新凭据后自动清除。
-    var passwordInvalidatedLatch by mutableStateOf(false)
-        private set
-    var passwordInvalidatedSiteName by mutableStateOf("")
-        private set
-    var passwordInvalidatedDialogVisible by mutableStateOf(false)
+    // 真相只有会话层那一份（SessionManager.passwordInvalidated：统一认证明确拒了密码时置上，
+    // 换密码或用户亲手确认时解除）；这里只是读它，外加「要不要弹窗」这一个界面状态。
 
-    /**
-     * 子系统检测到明确凭据无效时调用。重复调用幂等。
-     *
-     * 还没登录时（登录页输错密码）只上熔断、不弹"密码可能已变更"：登录页自己会显示错误，
-     * 那个弹窗叫人"去设置里更新密码"，对刚输错一次的人没有意义。
-     */
-    fun reportPasswordInvalidated(siteName: String) {
-        if (passwordInvalidatedLatch) return
-        passwordInvalidatedLatch = true
-        passwordInvalidatedSiteName = siteName
-        passwordInvalidatedDialogVisible = isLoggedIn
-        android.util.Log.w("AppLoginState", "password invalidated by site=$siteName")
-    }
+    /** 熔断中：统一认证明确拒了当前账号的密码，自动登录已暂停。 */
+    val passwordInvalidatedLatch: Boolean get() = sessionManager?.passwordInvalidated?.value == true
+
+    /** 触发熔断的站点名。 */
+    val passwordInvalidatedSiteName: String get() = sessionManager?.passwordInvalidatedSite?.value.orEmpty()
+
+    /** 「登录密码可能已变更」弹窗：已登录状态下熔断时弹一次（见 MainScreen）；登录页输错由登录页自己报。 */
+    var passwordInvalidatedDialogVisible by mutableStateOf(false)
 
     // ── WebVPN：唯一真相是 SessionManager 的 WEBVPN backend，业务站点与浏览器路径共用同一份网关会话 ──
 
@@ -274,8 +256,6 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
             siteLogins.values.forEach { it.cancel() }
             siteLogins.clear()
         }
-        passwordInvalidatedLatch = false
-        passwordInvalidatedSiteName = ""
         passwordInvalidatedDialogVisible = false
         rejectedCredentials = null
         com.xjtu.toolbox.home.HomeSignals.clearAccountSignals()
@@ -341,19 +321,13 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
     fun prepareCredentialsForLogin(username: String, password: String) {
         sessionManager?.let { credentialsBeforeAttempt = it.credentials to it.accountType }
         attemptedCredentials = username to password
-        // 凭据变更视为用户已知晓并响应，清除密码失效熔断。刚被 CAS 拒掉的那一组不算"变更"：
-        // 凭据只在登录成功后才写进 saved*，不单独比对的话，原样再点一次登录就会解开熔断，
-        // 同一个错密码可以无限次提交给 CAS。
-        val credentialsChanged = (username != savedUsername || password != savedPassword) &&
-            (username to password) != rejectedCredentials
-        if (credentialsChanged && passwordInvalidatedLatch) {
-            passwordInvalidatedLatch = false
-            passwordInvalidatedSiteName = ""
-            passwordInvalidatedDialogVisible = false
-            android.util.Log.i("AppLoginState", "credentials updated, password latch cleared")
-        }
+        // 用户亲手提交一组密码，就解除密码失效熔断，去统一认证实际验一次（哪怕和原来的一样：
+        // 熔断可能是别的原因误触发的，不给验就只能杀进程）。唯独刚被统一认证明确拒掉的那一组原样重交不放行，
+        // 免得同一个错密码被反复提交、招来限流锁号。
+        val confirmable = (username to password) != rejectedCredentials
+        if (confirmable) passwordInvalidatedDialogVisible = false
         sessionManager?.let {
-            it.setCredentials(username, password)
+            it.setCredentials(username, password, userConfirmed = confirmable)
             it.accountType = selectedCasAccountType()
         }
     }

@@ -108,7 +108,13 @@ data class LoginResult(
     val message: String = "",
     val session: OkHttpClient? = null,
     val mfaContext: MFAContext? = null,
-    val accountChoices: List<AccountChoice>? = null
+    val accountChoices: List<AccountChoice>? = null,
+    /**
+     * 统一认证明确拒绝了这组账号密码（它自己回 401，或页面提示用户名/密码错）。
+     * 上层据此触发全局「密码已失效」熔断；只认这个标记，不从 [message] 里猜——
+     * 跳转链末端的业务站回 401、选身份失败这些都不是密码问题。
+     */
+    val credentialRejected: Boolean = false,
 )
 
 data class AccountChoice(
@@ -459,7 +465,6 @@ open class XJTULogin(
             // 无登录表单但状态码异常（如目标服务 404/5xx）：不能判定为 SSO 成功，
             // 也不应走"正常登录"流程（那是给账密表单场景用的，与此处无关）。
             Log.w(TAG, "init: SSO attempt got error status ${response.code}, not treating as success. Body preview: ${responseBody.redactBody(500)}")
-            // 不带状态码：CasSiteSession 会把含「401」的失败当成密码错误，触发全局密码失效熔断
             ssoErrorMessage = "目标服务返回错误，可能暂时不可用"
         } else if (executionInput.isEmpty() && existingClient == null) {
             // 无 existingClient 但页面不是登录表单 → 可能是错误页面
@@ -510,8 +515,7 @@ open class XJTULogin(
         ssoErrorMessage?.let { msg ->
             return LoginResult(LoginState.FAIL, msg)
         }
-        // 不转成 FAIL：上层把含「401」「密码错误」的 FAIL 当密码失效，会触发熔断。
-        // 包成 IOException，站点层才会照常记登录失败、进冷却
+        // 包成 IOException：这是 SSO 跳转没走完，不是登录被拒，站点层照常记登录失败、进冷却
         ssoFailure?.let { throw it as? IOException ?: IOException(it.message ?: "登录没有完成，请稍后重试", it) }
 
         // ── 挂起的 SAFETY_VERIFY：init SSO 阶段 postLogin 撞到 Safety Verify 时已把
@@ -574,7 +578,7 @@ open class XJTULogin(
                 .build()
 
             // mfa/detect 携带密码，同样计入风控闸门
-            val response = CasGate.withCredentialPost { client.newCall(request).execute() }
+            val response = CasGate.withCredentialPost(submittedCredential()) { client.newCall(request).execute() }
             val responseStr = response.body.string()
             Log.d("XJTULogin", "login: MFA detect response code=${response.code}, body=${responseStr.redactBody(160)}")
             val data = try {
@@ -624,7 +628,7 @@ open class XJTULogin(
         // 使用原始 client（自动重定向）。凭据 POST 经 CasGate 全局串行 + 限频，防风控。
         // 刚在本次 login() 内做过 mfa/detect 时，登录 POST 属于同一流程，免去重复间隔平滑。
         Log.d("XJTULogin", "login: POST to ${postUrl.redactUrl()}")
-        val loginResponse = CasGate.withCredentialPost(sameFlow = detectedInThisFlow) { client.newCall(request).execute() }
+        val loginResponse = CasGate.withCredentialPost(submittedCredential(), sameFlow = detectedInThisFlow) { client.newCall(request).execute() }
         val loginBody = loginResponse.body.string()
         Log.d("XJTULogin", "login: POST response code=${loginResponse.code}, finalUrl=${loginResponse.request.url.redactUrl()}, bodyLen=${loginBody.length}")
 
@@ -640,16 +644,24 @@ open class XJTULogin(
         loginBody: String,
     ): LoginResult {
         if (loginResponse.code == 401) {
-            failCount++
-            CasGate.recordFailure()
-            return LoginResult(LoginState.FAIL, "用户名或密码错误")
+            // 客户端跟随重定向：只有落在统一认证自己身上的 401 才是密码错；
+            // 落在业务站上的 401 是那个站没认这次登录，和密码无关
+            if (loginResponse.request.url.host.equals(CAS_HOST, ignoreCase = true)) {
+                failCount++
+                CasGate.recordFailure()
+                submittedCredential()?.let { (u, p) -> CasGate.markRejected(u, p) }
+                return LoginResult(LoginState.FAIL, "用户名或密码错误", credentialRejected = true)
+            }
+            return LoginResult(LoginState.FAIL, "登录后跳转的站点拒绝了访问（HTTP 401），稍后再试")
         }
 
         val alertMessage = extractAlertMessage(loginBody)
         if (alertMessage != null) {
             failCount++
             CasGate.recordFailure()
-            return LoginResult(LoginState.FAIL, "登录失败: $alertMessage")
+            val rejected = isCredentialAlert(alertMessage)
+            if (rejected) submittedCredential()?.let { (u, p) -> CasGate.markRejected(u, p) }
+            return LoginResult(LoginState.FAIL, "登录失败: $alertMessage", credentialRejected = rejected)
         }
 
         // ── 检测 Safety Verify / MFA 二验页面 ──
@@ -755,9 +767,7 @@ open class XJTULogin(
         val responseBody = response.body.string()
         chooseAccountBody = null
         // 选完身份的响应和首次登录一样要验：报错提示 / Safety Verify 二验 / 非 2xx 都不能当成功。
-        // 原先这里不看响应直接 hasLogin = true，CAS 拒绝时会误报登录成功。
-        // 401 也在这里拦下：client 跟随重定向，最终 401 多半来自业务站而非 CAS 凭据校验，
-        // 交给 processLoginResponse 会被当成「用户名或密码错误」，进而触发全局密码失效。
+        // 非 2xx（含跳转到业务站后的 401）是选身份这一步没成，不是密码错，不置 credentialRejected。
         if (response.code !in 200..299) {
             hasLogin = false
             return LoginResult(LoginState.FAIL, "选择身份失败（HTTP ${response.code}）")
@@ -822,7 +832,7 @@ open class XJTULogin(
             .add("geolocation", "")
             .build()
         val loginResp = try {
-            CasGate.withCredentialPost {
+            CasGate.withCredentialPost(submittedCredential()) {
                 client.newCall(
                     Request.Builder().url(casResp.request.url.toString()).post(formBody).build()
                 ).execute()
@@ -1019,6 +1029,17 @@ open class XJTULogin(
         return true
     }
 
+    /** 这次提交的账号和明文密码（交给 [CasGate] 认「拒过的密码」）；还没拿到凭据时为 null。 */
+    private fun submittedCredential(): Pair<String, String>? {
+        val u = username ?: return null
+        val p = rawPassword ?: return null
+        return u to p
+    }
+
+    /** 统一认证页面上的提示是不是在说账号密码不对（别的提示如「验证码错误」「账号被锁」不算）。 */
+    private fun isCredentialAlert(alert: String): Boolean =
+        CREDENTIAL_ALERT_PHRASES.any { alert.contains(it, ignoreCase = true) }
+
     private fun extractAlertMessage(html: String): String? {
         val doc = Jsoup.parse(html)
         // 新版 CAS 使用 Vue <el-alert> 组件
@@ -1065,6 +1086,12 @@ open class XJTULogin(
     }
 
     companion object {
+        /** 统一认证的主机名：只有落在它上面的 401 才算密码被拒。 */
+        const val CAS_HOST = "login.xjtu.edu.cn"
+
+        /** 统一认证页面提示里表示「账号密码不对」的说法。 */
+        private val CREDENTIAL_ALERT_PHRASES = listOf("用户名或密码", "密码错误", "账号或密码", "密码不正确")
+
         /**
          * 判断 HTML 是否为统一认证返回的「Safety Verify」二次认证页面。
          */

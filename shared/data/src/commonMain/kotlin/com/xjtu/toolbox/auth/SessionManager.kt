@@ -196,12 +196,17 @@ class SessionManager {
         private set
     @Volatile var accountType: XJTULogin.AccountType = XJTULogin.AccountType.UNDERGRADUATE
 
-    fun setCredentials(username: String, password: String) {
+    /**
+     * [userConfirmed]：用户在登录界面亲手确认过这组密码（哪怕和原来一样）。这时也解除熔断，让它去统一认证实际验一次——
+     * 被拒了会再熔断；不解除的话，熔断后用户只能杀进程或切号。后台恢复会话时传 false，只有凭据真变了才解除。
+     */
+    fun setCredentials(username: String, password: String, userConfirmed: Boolean = false) {
         synchronized(accountStateLock) {
             val old = credentials
             credentials = username to password
-            // 凭据变更视为用户已知晓并响应，清除密码失效状态
-            if (old != null && old != credentials && _passwordInvalidated.value) {
+            // 换了密码或用户亲手确认：统一认证那边的「拒过」名单也放行这个账号
+            if (userConfirmed || (old != null && old != credentials)) CasGate.forgetRejected(username)
+            if ((userConfirmed || (old != null && old != credentials)) && _passwordInvalidated.value) {
                 _passwordInvalidated.value = false
                 _passwordInvalidatedSite.value = ""
                 Log.i(TAG, "Credentials updated, password invalidation cleared")
@@ -230,6 +235,12 @@ class SessionManager {
     private val _passwordInvalidated = MutableStateFlow(false)
 
     private val _passwordInvalidatedSite = MutableStateFlow("")
+
+    /** 密码已失效熔断：界面（弹窗、登录页报错）只读这一份。 */
+    val passwordInvalidated: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _passwordInvalidated
+
+    /** 触发熔断的站点名。 */
+    val passwordInvalidatedSite: kotlinx.coroutines.flow.StateFlow<String> get() = _passwordInvalidatedSite
 
     /**
      * 任一站点确认凭据无效时调用。所有后续 ensureLogin 将立即抛 [PasswordInvalidatedException]，
@@ -338,10 +349,11 @@ class SessionManager {
                     }
                     LoginState.FAIL -> {
                         val msg = result.message.ifBlank { "未知错误" }
-                        if (msg.contains("用户名或密码") ||
-                            msg.contains("密码错误") ||
-                            msg.contains("账号或密码")) {
+                        // 统一认证明确拒了密码（它自己的 401 或密码错提示，不会是业务站的 401）：熔断，
+                        // 和站点登录同一套上报。放在票据兜底之前：上次留下的旧票据不能把真的密码错盖过去
+                        if (result.credentialRejected) {
                             recordDiagnostic("ERROR", "webvpn", "WebVPN 凭据无效：$msg")
+                            reportPasswordInvalidated("webvpn", "WebVPN")
                             throw PasswordInvalidatedException("WebVPN", msg)
                         }
                         // 网关已登录时 /login?cas_login=true 会 302 回它记住的上次访问地址（可能是某个

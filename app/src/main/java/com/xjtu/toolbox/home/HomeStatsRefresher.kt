@@ -520,7 +520,8 @@ object HomeStatsRefresher {
         }
         try {
             // 认证退避只影响需登录的源，公开信息照常刷新。
-            val canLogin = manager?.credentials != null && com.xjtu.toolbox.auth.CasGate.blockedReason() == null
+            val canLogin = manager?.credentials != null && manager.passwordInvalidated.value.not() &&
+                com.xjtu.toolbox.auth.CasGate.blockedReason(manager.credentials) == null
             // 整轮绑定发起时的账号。SessionManager 切账号是原地重配而不是换实例，
             // 一轮十几秒里若切了账号，后面拉到的是新账号的数据；此时整轮作废、什么都不写。
             val roundAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId

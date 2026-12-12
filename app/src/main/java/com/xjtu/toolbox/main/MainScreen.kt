@@ -1375,6 +1375,13 @@ internal fun CoursesTab(
 /** 某个站点登录失败、疑似密码已改：暂停其他系统的自动登录，提示去更新密码。 */
 @Composable
 private fun PasswordInvalidatedDialog(loginState: AppLoginState, onUpdatePassword: () -> Unit) {
+    // 会话层一熔断（且已登录）就弹一次；还没登录时是登录页输错，登录页自己会报
+    val manager = loginState.sessionManager
+    LaunchedEffect(manager) {
+        manager?.passwordInvalidated?.collect { latched ->
+            if (latched && loginState.isLoggedIn) loginState.passwordInvalidatedDialogVisible = true
+        }
+    }
     if (!loginState.passwordInvalidatedDialogVisible) return
     val dismiss = { loginState.passwordInvalidatedDialogVisible = false }
     BackHandler(onBack = dismiss)
