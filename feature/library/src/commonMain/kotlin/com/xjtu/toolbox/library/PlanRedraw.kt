@@ -206,10 +206,13 @@ private fun DrawScope.drawPlanSeats(scene: PlanScene, pal: PlanPalette, lod: Pla
         val selected = seat.seatId == selectedSeatId
         val side = if (lod == PlanLod.Overview) u * 0.5f else u * 0.8f
         val corner = CornerRadius(if (lod == PlanLod.Overview) side / 2 else side * 0.28f)
-        drawSeatMark(
-            if (selected) null else seat.status, Offset(c.x - side / 2, c.y - side / 2), Size(side, side), corner,
-            density * px, pal, cross = lod != PlanLod.Overview,
-        )
+        val angle = scene.seatAngle[seat.seatId] ?: 0f
+        withTransform({ if (angle != 0f) rotate(angle, c) }) {
+            drawSeatMark(
+                if (selected) null else seat.status, Offset(c.x - side / 2, c.y - side / 2), Size(side, side), corner,
+                density * px, pal, cross = lod != PlanLod.Overview,
+            )
+        }
         // 椅背：背离桌子一侧的短横条，看得出朝哪边坐
         if (lod == PlanLod.Detail) scene.backrest[seat.seatId]?.let { b ->
             val bc = c + b * (side * 0.64f)
@@ -232,9 +235,14 @@ private fun DrawScope.drawPlanLabels(
         val label = o.label ?: return@forEachIndexed
         val poly = scene.objects[i]
         if (poly.isEmpty()) return@forEachIndexed
-        val c = t.toScreen(Offset(poly.sumOf { it.x.toDouble() }.toFloat() / poly.size, poly.sumOf { it.y.toDouble() }.toFloat() / poly.size))
-        if (!view.contains(c)) return@forEachIndexed
+        val box = poly.map { t.toScreen(it) }.let { pts ->
+            Rect(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
+        }
+        if (!view.overlaps(box)) return@forEachIndexed
         val m = measurer.measure(label, labelStyle.copy(color = pal.muted, fontSize = 11.sp))
+        // 写不进物件里（窄书架、小柱子）就不写，免得一排标签叠在一起
+        if (m.size.width > box.width - 4f * density || m.size.height > box.height) return@forEachIndexed
+        val c = box.center
         drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y - m.size.height / 2f))
     }
     if (lod == PlanLod.Detail) {

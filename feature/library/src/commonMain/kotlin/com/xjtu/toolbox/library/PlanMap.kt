@@ -121,13 +121,20 @@ internal fun planSceneOf(area: String, layout: SeatLayout, images: PlanImages?):
         val outside = seats.count { s -> rooms.none { inPolygon(s.center, it) } }
         if (outside > seats.size / 10) return null
     }
-    return PlanScene(map, seats, rooms)
+    val aligned = PlanAlign.align(map, seats, seatUnit(seats))
+    return PlanScene(aligned.map, aligned.seats)
 }
 
-/** 绘制前算好的几何：桌子轮廓、座位归属哪张桌、椅背朝向、内容外框。 */
-internal class PlanScene(val map: PlanMap, val seats: List<PlanSeat>, val rooms: List<List<Offset>>) {
-    /** 座位的中位边长：各种尺寸（线宽、缩放分层）都以它为单位。 */
-    val unit: Float = seats.map { min(it.width, it.height) }.sorted()[seats.size / 2]
+/** 座位的中位边长：各种尺寸（线宽、缩放分层、对齐容差）都以它为单位。 */
+private fun seatUnit(seats: List<PlanSeat>): Float = seats.map { min(it.width, it.height) }.sorted()[seats.size / 2]
+
+/**
+ * 绘制前算好的几何：桌子轮廓、座位归属哪张桌、椅背朝向、内容外框。
+ * [map] 和 [seats] 是排版规整（[PlanAlign]）之后的显示坐标，点选座位也按这份算，画在哪就点在哪。
+ */
+internal class PlanScene(val map: PlanMap, val seats: List<PlanSeat>) {
+    val rooms: List<List<Offset>> = map.rooms.map { it.toPoints() }
+    val unit: Float = seatUnit(seats)
     val tables: List<List<Offset>> = map.tables.map { it.outline() }
     val objects: List<List<Offset>> = map.objects.map { it.outline() }
     val voids: List<List<Offset>> = map.voids.map { it.toPoints() }
@@ -150,7 +157,7 @@ internal class PlanScene(val map: PlanMap, val seats: List<PlanSeat>, val rooms:
                 val (d, p) = nearestOnPolygon(c, poly)
                 if (d < bestD) { bestD = d; best = i; near = p }
             }
-            if (best < 0 || bestD > unit * 1.6f) continue
+            if (best < 0 || bestD > unit * PlanAlign.ATTACH) continue
             owner[s.seatId] = best
             // 座位和桌子重叠时用桌心定方向
             val from = if (bestD == 0f) centroid(tables[best]) else near
@@ -163,6 +170,11 @@ internal class PlanScene(val map: PlanMap, val seats: List<PlanSeat>, val rooms:
     }
 
     val tableSeats: List<List<PlanSeat>> = tables.indices.map { i -> seats.filter { tableOf[it.seatId] == i } }
+
+    /** 挂在斜放矩形桌上的座位跟着桌子转的角度（度），摆正的桌子不在表里。 */
+    val seatAngle: Map<String, Float> = tableOf.mapNotNull { (id, t) ->
+        map.tables[t].r?.getOrNull(4)?.takeIf { it != 0f }?.let { id to it }
+    }.toMap()
 
     fun hasSocket(seat: PlanSeat): Boolean = tableOf[seat.seatId]?.let { tableSocket[it] } ?: false
     fun tableHasSocket(i: Int): Boolean = tableSocket[i]
@@ -235,7 +247,7 @@ internal fun inPolygon(p: Offset, poly: List<Offset>): Boolean {
 }
 
 /** 点到多边形的距离和最近点；点在多边形里距离为 0。 */
-private fun nearestOnPolygon(p: Offset, poly: List<Offset>): Pair<Float, Offset> {
+internal fun nearestOnPolygon(p: Offset, poly: List<Offset>): Pair<Float, Offset> {
     if (poly.size < 2) return Float.MAX_VALUE to p
     var bestD = Float.MAX_VALUE
     var best = p

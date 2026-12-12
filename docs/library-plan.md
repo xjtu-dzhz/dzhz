@@ -75,8 +75,22 @@ python tools/gen-library-plan.py build
 `/qspace?lang=zh&floor=<楼层码>`、再请求 `/qseatuist?sp=<区域码>`（带 `X-Requested-With: XMLHttpRequest`）即可导出；
 区域码和楼层码见 `shared/model/.../LibrarySeatQr.kt`。
 
+改完标注或画法后出图自查（平时测试会跳过，设了快照路径才出图，写到 `feature/library/build/plan-preview/`）：
+
+```powershell
+$env:LIB_SEATS_DUMP = '<lib_seats.json 路径>'
+./gradlew :feature:library:jvmTest --tests '*PlanRenderPreviewJvmTest*' --tests '*LibraryPagePreviewJvmTest*'
+```
+
+前者每区出全景和细看两张，后者出竖屏整页（浅色、深色、选中座位）。
+
 ## App 里怎么画
 
+- 排版规整（`PlanAlign`）：标注里的桌子是从底图抠的、座位矩形是学校给的，都有几像素抖动。画之前统一规整一遍——
+  接近水平/竖直的桌子摆正，斜放的同批角度统一，尺寸相近的统一大小，轴向桌子的中心对齐成行列；
+  挂在矩形桌边的座位在桌子坐标系里排：同一条边一条线、离桌边距离同款桌子一致、间距大体均匀的拉成等距；
+  单人位对齐到附近的行列。一个座位最多挪 0.75 个座位边长，超了保持原位。点选按规整后的位置算。
+  所以标注时**不必**把坐标抠到像素级对齐，框住就行。
 - 分层：房间 → 窗、墙、书架等背景 → 桌子 → 座位；座号、设施图标、推荐气泡在屏幕空间画，大小不随缩放变、始终正向。
 - 缩放分层按座位在屏幕上的实际大小切换：全景（座位不到 8dp）只画点、桌子按上座率从绿到红；
   细看（18dp 以上）出座号、椅背朝向、插座、收藏星标。全景下点一下先放大到那张桌子。
