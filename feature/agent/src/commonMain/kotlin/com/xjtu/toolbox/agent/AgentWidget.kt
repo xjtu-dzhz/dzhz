@@ -479,8 +479,8 @@ private fun RoomRow(w: RoomWidget, r: RoomInfo, accent: Color) {
 @Composable
 private fun LiveRoomWidgetView(w: LiveRoomWidget, modifier: Modifier) {
     val accent = MiuixTheme.colorScheme.primary
-    // 和空闲教室页的"其它使用"同一个琥珀色
-    val inUseColor = Color(0xFFD9822B)
+    // 和空闲教室页的「其它使用」同一个语义提醒色
+    val inUseColor = com.xjtu.toolbox.ui.theme.SemanticColors.current.warning.foreground
     val shown = w.rooms.take(w.display.limit)
     WidgetCard(
         title = "空闲教室",
@@ -509,7 +509,7 @@ private fun LiveRoomWidgetView(w: LiveRoomWidget, modifier: Modifier) {
 private fun LiveRoomStatusBadge(room: com.xjtu.toolbox.emptyroom.LiveRoom) {
     WidgetBadge(
         when { room.isFree -> "此刻空闲"; room.isInUse -> "有人 · ${room.people} 人"; room.isInClass -> "上课中"; else -> "状态未知" },
-        when { room.isFree -> STATUS_OK; room.isInUse -> Color(0xFFD9822B); room.isInClass -> MiuixTheme.colorScheme.error; else -> MiuixTheme.colorScheme.onSurfaceVariantSummary },
+        when { room.isFree -> STATUS_OK; room.isInUse -> com.xjtu.toolbox.ui.theme.SemanticColors.current.warning.foreground; room.isInClass -> MiuixTheme.colorScheme.error; else -> MiuixTheme.colorScheme.onSurfaceVariantSummary },
     )
 }
 
@@ -673,7 +673,9 @@ private fun CardTransactions(w: CardWidget, onCard: Color) {
     if (w.transactions.size > w.display.limit) Text("显示 ${w.display.limit} / ${w.transactions.size} 笔", style = MiuixTheme.textStyles.footnote2, color = onCard.copy(alpha = 0.8f))
 }
 
-private val STATUS_OK = Color(0xFF2E9D5A)
+/** 正常、空闲、优秀：语义上的成功色，跟随深浅主题。 */
+private val STATUS_OK: Color
+    @Composable get() = com.xjtu.toolbox.ui.theme.SemanticColors.current.success.foreground
 
 
 // ── 仲英学辅资料卡 ───────────────────────────────────────────────────────

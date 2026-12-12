@@ -1013,55 +1013,17 @@ private fun EditorialFrontPage(
     val look = rememberHeroLook()
     var showAppearance by remember { mutableStateOf(false) }
     val configure = { showAppearance = true }
-    val ink = look.ink
-    val muted = look.muted
-    val rule = look.rule
     val mood = rememberLiquidMood(nextUp?.startAt, examSoon = exam != null, appearance = look.appearance)
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().liquidPaper()) {
             HeroWallpaper(look.appearance, mood, animated = !showAppearance, modifier = Modifier.matchParentSize())
-            Column(Modifier.fillMaxWidth()) {
-                val rowInk = remember(ink, muted, rule) { HeroRowInk(ink, muted, rule) }
-                val noticeRows: @Composable (List<Bulletin>) -> Unit = { list ->
-                    BulletinNoticePanel(
-                        bulletins = list,
-                        onTap = host::onBulletinTap,
-                        // 「查看详情」走一镜到底：面板自己登记起点矩形，宿主决定走 KIT 还是 Compose 放大
-                        onDetail = host::onBulletinDetail,
-                        onDismiss = host::onBulletinDismiss,
-                        embedded = rowInk,
-                    )
-                }
-                var rowsAbove = false
-                if (urgent.isNotEmpty()) {
-                    noticeRows(urgent)
-                    rowsAbove = true
-                }
-                nextUp?.let {
-                    if (rowsAbove) EditorialRule(Modifier.padding(horizontal = 18.dp), rule)
-                    EditorialNextUpLead(it, ink, muted, look.accent, onLongClick = configure) {
-                        it.route?.let(host::onRoute) ?: host.onProfile()
-                    }
-                    rowsAbove = true
-                }
-                if (exam != null) {
-                    if (rowsAbove) EditorialRule(Modifier.padding(horizontal = 18.dp), rule)
-                    HeroExamRow(exam, look, onClick = { host.onRoute(AppRoute.Schedule) }, onLongClick = configure)
-                    rowsAbove = true
-                }
-                if (inbox != null) {
-                    if (rowsAbove) EditorialRule(Modifier.padding(horizontal = 18.dp), rule)
-                    InboxBrief(inbox, ink, muted, onLongClick = configure) { host.onRoute(AppRoute.Inbox) }
-                    rowsAbove = true
-                }
-                if (routine.isNotEmpty()) {
-                    if (rowsAbove) EditorialRule(Modifier.padding(horizontal = 18.dp), rule)
-                    noticeRows(routine)
-                } else if (tip != null) {
-                    if (rowsAbove) EditorialRule(Modifier.padding(horizontal = 18.dp), rule)
-                    HomeTipRow(tip, host::onRoute, rowInk)
-                }
-            }
+            HeroBriefing(
+                host, look, nextUp, exam, inbox,
+                onConfigure = configure,
+                urgent = urgent,
+                routine = routine,
+                tip = tip?.let { t -> { HomeTipRow(t, host::onRoute, remember(look) { HeroRowInk(look.ink, look.muted, look.rule) }) } },
+            )
         }
     }
     if (showAppearance) {

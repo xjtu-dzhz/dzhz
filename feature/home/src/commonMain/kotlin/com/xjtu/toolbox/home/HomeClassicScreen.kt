@@ -96,6 +96,7 @@ import com.xjtu.toolbox.ui.components.rememberLiquidMood
 import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.theme.Editorial
+import com.xjtu.toolbox.bulletin.HeroRowInk
 import com.xjtu.toolbox.ui.theme.EditorialRule
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.serviceColor
@@ -483,21 +484,7 @@ private fun EditorialFrontPage(
         if (hasLead) {
             Box(Modifier.fillMaxWidth().liquidPaper()) {
                 HeroWallpaper(look.appearance, mood, animated = !showAppearance, modifier = Modifier.matchParentSize())
-                Column(Modifier.fillMaxWidth()) {
-                    nextUp?.let {
-                        EditorialNextUpLead(it, look.ink, look.muted, look.accent, onLongClick = configure) { it.route?.let(host::onRoute) ?: host.onProfile() }
-                    }
-                    if (exam != null) {
-                        if (nextUp != null) EditorialRule(Modifier.padding(horizontal = 18.dp), look.rule)
-                        HeroExamRow(exam, look, onClick = { host.onRoute(AppRoute.Schedule) }, onLongClick = configure)
-                    }
-                    if (inbox != null) {
-                        if (nextUp != null || exam != null) {
-                            EditorialRule(Modifier.padding(horizontal = 18.dp), look.rule)
-                        }
-                        InboxBrief(inbox, look.ink, look.muted, onLongClick = configure) { host.onRoute(AppRoute.Inbox) }
-                    }
-                }
+                HeroBriefing(host, look, nextUp, exam, inbox, onConfigure = configure)
             }
         }
         // 常用功能独立成一张白卡，和下面的分类卡同一套纸面。
@@ -539,12 +526,27 @@ internal fun rememberHeroLook(): HeroLook {
     )
 }
 
-/** 头卡里「考试」那一行：整行可点，长按设置卡片外观。 */
+/**
+ * 头卡里的次要信息合成一行小字：考试和待办各占一段、各自可点（长按设置卡片外观）。
+ * 「下一项」才是头卡的主角，这两样以前各占一整行、中间再隔横线，把主角挤小了。
+ */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-internal fun HeroExamRow(exam: HomeGlanceItem, look: HeroLook, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
+internal fun HeroGlanceLine(
+    exam: HomeGlanceItem?,
+    inbox: HomeInboxSummary?,
+    look: HeroLook,
+    onExam: () -> Unit,
+    onInbox: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    if (exam == null && inbox == null) return
+    // 点待办那段打开收纳页：ROM 支持时从这一段一镜到底
+    val origin = com.xjtu.toolbox.nav.rememberSeamlessOrigin(0.dp)
+    val small = TextStyle(fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Footnote, lineHeight = 16.sp)
+    @Composable
+    fun Segment(label: String, text: String, modifier: Modifier, onClick: () -> Unit) = Row(
+        modifier
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = SinkFeedback(),
@@ -552,21 +554,97 @@ internal fun HeroExamRow(exam: HomeGlanceItem, look: HeroLook, onClick: () -> Un
                 onLongClick = onLongClick,
                 onLongClickLabel = "设置卡片外观",
             )
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(exam.icon, null, tint = look.accent, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(exam.label, fontSize = 12.sp, color = look.muted)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(exam.value, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = look.ink)
-            exam.caption?.takeIf { it.isNotBlank() }?.let {
-                Text(it, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = look.muted)
+        Text(label, style = small, color = look.muted)
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = small, color = look.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        exam?.let {
+            Segment(it.label, it.value, Modifier.weight(1f, fill = false), onExam)
+        }
+        if (exam != null && inbox != null) {
+            Text("·", style = small, color = look.muted, modifier = Modifier.padding(horizontal = 8.dp))
+        }
+        inbox?.let { summary ->
+            val text = listOfNotNull(
+                summary.nextTodo,
+                summary.todoCount.takeIf { it > 0 }?.let { "$it 项" },
+            ).joinToString(" · ").ifEmpty { "去收纳里看看" }
+            Segment("待办", text, Modifier.weight(1f, fill = false).then(origin.modifier)) {
+                origin.open(AppRoute.Inbox, onInbox)
             }
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-            tint = look.muted.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
+    }
+}
+
+/**
+ * 头卡正文（经典布局与卡片组布局共用）：要紧公告 → 下一项（放大）→ 考试与待办一行小字 → 普通公告 / 小贴士。
+ * 行与行之间用留白分开，不画横线；普通公告多于一条时只露第一条，其余折成「还有 N 条公告」。
+ */
+@Composable
+internal fun HeroBriefing(
+    host: HomeHost,
+    look: HeroLook,
+    nextUp: HomeNextUp?,
+    exam: HomeGlanceItem?,
+    inbox: HomeInboxSummary?,
+    onConfigure: () -> Unit,
+    urgent: List<com.xjtu.toolbox.bulletin.Bulletin> = emptyList(),
+    routine: List<com.xjtu.toolbox.bulletin.Bulletin> = emptyList(),
+    tip: (@Composable () -> Unit)? = null,
+) {
+    val rowInk = remember(look.ink, look.muted, look.rule) { HeroRowInk(look.ink, look.muted, look.rule) }
+    val notices: @Composable (List<com.xjtu.toolbox.bulletin.Bulletin>) -> Unit = { list ->
+        com.xjtu.toolbox.bulletin.BulletinNoticePanel(
+            bulletins = list,
+            onTap = host::onBulletinTap,
+            // 「查看详情」走一镜到底：面板自己登记起点矩形，宿主决定走 KIT 还是 Compose 放大
+            onDetail = host::onBulletinDetail,
+            onDismiss = host::onBulletinDismiss,
+            embedded = rowInk,
+        )
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        if (urgent.isNotEmpty()) notices(urgent)
+        nextUp?.let {
+            EditorialNextUpLead(it, look.ink, look.muted, look.accent, onLongClick = onConfigure) {
+                it.route?.let(host::onRoute) ?: host.onProfile()
+            }
+        }
+        HeroGlanceLine(
+            exam, inbox, look,
+            onExam = { host.onRoute(AppRoute.Schedule) },
+            onInbox = { host.onRoute(AppRoute.Inbox) },
+            onLongClick = onConfigure,
+        )
+        when {
+            routine.size > 1 -> {
+                var all by remember { mutableStateOf(false) }
+                notices(if (all) routine else routine.take(1))
+                if (!all) {
+                    Text(
+                        "还有 ${routine.size - 1} 条公告",
+                        style = TextStyle(fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Footnote, lineHeight = 16.sp),
+                        color = look.muted,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = SinkFeedback(),
+                            ) { all = true }
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            routine.isNotEmpty() -> notices(routine)
+            tip != null -> tip()
+        }
     }
 }
 
@@ -718,8 +796,8 @@ internal fun EditorialNextUpLead(
                     Text(
                         timeLabel,
                         style = Editorial.figure.copy(
-                            fontSize = 28.sp,
-                            lineHeight = 32.sp,
+                            fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Display,
+                            lineHeight = 38.sp,
                             fontWeight = FontWeight.Normal,
                         ),
                         color = ink,
@@ -747,8 +825,8 @@ internal fun EditorialNextUpLead(
                         nextUp.title,
                         style = TextStyle(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 18.sp,
-                            lineHeight = 24.sp,
+                            fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Title,
+                            lineHeight = 26.sp,
                             letterSpacing = 0.4.sp,
                         ),
                         color = ink,
@@ -802,67 +880,6 @@ internal fun EditorialNextUpLead(
                 }
             }
         }
-    }
-}
-
-@Composable
-@OptIn(ExperimentalFoundationApi::class)
-internal fun InboxBrief(summary: HomeInboxSummary, ink: Color, muted: Color, onLongClick: () -> Unit, onClick: () -> Unit) {
-    // 点开收纳页：ROM 支持时从这一行一镜到底
-    val origin = com.xjtu.toolbox.nav.rememberSeamlessOrigin(0.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(origin.modifier)
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
-                onClick = { origin.open(AppRoute.Inbox, onClick) },
-                onLongClick = onLongClick,
-                onLongClickLabel = "设置卡片外观",
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "待办",
-            style = Editorial.kicker.copy(fontSize = 11.sp, letterSpacing = 1.5.sp),
-            color = ink,
-            modifier = Modifier
-                .border(0.6.dp, ink.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 5.dp, vertical = 1.5.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            summary.nextTodo ?: "去收纳里看看",
-            style = TextStyle(
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.5.sp,
-                lineHeight = 19.sp,
-                letterSpacing = 0.3.sp,
-            ),
-            color = ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            // 头卡右下角只报待办总数：「n 项待办」（原来「n 件没办 · m 组未读」两段并排）
-            summary.todoCount.takeIf { it > 0 }?.let { "$it 项待办" }.orEmpty(),
-            style = MiuixTheme.textStyles.footnote2,
-            color = muted,
-            maxLines = 1,
-            // 左边那条待办标题占着 weight(1f)，字号放大后这一格会被挤没，末尾给省略号（#622）
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.width(2.dp))
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = muted.copy(alpha = 0.7f),
-            modifier = Modifier.size(15.dp),
-        )
     }
 }
 

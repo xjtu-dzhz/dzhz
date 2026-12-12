@@ -558,7 +558,7 @@ private fun AccountRow(
                 )
                 if (account.isDemoAccount) {
                     Spacer(Modifier.width(8.dp))
-                    AccountInfoChip("演示", Color(0xFFFF9F0A))
+                    AccountInfoChip("演示", com.xjtu.toolbox.ui.theme.SemanticColors.current.warning.foreground)
                 }
                 if (isActive) {
                     Spacer(Modifier.width(8.dp))
