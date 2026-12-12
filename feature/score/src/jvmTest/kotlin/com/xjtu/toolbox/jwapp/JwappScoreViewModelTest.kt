@@ -134,6 +134,54 @@ class JwappScoreViewModelTest {
     }
 
     @Test
+    fun `最新学期换了：上一学期的报表、补全标记一起清掉，抽屉不会在新学期标题下放旧课`() {
+        val hiddenA = coarseGrade.copy(scoreList = coarseGrade.scoreList +
+            ScoreItem(id = "HID", termCode = TERM, courseName = "大学物理(PHYS100100)", score = "暂不能查看", coursePoint = 4.0))
+        val source = FakeJwappScoreSource(grades = listOf(hiddenA))
+        val jwxt = FakeJwxtScoreSupplement(
+            reported = listOf(ReportedGrade(courseName = "大学物理", coursePoint = 4.0, score = "91", gpa = 4.1, term = TERM)),
+        )
+        val vm = JwappScoreViewModel(source, jwxt)
+        assertTrue(awaitIdle(vm))
+        assertEquals(1, vm.reportGrades?.size)
+
+        val next = TermScore("2026-2027-2", "2026-2027学年 第二学期", listOf(
+            ScoreItem(id = "NEW", termCode = "2026-2027-2", courseName = "线性代数(MATH100200)", score = "90", scoreValue = 90.0),
+        ))
+        source.grades = listOf(next, hiddenA)
+        vm.load(silent = true)
+        assertTrue(awaitIdle(vm))
+
+        assertNull(vm.reportGrades, "新学期还没拉过报表")
+        assertTrue(vm.reportFilled.isEmpty())
+        assertNull(vm.reportHint)
+        vm.loadReport()
+        assertTrue(vm.reportGrades.orEmpty().none { it.term == TERM }, "抽屉只放新学期的课")
+    }
+
+    @Test
+    fun `两门课的分项乱序回来：各管各的加载标志，重开不重复请求`() {
+        val source = FakeJwappScoreSource(grades = listOf(coarseGrade))
+        val gateA = CompletableDeferred<Unit>()
+        val gateB = CompletableDeferred<Unit>()
+        source.detailGates = mapOf("A" to gateA, "B" to gateB)
+        val vm = JwappScoreViewModel(source, jwxt = null)
+        assertTrue(awaitIdle(vm))
+        val a = ScoreItem(id = "A", termCode = TERM, courseName = "课A", score = "90")
+        val b = ScoreItem(id = "B", termCode = TERM, courseName = "课B", score = "80")
+
+        vm.loadDetail(a)
+        vm.loadDetail(b)
+        gateA.complete(Unit)
+        assertEquals(setOf("B"), vm.detailLoading, "A 先回来不能把 B 的加载态收掉")
+        vm.loadDetail(b)
+        assertEquals(1, source.detailCalls.count { it == "B" }, "B 还在拉，重开不再发")
+        gateB.complete(Unit)
+        assertTrue(vm.detailLoading.isEmpty())
+        assertEquals(setOf("A", "B"), vm.courseDetails.keys)
+    }
+
+    @Test
     fun `最新学期没有看不到的成绩时不拉报表`() {
         val jwxt = FakeJwxtScoreSupplement(precise = precise)
         val vm = JwappScoreViewModel(FakeJwappScoreSource(grades = listOf(coarseGrade)), jwxt)
@@ -225,8 +273,15 @@ class JwappScoreViewModelTest {
             return grades
         }
 
-        override suspend fun getScoreDetail(courseId: String): ScoreDetail =
-            error("这个用例不拉分项成绩（id=$courseId）")
+        var detailGates: Map<String, CompletableDeferred<Unit>> = emptyMap()
+        val detailCalls = mutableListOf<String>()
+
+        override suspend fun getScoreDetail(courseId: String): ScoreDetail {
+            detailCalls += courseId
+            val gate = detailGates[courseId] ?: error("这个用例不拉分项成绩（id=$courseId）")
+            gate.await()
+            throw NoScoreDetailException()
+        }
 
         override suspend fun reAuthenticate() {
             reauthCalls++

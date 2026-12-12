@@ -107,6 +107,21 @@ class DiscussionsViewModel(
         )
     }
 
+    /**
+     * 新帖会不会出现在当前这份列表里：分类范围、作者、开启/关闭三样都要对得上。
+     * 两种排序（最近更新、最新发布）下新帖都排在置顶之后的第一位，不用再看排序。
+     */
+    private fun DiscussionsUiState.admits(post: GithubDiscussion): Boolean {
+        val scope = scope()
+        return (scope.isEmpty() || scope.any { it.id == post.category.id }) &&
+            (author == null || author.equals(post.author, ignoreCase = true)) &&
+            when (stateFilter) {
+                DiscussionStateFilter.OPEN -> !post.closed
+                DiscussionStateFilter.CLOSED -> post.closed
+                DiscussionStateFilter.ALL -> true
+            }
+    }
+
     fun load(more: Boolean = false) {
         val current = mutable.value
         if (current.loading || (more && current.nextCursor == null)) return
@@ -211,8 +226,7 @@ class DiscussionsViewModel(
             if (!isActive) return@launch
             result.fold(onSuccess = { created ->
                 mutable.update { state ->
-                    val scope = state.scope()
-                    val items = if (scope.isEmpty() || scope.any { it.id == created.category.id }) {
+                    val items = if (state.admits(created)) {
                         val (pinned, rest) = state.items.partition(GithubDiscussion::pinned)
                         pinned + created + rest
                     } else {

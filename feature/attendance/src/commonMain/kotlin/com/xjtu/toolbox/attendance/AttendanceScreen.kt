@@ -125,6 +125,8 @@ fun AttendanceScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     PageScaffold(
         title = "考勤",
+        // 副标题是页面上这份数据的学期（只读）；切换在右上角，没切成功之前这里不变
+        subtitle = state.termName,
         onBack = onBack,
         // 大标题下面挂一排分段胶囊（#888）；页面放在 App 底栏上时也在顶栏下沿，不在底部叠两排
         bottomContent = {
@@ -132,7 +134,7 @@ fun AttendanceScreen(
                 tabs = AttendanceTabs,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
-                visible = state.hasData || !(state.loading || state.error != null),
+                visible = state.loaded,
             )
         },
         actions = {
@@ -158,7 +160,7 @@ fun AttendanceScreen(
                         icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
                     ) {
                         state.terms.forEach { term ->
-                            option(term.name, selected = term.bh == state.termBh) { vm.selectTerm(term.bh) }
+                            option(term.name, selected = term.bh == state.menuTermBh) { vm.selectTerm(term.bh) }
                         }
                     }
                 }
@@ -170,13 +172,13 @@ fun AttendanceScreen(
     ) { page ->
         // 内容铺到顶栏下面；各列表自己把 page.top 放进 contentPadding
         when {
-            state.loading && !state.hasData && state.error == null -> {
+            !state.loaded && state.error == null -> {
                 FullPageState(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = page.top)
                 ) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp) }
             }
-            state.error != null && !state.hasData -> {
+            !state.loaded -> {
                 FullPageState(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = page.top)
@@ -204,7 +206,14 @@ fun AttendanceScreen(
                     ) { tab ->
                         when (tab) {
                             0 -> RecordList(state.records, page.top)
-                            1 -> StreamList(state.streams, source.capabilities.streams, page.top)
+                            1 -> StreamList(
+                                streams = state.streams,
+                                supported = source.capabilities.streams,
+                                error = state.streamsError,
+                                retrying = state.streamsLoading,
+                                onRetry = vm::retryStreams,
+                                topPadding = page.top,
+                            )
                             else -> StatList(state.stats, source.capabilities.stats, page.top)
                         }
                     }
@@ -283,16 +292,24 @@ private fun StreamList(
     streams: List<AttendanceStream>,
     /** 本端这一份取数真拿得到打卡流水吗（见 [AttendanceCapabilities.streams]）。 */
     supported: Boolean,
+    /** 这一栏单独没拉到（其余两栏正常）：显示失败和重试，不能说成「暂无」。 */
+    error: String?,
+    retrying: Boolean,
+    onRetry: () -> Unit,
     topPadding: androidx.compose.ui.unit.Dp,
 ) {
     AttendanceListShell(
         isEmpty = streams.isEmpty(),
         empty = {
-            EmptyState(
-                title = if (supported) "暂无打卡流水" else "暂不支持查看打卡流水",
-                subtitle = if (supported) "" else "请使用 App 或桌面版查看。",
-                modifier = it,
-            )
+            when {
+                retrying -> com.xjtu.toolbox.ui.components.SkeletonList(it, rows = 4, rowHeight = 64.dp)
+                error != null -> ErrorState(message = error, onRetry = onRetry, modifier = it)
+                else -> EmptyState(
+                    title = if (supported) "暂无打卡流水" else "暂不支持查看打卡流水",
+                    subtitle = if (supported) "" else "请使用 App 或桌面版查看。",
+                    modifier = it,
+                )
+            }
         },
         topPadding = topPadding,
     ) {

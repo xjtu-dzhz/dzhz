@@ -57,6 +57,7 @@ import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.math.abs
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -97,7 +98,7 @@ private fun slashDate(date: LocalDate): String = "${date.year}/${date.month.numb
 
 private fun slashMonthDay(date: LocalDate): String = "${date.month.number}/${date.day}"
 
-private fun formatRangeChip(start: LocalDate, end: LocalDate): String {
+internal fun formatRangeChip(start: LocalDate, end: LocalDate): String {
     return if (start.year == end.year) {
         "${slashMonthDay(start)}–${slashMonthDay(end)}"
     } else {
@@ -176,18 +177,22 @@ fun CampusCardScreen(
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     var showRangeMenu by remember { mutableStateOf(false) }
-    // 当前时间范围的一句话说法：顶栏菜单按钮的无障碍描述、流水和分析栏的小字共用
-    val rangeLabel = if (vm.timeRange == TimeRange.CUSTOM) {
+    // 菜单里选中的范围（请求的）：只给菜单用
+    val menuRangeLabel = if (vm.timeRange == TimeRange.CUSTOM) {
         vm.range.let { (start, end) -> formatRangeChip(start, end) }
     } else {
         "近${vm.timeRange.label}"
     }
+    // 页面上这份数据实际的范围：副标题、流水和分析栏的小字都说它，换范围没成功之前不变
+    val shown = vm.shown
+    val rangeLabel = shown?.label.orEmpty()
     // 宽屏「流水 / 分析」两栏的选中项。标签行在顶栏里，所以提到 Scaffold 外面
     val isWideTop = com.xjtu.toolbox.ui.isWideLayout()
     var wideTab by rememberSaveable { mutableIntStateOf(0) }
     PageScaffold(
         title = "校园卡",
         largeTitle = "校园卡",
+        subtitle = shown?.label,
         navigationIcon = {
             BackButton(onBack)
         },
@@ -204,14 +209,14 @@ fun CampusCardScreen(
                 com.xjtu.toolbox.ui.glass.CouiIconMenu(
                     expanded = showRangeMenu,
                     onExpandedChange = { showRangeMenu = it },
-                    icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$rangeLabel") },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$menuRangeLabel") },
                 ) {
                     TimeRange.entries.filter { it != TimeRange.CUSTOM }.forEach { range ->
                         option("近${range.label}", selected = range == vm.timeRange) { vm.selectRange(range) }
                     }
                     divider()
                     val custom = vm.timeRange == TimeRange.CUSTOM
-                    submenu("自定义", summary = rangeLabel.takeIf { custom }) {
+                    submenu("自定义", summary = menuRangeLabel.takeIf { custom }) {
                         quickRanges(todayOnCampus()).forEach { (label, dates) ->
                             option(label, selected = custom && vm.range == dates) {
                                 vm.selectCustomRange(dates.first, dates.second)
@@ -239,15 +244,18 @@ fun CampusCardScreen(
                     height = 2.dp,
                 )
             }
+            vm.transactionsError?.takeIf { showTabs && !vm.isReloadingRange }?.let { error ->
+                StaleTransactionsBar(shown = shown, error = error, onRetry = { vm.load(silent = true) })
+            }
         },
         scrollBehavior = scrollBehavior,
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
     ) { page ->
-        val rangeDates = vm.range
+        val rangeDates = shown?.let { it.start to it.end } ?: vm.range
         CustomRangeDialog(
             show = showCustomRange,
-            initialStart = rangeDates.first,
-            initialEnd = rangeDates.second,
+            initialStart = vm.range.first,
+            initialEnd = vm.range.second,
             onDismiss = { showCustomRange = false },
             onConfirm = { start, end ->
                 showCustomRange = false
@@ -336,6 +344,8 @@ fun CampusCardScreen(
                                                 transactions, transactions.size, vm.isLoadingMore, searchQuery,
                                                 onSearchChange = { searchQuery = it }, onLoadMore = vm::loadMore,
                                                 topContentPadding = topContentPadding, rangeLabel = rangeLabel,
+                                                error = vm.transactionsError.takeIf { shown == null },
+                                                onRetry = { vm.load(silent = true) },
                                             )
                                             else -> AnalyticsTab(
                                                 stats.monthly, stats.categories, stats.mealTimes, stats.weekdayWeekend,
@@ -367,6 +377,8 @@ fun CampusCardScreen(
                                     transactions, transactions.size, vm.isLoadingMore, searchQuery,
                                     onSearchChange = { searchQuery = it }, onLoadMore = vm::loadMore,
                                     topContentPadding = topContentPadding, rangeLabel = rangeLabel,
+                                    error = vm.transactionsError.takeIf { shown == null },
+                                    onRetry = { vm.load(silent = true) },
                                 )
                                 2 -> AnalyticsTab(
                                     stats.monthly, stats.categories, stats.mealTimes, stats.weekdayWeekend,
@@ -447,6 +459,34 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
+    }
+}
+
+/**
+ * 流水没更新成功时挂在标签行下面的常驻提示：页面上仍是哪段、什么时候的数据，旁边重试。
+ * 一笔流水都没有时（余额成功、流水失败）只说失败。
+ */
+@Composable
+private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () -> Unit) {
+    val text = if (shown == null) {
+        "流水加载失败：$error"
+    } else {
+        val at = Instant.fromEpochMilliseconds(shown.updatedAt).toLocalDateTime(CampusTimeZone)
+        val time = "${at.month.number}/${at.day} ${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
+        "流水没更新成功，显示的是${shown.label}（$time）的数据"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.error,
+            maxLines = 2,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(text = "重试", onClick = onRetry)
     }
 }
 
@@ -773,9 +813,16 @@ private fun TransactionTab(
     onSearchChange: (String) -> Unit,
     onLoadMore: () -> Unit,
     topContentPadding: Dp = 0.dp,
-    /** 当前时间范围（如「近1个月」）。时间范围在顶栏菜单里，这里用小字交代一句。 */
+    /** 这份流水实际的时间范围（如「近1个月」）。时间范围在顶栏菜单里，这里用小字交代一句。 */
     rangeLabel: String = "",
+    /** 一笔流水都还没拿到、而且拉失败了（余额可能已经有了）：显示失败和重试，不说成「共 0 笔」。 */
+    error: String? = null,
+    onRetry: () -> Unit = {},
 ) {
+    if (error != null && transactions.isEmpty()) {
+        ErrorState(error, onRetry, Modifier.fillMaxSize().padding(top = topContentPadding))
+        return
+    }
     val filtered = remember(transactions, searchQuery) {
         if (searchQuery.isBlank()) transactions
         else transactions.filter { tx ->

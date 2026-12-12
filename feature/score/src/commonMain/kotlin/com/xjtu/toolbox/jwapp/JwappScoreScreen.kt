@@ -481,7 +481,7 @@ fun JwappScoreScreen(
                                             val isUnevaluated = ScoreReportFill.isHidden(scoreItem.score)
                                             val isExpanded = expandedCourseId == scoreItem.id
                                             val detail = vm.courseDetails[scoreItem.id]
-                                            val isDetailLoading = vm.detailLoading == scoreItem.id
+                                            val isDetailLoading = scoreItem.id in vm.detailLoading
                                             val isSelected = scoreItem.id in selectedCourseIds
                                             ScoreRow(
                                                 // 第一屏按整页顺序错峰淡入，后面的直接就位

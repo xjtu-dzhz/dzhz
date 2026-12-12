@@ -10,7 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import com.xjtu.toolbox.util.LatestRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -123,7 +123,9 @@ internal class NotificationViewModel(
     // 枚举的自然序就是 ordinal 序，键的语义不变（它只是缓存 map 的键）。
     private val cacheKey: String get() = selectedSources.sorted().joinToString(",")
     val searching get() = searchQuery.isNotBlank()
-    private var loadJob: Job? = null
+
+    /** 首屏、刷新、翻页同属一轮：换来源或刷新就整轮作废，旧来源的页回来既不混进列表、也不写缓存、不改页码。 */
+    private val requests = LatestRequest(viewModelScope)
 
     init {
         viewModelScope.launch {
@@ -153,13 +155,13 @@ internal class NotificationViewModel(
     }
 
     fun reload() {
-        loadJob?.cancel()
         page = 1
         hasMorePages = true
+        isLoadingMore = false
         cache[cacheKey]?.let { notifications = it }
-        loadJob = viewModelScope.launch {
+        requests.restart {
             load(page = 1, append = false)
-            reloadGeneration++
+            if (isCurrent) reloadGeneration++
         }
     }
 
@@ -167,10 +169,10 @@ internal class NotificationViewModel(
         if (searching || isLoading || isLoadingMore || !hasMorePages || notifications.isEmpty() || !tagAutoLoad) return
         isLoadingMore = true
         if (filtering) tagPagesLoaded++
-        viewModelScope.launch { load(page = page + 1, append = true) }
+        requests.current.launch { load(page = page + 1, append = true) }
     }
 
-    private suspend fun load(page: Int, append: Boolean) {
+    private suspend fun LatestRequest.Round.load(page: Int, append: Boolean) {
         val key = cacheKey
         if (!append && cache[key] == null) isLoading = true
         errorMessage = null
@@ -178,6 +180,8 @@ internal class NotificationViewModel(
         val sources = selectedSources.toList()
         try {
             val fetched = api.merged(sources, page)
+            // 换了来源 / 刷新了：这一页属于旧的那一轮，整份丢掉
+            if (!isCurrent) return
             skippedSourceNotice = fetched.skipped.takeIf { it.isNotEmpty() }
                 ?.joinToString("、") { it.displayName }?.let { "$it 暂不可达，可能是网络问题或站点维护" }
             if (append) {
@@ -195,14 +199,18 @@ internal class NotificationViewModel(
                 hasMorePages = fetched.hasMore
             }
             cache[key] = notifications
-            this.page = page
+            this@NotificationViewModel.page = page
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!isCurrent) return
             if (append) hasMorePages = false else errorMessage = FriendlyError.of(e, "加载通知")
         } finally {
-            isLoading = false
-            isLoadingMore = false
+            // 只有当前这一轮能收起加载态：旧轮结束时新轮可能还在加载
+            if (isCurrent) {
+                isLoading = false
+                isLoadingMore = false
+            }
         }
     }
 
