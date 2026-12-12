@@ -95,4 +95,8 @@ data class ExternalToolRequest(
     val arguments: String,
     /** 确认弹窗的自定义标题（如学生资料的「允许小岱读取这些个人信息？」）；null 用默认的远程工具文案。 */
     val title: String? = null,
+    /** 弹窗正文；null 用「服务 / 工具 / 参数」三行。 */
+    val body: String? = null,
+    /** 标题下的说明；null 用远程工具那句。 */
+    val summary: String? = null,
 )

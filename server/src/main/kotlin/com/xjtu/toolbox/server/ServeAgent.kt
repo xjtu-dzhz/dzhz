@@ -313,6 +313,13 @@ class ServeAgent(
 
         com.xjtu.toolbox.auth.checkSessionGuard()
         if (failure != null) {
+            // 历史不能停在这轮的 user 上：下一条 user 接着发就成了两条 user 相连，模型把旧问题当成还没答
+            if (history.lastOrNull()?.jsonObject?.get("role")?.stringValue == "user") {
+                history.add(buildJsonObject {
+                    put("role", "assistant")
+                    put("content", if (failure!!.kind == "session_expired") "[登录中断]" else "[网络中断]")
+                })
+            }
             // 失败也要落盘（与 `AgentViewModel` 的 `finally` 里那份 persist 同一时机）：
             // 屏上看见的那句「出错了：…」下次进来还在，不会因为刷新就消失。
             ui.add(StoredMessage(role = "assistant", content = partialReply.toString().let { if (it.isEmpty()) errorBubbleText(failure!!) else "$it\n\n[网络中断]" }, timestamp = now))

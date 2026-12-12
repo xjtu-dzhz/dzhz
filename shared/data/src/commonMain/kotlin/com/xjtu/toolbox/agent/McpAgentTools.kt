@@ -42,10 +42,13 @@ class McpAgentTools(
 
     suspend fun testConnection(): String = "连接成功，可用工具 ${listTools().size} 个"
 
+    /** 远程服务交回的都是外部内容；每次调用本身已经逐次弹窗确认。 */
+    override fun isExternalSource(toolName: String): Boolean = true
+
     override suspend fun execute(name: String, argsJson: String): String {
         require(config.mcpEnabled) { "MCP 已关闭" }
         return when (name) {
-            "mcp_list_tools" -> JsonArray(listTools()).toString() + "\n" + ToolReply.EXTERNAL_DATA
+            "mcp_list_tools" -> JsonArray(listTools()).toString()
             "mcp_call_tool" -> {
                 val args = AppJson.parseToJsonElement(argsJson).jsonObject
                 val tool = args["name"]?.jsonPrimitive?.content.orEmpty()
@@ -58,7 +61,7 @@ class McpAgentTools(
                 }
                 mutex.withLock {
                     initialize()
-                    rpc("tools/call", buildJsonObject { put("name", tool); put("arguments", arguments) }).toString() + "\n" + ToolReply.EXTERNAL_DATA
+                    rpc("tools/call", buildJsonObject { put("name", tool); put("arguments", arguments) }).toString()
                 }
             }
             else -> ToolReply.notFound("tool", name)
@@ -172,6 +175,7 @@ class McpAgentTools(
                         }
                         if (continuation.isActive) continuation.resume(result)
                     } catch (error: Exception) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
                         if (continuation.isActive) continuation.resumeWithException(error)
                     }
                 }

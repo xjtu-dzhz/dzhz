@@ -159,6 +159,11 @@ private class FilteredAgentTools(
 
     override fun drainWidgets(): List<AgentWidget> = inner.drainWidgets()
 
+    override fun isExternalSource(toolName: String): Boolean = inner.isExternalSource(toolName)
+
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? =
+        inner.approvalFor(toolName, argsJson, context)
+
     override suspend fun execute(name: String, argsJson: String): String {
         if (name !in allow) return ToolReply.notFound("tool", name)
         val result = inner.execute(name, argsJson)

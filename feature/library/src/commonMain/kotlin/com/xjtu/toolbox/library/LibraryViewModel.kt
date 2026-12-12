@@ -26,11 +26,10 @@ import kotlinx.coroutines.withContext
 // ══════ 本地偏好 ══════
 
 /** 图书馆本地偏好所在的存储（Android 上就是那个 SharedPreferences 文件，名字不能改）。 */
-private const val PREF_NAME = "library_favorites"
+private const val PREF_NAME = LibraryHomeCampus.PREF_NAME
 private const val KEY_CAMPUS = "library_campus"
 
 /** 切去别的校区时记下原校区：进程被杀走不到 onCleared，下次进页面补切回去。 */
-private const val KEY_PENDING_HOME = "pending_home_campus"
 private const val KEY_VIEW_MODE = "seat_view_mode"
 /** 用户上次手动选的校区 / 楼层 / 区域（键名后缀账号）。 */
 private const val KEY_LAST_CAMPUS = "seat_last_campus"
@@ -221,9 +220,12 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
 
     private fun savePreferredCampus(value: LibraryCampus) = prefs.putString(KEY_CAMPUS + account, value.id)
 
-    private fun pendingHome() = LibraryCampus.byId(prefs.getString(KEY_PENDING_HOME + account))
+    /** 和小岱共用的「原校区」记录（见 [LibraryHomeCampus]）。 */
+    private val home = LibraryHomeCampus(prefs, account)
 
-    private fun savePendingHome(value: LibraryCampus?) = prefs.putString(KEY_PENDING_HOME + account, value?.id)
+    private fun pendingHome() = home.pending()
+
+    private fun savePendingHome(value: LibraryCampus?) = home.remember(value)
 
     private fun applyCampus(value: LibraryCampus) {
         campus = value

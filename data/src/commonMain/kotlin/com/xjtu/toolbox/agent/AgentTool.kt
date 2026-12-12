@@ -117,6 +117,39 @@ class AgentToolRegistry(
     /** 只读取数、卡片经 emitWidget 记的这些可以同一轮并行（不同站点同时跑，同一站点仍串行）。 */
     override fun runsInParallel(toolName: String): Boolean = toolName in parallelReads
 
+    /**
+     * 交回外部来源内容的工具：通知正文、学辅文件、思源作业说明与附件、活动正文、当前页文字（含内置浏览器网页）、
+     * 教师简介。循环给它们的结果加定界，见 [AgentTools.isExternalSource]。
+     */
+    override fun isExternalSource(toolName: String): Boolean = toolName in externalSources
+
+    private val externalSources = setOf(
+        "get_notifications", "list_zyxf", "read_zyxf_file", "get_lms", "get_lms_activity", "activity",
+        "read_current_page", "find_faculty",
+    )
+
+    /** 持久写入每次都要用户点头：偏好会进之后每段对话的系统提示，应用设置改了一直生效。 */
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
+        val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
+        return when (toolName) {
+            "preference" -> {
+                if (args.argStr("action")?.trim() == "list") return null
+                val key = args.argStr("key").orEmpty().trim()
+                val value = args.argStr("value").orEmpty().trim()
+                if (key.isEmpty()) null
+                else if (value.isEmpty()) ToolApproval("允许小岱忘掉这条偏好？", "忘掉：$key", ToolApproval.Kind.PERSISTENT)
+                else ToolApproval("允许小岱记住这条偏好？", "$key：$value\n之后每段对话都会带上它。", ToolApproval.Kind.PERSISTENT)
+            }
+            "app_setting" -> {
+                val key = args.argStr("key").orEmpty().trim()
+                val value = args.argStr("value").orEmpty().trim()
+                if (key.isEmpty() || value.isEmpty()) null
+                else ToolApproval("允许小岱修改设置？", "$key 改为 $value", ToolApproval.Kind.PERSISTENT)
+            }
+            else -> null
+        }
+    }
+
     private val parallelReads = setOf(
         "get_calendar", "get_schedule", "get_exam_schedule", "search_school_courses", "get_empty_rooms",
         "get_attendance", "get_grades", "get_card_info", "get_notifications", "search_yellow_page",
@@ -323,6 +356,7 @@ class AgentToolRegistry(
                 limit = args.argInt("limit") ?: 10
             )
             "preference" -> memory.handleTool(args)
+            "advisor_contact" -> env.advisorContacts().takeIf { it.isNotEmpty() }?.joinToString("\n") ?: ToolReply.empty("advisor_contact")
             "find_faculty" -> findFaculty(
                 name = args.argStr("name") ?: "",
                 college = args.argStr("college"),
@@ -479,6 +513,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("search_school_courses", e.message)
         }
     }
@@ -548,6 +583,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             agentStaleFallback(dataCache, "agent_attendance", ToolReply.failed("get_attendance", e.message))
         }
     }
@@ -620,6 +656,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             agentStaleFallback(dataCache, "agent_grades_${term ?: "all"}", ToolReply.failed("get_grades", e.message))
         }
     }
@@ -712,6 +749,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             agentStaleFallback(dataCache, "agent_card", ToolReply.failed("get_card_info", e.message))
         }
     }
@@ -778,7 +816,6 @@ class AgentToolRegistry(
                         append("${n.date}｜${n.source.displayName}｜${n.title}｜${n.link}\n")
                         noticeExcerpt(n.description)?.let { append("  摘要：$it\n") }
                     }
-                    append("\n" + ToolReply.EXTERNAL_DATA)
                 }
             }
             // 限时取：慢的学院站不拖住整轮，到点没回来的写明这次没取到
@@ -796,11 +833,11 @@ class AgentToolRegistry(
                     append("${n.date}｜${n.source.displayName}｜${n.title}｜${n.link}\n")
                     noticeExcerpt(n.description)?.let { append("  摘要：$it\n") }
                 }
-                append("\n" + ToolReply.EXTERNAL_DATA)
             }
             dataCache.writeJson("agent_notifications", text)
             text
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             agentStaleFallback(dataCache, "agent_notifications", ToolReply.failed("get_notifications", e.message))
         }
     }
@@ -828,6 +865,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("get_library.booking", e.message)
         }
     }
@@ -883,6 +921,7 @@ class AgentToolRegistry(
                 append("\ntap_to_download: true")
             }.trimEnd()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("list_zyxf", e.message)
         }
     }
@@ -901,6 +940,7 @@ class AgentToolRegistry(
                 append("\ntap_to_download: true")
             }.trimEnd()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("list_zyxf", e.message)
         }
     }
@@ -968,7 +1008,15 @@ class AgentToolRegistry(
         val booking = if (bookingResult.isSuccess) bookingResult.getOrNull()?.let {
             listOfNotNull(it.area, it.seatId?.let { id -> "座位 $id" }, it.statusText).joinToString(" · ")
         } ?: "当前没有预约" else null
-        val current = withContext(Dispatchers.IO) { runCatching { api.getCurrentCampus() }.getOrNull() }
+        val home = com.xjtu.toolbox.library.LibraryHomeCampus.forActiveAccount()
+        var current = withContext(Dispatchers.IO) { runCatching { api.getCurrentCampus() }.getOrNull() }
+        // 上次查别的校区时进程被杀、没切回去：先切回原校区（图书馆页也认这份记录）
+        home.pending()?.let { back ->
+            if (current == back || withContext(Dispatchers.IO) { runCatching { api.switchCampus(back) }.getOrDefault(false) }) {
+                home.remember(null)
+                current = back
+            }
+        }
         val requested = campusArg?.trim()?.takeIf { it.isNotEmpty() }?.let { arg ->
             com.xjtu.toolbox.library.LibraryCampus.entries.firstOrNull { arg.contains(it.displayName) || it.displayName.contains(arg) }
                 ?: return ToolReply.notFound("campus", arg, com.xjtu.toolbox.library.LibraryCampus.entries.map { it.displayName })
@@ -980,8 +1028,11 @@ class AgentToolRegistry(
 
         // 区域和空座都跟着账号在图书馆系统里的校区（rplace）走：查别的校区得先切过去，查完切回来，
         // 和图书馆页「看一眼别的校区」一个规矩——不能因为屁岱查了一下就把用户的账号留在那边。
-        val switched = current != null && campus != current &&
-            withContext(Dispatchers.IO) { runCatching { api.switchCampus(campus) }.getOrDefault(false) }
+        // 切走前先记下原校区：中途被杀，下次（这里或图书馆页）照记录切回
+        val away = current != null && campus != current
+        if (away) home.remember(current)
+        val switched = away && withContext(Dispatchers.IO) { runCatching { api.switchCampus(campus) }.getOrDefault(false) }
+        if (away && !switched) home.remember(null)
         if (current != null && campus != current && !switched) {
             return ToolReply.failed("get_library.campus", "切到${campus.displayName}查询失败")
         }
@@ -997,10 +1048,11 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             return ToolReply.failed("get_library.seats", e.message)
         } finally {
-            if (switched) {
-                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { runCatching { api.switchCampus(current) } }
+            if (switched) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                if (runCatching { api.switchCampus(current!!) }.getOrDefault(false)) home.remember(null)
             }
         }
     }
@@ -1113,6 +1165,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             if (cacheTermForFallback.isNotBlank()) {
                 ScheduleCache.readTextbooks(dataCache, cacheTermForFallback)
                     ?.let { return textbooksReply(course, cacheTermForFallback, it, cached = true) }
@@ -1183,6 +1236,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             ToolReply.notLoggedIn(LoginType.SS.label)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed(action ?: "activity", e.message)
         }
     }
@@ -1198,9 +1252,9 @@ class AgentToolRegistry(
     private suspend fun ssActivityOne(api: com.xjtu.toolbox.ss.SsActivityApi, action: String, id: String?, confirmed: Boolean): String {
         val hd = id?.trim()?.takeIf { it.isNotEmpty() } ?: return ToolReply.missing("id")
         val d = api.detail(hd)
-        fun confirmCard(note: String): String {
-            // 活动报名不并行跑（见 runsInParallel），确认卡照旧记进共用缓冲
-            pendingWidgets.add(ActivityConfirmWidget(hd, action, d.base.title, d.base.start, d.place, note,
+        suspend fun confirmCard(note: String): String {
+            // 记进这次调用自己的格子（循环给每个调用一个），不留在共用缓冲里串到下一轮
+            pendingWidgets.emitWidget(ActivityConfirmWidget(hd, action, d.base.title, d.base.start, d.place, note,
                 cardId = kotlin.random.Random.nextLong().toULong().toString(36)))
             return ToolReply.CARD_SHOWN + "\ncard_display: activity_confirm; action=$action; user_taps_to_confirm; not_submitted_yet"
         }
@@ -1274,6 +1328,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             agentStaleFallback(dataCache, "agent_coupons", ToolReply.failed("get_coupons", e.message))
         }
     }
@@ -1404,6 +1459,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("get_lms.courses", e.message)
         }
     }
@@ -1445,6 +1501,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("get_lms.activities", e.message)
         }
     }
@@ -1485,6 +1542,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("get_lms.assignments", e.message)
         }
     }
@@ -1578,6 +1636,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("get_lms_activity", e.message)
         }
     }
@@ -1669,6 +1728,7 @@ class AgentToolRegistry(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("get_fitness_score", e.message)
         }
     }
@@ -1770,6 +1830,7 @@ class AgentToolRegistry(
                 "weeks: ${com.xjtu.toolbox.schedule.CustomCourseConflicts.describeWeeks(weekList.sorted())}" +
                 if (conflicts.isNotEmpty()) "; overlaps_kept: ${conflicts.joinToString("；")}" else ""
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("add_schedule_event", e.message)
         }
     }

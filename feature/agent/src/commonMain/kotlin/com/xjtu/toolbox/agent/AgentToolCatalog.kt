@@ -17,7 +17,7 @@ private val DOC_MODES = arrayOf("auto", "info", "search", "text", "images")
 /** `app_setting` 认的全部设置项（手机上的）；各端按自己真有的收窄。 */
 val AGENT_ALL_SETTING_KEYS = listOf(
     "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
-    "default_tab", "network_mode", "account_type", "update_channel", "update_track", "receive_preview_updates",
+    "default_tab", "network_mode", "update_channel", "update_track", "receive_preview_updates",
 )
 
 fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String> = AGENT_ALL_SETTING_KEYS): String {
@@ -92,6 +92,9 @@ fun agentToolDefinitions(honored: Set<AgentCapability>, settingKeys: List<String
             "category" to agentStrProp("党群机构/行政机构/直属单位/附属单位/其它。"),
             "limit" to agentIntProp("条数，默认 10，上限 20。"),
         )))
+    arr.add(agentTool("advisor_contact",
+        "我的辅导员、班主任的电话和办公室（来自学籍档案）。",
+        agentParams()))
     arr.add(agentTool("preference",
         "本机长期记住的用户偏好与个人信息：列出、写入、改名或删除，返回改后的完整清单。" +
             "键名为校区、学院、专业、年级、书院的条目会覆盖学校系统里的信息。",

@@ -41,8 +41,9 @@ class AndroidAgentToolEnv(
 
     override val activeUsername: String get() = loginState.activeUsername
 
+    /** 当前登录账号的身份（随切账号、学校识别更新），不是不分账号的旧偏好。 */
     override val accountType: AccountType
-        get() = runCatching { CredentialStore(context).accountType }.getOrDefault(AccountType.UNDERGRADUATE)
+        get() = loginState.accountType
 
     // DataCache 构造时绑账号：换账号必须重建，否则工具读写的是旧账号缓存（见 AgentViewModel）。
     override val cache: ScheduleCacheStore = DataCache(this.context, account)
@@ -71,13 +72,22 @@ class AndroidAgentToolEnv(
             p.className.takeIf { it.isNotBlank() }?.let { add("- 班级：$it") }
             p.campusName.takeIf { it.isNotBlank() }?.let { add("- 校区：$it") }
             if (p.grade > 0) add("- 年级：${p.grade} 级")
-            // 请假、证明、心情不好时最该找的人；「我辅导员电话多少」黄页里查不到
+            // 系统提示每段对话都发给服务商：辅导员、班主任只带名字，电话、办公室要用时经学生资料工具（逐次确认）读
+            if (p.counselorName.isNotBlank()) add("- 辅导员：${p.counselorName}")
+            if (p.classTeacherName.isNotBlank()) add("- 班主任：${p.classTeacherName}")
+        }
+    }
+
+    // 请假、证明、心情不好时最该找的人；「我辅导员电话多少」黄页里查不到
+    override fun advisorContacts(): List<String> {
+        val p = HelloProfileStore.cached(context) ?: return emptyList()
+        return buildList {
             if (p.counselorName.isNotBlank()) {
-                val office = p.counselorOffice.takeIf { it.isNotBlank() }?.let { "辅导员办公室：$it" }
-                add("- 辅导员：" + listOfNotNull(p.counselorName, p.counselorPhone, office).filter { it.isNotBlank() }.joinToString("｜"))
+                val office = p.counselorOffice.takeIf { it.isNotBlank() }?.let { "办公室：$it" }
+                add("辅导员：" + listOfNotNull(p.counselorName, p.counselorPhone, office).filter { it.isNotBlank() }.joinToString("｜"))
             }
             if (p.classTeacherName.isNotBlank()) {
-                add("- 班主任：" + listOf(p.classTeacherName, p.classTeacherPhone).filter { it.isNotBlank() }.joinToString("｜"))
+                add("班主任：" + listOf(p.classTeacherName, p.classTeacherPhone).filter { it.isNotBlank() }.joinToString("｜"))
             }
         }
     }

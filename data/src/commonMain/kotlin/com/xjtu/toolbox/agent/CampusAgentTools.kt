@@ -275,6 +275,7 @@ abstract class CampusAgentTools(
                 limit = 60,
             )
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             return ToolReply.failed("find_faculty", e.message)
         }
         val members = college?.takeIf { it.isNotBlank() }
@@ -475,6 +476,7 @@ abstract class CampusAgentTools(
                 if (result.size == limit.coerceIn(1, 20)) append("（已按 limit 截断）")
             }.trimEnd()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("search_yellow_page", e.message)
         }
     }
@@ -508,6 +510,7 @@ abstract class CampusAgentTools(
         } catch (e: com.xjtu.toolbox.auth.AuthExpiredException) {
             throw e
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("get_schedule", e.message)
         }
     }

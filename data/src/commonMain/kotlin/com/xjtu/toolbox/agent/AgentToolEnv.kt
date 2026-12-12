@@ -51,6 +51,9 @@ interface AgentToolEnv {
     /** 学籍档案（学院、书院、专业、班级、校区、辅导员……）写成画像里的行；这一端没有档案时空表。[collegeKnown] 为 true 就不再补学院。 */
     fun profileLines(collegeKnown: Boolean): List<String>
 
+    /** 辅导员、班主任的电话和办公室（学籍档案里的）。不进系统提示，模型要用时经 `advisor_contact` 现取。 */
+    fun advisorContacts(): List<String> = emptyList()
+
     /** 通知按身份挑来源用的学籍档案里的学院、书院；没有档案时 null。 */
     fun profileOrgs(): Pair<String?, String?>
 

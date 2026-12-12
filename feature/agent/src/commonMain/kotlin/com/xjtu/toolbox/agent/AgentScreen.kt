@@ -88,12 +88,12 @@ fun AgentScreen(
         top.yukonga.miuix.kmp.window.WindowDialog(
             show = true,
             title = request.title ?: "允许调用远程工具？",
-            summary = "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
+            summary = request.summary ?: "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
             onDismissRequest = { vm.answerExternalTool(false) },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    Text("服务：${request.endpoint}\n工具：${request.tool}\n参数：${request.arguments}")
+                    Text(request.body ?: "服务：${request.endpoint}\n工具：${request.tool}\n参数：${request.arguments}")
                 }
                 val leaks = remember(request.arguments) { personalDataHints(request.arguments) }
                 if (leaks.isNotEmpty()) {

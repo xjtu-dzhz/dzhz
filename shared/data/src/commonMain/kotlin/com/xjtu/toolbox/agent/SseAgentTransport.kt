@@ -179,6 +179,8 @@ class SseAgentTransport : AgentTransport {
                     val data = line.substring(5).trim()
                     if (data == "[DONE]") { completed = true; break }
                     val chunk = runCatching { AppJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: continue
+                    // 中转站在 200 里下发的错误帧（限流、余额不足、模型不存在）：照原因报，不当成断流去静默重试
+                    providerError(chunk)?.let { throw RuntimeException("LLM 请求失败：$it") }
                     chunk.get("usage")?.takeIf { !it.isNull && it.isObject }?.jsonObject
                         ?.get("total_tokens")
                         ?.takeIf { !it.isNull }?.longValue?.let { totalTokens = it }
@@ -364,6 +366,16 @@ class SseAgentTransport : AgentTransport {
         }
         if (!parser.completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
         return parser.result()
+    }
+
+    /** Chat 线流里的错误帧：`{"error":{"message":…,"code":…}}` 或 `{"error":"…"}`；不是错误帧返回 null。 */
+    private fun providerError(chunk: JsonObject): String? {
+        val error = chunk["error"]?.takeIf { !it.isNull } ?: return null
+        (error as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { return it }
+        val obj = error as? JsonObject ?: return "未知错误"
+        val message = obj["message"]?.takeIf { !it.isNull }?.stringValue?.takeIf { it.isNotBlank() }
+        val code = obj["code"]?.takeIf { !it.isNull }?.let { (it as? JsonPrimitive)?.content }?.takeIf { it.isNotBlank() }
+        return listOfNotNull(message, code?.let { "（$it）" }).joinToString("").ifBlank { "未知错误" }
     }
 
     companion object {

@@ -105,6 +105,19 @@ interface AgentTools {
     /** 执行一次工具调用，返回给模型看的文本。失败就抛，由循环决定怎么记。 */
     suspend fun execute(name: String, argsJson: String): String
 
+    /**
+     * 这个工具交回的是不是外部来源的内容（网页、搜索结果、公众号、通知正文、学辅文件、作业说明、
+     * 活动正文、当前页文字……）：循环给它的结果统一加定界，并据此判断上下文里有没有混进外部内容。
+     */
+    fun isExternalSource(toolName: String): Boolean = false
+
+    /**
+     * 这次调用要不要先让用户点头（见 [ToolApproval]）；null = 直接跑。
+     * 持久写入（偏好、后台任务、应用设置）每次都问；出网（联网搜索、抓网页）在上下文混进外部内容后才问，
+     * 抓的是搜索结果里出现过的地址时不问。[context] 由循环给。
+     */
+    fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? = null
+
     /** 取走这一轮工具读到的图（PDF 页面、图片附件，`data:image/…`）：循环随后作为一条 user 消息交给模型看。 */
     fun drainImages(): List<String> = emptyList()
 
@@ -128,6 +141,42 @@ interface AgentTools {
             override suspend fun execute(name: String, argsJson: String): String =
                 ToolReply.notFound("tool", name)
         }
+    }
+}
+
+/**
+ * 一次调用发生时的上下文：[tainted] = 这段对话里已经有外部来源的内容（见 [AgentTools.isExternalSource]）；
+ * [searchedUrls] = 之前联网搜索结果里出现过的地址。
+ */
+class ToolCallContext(
+    val tainted: Boolean = false,
+    val searchedUrls: Set<String> = emptySet(),
+) {
+    /** 出网调用的统一口径：没沾外部内容不问；沾了就问，除非目标地址来自搜索结果。 */
+    fun outbound(title: String, detail: String, url: String? = null): ToolApproval? = when {
+        !tainted -> null
+        url != null && url.trim().trimEnd('/') in searchedUrls -> null
+        else -> ToolApproval(title, detail, ToolApproval.Kind.OUTBOUND)
+    }
+
+    companion object {
+        private val URL = Regex("""https?://[^\s<>"'）)\]]+""")
+
+        /** 从搜索结果文本里收地址（去掉结尾斜杠，比对时同样处理）。 */
+        fun urlsIn(text: String): Set<String> = URL.findAll(text).mapTo(HashSet()) { it.value.trimEnd('/', '.', '，', '。') }
+    }
+}
+
+/**
+ * 要用户点头才跑的一次调用：卡片上的标题和内容（写清要做什么、发到哪、写下什么）。
+ * 用户拒绝时工具不执行，模型收到 `status: declined_by_user`；没有人能点（后台任务、洞察卡）时一律不执行。
+ */
+class ToolApproval(val title: String, val detail: String, val kind: Kind) {
+    enum class Kind {
+        /** 把内容发到外部（联网搜索、抓网页）。 */
+        OUTBOUND,
+        /** 留下之后每次对话、后台都会生效的东西（偏好、后台任务、应用设置）。 */
+        PERSISTENT,
     }
 }
 

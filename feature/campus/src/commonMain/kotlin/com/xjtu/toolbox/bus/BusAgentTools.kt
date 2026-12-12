@@ -42,6 +42,9 @@ class BusAgentTools(
 
     override fun rateLimitKeyOf(toolName: String): String? = "campus_bus"
 
+    /** 班次、公告来自第三方站点。 */
+    override fun isExternalSource(toolName: String): Boolean = true
+
     override fun runsInParallel(toolName: String): Boolean = toolName == TOOL
 
     private val pendingWidgets = mutableListOf<AgentWidget>()
@@ -85,7 +88,6 @@ class BusAgentTools(
             if (shown.size < matched.size) appendLine("departed_hidden: ${matched.size - shown.size}")
             shown.take(MAX_RUNS).forEach { appendLine(describe(it)) }
             if (shown.size > MAX_RUNS) appendLine("truncated: ${shown.size - MAX_RUNS}")
-            append(ToolReply.EXTERNAL_DATA)
         }
     }
 

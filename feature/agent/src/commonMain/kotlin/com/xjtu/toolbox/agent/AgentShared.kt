@@ -51,6 +51,7 @@ fun agentToolLabel(name: String): String = when (name) {
     "my_location"           -> "定位…"
     "find_faculty"          -> "查询教师…"
     "preference"            -> "读取 / 修改偏好…"
+    "advisor_contact"       -> "查辅导员联系方式…"
     "app_setting"           -> "读取 / 修改设置…"
     "open_page"             -> "打开页面…"
     "calculate"             -> "计算…"

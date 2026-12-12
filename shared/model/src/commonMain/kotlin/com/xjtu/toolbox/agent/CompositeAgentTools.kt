@@ -63,6 +63,11 @@ class CompositeAgentTools(
     override suspend fun execute(name: String, argsJson: String): String =
         (catalog().owners[name] ?: primary).execute(name, argsJson)
 
+    override fun isExternalSource(toolName: String): Boolean = (catalog().owners[toolName] ?: primary).isExternalSource(toolName)
+
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? =
+        (catalog().owners[toolName] ?: primary).approvalFor(toolName, argsJson, context)
+
     override fun drainWidgets(): List<AgentWidget> = all.flatMap { it.drainWidgets() }
 
     override fun drainImages(): List<String> = all.flatMap { it.drainImages() }

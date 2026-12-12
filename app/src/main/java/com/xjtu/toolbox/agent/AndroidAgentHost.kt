@@ -167,6 +167,7 @@ internal class AndroidAgentHost(
                 ToolReply.handedOff("alarm", "time: ${"%02d:%02d".format(plan.hour, plan.minute)}" +
                     (message?.takeIf { it.isNotBlank() }?.let { "; label: $it" } ?: ""))
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 ToolReply.failed("set_alarm", e.message ?: "no_alarm_app")
             }
         }
@@ -185,7 +186,7 @@ internal class AndroidAgentHost(
     /** `app_setting` 只认这几项：改名/新增都要两边一起动（工具表的 enum 与这里）。 */
     private val writableSettingKeys = listOf(
         "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
-        "default_tab", "network_mode", "account_type",
+        "default_tab", "network_mode",
         "update_channel", "update_track", "receive_preview_updates",
     )
 
@@ -199,7 +200,8 @@ internal class AndroidAgentHost(
             append("• show_quick_actions（首页常用功能）：${cs.showQuickActions}　可选 true/false\n")
             append("• default_tab（启动页）：${cs.defaultTab}　可选当前底栏上的格子 ${cs.bottomTabs.joinToString("/")}（底栏组成在 设置 → 外观 → 底栏 里改）\n")
             append("• network_mode（网络模式）：${cs.networkMode}　可选 auto/direct/vpn\n")
-            append("• account_type（账号类型）：${cs.accountType.key}　可选 undergraduate/postgraduate\n")
+            // 账号类型按学校登记的身份自动识别（AccountTypeDetection），不是能改的设置
+            append("• 账号类型（只读，按学校登记的身份自动识别）：${loginState.accountType.displayName}\n")
             append("• update_channel（下载线路）：${cs.updateChannel}（${com.xjtu.toolbox.update.AppUpdater.channelLabel(cs.updateChannel)}）　可选 ${com.xjtu.toolbox.update.AppUpdater.channelKeys.joinToString("/")}\n")
             append("• update_track（更新版本类型）：${cs.updateTrack.key}（${cs.updateTrack.label}）　可选 stable/beta/dev")
         }
@@ -249,15 +251,6 @@ internal class AndroidAgentHost(
                 }
                 cs.networkMode = v
                 "已将网络模式设为 $v。"
-            }
-            "account_type" -> {
-                val type = when (value.trim().lowercase()) {
-                    "undergraduate", "本科", "本科生" -> AccountType.UNDERGRADUATE
-                    "postgraduate", "研究生" -> AccountType.POSTGRADUATE
-                    else -> return ToolReply.badValue("account_type", "undergraduate/postgraduate")
-                }
-                cs.accountType = type
-                "已将账号类型设为 ${type.displayName}。"
             }
             "update_channel" -> {
                 val raw = value.trim().lowercase()
