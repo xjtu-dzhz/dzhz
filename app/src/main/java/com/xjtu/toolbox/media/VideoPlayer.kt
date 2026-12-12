@@ -158,33 +158,21 @@ private fun DualVideoPlayer(
         } else null
     }
 
-    // 播放器实例
-    val instructorPlayer = remember {
-        instructorUrl?.let { url ->
-            val builder = ExoPlayer.Builder(context)
-            if (dataSourceFactory != null) {
-                val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
-                builder.setMediaSourceFactory(mediaSourceFactory)
-            }
-            builder.build().apply {
-                setMediaItem(buildMediaItem(url, request.instructorMimeType))
-                prepare()
-            }
+    // 播放器实例：两路各一个。音频属性两路都设（媒体用途，系统音量键、勿扰规则按视频算），
+    // 但音频焦点只交给正在出声的那一路管（见 applyLanes）：两路都去抢焦点会互相打断
+    fun buildPlayer(url: String, mimeType: String?): ExoPlayer {
+        val builder = ExoPlayer.Builder(context)
+        if (dataSourceFactory != null) {
+            builder.setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory))
+        }
+        return builder.build().apply {
+            setAudioAttributes(PLAYBACK_AUDIO, false)
+            setMediaItem(buildMediaItem(url, mimeType))
+            prepare()
         }
     }
-    val encoderPlayer = remember {
-        encoderUrl?.let { url ->
-            val builder = ExoPlayer.Builder(context)
-            if (dataSourceFactory != null) {
-                val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
-                builder.setMediaSourceFactory(mediaSourceFactory)
-            }
-            builder.build().apply {
-                setMediaItem(buildMediaItem(url, request.encoderMimeType))
-                prepare()
-            }
-        }
-    }
+    val instructorPlayer = remember { instructorUrl?.let { buildPlayer(it, request.instructorMimeType) } }
+    val encoderPlayer = remember { encoderUrl?.let { buildPlayer(it, request.encoderMimeType) } }
 
     /** 手动重试回到主地址（备用地址只给自动切换用），主地址恢复了就能播回来。 */
     fun retry(player: ExoPlayer) {
@@ -281,6 +269,17 @@ private fun DualVideoPlayer(
         applyLane(instructorPlayer, videoOn = instructorVisible, audioOn = instrAudio)
         applyLane(encoderPlayer, videoOn = encoderVisible, audioOn = encAudio)
         updateAudioVolumes()
+        // 焦点、拔耳机暂停只由一路管：出声的那一路（两路都出声取屏幕那路，静音时取主画面那路）
+        val focusLane = when {
+            encAudio && encoderPlayer != null -> encoderPlayer
+            instrAudio && instructorPlayer != null -> instructorPlayer
+            else -> primaryPlayer
+        }
+        listOfNotNull(instructorPlayer, encoderPlayer).forEach { p ->
+            val lead = p === focusLane
+            p.setAudioAttributes(PLAYBACK_AUDIO, lead)
+            p.setHandleAudioBecomingNoisy(lead)
+        }
     }
 
     DisposableEffect(instructorPlayer, encoderPlayer) {
@@ -291,6 +290,16 @@ private fun DualVideoPlayer(
             onError: (String?) -> Unit,
         ): Player.Listener {
             val listener = object : Player.Listener {
+                // 来电、别的 App 开始放音乐、拔耳机：管焦点的那一路被系统停下，整个播放器跟着停
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (!playWhenReady && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                            reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+                    ) {
+                        isPlaying = false
+                        showControls = true
+                    }
+                }
+
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     onBuffering(playbackState == Player.STATE_BUFFERING)
                     if (playbackState == Player.STATE_READY) onError(null)
@@ -328,6 +337,29 @@ private fun DualVideoPlayer(
     LaunchedEffect(displayMode, videoSource, audioSource, isPlaying) {
         applyLanes()
     }
+
+    // 进后台（按 Home、锁屏、切走）暂停，回来时按原状态恢复；不然两路一直出声、一直拉流
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        var resumeOnStart = false
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    resumeOnStart = isPlaying
+                    isPlaying = false
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> if (resumeOnStart) {
+                    resumeOnStart = false
+                    isPlaying = true
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    // 播放期间不熄屏；暂停了就交还给系统
+    com.xjtu.toolbox.platform.KeepScreenOn(isPlaying)
 
     LaunchedEffect(playbackSpeed) {
         val params = PlaybackParameters(playbackSpeed)
@@ -880,3 +912,9 @@ private fun formatTime(ms: Long): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
     else "%02d:%02d".format(minutes, seconds)
 }
+
+/** 回放的音频属性：媒体用途、电影类内容。 */
+private val PLAYBACK_AUDIO: androidx.media3.common.AudioAttributes = androidx.media3.common.AudioAttributes.Builder()
+    .setUsage(C.USAGE_MEDIA)
+    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+    .build()

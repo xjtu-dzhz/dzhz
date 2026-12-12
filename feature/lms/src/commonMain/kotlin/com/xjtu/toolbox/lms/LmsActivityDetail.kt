@@ -32,7 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import com.xjtu.toolbox.platform.decodeImageFull
+import com.xjtu.toolbox.platform.decodeImageForWidth
 import kotlin.math.roundToLong
 import kotlin.time.Clock
 import androidx.compose.ui.text.font.FontWeight
@@ -573,33 +573,51 @@ internal fun UploadCard(
     // 查过一次就不再查：每次重组都问一遍登记表，滑一下列表就是几十次 IO
     var lookupDone by remember(upload.id, upload.name) { mutableStateOf(files == null) }
     val scope = rememberCoroutineScope()
+    // 预览按两倍屏宽解：放大看得清，又不至于把手机原图整张解进内存
+    val previewWidthPx = (androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width * 2).coerceIn(1, 3200)
 
     LaunchedEffect(upload.id, upload.name, files) {
         if (files == null) return@LaunchedEffect
-        saved = runCatching { files.findDownloaded(upload.name, upload.size.toLong()) }.getOrNull()
+        saved = runCatching { files.findDownloaded(upload.name, upload.size) }.getOrNull()
         lookupDone = true
     }
 
-    // 图片预览弹窗
-    if (previewBitmap != null) {
-        Dialog(
-            onDismissRequest = { previewBitmap = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clickable { previewBitmap = null },
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    bitmap = previewBitmap!!,
-                    contentDescription = upload.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth()
-                )
+    /** 一次点击要做的取数 / 落盘：同一时刻只跑一个，出错弹提示，结束一定放开按钮（不会卡在「下载中」）。 */
+    fun runOnce(what: String, block: suspend () -> Unit) {
+        if (isDownloading) return
+        isDownloading = true
+        scope.launch {
+            try {
+                block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, what))
+            } finally {
+                isDownloading = false
             }
         }
+    }
+
+    fun save() = runOnce("下载") {
+        val result = source!!.saveDownload(LmsDownloadJob(name = upload.name, mimeType = upload.type, folder = "", upload = upload))
+        // 刚落盘这一份就记下来：再点一次应当打开它，而不是又下一份 (1)
+        if (result == LmsDownloadResult.Ok) {
+            saved = runCatching { files?.findDownloaded(upload.name, upload.size) }.getOrNull()
+        }
+        showBriefMessage(downloadToast(result))
+    }
+
+    // 图片预览：全屏、可缩放，底部能直接保存
+    previewBitmap?.let { bitmap ->
+        UploadImagePreview(
+            bitmap = bitmap,
+            name = upload.name,
+            canSave = source?.supportsDownload == true && saved == null,
+            saving = isDownloading,
+            onSave = ::save,
+            onDismiss = { previewBitmap = null },
+        )
     }
 
     Card(
@@ -615,32 +633,14 @@ internal fun UploadCard(
                 return@Card
             }
             if (isImage && source != null) {
-                if (!isDownloading) {
-                    isDownloading = true
-                    scope.launch {
-                        val bytes = source.uploadBytes(upload)
-                        previewBitmap = bytes?.let { decodeImageFull(it) }
-                        if (previewBitmap == null) {
-                            showBriefMessage("无法预览")
-                        }
-                        isDownloading = false
-                    }
+                val wantWidth = previewWidthPx
+                runOnce("预览") {
+                    val bytes = source.uploadBytes(upload)
+                    previewBitmap = bytes?.let { decodeImageForWidth(it, wantWidth) }
+                    if (previewBitmap == null) showBriefMessage("无法预览")
                 }
             } else if (source?.supportsDownload == true) {
-                if (!isDownloading) {
-                    isDownloading = true
-                    scope.launch {
-                        val result = source.saveDownload(
-                            LmsDownloadJob(name = upload.name, mimeType = upload.type, folder = "", upload = upload)
-                        )
-                        isDownloading = false
-                        // 刚落盘这一份就记下来：再点一次应当打开它，而不是又下一份 (1)
-                        if (result == LmsDownloadResult.Ok) {
-                            saved = runCatching { files?.findDownloaded(upload.name, upload.size.toLong()) }.getOrNull()
-                        }
-                        showBriefMessage(downloadToast(result))
-                    }
-                }
+                save()
             }
         },
         pressFeedbackType = PressFeedbackType.Sink,
@@ -680,6 +680,37 @@ internal fun UploadCard(
         }
     }
 }
+/** 附件图片的全屏预览：黑底，双指缩放 / 双击放大，左上角关闭，底部「保存」（没下过、本端能下时）。 */
+@Composable
+private fun UploadImagePreview(
+    bitmap: ImageBitmap,
+    name: String,
+    canSave: Boolean,
+    saving: Boolean,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            com.xjtu.toolbox.ui.components.ZoomableBox(Modifier.fillMaxSize(), key = bitmap, onTap = onDismiss) { zoom ->
+                Image(bitmap = bitmap, contentDescription = name, contentScale = ContentScale.Fit, modifier = zoom)
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
+            }
+            if (canSave) top.yukonga.miuix.kmp.basic.Button(
+                onClick = onSave,
+                enabled = !saving,
+                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
+            ) {
+                if (saving) CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                else Text("保存", color = MiuixTheme.colorScheme.onPrimary)
+            }
+        }
+    }
+}
+
 /**
  * 作业基本信息：截止时间、剩余时间、提交次数、取分规则。
  *

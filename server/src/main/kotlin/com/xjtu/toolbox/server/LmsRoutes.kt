@@ -364,7 +364,7 @@ internal data class LmsActivityData(
 
 /** 一份附件的元数据（`{id, name, type, size}`，**没有地址**）。 */
 @Serializable
-internal data class LmsUploadDto(val id: Int, val name: String, val type: String, val size: Int)
+internal data class LmsUploadDto(val id: Int, val name: String, val type: String, val size: Long)
 
 /** 作业专有格。 */
 @Serializable

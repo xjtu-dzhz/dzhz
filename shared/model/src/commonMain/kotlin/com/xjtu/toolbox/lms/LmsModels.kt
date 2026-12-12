@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.lms
 
-import kotlin.math.roundToLong
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
@@ -148,7 +147,8 @@ data class LmsUpload(
     val id: Int = 0,
     val name: String = "",
     val type: String = "",
-    val size: Int = 0,
+    /** 字节数；Long：思源上的大附件、回放过 2GB 时 Int 会变成负数。 */
+    val size: Long = 0,
     val referenceId: Int = 0,
     val status: String = "",
     val createdAt: String = "",
@@ -161,11 +161,7 @@ data class LmsUpload(
 ) {
     /** 人类可读的文件大小 */
     val readableSize: String
-        get() = when {
-            size < 1024 -> "$size B"
-            size < 1024 * 1024 -> "${size / 1024} KB"
-            else -> oneDecimalMb(size)
-        }
+        get() = com.xjtu.toolbox.util.formatByteSize(size)
 }
 
 /** 学堂消息、公告每次取的条数（新站接口一页 20 条）；回来不足一页即到底。 */
@@ -410,7 +406,8 @@ data class LmsReplayVideo(
     /** 在线播放地址，与 downloadUrl 是两个不同用途的字段（上游协议：download_url 用于下载，play_url 用于在线播放）。 */
     val playUrl: String = "",
     val fileKey: String = "",
-    val size: Int = 0
+    /** 字节数；Long：两三个小时的回放会超过 2GB。 */
+    val size: Long = 0
 ) {
 
     /** 单文件下载地址。HLS 播放列表不能由文件下载队列处理。 */
@@ -427,20 +424,9 @@ data class LmsReplayVideo(
             else -> "视频 $id"
         }
 
-    /** 文件大小 */
+    /** 文件大小；没给大小时为空串。 */
     val readableSize: String
-        get() = when {
-            size <= 0 -> ""
-            size < 1024 -> "$size B"
-            size < 1024 * 1024 -> "${size / 1024} KB"
-            else -> oneDecimalMb(size)
-        }
-}
-
-/** `"%.1f MB".format(x)` 的跨端等价实现。 */
-private fun oneDecimalMb(bytes: Int): String {
-    val tenths = (bytes * 10.0 / (1024.0 * 1024.0)).roundToLong()
-    return "${tenths / 10}.${tenths % 10}"
+        get() = if (size <= 0) "" else com.xjtu.toolbox.util.formatByteSize(size)
 }
 
 // ════════════════════════════════════════

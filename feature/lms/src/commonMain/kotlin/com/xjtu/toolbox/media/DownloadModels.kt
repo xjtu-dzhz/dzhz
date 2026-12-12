@@ -138,10 +138,5 @@ internal fun formatDownloadTime(timestamp: Long): String {
     return "${pad(at.monthNumber)}/${pad(at.dayOfMonth)} ${pad(at.hour)}:${pad(at.minute)}"
 }
 
-/** 文件大小的人类可读写法。 */
-internal fun formatDownloadSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    bytes < 1024L * 1024 * 1024 -> "${bytes / (1024 * 1024)} MB"
-    else -> "${bytes / (1024.0 * 1024 * 1024)} GB"
-}
+/** 文件大小的人类可读写法（全仓同一种，见 [com.xjtu.toolbox.util.formatByteSize]）。 */
+internal fun formatDownloadSize(bytes: Long): String = com.xjtu.toolbox.util.formatByteSize(bytes)

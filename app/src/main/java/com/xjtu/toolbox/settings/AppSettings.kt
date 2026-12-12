@@ -891,9 +891,4 @@ private fun clearableCacheFiles(context: Context): List<java.io.File> =
 private fun clearableCacheBytes(context: Context): Long =
     clearableCacheFiles(context).sumOf { root -> root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
-private fun formatFileSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    bytes < 1024 * 1024 * 1024 -> "${"%.1f".format(bytes.toDouble() / (1024 * 1024))} MB"
-    else -> "${"%.2f".format(bytes.toDouble() / (1024 * 1024 * 1024))} GB"
-}
+private fun formatFileSize(bytes: Long): String = com.xjtu.toolbox.util.formatByteSize(bytes)

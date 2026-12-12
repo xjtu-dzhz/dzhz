@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -444,12 +445,7 @@ fun DownloadManagerScreen(
                                             loadTasks()
                                         }
                                     },
-                                    onCancel = {
-                                        scope.launch {
-                                            host.cancelDownload(task.id)
-                                            loadTasks()
-                                        }
-                                    },
+                                    onLongPress = { if (!isDeleting) askDelete() },
                                     onPlay = onPlayTask?.let { play -> { play(task) } },
                                 )
                             }
@@ -485,7 +481,7 @@ fun DownloadManagerScreen(
                                         }
                                     },
                                     onOpen = { files?.open(record) },
-                                    onDelete = { if (!isDeleting) askDelete() },
+                                    onLongPress = { if (!isDeleting) askDelete() },
                                 )
                             }
                         }
@@ -658,16 +654,18 @@ private fun MetaChip(text: String) {
 private fun DownloadedFileCard(
     record: DownloadedFile,
     onOpen: () -> Unit,
-    onDelete: () -> Unit,
+    /** 长按：删除（先确认）。和左滑删除是同一件事，卡片上不再放删除按钮。 */
+    onLongPress: () -> Unit,
     isCleanupMode: Boolean = false,
     isSelected: Boolean = false,
     onToggleSelect: () -> Unit = {},
 ) {
     Card(
-        onClick = if (isCleanupMode) onToggleSelect else onOpen,
-        pressFeedbackType = PressFeedbackType.Sink,
         cornerRadius = 16.dp,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.downloadCardClicks(
+            onClick = if (isCleanupMode) onToggleSelect else onOpen,
+            onLongPress = onLongPress.takeIf { !isCleanupMode },
+        ),
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {
         Row(
@@ -701,17 +699,29 @@ private fun DownloadedFileCard(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
-            if (!isCleanupMode) {
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        Icons.Default.DeleteOutline,
-                        contentDescription = "删除文件",
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
         }
     }
+}
+
+/**
+ * 下载卡片的点按：单击做卡片的主操作，长按删除（调用方先弹确认）。
+ * 删除只走长按和左滑，卡片上不放 ✕ / 垃圾桶——那一下太容易误点，点了还不问。
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.downloadCardClicks(onClick: () -> Unit, onLongPress: (() -> Unit)?): Modifier {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    return fillMaxWidth()
+        .clip(RoundedCornerShape(16.dp))
+        .combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongPress?.let {
+                {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    it()
+                }
+            },
+        )
 }
 
 @Composable
@@ -801,7 +811,8 @@ private fun DownloadTaskCard(
     onToggleSelection: () -> Unit = {},
     onPause: () -> Unit = {},
     onResume: () -> Unit = {},
-    onCancel: () -> Unit = {},
+    /** 长按：删除 / 取消（先确认），见 [downloadCardClicks]。 */
+    onLongPress: () -> Unit = {},
     onPlay: (() -> Unit)? = null,
 ) {
     val statusTint = when (task.status) {
@@ -811,17 +822,18 @@ private fun DownloadTaskCard(
         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
     Card(
-        onClick = if (isCleanupMode) onToggleSelection else {
-            when (task.status) {
-                DownloadStatus.COMPLETED -> onPlay ?: ({})
-                DownloadStatus.PAUSED, DownloadStatus.PENDING, DownloadStatus.FAILED -> onResume
-                DownloadStatus.DOWNLOADING -> onPause
-                else -> ({})
-            }
-        },
-        pressFeedbackType = PressFeedbackType.Sink,
         cornerRadius = 16.dp,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.downloadCardClicks(
+            onClick = if (isCleanupMode) onToggleSelection else {
+                when (task.status) {
+                    DownloadStatus.COMPLETED -> onPlay ?: ({})
+                    DownloadStatus.PAUSED, DownloadStatus.PENDING, DownloadStatus.FAILED -> onResume
+                    DownloadStatus.DOWNLOADING -> onPause
+                    else -> ({})
+                }
+            },
+            onLongPress = onLongPress.takeIf { !isCleanupMode },
+        ),
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {
         Column(Modifier.padding(12.dp)) {
@@ -863,41 +875,14 @@ private fun DownloadTaskCard(
                 }
                 if (!isCleanupMode) {
                     when (task.status) {
-                        DownloadStatus.DOWNLOADING -> {
-                            IconButton(onClick = onPause) {
-                                Icon(Icons.Default.Pause, contentDescription = "暂停")
-                            }
-                            IconButton(onClick = onCancel) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "取消",
-                                    tint = MiuixTheme.colorScheme.error,
-                                )
-                            }
+                        DownloadStatus.DOWNLOADING -> IconButton(onClick = onPause) {
+                            Icon(Icons.Default.Pause, contentDescription = "暂停")
                         }
-                        DownloadStatus.PAUSED, DownloadStatus.PENDING -> {
-                            IconButton(onClick = onResume) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "继续")
-                            }
-                            IconButton(onClick = onCancel) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "取消",
-                                    tint = MiuixTheme.colorScheme.error,
-                                )
-                            }
+                        DownloadStatus.PAUSED, DownloadStatus.PENDING -> IconButton(onClick = onResume) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "继续")
                         }
-                        DownloadStatus.FAILED -> {
-                            IconButton(onClick = onResume) {
-                                Icon(Icons.Default.Refresh, contentDescription = "重试")
-                            }
-                            IconButton(onClick = onCancel) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "取消",
-                                    tint = MiuixTheme.colorScheme.error,
-                                )
-                            }
+                        DownloadStatus.FAILED -> IconButton(onClick = onResume) {
+                            Icon(Icons.Default.Refresh, contentDescription = "重试")
                         }
                         // 这一端播不了本机文件时不画这个按钮（`onPlay` 为 null，见那一个参数的说明）
                         DownloadStatus.COMPLETED -> if (onPlay != null) {

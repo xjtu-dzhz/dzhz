@@ -1169,11 +1169,7 @@ private fun marketStatus(entry: MarketEntry, installed: Map<String, Int>): Marke
     return if (entry.versionCode > have) MarketStatus.Updatable else MarketStatus.Installed
 }
 
-private fun formatSize(bytes: Long): String = when {
-    bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024.0)
-    bytes >= 1024 -> "${bytes / 1024} KB"
-    else -> "$bytes B"
-}
+private fun formatSize(bytes: Long): String = com.xjtu.toolbox.util.formatByteSize(bytes)
 
 // ── 设置 ────────────────────────────────────────────────────────────────────
 

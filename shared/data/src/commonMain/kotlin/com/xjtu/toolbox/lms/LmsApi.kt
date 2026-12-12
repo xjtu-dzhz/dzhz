@@ -47,6 +47,9 @@ private fun JsonElement?.safeString(): String? =
 private fun JsonElement?.safeInt(default: Int = 0): Int =
     if (this == null || this.isNull) default else try { this.intValue } catch (_: Exception) { default }
 
+private fun JsonElement?.safeLong(default: Long = 0L): Long =
+    if (this == null || this.isNull) default else try { this.longValue } catch (_: Exception) { default }
+
 private fun JsonElement?.safeBoolean(default: Boolean = false): Boolean =
     if (this == null || this.isNull) default else try { this.booleanValue } catch (_: Exception) { default }
 
@@ -102,7 +105,7 @@ internal fun extractUpload(obj: JsonObject, baseUrl: String = "https://lms.xjtu.
         id = uploadId,
         name = obj.get("name").safeString() ?: "",
         type = obj.get("type").safeString() ?: "",
-        size = obj.get("size").safeInt(),
+        size = obj.get("size").safeLong(),
         referenceId = refId,
         status = obj.get("status").safeString() ?: "",
         createdAt = obj.get("created_at").safeString() ?: "",
@@ -154,10 +157,11 @@ class LmsApi(private val site: SiteSession) {
 
     // 缓存
     private var cachedUserInfo: LmsUserInfo? = null
-    // 这几张表在不同协程里并发读写（回放列表、取播放凭证），用并发表
-    private val replayVideoCache = java.util.concurrent.ConcurrentHashMap<String, List<LmsReplayVideo>>()
-    private val playerTokenCache = java.util.concurrent.ConcurrentHashMap<Int, String>()
-    private val rmsTokenCache = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    // 回放列表和两种播放凭证：都会过期（地址带签名、凭证有时效），只缓存一会儿；空列表不缓存——
+    // 刚下课回放还没生成时进过一次，过一阵再进要能看到
+    private val replayVideoCache = ExpiringCache<String, List<LmsReplayVideo>>(REPLAY_CACHE_MS)
+    private val playerTokenCache = ExpiringCache<Int, String>(REPLAY_CACHE_MS)
+    private val rmsTokenCache = ExpiringCache<Int, String>(REPLAY_CACHE_MS)
 
     // ── 公有接口 ──────────────────────────
 
@@ -863,7 +867,20 @@ class LmsApi(private val site: SiteSession) {
         lessonActivityId: Int? = null
     ): List<LmsReplayVideo> {
         replayVideoCache[replayCode]?.let { return it }
+        val videos = fetchReplayVideos(replayCode, lessonActivityId)
+            // 鉴权类错误多半是凭证过期：作废这节课的凭证重取一次
+            ?: lessonActivityId?.let {
+                playerTokenCache.remove(it)
+                rmsTokenCache.remove(it)
+                fetchReplayVideos(replayCode, it)
+            }
+            ?: return emptyList()
+        if (videos.isNotEmpty()) replayVideoCache[replayCode] = videos
+        return videos
+    }
 
+    /** 拉一次回放列表；接口报错（含凭证失效）返回 null，没有回放返回空列表。 */
+    private suspend fun fetchReplayVideos(replayCode: String, lessonActivityId: Int?): List<LmsReplayVideo>? {
         val headers = mutableMapOf<String, String>()
         if (lessonActivityId != null) {
             // 拿不到 token 就别继续了：captures 接口没有 Authorization 会返回鉴权错误，
@@ -877,14 +894,14 @@ class LmsApi(private val site: SiteSession) {
             append("$rmsBaseUrl/api/embed/lesson-activities/captures/$replayCode")
             if (lessonActivityId != null) append("?lesson_activity_id=$lessonActivityId")
         }
-        val data = getJson(url, headers) ?: return emptyList()
+        val data = getJson(url, headers) ?: return null
 
         // 检查错误
         data.get("error").safeObject()?.let { error ->
             val code = error.get("code").safeInt()
             if (code != 0) {
                 Log.w(TAG, "getReplayVideos: error code=$code, message=${error.get("message").safeString()}")
-                return emptyList()
+                return null
             }
         }
 
@@ -908,14 +925,13 @@ class LmsApi(private val site: SiteSession) {
                     downloadUrl = obj.get("download_url").safeString() ?: "",
                     playUrl = obj.get("play_url").safeString() ?: "",
                     fileKey = obj.get("file_key").safeString() ?: "",
-                    size = obj.get("size").safeInt()
+                    size = obj.get("size").safeLong()
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "getReplayVideos: skip bad video", e)
                 null
             }
         }
-        replayVideoCache[replayCode] = videos
         return videos
     }
 
@@ -1125,7 +1141,7 @@ class LmsApi(private val site: SiteSession) {
                             downloadUrl = v.get("download_url").safeString()?.takeIf { it.isNotBlank() } ?: url.orEmpty(),
                             playUrl = v.get("play_url").safeString()?.takeIf { it.isNotBlank() } ?: url.orEmpty(),
                             fileKey = v.get("file_key").safeString() ?: "",
-                            size = v.get("size").safeInt()
+                            size = v.get("size").safeLong()
                         )
                     } catch (e: Exception) {
                         Log.w(TAG, "extractActivityDetail: skip bad live replay video", e)
@@ -1264,5 +1280,31 @@ class LmsApi(private val site: SiteSession) {
         }
         if (value == "null" || value == "None") return null
         return value  // true/false/numbers as string
+    }
+}
+
+/** 回放列表与播放凭证的有效期：签名地址和凭证都会过期，十分钟内复用，之后重取。 */
+private const val REPLAY_CACHE_MS = 10 * 60 * 1000L
+
+/** 带有效期的并发缓存：过期的条目读时当作不存在。 */
+private class ExpiringCache<K : Any, V : Any>(private val ttlMs: Long) {
+    private class Entry<V>(val value: V, val at: Long)
+    private val map = java.util.concurrent.ConcurrentHashMap<K, Entry<V>>()
+
+    operator fun get(key: K): V? {
+        val e = map[key] ?: return null
+        if (System.currentTimeMillis() - e.at > ttlMs) {
+            map.remove(key, e)
+            return null
+        }
+        return e.value
+    }
+
+    operator fun set(key: K, value: V) {
+        map[key] = Entry(value, System.currentTimeMillis())
+    }
+
+    fun remove(key: K) {
+        map.remove(key)
     }
 }

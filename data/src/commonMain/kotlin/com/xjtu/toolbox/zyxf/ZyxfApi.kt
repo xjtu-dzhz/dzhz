@@ -98,12 +98,7 @@ object ZyxfApi {
 
         /** 人读的大小。目录没有 size，返回空串。 */
         val sizeText: String
-            get() = when {
-                isFolder || sizeBytes <= 0 -> ""
-                sizeBytes < 1024 -> "${sizeBytes}B"
-                sizeBytes < 1024 * 1024 -> "${sizeBytes / 1024}KB"
-                else -> String.format("%.1fMB", sizeBytes / 1024.0 / 1024.0)
-            }
+            get() = if (isFolder || sizeBytes <= 0) "" else com.xjtu.toolbox.util.formatByteSize(sizeBytes)
     }
 
     data class SearchResult(

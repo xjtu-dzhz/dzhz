@@ -41,7 +41,7 @@ class DemoLmsSource(private val clock: Clock) : LmsSource {
         listOf(
             LmsActivity(id, course.id, LmsActivityType.MATERIAL, "$topic · 课件", published = true,
                 description = "<p>复习$topic 的课堂笔记，并阅读示例讲义。</p>",
-                uploads = listOf(LmsUpload(id = id, name = "$topic.png", type = "image/png", size = image.size,
+                uploads = listOf(LmsUpload(id = id, name = "$topic.png", type = "image/png", size = image.size.toLong(),
                     activityId = id, courseId = course.id))),
             LmsActivity(id + 1, course.id, LmsActivityType.HOMEWORK, "$topic · 作业", published = true,
                 description = "<p>用自己的话概括$topic 的两个要点，并各举一个例子。</p>",

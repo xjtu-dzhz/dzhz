@@ -20,6 +20,7 @@ import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeDoubleOrNull
 import com.xjtu.toolbox.util.safeInt
+import com.xjtu.toolbox.util.safeLong
 import com.xjtu.toolbox.util.safeIntOrNull
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -304,7 +305,7 @@ private fun JsonObject.toDetailActivity(): LmsActivity {
             id = row["id"].safeInt(),
             name = row["name"].safeString(),
             type = row["type"].safeString(),
-            size = row["size"].safeInt(),
+            size = row["size"].safeLong(),
         )
     }
     return LmsActivity(
