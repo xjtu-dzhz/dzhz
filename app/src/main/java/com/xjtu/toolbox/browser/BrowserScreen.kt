@@ -174,6 +174,12 @@ internal fun syncCookiesToWebView(
 fun BrowserScreen(
     initialUrl: String = "",
     thenUrl: String = "",
+    /**
+     * 「官方服务」宫格开的浏览器：站点自带登录页（有密码框）且页面上有「统一身份认证」入口时，
+     * 自动点一下那个入口，从站点的「内部认证」带到学校 CAS——之后注入的 TGC 直接放行。
+     * 不填密码、只点导航链接；对其他入口保持关闭。
+     */
+    autoSso: Boolean = false,
     site: SiteSession? = null,
     cookieClient: OkHttpClient? = null,
     /** 额外的 cookie 仓库（不同访问方式各一份）；与 [cookieClient] 一起逐个同步，按仓库去重。 */
@@ -566,6 +572,9 @@ fun BrowserScreen(
                         /** 自动跳过 WebVPN 登录前页的次数上限：统一认证失败时网关会再把人送回来，别来回兜圈。 */
                         private var webVpnAutoLogins = 0
 
+                        /** [autoSso] 已经试过的地址：同一页只试一次，别和页面自己的跳转来回打架。 */
+                        private val autoSsoTried = HashSet<String>()
+
                         /** 还没跳去 [thenUrl]：等首个页面加载完、且已经离开登录页（登录页上要用户自己输）。 */
                         private var thenPending = thenUrl.isNotBlank()
 
@@ -577,6 +586,9 @@ fun BrowserScreen(
                             super.doUpdateVisitedHistory(view, url, isReload)
                             // 单页应用换路由不触发 onPageFinished，这里补一次
                             if (policy != null && url != null) { currentUrl = url; injectPage(view, url) }
+                            if (autoSso && url != null && !isAuthHop(url) && autoSsoTried.add(url)) {
+                                view.evaluateJavascript(AUTO_SSO_JS, null)
+                            }
                         }
 
                         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
@@ -613,6 +625,9 @@ fun BrowserScreen(
                             url?.let { currentUrl = it }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
                             if (desktopState.value && url != null && !isAuthHop(url)) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
+                            if (autoSso && url != null && !isAuthHop(url) && view != null && autoSsoTried.add(url)) {
+                                view.evaluateJavascript(AUTO_SSO_JS, null)
+                            }
                             if (thenPending && url != null && !isAuthHop(url)) {
                                 thenPending = false
                                 view?.loadUrl(normalizeUrl(thenUrl))
@@ -830,6 +845,56 @@ private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
 private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
 if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
 m.content='width=1280';})()"""
+
+/**
+ * 「官方服务」的通用免登桥（[BrowserScreen] 的 `autoSso`）：不少学校站点的登录页默认停在自家的
+ * 「内部认证」表单，旁边才有「统一身份认证」入口——点它才走 `…/authorize → org.xjtu.edu.cn →
+ * login.xjtu.edu.cn/cas`，TGC 在那条链上才会被用上。这里替用户点一下那个入口：
+ *
+ * - 只认 `*.xjtu.edu.cn`，且**跳过学校 CAS 本尊**（login.xjtu.edu.cn / cas.xjtu.edu.cn 由 TGC 直接过，
+ *   在那两页上再点只会兜圈）；
+ * - 页面必须有密码框（确实是登录页），入口文字含「统一身份认证 / 统一登录」，且链接像认证跳转
+ *   （`javascript:`，或 href 里带 authorize/sso/cas/oauth/auth）——不点无关链接；
+ * - 一个文档只点一次，最多试 4 次（页面可能异步渲染），点过就置 `window.__dzhzAutoSso` 防兜圈；
+ * - **不填任何密码**，只做导航。
+ */
+private const val AUTO_SSO_JS = """(function(){
+if (window.__dzhzAutoSso) return;
+try {
+  var host = location.hostname || "";
+  if (!/(^|\.)xjtu\.edu\.cn$/i.test(host)) return;
+  if (host === "login.xjtu.edu.cn" || host === "cas.xjtu.edu.cn") return;
+  if (!document.querySelector("input[type=password]")) return;
+  var tries = 0;
+  function attempt() {
+    tries++;
+    if (window.__dzhzAutoSso) return;
+    var links = document.querySelectorAll("a[href]");
+    var jsClick = null;
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      var text = (a.textContent || "").replace(/\s+/g, "");
+      var raw = a.getAttribute("href") || "";
+      var abs = a.href || raw;
+      if (text.indexOf("统一身份认证") < 0 && text.indexOf("统一登录") < 0) continue;
+      if (/^javascript:/i.test(raw)) {
+        // 只点「进入/登录」这类导航入口；show/hide/toggle 是切换 tab，点了不跳转
+        if (/(show|hide|toggle|switch)/i.test(raw)) continue;
+        if (text.indexOf("进入") < 0 && text.indexOf("登录") < 0) continue;
+        jsClick = jsClick || a;
+        continue;
+      }
+      if (!/(authorize|sso|cas|oauth|auth)/i.test(abs) && !/(authorize|sso|cas|oauth|auth)/i.test(raw)) continue;
+      window.__dzhzAutoSso = true;
+      location.href = abs;
+      return;
+    }
+    if (jsClick) { window.__dzhzAutoSso = true; jsClick.click(); return; }
+    if (tries < 4) setTimeout(attempt, 700);
+  }
+  setTimeout(attempt, 600);
+} catch (e) {}
+})()"""
 
 /**
  * 返回要退几步：从当前往前找第一个不是登录中转页的历史项。统一认证、WebVPN 登录前页、带

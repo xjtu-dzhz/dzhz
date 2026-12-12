@@ -29,9 +29,17 @@ class AppRouteTest {
 
     @Test
     fun `无参数路由来回一致`() {
-        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan).forEach { route ->
+        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan, AppRoute.OfficialServices).forEach { route ->
             assertEquals(route, appRouteOf(route.id))
         }
+    }
+
+    @Test
+    fun `官方服务浏览器带 autoSso 标记来回一致，老链接不受影响`() {
+        val route = AppRoute.Browser("https://jdbx.xjtu.edu.cn/", autoSso = true)
+        assertEquals(route, appRouteOf(route.id))
+        // 老链接没有 autoSso：解析回来仍是 false（既有深链行为不变）
+        assertEquals(false, (appRouteOf(AppRoute.Browser("https://a.b/").id) as AppRoute.Browser).autoSso)
     }
 
     @Test
