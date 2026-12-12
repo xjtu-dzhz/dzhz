@@ -230,7 +230,12 @@ fun DiscussionDetailScreen(
                 onClearTarget = { editor = null },
                 mentionCandidates = participants,
                 onLike = { vm.reactDiscussion(LIKE) },
-                onSubmit = { target, body -> vm.submit(target, null, body) },
+                sending = vm.sendingReply != null,
+                sent = vm.sentReply,
+                error = vm.replyError,
+                onSend = vm::sendReply,
+                onSentShown = vm::consumeSentReply,
+                onEdit = vm::clearReplyError,
             )
         },
     ) { top ->
@@ -288,7 +293,7 @@ fun DiscussionDetailScreen(
                         replies = vm.replies(comment),
                         canReply = canReply,
                         onReact = vm::reactComment,
-                        onReactFloor = { content -> vm.reactComment(comment, content) { loader.edited(it) } },
+                        onReactFloor = { content -> vm.reactComment(comment, content) },
                         onReply = { prefill -> editor = EditorTarget.ReplyTo(comment, prefill) },
                         menu = ::commentMenu,
                         onToggleAnswer = { vm.moderate("采纳") { markAnswer(comment.id, !comment.isAnswer) } },
@@ -424,7 +429,7 @@ private fun Floor(
     answerable: Boolean,
     replies: FloorReplies,
     canReply: Boolean,
-    onReact: (GithubDiscussionComment, String, (GithubDiscussionComment) -> Unit) -> Unit,
+    onReact: (GithubDiscussionComment, String) -> Unit,
     onReactFloor: (String) -> Unit,
     onReply: (prefill: String?) -> Unit,
     menu: (GithubDiscussionComment) -> List<MenuAction>,
@@ -508,14 +513,18 @@ private fun ReplyComposer(
     onClearTarget: () -> Unit,
     mentionCandidates: List<CommunityUser>,
     onLike: () -> Unit,
-    onSubmit: suspend (EditorTarget, String) -> Result<Unit>,
+    /** 发送状态都在 ViewModel 里：页面重建（转屏、换主题）后仍知道还在发、发完了没有，不会让同一条再发一次。 */
+    sending: Boolean,
+    /** 刚发成功的正文；输入框里还是它就清空。 */
+    sent: String?,
+    error: String?,
+    onSend: (EditorTarget, String) -> Unit,
+    onSentShown: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val scope = rememberCoroutineScope()
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var focused by remember { mutableStateOf(false) }
-    var sending by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -536,22 +545,16 @@ private fun ReplyComposer(
 
     val text = field.text
     val canSend = canReply && !sending && text.isNotBlank()
-    val send = {
-        sending = true
-        error = null
-        scope.launch {
-            onSubmit(target ?: EditorTarget.NewComment, text).fold(
-                onSuccess = {
-                    field = TextFieldValue()
-                    preview = false
-                    onClearTarget()
-                    focusManager.clearFocus()
-                },
-                onFailure = { e -> error = (e as? GithubDiscussionException)?.message?.let { "没成功：$it" } ?: "没成功，检查网络后重试" },
-            )
-            sending = false
+    val send = { onSend(target ?: EditorTarget.NewComment, text) }
+    LaunchedEffect(sent) {
+        val body = sent ?: return@LaunchedEffect
+        if (field.text == body) {
+            field = TextFieldValue()
+            preview = false
+            onClearTarget()
+            focusManager.clearFocus()
         }
-        Unit
+        onSentShown()
     }
     val query = if (focused && field.selection.collapsed) mentionQuery(text, field.selection.start) else null
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -632,7 +635,7 @@ private fun ReplyComposer(
                 ) {
                     BasicTextField(
                         value = field,
-                        onValueChange = { if (it.text.length <= 65536) { field = it; error = null } },
+                        onValueChange = { if (it.text.length <= 65536) { field = it; onEdit() } },
                         enabled = canReply && !sending,
                         textStyle = MiuixTheme.textStyles.body1.copy(color = colors.onSurface),
                         cursorBrush = SolidColor(colors.primary),

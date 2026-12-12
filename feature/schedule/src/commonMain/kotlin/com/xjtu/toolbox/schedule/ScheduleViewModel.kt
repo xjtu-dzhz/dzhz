@@ -454,14 +454,34 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         }
     }
 
+    /**
+     * 整批在一次写入里落地：中途失败或离页，一条也不留；失败后预览放回去，可以直接再点导入。
+     * 写入保护内再核一遍「已有」：预览之后同一份文件已导过的条目不重复加。
+     */
     fun importIcs() {
         val preview = icsPreview ?: return
         icsPreview = null
         viewModelScope.launch {
-            preview.courses.forEach { host.customCourses.insert(it) }
+            var pending = preview.courses
+            val saved = try {
+                while (pending.isNotEmpty()) {
+                    val existing = host.customCourses.saveTogether(pending, replacing = emptyList()) { current ->
+                        val keys = current.mapTo(HashSet(), CustomCourse::entryKey)
+                        pending.filter { it.entryKey() in keys }.takeIf { it.isNotEmpty() }
+                    } ?: break
+                    pending = pending - existing.toSet()
+                }
+                pending.size
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                icsPreview = preview
+                eventChannel.send(ScheduleEvent.Message("导入失败，没有写入任何日程：${FriendlyError.of(e, "导入日程")}", long = true))
+                return@launch
+            }
             customCourses = host.customCourses.getByTerm(accountId, selectedTermCode)
             host.onScheduleSynced()
-            eventChannel.send(ScheduleEvent.Message("已导入 ${preview.courses.size} 条日程"))
+            eventChannel.send(ScheduleEvent.Message(if (saved == 0) "这些日程都已导入过" else "已导入 $saved 条日程"))
         }
     }
 
@@ -1290,3 +1310,6 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         const val SYSTEM_CALENDAR_DAYS = 8
     }
 }
+
+/** 判断「同一条日程」：不看主键和创建时刻。 */
+private fun CustomCourse.entryKey(): CustomCourse = copy(id = 0, createdAt = 0)

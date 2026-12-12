@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -545,7 +546,7 @@ private fun PageSlot(
             targetWidthPx = targetWidthPx,
             tier = if (isCurrent && currentScale > 1.5f) Jiaocai1DecodeTier.DETAIL else Jiaocai1DecodeTier.SCREEN,
             onAspectResolved = onAspectResolved,
-            onFailed = { vm.onTokenExpired() },
+            onReopen = vm::reopenFresh,
             annotationStore = annotationStore,
             pen = pen,
             zoom = zoom,
@@ -561,15 +562,18 @@ private fun PageImage(
     targetWidthPx: Int,
     tier: Jiaocai1DecodeTier,
     onAspectResolved: (Float) -> Unit,
-    onFailed: () -> Unit,
+    /** 丢掉这本书的缓存整本重开：单页重试连着失败几次才给这一招。 */
+    onReopen: () -> Unit,
     annotationStore: Jiaocai1AnnotationStore?,
     pen: TextbookPenControls,
     zoom: () -> Float,
 ) {
     var bitmap by remember(page.fileName) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(page.fileName) { mutableStateOf(false) }
+    // 点「重试」只重取这一页；连着失败到第二次才露出「清缓存重新打开」
+    var attempt by remember(page.fileName) { mutableIntStateOf(0) }
 
-    LaunchedEffect(page.fileName, targetWidthPx, tier) {
+    LaunchedEffect(page.fileName, targetWidthPx, tier, attempt) {
         if (targetWidthPx <= 0) return@LaunchedEffect
         val raw = images.load(handle, page, targetWidthPx, tier)
         if (raw == null) {
@@ -603,7 +607,12 @@ private fun PageImage(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.height(8.dp))
-                com.xjtu.toolbox.ui.components.TextLink(text = "重新打开", onClick = onFailed)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    com.xjtu.toolbox.ui.components.TextLink(text = "重试", onClick = { failed = false; attempt++ })
+                    if (attempt >= REOPEN_AFTER_FAILURES) {
+                        com.xjtu.toolbox.ui.components.TextLink(text = "清缓存重新打开", onClick = onReopen)
+                    }
+                }
             }
             else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
@@ -664,3 +673,6 @@ private fun ReaderBottomBar(
         }
     }
 }
+
+/** 同一页连着失败几次后才提供整本清缓存重开。 */
+private const val REOPEN_AFTER_FAILURES = 2

@@ -123,6 +123,10 @@ fun CustomCourseDialog(
     var startMinute by remember { mutableIntStateOf((initialStartMinuteOfDay % 60).coerceIn(0, 59)) }
     var endHour by remember { mutableIntStateOf((initialEndMinuteOfDay / 60).coerceIn(PICK_START_HOUR, PICK_END_HOUR)) }
     var endMinute by remember { mutableIntStateOf((initialEndMinuteOfDay % 60).coerceIn(0, 59)) }
+    // 原有日程里超出本学期周数的周（比如教务后来缩了学期）：界面上选不到，保存时原样带回，不悄悄丢掉
+    val beyondWeeks = remember(existing, totalWeeks) {
+        existing?.weekBits.orEmpty().mapIndexedNotNull { i, c -> if (c == '1' && i + 1 > totalWeeks) i + 1 else null }.toSet()
+    }
     var selectedWeeks by remember(existing, draft) {
         mutableStateOf(
             if (existing != null) {
@@ -422,6 +426,13 @@ fun CustomCourseDialog(
                 trailingColor = if (selectedWeeks.isEmpty()) MiuixTheme.colorScheme.error
                 else MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
+            if (beyondWeeks.isNotEmpty()) {
+                Text(
+                    "另有第 ${beyondWeeks.sorted().joinToString("、")} 周超出本学期的 $totalWeeks 周，保存时会保留",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 WeekPresetChip("全部", !customWeeks && selectedWeeks == all, Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = all }
                 WeekPresetChip("单周", !customWeeks && selectedWeeks == odd && odd.isNotEmpty(), Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = odd }
@@ -489,7 +500,9 @@ fun CustomCourseDialog(
                         courseName = courseName.trim(),
                         teacher = teacher.trim(),
                         location = slot.location.trim(),
-                        weekBits = (1..totalWeeks).joinToString("") { if (it in slot.weeks) "1" else "0" },
+                        weekBits = (slot.weeks + beyondWeeks).let { weeks ->
+                            (1..maxOf(totalWeeks, weeks.maxOrNull() ?: 0)).joinToString("") { if (it in weeks) "1" else "0" }
+                        },
                         dayOfWeek = slot.dayOfWeek,
                         startSection = startSection,
                         endSection = endSection,

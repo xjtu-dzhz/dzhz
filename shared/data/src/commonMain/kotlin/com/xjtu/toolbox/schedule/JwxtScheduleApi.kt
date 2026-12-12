@@ -16,6 +16,7 @@ import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.stringValue
+import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -25,7 +26,6 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.FormBody
 import okhttp3.Request
 import org.jsoup.Jsoup
-import java.time.LocalDate
 
 private const val TAG = "JwxtScheduleApi"
 private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
@@ -102,9 +102,11 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             throw AuthExpiredException("教务系统")
         }
         val json = responseBody.safeParseJsonObject()
+        // 假期里教务可能没配「当前学期」，rows 是空数组：按日期推算，不缓存（开学配好后再问一次）
         val row = json.requireObj("datas")
             .requireObj("dqxnxq")
-            .requireArr("rows")[0].jsonObject
+            .requireArr("rows").firstOrNull()?.jsonObject
+            ?: return currentTermFromDate().also { Log.w(TAG, "教务未配置当前学期，按日期推算为 $it") }
         val code = row.get("DM").safeString().trim()
         if (code.isEmpty()) throw IllegalStateException("教务未返回当前学期代码")
         rememberTermName(code, row)
@@ -296,11 +298,14 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
         return terms
     }
 
-    /** 仅凭本地日期推算当前学期代码（无网络）。9月起为秋季学期(-1)，否则为春季学期(-2)。 */
+    /**
+     * 仅凭本地日期推算当前学期代码（无网络）：与 [XjtuTime.expectedTermCode] 同一口径（1 月归秋季）；
+     * 7、8 月它分不清，取刚结束的春季学期。
+     */
     private fun currentTermFromDate(): String {
-        val now = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
-        val y = now.year
-        return if (now.monthValue >= 9) "$y-${y + 1}-1" else "${y - 1}-$y-2"
+        val today = todayOnCampus()
+        val year = XjtuTime.currentAcademicYear(today)
+        return XjtuTime.expectedTermCode(today) ?: "$year-${year + 1}-2"
     }
 
     /**
