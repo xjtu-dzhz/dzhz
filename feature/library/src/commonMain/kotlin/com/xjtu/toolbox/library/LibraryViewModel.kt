@@ -68,6 +68,8 @@ internal sealed interface LibraryEvent {
 internal class LibraryViewModel(private val source: LibrarySource, private val demo: Boolean = false) : ViewModel() {
     private val prefs = keyValueStore(if (demo) "${PREF_NAME}_demo" else PREF_NAME)
     private val account = if (demo) AccountContext.suffixFor(com.xjtu.toolbox.account.DEMO_ACCOUNT_ID) else AccountContext.safeSuffix()
+    /** 和小岱共用的「原校区」记录（见 [LibraryHomeCampus]）；init 里的 bootstrap 就要用，必须声明在它前面。 */
+    private val home = LibraryHomeCampus(prefs, account)
     private val generation = ++screenGeneration
     private val eventChannel = Channel<LibraryEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -219,9 +221,6 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
     }
 
     private fun savePreferredCampus(value: LibraryCampus) = prefs.putString(KEY_CAMPUS + account, value.id)
-
-    /** 和小岱共用的「原校区」记录（见 [LibraryHomeCampus]）。 */
-    private val home = LibraryHomeCampus(prefs, account)
 
     private fun pendingHome() = home.pending()
 
