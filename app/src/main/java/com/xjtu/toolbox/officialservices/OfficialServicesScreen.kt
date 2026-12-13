@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,8 +117,10 @@ fun OfficialServicesScreen(
     LaunchedEffect(categories.map { it.name }) {
         if (selected != ALL && categories.none { it.name == selected }) selected = ALL
     }
-    // 只能校内访问的服务：App 判定在校外（全局走 WebVPN）时换成网关地址，点的那一刻再判
-    val offCampus = { manager?.currentAccessMode?.value == AccessMode.WEBVPN }
+    // 只能校内访问的服务：App 判定在校外（全局走 WebVPN）时换成网关地址。
+    // 用 collectAsState 订阅访问模式：切换校内外时按钮文字和实际打开方式会一起刷新，不会各说各话。
+    val accessMode by (manager?.currentAccessMode ?: remember { kotlinx.coroutines.flow.MutableStateFlow(AccessMode.NORMAL) }).collectAsState()
+    val offCampus = { accessMode == AccessMode.WEBVPN }
     val target = { s: OfficialService, viaVpn: Boolean -> if (viaVpn) WebVpnUtil.toVpnUrl(s.url) else s.url }
     // 点开即走：这里**不碰任何共享登录态**（不探活、不续期、不重登）。TGC 还活着浏览器自然免密；
     // 停在站点自带登录页时由 autoSso 点「统一身份认证」入口带到学校 CAS；TGC 过期就交给网页自己登录。
