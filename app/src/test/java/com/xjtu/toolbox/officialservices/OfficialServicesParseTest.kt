@@ -66,17 +66,21 @@ class OfficialServicesParseTest {
     }
 
     @Test fun flagsEntriesTheBuiltInBrowserCannotOpen() {
+        // 单测里没有 Android 的网络安全配置：按 network_security_config.xml 的口径注入一份（学校域名 + 白名单内网地址）
+        val allowed = setOf("202.117.17.144")
+        val cleartext = { host: String -> host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn") || host in allowed }
+        fun issue(url: String) = officialOpenIssue(url, cleartext)
         // 微信小程序桥（交大公益 / 思源悦捐）
-        assertTrue(officialOpenIssue("https://ywtb.xjtu.edu.cn/dataService/H5/wechart/index.html?username=wx51f3fbe0a716b6d0&path=pages/index")!!.contains("微信"))
-        // 开放平台授权后落到非学校域名的明文地址（一卡通手持签到）
-        assertTrue(officialOpenIssue("https://org.xjtu.edu.cn/openplatform/oauth/authorize?responseType=code&scope=user_info&appId=1609&state=1234&redirectUri=http%3A%2F%2F49.208.37.92%3A8077%2FlightappService%2Fhost")!!.contains("http"))
-        // 学校域名或白名单内网地址的明文落地照常打开（学生公寓、体育场馆）
-        assertNull(officialOpenIssue("https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1445&redirectUri=http%3A%2F%2Fhousing2021.xjtu.edu.cn%2Fappsys%2FxjtuCASLogin%2FmobileLogin"))
-        assertNull(officialOpenIssue("https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1659&redirectUri=http%3A%2F%2F202.117.17.144%3A8080%2Fweb%2Fcas%2Foauth2url.html"))
-        assertNull(officialOpenIssue("http://www.lib.xjtu.edu.cn/"))
-        // redirect_uri 是 base64 串、解析不出地址时按入口本身判
-        assertNull(officialOpenIssue("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=base64aHR0cHM6Ly9zcy54anR1LmVkdS5jbg=="))
-        assertNull(officialOpenIssue("https://workflow.xjtu.edu.cn/fe/taskCenter/one/application?app_id=278"))
+        assertTrue(issue("https://ywtb.xjtu.edu.cn/dataService/H5/wechart/index.html?username=wx51f3fbe0a716b6d0&path=pages/index")!!.contains("微信"))
+        // 开放平台授权后落到不许明文的地址（一卡通手持签到）
+        assertTrue(issue("https://org.xjtu.edu.cn/openplatform/oauth/authorize?responseType=code&scope=user_info&appId=1609&state=1234&redirectUri=http%3A%2F%2F49.208.37.92%3A8077%2FlightappService%2Fhost")!!.contains("http"))
+        // 许明文的落地照常打开（学生公寓、体育场馆、图书馆主页）
+        assertNull(issue("https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1445&redirectUri=http%3A%2F%2Fhousing2021.xjtu.edu.cn%2Fappsys%2FxjtuCASLogin%2FmobileLogin"))
+        assertNull(issue("https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1659&redirectUri=http%3A%2F%2F202.117.17.144%3A8080%2Fweb%2Fcas%2Foauth2url.html"))
+        assertNull(issue("http://www.lib.xjtu.edu.cn/"))
+        // redirect_uri 是 base64 串、解析不出地址时按入口本身判；https 入口不问明文策略
+        assertNull(issue("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=base64aHR0cHM6Ly9zcy54anR1LmVkdS5jbg=="))
+        assertNull(officialOpenIssue("https://workflow.xjtu.edu.cn/fe/taskCenter/one/application?app_id=278") { error("https 不该问明文策略") })
     }
 
     @Test(expected = IOException::class) fun serverErrorIsThrown() {

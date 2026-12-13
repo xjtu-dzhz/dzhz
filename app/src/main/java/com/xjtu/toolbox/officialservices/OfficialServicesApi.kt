@@ -56,27 +56,27 @@ data class OfficialCategory(val name: String, val services: List<OfficialService
 /**
  * 清单里有两类入口在内置浏览器里走不通，点开前要先告诉用户：
  * - 微信小程序桥（一网通办 `dataService/H5/wechart`、`servicewechat.com`）：只能在微信里打开；
- * - 最终落到**非学校域名的明文 http** 地址（开放平台授权链接看它的 `redirectUri`）：
- *   `network_security_config` 只对学校域名和两个内网地址放开明文，WebView 会直接拦下。
- *   这份白名单与 `app/src/main/res/xml/network_security_config.xml` 保持一致，那边改了这里跟着改。
+ * - 最终落到**不许明文的 http** 地址（开放平台授权链接看它的 `redirectUri`）：WebView 会直接拦下。
+ *   许不许明文直接问系统（[cleartextAllowed]，默认按 `network_security_config.xml` 回答），不在这里另抄一份白名单。
  */
-internal fun officialOpenIssue(url: String): String? {
+internal fun officialOpenIssue(
+    url: String,
+    cleartextAllowed: (host: String) -> Boolean = ::platformCleartextAllowed,
+): String? {
     val u = url.trim().toHttpUrlOrNull() ?: return null
     if ((u.host == "ywtb.xjtu.edu.cn" && u.encodedPath.startsWith("/dataService/H5/wechart")) || u.host.endsWith("servicewechat.com")) {
         return "这是微信小程序入口，内置浏览器打不开，请在微信里使用。"
     }
     val landing = (u.queryParameter("redirectUri") ?: u.queryParameter("redirect_uri"))?.trim()?.toHttpUrlOrNull() ?: u
     if (landing.scheme == "http" && !cleartextAllowed(landing.host)) {
-        return "这个服务最后会跳到非学校域名的明文（http）地址，内置浏览器出于安全不会打开，请改用学校官方 App。"
+        return "这个服务最后会跳到不受信任的明文（http）地址，内置浏览器出于安全不会打开，请改用学校官方 App。"
     }
     return null
 }
 
-private fun cleartextAllowed(host: String): Boolean =
-    host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn") || host in CLEARTEXT_IPS
-
-/** `network_security_config.xml` 里放开明文的两个内网地址。 */
-private val CLEARTEXT_IPS = setOf("202.117.17.144", "10.6.18.2")
+/** 本 App 的网络安全配置许不许对 [host] 发明文请求（WebView 也按它拦）。 */
+private fun platformCleartextAllowed(host: String): Boolean =
+    android.security.NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host)
 
 /**
  * 官方服务的目录接口：一网通办 `portal-api`，认 CAS 签发的 `x-id-token`（由 [com.xjtu.toolbox.auth.YwtbSession] 注入）。
