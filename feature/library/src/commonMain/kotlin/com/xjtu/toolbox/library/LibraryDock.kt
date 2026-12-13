@@ -436,8 +436,11 @@ internal fun AreaPickerSheet(
             Spacer(Modifier.height(10.dp))
             // 换楼层：内容按楼层先后左右滑；列表 / 整层图互换：淡入淡出。每一页只读自己那一层的数据
             val wantPlan = showFloorPlan && hasFloorPlans
+            // 切到还在预取的楼层：先留着上一层的内容（淡着），那一层的区域到了再滑过去，不先换成一屏空白
+            var shownFloor by remember { mutableStateOf(currentFloor) }
+            if (rowsOf(floor) != null || floors.none { it.first == shownFloor }) shownFloor = floor
             androidx.compose.animation.AnimatedContent(
-                targetState = floor to wantPlan,
+                targetState = shownFloor to wantPlan,
                 transitionSpec = {
                     val from = floors.indexOfFirst { it.first == initialState.first }
                     val to = floors.indexOfFirst { it.first == targetState.first }
@@ -458,6 +461,8 @@ internal fun AreaPickerSheet(
                     rows = rowsOf(pageFloor),
                     floorPlan = floorPlanOf(pageFloor),
                     wantPlan = pagePlan,
+                    // 这是替还没到的那一层占位的旧内容：淡着显示，选区回调仍绑在它自己那一层
+                    waiting = pageFloor != floor,
                     selectedArea = selectedArea,
                     onPick = { code -> onPickArea(pageFloor, code) },
                     onShowList = onToggleFloorPlan,
@@ -476,9 +481,10 @@ private fun AreaSheetBody(
     selectedArea: String,
     onPick: (String) -> Unit,
     onShowList: () -> Unit,
+    waiting: Boolean = false,
 ) {
     val (plan, planDone) = floorPlan
-    val loading = rows == null || (wantPlan && !planDone)
+    val loading = waiting || rows == null || (wantPlan && !planDone)
     val dim by androidx.compose.animation.core.animateFloatAsState(if (loading) 0.45f else 1f, label = "areaSheetDim")
     val shown = rows.orEmpty()
     val bounds = remember(plan) { plan?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
