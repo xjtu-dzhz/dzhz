@@ -107,7 +107,7 @@ fun OfficialServicesScreen(
     onOpen: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val vm: OfficialServicesViewModel = viewModel { OfficialServicesViewModel(site) { DataCache(context) } }
+    val vm: OfficialServicesViewModel = viewModel { OfficialServicesViewModel(site) { accountId -> DataCache(context, accountId) } }
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
     LaunchedEffect(vm.toast) {

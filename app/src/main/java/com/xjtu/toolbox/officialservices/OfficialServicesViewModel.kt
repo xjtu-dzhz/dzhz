@@ -21,10 +21,24 @@ import kotlinx.coroutines.withContext
  * 「官方服务」的数据层，与 6.3.0「移动交大」同一套：先出缓存再刷新；
  * 拉清单走 [OfficialServicesApi.fetchRaw]（`executeWithReAuth`，令牌失效自动重登一网通办）。
  */
+/**
+ * 一轮刷新所属的账号：账号代数、激活账号、站点会话所在的账号命名空间。
+ * 切号时代数先加、会话先换，激活账号最后才改——三者对不上就是「切号进行到一半」。
+ */
+internal data class AccountSnapshot(val epoch: Long, val accountId: String?, val sessionSuffix: String?) {
+    /** 会话命名空间与激活账号一致（匿名或未知时不判）。 */
+    val settled: Boolean
+        get() = accountId == null || sessionSuffix == null || sessionSuffix == AccountContext.suffixFor(accountId)
+
+    companion object {
+        fun now(site: SiteSession) = AccountSnapshot(AccountContext.switchEpoch, AccountContext.activeAccountId, site.manager?.accountSuffix)
+    }
+}
+
 internal class OfficialServicesViewModel(
-    site: SiteSession,
-    /** 每次取用现建一个：DataCache 的目录在构造时绑定当前账号，独立宿主里切号后也不会写错账号的缓存。 */
-    private val cache: () -> DataCache,
+    private val site: SiteSession,
+    /** 按账号取缓存：DataCache 的目录在构造时绑定账号，传进来的就是这轮刷新所属的那个。 */
+    private val cache: (accountId: String?) -> DataCache,
 ) : ViewModel() {
     private val api = OfficialServicesApi(site)
 
@@ -41,7 +55,7 @@ internal class OfficialServicesViewModel(
     init {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                cache().getStale(OfficialServicesApi.CACHE_KEY)?.let { runCatching { OfficialServicesApi.parse(it) }.getOrNull() }
+                cache(AccountContext.activeAccountId).getStale(OfficialServicesApi.CACHE_KEY)?.let { runCatching { OfficialServicesApi.parse(it) }.getOrNull() }
             }?.takeIf { it.isNotEmpty() }?.let { categories = it }
             refresh()
         }
@@ -50,26 +64,34 @@ internal class OfficialServicesViewModel(
     /**
      * 有数据时下拉刷新失败只提示一句，页面照旧；没数据时整页报错。
      *
-     * 这一轮属于发起时的账号：开头就绑定账号代数和它的缓存目录，中途切号则结果作废——不写缓存、不上屏。
+     * 这一轮属于发起时的账号（[AccountSnapshot]）：开头就绑定，切号进行中不发起；中途切号则结果作废——
+     * 不写缓存、不上屏。最后的核对与写缓存放在推进账号代数的同一把锁里，二者不会交错。
      */
     fun refresh() {
         if (job?.isActive == true) return
         job = viewModelScope.launch {
             refreshing = categories != null
             error = null
-            val epoch = AccountContext.switchEpoch
-            val store = cache()
+            val start = AccountSnapshot.now(site)
+            if (!start.settled) {
+                // 切号进行到一半：这轮不拉，切完后页面随账号重建
+                refreshing = false
+                return@launch
+            }
+            val store = cache(start.accountId)
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val raw = api.fetchRaw(epoch)
+                    val raw = api.fetchRaw(start.epoch)
                     val parsed = OfficialServicesApi.parse(raw)
-                    if (AccountContext.switchEpoch != epoch) throw AccountSwitchedException("官方服务")
-                    if (parsed.isNotEmpty()) store.put(OfficialServicesApi.CACHE_KEY, raw)
+                    synchronized(AccountContext) {
+                        if (AccountSnapshot.now(site) != start) throw AccountSwitchedException("官方服务")
+                        if (parsed.isNotEmpty()) store.put(OfficialServicesApi.CACHE_KEY, raw)
+                    }
                     parsed
                 }
             }.onSuccess { parsed ->
                 when {
-                    AccountContext.switchEpoch != epoch -> Unit
+                    AccountSnapshot.now(site) != start -> Unit
                     parsed.isNotEmpty() -> categories = parsed
                     // 空清单不覆盖已有目录（也没写缓存）
                     categories != null -> toast = "刷新失败：学校返回的服务列表为空"
@@ -77,7 +99,7 @@ internal class OfficialServicesViewModel(
                 }
             }.onFailure { e ->
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                if (e !is AccountSwitchedException && AccountContext.switchEpoch == epoch) {
+                if (e !is AccountSwitchedException && AccountSnapshot.now(site) == start) {
                     // 已有目录时重认证仍失败：只提示、留在页面可手动重试；没数据时才退出重登（同 6.3.0）
                     if (e is AuthExpiredException && categories == null) expired.trySend(Unit)
                     val message = e.message?.takeIf { it.isNotBlank() } ?: "服务列表加载失败"

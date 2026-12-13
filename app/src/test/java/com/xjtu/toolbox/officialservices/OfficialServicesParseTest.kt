@@ -23,7 +23,8 @@ class OfficialServicesParseTest {
              "serviceSource":"校医院","clickNum":null,"aggregationServices":{"aggregationServiceList":[
                {"id":"c1","serviceId":"s1","service_name":"体检预约","service_url":"https://health.xjtu.edu.cn/homePage/index1","service_icon":"https://ywtb.xjtu.edu.cn/portal-minio/service/c.png","needLocalNetWork":true},
                {"id":"c2","serviceId":"s2","service_name":"检验报告查询","service_url":" https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1615 "},
-               {"id":"c3","serviceId":"s3","service_name":"重复","service_url":"https://health.xjtu.edu.cn/homePage/index1"}
+               {"id":"c3","serviceId":"s3","service_name":"重复","service_url":"https://health.xjtu.edu.cn/homePage/index1"},
+               {"id":"c4","serviceId":"s4","service_name":"体检预约","service_url":"https://health.xjtu.edu.cn/homePage/index1","needLocalNetWork":true}
              ]}}
           ]},
           {"label":"空分类","services":[]}
@@ -45,11 +46,13 @@ class OfficialServicesParseTest {
         assertEquals("", zone.url)
         assertEquals("校医院", zone.department)
         assertEquals("https://ywtb.xjtu.edu.cn/portal-minio/service/z.png", zone.icon)
-        // 地址去首尾空白、同一地址只留一个
+        // 地址去首尾空白；名称、地址、访问方式都相同的才算重复（c4 去掉），共用地址但名称或校内标记不同的留着（c3）
+        assertEquals(listOf("体检预约", "检验报告查询", "重复"), zone.children.map { it.name })
         assertEquals(
-            listOf("https://health.xjtu.edu.cn/homePage/index1", "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1615"),
+            listOf("https://health.xjtu.edu.cn/homePage/index1", "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1615", "https://health.xjtu.edu.cn/homePage/index1"),
             zone.children.map { it.url },
         )
+        assertFalse(zone.children[2].campusOnly)
         assertNull(zone.children[1].icon)
         // 学校标的「校内」：校外要经 WebVPN
         assertTrue(zone.children[0].campusOnly)
@@ -81,6 +84,19 @@ class OfficialServicesParseTest {
         // redirect_uri 是 base64 串、解析不出地址时按入口本身判；https 入口不问明文策略
         assertNull(issue("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=base64aHR0cHM6Ly9zcy54anR1LmVkdS5jbg=="))
         assertNull(officialOpenIssue("https://workflow.xjtu.edu.cn/fe/taskCenter/one/application?app_id=278") { error("https 不该问明文策略") })
+    }
+
+    @Test fun accountSnapshotDetectsHalfwaySwitch() {
+        val a = com.xjtu.toolbox.account.AccountContext.suffixFor("A")
+        val b = com.xjtu.toolbox.account.AccountContext.suffixFor("B")
+        // 稳定：会话命名空间与激活账号一致
+        assertTrue(AccountSnapshot(1, "A", a).settled)
+        // 切号进行到一半：代数已加、会话已换成 B，激活账号还是 A
+        assertFalse(AccountSnapshot(2, "A", b).settled)
+        // 开头与结尾的快照不同（代数变了 / 账号变了）就作废这轮结果
+        assertTrue(AccountSnapshot(1, "A", a) != AccountSnapshot(2, "A", a))
+        assertTrue(AccountSnapshot(1, "A", a) != AccountSnapshot(1, "B", b))
+        assertEquals(AccountSnapshot(1, "A", a), AccountSnapshot(1, "A", a))
     }
 
     @Test(expected = IOException::class) fun serverErrorIsThrown() {

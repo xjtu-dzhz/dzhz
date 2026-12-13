@@ -97,7 +97,8 @@ class OfficialServicesApi(private val site: SiteSession) {
             .header("Referer", "$ORIGIN/")
             .header("x-terminal-info", "h5")
             .apply {
-                // 官方 H5 带学号；就是 id_token 里的 sub
+                // 官方 H5 带学号（id_token 的 sub）。发送前 YwtbSession.decorateRequest 会用实际附上的令牌重写它，
+                // 两个身份头始终出自同一份令牌（重放时也一样）
                 site.localToken["id_token"]?.let { idTokenSub(it) }?.let { header("x-user-name", it) }
             }
             .post("{}".toRequestBody(JSON_TYPE))
@@ -143,7 +144,8 @@ class OfficialServicesApi(private val site: SiteSession) {
             val children = ((get("aggregationServices") as? JsonObject)?.get("aggregationServiceList") as? JsonArray)
                 .orEmpty()
                 .mapNotNull { (it as? JsonObject)?.toChild() }
-                .distinctBy { it.url }
+                // 与页面同一口径：名称、地址、访问方式都相同才算重复；共用地址的不同子服务都留着
+                .distinctBy { Triple(it.name, it.url, it.campusOnly) }
             val url = str("serviceUrl").trim()
             // 既没有地址也没有子服务的条目点了也去不了哪儿
             if (name.isBlank() || (url.isEmpty() && children.isEmpty())) return null
