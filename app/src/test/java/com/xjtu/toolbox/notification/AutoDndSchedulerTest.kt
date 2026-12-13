@@ -27,6 +27,35 @@ class AutoDndSchedulerTest {
     }
 
     @Test
+    fun newFocusRequestCanStartAfterAnOrphanedSession() {
+        prefs.edit()
+            .putStringSet("owners", emptySet())
+            .putBoolean("applied", true)
+            .putBoolean("switched", true)
+            .putInt("saved_filter", NotificationManager.INTERRUPTION_FILTER_ALL)
+            .commit()
+
+        AutoDndScheduler.setPluginTimerActive(context, true)
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+        AutoDndScheduler.setPluginTimerActive(context, false)
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+    }
+
+    @Test
+    fun releasingLastRequestWithoutPermissionClearsOldSession() {
+        AutoDndScheduler.setPluginTimerActive(context, true)
+        shadowOf(nm).setNotificationPolicyAccessGranted(false)
+
+        AutoDndScheduler.setPluginTimerActive(context, false)
+        assertEquals(false, prefs.getBoolean("applied", false))
+
+        shadowOf(nm).setNotificationPolicyAccessGranted(true)
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+        AutoDndScheduler.setPluginTimerActive(context, true)
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+    }
+
+    @Test
     fun leavingFocusKeepsClassOrLibraryDndActive() {
         AutoDndScheduler.setEnabled(context, true)
         val power = requireNotNull(context.getSystemService(PowerManager::class.java))

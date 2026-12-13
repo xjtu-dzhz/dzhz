@@ -3,6 +3,7 @@ package com.xjtu.toolbox.notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -119,7 +120,7 @@ internal object AutoDndScheduler {
                 context.getSystemService(PowerManager::class.java)?.isInteractive == true
             p.edit { putBoolean(KEY_DEFERRED, defer) }
             if (defer) return nowMs + SCREEN_ON_RETRY_MS
-            setActive(context, COURSE_AND_LIBRARY, inside)
+            if (!setActive(context, COURSE_AND_LIBRARY, inside)) return nowMs + SCREEN_ON_RETRY_MS
         }
         // 同时考虑课表边界和「在馆」确认的失效时刻。
         return (windows.flatMap { listOf(it.first, it.second) } + listOfNotNull(libraryUntil))
@@ -144,67 +145,80 @@ internal object AutoDndScheduler {
     fun setPluginTimerActive(context: Context, active: Boolean) = setActive(context, PLUGIN_TIMERS, active)
 
     /** 两个功能共享勿扰。最后一方退出时，只恢复应用自己的修改。 */
-    private fun setActive(context: Context, owner: String, active: Boolean) {
-        synchronized(lock) {
-            val p = prefs(context)
-            val applied = p.getBoolean(KEY_APPLIED, false)
-            val switched = applied && p.getBoolean(KEY_SWITCHED, p.contains(KEY_SAVED_FILTER))
-            val owners = owners(context)
-            val nm = manager(context)
-            val granted = nm?.isNotificationPolicyAccessGranted == true
-            val next = when {
-                !active -> owners - owner
-                granted -> owners + owner
-                else -> owners
+    private fun setActive(context: Context, owner: String, active: Boolean): Boolean = synchronized(lock) {
+        val p = prefs(context)
+        val owners = owners(context)
+        val nm = manager(context)
+        val granted = nm?.isNotificationPolicyAccessGranted == true
+        val next = if (!active) owners - owner else if (granted) owners + owner else owners
+        if (nm == null || !granted) {
+            if (!active) p.edit {
+                putStringSet(KEY_OWNERS, next)
+                if (next.isEmpty()) clearApplied()
             }
-            if (nm == null || !granted) {
-                if (next != owners) p.edit { putStringSet(KEY_OWNERS, next) }
-                return
+            return true
+        }
+
+        try {
+            // 没有剩余请求时结束旧会话。新请求不能继承已经失效的 applied。
+            if (p.getBoolean(KEY_APPLIED, false) && (owners.isEmpty() || next.isEmpty())) {
+                restoreFilter(nm, p)
+                p.edit {
+                    putStringSet(KEY_OWNERS, if (next.isEmpty()) next else owners)
+                    clearApplied()
+                }
+            }
+            if (next == owners) return true
+            val previous = nm.currentInterruptionFilter
+            val shouldApply = owners.isEmpty() && next.isNotEmpty() &&
+                previous == NotificationManager.INTERRUPTION_FILTER_ALL
+            if (!shouldApply) {
+                p.edit { putStringSet(KEY_OWNERS, next) }
+                return true
             }
 
-            try {
-                if (next.isEmpty() && applied) {
-                    if (switched && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                        // 关闭本应用的隐式规则，用户和其他应用的规则仍然由系统管理。
-                        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-                    } else if (switched && nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
-                        nm.setInterruptionFilter(p.getInt(KEY_SAVED_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL))
-                    }
-                    p.edit {
-                        putStringSet(KEY_OWNERS, next)
-                        remove(KEY_APPLIED)
-                        remove(KEY_SWITCHED)
-                        remove(KEY_SAVED_FILTER)
-                    }
-                } else if (next != owners) {
-                    val previous = nm.currentInterruptionFilter
-                    // 只在第一次进入且用户没有开启勿扰时修改系统过滤级别。
-                    val shouldApply = owners.isEmpty() && next.isNotEmpty() &&
-                        !applied && previous == NotificationManager.INTERRUPTION_FILTER_ALL
-                    val edit = p.edit().putStringSet(KEY_OWNERS, next)
-                    if (shouldApply) {
-                        edit.putInt(KEY_SAVED_FILTER, previous).putBoolean(KEY_APPLIED, true).putBoolean(KEY_SWITCHED, true)
-                    }
-                    if (edit.commit() && shouldApply) {
-                        try {
-                            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-                        } catch (e: SecurityException) {
-                            p.edit {
-                                putStringSet(KEY_OWNERS, owners)
-                                remove(KEY_APPLIED)
-                                remove(KEY_SWITCHED)
-                                remove(KEY_SAVED_FILTER)
-                            }
-                            throw e
-                        }
-                    }
-                }
-            } catch (e: SecurityException) {
-                // 完成退出，即使恢复权限被撤回也留着 applied 供下次有权限时清理。
-                if (!active && next != owners) p.edit { putStringSet(KEY_OWNERS, next) }
-                Log.w("AutoDnd", "无法切换系统勿扰", e)
+            val edit = p.edit().putStringSet(KEY_OWNERS, next)
+                .putInt(KEY_SAVED_FILTER, previous).putBoolean(KEY_APPLIED, true).putBoolean(KEY_SWITCHED, true)
+            if (!edit.commit()) {
+                // 即使落盘失败，内存也已更新。恢复旧状态，调用方可重排。
+                rollbackApply(p, owners)
+                return false
             }
+            try {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            } catch (e: SecurityException) {
+                rollbackApply(p, owners)
+                throw e
+            }
+            true
+        } catch (e: SecurityException) {
+            if (!active && next != owners) p.edit { putStringSet(KEY_OWNERS, next) }
+            Log.w("AutoDnd", "无法切换系统勿扰", e)
+            false
         }
+    }
+
+    private fun restoreFilter(nm: NotificationManager, p: SharedPreferences) {
+        if (!p.getBoolean(KEY_SWITCHED, p.contains(KEY_SAVED_FILTER))) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            // 只关闭本应用的隐式规则。
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+        } else if (nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+            nm.setInterruptionFilter(p.getInt(KEY_SAVED_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL))
+        }
+    }
+
+    private fun rollbackApply(p: SharedPreferences, owners: Set<String>) {
+        p.edit {
+            putStringSet(KEY_OWNERS, owners)
+            clearApplied()
+        }
+    }
+
+    private fun SharedPreferences.Editor.clearApplied() {
+        remove(KEY_APPLIED)
+        remove(KEY_SWITCHED)
+        remove(KEY_SAVED_FILTER)
     }
 }
 

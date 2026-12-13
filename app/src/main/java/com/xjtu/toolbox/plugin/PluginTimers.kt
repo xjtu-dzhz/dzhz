@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.core.content.edit
 import com.xjtu.toolbox.XjtuApp
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.notification.scheduleIdleWakeup
@@ -38,13 +39,17 @@ internal class PluginTimers(private val context: Context) {
         if (endsAtMs <= System.currentTimeMillis()) return false
         val timer = PluginTimer(record.id, record.versionCode, record.installedAt, endsAtMs, focusDnd)
         val encoded = AppJson.encodeToString(PluginTimer.serializer(), timer)
-        val edit = prefs.edit()
-        return edit.putString(record.id, encoded).commit()
+        return write(record.id, encoded)
     }
 
-    fun cancel(pluginId: String): Boolean {
+    fun cancel(pluginId: String): Boolean = write(pluginId, null)
+
+    private fun write(pluginId: String, value: String?): Boolean {
+        val previous = prefs.getString(pluginId, null)
         val edit = prefs.edit()
-        return edit.remove(pluginId).commit()
+        if (edit.putString(pluginId, value).commit()) return true
+        prefs.edit { putString(pluginId, previous) }
+        return false
     }
 
     /**
@@ -71,7 +76,10 @@ internal class PluginTimers(private val context: Context) {
             val edit = prefs.edit()
             obsolete.forEach(edit::remove)
             if (!edit.commit()) {
-                // 勿扰按截止时刻释放。重试前保留待分发项，以免下次唤醒前把排程链断掉。
+                // commit 失败也会更新 SharedPreferences 的内存。恢复有效的到期项供下次分发。
+                prefs.edit {
+                    due.forEach { timer -> putString(timer.pluginId, all[timer.pluginId] as String) }
+                }
                 syncSystem(timers, now, retry = true)
                 return emptyList()
             }
@@ -82,16 +90,27 @@ internal class PluginTimers(private val context: Context) {
 
     private fun syncSystem(pending: List<PluginTimer>, now: Long, retry: Boolean = false) {
         val focus = pending.any { it.focusDnd && it.endsAtMs > now }
-        if (!focus) AutoDndScheduler.setPluginTimerActive(context, false)
+        val released = focus || AutoDndScheduler.setPluginTimerActive(context, false)
         val alarm = PendingIntent.getBroadcast(
             context, RequestCodes.PLUGIN_TIMER_ALARM,
             Intent(context, PluginTimerReceiver::class.java).setAction(PluginTimerReceiver.ACTION_TIMER),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val next = if (retry) now + 60_000L else pending.minOfOrNull { it.endsAtMs }
-        if (next == null) context.getSystemService(AlarmManager::class.java)?.cancel(alarm)
-        else scheduleIdleWakeup(context, maxOf(next, now), alarm)
-        if (focus) AutoDndScheduler.setPluginTimerActive(context, true)
+        val next = pending.minOfOrNull { it.endsAtMs }
+        val retryAt = now + 60_000L
+        val wakeAt = when {
+            retry -> retryAt
+            !released -> minOf(next ?: retryAt, retryAt)
+            else -> next
+        }
+        if (wakeAt == null) context.getSystemService(AlarmManager::class.java)?.cancel(alarm)
+        else scheduleIdleWakeup(context, maxOf(wakeAt, now), alarm)
+
+        if (focus && !AutoDndScheduler.setPluginTimerActive(context, true) &&
+            (wakeAt == null || wakeAt > retryAt)
+        ) {
+            scheduleIdleWakeup(context, retryAt, alarm)
+        }
     }
 }
 

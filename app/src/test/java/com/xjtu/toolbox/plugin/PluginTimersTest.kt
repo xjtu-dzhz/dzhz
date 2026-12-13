@@ -3,6 +3,8 @@ package com.xjtu.toolbox.plugin
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -37,6 +39,40 @@ class PluginTimersTest {
             it.parentFile?.mkdirs()
             it.writeBytes(byteArrayOf())
         }
+    }
+
+    @Test
+    fun failedConsumptionKeepsDueTimerForOneSuccessfulRetry() {
+        var failCommit = false
+        val wrapped = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+                val prefs = super.getSharedPreferences(name, mode)
+                if (name != "plugin_timers") return prefs
+                return object : SharedPreferences by prefs {
+                    override fun edit(): SharedPreferences.Editor {
+                        val editor = prefs.edit()
+                        return object : SharedPreferences.Editor by editor {
+                            override fun commit(): Boolean {
+                                if (!failCommit) return editor.commit()
+                                failCommit = false
+                                editor.apply() // 模拟写盘失败但内存已经更新
+                                return false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val timers = PluginTimers(wrapped)
+        val end = System.currentTimeMillis() + 60_000L
+        assertTrue(timers.schedule(record, end, focusDnd = true))
+        timers.reconcile(listOf(record), consumeDue = false)
+
+        failCommit = true
+        assertTrue(timers.reconcile(listOf(record), consumeDue = true, now = end).isEmpty())
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+        assertEquals(end, timers.reconcile(listOf(record), consumeDue = true, now = end).single().endsAtMs)
+        assertTrue(timers.reconcile(listOf(record), consumeDue = true, now = end).isEmpty())
     }
 
     @Test
