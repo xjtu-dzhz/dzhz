@@ -577,6 +577,8 @@ fun SeatPlanPanel(
     dockAside: Boolean = false,
     /** [layout] 里的状态是不是实时的：不是就先画成无状态，回来再淡入（见 LibraryViewModel.planStatusFresh）。 */
     statusFresh: Boolean = true,
+    /** 状态成功落地一次加一（见 LibraryViewModel.statusVersion）：数据一模一样也知道刷新回来了。 */
+    statusVersion: Int = 0,
     dock: @Composable (PlanDockContext) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -601,7 +603,7 @@ fun SeatPlanPanel(
     )
     // 刷新回来：只有状态真变了的座位逐个过渡（旧色 → 新色、弹一下）；换区域重新记
     val statusChanges = remember(selectedArea) { SeatStatusChanges() }
-    LaunchedEffect(layout, statusFresh) { if (statusFresh) layout?.let { statusChanges.update(it.seats) } }
+    LaunchedEffect(layout, statusFresh, statusVersion) { if (statusFresh) layout?.let { statusChanges.update(it.seats) } }
     // 每进一个区域，能画了就整张淡入一次
     val canDraw = layout != null && (scene != null || images != null) && error == null
     val appear = remember(selectedArea) { androidx.compose.animation.core.Animatable(0f) }

@@ -522,6 +522,7 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
                     ConfirmState.Checking -> "正在核对座位状态…"
                     ConfirmState.Taken -> "这个座位刚被占了，换一个吧"
                     ConfirmState.Ready -> "约上后请在 30 分钟内入馆签到"
+                    ConfirmState.Unverified -> "没核对到最新状态，提交后以学校为准"
                 },
                 style = MiuixTheme.textStyles.footnote1,
                 color = if (state == ConfirmState.Taken) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -536,7 +537,7 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
                 Spacer(Modifier.width(20.dp))
                 TextButton(
                     text = if (s.hasActiveBooking) "换座" else "预约",
-                    enabled = state == ConfirmState.Ready,
+                    enabled = state == ConfirmState.Ready || state == ConfirmState.Unverified,
                     onClick = { c?.let(s::commitBook) },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -666,6 +667,7 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
         barModifier = dockInsets(),
         dockAside = aside,
         statusFresh = vm.planStatusFresh,
+        statusVersion = vm.statusVersion,
         dock = { ctx -> PageDock(s, plan = ctx) },
         modifier = Modifier.fillMaxSize(),
     )
@@ -858,8 +860,11 @@ private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?)
         if (!s.hasActiveBooking) when (val hint = vm.lastSeatHint) {
             is SeatSuggestion.Free -> add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
             is SeatSuggestion.Taken -> {
-                add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId, free = false) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
-                hint.nearby.firstOrNull()?.let { near -> add(DockSuggestion("附近 $near", near) { s.suggest(hint.seat.areaCode, near) }) }
+                // 在本区域时以当前数据为准：刚被占后又空出来，胶囊要跟着变回空座
+                val nowFree = hint.seat.areaCode == vm.selectedAreaCode &&
+                    here.firstOrNull { it.seatId == hint.seat.seatId }?.available == true
+                add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
+                if (!nowFree) hint.nearby.firstOrNull()?.let { near -> add(DockSuggestion("附近 $near", near) { s.suggest(hint.seat.areaCode, near) }) }
             }
             else -> Unit
         }
