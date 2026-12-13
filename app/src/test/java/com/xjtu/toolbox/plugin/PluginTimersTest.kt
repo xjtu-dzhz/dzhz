@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import android.app.AlarmManager
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
@@ -42,7 +43,7 @@ class PluginTimersTest {
     }
 
     @Test
-    fun failedConsumptionKeepsDueTimerForOneSuccessfulRetry() {
+    fun failedConsumptionPreservesBothTheDueTimerAndAnEarlierFutureWakeup() {
         var failCommit = false
         val wrapped = object : ContextWrapper(context) {
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
@@ -65,14 +66,22 @@ class PluginTimersTest {
         }
         val timers = PluginTimers(wrapped)
         val end = System.currentTimeMillis() + 60_000L
+        val another = record.copy(id = "test.another", manifest = record.manifest.copy(id = "test.another"))
+        val nextEnd = end + 5_000L
+        val records = listOf(record, another)
         assertTrue(timers.schedule(record, end, focusDnd = true))
-        timers.reconcile(listOf(record), consumeDue = false)
+        assertTrue(timers.schedule(another, nextEnd, focusDnd = false))
+        timers.reconcile(records, consumeDue = false)
 
         failCommit = true
-        assertTrue(timers.reconcile(listOf(record), consumeDue = true, now = end).isEmpty())
+        assertTrue(timers.reconcile(records, consumeDue = true, now = end).isEmpty())
         assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
-        assertEquals(end, timers.reconcile(listOf(record), consumeDue = true, now = end).single().endsAtMs)
-        assertTrue(timers.reconcile(listOf(record), consumeDue = true, now = end).isEmpty())
+        val alarms = requireNotNull(context.getSystemService(AlarmManager::class.java))
+        assertEquals(nextEnd, requireNotNull(shadowOf(alarms).peekNextScheduledAlarm()).triggerAtMs)
+
+        val due = timers.reconcile(records, consumeDue = true, now = nextEnd)
+        assertEquals(setOf(end, nextEnd), due.map { it.endsAtMs }.toSet())
+        assertTrue(timers.reconcile(records, consumeDue = true, now = nextEnd).isEmpty())
     }
 
     @Test

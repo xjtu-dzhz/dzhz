@@ -96,11 +96,10 @@ internal class PluginTimers(private val context: Context) {
             Intent(context, PluginTimerReceiver::class.java).setAction(PluginTimerReceiver.ACTION_TIMER),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val next = pending.minOfOrNull { it.endsAtMs }
+        val next = pending.asSequence().map { it.endsAtMs }.filter { !retry || it > now }.minOrNull()
         val retryAt = now + 60_000L
         val wakeAt = when {
-            retry -> retryAt
-            !released -> minOf(next ?: retryAt, retryAt)
+            retry || !released -> minOf(next ?: retryAt, retryAt)
             else -> next
         }
         if (wakeAt == null) context.getSystemService(AlarmManager::class.java)?.cancel(alarm)
