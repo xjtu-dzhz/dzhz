@@ -64,6 +64,31 @@ class TermReportGradesTest {
     }
 
     @Test
+    fun reminderStateMovesNoneReadyComplete() {
+        val first = TermReportGrades.decide(TermReportGrades.Notified.NONE, "26 春", complete = false, expectedEmpty = false, missing = 2)!!
+        assertEquals(TermReportGrades.Notified.READY, first.first)
+        assertTrue("2 门" in first.third)
+        assertEquals(null, TermReportGrades.decide(TermReportGrades.Notified.READY, "26 春", complete = false, expectedEmpty = false, missing = 1), "没出齐不再打扰")
+        val done = TermReportGrades.decide(TermReportGrades.Notified.READY, "26 春", complete = true, expectedEmpty = false, missing = 0)!!
+        assertEquals(TermReportGrades.Notified.COMPLETE, done.first)
+        assertEquals("成绩出齐了", done.second)
+        assertEquals(null, TermReportGrades.decide(TermReportGrades.Notified.COMPLETE, "26 春", complete = true, expectedEmpty = false, missing = 0))
+        // 一结束成绩就齐了：只发一条，直接到 COMPLETE
+        assertEquals(TermReportGrades.Notified.COMPLETE, TermReportGrades.decide(TermReportGrades.Notified.NONE, "26 春", true, false, 0)!!.first)
+    }
+
+    @Test
+    fun previousRegularTermSkipsSummerTerm() {
+        val fall = KnownTerm("2025-2026-1", "25 秋", "2025-09-08", "2026-01-18", 19)
+        val spring = KnownTerm("2025-2026-2", "26 春", "2026-02-23", "2026-07-05", 19)
+        val summer = KnownTerm("2025-2026-3", "26 小学期", "2026-07-06", "2026-08-02", 4)
+        val nextFall = KnownTerm("2026-2027-1", "26 秋", "2026-09-07", "2027-01-17", 19)
+        assertEquals(spring, previousRegularTerm(listOf(fall, spring, summer, nextFall), nextFall), "26 秋比的是 26 春，不是小学期")
+        assertEquals(fall, previousRegularTerm(listOf(fall, spring, summer), spring))
+        assertEquals(null, previousRegularTerm(listOf(fall), fall))
+    }
+
+    @Test
     fun noExpectedCoursesIsNeverComplete() {
         val p = TermReportGrades.Progress(term, expected = emptyMap(), graded = setOf("A"))
         assertFalse(p.complete, "对不上课表时不能说「成绩出齐了」")

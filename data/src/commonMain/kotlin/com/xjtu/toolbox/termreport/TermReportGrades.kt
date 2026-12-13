@@ -83,14 +83,16 @@ object TermReportGrades {
      * 补查这学期课表里还不知道学分的课（按课程号去全校课程查），写进学分缓存。
      * 拿不到教务会话（[source] 为 null）或查失败就算了：不知道学分的课照样算「该出」。
      */
-    suspend fun ensureCredits(cache: ScheduleCacheStore, source: JwxtScheduleSource?, term: KnownTerm) {
+    suspend fun ensureCredits(cache: ScheduleCacheStore, source: JwxtScheduleSource?, term: KnownTerm, today: LocalDate = todayOnCampus()) {
         source ?: return
         withContext(Dispatchers.IO) {
             val courses = runCatching { ScheduleCache.readCourses(cache, term.code) }.getOrNull().orEmpty()
             val known = ScheduleCache.readCredits(cache, term.code)
+            // 查过但没查到学分的课，一周内不再问：后台每 6 小时一轮、每次打开页面都会走到这里
             val wanted = courses.filter { !it.isUserCreated && it.courseCode.isNotBlank() }
-                .map { it.courseCode }.distinct().filter { it !in known }
+                .map { it.courseCode }.distinct().filter { it !in known && !recentlyTried(term.code, it, today) }
             if (wanted.isEmpty()) return@withContext
+            wanted.forEach { markTried(term.code, it, today) }
             val fresh = try {
                 source.courseCredits(term.code, wanted)
             } catch (e: CancellationException) {
@@ -105,6 +107,15 @@ object TermReportGrades {
     // ── 后台查成绩时记下的「哪些课已出分」与提醒状态 ──
 
     private val store get() = keyValueStore("term_report_grades")
+
+    private const val CREDIT_RETRY_DAYS = 7
+
+    private fun triedKey(term: String, code: String) = "creditTried:$term:$code"
+
+    private fun recentlyTried(term: String, code: String, today: LocalDate): Boolean =
+        store.getString(triedKey(term, code))?.toLongOrNull()?.let { today.toEpochDays() - it < CREDIT_RETRY_DAYS } == true
+
+    private fun markTried(term: String, code: String, today: LocalDate) = store.putString(triedKey(term, code), today.toEpochDays().toString())
 
     private fun gradedKey(account: String?, code: String) = "graded:${account.orEmpty()}:$code"
     private fun notifiedKey(account: String?, code: String) = "notified:${account.orEmpty()}:$code"
@@ -138,35 +149,44 @@ object TermReportGrades {
     private fun markNotified(account: String?, code: String, state: Notified) = store.putString(notifiedKey(account, code), state.name)
 
     /**
-     * 后台查完成绩后调：该提醒就返回要发的那条（标题、正文）并记下已提醒；不该提醒返回 null。
-     * - 学期结束后第一次：「学期总结好了」（成绩出齐了就直说；没出齐就说出齐了再告诉你）；
-     * - 之后成绩出齐：「成绩出齐了，学期总结已更新」；
-     * - 学期结束太久的不提醒。
+     * 提醒状态怎么走（纯函数，好测）：
+     * - 没提醒过：发「学期总结好了」，成绩出齐了就直接记到 COMPLETE，没出齐记到 READY；
+     * - READY：成绩出齐了再发一次「成绩出齐了」；
+     * - COMPLETE：不再发。
+     * 返回（新状态，标题，正文）；不该发返回 null。
+     */
+    internal fun decide(state: Notified, termName: String, complete: Boolean, expectedEmpty: Boolean, missing: Int): Triple<Notified, String, String>? =
+        when (state) {
+            Notified.NONE -> when {
+                complete -> Triple(Notified.COMPLETE, "学期总结好了", "${termName}的成绩都出了，来看看这学期的你")
+                expectedEmpty -> Triple(Notified.READY, "学期总结好了", "${termName}结束了，来看看这学期的你")
+                else -> Triple(Notified.READY, "学期总结好了", "${termName}结束了，还有 $missing 门成绩没出，出齐了再告诉你")
+            }
+            Notified.READY -> if (complete) Triple(Notified.COMPLETE, "成绩出齐了", "${termName}的成绩都出了，打开学期总结就是完整的一份") else null
+            Notified.COMPLETE -> null
+        }
+
+    /**
+     * 后台查完成绩后调：该提醒就返回要发的那条，**发出去之后**调 [ReportReminder.commit] 记下状态
+     * （通知没权限、中途切了账号，就不记，下一轮再试）。
+     * 只看最近结束的**正常学期**：小学期结束不发，也不会把春季学期「成绩出齐了」那条挤掉。学期结束太久的不提醒。
      */
     suspend fun notificationAfterGrades(
         cache: ScheduleCacheStore,
         account: String?,
         source: JwxtScheduleSource?,
         today: LocalDate = todayOnCampus(),
-    ): Pair<String, String>? {
-        val term = termStatus(today).ended ?: return null
+    ): ReportReminder? {
+        val term = termStatus(today).allEnded.firstOrNull { !it.code.endsWith("-3") } ?: return null
         if (today.toEpochDays() - term.endDate.toEpochDays() > NOTIFY_WITHIN_DAYS) return null
         val state = notified(account, term.code)
         if (state == Notified.COMPLETE) return null
-        ensureCredits(cache, source, term)
+        ensureCredits(cache, source, term, today)
         val p = progress(cache, account, term)
-        return when (state) {
-            Notified.NONE -> {
-                markNotified(account, term.code, if (p.complete) Notified.COMPLETE else Notified.READY)
-                if (p.complete) "学期总结好了" to "${term.name}的成绩都出了，来看看这学期的你"
-                else if (p.expected.isEmpty()) "学期总结好了" to "${term.name}结束了，来看看这学期的你"
-                else "学期总结好了" to "${term.name}结束了，还有 ${p.missing.size} 门成绩没出，出齐了再告诉你"
-            }
-            Notified.READY -> if (p.complete) {
-                markNotified(account, term.code, Notified.COMPLETE)
-                "成绩出齐了" to "${term.name}的成绩都出了，学期总结已更新"
-            } else null
-            Notified.COMPLETE -> null
-        }
+        val (next, title, text) = decide(state, term.name, p.complete, p.expected.isEmpty(), p.missing.size) ?: return null
+        return ReportReminder(title, text) { markNotified(account, term.code, next) }
     }
 }
+
+/** 一条待发的总结提醒：发出去之后调 [commit] 记下「已提醒」。 */
+class ReportReminder(val title: String, val text: String, val commit: () -> Unit)

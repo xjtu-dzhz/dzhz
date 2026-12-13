@@ -66,6 +66,7 @@ data class ReminderMessage(
         const val NOTICE = "notice"
         const val TODO = "todo"
         const val TERM_REPORT = "term_report"
+        const val YEAR_REPORT = "year_report"
     }
 }
 
@@ -403,6 +404,16 @@ class ReminderChecks(
             if (!delivered) GradeCursorStore.setPending(GradeCursorStore.pending(account) + fresh.size, account)
         }
         termReportReady(account, epoch)
+        yearReportReady(account, epoch)
+    }
+
+    /**
+     * 年度总结的提醒单独一个入口：只读本机、不联网，不依赖成绩提醒开没开
+     * （Android 上由一个定在 12 月 26 日的一次性任务调，查成绩那一轮也会顺带看一眼）。
+     */
+    suspend fun yearReport() {
+        if (!host.isCurrent()) return
+        yearReportReady(host.account, AccountContext.switchEpoch)
     }
 
     /**
@@ -411,14 +422,25 @@ class ReminderChecks(
      */
     private suspend fun termReportReady(account: String?, epoch: Long) {
         if (host.account != account || AccountContext.switchEpoch != epoch) return
-        val (title, text) = runCatching {
+        val reminder = runCatching {
             val source = host.site(LoginType.JWXT)?.let { com.xjtu.toolbox.schedule.JwxtScheduleApi(it) }
             com.xjtu.toolbox.termreport.TermReportGrades.notificationAfterGrades(host.cache, account, source)
         }.getOrNull() ?: return
         host.publishIfCurrent {
-            if (host.account == account && AccountContext.switchEpoch == epoch) {
-                host.deliver(ReminderMessage(ReminderMessage.TERM_REPORT, title, text, AppRoute.TermReport))
-            }
+            if (host.account == account && AccountContext.switchEpoch == epoch &&
+                host.deliver(ReminderMessage(ReminderMessage.TERM_REPORT, reminder.title, reminder.text, AppRoute.TermReport))
+            ) reminder.commit()
+        }
+    }
+
+    /** 年度总结：北京时间 12 月 26 日起提醒一次（见 YearReportReminder）。 */
+    private suspend fun yearReportReady(account: String?, epoch: Long) {
+        if (host.account != account || AccountContext.switchEpoch != epoch) return
+        val reminder = runCatching { com.xjtu.toolbox.termreport.YearReportReminder.notificationIfDue(account) }.getOrNull() ?: return
+        host.publishIfCurrent {
+            if (host.account == account && AccountContext.switchEpoch == epoch &&
+                host.deliver(ReminderMessage(ReminderMessage.YEAR_REPORT, reminder.title, reminder.text, AppRoute.TermReport))
+            ) reminder.commit()
         }
     }
 

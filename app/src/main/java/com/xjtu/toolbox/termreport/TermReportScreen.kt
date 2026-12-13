@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.platform.keyValueStore
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
 import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.auth.LoginType
 import android.annotation.SuppressLint
@@ -70,7 +76,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.card.shareImage
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
@@ -96,13 +101,17 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 正在看的那份总结。[termCode] 非空表示支持随时按最新缓存刷新重算（包括往期补分）。 */
 private data class Viewing(
     val html: String,
-    val agentSnapshot: String?,
     val term: KnownTerm?,
     val termCode: String? = term?.code,
     val missing: List<Pair<String, AppRoute>>? = emptyList(),
-    /** false = 预览模式（期末抢先预览或调试指定学期），刷新时不覆盖存档。 */
+    /** false = 预览模式（调试用的示例或指定学期），刷新时不覆盖存档。 */
     val archive: Boolean = true,
-)
+    /** 年度总结：哪一年（学期总结为 null）。 */
+    val year: Int? = null,
+) {
+    /** 导出相册名、分享标题用。 */
+    val title: String get() = year?.let { "$it 年度总结" } ?: "学期总结 ${term?.name ?: termCode.orEmpty()}".trim()
+}
 
 /** WebView 的内容只留在导航条目的内存中。 */
 private class TermReportViewerState : ViewModel() {
@@ -112,10 +121,9 @@ private class TermReportViewerState : ViewModel() {
 /**
  * 学期总结（#282）。
  * - 所有已结束的学期均支持生成、归档与随时刷新重算（晚出成绩或被小学期挤进往期也能补上）；
- * - 当前学期进入最后 2 周时开放「抢先预览」（不存档），正式结束后自动转为可归档总结。
  */
 @Composable
-fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onNavigate: (AppRoute) -> Unit) {
+fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
     val context = LocalContext.current
     val env = remember(context) { AndroidTermReportEnv(context) }
     val density = LocalDensity.current
@@ -130,6 +138,9 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
     /** 最近结束的学期成绩出了几门（见 [TermReportGrades]）：没出齐就在按钮下面说一声。 */
     var progress by remember { mutableStateOf<TermReportGrades.Progress?>(null) }
     var saved by remember { mutableStateOf(TermReportStore.codes(env)) }
+    var savedYears by remember { mutableStateOf(YearReportStore.years(env)) }
+    /** 现在能看哪一年的年度总结（北京时间 12 月 26 日起是当年的）。 */
+    val reportYear = remember { YearReportSchedule.availableYear() }
     var metas by remember { mutableStateOf<Map<String, TermReportMeta>>(emptyMap()) }
     val account = AccountContext.activeAccountId
     val viewer = viewModel(key = "term-report:${account.orEmpty()}") { TermReportViewerState() }
@@ -153,7 +164,6 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
         display(
             Viewing(
                 html = html,
-                agentSnapshot = TermReportStore.agentSnapshot(env, code),
                 term = status?.allEnded?.firstOrNull { it.code == code },
                 termCode = code,
                 missing = null,
@@ -164,6 +174,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
     fun reloadSaved() {
         val codes = TermReportStore.codes(env)
         saved = codes
+        savedYears = YearReportStore.years(env)
         metas = codes.mapNotNull { c -> TermReportStore.meta(env, c)?.let { c to it } }.toMap()
     }
 
@@ -240,8 +251,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                     if (pendingSource != null &&
                         (AccountContext.activeAccountId != account || r.missing.any { it.second == pendingSource })
                     ) return@launch
-                    val html = r.toHtml(topInsetPx = htmlTopInset, bottomInsetPx = htmlBottomInset)
-                    val snapshot = r.agentSnapshot()
+                    val html = r.toHtml(topInsetPx = htmlTopInset, bottomInsetPx = htmlBottomInset, logoDataUri = TermReportExport.logoDataUri(context))
                     // 自动补全仅更新这次查看的报告，避免用不完整的缓存覆盖原存档。
                     if (archive && pendingSource == null) {
                         val meta = TermReportMeta(
@@ -252,17 +262,18 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                                 r.card?.let { add("¥%.0f".format(it.spend)) }
                             }.joinToString(" · "),
                             updatedAt = System.currentTimeMillis(),
+                            gradesComplete = runCatching { TermReportGrades.progress(env, account, term).complete }.getOrDefault(false),
                         )
-                        withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html, snapshot, meta) }
+                        withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html, meta) }
                     }
                     // 学校那边就没有的那几块，不再提示「去加载」
                     val unavailable = unavailableBlocks(AccountContext.activeAccountId, term.code)
-                    Viewing(html, snapshot, term, term.code, r.missing.filterNot { MISSING_LABEL_KEYS[it.first] in unavailable }, archive)
+                    Viewing(html, term, term.code, r.missing.filterNot { MISSING_LABEL_KEYS[it.first] in unavailable }, archive)
                 }.onSuccess {
                     display(it)
                     pendingSourceId = null
                     reloadSaved()
-                    if (archive && pendingSource != null) showBriefMessage("已补全当前报告，原存档已保留")
+                    if (archive && pendingSource != null) showBriefMessage("已补上这一块，原来那份总结也还在")
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     if (archive && viewer.viewing == null) openArchived(term.code)
@@ -288,6 +299,67 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
     fun cancelShow() {
         showJob?.cancel()
         showJob = null
+    }
+
+    fun openYear(year: Int) {
+        val html = YearReportStore.load(env, year) ?: return
+        display(Viewing(html, null, null, emptyList(), archive = true, year = year))
+    }
+
+    /** 年度总结：先补整年的流水、成绩、年级学制（加载窗逐项显示，可跳过），再生成、存档。 */
+    fun showYear(year: Int, archive: Boolean = true) {
+        if (busy) return
+        busy = true
+        error = null
+        // 生成期间切了账号：结果只属于发起时那个账号，不存、不显示
+        val startAccount = AccountContext.activeAccountId
+        val startEpoch = AccountContext.switchEpoch
+        fun switched() = AccountContext.activeAccountId != startAccount || AccountContext.switchEpoch != startEpoch
+        showJob = scope.launch {
+            try {
+                val filler = YearDataFill(env, year)
+                val plan = filler.plan()
+                if (plan.isNotEmpty()) {
+                    var steps = plan
+                    fillSteps = steps
+                    val job = launch {
+                        for (i in plan.indices) {
+                            steps = steps.toMutableList().also { it[i] = it[i].copy(state = FillState.RUNNING) }
+                            fillSteps = steps
+                            val done = filler.runStep(plan[i])
+                            steps = steps.toMutableList().also { it[i] = done }
+                            fillSteps = steps
+                        }
+                        delay(500)
+                    }
+                    fillJob = job
+                    job.join()
+                    fillJob = null
+                    fillSteps = null
+                }
+                runCatching {
+                    if (switched()) return@launch
+                    val r = loadYearReport(env, year)
+                    val html = r.toHtml(htmlTopInset, htmlBottomInset, TermReportExport.logoDataUri(context))
+                    if (switched()) return@launch
+                    if (archive) withContext(Dispatchers.IO) { YearReportStore.save(env, year, html) }
+                    Viewing(html, null, null, emptyList(), archive, year = year)
+                }.onSuccess {
+                    if (switched()) return@onSuccess
+                    display(it)
+                    reloadSaved()
+                }.onFailure { e ->
+                    if (e is CancellationException) throw e
+                    val message = FriendlyError.of(e, "生成年度总结")
+                    if (viewer.viewing != null) showBriefMessage(message) else error = message
+                }
+            } finally {
+                fillSteps = null
+                fillJob = null
+                skipping = false
+                busy = false
+            }
+        }
     }
 
     LaunchedEffect(viewing) {
@@ -319,21 +391,6 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
     BackHandler(enabled = viewing != null || fillSteps != null || viewedCode != null) {
         if (fillSteps != null) cancelShow() else closeReport()
     }
-    var viewerMissingBarVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(viewing?.html) { if (viewing == null) viewerMissingBarVisible = false }
-    com.xjtu.toolbox.ui.components.ReportToPidai(
-        "学期总结",
-        hint = "要我帮你点评一下这学期的总结吗？",
-        orbBottomClearance = { if (viewing != null && viewerMissingBarVisible) 108.dp else 0.dp },
-    ) {
-        viewing?.let { return@ReportToPidai it.agentSnapshot ?: "正在查看学期总结报告。" }
-        val s = status ?: return@ReportToPidai null
-        com.xjtu.toolbox.ui.components.pidaiSnapshot {
-            s.ended?.let { note("可回顾已结束学期：${it.name}") }
-            s.current?.let { (t, w) -> note("进行中学期：${t.name}第 $w/${t.weeks} 周") }
-            if (saved.isNotEmpty()) section("已存档的往期总结", saved, max = 12) { termLabel(it) }
-        }
-    }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF171B42), Color(0xFF221A4C), Color(0xFF120F28))))) {
         val v = viewing
         if (v != null) {
@@ -344,11 +401,11 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                     val t = v.term
                     val code = v.termCode
                     when {
+                        v.year != null -> showYear(v.year, v.archive)
                         t != null -> show(t, v.archive)
                         code != null -> show(v.archive) { resolveTerm(env, code) }
                     }
                 },
-                onMissingBarVisibleChange = { viewerMissingBarVisible = it },
                 onLoad = { route ->
                     if (!busy && v.termCode != null) {
                         pendingSourceId = route.id
@@ -383,8 +440,15 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                     }
                     Column {
                         Text("学期总结", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Small("纯本机计算 · 数据不上传")
+                        Small("只在你手机上算，不会上传")
                     }
+                }
+
+                // 年度总结：北京时间 12 月 26 日起，纸质年历风格的入口卡放在最上面
+                if (reportYear >= FIRST_REPORT_YEAR) {
+                    YearCard(reportYear, saved = reportYear in savedYears, enabled = !busy,
+                        onOpen = { if (reportYear in savedYears) openYear(reportYear) else showYear(reportYear) },
+                        onRefresh = { showYear(reportYear) })
                 }
 
                 val s = status
@@ -412,6 +476,8 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                         }
                         ended.code in saved -> {
                             val meta = metas[ended.code]
+                            // 存档时成绩还没出齐、现在出齐了：打开就按最新成绩重算一份（提醒里说的「完整的一份」）
+                            val stale = meta?.gradesComplete == false && progress?.takeIf { it.term.code == ended.code }?.complete == true
                             Big("${ended.name}\n的总结")
                             if (meta != null) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -419,9 +485,9 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                                     if (meta.summary.isNotBlank()) Badge(meta.summary)
                                 }
                             }
-                            Body("随时可按最新缓存刷新重算，成绩出得晚也能补上。")
+                            Body(if (stale) "成绩都出了，打开时会按最新成绩更新成完整的一份。" else "成绩出得晚也没关系，刷新一下就能补上。")
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Pill("查看总结", enabled = !busy) { openArchived(ended.code) }
+                                Pill("查看总结", enabled = !busy) { if (stale) show(ended) else openArchived(ended.code) }
                                 Pill("重新计算", filled = false, enabled = !busy) { show(ended) }
                             }
                         }
@@ -434,14 +500,14 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                             }
                         }
                     }
-                    // 不做期中「抢先预览」：学期结束、成绩出齐时揭晓才有仪式感
+                    // 不做期中「抢先预览」：学期结束时揭晓才有仪式感
                     if (current != null && ended != null) {
                         Small("${current.first.name}还在进行中（第 ${current.second}/${current.first.weeks} 周），学期结束后再来揭晓")
                     }
                 }
 
                 if (busy && fillSteps == null) {
-                    Body("正在整理报告…")
+                    Body("正在整理这学期的记录…")
                     ReportProgress()
                 }
 
@@ -452,10 +518,17 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("示例数据预览（调试）", filled = false, enabled = !busy) {
                             val demo = demoTermReport()
-                            display(Viewing(demo.toHtml(htmlTopInset, htmlBottomInset), demo.agentSnapshot(), null, null, archive = false))
+                            display(Viewing(demo.toHtml(htmlTopInset, htmlBottomInset, TermReportExport.logoDataUri(context)), null, null, archive = false))
                         }
                         Pill("$DEBUG_TERM 真实数据（调试）", filled = false, enabled = !busy) {
                             show(archive = false) { resolveTerm(env, DEBUG_TERM) }
+                        }
+                        Pill("年度总结示例（调试）", filled = false, enabled = !busy) {
+                            val demo = demoYearReport()
+                            display(Viewing(demo.toHtml(htmlTopInset, htmlBottomInset, TermReportExport.logoDataUri(context)), null, null, emptyList(), archive = false, year = demo.year))
+                        }
+                        Pill("${todayOnCampus().year} 年度真实数据（调试）", filled = false, enabled = !busy) {
+                            showYear(todayOnCampus().year, archive = false)
                         }
                     }
                 }
@@ -466,9 +539,22 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                     status?.allEnded?.forEach { if (it.code !in this) add(it.code) }
                 }.filter { it != ended?.code }.sortedDescending()
 
-                if (historyCodes.isNotEmpty()) {
+                val pastYears = savedYears.filter { it != reportYear }
+                if (historyCodes.isNotEmpty() || pastYears.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Small("往期回顾（支持随时刷新补全）")
+                    Small("往期总结")
+                    pastYears.forEach { y ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFFF6F0E4).copy(alpha = 0.92f))
+                                .clickable(enabled = !busy, role = Role.Button) { openYear(y) }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("$y 年度总结", color = Color(0xFF2B2622), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF2B2622).copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+                        }
+                    }
                     historyCodes.forEach { code ->
                         val isSaved = code in saved
                         val meta = metas[code]
@@ -495,8 +581,8 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                                         Text("「${meta.title}」", color = Color(0xFFFDE68A), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                         if (meta.summary.isNotBlank()) Text(meta.summary, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
                                     }
-                                    isSaved -> Small("已生成 · 随时回看")
-                                    else -> Small("尚未生成 · 整理这学期的记录")
+                                    isSaved -> Small("点开回看")
+                                    else -> Small("还没看过 · 点开整理这学期的记录")
                                 }
                             }
                             if (!isSaved) Badge("生成")
@@ -526,6 +612,37 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
 
 private const val DEBUG_TERM = "2025-2026-2"
 
+/** 盒子 2026 年才有，更早的年度总结没有数据可看。 */
+private const val FIRST_REPORT_YEAR = 2026
+
+/** 年度总结的入口：米白纸面、一排 12 个月的色点、大大的年份，和学期总结的深色卡一眼分开。 */
+@Composable
+private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> Unit, onRefresh: () -> Unit) {
+    val ink = Color(0xFF2B2622)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFFFBF7EE), Color(0xFFF0E6D3))))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
+            .padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            MONTH_DOT_COLORS.forEach { c -> Box(Modifier.size(10.dp).clip(CircleShape).background(c)) }
+        }
+        Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
+        Text(if (saved) "年度总结 · 点开回看" else "年度总结好了，来翻翻这一年", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
+        if (saved) {
+            Text("重新计算", color = ink.copy(alpha = 0.55f), fontSize = 13.sp,
+                modifier = Modifier.clip(CircleShape).clickable(enabled = enabled, onClick = onRefresh).padding(vertical = 4.dp))
+        }
+    }
+}
+
+private val MONTH_DOT_COLORS = listOf(
+    0xFFD9534F, 0xFFE07B39, 0xFFD9A21B, 0xFF7FA83A, 0xFF2F9E6E, 0xFF1F9A94,
+    0xFF2F80C8, 0xFF4A5CC4, 0xFF7D52C2, 0xFFB84A90, 0xFF8C6146, 0xFF47546A,
+).map { Color(it) }
+
 @Composable
 internal fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, onCancel: () -> Unit) {
     val finished = steps.count { it.state != FillState.WAITING && it.state != FillState.RUNNING }
@@ -537,7 +654,7 @@ internal fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () ->
     }
     WindowDialog(
         show = true,
-        title = "正在补齐学期数据",
+        title = "正在整理这学期的记录",
         onDismissRequest = onCancel,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -595,14 +712,16 @@ private fun ReportProgress(modifier: Modifier = Modifier) {
     )
 }
 
-/** 存下来的 HTML 用 WebView 原样展示；右上角收进单个胶囊操作条，小岱问答统一交给悬浮球；缺数据时底部给去加载的入口。 */
+/**
+ * 存下来的 HTML 用 WebView 原样展示，铺满全屏；右上角一个胶囊操作条（刷新、音乐、目录、分享）。
+ * 这页不放小岱悬浮球、页面上也不压提示条，保持沉浸；缺数据时胶囊里多一个小图标，点开才给去加载的入口。
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ReportViewer(
     v: Viewing,
     busy: Boolean,
     onRefresh: () -> Unit,
-    onMissingBarVisibleChange: (Boolean) -> Unit,
     onLoad: (AppRoute) -> Unit,
 ) {
     val context = LocalContext.current
@@ -623,19 +742,21 @@ private fun ReportViewer(
             },
         )
     }
-    var hintClosed by remember(v.html) { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    /** 开场序幕每个学期只放一次：看过的再打开直接进封面（给 body 加 nointro）。 */
+    val introKey = "intro:" + (v.year?.let { "year-$it" } ?: v.termCode ?: "demo")
+    val introSeen = remember(introKey) { keyValueStore("term_report_ui").getString(introKey) != null }
+    /** 分享时把 GPA、消费额这类数字打码。 */
+    var hideNumbers by remember { mutableStateOf(false) }
+    /** 一键导出进行到第几张。 */
+    var exportProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val loadingMusic = musicOn && musicState == MusicState.LOADING
     val toolbarStatus = listOfNotNull(
         "正在刷新报告".takeIf { busy },
         "正在加载音乐".takeIf { loadingMusic },
-        "正在准备分享".takeIf { sharing },
+        exportProgress?.let { (done, total) -> "正在导出 $done/$total" } ?: "正在准备分享".takeIf { sharing },
     ).joinToString(" · ")
     val missing = v.missing.orEmpty()
-    val missingVisible = missing.isNotEmpty() && !hintClosed
-    LaunchedEffect(missingVisible) { onMissingBarVisibleChange(missingVisible) }
-    com.xjtu.toolbox.main.PidaiAvoidWebView()
-    // 提示条放在报告下面而不是盖在上面：WebView 让出高度，页面按剩下的空间排，不会被挡住
     Column(Modifier.fillMaxSize().background(Color(0xFF101426))) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
             AndroidView(
@@ -646,24 +767,38 @@ private fun ReportViewer(
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                         )
-                        setBackgroundColor(0xFF101426.toInt())
+                        // 年度总结是米白纸面：底色跟着换，加载前不闪一下深色
+                        setBackgroundColor(if (v.year != null) 0xFFF6F0E4.toInt() else 0xFF101426.toInt())
                         settings.javaScriptEnabled = true
                         // 锁定网页文字缩放为 100%，避免系统超大字体把单页排版撑爆
                         settings.textZoom = 100
                         // 报告里的链接（去 GitHub 点星）交给浏览器，不在报告里跳走
                         webViewClient = object : android.webkit.WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
-                                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url)) }
+                                // 只放 https 出去（去 GitHub 点星）；别的协议一律不跳
+                                if (request.url.scheme == "https") {
+                                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url)) }
+                                }
                                 return true
                             }
                         }
+                        // 揭晓、盖章那一下的触感：网页里 DzHaptic.tick()
+                        addJavascriptInterface(object {
+                            @android.webkit.JavascriptInterface
+                            fun tick() {
+                                post { performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM) }
+                            }
+                        }, "DzHaptic")
                         webView = this
                     }
                 },
                 update = {
                     if (it.tag != v.html) {
                         it.tag = v.html
-                        it.loadDataWithBaseURL(null, v.html, "text/html", "utf-8", null)
+                        // 按当前状态给 body 加 class：看过开场的跳过开场；刷新前开着打码的，重新载入后也还打着码
+                        val html = withBodyClasses(v.html, listOfNotNull("nointro".takeIf { introSeen }, "private".takeIf { hideNumbers }))
+                        it.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                        keyValueStore("term_report_ui").putString(introKey, "1")
                     }
                 },
                 onRelease = { it.destroy() },
@@ -685,8 +820,13 @@ private fun ReportViewer(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (missing.isNotEmpty()) Box {
+                        var open by remember { mutableStateOf(false) }
+                        ToolbarIconButton(Icons.Default.Info, "还没读到${missing.joinToString("、") { it.first }}", tint = Color(0xFFFDE68A)) { open = true }
+                        MissingMenu(open, missing, busy, onDismiss = { open = false }) { route -> open = false; onLoad(route) }
+                    }
                     if (v.term != null || v.termCode != null) {
-                        ToolbarIconButton(Icons.Default.Refresh, "按最新数据刷新", enabled = !busy && !sharing, onClick = onRefresh)
+                        ToolbarIconButton(Icons.Default.Refresh, "刷新一下，补上新出的成绩", enabled = !busy && !sharing, onClick = onRefresh)
                     }
                     ToolbarIconButton(
                         icon = if (musicOn) Icons.Default.MusicNote else Icons.Default.MusicOff,
@@ -696,23 +836,54 @@ private fun ReportViewer(
                         musicUsed = true
                         musicOn = !musicOn
                     }
-                    ToolbarIconButton(Icons.Default.Share, "截这一页分享", enabled = webView != null && !busy && !sharing) {
-                        if (sharing || busy) return@ToolbarIconButton
-                        val w = webView ?: return@ToolbarIconButton
-                        sharing = true
-                        scope.launch {
-                            try {
-                                // 进入纯净分享模式（隐藏页码/进度条、显示品牌水印），截完立即恢复
-                                w.evaluateJavascript("window.__setShareMode && window.__setShareMode(true)", null)
-                                delay(120)
-                                val bmp = w.drawToBitmap().asImageBitmap()
-                                w.evaluateJavascript("window.__setShareMode && window.__setShareMode(false)", null)
-                                shareImage(context, bmp, "term-report.png", "分享学期总结")
-                            } finally {
-                                w.evaluateJavascript("window.__setShareMode && window.__setShareMode(false)", null)
-                                sharing = false
-                            }
-                        }
+                    // 章节目录（页面上不再常驻页码胶囊）
+                    ToolbarIconButton(Icons.AutoMirrored.Filled.List, "章节目录", enabled = webView != null && !sharing) {
+                        webView?.evaluateJavascript("window.__openToc && window.__openToc()", null)
+                    }
+                    Box {
+                        var shareMenu by remember { mutableStateOf(false) }
+                        ToolbarIconButton(Icons.Default.Share, "分享", enabled = webView != null && !busy && !sharing) { shareMenu = true }
+                        ShareMenu(
+                            expanded = shareMenu,
+                            onDismiss = { shareMenu = false },
+                            hideNumbers = hideNumbers,
+                            onToggleHide = {
+                                hideNumbers = !hideNumbers
+                                webView?.evaluateJavascript("window.__setPrivate && window.__setPrivate(${hideNumbers})", null)
+                            },
+                            onShareCurrent = {
+                                shareMenu = false
+                                val w = webView ?: return@ShareMenu
+                                sharing = true
+                                scope.launch {
+                                    try {
+                                        val bmp = TermReportExport.captureCurrent(context, w)
+                                        shareImage(context, bmp.asImageBitmap(), "term-report.png", "分享${if (v.year != null) "年度总结" else "学期总结"}")
+                                    } finally {
+                                        sharing = false
+                                    }
+                                }
+                            },
+                            onExportAll = {
+                                shareMenu = false
+                                val w = webView ?: return@ShareMenu
+                                sharing = true
+                                scope.launch {
+                                    try {
+                                        val album = v.title
+                                        val uris = TermReportExport.exportAll(context, w, album) { done, total -> exportProgress = done to total }
+                                        if (uris.isEmpty()) showBriefMessage("图片没存下来，再试一次")
+                                        else {
+                                            showBriefMessage("已保存 ${uris.size} 张到相册「岱宗盒子 / $album」")
+                                            TermReportExport.shareAll(context, uris, "分享${if (v.year != null) "年度总结" else "学期总结"}")
+                                        }
+                                    } finally {
+                                        exportProgress = null
+                                        sharing = false
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
                 if (toolbarStatus.isNotEmpty()) {
@@ -726,28 +897,74 @@ private fun ReportViewer(
                 }
             }
         }
-        if (missingVisible) {
-            Column(
-                Modifier.fillMaxWidth().background(Color(0xFF16122E)).navigationBarsPadding()
-                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(
-                        "还没读到${missing.joinToString("、") { it.first }}：可能没登录或学校系统暂时连不上。也可以打开对应页面加载一次，回来自动补上",
-                        color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.weight(1f).padding(top = 6.dp),
-                    )
-                    Box(
-                        Modifier.size(32.dp).clip(CircleShape).clickable { hintClosed = true },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Default.Close, contentDescription = "关闭提示", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    missing.forEach { (name, route) -> Pill("去加载$name", filled = false, enabled = !busy) { onLoad(route) } }
-                }
-            }
-        }
     }
+}
+
+/** 顶栏胶囊下面弹出的一张深色小卡（分享菜单、缺数据说明共用）。 */
+@Composable
+private fun ToolbarPopup(expanded: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    if (!expanded) return
+    androidx.compose.ui.window.Popup(
+        alignment = Alignment.TopEnd,
+        offset = androidx.compose.ui.unit.IntOffset(0, with(LocalDensity.current) { 52.dp.roundToPx() }),
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        Column(
+            Modifier.widthIn(min = 220.dp, max = 300.dp).clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF1B1F3B)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                .padding(vertical = 6.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun PopupRow(text: String, sub: String? = null, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            if (sub != null) Text(sub, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+        }
+        trailing?.invoke()
+    }
+}
+
+/** 分享：这一页 / 全部导出到相册 / 打码开关。 */
+@Composable
+private fun ShareMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    hideNumbers: Boolean,
+    onToggleHide: () -> Unit,
+    onShareCurrent: () -> Unit,
+    onExportAll: () -> Unit,
+) = ToolbarPopup(expanded, onDismiss) {
+    PopupRow("分享这一页", onClick = onShareCurrent)
+    PopupRow("导出全部图片", sub = "每页一张，存进相册再一起分享", onClick = onExportAll)
+    PopupRow("隐藏 GPA 和消费额", sub = "分享、导出的图里打码", trailing = {
+        Text(if (hideNumbers) "开" else "关", color = if (hideNumbers) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+    }, onClick = onToggleHide)
+}
+
+/** 缺数据：说清楚哪几块没读到，给去加载的入口（加载完回来会自动补进这份报告）。 */
+@Composable
+private fun MissingMenu(
+    expanded: Boolean,
+    missing: List<Pair<String, AppRoute>>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onLoad: (AppRoute) -> Unit,
+) = ToolbarPopup(expanded, onDismiss) {
+    Text(
+        "还没读到${missing.joinToString("、") { it.first }}。可能没登录，或学校系统暂时连不上。打开对应页面加载一次，回来会自动补上。",
+        color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+    )
+    missing.forEach { (name, route) -> PopupRow("去加载$name", onClick = { if (!busy) onLoad(route) }) }
 }
 
 @Composable
