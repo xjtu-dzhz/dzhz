@@ -84,8 +84,12 @@ private fun platformCleartextAllowed(host: String): Boolean =
  */
 class OfficialServicesApi(private val site: SiteSession) {
 
-    /** 原始响应：调用方原样缓存，下次打开先解析缓存。 */
-    suspend fun fetchRaw(): String {
+    /**
+     * 原始响应：调用方原样缓存，下次打开先解析缓存。
+     * [accountEpoch] 是发起时的账号代数：重认证与重放都绑在发起账号上，中途切号抛 [com.xjtu.toolbox.auth.AccountSwitchedException]，
+     * 不会拿新账号的令牌配旧账号的学号重放。
+     */
+    suspend fun fetchRaw(accountEpoch: Long): String {
         val request = Request.Builder()
             .url(LIST_URL)
             .header("Accept", "application/json")
@@ -98,7 +102,7 @@ class OfficialServicesApi(private val site: SiteSession) {
             }
             .post("{}".toRequestBody(JSON_TYPE))
             .build()
-        val response = site.executeWithReAuth(request)
+        val response = site.executeWithReAuth(request, accountEpoch = accountEpoch)
         return withContext(Dispatchers.IO) {
             response.use {
                 val body = it.body?.string().orEmpty()

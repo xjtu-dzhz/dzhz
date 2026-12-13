@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import kotlinx.coroutines.Dispatchers
@@ -19,12 +20,18 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
             localToken["id_token"] = it
             manager?.onYwtbToken?.invoke(it)
         }
-        // 刚走完统一认证（交密码或免密都算）：TGC 此刻一定有效，[ensureWebSso] 这一轮不用再探
-        webSsoCheckedAt = elapsedRealtimeMs()
     }
 
-    /** 上次确认统一认证登录态（TGC）有效的时刻；0 = 没确认过。 */
-    @Volatile private var webSsoCheckedAt = 0L
+    /** 一次「统一认证登录态（TGC）有效」的确认：属于哪个账号代数、哪一套 backend、什么时候。 */
+    private class WebSsoMark(val epoch: Long, val backend: SessionBackend, val at: Long)
+
+    /** 最近一次确认；切号、切网后归属对不上就当没确认过（切号不会清这个字段，所以读时校验）。 */
+    @Volatile private var webSsoMark: WebSsoMark? = null
+
+    private fun webSsoFresh(epoch: Long, owner: SessionBackend): Boolean {
+        val mark = webSsoMark ?: return false
+        return mark.epoch == epoch && mark.backend === owner && elapsedRealtimeMs() - mark.at in 0 until WEB_SSO_TTL_MS
+    }
 
     /**
      * 打开「官方服务」页时：把统一认证的登录态（TGC）补到可用，内置浏览器注进去才能免密进各项服务。
@@ -33,31 +40,34 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
      * （与 [LmsSession.ensureWebSso] 同一个坑，#454）。所以探一次 [YwtbLogin.YWTB_LOGIN_URL]：
      * 带票回到一网通办 = TGC 有效（顺带续期）；停在统一认证页 = 过期，用存下的密码前台登一次（可能弹短信）。
      *
-     * - [WEB_SSO_TTL_MS] 内确认过就不再探；网络出错不硬登，交给网页自己处理。
+     * - 同一账号、同一 backend 上 [WEB_SSO_TTL_MS] 内确认过就不再探；网络出错不硬登、也不记成确认，下次进页再探。
      * - 探活排在本 backend 的登录闸门后面：同一份统一认证会话上并发走免密跳转会互相串线（实测）。
      */
     @Throws(IOException::class)
     suspend fun ensureWebSso(username: String, password: String, accountEpoch: Long? = null) {
-        val checkedAt = webSsoCheckedAt
-        if (checkedAt > 0L && elapsedRealtimeMs() - checkedAt in 0 until WEB_SSO_TTL_MS) return
-        val gate = backend?.loginGate ?: return
-        val alive = gate.withLock(foreground = true) { withContext(Dispatchers.IO) { webSsoAlive() } }
-        if (alive) {
-            webSsoCheckedAt = elapsedRealtimeMs()
-            return
+        // 归属在进门这一刻定下：确认结果只记给这个账号、这套 backend
+        val epoch = accountEpoch ?: AccountContext.switchEpoch
+        val owner = backend ?: return
+        if (webSsoFresh(epoch, owner)) return
+        val alive = owner.loginGate.withLock(foreground = true) { withContext(Dispatchers.IO) { webSsoAlive(owner) } }
+            ?: return // 网络出错：这次不硬登、也不记成确认，交给网页自己处理
+        if (!alive) {
+            Log.d(TAG, "web SSO expired, re-login")
+            ensureLogin(username, password, force = true, userInitiated = true, accountEpoch = epoch)
         }
-        Log.d(TAG, "web SSO expired, re-login")
-        // 成功时 onLoginSuccess 记下确认时刻
-        ensureLogin(username, password, force = true, userInitiated = true, accountEpoch = accountEpoch)
+        if (AccountContext.switchEpoch == epoch && backend === owner) {
+            webSsoMark = WebSsoMark(epoch, owner, elapsedRealtimeMs())
+        }
     }
 
-    private fun webSsoAlive(): Boolean = try {
-        client.newCall(Request.Builder().url(YwtbLogin.YWTB_LOGIN_URL).get().build()).execute().use { resp ->
+    /** true = TGC 有效；false = 停在统一认证页（过期）；null = 网络出错，结论不明。 */
+    private fun webSsoAlive(owner: SessionBackend): Boolean? = try {
+        owner.client.newCall(Request.Builder().url(YwtbLogin.YWTB_LOGIN_URL).get().build()).execute().use { resp ->
             XJTULogin.casPath(resp.request.url) == null
         }
     } catch (e: IOException) {
         Log.w(TAG, "web SSO probe failed: ${e.message}")
-        true
+        null
     }
 
     override fun decorateRequest(builder: Request.Builder): Request.Builder {

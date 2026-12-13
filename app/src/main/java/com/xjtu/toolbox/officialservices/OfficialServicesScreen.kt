@@ -145,7 +145,9 @@ fun OfficialServicesScreen(
     val categories = loaded.orEmpty()
     // 搜索要搜到专区里的子服务；同一服务挂在多个分类下只出一次
     val everything = remember(categories) {
-        categories.flatMap { c -> c.services.flatMap { listOf(it) + it.children } }.distinctBy { it.url.ifEmpty { it.id } }
+        // 按「名称 + 地址 + 访问方式」去重：同一服务跨分类只出一次，共用地址但名称或校内标记不同的条目都留着
+        categories.flatMap { c -> c.services.flatMap { listOf(it) + it.children } }
+            .distinctBy { Triple(it.name, it.url.ifEmpty { it.id }, it.campusOnly) }
     }
     val results = remember(everything, query) { if (query.isBlank()) emptyList() else everything.filter { it.matches(query) } }
     // 分类胶囊：选中某一类只画这一类；在线清单替换后原选择不在了就回到「全部」
@@ -195,6 +197,7 @@ fun OfficialServicesScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         officialServiceItems(
+                            allCategories = categories,
                             categories = shown,
                             results = results,
                             query = query,
@@ -225,6 +228,9 @@ fun OfficialServicesScreen(
 
 /** 宫格页的列表内容：搜索、分类胶囊、分类卡片与页尾说明。 */
 private fun LazyListScope.officialServiceItems(
+    /** 全部分类：生成筛选胶囊（选中一类后其他胶囊也得在）。 */
+    allCategories: List<OfficialCategory>,
+    /** 当前要画的分类（「全部」或选中的那一类）。 */
     categories: List<OfficialCategory>,
     results: List<OfficialService>,
     query: String,
@@ -254,7 +260,7 @@ private fun LazyListScope.officialServiceItems(
     } else {
         item(key = "chips") {
             AppChipTabRow(
-                options = listOf(ALL) + categories.map { it.name },
+                options = listOf(ALL) + allCategories.map { it.name },
                 selected = selected,
                 onSelect = onSelect,
                 label = { it },
