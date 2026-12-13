@@ -24,7 +24,8 @@ class OfficialServicesParseTest {
                {"id":"c1","serviceId":"s1","service_name":"体检预约","service_url":"https://health.xjtu.edu.cn/homePage/index1","service_icon":"https://ywtb.xjtu.edu.cn/portal-minio/service/c.png","needLocalNetWork":true},
                {"id":"c2","serviceId":"s2","service_name":"检验报告查询","service_url":" https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1615 "},
                {"id":"c3","serviceId":"s3","service_name":"重复","service_url":"https://health.xjtu.edu.cn/homePage/index1"},
-               {"id":"c4","serviceId":"s4","service_name":"体检预约","service_url":"https://health.xjtu.edu.cn/homePage/index1","needLocalNetWork":true}
+               {"id":"c4","serviceId":"s4","service_name":"体检预约","service_url":"https://health.xjtu.edu.cn/homePage/index1","needLocalNetWork":true},
+               {"id":"c5","serviceId":"s5","service_name":"体检预约","service_url":"https://health.xjtu.edu.cn/homePage/index1","needLocalNetWork":false}
              ]}}
           ]},
           {"label":"空分类","services":[]}
@@ -47,12 +48,19 @@ class OfficialServicesParseTest {
         assertEquals("校医院", zone.department)
         assertEquals("https://ywtb.xjtu.edu.cn/portal-minio/service/z.png", zone.icon)
         // 地址去首尾空白；名称、地址、访问方式都相同的才算重复（c4 去掉），共用地址但名称或校内标记不同的留着（c3）
-        assertEquals(listOf("体检预约", "检验报告查询", "重复"), zone.children.map { it.name })
+        // c5 与 c1 名称、地址都相同，只有访问方式不同：也要留着
+        assertEquals(listOf("体检预约", "检验报告查询", "重复", "体检预约"), zone.children.map { it.name })
         assertEquals(
-            listOf("https://health.xjtu.edu.cn/homePage/index1", "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1615", "https://health.xjtu.edu.cn/homePage/index1"),
+            listOf(
+                "https://health.xjtu.edu.cn/homePage/index1",
+                "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1615",
+                "https://health.xjtu.edu.cn/homePage/index1",
+                "https://health.xjtu.edu.cn/homePage/index1",
+            ),
             zone.children.map { it.url },
         )
         assertFalse(zone.children[2].campusOnly)
+        assertEquals(listOf(true, false), listOf(zone.children[0].campusOnly, zone.children[3].campusOnly))
         assertNull(zone.children[1].icon)
         // 学校标的「校内」：校外要经 WebVPN
         assertTrue(zone.children[0].campusOnly)

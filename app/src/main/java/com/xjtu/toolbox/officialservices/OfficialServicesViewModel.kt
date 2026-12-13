@@ -92,12 +92,15 @@ internal class OfficialServicesViewModel(
                         parsed
                     }
                 }.onSuccess { parsed ->
-                    when {
-                        AccountSnapshot.now(site) != start -> Unit
-                        parsed.isNotEmpty() -> categories = parsed
-                        // 空清单不覆盖已有目录（也没写缓存）
-                        categories != null -> toast = "刷新失败：学校返回的服务列表为空"
-                        else -> error = "学校暂时没有返回任何服务，请稍后重试"
+                    // 核对与上屏同样和推进账号代数互斥：核对通过后不会有切号插进来再让旧结果上屏
+                    synchronized(AccountContext) {
+                        when {
+                            AccountSnapshot.now(site) != start -> Unit
+                            parsed.isNotEmpty() -> categories = parsed
+                            // 空清单不覆盖已有目录（也没写缓存）
+                            categories != null -> toast = "刷新失败：学校返回的服务列表为空"
+                            else -> error = "学校暂时没有返回任何服务，请稍后重试"
+                        }
                     }
                 }.onFailure { e ->
                     if (e is kotlinx.coroutines.CancellationException) throw e
