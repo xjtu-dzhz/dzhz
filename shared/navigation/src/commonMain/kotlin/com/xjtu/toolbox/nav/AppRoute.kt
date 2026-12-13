@@ -184,7 +184,7 @@ sealed interface AppRoute : NavKey {
      */
     @Serializable data class Browser(val url: String = "", val then: String = "", val autoSso: Boolean = false) : AppRoute {
         override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}") +
-            (if (autoSso) "&autoSso=1" else "")
+            if (autoSso) "&autoSso=1" else ""
         override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith("https://dzpz.xjtu.edu.cn/") }
     }
     /**

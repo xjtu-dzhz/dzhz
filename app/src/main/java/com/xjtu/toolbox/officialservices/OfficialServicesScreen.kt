@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -145,77 +146,119 @@ fun OfficialServicesScreen(
                 contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "search") {
-                    AppSearchBar(
-                        query = query,
-                        onQueryChange = { query = it },
-                        label = "搜索 ${everything.count { !it.isZone }} 项服务",
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    )
-                }
-                if (query.isNotBlank()) {
-                    item(key = "results") {
-                        if (results.isEmpty()) {
-                            EmptyState(title = "没有找到相关服务", subtitle = "试试服务名、拼音或主管部门", modifier = Modifier.fillMaxWidth().padding(top = 48.dp))
-                        } else {
-                            SectionCard(title = "搜索结果", count = results.size) { ServiceGrid(results, open, showDetail) }
-                        }
-                    }
-                } else {
-                    item(key = "chips") {
-                        AppChipTabRow(
-                            options = listOf(ALL) + shown.map { it.name },
-                            selected = selected,
-                            onSelect = { selected = it },
-                            label = { it },
-                        )
-                    }
-                    itemsIndexed(shown, key = { i, c -> "$i-${c.name}" }) { i, c ->
-                        SectionCard(title = c.name, count = c.services.size, modifier = Modifier.enterOnce(i)) {
-                            ServiceGrid(c.services, open, showDetail)
-                        }
-                    }
-                }
-                vm.note?.let { message ->
-                    item(key = "note") {
-                        Text(
-                            message,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-                item(key = "note-login") {
-                    Text(
-                        "服务在内置浏览器里打开，带着统一认证的登录态免密直达；站点登录页默认停在自家账号时，会自动走统一身份认证入口。校内服务在校外自动走 WebVPN。",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                    )
-                }
+                officialServiceItems(
+                    categories = shown,
+                    results = results,
+                    query = query,
+                    selected = selected,
+                    serviceCount = everything.count { !it.isZone },
+                    note = vm.note,
+                    onQueryChange = { query = it },
+                    onSelect = { selected = it },
+                    onOpen = open,
+                    onDetail = showDetail,
+                )
             }
         }
 
         // miuix 的 Overlay 只有 Scaffold 提供宿主，必须放在内容里
-        OverlayBottomSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = { zone = null }) {
-            val current = zone
-            // 子服务多时（如 40 个四列排十行）会超出弹层高度，必须能滚到底
-            Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())) {
-                if (current != null) ServiceGrid(current.children, { zone = null; open(it) }, showDetail)
+        ZoneServicesSheet(zone, onDismiss = { zone = null }, onOpen = open, onDetail = showDetail)
+        ServiceInfoSheet(
+            detail,
+            autoVpn = detail?.let { it.campusOnly && offCampus() } == true,
+            onDismiss = { detail = null },
+            onOpen = open,
+            onOpenAlt = { s -> onOpen(target(s, !(s.campusOnly && offCampus()))) },
+        )
+        }
+    }
+}
+
+/** 宫格页的列表内容：搜索、分类胶囊、分类卡片与页尾说明。 */
+private fun LazyListScope.officialServiceItems(
+    categories: List<OfficialCategory>,
+    results: List<OfficialService>,
+    query: String,
+    selected: String,
+    serviceCount: Int,
+    note: String?,
+    onQueryChange: (String) -> Unit,
+    onSelect: (String) -> Unit,
+    onOpen: (OfficialService) -> Unit,
+    onDetail: (OfficialService) -> Unit,
+) {
+    item(key = "search") {
+        AppSearchBar(
+            query = query,
+            onQueryChange = onQueryChange,
+            label = "搜索 $serviceCount 项服务",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        )
+    }
+    if (query.isNotBlank()) {
+        item(key = "results") {
+            if (results.isEmpty()) {
+                EmptyState(title = "没有找到相关服务", subtitle = "试试服务名、拼音或主管部门", modifier = Modifier.fillMaxWidth().padding(top = 48.dp))
+            } else {
+                SectionCard(title = "搜索结果", count = results.size) { ServiceGrid(results, onOpen, onDetail) }
             }
         }
-        OverlayBottomSheet(show = detail != null, title = detail?.name.orEmpty(), onDismissRequest = { detail = null }) {
-            detail?.let { s ->
-                val autoVpn = s.campusOnly && offCampus()
-                ServiceDetail(
-                    s,
-                    autoVpn = autoVpn,
-                    onOpen = { detail = null; open(s) },
-                    onOpenAlt = { detail = null; onOpen(target(s, !autoVpn)) },
-                )
+    } else {
+        item(key = "chips") {
+            AppChipTabRow(
+                options = listOf(ALL) + categories.map { it.name },
+                selected = selected,
+                onSelect = onSelect,
+                label = { it },
+            )
+        }
+        itemsIndexed(categories, key = { i, c -> "$i-${c.name}" }) { i, c ->
+            SectionCard(title = c.name, count = c.services.size, modifier = Modifier.enterOnce(i)) {
+                ServiceGrid(c.services, onOpen, onDetail)
             }
         }
+    }
+    note?.let { message ->
+        item(key = "note") {
+            Text(
+                message,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+            )
+        }
+    }
+    item(key = "note-login") {
+        Text(
+            "服务在内置浏览器里打开，带着统一认证的登录态免密直达；站点登录页默认停在自家账号时，会自动走统一身份认证入口。校内服务在校外自动走 WebVPN。",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** 专区子服务弹层：条目多时（如 40 个四列排十行）会超出高度，必须能滚到底。 */
+@Composable
+private fun ZoneServicesSheet(zone: OfficialService?, onDismiss: () -> Unit, onOpen: (OfficialService) -> Unit, onDetail: (OfficialService) -> Unit) {
+    OverlayBottomSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = onDismiss) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())) {
+            zone?.let { ServiceGrid(it.children, { s -> onDismiss(); onOpen(s) }, onDetail) }
+        }
+    }
+}
+
+/** 服务详情弹层。 */
+@Composable
+private fun ServiceInfoSheet(detail: OfficialService?, autoVpn: Boolean, onDismiss: () -> Unit, onOpen: (OfficialService) -> Unit, onOpenAlt: (OfficialService) -> Unit) {
+    OverlayBottomSheet(show = detail != null, title = detail?.name.orEmpty(), onDismissRequest = onDismiss) {
+        detail?.let {
+            ServiceDetail(
+                it,
+                autoVpn = autoVpn,
+                onOpen = { onDismiss(); onOpen(it) },
+                onOpenAlt = { onDismiss(); onOpenAlt(it) },
+            )
         }
     }
 }
