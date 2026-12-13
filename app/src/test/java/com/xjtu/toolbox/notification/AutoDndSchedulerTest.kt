@@ -3,8 +3,12 @@ package com.xjtu.toolbox.notification
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.os.PowerManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +28,51 @@ class AutoDndSchedulerTest {
     fun grantDndAccess() {
         shadowOf(nm).setNotificationPolicyAccessGranted(true)
         nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+    }
+
+    @Test
+    fun failedDndWriteRollsBackAndTheSameOwnerCanRetry() {
+        var failCommit = true
+        val wrapped = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+                val prefs = super.getSharedPreferences(name, mode)
+                if (name != "auto_dnd") return prefs
+                return object : SharedPreferences by prefs {
+                    override fun edit(): SharedPreferences.Editor {
+                        val editor = prefs.edit()
+                        return object : SharedPreferences.Editor by editor {
+                            override fun putStringSet(key: String, values: Set<String>?): SharedPreferences.Editor =
+                                apply { editor.putStringSet(key, values) }
+
+                            override fun putInt(key: String, value: Int): SharedPreferences.Editor =
+                                apply { editor.putInt(key, value) }
+
+                            override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor =
+                                apply { editor.putBoolean(key, value) }
+
+                            override fun commit(): Boolean {
+                                if (!failCommit) return editor.commit()
+                                failCommit = false
+                                editor.apply() // 模拟写盘失败但内存已经更新
+                                return false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        assertFalse(AutoDndScheduler.setPluginTimerActive(wrapped, true))
+        assertTrue(prefs.getStringSet("owners", emptySet()).orEmpty().isEmpty())
+        assertFalse(prefs.contains("applied"))
+        assertFalse(prefs.contains("switched"))
+        assertFalse(prefs.contains("saved_filter"))
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+
+        assertTrue(AutoDndScheduler.setPluginTimerActive(wrapped, true))
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+        assertTrue(AutoDndScheduler.setPluginTimerActive(wrapped, false))
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
     }
 
     @Test
