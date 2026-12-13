@@ -67,7 +67,7 @@ import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
-import com.xjtu.toolbox.util.toDialableTels
+import com.xjtu.toolbox.util.toDialableTel
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.basic.Button
@@ -358,6 +358,26 @@ private fun ServiceIcon(s: OfficialService, size: Dp) {
     }
 }
 
+/**
+ * 取联系串里的第一个可拨号码。
+ *
+ * 校方的联系串两种写法都有：「138 1234 5678」（空格是号码内分组）和
+ * 「13812345678 13912345678」（空格分隔两个完整号码）。不能一律按空格切，也不能一律
+ * 抹掉——这里先按「/、,；或」分号段，再判断空格隔开的是不是多个完整号码（每段 ≥7 位数字）。
+ * 不是就当号码内分组，整段交给 [toDialableTel] 规整（它会补 029、处理 +86）。
+ */
+private fun firstDialableTel(contact: String): String? {
+    for (chunk in contact.split(Regex("""[,，、/;；|]|或"""))) {
+        val groups = chunk.trim().split(Regex("""[\s\u3000]+""")).filter { it.isNotBlank() }
+        val multipleNumbers = groups.size > 1 && groups.all { g -> g.count(Char::isDigit) >= 7 }
+        for (candidate in if (multipleNumbers) groups else listOf(chunk)) {
+            val dialable = candidate.toDialableTel()
+            if (dialable.isNotBlank()) return dialable
+        }
+    }
+    return null
+}
+
 private val ICON_PLATE = Color(0xFFEFF3F9)
 private val ICON_FALLBACK = Color(0xFF2F6BD8)
 
@@ -385,9 +405,8 @@ private fun ServiceDetail(s: OfficialService, autoVpn: Boolean, onOpen: () -> Un
             }
             if (s.contact.isNotBlank()) {
                 val shown = s.contact.withXianAreaCode()
-                // 用通用取号工具，别按空格切：「138 1234 5678」按空格切只剩 138。
                 // 取不出号码时就不把号码画成可点的蓝色（toDialableTel 的约定）。
-                val first = s.contact.toDialableTels().firstOrNull()
+                val first = firstDialableTel(s.contact)
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("联系电话", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.width(64.dp))
