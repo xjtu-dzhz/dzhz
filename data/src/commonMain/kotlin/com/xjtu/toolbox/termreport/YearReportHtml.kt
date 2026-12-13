@@ -46,6 +46,7 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
 <body class="paper">
 ${introHtml("这一年", year, "年", "辛苦了，来翻翻这一年", countFrom = year - 12)}
 <div class="pbar"><b id="pfill"></b></div>
+<button id="tocbtn" class="tocbtn" type="button" aria-label="目录">目录</button>
 <main id="deck">${slides.joinToString("")}</main>
 <div id="chev" class="chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></div>
 <div id="drawer" class="drawer" aria-hidden="true"><div class="dpanel" role="dialog" aria-modal="true" aria-labelledby="dtitle"><div class="dhead"><span id="dtitle">目录</span><button id="dclose" type="button">关闭</button></div><div id="dlist" class="dlist"></div></div></div>
@@ -102,8 +103,13 @@ private fun YearReport.coursesSlide(): String? = courses?.let { c ->
         c.perMonth.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }?.let { (i, n) ->
             note("flame", "${i + 1} 月最忙，上了 $n 节")
         }
-        val idle = c.perMonth.withIndex().filter { (i, n) -> n == 0 && LocalDate(year, i + 1, 1) <= until }.map { it.index + 1 }
-        if (idle.isNotEmpty()) note("sun", idle.joinToString("、") { "$it 月" } + "没有课，是假期")
+        if (c.missingTerms.isNotEmpty()) {
+            // 有学期的课表本机没缓存：零课时的月份可能只是没数据，不说「是假期」
+            small(c.missingTerms.joinToString("、") + "的课表本机没有存，那几个月的课没算进来")
+        } else {
+            val idle = c.perMonth.withIndex().filter { (i, n) -> n == 0 && LocalDate(year, i + 1, 1) <= until }.map { it.index + 1 }
+            if (idle.isNotEmpty()) note("sun", idle.joinToString("、") { "$it 月" } + "没有课，是假期")
+        }
         quote("一整年的课表摊开，忙和闲都看得见")
     }
 }
@@ -289,6 +295,9 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
     }
 }
 
+/** SVG 坐标：一位小数、固定用「.」作小数点（跟系统语言区域走会变成「12,5」，整张图就坏了）。 */
+private fun Double.c1(): String = String.format(java.util.Locale.ROOT, "%.1f", this)
+
 /** 12 根柱子，每根用那个月的颜色。 */
 private fun monthBars(values: List<Double>, labels: List<String>): String {
     val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
@@ -309,16 +318,16 @@ private fun monthCurve(monthly: List<Double>, lastMonth: Int): String {
     fun x(i: Int) = pad + i * (w - 2 * pad) / 11
     fun y(v: Double) = h - 22 - v / max * (h - 44)
     val pts = shown.mapIndexed { i, v -> x(i) to y(v) }
-    val d = pts.mapIndexed { i, (px, py) -> "${if (i == 0) "M" else "L"}${"%.1f".format(px)} ${"%.1f".format(py)}" }.joinToString("")
+    val d = pts.mapIndexed { i, (px, py) -> "${if (i == 0) "M" else "L"}${px.c1()} ${py.c1()}" }.joinToString("")
     val peak = shown.withIndex().maxByOrNull { it.value }?.index
     return buildString {
         append("<svg class=\"yr-curve\" viewBox=\"0 0 $w $h\">")
         append("<path class=\"ln\" pathLength=\"100\" d=\"$d\"/>")
         pts.forEachIndexed { i, (px, py) ->
-            append("<circle class=\"pt\" style=\"--c:${monthColor(i + 1)};transition-delay:${400 + i * 70}ms\" cx=\"${"%.1f".format(px)}\" cy=\"${"%.1f".format(py)}\" r=\"${if (i == peak) 6 else 4.2}\"/>")
+            append("<circle class=\"pt\" style=\"--c:${monthColor(i + 1)};transition-delay:${400 + i * 70}ms\" cx=\"${px.c1()}\" cy=\"${py.c1()}\" r=\"${if (i == peak) 6 else 4.2}\"/>")
         }
-        for (i in 0 until 12) append("<text x=\"${"%.1f".format(x(i))}\" y=\"${h - 4}\">${i + 1}</text>")
-        peak?.let { i -> append("<text class=\"pk sens\" x=\"${"%.1f".format(x(i))}\" y=\"${"%.1f".format(pts[i].second - 12)}\">¥${"%.0f".format(shown[i])}</text>") }
+        for (i in 0 until 12) append("<text x=\"${x(i).c1()}\" y=\"${h - 4}\">${i + 1}</text>")
+        peak?.let { i -> append("<text class=\"pk sens\" x=\"${x(i).c1()}\" y=\"${(pts[i].second - 12).c1()}\">¥${shown[i].toLong()}</text>") }
         append("</svg>")
     }
 }
@@ -379,6 +388,7 @@ private fun YearReport.posterSlide(logo: String?): String {
 
 /** 纸质年历主题：盖在学期总结那套深色样式上面。 */
 private const val PAPER_CSS = """
+body.paper .tocbtn{background:rgba(255,253,248,.85);color:#2B2622;border-color:rgba(43,38,34,.15)}
 body.paper,body.paper main{background:#F6F0E4;color:#2B2622}
 body.paper .bg::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,transparent 0 31px,rgba(43,38,34,.035) 31px 32px)}
 body.paper .glow{opacity:.2}

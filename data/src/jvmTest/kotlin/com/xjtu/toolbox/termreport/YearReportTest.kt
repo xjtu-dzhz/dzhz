@@ -89,6 +89,16 @@ class YearReportTest {
     }
 
     @Test
+    fun sensitiveNumbersAreMarkedAtGeneration() {
+        assertEquals("均分 <span class=\"sens\">85.0</span>", sensHtml("均分 85.0"))
+        assertEquals("GPA 比上学期高 <span class=\"sens\">0.40</span>", sensHtml("GPA 比上学期高 0.40"))
+        assertEquals("GPA 涨了 <span class=\"sens\">0.31</span>，接着来", sensHtml("GPA 涨了 0.31，接着来"))
+        assertEquals("单笔最大 <span class=\"sens\">¥128</span>", sensHtml("单笔最大 ¥128"))
+        assertEquals("上了 812 节课", sensHtml("上了 812 节课"), "普通数字不打码")
+        assertEquals("&lt;b&gt;", sensHtml("<b>"), "照样转义")
+    }
+
+    @Test
     fun keywordFallsBackWhenNothingStandsOut() {
         val empty = YearReport(2026, LocalDate(2026, 1, 1), LocalDate(2026, 12, 26),
             null, null, null, null, null, null, null, null, null)

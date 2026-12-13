@@ -48,10 +48,11 @@ object TermReportStore {
 
 /** 生成过的年度总结：和学期总结同一个目录下的 `year/` 子目录，按年份存。 */
 object YearReportStore {
-    private fun dir(env: TermReportEnv) = File(env.reportsDir(AccountContext.activeAccountId), "year")
+    private fun dir(env: TermReportEnv, account: String? = AccountContext.activeAccountId) = File(env.reportsDir(account), "year")
 
-    fun save(env: TermReportEnv, year: Int, html: String) {
-        val d = dir(env).apply { mkdirs() }
+    /** [account]：开始生成时的账号。生成到一半切了账号，也写回原账号的目录，不覆盖新账号同一年的存档。 */
+    fun save(env: TermReportEnv, account: String?, year: Int, html: String) {
+        val d = dir(env, account).apply { mkdirs() }
         File(d, "$year.html").writeText(html)
     }
 

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import androidx.compose.ui.input.pointer.pointerInput
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.platform.keyValueStore
 import androidx.compose.material.icons.filled.Info
@@ -262,7 +263,8 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                                 r.card?.let { add("¥%.0f".format(it.spend)) }
                             }.joinToString(" · "),
                             updatedAt = System.currentTimeMillis(),
-                            gradesComplete = runCatching { TermReportGrades.progress(env, account, term).complete }.getOrDefault(false),
+                            // 只看这份报告真正用到的成绩缓存（后台记下的「已出分」不一定已经进了缓存）
+                            gradesComplete = runCatching { TermReportGrades.progress(env, account, term, includeRecorded = false).complete }.getOrDefault(false),
                         )
                         withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html, meta) }
                     }
@@ -342,7 +344,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     val r = loadYearReport(env, year)
                     val html = r.toHtml(htmlTopInset, htmlBottomInset, TermReportExport.logoDataUri(context))
                     if (switched()) return@launch
-                    if (archive) withContext(Dispatchers.IO) { YearReportStore.save(env, year, html) }
+                    if (archive) withContext(Dispatchers.IO) { YearReportStore.save(env, startAccount, year, html) }
                     Viewing(html, null, null, emptyList(), archive, year = year)
                 }.onSuccess {
                     if (switched()) return@onSuccess
@@ -487,7 +489,14 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                             }
                             Body(if (stale) "成绩都出了，打开时会按最新成绩更新成完整的一份。" else "成绩出得晚也没关系，刷新一下就能补上。")
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Pill("查看总结", enabled = !busy) { if (stale) show(ended) else openArchived(ended.code) }
+                                Pill("查看总结", enabled = !busy) {
+                                    // 点的时候再查一次成绩进度：页面开着期间后台可能刚记下最后几门
+                                    scope.launch {
+                                        val p = runCatching { TermReportGrades.progress(env, account, ended) }.getOrNull()
+                                        if (p != null) progress = p
+                                        if (meta?.gradesComplete == false && p?.complete == true) show(ended) else openArchived(ended.code)
+                                    }
+                                }
                                 Pill("重新计算", filled = false, enabled = !busy) { show(ended) }
                             }
                         }
@@ -748,6 +757,12 @@ private fun ReportViewer(
     val introSeen = remember(introKey) { keyValueStore("term_report_ui").getString(introKey) != null }
     /** 分享时把 GPA、消费额这类数字打码。 */
     var hideNumbers by remember { mutableStateOf(false) }
+    /**
+     * 这份页面支不支持打码和逐页导出：升级前存的旧总结没有这两个接口。null = 还没加载完。
+     * 不支持的不让打码开关显示「开」、不让导出，免得以为打了码其实是明文。
+     */
+    val pageModern = remember { mutableStateOf<Boolean?>(null) }
+    val privacyOn = hideNumbers && pageModern.value == true
     /** 一键导出进行到第几张。 */
     var exportProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val loadingMusic = musicOn && musicState == MusicState.LOADING
@@ -774,6 +789,12 @@ private fun ReportViewer(
                         settings.textZoom = 100
                         // 报告里的链接（去 GitHub 点星）交给浏览器，不在报告里跳走
                         webViewClient = object : android.webkit.WebViewClient() {
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                view.evaluateJavascript(
+                                    "typeof window.__setPrivate==='function'&&typeof window.__slideParts==='function'",
+                                ) { pageModern.value = it == "true" }
+                            }
+
                             override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
                                 // 只放 https 出去（去 GitHub 点星）；别的协议一律不跳
                                 if (request.url.scheme == "https") {
@@ -796,7 +817,9 @@ private fun ReportViewer(
                     if (it.tag != v.html) {
                         it.tag = v.html
                         // 按当前状态给 body 加 class：看过开场的跳过开场；刷新前开着打码的，重新载入后也还打着码
-                        val html = withBodyClasses(v.html, listOfNotNull("nointro".takeIf { introSeen }, "private".takeIf { hideNumbers }))
+                        // native：顶栏已有目录按钮，网页自己那个藏起来
+                        val html = withBodyClasses(v.html, listOfNotNull("native", "nointro".takeIf { introSeen }, "private".takeIf { hideNumbers }))
+                        pageModern.value = null
                         it.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
                         keyValueStore("term_report_ui").putString(introKey, "1")
                     }
@@ -804,6 +827,12 @@ private fun ReportViewer(
                 onRelease = { it.destroy() },
                 modifier = Modifier.fillMaxSize(),
             )
+            // 截图期间吃掉所有触摸：手一滑就会把别的页、翻页中间那一帧截进去
+            if (sharing) {
+                Box(Modifier.matchParentSize().pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                })
+            }
             Column(
                 Modifier
                     .align(Alignment.TopEnd)
@@ -825,7 +854,9 @@ private fun ReportViewer(
                         ToolbarIconButton(Icons.Default.Info, "还没读到${missing.joinToString("、") { it.first }}", tint = Color(0xFFFDE68A)) { open = true }
                         MissingMenu(open, missing, busy, onDismiss = { open = false }) { route -> open = false; onLoad(route) }
                     }
-                    if (v.term != null || v.termCode != null) {
+                    if (v.year != null) {
+                        ToolbarIconButton(Icons.Default.Refresh, "按最新的记录重新整理这一年", enabled = !busy && !sharing, onClick = onRefresh)
+                    } else if (v.term != null || v.termCode != null) {
                         ToolbarIconButton(Icons.Default.Refresh, "刷新一下，补上新出的成绩", enabled = !busy && !sharing, onClick = onRefresh)
                     }
                     ToolbarIconButton(
@@ -846,14 +877,22 @@ private fun ReportViewer(
                         ShareMenu(
                             expanded = shareMenu,
                             onDismiss = { shareMenu = false },
-                            hideNumbers = hideNumbers,
+                            hideNumbers = privacyOn,
+                            modern = pageModern.value != false,
                             onToggleHide = {
-                                hideNumbers = !hideNumbers
-                                webView?.evaluateJavascript("window.__setPrivate && window.__setPrivate(${hideNumbers})", null)
+                                val want = !privacyOn
+                                // 先让网页真的打上（或取消）码，确认成功了才改开关
+                                webView?.evaluateJavascript(
+                                    "(window.__setPrivate&&(window.__setPrivate($want),document.body.classList.contains('private')===$want))===true",
+                                ) { ok -> if (ok == "true") hideNumbers = want else showBriefMessage("这份是旧版总结，不支持打码，刷新一下就能用") }
                             },
                             onShareCurrent = {
                                 shareMenu = false
                                 val w = webView ?: return@ShareMenu
+                                if (hideNumbers && pageModern.value != true) {
+                                    showBriefMessage("这份是旧版总结，打不了码，刷新一下再分享")
+                                    return@ShareMenu
+                                }
                                 sharing = true
                                 scope.launch {
                                     try {
@@ -867,15 +906,24 @@ private fun ReportViewer(
                             onExportAll = {
                                 shareMenu = false
                                 val w = webView ?: return@ShareMenu
+                                if (pageModern.value != true) {
+                                    showBriefMessage("这份是旧版总结，不支持一键导出，刷新一下就能用")
+                                    return@ShareMenu
+                                }
                                 sharing = true
                                 scope.launch {
                                     try {
                                         val album = v.title
-                                        val uris = TermReportExport.exportAll(context, w, album) { done, total -> exportProgress = done to total }
-                                        if (uris.isEmpty()) showBriefMessage("图片没存下来，再试一次")
-                                        else {
-                                            showBriefMessage("已保存 ${uris.size} 张到相册「岱宗盒子 / $album」")
-                                            TermReportExport.shareAll(context, uris, "分享${if (v.year != null) "年度总结" else "学期总结"}")
+                                        val r = TermReportExport.exportAll(context, w, album) { done, total -> exportProgress = done to total }
+                                        when {
+                                            r.saved.isEmpty() -> showBriefMessage("图片没存下来，再试一次")
+                                            r.failedPages.isNotEmpty() -> showBriefMessage(
+                                                "已保存 ${r.saved.size} 张，第 ${r.failedPages.joinToString("、")} 页没存下来，可以再导出一次",
+                                            )
+                                            else -> showBriefMessage("已保存 ${r.saved.size} 张到相册「岱宗盒子 / $album」")
+                                        }
+                                        if (r.saved.isNotEmpty()) {
+                                            TermReportExport.shareAll(context, r.saved, "分享${if (v.year != null) "年度总结" else "学期总结"}")
                                         }
                                     } finally {
                                         exportProgress = null
@@ -939,13 +987,15 @@ private fun ShareMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     hideNumbers: Boolean,
+    /** false = 升级前存的旧总结：不支持打码和一键导出，提示刷新。 */
+    modern: Boolean,
     onToggleHide: () -> Unit,
     onShareCurrent: () -> Unit,
     onExportAll: () -> Unit,
 ) = ToolbarPopup(expanded, onDismiss) {
     PopupRow("分享这一页", onClick = onShareCurrent)
-    PopupRow("导出全部图片", sub = "每页一张，存进相册再一起分享", onClick = onExportAll)
-    PopupRow("隐藏 GPA 和消费额", sub = "分享、导出的图里打码", trailing = {
+    PopupRow("导出全部图片", sub = if (modern) "每页一张，存进相册再一起分享" else "旧版总结不支持，刷新一下就能用", onClick = onExportAll)
+    PopupRow("隐藏 GPA 和消费额", sub = if (modern) "分享、导出的图里打码" else "旧版总结不支持，刷新一下就能用", trailing = {
         Text(if (hideNumbers) "开" else "关", color = if (hideNumbers) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
     }, onClick = onToggleHide)
 }

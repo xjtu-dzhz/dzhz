@@ -133,7 +133,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     /** 本学期课程号 → 学分（课表接口不给，按课程号去全校课程查；学分不变，查到的长期缓存）。 */
     var credits by mutableStateOf<Map<String, Double>>(emptyMap()); private set
     private var creditsJob: Job? = null
-    /** 本次进程里已经查过、没查到学分的课程号：不在每次刷新时重复去问。 */
+    /** 本次进程里确认全校课程里查不到的课程号：不在每次刷新时重复去问（请求失败的不记，下次再查）。 */
     private val creditsTried = HashSet<String>()
 
     /** 先上缓存，缺的再按课程号查一次。 */
@@ -158,11 +158,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 Log.w(TAG, "course credits failed: ${e.message}")
                 return@launch
             }
-            wanted.forEach { creditsTried += "$term/$it" }
-            if (!current() || term != selectedTermCode || fresh.isEmpty()) return@launch
-            val merged = ScheduleCache.readCredits(cache, term) + fresh
+            // 换了账号的结果不要；同一账号换了学期的照样写进原学期的缓存，只是不刷新界面
+            if (!current()) return@launch
+            fresh.notFound.forEach { creditsTried += "$term/$it" }
+            if (fresh.credits.isEmpty()) return@launch
+            val merged = ScheduleCache.readCredits(cache, term) + fresh.credits
             ScheduleCache.writeCredits(cache, term, merged)
-            credits = merged
+            if (term == selectedTermCode) credits = merged
         }
     }
 

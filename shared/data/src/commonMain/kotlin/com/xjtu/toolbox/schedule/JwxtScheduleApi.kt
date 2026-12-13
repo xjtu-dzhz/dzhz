@@ -28,6 +28,9 @@ import okhttp3.Request
 import org.jsoup.Jsoup
 
 private const val TAG = "JwxtScheduleApi"
+
+/** 查一门课的学分最多翻这么多页（模糊匹配的结果一般一两页就有）。 */
+private const val MAX_CREDIT_PAGES = 5
 private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
 
 /** 学期号形状：`YYYY-YYYY-N`（教务的学期起点查询要把它切成 `XN` + `XQ` 两格）。 */
@@ -153,22 +156,31 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
      * 学分：课表接口（`xskcb.do`）的行里没有 `XF`，按课程号逐门去全校课程（`kcbcx` 的 `qxfbkccx.do`）查。
      * 一门查失败不影响别的，那门就不在结果里；同一会话共用一个 [SchoolCourseApi]（应用初始化只做一次）。
      */
-    override suspend fun courseCredits(term: String, codes: Collection<String>): Map<String, Double> {
+    override suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup {
         val api = SchoolCourseApi(site)
-        return buildMap {
-            for (code in codes.distinct().filter { it.isNotBlank() }) {
-                val credit = try {
-                    api.queryCourses(termCode = term, courseCode = code, pageSize = 20).courses
-                        .firstOrNull { it.courseCode == code }?.credit
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "credit of $code failed: ${e.message}")
-                    null
+        val credits = HashMap<String, Double>()
+        val notFound = HashSet<String>()
+        for (code in codes.distinct().filter { it.isNotBlank() }) {
+            try {
+                // 课程号条件是模糊匹配：包含这个号的别的课可能排在前面，翻页直到找到精确的那门或翻完
+                var page = 1
+                var found: Double? = null
+                while (true) {
+                    val r = api.queryCourses(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
+                    found = r.courses.firstOrNull { it.courseCode == code }?.credit
+                    if (found != null || page >= r.totalPages || page >= MAX_CREDIT_PAGES) break
+                    page++
                 }
-                if (credit != null && credit > 0) put(code, credit)
+                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）
+                if (found != null && found >= 0) credits[code] = found else notFound += code
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 请求失败：不算「查不到」，下次还能再查
+                Log.w(TAG, "credit of $code failed: ${e.message}")
             }
         }
+        return CreditLookup(credits, notFound)
     }
 
     /** 调停课记录。拿不到就当没有：课表照原样给，比整张课表出不来强。 */

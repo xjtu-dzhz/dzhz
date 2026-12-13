@@ -86,33 +86,45 @@ internal object TermReportExport {
         }
     }
 
+    /** 一键导出的结果：存下来的图，和没存下来的页（从 1 数）。 */
+    class ExportResult(val saved: List<Uri>, val failedPages: List<Int>)
+
     /**
-     * 逐页截图：每页先让网页把这一页放进视口、数字到终值、动画定格（`__showSlide`），等它画好再截。
-     * [onProgress] 报 (已完成, 总数)。返回存进相册的图。
+     * 逐页截图：每页先让网页把这一页定格（数字到终值、动画到结束），再截。
+     * 一屏装不下的长页按屏分几张截（`__slideParts` / `__showSlidePart`），不会只截到第一屏。
+     * [onProgress] 报 (已完成的页, 总页数)。
      */
     suspend fun exportAll(
         context: Context,
         web: WebView,
         album: String,
         onProgress: (Int, Int) -> Unit,
-    ): List<Uri> {
+    ): ExportResult {
         val total = web.jsResult("window.__slideCount ? window.__slideCount() : 0").toIntOrNull() ?: 0
-        if (total <= 0) return emptyList()
+        if (total <= 0) return ExportResult(emptyList(), emptyList())
         val saved = ArrayList<Uri>(total)
+        val failed = ArrayList<Int>()
         web.js("window.__setShareMode && window.__setShareMode(true)")
         try {
             for (i in 0 until total) {
-                web.jsResult("window.__showSlide($i)")
-                // 滚过去、重排、定格后的那一帧画出来再截
-                delay(320)
-                val shot = brand(context, web.drawToBitmap())
-                save(context, shot, album, "%02d.png".format(i + 1))?.let { saved += it }
+                val parts = web.jsResult("window.__slideParts ? window.__slideParts($i) : 1").toIntOrNull()?.coerceIn(1, 6) ?: 1
+                var pageOk = true
+                for (k in 0 until parts) {
+                    web.jsResult("window.__showSlidePart($i,$k)")
+                    // 滚过去、重排、定格后的那一帧画出来再截
+                    delay(320)
+                    val shot = brand(context, web.drawToBitmap())
+                    val name = if (parts == 1) "%02d.png".format(i + 1) else "%02d-%d.png".format(i + 1, k + 1)
+                    val uri = save(context, shot, album, name)
+                    if (uri != null) saved += uri else pageOk = false
+                }
+                if (!pageOk) failed += i + 1
                 onProgress(i + 1, total)
             }
         } finally {
             web.js("window.__endExport && window.__endExport(); window.__setShareMode && window.__setShareMode(false)")
         }
-        return saved
+        return ExportResult(saved, failed)
     }
 
     /** 存进相册「Pictures/岱宗盒子/<album>」。 */
@@ -125,7 +137,12 @@ internal object TermReportExport {
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("insert failed")
-            resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: error("open failed")
+            val written = resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: error("open failed")
+            // compress 返回 false 是压缩失败：删掉那条空记录，算这页没存下来
+            if (!written) {
+                resolver.delete(uri, null, null)
+                error("compress failed")
+            }
             uri
         }.getOrNull()
     }

@@ -149,7 +149,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     g.top95 > 0 -> note("sparkle", "${g.top95} 门 95 分或 A+ 以上${g.best?.let { "，最高来自「${it.courseName}」" }.orEmpty()}")
                     g.best != null -> note("medal", "最高分来自「${g.best.courseName}」")
                 }
-                quote(g.previousGpa?.let { p ->
+                quote(gpaDelta = g.previousGpa != null, t = g.previousGpa?.let { p ->
                     val d = g.gpa - p
                     when {
                         d >= 0.3 -> "比上学期高了 %.2f，这学期的努力看得见".format(d)
@@ -459,13 +459,13 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     else -> 36
                 }
                 append("<div class=\"pz-title\" style=\"${fontSize(size)}\"><i class=\"pz-wave\"></i><span>${esc(name)}</span></div>")
-                append("<div class=\"pz-why\">${esc(title.reason)}</div>")
+                append("<div class=\"pz-why\">${sensHtml(title.reason)}</div>")
                 append("<div class=\"pz-meta\"><div><i class=\"pz-dot\"></i><div><div class=\"l\">学期颜色</div><div class=\"v\">${esc(color.name)}</div></div></div>")
                 append("<div><div class=\"l\">学期关键词</div><div class=\"v\">${esc(keyword())}</div></div></div>")
                 val hls = highlights().take(5)
                 if (hls.isNotEmpty()) {
                     append("<ol class=\"pz-hl\">")
-                    hls.forEachIndexed { i, h -> append("<li style=\"--i:$i\"><em>${(i + 1).toString().padStart(2, '0')}</em><span>${esc(h)}</span></li>") }
+                    hls.forEachIndexed { i, h -> append("<li style=\"--i:$i\"><em>${(i + 1).toString().padStart(2, '0')}</em><span>${sensHtml(h)}</span></li>") }
                     append("</ol>")
                 }
                 append("<div class=\"pz-foot\"><div><b>岱宗盒子</b><span>学期总结 · ${esc(term.code)}</span></div>")
@@ -483,6 +483,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
 <body>
 ${introHtml(termName, days)}
 <div class="pbar"><b id="pfill"></b></div>
+<button id="tocbtn" class="tocbtn" type="button" aria-label="章节目录">目录</button>
 <main id="deck">${slides.joinToString("")}</main>
 <div id="chev" class="chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></div>
 <div id="drawer" class="drawer" aria-hidden="true"><div class="dpanel" role="dialog" aria-modal="true" aria-labelledby="dtitle"><div class="dhead"><span id="dtitle">章节目录</span><button id="dclose" type="button">关闭</button></div><div id="dlist" class="dlist"></div></div></div>
@@ -705,12 +706,14 @@ internal class SlideBuilder {
     fun raw(html: String) { flush(); put(html) }
 
     fun lead(icon: String, t: String) = raw("<div class=\"kicker\">${icon(icon)}<span>${esc(t)}</span></div>")
-    fun small(t: String) = raw("<div class=\"small\">${esc(t)}</div>")
+    fun small(t: String) = raw("<div class=\"small\">${sensHtml(t)}</div>")
     /** 页内小标题。 */
     fun section(t: String) = raw("<div class=\"sec\">${esc(t)}</div>")
-    fun body(t: String) = raw("<div class=\"body\">${esc(t)}</div>")
-    fun quote(t: String) = raw("<div class=\"quote\">${esc(t)}</div>")
-    fun note(icon: String, t: String) = raw("<div class=\"note\">${icon(icon)}<span>${esc(t)}</span></div>")
+    fun body(t: String) = raw("<div class=\"body\">${sensHtml(t)}</div>")
+    /** [gpaDelta]：这句里的小数是 GPA 差值（「比上学期高了 0.31」），分享打码时一起遮住。 */
+    fun quote(t: String, gpaDelta: Boolean = false) =
+        raw("<div class=\"quote\">${if (gpaDelta) sensDecimals(esc(t)) else sensHtml(t)}</div>")
+    fun note(icon: String, t: String) = raw("<div class=\"note\">${icon(icon)}<span>${sensHtml(t)}</span></div>")
     /** [sens]：分享时可打码的数字（GPA、钱），见 `__setPrivate`。 */
     fun big(t: String, size: Int, sens: Boolean = false) =
         raw("<div class=\"big${if (sens) " sens" else ""}\" style=\"${fontSize(size)}\">${esc(t)}</div>")
@@ -1070,6 +1073,19 @@ internal enum class Hero(body: String) {
 
 internal fun frac(f: Float, min: Float = 0.03f) = f.coerceIn(min, 1f).toString()
 
+/**
+ * 转义后，把分享打码要遮的数字包进 `<span class="sens">`：GPA 后面的数（中间隔几个字也算，如「GPA 比上学期高 0.40」）、
+ * 均分、钱。在生成时就标好，不靠网页里的正则去猜。
+ */
+internal fun sensHtml(text: String): String = esc(text)
+    .replace(Regex("(GPA[^0-9<]{0,12}?)(\\d+\\.\\d+)")) { "${it.groupValues[1]}<span class=\"sens\">${it.groupValues[2]}</span>" }
+    .replace(Regex("(均分\\s*)(\\d+(?:\\.\\d+)?)")) { "${it.groupValues[1]}<span class=\"sens\">${it.groupValues[2]}</span>" }
+    .replace(Regex("¥\\s?\\d[\\d,]*(?:\\.\\d+)?")) { "<span class=\"sens\">${it.value}</span>" }
+
+/** 已转义的一句里所有小数都标成可打码（GPA 差值这类句子里没有「GPA」两个字）。 */
+private fun sensDecimals(escaped: String): String =
+    escaped.replace(Regex("\\d+\\.\\d+")) { "<span class=\"sens\">${it.value}</span>" }
+
 internal fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
 internal const val CSS = """
@@ -1150,7 +1166,10 @@ body.private svg .sens{fill:transparent!important}
 .pcolor .l{font-size:11px;color:rgba(255,255,255,.55);letter-spacing:1px}.pcolor .v{font-size:17px;font-weight:700;color:#fff}
 .sign .pqr{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;color:rgba(255,255,255,.6);letter-spacing:.5px}
 .sign .pqr svg{width:64px;height:64px;background:#fff;border-radius:6px;padding:4px;box-sizing:border-box}
-body.frozen #deck{scroll-behavior:auto!important}
+body.frozen #deck{scroll-behavior:auto!important;overflow:hidden!important}
+/* 网页自己的目录按钮：桌面、单独打开的 HTML 用；App 里顶栏已有，加 native 隐藏 */
+.tocbtn{position:fixed;top:calc(max(env(safe-area-inset-top),12px) + 6px);right:14px;z-index:31;border:1px solid rgba(255,255,255,.18);background:rgba(14,17,34,.55);color:#fff;border-radius:999px;padding:6px 14px;font-size:12px;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+body.native .tocbtn,body.sharing .tocbtn,body.frozen .tocbtn{display:none}
 /* ── 开场序幕 ── */
 #intro{position:fixed;inset:0;z-index:60;background:radial-gradient(circle at 50% 46%,#1A1840,#07070F 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;transition:opacity .8s ease,transform 1s cubic-bezier(.6,0,.2,1)}
 #intro.out{opacity:0;transform:scale(1.7);pointer-events:none}
@@ -1443,6 +1462,13 @@ document.addEventListener('keydown',function(e){
 window.__setShareMode=function(on){if(on)endIntro();document.body.classList.toggle('sharing',!!on);setDrawer(false);};
 // 章节目录：原生顶栏的「目录」按钮打开（页面上不再常驻页码胶囊）
 window.__openToc=function(){setDrawer(true);};
+var tocbtn=document.getElementById('tocbtn');if(tocbtn)tocbtn.onclick=function(){setDrawer(true);};
+// 长页面一屏装不下：导出时按屏分几张截。返回第 i 页要截几张
+window.__slideParts=function(i){var s=secs[i];if(!s)return 0;var vh=window.innerHeight||1;return Math.max(1,Math.ceil((s.scrollHeight-4)/vh));};
+// 定格第 i 页并滚到它的第 k 屏（最后一屏贴着页底）
+window.__showSlidePart=function(i,k){if(!window.__showSlide(i))return false;var s=secs[i],vh=window.innerHeight||1;
+  if(k>0&&deck){var top=s.getBoundingClientRect().top+deck.scrollTop;deck.scrollTop=top+Math.min(k*vh,Math.max(0,s.scrollHeight-vh));}
+  return true;};
 // 一键导出：逐页截图前把第 i 页立即放到视口、数字直接到终值、动画定格到结束的样子
 window.__slideCount=function(){return secs.length;};
 window.__showSlide=function(i){var s=secs[i];if(!s)return false;

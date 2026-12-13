@@ -381,7 +381,13 @@ internal fun previousRegularTerm(terms: List<KnownTerm>, term: KnownTerm): Known
 
 private suspend fun previousTermStats(env: TermReportEnv, account: String?, term: KnownTerm): PreviousTerm? {
     val prev = previousRegularTerm(knownTerms(), term) ?: return null
-    val card = runCatching { cardStats(env, account, prev.code, prev.startDate, prev.endDate) }.getOrNull()?.takeUnless { it.isPartial }
+    // 金额只在上学期的流水确定是整学期的时候才比：补齐过整学期，或校园卡页那份快照明确覆盖了开学到期末。
+    // 只查过开学一周的快照也能过 isPartial（首笔在开学两周内），按整学期周数一折算就错了
+    val fullTerm = termCardTransactions(env, account, prev.code) != null ||
+        runCatching { env.cardSnapshot(account) }.getOrNull()?.let { s ->
+            s.transactionsComplete && s.rangeStart.isNotBlank() && s.rangeStart <= prev.start && s.rangeEnd >= prev.end
+        } == true
+    val card = if (fullTerm) runCatching { cardStats(env, account, prev.code, prev.startDate, prev.endDate) }.getOrNull() else null
     val courses = runCatching { courseStats(env, account, prev.code, prev.weeks) }.getOrNull()
     if (card == null && courses == null) return null
     return PreviousTerm(

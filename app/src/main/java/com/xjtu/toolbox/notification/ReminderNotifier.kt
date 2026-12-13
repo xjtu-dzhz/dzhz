@@ -278,7 +278,10 @@ internal object ReminderNotifier {
     )
 
     /** 学期总结：学期结束后「好了」一次，成绩出齐再「出齐了」一次；[year] 为年度总结（12 月 26 日）。点开去总结页。 */
-    fun notifyTermReport(context: Context, title: String, text: String, year: Boolean = false): Boolean = post(
+    fun notifyTermReport(context: Context, title: String, text: String, year: Boolean = false): Boolean {
+        // 用户关了这个渠道，系统会静默丢掉通知：不算送达，免得把提醒记成已发
+        if (!channelShown(context, AppNotificationChannels.CHANNEL_APP)) return false
+        return post(
         context = context,
         id = if (year) ID_YEAR_REPORT else ID_TERM_REPORT,
         requestCode = if (year) RequestCodes.REMINDER_YEAR_REPORT else RequestCodes.REMINDER_TERM_REPORT,
@@ -287,7 +290,10 @@ internal object ReminderNotifier {
         title = title,
         text = text,
         route = AppRoute.TermReport,
-    )
+        // 「好了」和「成绩出齐了」是两件事：第一条还在通知栏时，第二条也要响一下
+        alertOnce = false,
+        )
+    }
 
     /** 校园卡余额低于提醒线（#606）。点开跳校园卡页。 */
     fun notifyCampusCardLow(context: Context, title: String, detail: String, demoScript: Boolean = false): Boolean = post(

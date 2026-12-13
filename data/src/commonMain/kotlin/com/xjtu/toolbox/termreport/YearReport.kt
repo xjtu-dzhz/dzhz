@@ -122,6 +122,8 @@ data class YearCourses(
     val firstClass: Pair<LocalDate, String>?,
     /** 每天上了几节（算「最特别的几天」用）。 */
     val perDay: Map<LocalDate, Int> = emptyMap(),
+    /** 和这一年重叠、但本机没缓存课表的正常学期（名字）：那几个月的零课时不能当成放假。 */
+    val missingTerms: List<String> = emptyList(),
 )
 
 /** 今年出分的课：上一学年秋季（1 月出分）+ 春季 + 小学期。 */
@@ -217,6 +219,7 @@ internal fun festivals(year: Int): List<Pair<String, LocalDate>> {
 
 // ── 整年校园卡流水：生成前补一次（见 YearDataFill），存一份 ──
 
+/** [until]：流水**完整覆盖**到哪天（抓取当天还没过完，不算）。 */
 @Serializable
 internal data class YearCardCache(val until: String, val txs: List<Transaction>)
 
@@ -336,8 +339,11 @@ private fun yearCourses(env: TermReportEnv, account: String?, terms: List<KnownT
     val byCourse = HashMap<String, Int>()
     var early = 0
     var first: Pair<LocalDate, String>? = null
+    val missing = ArrayList<String>()
     for (t in terms) {
-        val items = ScheduleCache.readCourses(env.cache(account), t.code).orEmpty().filter { !it.isUserCreated }
+        val cached = ScheduleCache.readCourses(env.cache(account), t.code)
+        if (cached == null && !t.code.endsWith("-3")) missing += t.name
+        val items = cached.orEmpty().filter { !it.isUserCreated }
         for (c in items) {
             if (c.dayOfWeek !in 1..7) continue
             val sections = (c.endSection - c.startSection + 1).coerceAtLeast(1)
@@ -367,6 +373,7 @@ private fun yearCourses(env: TermReportEnv, account: String?, terms: List<KnownT
         topCourse = byCourse.top(),
         firstClass = first,
         perDay = perDay,
+        missingTerms = missing,
     )
 }
 

@@ -47,17 +47,22 @@ object TermReportGrades {
         val complete get() = expected.isNotEmpty() && missing.isEmpty()
     }
 
-    suspend fun progress(env: TermReportEnv, account: String?, term: KnownTerm): Progress = progress(env.cache(account), account, term)
+    suspend fun progress(env: TermReportEnv, account: String?, term: KnownTerm, includeRecorded: Boolean = true): Progress =
+        progress(env.cache(account), account, term, includeRecorded)
 
     /** [cache] 是这个账号的 JSON 缓存（后台查成绩时手里只有它）。 */
-    suspend fun progress(cache: ScheduleCacheStore, account: String?, term: KnownTerm): Progress = withContext(Dispatchers.IO) {
+    /**
+     * [includeRecorded]：要不要算上后台查成绩时记下的「已出分」。判断「该不该提醒」要算上；
+     * 判断「这份报告用的成绩齐不齐」不能算——后台记下的不一定已经进了成绩缓存。
+     */
+    suspend fun progress(cache: ScheduleCacheStore, account: String?, term: KnownTerm, includeRecorded: Boolean = true): Progress = withContext(Dispatchers.IO) {
         val courses = runCatching { ScheduleCache.readCourses(cache, term.code) }.getOrNull().orEmpty()
         val credits = runCatching { ScheduleCache.readCredits(cache, term.code) }.getOrDefault(emptyMap())
         val cached = runCatching { StoreJwappScoreCache(cache).read(Long.MAX_VALUE) }.getOrNull().orEmpty()
         Progress(
             term = term,
             expected = expectedCourses(courses, term.weeks, credits),
-            graded = gradedKeys(cached, term.code) + recordedGraded(account, term.code),
+            graded = gradedKeys(cached, term.code) + if (includeRecorded) recordedGraded(account, term.code) else emptySet(),
         )
     }
 
@@ -92,15 +97,16 @@ object TermReportGrades {
             val wanted = courses.filter { !it.isUserCreated && it.courseCode.isNotBlank() }
                 .map { it.courseCode }.distinct().filter { it !in known && !recentlyTried(term.code, it, today) }
             if (wanted.isEmpty()) return@withContext
-            wanted.forEach { markTried(term.code, it, today) }
             val fresh = try {
                 source.courseCredits(term.code, wanted)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                emptyMap()
+                return@withContext
             }
-            if (fresh.isNotEmpty()) ScheduleCache.writeCredits(cache, term.code, ScheduleCache.readCredits(cache, term.code) + fresh)
+            // 只记「确认查不到」的；请求失败、半路取消的不记，下次照样查
+            fresh.notFound.forEach { markTried(term.code, it, today) }
+            if (fresh.credits.isNotEmpty()) ScheduleCache.writeCredits(cache, term.code, ScheduleCache.readCredits(cache, term.code) + fresh.credits)
         }
     }
 
@@ -137,7 +143,11 @@ object TermReportGrades {
     /** 后台见过、成绩缓存里还没有的分（刚出的）：生成前要重拉一次成绩，不然会漏掉。 */
     suspend fun cacheBehind(cache: ScheduleCacheStore, account: String?, termCode: String): Boolean = withContext(Dispatchers.IO) {
         val cached = runCatching { StoreJwappScoreCache(cache).read(Long.MAX_VALUE) }.getOrNull().orEmpty()
-        (recordedGraded(account, termCode) - gradedKeys(cached, termCode)).isNotEmpty()
+        // 后台那路（移动教务粗分）个别条目没课程号、记的是课名；缓存里合并了精确成绩后同一门有了课程号。
+        // 两种身份都算上，不然差集永远非空，每次打开都重拉成绩
+        val inCache = cached.firstOrNull { it.termCode == termCode }?.scoreList.orEmpty()
+            .flatMap { listOfNotNull(it.courseCode?.takeIf { c -> c.isNotBlank() }, normName(it.courseName)) }.toSet()
+        (recordedGraded(account, termCode) - inCache).isNotEmpty()
     }
 
     /** 这一学期提醒到哪一步了：没提醒 / 已提醒「学期总结好了」 / 已提醒「成绩出齐了」。 */
@@ -169,7 +179,7 @@ object TermReportGrades {
     /**
      * 后台查完成绩后调：该提醒就返回要发的那条，**发出去之后**调 [ReportReminder.commit] 记下状态
      * （通知没权限、中途切了账号，就不记，下一轮再试）。
-     * 只看最近结束的**正常学期**：小学期结束不发，也不会把春季学期「成绩出齐了」那条挤掉。学期结束太久的不提醒。
+     * 只看最近结束的**正常学期**：小学期结束不发，也不会把春季学期「成绩出齐了」那条挤掉。学期结束太久才第一次检查的，不补发第一条。
      */
     suspend fun notificationAfterGrades(
         cache: ScheduleCacheStore,
@@ -178,9 +188,10 @@ object TermReportGrades {
         today: LocalDate = todayOnCampus(),
     ): ReportReminder? {
         val term = termStatus(today).allEnded.firstOrNull { !it.code.endsWith("-3") } ?: return null
-        if (today.toEpochDays() - term.endDate.toEpochDays() > NOTIFY_WITHIN_DAYS) return null
         val state = notified(account, term.code)
         if (state == Notified.COMPLETE) return null
+        // 学期结束太久才装上盒子的，不补发第一条；已经发过第一条的，成绩再晚出齐也要告诉一声
+        if (state == Notified.NONE && today.toEpochDays() - term.endDate.toEpochDays() > NOTIFY_WITHIN_DAYS) return null
         ensureCredits(cache, source, term, today)
         val p = progress(cache, account, term)
         val (next, title, text) = decide(state, term.name, p.complete, p.expected.isEmpty(), p.missing.size) ?: return null
