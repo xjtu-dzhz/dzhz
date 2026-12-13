@@ -56,41 +56,25 @@ data class OnlineCatalog(val raw: String, val categories: List<OfficialCategory>
 /**
  * 官方服务的目录接口：一网通办 `portal-api`，认 CAS 签发的 `x-id-token`（由 [com.xjtu.toolbox.auth.YwtbSession] 注入）。
  *
- * 这一层刻意**不走 [SiteSession.executeWithReAuth]**：那条路在 401 时会拉起完整交互式登录
- * （等短信验证码、受失败冷却与全局 CasGate 串行限制），一卡就是几十秒，页面会像死了一样。
- * 这里改成「短超时请求 → 拿不到就静默补登一次 → 再拿不到就放弃」，全流程有硬上限，
- * 拿不到就返回 null，由上层照旧显示缓存或内置清单。
+ * 这一层刻意**不走 [SiteSession.executeWithReAuth]**，也**不在这里补登**：那是会拉起完整
+ * 交互式登录、受失败冷却与全局 CasGate 串行限制的路径——一卡几十秒，还会在独立宿主里
+ * 把旧凭据登进新账号的会话。目录只是辅助数据：拿不到就返回 null，由上层照旧显示缓存或
+ * 内置清单；等任一入口完成登录后，用户下拉刷新即可拿到在线清单。
  */
 class OfficialServicesApi(private val site: SiteSession) {
 
     /**
-     * 拉在线清单。拿不到（没网、没权限、token 失效且补登不成）返回 null——**绝不抛给界面**，
-     * 也绝不让页面停在「加载中」。
+     * 拉在线清单。**只读**：没有 token、token 失效、网络失败都返回 null——绝不抛给界面、
+     * 绝不发起登录、绝不让页面停在「加载中」。
      */
     suspend fun fetchOrNull(): OnlineCatalog? = withContext(Dispatchers.IO) {
-        val client = shortClient(site.client)
-        // 有 token 先直接用；只有服务端**明确拒绝身份**（-1001/401）才值得补登一次，
-        // 网络失败不重登（重登也没用，还会白等一次登录）
-        site.localToken["id_token"]?.let { token ->
-            when (val first = requestOnce(client, token)) {
-                is Attempt.Ok -> return@withContext first.catalog
-                Attempt.Failed -> return@withContext null
-                Attempt.AuthRejected -> Unit
-            }
-        }
-        val creds = site.manager?.credentials ?: return@withContext null
-        // force = true：会话对象还是「已登录」时非强制 ensureLogin 会直接复用，拿不到新 token
-        val loggedIn = runCatching {
-            site.ensureLogin(creds.first, creds.second, force = true, silent = true, userInitiated = true)
-        }.isSuccess
-        if (!loggedIn) return@withContext null
-        (requestOnce(client, site.localToken["id_token"]) as? Attempt.Ok)?.catalog
+        val token = site.localToken["id_token"] ?: return@withContext null
+        (requestOnce(shortClient(site.client), token) as? Attempt.Ok)?.catalog
     }
 
-    /** 一次请求的结果：区分「身份被拒」（值得补登）和「网络/服务异常」（重登没用）。 */
+    /** 一次请求的结果：成功（带清单）或没拿到。 */
     private sealed interface Attempt {
         data class Ok(val catalog: OnlineCatalog) : Attempt
-        data object AuthRejected : Attempt
         data object Failed : Attempt
     }
 
@@ -101,7 +85,7 @@ class OfficialServicesApi(private val site: SiteSession) {
         .readTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .build()
 
-    /** 一次请求：401/-1001 算身份被拒；其余非 2xx、空清单、解析失败都算没拿到。 */
+    /** 一次请求：非 2xx、空清单、解析失败都算没拿到（403 是权限拒绝，不是身份失效）。 */
     private fun requestOnce(client: OkHttpClient, token: String?): Attempt = runCatching {
         val builder = Request.Builder()
             .url(LIST_URL)
@@ -114,14 +98,8 @@ class OfficialServicesApi(private val site: SiteSession) {
         token?.let { idTokenSub(it) }?.let { builder.header("x-user-name", it) }
         val request = builder.post("{}".toRequestBody(JSON_TYPE)).build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                return@runCatching if (response.code == 401 || response.code == 403) Attempt.AuthRejected else Attempt.Failed
-            }
+            if (!response.isSuccessful) return@runCatching Attempt.Failed
             val raw = response.body?.string().orEmpty()
-            val code = runCatching {
-                (AppJson.parseToJsonElement(raw).jsonObject["code"] as? JsonPrimitive)?.intOrNull
-            }.getOrNull()
-            if (code == -1001 || code == 401) return@runCatching Attempt.AuthRejected
             val categories = runCatching { parse(raw) }.getOrNull()
             if (categories.isNullOrEmpty()) Attempt.Failed else Attempt.Ok(OnlineCatalog(raw, categories))
         }

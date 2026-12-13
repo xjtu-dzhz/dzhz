@@ -18,7 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 「官方服务」的数据层。设计底线：**页面永远先有内容、永远不等登录**。
  *
  * - 进来先读缓存（`getStale`），没有缓存就直接显示内置清单（[OFFICIAL_SERVICES_SEED]）；
- * - 在线清单只在后台静默拉：[OfficialServicesApi.fetchOrNull] 自带短超时、静默补登一次、
+ * - 在线清单只在后台静默拉：[OfficialServicesApi.fetchOrNull] 自带短超时、只读不登录，
  *   拿不到就返回 null，这里再套一层 [FETCH_TIMEOUT_MS] 硬上限，超时即放弃；
  * - 拉不到**不抛错、不弹窗、不踢页面**：只在还用着内置清单时显示一行轻提示，下拉刷新可重试。
  *
@@ -62,8 +62,8 @@ internal class OfficialServicesViewModel(
         job = viewModelScope.launch {
             refreshing = true
             try {
-                // cancellingCalls：20 秒到点要能真的掐断底层同步请求（含补登那条，
-                // 它用的是站点 client 的 30 秒读超时）；否则上限只是表面数字
+                // cancellingCalls：20 秒到点要能真的掐断底层同步请求（底层是同步 execute，
+                // 普通 withTimeout 掐不断它）；否则上限只是表面数字
                 val online = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
                     cancellingCalls {
                         site?.let { OfficialServicesApi(it).fetchOrNull() }
