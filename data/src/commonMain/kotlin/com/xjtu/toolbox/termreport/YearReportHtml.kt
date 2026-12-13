@@ -20,185 +20,25 @@ private const val PAPER_FROM = "#FBF7EE"
 private const val PAPER_TO = "#F2EADB"
 
 fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri: String? = null): String {
-    val slides = buildList {
-        // 封面：一个大大的年份，下面一排 12 个月的色点
-        add(slide("封面", PAPER_FROM, PAPER_TO, monthColor(1), null) {
-            raw(buildString {
-                append("<div class=\"yr-cover\"><div class=\"yr-year\">")
-                year.toString().forEachIndexed { i, ch -> append("<span style=\"--i:$i\">$ch</span>") }
-                append("</div><div class=\"yr-dots\">")
-                (1..12).forEach { m ->
-                    val passed = LocalDate(year, m, 1) <= until
-                    append("<i style=\"--c:${monthColor(m)};--i:$m\" class=\"${if (passed) "" else "off"}\"></i>")
-                }
-                append("</div></div>")
-            })
-            body("这一年，你过了")
-            count(days.toLong(), 72, suf = "天")
-            small("${from.md()} — ${until.md()}" + if (until < LocalDate(year, 12, 31)) " · 统计到今天，年底那几天刷新就能补上" else "")
-            quote("翻开这一年，看看你都在忙些什么")
-        })
-
-        cohort?.let { add(cohortSlide(it)) }
-
-        grades?.let { g ->
-            add(slide("今年出分的课", PAPER_FROM, PAPER_TO, monthColor(2), null) {
-                lead("trophy", "今年出分的课")
-                celebrate = g.gpa >= 3.8
-                big("%.2f".format(g.gpa), 76, sens = true)
-                small("GPA · 包括去年秋季学期（1 月出的分）、今年春季和小学期")
-                fact("课程", "${g.count} 门", "book")
-                fact("学分", "%.1f".format(g.credits), "star")
-                g.best?.let { fact("最高分", scoreLabel(it), "medal") }
-                if (g.top95 > 0) fact("95 分以上", "${g.top95} 门", "sparkle")
-                g.best?.let { note("medal", "最高分来自「${it.courseName}」") }
-                if (g.failed > 0) note("heart", "有 ${g.failed} 门暂时没过，补考和重修都还来得及")
-                quote(when {
-                    g.gpa >= 3.8 -> "这一年的成绩单，值得为自己高兴一下"
-                    g.gpa >= 3.3 -> "扎实的一年"
-                    else -> "这一年过去了，后面还长"
-                })
-            })
-        }
-
-        courses?.let { c ->
-            add(slide("这一年的课", PAPER_FROM, PAPER_TO, monthColor(3), null) {
-                lead("book", "这一年你上了")
-                count(c.sections.toLong(), 72, suf = "节课")
-                fact("课程", "${c.courses} 门", "book")
-                fact("早八", "${c.early} 次", "sunrise")
-                raw(monthBars(c.perMonth.map { it.toDouble() }, c.perMonth.map { if (it > 0) it.toString() else "" }))
-                c.perMonth.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }?.let { (i, n) ->
-                    note("flame", "${i + 1} 月最忙，上了 $n 节")
-                }
-                val idle = c.perMonth.withIndex().filter { (i, n) -> n == 0 && LocalDate(year, i + 1, 1) <= until }.map { it.index + 1 }
-                if (idle.isNotEmpty()) note("sun", idle.joinToString("、") { "$it 月" } + "没有课，是假期")
-                quote("一整年的课表摊开，忙和闲都看得见")
-            })
-        }
-
-        card?.let { c ->
-            add(slide("一年的花销", PAPER_FROM, PAPER_TO, monthColor(4), null) {
-                lead("wallet", "这一年校园卡一共花了")
-                count(c.spend.toLong(), 66, pre = "¥", sens = true)
-                if (c.isPartial) small("本机的流水从 ${c.firstTx?.time?.take(10)?.let { LocalDate.parse(it).md() } ?: "年中"} 开始，前面的没算进来")
-                raw(monthCurve(c.monthly, until.monthNumber))
-                c.priciestDay?.let { (d, v) -> note("coin", "花得最多的一天是 ${d.md()}，¥%.0f".format(v)) }
-                val t = c.termDaily
-                val v = c.vacationDaily
-                if (t != null && v != null) note("chart", "上学的日子平均每天 ¥%.0f，假期里每天 ¥%.0f".format(t, v))
-                c.topCanteen?.let { (name, n) -> note("store", "去得最多的是$name，$n 次") }
-                quote("一年的日子，都在这条曲线里")
-            })
-
-            c.longestAway?.let { (start, n) ->
-                val back = start.plus(n)
-                val label = when (start.monthNumber) {
-                    1, 2 -> "寒假"
-                    7, 8 -> "暑假"
-                    else -> null
-                }
-                add(slide("离校与返校", PAPER_FROM, PAPER_TO, monthColor(7), null) {
-                    lead("plane", label?.let { "${it}，你离开学校" } ?: "最长一次离开学校")
-                    count(n.toLong(), 80, suf = "天")
-                    small("${start.plus(-1).md()} 之后校园卡就没再刷过，直到 ${back.md()}")
-                    quote(if (label != null) "${label}回家，好好休息了一阵" else "那段日子，你在学校之外")
-                })
-            }
-        }
-
-        if (eventDays.size >= 2) add(slide("这一年，交大和你", PAPER_FROM, PAPER_TO, monthColor(4), null) {
-            lead("calendar", "这一年，交大和你")
-            raw(buildString {
-                append("<ol class=\"yr-ev\">")
-                eventDays.forEachIndexed { i, e ->
-                    append("<li style=\"--c:${monthColor(e.date.monthNumber)};--i:$i\"><div class=\"d\"><b>${e.date.monthNumber}.${e.date.dayOfMonth}</b>")
-                    append("<span>${esc(e.title)}</span></div><div class=\"t\"><div>${esc(e.line)}</div><div class=\"you\">${esc(e.you)}</div></div></li>")
-                }
-                append("</ol>")
-            })
-            quote("大事发生的那天，你也在过自己的日子")
-        })
-
-        if (months.size >= 3) {
-            add(slide("你的 12 个月", PAPER_FROM, PAPER_TO, monthColor(5), null) {
-                lead("calendar", "你的 ${months.size} 个月")
-                raw(buildString {
-                    append("<ol class=\"yr-months\">")
-                    months.forEach { m ->
-                        append("<li style=\"--c:${monthColor(m.month)};--i:${m.month}\"><b>${m.month}</b><span>${esc(m.line)}</span></li>")
-                    }
-                    append("</ol>")
-                })
-            })
-        }
-
-        val bests = buildList {
-            courses?.topTeacher?.let { add(Triple("见得最多的老师", "${it.first} · ${it.second} 节", "user")) }
-            courses?.topBuilding?.let { add(Triple("最常待的楼", "${it.first} · ${it.second} 节", "building")) }
-            courses?.topCourse?.let { add(Triple("节数最多的课", "${it.first} · ${it.second} 节", "book")) }
-            library?.topSeat?.let { add(Triple("图书馆老位置", "${it.first} · ${it.second} 次", "pin")) }
-            card?.topCanteen?.let { add(Triple("最常去的食堂", "${it.first} · ${it.second} 次", "store")) }
-        }
-        if (bests.size >= 2) add(slide("年度之最", PAPER_FROM, PAPER_TO, monthColor(9), null) {
-            lead("medal", "年度之最")
-            bests.forEach { (l, v, ic) -> fact(l, v, ic) }
-            quote("这一年，这些地方和这些人，陪你最久")
-        })
-
-        if (festivals.size >= 2) add(slide("节日那天", PAPER_FROM, PAPER_TO, monthColor(10), null) {
-            lead("heart", "节日那天，你在")
-            festivals.take(5).forEach { f -> note("sparkle", "${f.name}（${f.date.md()}）${f.line}") }
-            quote("节日也是普通的一天，普通的一天也值得记住")
-        })
-
-        if (firsts.size >= 2) add(slide("第一次", PAPER_FROM, PAPER_TO, monthColor(6), null) {
-            lead("star", "今年的第一次")
-            firsts.forEach { (h, t) -> fact(h, t, "star") }
-        })
-
-        if (specialDays.isNotEmpty()) add(slide("最特别的几天", PAPER_FROM, PAPER_TO, monthColor(11), null) {
-            lead("bolt", "这一年最满的几天")
-            big(specialDays.first().first.md(), 44)
-            body(specialDays.first().second)
-            specialDays.drop(1).forEach { (d, t) -> note("flame", "${d.md()}：$t") }
-            quote("那几天一定很累，也一定过得很满")
-        })
-
-        // 零散几块合成一页：图书馆、待办、小游戏、小岱、体测
-        val extras = buildList {
-            library?.let { add(Triple("图书馆", "约座 ${it.days} 天", "pin")) }
-            todos?.takeIf { it.created > 0 }?.let { add(Triple("待办", "完成 ${it.done}/${it.created} 件", "check")) }
-            games?.takeIf { it.minutes > 0 }?.let { add(Triple("小游戏", "${it.minutes} 分钟", "game")) }
-            agent?.let { add(Triple("和小岱", "聊了 ${it.messages} 句", "chat")) }
-            fitness?.let { add(Triple("体测", it, "run")) }
-        }
-        if (extras.size >= 2) add(slide("这一年还有这些", PAPER_FROM, PAPER_TO, monthColor(8), null) {
-            lead("sparkle", "这一年还有这些")
-            extras.forEach { (l, v, ic) -> fact(l, v, ic) }
-            // 年度流行语接上你的数据：今年第一名是「词元」，正好和 AI 有关
-            val word = YearEvents.wordOfYear[year]
-            if (word != null && agent != null) note("chat", "今年的年度流行语第一名是「${word.first}」：${word.second}。这一年，你和小岱聊了 ${agent.messages} 句")
-            quote("零零碎碎的小事，拼起来就是一整年")
-        })
-
-        usage?.let { u ->
-            add(slide("你和盒子", PAPER_FROM, PAPER_TO, monthColor(12), null) {
-                lead("phone", "这一年你打开岱宗盒子")
-                count(u.launches, 70, suf = "次")
-                fact("用到它", "${u.days} 天", "calendar")
-                if (u.features > 0) fact("用过功能", "${u.features} 个", "sparkle")
-                if (u.payCodeOpens > 0) fact("亮付款码", "${u.payCodeOpens} 次", "qr")
-                u.busiestDay?.let { (d, n) -> fact("打开最多的一天", "${d.md()} · $n 次", "bolt") }
-                if (u.topFeatures.isNotEmpty()) note("star", "最常用：" + u.topFeatures.take(3).joinToString("、") { it.first })
-                installedOn?.takeIf { it.year == year }?.let { note("heart", "你是 ${it.md()} 装上盒子的，谢谢你来") }
-            })
-        }
-
-        project?.let { p -> add(boxYearSlide(p, logoDataUri)) }
-
-        add(posterSlide(logoDataUri))
-    }
+    // 每页一个函数，数据不够的页返回 null 不出现；这里只管顺序
+    val slides = listOfNotNull(
+        coverSlide(),
+        cohort?.let { cohortSlide(it) },
+        gradesSlide(),
+        coursesSlide(),
+        spendSlide(),
+        awaySlide(),
+        eventsSlide(),
+        monthsSlide(),
+        bestsSlide(),
+        festivalsSlide(),
+        firstsSlide(),
+        specialDaysSlide(),
+        extrasSlide(),
+        usageSlide(),
+        project?.let { boxYearSlide(it, logoDataUri) },
+        posterSlide(logoDataUri),
+    )
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -213,6 +53,191 @@ ${introHtml("这一年", year, "年", "辛苦了，来翻翻这一年", countFro
 }
 
 private fun LocalDate.plus(days: Int) = LocalDate.fromEpochDays(toEpochDays() + days)
+
+/** 封面：一个大大的年份，下面一排 12 个月的色点。 */
+private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_TO, monthColor(1), null) {
+    raw(buildString {
+        append("<div class=\"yr-cover\"><div class=\"yr-year\">")
+        year.toString().forEachIndexed { i, ch -> append("<span style=\"--i:$i\">$ch</span>") }
+        append("</div><div class=\"yr-dots\">")
+        for (m in 1..12) {
+            val passed = LocalDate(year, m, 1) <= until
+            append("<i style=\"--c:${monthColor(m)};--i:$m\" class=\"${if (passed) "" else "off"}\"></i>")
+        }
+        append("</div></div>")
+    })
+    body("这一年，你过了")
+    count(days.toLong(), 72, suf = "天")
+    small("${from.md()} — ${until.md()}" + if (until < LocalDate(year, 12, 31)) " · 统计到今天，年底那几天刷新就能补上" else "")
+    quote("翻开这一年，看看你都在忙些什么")
+}
+
+private fun YearReport.gradesSlide(): String? = grades?.let { g ->
+    slide("今年出分的课", PAPER_FROM, PAPER_TO, monthColor(2), null) {
+        lead("trophy", "今年出分的课")
+        celebrate = g.gpa >= 3.8
+        big("%.2f".format(g.gpa), 76, sens = true)
+        small("GPA · 包括去年秋季学期（1 月出的分）、今年春季和小学期")
+        fact("课程", "${g.count} 门", "book")
+        fact("学分", "%.1f".format(g.credits), "star")
+        g.best?.let { fact("最高分", scoreLabel(it), "medal") }
+        if (g.top95 > 0) fact("95 分以上", "${g.top95} 门", "sparkle")
+        g.best?.let { note("medal", "最高分来自「${it.courseName}」") }
+        if (g.failed > 0) note("heart", "有 ${g.failed} 门暂时没过，补考和重修都还来得及")
+        quote(when {
+            g.gpa >= 3.8 -> "这一年的成绩单，值得为自己高兴一下"
+            g.gpa >= 3.3 -> "扎实的一年"
+            else -> "这一年过去了，后面还长"
+        })
+    }
+}
+
+private fun YearReport.coursesSlide(): String? = courses?.let { c ->
+    slide("这一年的课", PAPER_FROM, PAPER_TO, monthColor(3), null) {
+        lead("book", "这一年你上了")
+        count(c.sections.toLong(), 72, suf = "节课")
+        fact("课程", "${c.courses} 门", "book")
+        fact("早八", "${c.early} 次", "sunrise")
+        raw(monthBars(c.perMonth.map { it.toDouble() }, c.perMonth.map { if (it > 0) it.toString() else "" }))
+        c.perMonth.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }?.let { (i, n) ->
+            note("flame", "${i + 1} 月最忙，上了 $n 节")
+        }
+        val idle = c.perMonth.withIndex().filter { (i, n) -> n == 0 && LocalDate(year, i + 1, 1) <= until }.map { it.index + 1 }
+        if (idle.isNotEmpty()) note("sun", idle.joinToString("、") { "$it 月" } + "没有课，是假期")
+        quote("一整年的课表摊开，忙和闲都看得见")
+    }
+}
+
+private fun YearReport.spendSlide(): String? = card?.let { c ->
+    slide("一年的花销", PAPER_FROM, PAPER_TO, monthColor(4), null) {
+        lead("wallet", "这一年校园卡一共花了")
+        count(c.spend.toLong(), 66, pre = "¥", sens = true)
+        if (c.isPartial) small("本机的流水从 ${c.firstTx?.time?.take(10)?.let { LocalDate.parse(it).md() } ?: "年中"} 开始，前面的没算进来")
+        raw(monthCurve(c.monthly, until.monthNumber))
+        c.priciestDay?.let { (d, v) -> note("coin", "花得最多的一天是 ${d.md()}，¥%.0f".format(v)) }
+        val t = c.termDaily
+        val v = c.vacationDaily
+        if (t != null && v != null) note("chart", "上学的日子平均每天 ¥%.0f，假期里每天 ¥%.0f".format(t, v))
+        c.topCanteen?.let { (name, n) -> note("store", "去得最多的是$name，$n 次") }
+        quote("一年的日子，都在这条曲线里")
+    }
+}
+
+/** 最长一次没刷卡：多半是离校了（寒暑假）。 */
+private fun YearReport.awaySlide(): String? = card?.longestAway?.let { (start, n) ->
+    val back = start.plus(n)
+    val label = when (start.monthNumber) {
+        1, 2 -> "寒假"
+        7, 8 -> "暑假"
+        else -> null
+    }
+    slide("离校与返校", PAPER_FROM, PAPER_TO, monthColor(7), null) {
+        lead("plane", label?.let { "${it}，你离开学校" } ?: "最长一次离开学校")
+        count(n.toLong(), 80, suf = "天")
+        small("${start.plus(-1).md()} 之后校园卡就没再刷过，直到 ${back.md()}")
+        quote(if (label != null) "${label}回家，好好休息了一阵" else "那段日子，你在学校之外")
+    }
+}
+
+private fun YearReport.eventsSlide(): String? = eventDays.takeIf { it.size >= 2 }?.let { list ->
+    slide("这一年，交大和你", PAPER_FROM, PAPER_TO, monthColor(4), null) {
+        lead("calendar", "这一年，交大和你")
+        raw(buildString {
+            append("<ol class=\"yr-ev\">")
+            list.forEachIndexed { i, e ->
+                append("<li style=\"--c:${monthColor(e.date.monthNumber)};--i:$i\"><div class=\"d\"><b>${e.date.monthNumber}.${e.date.dayOfMonth}</b>")
+                append("<span>${esc(e.title)}</span></div><div class=\"t\"><div>${esc(e.line)}</div><div class=\"you\">${esc(e.you)}</div></div></li>")
+            }
+            append("</ol>")
+        })
+        quote("大事发生的那天，你也在过自己的日子")
+    }
+}
+
+private fun YearReport.monthsSlide(): String? = months.takeIf { it.size >= 3 }?.let { list ->
+    slide("你的 12 个月", PAPER_FROM, PAPER_TO, monthColor(5), null) {
+        lead("calendar", "你的 ${list.size} 个月")
+        raw(buildString {
+            append("<ol class=\"yr-months\">")
+            list.forEach { m -> append("<li style=\"--c:${monthColor(m.month)};--i:${m.month}\"><b>${m.month}</b><span>${esc(m.line)}</span></li>") }
+            append("</ol>")
+        })
+    }
+}
+
+private fun YearReport.bestsSlide(): String? {
+    val bests = buildList {
+        courses?.topTeacher?.let { add(Triple("见得最多的老师", "${it.first} · ${it.second} 节", "user")) }
+        courses?.topBuilding?.let { add(Triple("最常待的楼", "${it.first} · ${it.second} 节", "building")) }
+        courses?.topCourse?.let { add(Triple("节数最多的课", "${it.first} · ${it.second} 节", "book")) }
+        library?.topSeat?.let { add(Triple("图书馆老位置", "${it.first} · ${it.second} 次", "pin")) }
+        card?.topCanteen?.let { add(Triple("最常去的食堂", "${it.first} · ${it.second} 次", "store")) }
+    }
+    if (bests.size < 2) return null
+    return slide("年度之最", PAPER_FROM, PAPER_TO, monthColor(9), null) {
+        lead("medal", "年度之最")
+        bests.forEach { (l, v, ic) -> fact(l, v, ic) }
+        quote("这一年，这些地方和这些人，陪你最久")
+    }
+}
+
+private fun YearReport.festivalsSlide(): String? = festivals.takeIf { it.size >= 2 }?.let { list ->
+    slide("节日那天", PAPER_FROM, PAPER_TO, monthColor(10), null) {
+        lead("heart", "节日那天，你在")
+        list.take(5).forEach { f -> note("sparkle", "${f.name}（${f.date.md()}）${f.line}") }
+        quote("节日也是普通的一天，普通的一天也值得记住")
+    }
+}
+
+private fun YearReport.firstsSlide(): String? = firsts.takeIf { it.size >= 2 }?.let { list ->
+    slide("第一次", PAPER_FROM, PAPER_TO, monthColor(6), null) {
+        lead("star", "今年的第一次")
+        list.forEach { (h, t) -> fact(h, t, "star") }
+    }
+}
+
+private fun YearReport.specialDaysSlide(): String? = specialDays.takeIf { it.isNotEmpty() }?.let { list ->
+    slide("最特别的几天", PAPER_FROM, PAPER_TO, monthColor(11), null) {
+        lead("bolt", "这一年最满的几天")
+        big(list.first().first.md(), 44)
+        body(list.first().second)
+        list.drop(1).forEach { (d, t) -> note("flame", "${d.md()}：$t") }
+        quote("那几天一定很累，也一定过得很满")
+    }
+}
+
+/** 零散几块合成一页：图书馆、待办、小游戏、小岱、体测。 */
+private fun YearReport.extrasSlide(): String? {
+    val extras = buildList {
+        library?.let { add(Triple("图书馆", "约座 ${it.days} 天", "pin")) }
+        todos?.takeIf { it.created > 0 }?.let { add(Triple("待办", "完成 ${it.done}/${it.created} 件", "check")) }
+        games?.takeIf { it.minutes > 0 }?.let { add(Triple("小游戏", "${it.minutes} 分钟", "game")) }
+        agent?.let { add(Triple("和小岱", "聊了 ${it.messages} 句", "chat")) }
+        fitness?.let { add(Triple("体测", it, "run")) }
+    }
+    if (extras.size < 2) return null
+    return slide("这一年还有这些", PAPER_FROM, PAPER_TO, monthColor(8), null) {
+        lead("sparkle", "这一年还有这些")
+        extras.forEach { (l, v, ic) -> fact(l, v, ic) }
+        // 年度流行语接上你的数据：今年第一名是「词元」，正好和 AI 有关
+        val word = YearEvents.wordOfYear[year]
+        if (word != null && agent != null) note("chat", "今年的年度流行语第一名是「${word.first}」：${word.second}。这一年，你和小岱聊了 ${agent.messages} 句")
+        quote("零零碎碎的小事，拼起来就是一整年")
+    }
+}
+
+private fun YearReport.usageSlide(): String? = usage?.let { u ->
+    slide("你和盒子", PAPER_FROM, PAPER_TO, monthColor(12), null) {
+        lead("phone", "这一年你打开岱宗盒子")
+        count(u.launches, 70, suf = "次")
+        fact("用到它", "${u.days} 天", "calendar")
+        if (u.features > 0) fact("用过功能", "${u.features} 个", "sparkle")
+        if (u.payCodeOpens > 0) fact("亮付款码", "${u.payCodeOpens} 次", "qr")
+        u.busiestDay?.let { (d, n) -> fact("打开最多的一天", "${d.md()} · $n 次", "bolt") }
+        if (u.topFeatures.isNotEmpty()) note("star", "最常用：" + u.topFeatures.take(3).joinToString("、") { it.first })
+        installedOn?.takeIf { it.year == year }?.let { note("heart", "你是 ${it.md()} 装上盒子的，谢谢你来") }
+    }
+}
 
 /**
  * 「你和这些同学」：同一届有多少人、今年交大来了多少新同学、走了多少学长学姐。
@@ -282,7 +307,7 @@ private fun monthCurve(monthly: List<Double>, lastMonth: Int): String {
     val shown = monthly.take(lastMonth.coerceIn(1, 12))
     val max = shown.maxOrNull()?.takeIf { it > 0 } ?: 1.0
     fun x(i: Int) = pad + i * (w - 2 * pad) / 11
-    fun y(v: Double) = h - 22 - (v / max) * (h - 44)
+    fun y(v: Double) = h - 22 - v / max * (h - 44)
     val pts = shown.mapIndexed { i, v -> x(i) to y(v) }
     val d = pts.mapIndexed { i, (px, py) -> "${if (i == 0) "M" else "L"}${"%.1f".format(px)} ${"%.1f".format(py)}" }.joinToString("")
     val peak = shown.withIndex().maxByOrNull { it.value }?.index
@@ -292,7 +317,7 @@ private fun monthCurve(monthly: List<Double>, lastMonth: Int): String {
         pts.forEachIndexed { i, (px, py) ->
             append("<circle class=\"pt\" style=\"--c:${monthColor(i + 1)};transition-delay:${400 + i * 70}ms\" cx=\"${"%.1f".format(px)}\" cy=\"${"%.1f".format(py)}\" r=\"${if (i == peak) 6 else 4.2}\"/>")
         }
-        (0 until 12).forEach { i -> append("<text x=\"${"%.1f".format(x(i))}\" y=\"${h - 4}\">${i + 1}</text>") }
+        for (i in 0 until 12) append("<text x=\"${"%.1f".format(x(i))}\" y=\"${h - 4}\">${i + 1}</text>")
         peak?.let { i -> append("<text class=\"pk sens\" x=\"${"%.1f".format(x(i))}\" y=\"${"%.1f".format(pts[i].second - 12)}\">¥${"%.0f".format(shown[i])}</text>") }
         append("</svg>")
     }

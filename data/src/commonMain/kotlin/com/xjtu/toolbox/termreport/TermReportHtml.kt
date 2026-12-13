@@ -578,7 +578,7 @@ internal fun introHtml(termName: String, days: Int, unit: String = "天", sub: S
     append("<div id=\"intro\" role=\"button\" aria-label=\"跳过开场\"><div class=\"in-dots\">")
     // 光点位置用固定的伪随机（同一份报告每次一样）
     var seed = 7
-    fun rnd(): Int { seed = (seed * 1103515245 + 12345) and 0x7fffffff; return seed }
+    fun rnd(): Int { seed = seed * 1103515245 + 12345 and 0x7fffffff; return seed }
     repeat(28) { i ->
         val ang = i * 360.0 / 28 + rnd() % 9
         val dist = 34 + rnd() % 30

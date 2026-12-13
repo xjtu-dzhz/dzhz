@@ -477,7 +477,7 @@ private fun monthLines(year: Int, until: LocalDate, courses: YearCourses?, card:
 /** 最特别的几天：上课、刷卡、打开盒子加起来最满的三天。 */
 private fun specialDays(courses: YearCourses?, card: YearCard?, usageRows: List<Triple<LocalDate, String, Long>>): List<Pair<LocalDate, String>> {
     val launches = usageRows.filter { it.second == "launch" }.groupBy { it.first }.mapValues { (_, l) -> l.sumOf { it.third }.toInt() }
-    val days = (courses?.perDay.orEmpty().keys + card?.perDay.orEmpty().keys + launches.keys)
+    val days = courses?.perDay.orEmpty().keys + card?.perDay.orEmpty().keys + launches.keys
     return days.map { d ->
         val s = courses?.perDay?.get(d) ?: 0
         val t = card?.perDay?.get(d) ?: 0
