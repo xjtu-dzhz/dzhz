@@ -78,35 +78,39 @@ internal class OfficialServicesViewModel(
                 refreshing = false
                 return@launch
             }
-            val store = cache(start.accountId)
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val raw = api.fetchRaw(start.epoch)
-                    val parsed = OfficialServicesApi.parse(raw)
-                    synchronized(AccountContext) {
-                        if (AccountSnapshot.now(site) != start) throw AccountSwitchedException("官方服务")
-                        if (parsed.isNotEmpty()) store.put(OfficialServicesApi.CACHE_KEY, raw)
+            // 成功、失败、被取消都要复位刷新态（取消会重新抛出，走不到末尾）
+            try {
+                val store = cache(start.accountId)
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val raw = api.fetchRaw(start.epoch)
+                        val parsed = OfficialServicesApi.parse(raw)
+                        synchronized(AccountContext) {
+                            if (AccountSnapshot.now(site) != start) throw AccountSwitchedException("官方服务")
+                            if (parsed.isNotEmpty()) store.put(OfficialServicesApi.CACHE_KEY, raw)
+                        }
+                        parsed
                     }
-                    parsed
+                }.onSuccess { parsed ->
+                    when {
+                        AccountSnapshot.now(site) != start -> Unit
+                        parsed.isNotEmpty() -> categories = parsed
+                        // 空清单不覆盖已有目录（也没写缓存）
+                        categories != null -> toast = "刷新失败：学校返回的服务列表为空"
+                        else -> error = "学校暂时没有返回任何服务，请稍后重试"
+                    }
+                }.onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (e !is AccountSwitchedException && AccountSnapshot.now(site) == start) {
+                        // 已有目录时重认证仍失败：只提示、留在页面可手动重试；没数据时才退出重登（同 6.3.0）
+                        if (e is AuthExpiredException && categories == null) expired.trySend(Unit)
+                        val message = e.message?.takeIf { it.isNotBlank() } ?: "服务列表加载失败"
+                        if (categories == null) error = message else toast = "刷新失败：$message"
+                    }
                 }
-            }.onSuccess { parsed ->
-                when {
-                    AccountSnapshot.now(site) != start -> Unit
-                    parsed.isNotEmpty() -> categories = parsed
-                    // 空清单不覆盖已有目录（也没写缓存）
-                    categories != null -> toast = "刷新失败：学校返回的服务列表为空"
-                    else -> error = "学校暂时没有返回任何服务，请稍后重试"
-                }
-            }.onFailure { e ->
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                if (e !is AccountSwitchedException && AccountSnapshot.now(site) == start) {
-                    // 已有目录时重认证仍失败：只提示、留在页面可手动重试；没数据时才退出重登（同 6.3.0）
-                    if (e is AuthExpiredException && categories == null) expired.trySend(Unit)
-                    val message = e.message?.takeIf { it.isNotBlank() } ?: "服务列表加载失败"
-                    if (categories == null) error = message else toast = "刷新失败：$message"
-                }
+            } finally {
+                refreshing = false
             }
-            refreshing = false
         }
     }
 }
