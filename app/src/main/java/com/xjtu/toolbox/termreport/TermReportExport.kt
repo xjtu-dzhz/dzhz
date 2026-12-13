@@ -32,11 +32,14 @@ internal object TermReportExport {
 
     const val SITE = "dzhz.top"
 
+    /** 截图底部品牌条的高度（dp）。 */
+    private const val BRAND_HEIGHT_DP = 64
+
     /** 在截图底部压品牌条（不改尺寸）：从下往上一段渐暗，图标和网址居中。 */
     fun brand(context: Context, src: Bitmap): Bitmap {
         val out = src.copy(Bitmap.Config.ARGB_8888, true)
         val d = context.resources.displayMetrics.density
-        val h = 64 * d
+        val h = BRAND_HEIGHT_DP * d
         out.applyCanvas {
             val top = height - h
             val shade = Paint().apply {
@@ -104,13 +107,15 @@ internal object TermReportExport {
         if (total <= 0) return ExportResult(emptyList(), emptyList())
         val saved = ArrayList<Uri>(total)
         val failed = ArrayList<Int>()
+        // 品牌条在网页里占多高（CSS 像素 ≈ dp）：分屏时相邻两张至少重叠这么多，交界处的字不会被品牌条盖掉
+        val cover = BRAND_HEIGHT_DP + 8
         web.js("window.__setShareMode && window.__setShareMode(true)")
         try {
             for (i in 0 until total) {
-                val parts = web.jsResult("window.__slideParts ? window.__slideParts($i) : 1").toIntOrNull()?.coerceIn(1, 6) ?: 1
+                val parts = web.jsResult("window.__slideParts ? window.__slideParts($i,$cover) : 1").toIntOrNull()?.coerceIn(1, 8) ?: 1
                 var pageOk = true
                 for (k in 0 until parts) {
-                    web.jsResult("window.__showSlidePart($i,$k)")
+                    web.jsResult("window.__showSlidePart($i,$k,$cover)")
                     // 滚过去、重排、定格后的那一帧画出来再截
                     delay(320)
                     val shot = brand(context, web.drawToBitmap())

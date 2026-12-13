@@ -1463,11 +1463,15 @@ window.__setShareMode=function(on){if(on)endIntro();document.body.classList.togg
 // 章节目录：原生顶栏的「目录」按钮打开（页面上不再常驻页码胶囊）
 window.__openToc=function(){setDrawer(true);};
 var tocbtn=document.getElementById('tocbtn');if(tocbtn)tocbtn.onclick=function(){setDrawer(true);};
-// 长页面一屏装不下：导出时按屏分几张截。返回第 i 页要截几张
-window.__slideParts=function(i){var s=secs[i];if(!s)return 0;var vh=window.innerHeight||1;return Math.max(1,Math.ceil((s.scrollHeight-4)/vh));};
-// 定格第 i 页并滚到它的第 k 屏（最后一屏贴着页底）
-window.__showSlidePart=function(i,k){if(!window.__showSlide(i))return false;var s=secs[i],vh=window.innerHeight||1;
-  if(k>0&&deck){var top=s.getBoundingClientRect().top+deck.scrollTop;deck.scrollTop=top+Math.min(k*vh,Math.max(0,s.scrollHeight-vh));}
+// 长页面一屏装不下：导出时按屏分几张截。截图底部会压一条品牌条（[cover] 像素高），
+// 所以每次往下滚的步长要扣掉它：交界处被品牌条盖住的那截，下一张从它开始，不会丢字
+function partStep(cover){var vh=window.innerHeight||1;return Math.max(vh*0.5,vh-(+cover||0));}
+// 第 i 页要截几张
+window.__slideParts=function(i,cover){var s=secs[i];if(!s)return 0;var vh=window.innerHeight||1,over=s.scrollHeight-4-vh;
+  return over<=0?1:1+Math.ceil(over/partStep(cover));};
+// 定格第 i 页并滚到它的第 k 张（最后一张贴着页底）
+window.__showSlidePart=function(i,k,cover){if(!window.__showSlide(i))return false;var s=secs[i],vh=window.innerHeight||1;
+  if(k>0&&deck){var top=s.getBoundingClientRect().top+deck.scrollTop;deck.scrollTop=top+Math.min(k*partStep(cover),Math.max(0,s.scrollHeight-vh));}
   return true;};
 // 一键导出：逐页截图前把第 i 页立即放到视口、数字直接到终值、动画定格到结束的样子
 window.__slideCount=function(){return secs.length;};
