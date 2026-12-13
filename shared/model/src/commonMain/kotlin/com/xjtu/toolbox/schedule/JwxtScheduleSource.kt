@@ -24,6 +24,12 @@ interface JwxtScheduleSource {
     /** 选上了但没排时间地点的课（[UnscheduledCourse]）；不支持的一端为空表。 */
     suspend fun unscheduled(term: String): List<UnscheduledCourse> = emptyList()
 
+    /**
+     * 这些课程号在 [term] 的学分（课程号 → 学分）。课表接口不给学分，要另外去全校课程里按课程号查；
+     * 查不到的课不在结果里。不支持的一端为空表。
+     */
+    suspend fun courseCredits(term: String, codes: Collection<String>): Map<String, Double> = emptyMap()
+
     /** 考试安排。[term] 为空取当前学期。 */
     suspend fun examSchedule(term: String? = null): List<ExamItem>
 

@@ -65,6 +65,7 @@ data class ReminderMessage(
         const val CAMPUS_CARD = "campus_card"
         const val NOTICE = "notice"
         const val TODO = "todo"
+        const val TERM_REPORT = "term_report"
     }
 }
 
@@ -392,12 +393,32 @@ class ReminderChecks(
             val total = terms.sumOf { it.scoreList.size }
             // 空表多半是教务抽风，不拿它推进游标
             if (total == 0) return@publishIfCurrent
+            // 学期总结在成绩出齐时提醒：记下各学期哪些课已出分（只记出没出，不存分数）
+            com.xjtu.toolbox.termreport.TermReportGrades.recordGraded(terms, account)
             val fresh = GradeCursorStore.advance(terms, account)
             if (fresh.isEmpty()) return@publishIfCurrent
             InboxStore.post(OwnInbox.grade(fresh.size, total, fresh.map { NewGradeCursor.displayName(it.courseName) }), account)
             // 只写课名和门数，不写分数：通知在锁屏上也看得见
             val delivered = host.deliver(ReminderMessage(ReminderMessage.GRADE, "出新成绩了", NewGradeCursor.summary(fresh), AppRoute.JwappScore))
             if (!delivered) GradeCursorStore.setPending(GradeCursorStore.pending(account) + fresh.size, account)
+        }
+        termReportReady(account, epoch)
+    }
+
+    /**
+     * 学期总结的提醒：学期结束后第一轮提醒「好了」，之后成绩出齐再提醒一次「出齐了」（见 TermReportGrades）。
+     * 判断「出齐」要知道哪些课是 1 学分及以下的：学分顺手用教务会话补查。
+     */
+    private suspend fun termReportReady(account: String?, epoch: Long) {
+        if (host.account != account || AccountContext.switchEpoch != epoch) return
+        val (title, text) = runCatching {
+            val source = host.site(LoginType.JWXT)?.let { com.xjtu.toolbox.schedule.JwxtScheduleApi(it) }
+            com.xjtu.toolbox.termreport.TermReportGrades.notificationAfterGrades(host.cache, account, source)
+        }.getOrNull() ?: return
+        host.publishIfCurrent {
+            if (host.account == account && AccountContext.switchEpoch == epoch) {
+                host.deliver(ReminderMessage(ReminderMessage.TERM_REPORT, title, text, AppRoute.TermReport))
+            }
         }
     }
 

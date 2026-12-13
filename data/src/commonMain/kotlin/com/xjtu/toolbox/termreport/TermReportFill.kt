@@ -123,7 +123,8 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             val shard = AttendanceRecordStore.load(postgraduate, term.code, account)
             if (shard == null || shard.fullScanAt < termOverMillis) add(FillStep(ATTENDANCE, "考勤记录"))
             val gradeAge = cache.ageMsOfJson(GRADE_KEY)
-            if (gradeAge == null || gradeAge > GRADE_TTL_MS) add(FillStep(GRADES, "成绩"))
+            // 后台查成绩时见过、缓存里还没有的分（刚出的）：不管缓存新旧都重拉一次
+            if (gradeAge == null || gradeAge > GRADE_TTL_MS || TermReportGrades.cacheBehind(cache, account, term.code)) add(FillStep(GRADES, "成绩"))
             if (!cardCovered()) add(FillStep(CARD, "校园卡流水"))
             val hasFitness = termFitnessSummary(env, account, term.code) != null ||
                 env.fitness(account)?.let { matchesAcademicYear(it.detail, term.code) } == true

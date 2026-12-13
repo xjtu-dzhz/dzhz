@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.schedule.JwxtScheduleApi
+import com.xjtu.toolbox.auth.LoginType
 import android.annotation.SuppressLint
 import android.webkit.WebView
 import androidx.compose.foundation.background
@@ -125,6 +127,8 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
     val htmlBottomInset = (navBarDp + 52f).toInt().coerceAtLeast(52)
 
     var status by remember { mutableStateOf<TermStatus?>(null) }
+    /** 最近结束的学期成绩出了几门（见 [TermReportGrades]）：没出齐就在按钮下面说一声。 */
+    var progress by remember { mutableStateOf<TermReportGrades.Progress?>(null) }
     var saved by remember { mutableStateOf(TermReportStore.codes(env)) }
     var metas by remember { mutableStateOf<Map<String, TermReportMeta>>(emptyMap()) }
     val account = AccountContext.activeAccountId
@@ -165,7 +169,14 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
 
     LaunchedEffect(Unit) {
         reloadSaved()
-        status = termStatus()
+        val s = termStatus()
+        status = s
+        progress = s.ended?.let { t ->
+            runCatching {
+                TermReportGrades.ensureCredits(env.cache(account), env.site(LoginType.JWXT)?.let { JwxtScheduleApi(it) }, t)
+                TermReportGrades.progress(env, account, t)
+            }.getOrNull()
+        }
     }
 
     /** 非空 = 正在补数据，盖一层加载窗。 */
@@ -396,7 +407,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                         }
                         ended == null -> {
                             Big("还没到时候")
-                            Body(current?.let { (t, week) -> "${t.name}现在是第 $week 周，共 ${t.weeks} 周，全部结束后就能生成正式存档。" }
+                            Body(current?.let { (t, week) -> "${t.name}现在是第 $week 周，共 ${t.weeks} 周。学期结束后，这里会有一份你的学期总结。" }
                                 ?: "校历里还没有已经结束的学期。")
                         }
                         ended.code in saved -> {
@@ -416,32 +427,16 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
                         }
                         else -> {
                             Big("${ended.name}\n结束啦")
-                            Body("汇总手机里本学期的课表、考勤、成绩、图书馆、作业考试、校园卡、体测与使用记录，生成一份可永久回顾的个人报告。")
+                            Body("这学期的课、考勤、成绩，还有吃过的每一顿饭，都替你记着呢。来看看吧。")
                             Pill("开始回顾", enabled = !busy) { show(ended) }
-                            Small("没准备好也没关系，想看的时候再来")
+                            progress?.takeIf { it.term.code == ended.code && !it.complete && it.expected.isNotEmpty() }?.let {
+                                Small("还有 ${it.missing.size} 门成绩没出，出齐时会通知你，刷新一下就能补上")
+                            }
                         }
                     }
-                    // 期末最后两周开放「抢先预览」（不落盘覆盖存档）
-                    if (current != null && current.second >= (current.first.weeks - 1).coerceAtLeast(1)) {
-                        val (t, week) = current
-                        Spacer(Modifier.height(2.dp))
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFFA5B4FC).copy(alpha = 0.14f))
-                                .clickable(enabled = !busy, role = Role.Button) { show(t, archive = false) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("抢先预览 · ${t.name}", color = Color(0xFFC7D2FE), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Small("已到第 $week/${t.weeks} 周，可先看预览版（不存档）")
-                            }
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFFC7D2FE), modifier = Modifier.size(20.dp))
-                        }
-                    } else if (current != null && ended != null) {
-                        Small("${current.first.name}还在进行中（第 ${current.second}/${current.first.weeks} 周），学期结束后再来揭晓正式总结")
+                    // 不做期中「抢先预览」：学期结束、成绩出齐时揭晓才有仪式感
+                    if (current != null && ended != null) {
+                        Small("${current.first.name}还在进行中（第 ${current.second}/${current.first.weeks} 周），学期结束后再来揭晓")
                     }
                 }
 

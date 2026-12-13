@@ -32,6 +32,7 @@ internal object ReminderNotifier {
     private const val ID_EXAM_CHANGE = 3205
     private const val ID_GRADE = 3206
     private const val ID_CAMPUS_CARD = 3207
+    private const val ID_TERM_REPORT = 3208
     /** 学堂消息按组各占一个 id：3300 起，顺序同 [com.xjtu.toolbox.lms.LmsNotificationGroups.ALL]。 */
     private const val ID_LMS_MESSAGE_BASE = 3300
 
@@ -272,6 +273,18 @@ internal object ReminderNotifier {
         text = summary,
         route = AppRoute.JwappScore,
         demoScript = demoScript,
+    )
+
+    /** 学期总结解锁：成绩出齐，或学期结束满保底天数；保底之后成绩补齐再来一次。点开去学期总结。 */
+    fun notifyTermReport(context: Context, title: String, text: String): Boolean = post(
+        context = context,
+        id = ID_TERM_REPORT,
+        requestCode = RequestCodes.REMINDER_TERM_REPORT,
+        channel = AppNotificationChannels.CHANNEL_APP,
+        icon = R.drawable.ic_notification_app,
+        title = title,
+        text = text,
+        route = AppRoute.TermReport,
     )
 
     /** 校园卡余额低于提醒线（#606）。点开跳校园卡页。 */
