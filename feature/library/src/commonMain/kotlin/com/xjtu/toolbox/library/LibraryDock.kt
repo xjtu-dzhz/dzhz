@@ -447,8 +447,8 @@ internal fun AreaPickerSheet(
                     } else {
                         val dir = if (to > from) 1 else -1
                         val spec = androidx.compose.animation.core.tween<IntOffset>(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                        (androidx.compose.animation.slideInHorizontally(spec) { it / 3 * dir } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, delayMillis = 40))) togetherWith
-                            (androidx.compose.animation.slideOutHorizontally(spec) { -it / 3 * dir } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)))
+                        androidx.compose.animation.slideInHorizontally(spec) { it / 3 * dir } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, delayMillis = 40)) togetherWith
+                            androidx.compose.animation.slideOutHorizontally(spec) { -it / 3 * dir } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160))
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(AREA_SHEET_BODY_HEIGHT),
