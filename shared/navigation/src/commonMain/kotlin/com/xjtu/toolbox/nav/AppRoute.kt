@@ -278,7 +278,11 @@ sealed interface AppRoute : NavKey {
      * 统一认证的服务免密直达；站点登录页默认停在自家账号时，由浏览器自动点「统一身份认证」
      * 入口（`Browser.autoSso`，只点导航、不填密码）。登录态过期后需在网页里登录。
      */
-    @Serializable data object OfficialServices : AppRoute { override val id get() = "official_services" }
+    @Serializable data object OfficialServices : AppRoute {
+        override val id get() = "official_services"
+        // 同 6.3.0「移动交大」：清单走一网通办 portal-api，进门前由导航根部先登好一网通办
+        override val loginType get() = LoginType.YWTB
+    }
 
     // ── 小游戏：各游戏单独一条路由，全局搜索能直达 ──
     @Serializable data object Games : AppRoute { override val id get() = "games" }

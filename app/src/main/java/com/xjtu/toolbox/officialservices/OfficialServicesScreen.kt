@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,15 +51,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.xjtu.toolbox.auth.AccessMode
+import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.rememberPhoneDialer
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.AppSearchBar
 import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.FullPageState
+import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.GlassTopAppBar
@@ -88,26 +94,31 @@ private const val ALL = "全部"
  * 点开即走：这里**不探活、不续期、不重登**，不碰任何共享登录态——其他页面怎么登录，这里
  * 一点都不会影响。站点登录页默认停在自家「内部认证」时，由 BrowserScreen 的 `autoSso`
  * 自动点「统一身份认证」入口带到学校 CAS；TGC 过期则交给网页自己登录。
- * 清单见 [OfficialServicesViewModel]：缓存/内置清单先出，在线清单后台静默拉。
+ * 清单见 [OfficialServicesViewModel]：先出缓存再刷新，令牌失效自动重登一网通办（同 6.3.0「移动交大」）。
  */
 @Composable
 fun OfficialServicesScreen(
-    site: SiteSession?,
+    site: SiteSession,
     manager: SessionManager?,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val vm: OfficialServicesViewModel = viewModel { OfficialServicesViewModel(site) { DataCache(context) } }
+    val authExpiry = LocalAuthExpiry.current
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
+    LaunchedEffect(vm.toast) {
+        vm.toast?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); vm.toast = null }
+    }
 
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(ALL) }
     var zone by remember { mutableStateOf<OfficialService?>(null) }
     var detail by remember { mutableStateOf<OfficialService?>(null) }
 
-    // 在线清单（接口或缓存）还没到手时先出内置清单：页面永远有内容可看
-    val online = vm.categories?.takeIf { it.isNotEmpty() }
-    val categories = online ?: OFFICIAL_SERVICES_SEED
+    // null = 缓存也没有、接口还没回来（或失败）：下面分别出骨架屏 / 整页报错
+    val loaded = vm.categories
+    val categories = loaded.orEmpty()
     // 搜索要搜到专区里的子服务；同一服务挂在多个分类下只出一次
     val everything = remember(categories) {
         categories.flatMap { c -> c.services.flatMap { listOf(it) + it.children } }.distinctBy { it.url.ifEmpty { it.id } }
@@ -145,25 +156,32 @@ fun OfficialServicesScreen(
                 topPadding = glassTop,
                 modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
             ) {
-            LazyColumn(
-                Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                officialServiceItems(
-                    categories = shown,
-                    results = results,
-                    query = query,
-                    selected = selected,
-                    serviceCount = everything.count { !it.isZone },
-                    note = vm.note,
-                    onQueryChange = { query = it },
-                    onSelect = { selected = it },
-                    onOpen = open,
-                    onDetail = showDetail,
-                )
+                when {
+                    loaded == null && vm.error != null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                        ErrorState(vm.error.orEmpty(), onRetry = vm::refresh, modifier = Modifier.fillMaxSize())
+                    }
+                    loaded == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                        SkeletonList(Modifier.fillMaxSize(), rows = 5, rowHeight = 120.dp)
+                    }
+                    else -> LazyColumn(
+                        Modifier.fillMaxSize().overScrollVertical(),
+                        contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        officialServiceItems(
+                            categories = shown,
+                            results = results,
+                            query = query,
+                            selected = selected,
+                            serviceCount = everything.count { !it.isZone },
+                            onQueryChange = { query = it },
+                            onSelect = { selected = it },
+                            onOpen = open,
+                            onDetail = showDetail,
+                        )
+                    }
+                }
             }
-        }
 
         // miuix 的 Overlay 只有 Scaffold 提供宿主，必须放在内容里
         ZoneServicesSheet(zone, onDismiss = { zone = null }, onOpen = open, onDetail = showDetail)
@@ -185,7 +203,6 @@ private fun LazyListScope.officialServiceItems(
     query: String,
     selected: String,
     serviceCount: Int,
-    note: String?,
     onQueryChange: (String) -> Unit,
     onSelect: (String) -> Unit,
     onOpen: (OfficialService) -> Unit,
@@ -220,16 +237,6 @@ private fun LazyListScope.officialServiceItems(
             SectionCard(title = c.name, count = c.services.size, modifier = Modifier.enterOnce(i)) {
                 ServiceGrid(c.services, onOpen, onDetail)
             }
-        }
-    }
-    note?.let { message ->
-        item(key = "note") {
-            Text(
-                message,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-            )
         }
     }
     item(key = "note-login") {

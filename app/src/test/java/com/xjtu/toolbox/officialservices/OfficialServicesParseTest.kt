@@ -65,15 +65,6 @@ class OfficialServicesParseTest {
         assertFalse(cert.matches("网费"))
     }
 
-    @Test fun seedCoversCoreOfficialEntries() {
-        val names = OFFICIAL_SERVICES_SEED.flatMap { it.services }.map { it.name }
-        assertTrue(names.contains("一网通办"))
-        assertTrue(names.contains("移动交大"))
-        assertTrue(names.contains("教务系统"))
-        // 内置清单是兜底：每条都得有能打开的 https 地址
-        assertTrue(OFFICIAL_SERVICES_SEED.flatMap { it.services }.all { it.url.startsWith("https://") })
-    }
-
     @Test(expected = IOException::class) fun serverErrorIsThrown() {
         OfficialServicesApi.parse("""{"code":-1,"message":"服务异常","data":null}""")
     }
