@@ -57,8 +57,8 @@ private fun <S> AnimatedContentTransitionScope<S>.switchTransform(indexOf: ((S) 
     }
     val dir = if (to > from) 1 else -1
     val slide = tween<IntOffset>(SWITCH_MS, easing = FastOutSlowInEasing)
-    return (slideInHorizontally(slide) { it / 3 * dir } + fadeIn(tween(240, delayMillis = 40))) togetherWith
-        (slideOutHorizontally(slide) { -it / 3 * dir } + fadeOut(tween(140))) using size
+    return slideInHorizontally(slide) { it / 3 * dir } + fadeIn(tween(240, delayMillis = 40)) togetherWith
+        slideOutHorizontally(slide) { -it / 3 * dir } + fadeOut(tween(140)) using size
 }
 
 /**
@@ -95,9 +95,9 @@ fun AnimatedContentTransitionScope<*>.drillTransform(fromDepth: Int, toDepth: In
     val slide = tween<IntOffset>(DRILL_MS, easing = FastOutSlowInEasing)
     return when {
         toDepth > fromDepth -> (slideInHorizontally(slide) { it } togetherWith
-            (slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(DRILL_MS), targetAlpha = 0.6f)))
+            slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(DRILL_MS), targetAlpha = 0.6f))
             .apply { targetContentZIndex = toDepth.toFloat() }
-        toDepth < fromDepth -> ((slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(DRILL_MS), initialAlpha = 0.6f)) togetherWith
+        toDepth < fromDepth -> (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(DRILL_MS), initialAlpha = 0.6f) togetherWith
             slideOutHorizontally(slide) { it })
             .apply { targetContentZIndex = toDepth.toFloat() - 0.5f }
         else -> fadeIn(tween(200, delayMillis = 60)) togetherWith fadeOut(tween(140))
