@@ -96,10 +96,13 @@ fun AnimatedContentTransitionScope<*>.drillTransform(fromDepth: Int, toDepth: In
     return when {
         toDepth > fromDepth -> (slideInHorizontally(slide) { it } togetherWith
             slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(DRILL_MS), targetAlpha = 0.6f))
+            // 推入：新的一层层级取深度（≥1），总在上一层之上
             .apply { targetContentZIndex = toDepth.toFloat() }
         toDepth < fromDepth -> (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(DRILL_MS), initialAlpha = 0.6f) togetherWith
             slideOutHorizontally(slide) { it })
-            .apply { targetContentZIndex = toDepth.toFloat() - 0.5f }
+            // 退回：上一层放到负层级，总垫在正在退出的这一层下面——
+            // 包括这一层是重新组合时的初始内容、层级还是默认 0 的情形
+            .apply { targetContentZIndex = -fromDepth.toFloat() }
         else -> fadeIn(tween(200, delayMillis = 60)) togetherWith fadeOut(tween(140))
     } using SizeTransform(clip = false)
 }

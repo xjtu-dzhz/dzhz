@@ -150,7 +150,18 @@ class Jiaocai1ViewModel(
     /** 点限定胶囊的链路：取消限定，回到分类树里选中那一类所在的那一层，换个兄弟类看看。 */
     fun browseClsLevel() {
         val path = clsPath
-        clearCls()
+        // 不走 clearCls()：那边关键词不空会再检索一次、也不清错误，分类树就出不来。这里只回到浏览态
+        searchJob?.cancel()
+        cls = ""
+        clsName = ""
+        clsPath = emptyList()
+        keyword = ""
+        result = null
+        books = emptyList()
+        error = null
+        loading = false
+        loadingMore = false
+        moreFailed = false
         categoryPath = path.dropLast(1).let { parent -> if (path.lastOrNull()?.children?.isNotEmpty() == true) path else parent }
     }
 
