@@ -94,6 +94,8 @@ class YearReportTest {
         assertEquals("GPA 比上学期高 <span class=\"sens\">0.40</span>", sensHtml("GPA 比上学期高 0.40"))
         assertEquals("GPA 涨了 <span class=\"sens\">0.31</span>，接着来", sensHtml("GPA 涨了 0.31，接着来"))
         assertEquals("单笔最大 <span class=\"sens\">¥128</span>", sensHtml("单笔最大 ¥128"))
+        assertEquals("GPA <span class=\"sens\">3,50</span>", sensHtml("GPA 3,50"), "德语区域的逗号小数")
+        assertEquals("均分 <span class=\"sens\">85,5</span>", sensHtml("均分 85,5"))
         assertEquals("上了 812 节课", sensHtml("上了 812 节课"), "普通数字不打码")
         assertEquals("&lt;b&gt;", sensHtml("<b>"), "照样转义")
     }

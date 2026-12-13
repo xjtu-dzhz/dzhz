@@ -874,7 +874,8 @@ private fun ScheduleMainContent(
         var showExamSheet by remember { mutableStateOf(false) }
         LaunchedEffect(vm.selectedTermCode, vm.isLoading) { if (!vm.isLoading) vm.loadUnscheduled() }
         // 学分跟着课程列表走：切到没缓存的学期时课表是后到的，后台刷新也可能多出新课
-        LaunchedEffect(vm.selectedTermCode, vm.courses) { if (vm.courses.isNotEmpty()) vm.loadCredits() }
+        // 加载状态也算进去：先显示缓存课表时教务数据源可能还没就绪，联网刷完（课表没变也一样）再补查一次
+        LaunchedEffect(vm.selectedTermCode, vm.courses, vm.isLoading) { if (!vm.isLoading && vm.courses.isNotEmpty()) vm.loadCredits() }
         // 每一栏内容最上面的那一段；什么都没有时不占位
         val pageHeader: (@Composable () -> Unit)? = if (timeHint == null && dndPrompt == null && !showStale &&
             examBanner == null && unscheduled == null

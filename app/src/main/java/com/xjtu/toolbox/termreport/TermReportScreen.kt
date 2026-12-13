@@ -575,7 +575,13 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                                 .background(Color.White.copy(alpha = if (isSaved) 0.11f else 0.06f))
                                 .border(1.dp, Color.White.copy(alpha = if (isSaved) 0.14f else 0.08f), RoundedCornerShape(18.dp))
                                 .clickable(enabled = !busy, role = Role.Button) {
-                                    if (isSaved) openArchived(code)
+                                    if (isSaved && known != null && meta?.gradesComplete == false) {
+                                        // 存档时成绩没出齐的往期：现在出齐了就按最新成绩重算，没出齐照旧打开存档
+                                        scope.launch {
+                                            val p = runCatching { TermReportGrades.progress(env, account, known) }.getOrNull()
+                                            if (p?.complete == true) show(known, archive = true) else openArchived(code)
+                                        }
+                                    } else if (isSaved) openArchived(code)
                                     else if (known != null) show(known, archive = true)
                                     else show(archive = true) { resolveTerm(env, code) }
                                 }

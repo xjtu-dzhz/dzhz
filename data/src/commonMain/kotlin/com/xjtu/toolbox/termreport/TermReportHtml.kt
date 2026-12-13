@@ -1078,13 +1078,14 @@ internal fun frac(f: Float, min: Float = 0.03f) = f.coerceIn(min, 1f).toString()
  * 均分、钱。在生成时就标好，不靠网页里的正则去猜。
  */
 internal fun sensHtml(text: String): String = esc(text)
-    .replace(Regex("(GPA[^0-9<]{0,12}?)(\\d+\\.\\d+)")) { "${it.groupValues[1]}<span class=\"sens\">${it.groupValues[2]}</span>" }
-    .replace(Regex("(均分\\s*)(\\d+(?:\\.\\d+)?)")) { "${it.groupValues[1]}<span class=\"sens\">${it.groupValues[2]}</span>" }
+    // 小数点按系统语言区域可能是「.」也可能是「,」（德语区域下 String.format 会出「3,50」），两种都认
+    .replace(Regex("(GPA[^0-9<]{0,12}?)(\\d+[.,]\\d+)")) { "${it.groupValues[1]}<span class=\"sens\">${it.groupValues[2]}</span>" }
+    .replace(Regex("(均分\\s*)(\\d+(?:[.,]\\d+)?)")) { "${it.groupValues[1]}<span class=\"sens\">${it.groupValues[2]}</span>" }
     .replace(Regex("¥\\s?\\d[\\d,]*(?:\\.\\d+)?")) { "<span class=\"sens\">${it.value}</span>" }
 
 /** 已转义的一句里所有小数都标成可打码（GPA 差值这类句子里没有「GPA」两个字）。 */
 private fun sensDecimals(escaped: String): String =
-    escaped.replace(Regex("\\d+\\.\\d+")) { "<span class=\"sens\">${it.value}</span>" }
+    escaped.replace(Regex("\\d+[.,]\\d+")) { "<span class=\"sens\">${it.value}</span>" }
 
 internal fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 

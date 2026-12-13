@@ -383,11 +383,11 @@ private suspend fun previousTermStats(env: TermReportEnv, account: String?, term
     val prev = previousRegularTerm(knownTerms(), term) ?: return null
     // 金额只在上学期的流水确定是整学期的时候才比：补齐过整学期，或校园卡页那份快照明确覆盖了开学到期末。
     // 只查过开学一周的快照也能过 isPartial（首笔在开学两周内），按整学期周数一折算就错了
+    // 覆盖检查和统计用同一次读到的快照：分两次读，中间校园卡页存了一份更短的，统计出来的就是部分流水
+    val snap = if (termCardTransactions(env, account, prev.code) == null) runCatching { env.cardSnapshot(account) }.getOrNull() else null
     val fullTerm = termCardTransactions(env, account, prev.code) != null ||
-        runCatching { env.cardSnapshot(account) }.getOrNull()?.let { s ->
-            s.transactionsComplete && s.rangeStart.isNotBlank() && s.rangeStart <= prev.start && s.rangeEnd >= prev.end
-        } == true
-    val card = if (fullTerm) runCatching { cardStats(env, account, prev.code, prev.startDate, prev.endDate) }.getOrNull() else null
+        snap?.let { s -> s.transactionsComplete && s.rangeStart.isNotBlank() && s.rangeStart <= prev.start && s.rangeEnd >= prev.end } == true
+    val card = if (fullTerm) runCatching { cardStats(env, account, prev.code, prev.startDate, prev.endDate, snap) }.getOrNull() else null
     val courses = runCatching { courseStats(env, account, prev.code, prev.weeks) }.getOrNull()
     if (card == null && courses == null) return null
     return PreviousTerm(
@@ -838,10 +838,18 @@ internal fun todoStats(account: String?, start: LocalDate, until: LocalDate): To
     )
 }
 
-private suspend fun cardStats(env: TermReportEnv, account: String?, code: String, start: LocalDate, until: LocalDate): CardStats? {
+/** [snapshot]：调用方已经读过的快照（要和它自己的覆盖检查用同一份）；不给就现读。 */
+private suspend fun cardStats(
+    env: TermReportEnv,
+    account: String?,
+    code: String,
+    start: LocalDate,
+    until: LocalDate,
+    snapshot: com.xjtu.toolbox.card.CampusCardSnapshot? = null,
+): CardStats? {
     // 优先用生成前补齐的整学期流水；没补过才用校园卡页那份快照（可能只有最近几页）
     val fullTerm = termCardTransactions(env, account, code)
-    val snap = if (fullTerm == null) env.cardSnapshot(account) else null
+    val snap = if (fullTerm == null) snapshot ?: env.cardSnapshot(account) else null
     val source = fullTerm ?: snap?.transactions ?: return null
     fun dateOf(tx: Transaction) = dateOf(tx.time)
     val txs = source.filter { tx -> dateOf(tx)?.let { it in start..until } == true }

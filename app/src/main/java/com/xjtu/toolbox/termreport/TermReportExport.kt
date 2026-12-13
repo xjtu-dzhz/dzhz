@@ -134,6 +134,7 @@ internal object TermReportExport {
 
     /** 存进相册「Pictures/岱宗盒子/<album>」。 */
     private suspend fun save(context: Context, bitmap: Bitmap, album: String, name: String): Uri? = withContext(Dispatchers.IO) {
+        var inserted: Uri? = null
         runCatching {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, "${album}_$name")
@@ -142,13 +143,13 @@ internal object TermReportExport {
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("insert failed")
+            inserted = uri
             val written = resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: error("open failed")
-            // compress 返回 false 是压缩失败：删掉那条空记录，算这页没存下来
-            if (!written) {
-                resolver.delete(uri, null, null)
-                error("compress failed")
-            }
+            if (!written) error("compress failed")
             uri
+        }.onFailure {
+            // 记录插进去了但没写成（打不开、写到一半抛错、压缩失败）：删掉，别在相册里留空图
+            inserted?.let { u -> runCatching { context.contentResolver.delete(u, null, null) } }
         }.getOrNull()
     }
 

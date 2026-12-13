@@ -165,14 +165,18 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
                 // 课程号条件是模糊匹配：包含这个号的别的课可能排在前面，翻页直到找到精确的那门或翻完
                 var page = 1
                 var found: Double? = null
+                var exhausted = false
                 while (true) {
                     val r = api.queryCourses(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
                     found = r.courses.firstOrNull { it.courseCode == code }?.credit
-                    if (found != null || page >= r.totalPages || page >= MAX_CREDIT_PAGES) break
+                    if (found != null) break
+                    if (page >= r.totalPages) { exhausted = true; break }
+                    if (page >= MAX_CREDIT_PAGES) break
                     page++
                 }
-                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）
-                if (found != null && found >= 0) credits[code] = found else notFound += code
+                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）；
+                // 只有翻完了全部结果还没有才算「确认查不到」，翻到上限就停的仍算未知
+                if (found != null && found >= 0) credits[code] = found else if (exhausted) notFound += code
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

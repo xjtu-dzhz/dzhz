@@ -9,6 +9,7 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.fitness.FitnessApi
@@ -320,7 +321,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
                     ?.minus(7, DateTimeUnit.DAY)?.coerceAtLeast(LocalDate(year, 1, 1)) ?: LocalDate(year, 1, 1)
                 val fresh = AppCampusCardSource(site).allTransactions(start, until, maxPages = 800, allowIncomplete = false)
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
-                val merged = (old?.txs.orEmpty() + fresh).distinctBy { Triple(it.time, it.amount, it.displayMerchant) }.sortedBy { it.time }
+                val merged = (old?.txs.orEmpty() + fresh).distinctBy { it.uniqueKey() }.sortedBy { it.time }
                 // 记「完整覆盖到哪天」，不是查询截止日：当天还没过完，下午的消费下次还得补
                 val covered = minOf(until, today.minus(1, DateTimeUnit.DAY))
                 cache.writeAs(yearCardKey(year), YearCardCache(covered.toString(), merged))

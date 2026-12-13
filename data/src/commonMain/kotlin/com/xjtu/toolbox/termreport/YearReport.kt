@@ -3,6 +3,7 @@ package com.xjtu.toolbox.termreport
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentUsage
 import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.card.categoryOf
 import com.xjtu.toolbox.jwapp.ScoreItem
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
@@ -235,7 +236,7 @@ private suspend fun yearTransactions(env: TermReportEnv, account: String?, year:
         terms.forEach { t -> termCardTransactions(env, account, t.code)?.let { addAll(it) } }
         runCatching { env.cardSnapshot(account) }.getOrNull()?.let { addAll(it.transactions) }
     }
-    return all.distinctBy { Triple(it.time, it.amount, it.displayMerchant) }
+    return all.distinctBy { it.uniqueKey() }
         .filter { dateOf(it.time)?.year == year }
         .sortedBy { it.time }
 }
