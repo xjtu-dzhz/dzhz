@@ -85,7 +85,7 @@ fun <S> AppDrillContent(
     ) { content(it) }
 }
 
-private const val DRILL_MS = 340
+private const val DRILL_MS = 300
 
 /**
  * 标准推入 / 退回的过渡本身，给自己写 AnimatedContent 的页面用（要按层级之外的条件另作处理时）：
