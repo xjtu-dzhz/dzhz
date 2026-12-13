@@ -87,6 +87,9 @@ fun <S> AppDrillContent(
 
 private const val DRILL_MS = 300
 
+/** 退回进来的那层压到这么低：比任何推入层（正数）和初始层（0）都低。层级深度远小于它。 */
+private const val BACK_Z_OFFSET = 1000f
+
 /**
  * 标准推入 / 退回的过渡本身，给自己写 AnimatedContent 的页面用（要按层级之外的条件另作处理时）：
  * [toDepth] 更深 = 新的一层从右侧整屏滑入、上一层左让四分之一并变暗；更浅反过来；同级淡入淡出。
@@ -100,9 +103,10 @@ fun AnimatedContentTransitionScope<*>.drillTransform(fromDepth: Int, toDepth: In
             .apply { targetContentZIndex = toDepth.toFloat() }
         toDepth < fromDepth -> (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(DRILL_MS), initialAlpha = 0.6f) togetherWith
             slideOutHorizontally(slide) { it })
-            // 退回：上一层放到负层级，总垫在正在退出的这一层下面——
-            // 包括这一层是重新组合时的初始内容、层级还是默认 0 的情形
-            .apply { targetContentZIndex = -fromDepth.toFloat() }
+            // 退回：上一层取 toDepth - 1000，总垫在正在退出的这一层下面。正在退出的那层可能是
+            // 推入进来的（层级 = 深度 ≥ 1）、重新组合时的初始内容（默认 0）、或是上一次退回进来的
+            // （fromDepth - 1000，比这次的 toDepth - 1000 大）；连续退回时也单调成立
+            .apply { targetContentZIndex = toDepth.toFloat() - BACK_Z_OFFSET }
         else -> fadeIn(tween(200, delayMillis = 60)) togetherWith fadeOut(tween(140))
     } using SizeTransform(clip = false)
 }

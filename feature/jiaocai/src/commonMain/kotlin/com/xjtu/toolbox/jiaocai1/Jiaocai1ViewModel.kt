@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** 教材全文库的浏览态：检索 / 分类树 / 书架列表。 */
@@ -88,6 +89,7 @@ class Jiaocai1ViewModel(
                     cls = c,
                     page = page,
                 )
+                ensureActive()
                 if (page > 1 && r.books.isEmpty()) moreFailed = true
                 result = r
                 // 服务端翻页或同页偶发返回重复 ssno，去重以免 Lazy 列表 key 冲突闪退（#548）
@@ -95,6 +97,8 @@ class Jiaocai1ViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // 已被取消（新检索顶掉、回到分类树）时，阻塞请求迟到的网络错误不能再写状态盖掉浏览态
+                ensureActive()
                 // `:core` 抓不到 `:app`/`:data` 的 `AuthExpiredException` ⇒ 按 `:core` 的标记接口
                 // 会话失效交给宿主重新认证。
                 if (e is SessionExpiredFailure) authExpired = true
