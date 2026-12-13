@@ -830,9 +830,13 @@ private fun RefreshCornerButton(refreshing: Boolean, changes: SeatStatusChanges?
     LaunchedEffect(settled) {
         if (settled > 0 && changes?.lastCount == 0) {
             showCheck = true
-            kotlinx.coroutines.delay(900)
-            showCheck = false
-        }
+            try {
+                kotlinx.coroutines.delay(900)
+            } finally {
+                // 900ms 内又刷新了一次（取消了这里）也要复位，勾不能一直挂着
+                showCheck = false
+            }
+        } else showCheck = false
     }
     PlanCornerButton(
         if (showCheck && !refreshing) Icons.Default.Check else Icons.Default.Refresh,
@@ -969,11 +973,20 @@ class SeatStatusChanges {
         val diff = now.mapNotNullValues { (id, status) -> before[id]?.takeIf { it != status } }
         lastCount = diff.size
         settled++
-        if (diff.isEmpty()) return
+        if (diff.isEmpty()) {
+            // 上一段过渡被这次刷新打断时也要收尾，不留下半截的混色和放大
+            changed = emptyMap()
+            progress.snapTo(1f)
+            return
+        }
         changed = diff
-        progress.snapTo(0f)
-        progress.animateTo(1f, androidx.compose.animation.core.tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-        changed = emptyMap()
+        try {
+            progress.snapTo(0f)
+            progress.animateTo(1f, androidx.compose.animation.core.tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        } finally {
+            // 被下一次刷新取消也走到这里：清掉旧过渡（changed 为空就不画过渡；这里不能再调挂起函数）
+            changed = emptyMap()
+        }
     }
 
     private inline fun <K, V, R : Any> Map<K, V>.mapNotNullValues(f: (Map.Entry<K, V>) -> R?): Map<K, R> =

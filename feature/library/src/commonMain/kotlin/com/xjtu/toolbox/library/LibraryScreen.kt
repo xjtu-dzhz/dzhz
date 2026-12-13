@@ -858,7 +858,12 @@ private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?)
             .forEach { seat -> add(DockSuggestion("收藏 ${seat.seatId}", seat.seatId, free = seat.available) { pick(seat.seatId) }) }
         // 没有有效预约时才推「上次的座」：被占了也照样给（灰），旁边再给一个附近的空座
         if (!s.hasActiveBooking) when (val hint = vm.lastSeatHint) {
-            is SeatSuggestion.Free -> add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
+            is SeatSuggestion.Free -> {
+                // 在本区域时以当前数据为准：查的时候空着、后来被占了，胶囊要跟着变灰
+                val nowFree = hint.seat.areaCode != vm.selectedAreaCode ||
+                    here.firstOrNull { it.seatId == hint.seat.seatId }?.available != false
+                add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
+            }
             is SeatSuggestion.Taken -> {
                 // 在本区域时以当前数据为准：刚被占后又空出来，胶囊要跟着变回空座
                 val nowFree = hint.seat.areaCode == vm.selectedAreaCode &&

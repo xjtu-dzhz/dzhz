@@ -111,16 +111,24 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
     var statusVersion by mutableStateOf(0)
         private set
 
+    /** 平面图、列表各自成功落地的次数：约前核对只认当前视图那一路（并发时另一路落地不算核对成功）。 */
+    private var planLanded = 0
+    private var listLanded = 0
+    private fun landedFor(plan: Boolean) = if (plan) planLanded else listLanded
+
     private fun recheckBeforeConfirm() {
         recheckJob?.cancel()
         val gen = ++recheckGeneration
-        val before = statusVersion
+        val plan = viewMode == VIEW_PLAN && source.hasSeatPlan
+        val before = landedFor(plan)
         confirmRechecking = true
         confirmUnverified = false
         recheckJob = viewModelScope.launch {
             try {
                 refreshAfterSeatAction()
-                if (gen == recheckGeneration) confirmUnverified = statusVersion == before
+                // 核对期间换了视图也不算：确认框按当前视图的数据判断
+                val planNow = viewMode == VIEW_PLAN && source.hasSeatPlan
+                if (gen == recheckGeneration) confirmUnverified = planNow != plan || landedFor(plan) == before
             } finally {
                 if (gen == recheckGeneration) confirmRechecking = false
             }
@@ -460,7 +468,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
 
     private fun applySeats(result: SeatResult, clearOnError: Boolean) {
         when (result) {
-            is SeatResult.Success -> { seats = result.seats; areaStatsMap = result.areaStatsMap; errorMessage = null; statusVersion++ }
+            is SeatResult.Success -> { seats = result.seats; areaStatsMap = result.areaStatsMap; errorMessage = null; statusVersion++; listLanded++ }
             is SeatResult.AuthError -> { if (clearOnError) seats = emptyList(); errorMessage = result.message }
             is SeatResult.Error -> { if (clearOnError) seats = emptyList(); errorMessage = result.message }
         }
@@ -509,6 +517,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
                     planLayout = layout
                     planStatusFresh = true
                     statusVersion++
+                    planLanded++
                     areaStatsMap = source.areaStats()
                     if (layout.seats.isEmpty()) planError = "这个区域的平面图上没有座位"
                     if (redrawn) planLoading = false
