@@ -20,7 +20,7 @@ class QmsSession : CasSiteSession(SITE_KEY, "学生评教", mustUseWebVpn = fals
     override suspend fun validateLogin(): Boolean = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(TASKS_API).header("Accept", "application/json").get().build()
         client.newCall(request).execute().use { resp ->
-            resp.code == 200 && resp.request.url.host == HOST &&
+            resp.code == 200 && com.xjtu.toolbox.webvpn.WebVpnUtil.originalHost(resp.request.url) == HOST &&
                 resp.body.string().trimStart().startsWith("{")
         }
     }

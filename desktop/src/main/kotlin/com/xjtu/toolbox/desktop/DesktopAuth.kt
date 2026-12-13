@@ -48,6 +48,8 @@ class DesktopAuth(
     private val credentials: JvmCredentialStore = JvmCredentialStore(),
     /** 设置里的连接模式（自动 / 强制直连 / 强制 WebVPN）；每次判校内外时现读。 */
     private val networkMode: () -> String = { desktopSettings.networkMode },
+    /** 实验开关「校外全部经 WebVPN」；同样每次判校内外时现读。 */
+    private val allSitesViaWebVpn: () -> Boolean = { desktopSettings.allSitesViaWebVpn },
 ) {
 
     /** 会话管家：双 backend（直连 / WebVPN）、站点注册中心、MFA 状态机宿主。 */
@@ -269,6 +271,8 @@ class DesktopAuth(
         // 旧结论若晚一步写回，会盖掉刚选的连接模式。
         val previous = networkJob
         previous?.cancel()
+        // 先定开关再置未定：开着时钉死直连的站点也要等这次判定落定
+        sessionManager.setAllSitesViaWebVpn(allSitesViaWebVpn())
         sessionManager.unsettleAccessMode()
         val forced = CampusProbe.forcedAccessMode(networkMode())
         networkJob = prewarmScope.launch {

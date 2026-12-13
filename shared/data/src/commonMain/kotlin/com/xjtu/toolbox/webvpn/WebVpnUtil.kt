@@ -131,6 +131,13 @@ object WebVpnUtil : WebVpnCodec {
     }
 
     /**
+     * 请求实际落在哪个原站：经网关时解出代理地址里的原主机，直连时就是 [url] 自己的主机。
+     * 拿 `response.request.url.host` 和站点域名比的地方都要过这一层，否则站点经网关时永远对不上。
+     */
+    fun originalHost(url: okhttp3.HttpUrl): String =
+        getOriginalUrl(url.toString())?.let { runCatching { URI(it).host }.getOrNull() } ?: url.host
+
+    /**
      * 判断 [finalUrl] 是否表示已成功登录目标站点（[targetHost] 不带 scheme，如 "lms.xjtu.edu.cn"），
      * 兼容直连 / WebVPN 两种模式。
      *

@@ -53,6 +53,8 @@ abstract class SiteSession(
      *   VPN（操作系统层面，非本 App 的 WebVPN）或回到校园网。护网结束后部分域名
      *   （如 jwxt、lms）已放开公网直连，`false` 的站点在这类场景下才恰好校外可用，
      *   但这取决于学校当前的网络策略，并非本字段保证的行为。
+     *   用户打开实验开关「校外全部经 WebVPN」时（[SessionManager.allSitesViaWebVpn]），
+     *   `false` 的站点也跟随全局模式，校外经网关。
      */
     val mustUseWebVpn: Boolean = true,
 ) : SiteRequest {
@@ -247,7 +249,7 @@ abstract class SiteSession(
             throw e
         }
         // 校内外还没判定完时，跟随全局模式的站点先等：按旧模式去连校内地址，校外会白等到连接超时
-        if (mustUseWebVpn) mgr?.awaitAccessMode()
+        if (mgr?.followsAccessMode(this) ?: mustUseWebVpn) mgr?.awaitAccessMode()
         checkSessionGuard()
         if (currentAccessMode == AccessMode.WEBVPN) {
             mgr?.ensureWebVpnLogin(foreground = !silent)
