@@ -84,8 +84,33 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
 
     var bookingResult by mutableStateOf<BookResult?>(null)
     var isBooking by mutableStateOf(false); private set
-    /** 点了「预约」、等用户在确认框里核对的那个座位；确认后才发请求。 */
-    var seatConfirm by mutableStateOf<SeatConfirm?>(null)
+    /**
+     * 点了「预约」、等用户在确认框里核对的那个座位；确认后才发请求。
+     * 一弹出就静默重拉一次这个区域（页面上的状态可能是几分钟前的），拉回来之前「确认」显示「正在核对」。
+     */
+    var seatConfirm: SeatConfirm?
+        get() = seatConfirmState
+        set(value) {
+            seatConfirmState = value
+            if (value != null && value.areaCode == selectedAreaCode && value.areaCode.isNotEmpty()) recheckBeforeConfirm()
+        }
+    private var seatConfirmState by mutableStateOf<SeatConfirm?>(null)
+
+    /** 确认框弹出后的那次核对还在进行。 */
+    private var confirmRechecking by mutableStateOf(false)
+    private var recheckJob: Job? = null
+
+    private fun recheckBeforeConfirm() {
+        recheckJob?.cancel()
+        confirmRechecking = true
+        recheckJob = viewModelScope.launch {
+            try {
+                refreshAfterSeatAction()
+            } finally {
+                confirmRechecking = false
+            }
+        }
+    }
     /** 扫桌面二维码进来要约的座位；校区一定下来就弹确认。 */
     var scanSeat by mutableStateOf<ScanSeatPrompt?>(null)
 
@@ -390,15 +415,16 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
      * 拉一个区域的座位列表。代次保证只有最后一次请求落地：先点 A 再点 B，A 后回来也不会盖掉 B。
      * [quiet]：约座之后的静默刷新——不出加载态，失败保留原列表，不把已经成功的约座结果搅成报错。
      */
-    private fun loadSeatsFor(areaCode: String, force: Boolean = false, quiet: Boolean = false) {
-        if (!force && lastLoadedAreaCode == areaCode) return
+    /** 返回这次加载的协程（不用加载时为 null），约前核对要等它落地。 */
+    private fun loadSeatsFor(areaCode: String, force: Boolean = false, quiet: Boolean = false): Job? {
+        if (!force && lastLoadedAreaCode == areaCode) return null
         lastLoadedAreaCode = areaCode
         val generation = ++seatGeneration
         if (!quiet) {
             isLoading = true
             errorMessage = null
         }
-        viewModelScope.launch {
+        return viewModelScope.launch {
             try {
                 val result = source.seats(areaCode)
                 if (generation != seatGeneration || selectedAreaCode != areaCode) return@launch
@@ -429,12 +455,13 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
      * 座位位置 / 状态每次都拉（状态会变），图片按区域缓存；状态图缺了只是那几种座位改用色块画。
      * [quiet] 同 [loadSeatsFor]：约座后的刷新失败时留着原图。
      */
-    fun loadPlan(areaCode: String, force: Boolean = false, quiet: Boolean = false) {
-        if (areaCode.isEmpty()) return
+    /** 返回这次加载的协程（不用加载时为 null），约前核对要等它落地。 */
+    fun loadPlan(areaCode: String, force: Boolean = false, quiet: Boolean = false): Job? {
+        if (areaCode.isEmpty()) return null
         // 本端没有座位布局/底图端点（见 LibrarySource.hasSeatPlan）⇒ 不去请求拿不到的数据
-        if (!source.hasSeatPlan) return
+        if (!source.hasSeatPlan) return null
         if (!force && planAreaCode == areaCode && planLayout != null && planStatusFresh &&
-            (planImages != null || planMapOf(areaCode) != null)) return
+            (planImages != null || planMapOf(areaCode) != null)) return null
         val gen = ++planGeneration
         // 换区域：绝不留着上一区的布局和底图（新区域的标注配上旧区的数据，会先闪原图、或凑出一张错的重绘图再跳回）。
         // 有缓存就先用缓存的位置画结构，状态等这次拉回来再淡入；没有缓存就等几何就绪再整张淡入。
@@ -448,7 +475,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         planError = null
         // 有标注的区域按标注重绘，不必等学校底图；底图照样拉（切原图、缩略图用）
         val redrawn = planMapOf(areaCode) != null
-        viewModelScope.launch {
+        return viewModelScope.launch {
             try {
                 // 底图和座位分开落地：谁先到谁先用。四张状态图随后补：一起并发拉会占满 WebVPN 的连接，
                 // 紧接着点「预约」要排在图片后面。
@@ -682,11 +709,12 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
      */
     private suspend fun refreshAfterBooking() {
         val areaCode = selectedAreaCode
-        if (areaCode.isNotEmpty()) {
-            if (viewMode == VIEW_PLAN) loadPlan(areaCode, force = true, quiet = true)
-            else loadSeatsFor(areaCode, force = true, quiet = true)
-        }
+        val seatsJob = if (areaCode.isEmpty()) null
+        else if (viewMode == VIEW_PLAN) loadPlan(areaCode, force = true, quiet = true)
+        else loadSeatsFor(areaCode, force = true, quiet = true)
         loadMyBooking()
+        // 等座位真落地再算刷新完（约前核对靠这个判断「拉回来了没有」）
+        seatsJob?.join()
     }
 
     /** 在别的校区约成了：账号就留在这个校区，离开页面时不再切回。 */
@@ -726,7 +754,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
      * 才能点「确认」；提交中、切校区时也不行。别的区域的座位（扫码进来的）不在当前数据里，交给服务端判。
      */
     fun confirmState(c: SeatConfirm): ConfirmState {
-        if (isBooking || campusSwitching) return ConfirmState.Checking
+        if (isBooking || campusSwitching || confirmRechecking) return ConfirmState.Checking
         if (c.areaCode.isEmpty() || c.areaCode != selectedAreaCode) return ConfirmState.Ready
         val plan = viewMode == VIEW_PLAN && source.hasSeatPlan
         val loaded = if (plan) !planLoading && planAreaCode == c.areaCode && planLayout != null else !isLoading
@@ -774,6 +802,9 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
             } catch (e: Exception) {
                 bookedAtDesk = false
                 bookingResult = BookResult(false, FriendlyError.of(e, label))
+                // 请求本身出错（断网、超时）也重拉一次：请求可能已经到了学校那边，界面要以学校为准
+                isBooking = false
+                refreshAfterSeatAction()
             }
             isBooking = false
         }

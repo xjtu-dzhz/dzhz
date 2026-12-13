@@ -360,6 +360,11 @@ private fun LibraryToolbarActions(
                         option(mode, selected = vm.viewMode == mode) { vm.changeViewMode(mode) }
                     }
             }
+            // 有重绘标注的区域可以退回学校原图：低频的开关，收在菜单里，不占地图
+            if (vm.viewMode == VIEW_PLAN && planMapOf(vm.selectedAreaCode) != null) {
+                var redraw by s.seatPlanUi.redraw
+                check("显示学校原图", checked = !redraw) { redraw = !redraw }
+            }
             // 在借的书：不占页面，收在菜单里，按到期先后列
             if (loans.isNotEmpty()) {
                 submenu(title = "在借", summary = "${loans.size} 本") {
@@ -716,7 +721,9 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                     }
+                    // 切「可用 / 收藏 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
                     else -> items(s.visibleSeats, key = { it.seatId }) { seat ->
+                        Box(Modifier.animateItem()) {
                         SeatChip(
                             seat = seat,
                             isBooking = vm.isBooking,
@@ -727,6 +734,7 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                             },
                             onLongClick = { vm.toggleFavorite(seat.seatId) },
                         )
+                        }
                     }
                 }
             }
@@ -830,30 +838,32 @@ private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?)
     val pick: (String) -> Unit = { seatId -> plan?.pick?.invoke(seatId) ?: s.suggest(here, seatId) }
     // 状态还没回来：缓存里的旧状态不拿来推荐
     if (plan != null && !plan.fresh) return emptyList()
+    val mine = vm.myBooking?.seatId
     return buildList {
         if (plan != null) {
             // 自己已约的那个座不再推荐
-            val mine = vm.myBooking?.seatId
             val free = plan.seats.filter { it.available && it.seatId != mine }
             val best = SeatComfort.best(free, plan.comfort, 1).firstOrNull()
-            best?.let { seat -> add(DockSuggestion("好坐 ${seat.seatId}") { pick(seat.seatId) }) }
+            best?.let { seat -> add(DockSuggestion("好坐 ${seat.seatId}", seat.seatId) { pick(seat.seatId) }) }
             free.filter { plan.hasSocket(it) && it.seatId != best?.seatId }
                 .maxByOrNull { plan.comfort[it.seatId]?.score ?: 0f }
-                ?.let { seat -> add(DockSuggestion("有插座 ${seat.seatId}") { pick(seat.seatId) }) }
-            free.firstOrNull { it.seatId in favorites }?.let { seat -> add(DockSuggestion("收藏 ${seat.seatId}") { pick(seat.seatId) }) }
-        } else {
-            vm.seats.firstOrNull { it.available && it.seatId in favorites }
-                ?.let { seat -> add(DockSuggestion("收藏 ${seat.seatId}") { pick(seat.seatId) }) }
+                ?.let { seat -> add(DockSuggestion("有插座 ${seat.seatId}", seat.seatId) { pick(seat.seatId) }) }
         }
-        // 没有有效预约时才推「上次的座」
+        // 这个区域的收藏全列：空的在前；被占的也列（灰），点了照样定位过去看看
+        val here = plan?.seats ?: vm.seats.map { PlanSeat(it.seatId, status = if (it.available) PlanSeat.FREE else PlanSeat.INSIDE) }
+        here.filter { it.seatId in favorites && it.seatId != mine }
+            .sortedBy { if (it.available) 0 else 1 }
+            .forEach { seat -> add(DockSuggestion("收藏 ${seat.seatId}", seat.seatId, free = seat.available) { pick(seat.seatId) }) }
+        // 没有有效预约时才推「上次的座」：被占了也照样给（灰），旁边再给一个附近的空座
         if (!s.hasActiveBooking) when (val hint = vm.lastSeatHint) {
-            is SeatSuggestion.Free -> add(DockSuggestion("上次 ${hint.seat.seatId}") { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
-            is SeatSuggestion.Taken -> hint.nearby.firstOrNull()?.let { near ->
-                add(DockSuggestion("上次附近 $near") { s.suggest(hint.seat.areaCode, near) })
+            is SeatSuggestion.Free -> add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
+            is SeatSuggestion.Taken -> {
+                add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId, free = false) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
+                hint.nearby.firstOrNull()?.let { near -> add(DockSuggestion("附近 $near", near) { s.suggest(hint.seat.areaCode, near) }) }
             }
             else -> Unit
         }
-    }
+    }.distinctBy { it.seatId }
 }
 
 /** 「切换区域」弹窗的数据：这一校区的楼层、各层开放的区域和空座、整层图（各层预取，弹窗里切楼层不动页面）。 */
