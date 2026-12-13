@@ -1024,7 +1024,6 @@ private class PageEnv(
             BrowserScreen(
                 initialUrl = url,
                 thenUrl = browser.then,
-                autoSso = browser.autoSso,
                 site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
                     ?: loginState.sessionManager?.getSiteOrNull("jwxt"),
                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
@@ -1034,16 +1033,14 @@ private class PageEnv(
             )
         }
         // 官方服务：学校官方服务入口宫格。点服务走 Browser——内置浏览器注入统一认证的 TGC，
-        // 接入统一认证的服务免密直达；站点登录页默认停在自家账号时由 autoSso 自动走统一身份认证。
+        // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 OfficialServicesScreen）。
         page<AppRoute.OfficialServices>(transition = expand(AppRoute.OfficialServices::class)) {
             WithSite(com.xjtu.toolbox.auth.YwtbSession.SITE_KEY) { site ->
                 com.xjtu.toolbox.officialservices.OfficialServicesScreen(
                     site = site,
                     manager = loginState.sessionManager,
                     onBack = back,
-                    // autoSso：登录页默认停在站点自家「内部认证」时，自动点「统一身份认证」入口，
-                    // 带到学校 CAS 让 TGC 放行（不填密码，只点导航）
-                    onOpen = { url -> router.open(AppRoute.Browser(url, autoSso = true)) },
+                    onOpen = { url -> router.open(AppRoute.Browser(url)) },
                 )
             }
         }

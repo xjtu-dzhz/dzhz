@@ -175,16 +175,9 @@ sealed interface AppRoute : NavKey {
         override val id get() = "iclassface"
         override val loginType get() = LoginType.ICLASSFACE
     }
-    /**
-     * [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。
-     *
-     * [autoSso] 为 true 时（只有「官方服务」宫格这么开）：网页落在自带登录页（有密码框）且页面上
-     * 有「统一身份认证」入口时，自动点一下那个入口，把用户从站点的「内部认证」带到学校 CAS——
-     * 之后内置浏览器注入的 TGC 会直接放行。**不填任何密码**，只点导航链接。
-     */
-    @Serializable data class Browser(val url: String = "", val then: String = "", val autoSso: Boolean = false) : AppRoute {
-        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}") +
-            if (autoSso) "&autoSso=1" else ""
+    /** [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。 */
+    @Serializable data class Browser(val url: String = "", val then: String = "") : AppRoute {
+        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}")
         override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith("https://dzpz.xjtu.edu.cn/") }
     }
     /**
@@ -275,8 +268,7 @@ sealed interface AppRoute : NavKey {
      * 官方服务：学校官方服务入口的宫格页（`:app` 安卓专属）。
      *
      * 点服务走 [Browser]：内置浏览器把共享的统一认证 TGC 注进 WebView，登录态有效时接入
-     * 统一认证的服务免密直达；站点登录页默认停在自家账号时，由浏览器自动点「统一身份认证」
-     * 入口（`Browser.autoSso`，只点导航、不填密码）。登录态过期后需在网页里登录。
+     * 统一认证的服务免密进入；进页时先把统一认证的登录态补新，补不上时需在网页里登录。
      */
     @Serializable data object OfficialServices : AppRoute {
         override val id get() = "official_services"
@@ -330,7 +322,7 @@ fun appRouteOf(id: String): AppRoute? {
             val activityId = param("activityId")?.toIntOrNull()?.takeIf { it > 0 }
             if (path == "lms") AppRoute.Lms(courseId, activityId) else AppRoute.LmsNew(courseId, activityId)
         }
-        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty(), param("autoSso") == "1")
+        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty())
         path == "plugins" -> AppRoute.Plugins
         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
             .takeIf { it.isNotBlank() }

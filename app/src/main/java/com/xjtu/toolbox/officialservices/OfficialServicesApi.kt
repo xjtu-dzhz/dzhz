@@ -12,6 +12,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -20,7 +21,7 @@ import java.util.Base64
 
 /**
  * 官方服务的一项服务。[url] 为空的是「专区」，点开看 [children]。
- * 地址原样保留：打开时由内置浏览器带着统一认证的 TGC 免密进去，登录与回调全由网页自己完成。
+ * 地址原样保留：打开时由内置浏览器带着统一认证的 TGC 进去（登录态有效时免密），登录与回调全由网页自己完成。
  */
 data class OfficialService(
     val id: String,
@@ -38,6 +39,9 @@ data class OfficialService(
 ) {
     val isZone: Boolean get() = children.isNotEmpty()
 
+    /** 内置浏览器打不开时的原因（点开前先在详情里给用户看）；能打开为 null。见 [officialOpenIssue]。 */
+    val openIssue: String? get() = if (isZone) null else officialOpenIssue(url)
+
     fun matches(query: String): Boolean {
         val q = query.trim()
         if (q.isEmpty()) return true
@@ -48,6 +52,31 @@ data class OfficialService(
 }
 
 data class OfficialCategory(val name: String, val services: List<OfficialService>)
+
+/**
+ * 清单里有两类入口在内置浏览器里走不通，点开前要先告诉用户：
+ * - 微信小程序桥（一网通办 `dataService/H5/wechart`、`servicewechat.com`）：只能在微信里打开；
+ * - 最终落到**非学校域名的明文 http** 地址（开放平台授权链接看它的 `redirectUri`）：
+ *   `network_security_config` 只对学校域名和两个内网地址放开明文，WebView 会直接拦下。
+ *   这份白名单与 `app/src/main/res/xml/network_security_config.xml` 保持一致，那边改了这里跟着改。
+ */
+internal fun officialOpenIssue(url: String): String? {
+    val u = url.trim().toHttpUrlOrNull() ?: return null
+    if ((u.host == "ywtb.xjtu.edu.cn" && u.encodedPath.startsWith("/dataService/H5/wechart")) || u.host.endsWith("servicewechat.com")) {
+        return "这是微信小程序入口，内置浏览器打不开，请在微信里使用。"
+    }
+    val landing = (u.queryParameter("redirectUri") ?: u.queryParameter("redirect_uri"))?.trim()?.toHttpUrlOrNull() ?: u
+    if (landing.scheme == "http" && !cleartextAllowed(landing.host)) {
+        return "这个服务最后会跳到非学校域名的明文（http）地址，内置浏览器出于安全不会打开，请改用学校官方 App。"
+    }
+    return null
+}
+
+private fun cleartextAllowed(host: String): Boolean =
+    host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn") || host in CLEARTEXT_IPS
+
+/** `network_security_config.xml` 里放开明文的两个内网地址。 */
+private val CLEARTEXT_IPS = setOf("202.117.17.144", "10.6.18.2")
 
 /**
  * 官方服务的目录接口：一网通办 `portal-api`，认 CAS 签发的 `x-id-token`（由 [com.xjtu.toolbox.auth.YwtbSession] 注入）。

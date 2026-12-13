@@ -34,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +55,7 @@ import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.rememberPhoneDialer
@@ -83,17 +85,18 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private const val ALL = "全部"
 
 /**
  * 官方服务：学校官方服务入口的宫格页。点服务在内置浏览器里打开，**带着 App 的统一认证
- * 登录态**（TGC 由 BrowserScreen 注入 WebView）：接入统一认证的服务 CAS 直接放行，
- * 全程不输密码、零逐站代码。
+ * 登录态**（TGC 由 BrowserScreen 注入 WebView）：登录态有效时，接入统一认证的服务直接放行。
  *
- * 点开即走：这里**不探活、不续期、不重登**，不碰任何共享登录态——其他页面怎么登录，这里
- * 一点都不会影响。站点登录页默认停在自家「内部认证」时，由 BrowserScreen 的 `autoSso`
- * 自动点「统一身份认证」入口带到学校 CAS；TGC 过期则交给网页自己登录。
+ * 进页时把统一认证补新一次（[ensureYwtbWebSso]，5 分钟内不重复，前台登录、可能弹短信）：
+ * App 各站点会话比 TGC 活得久，不补的话注进去的常是过期的 TGC。补新还没完时点服务会等它跑完再开。
  * 清单见 [OfficialServicesViewModel]：先出缓存再刷新，令牌失效自动重登一网通办（同 6.3.0「移动交大」）。
  */
 @Composable
@@ -109,6 +112,27 @@ fun OfficialServicesScreen(
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
     LaunchedEffect(vm.toast) {
         vm.toast?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); vm.toast = null }
+    }
+    // 进页先把统一认证的登录态补新；补不上（没网、取消了短信验证）也照样能点，网页里还能自己登录
+    val scope = rememberCoroutineScope()
+    var warmUp by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(manager) {
+        warmUp = manager?.let { m ->
+            scope.launch {
+                try {
+                    m.ensureYwtbWebSso()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("OfficialServices", "web SSO warm-up failed: ${e.message}")
+                }
+            }
+        }
+    }
+    // 补新途中点了服务：等它跑完再开，注进浏览器的才是新的 TGC；连点只开一次
+    var pendingOpen by remember { mutableStateOf<Job?>(null) }
+    val openUrl: (String) -> Unit = { url ->
+        if (pendingOpen?.isActive != true) pendingOpen = scope.launch { warmUp?.join(); onOpen(url) }
     }
 
     var query by rememberSaveable { mutableStateOf("") }
@@ -134,10 +158,12 @@ fun OfficialServicesScreen(
     val accessMode by (manager?.currentAccessMode ?: remember { kotlinx.coroutines.flow.MutableStateFlow(AccessMode.NORMAL) }).collectAsState()
     val offCampus = { accessMode == AccessMode.WEBVPN }
     val target = { s: OfficialService, viaVpn: Boolean -> if (viaVpn) WebVpnUtil.toVpnUrl(s.url) else s.url }
-    // 点开即走：这里**不碰任何共享登录态**（不探活、不续期、不重登）。TGC 还活着浏览器自然免密；
-    // 停在站点自带登录页时由 autoSso 点「统一身份认证」入口带到学校 CAS；TGC 过期就交给网页自己登录。
+    // 内置浏览器打不开的入口（微信小程序、校外明文地址）先进详情，让用户看到原因再决定
+    val openDirect: (OfficialService) -> Unit = { s ->
+        if (s.isZone) zone = s else openUrl(target(s, s.campusOnly && offCampus()))
+    }
     val open: (OfficialService) -> Unit = { s ->
-        if (s.isZone) zone = s else onOpen(target(s, s.campusOnly && offCampus()))
+        if (s.openIssue != null) { zone = null; detail = s } else openDirect(s)
     }
     val showDetail: (OfficialService) -> Unit = { s -> zone = null; detail = s }
 
@@ -189,8 +215,9 @@ fun OfficialServicesScreen(
             detail,
             autoVpn = detail?.let { it.campusOnly && offCampus() } == true,
             onDismiss = { detail = null },
-            onOpen = open,
-            onOpenAlt = { s -> onOpen(target(s, !(s.campusOnly && offCampus()))) },
+            // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
+            onOpen = openDirect,
+            onOpenAlt = { s -> openUrl(target(s, !(s.campusOnly && offCampus()))) },
         )
         }
     }
@@ -241,7 +268,7 @@ private fun LazyListScope.officialServiceItems(
     }
     item(key = "note-login") {
         Text(
-            "服务在内置浏览器里打开，带着统一认证的登录态免密直达；站点登录页默认停在自家账号时，会自动走统一身份认证入口。校内服务在校外自动走 WebVPN。",
+            "服务在内置浏览器里打开，统一认证的登录态有效时免密进入；进入本页时会先确认登录态，必要时重新登录。校内服务在校外自动走 WebVPN。",
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
@@ -405,6 +432,10 @@ private fun ServiceDetail(s: OfficialService, autoVpn: Boolean, onOpen: () -> Un
                     ).joinToString(" · ")
                     if (meta.isNotEmpty()) Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
+            }
+            s.openIssue?.let { issue ->
+                Spacer(Modifier.height(14.dp))
+                Text(issue, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
             }
             if (s.description.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))
