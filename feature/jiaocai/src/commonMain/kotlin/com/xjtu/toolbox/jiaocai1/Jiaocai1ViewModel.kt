@@ -32,6 +32,8 @@ class Jiaocai1ViewModel(
     var error by mutableStateOf<String?>(null)
     var cls by mutableStateOf("")
     var clsName by mutableStateOf("")
+    /** 限定分类的完整链路（从中图法大类到选中的那一类），检索框下面那颗胶囊整条显示。 */
+    var clsPath by mutableStateOf<List<Jiaocai1Category>>(emptyList())
 
     var categoryRoots by mutableStateOf<List<Jiaocai1Category>>(emptyList())
     var categoryPath by mutableStateOf<List<Jiaocai1Category>>(emptyList())
@@ -139,14 +141,24 @@ class Jiaocai1ViewModel(
     fun pickCategory(node: Jiaocai1Category) {
         cls = node.id
         clsName = node.name
+        // 选的那一刻把整条链路记下：「查看本类图书」时 node 就是路径末尾，点叶子时 node 是路径的下一层
+        clsPath = if (categoryPath.lastOrNull()?.id == node.id) categoryPath else categoryPath + node
         keyword = ""
         search(1)
+    }
+
+    /** 点限定胶囊的链路：取消限定，回到分类树里选中那一类所在的那一层，换个兄弟类看看。 */
+    fun browseClsLevel() {
+        val path = clsPath
+        clearCls()
+        categoryPath = path.dropLast(1).let { parent -> if (path.lastOrNull()?.children?.isNotEmpty() == true) path else parent }
     }
 
     /** 取消分类限定。 */
     fun clearCls() {
         cls = ""
         clsName = ""
+        clsPath = emptyList()
         if (keyword.isNotBlank()) {
             search(1)
         } else {
