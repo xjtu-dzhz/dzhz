@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,7 +95,7 @@ fun OfficialServicesScreen(
     onOpen: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val vm: OfficialServicesViewModel = viewModel { OfficialServicesViewModel(site, DataCache(context)) }
+    val vm: OfficialServicesViewModel = viewModel { OfficialServicesViewModel(site) { DataCache(context) } }
 
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(ALL) }
@@ -109,8 +110,11 @@ fun OfficialServicesScreen(
         categories.flatMap { c -> c.services.flatMap { listOf(it) + it.children } }.distinctBy { it.url.ifEmpty { it.id } }
     }
     val results = remember(everything, query) { if (query.isBlank()) emptyList() else everything.filter { it.matches(query) } }
-    // 分类胶囊按当前展示的清单来（在线清单到手后自动切成它的分类）
-    val shown = categories
+    // 分类胶囊：选中某一类只画这一类；在线清单替换后原选择不在了就回到「全部」
+    val shown = if (selected == ALL) categories else categories.filter { it.name == selected }.ifEmpty { categories }
+    LaunchedEffect(categories.map { it.name }) {
+        if (selected != ALL && categories.none { it.name == selected }) selected = ALL
+    }
     // 只能校内访问的服务：App 判定在校外（全局走 WebVPN）时换成网关地址，点的那一刻再判
     val offCampus = { manager?.currentAccessMode?.value == AccessMode.WEBVPN }
     val target = { s: OfficialService, viaVpn: Boolean -> if (viaVpn) WebVpnUtil.toVpnUrl(s.url) else s.url }
@@ -196,7 +200,8 @@ fun OfficialServicesScreen(
         // miuix 的 Overlay 只有 Scaffold 提供宿主，必须放在内容里
         OverlayBottomSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = { zone = null }) {
             val current = zone
-            Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+            // 子服务多时（如 40 个四列排十行）会超出弹层高度，必须能滚到底
+            Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())) {
                 if (current != null) ServiceGrid(current.children, { zone = null; open(it) }, showDetail)
             }
         }

@@ -572,7 +572,7 @@ fun BrowserScreen(
                         /** 自动跳过 WebVPN 登录前页的次数上限：统一认证失败时网关会再把人送回来，别来回兜圈。 */
                         private var webVpnAutoLogins = 0
 
-                        /** [autoSso] 已经试过的地址：同一页只试一次，别和页面自己的跳转来回打架。 */
+                        /** [autoSso] 当前文档已经试过的地址：onPageStarted 开新文档时清空（刷新/换页可重试），同一文档只试一次。 */
                         private val autoSsoTried = HashSet<String>()
 
                         /** 还没跳去 [thenUrl]：等首个页面加载完、且已经离开登录页（登录页上要用户自己输）。 */
@@ -586,7 +586,7 @@ fun BrowserScreen(
                             super.doUpdateVisitedHistory(view, url, isReload)
                             // 单页应用换路由不触发 onPageFinished，这里补一次
                             if (policy != null && url != null) { currentUrl = url; injectPage(view, url) }
-                            if (autoSso && url != null && !isAuthHop(url) && autoSsoTried.add(url)) {
+                            if (autoSso && url != null && autoSsoTried.add(url)) {
                                 view.evaluateJavascript(AUTO_SSO_JS, null)
                             }
                         }
@@ -601,6 +601,8 @@ fun BrowserScreen(
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
                             isLoading = true
+                            // 新的文档：清掉 autoSso 的去重记录，刷新同一地址时能重新尝试
+                            if (autoSso) autoSsoTried.clear()
                             url?.let {
                                 // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
                                 if (it.contains("servicewechat.com")) {
@@ -625,7 +627,7 @@ fun BrowserScreen(
                             url?.let { currentUrl = it }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
                             if (desktopState.value && url != null && !isAuthHop(url)) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
-                            if (autoSso && url != null && !isAuthHop(url) && view != null && autoSsoTried.add(url)) {
+                            if (autoSso && url != null && view != null && autoSsoTried.add(url)) {
                                 view.evaluateJavascript(AUTO_SSO_JS, null)
                             }
                             if (thenPending && url != null && !isAuthHop(url)) {
@@ -864,11 +866,15 @@ try {
   var host = location.hostname || "";
   if (!/(^|\.)xjtu\.edu\.cn$/i.test(host)) return;
   if (host === "login.xjtu.edu.cn" || host === "cas.xjtu.edu.cn") return;
-  if (!document.querySelector("input[type=password]")) return;
   var tries = 0;
   function attempt() {
     tries++;
     if (window.__dzhzAutoSso) return;
+    // 登录表单可能是异步渲染的：密码框还没出现就继续有界重试，出现之前绝不点链接
+    if (!document.querySelector("input[type=password]")) {
+      if (tries < 5) setTimeout(attempt, 600);
+      return;
+    }
     var links = document.querySelectorAll("a[href]");
     var jsClick = null;
     for (var i = 0; i < links.length; i++) {

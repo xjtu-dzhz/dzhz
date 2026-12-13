@@ -127,7 +127,7 @@ object AppServices {
             features = listOf(
                 "服务宫格：学校服务大厅的分类与服务清单，点开即用",
                 "免密直达：内置浏览器带着统一认证的登录态打开，接入统一认证的服务不用再输密码",
-                "登录态过期自动续：打开前探一次统一认证，过期就用存的密码静默续上",
+                "登录页自动走统一身份认证：站点默认停在自家账号登录时，自动点「统一身份认证」入口",
             )),
         AppService(AppRoute.Agent, "小岱", "校园 AI 助手", ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")),
         AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),

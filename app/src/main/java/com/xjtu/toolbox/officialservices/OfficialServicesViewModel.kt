@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.network.cancellingCalls
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -26,7 +27,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal class OfficialServicesViewModel(
     private val site: SiteSession?,
-    private val cache: DataCache,
+    /** 每次取用现建一个：DataCache 的目录在构造时绑定当前账号，独立宿主里切号后也不会写错账号的缓存。 */
+    private val cache: () -> DataCache,
 ) : ViewModel() {
 
     /** 在线清单（接口或缓存）；null = 还没拿到。 */
@@ -42,7 +44,7 @@ internal class OfficialServicesViewModel(
         viewModelScope.launch {
             // 先出缓存：没有网也能马上看到上次拉到的清单
             val cached = withContext(Dispatchers.IO) {
-                cache.getStale(OfficialServicesApi.CACHE_KEY)?.let {
+                cache().getStale(OfficialServicesApi.CACHE_KEY)?.let {
                     runCatching { OfficialServicesApi.parse(it) }.getOrNull()
                 }
             }?.takeIf { it.isNotEmpty() }
@@ -59,19 +61,26 @@ internal class OfficialServicesViewModel(
         if (job?.isActive == true) return
         job = viewModelScope.launch {
             refreshing = true
-            val online = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-                site?.let { OfficialServicesApi(it).fetchOrNull() }
-            }
-            if (online != null && online.categories.isNotEmpty()) {
-                categories = online.categories
-                note = null
-                withContext(Dispatchers.IO) {
-                    runCatching { cache.put(OfficialServicesApi.CACHE_KEY, online.raw) }
+            try {
+                // cancellingCalls：20 秒到点要能真的掐断底层同步请求（含补登那条，
+                // 它用的是站点 client 的 30 秒读超时）；否则上限只是表面数字
+                val online = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+                    cancellingCalls {
+                        site?.let { OfficialServicesApi(it).fetchOrNull() }
+                    }
                 }
-            } else if (categories == null) {
-                note = "在线清单暂不可用，先显示内置清单；联网后下拉可更新"
+                if (online != null && online.categories.isNotEmpty()) {
+                    categories = online.categories
+                    note = null
+                    withContext(Dispatchers.IO) {
+                        runCatching { cache().put(OfficialServicesApi.CACHE_KEY, online.raw) }
+                    }
+                } else if (categories == null) {
+                    note = "在线清单暂不可用，先显示内置清单；联网后下拉可更新"
+                }
+            } finally {
+                refreshing = false
             }
-            refreshing = false
         }
     }
 

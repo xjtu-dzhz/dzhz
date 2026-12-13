@@ -274,8 +274,9 @@ sealed interface AppRoute : NavKey {
     /**
      * 官方服务：学校官方服务入口的宫格页（`:app` 安卓专属）。
      *
-     * 点服务走 [Browser]：内置浏览器把共享的统一认证 TGC 注进 WebView，接入统一认证的服务
-     * 免密直达；TGC 过期时打开前先探一次 CAS、借存的密码静默续期（通用一处，不逐站写登录）。
+     * 点服务走 [Browser]：内置浏览器把共享的统一认证 TGC 注进 WebView，登录态有效时接入
+     * 统一认证的服务免密直达；站点登录页默认停在自家账号时，由浏览器自动点「统一身份认证」
+     * 入口（`Browser.autoSso`，只点导航、不填密码）。登录态过期后需在网页里登录。
      */
     @Serializable data object OfficialServices : AppRoute { override val id get() = "official_services" }
 
