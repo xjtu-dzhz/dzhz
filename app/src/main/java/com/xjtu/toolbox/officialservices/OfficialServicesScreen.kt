@@ -67,6 +67,7 @@ import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
+import com.xjtu.toolbox.util.toDialableTels
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.basic.Button
@@ -384,7 +385,9 @@ private fun ServiceDetail(s: OfficialService, autoVpn: Boolean, onOpen: () -> Un
             }
             if (s.contact.isNotBlank()) {
                 val shown = s.contact.withXianAreaCode()
-                val first = shown.split('/', '、', ',', '，', ' ').firstOrNull { it.any(Char::isDigit) }
+                // 用通用取号工具，别按空格切：「138 1234 5678」按空格切只剩 138。
+                // 取不出号码时就不把号码画成可点的蓝色（toDialableTel 的约定）。
+                val first = s.contact.toDialableTels().firstOrNull()
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("联系电话", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.width(64.dp))
@@ -392,7 +395,7 @@ private fun ServiceDetail(s: OfficialService, autoVpn: Boolean, onOpen: () -> Un
                         shown,
                         style = MiuixTheme.textStyles.footnote1,
                         color = if (first != null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                        modifier = if (first != null) Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "拨打") { dial(first.filter { it.isDigit() || it == '-' }) } else Modifier,
+                        modifier = if (first != null) Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "拨打") { dial(first) } else Modifier,
                     )
                 }
             }
