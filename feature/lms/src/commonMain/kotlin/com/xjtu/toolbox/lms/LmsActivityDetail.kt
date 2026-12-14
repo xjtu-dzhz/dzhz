@@ -90,7 +90,6 @@ internal fun ActivityDetailPage(
     onPlayVideo: (VideoPlayRequest) -> Unit
 ) {
     val authExpiry = LocalAuthExpiry.current
-    val lmsRoute = LocalLmsRoute.current
     // 本端能不能把附件落下来（见 `LmsSource.supportsDownload` 的 KDoc）：serve 形态的附件只有
     // 元数据（serve 契约不投影三个地址）⇒ 附件卡只展示名字与大小，不画预览/下载那两个入口。
     val uploadSource = if (source.supportsImagePreview || source.supportsDownload) source else null
@@ -177,7 +176,7 @@ internal fun ActivityDetailPage(
                 scope.launch(kotlinx.coroutines.Dispatchers.Default) { recordSubmission(loaded, course.name) }
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(lmsRoute, onBack)
+                    authExpiry.onAuthExpired(AppRoute.Lms(), onBack)
                 } else {
                     Log.e(TAG, "loadDetail error", e)
                     errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程详情")
