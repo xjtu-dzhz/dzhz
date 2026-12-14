@@ -46,7 +46,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 private const val TAG = "LmsScreen"
@@ -76,6 +75,7 @@ internal fun ActivityListPage(
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val lmsRoute = LocalLmsRoute.current
     val activities = cache.activities[course.id].orEmpty()
     val bulletins = cache.bulletins[course.id].orEmpty()
     var isLoading by remember { mutableStateOf(cache.activities[course.id] == null && cache.bulletins[course.id] == null) }
@@ -124,7 +124,7 @@ internal fun ActivityListPage(
                 }
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(AppRoute.Lms(), onBack)
+                    authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadActivities error", e)
                     errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程内容")

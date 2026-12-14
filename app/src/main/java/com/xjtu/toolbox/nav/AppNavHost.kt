@@ -716,7 +716,9 @@ private class PageEnv(
 
     /** 思源学堂与教材。 */
     fun NavEntryBuilder.lmsPages() {
-        val lmsPage: @Composable (Int?, Int?) -> Unit = { courseId, activityId ->
+        val lmsPage: @Composable (AppRoute.Lms) -> Unit = { route ->
+            val courseId = route.courseId
+            val activityId = route.activityId
             val manager = loginState.sessionManager
             if (demo != null) {
                 LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
@@ -728,7 +730,8 @@ private class PageEnv(
                 var lmsWebOpen by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                 val accountId = loginState.accountId
                 val hintPrefs = remember { lmsContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE) }
-                LmsScreen(
+                // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动
+                androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
                     // 第一次取数时才登录，页面不用等
                     source = remember(manager) {
                         AppLmsSource.lazy(
@@ -765,10 +768,10 @@ private class PageEnv(
                     },
                     // 附件「已经下过就不再重复下载、点一下打开」用的登记表 —— 与「我的-下载管理」同一份
                     files = remember(lmsContext) { com.xjtu.toolbox.media.AppDownloadedFilesHost(lmsContext) },
-                )
+                ) }
             }
         }
-        page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route -> lmsPage(route.courseId, route.activityId) }
+        page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route -> lmsPage(route) }
         page<AppRoute.Jiaocai>(transition = expand(AppRoute.Jiaocai::class)) {
             AppJiaocaiScreen(
                 site = if (demo == null) jiaocaiSite(loginState) else null,
