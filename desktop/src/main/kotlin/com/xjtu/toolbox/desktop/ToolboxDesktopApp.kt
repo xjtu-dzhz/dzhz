@@ -1118,7 +1118,10 @@ private fun DesktopLmsPage(
     LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
 } else DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
     val hintPrefs = remember { keyValueStore("feature_hints") }
-    LmsScreen(
+    // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动（与 :app 同一条做法）
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.xjtu.toolbox.lms.LocalLmsRoute provides AppRoute.Lms(courseId, activityId),
+    ) { LmsScreen(
         source = remember(site) { AppLmsSource(site, DesktopLmsSaver) },
         initialCourseId = courseId,
         initialActivityId = activityId,
@@ -1135,7 +1138,7 @@ private fun DesktopLmsPage(
         // 附件「已经下过就不再重复下载、点一下打开」用的登记表 —— 桌面这一端的登记表
         // 就是 ~/Downloads 这个目录本身（与下载管理那一屏同一份实现）
         files = DesktopDownloadedFilesHost,
-    )
+    ) }
 }
 
 @Composable
