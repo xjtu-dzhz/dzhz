@@ -69,8 +69,8 @@
 
 自己画投影的普通控件同理：透明度、缩放和投影放在同一个 `graphicsLayer` 里（`shadowElevation` + `alpha`），阴影由父层画在这层外面、跟着一起淡；拆成「外层设透明度 + 里层出投影」两层就会被裁。
 
-`GlassHostGuardTest`（`shared/designsystem` 的 jvmTest）扫全仓源码拦这一条。
+`GlassHostGuardTest`（`shared/designsystem` 的 jvmTest）扫全仓源码，近似地拦这一条：同一个函数里套在玻璃件外面的淡入淡出、缩放、`graphicsLayer` 效果、模糊、裁切看得到；跨函数传进来的内容、别处定义的具名转场看不到。
 
 ### 采样补底色
 
-页面底色常画在采样层外面、正文自己又不透底时，玻璃件采到透明像素：圆钮发灰、模糊散不开、材质补丁把采样区刷黑（#878、#980）。补法统一是采样源的 `setBase(color)`：只进采样、不上屏。页面采样层（`CouiPageBackdrop`）和底栏采样源（`CouiGlassBarBackdrop`）是同一个接口、同一个实现。
+页面底色常画在采样层外面、正文自己又不透底时，玻璃件采到透明像素：圆钮发灰、模糊散不开、材质补丁把采样区刷黑（#878、#980）。补法统一是采样源的 `setBase(color)`：只进采样、不上屏。页面采样层（`CouiPageBackdrop`）和底栏采样源（`CouiGlassBarBackdrop`）各有一个 `setBase`，安卓上写的是同一个采样源的同一份底色。

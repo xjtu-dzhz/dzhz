@@ -11,47 +11,72 @@ import kotlin.test.assertTrue
  * 内部几层分别变淡、露出矩形断层。要整体淡入淡出、缩放，就用 [ProvideGlassHostTransform] 交给玻璃件。
  *
  * 扫全仓生产源码：找到每个玻璃件的调用处，往外逐层看包住它的语句（到所在函数为止），
- * 出现下面这些就报：`fadeIn` / `fadeOut` / `Crossfade`、带默认淡入淡出的 `AnimatedContent` /
- * `AnimatedVisibility`（显式写了 `EnterTransition.None` 或 `Glass…Swap` 的除外）、`Modifier.alpha`、
- * `graphicsLayer { alpha / renderEffect / clip }`、`blur`、`clip` / `clipToBounds`。
+ * 出现下面这些就报：`fadeIn` / `fadeOut` / `scaleIn` / `scaleOut` / `Crossfade`、没显式给转场的
+ * `AnimatedContent`（缺 `transitionSpec`）/ `AnimatedVisibility`（缺 `enter` 或 `exit`，默认带淡入淡出）、
+ * `Modifier.alpha` / `scale`、`graphicsLayer` 里设透明度、缩放、`renderEffect`、`clip`、合成策略、混合模式
+ * （块写法和参数写法都看）、`blur`、`clip` / `clipToBounds`。
  * `ui/glass/coui/` 是移植来的渲染器本体，自己管合成，不扫。
  *
  * 只是源码级的近似检查：同一个函数里的嵌套能看到，跨函数传进来的内容（外层把玻璃件当参数塞进
- * 一个带淡入淡出的容器）看不到。
+ * 一个带淡入淡出的容器）、转场写成别处定义的具名值（`Glass…Swap` 之外）都看不到。
  */
 class GlassHostGuardTest {
 
     /** 玻璃件：画在边界外的投影由 COUI 浮层渲染器画。 */
     private val glassCall = Regex(
-        """\b(CouiToolbarActionButton|CouiToolbarTextButton|CouiTopAppBarButton|TopAppBarSearchButton|CouiGlassOrb|HomeRoundAction)\s*\(""" +
+        """\b(CouiToolbarActionButton|CouiToolbarTextButton|CouiTopAppBarButton|TopAppBarSearchButton|CouiGlassOrb|HomeRoundAction|""" +
+            """CouiGlassPanel|CountBadge|CouiGlassBottomBar|GlassBottomBar|PidaiOrb)\s*\(""" +
             """|\.(couiFloatingSurface|couiFloatingSurfaces|couiFloatingPair)\s*\(""",
     )
 
     private val forbidden = listOf(
         Regex("""\bfadeIn\s*\(""") to "fadeIn",
         Regex("""\bfadeOut\s*\(""") to "fadeOut",
+        Regex("""\bscaleIn\s*\(""") to "scaleIn",
+        Regex("""\bscaleOut\s*\(""") to "scaleOut",
         Regex("""\bCrossfade\s*\(""") to "Crossfade",
         Regex("""\.alpha\s*\(""") to "Modifier.alpha",
-        Regex("""graphicsLayer\s*\{[^{}]*\b(alpha|renderEffect|clip)\s*=""") to "graphicsLayer 透明度 / 效果 / 裁切",
+        Regex("""\.scale\s*\(""") to "Modifier.scale",
         Regex("""\.blur\s*\(""") to "blur",
         Regex("""\.clipToBounds\s*\(""") to "clipToBounds",
         Regex("""\.clip\s*\(""") to "clip",
     )
 
-    /** 默认转场带淡入淡出的容器：没显式换成无淡入的转场就算违规。 */
+    /** 默认转场带淡入淡出（`AnimatedContent` 还带 scaleIn）的容器：没显式给转场就算违规。 */
     private val fadingContainer = Regex("""\b(AnimatedContent|AnimatedVisibility)\s*\(""")
-    private val safeTransition = Regex("""EnterTransition\.None|\bGlass\w*Swap\b""")
+    private val transitionSpecArg = Regex("""\btransitionSpec\s*=""")
+    private val enterArg = Regex("""\benter\s*=""")
+    private val exitArg = Regex("""\bexit\s*=""")
+
+    /** `graphicsLayer` 里会让整层离屏、或让玻璃和投影对不上的属性（`clip = false` 不算）。 */
+    private val graphicsLayerCall = Regex("""\bgraphicsLayer\s*([({])""")
+    private val layerEffect = Regex("""\b(alpha|scaleX|scaleY|renderEffect|compositingStrategy|blendMode)\s*=|\b(clip)\s*=(?!\s*false\b)""")
 
     private val functionBoundary = Regex("""\bfun\b|\bclass\b|\bobject\b""")
+
+    /**
+     * 查过、确认不用改或还没改的几处：（文件, 报的外层效果）→ 为什么。条目对不上实际报出来的就算过时，测试照样失败。
+     */
+    private val reviewed = mapOf(
+        ("core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt" to "clipToBounds") to
+            "宽屏时整个 Scaffold 的裁切，整页大小，投影本来就在里面",
+        ("app/src/main/java/com/xjtu/toolbox/agent/ProactiveBubble.kt" to "fadeIn") to
+            "待修：气泡从尖角弹出的淡入、缩放还套在 AnimatedVisibility / AnimatedContent 上，要改成宿主变换并保住尖角支点",
+    )
 
     @Test
     fun `玻璃件的祖先上不做整体透明度、模糊、裁切`() {
         val repoRoot = File("../..").canonicalFile
         val sources = productionSources(repoRoot)
         assertTrue(sources.size > 500, "没扫到源码，仓库根认错了：$repoRoot")
-        val offenders = sources.flatMap { f ->
-            findOffenders(f.readText()).map { (line, what) -> "${f.relativeTo(repoRoot).invariantSeparatorsPath}:$line  外层有 $what" }
+        val found = sources.flatMap { f ->
+            val path = f.relativeTo(repoRoot).invariantSeparatorsPath
+            findOffenders(f.readText()).map { (line, what) -> Triple(path, line, what) }
         }
+        val stale = reviewed.keys - found.map { (path, _, what) -> path to what }.toSet()
+        assertTrue(stale.isEmpty(), "这几条已经不再报了，从 reviewed 里删掉：$stale")
+        val offenders = found.filter { (path, _, what) -> (path to what) !in reviewed }
+            .map { (path, line, what) -> "$path:$line  外层有 $what" }
         assertTrue(
             offenders.isEmpty(),
             "玻璃件外面套了整体效果，投影会被裁成矩形；改用 ProvideGlassHostTransform（见 GlassHostTransform）：\n" +
@@ -76,6 +101,23 @@ class GlassHostGuardTest {
             }
         """.trimIndent()
         assertTrue(findOffenders(bad).size == 2, findOffenders(bad).toString())
+
+        // 只把进场换成不淡（退场默认还淡）、块里有嵌套花括号、参数写法、缩放
+        val subtle = """
+            @Composable fun E() {
+                AnimatedVisibility(v, enter = EnterTransition.None) { CouiToolbarActionButton(onClick = {}) { } }
+            }
+            @Composable fun F() {
+                Box(Modifier.graphicsLayer { if (x) { y() }; alpha = k }) { HomeRoundAction(onClick = {}) { } }
+            }
+            @Composable fun G() {
+                Box(Modifier.graphicsLayer(alpha = a)) { CountBadge(3) }
+            }
+            @Composable fun H() {
+                Box(Modifier.scale(s)) { CouiGlassPanel(Modifier) { } }
+            }
+        """.trimIndent()
+        assertTrue(findOffenders(subtle).size == 4, findOffenders(subtle).toString())
 
         // #992 之前的写法：名字叫 GlassBarSwap，里面却淡入淡出
         val oldSwap = """
@@ -104,6 +146,11 @@ class GlassHostGuardTest {
                 initialContentExit = ExitTransition.None,
                 sizeTransform = SizeTransform(clip = false),
             )
+            @Composable fun I() {
+                AnimatedVisibility(v, enter = slideInVertically(), exit = slideOutVertically()) {
+                    Box(Modifier.graphicsLayer { clip = false; translationY = t }) { CouiToolbarActionButton(onClick = {}) { } }
+                }
+            }
         """.trimIndent()
         assertTrue(findOffenders(good).isEmpty(), findOffenders(good).toString())
     }
@@ -165,8 +212,34 @@ class GlassHostGuardTest {
 
     private fun violation(statement: String): String? {
         forbidden.firstOrNull { (re, _) -> re.containsMatchIn(statement) }?.let { return it.second }
+        graphicsLayerEffect(statement)?.let { return it }
         val container = fadingContainer.find(statement) ?: return null
-        return if (safeTransition.containsMatchIn(statement)) null else "${container.groupValues[1]}（默认淡入淡出）"
+        val name = container.groupValues[1]
+        // 显式给了的转场里若有淡入淡出、缩放，上面已经报了；具名转场只认得出 Glass…Swap（定义另查）
+        val explicit = if (name == "AnimatedContent") transitionSpecArg.containsMatchIn(statement)
+        else enterArg.containsMatchIn(statement) && exitArg.containsMatchIn(statement)
+        return if (explicit) null else "$name（默认淡入淡出）"
+    }
+
+    /** 语句里每个 `graphicsLayer { … }` / `graphicsLayer(…)` 整块（嵌套括号也算进来）设了什么。 */
+    private fun graphicsLayerEffect(statement: String): String? {
+        for (call in graphicsLayerCall.findAll(statement)) {
+            val body = balancedBlock(statement, call.groups[1]!!.range.first)
+            layerEffect.find(body)?.let { m -> return "graphicsLayer 的 ${m.groupValues[1].ifEmpty { m.groupValues[2] }}" }
+        }
+        return null
+    }
+
+    /** 从 [open] 处的左括号到与它配对的右括号（含）。 */
+    private fun balancedBlock(code: String, open: Int): String {
+        var depth = 0
+        for (i in open until code.length) {
+            when (code[i]) {
+                '(', '[', '{' -> depth++
+                ')', ']', '}' -> if (--depth == 0) return code.substring(open, i + 1)
+            }
+        }
+        return code.substring(open)
     }
 
     /** [pos] 往前第一个没配对的 `{`：包住它的那一块。 */
