@@ -140,7 +140,7 @@ class GlassHostGuardTest {
                 rest.substring(0, end)
             }
             swapEffect.find(body)?.let {
-                result += (code.substring(0, def.range.first).count { c -> c == '\n' } + 1) to "${def.groupValues[1]} 里的 ${it.groupValues[1]}"
+                result += lineOf(code, def.range.first) to "${def.groupValues[1]} 里的 ${it.groupValues[1]}"
             }
         }
         for (call in glassCall.findAll(code)) {
@@ -150,7 +150,7 @@ class GlassHostGuardTest {
                 val statement = code.substring(statementStart(code, open), open)
                 val hit = violation(statement)
                 if (hit != null) {
-                    result += (code.substring(0, call.range.first).count { it == '\n' } + 1) to hit
+                    result += lineOf(code, call.range.first) to hit
                     break
                 }
                 if (functionBoundary.containsMatchIn(statement)) break
@@ -159,6 +159,9 @@ class GlassHostGuardTest {
         }
         return result
     }
+
+    /** [index] 所在的行号（从 1 起）。 */
+    private fun lineOf(code: String, index: Int): Int = 1 + code.substring(0, index).count { it == '\n' }
 
     private fun violation(statement: String): String? {
         forbidden.firstOrNull { (re, _) -> re.containsMatchIn(statement) }?.let { return it.second }
@@ -215,23 +218,32 @@ class GlassHostGuardTest {
     private fun stripStringsAndComments(src: String): String {
         val out = StringBuilder(src.length)
         var i = 0
-        fun blank(until: Int) {
-            while (i < until && i < src.length) {
-                out.append(if (src[i] == '\n') '\n' else ' ')
-                i++
-            }
-        }
         while (i < src.length) {
-            when {
-                src.startsWith("//", i) -> blank(src.indexOf('\n', i).let { if (it < 0) src.length else it })
-                src.startsWith("/*", i) -> blank(src.indexOf("*/", i + 2).let { if (it < 0) src.length else it + 2 })
-                src.startsWith("\"\"\"", i) -> blank(src.indexOf("\"\"\"", i + 3).let { if (it < 0) src.length else it + 3 })
-                src[i] == '"' -> blank(stringEnd(src, i))
-                src[i] == '\'' -> blank(src.indexOf('\'', if (src.getOrNull(i + 1) == '\\') i + 3 else i + 2).let { if (it < 0) src.length else it + 1 })
-                else -> { out.append(src[i]); i++ }
+            val end = literalEnd(src, i)
+            if (end == null) {
+                out.append(src[i])
+                i++
+            } else {
+                while (i < end) {
+                    out.append(if (src[i] == '\n') '\n' else ' ')
+                    i++
+                }
             }
         }
         return out.toString()
+    }
+
+    /** 从 [i] 起是注释、字符串或字符字面量的话，返回它的结束位置（不含）；否则 null。 */
+    private fun literalEnd(src: String, i: Int): Int? {
+        fun upTo(found: Int, extra: Int) = if (found < 0) src.length else found + extra
+        return when {
+            src.startsWith("//", i) -> upTo(src.indexOf('\n', i), 0)
+            src.startsWith("/*", i) -> upTo(src.indexOf("*/", i + 2), 2)
+            src.startsWith("\"\"\"", i) -> upTo(src.indexOf("\"\"\"", i + 3), 3)
+            src[i] == '"' -> stringEnd(src, i)
+            src[i] == '\'' -> upTo(src.indexOf('\'', if (src.getOrNull(i + 1) == '\\') i + 3 else i + 2), 1)
+            else -> null
+        }.let { it?.coerceAtMost(src.length) }
     }
 
     /** 普通字符串的结束位置（含结尾引号），跳过转义和 `${…}` 模板。 */
