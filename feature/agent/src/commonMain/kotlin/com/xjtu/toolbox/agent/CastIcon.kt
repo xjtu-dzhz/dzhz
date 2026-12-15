@@ -170,6 +170,16 @@ private fun DrawScope.drawSketch(s: Sketch, paths: MutableList<Path>) {
                 else -> { path.close(); k += 1 }
             }
         }
+        // 裁剪：CLIP 收紧画布、UNCLIP 放回，成对出现，可以嵌套
+        if (op.tone == Tone.CLIP) {
+            drawContext.canvas.save()
+            drawContext.canvas.clipPath(path)
+            continue
+        }
+        if (op.tone == Tone.UNCLIP) {
+            drawContext.canvas.restore()
+            continue
+        }
         val style = if (op.stroke > 0f) Stroke(width = op.stroke, cap = StrokeCap.Round, join = StrokeJoin.Round) else Fill
         if (op.tone == Tone.HOLE) {
             drawPath(path, Color.Black, alpha = op.alpha, style = style, blendMode = BlendMode.DstOut)

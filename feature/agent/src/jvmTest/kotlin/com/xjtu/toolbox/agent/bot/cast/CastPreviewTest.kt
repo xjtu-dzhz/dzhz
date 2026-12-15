@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.agent.bot.cast
 
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertTrue
 import java.awt.AlphaComposite
 import java.awt.BasicStroke
 import java.awt.Color
@@ -9,6 +9,9 @@ import java.awt.RenderingHints
 import java.awt.geom.Path2D
 import java.awt.image.BufferedImage
 import java.io.File
+import javax.imageio.IIOImage
+import javax.imageio.ImageTypeSpecifier
+import javax.imageio.metadata.IIOMetadataNode
 import javax.imageio.ImageIO
 import kotlin.math.abs
 
@@ -76,8 +79,9 @@ class CastPreviewTest {
                 val n = when (cmd[k]) { Sketch.MOVE, Sketch.LINE -> 2; Sketch.CUBIC -> 6; else -> 0 }
                 for (j in 1..n) {
                     val v = cmd[k + j].toDouble()
-                    assertTrue("NaN", !v.isNaN())
-                    if (op.tone != Tone.HOLE) m = maxOf(m, abs(v))
+                    assertTrue(!v.isNaN(), "NaN")
+                    // 镂空和裁剪区域都不是画上去的东西
+                    if (op.tone == Tone.COLOR) m = maxOf(m, abs(v))
                 }
                 k += n + 1
             }
@@ -99,7 +103,7 @@ class CastPreviewTest {
             }
             if (worst > 123.0) bad.add("${c.id}/${clip.key} 越界 ${"%.1f".format(worst)} @${"%.2f".format(at)}")
         }
-        assertTrue(bad.joinToString("\n"), bad.isEmpty())
+        assertTrue(bad.isEmpty(), bad.joinToString("\n"))
     }
 
     @Test
@@ -118,7 +122,7 @@ class CastPreviewTest {
             }
             if (diff >= 96 * 96 / 100) bad.add("${c.id}/$act 末帧和静息差 $diff 像素")
         }
-        assertTrue(bad.joinToString("\n"), bad.isEmpty())
+        assertTrue(bad.isEmpty(), bad.joinToString("\n"))
     }
 
     private fun sampleAfter(c: CastCharacter, act: Act?, after: Double): Sketch {
@@ -156,7 +160,7 @@ class CastPreviewTest {
             }
             ImageIO.write(sheet, "png", File(out, "${c.id}.png"))
 
-            // 预览帧：15fps，每帧一串笔画；每个角色单独一个文件，网页按需加载
+            // 预览帧：30fps，每帧一串笔画；每个角色单独一个文件，网页按需加载
             if (c.id !in PREVIEW) continue
             if (json.length > 1) json.append(',')
             val start = json.length
@@ -165,7 +169,7 @@ class CastPreviewTest {
                 if (ri > 0) json.append(',')
                 json.append("\"${clip.key}\":{\"label\":\"${clip.label}\",\"frames\":[")
                 var first = true
-                frames(c, clip, 15.0) { _, s ->
+                frames(c, clip, 30.0) { _, s ->
                     if (!first) json.append(',')
                     first = false
                     json.append(frameJson(s))
@@ -180,6 +184,85 @@ class CastPreviewTest {
         json.append('}')
         File(out, "frames.json").writeText(json.toString())
         File(out, "cast.json").writeText(CAST.joinToString(",", "[", "]") { "[\"${it.id}\",\"${it.label}\"]" })
+    }
+
+    /** 动图：每个角色一张，八个动作排成 4×2 同时循环播放（15fps），贴进 PR / 文档看动作用。 */
+    @Test
+    fun `导出动图`() {
+        val fps = 15.0
+        val cell = 160
+        val labelH = 22
+        val cols = 4
+        for (c in CAST) {
+            val rows = clips(c).filter { it.key != "left" && it.key != "right" }
+            // 每个片段先渲染成一串帧，播完停半秒再循环
+            val strips = rows.map { clip ->
+                val imgs = ArrayList<BufferedImage>()
+                frames(c, clip, fps) { _, s -> imgs.add(render(s, cell, Color.WHITE)) }
+                repeat((fps / 2).toInt()) { imgs.add(imgs.last()) }
+                imgs
+            }
+            val total = strips.maxOf { it.size }
+            val w = cols * cell
+            val h = ((rows.size + cols - 1) / cols) * (cell + labelH)
+            val frames = (0 until total).map { f ->
+                val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+                val g = img.createGraphics()
+                g.color = Color.WHITE
+                g.fillRect(0, 0, w, h)
+                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+                g.font = g.font.deriveFont(13f)
+                for ((k, strip) in strips.withIndex()) {
+                    val x = (k % cols) * cell
+                    val y = (k / cols) * (cell + labelH)
+                    g.drawImage(strip[f % strip.size], x, y, null)
+                    g.color = Color.GRAY
+                    val label = rows[k].label
+                    g.drawString(label, x + (cell - g.fontMetrics.stringWidth(label)) / 2, y + cell + 15)
+                }
+                img
+            }
+            File(out, "gif").mkdirs()
+            writeGif(File(out, "gif/${c.id}.gif"), frames, (1000 / fps).toInt())
+        }
+    }
+
+    private fun writeGif(file: File, frames: List<BufferedImage>, delayMs: Int) {
+        val writer = ImageIO.getImageWritersBySuffix("gif").next()
+        file.delete()
+        ImageIO.createImageOutputStream(file).use { ios ->
+            writer.output = ios
+            writer.prepareWriteSequence(null)
+            for ((i, img) in frames.withIndex()) {
+                val meta = writer.getDefaultImageMetadata(ImageTypeSpecifier.createFromRenderedImage(img), null)
+                val fmt = meta.nativeMetadataFormatName
+                val root = meta.getAsTree(fmt) as IIOMetadataNode
+                child(root, "GraphicControlExtension").apply {
+                    setAttribute("disposalMethod", "none")
+                    setAttribute("userInputFlag", "FALSE")
+                    setAttribute("transparentColorFlag", "FALSE")
+                    setAttribute("delayTime", (delayMs / 10).toString())
+                    setAttribute("transparentColorIndex", "0")
+                }
+                if (i == 0) {
+                    // NETSCAPE2.0：无限循环
+                    val app = IIOMetadataNode("ApplicationExtension")
+                    app.setAttribute("applicationID", "NETSCAPE")
+                    app.setAttribute("authenticationCode", "2.0")
+                    app.userObject = byteArrayOf(1, 0, 0)
+                    child(root, "ApplicationExtensions").appendChild(app)
+                }
+                meta.setFromTree(fmt, root)
+                writer.writeToSequence(IIOImage(img, null, meta), null)
+            }
+            writer.endWriteSequence()
+        }
+        writer.dispose()
+    }
+
+    private fun child(root: IIOMetadataNode, name: String): IIOMetadataNode {
+        for (i in 0 until root.length) if (root.item(i).nodeName == name) return root.item(i) as IIOMetadataNode
+        return IIOMetadataNode(name).also { root.appendChild(it) }
     }
 
     /** 真实尺寸对比：底栏 60 点、聊天头像 26 点（按 3 倍屏），浅色 / 深色底各一份。 */
@@ -207,11 +290,13 @@ class CastPreviewTest {
 
     private fun frameJson(s: Sketch): String {
         val b = StringBuilder("[")
+        var first = true
         for (i in 0 until s.count) {
             val op = s.op(i)
-            if (i > 0) b.append(',')
-            // [笔法, 透明度, 线宽, 颜色, 圆头, 奇偶填充, 路径]：笔法 1 = 镂空、2 = 纯色，和预览网页约定好的格式
-            val tone = if (op.tone == Tone.HOLE) 1 else 2
+            if (!first) b.append(',')
+            first = false
+            // [笔法, 透明度, 线宽, 颜色, 圆头, 奇偶填充, 路径]：笔法 1 = 镂空、2 = 纯色、3 = 裁剪开始、4 = 裁剪结束
+            val tone = when (op.tone) { Tone.HOLE -> 1; Tone.COLOR -> 2; Tone.CLIP -> 3; Tone.UNCLIP -> 4 }
             val color = if (op.tone == Tone.COLOR) "#%06x".format(op.color and 0xffffff) else ""
             b.append("[$tone,${"%.2f".format(op.alpha)},${"%.1f".format(op.stroke)},\"$color\",1,0,\"")
             b.append(svgPath(s, op))
@@ -224,7 +309,7 @@ class CastPreviewTest {
         val b = StringBuilder()
         var k = op.start
         val c = s.cmd
-        fun n(v: Float) = Math.round(v).toString()
+        fun n(v: Float) = "%.1f".format(v)
         while (k < op.end) {
             when (c[k]) {
                 Sketch.MOVE -> { b.append('M').append(n(c[k + 1])).append(' ').append(n(c[k + 2])); k += 3 }
@@ -249,6 +334,7 @@ class CastPreviewTest {
         val unit = px / 2.0 / 1.22 / 100.0
         g.translate(px / 2.0, px / 2.0)
         g.scale(unit, unit)
+        val clips = ArrayDeque<java.awt.Shape?>()
         for (i in 0 until s.count) {
             val op = s.op(i)
             val path = Path2D.Float(Path2D.WIND_NON_ZERO)
@@ -261,6 +347,15 @@ class CastPreviewTest {
                     Sketch.CUBIC -> { path.curveTo(c[k + 1], c[k + 2], c[k + 3], c[k + 4], c[k + 5], c[k + 6]); k += 7 }
                     else -> { path.closePath(); k += 1 }
                 }
+            }
+            if (op.tone == Tone.CLIP) {
+                clips.addLast(g.clip)
+                g.clip(path)
+                continue
+            }
+            if (op.tone == Tone.UNCLIP) {
+                g.clip = clips.removeLast()
+                continue
             }
             g.composite = AlphaComposite.getInstance(
                 if (op.tone == Tone.HOLE) AlphaComposite.DST_OUT else AlphaComposite.SRC_OVER, op.alpha,
