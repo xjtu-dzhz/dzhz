@@ -119,6 +119,15 @@ class GlassHostGuardTest {
         """.trimIndent()
         assertTrue(findOffenders(subtle).size == 4, findOffenders(subtle).toString())
 
+        // 效果直接写进玻璃件自己的 modifier 实参
+        val ownModifier = """
+            @Composable fun J() {
+                CouiToolbarActionButton(onClick = {}, modifier = Modifier.alpha(0.5f)) { }
+                HomeRoundAction(Modifier.size(40.dp).graphicsLayer { alpha = a }, onClick = {}) { }
+            }
+        """.trimIndent()
+        assertTrue(findOffenders(ownModifier).size == 2, findOffenders(ownModifier).toString())
+
         // #992 之前的写法：名字叫 GlassBarSwap，里面却淡入淡出
         val oldSwap = """
             private val GlassBarSwap = ContentTransform(
@@ -128,6 +137,8 @@ class GlassHostGuardTest {
             )
         """.trimIndent()
         assertTrue(findOffenders(oldSwap).size == 1, findOffenders(oldSwap).toString())
+        val typedSwap = oldSwap.replace("val GlassBarSwap =", "val GlassBarSwap: ContentTransform =")
+        assertTrue(findOffenders(typedSwap) == findOffenders(oldSwap), findOffenders(typedSwap).toString())
 
         val good = """
             @Composable fun C() {
@@ -146,6 +157,9 @@ class GlassHostGuardTest {
                 initialContentExit = ExitTransition.None,
                 sizeTransform = SizeTransform(clip = false),
             )
+            @Composable fun K() {
+                CouiToolbarActionButton(onClick = {}, modifier = Modifier.size(40.dp), content = { Box(Modifier.alpha(a)) { } })
+            }
             @Composable fun I() {
                 AnimatedVisibility(v, enter = slideInVertically(), exit = slideOutVertically()) {
                     Box(Modifier.graphicsLayer { clip = false; translationY = t }) { CouiToolbarActionButton(onClick = {}) { } }
@@ -173,7 +187,7 @@ class GlassHostGuardTest {
             .toList()
 
     /** `Glass…Swap` 这类给玻璃件用的具名转场的定义。 */
-    private val glassSwapDefinition = Regex("""\bval\s+(Glass\w*Swap)\s*=""")
+    private val glassSwapDefinition = Regex("""\bval\s+(Glass\w*Swap)\s*(?::[^=\n]+)?=""")
     private val swapEffect = Regex("""\b(fadeIn|fadeOut|scaleIn|scaleOut)\s*\(""")
 
     /** 违规的（行号, 外层做了什么）。 */
@@ -191,6 +205,10 @@ class GlassHostGuardTest {
             }
         }
         for (call in glassCall.findAll(code)) {
+            ownModifierViolation(code, call)?.let {
+                result += lineOf(code, call.range.first) to "自身 modifier 里的 $it"
+                continue
+            }
             var pos = call.range.first
             while (true) {
                 val open = enclosingBrace(code, pos) ?: break
@@ -205,6 +223,40 @@ class GlassHostGuardTest {
             }
         }
         return result
+    }
+
+    private val modifierArg = Regex("""^(modifier\s*=|Modifier\b)""")
+    private val definitionBefore = Regex("""\bfun\s+(?:\w+\.)?$""")
+
+    /**
+     * 玻璃件调用自己的 modifier 实参（`modifier = …`，或以 `Modifier` 开头的位置实参）里有没有外层效果：
+     * 它们排在玻璃件自己的修饰之前，等于又套了一层。`content` 之类的 lambda 实参不看，那是玻璃件里面的东西。
+     */
+    private fun ownModifierViolation(code: String, call: MatchResult): String? {
+        if (definitionBefore.containsMatchIn(code.substring(maxOf(0, call.range.first - 40), call.range.first))) return null
+        val args = balancedBlock(code, call.range.last).removeSurrounding("(", ")")
+        return topLevelArgs(args).map { it.trim() }.filter { modifierArg.containsMatchIn(it) }.firstNotNullOfOrNull { arg ->
+            forbidden.firstOrNull { (re, _) -> re.containsMatchIn(arg) }?.second ?: graphicsLayerEffect(arg)
+        }
+    }
+
+    /** 按最外层的逗号切实参。 */
+    private fun topLevelArgs(args: String): List<String> {
+        val parts = mutableListOf<String>()
+        var depth = 0
+        var start = 0
+        args.forEachIndexed { i, c ->
+            when (c) {
+                '(', '[', '{' -> depth++
+                ')', ']', '}' -> depth--
+                ',' -> if (depth == 0) {
+                    parts += args.substring(start, i)
+                    start = i + 1
+                }
+            }
+        }
+        parts += args.substring(start)
+        return parts
     }
 
     /** [index] 所在的行号（从 1 起）。 */
