@@ -77,15 +77,14 @@ internal fun usesSmoothCenterline(kind: Jiaocai1AnnotationKind, pointCount: Int,
     kind == Jiaocai1AnnotationKind.Highlighter ||
         (kind == Jiaocai1AnnotationKind.Ink && pressureCount != pointCount)
 
-/** 展平误差上限（渲染像素）。 */
-private const val FLATTEN_TOLERANCE = 0.5f
-
 /**
  * 沿 [smoothStrokePath] 画出的同一条曲线逐段回调折线近似；[block] 返回 true 即停。
- * 每段二次曲线按弯曲程度细分（弦高误差 = |P0−2P1+P2| / 4n²），采样密的笔迹基本一段一刀，不分配内存。
+ * 每段二次曲线按弯曲程度细分（弦高误差 = |P0−2P1+P2| / 4n² ≤ [tolerance]），采样密的笔迹基本一段一刀，不分配内存。
+ * [tolerance] 与 [transform] 之后的坐标同单位：命中检测有按像素的，也有按 1×1 归一化页面的，容差要跟着命中阈值走。
  */
 internal inline fun forEachSmoothSegment(
     points: List<Offset>,
+    tolerance: Float,
     transform: (Offset) -> Offset,
     block: (from: Offset, to: Offset) -> Boolean,
 ): Boolean {
@@ -95,7 +94,7 @@ internal inline fun forEachSmoothSegment(
         val control = transform(points[index])
         val to = (control + transform(points[index + 1])) / 2f
         val bend = (from - control * 2f + to).getDistance()
-        val steps = ceil(sqrt(bend / (4f * FLATTEN_TOLERANCE))).toInt().coerceIn(1, 16)
+        val steps = ceil(sqrt(bend / (4f * tolerance))).toInt().coerceIn(1, 16)
         var previous = from
         for (step in 1..steps) {
             val t = step.toFloat() / steps

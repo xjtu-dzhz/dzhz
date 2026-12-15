@@ -107,6 +107,11 @@ class Jiaocai1AnnotationCoordinatesTest {
         }
         // 压感钢笔画的就是过各点的折线轮廓，拐点上有墨
         assertTrue(pressure.isNear(Offset(0.5f, 0.9f), page))
+
+        // 无调色板的点按擦除走 1×1 归一化页面，展平精度也得跟上
+        val onCurve = Offset(0.45f, 0.6f)
+        assertEquals(plain.id, legacyEraseTarget(listOf(plain), onCurve, onCurve))
+        assertNull(legacyEraseTarget(listOf(plain), Offset(0.5f, 0.9f), Offset(0.5f, 0.9f)))
     }
 
     @Test

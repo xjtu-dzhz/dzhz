@@ -570,7 +570,8 @@ internal fun Jiaocai1Annotation.isNear(pagePoint: Offset, size: Size, threshold:
     if (points.size == 1) return (point - renderedPagePoint(points.first(), size)).getDistance() < threshold
     // 画成平滑曲线的笔迹沿同一条曲线算距离；压感钢笔画的就是过各点的折线轮廓
     if (usesSmoothCenterline(kind, points.size, pressures.size)) {
-        return forEachSmoothSegment(points, { renderedPagePoint(it, size) }) { from, to ->
+        // 展平误差取命中半径的 1/8：像素页面和 1×1 归一化页面（legacyEraseTarget）都适用
+        return forEachSmoothSegment(points, threshold / 8f, { renderedPagePoint(it, size) }) { from, to ->
             distanceToSegment(point, from, to) < threshold
         }
     }
