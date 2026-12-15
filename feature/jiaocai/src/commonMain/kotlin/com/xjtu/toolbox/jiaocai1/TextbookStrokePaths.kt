@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -66,6 +67,46 @@ private fun Path.addDot(center: Offset, radius: Float) {
     moveTo(center.x + radius * dotCos[0], center.y + radius * dotSin[0])
     for (side in 1 until DOT_SIDES) lineTo(center.x + radius * dotCos[side], center.y + radius * dotSin[side])
     close()
+}
+
+/**
+ * 这条笔迹画成平滑中线描边（而不是压感轮廓）：荧光笔，以及没有逐点压感的钢笔。
+ * 绘制和擦除命中都按它分流，两边必须一致，否则擦得到的地方和看得见的地方会错开。
+ */
+internal fun usesSmoothCenterline(kind: Jiaocai1AnnotationKind, pointCount: Int, pressureCount: Int): Boolean =
+    kind == Jiaocai1AnnotationKind.Highlighter ||
+        (kind == Jiaocai1AnnotationKind.Ink && pressureCount != pointCount)
+
+/** 展平误差上限（渲染像素）。 */
+private const val FLATTEN_TOLERANCE = 0.5f
+
+/**
+ * 沿 [smoothStrokePath] 画出的同一条曲线逐段回调折线近似；[block] 返回 true 即停。
+ * 每段二次曲线按弯曲程度细分（弦高误差 = |P0−2P1+P2| / 4n²），采样密的笔迹基本一段一刀，不分配内存。
+ */
+internal inline fun forEachSmoothSegment(
+    points: List<Offset>,
+    transform: (Offset) -> Offset,
+    block: (from: Offset, to: Offset) -> Boolean,
+): Boolean {
+    if (points.size < 2) return false
+    var from = transform(points[0])
+    for (index in 1 until points.lastIndex) {
+        val control = transform(points[index])
+        val to = (control + transform(points[index + 1])) / 2f
+        val bend = (from - control * 2f + to).getDistance()
+        val steps = ceil(sqrt(bend / (4f * FLATTEN_TOLERANCE))).toInt().coerceIn(1, 16)
+        var previous = from
+        for (step in 1..steps) {
+            val t = step.toFloat() / steps
+            val u = 1f - t
+            val next = from * (u * u) + control * (2f * u * t) + to * (t * t)
+            if (block(previous, next)) return true
+            previous = next
+        }
+        from = to
+    }
+    return block(from, transform(points.last()))
 }
 
 /** 过各点的平滑中线（渲染坐标），用于圆头描边。 */

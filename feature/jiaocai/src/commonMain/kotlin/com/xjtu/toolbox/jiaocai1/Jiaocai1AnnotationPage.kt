@@ -509,7 +509,7 @@ private fun DrawScope.drawAnnotation(
         drawCircle(color, fallbackDotRadius(width, kind, strokeWidthPercent, pressures.firstOrNull()), start)
         return
     }
-    if (pressures.size == points.size && !highlighter) {
+    if (!usesSmoothCenterline(kind, points.size, pressures.size)) {
         val path = cachedPath(width) {
             pressureStrokeOutline(
                 points.map { renderedPagePoint(it, size) },
@@ -568,15 +568,25 @@ internal fun Jiaocai1Annotation.isNear(pagePoint: Offset, size: Size, threshold:
             point.y in (minOf(start.y, end.y) - threshold)..(maxOf(start.y, end.y) + threshold)
     }
     if (points.size == 1) return (point - renderedPagePoint(points.first(), size)).getDistance() < threshold
+    // 画成平滑曲线的笔迹沿同一条曲线算距离；压感钢笔画的就是过各点的折线轮廓
+    if (usesSmoothCenterline(kind, points.size, pressures.size)) {
+        return forEachSmoothSegment(points, { renderedPagePoint(it, size) }) { from, to ->
+            distanceToSegment(point, from, to) < threshold
+        }
+    }
     for (index in 1 until points.size) {
         val start = renderedPagePoint(points[index - 1], size)
-        val direction = renderedPagePoint(points[index], size) - start
-        val relative = point - start
-        val length = direction.getDistanceSquared()
-        val progress = if (length > 0f) {
-            ((relative.x * direction.x + relative.y * direction.y) / length).coerceIn(0f, 1f)
-        } else 0f
-        if ((relative - direction * progress).getDistance() < threshold) return true
+        if (distanceToSegment(point, start, renderedPagePoint(points[index], size)) < threshold) return true
     }
     return false
+}
+
+private fun distanceToSegment(point: Offset, start: Offset, end: Offset): Float {
+    val direction = end - start
+    val relative = point - start
+    val length = direction.getDistanceSquared()
+    val progress = if (length > 0f) {
+        ((relative.x * direction.x + relative.y * direction.y) / length).coerceIn(0f, 1f)
+    } else 0f
+    return (relative - direction * progress).getDistance()
 }
