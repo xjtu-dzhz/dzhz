@@ -74,6 +74,11 @@ fun main(args: Array<String>) {
         )
         DesktopReminderService(auth, appScope).start()
     }
+    // macOS 的 `xjtu://` 不走命令行参数，而是 Apple Event 送进已在运行的那个进程（见 DesktopOpenUri）。
+    // 写者直接跳；只读实例（`open -n` 之类多开出来的）把它转给写者，自己不碰存储。
+    DesktopOpenUri.install(onOpen = { route ->
+        if (lock.isOwner) pendingRoute = route else DesktopActivation.submit(ActivationCommand.Open(route))
+    })
 
     // 启动时只跑一次的事放在组合之外：写在 application {} 里每次重组都会再跑
     val archiveError = runCatching { DesktopArchiveHost.maybeImportPendingArchive() }.exceptionOrNull()
