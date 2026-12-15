@@ -358,71 +358,110 @@ class Sketch {
  * 角色的静态部件用它存，每帧按当前变换重放，不再重新解析。
  */
 class PathData(svg: String) {
-    internal val data: FloatArray = parse(svg)
+    internal val data: FloatArray = PathParser(svg).parse()
+}
 
-    private companion object {
-        fun parse(svg: String): FloatArray {
-            val out = ArrayList<Float>()
-            val nums = ArrayList<Float>()
-            var cmd = ' '
-            var cx = 0f
-            var cy = 0f
-            var sx = 0f
-            var sy = 0f
-            fun flush() {
-                when (cmd) {
-                    'M', 'L' -> {
-                        var i = 0
-                        while (i + 1 < nums.size) {
-                            out += if (cmd == 'M' && i == 0) Sketch.MOVE else Sketch.LINE
-                            cx = nums[i]; cy = nums[i + 1]
-                            out += cx; out += cy
-                            if (cmd == 'M' && i == 0) { sx = cx; sy = cy }
-                            i += 2
-                        }
-                    }
-                    'C' -> {
-                        var i = 0
-                        while (i + 5 < nums.size) {
-                            out += Sketch.CUBIC
-                            for (j in 0..5) out += nums[i + j]
-                            cx = nums[i + 4]; cy = nums[i + 5]
-                            i += 6
-                        }
-                    }
-                    'Q' -> {
-                        var i = 0
-                        while (i + 3 < nums.size) {
-                            val qx = nums[i]; val qy = nums[i + 1]
-                            val x = nums[i + 2]; val y = nums[i + 3]
-                            out += Sketch.CUBIC
-                            out += cx + (qx - cx) * 2 / 3; out += cy + (qy - cy) * 2 / 3
-                            out += x + (qx - x) * 2 / 3; out += y + (qy - y) * 2 / 3
-                            out += x; out += y
-                            cx = x; cy = y
-                            i += 4
-                        }
-                    }
-                    'Z' -> { out += Sketch.CLOSE; cx = sx; cy = sy }
-                }
-                nums.clear()
+/** [PathData] 的解析器：一次性用，不复用。 */
+private class PathParser(private val svg: String) {
+    private val out = ArrayList<Float>()
+    private val nums = ArrayList<Float>()
+    private var cmd = ' '
+    private var cx = 0f
+    private var cy = 0f
+    private var sx = 0f
+    private var sy = 0f
+
+    fun parse(): FloatArray {
+        var i = 0
+        while (i < svg.length) {
+            val ch = svg[i]
+            i = when {
+                ch in "MLCQZ" -> command(ch, i)
+                ch == '-' || ch == '.' || ch.isDigit() -> number(i)
+                else -> i + 1
             }
-            var i = 0
-            while (i < svg.length) {
-                val ch = svg[i]
-                when {
-                    ch in "MLCQZ" -> { flush(); cmd = ch; if (ch == 'Z') flush(); i++ }
-                    ch == '-' || ch == '.' || ch.isDigit() -> {
-                        var j = i + 1
-                        while (j < svg.length && (svg[j].isDigit() || svg[j] == '.')) j++
-                        nums += svg.substring(i, j).toFloat()
-                        i = j
-                    }
-                    else -> i++
-                }
-            }
+        }
+        flush()
+        return out.toFloatArray()
+    }
+
+    private fun command(ch: Char, i: Int): Int {
+        flush()
+        cmd = ch
+        if (ch == 'Z') {
             flush()
-            return out.toFloatArray()
+        }
+        return i + 1
+    }
+
+    private fun number(i: Int): Int {
+        var j = i + 1
+        while (j < svg.length && (svg[j].isDigit() || svg[j] == '.')) j++
+        nums += svg.substring(i, j).toFloat()
+        return j
+    }
+
+    private fun flush() {
+        when (cmd) {
+            'M', 'L' -> lines()
+            'C' -> cubics()
+            'Q' -> quads()
+            'Z' -> {
+                out += Sketch.CLOSE
+                cx = sx
+                cy = sy
+            }
+        }
+        nums.clear()
+    }
+
+    /** M 后面多出来的坐标对按 L 处理。 */
+    private fun lines() {
+        var i = 0
+        while (i + 1 < nums.size) {
+            val move = cmd == 'M' && i == 0
+            out += if (move) Sketch.MOVE else Sketch.LINE
+            cx = nums[i]
+            cy = nums[i + 1]
+            out += cx
+            out += cy
+            if (move) {
+                sx = cx
+                sy = cy
+            }
+            i += 2
+        }
+    }
+
+    private fun cubics() {
+        var i = 0
+        while (i + 5 < nums.size) {
+            out += Sketch.CUBIC
+            for (j in 0..5) out += nums[i + j]
+            cx = nums[i + 4]
+            cy = nums[i + 5]
+            i += 6
+        }
+    }
+
+    /** 二次曲线升成三次：控制点各取 2/3。 */
+    private fun quads() {
+        var i = 0
+        while (i + 3 < nums.size) {
+            val qx = nums[i]
+            val qy = nums[i + 1]
+            val x = nums[i + 2]
+            val y = nums[i + 3]
+            out += Sketch.CUBIC
+            out += cx + (qx - cx) * 2 / 3
+            out += cy + (qy - cy) * 2 / 3
+            out += x + (qx - x) * 2 / 3
+            out += y + (qy - y) * 2 / 3
+            out += x
+            out += y
+            cx = x
+            cy = y
+            i += 4
         }
     }
 }

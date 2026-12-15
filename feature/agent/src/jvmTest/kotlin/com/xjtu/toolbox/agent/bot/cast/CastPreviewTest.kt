@@ -204,7 +204,7 @@ class CastPreviewTest {
             }
             val total = strips.maxOf { it.size }
             val w = cols * cell
-            val h = ((rows.size + cols - 1) / cols) * (cell + labelH)
+            val h = (rows.size + cols - 1) / cols * (cell + labelH)
             val frames = (0 until total).map { f ->
                 val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
                 val g = img.createGraphics()
@@ -213,8 +213,8 @@ class CastPreviewTest {
                 g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
                 g.font = g.font.deriveFont(13f)
                 for ((k, strip) in strips.withIndex()) {
-                    val x = (k % cols) * cell
-                    val y = (k / cols) * (cell + labelH)
+                    val x = k % cols * cell
+                    val y = k / cols * (cell + labelH)
                     g.drawImage(strip[f % strip.size], x, y, null)
                     g.color = Color.GRAY
                     val label = rows[k].label
@@ -316,7 +316,7 @@ class CastPreviewTest {
                 Sketch.LINE -> { b.append('L').append(n(c[k + 1])).append(' ').append(n(c[k + 2])); k += 3 }
                 Sketch.CUBIC -> {
                     b.append('C')
-                    for (j in 1..6) { if (j > 1) b.append(' '); b.append(n(c[k + j])) }
+                    b.append((1..6).joinToString(" ") { n(c[k + it]) })
                     k += 7
                 }
                 else -> { b.append('Z'); k += 1 }

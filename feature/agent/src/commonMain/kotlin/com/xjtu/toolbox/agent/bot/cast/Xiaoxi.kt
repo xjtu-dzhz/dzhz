@@ -149,6 +149,25 @@ object Xiaoxi : CastCharacter("xiaoxi", "小西") {
     }
 
     private fun pose(p: CastPose) {
+        resetPose(p)
+        if (p.amt(Act.MICRO) > 0) micro(p)
+        if (p.amt(Act.THINK) > 0) think(p)
+        if (p.amt(Act.ALERT) > 0) alert(p)
+        if (p.amt(Act.POKE) > 0) poke(p)
+        if (p.amt(Act.COMBO) > 0) combo(p)
+        if (p.amt(Act.LISTEN) > 0) listen(p)
+        if (p.amt(Act.TRANSCRIBE) > 0) transcribe(p)
+        r.lookX = r.lookX.coerceIn(-1.2, 1.2)
+        r.lookY = r.lookY.coerceIn(-1.2, 1.2)
+    }
+
+    private fun bothEyes(e: Eyes) {
+        r.eyes[0] = e
+        r.eyes[1] = e
+    }
+
+    /** 每帧从静息起算：呼吸、视线、眨眼，头发按头慢半拍。 */
+    private fun resetPose(p: CastPose) {
         val now = p.now
         r.now = now
         r.head = headAt(p, 0.0)
@@ -159,8 +178,7 @@ object Xiaoxi : CastCharacter("xiaoxi", "小西") {
         r.open[0] = p.eye[0]
         r.open[1] = p.eye[1]
         r.wide = 1.0
-        r.eyes[0] = Eyes.OPEN
-        r.eyes[1] = Eyes.OPEN
+        bothEyes(Eyes.OPEN)
         r.mouth = Mouth.NONE
         r.mouthSize = 1.0
         r.blush = 0.0
@@ -179,119 +197,123 @@ object Xiaoxi : CastCharacter("xiaoxi", "小西") {
         r.swayBangs = (headAt(p, 0.06) - r.head) * 0.8
         r.swaySide = (headAt(p, 0.14) - r.head) * 2.2 + 1.2 * sin(now * 1.1)
         r.swayBack = (headAt(p, 0.24) - r.head) * 2.6 + 1.5 * sin(now * 0.8 + 1.0)
+    }
 
-        // 微动
-        val m = p.amt(Act.MICRO)
-        if (m > 0) {
-            val t = p.t(Act.MICRO)
-            when (microKind(p)) {
-                0 -> {
-                    r.lookX += 0.4 * window(t, 0.1, 0.4, 1.0, 1.4)
-                    r.ahogeRot += 10.0 * wobble(t - 0.35, 11.0, 4.0)
+    /** 微动四选一：歪头甩呆毛 / 发夹闪光 / wink / 小哈欠。 */
+    private fun micro(p: CastPose) {
+        val t = p.t(Act.MICRO)
+        when (microKind(p)) {
+            0 -> {
+                r.lookX += 0.4 * window(t, 0.1, 0.4, 1.0, 1.4)
+                r.ahogeRot += 10.0 * wobble(t - 0.35, 11.0, 4.0)
+            }
+            1 -> {
+                r.glint = bump(ramp(t, 0.25, 0.9))
+                r.lookX += 0.5 * window(t, 0.15, 0.35, 0.9, 1.2)
+                r.lookY -= 0.3 * window(t, 0.15, 0.35, 0.9, 1.2)
+                if (window(t, 0.35, 0.45, 0.85, 0.95) > 0.5) bothEyes(Eyes.JOY)
+            }
+            2 -> {
+                val w = window(t, 0.25, 0.35, 1.0, 1.15)
+                if (w > 0.5) r.eyes[1] = Eyes.JOY
+                if (w > 0.3) {
+                    r.mouth = Mouth.SMILE
+                    r.mouthSize = w
                 }
-                1 -> {
-                    r.glint = bump(ramp(t, 0.25, 0.9))
-                    r.lookX += 0.5 * window(t, 0.15, 0.35, 0.9, 1.2)
-                    r.lookY -= 0.3 * window(t, 0.15, 0.35, 0.9, 1.2)
-                    if (window(t, 0.35, 0.45, 0.85, 0.95) > 0.5) { r.eyes[0] = Eyes.JOY; r.eyes[1] = Eyes.JOY }
-                }
-                2 -> {
-                    val w = window(t, 0.25, 0.35, 1.0, 1.15)
-                    if (w > 0.5) r.eyes[1] = Eyes.JOY
-                    if (w > 0.3) { r.mouth = Mouth.SMILE; r.mouthSize = w }
-                    r.blush = max(r.blush, 0.3 * w)
-                }
-                else -> {
-                    val w = window(t, 0.2, 0.35, 1.05, 1.25)
-                    if (w > 0.5) { r.eyes[0] = Eyes.SLEEP; r.eyes[1] = Eyes.SLEEP }
-                    val o = window(t, 0.25, 0.45, 0.95, 1.2)
-                    if (o > 0.05) { r.mouth = Mouth.O; r.mouthSize = 0.6 + 1.3 * o }
+                r.blush = max(r.blush, 0.3 * w)
+            }
+            else -> {
+                if (window(t, 0.2, 0.35, 1.05, 1.25) > 0.5) bothEyes(Eyes.SLEEP)
+                val o = window(t, 0.25, 0.45, 0.95, 1.2)
+                if (o > 0.05) {
+                    r.mouth = Mouth.O
+                    r.mouthSize = 0.6 + 1.3 * o
                 }
             }
         }
+    }
 
-        // 思考：眼睛往右上瞟、半眯，呆毛卷成问号
+    /** 思考：眼睛往右上瞟、半眯，呆毛卷成问号。 */
+    private fun think(p: CastPose) {
         val th = p.amt(Act.THINK)
-        if (th > 0) {
-            val t = p.t(Act.THINK)
-            r.lookX += 0.55 * th
-            r.lookY -= 0.6 * th
-            for (i in 0..1) r.open[i] *= 1 - 0.3 * th
-            r.ask = th * ss(ramp(t, 0.0, 0.6))
-            r.ahogeRot += th * 5.0 * sin(t * 1.7)
-        }
+        val t = p.t(Act.THINK)
+        r.lookX += 0.55 * th
+        r.lookY -= 0.6 * th
+        for (i in 0..1) r.open[i] *= 1 - 0.3 * th
+        r.ask = th * ss(ramp(t, 0.0, 0.6))
+        r.ahogeRot += th * 5.0 * sin(t * 1.7)
+    }
 
-        // 提醒：呆毛竖成天线，顶上挂蓝点
+    /** 提醒：呆毛竖成天线，顶上挂蓝点。 */
+    private fun alert(p: CastPose) {
         val al = p.amt(Act.ALERT)
-        if (al > 0) {
-            val t = p.t(Act.ALERT)
-            r.up = al * overshoot(clamp01(t / 0.25))
-            r.ahogeRot += al * (8.0 * wobble(t, 32.0, 5.0) + 1.2 * sin(t * 22.0))
-            r.wide = 1.0 + 0.15 * al
-            r.alert = al
-            r.alertT = t
-        }
+        val t = p.t(Act.ALERT)
+        r.up = al * overshoot(clamp01(t / 0.25))
+        r.ahogeRot += al * (8.0 * wobble(t, 32.0, 5.0) + 1.2 * sin(t * 22.0))
+        r.wide = 1.0 + 0.15 * al
+        r.alert = al
+        r.alertT = t
+    }
 
-        // 被戳
-        val pk = p.amt(Act.POKE)
-        if (pk > 0) {
-            val t = p.t(Act.POKE)
-            if (window(t, 0.0, 0.04, 0.55, 0.7) > 0.5) { r.eyes[0] = Eyes.SQUINT; r.eyes[1] = Eyes.SQUINT }
-            r.blush = max(r.blush, window(t, 0.0, 0.08, 0.6, 0.95))
-            val o = window(t, 0.0, 0.04, 0.22, 0.32)
-            val wv = window(t, 0.28, 0.36, 0.7, 0.9)
-            if (o > 0.05) { r.mouth = Mouth.O; r.mouthSize = 0.5 + 0.6 * o }
-            else if (wv > 0.05) { r.mouth = Mouth.WAVE; r.mouthSize = wv }
-            r.ahogeRot += 12.0 * wobble(t - 0.03, 18.0, 5.0)
+    /** 被戳：「> <」、脸红、先「o」再波浪嘴，呆毛一弹。 */
+    private fun poke(p: CastPose) {
+        val t = p.t(Act.POKE)
+        if (window(t, 0.0, 0.04, 0.55, 0.7) > 0.5) bothEyes(Eyes.SQUINT)
+        r.blush = max(r.blush, window(t, 0.0, 0.08, 0.6, 0.95))
+        val o = window(t, 0.0, 0.04, 0.22, 0.32)
+        val wv = window(t, 0.28, 0.36, 0.7, 0.9)
+        if (o > 0.05) {
+            r.mouth = Mouth.O
+            r.mouthSize = 0.5 + 0.6 * o
+        } else if (wv > 0.05) {
+            r.mouth = Mouth.WAVE
+            r.mouthSize = wv
         }
+        r.ahogeRot += 12.0 * wobble(t - 0.03, 18.0, 5.0)
+    }
 
-        // 彩蛋：转两圈、甩发、转晕
-        val c = p.amt(Act.COMBO)
-        if (c > 0) {
-            val t = p.t(Act.COMBO)
-            val u = Easings.easeInOutCubic(ramp(t, 0.2, 1.3))
-            val spinning = t in 0.2..1.3
-            r.twirl = cos(u * 4 * PI)
-            r.spin = bump(ramp(t, 0.2, 1.3))
-            r.hop = 10.0 * r.spin
-            r.squash = 1 - 0.06 * window(t, 0.0, 0.1, 0.15, 0.25) - 0.04 * window(t, 1.28, 1.36, 1.4, 1.55)
-            // 甩发：转得越快甩得越开，方向跟着转向翻
-            val whip = 30.0 * r.spin * sin(u * 4 * PI + PI / 2)
-            r.swaySide += whip
-            r.swayBack += whip * 1.3
-            r.ahogeRot += -14.0 * r.spin
-            if (t < 1.35 && window(t, 0.0, 0.05, 1.3, 1.35) > 0.5) { r.eyes[0] = Eyes.SQUINT; r.eyes[1] = Eyes.SQUINT }
-            val dizzy = window(t, 1.3, 1.45, 2.45, 2.85)
-            if (!spinning && dizzy > 0.4) {
-                r.eyes[0] = Eyes.DIZZY; r.eyes[1] = Eyes.DIZZY
-                r.mouth = Mouth.WAVE; r.mouthSize = dizzy
-            }
-            r.stars = dizzy
-            // 彩蛋里又被戳：挤一下眼
-            val kick = p.kick(0.04, 0.15, 0.35)
-            if (kick > 0.5) { r.eyes[0] = Eyes.SQUINT; r.eyes[1] = Eyes.SQUINT }
-            r.blush = max(r.blush, 0.4 * dizzy + kick * 0.6)
+    /** 彩蛋：转两圈、甩发、转晕。 */
+    private fun combo(p: CastPose) {
+        val t = p.t(Act.COMBO)
+        val u = Easings.easeInOutCubic(ramp(t, 0.2, 1.3))
+        r.twirl = cos(u * 4 * PI)
+        r.spin = bump(ramp(t, 0.2, 1.3))
+        r.hop = 10.0 * r.spin
+        r.squash = 1 - 0.06 * window(t, 0.0, 0.1, 0.15, 0.25) - 0.04 * window(t, 1.28, 1.36, 1.4, 1.55)
+        // 甩发：转得越快甩得越开，方向跟着转向翻
+        val whip = 30.0 * r.spin * sin(u * 4 * PI + PI / 2)
+        r.swaySide += whip
+        r.swayBack += whip * 1.3
+        r.ahogeRot += -14.0 * r.spin
+        if (t < 1.35 && window(t, 0.0, 0.05, 1.3, 1.35) > 0.5) bothEyes(Eyes.SQUINT)
+        val dizzy = window(t, 1.3, 1.45, 2.45, 2.85)
+        if (t !in 0.2..1.3 && dizzy > 0.4) {
+            bothEyes(Eyes.DIZZY)
+            r.mouth = Mouth.WAVE
+            r.mouthSize = dizzy
         }
+        r.stars = dizzy
+        // 彩蛋里又被戳：挤一下眼
+        val kick = p.kick(0.04, 0.15, 0.35)
+        if (kick > 0.5) bothEyes(Eyes.SQUINT)
+        r.blush = max(r.blush, 0.4 * dizzy + kick * 0.6)
+    }
 
-        // 倾听：头侧过去，撩开耳边那缕，呆毛跟着声音抖
+    /** 倾听：头侧过去，撩开耳边那缕，呆毛跟着声音抖。 */
+    private fun listen(p: CastPose) {
         val li = p.amt(Act.LISTEN)
-        if (li > 0) {
-            val t = p.t(Act.LISTEN)
-            r.listen = li
-            r.lookX += 0.45 * li
-            r.ahogeRot += li * p.voice * 9.0 * sin(t * 14.0)
-        }
+        r.listen = li
+        r.lookX += 0.45 * li
+        r.ahogeRot += li * p.voice * 9.0 * sin(p.t(Act.LISTEN) * 14.0)
+    }
 
-        // 转写：低头扫读
+    /** 转写：低头扫读。 */
+    private fun transcribe(p: CastPose) {
         val tr = p.amt(Act.TRANSCRIBE)
-        if (tr > 0) {
-            val t = p.t(Act.TRANSCRIBE)
-            r.lookY += 0.65 * tr
-            r.lookX += tr * 0.5 * sin(t * 3.2)
-            for (i in 0..1) r.open[i] *= 1 - 0.18 * tr
-        }
-        r.lookX = r.lookX.coerceIn(-1.2, 1.2)
-        r.lookY = r.lookY.coerceIn(-1.2, 1.2)
+        val t = p.t(Act.TRANSCRIBE)
+        r.lookY += 0.65 * tr
+        r.lookX += tr * 0.5 * sin(t * 3.2)
+        for (i in 0..1) r.open[i] *= 1 - 0.18 * tr
     }
 
     /* ---------------------------------------------------------------- 作画 */
