@@ -75,7 +75,7 @@ class GlassHostGuardTest {
         }
         val stale = reviewed.keys - found.map { (path, _, what) -> path to what }.toSet()
         assertTrue(stale.isEmpty(), "这几条已经不再报了，从 reviewed 里删掉：$stale")
-        val offenders = found.filter { (path, _, what) -> (path to what) !in reviewed }
+        val offenders = found.filter { (path, _, what) -> !reviewed.containsKey(path to what) }
             .map { (path, line, what) -> "$path:$line  外层有 $what" }
         assertTrue(
             offenders.isEmpty(),
