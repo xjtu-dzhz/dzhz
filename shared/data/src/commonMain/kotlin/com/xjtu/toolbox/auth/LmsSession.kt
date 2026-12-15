@@ -35,7 +35,8 @@ class LmsSession : CasSiteSession(SITE_KEY, "思源学堂", mustUseWebVpn = fals
 
     private fun webSsoAlive(): Boolean = try {
         client.newCall(Request.Builder().url(LmsLogin.Pkce.create().authorizeUrl()).get().build()).execute().use { resp ->
-            resp.request.url.host == LmsLogin.HOST
+            // 经网关时宿主是 webvpn，按解出的原站主机认
+            com.xjtu.toolbox.webvpn.WebVpnUtil.originalHost(resp.request.url) == LmsLogin.HOST
         }
     } catch (e: IOException) {
         Log.w(TAG, "web SSO probe failed: ${e.message}")
