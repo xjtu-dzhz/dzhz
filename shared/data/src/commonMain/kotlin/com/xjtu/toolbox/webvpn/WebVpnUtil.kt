@@ -138,6 +138,13 @@ object WebVpnUtil : WebVpnCodec {
         getOriginalUrl(url.toString())?.let { runCatching { URI(it).host }.getOrNull() } ?: url.host
 
     /**
+     * 请求实际落在原站的哪个路径：经网关时解出代理地址里的原路径，直连时就是 [url] 自己的路径。
+     * 拿 `response.request.url.encodedPath` 做前缀判断的地方都要过这一层，否则经网关时路径带着代理前缀。
+     */
+    fun originalPath(url: okhttp3.HttpUrl): String =
+        getOriginalUrl(url.toString())?.let { runCatching { URI(it).rawPath }.getOrNull() } ?: url.encodedPath
+
+    /**
      * 判断 [finalUrl] 是否表示已成功登录目标站点（[targetHost] 不带 scheme，如 "lms.xjtu.edu.cn"），
      * 兼容直连 / WebVPN 两种模式。
      *

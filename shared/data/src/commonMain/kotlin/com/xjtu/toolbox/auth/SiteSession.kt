@@ -286,13 +286,25 @@ abstract class SiteSession(
                         if (valid == true) saveSnapshot(bound)
                         return
                     }
+                    // 探活失败：在同一把锁里确认代数没变再作废。探活途中换过绑（如切换「校外全部经 WebVPN」
+                    // 重绑）的话，结论属于旧 backend，丢弃这次失效结果，别删掉当前 backend 的快照。
+                    val reboundOnFailure = synchronized(stateLock) {
+                        if (rebound()) {
+                            true
+                        } else {
+                            invalidateLogin()
+                            false
+                        }
+                    }
+                    if (reboundOnFailure) return
                 } catch (e: IOException) {
                     Log.w(TAG, "[$siteKey] validate IOException, keep valid: ${e.message}")
                     manager?.recordDiagnostic("WARN", siteKey, "会话探活网络异常，暂时复用现有状态：${e.message ?: e.javaClass.simpleName}")
                     return
                 }
+            } else {
+                invalidateLogin()
             }
-            invalidateLogin()
             // 登录途中切了账号，这轮登录属于旧账号：token 不能留给新账号，失败也不能记到新账号头上
             val epoch = AccountContext.switchEpoch
             fun switched() = AccountContext.switchEpoch != epoch

@@ -192,6 +192,11 @@ class DesktopAuth(
         sessionManager.fpVisitorId = credentials.fpVisitorId
         sessionManager.cachedRsaKey = credentials.rsaPublicKey
         return try {
+            // 已保存的实验开关在首次验证前就生效：开着时验证请求也要等校内外判定落定；关着照旧直连。
+            // （不能等 restore()/prewarmSites()，首次校外登录时它们还没跑）
+            val allViaVpn = allSitesViaWebVpn()
+            sessionManager.setAllSitesViaWebVpn(allViaVpn)
+            if (allViaVpn) detectAccessMode()
             // 用教务 + 一网通办验证账号，与「添加账号」和安卓同一判据：这两个站校外也能直连。
             // 图书馆这类只在校内可达的站不能当判据，否则校外永远登不上。userInitiated 豁免 60 秒冷却。
             VERIFY_SITE_KEYS.forEach { sessionManager.ensureSite(it, userInitiated = true) }
