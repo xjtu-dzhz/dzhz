@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.desktop.accountScopedStoreName
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfStore
+import com.xjtu.toolbox.platform.JvmAppDirs
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.keyValueStore
@@ -131,7 +132,5 @@ class DesktopJiaocai1ShelfStore(
 internal fun jiaocai1CacheRoot(): File {
     val override = dataRootOverride
     if (override != null) return File(override, "cache")
-    val base = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() }?.let(::File)
-        ?: File(System.getProperty("user.home") ?: "/tmp", ".cache")
-    return File(base, "xjtu-dzhz")
+    return JvmAppDirs.cacheRoot()
 }

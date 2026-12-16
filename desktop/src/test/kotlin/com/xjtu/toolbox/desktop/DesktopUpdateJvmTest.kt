@@ -34,7 +34,7 @@ class DesktopUpdateJvmTest {
     """.trimIndent()
 
     private fun compare(current: String, windows: Boolean = true, body: String = fixture) =
-        DesktopUpdate.compare(body, current, windows)
+        DesktopUpdate.compare(body, current, windows, mac = false) // 显式给 mac：默认值跟本机走，在 Mac 上会取到 .dmg
 
     @Test
     fun `取本平台安装包的最新正式版，草稿与预览不算`() {

@@ -76,8 +76,16 @@ fun main(args: Array<String>) {
     }
     // macOS 的 `xjtu://` 不走命令行参数，而是 Apple Event 送进已在运行的那个进程（见 DesktopOpenUri）。
     // 写者直接跳；只读实例（`open -n` 之类多开出来的）把它转给写者，自己不碰存储。
+    // 回调跑在 AppKit / AWT 线程上，而转交要轮询等写者签收（最多几秒），所以另起线程，不卡界面；
+    // 写者没签收（已退出、卡住）就在本实例里跳过去：只读实例看页面不写盘，链接不能静默丢掉。
     DesktopOpenUri.install(onOpen = { route ->
-        if (lock.isOwner) pendingRoute = route else DesktopActivation.submit(ActivationCommand.Open(route))
+        if (lock.isOwner) {
+            pendingRoute = route
+        } else {
+            Thread({
+                if (!DesktopActivation.submit(ActivationCommand.Open(route))) pendingRoute = route
+            }, "open-uri-forward").apply { isDaemon = true }.start()
+        }
     })
 
     // 启动时只跑一次的事放在组合之外：写在 application {} 里每次重组都会再跑

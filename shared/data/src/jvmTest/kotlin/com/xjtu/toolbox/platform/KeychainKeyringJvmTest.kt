@@ -83,7 +83,9 @@ class KeychainKeyringJvmTest {
     fun `只有条目不存在才算 Absent`() {
         val notFound = "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain."
         assertEquals(KeyLookup.Absent, KeychainKeyring({ result(44, err = notFound) }).lookup())
-        assertEquals(KeyLookup.Absent, KeychainKeyring({ result(1, err = notFound) }).lookup())
+        assertEquals(KeyLookup.Absent, KeychainKeyring({ result(44) }).lookup())
+        // 只看退出码：退出码不是 44 时，stderr 里像「不存在」的文本也不能触发新建
+        assertTrue(KeychainKeyring({ result(1, err = notFound) }).lookup() is KeyLookup.Unavailable)
     }
 
     @Test

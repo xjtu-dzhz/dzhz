@@ -14,7 +14,7 @@ jpackage 产物在 `desktop/build/compose/binaries/main/`（`.dmg` 在 `dmg/`）
 
 ## 配置要点
 
-- 应用名：Windows 为「岱宗盒子」，Linux 与 macOS 为 `xjtu-dzhz`（deb 包名、`/opt/xjtu-dzhz`、启动器、`xjtu-dzhz.app`）；发布资产统一用 `xjtu-dzhz-<版本>` 前缀。数据目录是 `~/.local/share/xjtu-dzhz`（凭据、设置、serve 令牌与证书），缓存在 `~/.cache/xjtu-dzhz`（或 `$XDG_CACHE_HOME/xjtu-dzhz`）；macOS 上目录名相同，在用户主目录下。
+- 应用名：Windows 为「岱宗盒子」，Linux 与 macOS 为 `xjtu-dzhz`（deb 包名、`/opt/xjtu-dzhz`、启动器、`xjtu-dzhz.app`）；发布资产统一用 `xjtu-dzhz-<版本>` 前缀。数据目录是 `~/.local/share/xjtu-dzhz`（凭据、设置、serve 令牌与证书），缓存在 `~/.cache/xjtu-dzhz`（或 `$XDG_CACHE_HOME/xjtu-dzhz`）；macOS 按系统规范放在 `~/Library/Application Support/com.xjtu.toolbox` 与 `~/Library/Caches/com.xjtu.toolbox`（目录名即 bundle id）。位置由 `JvmAppDirs` 统一给出，发版后不可更改。
 - `desktopPackageVersion` 必须与 `:app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（`DesktopPackageVersionJvmTest` 校验）。
 - 图标在 `desktop/icons/`（`linux.png`、`windows.ico`、`macos.icns`），由应用图标导出；`windows.ico` 必须含 256×256 一张；`macos.icns` 由 `gen-macos-icon.py` 从 web 端 512px 图标生成（macOS 圆角方块加透明边距）。
 
@@ -32,7 +32,7 @@ jpackage 产物在 `desktop/build/compose/binaries/main/`（`.dmg` 在 `dmg/`）
 
 ## macOS 安装包
 
-- `bundleID` 为 `com.xjtu.toolbox`（与 Android 的 applicationId 同口径），发版后不可更改：`xjtu://` 协议的登记、系统通知的归属都挂在它上面。
+- `bundleID` 为 `com.xjtu.toolbox`（与 Android 的 applicationId 同口径），发版后不可更改：`xjtu://` 协议的登记、系统通知的归属、`~/Library` 下的数据与缓存目录名都挂在它上面（`JvmAppDirs.MAC_BUNDLE_ID`，有测试核对两边一致）。
 - 文件名与包名是 ASCII 的 `xjtu-dzhz`；菜单栏里的名字（`dockName`）与访达里的显示名（`CFBundleDisplayName`）是「岱宗盒子」。
 - `xjtu://` 协议写在 `Info.plist` 的 `CFBundleURLTypes`（由 `infoPlist.extraKeysRawXml` 给出）。
 - 只出 arm64：jpackage 不能交叉构建，CI 用 Apple Silicon 的 `macos-latest`。
@@ -40,7 +40,7 @@ jpackage 产物在 `desktop/build/compose/binaries/main/`（`.dmg` 在 `dmg/`）
 
 ## CI
 
-`.github/workflows/desktop-linux.yml`、`desktop-windows.yml` 与 `desktop-macos.yml`：PR 改到打包配置、图标或版本目录时出包验证；正式版发布时由 `build.yml` 以 `workflow_call` 调用，把安装包补进同一个 Release。Windows 那条还会跑 `:shared:data` 的平台测试，真 DPAPI 用例只在那里执行；macOS 那条同样跑平台测试（`XJTU_KEYCHAIN_LIVE=1`，真钥匙串用例只在那里执行），并把 `.dmg` 挂载后核对 bundle id、协议、版本、图标与架构，再起一次启动器（`--quit`）确认内嵌运行时能跑。
+`.github/workflows/desktop-linux.yml`、`desktop-windows.yml` 与 `desktop-macos.yml`：PR 改到打包配置、图标或版本目录时出包验证；正式版发布时由 `build.yml` 以 `workflow_call` 调用，把安装包补进同一个 Release。Windows 那条还会跑 `:shared:data` 的平台测试，真 DPAPI 用例只在那里执行；macOS 那条同样跑平台测试（`XJTU_KEYCHAIN_LIVE=1`，真钥匙串用例只在那里执行）并在 macOS 上再跑一遍 `:desktop:test`（桌面代码改动也会触发它），并把 `.dmg` 挂载后核对 bundle id、协议、版本、图标与架构，再起一次启动器（`--quit`）确认内嵌运行时能跑。
 
 ## 凭据存储
 
@@ -74,7 +74,7 @@ macOS 同样用 AES-256-GCM，主密钥存进登录钥匙串（通用密码条�
 提醒的判定在共享层（`:data` 的 `ReminderChecks`），与 Android 的 Worker 是同一份规则；桌面只提供「什么时候跑」与「怎么发出去」：
 
 - 排程：进程内计时器（`DesktopReminderService`，4 小时一轮，成绩 6 小时，自建待办 1 分钟），只由持有数据根写锁的实例跑；没登录、没开开关的轮次直接跳过。**应用关掉就没有提醒**，这一点在设置页里写明。
-- 送达：Windows Toast（JNA 直调 WinRT，点一下按 `xjtu://` 激活应用）→ Linux D-Bus 通知 / `notify-send` → macOS `osascript` 的 `display notification`（送得到，但由「脚本编辑器」发出，图标是它的，点了不会回到本应用；标题与正文经 `argv` 传入，不拼进脚本）→ AWT 托盘气泡（兜底，点了没有回调）。前三档不可用时自动落到下一档。
+- 送达：Windows Toast（JNA 直调 WinRT，点一下按 `xjtu://` 激活应用）→ Linux D-Bus 通知 / `notify-send` → macOS `osascript` 的 `display notification`（送得到，但由「脚本编辑器」发出，图标是它的，点了不会回到本应用；标题与正文经 `argv` 传入，不拼进脚本。用户关掉脚本编辑器的通知时系统照收不显示，退出码看不出区别，所以设置页在 macOS 上写明要允许它）→ AWT 托盘气泡（兜底，点了没有回调）。前三档不可用时自动落到下一档。
 - 设置：「通知与提醒」组与手机同一份存储（`reminder_watch` / `notice_watch`），默认值也一样；图书馆签到/返座仍只在手机上。
 
 ## 单实例与命令行

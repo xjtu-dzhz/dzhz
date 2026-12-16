@@ -1,7 +1,8 @@
 name: Desktop macOS Packaging
 
-# 出 .dmg（Apple Silicon / arm64；jpackage 不能交叉构建，只能在 macOS 上打）。PR 上只在打包配置、图标、版本目录、
-# JVM 平台存储或通知代码变动时跑，并在真 macOS 上验钥匙串凭据保护；正式发版时由 build.yml 在安卓 Release 发完后调用，
+# 出 .dmg（Apple Silicon / arm64；jpackage 不能交叉构建，只能在 macOS 上打）。PR 上在打包配置、图标、版本目录、
+# JVM 平台存储 / 通知或桌面端代码变动时跑：桌面端有不少「默认值跟本机系统走」的分支（更新包后缀、数据目录、通知通道），
+# 在 Linux 的 pr-gate 上测不到 macOS 那一支，所以这里在真 macOS 上再跑一遍桌面测试，并验钥匙串凭据保护；正式发版时由 build.yml 在安卓 Release 发完后调用，
 # 把产物挂到同一个 Release。包没有签名与公证（需要 Apple Developer 账号，暂不做），见 docs/desktop.md。
 
 on:
@@ -13,7 +14,9 @@ on:
       - 'shared/data/src/jvmMain/kotlin/com/xjtu/toolbox/platform/**'
       - 'shared/data/src/jvmTest/kotlin/com/xjtu/toolbox/platform/**'
       - 'shared/data/src/jvmMain/kotlin/com/xjtu/toolbox/notify/**'
-      - 'desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopOpenUri.kt'
+      - 'shared/model/src/jvmMain/kotlin/com/xjtu/toolbox/platform/**'
+      - 'shared/model/src/jvmTest/kotlin/com/xjtu/toolbox/platform/**'
+      - 'desktop/src/**'
       - '.github/workflows/desktop-macos.yml'
   workflow_call:
     inputs:
@@ -48,10 +51,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # 真钥匙串：runner 的登录钥匙串是解锁的。测试用随机服务名建条目、用完即删，不碰真实条目
-      - name: 凭据保护实测
+      # 真钥匙串：runner 的登录钥匙串是解锁的。测试用随机服务名建条目、用完即删，不碰真实条目。
+      # 桌面测试在 macOS 上再跑一遍：os.name 决定默认值的那些分支只有在这里才走得到
+      - name: 平台测试与桌面测试
         if: inputs.release_tag == ''
-        run: XJTU_KEYCHAIN_LIVE=1 ./gradlew :shared:data:jvmTest --tests 'com.xjtu.toolbox.platform.*'
+        run: >-
+          XJTU_KEYCHAIN_LIVE=1 ./gradlew --continue
+          :shared:model:jvmTest --tests 'com.xjtu.toolbox.platform.*'
+          :shared:data:jvmTest --tests 'com.xjtu.toolbox.platform.*'
+          :desktop:test
 
       - name: 打 .dmg
         run: ./gradlew :desktop:packageDmg --stacktrace
@@ -100,7 +108,9 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
           path: |
+            shared/model/build/reports/tests/**
             shared/data/build/reports/tests/**
+            desktop/build/reports/tests/**
             desktop/build/compose/logs/**
             desktop/build/compose/tmp/*.args.txt
 

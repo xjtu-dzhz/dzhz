@@ -117,7 +117,8 @@ compose.desktop {
             macOS {
                 // 只出 arm64：jpackage 不能交叉构建，CI 用 Apple Silicon 的 macos-latest（见 desktop-macos.yml）。
                 iconFile.set(project.file("icons/macos.icns"))
-                // ⚠️ 发版后不可更改：它决定 `xjtu://` 协议的登记、偏好设置与系统通知的归属。口径与 Android 的 applicationId 相同。
+                // ⚠️ 发版后不可更改：它决定 `xjtu://` 协议的登记、偏好设置与系统通知的归属，也是 `~/Library` 下数据与缓存目录的名字
+                // （`JvmAppDirs.MAC_BUNDLE_ID`，`JvmAppDirsJvmTest` 核对两边一致）。口径与 Android 的 applicationId 相同。
                 bundleID = "com.xjtu.toolbox"
                 // 菜单栏里的应用名（jpackage `--mac-package-name`，上限 16 个字符）；文件名仍是 ASCII 的 xjtu-dzhz，
                 // 访达里看到的中文名由下面的 CFBundleDisplayName 给出。

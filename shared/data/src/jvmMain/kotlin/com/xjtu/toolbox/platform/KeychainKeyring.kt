@@ -41,8 +41,9 @@ internal class KeychainKeyring(
         }
         return when {
             result.exitCode == 0 -> KeyLookup.Found(result.stdout.trim())
-            // 只有「条目不存在」这一种可以新建；锁着、用户拒绝、没有默认钥匙串等都可能是密钥还在
-            result.exitCode == ITEM_NOT_FOUND || NOT_FOUND_TEXT in result.stderr -> KeyLookup.Absent
+            // 只有「条目不存在」这一种可以新建；锁着、用户拒绝、没有默认钥匙串等都可能是密钥还在。
+            // 只认退出码、不认 stderr 文本：文本随系统语言与版本变，误判成「不存在」就会新建密钥、让旧密文永久解不开
+            result.exitCode == ITEM_NOT_FOUND -> KeyLookup.Absent
             else -> KeyLookup.Unavailable("security 退出码 ${result.exitCode}：${result.stderr.trim().take(200)}")
         }
     }
@@ -77,7 +78,6 @@ internal class KeychainKeyring(
 
         /** errSecItemNotFound（-25300）取低 8 位。 */
         private const val ITEM_NOT_FOUND = 44
-        private const val NOT_FOUND_TEXT = "could not be found in the keychain"
     }
 }
 

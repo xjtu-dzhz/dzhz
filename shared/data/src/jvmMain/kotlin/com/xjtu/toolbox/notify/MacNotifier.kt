@@ -12,6 +12,10 @@ import com.xjtu.toolbox.platform.runCommand
  *
  * 局限：通知由系统的「脚本编辑器」发出，图标与点击行为都是它的，点一下不会回到本应用（[DesktopNotice.launch] 用不上），
  * 也要求系统设置里没有关掉脚本编辑器的通知。比 AWT 托盘气泡可靠得多，所以排在它前面。
+ *
+ * 返回值的口径与其他通道相同（[DesktopNotifier.notify]：交给了系统）：`osascript` 退出 0 即通知中心已收下。
+ * 用户关掉了脚本编辑器的通知时系统照收不显示，退出码上看不出区别——Windows 关掉应用通知、Linux 开勿扰也是如此。
+ * 这一档做不到「确认已展示」，所以前提写在设置页的提醒说明里（`DesktopSettings` 的 `macNotificationHint`）。
  */
 class MacNotifier(
     private val run: (List<String>) -> Boolean = ::execute,
