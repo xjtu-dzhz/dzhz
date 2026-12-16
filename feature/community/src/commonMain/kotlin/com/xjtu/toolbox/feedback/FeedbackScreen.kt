@@ -154,7 +154,8 @@ private val ITEM_GAP = 10.dp
 /** 点开一条问答或一条自己的反馈：从底部弹出来读全文，关掉还停在原来的页签和位置。 */
 private sealed interface FeedbackDetail {
     data class Qa(val qa: FeedbackPublicQa) : FeedbackDetail
-    data class Mine(val ticket: FeedbackStore.Ticket, val reply: FeedbackReply?) : FeedbackDetail
+    /** 只记是哪条工单：回复每次从最新的 replies 里取，弹窗开着时回复拉到了也跟着更新。 */
+    data class Mine(val ticket: FeedbackStore.Ticket) : FeedbackDetail
 }
 
 /**
@@ -339,7 +340,7 @@ fun FeedbackScreen(
                                     replies = replies,
                                     fresh = freshThisVisit,
                                     onWrite = { tabName = FeedbackTab.ASK.name },
-                                    onOpen = { t -> openDetail(FeedbackDetail.Mine(t, replies[t.id])) },
+                                    onOpen = { t -> openDetail(FeedbackDetail.Mine(t)) },
                                 )
                             }
                         }
@@ -351,7 +352,7 @@ fun FeedbackScreen(
         // 收起动画期间还要画着上一条，所以另记一份「最后一次打开的」
         var lastDetail by remember { mutableStateOf<FeedbackDetail?>(null) }
         detail?.let { lastDetail = it }
-        lastDetail?.let { DetailSheet(it, show = detail != null, onDismiss = { detail = null }) }
+        lastDetail?.let { DetailSheet(it, replies, publicQa, show = detail != null, onDismiss = { detail = null }) }
     }
 
     if (showAbout) AboutDialog { showAbout = false }
@@ -468,17 +469,18 @@ private fun AskForm(
                 // 后端收下了就一定记进「我的反馈」，不管这时表单还在不在：否则这条工单查不到回复，重试又是一个新工单号
                 store.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
                 onSubmitted()
-                // 只清发出去的那份草稿：发送期间又写了新内容的留着
+                // 只清发出去的那份草稿、只给它挂回执：发送期间又写了新内容的留着，
+                // 也不能让新内容的发送键亮「已发送」——它还没发
                 if (store.draft.trim() == text) {
                     store.draft = ""
                     submission.content = ""
+                    submission.sentTicket = ticket
+                    submission.justSent = true
                 }
-                submission.sentTicket = ticket
-                submission.justSent = true
             }.onFailure {
                 submission.error = "发送失败，检查下网络再试；也可以去 GitHub 提 Issue"
             }
-            if (result.isSuccess) {
+            if (submission.justSent) {
                 delay(1500)
                 submission.justSent = false
             }
@@ -979,19 +981,25 @@ private fun TicketRow(ticket: FeedbackStore.Ticket, reply: FeedbackReply?, isNew
 
 /** 底部弹出的阅读排版：上面一张问题卡（浅染类别色），下面一张回复卡（开发者头像、完整 Markdown）。 */
 @Composable
-private fun DetailSheet(detail: FeedbackDetail, show: Boolean, onDismiss: () -> Unit) {
+private fun DetailSheet(
+    detail: FeedbackDetail,
+    replies: Map<String, FeedbackReply>,
+    publicQa: List<FeedbackPublicQa>,
+    show: Boolean,
+    onDismiss: () -> Unit,
+) {
     BackHandler(enabled = show) { onDismiss() }
     OverlayBottomSheet(
         show = show,
         title = if (detail is FeedbackDetail.Qa) "大家在问" else "我的反馈",
         onDismissRequest = onDismiss,
     ) {
-        DetailBody(detail)
+        DetailBody(detail, replies, publicQa)
     }
 }
 
 @Composable
-private fun DetailBody(detail: FeedbackDetail) {
+private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackReply>, publicQa: List<FeedbackPublicQa>) {
     @Suppress("DEPRECATION")
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val colors = MiuixTheme.colorScheme
@@ -1001,16 +1009,18 @@ private fun DetailBody(detail: FeedbackDetail) {
     val reply: FeedbackReply?
     when (detail) {
         is FeedbackDetail.Qa -> {
-            category = detail.qa.category
-            text = detail.qa.question
+            // 问答整份刷新过的话用新的那份（按问题对上），对不上就用打开时那份
+            val qa = publicQa.firstOrNull { it.question == detail.qa.question } ?: detail.qa
+            category = qa.category
+            text = qa.question
             date = null
-            reply = FeedbackReply(detail.qa.answer, time = "", by = detail.qa.by)
+            reply = FeedbackReply(qa.answer, time = "", by = qa.by)
         }
         is FeedbackDetail.Mine -> {
             category = detail.ticket.category
             text = detail.ticket.content
             date = detail.ticket.createdAt.takeIf { it > 0L }?.let { "提交于 " + dateTimeCn(it) }
-            reply = detail.reply
+            reply = replies[detail.ticket.id]
         }
     }
     val tint = styleOf(category).color
