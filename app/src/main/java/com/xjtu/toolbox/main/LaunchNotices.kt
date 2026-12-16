@@ -80,6 +80,10 @@ class LaunchNotices(
         if (credentialStore.lastRunVersion != BuildConfig.VERSION_NAME) {
             credentialStore.lastRunVersion = BuildConfig.VERSION_NAME
         }
+        // #926：开发版搬去独立应用后，同包名的旧开发版收到过渡版，在这里切回测试版并提示一次
+        if (credentialStore.migrateLegacyDevTrack()) {
+            com.xjtu.toolbox.platform.showBriefMessage("开发版已改为独立应用「岱宗盒子 Dev」，本应用已切回测试版；可在 设置 → 更新 里安装开发版")
+        }
         applyHero(bulletinStore.peekCached(), null)
 
         val fetched = runCatching { BulletinApi.fetch(BuildConfig.VERSION_NAME) }.getOrNull()
