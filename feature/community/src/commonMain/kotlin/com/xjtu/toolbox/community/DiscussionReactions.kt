@@ -231,3 +231,20 @@ fun ReactionPanel(reactions: List<GithubReaction>, enabled: Boolean, onPick: (St
         }
     }
 }
+
+/** 一个表情回应的胶囊（「🎉 2」）：列表卡片和详情主帖用同一个样子，转场时原样飞过去。[onToggle] 为空时只展示。 */
+@Composable
+fun ReactionPill(reaction: GithubReaction, enabled: Boolean, onToggle: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val colors = MiuixTheme.colorScheme
+    val emoji = REACTION_EMOJI[reaction.content] ?: return
+    Text(
+        "$emoji ${reaction.count}",
+        style = MiuixTheme.textStyles.footnote1,
+        color = if (reaction.mine) colors.primary else colors.onSurfaceVariantSummary,
+        modifier = modifier
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (reaction.mine) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainerHigh)
+            .then(if (onToggle != null) Modifier.clickable(enabled = enabled || reaction.mine, onClick = onToggle) else Modifier)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    )
+}

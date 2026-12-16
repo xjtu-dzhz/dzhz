@@ -60,6 +60,8 @@ fun CommentItem(
     val colors = MiuixTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
+    // 长按面板第一次长按才建：几十条回复每条都预先背一个弹窗，打开帖子的第一帧会卡
+    var menuUsed by remember { mutableStateOf(false) }
     var expanded by remember(comment.id) { mutableStateOf(false) }
     // 长按时这一条轻轻压暗，面板收起再还原
     val pressed by animateColorAsState(if (menu) colors.onSurface.copy(alpha = 0.05f) else Color.Transparent, label = "commentPressed")
@@ -74,6 +76,7 @@ fun CommentItem(
                     onClick = {},
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuUsed = true
                         menu = true
                     },
                 )
@@ -116,10 +119,10 @@ fun CommentItem(
                 reactions = comment.reactions,
                 enabled = comment.canReact,
                 onToggle = { onReact(LIKE) },
-                onLongPress = { menu = true },
+                onLongPress = { menuUsed = true; menu = true },
             )
         }
-        CommentActionMenu(
+        if (menuUsed) CommentActionMenu(
             expanded = menu,
             onDismiss = { menu = false },
             reactions = comment.reactions,

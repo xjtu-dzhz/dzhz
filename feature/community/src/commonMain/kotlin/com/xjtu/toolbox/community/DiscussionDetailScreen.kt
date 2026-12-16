@@ -51,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.ui.platform.LocalUriHandler
 import com.xjtu.toolbox.platform.rememberShareLink
 import androidx.compose.ui.text.font.FontWeight
@@ -58,10 +60,13 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.sharedContainer
 import com.xjtu.toolbox.ui.components.sharedText
+import com.xjtu.toolbox.ui.components.sharedReveal
 import androidx.compose.ui.graphics.RectangleShape
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.layout.onSizeChanged
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -131,10 +136,18 @@ fun DiscussionDetailScreen(
     // 锁帖后只有管理员还能回复
     val canReply = !discussion.locked || discussion.canModerate
 
+    // 评论区等进场的一镜到底播完再建：第一帧只画主帖，点开不会先卡一下
+    val visibility = com.xjtu.toolbox.ui.components.LocalSharedVisibilityScope.current
+    var commentsReady by remember { mutableStateOf(visibility == null) }
+    if (!commentsReady) LaunchedEffect(visibility) {
+        snapshotFlow { visibility?.transition?.isRunning == true }.first { !it }
+        commentsReady = true
+    }
+
     // 评论排序：最早（楼层顺序）/ 最新 / 最热；被采纳的回答始终第一楼
     var sort by rememberSaveable { mutableStateOf(CommentSort.OLDEST) }
     val floorOf = remember(comments.items) { comments.items.withIndex().associate { (i, c) -> c.id to i + 1 } }
-    val shown = remember(comments.items, sort) { sortComments(comments.items, sort) }
+    val shown = remember(comments.items, sort, commentsReady) { if (commentsReady) sortComments(comments.items, sort) else emptyList() }
     // 按最新、最热排时只排已加载的不够：把后面的页一口气拉完
     LaunchedEffect(sort, comments.cursor, comments.loading, comments.failed) {
         if (sort != CommentSort.OLDEST && comments.cursor != null && !comments.loading && !comments.failed) loader.fetch(false)
@@ -238,13 +251,18 @@ fun DiscussionDetailScreen(
             }
         },
         bottomBar = {
+            // 回帖栏的高度登记给转场：长帖正文展开 / 收回时飞行的那块不盖住它
+            val reserve = com.xjtu.toolbox.ui.components.LocalSharedBottomReserve.current
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            // 离开时不清零：返回途中还要靠它让开，下次打开帖子会被新量到的高度覆盖
+            Box(Modifier.onSizeChanged { reserve?.value = with(density) { it.height.toDp() } }) {
             ReplyComposer(
                 discussion = discussion,
                 canReply = canReply,
                 target = editor?.takeIf { it.inline },
                 onClearTarget = { editor = null },
                 mentionCandidates = participants,
-                onLike = { vm.reactDiscussion(LIKE) },
+                onReact = vm::reactDiscussion,
                 sending = vm.sendingReply != null,
                 sent = vm.sentReply,
                 error = vm.replyError,
@@ -252,6 +270,7 @@ fun DiscussionDetailScreen(
                 onSentShown = vm::consumeSentReply,
                 onEdit = vm::clearReplyError,
             )
+            }
         },
     ) { top ->
         AppPullToRefresh(
@@ -321,7 +340,7 @@ fun DiscussionDetailScreen(
                             comments.failed && comments.items.isEmpty() ->
                                 ErrorState("回复加载失败", onRetry = { loader.fetch(true) }, modifier = Modifier.fillMaxWidth())
                             comments.failed -> com.xjtu.toolbox.ui.components.TextLink(text = "加载失败，点这里重试", onClick = { loader.fetch(false) })
-                            comments.loading -> CircularProgressIndicator(size = 22.dp)
+                            comments.loading || !commentsReady -> CircularProgressIndicator(size = 22.dp)
                             comments.loaded && comments.items.isEmpty() -> Text(
                                 "还没有人回复，来抢沙发",
                                 style = MiuixTheme.textStyles.body2,
@@ -352,14 +371,16 @@ private fun OriginalPost(
 ) {
     val colors = MiuixTheme.colorScheme
     val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.primary
-    // 首图离开头够近才接列表缩略图的一镜到底；远的图在屏幕外，飞过去反而难看
-    val firstImage = remember(discussion.body) {
-        extractDiscussionImages(discussion.body).firstOrNull()?.takeIf { firstImageNearTop(discussion.body, it) }
-    }
-    val imageModifier: (@Composable (String) -> Modifier)? = if (firstImage == null) null else { url: String ->
-        if (url == firstImage) Modifier.sharedContainer(PostShared.image(discussion.id), RoundedCornerShape(12.dp)) else Modifier
+    // 列表卡片上露出的那几张缩略图（最多 3 张）和正文里同一张图一一配对；在屏幕外的那段飞行按可见范围裁掉
+    val stripImages = remember(discussion.body) { extractDiscussionImages(discussion.body).take(3).toSet() }
+    val imageModifier: (@Composable (String) -> Modifier)? = remember(discussion.id, stripImages) {
+        if (stripImages.isEmpty()) null else { url: String ->
+            if (url in stripImages) Modifier.sharedContainer(PostShared.image(discussion.id, url), RoundedCornerShape(12.dp)) else Modifier
+        }
     }
     var panel by remember { mutableStateOf(false) }
+    // 表情面板第一次打开才建，首帧不多背一个弹窗
+    var panelUsed by remember { mutableStateOf(false) }
     Card(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
@@ -416,8 +437,12 @@ private fun OriginalPost(
             DiscussionStateTags(discussion, Modifier.padding(top = 10.dp))
         }
         Spacer(Modifier.height(12.dp))
-        androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.ui.markdown.LocalMarkdownImageModifier provides imageModifier) {
-            GithubMarkdown(discussion.body.ifBlank { "（没有正文）" })
+        // 正文和列表卡片的两行摘要接成一镜到底：点开时展开、返回时收回
+        // 正文可能很长：不进浮层，留在本页里跟着收放，压在回帖栏下面，返回时盖不住它
+        Box(Modifier.fillMaxWidth().sharedReveal(PostShared.body(discussion.id), inOverlay = false)) {
+            androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.ui.markdown.LocalMarkdownImageModifier provides imageModifier) {
+                GithubMarkdown(discussion.body.ifBlank { "（没有正文）" })
+            }
         }
         discussion.poll?.let { DiscussionPollCard(it, onVote) }
         Spacer(Modifier.height(12.dp))
@@ -429,24 +454,22 @@ private fun OriginalPost(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    LikePill(discussion.reactions, discussion.canReact, onToggle = { onReact(LIKE) }, onLongPress = { panel = true })
+                    Box(Modifier.sharedContainer(PostShared.like(discussion.id), CircleShape)) {
+                        LikePill(discussion.reactions, discussion.canReact, onToggle = { onReact(LIKE) }, onLongPress = { panelUsed = true; panel = true })
+                    }
                     discussion.reactions.filter { it.content != LIKE && it.count > 0 && it.content in REACTION_EMOJI }.forEach { r ->
-                        Text(
-                            "${REACTION_EMOJI.getValue(r.content)} ${r.count}",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = if (r.mine) colors.primary else colors.onSurfaceVariantSummary,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (r.mine) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainerHigh)
-                                .clickable(enabled = discussion.canReact || r.mine) { onReact(r.content) }
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                        ReactionPill(
+                            r,
+                            enabled = discussion.canReact,
+                            onToggle = { onReact(r.content) },
+                            modifier = Modifier.sharedContainer(PostShared.reaction(discussion.id, r.content), CircleShape),
                         )
                     }
-                    AddReactionPill(discussion.canReact) { panel = true }
+                    AddReactionPill(discussion.canReact) { panelUsed = true; panel = true }
                 }
                 MoreMenu(menu)
             }
-            CommentActionMenu(
+            if (panelUsed) CommentActionMenu(
                 expanded = panel,
                 onDismiss = { panel = false },
                 reactions = discussion.reactions,
@@ -559,7 +582,8 @@ private fun ReplyComposer(
     target: EditorTarget?,
     onClearTarget: () -> Unit,
     mentionCandidates: List<CommunityUser>,
-    onLike: () -> Unit,
+    /** 给主帖加 / 撤一个表情回应（赞是 [LIKE]）。 */
+    onReact: (String) -> Unit,
     /** 发送状态都在 ViewModel 里：页面重建（转屏、换主题）后仍知道还在发、发完了没有，不会让同一条再发一次。 */
     sending: Boolean,
     /** 刚发成功的正文；输入框里还是它就清空。 */
@@ -614,7 +638,7 @@ private fun ReplyComposer(
         Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
     }
     val borderColor by androidx.compose.animation.animateColorAsState(
-        if (focused) colors.primary.copy(alpha = 0.55f) else colors.outline.copy(alpha = 0.25f),
+        if (focused) colors.primary.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent,
         androidx.compose.animation.core.tween(180),
         label = "replyBorder",
     )
@@ -623,8 +647,10 @@ private fun ReplyComposer(
         Modifier
             .fillMaxWidth()
             .background(colors.surface)
+            // 顶上一道细线，和正文分开
+            .drawBehind { drawRect(colors.dividerLine, size = androidx.compose.ui.geometry.Size(size.width, 0.5.dp.toPx())) }
             .then(keyboardAvoid)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val targetLabel = when (target) {
@@ -660,14 +686,18 @@ private fun ReplyComposer(
                 field = TextFieldValue(text.replaceRange(start, cursor, inserted), TextRange(start + inserted.length))
             }
         }
+        var panel by remember { mutableStateOf(false) }
+        var panelUsed by remember { mutableStateOf(false) }
+        val writing = focused || text.isNotEmpty()
         Row(verticalAlignment = Alignment.Bottom) {
+            // 输入胶囊：浅底、无边框，聚焦时描一圈主色；左边插图，右边写了字才出现预览
             Row(
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(AppCardColor)
-                    .border(1.dp, borderColor, RoundedCornerShape(24.dp))
-                    .padding(6.dp),
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.surfaceContainerHigh)
+                    .border(1.dp, borderColor, RoundedCornerShape(22.dp))
+                    .padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 CommunityImageActions(enabled = canReply && !sending) { markdown ->
@@ -677,7 +707,7 @@ private fun ReplyComposer(
                     field = TextFieldValue(inserted, TextRange(start + markdown.length))
                 }
                 Box(
-                    Modifier.weight(1f).defaultMinSize(minHeight = 36.dp).padding(end = 6.dp),
+                    Modifier.weight(1f).defaultMinSize(minHeight = 40.dp).padding(end = 4.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     BasicTextField(
@@ -689,7 +719,7 @@ private fun ReplyComposer(
                         maxLines = 6,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp)
+                            .padding(vertical = 9.dp)
                             .focusRequester(focus)
                             .onFocusChanged { focused = it.isFocused },
                     )
@@ -702,9 +732,13 @@ private fun ReplyComposer(
                         )
                     }
                 }
-                if (text.isNotBlank()) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = text.isNotBlank(),
+                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.6f),
+                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.6f),
+                ) {
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape).clickable { preview = !preview },
+                        Modifier.size(40.dp).clip(CircleShape).clickable { preview = !preview },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -715,33 +749,62 @@ private fun ReplyComposer(
                         )
                     }
                 }
-                if (focused || text.isNotEmpty()) {
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(if (canSend) colors.primary else colors.onSurface.copy(alpha = 0.10f))
-                            .clickable(enabled = canSend, onClick = send),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (sending) {
-                            CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
-                        } else {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Send,
-                                "发送",
-                                Modifier.size(18.dp),
-                                tint = if (canSend) colors.onPrimary else colors.onSurfaceVariantSummary,
+            }
+            Spacer(Modifier.width(8.dp))
+            // 右边：没在写时是赞（和主帖互动栏同一个胶囊，长按出全部表情），一写字就换成发送键
+            Box(Modifier.defaultMinSize(minHeight = 44.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.animation.AnimatedContent(
+                    targetState = writing,
+                    transitionSpec = {
+                        (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)) +
+                            androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 600f), initialScale = 0.5f)) togetherWith
+                            (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) +
+                                androidx.compose.animation.scaleOut(targetScale = 0.5f))
+                    },
+                    contentAlignment = Alignment.Center,
+                    label = "composerTrailing",
+                ) { isWriting ->
+                    if (isWriting) {
+                        val sendBg by androidx.compose.animation.animateColorAsState(
+                            if (canSend) colors.primary else colors.onSurface.copy(alpha = 0.10f), label = "sendBg",
+                        )
+                        Box(
+                            Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(sendBg)
+                                .clickable(enabled = canSend, onClick = send),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (sending) {
+                                CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    Icons.Filled.ArrowUpward,
+                                    "发送",
+                                    Modifier.size(22.dp),
+                                    tint = if (canSend) colors.onPrimary else colors.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+                    } else {
+                        Box {
+                            LikePill(
+                                discussion.reactions,
+                                discussion.canReact,
+                                onToggle = { onReact(LIKE) },
+                                onLongPress = { panelUsed = true; panel = true },
+                            )
+                            if (panelUsed) CommentActionMenu(
+                                expanded = panel,
+                                onDismiss = { panel = false },
+                                reactions = discussion.reactions,
+                                canReact = discussion.canReact,
+                                onReact = onReact,
+                                actions = emptyList(),
                             )
                         }
                     }
-                }
-            }
-            // 没在写的时候，右边是赞
-            if (!focused && text.isEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.height(50.dp), contentAlignment = Alignment.Center) {
-                    LikeAction(discussion.reactions, discussion.canReact, "赞", onClick = onLike)
                 }
             }
         }
