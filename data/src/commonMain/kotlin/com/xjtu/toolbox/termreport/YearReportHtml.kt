@@ -278,7 +278,7 @@ private fun YearReport.extrasSlide(): String? {
     val closing = when {
         (agent?.messages ?: 0) >= 50 -> "和小岱聊的那 ${agent!!.messages} 句里，藏着不少半夜才冒出来的念头吧"
         (games?.minutes ?: 0) >= 60 -> "课余玩了 ${games!!.minutes} 分钟小游戏，弦绷紧的时候，总得留点空档喘口气"
-        (todos?.done ?: 0) >= 20 -> "列下的待办勾掉了 ${todos!!.done} 件，桩桩件件都有着落"
+        (todos?.done ?: 0) >= 20 -> "记在备忘里的那 ${todos!!.done} 件事都办妥了，心里悬着的事也能放下来不少"
         (library?.days ?: 0) >= 30 -> "去了 ${library!!.days} 天图书馆，安静翻书的日子不会白费"
         else -> null
     }
@@ -400,7 +400,7 @@ private fun YearReport.journeySlide(j: Journey, c: Cohort): String = slide("这�
     if (j.top95 > 0) note("sparkle", "拿过 ${j.top95} 门 95 分以上")
     j.best?.let { note("trophy", "分数最高的是「${it.courseName}」，${scoreLabel(it)}") }
     if (j.madeUp > 0) note("heart", "挂过的 ${j.madeUp} 门，你都考回来了，重新坐回那间教室挺需要勇气的")
-    if (rise < 0.3 && j.top95 == 0 && j.madeUp == 0) note("check", "这几个学期一直走得稳稳当当")
+    if (rise < 0.3 && j.top95 == 0 && j.madeUp == 0) note("check", "好几个学期读下来一直很稳，把每一学期的课都照顾得很周全")
     quote("从${j.terms.first().first}到现在，${j.courses} 门课，好些老师和同桌的名字，现在还能想起来吧")
 }
 
@@ -443,7 +443,7 @@ private fun YearReport.nextYearSlide(): String? {
             c.graduatedThisYear(y) -> {
                 big("毕业快乐", 60)
                 body(
-                    if (c.postgraduate) "这是你读研的最后一本手账，往后的路顺顺当当"
+                    if (c.postgraduate) "这是你读研的最后一本手账，愿往后的路顺顺当当"
                     else "这是你本科的最后一本手账，以后大概不用再赶早八了"
                 )
                 note("heart", "祝往后的日子三餐按时，常有好觉")
@@ -455,15 +455,15 @@ private fun YearReport.nextYearSlide(): String? {
                 note("flower", "明年三月底还能再看一次樱花，今年秋天的梧桐，是本科的最后一季")
                 note(
                     "heart",
-                    if ((lateNight?.nights ?: 0) >= 15) "今年熬了 ${lateNight!!.nights} 个深夜，祝明年毕设顺顺利利，早点休息"
-                    else "祝毕业前这一程顺顺当当，去往想去的地方"
+                    if ((lateNight?.nights ?: 0) >= 15) "今年熬了 ${lateNight!!.nights} 个深夜，祝明年写毕设时一切顺手，夜里都能早点睡个安稳觉"
+                    else "祝毕业前剩下的这半年不留遗憾，能去往你真正想去的地方"
                 )
                 quote("能一块儿吃饭的人都还在，多约几顿吧")
             }
             c.postgraduate -> {
                 big("读研第 $next 年", 56)
                 body("工位和食堂都熟门熟路了，愿新的一年走得更从容些")
-                note("heart", "祝明年的实验和论文都顺顺当当，少改几版")
+                note("heart", "祝明年手头的实验和论文都少走弯路，早点忙完出来晒晒太阳")
             }
             c.fromProfile -> {
                 big(gradeName(next), 80)
@@ -712,9 +712,9 @@ private fun YearReport.posterSlide(logo: String?): String {
         "满课" -> "课表排满的一年，教学楼之间没少奔波"
         "自习" -> "在图书馆坐得住的人，心里都有数"
         "夜猫子" -> "熬过不少夜，新的一年早点睡"
-        "好奇" -> "冒出来的那么多念头，都没让它白白溜走"
-        "计划" -> "琐碎的日子，被你一件件理顺了"
-        else -> "平平安安、按部就班，就是好年景"
+        "好奇" -> "这一年冒出来的许多好奇，你都认真去寻找过答案"
+        "计划" -> "再繁杂的日常，落在你手里也被耐心地捋出了头绪"
+        else -> "按照自己的步子把寻常日子过好，就是很难得的一年"
     }
     val lines = buildList {
         card?.topCanteen?.let { (name, n) -> add("去了 $n 次$name") }
