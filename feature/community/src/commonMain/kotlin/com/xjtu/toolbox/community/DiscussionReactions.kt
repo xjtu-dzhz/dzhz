@@ -169,11 +169,16 @@ private fun BouncyThumb(liked: Boolean, tint: Color, size: androidx.compose.ui.u
     val scale = remember { androidx.compose.animation.core.Animatable(1f) }
     var last by remember { mutableStateOf(liked) }
     androidx.compose.runtime.LaunchedEffect(liked) {
-        if (liked && !last) {
+        val wasLiked = last
+        // 先记下状态再挂起：动画中途被打断（连点、请求失败回滚）也不会漏记
+        last = liked
+        if (liked && !wasLiked) {
             scale.animateTo(1.35f, androidx.compose.animation.core.tween(110))
             scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 500f))
+        } else {
+            // 取消赞会打断还没弹完的动画：缩放直接回到原样，不停在半路
+            scale.snapTo(1f)
         }
-        last = liked
     }
     top.yukonga.miuix.kmp.basic.Icon(
         if (liked) androidx.compose.material.icons.Icons.Filled.ThumbUp else androidx.compose.material.icons.Icons.Outlined.ThumbUp,

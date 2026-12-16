@@ -127,6 +127,7 @@ fun DiscussionsScreen(
             title = "社区",
             onBack = onBack,
             root = true,
+            edgeToEdgeBottom = true,
             actions = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -204,7 +205,8 @@ fun DiscussionsScreen(
                         state = listState,
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp)),
+                        // 底部沉浸：列表铺到手势条底下，末尾补上手势条那么高
+                        contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp + navigationBarBottom())),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         // 窄屏顶部用分区胶囊代替原分区菜单，枚举写死不靠网络，第一帧即稳定显示

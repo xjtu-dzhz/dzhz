@@ -53,12 +53,6 @@ val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { nu
 val LocalSharedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 private val LocalSharedViewportSize = compositionLocalOf { IntSize.Zero }
 
-/**
- * 页面底部还有一块不该被飞行中的共享元素盖住的东西（帖子详情的回帖栏）时，那一页把它的高度写进来；
- * 两页共用同一份，所以返回途中列表那一侧的元素也会让开。离开那一页时清零。
- */
-val LocalSharedBottomReserve = compositionLocalOf<androidx.compose.runtime.MutableState<Dp>?> { null }
-
 /** 共享过渡时两页之间默认的淡入淡出：飞的是那块共享的元素，整页再横滑就乱了。 */
 fun sharedFade(durationMillis: Int = 320): ContentTransform =
     fadeIn(tween(durationMillis)) togetherWith fadeOut(tween(durationMillis))
@@ -76,7 +70,6 @@ fun <S> SharedAnimatedContent(
     content: @Composable AnimatedContentScope.(targetState: S) -> Unit,
 ) {
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    val bottomReserve = remember { mutableStateOf(0.dp) }
     SharedTransitionLayout(modifier.onSizeChanged { viewportSize = it }) {
         val shared = this
         AnimatedContent(
@@ -90,7 +83,6 @@ fun <S> SharedAnimatedContent(
                 LocalSharedTransitionScope provides shared,
                 LocalSharedVisibilityScope provides this,
                 LocalSharedViewportSize provides viewportSize,
-                LocalSharedBottomReserve provides bottomReserve,
             ) { content(state) }
         }
     }
@@ -109,9 +101,8 @@ fun Modifier.sharedContainer(key: Any, shape: Shape): Modifier {
     val visibility = LocalSharedVisibilityScope.current ?: return this
     val viewport = LocalSharedViewportSize.current
     val bottomReserve = LocalTabBottomPadding.current
-    val pageReserve = LocalSharedBottomReserve.current
-    val overlayClip = remember(shape, viewport, bottomReserve, pageReserve) {
-        ViewportOverlayClip(shape, viewport, bottomReserve, pageReserve)
+    val overlayClip = remember(shape, viewport, bottomReserve) {
+        ViewportOverlayClip(shape, viewport, bottomReserve)
     }
     return with(shared) {
         this@sharedContainer.sharedBounds(
@@ -127,7 +118,6 @@ private class ViewportOverlayClip(
     private val shape: Shape,
     private val viewport: IntSize,
     private val bottomReserve: Dp,
-    private val pageReserve: androidx.compose.runtime.State<Dp>? = null,
 ) : OverlayClip {
     private val shapePath = Path()
     private val viewportPath = Path()
@@ -143,7 +133,7 @@ private class ViewportOverlayClip(
         shapePath.translate(bounds.topLeft)
         if (viewport.width <= 0 || viewport.height <= 0) return shapePath
 
-        val reservePx = with(density) { maxOf(bottomReserve, pageReserve?.value ?: 0.dp).toPx() }.coerceAtLeast(0f)
+        val reservePx = with(density) { bottomReserve.toPx() }.coerceAtLeast(0f)
         val visibleHeight = (viewport.height.toFloat() - reservePx).coerceAtLeast(0f)
         // 元素完全在可见范围内时直接按自身形状裁切，省去路径求交
         if (bounds.left >= 0f && bounds.top >= 0f && bounds.right <= viewport.width && bounds.bottom <= visibleHeight) {
@@ -179,30 +169,42 @@ fun Modifier.sharedText(key: Any): Modifier {
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.sharedReveal(
-    key: Any,
-    /**
-     * 飞行时画不画到最上层的浮层里。很长的那一端（帖子详情的整篇正文）传 false：留在自己页面里跟着收放，
-     * 天然压在那一页的底栏、顶栏下面，返回途中怎么收都盖不住它们。
-     */
-    inOverlay: Boolean = true,
-): Modifier {
+fun Modifier.sharedReveal(key: Any): Modifier {
     val shared = LocalSharedTransitionScope.current ?: return this
     val visibility = LocalSharedVisibilityScope.current ?: return this
     val viewport = LocalSharedViewportSize.current
     val bottomReserve = LocalTabBottomPadding.current
-    val pageReserve = LocalSharedBottomReserve.current
-    val overlayClip = remember(viewport, bottomReserve, pageReserve) {
-        ViewportOverlayClip(androidx.compose.ui.graphics.RectangleShape, viewport, bottomReserve, pageReserve)
+    val overlayClip = remember(viewport, bottomReserve) {
+        ViewportOverlayClip(androidx.compose.ui.graphics.RectangleShape, viewport, bottomReserve)
     }
     return with(shared) {
         this@sharedReveal.sharedBounds(
             sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = visibility,
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.None, Alignment.TopStart),
-            renderInOverlayDuringTransition = inOverlay,
             clipInOverlayDuringTransition = overlayClip,
         )
+    }
+}
+
+/**
+ * 页面底部的常驻栏（帖子详情的回帖栏）：转场期间画在共享元素的浮层之上，飞行中的正文、图片盖不住它；
+ * 跟着页面从底部滑入、滑出，不会在退场时干等共享元素落定。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedBottomBar(): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalSharedVisibilityScope.current ?: return this
+    return with(shared) {
+        with(visibility) {
+            this@sharedBottomBar
+                .renderInSharedTransitionScopeOverlay(zIndexInOverlay = 1f)
+                .animateEnterExit(
+                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it },
+                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it },
+                )
+        }
     }
 }
 

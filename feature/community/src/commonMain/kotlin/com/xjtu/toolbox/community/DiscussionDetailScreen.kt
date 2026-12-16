@@ -61,12 +61,12 @@ import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.sharedContainer
 import com.xjtu.toolbox.ui.components.sharedText
 import com.xjtu.toolbox.ui.components.sharedReveal
+import com.xjtu.toolbox.ui.components.sharedBottomBar
 import androidx.compose.ui.graphics.RectangleShape
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
-import androidx.compose.ui.layout.onSizeChanged
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -166,8 +166,10 @@ fun DiscussionDetailScreen(
     }
     LaunchedEffect(vm.scrollToEnd, comments.loading, comments.items.size) {
         if (vm.scrollToEnd && !comments.loading && comments.items.isNotEmpty()) {
-            // 前面有主帖和「评论」两项；按最新排时新回复在最上面
-            listState.animateScrollToItem(if (sort == CommentSort.NEWEST) 2 else 1 + comments.items.size)
+            // 按新回复在排好的列表里的位置滚：有置顶的采纳回答时，「最新」的第一条并不是它。前面有主帖和「评论」两项
+            val newest = comments.items.last().id
+            val at = shown.indexOfFirst { it.id == newest }.takeIf { it >= 0 } ?: (comments.items.size - 1)
+            listState.animateScrollToItem(2 + at)
             vm.scrollToEnd = false
         }
     }
@@ -251,11 +253,8 @@ fun DiscussionDetailScreen(
             }
         },
         bottomBar = {
-            // 回帖栏的高度登记给转场：长帖正文展开 / 收回时飞行的那块不盖住它
-            val reserve = com.xjtu.toolbox.ui.components.LocalSharedBottomReserve.current
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            // 离开时不清零：返回途中还要靠它让开，下次打开帖子会被新量到的高度覆盖
-            Box(Modifier.onSizeChanged { reserve?.value = with(density) { it.height.toDp() } }) {
+            // 转场期间回帖栏画在共享元素之上：长帖正文展开、收回时盖不住它；跟着页面从底部滑入滑出
+            Box(Modifier.sharedBottomBar()) {
             ReplyComposer(
                 discussion = discussion,
                 canReply = canReply,
@@ -438,8 +437,7 @@ private fun OriginalPost(
         }
         Spacer(Modifier.height(12.dp))
         // 正文和列表卡片的两行摘要接成一镜到底：点开时展开、返回时收回
-        // 正文可能很长：不进浮层，留在本页里跟着收放，压在回帖栏下面，返回时盖不住它
-        Box(Modifier.fillMaxWidth().sharedReveal(PostShared.body(discussion.id), inOverlay = false)) {
+        Box(Modifier.fillMaxWidth().sharedReveal(PostShared.body(discussion.id))) {
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.ui.markdown.LocalMarkdownImageModifier provides imageModifier) {
                 GithubMarkdown(discussion.body.ifBlank { "（没有正文）" })
             }
