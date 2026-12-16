@@ -381,7 +381,7 @@ object ChatterPool {
         fun on(year: Int) = runCatching { LocalDate(year, birth.month, birth.dayOfMonth) }.getOrElse { LocalDate(year, 2, 28) }
         // 最近一次已经到了的生日：今年的还没到就看去年的（12 月底生日、1 月初才打开也能补上）
         val last = on(today.year).let { if (it > today) on(today.year - 1) else it }
-        if (last == facts.birthdayWished) return emptyList()
+        if (last == facts.birthdayWished || isWishedNow(last)) return emptyList()
         val daysAfter = today.toEpochDays() - last.toEpochDays()
         val big = w * 20
         return when (daysAfter) {
@@ -404,9 +404,26 @@ object ChatterPool {
      */
     var onBirthdayShown: (LocalDate) -> Unit = {}
 
+    /**
+     * 本进程里刚祝过的那一次生日（连同账号）。首屏的 [ChatterFacts] 是进页时读的快照，
+     * 祝过之后再点头像还是旧值；每次选句都再看这一份，同一次生日不会祝第二遍。
+     */
+    private var wishedNow: Pair<String?, LocalDate>? = null
+
+    private fun isWishedNow(birthday: LocalDate): Boolean =
+        wishedNow == (com.xjtu.toolbox.account.AccountContext.activeAccountId to birthday)
+
+    /** 记下本进程里这一次生日已经祝过（落盘由 [onBirthdayShown] 的接收方负责）。 */
+    fun markBirthdayWished(birthday: LocalDate) {
+        wishedNow = com.xjtu.toolbox.account.AccountContext.activeAccountId to birthday
+    }
+
     /** 展示一句闲话后调用：是生日祝福就记下来。 */
     fun reportShown(line: ChatterLine) {
-        line.birthdayOf?.let { onBirthdayShown(it) }
+        line.birthdayOf?.let {
+            markBirthdayWished(it)
+            onBirthdayShown(it)
+        }
     }
 
     private const val BDAY_LATE = "bday_late"

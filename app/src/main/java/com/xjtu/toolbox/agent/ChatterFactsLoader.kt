@@ -22,7 +22,7 @@ internal object ChatterFactsLoader {
     ): ChatterFacts = runCatching {
         // 首屏问候在 :feature:agent 里挑句子、拿不到 Context：展示了生日祝福就经这个钩子落盘
         val app = ctx.applicationContext
-        ChatterPool.onBirthdayShown = { recordBirthdayWished(app, it) }
+        ChatterPool.onBirthdayShown = { recordWishedToDisk(app, it) }
         val holidays = HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(ctx)).mapKeys { it.key.toJavaTime() }
         val nextHoliday = nextHoliday(holidays, today)
 
@@ -81,15 +81,21 @@ internal object ChatterFactsLoader {
      * 自动气泡、点一下回话、首屏问候展示了生日祝福都调这里，三处共用一份，不靠最近说过的句子去重。
      */
     fun recordBirthdayWished(ctx: Context, birthday: kotlinx.datetime.LocalDate) {
-        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty()
+        ChatterPool.markBirthdayWished(birthday)
         ctx.getSharedPreferences(WISHED_PREFS, Context.MODE_PRIVATE).edit()
-            .putString(WISHED_KEY, "$account|$birthday").apply()
+            .putString(wishedKey(), birthday.toString()).apply()
     }
 
+    private fun recordWishedToDisk(ctx: Context, birthday: kotlinx.datetime.LocalDate) {
+        ctx.getSharedPreferences(WISHED_PREFS, Context.MODE_PRIVATE).edit()
+            .putString(wishedKey(), birthday.toString()).apply()
+    }
+
+    /** 每个账号一条：A、B 轮流登录时互不覆盖。 */
+    private fun wishedKey() = WISHED_KEY + "_" + com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty()
+
     private fun birthdayWished(ctx: Context): kotlinx.datetime.LocalDate? {
-        val raw = ctx.getSharedPreferences(WISHED_PREFS, Context.MODE_PRIVATE).getString(WISHED_KEY, null) ?: return null
-        val (account, date) = raw.split('|').takeIf { it.size == 2 } ?: return null
-        if (account != com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty()) return null
-        return runCatching { kotlinx.datetime.LocalDate.parse(date) }.getOrNull()
+        val raw = ctx.getSharedPreferences(WISHED_PREFS, Context.MODE_PRIVATE).getString(wishedKey(), null) ?: return null
+        return runCatching { kotlinx.datetime.LocalDate.parse(raw) }.getOrNull()
     }
 }

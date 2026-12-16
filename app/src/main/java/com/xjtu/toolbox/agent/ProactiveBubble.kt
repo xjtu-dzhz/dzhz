@@ -181,6 +181,8 @@ object ProactiveRules {
 
     fun lastShownAt(ctx: Context, id: String): Long = stamp(ctx, "shown_$id")
     fun lastAnyAt(ctx: Context): Long = stamp(ctx, "shown_any")
+    /** 上一个正事提醒（不含闲话）的时刻：正事之间的全局冷却只看它，闲话不把正事往后推。 */
+    private fun lastAlertAt(ctx: Context): Long = stamp(ctx, "shown_alert_at")
     private fun lastChatterAt(ctx: Context): Long = stamp(ctx, "shown_chatter_at")
 
     /**
@@ -224,6 +226,7 @@ object ProactiveRules {
         val now = System.currentTimeMillis()
         val e = prefs(ctx).edit().putLong("shown_$id", now).putLong("shown_any", now)
         if (id == CHATTER_ID) e.putLong("shown_chatter_at", now).putString("chatter_slot", slotKey(now))
+        else e.putLong("shown_alert_at", now)
         e.apply()
     }
 
@@ -337,7 +340,9 @@ object ProactiveRules {
         accountType: AccountType?,
         globalCooldownMs: Long,
     ): ProactiveMessage? {
-        if (now - lastAnyAt(ctx) < globalCooldownMs) return null
+        // 正事之间按全局冷却；刚冒过一句闲话只让开几分钟，别连着冒，也不把等着的待办往后推一整轮
+        if (now - lastAlertAt(ctx) < globalCooldownMs) return null
+        if (now - lastAnyAt(ctx) < SLOT_GAP_MS) return null
         var inboxPick: com.xjtu.toolbox.inbox.InboxGroup? = null
         val candidates = buildList {
             // 课表变更排最前：调课停课换教室不知道就会白跑一趟，
