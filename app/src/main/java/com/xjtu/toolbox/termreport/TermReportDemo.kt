@@ -151,7 +151,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
             Season(
                 SeasonKey.WINTER_START, moment = null,
                 items = listOf(
-                    SeasonItem(d(1, 2), "今年第一笔", "", "07:42，在康桥苑一楼"),
+                    SeasonItem(d(1, 2), "今年第一笔", "", "7:42，在康桥苑"),
                     SeasonItem(d(2, 17), "春节", "", "凌晨 1 点还开着盒子"),
                 ),
                 sections = 58, meals = 74, topPlace = "康桥苑" to 31, away = d(1, 18) to 37,
@@ -180,7 +180,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
                 SeasonKey.AUTUMN,
                 moment = SeasonMoment(d(11, 23), d(11, 29), "第八届金色梧桐节", "彭康路上的梧桐叶，落了一地", "梧桐节那周", "往图书馆钻了 3 趟"),
                 items = listOf(
-                    SeasonItem(d(9, 13), "开学典礼", "7101 名新同学走进交大，像当年的你一样", "上了「操作系统」等 3 门课"),
+                    SeasonItem(d(9, 13), "开学典礼", "2026 级的 7101 名新同学来了，你的学号又老了一届", "上了「操作系统」等 3 门课"),
                     SeasonItem(d(9, 25), "中秋", "", "去了趟兴华超市"),
                     SeasonItem(d(10, 21), "今年最满的一天", "", "一天 10 节课，从早坐到晚"),
                 ),
@@ -214,7 +214,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
             EventDay(d(4, 8), "交大 130 岁", "建校 130 周年，西迁 70 周年，你在交大赶上了这一年", "上了 4 节课，在梧桐苑吃了 2 顿", true),
             EventDay(d(6, 13), "四六级", "早起去考场的那天，教学楼外排了老长的队", "在南洋餐厅吃了一顿", false),
             EventDay(d(7, 20), "世界杯决赛", "那晚半个地球都在等凌晨 3 点开球", "凌晨 3 点，你也还没睡", false),
-            EventDay(d(9, 13), "开学典礼", "7101 名新同学走进交大，像当年的你一样", "上了 2 节课，在康桥苑吃了 3 顿", true),
+            EventDay(d(9, 13), "开学典礼", "2026 级的 7101 名新同学来了，你的学号又老了一届", "上了 2 节课，在康桥苑吃了 3 顿", true),
             EventDay(d(12, 19), "考研", "十二月最冷的两天，校园里不少人在奔赴考场", "打开了 6 次盒子", false),
         ),
         lateNight = LateNight(d(6, 28), "3 点多", null, examWeek = true, nights = 23, isMeal = false),

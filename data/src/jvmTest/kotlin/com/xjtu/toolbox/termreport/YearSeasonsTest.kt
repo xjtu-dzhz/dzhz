@@ -130,9 +130,18 @@ class YearSeasonsTest {
         val fresh = seasons(
             year = 2026, until = dec, courses = null, card = null, txs = emptyList(),
             traces = traces(txs = listOf(meal(gaokaoDay, "12:00"))), specialDays = emptyList(),
-            includeGaokao = true,
-        ).first { it.key == SeasonKey.SUMMER }
-        assertTrue(fresh.items.any { it.title == "高考" }, "大一新生展示高考")
+            includeGaokao = true, isNewIntake = true,
+        )
+        assertTrue(fresh.first { it.key == SeasonKey.SUMMER }.items.any { it.title == "高考" }, "大一新生展示高考")
+        val freshOpening = fresh.first { it.key == SeasonKey.AUTUMN }.items.first { it.title == "开学典礼" }.line
+        assertTrue("7101 个人里的一个" in freshOpening, "大一新生开学典礼不串辈：$freshOpening")
+        val seniorOpening = nonFresh.let {
+            seasons(
+                year = 2026, until = dec, courses = null, card = null, txs = emptyList(),
+                traces = traces(), specialDays = emptyList(),
+            ).first { s -> s.key == SeasonKey.AUTUMN }.items.first { item -> item.title == "开学典礼" }.line
+        }
+        assertTrue("学号又老了一届" in seniorOpening, "老生展示学号老了一届：$seniorOpening")
     }
 
     @Test

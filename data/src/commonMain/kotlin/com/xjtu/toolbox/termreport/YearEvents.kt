@@ -69,7 +69,7 @@ internal object YearEvents {
                 "https://m.gmw.cn/2026-09/09/content_1304561777.htm"),
             Event(LocalDate(2026, 6, 24), "毕业典礼", "4849 名本科同学毕业，往后食堂里熟面孔少一批，天南海北的朋友多一圈", Kind.XJTU,
                 "http://news.xjtu.edu.cn/info/1002/233172.htm"),
-            Event(LocalDate(2026, 9, 13), "开学典礼", "7101 名新同学走进交大，像当年的你一样", Kind.XJTU,
+            Event(LocalDate(2026, 9, 13), "开学典礼", "2026 级的 7101 名新同学来了，你的学号又老了一届", Kind.XJTU,
                 "http://news.xjtu.edu.cn/info/1219/234740.htm"),
             Event(LocalDate(2026, 12, 12), "四六级", "年底这一场，考场外风挺凉", Kind.STUDENT,
                 "https://m.gmw.cn/2026-09/09/content_1304561777.htm"),

@@ -59,7 +59,7 @@ object YearReportReminder {
     fun notificationIfDue(account: String?, today: LocalDate = todayOnCampus()): ReportReminder? {
         fun key(y: Int) = "notified:${account.orEmpty()}:$y"
         val year = dueYear(today) { store.getString(key(it)) != null } ?: return null
-        return ReportReminder("$year 年度手账好了", "这一年过得挺快，坐下来慢慢翻吧") {
+        return ReportReminder("$year 年度手账写好了", "今年的早八、食堂和晚归的夜，都替你收进这几页了") {
             store.putString(key(year), today.toString())
         }
     }
@@ -378,7 +378,8 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
                 }.filter { it.first.year == year && it.first <= until }
                 val showKaoyan = cohort != null && cohort.fromProfile && !cohort.postgraduate && cohort.graduatesNextYear(year)
                 val showGaokao = cohort != null && cohort.fromProfile && !cohort.postgraduate && cohort.enrollYear == year
-                seasons(year, until, courses, card, txs, traces, special, termEnds, extra, includeKaoyan = showKaoyan, includeGaokao = showGaokao)
+                val isNewIntake = cohort != null && cohort.enrollYear == year
+                seasons(year, until, courses, card, txs, traces, special, termEnds, extra, includeKaoyan = showKaoyan, includeGaokao = showGaokao, isNewIntake = isNewIntake)
             }.getOrDefault(emptyList()),
             specialDays = special,
             project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
@@ -389,10 +390,17 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             eventDays = mutableSetOf<String>().let { used ->
                 val showKaoyan = cohort != null && cohort.fromProfile && !cohort.postgraduate && cohort.graduatesNextYear(year)
                 val showGaokao = cohort != null && cohort.fromProfile && !cohort.postgraduate && cohort.enrollYear == year
+                val isNewIntake = cohort != null && cohort.enrollYear == year
                 (YearEvents.events(year).filter {
                     it.date <= until && (showKaoyan || it.title != "考研") && (showGaokao || it.title != "高考")
                 }.mapNotNull { e ->
-                    traces.line(e.date, used)?.let { EventDay(e.date, e.title, e.line, it, e.kind == YearEvents.Kind.XJTU) }
+                    val line = when {
+                        e.title != "开学典礼" -> e.line
+                        showGaokao -> YearEvents.undergradIntake[year]?.people?.let { "这一天，你也是这 ${it.removeSuffix("名").trim()} 个人里的一个" } ?: "这一天，你也是今年新同学里的一个"
+                        isNewIntake -> YearEvents.undergradIntake[year]?.people?.let { "交大迎来了 $it 本科新同学" } ?: e.line
+                        else -> e.line
+                    }
+                    traces.line(e.date, used)?.let { EventDay(e.date, e.title, line, it, e.kind == YearEvents.Kind.XJTU) }
                 } + listOfNotNull(worldCup)).sortedBy { it.date }
             },
             lateNight = runCatching { lateNight(usageHours(usageRows), txs, terms) }.getOrNull(),
