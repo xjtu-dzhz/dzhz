@@ -220,13 +220,16 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 - CI 会运行 `pr-gate`：`:app` 必须能编译，`:core` 与 `:web` 必须能编译到 wasmJs，所有 KMP 模块的 `jvmTest` 以及 `:server`、`:desktop` 的测试都要通过。不要把 Android/JVM 专属依赖带进 `:core` 的 `commonMain`。
 - `String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO` 在 JVM 上能编译、在 wasmJs 上不能，只看 import 查不出来。改共享层后应当真编一次 wasmJs，例如 `./gradlew :shared:model:compileKotlinWasmJs :feature:home:compileKotlinWasmJs`。
 - 修改桌面端时运行 `./gradlew :desktop:test`；涉及安装包时确认 `desktopPackageVersion` 已同步。
+- 共享层（`:shared:{model,navigation,designsystem,network}`、`:feature:*`、`:core`）同时有 iOS 目标（`iosArm64`、`iosSimulatorArm64`）。新增 `expect` 时要在 `iosMain` 补 `actual`，暂时做不了的可以先 `TODO()` 或返回空值并写明原因。iOS 的 klib 在 Windows、Linux 上也能编，例如 `./gradlew :shared:model:compileKotlinIosArm64`；链接与运行要在 Mac 上，见 [`iosApp/README.md`](iosApp/README.md)。`pr-gate` 暂不检查 iOS 编译。
+- 只做 Android 的开发者可以在用户级 `~/.gradle/gradle.properties`（不进仓库）写 `toolbox.ios=false` 关掉 iOS 目标，省去 Kotlin/Native 工具链下载与同步时间；不得在仓库根的 `gradle.properties` 或 CI 里关掉它。
 
 模块依赖方向：
 
 - `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖；
-- 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 用 `web/`）；
+- 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 与 iOS 用 `:shared:network` 的 serve 客户端）；
 - `:core` 只放三端共用的应用壳（`shell/`）与演示模式（`demo/`），不放功能代码；
 - `:data` 放 Android、桌面与 serve 服务端共用、需要直连学校（经 `:shared:data` 的 OkHttp）的功能代码，例如学期手账、后台提醒检查、小岱工具、学辅资料。它只有 jvm 与 android 两个目标，网页端用不到；能做成纯 common 的代码仍应放进 `:feature:*` 或 `:shared:*`；
+- `:ios` 是 iOS 壳，骨架阶段走 serve 模式（学校的登录与取数在 `:server` 里），只依赖 `:core`；`:shared:data` 与 `:data` 没有 iOS 目标。`shared/http/`（OkHttp / jsoup 别名层与迷你 OkHttp）是 iOS 将来直连学校用的，代码已写好但未纳入构建，启用步骤见该目录 README；
 - `:thirdparty:backdrop` 是 vendor 的 kyant backdrop（加了 `sampling` 开关），根 `build.gradle.kts` 用 `dependencySubstitution` 顶替 Maven 坐标。
 - 不得提交构建产物、APK/AAB、`build/` 目录、签名文件或本地配置。
 
@@ -258,3 +261,4 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 首页卡片「一镜到底」转场 |
 | [`docs/miuix.md`](docs/miuix.md) | MIUIX 组件用法与本项目约定 |
 | [`docs/campus-sports.md`](docs/campus-sports.md) | Android 校园体育的接口、缓存和办理边界 |
+| [`iosApp/README.md`](iosApp/README.md) | iOS 骨架：运行方式、代码位置、开发提示 |
