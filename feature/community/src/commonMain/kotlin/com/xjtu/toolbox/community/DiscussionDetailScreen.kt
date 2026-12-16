@@ -4,6 +4,12 @@ package com.xjtu.toolbox.community
 // DiscussionCommentActions.kt。界面改用 MIUIX，按论坛楼层重排：主帖卡片、N 楼、楼主标记、楼中楼预览、
 // 表情回应、投票、引用、分享、关闭 / 锁定 / 折叠、底部回帖栏、全屏编辑页（编辑 / 预览）。
 
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import com.xjtu.toolbox.ui.glass.CouiToolbarTextButton
 import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
 import com.xjtu.toolbox.ui.glass.ReportScrollPosition
@@ -754,10 +760,9 @@ private fun ReplyComposer(
                 androidx.compose.animation.AnimatedContent(
                     targetState = writing,
                     transitionSpec = {
-                        (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)) +
-                            androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 600f), initialScale = 0.5f)) togetherWith
-                            (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) +
-                                androidx.compose.animation.scaleOut(targetScale = 0.5f))
+                        // + 比中缀的 togetherWith 结合得紧，两边不用再加括号
+                        fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 600f), initialScale = 0.5f) togetherWith
+                            fadeOut(tween(120)) + scaleOut(targetScale = 0.5f)
                     },
                     contentAlignment = Alignment.Center,
                     label = "composerTrailing",

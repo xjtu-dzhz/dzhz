@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.community
 
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -196,8 +200,8 @@ private fun RollingCount(text: String, color: Color, style: androidx.compose.ui.
         targetState = text,
         transitionSpec = {
             val up = (targetState.toIntOrNull() ?: 0) >= (initialState.toIntOrNull() ?: 0)
-            (androidx.compose.animation.slideInVertically { if (up) it else -it } + androidx.compose.animation.fadeIn()) togetherWith
-                (androidx.compose.animation.slideOutVertically { if (up) -it else it } + androidx.compose.animation.fadeOut())
+            slideInVertically { if (up) it else -it } + fadeIn() togetherWith
+                slideOutVertically { if (up) -it else it } + fadeOut()
         },
         label = "rollingCount",
     ) { t -> Text(t, style = style, color = color) }
