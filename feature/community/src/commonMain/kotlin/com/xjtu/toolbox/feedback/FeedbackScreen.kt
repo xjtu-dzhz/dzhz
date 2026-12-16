@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -45,11 +44,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MarkChatUnread
@@ -79,7 +78,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -101,6 +99,7 @@ import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -360,12 +359,15 @@ fun FeedbackScreen(
 
 // ───────────────────────────────────────────── 提反馈
 
-/** 一次提交的状态，由页面持有：发送中、发出去的工单号、发送失败的提示。 */
+/** 一次提交的状态，由页面持有：发送中、刚发出去的工单号（回执条显示它）、发送失败的提示。 */
 private class AskSubmission(val store: FeedbackStore) {
     /** 正在写的正文。放在页面级：切走再切回时表单重建，读到的仍是这一份，发出后清掉的也是这一份。 */
     var content by mutableStateOf(store.draft)
     var submitting by mutableStateOf(false)
+    /** 刚发出去的那条；开始写下一条时清掉，回执条跟着收起。 */
     var sentTicket by mutableStateOf<String?>(null)
+    /** 发送成功后发送键亮「已发送」的那一下。 */
+    var justSent by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
     companion object {
@@ -431,6 +433,8 @@ private fun AskForm(
         hint = null
         submission.error = null
         store.draft = text
+        // 开始写下一条，上一条的回执就收起来
+        if (text.isNotEmpty()) submission.sentTicket = null
     }
 
     fun submit() {
@@ -470,43 +474,50 @@ private fun AskForm(
                     submission.content = ""
                 }
                 submission.sentTicket = ticket
+                submission.justSent = true
             }.onFailure {
                 submission.error = "发送失败，检查下网络再试；也可以去 GitHub 提 Issue"
+            }
+            if (result.isSuccess) {
+                delay(1500)
+                submission.justSent = false
             }
         }
     }
 
-    AnimatedContent(submission.sentTicket, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) }, label = "askOrSent") { sent ->
-        if (sent != null) {
-            SentCard(sent, onOpenMine = onOpenMine, onAnother = { submission.sentTicket = null })
-            return@AnimatedContent
+    // 发完不换页：写作卡原地清空，发送键亮一下「已发送」，卡下面滑出一条回执
+    Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
+        ComposerCard(
+            category = category,
+            onCategory = { category = it },
+            content = submission.content,
+            onEdit = ::edit,
+            attachDiagnostics = attachDiagnostics.takeIf { diagnostics != null },
+            onAttachDiagnostics = { attachDiagnostics = it },
+            onPreviewDiagnostics = { previewDiagnostics = diagnostics?.let { runCatching(it).getOrNull() } ?: "（这次没取到诊断信息）" },
+            submitting = submitting,
+            justSent = submission.justSent,
+            onSubmit = { if (!submitting) submit() },
+        )
+        AnimatedVisibility(submission.sentTicket != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            // 收起动画期间 sentTicket 已经是 null，记住最后一个工单号接着画
+            var shownTicket by remember { mutableStateOf("") }
+            submission.sentTicket?.let { shownTicket = it }
+            SentReceipt(shownTicket, onOpenMine = onOpenMine)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
-            ComposerCard(
-                category = category,
-                onCategory = { category = it },
-                content = submission.content,
-                onEdit = ::edit,
-                attachDiagnostics = attachDiagnostics.takeIf { diagnostics != null },
-                onAttachDiagnostics = { attachDiagnostics = it },
-                onPreviewDiagnostics = { previewDiagnostics = diagnostics?.let { runCatching(it).getOrNull() } ?: "（这次没取到诊断信息）" },
-                submitting = submitting,
-                onSubmit = { if (!submitting) submit() },
-            )
-            error?.let { Text(it, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 4.dp)) }
-            // 边写边查重：已经有回答的，提交前就看到；还没开始写就给几条常问的。两处用的都是「大家在问」的那张卡
-            val similar = remember(submission.content, publicQa) { similarQa(submission.content, publicQa) }
-            val (title, shown) = when {
-                similar.isNotEmpty() -> "这些可能已经回答过" to similar
-                submission.content.isBlank() -> "先看看有没有人问过" to publicQa.take(3)
-                else -> null to emptyList()
-            }
-            AnimatedVisibility(shown.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    SectionHeader(title.orEmpty(), action = "全部 ${publicQa.size}".takeIf { publicQa.isNotEmpty() }, onAction = onOpenAllQa)
-                    shown.forEach { qa ->
-                        QuestionRow(qa.category, qa.question, qa.answer, answerLines = 1) { onOpenDetail(FeedbackDetail.Qa(qa)) }
-                    }
+        error?.let { Text(it, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 4.dp)) }
+        // 边写边查重：已经有回答的，提交前就看到；还没开始写就给几条常问的。两处用的都是「大家在问」的那张卡
+        val similar = remember(submission.content, publicQa) { similarQa(submission.content, publicQa) }
+        val (title, shown) = when {
+            similar.isNotEmpty() -> "这些可能已经回答过" to similar
+            submission.content.isBlank() -> "先看看有没有人问过" to publicQa.take(3)
+            else -> null to emptyList()
+        }
+        AnimatedVisibility(shown.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                SectionHeader(title.orEmpty(), action = "全部 ${publicQa.size}".takeIf { publicQa.isNotEmpty() }, onAction = onOpenAllQa)
+                shown.forEach { qa ->
+                    QuestionRow(qa.category, qa.question, qa.answer, answerLines = 1) { onOpenDetail(FeedbackDetail.Qa(qa)) }
                 }
             }
         }
@@ -555,6 +566,8 @@ private fun ComposerCard(
     onAttachDiagnostics: (Boolean) -> Unit,
     onPreviewDiagnostics: () -> Unit,
     submitting: Boolean,
+    /** 刚发送成功：发送键亮一下「已发送」。 */
+    justSent: Boolean,
     onSubmit: () -> Unit,
 ) {
     val style = styleOf(category)
@@ -603,7 +616,7 @@ private fun ComposerCard(
                 if (content.isNotEmpty()) {
                     Text("${content.length} 字", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, modifier = Modifier.padding(end = 10.dp))
                 }
-                SendButton(submitting = submitting, enabled = !submitting && content.isNotBlank(), onClick = onSubmit)
+                SendButton(submitting = submitting, justSent = justSent, enabled = !submitting && content.isNotBlank(), onClick = onSubmit)
             }
         }
     }
@@ -663,69 +676,90 @@ private fun DiagnosticsToggle(on: Boolean, onChange: (Boolean) -> Unit, onPrevie
     }
 }
 
-/** 写作卡右下角的发送键：整页唯一的实心主色按钮。 */
+/** 写作卡右下角的发送键：整页唯一的实心主色按钮；刚发出去时变绿、打勾亮一下「已发送」。 */
 @Composable
-private fun SendButton(submitting: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun SendButton(submitting: Boolean, justSent: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val ok = SemanticColors.current.success
+    val bg by animateColorAsState(
+        when {
+            justSent -> ok.foreground
+            enabled || submitting -> colors.primary
+            else -> colors.primary.copy(alpha = 0.35f)
+        },
+        tween(200),
+        label = "sendBg",
+    )
+    val fg = if (justSent) ok.container else colors.onPrimary
     Box(
         Modifier.clip(CircleShape)
-            .background(colors.primary.copy(alpha = if (enabled || submitting) 1f else 0.35f))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .background(bg)
+            .clickable(enabled = enabled && !justSent, role = Role.Button, onClick = onClick)
             .heightIn(min = 38.dp)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (submitting) "发送中…" else "发送", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = colors.onPrimary)
+        AnimatedContent(
+            targetState = when {
+                justSent -> "已发送"
+                submitting -> "发送中…"
+                else -> "发送"
+            },
+            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+            label = "sendLabel",
+        ) { label ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (label == "已发送") Icon(Icons.Filled.Check, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+                Text(label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = fg)
+            }
+        }
     }
 }
 
-/** 发送成功：打勾、工单号、去看、复制、再写一条。 */
+/**
+ * 发送成功后挂在写作卡下面的一条回执：已收到、工单号（可复制）、去「我的反馈」。
+ * 页面不换样子，写下一条时自己收起。
+ */
 @Composable
-private fun SentCard(ticket: String, onOpenMine: () -> Unit, onAnother: () -> Unit) {
+private fun SentReceipt(ticket: String, onOpenMine: () -> Unit) {
     @Suppress("DEPRECATION")
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val ok = SemanticColors.current.success
-    Card(Modifier.fillMaxWidth(), cornerRadius = 20.dp, colors = CardDefaults.defaultColors(color = AppCardColor)) {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            var shown by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { shown = true }
-            AnimatedVisibility(shown, enter = scaleIn(initialScale = 0.4f) + fadeIn()) {
-                Box(Modifier.size(56.dp).clip(CircleShape).background(ok.container), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = ok.foreground, modifier = Modifier.size(32.dp))
-                }
-            }
-            Text("收到了", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
-            Text(
-                buildAnnotatedString {
-                    append("工单号 ")
-                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)) { append(ticket) }
-                },
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Text("开发者回复后会出现在「我的反馈」里，可能要几天。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
-                    text = "复制工单号",
-                    onClick = {
-                        clipboard.setText(AnnotatedString(ticket))
-                        showBriefMessage("已复制")
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(text = "查看我的反馈", onClick = onOpenMine, colors = ButtonDefaults.textButtonColorsPrimary(), modifier = Modifier.weight(1f))
-            }
-            Text(
-                "再写一条",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAnother).padding(horizontal = 12.dp, vertical = 10.dp),
-            )
-        }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(CARD_RADIUS)).background(ok.container).padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = ok.foreground, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            buildAnnotatedString {
+                append("已收到 · ")
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(ticket) }
+            },
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = FontWeight.Medium,
+            color = ok.foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Icon(
+            Icons.Outlined.ContentCopy,
+            contentDescription = "复制工单号",
+            tint = ok.foreground.copy(alpha = 0.8f),
+            modifier = Modifier.size(36.dp).clip(CircleShape)
+                .clickable { clipboard.setText(AnnotatedString(ticket)); showBriefMessage("已复制") }
+                .padding(10.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            "去我的反馈看 ›",
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = FontWeight.Medium,
+            color = ok.foreground,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onOpenMine)
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+        )
     }
 }
 
