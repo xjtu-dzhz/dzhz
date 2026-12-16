@@ -170,7 +170,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
                 SeasonKey.SUMMER, moment = null,
                 items = listOf(
                     SeasonItem(d(6, 13), "四六级", "早起去考场的那天，教学楼外排了老长的队", "上了「线性代数」"),
-                    SeasonItem(d(6, 24), "毕业典礼", "4849 名本科同学结束本科这一程，有人继续留在这里，有人奔向远方", "和小岱聊了 12 句"),
+                    SeasonItem(d(6, 24), "毕业典礼", "4849 名本科同学毕业，往后食堂里熟面孔少一批，天南海北的朋友多一圈", "和小岱聊了 12 句"),
                     SeasonItem(d(7, 5), "春季学期结束", "", "那学期你是「泡馆」", priority = 4),
                 ),
                 sections = 118, meals = 120, topPlace = "康桥苑" to 42, away = d(7, 12) to 46,

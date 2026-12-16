@@ -69,7 +69,7 @@ internal object YearEvents {
                 "https://news.bjd.com.cn/2026/06/03/11783530.shtml"),
             Event(LocalDate(2026, 6, 13), "四六级", "早起去考场的那天，教学楼外排了老长的队", Kind.STUDENT,
                 "https://m.gmw.cn/2026-09/09/content_1304561777.htm"),
-            Event(LocalDate(2026, 6, 24), "毕业典礼", "4849 名本科同学结束本科这一程，有人继续留在这里，有人奔向远方", Kind.XJTU,
+            Event(LocalDate(2026, 6, 24), "毕业典礼", "4849 名本科同学毕业，往后食堂里熟面孔少一批，天南海北的朋友多一圈", Kind.XJTU,
                 "http://news.xjtu.edu.cn/info/1002/233172.htm"),
             Event(LocalDate(2026, 8, 19), "火箭回来了", "早上七点多，隔壁甘肃的戈壁上，中国第一枚可回收火箭稳稳落回了地面", Kind.WORLD,
                 "https://www.landspace.com/"),
