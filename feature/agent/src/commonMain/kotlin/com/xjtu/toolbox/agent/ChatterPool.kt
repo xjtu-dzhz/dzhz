@@ -411,7 +411,7 @@ object ChatterPool {
     private var wishedNow: Pair<String?, LocalDate>? = null
 
     private fun isWishedNow(birthday: LocalDate): Boolean =
-        wishedNow == (com.xjtu.toolbox.account.AccountContext.activeAccountId to birthday)
+        wishedNow == com.xjtu.toolbox.account.AccountContext.activeAccountId to birthday
 
     /** 记下本进程里这一次生日已经祝过（落盘由 [onBirthdayShown] 的接收方负责）。 */
     fun markBirthdayWished(birthday: LocalDate) {
@@ -428,70 +428,96 @@ object ChatterPool {
 
     private const val BDAY_LATE = "bday_late"
 
+    /** 一整个月都成立的阶段句只比平常略多一点；落在具体某一天的（一百天、周年）才用情景句的权重。 */
+    private const val MONTH_WEIGHT = 1.5
+
     /**
      * 按年级和学制说话：新生、过半、毕业年、临毕业，研究生另有两句。
-     * 读到第几年超出学制（延毕、休学、转过专业都有可能）就一句都不说——不替人假设经历。
+     * 读到第几年超出学制（延毕、休学、转过专业都有可能）就一句都不说，入学纪念日也不说——不替人假设经历。
      */
-    private fun stageLines(now: LocalDateTime, facts: ChatterFacts, w: Double): List<ChatterLine> = buildList {
-        // 一整个月都成立的句子只比平常略多一点；落在具体某一天的（一百天、周年）才用情景句的权重
-        val m = 1.5
-        val month = now.month.ordinal + 1
+    private fun stageLines(now: LocalDateTime, facts: ChatterFacts, w: Double): List<ChatterLine> {
         val s = facts.stage
-        // 已知超出学制就一句阶段话都不说，入学纪念日也不说
-        if (s != null && s.year > s.total) return@buildList
-        facts.enrolledOn?.let { start ->
-            val days = now.date.toEpochDays() - start.toEpochDays()
-            if (days == 99L) add(ChatterLine("stage_d100", "来交大一百天了", weight = w))
-            if (days > 300 && now.date.month == start.month && now.date.dayOfMonth == start.dayOfMonth &&
-                now.date.year == start.year + 1
-            ) add(ChatterLine("stage_y1", "入学一周年", weight = w))
+        if (s != null && s.year > s.total) return emptyList()
+        val month = now.month.ordinal + 1
+        val dated = facts.enrolledOn?.let { enrollmentLines(now.date, it, w) }.orEmpty()
+        if (s == null || s.year < 1 || s.total < 1) return dated
+        val staged = when {
+            s.graduate -> graduateLines(s, month)
+            else -> freshmanLines(s, month) + halfwayLines(s, month) + finalYearLines(s, month)
         }
-        if (s == null || s.year < 1 || s.total < 1) return@buildList
-        val last = s.year == s.total
-        if (s.graduate) {
-            if (s.year == 1 && month == 9) add(ChatterLine("grad_start", "研究生活开始了", weight = m))
-            if (last && month in 3..5) add(ChatterLine("grad_thesis", "论文加油", weight = m))
-            return@buildList
+        return dated + staged
+    }
+
+    /** 入学一百天、入学一周年：只在那一天说。 */
+    private fun enrollmentLines(today: LocalDate, start: LocalDate, w: Double): List<ChatterLine> = buildList {
+        val days = today.toEpochDays() - start.toEpochDays()
+        if (days == 99L) add(ChatterLine("stage_d100", "来交大一百天了", weight = w))
+        val anniversary = today.year == start.year + 1 && today.month == start.month && today.dayOfMonth == start.dayOfMonth
+        if (anniversary) add(ChatterLine("stage_y1", "入学一周年", weight = w))
+    }
+
+    private fun graduateLines(s: ChatterFacts.Stage, month: Int): List<ChatterLine> = buildList {
+        if (s.year == 1 && month == 9) add(ChatterLine("grad_start", "研究生活开始了", weight = MONTH_WEIGHT))
+        if (s.year == s.total && month in 3..5) add(ChatterLine("grad_thesis", "论文加油", weight = MONTH_WEIGHT))
+    }
+
+    private fun freshmanLines(s: ChatterFacts.Stage, month: Int): List<ChatterLine> {
+        if (s.year != 1) return emptyList()
+        return when (month) {
+            9 -> listOf(
+                ChatterLine("fresh_hi", "欢迎来到交大", weight = MONTH_WEIGHT),
+                ChatterLine("fresh_dorm", "宿舍住得惯吗", weight = MONTH_WEIGHT),
+            )
+            12, 1 -> listOf(
+                ChatterLine("fresh_exam", "大学第一个期末，别慌", weight = MONTH_WEIGHT),
+                ChatterLine("fresh_week", "第一次考试周，稳住", weight = MONTH_WEIGHT),
+            )
+            2 -> listOf(ChatterLine("fresh_break", "第一个寒假，好好歇", weight = MONTH_WEIGHT))
+            else -> emptyList()
         }
-        if (s.year == 1) {
-            if (month == 9) {
-                add(ChatterLine("fresh_hi", "欢迎来到交大", weight = m))
-                add(ChatterLine("fresh_dorm", "宿舍住得惯吗", weight = m))
+    }
+
+    /** 过半：学制偶数年在中间那年的秋季开头，奇数年在中间那年的春季开头。 */
+    private fun halfwayLines(s: ChatterFacts.Stage, month: Int): List<ChatterLine> {
+        val halfMonth = if (s.total % 2 == 0) 9 else 3
+        if (s.year != s.total / 2 + 1 || month != halfMonth) return emptyList()
+        return listOf(
+            ChatterLine("half_way", "大学过半了", weight = MONTH_WEIGHT),
+            ChatterLine("half_slow", "后半程，慢慢来", weight = MONTH_WEIGHT),
+        )
+    }
+
+    /** 毕业前一年的暑假（预推免）和毕业年：推免、考研只对快毕业的人说。 */
+    private fun finalYearLines(s: ChatterFacts.Stage, month: Int): List<ChatterLine> = buildList {
+        if (s.year == s.total - 1 && month == 8) add(ChatterLine("bao_pre", "预推免开始了", weight = MONTH_WEIGHT))
+        if (s.year != s.total) return@buildList
+        when (month) {
+            9 -> {
+                add(ChatterLine("last_go", "最后一年，放手去做", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_run", "最后一年，往前冲", weight = MONTH_WEIGHT))
+                add(ChatterLine("bao_nine", "九推别只刷群", weight = MONTH_WEIGHT))
             }
-            if (month == 12 || month == 1) {
-                add(ChatterLine("fresh_exam", "大学第一个期末，别慌", weight = m))
-                add(ChatterLine("fresh_week", "第一次考试周，稳住", weight = m))
+            10 -> {
+                add(ChatterLine("last_go", "最后一年，放手去做", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_run", "最后一年，往前冲", weight = MONTH_WEIGHT))
+                add(ChatterLine("kao_sign", "考研报名别忘了", weight = MONTH_WEIGHT))
             }
-            if (month == 2) add(ChatterLine("fresh_break", "第一个寒假，好好歇", weight = m))
+            12 -> {
+                add(ChatterLine("kao_exam", "十二月初试加油", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_winter", "最后一个冬天的期末", weight = MONTH_WEIGHT))
+            }
+            5 -> {
+                add(ChatterLine("last_walk", "再多走几遍彭康路", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_gown", "去拍张学位服照", weight = MONTH_WEIGHT))
+            }
+            6 -> {
+                add(ChatterLine("last_walk", "再多走几遍彭康路", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_gown", "去拍张学位服照", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_bye", "毕业快乐，常回来看看", weight = MONTH_WEIGHT))
+            }
         }
-        // 过半：学制偶数年在中间那年的秋季开头，奇数年在中间那年的春季开头
-        val half = if (s.total % 2 == 0) s.year == s.total / 2 + 1 && month == 9
-        else s.year == s.total / 2 + 1 && month == 3
-        if (half) {
-            add(ChatterLine("half_way", "大学过半了", weight = m))
-            add(ChatterLine("half_slow", "后半程，慢慢来", weight = m))
-        }
-        // 推免、考研：只对快毕业的人说（推免在毕业前一年的暑假开始）
-        if (s.year == s.total - 1 && month == 8) add(ChatterLine("bao_pre", "预推免开始了", weight = m))
-        if (last) {
-            if (month in 9..10) {
-                add(ChatterLine("last_go", "最后一年，放手去做", weight = m))
-                add(ChatterLine("last_run", "最后一年，往前冲", weight = m))
-            }
-            if (month == 9) add(ChatterLine("bao_nine", "九推别只刷群", weight = m))
-            if (month == 10) add(ChatterLine("kao_sign", "考研报名别忘了", weight = m))
-            if (month in 9..12) add(ChatterLine("kao_paper", "真题别只收藏"))
-            if (month in 11..12) add(ChatterLine("kao_seat", "钱图考研位满了"))
-            if (month == 12) {
-                add(ChatterLine("kao_exam", "十二月初试加油", weight = m))
-                add(ChatterLine("last_winter", "最后一个冬天的期末", weight = m))
-            }
-            if (month in 5..6) {
-                add(ChatterLine("last_walk", "再多走几遍彭康路", weight = m))
-                add(ChatterLine("last_gown", "去拍张学位服照", weight = m))
-            }
-            if (month == 6) add(ChatterLine("last_bye", "毕业快乐，常回来看看", weight = m))
-        }
+        if (month in 9..12) add(ChatterLine("kao_paper", "真题别只收藏"))
+        if (month in 11..12) add(ChatterLine("kao_seat", "钱图考研位满了"))
     }
 
     /** 此刻大约在第几节（下课间隙算下一节）。只用来判断「还剩几节」，精度够用。 */
