@@ -185,6 +185,21 @@ class AppUpdaterPickReleaseTest {
         val picked = AppUpdater.pickRelease(releases, "6.6.6", UpdateTrack.STABLE)!!
         assertEquals("6.5.1", picked.version)
         assertEquals(110, picked.versionCode)
+        // 带码的修复包（版本名回调到 6.5.1）、同名当前包、没带码的历史 Release 混在一起：
+        // 不论 GitHub 返回顺序如何都选中修复包，且它算本机（6.6.6 / 109）的更新
+        val fix = buildReleaseJson(tagName = "v6.5.1", body = "<!-- versionCode: 110 -->")
+        val same = buildReleaseJson(tagName = "v6.6.6", body = "<!-- versionCode: 109 -->")
+        val historic = buildReleaseJson(tagName = "v6.6.0")
+        val orders = listOf(
+            listOf(fix, same, historic), listOf(fix, historic, same), listOf(same, fix, historic),
+            listOf(same, historic, fix), listOf(historic, fix, same), listOf(historic, same, fix),
+        )
+        for (ordered in orders) {
+            val pick = AppUpdater.pickRelease(kotlinx.serialization.json.JsonArray(ordered), "6.6.6", UpdateTrack.STABLE)!!
+            assertEquals("6.5.1", pick.version)
+            assertTrue(AppUpdater.isNewerUpdate("6.6.6", pick, currentVersionCode = 109))
+        }
+
         // 历史 Release 没有标记：仍按版本名
         val legacy = buildJsonArray {
             add(buildReleaseJson(tagName = "v6.3.0"))

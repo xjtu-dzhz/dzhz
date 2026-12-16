@@ -664,23 +664,31 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                 }
             )
             // 每次回到前台都重新看一眼：从安装器装完 Dev 应用回来，入口就变成「打开」
-            var devAppInstalled by remember { mutableStateOf(AppUpdater.isDevAppInstalled(context)) }
+            var devAppState by remember { mutableStateOf(AppUpdater.devAppState(context)) }
             androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-                devAppInstalled = AppUpdater.isDevAppInstalled(context)
+                devAppState = AppUpdater.devAppState(context)
                 onPauseOrDispose { }
             }
+            val official = devAppState == AppUpdater.DevAppState.OFFICIAL
             ArrowPreference(
-                title = if (devAppInstalled) "打开开发版" else "安装开发版（独立应用）",
+                title = if (official) "打开开发版" else "安装开发版（独立应用）",
                 summary = when {
                     fetchingDevApp -> "正在查找最新开发版…"
-                    devAppInstalled -> "已安装「岱宗盒子 Dev」，与本应用数据和登录各自独立"
+                    official -> "已安装「岱宗盒子 Dev」，与本应用数据和登录各自独立"
+                    devAppState == AppUpdater.DevAppState.FOREIGN -> "本机有一个同包名但签名不同的包（可能是本地自建），不是官方开发版"
                     else -> "「岱宗盒子 Dev」与本应用并存，数据和登录各自独立"
                 },
                 startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
                 onClick = {
                     if (fetchingDevApp) return@ArrowPreference
-                    if (AppUpdater.isDevAppInstalled(context) && AppUpdater.openDevApp(context)) return@ArrowPreference
-                    confirmInstallDevApp = true
+                    when (AppUpdater.devAppState(context).also { devAppState = it }) {
+                        AppUpdater.DevAppState.OFFICIAL -> if (!AppUpdater.openDevApp(context)) confirmInstallDevApp = true
+                        // 签名不同的包挡着，装官方包会被系统拒绝；也不替它打开，免得把它当成官方开发版去登录
+                        AppUpdater.DevAppState.FOREIGN -> com.xjtu.toolbox.platform.showBriefMessage(
+                            "已装的 ${AppUpdater.DEV_APP_PACKAGE} 签名与本应用不同，不是官方开发版；先卸载它再安装",
+                        )
+                        AppUpdater.DevAppState.NOT_INSTALLED -> confirmInstallDevApp = true
+                    }
                 }
             )
         } else {

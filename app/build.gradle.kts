@@ -137,6 +137,9 @@ android {
                 versionNameSuffix = "-$previewSuffix"
             } else {
                 buildConfigField("boolean", "IS_PREVIEW", "false")
+                // 本地 -PdevApp 没有序号：标成 -dev.local，检查更新时按提交时间和远端开发版比
+                // （AppUpdater.newerThanLocalBuild）；不带后缀的话同核心的 -dev.N 永远排在它后面，检测不到
+                if (devApp) versionNameSuffix = "-dev.local"
             }
             // 用 release 的签名给 debug 包签名。
             // 目的：签名一致才能直接覆盖安装设备上已有的 release 版，不必先卸载——

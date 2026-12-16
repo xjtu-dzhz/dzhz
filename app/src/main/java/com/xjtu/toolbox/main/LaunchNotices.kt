@@ -34,6 +34,7 @@ import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.update.AutoUpdateDialog
 import com.xjtu.toolbox.update.UpdateNoticeDialog
+import com.xjtu.toolbox.update.UpdateTrack
 import com.xjtu.toolbox.shell.ShellLaunchLayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -234,14 +235,18 @@ class LaunchNotices(
         )
     }
 
-    /** 强制更新是公告指定要升到正式版，不能把开了预览开关的人引到预览版上。 */
+    /**
+     * 强制更新是公告指定要升到正式版，不能把开了预览开关的人引到预览版上。
+     * Dev 应用例外：正式版是主应用的包，装上是另一个应用、修不了它自己，只能取开发版（#926）。
+     */
     private fun openPendingUpdate(fallbackUrl: String?) {
         pendingUpdate?.let {
             autoUpdate = it
             return
         }
+        val track = if (BuildConfig.IS_DEV_APP) UpdateTrack.DEV else UpdateTrack.STABLE
         scope.launch {
-            runCatching { AppUpdater.fetchLatest(credentialStore.updateChannel) }
+            runCatching { AppUpdater.fetchLatest(credentialStore.updateChannel, track) }
                 .onSuccess { update ->
                     pendingUpdate = update
                     autoUpdate = update

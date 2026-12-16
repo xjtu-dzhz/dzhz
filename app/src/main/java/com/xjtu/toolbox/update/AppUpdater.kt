@@ -141,14 +141,22 @@ object AppUpdater {
         VERSION_CODE_MARKER.find(body)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
     /**
-     * 两个版本谁新（#1021）：两边都有 versionCode 且不同时只看它——安装器也只认它，
-     * 显示版本号（versionName）因此可以回调；同码或有一边缺失时，回退到语义版本号，再按发布时刻。
+     * 挑候选时两个版本谁新（#1021），按 (有无 versionCode, versionCode, 语义版本号, 发布时刻) 逐级比，是全序：
+     * - 带 versionCode 的一律排在没带的前面。没带的只有本功能上线前的历史 Release，不会比带码的新；
+     *   要是按版本名和带码的比，版本名回调过的修复包会被一个旧的历史 Release 压掉，而且结果随候选顺序变。
+     * - 都带码时只看 versionCode（安装器也只认它），显示版本号因此可以回调；同码再按语义版本号、发布时刻。
+     * - 都没带时照旧按语义版本号、发布时刻。
+     *
+     * 判断「比本机新」用的是 [isNewerUpdate]，不走这里。
      */
     internal fun compareRelease(
         codeA: Int, nameA: String, publishedA: Long,
         codeB: Int, nameB: String, publishedB: Long,
     ): Int {
-        if (codeA > 0 && codeB > 0 && codeA != codeB) return codeA.compareTo(codeB)
+        val hasA = codeA > 0
+        val hasB = codeB > 0
+        if (hasA != hasB) return if (hasA) 1 else -1
+        if (hasA && codeA != codeB) return codeA.compareTo(codeB)
         val cmp = BulletinRules.compareVersions(nameA, nameB)
         return if (cmp != 0) cmp else publishedA.compareTo(publishedB)
     }
@@ -577,12 +585,26 @@ object AppUpdater {
         }
     }
 
-    /** 本机是否装了「岱宗盒子 Dev」（主应用声明了 QUERY_ALL_PACKAGES，查得到）。 */
-    fun isDevAppInstalled(context: Context): Boolean =
-        runCatching { context.packageManager.getPackageInfo(DEV_APP_PACKAGE, 0) }.isSuccess
+    /** 本机上 [DEV_APP_PACKAGE] 的情况：没装 / 我们发布的 Dev 应用 / 同包名但签名不同的包。 */
+    enum class DevAppState { NOT_INSTALLED, OFFICIAL, FOREIGN }
 
-    /** 打开「岱宗盒子 Dev」；没装或打不开时返回 false。 */
+    /**
+     * 只凭包名不能认定是「岱宗盒子 Dev」：同包名、别的签名的包（比如没有正式签名的本地自建包）也会占着它。
+     * 官方 Dev 与主应用同一签名，签名对得上才算（主应用声明了 QUERY_ALL_PACKAGES，查得到）。
+     */
+    fun devAppState(context: Context): DevAppState {
+        val pm = context.packageManager
+        if (runCatching { pm.getPackageInfo(DEV_APP_PACKAGE, 0) }.isFailure) return DevAppState.NOT_INSTALLED
+        return if (pm.checkSignatures(context.packageName, DEV_APP_PACKAGE) == android.content.pm.PackageManager.SIGNATURE_MATCH) {
+            DevAppState.OFFICIAL
+        } else {
+            DevAppState.FOREIGN
+        }
+    }
+
+    /** 打开「岱宗盒子 Dev」；没装、签名不符或打不开时返回 false。 */
     fun openDevApp(context: Context): Boolean {
+        if (devAppState(context) != DevAppState.OFFICIAL) return false
         val intent = context.packageManager.getLaunchIntentForPackage(DEV_APP_PACKAGE) ?: return false
         return runCatching {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
