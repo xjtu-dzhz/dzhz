@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -1278,7 +1279,11 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
 @Composable
 private fun ProactiveReminderLoop(loginState: AppLoginState) {
     val context = LocalContext.current
-    LaunchedEffect(loginState.accountId, loginState.isLoggedIn) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(loginState.accountId, loginState.isLoggedIn, lifecycle) {
+        // 只在前台时评估：退到后台还在跑的话，「这个时段第一次打开」那句会冒在没人看的时候，
+        // 回到前台再弹出一句早已过时的话。每次回到前台从头等 FIRST_DELAY_MS 再评估。
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
         delay(ProactiveRules.FIRST_DELAY_MS)
         val cardPrefs = CampusCardCache.cardPrefs(context)
         while (true) {
@@ -1325,6 +1330,7 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
                 ProactiveBubbleHost.message = msg
             }
             delay(ProactiveRules.EVAL_INTERVAL_MS)
+        }
         }
     }
 }

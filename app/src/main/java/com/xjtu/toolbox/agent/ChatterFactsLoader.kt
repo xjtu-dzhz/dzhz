@@ -33,7 +33,7 @@ internal object ChatterFactsLoader {
             tomorrowFirstSection = coursesOn(today.plusDays(1)).firstOrNull()?.startSection,
             todayHoliday = holidays[today],
             nextHoliday = nextHoliday,
-        )
+        ).withProfile(ctx, today)
     }.getOrDefault(ChatterFacts())
 
     /**
@@ -46,4 +46,26 @@ internal object ChatterFactsLoader {
             val name = holidays[date] ?: return@firstNotNullOfOrNull null
             if (holidays[date.minusDays(1)] == name) null else name to d
         }
+
+    /**
+     * 生日、星座、年级阶段、入学日期：都从智慧社区档案的本地缓存读（年度报告同一来源）。
+     * 档案没有书院的按研究生算（书院是本科生特有的）。任何一项读不到就留空，对应的句子自然落选。
+     */
+    private fun ChatterFacts.withProfile(ctx: Context, today: LocalDate): ChatterFacts = runCatching {
+        val p = com.xjtu.toolbox.hello.HelloProfileStore.cached(ctx) ?: return this
+        fun date(raw: String) = raw.take(10).takeIf { it.length == 10 }
+            ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() }
+        val birth = date(p.birthdate)
+        val stage = if (p.grade in 1990..2100 && p.schoolingLen in 1..10) {
+            // 九月换学年：2026 级在 2026 年 12 月是第 1 年，2027 年 9 月起是第 2 年
+            val year = today.year - p.grade + if (today.monthValue >= 9) 1 else 0
+            ChatterFacts.Stage(year, p.schoolingLen, graduate = p.academyName.isBlank())
+        } else null
+        copy(
+            birthday = birth,
+            zodiac = birth?.let { com.xjtu.toolbox.termreport.zodiacOf(it.month.ordinal + 1, it.dayOfMonth) },
+            stage = stage,
+            enrolledOn = date(p.enterSchoolDate),
+        )
+    }.getOrDefault(this)
 }
