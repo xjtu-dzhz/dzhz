@@ -50,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalUriHandler
 import com.xjtu.toolbox.platform.rememberShareLink
 import androidx.compose.ui.text.font.FontWeight
@@ -130,6 +131,15 @@ fun DiscussionDetailScreen(
     // 锁帖后只有管理员还能回复
     val canReply = !discussion.locked || discussion.canModerate
 
+    // 评论排序：最早（楼层顺序）/ 最新 / 最热；被采纳的回答始终第一楼
+    var sort by rememberSaveable { mutableStateOf(CommentSort.OLDEST) }
+    val floorOf = remember(comments.items) { comments.items.withIndex().associate { (i, c) -> c.id to i + 1 } }
+    val shown = remember(comments.items, sort) { sortComments(comments.items, sort) }
+    // 按最新、最热排时只排已加载的不够：把后面的页一口气拉完
+    LaunchedEffect(sort, comments.cursor, comments.loading, comments.failed) {
+        if (sort != CommentSort.OLDEST && comments.cursor != null && !comments.loading && !comments.failed) loader.fetch(false)
+    }
+
     // 放在编辑页的 return 之前：开关编辑页时楼层列表的滚动位置不丢
     val listState = rememberLazyListState()
     val nearEnd by remember {
@@ -143,8 +153,8 @@ fun DiscussionDetailScreen(
     }
     LaunchedEffect(vm.scrollToEnd, comments.loading, comments.items.size) {
         if (vm.scrollToEnd && !comments.loading && comments.items.isNotEmpty()) {
-            // 前面有主帖和「全部回复」两项
-            listState.animateScrollToItem(1 + comments.items.size)
+            // 前面有主帖和「评论」两项；按最新排时新回复在最上面
+            listState.animateScrollToItem(if (sort == CommentSort.NEWEST) 2 else 1 + comments.items.size)
             vm.scrollToEnd = false
         }
     }
@@ -257,10 +267,10 @@ fun DiscussionDetailScreen(
                 modifier = Modifier.fillMaxSize().overScrollVertical(),
                 // 底部的底栏避让已经由回帖栏让过了（Scaffold 的内容区不含它），这里不再叠一次
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "op") {
                     OriginalPost(
+                        modifier = Modifier.padding(bottom = 12.dp),
                         discussion = discussion,
                         onReact = vm::reactDiscussion,
                         onVote = vm::vote,
@@ -278,21 +288,17 @@ fun DiscussionDetailScreen(
                         },
                     )
                 }
+                // 评论区是一整块面板：「评论 N + 排序」在顶上，楼层之间细线隔开，底下是加载 / 到底了
                 item(key = "section") {
-                    Row(Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("全部回复", style = MiuixTheme.textStyles.headline2, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.width(6.dp))
-                        Text("${discussion.comments}", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        vm.message?.let {
-                            Spacer(Modifier.weight(1f))
-                            Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
-                        }
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(AppCardColor)) {
+                        CommentsHeader(discussion.comments, sort, onSort = { sort = it }, message = vm.message)
                     }
                 }
-                itemsIndexed(comments.items, key = { _, c -> c.id }) { index, comment ->
+                itemsIndexed(shown, key = { _, c -> c.id }) { index, comment ->
                     Floor(
                         modifier = Modifier.animateItem(),
-                        floor = index + 1,
+                        floor = floorOf[comment.id] ?: (index + 1),
+                        first = index == 0,
                         comment = comment,
                         op = discussion.author,
                         answerable = discussion.category.acceptsAnswers,
@@ -306,7 +312,11 @@ fun DiscussionDetailScreen(
                     )
                 }
                 item(key = "footer") {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
+                            .background(AppCardColor).padding(vertical = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         when {
                             comments.failed && comments.items.isEmpty() ->
                                 ErrorState("回复加载失败", onRetry = { loader.fetch(true) }, modifier = Modifier.fillMaxWidth())
@@ -338,33 +348,32 @@ private fun OriginalPost(
     onReact: (String) -> Unit,
     onVote: (GithubPollOption) -> Unit,
     menu: List<MenuAction>,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.primary
+    // 首图离开头够近才接列表缩略图的一镜到底；远的图在屏幕外，飞过去反而难看
+    val firstImage = remember(discussion.body) {
+        extractDiscussionImages(discussion.body).firstOrNull()?.takeIf { firstImageNearTop(discussion.body, it) }
+    }
+    val imageModifier: (@Composable (String) -> Modifier)? = if (firstImage == null) null else { url: String ->
+        if (url == firstImage) Modifier.sharedContainer(PostShared.image(discussion.id), RoundedCornerShape(12.dp)) else Modifier
+    }
+    var panel by remember { mutableStateOf(false) }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(16.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {
-        // 只让主帖头部（标题、头像、作者行、状态标签）与列表帖子卡做容器变形，正文随页面淡入，
-        // 避免长帖把共享元素撑高越出视口（#1017）
+        // 只让主帖头部与列表帖子卡做容器变形，正文随页面淡入，避免长帖把共享元素撑高越出视口（#1017）。
+        // 作者行在上、标题在下，和列表卡片同一个顺序：点开时各自原地长大，不再交叉换位
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp))
                 .background(AppCardColor, RoundedCornerShape(16.dp)),
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    discussion.title,
-                    style = MiuixTheme.textStyles.title3,
-                    fontWeight = FontWeight.Bold,
-                    // 编号贴在标题右侧；标题过长时给编号留位
-                    modifier = Modifier.weight(1f, fill = false).sharedText(PostShared.title(discussion.id)),
-                )
-                DiscussionNumber(discussion.number)
-            }
-            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape))
                 Spacer(Modifier.width(10.dp))
@@ -374,7 +383,8 @@ private fun OriginalPost(
                             discussion.author ?: "已注销用户",
                             style = MiuixTheme.textStyles.body2,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.author(discussion.id), RectangleShape),
                         )
                         Spacer(Modifier.width(6.dp))
                         CommunityTag("楼主")
@@ -384,24 +394,66 @@ private fun OriginalPost(
                         }
                     }
                     Text(
-                        communityTime(discussion.createdAt),
+                        "${communityTime(discussion.createdAt)} · #${discussion.number}",
                         style = MiuixTheme.textStyles.footnote1,
                         color = colors.onSurfaceVariantSummary,
                     )
                 }
-                CommunityTag(discussion.category.name, colors.onSurfaceVariantSummary)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
+                    CommunityTag(discussion.category.name, tagColor, shape = CircleShape)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth()) {
+                Text(
+                    discussion.title,
+                    style = MiuixTheme.textStyles.title3,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.sharedText(PostShared.title(discussion.id)),
+                )
             }
             DiscussionStateTags(discussion, Modifier.padding(top = 10.dp))
         }
         Spacer(Modifier.height(12.dp))
-        GithubMarkdown(discussion.body.ifBlank { "（没有正文）" })
+        androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.ui.markdown.LocalMarkdownImageModifier provides imageModifier) {
+            GithubMarkdown(discussion.body.ifBlank { "（没有正文）" })
+        }
         discussion.poll?.let { DiscussionPollCard(it, onVote) }
-        ReactionChips(discussion.reactions, discussion.canReact, onToggle = onReact)
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ReactionActions(discussion.reactions, discussion.canReact, likeEmpty = true, onToggle = onReact)
-            Spacer(Modifier.weight(1f))
-            MoreMenu(menu)
+        Spacer(Modifier.height(12.dp))
+        // 一行胶囊：赞（长按出全部表情）、已有的表情、加表情；「⋯」靠右。踩是表情面板里的 👎
+        Box {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LikePill(discussion.reactions, discussion.canReact, onToggle = { onReact(LIKE) }, onLongPress = { panel = true })
+                    discussion.reactions.filter { it.content != LIKE && it.count > 0 && it.content in REACTION_EMOJI }.forEach { r ->
+                        Text(
+                            "${REACTION_EMOJI.getValue(r.content)} ${r.count}",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = if (r.mine) colors.primary else colors.onSurfaceVariantSummary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (r.mine) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainerHigh)
+                                .clickable(enabled = discussion.canReact || r.mine) { onReact(r.content) }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                        )
+                    }
+                    AddReactionPill(discussion.canReact) { panel = true }
+                }
+                MoreMenu(menu)
+            }
+            CommentActionMenu(
+                expanded = panel,
+                onDismiss = { panel = false },
+                reactions = discussion.reactions,
+                canReact = discussion.canReact,
+                onReact = onReact,
+                actions = emptyList(),
+            )
         }
     }
 }
@@ -444,6 +496,7 @@ fun LikeAction(
 private fun Floor(
     modifier: Modifier,
     floor: Int,
+    first: Boolean,
     comment: GithubDiscussionComment,
     op: String?,
     answerable: Boolean,
@@ -455,37 +508,32 @@ private fun Floor(
     menu: (GithubDiscussionComment) -> List<MenuAction>,
     onToggleAnswer: () -> Unit,
 ) {
-    var expanded by remember(comment.id) { mutableStateOf(false) }
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        insideMargin = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp),
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
-        AuthorLine(comment, op, avatar = 32.dp, trailing = "$floor 楼")
-        Column(Modifier.padding(start = 42.dp)) {
-            Spacer(Modifier.height(6.dp))
-            val reason = comment.minimizedReason
-            if (reason != null && !expanded) {
-                MinimizedNotice(reason) { expanded = true }
-            } else {
-                GithubMarkdown(comment.body)
-                ReactionChips(comment.reactions, comment.canReact, onToggle = onReactFloor)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ReactionActions(comment.reactions, comment.canReact, likeEmpty = true, onToggle = onReactFloor)
-                if (canReply) CommunityAction(Icons.AutoMirrored.Outlined.Reply, "回复", onClick = { onReply(null) })
-                if (answerable && (if (comment.isAnswer) comment.canUnmarkAnswer else comment.canMarkAnswer)) {
-                    CommunityAction(
-                        Icons.Outlined.CheckCircle,
-                        if (comment.isAnswer) "取消采纳" else "采纳",
-                        active = comment.isAnswer,
-                        onClick = onToggleAnswer,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                MoreMenu(menu(comment))
-            }
+    val colors = MiuixTheme.colorScheme
+    // 长按面板里的事：回复、采纳打头，后面是引用、分享、编辑、折叠、删除
+    val actions = buildList {
+        if (canReply) add(MenuAction("回复") { onReply(null) })
+        if (answerable && (if (comment.isAnswer) comment.canUnmarkAnswer else comment.canMarkAnswer)) {
+            add(MenuAction(if (comment.isAnswer) "取消采纳" else "采纳", onClick = onToggleAnswer))
+        }
+        addAll(menu(comment))
+    }
+    Column(modifier.fillMaxWidth().background(AppCardColor)) {
+        // 楼与楼之间一条从头像右侧开始的细线
+        if (!first) Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(0.5.dp).background(colors.dividerLine))
+        CommentItem(
+            comment = comment,
+            op = op,
+            avatar = 32.dp,
+            meta = "${communityTime(comment.createdAt)} · #$floor",
+            canReply = canReply,
+            onReply = { onReply(null) },
+            onReact = onReactFloor,
+            actions = actions,
+            // 被采纳的回答左边一道绿
+            modifier = if (comment.isAnswer) {
+                Modifier.drawBehind { drawRect(COMMUNITY_GREEN, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
+            } else Modifier,
+        ) {
             DiscussionReplies(
                 comment = comment,
                 op = op,
@@ -497,27 +545,6 @@ private fun Floor(
                 menu = menu,
             )
         }
-        Spacer(Modifier.height(4.dp))
-    }
-}
-
-/** 头像 + 用户名 + 楼主 / 已采纳 + 时间，右边可带楼层号。 */
-@Composable
-fun AuthorLine(comment: GithubDiscussionComment, op: String?, avatar: androidx.compose.ui.unit.Dp, trailing: String? = null) {
-    val colors = MiuixTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        CommunityAvatar(comment.authorAvatar, comment.author, avatar)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(comment.author ?: "已注销用户", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
-                if (op != null && comment.author == op) CommunityTag("楼主")
-                if (comment.authorIsAdmin) AdminTag()
-                if (comment.isAnswer) CommunityTag("已采纳", COMMUNITY_GREEN)
-            }
-            Text(communityTime(comment.createdAt), style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
-        }
-        if (trailing != null) Text(trailing, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
     }
 }
 

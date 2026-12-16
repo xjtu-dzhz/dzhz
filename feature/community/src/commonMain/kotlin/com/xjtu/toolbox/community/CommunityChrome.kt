@@ -127,6 +127,22 @@ internal object PostShared {
     fun title(id: String) = "community-post-title-$id"
     fun avatar(id: String) = "community-post-avatar-$id"
     fun author(id: String) = "community-post-author-$id"
+    fun tag(id: String) = "community-post-tag-$id"
+    /** 首图：列表里第一张缩略图 ↔ 详情正文里同一张图（只在它靠近正文开头时才接，见 [firstImageNearTop]）。 */
+    fun image(id: String) = "community-post-image-$id"
+}
+
+/**
+ * 正文第一张图是否离开头够近，打开详情时一眼就能看到：前面的文字不超过 [maxChars] 个字。
+ * 离得远的图在屏幕外，飞过去反而难看，那种就只淡入。
+ */
+internal fun firstImageNearTop(body: String, url: String, maxChars: Int = 80): Boolean {
+    val at = body.indexOf(url).takeIf { it >= 0 } ?: return false
+    val before = body.substring(0, at)
+        .replace(Regex("""<[^>]*$"""), "")
+        .replace(Regex("""!\[[^\]]*]\($"""), "")
+        .replace(Regex("""[#>*_`\-\s]"""), "")
+    return before.length <= maxChars
 }
 
 /**

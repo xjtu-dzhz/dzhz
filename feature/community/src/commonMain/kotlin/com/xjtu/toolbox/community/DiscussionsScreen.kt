@@ -439,7 +439,9 @@ private fun DiscussionCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            CommunityTag(discussion.category.name, tagColor, shape = CircleShape)
+            Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
+                CommunityTag(discussion.category.name, tagColor, shape = CircleShape)
+            }
         }
         Spacer(Modifier.height(10.dp))
         // 外层占位 Box 保持标题按字宽参与 sharedText 缩放，不把右侧空白算进缩放框
@@ -465,7 +467,7 @@ private fun DiscussionCard(
         }
         if (images.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            DiscussionImageStrip(images)
+            DiscussionImageStrip(discussion.id, images)
         }
         discussion.poll?.let { poll ->
             Spacer(Modifier.height(8.dp))
@@ -534,20 +536,24 @@ private fun FeedPill(
 
 /** 列表卡片内的图片缩略图条：1 张宽图、2 张双列、3 张及以上三列并在末格叠 +N。 */
 @Composable
-private fun DiscussionImageStrip(images: List<String>) {
+private fun DiscussionImageStrip(id: String, images: List<String>) {
     val shown = images.take(3)
     val overflow = (images.size - shown.size).coerceAtLeast(0)
     if (shown.size == 1) {
         DiscussionThumb(
             url = shown[0],
-            modifier = Modifier.fillMaxWidth().height(176.dp),
+            modifier = Modifier.fillMaxWidth().height(176.dp).sharedContainer(PostShared.image(id), RoundedCornerShape(10.dp)),
         )
     } else {
         val ratio = if (shown.size == 2) 4f / 3f else 1f
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             shown.forEachIndexed { index, url ->
                 Box(Modifier.weight(1f).aspectRatio(ratio)) {
-                    DiscussionThumb(url = url, modifier = Modifier.fillMaxSize())
+                    DiscussionThumb(
+                        url = url,
+                        modifier = Modifier.fillMaxSize()
+                            .then(if (index == 0) Modifier.sharedContainer(PostShared.image(id), RoundedCornerShape(10.dp)) else Modifier),
+                    )
                     if (index == shown.lastIndex && overflow > 0) {
                         Box(
                             Modifier
@@ -581,6 +587,8 @@ private fun DiscussionThumb(url: String, modifier: Modifier = Modifier) {
         AsyncImage(
             model = ImageRequest.Builder(LocalPlatformContext.current)
                 .data(url)
+                // 详情正文里同一张图拿它当占位（见 markdownThumbCacheKey），一打开就有图
+                .memoryCacheKey(com.xjtu.toolbox.ui.markdown.markdownThumbCacheKey(url))
                 .crossfade(true)
                 .build(),
             contentDescription = null,
