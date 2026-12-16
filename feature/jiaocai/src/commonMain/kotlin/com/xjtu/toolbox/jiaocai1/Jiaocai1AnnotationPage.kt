@@ -230,7 +230,7 @@ internal fun AnnotatedTextbookPage(
             snapshotFlow { draft.prediction }.collectLatest { prediction ->
                 if (prediction != null) {
                     delay(32)
-                    draft.prediction = null
+                    if (draft.prediction === prediction) draft.prediction = null
                 }
             }
         }
@@ -335,7 +335,7 @@ private fun TextbookAnnotationCanvas(
                         else -> null
                     }
                     if (preview != null && draft.points.isNotEmpty()) {
-                        val prediction = draft.prediction
+                        val prediction = draft.prediction?.point
                         val points = if (prediction == null) draft.points else draft.points + prediction
                         val pressures = when {
                             !freehandHighlight -> emptyList()
@@ -370,12 +370,15 @@ private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave
     }
 }
 
+// 每次预测都有独立的生命周期，即使页面裁剪后坐标与上一帧相同。
+private class TextbookStrokePreview(val point: Offset)
+
 private class TextbookStrokeDraft {
     val points = mutableStateListOf<Offset>()
     val pressures = mutableStateListOf<Float>()
     val erased = mutableStateMapOf<String, Unit>()
     // 预测只参与这一帧的预览。保存和擦除始终使用真实采样点。
-    var prediction by mutableStateOf<Offset?>(null)
+    var prediction by mutableStateOf<TextbookStrokePreview?>(null)
     var activeTool by mutableStateOf<TextbookPenTool?>(null)
         private set
     var argb: Int? = null
@@ -493,7 +496,7 @@ private fun Modifier.textbookPenInput(
                         (draft.activeTool == TextbookPenTool.Highlight && controls.palette != null)
                     ) {
                         draft.prediction = predictor?.predict(event, change, coordinates())?.let {
-                            normalizedPagePoint(it, size)
+                            TextbookStrokePreview(normalizedPagePoint(it, size))
                         }
                     }
                 }
