@@ -38,7 +38,6 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         coverSlide(),
         cohort?.let { cohortSlide(it) },
     ) + story + listOfNotNull(
-        worldSlide(),
         gradesSlide(),
         journey?.let { j -> cohort?.let { journeySlide(j, it) } },
         spendSlide(),
@@ -67,23 +66,25 @@ ${introHtml("这一年", year, "年", "", countFrom = year - 12)}
 <script>$JS</script></body></html>"""
 }
 
-/** 封面：一个大大的年份，下面一排 12 个月的色点。 */
+/** 封面：纸质年历手账扉页——顶栏印章、衬线大年份、12 个月刻度色标、日期与扉页手写题词。 */
 private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_TO, monthColor(1), null) {
+    val yearsTag = installedOn?.takeIf { it.year < year }?.let { "用盒子的第 ${year - it.year + 1} 年" }
+        ?: "西安交通大学"
     raw(buildString {
-        append("<div class=\"tc-brand\">岱宗盒子 · 致 $year</div>")
+        append("<div class=\"yr-book\">")
+        append("<div class=\"yr-bhead\"><span>岱宗盒子 · 致 $year</span><b>年历</b></div>")
         append("<div class=\"yr-cover\"><div class=\"yr-year\">")
         year.toString().forEachIndexed { i, ch -> append("<span style=\"--i:$i\">$ch</span>") }
-        append("</div><div class=\"yr-dots\">")
+        append("</div><div class=\"yr-months\">")
         for (m in 1..12) {
             val passed = LocalDate(year, m, 1) <= until
-            append("<i style=\"--c:${monthColor(m)};--i:$m\" class=\"${if (passed) "" else "off"}\"></i>")
+            append("<span style=\"--c:${monthColor(m)};--i:$m\" class=\"${if (passed) "" else "off"}\"><i></i><em>$m</em></span>")
         }
         append("</div></div>")
+        append("<div class=\"yr-bmeta\"><span>${from.md()} — ${until.md()}</span><span>${esc(yearsTag)}</span></div>")
+        append("<p class=\"yr-epigraph hand\">那些以为很快就忘了的日子，翻开还热乎着</p>")
+        append("</div>")
     })
-    small("${from.md()} — ${until.md()}")
-    val with = installedOn?.takeIf { it.year < year }?.let { "陪你翻过的第 ${year - it.year + 1} 个冬天" }
-        ?: installedOn?.takeIf { it.year == year }?.let { "从 ${it.md()} 起，这一年陪你走到年底了" }
-    with?.let { raw("<div class=\"tc-with hand\">${esc(it)}</div>") }
 }
 
 // ── 四季 ─────────────────────────────────────────────
@@ -108,9 +109,9 @@ private fun seasonFlavor(key: SeasonKey): String = when (key) {
 /** 这一季没有写到具体的校园事件时的开头（没写到的年份都走这里），只说每年都成立的事。 */
 private fun seasonScene(key: SeasonKey): String = when (key) {
     SeasonKey.WINTER_START -> "一月的风吹得脸疼，好在考完最后一门就能歇口气了"
-    SeasonKey.SPRING -> "三月的风一吹，校园又热闹起来了"
+    SeasonKey.SPRING -> "三月一开春，教学楼前的花又陆续开了"
     SeasonKey.SUMMER -> "考完最后一门走出来，总算可以好好睡一觉了"
-    SeasonKey.AUTUMN -> "九月的风刚凉下来，课表又悄悄排满了"
+    SeasonKey.AUTUMN -> "九月返校，课表又悄悄排满了"
     SeasonKey.WINTER_END -> "十二月一到，图书馆的位置又开始难约了"
 }
 
@@ -188,25 +189,6 @@ private fun YearReport.seasonSlide(s: Season): String {
     }
 }
 
-/** 这一年的世界和你：把人类级时间坐标和同一天你在交大的具体日常并排对照。凑不到 2 条不出。 */
-private fun YearReport.worldSlide(): String? {
-    if (worldMoments.size < 2) return null
-    return slide("世界和你", PAPER_FROM, PAPER_TO, monthColor(7), null) {
-        lead("sparkle", "这一年的世界，和你")
-        raw(buildString {
-            append("<ol class=\"yr-ev\">")
-            worldMoments.take(4).forEachIndexed { i, e ->
-                append("<li style=\"--c:${monthColor(7)};--i:$i\"><div class=\"d\"><b>${e.date.dot()}</b><span>${esc(e.title)}</span></div><div class=\"t\">")
-                append("<div>${esc(e.line)}</div>")
-                append("<div class=\"you hand\">${esc(e.you)}</div>")
-                append("</div></li>")
-            }
-            append("</ol>")
-        })
-        quote("世界轰轰烈烈往前跑，你也在过着自己具体的一天")
-    }
-}
-
 private fun YearReport.gradesSlide(): String? = grades?.let { g ->
     slide("今年出分的课", PAPER_FROM, PAPER_TO, monthColor(2), null) {
         lead("trophy", "今年出分的课")
@@ -217,7 +199,14 @@ private fun YearReport.gradesSlide(): String? = grades?.let { g ->
         fact("学分", "%.1f".format(g.credits), "star")
         g.best?.let { fact("最高分", scoreLabel(it), "medal") }
         if (g.top95 > 0) fact("95 分以上", "${g.top95} 门", "sparkle")
-        g.best?.let { note("medal", "「${it.courseName}」拿了 ${scoreLabel(it)}，查到这门的时候，嘴角压不住了吧") }
+        g.best?.let {
+            val high = (equivalentScore(it) ?: 0.0) >= 90.0
+            note(
+                "medal",
+                if (high) "「${it.courseName}」拿了 ${scoreLabel(it)}，查到这门的时候，嘴角压不住了吧"
+                else "今年最高分是「${it.courseName}」，${scoreLabel(it)}"
+            )
+        }
         quote(
             if (g.gpa >= 3.8) "${g.count} 门课，点开教务系统那天，应该松了好大一口气"
             else "${g.count} 门课都出完分了，关掉教务系统，去吃顿好的吧"
@@ -368,14 +357,14 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
             big(gradeName(n), 80)
             body("年初还是${gradeName(n - 1)}，转眼就${gradeName(n)}了")
             intake?.let { note("calendar", "${c.enrollYear} 年秋天，你和 ${it.people}同学一起走进交大") }
-            if (c.graduatesNextYear(y)) note("medal", "这是留在交大的最后一个冬天")
-            YearEvents.undergradIntake[y]?.let { note("heart", "今年交大又来了 ${it.people}学弟学妹，像当年的你一样") }
+            if (c.graduatesNextYear(y)) note("medal", "这是本科的最后一个冬天")
+            YearEvents.undergradIntake[y]?.let { note("heart", "今年 9 月，交大又来了 ${it.people}学弟学妹") }
             grad?.let { note("medal", "${grad.undergradDay.md()}，${grad.undergrad} 名学长学姐毕业了，也许有带过你的人，想他们就发个消息吧") }
         }
         else -> {
             big("第 $n 年", 72)
             body(intake?.let { "${c.enrollYear} 年秋天，你和 ${it.people}同学一起走进交大" } ?: "这是你在交大的第 $n 年")
-            YearEvents.undergradIntake[y]?.let { note("heart", "今年交大又来了 ${it.people}学弟学妹，像当年的你一样") }
+            YearEvents.undergradIntake[y]?.let { note("heart", "今年 9 月，交大又来了 ${it.people}学弟学妹") }
             grad?.let { note("medal", "${grad.undergradDay.md()}，${grad.undergrad} 名学长学姐毕业了，也许有带过你的人，想他们就发个消息吧") }
         }
     }
@@ -439,7 +428,7 @@ private fun YearReport.nextYearSlide(): String? {
             c.graduatedThisYear(y) -> {
                 big("毕业快乐", 60)
                 body(
-                    if (c.postgraduate) "这是你在交大的最后一本手账，往后的路顺顺当当"
+                    if (c.postgraduate) "这是你读研的最后一本手账，往后的路顺顺当当"
                     else "这是你本科的最后一本手账，以后大概不用再赶早八了"
                 )
             }
@@ -447,7 +436,7 @@ private fun YearReport.nextYearSlide(): String? {
                 val june = LocalDate(y + 1, 6, 1)
                 count((june.toEpochDays() - until.toEpochDays()).toLong(), 80, suf = "天")
                 body("离明年 6 月，还有这么多天")
-                note("flower", "明年三月底还能再看一次樱花，今年秋天的梧桐，是在学校的最后一季")
+                note("flower", "明年三月底还能再看一次樱花，今年秋天的梧桐，是本科的最后一季")
                 quote("能一块儿吃饭的人都还在，多约几顿吧")
             }
             c.postgraduate -> {
@@ -556,10 +545,12 @@ private fun YearReport.nightSlide(n: LateNight): String {
             if (n.examWeek) append("，那是期末周")
         })
         if (n.nights > 1) note("moon", "这一年有 ${n.nights} 个晚上，过了零点你还没睡")
+        val nearDawn = n.clock.startsWith("3:") || n.clock.startsWith("4:")
         quote(when {
-            n.isMeal -> "快天亮了，还好有口热的"
+            n.isMeal && nearDawn -> "快天亮了，还好有口热的"
+            n.isMeal -> "这么晚了，还好有口热的"
             n.examWeek -> "期末周的凌晨，宿舍楼里大概不止你一盏灯还亮着"
-            else -> "宿舍楼都黑了，那晚还有件非做完不可的事"
+            else -> "那天真的熬得太晚了，希望第二天你睡了个懒觉"
         })
     }
 }
@@ -584,13 +575,15 @@ private fun YearReport.letterSlide(): String? {
         val failed = grades?.failed ?: 0
         val madeUp = journey?.madeUp ?: 0
         when {
-            madeUp == 1 -> add("挂过的那门课后来也过了，没让它留在今年。")
-            madeUp > 1 -> add("挂过的那 $madeUp 门课后来都过了，没让它们留在今年。")
+            madeUp == 1 -> add("挂过的那门课后来也过了，总算把这茬翻篇了。")
+            madeUp > 1 -> add("挂过的那 $madeUp 门课后来都过了，总算把这茬翻篇了。")
             failed > 0 -> add("今年有 $failed 门课暂时没过，别太往心里去，回头再考回来就是。")
             stay != null -> add("那个安静的${stay.name}，食堂的灯也替你留着。")
-            lateNight != null -> add("${lateNight.date.md()} 那个熬到${lateNight.clock}的晚上，宿舍楼里大概不止你一盏灯还亮着。")
+            lateNight != null -> {
+                val at = if (lateNight.clock == "零点多") "零点多" else "凌晨 ${lateNight.clock}"
+                add("还有 ${lateNight.date.md()} 那个熬到 $at 的晚上，那天实在太晚了。")
+            }
         }
-        add("日子就是这样，没哪一天惊天动地，攒在一起却沉甸甸的。")
         add("冬天冷，考完试好好睡几个懒觉。")
         add("明年见。")
     }
@@ -740,15 +733,24 @@ body.paper .in-t{color:rgba(43,38,34,.7)}
 body.paper .in-dots i{background:#D9A21B;box-shadow:0 0 8px #D9A21B}
 body.paper .in-n{text-shadow:none;color:#2B2622}body.paper .in-n em{color:#D9534F}
 body.paper .in-s{color:rgba(43,38,34,.75)}body.paper .in-skip{color:rgba(43,38,34,.4)}
-/* 封面：大年份逐字落下，12 个月的色点依次亮起 */
-.yr-cover{margin:0 0 6px}
-.yr-year{font-size:clamp(96px,34vw,150px);font-weight:900;line-height:.9;letter-spacing:-.05em;color:#2B2622;display:flex}
-.yr-year span{display:inline-block;opacity:0;transform:translateY(-40px) rotate(-6deg)}
-section.on .yr-year span{transition:opacity .5s ease calc(var(--i) * .12s),transform .7s cubic-bezier(.2,1.5,.4,1) calc(var(--i) * .12s);opacity:1;transform:none}
-.yr-dots{display:flex;gap:7px;margin:14px 0 4px}
-.yr-dots i{width:16px;height:16px;border-radius:50%;background:var(--c);opacity:0;transform:scale(0)}
-.yr-dots i.off{background:transparent;border:1.5px dashed rgba(43,38,34,.25)}
-section.on .yr-dots i{transition:opacity .3s ease calc(.5s + var(--i) * .06s),transform .4s cubic-bezier(.2,1.6,.4,1) calc(.5s + var(--i) * .06s);opacity:1;transform:none}
+/* 封面：纸质年历手账扉页卡片，衬线大年份逐字落下，12 个月刻度色标依次亮起 */
+.yr-book{width:100%;box-sizing:border-box;background:#FFFDF8;border:1px solid rgba(43,38,34,.13);border-radius:18px;padding:26px 22px 24px;box-shadow:inset 8px 0 0 rgba(43,38,34,.025),0 14px 36px rgba(43,38,34,.07),0 2px 0 rgba(43,38,34,.05)}
+.yr-bhead{display:flex;align-items:center;justify-content:space-between;padding-bottom:16px;border-bottom:1px solid rgba(43,38,34,.09)}
+.yr-bhead span{font-size:12px;letter-spacing:.14em;color:rgba(43,38,34,.58);font-weight:600}
+.yr-bhead b{font-size:11px;font-weight:700;letter-spacing:.14em;color:#C84B31;border:1px solid rgba(200,75,49,.55);border-radius:4px;padding:2px 6px 2px 7px;line-height:1.2}
+.yr-cover{margin:24px 0 20px}
+.yr-year{font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;font-size:clamp(76px,25vw,122px);font-weight:800;line-height:.92;letter-spacing:-.03em;color:#231E1A;display:flex;justify-content:center}
+.yr-year span{display:inline-block;opacity:0;transform:translateY(-28px)}
+section.on .yr-year span{transition:opacity .55s ease calc(var(--i) * .1s),transform .7s cubic-bezier(.2,1.3,.4,1) calc(var(--i) * .1s);opacity:1;transform:none}
+.yr-months{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;margin:24px 0 0}
+.yr-months span{display:flex;flex-direction:column;align-items:center;gap:5px;opacity:0;transform:translateY(6px)}
+section.on .yr-months span{transition:opacity .35s ease calc(.45s + var(--i) * .045s),transform .4s ease calc(.45s + var(--i) * .045s);opacity:1;transform:none}
+.yr-months i{display:block;width:100%;height:6px;border-radius:3px;background:var(--c)}
+.yr-months span.off i{background:transparent;border:1px dashed rgba(43,38,34,.24);box-sizing:border-box}
+.yr-months em{font-style:normal;font-size:10px;color:rgba(43,38,34,.45);font-variant-numeric:tabular-nums}
+.yr-bmeta{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px dashed rgba(43,38,34,.14);border-bottom:1px dashed rgba(43,38,34,.14);font-size:12px;color:rgba(43,38,34,.58);font-variant-numeric:tabular-nums}
+.yr-epigraph{margin:18px 0 0;padding-left:12px;border-left:2px solid rgba(200,75,49,.45);font-size:17px;line-height:1.65;color:#3A312A;opacity:0;transform:translateY(8px)}
+section.on .yr-epigraph{transition:opacity .65s ease .95s,transform .65s ease .95s;opacity:1;transform:none}
 /* 花销曲线 */
 .yr-curve{width:100%;margin:12px 0 6px;overflow:visible;background:#FFFDF8;border:1px solid rgba(43,38,34,.08);border-radius:16px;padding:8px 4px 0;box-sizing:border-box}
 .yr-curve .ln{fill:none;stroke:#2B2622;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset 1.6s ease .2s}

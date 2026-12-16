@@ -11,7 +11,7 @@ import kotlinx.datetime.LocalDate
  */
 internal object YearEvents {
 
-    enum class Kind { XJTU, STUDENT, WORLD }
+    enum class Kind { XJTU, STUDENT }
 
     /**
      * 一个有日期的事件。[line] 是事件本身怎么说；页面上会在后面接一句「那天你……」（本机有那天的记录才放）。
@@ -61,8 +61,6 @@ internal object YearEvents {
 
     fun events(year: Int): List<Event> = when (year) {
         2026 -> listOf(
-            Event(LocalDate(2026, 4, 1), "重返月球", "隔了五十多年，人类再一次飞向月球", Kind.WORLD,
-                "https://www.nasa.gov/mission/artemis-ii/"),
             Event(LocalDate(2026, 4, 8), "交大 130 岁", "建校 130 周年，西迁 70 周年，你在交大赶上了这一年", Kind.XJTU,
                 "https://news.xjtu.edu.cn/info/1033/230676.htm"),
             Event(LocalDate(2026, 6, 7), "高考", "六月最后一次铃声响起，再抬头，已经是西安的秋天了", Kind.STUDENT,
@@ -71,12 +69,8 @@ internal object YearEvents {
                 "https://m.gmw.cn/2026-09/09/content_1304561777.htm"),
             Event(LocalDate(2026, 6, 24), "毕业典礼", "4849 名本科同学毕业，往后食堂里熟面孔少一批，天南海北的朋友多一圈", Kind.XJTU,
                 "http://news.xjtu.edu.cn/info/1002/233172.htm"),
-            Event(LocalDate(2026, 8, 19), "火箭回来了", "早上七点多，隔壁甘肃的戈壁上，中国第一枚可回收火箭稳稳落回了地面", Kind.WORLD,
-                "https://www.landspace.com/"),
             Event(LocalDate(2026, 9, 13), "开学典礼", "7101 名新同学走进交大，像当年的你一样", Kind.XJTU,
                 "http://news.xjtu.edu.cn/info/1219/234740.htm"),
-            Event(LocalDate(2026, 11, 18), "一光日", "飞了四十九年，旅行者一号第一次走到了光都要跑一整天的地方", Kind.WORLD,
-                "https://science.nasa.gov/mission/voyager/"),
             Event(LocalDate(2026, 12, 12), "四六级", "年底这一场，考场外风挺凉", Kind.STUDENT,
                 "https://m.gmw.cn/2026-09/09/content_1304561777.htm"),
             Event(LocalDate(2026, 12, 19), "考研", "十二月最冷的两天，校园里不少人在奔赴考场", Kind.STUDENT,
