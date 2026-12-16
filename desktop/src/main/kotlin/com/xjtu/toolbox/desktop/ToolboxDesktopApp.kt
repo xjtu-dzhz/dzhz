@@ -91,7 +91,7 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1PageImages
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ReaderScreen
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
-import com.xjtu.toolbox.desktop.jiaocai1.jiaocai1CacheRoot
+import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.social.MatchScreen
 import com.xjtu.toolbox.coupon.AppCouponSource
 import com.xjtu.toolbox.coupon.CouponScreen
@@ -820,7 +820,6 @@ private fun DesktopCommunityPage(
                 GithubOAuthDeviceAuthRepository(GithubNetwork.client, CommunityRepo.CLIENT_ID)
             },
             onBack = back,
-            onOpenFeedback = { onNavigate(DesktopTarget.App(AppRoute.Feedback)) },
         )
         // 反馈：上游是自家反馈后端（api.dzhz.top/feedback），不套 `DesktopSiteGate`；地址置空时表单隐藏、只剩外链。
         AppRoute.Feedback -> FeedbackScreen(
@@ -840,7 +839,7 @@ private fun DesktopCommunityPage(
         )
 
         AppRoute.Jiaocai1 -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
-            val source = remember(site) { AppJiaocai1Source(site, jiaocai1CacheRoot()) }
+            val source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) }
             val shelf = remember { DesktopJiaocai1ShelfStore() }
             val vm: Jiaocai1ViewModel = viewModel(key = "jiaocai1-library") {
                 Jiaocai1ViewModel(source, shelf)
@@ -861,7 +860,7 @@ private fun DesktopCommunityPage(
         // 解码与内存 LRU 在 `:feature:jiaocai` 的 `Jiaocai1PageImages`。书架那份存储与上面共用一个文件。
         is AppRoute.Jiaocai1Reader -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
             Jiaocai1ReaderScreen(
-                source = remember(site) { AppJiaocai1Source(site, jiaocai1CacheRoot()) },
+                source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) },
                 shelfStore = remember { DesktopJiaocai1ShelfStore() },
                 ssno = route.ssno,
                 fallbackTitle = route.title,
@@ -1204,7 +1203,7 @@ private fun DesktopJiaocaiPage(
         TextbookScreen(
             source = remember(site) { AppJiaocaiSource(site) },
             termTextbooks = remember(auth) { DesktopJiaocaiTermTextbooks(auth) },
-            jiaocai1Source = remember(site) { AppJiaocai1Source(site, jiaocai1CacheRoot()) },
+            jiaocai1Source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) },
             jiaocai1Shelf = remember { DesktopJiaocai1ShelfStore() },
             jiaocai1Cache = remember(auth.activeAccountId) { StoreJiaocai1Cache(desktopAccountCache(auth.activeAccountId)) },
             onBack = back,

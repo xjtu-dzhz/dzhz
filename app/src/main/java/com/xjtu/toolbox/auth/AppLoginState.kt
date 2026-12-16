@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.util.toHex
+import com.xjtu.toolbox.account.freshRsaPublicKey
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,7 +19,7 @@ class LoginOutcome(val error: String?, val retryAfterSeconds: Long = 0L) {
     val ok: Boolean get() = error == null
 }
 
-/** 一次站点登录最多跑这么久；页面离开后也按它封顶。 */
+/** 一次站点登录最多跑这么久（等用户输验证码的时间不算）；页面离开后也按它封顶。 */
 private const val LOGIN_RUN_LIMIT_MS = 60_000L
 
 /** 切网后那轮登录被作废时，隔这么久按新的一边再登。 */
@@ -65,9 +67,10 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
             val account = accountId
             val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
             val key = account to type
+            val mfaWaiting = sessionManager?.awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false)
             siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
                 // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
-                kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) {
+                withTimeoutPausedWhile(LOGIN_RUN_LIMIT_MS, mfaWaiting) {
                     com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
                 }
                     ?: LoginOutcome("${type.label}连接超时")
@@ -170,6 +173,12 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         route.loginType?.let(::clearLogin)
         pendingRetry = PendingRetry(route, retrySession(), window)
     }
+
+    private val autoReopenGuard = AutoReopenGuard()
+
+    /** 登录失效后这一页该不该自动重开（见 [AutoReopenGuard]）；按账号会话分开记，切号后重新算。 */
+    internal fun autoReopenDecision(route: com.xjtu.toolbox.nav.AppRoute): AutoReopenGuard.Decision =
+        autoReopenGuard.decide("${route.id}|${retrySession()}", System.currentTimeMillis())
 
     /**
      * 等着重新打开的页面，由 [PendingRetry.window] 那个窗口消费（主界面在 [com.xjtu.toolbox.main.AppRoot]，
@@ -316,7 +325,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
             it.setCredentials(account.accountId, account.password)
             it.accountType = selectedCasAccountType()
             it.fpVisitorId = account.fpVisitorId
-            it.cachedRsaKey = account.rsaPublicKey
+            it.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
         }
     }
 
@@ -554,7 +563,7 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
         } catch (_: Exception) { "" }
         val seed = "android|${android.os.Build.MANUFACTURER}|${android.os.Build.MODEL}|$androidId|${active.accountId}"
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest(seed.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+        val hash = digest.digest(seed.toByteArray()).toHex().take(32)
         accountStore.update(active.accountId) { it.copy(fpVisitorId = hash) }
         // 同步到当前内存态
         if (loginState.accountId == active.accountId) sessionManager.fpVisitorId = hash

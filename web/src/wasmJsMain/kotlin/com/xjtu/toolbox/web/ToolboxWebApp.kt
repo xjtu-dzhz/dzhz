@@ -219,7 +219,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         object : DemoAccountSettings by options {
             private fun clearScheduleAfterDemo(wasSelected: Boolean) {
                 // 演示不读真实课表，无法确认浏览器里那份课表还属于当前 Serve 账号。
-                if (wasSelected && backend != ApiMode.CAMPUS_API) clearServeScheduleCache()
+                if (wasSelected && backend != ApiMode.CAMPUS_API) clearServeAccountCaches()
             }
 
             override fun leave(): Boolean {
@@ -620,9 +620,6 @@ private fun AppPage(
             // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
             deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
             onBack = back,
-            onOpenFeedback = if (mode == ApiMode.SERVE) {
-                { onNavigate(WebTarget.App(AppRoute.Feedback)) }
-            } else null,
         )
         is AppRoute.CommunityPost -> CommunityScreen(
             session = session,

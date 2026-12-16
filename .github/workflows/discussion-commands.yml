@@ -14,7 +14,7 @@ permissions:
   contents: read
   discussions: write
   issues: write
-  # /tally 派发 announce.yml / vote-tally.yml（GITHUB_TOKEN 能触发 workflow_dispatch）
+  # /tally 派发 vote-tally.yml（GITHUB_TOKEN 能触发 workflow_dispatch）
   actions: write
 
 # 同一来源（顶层评论 → 主帖；楼中楼 → 父评论）的命令串行处理，避免并发建出两个 issue。
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   commands:
-    uses: xjtu-dzhz/automation/.github/workflows/discussion-commands.yml@b4690bbff8205cc48f1c6e5e00896519769b5de4
+    uses: xjtu-dzhz/automation/.github/workflows/discussion-commands.yml@687f9d71c8d9a220ff28df8ef54d34f2bdeab713
     with:
       ref: b4690bbff8205cc48f1c6e5e00896519769b5de4
       feedback_base_url: ${{ vars.FEEDBACK_BASE_URL || 'https://api.dzhz.top/feedback' }}
