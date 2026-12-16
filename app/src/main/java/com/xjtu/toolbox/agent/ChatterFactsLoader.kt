@@ -20,6 +20,9 @@ internal object ChatterFactsLoader {
         today: LocalDate = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId),
         loaded: com.xjtu.toolbox.schedule.TermAgenda? = null,
     ): ChatterFacts = runCatching {
+        // 首屏问候在 :feature:agent 里挑句子、拿不到 Context：展示了生日祝福就经这个钩子落盘
+        val app = ctx.applicationContext
+        ChatterPool.onBirthdayShown = { recordBirthdayWished(app, it) }
         val holidays = HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(ctx)).mapKeys { it.key.toJavaTime() }
         val nextHoliday = nextHoliday(holidays, today)
 
@@ -66,6 +69,27 @@ internal object ChatterFactsLoader {
             zodiac = birth?.let { com.xjtu.toolbox.termreport.zodiacOf(it.month.ordinal + 1, it.dayOfMonth) },
             stage = stage,
             enrolledOn = date(p.enterSchoolDate),
+            birthdayWished = birthdayWished(ctx),
         )
     }.getOrDefault(this)
+
+    private const val WISHED_PREFS = "pidai_proactive"
+    private const val WISHED_KEY = "bday_wished"
+
+    /**
+     * 记下「这个账号的这一次生日已经祝过了」：值是「账号|那一次生日的日期」。
+     * 自动气泡、点一下回话、首屏问候展示了生日祝福都调这里，三处共用一份，不靠最近说过的句子去重。
+     */
+    fun recordBirthdayWished(ctx: Context, birthday: kotlinx.datetime.LocalDate) {
+        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty()
+        ctx.getSharedPreferences(WISHED_PREFS, Context.MODE_PRIVATE).edit()
+            .putString(WISHED_KEY, "$account|$birthday").apply()
+    }
+
+    private fun birthdayWished(ctx: Context): kotlinx.datetime.LocalDate? {
+        val raw = ctx.getSharedPreferences(WISHED_PREFS, Context.MODE_PRIVATE).getString(WISHED_KEY, null) ?: return null
+        val (account, date) = raw.split('|').takeIf { it.size == 2 } ?: return null
+        if (account != com.xjtu.toolbox.account.AccountContext.activeAccountId.orEmpty()) return null
+        return runCatching { kotlinx.datetime.LocalDate.parse(date) }.getOrNull()
+    }
 }

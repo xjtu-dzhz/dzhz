@@ -17,6 +17,8 @@ data class ChatterLine(
     val months: IntRange? = null,
     val weekdays: Set<DayOfWeek>? = null,
     val weight: Double = 1.0,
+    /** 生日祝福句才有：祝的是哪一次生日（那一年的那一天），展示后按它记「已祝福」。 */
+    val birthdayOf: LocalDate? = null,
 )
 
 /**
@@ -43,6 +45,8 @@ data class ChatterFacts(
     val stage: Stage? = null,
     /** 入学日期，算「来交大一百天」「入学一周年」。 */
     val enrolledOn: LocalDate? = null,
+    /** 已经祝福过的那一次生日（按账号落盘，见 [ChatterPool.onBirthdayShown]）；和本次生日相同就不再祝。 */
+    val birthdayWished: LocalDate? = null,
 ) {
     data class Slot(val name: String, val startSection: Int, val endSection: Int)
 
@@ -373,23 +377,36 @@ object ChatterPool {
     private fun birthdayLines(now: LocalDateTime, facts: ChatterFacts, hasClass: Boolean, w: Double): List<ChatterLine> {
         val birth = facts.birthday ?: return emptyList()
         val today = now.date
-        val thisYear = runCatching { LocalDate(today.year, birth.month, birth.dayOfMonth) }
-            // 2 月 29 日生的人，平年在 2 月 28 日过
-            .getOrElse { LocalDate(today.year, 2, 28) }
-        val daysAfter = today.toEpochDays() - thisYear.toEpochDays()
+        // 2 月 29 日生的人，平年在 2 月 28 日过
+        fun on(year: Int) = runCatching { LocalDate(year, birth.month, birth.dayOfMonth) }.getOrElse { LocalDate(year, 2, 28) }
+        // 最近一次已经到了的生日：今年的还没到就看去年的（12 月底生日、1 月初才打开也能补上）
+        val last = on(today.year).let { if (it > today) on(today.year - 1) else it }
+        if (last == facts.birthdayWished) return emptyList()
+        val daysAfter = today.toEpochDays() - last.toEpochDays()
         val big = w * 20
         return when (daysAfter) {
             0L -> buildList {
-                add(ChatterLine("bday_today", "生日快乐，今天你最大", weight = big))
+                add(ChatterLine("bday_today", "生日快乐，今天你最大", weight = big, birthdayOf = last))
                 if (now.hour in 6..18) {
-                    if (hasClass) add(ChatterLine("bday_class", "生日还要上课，辛苦啦", weight = big))
-                    else add(ChatterLine("bday_free", "生日没课，好好玩", weight = big))
+                    if (hasClass) add(ChatterLine("bday_class", "生日还要上课，辛苦啦", weight = big, birthdayOf = last))
+                    else add(ChatterLine("bday_free", "生日没课，好好玩", weight = big, birthdayOf = last))
                 }
-                facts.zodiac?.let { add(ChatterLine("bday_sign", "${it}的你，生日快乐".take(MAX_CHARS), weight = big)) }
+                facts.zodiac?.let { add(ChatterLine("bday_sign", "${it}的你，生日快乐".take(MAX_CHARS), weight = big, birthdayOf = last)) }
             }
-            in 1L..3L -> listOf(ChatterLine(BDAY_LATE, "前两天生日？补句快乐", weight = big))
+            in 1L..3L -> listOf(ChatterLine(BDAY_LATE, "前两天生日？补句快乐", weight = big, birthdayOf = last))
             else -> emptyList()
         }
+    }
+
+    /**
+     * 生日祝福真正展示出来时调用（自动气泡、点一下回话、首屏问候都算）。`:app` 接上去按账号落盘，
+     * 下次读 [ChatterFacts.birthdayWished] 就知道这次生日已经祝过了。
+     */
+    var onBirthdayShown: (LocalDate) -> Unit = {}
+
+    /** 展示一句闲话后调用：是生日祝福就记下来。 */
+    fun reportShown(line: ChatterLine) {
+        line.birthdayOf?.let { onBirthdayShown(it) }
     }
 
     private const val BDAY_LATE = "bday_late"
@@ -402,6 +419,9 @@ object ChatterPool {
         // 一整个月都成立的句子只比平常略多一点；落在具体某一天的（一百天、周年）才用情景句的权重
         val m = 1.5
         val month = now.month.ordinal + 1
+        val s = facts.stage
+        // 已知超出学制就一句阶段话都不说，入学纪念日也不说
+        if (s != null && s.year > s.total) return@buildList
         facts.enrolledOn?.let { start ->
             val days = now.date.toEpochDays() - start.toEpochDays()
             if (days == 99L) add(ChatterLine("stage_d100", "来交大一百天了", weight = w))
@@ -409,8 +429,7 @@ object ChatterPool {
                 now.date.year == start.year + 1
             ) add(ChatterLine("stage_y1", "入学一周年", weight = w))
         }
-        val s = facts.stage ?: return@buildList
-        if (s.year < 1 || s.total < 1 || s.year > s.total) return@buildList
+        if (s == null || s.year < 1 || s.total < 1) return@buildList
         val last = s.year == s.total
         if (s.graduate) {
             if (s.year == 1 && month == 9) add(ChatterLine("grad_start", "研究生活开始了", weight = m))
@@ -485,10 +504,10 @@ object ChatterPool {
         facts: ChatterFacts? = null,
     ): ChatterLine? {
         val recent = recentIds.toSet()
-        // 生日一天只说一句：说过任何一句生日的话（含补的那句），其余的都不再出
-        val saidBirthday = recent.any { it.startsWith("bday_") }
-        val pool = (eligible(now) + situational(now, nextCourseName, minutesToClass, facts))
-            .filterNot { saidBirthday && it.id.startsWith("bday_") }
+        val pool = eligible(now) + situational(now, nextCourseName, minutesToClass, facts)
+        // 还没祝过的生日优先：不参加分组抽签，免得被宣传组或普通闲话抽走，当天只开一次就错过。
+        // 祝没祝过按 ChatterFacts.birthdayWished 判断，不看 recentIds
+        pool.filter { it.birthdayOf != null }.takeIf { it.isNotEmpty() }?.let { return weightedPick(it) }
         val builtIn = pool.filter { it.id !in recent }.ifEmpty { pool }
         if (builtIn.isEmpty()) return null
 
