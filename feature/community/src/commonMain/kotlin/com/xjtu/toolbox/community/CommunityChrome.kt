@@ -180,7 +180,10 @@ internal class IssueRefResolver(private val repo: GithubDiscussionsRepository, p
                 val batch = pending.take(MAX_REFS_PER_QUERY).toSet()
                 pending -= batch
                 asked += batch
-                repo.referenceKinds(CommunityRepo.OWNER, CommunityRepo.NAME, batch).onSuccess { kinds += it }
+                // 查失败的编号不算查过：缓存跟着整个社区走，不放掉的话断网恢复后这些编号就一直不染色
+                repo.referenceKinds(CommunityRepo.OWNER, CommunityRepo.NAME, batch)
+                    .onSuccess { kinds += it }
+                    .onFailure { asked -= batch }
             }
         }
     }

@@ -25,13 +25,33 @@ class IssueRefResolverTest {
         assertEquals(1, repo.asked.size)
     }
 
-    private class RefRepo : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
+    @Test
+    fun failedLookupIsRetriedOnTheNextRequest() = runTest {
+        val repo = RefRepo(failures = 1)
+        val resolver = IssueRefResolver(repo, this)
+
+        resolver.prefetch(listOf("见 #12"))
+        advanceUntilIdle()
+        assertEquals(emptyMap(), resolver.kinds.toMap())
+
+        // 网络恢复后点开帖子：上次失败的编号要重新查
+        resolver.request(setOf(12))
+        advanceUntilIdle()
+        assertEquals(listOf(setOf(12), setOf(12)), repo.asked)
+        assertEquals(mapOf(12 to GithubRefKind.DISCUSSION), resolver.kinds.toMap())
+    }
+
+    private class RefRepo(private var failures: Int = 0) : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
         token = { null },
         transport = GithubHttpTransport { _, _, _ -> error("Unexpected network request") },
     ) {
         val asked = mutableListOf<Set<Int>>()
         override suspend fun referenceKinds(owner: String, name: String, numbers: Set<Int>): Result<Map<Int, GithubRefKind>> {
             asked += numbers
+            if (failures > 0) {
+                failures--
+                return Result.failure(IllegalStateException("offline"))
+            }
             return Result.success(numbers.associateWith { GithubRefKind.DISCUSSION })
         }
     }
