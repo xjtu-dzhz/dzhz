@@ -11,7 +11,7 @@ import kotlinx.datetime.LocalDate
  */
 internal object YearEvents {
 
-    enum class Kind { XJTU, STUDENT }
+    enum class Kind { XJTU, STUDENT, WORLD }
 
     /**
      * 一个有日期的事件。[line] 是事件本身怎么说；页面上会在后面接一句「那天你……」（本机有那天的记录才放）。
@@ -61,21 +61,25 @@ internal object YearEvents {
 
     fun events(year: Int): List<Event> = when (year) {
         2026 -> listOf(
-            Event(LocalDate(2026, 4, 8), "交大 130 岁", "西安交通大学建校 130 周年，也是西迁 70 周年", Kind.XJTU,
+            Event(LocalDate(2026, 4, 1), "重返月球", "隔了五十多年，人类再一次飞向月球", Kind.WORLD,
+                "https://www.nasa.gov/mission/artemis-ii/"),
+            Event(LocalDate(2026, 4, 8), "交大 130 岁", "建校 130 周年，西迁 70 周年，你在交大赶上了这一年", Kind.XJTU,
                 "https://news.xjtu.edu.cn/info/1033/230676.htm"),
-            Event(LocalDate(2026, 6, 7), "高考", "全国 1290 万人走进高考考场", Kind.STUDENT,
+            Event(LocalDate(2026, 6, 7), "高考", "六月最后一次铃声响起，再抬头，已经是西安的秋天了", Kind.STUDENT,
                 "https://news.bjd.com.cn/2026/06/03/11783530.shtml"),
-            Event(LocalDate(2026, 6, 13), "四六级", "上半年大学英语四六级笔试", Kind.STUDENT,
+            Event(LocalDate(2026, 6, 13), "四六级", "早起去考场的那天，教学楼外排了老长的队", Kind.STUDENT,
                 "https://m.gmw.cn/2026-09/09/content_1304561777.htm"),
-            Event(LocalDate(2026, 6, 14), "校园开放日", "第六届校园开放日，兴庆校区向社会敞开", Kind.XJTU,
-                "https://www.eol.cn/shaanxi/shxgd/202606/t20260608_2742523.shtml"),
-            Event(LocalDate(2026, 6, 24), "毕业典礼", "4849 名本科同学在兴庆校区毕业", Kind.XJTU,
+            Event(LocalDate(2026, 6, 24), "毕业典礼", "4849 名本科同学结束本科这一程，有人继续留在这里，有人奔向远方", Kind.XJTU,
                 "http://news.xjtu.edu.cn/info/1002/233172.htm"),
-            Event(LocalDate(2026, 9, 13), "开学典礼", "7101 名本科新同学在兴庆校区开学", Kind.XJTU,
+            Event(LocalDate(2026, 8, 19), "火箭回来了", "早上七点多，隔壁甘肃的戈壁上，中国第一枚可回收火箭稳稳落回了地面", Kind.WORLD,
+                "https://www.landspace.com/"),
+            Event(LocalDate(2026, 9, 13), "开学典礼", "7101 名新同学走进交大，像当年的你一样", Kind.XJTU,
                 "http://news.xjtu.edu.cn/info/1219/234740.htm"),
-            Event(LocalDate(2026, 12, 12), "四六级", "下半年大学英语四六级笔试", Kind.STUDENT,
+            Event(LocalDate(2026, 11, 18), "一光日", "飞了四十九年，旅行者一号第一次走到了光都要跑一整天的地方", Kind.WORLD,
+                "https://science.nasa.gov/mission/voyager/"),
+            Event(LocalDate(2026, 12, 12), "四六级", "年底这一场，考场外风挺凉", Kind.STUDENT,
                 "https://m.gmw.cn/2026-09/09/content_1304561777.htm"),
-            Event(LocalDate(2026, 12, 19), "考研", "2027 年研究生考试初试（12 月 19—20 日）", Kind.STUDENT,
+            Event(LocalDate(2026, 12, 19), "考研", "十二月最冷的两天，校园里不少人在奔赴考场", Kind.STUDENT,
                 "https://m.gmw.cn/2026-09/24/content_1304567613.htm"),
         )
         else -> emptyList()
@@ -94,7 +98,7 @@ internal object YearEvents {
                 "兴庆、雁塔、创新港的樱花一起开了", "樱花开的那周",
                 "http://news.xjtu.edu.cn/info/1033/230262.htm"),
             Moment(LocalDate(2026, 11, 23), LocalDate(2026, 11, 29), "第八届金色梧桐节",
-                "梧桐道一片金黄", "梧桐节那周",
+                "彭康路上的梧桐叶，落了一地", "梧桐节那周",
                 "https://www.chinanews.com.cn/sh/2026/11-29/10739488.shtml"),
             // 首场降雪的日期各家说法差一天（华商网写 7 日长安区，新浪写 8 日市区）：两天一起算，文案不写具体哪天
             Moment(LocalDate(2026, 12, 7), LocalDate(2026, 12, 8), "今冬第一场雪",
