@@ -224,11 +224,6 @@ fun BrowserScreen(
      * null = 不补新（插件页、受控站点等入口行为不变）。
      */
     prepareWebSso: (suspend () -> Unit)? = null,
-    /**
-     * 这个站点的登录态在 WebVPN 网关那边（「校外全部经 WebVPN」，#1015）：从导航页点开的校内直连地址
-     * 也换成网关地址打开，否则注进去的是网关会话、直连地址上什么 cookie 都没有。
-     */
-    viaGateway: Boolean = false,
     /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
     waiting: Boolean = false,
     /** 只允许停留的站点（scheme + host）；空 = 不限制。只查主框架导航，子资源不管。 */
@@ -442,12 +437,9 @@ fun BrowserScreen(
         pendingCampusOpen = null
     }
     fun loadCampusNow(view: WebView, url: String) {
-        // 校外走网关时把校内直连地址换成网关地址（#1015）；已经是网关地址或外链不动
-        val target = if (viaGateway && isCampusWebTarget(url) && !WebVpnUtil.isWebVpnUrl(url)) {
-            WebVpnUtil.toVpnUrl(url)
-        } else {
-            url
-        }
+        // 路由与取票必须来自同一个有效绑定（可能在页面打开后换过网，见 #1015）：加载这一刻现读后端，
+        // 不能用在组合期拍下的快照，否则会出现「从网关客户端同步 cookie，却加载直连地址」。
+        val target = campusLoadTarget(url, site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
         val domains = listOfNotNull(hostOf(target))
         syncCookiesToWebView(site, domains)
         if (!syncExtraCookies(domains)) {
@@ -767,8 +759,10 @@ fun BrowserScreen(
                                     com.xjtu.toolbox.platform.showBriefMessage("这个插件只能待在 ${allowedOrigins.joinToString("、")} 里")
                                     return true
                                 }
-                                // 「网站导航」里点开的校内链接：等统一认证补新跑完、注完新 cookie 再加载（#1020）
-                                if (request.isForMainFrame && !request.isRedirect && prepareSsoState.value != null &&
+                                // 「网站导航」里点开的校内链接：等统一认证补新跑完、注完新 cookie 再加载（#1020）。
+                                // 必须是用户手势：第三方目录脚本自己跳去校内地址时，不替它升级成带补新会话的请求
+                                if (request.isForMainFrame && !request.isRedirect && request.hasGesture() &&
+                                    prepareSsoState.value != null &&
                                     needsCampusWarmUp(view?.url ?: currentUrl, url)
                                 ) {
                                     val target = view ?: return false
@@ -778,6 +772,8 @@ fun BrowserScreen(
                                 cancelPendingCampusOpen()
                                 return false
                             }
+                            // 交给外部应用前，把等补新的那次校内导航作废：用户已经改去别处了
+                            cancelPendingCampusOpen()
                             openExternalScheme(context, url, view)
                             return true
                         }
@@ -828,9 +824,10 @@ fun BrowserScreen(
                                             val name = URLUtil.guessFileName(u, null, null)
                                             saveHttpDownload.value(u, name, parent.settings.userAgentString)
                                         }
-                                        // 网站导航里点向校内站点：先等统一认证补新，再把新 cookie 注进去加载（#1020）
+                                        // 网站导航里点向校内站点：先等统一认证补新，再把新 cookie 注进去加载（#1020）。
+                                        // 只认用户手势点开的窗口（target=_blank）；脚本开的窗口不替它升级会话
                                         u.startsWith("http://") || u.startsWith("https://") ->
-                                            if (prepareSsoState.value != null &&
+                                            if (isUserGesture && prepareSsoState.value != null &&
                                                 needsCampusWarmUp(parent.url ?: currentUrl, u)
                                             ) {
                                                 openCampusAfterWarmUp(parent, u)
@@ -839,7 +836,10 @@ fun BrowserScreen(
                                                 parent.loadUrl(u)
                                             }
                                         // loadUrl 不经过 shouldOverrideUrlLoading，自定义 scheme 在这里直接交给系统
-                                        else -> openExternalScheme(context, u, parent)
+                                        else -> {
+                                            cancelPendingCampusOpen()
+                                            openExternalScheme(context, u, parent)
+                                        }
                                     }
                                     tmp.destroy()
                                     return true
@@ -1173,6 +1173,20 @@ internal fun isCampusWebTarget(url: String): Boolean {
  */
 internal fun needsCampusWarmUp(fromUrl: String?, targetUrl: String): Boolean =
     fromUrl != null && isXjtuLinksNavigation(fromUrl) && isCampusWebTarget(targetUrl)
+
+/**
+ * 导航页里点向校内站点时实际要加载的地址：站点当前绑在 WebVPN 后端（「校外全部经 WebVPN」，#1015）时，
+ * 校内直连地址换成网关地址——注进去的网关会话与 cookie 才用得上；已经是网关地址或外链原样返回。
+ *
+ * [viaGateway] 必须取自**加载这一刻** [SiteSession.currentAccessMode]：页面打开后换网会让站点重绑后端，
+ * 组合期拍下的快照会与实际取 cookie 的那一份对不上。
+ */
+internal fun campusLoadTarget(url: String, viaGateway: Boolean): String {
+    if (!viaGateway || !isCampusWebTarget(url) || WebVpnUtil.isWebVpnUrl(url)) return url
+    // 网关自己的页面（登录前页、网关首页）不能再套一层代理，与 #1015 的 throughGateway 同一口径
+    if (hostOf(url) == "webvpn.xjtu.edu.cn") return url
+    return WebVpnUtil.toVpnUrl(url)
+}
 
 /** Sports module launches put session identifiers in the query; downstream actions must not forward them. */
 internal fun browserActionUrl(url: String): String {

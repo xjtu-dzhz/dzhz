@@ -1079,7 +1079,6 @@ private class PageEnv(
                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
                 extraCookieDomains = listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway }),
                 prepareWebSso = prepareWebSso,
-                viaGateway = viaGateway,
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )
