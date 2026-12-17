@@ -23,22 +23,51 @@ data class AttendanceSlotKey(val week: Int, val dayOfWeek: Int, val startSection
  *
  * 这三个字段两边同源于教务排课数据，逐字相等。教室不能当键：考勤拼的是
  * 「楼宇名-房间号」，课表是教务原始的 `JASMC`，格式不同。
+ *
+ * 一格里可能有好几门课的记录（同一时间排了两门课），所以每格存一个列表，
+ * 取的时候再按课程号 / 课名认是哪门（[sameCourse]）。只按格子取的话，
+ * 一门课迟到或缺勤会盖掉同一时间另一门课的正常考勤。
  */
 class SlotAttendanceMarks(
-    private val byKey: Map<AttendanceSlotKey, AttendanceWaterRecord>,
+    private val bySlot: Map<AttendanceSlotKey, List<AttendanceWaterRecord>>,
     /** 原始流水，按日期取记录时用（见 [recordAt]）。周次算不出来的行也在这里。 */
-    private val records: List<AttendanceWaterRecord> = byKey.values.toList(),
+    private val records: List<AttendanceWaterRecord> = bySlot.values.flatten(),
 ) : AttendanceMarks {
 
-    override fun statusOf(week: Int, dayOfWeek: Int, startSection: Int): WaterType? =
-        statusRecordOf(week, dayOfWeek, startSection)?.status
+    override fun statusOf(
+        week: Int,
+        dayOfWeek: Int,
+        startSection: Int,
+        courseName: String,
+        courseCode: String,
+    ): WaterType? = statusRecordOf(week, dayOfWeek, startSection, courseName, courseCode)?.status
 
-    fun statusRecordOf(week: Int, dayOfWeek: Int, startSection: Int): AttendanceWaterRecord? =
-        byKey[AttendanceSlotKey(week, dayOfWeek, startSection)]
+    /**
+     * 这一格里属于这门课的记录；同一门课重复上报时取「更坏」的那条。
+     * 课名、课程号都不给时不区分课程，取这一格里最坏的一条。
+     *
+     * 认不出时有一个兜底：这一格只有一条记录，且没法拿课程号比（这门课或这条记录没有课程号，
+     * 比如网页端课表不带课程号），就认这一条 —— 课名两边写法不一（带不带班号）时不至于丢掉考勤。
+     * 一格里有好几条时不兜底，免得又把别的课的考勤安到这门课上。
+     */
+    fun statusRecordOf(
+        week: Int,
+        dayOfWeek: Int,
+        startSection: Int,
+        courseName: String = "",
+        courseCode: String = "",
+    ): AttendanceWaterRecord? {
+        val inSlot = bySlot[AttendanceSlotKey(week, dayOfWeek, startSection)].orEmpty()
+        inSlot.filter { it.sameCourse(courseName, courseCode) }
+            .maxByOrNull { it.status.severity() }
+            ?.let { return it }
+        val only = inSlot.singleOrNull() ?: return null
+        return only.takeIf { courseCode.isBlank() || it.courseCode.isBlank() }
+    }
 
     /** 指定周次的那一次考勤。没有记录 = 还没上，或这门课不考勤。 */
     override fun recordOn(course: CourseItem, week: Int): AttendanceWaterRecord? =
-        statusRecordOf(week, course.dayOfWeek, course.startSection)
+        statusRecordOf(week, course.dayOfWeek, course.startSection, course.courseName, course.courseCode)
 
     /**
      * 按**日期 + 节次**找这一个格子的记录，智能卡片用它。
@@ -106,7 +135,8 @@ private fun AttendanceWaterRecord.sameCourse(courseName: String, courseCode: Str
         val haveStem = haveCode.substringBefore('-').trim()
         if (wantStem.length >= 4 && wantStem.equals(haveStem, ignoreCase = true)) return true
     }
-    if (courseName.isBlank()) return true
+    // 没给课名：两边都有课程号却对不上，就不是这门课；否则没法区分，算是
+    if (courseName.isBlank()) return wantCode.isEmpty() || haveCode.isEmpty()
     if (this.courseName.isBlank()) return false
     return this.courseName.courseNameKey() == courseName.courseNameKey()
 }
@@ -127,19 +157,18 @@ fun String.courseNameKey(): String = trim()
 /**
  * 拉到的考勤流水 → 课表格子索引。
  *
- * 同一格重复上报时保留「更坏」的那条：缺勤 > 迟到 > 请假 > 正常 —— 把异常盖成正常等于丢信息。
+ * 一格里的记录全留着，取的时候按课认（见 [SlotAttendanceMarks.statusRecordOf]）；
+ * 同一门课重复上报时那边取「更坏」的那条：缺勤 > 迟到 > 请假 > 正常 —— 把异常盖成正常等于丢信息。
  * 周次/节次说不清的行直接跳过（脏数据不该占住一格）。
  */
 fun attendanceMarksOf(records: List<AttendanceWaterRecord>): SlotAttendanceMarks {
-    val byKey = HashMap<AttendanceSlotKey, AttendanceWaterRecord>()
+    val bySlot = HashMap<AttendanceSlotKey, MutableList<AttendanceWaterRecord>>()
     for (r in records) {
         val dow = r.date.dayOfWeekOfDate() ?: continue
         if (r.week <= 0 || r.startTime <= 0) continue
-        val key = AttendanceSlotKey(r.week, dow, r.startTime)
-        val old = byKey[key]
-        if (old == null || r.status.severity() > old.status.severity()) byKey[key] = r
+        bySlot.getOrPut(AttendanceSlotKey(r.week, dow, r.startTime)) { mutableListOf() } += r
     }
-    return SlotAttendanceMarks(byKey = byKey, records = records)
+    return SlotAttendanceMarks(bySlot = bySlot, records = records)
 }
 
 /**
