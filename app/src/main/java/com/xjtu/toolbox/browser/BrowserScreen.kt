@@ -775,9 +775,8 @@ fun BrowserScreen(
                                 if (request.isForMainFrame) cancelPendingCampusOpen()
                                 return false
                             }
-                            // 交给外部应用前，把等补新的那次校内导航作废：用户已经改去别处了
-                            if (request.isForMainFrame) cancelPendingCampusOpen()
-                            openExternalScheme(context, url, view)
+                            // 自定义 scheme 交给系统；真要把回退页加载进主页面时才作废等补新的那次导航
+                            openExternalScheme(context, url, view) { cancelPendingCampusOpen() }
                             return true
                         }
                     }
@@ -839,10 +838,7 @@ fun BrowserScreen(
                                                 parent.loadUrl(u)
                                             }
                                         // loadUrl 不经过 shouldOverrideUrlLoading，自定义 scheme 在这里直接交给系统
-                                        else -> {
-                                            cancelPendingCampusOpen()
-                                            openExternalScheme(context, u, parent)
-                                        }
+                                        else -> openExternalScheme(context, u, parent) { cancelPendingCampusOpen() }
                                     }
                                     tmp.destroy()
                                     return true
@@ -1039,7 +1035,13 @@ private val AUTH_PATH = Regex("""login|oauth|/cas([/_.-]|$)|/sso([/_.-]|$)""")
  * `intent://` 按 Intent URI 解析，没装对应 App 时退回它给的 `browser_fallback_url`；
  * 只放行可浏览的隐式 Intent，网页不能借此指定组件拉起本机任意页面。
  */
-private fun openExternalScheme(context: android.content.Context, url: String, web: WebView?) {
+private fun openExternalScheme(
+    context: android.content.Context,
+    url: String,
+    web: WebView?,
+    /** 真要把回退地址加载进主页面之前调（用于作废等补新的那次导航）：拉起外部 App 成功时不调。 */
+    onLoadFallback: () -> Unit = {},
+) {
     val intent = runCatching {
         if (url.startsWith("intent:", ignoreCase = true)) android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
         else android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
@@ -1051,8 +1053,13 @@ private fun openExternalScheme(context: android.content.Context, url: String, we
         context.startActivity(intent)
     } catch (_: android.content.ActivityNotFoundException) {
         val fallback = intent.getStringExtra("browser_fallback_url")
-        if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) web?.loadUrl(fallback)
-        else com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用")
+        if (web != null && fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
+            // 回退页要占用主页面：先作废等补新的那次校内导航，否则它跑完会把回退页盖掉
+            onLoadFallback()
+            web.loadUrl(fallback)
+        } else {
+            com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用")
+        }
     } catch (_: Exception) {
     }
 }
