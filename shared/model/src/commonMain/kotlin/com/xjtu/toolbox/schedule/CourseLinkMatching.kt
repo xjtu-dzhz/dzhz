@@ -104,7 +104,7 @@ class SlotAttendanceMarks(
     }
 
     /**
-     * 日期 → 那天的记录，**按「节次 + 课名」一格一条**。
+     * 日期 → 那天的记录，**按「节次 + 课程号 + 课名」一格一条**（同名课不同课号是两门课）。
      *
      * 直接从原始流水建，不复用 [byKey]：索引键带着周次，周次算不出来（0）的行进不去，
      * 而按日期取恰恰要能看见那些行。同一格重复上报时和 [attendanceMarksOf] 一样留「更坏」的。
@@ -113,7 +113,7 @@ class SlotAttendanceMarks(
         records.filter { it.startTime > 0 && it.date.isNotBlank() }
             .groupBy { it.date.take(10) }
             .mapValues { (_, sameDay) ->
-                sameDay.groupBy { it.startTime to it.courseName.trim() }
+                sameDay.groupBy { Triple(it.startTime, it.courseCode.trim(), it.courseName.trim()) }
                     .mapNotNull { (_, rows) -> rows.maxByOrNull { it.status.severity() } }
             }
     }
@@ -134,9 +134,11 @@ private fun AttendanceWaterRecord.sameCourse(courseName: String, courseCode: Str
         val wantStem = wantCode.substringBefore('-').trim()
         val haveStem = haveCode.substringBefore('-').trim()
         if (wantStem.length >= 4 && wantStem.equals(haveStem, ignoreCase = true)) return true
+        // 两边都有课程号却对不上，就不是这门课，同名也不算（同名课不同课号是常事）
+        return false
     }
-    // 没给课名：两边都有课程号却对不上，就不是这门课；否则没法区分，算是
-    if (courseName.isBlank()) return wantCode.isEmpty() || haveCode.isEmpty()
+    // 没给课名：至少一边没有课程号，没法区分，算是
+    if (courseName.isBlank()) return true
     if (this.courseName.isBlank()) return false
     return this.courseName.courseNameKey() == courseName.courseNameKey()
 }

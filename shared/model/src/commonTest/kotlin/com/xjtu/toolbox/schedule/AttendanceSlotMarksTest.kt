@@ -86,4 +86,18 @@ class AttendanceSlotMarksTest {
         assertNull(marks.statusOf(6, 2, 3, "英语听说", "ENGL200301-01"))
         assertNull(marks.statusOf(6, 2, 3, "", "ENGL200301-01"), "课名为空时也不能认成别的课")
     }
+
+    @Test
+    fun `同名不同课程号是两门课，各认各的`() {
+        val marks = attendanceMarksOf(
+            listOf(
+                rec("大学英语", "ENGL100201-12", WaterType.NORMAL),
+                rec("大学英语", "ENGL200301-01", WaterType.ABSENCE),
+            ),
+        )
+        assertEquals(WaterType.NORMAL, marks.statusOf(6, 2, 3, "大学英语", "ENGL100201-12"))
+        assertEquals(WaterType.ABSENCE, marks.statusOf(6, 2, 3, "大学英语", "ENGL200301-01"))
+        assertEquals(WaterType.NORMAL, marks.recordAt("2026-11-17", 3, 4, "大学英语", "ENGL100201-12")?.status)
+        assertEquals(WaterType.ABSENCE, marks.recordAt("2026-11-17", 3, 4, "大学英语", "ENGL200301-01")?.status)
+    }
 }
