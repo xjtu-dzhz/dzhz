@@ -437,11 +437,13 @@ fun BrowserScreen(
         pendingCampusOpen = null
     }
     fun loadCampusNow(view: WebView, url: String) {
-        // 路由与取票必须来自同一个有效绑定（可能在页面打开后换过网，见 #1015）：加载这一刻现读后端，
-        // 不能用在组合期拍下的快照，否则会出现「从网关客户端同步 cookie，却加载直连地址」。
-        val target = campusLoadTarget(url, site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
+        // 路由与取票必须来自同一个有效绑定（可能在页面打开后换过网，见 #1015）：先抓一次 backend 快照，
+        // 再用这同一份快照决定「直连还是网关地址」并取它的 cookie——分成两次读会在中间换绑时错配，
+        // 出现「从网关客户端同步 cookie，却加载直连地址」。
+        val backend = site?.backend
+        val target = campusLoadTarget(url, backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
         val domains = listOfNotNull(hostOf(target))
-        syncCookiesToWebView(site, domains)
+        syncCookiesToWebView(backend?.client, domains)
         if (!syncExtraCookies(domains)) {
             isLoading = false
             com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
@@ -769,11 +771,12 @@ fun BrowserScreen(
                                     openCampusAfterWarmUp(target, url)
                                     return true
                                 }
-                                cancelPendingCampusOpen()
+                                // 只有主框架导航才代表用户改了去处；子框架（iframe）的请求不该取消主页面上的等待
+                                if (request.isForMainFrame) cancelPendingCampusOpen()
                                 return false
                             }
                             // 交给外部应用前，把等补新的那次校内导航作废：用户已经改去别处了
-                            cancelPendingCampusOpen()
+                            if (request.isForMainFrame) cancelPendingCampusOpen()
                             openExternalScheme(context, url, view)
                             return true
                         }
@@ -1178,8 +1181,8 @@ internal fun needsCampusWarmUp(fromUrl: String?, targetUrl: String): Boolean =
  * 导航页里点向校内站点时实际要加载的地址：站点当前绑在 WebVPN 后端（「校外全部经 WebVPN」，#1015）时，
  * 校内直连地址换成网关地址——注进去的网关会话与 cookie 才用得上；已经是网关地址或外链原样返回。
  *
- * [viaGateway] 必须取自**加载这一刻** [SiteSession.currentAccessMode]：页面打开后换网会让站点重绑后端，
- * 组合期拍下的快照会与实际取 cookie 的那一份对不上。
+ * [viaGateway] 必须取自**加载这一刻**的同一份 backend 快照（[SiteSession.backend] 的 accessMode）：
+ * 页面打开后换网会让站点重绑后端，组合期拍下的快照会与实际取 cookie 的那一份对不上。
  */
 internal fun campusLoadTarget(url: String, viaGateway: Boolean): String {
     if (!viaGateway || !isCampusWebTarget(url) || WebVpnUtil.isWebVpnUrl(url)) return url
