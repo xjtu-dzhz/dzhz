@@ -103,7 +103,7 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                                     val previous = prefs.cards(id)
                                     prefs.save(id, cards)
                                     try {
-                                        StackWidgetUpdater.update(app, manager, intArrayOf(id))
+                                        check(id in StackWidgetUpdater.update(app, manager, intArrayOf(id)))
                                     } catch (error: Exception) {
                                         prefs.save(id, previous)
                                         throw error

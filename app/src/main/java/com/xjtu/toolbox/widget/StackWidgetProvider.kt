@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.widget.RemoteViews
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
@@ -17,9 +18,12 @@ import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.campusClockText
 import com.xjtu.toolbox.util.minuteOfDayText
+import java.time.Instant
+import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicBoolean
 
 class StackWidgetProvider : AppWidgetProvider() {
@@ -74,11 +78,12 @@ internal object StackWidgetUpdater {
 
     fun provider(context: Context) = ComponentName(context, StackWidgetProvider::class.java)
 
-    fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        if (ids.isEmpty()) return
+    /** 返回本次真正提交给 AppWidgetManager 的实例，供配置页确认保存。 */
+    fun update(context: Context, manager: AppWidgetManager, ids: IntArray): Set<Int> {
+        if (ids.isEmpty()) return emptySet()
         val installed = manager.getAppWidgetIds(provider(context))
         val active = ids.filter { it in installed }
-        if (active.isEmpty()) return
+        if (active.isEmpty()) return emptySet()
         val prefs = StackWidgetPreferences(context)
         val orders = installed.associateWith(prefs::cards)
         val needed = orders.values.flatten().toSet()
@@ -87,10 +92,14 @@ internal object StackWidgetUpdater {
         if (!demo) AccountContext.restoreIfNeeded()
         val epoch = AccountContext.switchEpoch
         val now = System.currentTimeMillis()
+        val nowAt = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), CampusZoneId)
+        val schedule = if (StackWidgetCard.SCHEDULE in needed) {
+            runCatching { ScheduleWidgetUpdater.loadTwoDayData(context) }.getOrNull()
+        } else null
         val todoSnapshot = if (!demo && StackWidgetCard.TODO in needed) runCatching { InboxStore.load() }.getOrNull() else null
         val cards = needed.associateWith { card ->
             when (card) {
-                StackWidgetCard.SCHEDULE -> schedule(context)
+                StackWidgetCard.SCHEDULE -> scheduleCard(schedule)
                 StackWidgetCard.BALANCE -> balance(context)
                 StackWidgetCard.TODO -> {
                     val todos = todoSnapshot?.let { InboxRules.todos(it, now) }.orEmpty()
@@ -105,25 +114,51 @@ internal object StackWidgetUpdater {
                 }
             }
         }
-        if (epoch != AccountContext.switchEpoch) {
-            requestUpdate(context)
-            return
-        }
+        val isCurrent = { epoch == AccountContext.switchEpoch && generation == DemoOptions.generation }
+        var published: Set<Int> = emptySet()
         DemoOptions.publishWidgetIfCurrent(generation, onStale = { requestUpdate(context) }) {
-            for (id in active) {
+            published = publishInstances(active, isCurrent) { id ->
                 manager.updateAppWidget(id, build(context, id, orders.getValue(id), cards))
             }
-            val nextTodoChange = TodoWidgetUpdater.nextChange(todoSnapshot, now)
-            WidgetRollover.schedule(
-                context, StackWidgetProvider::class.java, RequestCodes.STACK_WIDGET_ROLLOVER,
-                minOf(WidgetRollover.nextMidnight(), nextTodoChange?.plus(1_000) ?: Long.MAX_VALUE),
-            )
+            if (isCurrent()) {
+                val retryAt = (System.currentTimeMillis() + 60_000).takeIf { published.size < active.size }
+                WidgetRollover.schedule(
+                    context, StackWidgetProvider::class.java, RequestCodes.STACK_WIDGET_ROLLOVER,
+                    nextRefreshAt(nowAt, schedule?.today.orEmpty(), TodoWidgetUpdater.nextChange(todoSnapshot, now), retryAt),
+                )
+            }
         }
+        if (!isCurrent()) requestUpdate(context)
+        return published
     }
 
-    private fun schedule(context: Context): CardText {
-        val data = runCatching { ScheduleWidgetUpdater.loadTwoDayData(context) }.getOrNull()
-            ?: return CardText("还没有课表", "打开 App 同步日程")
+    internal fun publishInstances(ids: List<Int>, isCurrent: () -> Boolean, publish: (Int) -> Unit): Set<Int> {
+        val published = mutableSetOf<Int>()
+        for (id in ids) {
+            if (!isCurrent()) break
+            try {
+                publish(id)
+                published.add(id)
+            } catch (error: Exception) {
+                Log.w("StackWidget", "小组件 $id 发布失败", error)
+            }
+        }
+        return published
+    }
+
+    internal fun nextRefreshAt(
+        now: LocalDateTime,
+        courses: List<WidgetCourse>,
+        nextTodoChange: Long?,
+        retryAt: Long?,
+    ): Long = minOf(
+        ScheduleWidgetUpdater.nextRefreshAt(now, courses),
+        nextTodoChange?.plus(1_000) ?: Long.MAX_VALUE,
+        retryAt ?: Long.MAX_VALUE,
+    )
+
+    private fun scheduleCard(data: WidgetTwoDayData?): CardText {
+        if (data == null) return CardText("还没有课表", "打开 App 同步日程")
         val upcoming = data.today.filterNot { it.done }
         val next = upcoming.firstOrNull() ?: data.today.lastOrNull()
             ?: return CardText(data.todayEmpty.title, data.todayEmpty.detail)

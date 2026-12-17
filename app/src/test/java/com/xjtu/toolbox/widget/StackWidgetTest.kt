@@ -6,6 +6,8 @@ import android.widget.RemoteViews
 import android.widget.StackView
 import android.widget.TextView
 import com.xjtu.toolbox.R
+import com.xjtu.toolbox.util.CampusZoneId
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -58,5 +60,49 @@ class StackWidgetTest {
         assertEquals("¥42.00", currentText())
         stack.showPrevious()
         assertEquals("实验报告", currentText())
+    }
+
+    @Test
+    fun publicationFailureDoesNotBlockAnotherInstanceOrCountAsSuccess() {
+        val attempted = mutableListOf<Int>()
+        val published = StackWidgetUpdater.publishInstances(listOf(101, 102), isCurrent = { true }) { id ->
+            attempted.add(id)
+            check(id != 101) { "launcher rejected this instance" }
+        }
+        assertEquals(listOf(101, 102), attempted)
+        assertEquals(setOf(102), published)
+    }
+
+    @Test
+    fun staleAccountStopsPublicationAndOnlyReportsAlreadyPublishedInstances() {
+        var current = true
+        val published = StackWidgetUpdater.publishInstances(listOf(101, 102), isCurrent = { current }) {
+            assertEquals(101, it)
+            current = false
+        }
+        assertEquals(setOf(101), published)
+        assertEquals(emptySet<Int>(), StackWidgetUpdater.publishInstances(listOf(102), { false }) {
+            error("A stale update must never submit the widget")
+        })
+    }
+
+    @Test
+    fun refreshesAtTheEarliestCourseTodoRetryOrMidnight() {
+        val now = LocalDateTime.of(2026, 12, 17, 8, 50)
+        fun millis(time: LocalDateTime) = time.atZone(CampusZoneId).toInstant().toEpochMilli()
+        val courses = listOf(
+            WidgetCourse("第一节", "", 8 * 60, 9 * 60, 0),
+            WidgetCourse("第二节", "", 9 * 60 + 10, 10 * 60, 0),
+        )
+        val courseEnd = millis(now.plusMinutes(10))
+        val todo = millis(now.plusMinutes(4))
+        val retry = millis(now.plusMinutes(1))
+        assertEquals(courseEnd, StackWidgetUpdater.nextRefreshAt(now, courses, null, null))
+        assertEquals(todo + 1_000, StackWidgetUpdater.nextRefreshAt(now, courses, todo, null))
+        assertEquals(retry, StackWidgetUpdater.nextRefreshAt(now, courses, todo, retry))
+        assertEquals(
+            millis(now.toLocalDate().plusDays(1).atStartOfDay()),
+            StackWidgetUpdater.nextRefreshAt(now, emptyList(), null, null),
+        )
     }
 }

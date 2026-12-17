@@ -688,7 +688,7 @@ object ScheduleWidgetUpdater {
      * 进程存活时另用 OnAlarmListener 精准回调（不要求精准闹钟权限）；保留非精准 PendingIntent
      * 作为进程退出后的恢复途径。系统省电 / 杀进程仍可能推迟后者。
      */
-    private fun nextRefreshAt(now: LocalDateTime, courses: List<WidgetCourse>): Long {
+    internal fun nextRefreshAt(now: LocalDateTime, courses: List<WidgetCourse>): Long {
         val today = now.toLocalDate()
         val nowMinute = now.hour * 60 + now.minute
         val at = courses
