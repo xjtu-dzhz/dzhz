@@ -189,6 +189,7 @@ object ScheduleWidgetUpdater {
         )
         // 智能卡片也按课表挑场景，课表一变跟着重画
         if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
+        StackWidgetUpdater.requestUpdate(context)
     }
 
     fun handleAction(context: Context, action: String?): Boolean {
