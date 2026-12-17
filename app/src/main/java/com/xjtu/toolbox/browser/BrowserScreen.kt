@@ -76,7 +76,10 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
 import com.xjtu.toolbox.zyxf.ZyxfDownloader
 import com.xjtu.toolbox.zyxf.isCmsOneShotDownload
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -214,6 +217,18 @@ fun BrowserScreen(
      * 新账号刚清理完的共享存储。null = 没有外部 cookie 仓库，按启动时代数校验（既有行为）。
      */
     expectedAccountEpoch: Long? = null,
+    /**
+     * 从「网站导航」（xjtu-links.com）这类校外目录进页时，先把统一认证的登录态补新（#1020）：
+     * 目录里点开的多是校内服务，注进 WebView 的 TGC 得是活的才能经 CAS 免密进入；补新完再把
+     * 新 cookie 注一遍。补不上（没网、取消短信验证、未登录）也照常加载，网页里还能自己登录。
+     * null = 不补新（插件页、受控站点等入口行为不变）。
+     */
+    prepareWebSso: (suspend () -> Unit)? = null,
+    /**
+     * 这个站点的登录态在 WebVPN 网关那边（「校外全部经 WebVPN」，#1015）：从导航页点开的校内直连地址
+     * 也换成网关地址打开，否则注进去的是网关会话、直连地址上什么 cookie 都没有。
+     */
+    viaGateway: Boolean = false,
     /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
     waiting: Boolean = false,
     /** 只允许停留的站点（scheme + host）；空 = 不限制。只查主框架导航，子资源不管。 */
@@ -296,6 +311,7 @@ fun BrowserScreen(
         }
     }
     val scope = rememberCoroutineScope()
+    val prepareSsoState = rememberUpdatedState(prepareWebSso)
     val currentUrlState = rememberUpdatedState(currentUrl)
 
     val saveHttpDownload = rememberUpdatedState { url: String, fallbackName: String, userAgent: String? ->
@@ -366,6 +382,28 @@ fun BrowserScreen(
         (extraCookieDomains + listOfNotNull(initialHost)).distinct()
     }
 
+    // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
+    // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
+    var ssoWarmUp by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(prepareWebSso) {
+        ssoWarmUp?.cancel()
+        ssoWarmUp = null
+        val prepare = prepareWebSso ?: return@LaunchedEffect
+        ssoWarmUp = scope.launch {
+            try {
+                prepare()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 补不上（没网、取消了短信验证）也照样能点，网页里还能自己登录
+                Log.w(TAG, "web SSO warm-up failed: ${e.message}")
+            }
+            if (!storageReady) return@launch
+            syncCookiesToWebView(site, cookieDomains)
+            syncExtraCookies(cookieDomains)
+        }
+    }
+
     LaunchedEffect(site, allCookieClients, cookieDomains, storageReady) {
         if (!storageReady) return@LaunchedEffect
         syncCookiesToWebView(site, cookieDomains)
@@ -395,6 +433,48 @@ fun BrowserScreen(
             val steps = web?.let { if (requested <= 1) backStepsSkippingAuth(it) else backStepsOrNull(it, requested) }
             if (web != null && steps != null) web.goBackOrForward(-steps) else onBackState.value()
         }
+    }
+    // 从「网站导航」点开校内站点：等统一认证补新跑完、把新 cookie 注进 WebView 再加载（#1020）。
+    // 同一时刻只认最后一次点击：连点、改点外链都以最新的为准（旧的那次直接取消，别补新完把用户带回旧页）。
+    var pendingCampusOpen by remember { mutableStateOf<Job?>(null) }
+    fun cancelPendingCampusOpen() {
+        pendingCampusOpen?.cancel()
+        pendingCampusOpen = null
+    }
+    fun loadCampusNow(view: WebView, url: String) {
+        // 校外走网关时把校内直连地址换成网关地址（#1015）；已经是网关地址或外链不动
+        val target = if (viaGateway && isCampusWebTarget(url) && !WebVpnUtil.isWebVpnUrl(url)) {
+            WebVpnUtil.toVpnUrl(url)
+        } else {
+            url
+        }
+        val domains = listOfNotNull(hostOf(target))
+        syncCookiesToWebView(site, domains)
+        if (!syncExtraCookies(domains)) {
+            isLoading = false
+            com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
+            onBackState.value()
+            return
+        }
+        view.loadUrl(target)
+    }
+    fun openCampusAfterWarmUp(view: WebView, url: String) {
+        cancelPendingCampusOpen()
+        val warmUp = ssoWarmUp
+        // 补新早就跑完了（或根本不需要补）：直接带新 cookie 加载，不必多等一个协程
+        if (warmUp == null || warmUp.isCompleted) {
+            loadCampusNow(view, url)
+            return
+        }
+        isLoading = true
+        progress = 10f
+        val launched = scope.launch {
+            warmUp.join()
+            if (!isActive) return@launch
+            pendingCampusOpen = null
+            loadCampusNow(view, url)
+        }
+        pendingCampusOpen = launched
     }
     // 受控站点正在进行中（如跑步）：先问页面能不能走，不能就弹确认，免得误触中断
     var confirmLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -622,6 +702,8 @@ fun BrowserScreen(
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
                             isLoading = true
+                            // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
+                            cancelPendingCampusOpen()
                             url?.let {
                                 // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
                                 val host = hostOf(it)
@@ -685,6 +767,15 @@ fun BrowserScreen(
                                     com.xjtu.toolbox.platform.showBriefMessage("这个插件只能待在 ${allowedOrigins.joinToString("、")} 里")
                                     return true
                                 }
+                                // 「网站导航」里点开的校内链接：等统一认证补新跑完、注完新 cookie 再加载（#1020）
+                                if (request.isForMainFrame && !request.isRedirect && prepareSsoState.value != null &&
+                                    needsCampusWarmUp(view?.url ?: currentUrl, url)
+                                ) {
+                                    val target = view ?: return false
+                                    openCampusAfterWarmUp(target, url)
+                                    return true
+                                }
+                                cancelPendingCampusOpen()
                                 return false
                             }
                             openExternalScheme(context, url, view)
@@ -737,7 +828,16 @@ fun BrowserScreen(
                                             val name = URLUtil.guessFileName(u, null, null)
                                             saveHttpDownload.value(u, name, parent.settings.userAgentString)
                                         }
-                                        u.startsWith("http://") || u.startsWith("https://") -> parent.loadUrl(u)
+                                        // 网站导航里点向校内站点：先等统一认证补新，再把新 cookie 注进去加载（#1020）
+                                        u.startsWith("http://") || u.startsWith("https://") ->
+                                            if (prepareSsoState.value != null &&
+                                                needsCampusWarmUp(parent.url ?: currentUrl, u)
+                                            ) {
+                                                openCampusAfterWarmUp(parent, u)
+                                            } else {
+                                                cancelPendingCampusOpen()
+                                                parent.loadUrl(u)
+                                            }
                                         // loadUrl 不经过 shouldOverrideUrlLoading，自定义 scheme 在这里直接交给系统
                                         else -> openExternalScheme(context, u, parent)
                                     }
@@ -1051,6 +1151,28 @@ internal fun browserRequiresConfirmedStorage(
             host == "xjtu.edu.cn" || host?.endsWith(".xjtu.edu.cn") == true
         }
     }
+
+/**
+ * 打开的是「网站导航」（xjtu-links.com，第三方整理的西交常用网站目录）这一页（#1020）。
+ * 页里点开的多是校内服务，进页前要先把统一认证的登录态补新，点开时注进 WebView 的 TGC 才是活的。
+ */
+internal fun isXjtuLinksNavigation(url: String): Boolean {
+    val host = hostOf(url) ?: return false
+    return host == "xjtu-links.com" || host == "www.xjtu-links.com"
+}
+
+/** 点开后可能要靠统一认证的 TGC 免密进入的校内地址：`xjtu.edu.cn` 及其子域（含 WebVPN 网关地址）。 */
+internal fun isCampusWebTarget(url: String): Boolean {
+    val host = hostOf(url) ?: return false
+    return host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn")
+}
+
+/**
+ * 从「网站导航」点向校内站点：要先等统一认证补新跑完再加载（#1020）。
+ * 外链（GitHub、知网、微信公众号……）跟学校统一认证无关，不能因为点个外链就多等一次补新。
+ */
+internal fun needsCampusWarmUp(fromUrl: String?, targetUrl: String): Boolean =
+    fromUrl != null && isXjtuLinksNavigation(fromUrl) && isCampusWebTarget(targetUrl)
 
 /** Sports module launches put session identifiers in the query; downstream actions must not forward them. */
 internal fun browserActionUrl(url: String): String {
