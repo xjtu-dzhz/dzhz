@@ -7,6 +7,7 @@ import com.xjtu.toolbox.browser.browserRequiresConfirmedStorage
 import com.xjtu.toolbox.util.WebViewClearBarrier
 import com.xjtu.toolbox.util.WebViewCleanupUnsupportedException
 import com.xjtu.toolbox.util.WebViewStorageGuard
+import com.xjtu.toolbox.util.clearWebViewBrowsingData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -201,9 +202,8 @@ class SportsWebStorageTest {
         })
         guard.clear()
         assertFalse(runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("https://example.org/")) })
-        assertTrue(runCatching {
-            runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("", module)) }
-        }.exceptionOrNull() is WebViewCleanupUnsupportedException)
+        // 旧版 WebView 不支持 DELETE_BROWSING_DATA 时，降级返回 false 放行而非抛异常阻断页面
+        assertFalse(runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("", module)) })
     }
 
     private fun until(check: () -> Boolean) {
@@ -335,8 +335,56 @@ class SportsWebStorageTest {
         })
         unsupported.clear()
         assertFalse(runBlocking { unsupported.awaitReady(requireConfirmed = false) })
-        val strict = runCatching { runBlocking { unsupported.awaitReady() } }.exceptionOrNull()
-        assertTrue(strict is WebViewCleanupUnsupportedException)
+        assertFalse(runBlocking { unsupported.awaitReady() })
         assertTrue(prefs.getBoolean("required", false))
+    }
+
+    @Test fun unsupportedWebViewRunsLegacyCleanupAndAdmitsCampusPagesAfterCookiesClear() = runTest {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-legacy-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val cookieCallbacks = mutableListOf<(Boolean) -> Unit>()
+        var flushed = 0
+        var legacyDeletes = 0
+        val barrier = WebViewClearBarrier { complete ->
+            clearWebViewBrowsingData(
+                removeAllCookies = { cb -> cookieCallbacks.add(cb) },
+                flushCookies = { flushed++ },
+                supportsDeleteBrowsingData = { false },
+                deleteAllDataLegacy = { legacyDeletes++ },
+                complete = complete,
+            )
+        }
+        val guard = WebViewStorageGuard(prefs, barrier)
+
+        // 首次打开校内网页（m-class.xjtu.edu.cn）时，等 removeAllCookies 与旧版 deleteAllData 执行完后降级放行
+        val firstLoad = async {
+            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
+        }
+        runCurrent()
+        assertEquals(1, cookieCallbacks.size)
+        assertFalse("Cookie 清理完成前不应放行", firstLoad.isCompleted)
+        cookieCallbacks[0](true)
+        runCurrent()
+        assertFalse(firstLoad.await())
+        assertEquals(1, flushed)
+        assertEquals(1, legacyDeletes)
+
+        // 后续再次打开校内网页直接降级放行，不重复阻塞或卡死
+        assertFalse(guard.awaitReady(browserRequiresConfirmedStorage("https://jwxt.xjtu.edu.cn/")))
+        assertEquals(1, cookieCallbacks.size)
+
+        // 切号再次触发 clear() 时，仍会执行新一轮 Cookie 与旧版 WebStorage 清理，且等待 Cookie 清理完成
+        guard.clear()
+        val afterSwitch = async {
+            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
+        }
+        runCurrent()
+        assertEquals(2, cookieCallbacks.size)
+        assertFalse(afterSwitch.isCompleted)
+        cookieCallbacks[1](true)
+        runCurrent()
+        assertFalse(afterSwitch.await())
+        assertEquals(2, flushed)
+        assertEquals(2, legacyDeletes)
     }
 }
