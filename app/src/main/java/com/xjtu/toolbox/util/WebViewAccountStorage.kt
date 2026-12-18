@@ -65,7 +65,14 @@ internal class WebViewClearBarrier(
         check(withTimeoutOrNull(waitMillis) {
             var current = pending
             while (current != null) {
-                current.await()
+                try {
+                    current.await()
+                } catch (error: WebViewCleanupUnsupportedException) {
+                    val latest = pending
+                    if (current === latest) throw error
+                    current = latest
+                    continue
+                }
                 val latest = pending
                 if (current === latest) break
                 current = latest

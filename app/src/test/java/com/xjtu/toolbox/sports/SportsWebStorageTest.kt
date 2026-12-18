@@ -387,4 +387,45 @@ class SportsWebStorageTest {
         assertEquals(2, flushed)
         assertEquals(2, legacyDeletes)
     }
+
+    @Test fun unsupportedFailureOnOlderCleanupWaitsForQueuedNewerCleanupBeforeDowngrading() = runTest {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-legacy-race-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        val cookieCallbacks = mutableListOf<(Boolean) -> Unit>()
+        var flushed = 0
+        var legacyDeletes = 0
+        val barrier = WebViewClearBarrier { complete ->
+            clearWebViewBrowsingData(
+                removeAllCookies = { cb -> cookieCallbacks.add(cb) },
+                flushCookies = { flushed++ },
+                supportsDeleteBrowsingData = { false },
+                deleteAllDataLegacy = { legacyDeletes++ },
+                complete = complete,
+            )
+        }
+        val guard = WebViewStorageGuard(prefs, barrier)
+
+        // 先排队两次清理：A 与 B
+        guard.clear()
+        guard.clear()
+        val admission = async {
+            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
+        }
+        runCurrent()
+        assertEquals(1, cookieCallbacks.size)
+        assertFalse(admission.isCompleted)
+
+        // A 因不支持 DELETE_BROWSING_DATA 结束时，B 仍在等待 Cookie 回调，此时不得提前降级放行
+        cookieCallbacks[0](true)
+        runCurrent()
+        assertEquals(2, cookieCallbacks.size)
+        assertFalse("仍有更新的清理排队时，不应因旧清理的降级异常提前放行", admission.isCompleted)
+
+        // 等到 B 的 Cookie 与旧版存储清理完成后才降级放行
+        cookieCallbacks[1](true)
+        runCurrent()
+        assertFalse(admission.await())
+        assertEquals(2, flushed)
+        assertEquals(2, legacyDeletes)
+    }
 }
