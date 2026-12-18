@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
@@ -652,15 +654,21 @@ fun BrowserScreen(
                                     // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                     if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
                                         // 首载还在等统一认证补新（#1056）时用户自己选了去处：作废这次延迟首载，
-                                        // 否则补新一结束，LaunchedEffect 会把网关页换回 initialUrl
-                                        initialLoaded = true
-                                        webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
+                                        // 否则补新一结束，LaunchedEffect 会把网关页换回 initialUrl。
+                                        // 只有真把网关地址交给 WebView 了才作废——存储还没就绪时 WebView 尚未创建（webViewRef 为 null），
+                                        // 这时置位会让工厂和延迟首载都跳过加载，页面永远空白；那种情况下保持延迟首载，用户首载原地址。
+                                        val web = webViewRef
+                                        if (web != null) {
+                                            initialLoaded = true
+                                            web.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
+                                        }
                                     }
+                                    // 「在外部浏览器打开」：把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
+                                    // 裸 ACTION_VIEW 会被系统解析回自己（MainActivity 又会接住 https 学校链接），等于点了没反应。
+                                    // openInExternalBrowser 会在默认解析回本应用时排除自己另选浏览器；返回 false = 没有别的浏览器。
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
-                                        runCatching {
-                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(browserActionUrl(currentUrl))))
-                                        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
+                                        val opened = runCatching { openInExternalBrowser(context, browserActionUrl(currentUrl)) }.getOrDefault(false)
+                                        if (!opened) com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
                                     }
                                 }
                             }
@@ -1025,10 +1033,11 @@ fun BrowserScreen(
                             isLoading = true
                             val web = webViewRef
                             val failed = failedUrl
-                            // 首载失败时 WebView 的当前地址可能还是空的：有失败地址就明确重载它，
-                            // 只有地址对得上（或拿不到失败地址）才用 reload()，保留网页自己的历史与 POST 重放语义
+                            // 首载失败时 WebView 的当前地址可能还是空的（或 about:blank），reload() 没有可重载的，
+                            // 这时明确 loadUrl 失败地址；当前地址已经是失败地址就走 reload()，保留原始请求
+                            // （POST 体、referer 等）不被丢掉。
                             val current = runCatching { web?.url }.getOrNull().orEmpty().trim()
-                            if (web != null && !failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank" || current == failed)) {
+                            if (web != null && !failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank")) {
                                 web.loadUrl(failed)
                             } else {
                                 web?.reload()
@@ -1051,6 +1060,61 @@ fun BrowserScreen(
 
 /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
 private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
+
+/**
+ * 「在外部浏览器打开」（#1056 审查）把 [url] 交给本应用之外的浏览器。
+ *
+ * 本应用现在声明了学校域名的 https 接管，用户把本应用设为默认处理者后，裸的 `Intent(ACTION_VIEW, url)`
+ * 会被系统解析回 `MainActivity`（又接住学校链接重新进内置浏览器，等于点了没反应）。
+ * [externalBrowserChooser] 挑出「别的应用」能打开这条 URL 的入口：默认解析结果不是本应用就直接交给它；
+ * 解析回本应用（或没有默认）时过滤掉本包候选——只剩一个外部候选就显式启动它，多个则用 `createChooser`
+ * 并带上 `EXTRA_EXCLUDE_COMPONENTS` 把本包组件全排除。没有外部候选返回 null（调用方提示「没有可用的浏览器」）。
+ */
+internal fun openInExternalBrowser(context: android.content.Context, url: String): Boolean {
+    val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    val pm = context.packageManager
+    val own = context.packageName
+    val all = runCatching { pm.queryIntentActivities(view, 0) }.getOrDefault(emptyList())
+    val defaultTarget = runCatching { pm.resolveActivity(view, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY) }.getOrNull()
+    val candidates = all.mapNotNull { ri -> ri.activityInfo?.let { ai -> ai.packageName to ai.name } }
+    val intent = externalBrowserChooser(view, defaultTarget?.activityInfo?.packageName, own, candidates)
+    if (intent == null) return false
+    // 显式指定外部浏览器失败（比如该组件在查询后被卸载/停用）时，退回带本包排除列表的 chooser 再试一次
+    if (intent.component != null) {
+        if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
+        val chooser = Intent.createChooser(view, null).putParcelableArrayListExtra(
+            Intent.EXTRA_EXCLUDE_COMPONENTS, ArrayList(ownComponents(candidates, own)),
+        )
+        return runCatching { context.startActivity(chooser); true }.getOrDefault(false)
+    }
+    return runCatching { context.startActivity(intent); true }.getOrDefault(false)
+}
+
+/** 候选里属于本包的组件（本包的所有入口都排除，不只 MainActivity：别名目标也算）。 */
+private fun ownComponents(candidates: List<Pair<String, String>>, ownPackage: String): List<ComponentName> =
+    candidates.filter { it.first == ownPackage }.map { ComponentName(it.first, it.second) }.distinct()
+
+/**
+ * 可单测的纯构造：给定原始 VIEW Intent、默认解析到的包、本包包名、以及能处理该 URL 的候选（包 → 组件名），
+ * 返回要 startActivity 的 Intent；只有本应用或没有外部候选时返回 null。
+ *
+ * - 默认解析到别的应用（用户已把 Chrome 等设为浏览器）→ 原样返回 [view]；
+ * - 默认解析到本应用 / 没有默认：过滤掉本包组件；剩一个显式启动它，多个用 chooser 排除本包组件。
+ */
+internal fun externalBrowserChooser(
+    view: Intent,
+    defaultPackage: String?,
+    ownPackage: String,
+    candidates: List<Pair<String, String>>,
+): Intent? {
+    if (defaultPackage != null && defaultPackage != ownPackage && defaultPackage != "android") return view
+    val others = candidates.filter { it.first != ownPackage }.distinct()
+    if (others.isEmpty()) return null
+    if (others.size == 1) return Intent(view).setComponent(ComponentName(others.single().first, others.single().second))
+    return Intent.createChooser(view, null).putParcelableArrayListExtra(
+        Intent.EXTRA_EXCLUDE_COMPONENTS, ArrayList(ownComponents(candidates, ownPackage)),
+    )
+}
 
 /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
 private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');

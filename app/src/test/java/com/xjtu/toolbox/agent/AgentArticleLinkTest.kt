@@ -22,4 +22,14 @@ class AgentArticleLinkTest {
         listOf(null, "", "文章标题", "file:///sdcard/a.html", "javascript:alert(1)", "content://provider/article", "xjtu://agent?q=hello")
             .forEach { assertNull(AgentArticleLink.fromUrl(it)); assertNull(AgentArticleLink.fromText(it)) }
     }
+
+    @Test fun longParenthesisTailIsTrimmedLinearlyAndKeepsUnbalancedOnesExactly() {
+        // 原先 while + count + dropLast 是 O(n²)：10 万个 `)` 会卡住主线程。改成一次计数按索引裁后，输出必须与原先逐个 dropLast 相同
+        val url = "https://example.com/a"
+        assertTrue(AgentArticleLink.fromText("$url" + ")".repeat(100_000)) == url)
+        // 有配对的左括号：只去掉「多出来」的右括号（与原先语义一致）
+        assertEquals("https://example.com/a(b)", AgentArticleLink.fromText("见 $url(b))) 结尾"))
+        // 无链接时仍是 null，且不会因为长串括号变慢
+        assertNull(AgentArticleLink.fromText(")".repeat(100_000) + " 只是一串括号"))
+    }
 }

@@ -159,6 +159,34 @@ class SchoolLinksTest {
         assertEquals(SchoolLinksStatus.UNKNOWN, summary.status)
     }
 
+    // ── 状态分母固定为清单声明的两条学校主机（#1056 审查：ROM 只回一条时不能误报「已设为默认打开方式」） ──
+
+    @Test fun partialSystemReportNeverClaimsFullyActive() {
+        // 系统只回了根域且已选中：1/2，只能报「已部分开启」，不能 1/1 冒充全部批准
+        val onlyRoot = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1))
+        assertEquals(SchoolLinksStatus.PARTIAL, onlyRoot.status)
+        assertEquals(1, onlyRoot.approvedHosts)
+        assertEquals(2, onlyRoot.totalHosts)
+        assertNotEquals("已设为默认打开方式", schoolLinksCopy(onlyRoot).title)
+        // 只回了通配且已验证：同样 1/2
+        val onlyWildcard = summarizeSchoolLinks(true, mapOf("*.xjtu.edu.cn" to 2))
+        assertEquals(SchoolLinksStatus.PARTIAL, onlyWildcard.status)
+        assertEquals(1, onlyWildcard.approvedHosts)
+        assertEquals(2, onlyWildcard.totalHosts)
+        // 只回了一条没批准的（NONE）：0/2，仍是未生效
+        val oneNone = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 0))
+        assertEquals(SchoolLinksStatus.INACTIVE, oneNone.status)
+        assertEquals(0, oneNone.approvedHosts)
+        // 系统键带大小写也能正确对上
+        val mixedCase = summarizeSchoolLinks(true, mapOf("XJTU.EDU.CN" to 1, "*.XJTU.EDU.CN" to 1))
+        assertEquals(SchoolLinksStatus.ACTIVE, mixedCase.status)
+        // 多返回了别的主机也不影响分母：仍是两条学校主机
+        val withExtra = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1, "evil.example" to 2, "www.xjtu.edu.cn" to 1))
+        assertEquals(SchoolLinksStatus.ACTIVE, withExtra.status)
+        assertEquals(2, withExtra.approvedHosts)
+        assertEquals(2, withExtra.totalHosts)
+    }
+
     // ── 错误页文案 ──
 
     @Test fun onlyMainFrameFailuresBecomeErrorPageWithWebViewClientCodes() {
@@ -198,6 +226,38 @@ class SchoolLinksTest {
         assertEquals("https://example.com/?next=https://a", normalizeUrl("https://example.com/?next=https://a"))
     }
 
+    // ── 「在外部浏览器打开」不再被自己的学校链接接管截胡（#1056 审查） ──
+
+    @Test fun externalBrowserChooserSkipsOwnPackageWhenItIsTheDefaultSchoolLinkHandler() {
+        val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://jwxt.xjtu.edu.cn/cjcx"))
+        val own = "com.xjtu.toolbox"
+        // 用户已把 Chrome 设为默认浏览器：原样交给它
+        assertEquals(view, externalBrowserChooser(view, "com.android.chrome", own, listOf(own to "com.xjtu.toolbox.MainActivity", "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity")))
+        // 默认解析回自己（学校链接接管生效）：只剩 Chrome 一个外部候选 → 显式指定它，不弹选择器、不再回到自己
+        val onlyChrome = externalBrowserChooser(view, own, own, listOf(own to "com.xjtu.toolbox.MainActivity", "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity"))!!
+        assertEquals("com.android.chrome", onlyChrome.component?.packageName)
+        assertEquals("com.android.chrome.ChromeTabbedActivity", onlyChrome.component?.className)
+        assertEquals(android.content.Intent.ACTION_VIEW, onlyChrome.action)
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx", onlyChrome.dataString)
+        // 多个外部浏览器且默认是自己：弹 chooser，并在 EXTRA_EXCLUDE_COMPONENTS 里排除本包组件（含别名）
+        val many = externalBrowserChooser(view, own, own, listOf(
+            own to "com.xjtu.toolbox.MainActivity",
+            own to "com.xjtu.toolbox.agent.ReadWithPidai",
+            "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity",
+            "org.mozilla.firefox" to "org.mozilla.firefox.App",
+        ))!!
+        assertEquals(android.content.Intent.ACTION_CHOOSER, many.action)
+        @Suppress("DEPRECATION")
+        val excluded = androidx.core.content.IntentCompat.getParcelableArrayListExtra(many, android.content.Intent.EXTRA_EXCLUDE_COMPONENTS, android.content.ComponentName::class.java).orEmpty()
+        assertEquals(setOf("com.xjtu.toolbox.MainActivity", "com.xjtu.toolbox.agent.ReadWithPidai"), excluded.map { it.className }.toSet())
+        assertTrue(excluded.all { it.packageName == own })
+        // 没有默认浏览器、但除自己外有外部候选：同样走排除自己的路
+        val noDefault = externalBrowserChooser(view, null, own, listOf(own to "com.xjtu.toolbox.MainActivity", "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity"))!!
+        assertEquals("com.android.chrome", noDefault.component?.packageName)
+        // 只有自己能处理：返回 null，调用方提示「没有可用的浏览器」，绝不回弹自己
+        assertNull(externalBrowserChooser(view, own, own, listOf(own to "com.xjtu.toolbox.MainActivity")))
+        assertNull(externalBrowserChooser(view, null, own, emptyList()))
+    }
     // ── cookie 注入范围（#1056 安全） ──
 
     @Test fun genericBrowserOnlyInjectsCookiesForSchoolHostsAndVenue() {

@@ -156,27 +156,34 @@ data class SchoolLinksSummary(
         get() = status == SchoolLinksStatus.INACTIVE || status == SchoolLinksStatus.PARTIAL
 }
 
-/** 清单里声明的学校主机条数：根域 `xjtu.edu.cn` + 通配 `*.xjtu.edu.cn`。 */
-internal const val SCHOOL_LINK_HOST_COUNT = 2
+/** 清单里声明的学校主机键：根域 `xjtu.edu.cn` + 通配 `*.xjtu.edu.cn`（与 [SchoolLinkGate] 查键、AndroidManifest 的 `<data android:host>` 一致）。 */
+internal val SCHOOL_LINK_HOST_KEYS = listOf(SCHOOL_ROOT, "*.$SCHOOL_ROOT")
 
-/** 系统返回的 host 键是否是本应用声明的学校主机（通配键 `*.xjtu.edu.cn` 也认）。 */
-internal fun isSchoolLinkHostKey(key: String): Boolean = isSchoolHost(key.removePrefix("*."))
+/** 清单里声明的学校主机条数：根域 + 通配。 */
+internal const val SCHOOL_LINK_HOST_COUNT = 2
 
 /**
  * 把系统的 `isLinkHandlingAllowed` 与 `hostToStateMap` 归纳成页面状态。
  *
- * 口径：只有 `SELECTED`（用户手动选的本应用）或 `VERIFIED`（自动验证通过）算获准；`NONE` 不算。
- * `isLinkHandlingAllowed == false`（应用级总开关关了）时即使某个域名记着选中也不算生效。
- * 只统计学校主机；map 为空但总开关开着 = 还没启用（或读不到逐域状态），按未生效提示。
+ * 口径：只有 `SELECTED`（用户手动选的本应用）或 `VERIFIED`（自动验证通过）算获准；`NONE` 不算，
+ * 系统没返回的键也按「未获准」算（不能当作已批准）。`isLinkHandlingAllowed == false`（应用级总开关关了）
+ * 时即使某个域名记着选中也不算生效。分母固定是清单声明的两条学校主机 [SCHOOL_LINK_HOST_KEYS]——
+ * 个别 ROM 的 `hostToStateMap` 只返回其中一条（比如只回根域），若拿「回来的条数」作分母就会把 1/1
+ * 判成全部批准、显示「已设为默认打开方式」，可另一类链接（通配子域或根域）并没有被批准（#1056 审查）。
+ * 只统计学校主机，别的主机即使获批也不影响结论。
  */
 internal fun summarizeSchoolLinks(
     linkHandlingAllowed: Boolean?,
     hostStates: Map<String, Int>?,
 ): SchoolLinksSummary {
     if (linkHandlingAllowed == null || hostStates == null) return SchoolLinksSummary(SchoolLinksStatus.UNKNOWN)
-    val school = hostStates.filterKeys(::isSchoolLinkHostKey)
-    val total = school.size.takeIf { it > 0 } ?: SCHOOL_LINK_HOST_COUNT
-    val approved = school.values.count { it == SchoolDomainState.SELECTED || it == SchoolDomainState.VERIFIED }
+    // 系统键大小写不敏感匹配（个别厂商返回的键带大写）；通配与根域分开计数
+    val normalized = hostStates.entries.associate { (k, v) -> k.trim().lowercase() to v }
+    val approved = SCHOOL_LINK_HOST_KEYS.count { key ->
+        val state = normalized[key]
+        state == SchoolDomainState.SELECTED || state == SchoolDomainState.VERIFIED
+    }
+    val total = SCHOOL_LINK_HOST_COUNT
     val status = when {
         !linkHandlingAllowed || approved == 0 -> SchoolLinksStatus.INACTIVE
         approved >= total -> SchoolLinksStatus.ACTIVE
