@@ -6,6 +6,7 @@ import android.net.Uri
 import com.xjtu.toolbox.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,12 +55,12 @@ class ExternalEntrySecurityTest {
                     "&body=%E7%82%B9%E5%87%BB%E9%A2%86%E5%8F%96&url=https://evil.example",
             ),
         )
-        val target = DeepLinkRouter.resolve(intent)!!
+        val target = DeepLinkRouter.resolve(intent, schoolLinksApproved = true)!!
         assertEquals(AppRoute.NoticeDetail(noticeId = "bulletin-2026"), target.route)
 
         // 缺少或空白 id 的深链直接拒绝
-        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?title=fake"))))
-        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?id=%20%20"))))
+        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?title=fake")), schoolLinksApproved = true))
+        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?id=%20%20")), schoolLinksApproved = true))
     }
 
     @Test
@@ -71,7 +72,7 @@ class ExternalEntrySecurityTest {
             "https://ywtb.xjtu.edu.cn/dataService/H5/pc/index.html?code=a%2Fb#/home",
             "https://unknown-sub.xjtu.edu.cn/whatever/path",
         ).forEach { url ->
-            val target = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            val target = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)), schoolLinksApproved = true)
             assertEquals(url, (target?.route as? AppRoute.Browser)?.url)
             assertTrue(url, (target?.route as AppRoute.Browser).external)
             assertNull(target?.prompt)
@@ -88,10 +89,36 @@ class ExternalEntrySecurityTest {
             "javascript:alert(1)",
             "file:///etc/hosts",
         ).forEach { url ->
-            assertNull(url, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url))))
+            assertNull(url, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)), schoolLinksApproved = true))
         }
         // xjtu:// 深链照常
-        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")))?.route)
+        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")), schoolLinksApproved = true)?.route)
+    }
+
+    @Test
+    fun `https 学校链接只认 ACTION_VIEW 且必须未被系统明确拒绝授权`() {
+        val school = Uri.parse("https://jwxt.xjtu.edu.cn/cjcx?xqdm=1")
+        // 系统「默认打开」派发的是 VIEW；其它 action 带 https 数据（显式拉起 MainActivity 伪造）一律不接
+        listOf(Intent.ACTION_SEND, Intent.ACTION_MAIN, Intent.ACTION_PROCESS_TEXT, "com.example.ACTION_CUSTOM").forEach { action ->
+            val intent = Intent(action).apply { data = school; addCategory(Intent.CATEGORY_BROWSABLE) }
+            // 即使系统授权闸门放行（true），非 VIEW 的 https Intent 也不接
+            assertNull(action, DeepLinkRouter.resolve(intent, schoolLinksApproved = true))
+        }
+        // 未获用户批准（或后来关掉了「打开支持的链接」）：哪怕 action 是 VIEW 也不接
+        val view = Intent(Intent.ACTION_VIEW, school)
+        assertNull(DeepLinkRouter.resolve(view, schoolLinksApproved = false))
+        // 已批准 / 读不到状态时放行
+        assertNotNull(DeepLinkRouter.resolve(view, schoolLinksApproved = true))
+        // Robolectric 里读不到系统授权状态（UNKNOWN）→ 不拦，与 MainActivity 的闸门口径一致
+        assertEquals(AppRoute.Browser("https://jwxt.xjtu.edu.cn/cjcx?xqdm=1", external = true), DeepLinkRouter.resolve(view, schoolLinksApproved = true)?.route)
+        // 闸门只针对 https 学校链接：xjtu:// 与选中文字入口不受影响
+        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")), schoolLinksApproved = false)?.route)
+        val processText = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+            component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_LINK_ALIAS)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_PROCESS_TEXT, "明天开会")
+        }
+        assertEquals("明天开会", DeepLinkRouter.resolve(processText, schoolLinksApproved = false)?.prompt)
     }
 
     @Test
@@ -103,16 +130,16 @@ class ExternalEntrySecurityTest {
             putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
         }
         // 选中的是带链接的文字：按「读这篇文章」准备草稿
-        val link = DeepLinkRouter.resolve(processText("推荐看看 https://mp.weixin.qq.com/s/abc 这篇文章"))!!
+        val link = DeepLinkRouter.resolve(processText("推荐看看 https://mp.weixin.qq.com/s/abc 这篇文章"), schoolLinksApproved = true)!!
         assertEquals(AppRoute.Agent, link.route)
         assertFalse(link.autoSend)
         assertTrue(link.prompt!!.endsWith("https://mp.weixin.qq.com/s/abc"))
         // 选中的是普通文字：原样填进输入框，等用户自己补问题
-        val plain = DeepLinkRouter.resolve(processText("明天下午三点开组会"))!!
+        val plain = DeepLinkRouter.resolve(processText("明天下午三点开组会"), schoolLinksApproved = true)!!
         assertEquals(AppRoute.Agent, plain.route)
         assertFalse(plain.autoSend)
         assertEquals("明天下午三点开组会", plain.prompt)
         // 空选中内容不产生草稿
-        assertNull(DeepLinkRouter.resolve(processText("   ")))
+        assertNull(DeepLinkRouter.resolve(processText("   "), schoolLinksApproved = true))
     }
 }

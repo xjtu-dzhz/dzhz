@@ -312,8 +312,9 @@ private fun WhatItDoesCard() {
 private fun HowToEnableCard() {
     SectionCard(icon = Icons.Default.Language, title = "怎么开启") {
         StepLine("1", "点上面状态卡里的按钮，会跳到系统里本应用的链接设置。")
-        StepLine("2", "打开「允许岱宗盒子打开支持的链接」（不同系统叫法不同，有的叫「默认打开」）。")
-        StepLine("3", "返回本页，状态会自动刷新成「已设为默认打开方式」。")
+        StepLine("2", "打开「允许岱宗盒子打开支持的链接」这个总开关（不同系统叫法不同，有的叫「默认打开」）。只打开它还不够：学校域名不会因此自动交给岱宗盒子。")
+        StepLine("3", "在同一个页面（或点里面的「添加链接」）把 xjtu.edu.cn 和 *.xjtu.edu.cn 都加进来、并选中岱宗盒子。没有自动验证的链接，要在这里逐条手动批准。")
+        StepLine("4", "返回本页，状态会自动刷新。两个域名都批准后才会显示「已设为默认打开方式」；只批准了一部分会显示已部分开启，一条都没批准仍是「还没设为默认打开」。")
         Spacer(Modifier.height(2.dp))
         Text(
             "在系统设置里找不到入口时：设置 → 应用 → 岱宗盒子 → 默认打开（或「打开支持的链接」）。",
@@ -353,7 +354,8 @@ private fun VendorDifferencesCard() {
             "应用信息 → 默认打开 → 打开支持的链接；部分 OriginOS 版本叫「关联启动」，或只提供总开关。",
         )
         Text(
-            "如果只有总开关，打开它即可。如果本应用的开关是灰的、打不开，或列表里找不到岱宗盒子，多半是学校域名被其他应用占用了：" +
+            "如果只有总开关、没有单个域名的列表，打开它即可；但多数系统还要求你在列表里逐条把 xjtu.edu.cn 和 *.xjtu.edu.cn 添加（或选中）给岱宗盒子，" +
+                "只开总开关不会生效。如果本应用的开关是灰的、打不开，或列表里找不到岱宗盒子，多半是学校域名被其他应用占用了：" +
                 SCHOOL_LINKS_OCCUPIED_HINT + "。",
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

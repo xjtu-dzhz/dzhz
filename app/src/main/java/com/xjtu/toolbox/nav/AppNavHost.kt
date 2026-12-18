@@ -50,6 +50,7 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.browser.SchoolLinksScreen
+import com.xjtu.toolbox.browser.browserCarriesCampusSession
 import com.xjtu.toolbox.browser.isSchoolHost
 import com.xjtu.toolbox.browser.isVenueBrowserFlow
 import com.xjtu.toolbox.browser.isXjtuLinksNavigation
@@ -1055,7 +1056,11 @@ private class PageEnv(
             val manager = loginState.sessionManager
             val venueFlow = isVenueBrowserFlow(host, destinationHost)
             val campusBrowser = isSchoolHost(host) || isSchoolHost(destinationHost) || venueFlow
-            val site = if (campusBrowser) {
+            // 「网站导航」（xjtu-links.com）不是学校域，但它是校内服务的目录页：同样带 jwxt 会话进来
+            // （browserCarriesCampusSession，含目录页），点开的校内链接才能补新后注进新 TGC、按当前访问方式
+            // 走网关（#1020）。cookie 注入仍受 restrictToSchool 白名单约束，目录自己的域拿不到任何会话 cookie。
+            val carriesSession = browserCarriesCampusSession(host, destinationHost, browser.url)
+            val site = if (carriesSession) {
                 manager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
                     ?: manager?.getSiteOrNull("jwxt")
             } else {
@@ -1093,7 +1098,7 @@ private class PageEnv(
                 thenUrl = thenUrl,
                 site = site,
                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
-                extraCookieDomains = if (campusBrowser) {
+                extraCookieDomains = if (carriesSession) {
                     listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway })
                 } else {
                     emptyList()

@@ -161,19 +161,41 @@ class SchoolLinksTest {
 
     // ── 错误页文案 ──
 
-    @Test fun onlyMainFrameFailuresOtherThanAbortedBecomeErrorPage() {
+    @Test fun onlyMainFrameFailuresBecomeErrorPageWithWebViewClientCodes() {
+        // 子框架失败不影响整页
         assertNull(browserLoadErrorMessage(isMainFrame = false, errorCode = -2))
-        assertNull(browserLoadErrorMessage(isMainFrame = false, errorCode = -105))
-        assertNull(browserLoadErrorMessage(isMainFrame = true, errorCode = -3))
-        listOf(-1, -2, -6, -7, -8, -9, -10, -11, -13, -14, -15, -20, -100, -101, -104, -105, -106, -107, -109, -118, -200, -299, -301, -302, -310).forEach { code ->
+        assertNull(browserLoadErrorMessage(isMainFrame = false, errorCode = -8))
+        // errorCode 是 WebViewClient.ERROR_*：-8 才是超时，-2 找不到服务器，-6 连不上
+        assertTrue(browserLoadErrorMessage(true, -8)!!.contains("超时"))
+        assertTrue(browserLoadErrorMessage(true, -2)!!.contains("找不到服务器"))
+        assertTrue(browserLoadErrorMessage(true, -6)!!.contains("连不上服务器"))
+        assertTrue(browserLoadErrorMessage(true, -9)!!.contains("重定向"))
+        assertTrue(browserLoadErrorMessage(true, -11)!!.contains("HTTPS"))
+        assertTrue(browserLoadErrorMessage(true, -15)!!.contains("频繁"))
+        assertTrue(browserLoadErrorMessage(true, -16)!!.contains("拦截"))
+        // -3（不支持的认证方式）/ -7（IO）/ -1（未知）也是页面被顶掉或 stopLoading 时会上报的码：
+        // 旧页面由调用方按失败地址过滤；走到这里的真失败不能吞掉，给通用中文文案
+        listOf(-1, -3, -4, -5, -7, -10, -12, -13, -14, -100, -105, -118, -200, -302, -310).forEach { code ->
             val message = browserLoadErrorMessage(isMainFrame = true, errorCode = code)
             assertNotNull("错误码 $code 应有文案", message)
             assertTrue("错误码 $code 的文案应是中文说明：$message", message!!.startsWith("网页打不开"))
         }
-        assertTrue(browserLoadErrorMessage(true, -105)!!.contains("找不到服务器"))
-        assertTrue(browserLoadErrorMessage(true, -118)!!.contains("超时"))
-        assertTrue(browserLoadErrorMessage(true, -102)!!.contains("连不上服务器"))
-        assertTrue(browserLoadErrorMessage(true, -200)!!.contains("证书"))
+        assertTrue(browserLoadErrorMessage(true, -3)!!.startsWith("网页打不开"))
+        assertEquals("网页打不开，请检查网络后重试。", browserLoadErrorMessage(true, -7))
+    }
+
+    // ── 地址规范化（#1056 审查：大写方案名不能被再拼一层 https://） ──
+
+    @Test fun normalizeUrlLowercasesSchemeOnlyAndKeepsPathQueryFragment() {
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xqdm=1&wd=%E6%88%90%E7%BB%A9#top",
+            normalizeUrl("HTTPS://jwxt.xjtu.edu.cn/cjcx?xqdm=1&wd=%E6%88%90%E7%BB%A9#top"))
+        assertEquals("http://202.117.17.144:8080/web/pay/show.html?id=1", normalizeUrl("Http://202.117.17.144:8080/web/pay/show.html?id=1"))
+        // 已是小写、或没写方案的照旧
+        assertEquals("https://ywtb.xjtu.edu.cn/a?b=1#c", normalizeUrl("https://ywtb.xjtu.edu.cn/a?b=1#c"))
+        assertEquals("https://jwxt.xjtu.edu.cn/Path?A=B", normalizeUrl("jwxt.xjtu.edu.cn/Path?A=B"))
+        assertEquals("https://xjtu.edu.cn", normalizeUrl("xjtu.edu.cn"))
+        // 方案名之外的 http 字样不动
+        assertEquals("https://example.com/?next=https://a", normalizeUrl("https://example.com/?next=https://a"))
     }
 
     // ── cookie 注入范围（#1056 安全） ──
@@ -204,5 +226,62 @@ class SchoolLinksTest {
         assertFalse(isVenueBrowserFlow(null, null))
         assertNotNull(schoolLinkTarget(oauth))
         assertNull(schoolLinkTarget(pay))
+    }
+
+    // ── 会话来源（#1056 审查：目录页不能丢 jwxt 后端，普通外链仍不得带会话） ──
+
+    @Test fun campusSessionIsCarriedForSchoolVenueAndDirectoryButNeverForOtherLinks() {
+        // 学校域名（含只有跳转目标在校内的情况）与场馆流程
+        assertTrue(browserCarriesCampusSession("jwxt.xjtu.edu.cn", null, "https://jwxt.xjtu.edu.cn/cjcx"))
+        assertTrue(browserCarriesCampusSession(null, "xjtu.edu.cn", "https://example.com/"))
+        assertTrue(browserCarriesCampusSession("org.xjtu.edu.cn", "202.117.17.144", "https://org.xjtu.edu.cn/"))
+        assertTrue(browserCarriesCampusSession("202.117.17.144", null, "http://202.117.17.144:8080/web/pay/show.html"))
+        // 网站导航目录页（含 www）：保留 jwxt 会话来源，点开校内链接才能补新后注 cookie、按后端改写网关地址
+        assertTrue(browserCarriesCampusSession("xjtu-links.com", null, "https://xjtu-links.com/"))
+        assertTrue(browserCarriesCampusSession("www.xjtu-links.com", null, "https://www.xjtu-links.com/#/home"))
+        // 普通外链、近似域名、大小写异常都不带会话
+        listOf(
+            Triple("example.com", null, "https://example.com/"),
+            Triple("github.com", null, "https://github.com/xjtu-dzhz/dzhz"),
+            Triple("xjtu-links.com.evil.com", null, "https://xjtu-links.com.evil.com/"),
+            Triple("notxjtu.edu.cn", null, "https://notxjtu.edu.cn/"),
+            Triple(null, "example.com", "https://example.com/?next=https://jwxt.xjtu.edu.cn/"),
+        ).forEach { (h, d, u) -> assertFalse("$h / $d / $u", browserCarriesCampusSession(h, d, u)) }
+        // 目录页带进来的会话仍只给学校白名单注 cookie：目录自己的域一个都拿不到
+        assertEquals(
+            listOf("jwxt.xjtu.edu.cn"),
+            browserCookieDomains(listOf("xjtu-links.com", "www.xjtu-links.com", "jwxt.xjtu.edu.cn"), restrictToSchool = true),
+        )
+    }
+
+    // ── 系统授权闸门（#1056 审查：导出的 MainActivity 被第三方显式拉起） ──
+
+    @Test fun schoolLinkGateRequiresMasterSwitchOnAndTheMatchingHostApproved() {
+        val both = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1)
+        // 总开关开着且对应域名选中 / 已验证：放行
+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", true, both))
+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("xjtu.edu.cn", true, both))
+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("XJTU.EDU.CN.", true, both))
+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("ywtb.xjtu.edu.cn", true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 2)))
+        // 总开关开着但一条都没选中（只开了总开关）：明确未批准
+        assertEquals(SchoolLinkGate.NOT_APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", true, declared))
+        // 只有一部分批准：根域看根域自己的状态，子域看通配的状态，互不借用
+        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("xjtu.edu.cn", true, rootOnly))
+        assertEquals(SchoolLinkGate.NOT_APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", true, rootOnly))
+        val subOnly = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
+        assertEquals(SchoolLinkGate.NOT_APPROVED, schoolLinkGate("xjtu.edu.cn", true, subOnly))
+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", true, subOnly))
+        // 总开关关着：即使域名记着选中也不算批准
+        assertEquals(SchoolLinkGate.NOT_APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", false, both))
+        // 读不到状态、map 里没有该键、或主机根本不是学校域：无法核对，不拦
+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("jwxt.xjtu.edu.cn", null, both))
+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("jwxt.xjtu.edu.cn", true, null))
+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("jwxt.xjtu.edu.cn", true, emptyMap()))
+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("jwxt.xjtu.edu.cn", true, mapOf("xjtu.edu.cn" to 1)))
+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate(null, true, both))
+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("example.com", true, both))
+        // 真去问系统：Robolectric 里读不到状态，只能 UNKNOWN，绝不能崩
+        assertEquals(SchoolLinkGate.UNKNOWN, readSchoolLinkGate(org.robolectric.RuntimeEnvironment.getApplication(), "jwxt.xjtu.edu.cn"))
     }
 }

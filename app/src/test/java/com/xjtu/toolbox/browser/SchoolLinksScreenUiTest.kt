@@ -112,4 +112,14 @@ class SchoolLinksScreenUiTest {
             compose.onNodeWithText(it).performScrollTo().assertExists()
         }
     }
+
+    @Test fun enableStepsRequireApprovingTheSchoolDomainsNotJustTheMasterSwitch() {
+        setScreen(SchoolLinksSummary(SchoolLinksStatus.INACTIVE, 0, 2))
+        // 只开总开关不会生效：必须把 xjtu.edu.cn 与 *.xjtu.edu.cn 逐条批准，状态才可能变成「已设为默认打开方式」
+        compose.onNodeWithText("xjtu.edu.cn 和 *.xjtu.edu.cn 都加进来", substring = true).performScrollTo().assertExists()
+        compose.onNodeWithText("只打开它还不够", substring = true).performScrollTo().assertExists()
+        compose.onNodeWithText("两个域名都批准后才会显示「已设为默认打开方式」", substring = true).performScrollTo().assertExists()
+        // 厂商差异说明里不能再出现「只有总开关，打开它即可」这种把总开关说成充分的说法
+        compose.onNodeWithText("只开总开关不会生效", substring = true).performScrollTo().assertExists()
+    }
 }

@@ -267,6 +267,8 @@ fun BrowserScreen(
     var menuOpen by remember { mutableStateOf(false) }
     // 主框架加载失败的提示（#1056）：null = 正常。只对通用浏览器生效，受控站点有自己的一套。
     var loadError by remember { mutableStateOf<String?>(null) }
+    // 失败的那次请求的地址：重试时优先回到它（首次导航失败后 WebView.url 可能仍是空的，reload() 不一定有东西可重载）
+    var failedUrl by remember { mutableStateOf<String?>(null) }
     // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
     val allCookieClients = remember(cookieClient, extraCookieClients) {
         (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
@@ -572,7 +574,7 @@ fun BrowserScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (currentUrl.startsWith("https://")) {
+                                    if (currentUrl.startsWith("https://", ignoreCase = true)) {
                                         Icon(
                                             Icons.Default.Lock, contentDescription = null,
                                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -607,7 +609,7 @@ fun BrowserScreen(
                                 onExpandedChange = { menuOpen = it },
                                 icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
                             ) {
-                                val isWeb = currentUrl.startsWith("http")
+                                val isWeb = currentUrl.startsWith("http", ignoreCase = true)
                                 // 点任一项都由菜单自己先收起，再走动作
                                 option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
                                 option(
@@ -649,6 +651,9 @@ fun BrowserScreen(
                                     }
                                     // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                     if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
+                                        // 首载还在等统一认证补新（#1056）时用户自己选了去处：作废这次延迟首载，
+                                        // 否则补新一结束，LaunchedEffect 会把网关页换回 initialUrl
+                                        initialLoaded = true
                                         webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
                                     }
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
@@ -774,6 +779,7 @@ fun BrowserScreen(
                             if (current.isNotEmpty() && current != "about:blank" && failing.isNotEmpty() && failing != current) return
                             val message = browserLoadErrorMessage(isMainFrame = true, errorCode = error.errorCode) ?: return
                             isLoading = false
+                            failedUrl = failing.takeIf { it.isNotEmpty() } ?: current.takeIf { it.isNotEmpty() }
                             loadError = message
                         }
 
@@ -1017,7 +1023,16 @@ fun BrowserScreen(
                         onRetry = {
                             loadError = null
                             isLoading = true
-                            webViewRef?.reload()
+                            val web = webViewRef
+                            val failed = failedUrl
+                            // 首载失败时 WebView 的当前地址可能还是空的：有失败地址就明确重载它，
+                            // 只有地址对得上（或拿不到失败地址）才用 reload()，保留网页自己的历史与 POST 重放语义
+                            val current = runCatching { web?.url }.getOrNull().orEmpty().trim()
+                            if (web != null && !failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank" || current == failed)) {
+                                web.loadUrl(failed)
+                            } else {
+                                web?.reload()
+                            }
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -1196,9 +1211,20 @@ internal fun acceptTypesToMimeTypes(
 }
 
 
-private fun normalizeUrl(input: String): String {
+private val HTTP_SCHEME_PREFIX = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+/**
+ * 把地址栏 / 路由里的地址规范成 WebView 能直接加载的形式。
+ *
+ * 方案名大小写不敏感（`HTTPS://jwxt.xjtu.edu.cn/x` 也是合法网址，okhttp 校验时按小写 scheme 放行）：
+ * 这里只把方案名规范成小写，路径、查询串、锚点原样保留——否则会被当成「缺方案的域名」再拼一层 `https://`。
+ */
+internal fun normalizeUrl(input: String): String {
     val trimmed = input.trim()
-    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+    val scheme = HTTP_SCHEME_PREFIX.find(trimmed)
+    if (scheme != null) {
+        return trimmed.substring(0, scheme.value.length).lowercase() + trimmed.substring(scheme.value.length)
+    }
     if (trimmed.contains(".") && !trimmed.contains(" ")) return "https://$trimmed"
     return "https://www.bing.com/search?q=${java.net.URLEncoder.encode(trimmed, "UTF-8")}"
 }

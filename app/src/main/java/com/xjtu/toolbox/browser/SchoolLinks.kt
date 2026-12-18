@@ -67,6 +67,18 @@ internal fun isVenueBrowserFlow(host: String?, destinationHost: String?): Boolea
     host == VENUE_BROWSER_HOST || (destinationHost == VENUE_BROWSER_HOST && isSchoolHost(host))
 
 /**
+ * 内置浏览器这一页要不要带着学校站点会话（`site`）进来：学校域名、场馆流程，以及「网站导航」目录页。
+ *
+ * 目录页（xjtu-links.com）自己的域不是学校域，拿不到任何会话 cookie——注入仍受
+ * [browserCookieDomains] 的学校白名单约束；但它是校内服务的目录：点开校内链接时要靠这份会话
+ * 补新 TGC、按当前访问方式决定是否改写成 WebVPN 网关地址（#1020）。少了它，补新照样跑，
+ * 新 cookie 却注不进去，点开校内站点还得重新登录。
+ * 其它普通外链一律不带会话——自动登录（cookie / TGC 注入）绝不能被任意网址触发（#1056）。
+ */
+internal fun browserCarriesCampusSession(host: String?, destinationHost: String?, url: String): Boolean =
+    isSchoolHost(host) || isSchoolHost(destinationHost) || isVenueBrowserFlow(host, destinationHost) || isXjtuLinksNavigation(url)
+
+/**
  * 内置浏览器把 App 的 cookie 注入 WebView 时允许使用的主机名列表。
  *
  * [restrictToSchool] 为 true 时（普通内置浏览器、学校链接入口）只放行学校域名白名单与场馆 IP：
@@ -222,6 +234,54 @@ internal fun readSchoolLinksSummary(context: Context): SchoolLinksSummary {
     return summarizeSchoolLinks(state.isLinkHandlingAllowed, state.hostToStateMap)
 }
 
+/**
+ * 学校链接授权闸门（#1056 审查）：`MainActivity` 是 exported，别的应用可以显式拉起它并塞一个学校网址；
+ * 系统「默认打开」则只把链接交给用户批准过的应用。只看网址的话，未开启（或后来关掉）也能被借道发起
+ * 带统一认证会话的校内请求（补新还可能弹短信验证）。
+ */
+internal enum class SchoolLinkGate {
+    /** 总开关开着，且这条链接对应的学校域名是用户选中（SELECTED）或自动验证通过（VERIFIED）的。 */
+    APPROVED,
+
+    /** 有明确证据没批准：总开关关着，或系统列出了该域名的状态且是「未选中」（NONE）。 */
+    NOT_APPROVED,
+
+    /** 读不到系统状态，或系统没给出该域名的条目（个别 ROM 不填 hostToStateMap）：无法核对，不拦。 */
+    UNKNOWN,
+}
+
+/**
+ * 按系统此刻给本应用的授权状态，判断 [host] 这条 https 学校链接能不能接。
+ *
+ * 只认系统里真正生效的两条路：总开关开着 + 对应域名选中 / 已验证。
+ * 清单声明的是根域 `xjtu.edu.cn` 与通配 `*.xjtu.edu.cn` 两条，系统按声明原样给键：
+ * 根域查 `xjtu.edu.cn`，子域查 `*.xjtu.edu.cn`。
+ * 查不到该键（或整个 map 为空）时归为 [SchoolLinkGate.UNKNOWN] 而不是拒绝——有些 ROM 的
+ * `hostToStateMap` 不可靠，不能把那些机型上系统照常派发的链接全挡掉。
+ */
+internal fun schoolLinkGate(host: String?, linkHandlingAllowed: Boolean?, hostStates: Map<String, Int>?): SchoolLinkGate {
+    if (linkHandlingAllowed == null || hostStates == null) return SchoolLinkGate.UNKNOWN
+    if (!linkHandlingAllowed) return SchoolLinkGate.NOT_APPROVED
+    val h = host?.trim()?.lowercase()?.removeSuffix(".") ?: return SchoolLinkGate.UNKNOWN
+    if (!isSchoolHost(h)) return SchoolLinkGate.UNKNOWN
+    val key = if (h == SCHOOL_ROOT) SCHOOL_ROOT else "*.$SCHOOL_ROOT"
+    val state = hostStates[key] ?: return SchoolLinkGate.UNKNOWN
+    return if (state == SchoolDomainState.SELECTED || state == SchoolDomainState.VERIFIED) {
+        SchoolLinkGate.APPROVED
+    } else {
+        SchoolLinkGate.NOT_APPROVED
+    }
+}
+
+/** 问系统此刻的授权状态，得出 [host] 的闸门结论；任何异常都当作读不到（[SchoolLinkGate.UNKNOWN]）。 */
+internal fun readSchoolLinkGate(context: Context, host: String?): SchoolLinkGate {
+    val state = runCatching {
+        val manager = context.getSystemService(DomainVerificationManager::class.java) ?: return@runCatching null
+        manager.getDomainVerificationUserState(context.packageName)
+    }.getOrNull() ?: return SchoolLinkGate.UNKNOWN
+    return schoolLinkGate(host, state.isLinkHandlingAllowed, state.hostToStateMap)
+}
+
 internal fun isSamsungManufacturer(manufacturer: String?): Boolean =
     manufacturer?.trim().equals("samsung", ignoreCase = true)
 
@@ -258,25 +318,40 @@ internal fun openAppLinksSettings(
 /**
  * 内置浏览器主框架加载失败时的错误页文案；null = 不当作错误。
  *
- * 子框架（iframe、统计脚本）失败不影响整页，不弹错误页。`onReceivedError(WebResourceRequest, WebResourceError)`
- * 给的 `errorCode` 是 Chromium 的 net error（见 WebResourceError.getErrorCode 的说明）：`ERR_ABORTED = -3`
- * 是页面自己 stopLoading 或被新跳转顶掉，属于正常过程。只对 net error 里有明确含义、不会和
- * WebViewClient 旧常量（-1…-16）撞车的码给具体原因，其余统一一句「网页打不开，请检查网络后重试」。
+ * 子框架（iframe、统计脚本）失败不影响整页，不弹错误页。
+ *
+ * `onReceivedError(WebView, WebResourceRequest, WebResourceError)` 的 `errorCode` 是
+ * **`WebViewClient.ERROR_*`**（`WebResourceError.getErrorCode()` 的公开契约；Chromium 在
+ * `AwWebResourceError.convertErrorCode` 里已把 net error 映射成这组值，经 `WebResourceErrorAdapter`
+ * 交给应用），不是 `net::ERR_*`。所以这里只认 Android 的常量；没列出的（含厂商私有扩展码）一律用兜底文案。
+ *
+ * 中止类（`ERROR_UNSUPPORTED_AUTH_SCHEME = -3`、`ERROR_IO = -7`、`ERROR_UNKNOWN = -1`、`ERROR_FAILED_SSL_HANDSHAKE = -11`）
+ * 恰恰是页面被新导航顶掉或主动 stopLoading 时 Chromium 会上报的码（见 `AwContentsClientBridge.onReceivedError`），
+ * 不能直接当错误弹页；调用方先按「失败地址是否仍是当前地址」过滤掉被顶掉的旧页面，
+ * 走到这里的 -3 / -7 / -1 只可能是真失败，给兜底文案而不是吞掉。
  */
 internal fun browserLoadErrorMessage(isMainFrame: Boolean, errorCode: Int): String? {
     if (!isMainFrame) return null
     return when (errorCode) {
-        -3 -> null // net::ERR_ABORTED：被新导航顶掉或主动停止
-        -7, -118 -> "网页打不开：连接超时，请检查网络后重试。"
-        -107 -> "网页打不开：安全连接（HTTPS）失败。"
-        -20 -> "网页打不开：已被系统或管理员拦截。"
-        -100, -101, -102, -103, -104 -> "网页打不开：连不上服务器，请检查网络后重试。"
-        -105 -> "网页打不开：找不到服务器，请检查网址或网络连接后重试。"
-        -106 -> "网页打不开：网络已断开，请检查网络连接后重试。"
-        -109 -> "网页打不开：无法访问该地址，请检查网络后重试。"
-        in -299..-200 -> "网页打不开：网站的安全证书有问题，暂时无法安全连接。"
-        -301, -302 -> "网页打不开：不支持或无效的链接。"
-        -310 -> "网页打不开：页面重定向次数过多。"
+        // 连接超时 / 服务器响应超时（Android 的 ERROR_TIMEOUT）
+        -8 -> "网页打不开：连接超时，请检查网络后重试。"
+        // 找不到服务器 / 连不上服务器
+        -2 -> "网页打不开：找不到服务器，请检查网址或网络连接后重试。"
+        -6 -> "网页打不开：连不上服务器，请检查网络后重试。"
+        // 安全连接失败
+        -11, -4, -5 -> "网页打不开：安全连接（HTTPS）失败。"
+        // 重定向循环
+        -9 -> "网页打不开：页面重定向次数过多。"
+        // 地址不合法 / 不支持的协议
+        -10, -12 -> "网页打不开：不支持或无效的链接。"
+        // 被系统或管理员拦截、疑似危险网站
+        -16 -> "网页打不开：已被系统或管理员拦截。"
+        // 请求过于频繁
+        -15 -> "网页打不开：请求过于频繁，请稍后重试。"
+        // 本地文件不存在（content:// 图片等）
+        -13, -14 -> "网页打不开：找不到要打开的内容。"
+        // ERROR_UNSUPPORTED_AUTH_SCHEME / ERROR_IO / ERROR_UNKNOWN 等：多为页面被顶掉或主动停止，
+        // 旧页面已被调用方过滤；能走到这里的按通用失败处理
         else -> "网页打不开，请检查网络后重试。"
     }
 }
