@@ -248,7 +248,8 @@ class SchoolLinksTest {
         ))!!
         assertEquals(android.content.Intent.ACTION_CHOOSER, many.action)
         @Suppress("DEPRECATION")
-        val excluded = androidx.core.content.IntentCompat.getParcelableArrayListExtra(many, android.content.Intent.EXTRA_EXCLUDE_COMPONENTS, android.content.ComponentName::class.java).orEmpty()
+        val excluded = many.getParcelableArrayExtra(android.content.Intent.EXTRA_EXCLUDE_COMPONENTS)
+            ?.map { it as android.content.ComponentName }.orEmpty()
         assertEquals(setOf("com.xjtu.toolbox.MainActivity", "com.xjtu.toolbox.agent.ReadWithPidai"), excluded.map { it.className }.toSet())
         assertTrue(excluded.all { it.packageName == own })
         // 没有默认浏览器、但除自己外有外部候选：同样走排除自己的路

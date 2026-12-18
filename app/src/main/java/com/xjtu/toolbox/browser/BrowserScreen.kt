@@ -1082,8 +1082,8 @@ internal fun openInExternalBrowser(context: android.content.Context, url: String
     // 显式指定外部浏览器失败（比如该组件在查询后被卸载/停用）时，退回带本包排除列表的 chooser 再试一次
     if (intent.component != null) {
         if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
-        val chooser = Intent.createChooser(view, null).putParcelableArrayListExtra(
-            Intent.EXTRA_EXCLUDE_COMPONENTS, ArrayList(ownComponents(candidates, own)),
+        val chooser = Intent.createChooser(view, null).putExtra(
+            Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, own).toTypedArray(),
         )
         return runCatching { context.startActivity(chooser); true }.getOrDefault(false)
     }
@@ -1111,8 +1111,8 @@ internal fun externalBrowserChooser(
     val others = candidates.filter { it.first != ownPackage }.distinct()
     if (others.isEmpty()) return null
     if (others.size == 1) return Intent(view).setComponent(ComponentName(others.single().first, others.single().second))
-    return Intent.createChooser(view, null).putParcelableArrayListExtra(
-        Intent.EXTRA_EXCLUDE_COMPONENTS, ArrayList(ownComponents(candidates, ownPackage)),
+    return Intent.createChooser(view, null).putExtra(
+        Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, ownPackage).toTypedArray(),
     )
 }
 
