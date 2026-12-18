@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import com.xjtu.toolbox.agent.AgentArticleLink
 import com.xjtu.toolbox.agent.AgentVision
+import com.xjtu.toolbox.browser.schoolLinkTarget
 import androidx.core.content.IntentCompat
 
 /** xjtu 深链与“用屁岱阅读”入口。 */
@@ -56,6 +57,11 @@ object DeepLinkRouter {
                 listOfNotNull(intent.getCharSequenceExtra(Intent.EXTRA_TEXT), item?.text, item?.uri?.toString()))
         }
         val uri: Uri = intent.data ?: return null
+        // 学校域名接管（#1056）：系统「默认打开」交来的 https 学校链接，整条原样交给内置浏览器，
+        // 不解析路径、不做兜底 UI。未获系统授权时系统不会把链接交给本应用，这里也就收不到。
+        if (uri.scheme.equals("https", ignoreCase = true)) {
+            return schoolLinkTarget(uri.toString())?.let { DeepLinkTarget(it) }
+        }
         if (uri.scheme != SCHEME) return null
         // 白名单与解析在 `:shared:navigation`（桌面通知点击、命令行参数同用）
         return XjtuDeepLink.parse(uri.toString())?.let { DeepLinkTarget(it.route, it.prompt) }

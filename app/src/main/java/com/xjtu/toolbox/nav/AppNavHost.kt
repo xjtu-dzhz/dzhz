@@ -49,6 +49,9 @@ import com.xjtu.toolbox.auth.ensureLmsWebSso
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
+import com.xjtu.toolbox.browser.SchoolLinksScreen
+import com.xjtu.toolbox.browser.isSchoolHost
+import com.xjtu.toolbox.browser.isVenueBrowserFlow
 import com.xjtu.toolbox.browser.isXjtuLinksNavigation
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
@@ -194,6 +197,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
     AppRoute.OfficialServices,
+    AppRoute.SchoolLinks,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
     AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
     AppRoute.Match,
@@ -1046,8 +1050,17 @@ private class PageEnv(
         ) { browser ->
             val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
             val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
-            val site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
-                ?: loginState.sessionManager?.getSiteOrNull("jwxt")
+            // #1056 安全：自动登录（cookie/TGC 注入）只给学校域名白名单与场馆 IP。
+            // 以前这里对任意网址都回退 jwxt 会话，内置浏览器打开一个普通外链也会被注进学校 cookie。
+            val manager = loginState.sessionManager
+            val venueFlow = isVenueBrowserFlow(host, destinationHost)
+            val campusBrowser = isSchoolHost(host) || isSchoolHost(destinationHost) || venueFlow
+            val site = if (campusBrowser) {
+                manager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
+                    ?: manager?.getSiteOrNull("jwxt")
+            } else {
+                null
+            }
             // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
             // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
             val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
@@ -1059,13 +1072,16 @@ private class PageEnv(
             }
             val url = remember(browser.url, viaGateway) { throughGateway(browser.url) }
             val thenUrl = remember(browser.then, viaGateway) { throughGateway(browser.then) }
-            val manager = loginState.sessionManager
             // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
             // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
             // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
+            // #1056：学校链接（系统「默认打开」/粘贴进学校网址）首载就是校内页面，同样先补新、并等它跑完再加载；
+            // 普通外链（非学校域、非 xjtu-links）不碰统一认证，不因为打开一个外链就触发补新或短信验证。
+            // 场馆预订（org.xjtu.edu.cn → 场馆 IP 支付页）是应用内受控流程，有自己的会话，不额外补新。
+            val schoolEntry = campusBrowser && !venueFlow
             val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo) {
                 val m = manager
-                if (demo != null || m == null || !isXjtuLinksNavigation(browser.url)) {
+                if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
                     null
                 } else {
                     val prepare: suspend () -> Unit = { m.ensureYwtbWebSso() }
@@ -1077,8 +1093,13 @@ private class PageEnv(
                 thenUrl = thenUrl,
                 site = site,
                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
-                extraCookieDomains = listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway }),
+                extraCookieDomains = if (campusBrowser) {
+                    listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway })
+                } else {
+                    emptyList()
+                },
                 prepareWebSso = prepareWebSso,
+                awaitWebSsoBeforeLoad = schoolEntry && prepareWebSso != null,
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )
@@ -1094,6 +1115,15 @@ private class PageEnv(
                     onOpen = { url -> router.open(AppRoute.Browser(url)) },
                 )
             }
+        }
+        // 学校链接（#1056）：独立功能页，不是设置里的一行。顶部粘贴学校网址直接交给内置浏览器，
+        // 其余篇幅说明默认打开、当前授权状态与厂商差异。外链入口（external）不走 dzpz 登录门禁，
+        // 没有校园账号也能打开；有登录态时由 Browser 页按学校域名白名单注入。
+        page<AppRoute.SchoolLinks>(transition = expand(AppRoute.SchoolLinks::class)) {
+            SchoolLinksScreen(
+                onBack = back,
+                onOpen = { url -> router.open(AppRoute.Browser(url, external = true)) },
+            )
         }
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
             val context = androidx.compose.ui.platform.LocalContext.current

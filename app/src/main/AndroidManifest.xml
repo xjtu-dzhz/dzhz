@@ -101,6 +101,19 @@
                 <data android:scheme="xjtu" />
             </intent-filter>
 
+            <!-- 学校域名接管（#1056）：xjtu.edu.cn 的 https 链接可由本应用打开。
+                 刻意不写 android:autoVerify="true"：学校不放 assetlinks.json，自动验证必然失败；是否接管由用户在
+                 系统「默认打开 / 打开支持的链接」里手动批准。未获授权时系统不会把链接交给本应用，App 也收不到，不拦截不提示。
+                 通配 *.xjtu.edu.cn 不匹配根域，所以根域和通配两条都写；只接 https，不接 http。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="xjtu.edu.cn" />
+                <data android:host="*.xjtu.edu.cn" />
+            </intent-filter>
+
         </activity>
 
         <!-- 金标联盟 SharedViewKit 一镜到底的通用页面宿主：ROM 声明支持时，首页卡片点开由 KitOneTake

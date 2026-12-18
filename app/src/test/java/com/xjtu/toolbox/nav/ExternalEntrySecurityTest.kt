@@ -61,4 +61,36 @@ class ExternalEntrySecurityTest {
         assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?title=fake"))))
         assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?id=%20%20"))))
     }
+
+    @Test
+    fun `系统交来的 https 学校链接原样进内置浏览器，其它一律拒绝`() {
+        // 系统「默认打开」把学校链接交给本应用：整条原样交给内置浏览器（external），不解析路径
+        listOf(
+            "https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top",
+            "https://xjtu.edu.cn/",
+            "https://ywtb.xjtu.edu.cn/dataService/H5/pc/index.html?code=a%2Fb#/home",
+            "https://unknown-sub.xjtu.edu.cn/whatever/path",
+        ).forEach { url ->
+            val target = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            assertEquals(url, (target?.route as? AppRoute.Browser)?.url)
+            assertTrue(url, (target?.route as AppRoute.Browser).external)
+            assertNull(target?.prompt)
+        }
+        // http、非学校域、近似域名、带用户信息、非 https scheme 都不走这个入口
+        listOf(
+            "http://jwxt.xjtu.edu.cn/",
+            "https://example.com/",
+            "https://xjtu.edu.cn.evil.com/",
+            "https://notxjtu.edu.cn/",
+            "https://user@jwxt.xjtu.edu.cn/",
+            "https://user:pass@jwxt.xjtu.edu.cn/",
+            "https://example.com/?next=https://jwxt.xjtu.edu.cn/",
+            "javascript:alert(1)",
+            "file:///etc/hosts",
+        ).forEach { url ->
+            assertNull(url, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url))))
+        }
+        // xjtu:// 深链照常
+        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")))?.route)
+    }
 }
