@@ -93,4 +93,26 @@ class ExternalEntrySecurityTest {
         // xjtu:// 深链照常
         assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")))?.route)
     }
+
+    @Test
+    fun `选中文字点小岱走 PROCESS_TEXT 入口，只准备草稿不自动发送`() {
+        fun processText(text: String) = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+            component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_LINK_ALIAS)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_PROCESS_TEXT, text)
+            putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+        }
+        // 选中的是带链接的文字：按「读这篇文章」准备草稿
+        val link = DeepLinkRouter.resolve(processText("推荐看看 https://mp.weixin.qq.com/s/abc 这篇文章"))!!
+        assertEquals(AppRoute.Agent, link.route)
+        assertFalse(link.autoSend)
+        assertTrue(link.prompt!!.endsWith("https://mp.weixin.qq.com/s/abc"))
+        // 选中的是普通文字：原样填进输入框，等用户自己补问题
+        val plain = DeepLinkRouter.resolve(processText("明天下午三点开组会"))!!
+        assertEquals(AppRoute.Agent, plain.route)
+        assertFalse(plain.autoSend)
+        assertEquals("明天下午三点开组会", plain.prompt)
+        // 空选中内容不产生草稿
+        assertNull(DeepLinkRouter.resolve(processText("   ")))
+    }
 }

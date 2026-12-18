@@ -56,4 +56,25 @@ class ArticleEntryTest {
         assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW, "file:///a.html"))
         assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND, null, listOf("只有标题")))
     }
+
+    // ── 选中文字入口（ACTION_PROCESS_TEXT，#1056 起替代「用其他方式打开」承接文本） ──
+
+    @Test fun selectedTextWithLinkBecomesDraftReadingRequest() {
+        val target = DeepLinkRouter.processTextTarget("推荐看看 https://mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章")!!
+        assertEquals(AppRoute.Agent, target.route)
+        assertFalse(target.autoSend)
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
+    }
+
+    @Test fun selectedTextWithoutLinkIsFilledAsDraftOnly() {
+        val target = DeepLinkRouter.processTextTarget("  明天下午三点开组会  ")!!
+        assertEquals(AppRoute.Agent, target.route)
+        assertFalse(target.autoSend)
+        assertEquals("明天下午三点开组会", target.prompt)
+        assertNull(DeepLinkRouter.processTextTarget("   "))
+        assertNull(DeepLinkRouter.processTextTarget(null))
+        // 超长选中文本截断，和分享材料同一个上限
+        assertEquals(30_000, DeepLinkRouter.processTextTarget("字".repeat(40_000))!!.prompt!!.length)
+    }
+
 }

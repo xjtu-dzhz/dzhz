@@ -42,6 +42,13 @@ object DeepLinkRouter {
                 intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString())?.copy(mimeType = intent.type)
         }
         if (intent.component?.className == PIDAI_LINK_ALIAS) {
+            // 系统选中文字后点「小岱」：选中的是链接就按读文章准备草稿，否则把文字填进输入框
+            if (intent.action == Intent.ACTION_PROCESS_TEXT) {
+                return processTextTarget(
+                    intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+                        ?: intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT_READONLY)?.toString(),
+                )
+            }
             if (intent.type?.startsWith("image/", ignoreCase = true) == true) {
                 val streams = when (intent.action) {
                     Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
@@ -91,6 +98,20 @@ object DeepLinkRouter {
         } ?: return null
         return DeepLinkTarget(AppRoute.Agent, AgentArticleLink.prompt(url), autoSend = false)
     }
+
+    /**
+     * 选中文字点「小岱」（ACTION_PROCESS_TEXT）：选中的内容里有网页链接就按「读这篇文章」准备草稿；
+     * 没有链接就把选中的文字原样填进小岱输入框，等用户自己补问题。一律只填草稿、不自动发送。
+     */
+    internal fun processTextTarget(text: String?): DeepLinkTarget? {
+        val raw = text?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val url = AgentArticleLink.fromText(raw)
+        val prompt = if (url != null) AgentArticleLink.prompt(url) else raw.take(PROCESS_TEXT_MAX_CHARS)
+        return DeepLinkTarget(AppRoute.Agent, prompt, autoSend = false)
+    }
+
+    private const val PROCESS_TEXT_MAX_CHARS = 30_000
 
     internal fun imageTarget(component: String?, action: String?, mime: String?, uris: List<String>): DeepLinkTarget? {
         if (component != PIDAI_LINK_ALIAS || mime?.startsWith("image/", ignoreCase = true) != true ||
