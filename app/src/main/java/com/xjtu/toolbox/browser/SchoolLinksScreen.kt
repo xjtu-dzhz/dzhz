@@ -301,7 +301,8 @@ private fun StatusCard(
 private fun WhatItDoesCard() {
     SectionCard(icon = Icons.Default.Info, title = "开启后会怎样") {
         TipLine("点学校链接时，系统直接交给岱宗盒子的内置浏览器打开，不用先选浏览器；已经登录过的校内服务带着统一认证登录态，不用再输一次密码。")
-        TipLine("只对 xjtu.edu.cn 和它的子域名（如 jwxt、ywtb、library）的 https 链接生效；其它网站、http 链接照旧由原来的应用打开。")
+        TipLine("只对 xjtu.edu.cn 和它的子域名（如 jwxt、ywtb、library）生效；其它网站照旧由原来的应用打开。")
+        TipLine("带 https:// 或 http:// 的学校链接都接；http 的会自动升级成 https 再打开。")
         TipLine("没开启时，学校链接照常走系统浏览器。盒子不会拦截，也不会弹窗——只有你亲手批准过，系统才会把链接交给盒子。")
         TipLine("学校网站没有提供自动验证文件，所以不能自动开启，只能由你在系统设置里手动批准。")
     }

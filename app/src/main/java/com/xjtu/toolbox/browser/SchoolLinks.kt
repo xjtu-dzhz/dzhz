@@ -12,7 +12,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /**
  * 学校链接接管（#1056）的判定与系统交互，全部收在这一个文件里，纯逻辑部分可直接单测。
  *
- * 背景：Android 12 起应用可以在清单里声明要接管的 https 域名，由用户在系统「打开支持的链接」里批准；
+ * 背景：Android 12 起应用可以在清单里声明要接管的学校域名（http 与 https，均带 host），由用户在系统「打开支持的链接」里批准；
  * 学校网站不放 `assetlinks.json`，所以清单刻意不写 `autoVerify`，只能手动批准。这里负责：
  * 1. 学校域名白名单（自动登录、cookie 注入、链接入口都只认它）；
  * 2. 读系统给本应用的域名授权状态（`DomainVerificationManager`）；
@@ -43,10 +43,14 @@ internal fun isSchoolHost(host: String?): Boolean {
 }
 
 /**
- * 系统交进来的 https 学校链接 → 内置浏览器路由；不是学校链接返回 null。
+ * 系统交进来的 http / https 学校链接 → 内置浏览器路由；不是学校链接返回 null。
  *
- * 只认 `https`、不带用户信息、主机在学校白名单里。**不解析路径**：路径、查询串、锚点整条原样交给 WebView，
+ * 不带用户信息、主机在学校白名单里。**不解析路径**：路径、查询串、锚点整条原样交给 WebView，
  * 学校系统自己认不认得由它的页面决定，App 不做「无法识别路径」的兜底 UI。
+ *
+ * `http://` 的学校链接也接（#1056 真机反馈）：在任意文字里选中一个不带 `https://` 的学校链接点系统菜单的
+ * 「打开」，系统（TextClassifier / Linkify）会按 `http://` 把它交出来；只认 https 时这类链接永远进不了盒子。
+ * 收到后**统一升级成 https 再加载**，不把明文请求交给 WebView。
  *
  * 例外（#1056 真机反馈，小米 17 Pro Max 微信实测）：从微信里「在默认浏览器打开」交过来的链接，往往是微信
  * 内置浏览器已经跟完重定向、**停在统一认证登录页**之后的 URL（`login.xjtu.edu.cn/cas/login?service=…` 或
@@ -59,18 +63,22 @@ internal fun schoolLinkTarget(raw: String?, gateFor: (String?) -> SchoolLinkGate
     val text = raw?.trim().orEmpty()
     if (text.isEmpty()) return null
     val url = text.toHttpUrlOrNull() ?: return null
-    if (url.scheme != "https") return null
+    if (url.scheme != "https" && url.scheme != "http") return null
     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
     if (!isSchoolHost(url.host)) return null
     // 原始链接与还原后的目标都按 okhttp 规范化后的主机查闸门（#1056 审查：`login。xjtu.edu.cn` 这种全角句点写法
     // 经 HttpUrl 规范化后就是 `login.xjtu.edu.cn`，拿原始字符串查会对不上系统里的键而误判成「读不到状态」放行）。
     if (gateFor(url.host) == SchoolLinkGate.NOT_APPROVED) return null
+    // http 一律升级成 https（路径、查询串、锚点保留）；https 的原样保留用户给的写法
+    val upgraded = url.newBuilder().scheme("https").build().toString()
+    val target = if (url.scheme == "http") upgraded else text
     // 中转还原会换掉去处（例如 login 子域 → 根域或别的子域）：还原后的目标域名也必须没有被系统明确拒绝授权，
     // 否则只批了通配 `*.xjtu.edu.cn`、没批根域 `xjtu.edu.cn` 时，一条 login 子域上的中转链接会被改写成
     // 根域链接并以带统一认证会话的浏览器打开（#1056 审查）。目标明确未批准就不还原，按原 URL 打开。
-    val unwrapped = unwrapLoginRelay(url.toString())?.takeIf { gateFor(it.toHttpUrlOrNull()?.host) != SchoolLinkGate.NOT_APPROVED }
+    val relaySource = if (url.scheme == "http") upgraded else url.toString()
+    val unwrapped = unwrapLoginRelay(relaySource)?.takeIf { gateFor(it.toHttpUrlOrNull()?.host) != SchoolLinkGate.NOT_APPROVED }
     // external：这是从系统 / 粘贴进来的外部入口，不走 dzpz 的登录门禁，直接 WebView.loadUrl
-    return AppRoute.Browser(unwrapped ?: text, external = true)
+    return AppRoute.Browser(unwrapped ?: target, external = true)
 }
 
 /** 登录中转链最多剥几层（CAS → OAuth callbackAuthorize → 开放平台 authorizesw → 原始校务地址）。 */
@@ -187,11 +195,12 @@ sealed interface SchoolLinkInput {
 
 private const val INVALID_URL_MESSAGE = "这不是一个有效的网址，请检查后重试"
 private const val NOT_SCHOOL_MESSAGE = "只支持 xjtu.edu.cn 的学校链接（含子域名）"
-private const val NOT_HTTPS_MESSAGE = "只支持 https 开头的学校链接"
 
 /**
  * 解析「学校链接」页输入框里的内容：粘贴的完整网址，或省了 `https://` 的主机名（如 `jwxt.xjtu.edu.cn/`）。
- * 只放行 https、主机在学校白名单里、不带用户信息的地址（与清单接管的口径一致）；其他一律说明原因，不替用户去搜网页。
+ * 只放行 http/https、主机在学校白名单里、不带用户信息的地址（与清单接管的口径一致）；其他一律说明原因，不替用户去搜网页。
+ * `http://` 的学校链接同样接受，并统一升级成 `https://` 再打开（#1056：系统选中文字后点「打开」交来的常是 http）。
+ * 非 http(s) 的 scheme（ftp、javascript、file…）由 `toHttpUrlOrNull()` 直接拒掉，归到「不是有效网址」。
  *
  * 粘贴进来的若是统一认证 / 开放平台的**登录中转页**（`login.xjtu.edu.cn/cas/login?service=…` 这种，微信里
  * 「在默认浏览器打开」传出来的常是它），与实际打开时一样还原成原始校务地址（[unwrapLoginRelay]），
@@ -204,10 +213,10 @@ internal fun parseSchoolLinkInput(raw: String): SchoolLinkInput {
     if (text.any { it.isWhitespace() }) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
     val candidate = if (text.contains("://")) text else "https://$text"
     val url = candidate.toHttpUrlOrNull() ?: return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
-    if (url.scheme != "https") return SchoolLinkInput.Invalid(NOT_HTTPS_MESSAGE)
     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
     if (!isSchoolHost(url.host)) return SchoolLinkInput.Invalid(NOT_SCHOOL_MESSAGE)
-    return SchoolLinkInput.Open(unwrapLoginRelay(candidate) ?: candidate)
+    val target = if (url.scheme == "http") url.newBuilder().scheme("https").build().toString() else candidate
+    return SchoolLinkInput.Open(unwrapLoginRelay(target) ?: target)
 }
 
 /** `DomainVerificationUserState` 里单个域名的状态值（与系统常量一致，写成字面量便于纯 JVM 单测）。 */
@@ -347,7 +356,7 @@ internal enum class SchoolLinkGate {
 }
 
 /**
- * 按系统此刻给本应用的授权状态，判断 [host] 这条 https 学校链接能不能接。
+ * 按系统此刻给本应用的授权状态，判断 [host] 这条 http/https 学校链接能不能接。
  *
  * 只认系统里真正生效的两条路：总开关开着 + 对应域名选中 / 已验证。
  * 清单声明的是根域 `xjtu.edu.cn` 与通配 `*.xjtu.edu.cn` 两条，系统按声明原样给键：
