@@ -47,6 +47,13 @@ internal fun isSchoolHost(host: String?): Boolean {
  *
  * 只认 `https`、不带用户信息、主机在学校白名单里。**不解析路径**：路径、查询串、锚点整条原样交给 WebView，
  * 学校系统自己认不认得由它的页面决定，App 不做「无法识别路径」的兜底 UI。
+ *
+ * 例外（#1056 真机反馈，小米 17 Pro Max 微信实测）：从微信里「在默认浏览器打开」交过来的链接，往往是微信
+ * 内置浏览器已经跟完重定向、**停在统一认证登录页**之后的 URL（`login.xjtu.edu.cn/cas/login?service=…` 或
+ * `org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=…`）。这种「中转页地址」不是用户想打开的页面：
+ * 里面的 `service` / `redirect_uri` 是一次性票据参数，微信那一侧已经把会话/票据用掉了，盒子再打开要么停在
+ * 另一张登录页、要么带着失效的 code/ticket 回跳得到 404。把它还原成最初的校务地址（[unwrapLoginRelay]），
+ * 盒子按原地址重新走一遍自动登录即可。
  */
 internal fun schoolLinkTarget(raw: String?): AppRoute.Browser? {
     val text = raw?.trim().orEmpty()
@@ -56,7 +63,73 @@ internal fun schoolLinkTarget(raw: String?): AppRoute.Browser? {
     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
     if (!isSchoolHost(url.host)) return null
     // external：这是从系统 / 粘贴进来的外部入口，不走 dzpz 的登录门禁，直接 WebView.loadUrl
-    return AppRoute.Browser(text, external = true)
+    return AppRoute.Browser(unwrapLoginRelay(url.toString()) ?: text, external = true)
+}
+
+/** 登录中转链最多剥几层（CAS → OAuth callbackAuthorize → 开放平台 authorizesw → 原始校务地址）。 */
+private const val LOGIN_RELAY_MAX_DEPTH = 6
+
+/**
+ * 把一个「学校登录中转页」URL 还原成它最终要跳回的原始校务地址；不是中转页、或还原结果不可信时返回 null。
+ *
+ * 认三类中转：
+ * - `login.xjtu.edu.cn` 的 `/cas/login`、`/cas/oauth2.0/callbackAuthorize`、`/cas/oauth2.0/authorize`（CAS；`service` 或
+ *   `redirect_uri` 本身可能又是下一跳登录中转，逐层剥）；
+ * - `org.xjtu.edu.cn/openplatform/oauth/authorize|authorizesw`（学校开放平台 OAuth，带 `redirectUri` / `redirect_uri`）；
+ * - `cas.xjtu.edu.cn/login`（老式 CAS 入口，带 `TARGET`）。
+ *
+ * 从最内层取得的地址必须是 https、学校域名（[isSchoolHost]）、不带用户信息，且**不再是中转页**；途中任何一层的
+ * 目标缺失、不合法、或绕回已经走过的地址，都整体放弃（返回 null，调用方按原 URL 打开，不做部分改写）。
+ * 中间层（callbackAuthorize、authorizesw 包一层）被整层剥掉：盒子拿着有效登录态直接回原校务地址，不用再走一次
+ * 已被别人用掉的 code/ticket。最外层中转页自己的 `ticket` / `code` / `state` 等一次性参数不会带进结果。
+ *
+ * 不是中转页（普通校务页面）返回 null——调用方保持原样打开，不做任何改写。
+ */
+internal fun unwrapLoginRelay(raw: String?): String? {
+    var current = raw?.trim().orEmpty().toHttpUrlOrNull() ?: return null
+    if (!isLoginRelayUrl(current)) return null
+    val seen = mutableSetOf(current.toString())
+    var depth = 0
+    while (depth < LOGIN_RELAY_MAX_DEPTH) {
+        depth++
+        val nextRaw = relayTarget(current) ?: return null
+        val next = nextRaw.toHttpUrlOrNull() ?: return null
+        if (next.scheme != "https" || next.username.isNotEmpty() || next.password.isNotEmpty() || !isSchoolHost(next.host)) return null
+        if (!seen.add(next.toString())) return null
+        current = next
+        if (!isLoginRelayUrl(current)) return current.toString()
+    }
+    return null
+}
+
+/** 这个地址是不是学校登录链的中转页（按主机 + 路径认，不看参数；用于剥壳终止与防环）。 */
+private fun isLoginRelayUrl(url: okhttp3.HttpUrl): Boolean {
+    val host = url.host.lowercase()
+    val path = url.encodedPath.lowercase()
+    return when {
+        host == "login.xjtu.edu.cn" ->
+            path.contains("/cas/login") || path.contains("/cas/oauth2.0/callbackauthorize") || path.contains("/cas/oauth2.0/authorize")
+        host == "org.xjtu.edu.cn" -> path.contains("/openplatform/oauth/authoriz")
+        host == "cas.xjtu.edu.cn" -> path.contains("/login")
+        else -> false
+    }
+}
+
+/**
+ * 中转页这一层指回的目标地址（已解码文本）；该层没有可用的目标参数返回 null。
+ *
+ * 形态来自实测的未登录跳转链（jwxt → org 开放平台 → login CAS）：
+ *   login.xjtu.edu.cn/cas/login?service=login.xjtu.edu.cn/cas/oauth2.0/callbackAuthorize?redirect_uri=org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=jwxt…
+ */
+private fun relayTarget(url: okhttp3.HttpUrl): String? {
+    val host = url.host.lowercase()
+    val target = when (host) {
+        "login.xjtu.edu.cn" -> url.queryParameter("service") ?: url.queryParameter("redirect_uri") ?: url.queryParameter("redirectUri")
+        "org.xjtu.edu.cn" -> url.queryParameter("redirectUri") ?: url.queryParameter("redirect_uri")
+        "cas.xjtu.edu.cn" -> url.queryParameter("TARGET")
+        else -> null
+    }
+    return target?.trim()?.takeIf { it.isNotEmpty() }
 }
 
 /**
@@ -107,6 +180,10 @@ private const val NOT_HTTPS_MESSAGE = "只支持 https 开头的学校链接"
 /**
  * 解析「学校链接」页输入框里的内容：粘贴的完整网址，或省了 `https://` 的主机名（如 `jwxt.xjtu.edu.cn/`）。
  * 只放行 https、主机在学校白名单里、不带用户信息的地址（与清单接管的口径一致）；其他一律说明原因，不替用户去搜网页。
+ *
+ * 粘贴进来的若是统一认证 / 开放平台的**登录中转页**（`login.xjtu.edu.cn/cas/login?service=…` 这种，微信里
+ * 「在默认浏览器打开」传出来的常是它），与实际打开时一样还原成原始校务地址（[unwrapLoginRelay]），
+ * 避免盒子带着已失效的票据去回跳得到 404（#1056 真机反馈）。
  */
 internal fun parseSchoolLinkInput(raw: String): SchoolLinkInput {
     val text = raw.trim()
@@ -118,7 +195,7 @@ internal fun parseSchoolLinkInput(raw: String): SchoolLinkInput {
     if (url.scheme != "https") return SchoolLinkInput.Invalid(NOT_HTTPS_MESSAGE)
     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
     if (!isSchoolHost(url.host)) return SchoolLinkInput.Invalid(NOT_SCHOOL_MESSAGE)
-    return SchoolLinkInput.Open(candidate)
+    return SchoolLinkInput.Open(unwrapLoginRelay(candidate) ?: candidate)
 }
 
 /** `DomainVerificationUserState` 里单个域名的状态值（与系统常量一致，写成字面量便于纯 JVM 单测）。 */

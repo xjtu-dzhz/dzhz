@@ -52,6 +52,67 @@ class SchoolLinksTest {
         ).forEach { assertNull(it, schoolLinkTarget(it)) }
     }
 
+    // ── 登录中转页还原（#1056 真机反馈：微信里「在默认浏览器打开」交来的是登录页 URL） ──
+
+    @Test fun loginRelayChainIsUnwrappedBackToOriginalCampusDestination() {
+        // 实测的未登录跳转链：jwxt → org 开放平台 → login CAS（三层都是中转页）
+        val cas = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Flogin.xjtu.edu.cn%2Fcas%2Foauth2.0%2FcallbackAuthorize%3Fclient_id%3D1675%26redirect_uri%3Dhttps%253A%252F%252Forg.xjtu.edu.cn%252Fopenplatform%252Foauth%252Fauthorizesw%253Fredirect_uri%253Dhttps%253A%252F%252Fjwxt.xjtu.edu.cn%252Fjwapp%252Fsys%252Fhomeapp%252Findex.do%26response_type%3Dcode%26client_name%3DCasOAuthClient"
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", unwrapLoginRelay(cas))
+        // right after the redirect the URL is a CAS login page; schoolLinkTarget rewrites it to the original destination
+        // (external entry), so the in-app browser loads the real page with its refreshed cookies instead of a dead ticket URL
+        val route = schoolLinkTarget(cas)!!
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", route.url)
+        assertTrue(route.external)
+        // 「学校链接」页粘贴同一条登录页 URL 也还原成原校务地址；普通校务地址原样保留
+        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"), parseSchoolLinkInput(cas))
+        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/cjcx?xq=1"), parseSchoolLinkInput("https://jwxt.xjtu.edu.cn/cjcx?xq=1"))
+        // 宿主页（login.xjtu.edu.cn）裸粘贴、没有可还原目标时不改写
+        assertEquals(SchoolLinkInput.Open("https://login.xjtu.edu.cn/cas/login"), parseSchoolLinkInput("https://login.xjtu.edu.cn/cas/login"))
+
+        // single-hop CAS login
+        assertEquals("https://ywtb.xjtu.edu.cn/main.html",
+            unwrapLoginRelay("https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2Fmain.html&submit=1"))
+        // open-platform OAuth relay (authorizesw / authorize, redirect_uri and redirectUri spellings)
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do",
+            unwrapLoginRelay("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do&code=abc&state=xyz"))
+        assertEquals("https://ss.xjtu.edu.cn/",
+            unwrapLoginRelay("https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1659&redirectUri=https%3A%2F%2Fss.xjtu.edu.cn%2F"))
+        // legacy cas.xjtu.edu.cn/login?TARGET=…
+        assertEquals("https://gste.xjtu.edu.cn/login.do",
+            unwrapLoginRelay("https://cas.xjtu.edu.cn/login?TARGET=https%3A%2F%2Fgste.xjtu.edu.cn%2Flogin.do"))
+        // inner destination keeps its own query string and fragment untouched
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top",
+            unwrapLoginRelay("https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top", "UTF-8")))
+    }
+
+    @Test fun ordinaryCampusUrlsAndUntrustedRelayTargetsAreNotRewritten() {
+        // ordinary campus page: not a relay, leave alone (null from unwrap, schoolLinkTarget keeps original text)
+        val plain = "https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do?code=SW-abc&state=xyz"
+        assertNull(unwrapLoginRelay(plain))
+        assertEquals(plain, schoolLinkTarget(plain)?.url)
+        assertNull(unwrapLoginRelay("https://xjtu.edu.cn/"))
+        assertNull(unwrapLoginRelay(""))
+        assertNull(unwrapLoginRelay(null))
+        // relay targets pointing outside the school whitelist, over http, or with userinfo must NOT be followed:
+        // the original URL is opened as-is (no rewriting to an attacker-chosen destination)
+        listOf(
+            "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://evil.example/steal", "UTF-8"),
+            "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("http://jwxt.xjtu.edu.cn/", "UTF-8"),
+            "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://user@jwxt.xjtu.edu.cn/", "UTF-8"),
+            "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn.evil.com/", "UTF-8"),
+        ).forEach { relay ->
+            assertNull(relay, unwrapLoginRelay(relay))
+            assertEquals(relay, schoolLinkTarget(relay)?.url)
+        }
+        // self-referencing (service points back at a CAS login page) is not rewritten: loop protection leaves the URL alone
+        val self = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://login.xjtu.edu.cn/cas/login", "UTF-8")
+        assertNull(unwrapLoginRelay(self))
+        // a legitimate round trip with a real final destination still unwraps to that destination (not blocked just because an
+        // intermediate layer is itself a relay): org -> login?service=org?redirect_uri=jwxt
+        val org = "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fcjcx"
+        val roundTrip = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode(org, "UTF-8")
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx", unwrapLoginRelay(roundTrip))
+    }
     // ── 输入框解析 ──
 
     @Test fun pastedInputGetsHttpsAndKeepsPath() {
