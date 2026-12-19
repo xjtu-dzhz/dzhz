@@ -34,10 +34,19 @@ object DeepLinkRouter {
      * 只看网址的话，用户没开启（或后来关掉）「打开支持的链接」也能被别的应用借道发起带统一认证会话的校内请求，
      * 补新还可能弹短信验证。所以 https 学校链接还必须是 `ACTION_VIEW`、且系统授权状态不是明确的「未批准」
      * （[com.xjtu.toolbox.browser.SchoolLinkGate]，读不到状态时不拦，见那里）。
+     * 登录中转页会被还原成原始校务地址（换掉去处），还原后的目标域名也走同一个闸门——见 [schoolLinkGate]。
      * 应用内「学校链接」页的粘贴入口不经过这里，直接 `router.open`，不受影响。
      * 生产代码只有 [com.xjtu.toolbox.MainActivity] 的 `resolveLaunchIntent` 一处调用，闸门在那里算好传进来。
      */
-    fun resolve(intent: Intent, schoolLinksApproved: Boolean): DeepLinkTarget? {
+    fun resolve(intent: Intent, schoolLinksApproved: Boolean): DeepLinkTarget? =
+        resolve(intent) { if (schoolLinksApproved) com.xjtu.toolbox.browser.SchoolLinkGate.APPROVED else com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED }
+
+    /**
+     * 同 [resolve]，但闸门是按主机查询的函数（[com.xjtu.toolbox.browser.readSchoolLinkGateResolver] 的快照）：
+     * 原始链接用它判收不收，登录中转还原后的目标域名再判一次能不能换过去（#1056 审查：只批了通配子域、没批根域时，
+     * 子域上的中转链接不能借还原把去处换成未批准的根域）。
+     */
+    internal fun resolve(intent: Intent, schoolLinkGate: (String?) -> com.xjtu.toolbox.browser.SchoolLinkGate): DeepLinkTarget? {
         if (intent.component?.className == PIDAI_SHARE_ALIAS && intent.action in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
             val streams = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
@@ -79,8 +88,8 @@ object DeepLinkRouter {
         // 第三方 Intent 不是系统派发，也不在用户批准范围内——只认 ACTION_VIEW + 已获批准（见 resolve 重载）。
         // 注意顺序：上面处理分享 / 选中文字别名时已经先返回，这里不会拦到那些入口（它们不受闸门影响）。
         if (uri.scheme.equals("https", ignoreCase = true)) {
-            if (intent.action != Intent.ACTION_VIEW || !schoolLinksApproved) return null
-            return schoolLinkTarget(uri.toString())?.let { DeepLinkTarget(it) }
+            if (intent.action != Intent.ACTION_VIEW || schoolLinkGate(uri.host) == com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED) return null
+            return schoolLinkTarget(uri.toString(), schoolLinkGate)?.let { DeepLinkTarget(it) }
         }
         if (uri.scheme != SCHEME) return null
         // 白名单与解析在 `:shared:navigation`（桌面通知点击、命令行参数同用）

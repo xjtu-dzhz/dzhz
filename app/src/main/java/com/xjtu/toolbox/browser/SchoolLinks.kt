@@ -55,15 +55,19 @@ internal fun isSchoolHost(host: String?): Boolean {
  * 另一张登录页、要么带着失效的 code/ticket 回跳得到 404。把它还原成最初的校务地址（[unwrapLoginRelay]），
  * 盒子按原地址重新走一遍自动登录即可。
  */
-internal fun schoolLinkTarget(raw: String?): AppRoute.Browser? {
+internal fun schoolLinkTarget(raw: String?, gateFor: (String?) -> SchoolLinkGate = { SchoolLinkGate.APPROVED }): AppRoute.Browser? {
     val text = raw?.trim().orEmpty()
     if (text.isEmpty()) return null
     val url = text.toHttpUrlOrNull() ?: return null
     if (url.scheme != "https") return null
     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
     if (!isSchoolHost(url.host)) return null
+    // 中转还原会换掉去处（例如 login 子域 → 根域或别的子域）：还原后的目标域名也必须没有被系统明确拒绝授权，
+    // 否则只批了通配 `*.xjtu.edu.cn`、没批根域 `xjtu.edu.cn` 时，一条 login 子域上的中转链接会被改写成
+    // 根域链接并以带统一认证会话的浏览器打开（#1056 审查）。目标明确未批准就不还原，按原 URL 打开。
+    val unwrapped = unwrapLoginRelay(url.toString())?.takeIf { gateFor(it.toHttpUrlOrNull()?.host) != SchoolLinkGate.NOT_APPROVED }
     // external：这是从系统 / 粘贴进来的外部入口，不走 dzpz 的登录门禁，直接 WebView.loadUrl
-    return AppRoute.Browser(unwrapLoginRelay(url.toString()) ?: text, external = true)
+    return AppRoute.Browser(unwrapped ?: text, external = true)
 }
 
 /** 登录中转链最多剥几层（CAS → OAuth callbackAuthorize → 开放平台 authorizesw → 原始校务地址）。 */
@@ -102,15 +106,20 @@ internal fun unwrapLoginRelay(raw: String?): String? {
     return null
 }
 
-/** 这个地址是不是学校登录链的中转页（按主机 + 路径认，不看参数；用于剥壳终止与防环）。 */
+/**
+ * 这个地址是不是学校登录链的中转页（按主机 + **完整路径**精确认，不看参数；用于剥壳终止与防环）。
+ *
+ * 路径必须与真实中转端点逐段相等（大小写不敏感、容忍末尾多一个 `/`），不能用 `contains` 之类的子串匹配：
+ * 普通校务页面的路径里碰巧带着 `/cas/login`、`/login` 这类片段时，如果又带了 `service` / `redirect_uri` /
+ * `TARGET` 参数，就会被误当成中转页而改写到另一个学校地址（#1056 审查）。
+ */
 private fun isLoginRelayUrl(url: okhttp3.HttpUrl): Boolean {
     val host = url.host.lowercase()
-    val path = url.encodedPath.lowercase()
-    return when {
-        host == "login.xjtu.edu.cn" ->
-            path.contains("/cas/login") || path.contains("/cas/oauth2.0/callbackauthorize") || path.contains("/cas/oauth2.0/authorize")
-        host == "org.xjtu.edu.cn" -> path.contains("/openplatform/oauth/authoriz")
-        host == "cas.xjtu.edu.cn" -> path.contains("/login")
+    val path = url.encodedPath.trimEnd('/').lowercase()
+    return when (host) {
+        "login.xjtu.edu.cn" -> path == "/cas/login" || path == "/cas/oauth2.0/callbackauthorize" || path == "/cas/oauth2.0/authorize"
+        "org.xjtu.edu.cn" -> path == "/openplatform/oauth/authorize" || path == "/openplatform/oauth/authorizesw"
+        "cas.xjtu.edu.cn" -> path == "/login"
         else -> false
     }
 }
@@ -358,12 +367,18 @@ internal fun schoolLinkGate(host: String?, linkHandlingAllowed: Boolean?, hostSt
 }
 
 /** 问系统此刻的授权状态，得出 [host] 的闸门结论；任何异常都当作读不到（[SchoolLinkGate.UNKNOWN]）。 */
-internal fun readSchoolLinkGate(context: Context, host: String?): SchoolLinkGate {
+internal fun readSchoolLinkGate(context: Context, host: String?): SchoolLinkGate = readSchoolLinkGateResolver(context)(host)
+
+/**
+ * 读一次系统授权状态，返回「按主机查闸门」的函数（同一份快照）。学校链接解析时原始链接与还原后的目标
+ * 各要查一次，共用一次读取（#1056 审查：目标域名也必须获准）。
+ */
+internal fun readSchoolLinkGateResolver(context: Context): (String?) -> SchoolLinkGate {
     val state = runCatching {
         val manager = context.getSystemService(DomainVerificationManager::class.java) ?: return@runCatching null
         manager.getDomainVerificationUserState(context.packageName)
-    }.getOrNull() ?: return SchoolLinkGate.UNKNOWN
-    return schoolLinkGate(host, state.isLinkHandlingAllowed, state.hostToStateMap)
+    }.getOrNull() ?: return { SchoolLinkGate.UNKNOWN }
+    return { host -> schoolLinkGate(host, state.isLinkHandlingAllowed, state.hostToStateMap) }
 }
 
 internal fun isSamsungManufacturer(manufacturer: String?): Boolean =

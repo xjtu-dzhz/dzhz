@@ -7,14 +7,16 @@ internal object AgentArticleLink {
 
     /**
      * 不带协议的链接候选（#1056 审查：选中文字里只有 `mp.weixin.qq.com/s/abc` 这种不带 `https://` 的链接时，
-     * 点「小岱」也要能按「读这篇文章」准备草稿）。只匹配「主机名以点分隔 + 可选端口 + 可选路径」的 ASCII 片段，
-     * 前后不能贴着字母数字、`@`、`/`（排除邮箱后缀、已有协议里的片段、路径中间）。
+     * 点「小岱」也要能按「读这篇文章」准备草稿）。匹配「主机名以点分隔 + 可选端口 + 可选后缀」的 ASCII 片段：
+     * 后缀可以直接以 `/`、`?` 或 `#` 开头（`example.com?article=123#section` 这种没写 `/` 的查询串 / 锚点不能丢）。
+     * 前后不能贴着字母数字、`@`、`/`：`@` 挡在两侧，`help.org@xjtu.edu.cn` 这种邮箱的本地部分（`help.org`）与域名
+     * （`xjtu.edu.cn`）都不会被当成链接。
      */
     private val bareLinks = Regex(
-        """(?<![A-Za-z0-9_.@/:-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+(?::\d{1,5})?(?:/[^\s<>"'，。；！？、）】》」』]*)?)(?![A-Za-z0-9_])""",
+        """(?<![A-Za-z0-9_.@/:-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+(?::\d{1,5})?(?:/[^\s<>"'，。；！？、）】》」』]*|[?#][^\s<>"'，。；！？、）】》」』]+)?)(?![A-Za-z0-9_@])""",
     )
 
-    /** 常见的网页顶级域 / 国别域；只在没有 `www.` 前缀也没有路径时用来排除 `README.md`、`main.py`、`report.pdf` 这类文件名。 */
+    /** 常见的网页顶级域 / 国别域；只用来裁决**有歧义的裸名**（没有 `www.`、端口、路径/查询/锚点）——排除 `README.md`、`main.py`、`report.pdf` 这类文件名。 */
     private val webTlds = setOf(
         "com", "cn", "org", "net", "edu", "gov", "io", "cc", "me", "tv", "co", "info", "top", "xyz",
         "app", "dev", "ai", "tech", "vip", "site", "online", "link", "cloud", "club", "work", "live", "life",
@@ -71,8 +73,15 @@ internal object AgentArticleLink {
         if (labels.size < 2) return null
         if (labels.any { it.isEmpty() || it.length > 63 || it.startsWith('-') || it.endsWith('-') }) return null
         val tld = labels.last().lowercase()
-        if (tld.length < 2 || tld.any { !it.isLetter() } || tld !in webTlds) return null
-        // 没有 www. 前缀、没有端口也没有路径的裸域名最容易和文件名/版本号撞车，要求顶级域在白名单里（上面已查）
+        if (tld.length < 2 || tld.any { !it.isLetter() }) return null
+        // 有歧义的裸名（没有 www. 前缀、没有端口、也没有路径/查询/锚点）最容易和文件名撞车，要求顶级域在白名单里：
+        // `README.md`、`main.py`、`report.pdf` 都不是链接。带了 www.、端口或 `/ ? #` 后缀的已经是明确的网址形态，
+        // 不再卡白名单——`www.example.museum/article` 这种冷门顶级域也要能认出来（#1056 审查）。
+        val hasPort = hostPart.contains(':')
+        val hasSuffix = candidate.any { it == '/' || it == '?' || it == '#' }
+        val hasWww = host.lowercase().startsWith("www.")
+        val ambiguous = !hasWww && !hasPort && !hasSuffix
+        if (ambiguous && tld !in webTlds) return null
         val url = fromUrl("https://$candidate") ?: return null
         if (url.substringBefore("://") != "https") return null
         return url

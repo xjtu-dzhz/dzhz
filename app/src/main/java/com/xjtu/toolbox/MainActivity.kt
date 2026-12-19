@@ -177,10 +177,10 @@ class MainActivity : AppWindowActivity() {
     private fun resolveLaunchIntent(intent: Intent): DeepLinkRouter.DeepLinkTarget? {
         val data = intent.data
         val isWebLink = data != null && data.scheme.equals("https", ignoreCase = true)
-        // 只有 ACTION_VIEW 的 https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定
-        val approved = !isWebLink || (intent.action == Intent.ACTION_VIEW &&
-            com.xjtu.toolbox.browser.readSchoolLinkGate(applicationContext, data?.host) != com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED)
-        return DeepLinkRouter.resolve(intent, schoolLinksApproved = approved)
+        // 只有 ACTION_VIEW 的 https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定。
+        // 授权状态只读一次（快照），原始链接与登录中转还原后的目标域名共用这一份（#1056 审查）。
+        if (!isWebLink || intent.action != Intent.ACTION_VIEW) return DeepLinkRouter.resolve(intent) { com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }
+        return DeepLinkRouter.resolve(intent, com.xjtu.toolbox.browser.readSchoolLinkGateResolver(applicationContext))
     }
 
     /**

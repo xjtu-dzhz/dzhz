@@ -78,6 +78,11 @@ class ArticleEntryTest {
         // 裸的是纯文字 / 文件名 / 邮箱时仍原样填入，不误判成链接
         assertEquals("README.md 和 main.py", DeepLinkRouter.processTextTarget("README.md 和 main.py")!!.prompt)
         assertEquals("xjtu@mail.xjtu.edu.cn", DeepLinkRouter.processTextTarget("xjtu@mail.xjtu.edu.cn")!!.prompt)
+        // #1056 审查：本地部分是 .org 的邮箱（help.org@xjtu.edu.cn）不能被当成裸链接 help.org
+        assertEquals("help.org@xjtu.edu.cn", DeepLinkRouter.processTextTarget("help.org@xjtu.edu.cn")!!.prompt)
+        // 裸链接带 ?/# 后缀时查询串与锚点保留；冷门顶级域 + 路径也认
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com/?article=123#section", DeepLinkRouter.processTextTarget("看 example.com?article=123#section")!!.prompt)
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://www.example.museum/article", DeepLinkRouter.processTextTarget("www.example.museum/article")!!.prompt)
     }
 
     @Test fun selectedTextWithoutLinkIsFilledAsDraftOnly() {

@@ -113,6 +113,85 @@ class SchoolLinksTest {
         val roundTrip = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode(org, "UTF-8")
         assertEquals("https://jwxt.xjtu.edu.cn/cjcx", unwrapLoginRelay(roundTrip))
     }
+    // ── 中转还原必须尊重目标域名的系统授权（#1056 审查：只批了通配子域、根域被明确拒绝时不能借还原换到根域） ──
+
+    @Test fun relayRewriteIsNotAllowedToAnExplicitlyUnapprovedDestination() {
+        val wildcardApproved = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
+        val gate: (String?) -> SchoolLinkGate = { host -> schoolLinkGate(host, true, wildcardApproved) }
+        // 原始链接在已批准的子域上：接受
+        val relay = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do"
+        assertEquals(SchoolLinkGate.APPROVED, gate("login.xjtu.edu.cn"))
+        // 还原目标 jwxt.xjtu.edu.cn 仍是通配批准的 → 还原
+        val sub = schoolLinkTarget(relay, gate)!!
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", sub.url)
+        // 还原目标是根域 xjtu.edu.cn（明确未批准）→ 不还原，按原 URL 打开
+        val toRoot = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
+        val kept = schoolLinkTarget(toRoot, gate)!!
+        assertEquals(toRoot, kept.url)
+        assertTrue(kept.external)
+        // 没传闸门（默认）时行为与以前一致：照常还原
+        assertEquals("https://xjtu.edu.cn/portal", schoolLinkTarget(toRoot)?.url)
+        // 读不到状态（UNKNOWN）时也不拦
+        val unknown: (String?) -> SchoolLinkGate = { SchoolLinkGate.UNKNOWN }
+        assertEquals("https://xjtu.edu.cn/portal", schoolLinkTarget(toRoot, unknown)?.url)
+        // 自定义闸门按主机判：目标域名被明确拒绝时同样不还原（不只是根域，任何目标主机都受同一闸门约束）
+        val denyYwtb = { h: String? -> if (h == "ywtb.xjtu.edu.cn") SchoolLinkGate.NOT_APPROVED else SchoolLinkGate.APPROVED }
+        val toDenied = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://ywtb.xjtu.edu.cn/main.html", "UTF-8")
+        assertEquals(toDenied, schoolLinkTarget(toDenied, denyYwtb)?.url)
+        assertEquals("https://ywtb.xjtu.edu.cn/main.html", schoolLinkTarget(toDenied, { SchoolLinkGate.APPROVED })?.url)
+    }
+
+    @Test fun relayPathsMustMatchExactlyNotBySubstring() {
+        // 真实中转端点（大小写不敏感、容忍末尾斜杠）照常还原
+        assertEquals("https://jwxt.xjtu.edu.cn/x",
+            unwrapLoginRelay("https://LOGIN.XJTU.EDU.CN/cas/login/?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/x", "UTF-8")))
+        assertEquals("https://jwxt.xjtu.edu.cn/x",
+            unwrapLoginRelay("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw/?redirect_uri=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/x", "UTF-8")))
+        // 只是路径里带着中转片段的普通校务页：不能当成中转页改写到别的地址
+        val target = java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/elsewhere", "UTF-8")
+        listOf(
+            "https://login.xjtu.edu.cn/cas/login/help?service=$target",
+            "https://login.xjtu.edu.cn/cas/loginHistory?service=$target",
+            "https://login.xjtu.edu.cn/cas/oauth2.0/authorize/extra?redirect_uri=$target",
+            "https://login.xjtu.edu.cn/cas/oauth2.0/callbackAuthorizeNotes?redirect_uri=$target",
+            "https://org.xjtu.edu.cn/openplatform/oauth/authorizeHelp?redirectUri=$target",
+            "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw-docs?redirect_uri=$target",
+            "https://cas.xjtu.edu.cn/login/help?TARGET=$target",
+            "https://cas.xjtu.edu.cn/loginhelp?TARGET=$target",
+        ).forEach { url ->
+            assertNull(url, unwrapLoginRelay(url))
+            assertEquals(url, schoolLinkTarget(url)?.url)
+        }
+        // 其它主机上即使路径一模一样也不算（只认这三个学校认证主机）
+        assertNull(unwrapLoginRelay("https://jwxt.xjtu.edu.cn/cas/login?service=$target"))
+        assertNull(unwrapLoginRelay("https://example.com/openplatform/oauth/authorize?redirectUri=$target"))
+    }
+
+    // ── 旧页面失败回调的判定（#1056 审查：从 A 点向 B 失败时 view.url 可能仍是 A） ──
+
+    @Test fun staleMainFrameFailureIsDecidedByStartedNavigations() {
+        val a = "https://jwxt.xjtu.edu.cn/a"
+        val b = "https://jwxt.xjtu.edu.cn/b"
+        val c = "https://jwxt.xjtu.edu.cn/c"
+        // 首载 B 失败：view.url 可能为空或 about:blank 或 B → 都要报错
+        assertFalse(isStaleMainFrameFailure(b, "", listOf(b)))
+        assertFalse(isStaleMainFrameFailure(b, "about:blank", listOf(b)))
+        assertFalse(isStaleMainFrameFailure(b, b, listOf(b)))
+        // 页面 A 已显示，点向 B 失败而 view.url 仍是 A：B 是最近开始加载的地址 → 不是过期回调，要出中文错误页
+        assertFalse(isStaleMainFrameFailure(b, a, listOf(a, b)))
+        // A 被 B 顶掉后，A 的失败回调晚到（failing = A，最近开始加载的是 B）→ 过期，忽略
+        assertTrue(isStaleMainFrameFailure(a, b, listOf(a, b)))
+        assertTrue(isStaleMainFrameFailure(a, a, listOf(a, b)))
+        // 最近开始加载的地址 B 重定向到 C 后 C 失败：C 从未开始加载过 → 当前失败，要报错
+        assertFalse(isStaleMainFrameFailure(c, b, listOf(a, b)))
+        // 没有 onPageStarted 记录时退回老口径：当前地址已换成别的非空地址才忽略
+        assertTrue(isStaleMainFrameFailure(a, b, emptyList()))
+        assertFalse(isStaleMainFrameFailure(b, b, emptyList()))
+        assertFalse(isStaleMainFrameFailure(b, "", emptyList()))
+        assertFalse(isStaleMainFrameFailure(b, "about:blank", emptyList()))
+        // 空失败地址不当作过期
+        assertFalse(isStaleMainFrameFailure("", b, listOf(a, b)))
+    }
     // ── 输入框解析 ──
 
     @Test fun pastedInputGetsHttpsAndKeepsPath() {

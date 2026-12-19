@@ -274,6 +274,10 @@ fun BrowserScreen(
     // 错误页上的「重试」已发出、还在等新页面开始加载（#1056 审查）：这段时间错误页继续盖着但按钮换成加载圈，
     // 否则错误页一撤、WebView 自己先露出空白/原生错误页，等新一页开始加载才盖上中文错误页，看起来就是「闪一下」
     var retryPending by remember { mutableStateOf(false) }
+    // 最近几次主框架开始加载的地址（onPageStarted 记录，按时间先后）。旧页面被新导航顶掉时 Chromium 会回一次
+    // 旧地址的失败回调，那时 view.url 可能还没换成新地址；拿「已经开过的导航」判旧失败比只看 view.url 可靠（#1056 审查）：
+    // 失败地址是更早开过的导航 → 过期回调，忽略；失败地址是最近开始加载的地址、或是它重定向后的新地址 → 当前失败，要报错。
+    var startedNavigationUrls by remember { mutableStateOf(listOf<String>()) }
     // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
     val allCookieClients = remember(cookieClient, extraCookieClients) {
         (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
@@ -755,6 +759,7 @@ fun BrowserScreen(
                             isLoading = true
                             loadError = null
                             retryPending = false
+                            if (!url.isNullOrBlank()) startedNavigationUrls = (startedNavigationUrls + url).takeLast(8)
                             // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
                             cancelPendingCampusOpen()
                             url?.let {
@@ -787,13 +792,24 @@ fun BrowserScreen(
                             if (!request.isForMainFrame) return
                             val failing = request.url?.toString().orEmpty().trim()
                             val current = runCatching { view.url }.getOrNull().orEmpty().trim()
-                            // 被新导航顶掉：失败的是旧地址，当前已经换了去处（当前地址拿不到时宁可照常报错）
-                            if (current.isNotEmpty() && current != "about:blank" && failing.isNotEmpty() && failing != current) return
+                            if (isStaleMainFrameFailure(failing, current, startedNavigationUrls)) return
                             val message = browserLoadErrorMessage(isMainFrame = true, errorCode = error.errorCode) ?: return
                             isLoading = false
                             retryPending = false
                             failedUrl = failing.takeIf { it.isNotEmpty() } ?: current.takeIf { it.isNotEmpty() }
                             loadError = message
+                        }
+
+                        /**
+                         * POST 结果页重载时 WebView 默认会取消重发（`dontResend.sendToTarget()`），而且不一定会再回调
+                         * onPageStarted / onReceivedError；那样错误页的「重试」会一直停在加载圈（#1056 审查）。
+                         * 这里不自动重发（可能重复提交），而是先把「重试中」状态复原，让用户看到原来的中文错误页
+                         * 并可再次点重试（reload 仍由 WebView 自己的历史语义决定是否重发）。
+                         */
+                        override fun onFormResubmission(view: WebView?, dontResend: android.os.Message?, resend: android.os.Message?) {
+                            retryPending = false
+                            isLoading = false
+                            dontResend?.sendToTarget()
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
@@ -1077,6 +1093,33 @@ fun BrowserScreen(
 
 /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
 private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
+
+/**
+ * `onReceivedError` 里判断这次主框架失败是不是「旧页面被新导航顶掉」留下的过期回调，该忽略（#1056 审查）。
+ *
+ * @param failing 失败回调里带的请求地址
+ * @param current 回调这一刻 `WebView.url`（可能还是旧页 A，也可能已换成新页，因厂商内核而异）
+ * @param started 本次页面里按时间先后记录的主框架 `onPageStarted` 地址（最近的在后）
+ *
+ * 口径：
+ * - 失败地址就是最近一次开始加载的地址（或没记录过时等于当前地址）→ 当前失败，要报错；
+ * - 失败地址是更早开始加载过的页面（`started` 里排在最近一次之前的地址）→ 过期回调，忽略；
+ * - 失败地址从未开始加载过（如最近地址重定向到 C 后 C 失败）→ 当前失败，要报错；
+ * - 没有 `onPageStarted` 记录时退回老口径：`WebView.url` 已换成别的非空地址才当过期。
+ * 典型场景：页面 A 已显示，点向 B，B 是最近开始加载的地址而 `view.url` 仍是 A → 不忽略，出中文错误页（以前会被丢掉）。
+ */
+internal fun isStaleMainFrameFailure(failing: String, current: String, started: List<String>): Boolean {
+    val f = failing.trim()
+    if (f.isEmpty()) return false
+    val list = started.map { it.trim() }.filter { it.isNotEmpty() }
+    val active = list.lastOrNull()
+    if (active != null) {
+        if (f == active) return false
+        return f in list.dropLast(1)
+    }
+    val c = current.trim()
+    return c.isNotEmpty() && c != "about:blank" && f != c
+}
 
 /**
  * 「在外部浏览器打开」（#1056 审查）把 [url] 交给本应用之外的浏览器。

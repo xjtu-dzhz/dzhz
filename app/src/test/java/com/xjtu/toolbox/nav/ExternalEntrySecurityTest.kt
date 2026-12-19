@@ -122,6 +122,27 @@ class ExternalEntrySecurityTest {
     }
 
     @Test
+    fun `登录中转链接还原后的目标域名也走同一个授权闸门`() {
+        val relay = Uri.parse("https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8"))
+        val view = Intent(Intent.ACTION_VIEW, relay)
+        // 只批了通配子域、根域被明确拒绝：原始 login 子域放行，还原目标 jwxt 仍是通配批准的子域 → 还原后打开
+        val wildcardOnly = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
+        val subGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, wildcardOnly) }
+        val opened = DeepLinkRouter.resolve(view, subGate)!!.route as AppRoute.Browser
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", opened.url)
+        assertTrue(opened.external)
+        // 原始链接所在子域已获准、但还原目标是根域且根域被明确拒绝：不还原，按原 URL 打开（不借还原换到未批准的根域）
+        val toRoot = Uri.parse("https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8"))
+        val kept = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, toRoot), subGate)!!.route as AppRoute.Browser
+        assertEquals(toRoot.toString(), kept.url)
+        // 原始链接所在域名本身被明确拒绝：整个不接（连还原都不做）
+        assertNull(DeepLinkRouter.resolve(view) { _: String? -> com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED })
+        // 读不到状态：不拦，照常还原
+        val unknown = DeepLinkRouter.resolve(view) { _: String? -> com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }!!.route as AppRoute.Browser
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", unknown.url)
+    }
+
+    @Test
     fun `选中文字点小岱走 PROCESS_TEXT 入口，只准备草稿不自动发送`() {
         fun processText(text: String) = Intent(Intent.ACTION_PROCESS_TEXT).apply {
             component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_LINK_ALIAS)

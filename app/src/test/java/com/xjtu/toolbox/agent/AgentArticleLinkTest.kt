@@ -47,6 +47,24 @@ class AgentArticleLinkTest {
         assertNull(AgentArticleLink.fromBareText("看看 https://mp.weixin.qq.com/s/abc"))
     }
 
+    @Test fun bareLinkKeepsQueryAndFragmentWithoutSlashAndAcceptsRareTldsWithClearShape() {
+        // #1056 审查：主机后面直接跟 ? / #（没写 /）时，查询串和锚点不能丢
+        assertEquals("https://example.com/?article=123#section", AgentArticleLink.fromBareText("看 example.com?article=123#section。"))
+        assertEquals("https://example.com/#top", AgentArticleLink.fromBareText("见 example.com#top"))
+        // 有 www. 前缀 / 端口 / 路径等明确网址形态时，不再卡常见顶级域白名单（www.example.museum/article 也要认）
+        assertEquals("https://www.example.museum/article", AgentArticleLink.fromBareText("www.example.museum/article"))
+        assertEquals("https://www.bbc.co.uk/news/world", AgentArticleLink.fromBareText("来源 www.bbc.co.uk/news/world。"))
+        assertEquals("https://example.museum/collection/1", AgentArticleLink.fromBareText("展品 example.museum/collection/1"))
+        // 仍有歧义的裸名（无 www./端口/后缀）继续用白名单挡文件名
+        assertNull(AgentArticleLink.fromBareText("README.md"))
+        assertNull(AgentArticleLink.fromBareText("report.pdf"))
+        assertNull(AgentArticleLink.fromBareText("main.py"))
+        // 邮件地址两边的候选都不能被当成链接：本地部分（help.org）与域名（xjtu.edu.cn）都不行
+        assertNull(AgentArticleLink.fromBareText("help.org@xjtu.edu.cn"))
+        assertNull(AgentArticleLink.fromBareText("xjtu@mail.xjtu.edu.cn"))
+        assertNull(AgentArticleLink.fromBareText("first.last@example.com"))
+    }
+
     @Test fun bareLinkDetectionRejectsPlainTextFilesEmailsAndNumbers() {
         listOf(
             "明天下午三点开组会",
