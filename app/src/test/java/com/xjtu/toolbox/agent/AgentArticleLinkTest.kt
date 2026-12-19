@@ -63,6 +63,26 @@ class AgentArticleLinkTest {
         assertNull(AgentArticleLink.fromBareText("help.org@xjtu.edu.cn"))
         assertNull(AgentArticleLink.fromBareText("xjtu@mail.xjtu.edu.cn"))
         assertNull(AgentArticleLink.fromBareText("first.last@example.com"))
+        // #1056 审查：本地部分带点 / 加号的完整邮箱（help.org.uk@…、help.org+tag@…）整段剔掉，不再漏出 help.org
+        assertNull(AgentArticleLink.fromBareText("help.org.uk@xjtu.edu.cn"))
+        assertNull(AgentArticleLink.fromBareText("help.org+tag@xjtu.edu.cn"))
+        assertNull(AgentArticleLink.fromBareText("发到 help.org.uk@xjtu.edu.cn 就行"))
+        // 但独立出现的 help.org 仍然照常认作链接；同一段文字里邮箱被剔掉、真正的链接照样能找到
+        assertEquals("https://help.org/", AgentArticleLink.fromBareText("help.org"))
+        assertEquals("https://mp.weixin.qq.com/s/abc", AgentArticleLink.fromBareText("发到 help.org.uk@xjtu.edu.cn，或看 mp.weixin.qq.com/s/abc"))
+    }
+
+    @Test fun portBearingFileLineReferencesAreNotMistakenForLinks() {
+        // #1056 审查：带端口的裸名也要过顶级域白名单，`build.gradle.kts:12`、`README.md:80` 这种文件名:行号 不是链接
+        assertNull(AgentArticleLink.fromBareText("build.gradle.kts:12"))
+        assertNull(AgentArticleLink.fromBareText("README.md:80"))
+        assertNull(AgentArticleLink.fromBareText("App.kt:123 和 main.py:45"))
+        // 白名单里的顶级域带端口仍然认
+        assertEquals("https://example.com:8080/", AgentArticleLink.fromBareText("example.com:8080"))
+        assertEquals("https://example.com:8443/path", AgentArticleLink.fromBareText("内网 example.com:8443/path"))
+        // www. 前缀或路径/查询/锚点后缀的明确网址形态不卡白名单
+        assertEquals("https://www.example.museum/article", AgentArticleLink.fromBareText("www.example.museum/article"))
+        assertEquals("https://example.museum:8443/a", AgentArticleLink.fromBareText("example.museum:8443/a"))
     }
 
     @Test fun bareLinkDetectionRejectsPlainTextFilesEmailsAndNumbers() {

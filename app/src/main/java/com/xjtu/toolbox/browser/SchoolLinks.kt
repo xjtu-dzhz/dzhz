@@ -62,6 +62,9 @@ internal fun schoolLinkTarget(raw: String?, gateFor: (String?) -> SchoolLinkGate
     if (url.scheme != "https") return null
     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
     if (!isSchoolHost(url.host)) return null
+    // 原始链接与还原后的目标都按 okhttp 规范化后的主机查闸门（#1056 审查：`login。xjtu.edu.cn` 这种全角句点写法
+    // 经 HttpUrl 规范化后就是 `login.xjtu.edu.cn`，拿原始字符串查会对不上系统里的键而误判成「读不到状态」放行）。
+    if (gateFor(url.host) == SchoolLinkGate.NOT_APPROVED) return null
     // 中转还原会换掉去处（例如 login 子域 → 根域或别的子域）：还原后的目标域名也必须没有被系统明确拒绝授权，
     // 否则只批了通配 `*.xjtu.edu.cn`、没批根域 `xjtu.edu.cn` 时，一条 login 子域上的中转链接会被改写成
     // 根域链接并以带统一认证会话的浏览器打开（#1056 审查）。目标明确未批准就不还原，按原 URL 打开。

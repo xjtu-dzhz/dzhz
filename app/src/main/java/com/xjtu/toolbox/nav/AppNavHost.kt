@@ -1084,12 +1084,19 @@ private class PageEnv(
             // 普通内置浏览器路由（学籍证明 dzpz、学堂作业提交等应用内页面）保持基线——不额外启动前台补新
             // （可能弹短信验证或拖慢首载），也不改变它们原来的首载时序。场馆预订有自己的会话，不额外补新。
             val schoolEntry = browser.external && campusBrowser && !venueFlow
-            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo) {
+            // 学校链接外部入口要补的是**目标页真正要用的那一份**登录态（#1056 审查）：「校外全部经 WebVPN」关着时，
+            // 一网通办 / 教务钉死直连，图书馆、考勤却绑在网关后端——只跑 ensureYwtbWebSso 补的是直连那份，
+            // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
+            // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
+            // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
+            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo, viaGateway) {
                 val m = manager
                 if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
                     null
                 } else {
-                    val prepare: suspend () -> Unit = { m.ensureYwtbWebSso() }
+                    val prepare: suspend () -> Unit = {
+                        if (schoolEntry && viaGateway) m.ensureWebVpnLogin() else m.ensureYwtbWebSso()
+                    }
                     prepare
                 }
             }

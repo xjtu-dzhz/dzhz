@@ -129,7 +129,7 @@ class SchoolLinksTest {
         val kept = schoolLinkTarget(toRoot, gate)!!
         assertEquals(toRoot, kept.url)
         assertTrue(kept.external)
-        // 没传闸门（默认）时行为与以前一致：照常还原
+        // 没传闸门（默认，视为已批准）时照常还原
         assertEquals("https://xjtu.edu.cn/portal", schoolLinkTarget(toRoot)?.url)
         // 读不到状态（UNKNOWN）时也不拦
         val unknown: (String?) -> SchoolLinkGate = { SchoolLinkGate.UNKNOWN }
@@ -191,6 +191,58 @@ class SchoolLinksTest {
         assertFalse(isStaleMainFrameFailure(b, "about:blank", emptyList()))
         // 空失败地址不当作过期
         assertFalse(isStaleMainFrameFailure("", b, listOf(a, b)))
+        // B 重定向回已开过的 A 后失败：真机 WebView 会先补发 onPageStarted(A)（见 AwContentsClientBridge.onReceivedError），
+        // 那时 started 末尾就是 A，failing=A 是当前失败、要出中文错误页，不能被当成 A 的旧回调吞掉
+        assertFalse(isStaleMainFrameFailure(a, a, listOf(a, b, a)))
+        // A 被 B 顶掉后 A 的失败晚到：最近开始加载的是 B，A 在更早的位置 → 过期
+        assertTrue(isStaleMainFrameFailure(a, b, listOf(a, b)))
+        // 同一地址连续两次开始加载后又重定向到别的地址失败：失败地址没在 started 里出现过 → 当前失败
+        assertFalse(isStaleMainFrameFailure("https://jwxt.xjtu.edu.cn/d", b, listOf(a, b)))
+    }
+
+    // ── 重试必须重试失败的那个地址，而不是 WebView 此刻报出来的旧页面（#1056 审查） ──
+
+    @Test fun retryTargetsTheFailedUrlEvenWhenWebViewStillReportsThePreviousPage() {
+        val a = "https://jwxt.xjtu.edu.cn/a"
+        val b = "https://jwxt.xjtu.edu.cn/b"
+        // 与 onRetry 里的判定同式：failed 非空且 current != failed → 明确 loadUrl(failed)；否则 reload()
+        fun retriesExplicitly(failed: String?, current: String): Boolean = !failed.isNullOrEmpty() && current.trim() != failed
+        // 从 A 点向 B 失败、WebView.url 仍是 A：必须明确 loadUrl(B)，不能 reload() 重载 A
+        assertTrue(retriesExplicitly(b, a))
+        // 首载失败、当前地址为空 / about:blank：明确 loadUrl(B)
+        assertTrue(retriesExplicitly(b, ""))
+        assertTrue(retriesExplicitly(b, "about:blank"))
+        // 当前地址就是失败地址：走 reload()，保留原始请求 / POST 语义
+        assertFalse(retriesExplicitly(b, b))
+        assertFalse(retriesExplicitly(b, " $b "))
+        // 没有记录到失败地址：退回 reload()
+        assertFalse(retriesExplicitly(null, a))
+        assertFalse(retriesExplicitly("", a))
+    }
+
+    // ── 原始主机必须用规范化后的形式查闸门（#1056 审查：`login。xjtu.edu.cn` 全角句点） ──
+
+    @Test fun originalHostIsCanonicalizedBeforeTheGateCheck() {
+        // 系统里只批了根域、没批通配：ASCII 写法与全角句点写法都该被拒
+        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
+        val gate: (String?) -> SchoolLinkGate = { h -> schoolLinkGate(h, true, rootOnly) }
+        assertEquals(SchoolLinkGate.NOT_APPROVED, gate("login.xjtu.edu.cn"))
+        val ascii = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
+        assertNull(schoolLinkTarget(ascii, gate))
+        // 全角句点 U+3002：okhttp 规范化后就是 login.xjtu.edu.cn，同样拒绝（以前拿原始 Uri.host 查会得到 UNKNOWN 放行）
+        val fullwidth = ascii.replaceFirst("login.xjtu.edu.cn", "login\u3002xjtu.edu.cn")
+        assertNull(schoolLinkTarget(fullwidth, gate))
+        // 普通（非中转）学校链接在原始域名被明确拒绝时也不接
+        assertNull(schoolLinkTarget("https://login.xjtu.edu.cn/cas/login", gate))
+        // 通配已批时，全角写法同样按规范化后的主机放行（不再返回 null）。注意：okhttp 对 U+3002 的 host 规范化与
+        // toString 输出形态不一致，全角写法的中转还原可能原样透传；这条只断言「放行且 external」，还原正确性由上面的 ASCII 用例覆盖。
+        val wildcard = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
+        val allow: (String?) -> SchoolLinkGate = { h -> schoolLinkGate(h, true, wildcard) }
+        val opened = schoolLinkTarget(fullwidth, allow)
+        assertNotNull(opened)
+        assertTrue(opened!!.external)
+        // 读不到系统状态时仍不拦
+        assertNotNull(schoolLinkTarget(fullwidth) { SchoolLinkGate.UNKNOWN })
     }
     // ── 输入框解析 ──
 

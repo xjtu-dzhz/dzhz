@@ -9,14 +9,17 @@ internal object AgentArticleLink {
      * 不带协议的链接候选（#1056 审查：选中文字里只有 `mp.weixin.qq.com/s/abc` 这种不带 `https://` 的链接时，
      * 点「小岱」也要能按「读这篇文章」准备草稿）。匹配「主机名以点分隔 + 可选端口 + 可选后缀」的 ASCII 片段：
      * 后缀可以直接以 `/`、`?` 或 `#` 开头（`example.com?article=123#section` 这种没写 `/` 的查询串 / 锚点不能丢）。
-     * 前后不能贴着字母数字、`@`、`/`：`@` 挡在两侧，`help.org@xjtu.edu.cn` 这种邮箱的本地部分（`help.org`）与域名
-     * （`xjtu.edu.cn`）都不会被当成链接。
+     * 前后不能贴着字母数字、`@`、`/`。邮箱在 [bareLinkUrl] 之前先由 [emailTokens] 整段剔掉（#1056 审查）：
+     * `help.org.uk@xjtu.edu.cn`、`help.org+tag@xjtu.edu.cn` 这类本地部分带点 / 加号的地址，光靠边界字符挡不住。
      */
     private val bareLinks = Regex(
         """(?<![A-Za-z0-9_.@/:-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+(?::\d{1,5})?(?:/[^\s<>"'，。；！？、）】》」』]*|[?#][^\s<>"'，。；！？、）】》」』]+)?)(?![A-Za-z0-9_@])""",
     )
 
-    /** 常见的网页顶级域 / 国别域；只用来裁决**有歧义的裸名**（没有 `www.`、端口、路径/查询/锚点）——排除 `README.md`、`main.py`、`report.pdf` 这类文件名。 */
+    /** 完整的邮箱地址（本地部分可含点、加号、下划线、百分号、连字符；域名至少两段）。剔掉整段后剩下的才是候选链接。 */
+    private val emailTokens = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+""")
+
+    /** 常见的网页顶级域 / 国别域；只用来裁决**有歧义的裸名**（没有 `www.`、没有 `/ ? #` 后缀，含带端口的）——排除 `README.md`、`main.py`、`build.gradle.kts:12` 这类文件名 / 行号引用。 */
     private val webTlds = setOf(
         "com", "cn", "org", "net", "edu", "gov", "io", "cc", "me", "tv", "co", "info", "top", "xyz",
         "app", "dev", "ai", "tech", "vip", "site", "online", "link", "cloud", "club", "work", "live", "life",
@@ -61,9 +64,16 @@ internal object AgentArticleLink {
      * 补成 `https://` 后按 [fromUrl] 校验；不是网页链接（纯中文、小数、文件名、邮箱、IP）返回 null。
      * 只在 [fromText] 没找到带协议链接时由选中文字入口调用（#1056 审查）。
      */
-    fun fromBareText(text: CharSequence?): String? = bareLinks.findAll(text?.toString().orEmpty())
-        .mapNotNull { match -> bareLinkUrl(match.value) }
-        .firstOrNull()
+    fun fromBareText(text: CharSequence?): String? {
+        val raw = text?.toString().orEmpty()
+        if (raw.isEmpty()) return null
+        // 先把整段邮箱换成等长空白再找链接：`help.org.uk@xjtu.edu.cn`、`help.org+tag@xjtu.edu.cn` 的本地部分
+        // （`help.org.uk`、`help.org`）就不会被当成独立链接；单独出现的 `help.org` 不受影响（#1056 审查）。
+        val cleaned = emailTokens.replace(raw) { m -> " ".repeat(m.value.length) }
+        return bareLinks.findAll(cleaned)
+            .mapNotNull { match -> bareLinkUrl(match.value) }
+            .firstOrNull()
+    }
 
     private fun bareLinkUrl(raw: String): String? {
         val candidate = trimCandidate(raw).replace("&amp;", "&")
@@ -74,13 +84,13 @@ internal object AgentArticleLink {
         if (labels.any { it.isEmpty() || it.length > 63 || it.startsWith('-') || it.endsWith('-') }) return null
         val tld = labels.last().lowercase()
         if (tld.length < 2 || tld.any { !it.isLetter() }) return null
-        // 有歧义的裸名（没有 www. 前缀、没有端口、也没有路径/查询/锚点）最容易和文件名撞车，要求顶级域在白名单里：
-        // `README.md`、`main.py`、`report.pdf` 都不是链接。带了 www.、端口或 `/ ? #` 后缀的已经是明确的网址形态，
-        // 不再卡白名单——`www.example.museum/article` 这种冷门顶级域也要能认出来（#1056 审查）。
-        val hasPort = hostPart.contains(':')
+        // 有歧义的裸名（没有 www. 前缀、也没有路径/查询/锚点后缀）最容易和文件名、代码位置引用撞车，要求顶级域在白名单里：
+        // `README.md`、`main.py`、`build.gradle.kts:12` 都不是链接。带端口的 `example.com:8080` 同样要过白名单
+        // （`com` 在白名单里，照常放行）；只有 `www.` 前缀或 `/ ? #` 后缀这种明确的网址形态才不再卡白名单——
+        // `www.example.museum/article` 这种冷门顶级域也要能认出来（#1056 审查）。
         val hasSuffix = candidate.any { it == '/' || it == '?' || it == '#' }
         val hasWww = host.lowercase().startsWith("www.")
-        val ambiguous = !hasWww && !hasPort && !hasSuffix
+        val ambiguous = !hasWww && !hasSuffix
         if (ambiguous && tld !in webTlds) return null
         val url = fromUrl("https://$candidate") ?: return null
         if (url.substringBefore("://") != "https") return null

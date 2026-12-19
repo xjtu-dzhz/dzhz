@@ -1066,11 +1066,12 @@ fun BrowserScreen(
                             retryPending = true
                             isLoading = true
                             val failed = failedUrl
-                            // 首载失败时 WebView 的当前地址可能还是空的（或 about:blank），reload() 没有可重载的，
-                            // 这时明确 loadUrl 失败地址；当前地址已经是失败地址就走 reload()，保留原始请求
-                            // （POST 体、referer 等）不被丢掉。
+                            // 重试的是「失败的那个地址」，不是 WebView 此刻报出来的页面（#1056 审查）：从页面 A 点向 B 失败时
+                            // view.url 可能仍是 A（内核还没换），以前只在 current 为空 / about:blank 时才 loadUrl(failed)，
+                            // 结果 reload() 重载的是 A、把 B 的失败页撤掉却根本没重试 B。现在只有「当前地址就是失败地址」
+                            // 才走 reload()（保留原始请求 / POST 语义），否则明确 loadUrl 失败地址。
                             val current = runCatching { web.url }.getOrNull().orEmpty().trim()
-                            if (!failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank")) {
+                            if (!failed.isNullOrEmpty() && current != failed) {
                                 web.loadUrl(failed)
                             } else {
                                 web.reload()
@@ -1101,12 +1102,14 @@ private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
  * @param current 回调这一刻 `WebView.url`（可能还是旧页 A，也可能已换成新页，因厂商内核而异）
  * @param started 本次页面里按时间先后记录的主框架 `onPageStarted` 地址（最近的在后）
  *
- * 口径：
- * - 失败地址就是最近一次开始加载的地址（或没记录过时等于当前地址）→ 当前失败，要报错；
+ * 口径（据 Chromium 源码 `AwWebContentsObserver` / `AwContentsClientBridge`：`onPageStarted` 只在导航**提交**时发，
+ * 被取消 / 被顶掉的旧导航不回调 `onReceivedError`；而失败时会在 `onReceivedError` 之前先补发一次 `onPageStarted(failing)`）：
+ * - 失败地址就是最近一次开始加载的地址 → 当前失败，要报错；
  * - 失败地址是更早开始加载过的页面（`started` 里排在最近一次之前的地址）→ 过期回调，忽略；
  * - 失败地址从未开始加载过（如最近地址重定向到 C 后 C 失败）→ 当前失败，要报错；
  * - 没有 `onPageStarted` 记录时退回老口径：`WebView.url` 已换成别的非空地址才当过期。
  * 典型场景：页面 A 已显示，点向 B，B 是最近开始加载的地址而 `view.url` 仍是 A → 不忽略，出中文错误页（以前会被丢掉）。
+ * 「B 重定向回 A 后失败」在真机上会先收到 `onPageStarted(A)`，`started` 末尾就是 A，不会被误判成过期。
  */
 internal fun isStaleMainFrameFailure(failing: String, current: String, started: List<String>): Boolean {
     val f = failing.trim()

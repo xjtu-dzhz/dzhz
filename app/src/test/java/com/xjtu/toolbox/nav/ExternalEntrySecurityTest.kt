@@ -140,6 +140,21 @@ class ExternalEntrySecurityTest {
         // 读不到状态：不拦，照常还原
         val unknown = DeepLinkRouter.resolve(view) { _: String? -> com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }!!.route as AppRoute.Browser
         assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", unknown.url)
+        // #1056 审查：原始主机必须按规范化后的形式查闸门。只批根域、没批通配时，ACTION_VIEW 进来的 ASCII 与
+        // 全角句点（U+3002）写法都要被拒——以前拿 Uri.host 原始串查，全角写法对不上系统里的键会得到 UNKNOWN 放行
+        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
+        val rootGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, rootOnly) }
+        val ascii = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
+        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(ascii)), rootGate))
+        val fullwidth = ascii.replaceFirst("login.xjtu.edu.cn", "login\u3002xjtu.edu.cn")
+        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), rootGate))
+        // 通配已批时全角写法照常还原并打开（闸门按规范化后的主机放行；还原结果取自原始字符串，不含一次性票据）。
+        // 注意：Android 的 Uri.parse 对全角句点不做 IDN 规范化，而 okhttp 的 HttpUrl 会把 login。xjtu.edu.cn 规范成
+        // login.xjtu.edu.cn 并保留全角原貌输出——所以这里只断言「不是原始登录页、指向原校务地址」，不锁死主机拼写。
+        val wildcardGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, wildcardOnly) }
+        val fwOpened = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), wildcardGate)!!.route as AppRoute.Browser
+        assertTrue(fwOpened.external)
+        assertTrue(fwOpened.url, fwOpened.url.contains("xjtu.edu.cn"))
     }
 
     @Test

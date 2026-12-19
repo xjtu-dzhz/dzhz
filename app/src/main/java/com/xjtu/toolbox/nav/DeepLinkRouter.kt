@@ -88,7 +88,10 @@ object DeepLinkRouter {
         // 第三方 Intent 不是系统派发，也不在用户批准范围内——只认 ACTION_VIEW + 已获批准（见 resolve 重载）。
         // 注意顺序：上面处理分享 / 选中文字别名时已经先返回，这里不会拦到那些入口（它们不受闸门影响）。
         if (uri.scheme.equals("https", ignoreCase = true)) {
-            if (intent.action != Intent.ACTION_VIEW || schoolLinkGate(uri.host) == com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED) return null
+            // 原始链接的闸门交给 schoolLinkTarget：它用 okhttp 的 HttpUrl 规范化主机（`login。xjtu.edu.cn` 这种
+            // 全角句点写法规范化后是 `login.xjtu.edu.cn`）再查，不能拿 Uri.host 的原始字符串查——那样对不上系统里的键，
+            // 会被误判成「读不到状态」而放行（#1056 审查）。明确未批准（NOT_APPROVED）时它直接返回 null，整个不接。
+            if (intent.action != Intent.ACTION_VIEW) return null
             return schoolLinkTarget(uri.toString(), schoolLinkGate)?.let { DeepLinkTarget(it) }
         }
         if (uri.scheme != SCHEME) return null
