@@ -1,9 +1,11 @@
 package com.xjtu.toolbox.browser
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -83,6 +85,15 @@ class SchoolLinksScreenUiTest {
         assertTrue(briefs.single().contains("去系统设置"))
     }
 
+    @Test fun httpSchoolLinkIsUpgradedToHttpsWhenOpenedFromInput() {
+        val opened = mutableListOf<String>()
+        setScreen(SchoolLinksSummary(SchoolLinksStatus.ACTIVE, 2, 2), onOpen = { opened += it })
+        typeLink("http://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        compose.onNodeWithText("打开链接").performScrollTo().performClick()
+        // http 的学校链接也接受，但交给内置浏览器的已是 https 地址
+        assertEquals(listOf("https://jwxt.xjtu.edu.cn/cjcx?xq=1"), opened)
+    }
+
     @Test fun activeStateOpensWithoutHint() {
         val opened = mutableListOf<String>()
         setScreen(SchoolLinksSummary(SchoolLinksStatus.ACTIVE, 2, 2), onOpen = { opened += it })
@@ -106,6 +117,12 @@ class SchoolLinksScreenUiTest {
     @Test fun tipsExplainDefaultOpenAndVendorDifferences() {
         setScreen(SchoolLinksSummary(SchoolLinksStatus.ACTIVE, 2, 2))
         compose.onNodeWithText("开启后会怎样").assertExists()
+        // 说明里不能再说「只对 https 链接生效」：http 学校链接也接并升级成 https
+        compose.onNodeWithText("只对 xjtu.edu.cn 和它的子域名", substring = true).assertExists()
+        compose.onNodeWithText("带 https:// 或 http:// 的学校链接都接", substring = true).assertExists()
+        // 旧说法不能残留：原文案「…的 https 链接生效；其它网站、http 链接照旧由原来的应用打开」不能再出现
+        compose.onAllNodesWithText("https 链接生效", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("http 链接照旧", substring = true).assertCountEquals(0)
         compose.onNodeWithText("怎么开启").performScrollTo().assertExists()
         compose.onNodeWithText("不同手机，入口和叫法不一样").performScrollTo().assertExists()
         listOf("三星（One UI）", "小米 / 红米", "华为", "OPPO / 一加 / realme", "vivo / iQOO").forEach {
