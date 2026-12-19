@@ -408,16 +408,33 @@ object DegreeBuilder {
         }
 
         // ── 重算。教务的问题是子组学分先截断到自身要求，要求为 0 的模块就全归零（专业选修 0/11）──
-        val countedOnce = HashSet<String>()
-        fun finish(d: Draft): DegreeNode {
-            val children = d.children.map(::finish)
-            val passed = d.courses.filter { (key, c) -> c.status == DegreeCourseStatus.PASSED && countedOnce.add(key) }
-            val own = passed.values.sumOf { it.credit }
-            val earned = own + children.sumOf { it.counted }
+        // 组内按本子树去重（同一门课可同时满足多个组，两处都显示已完成）；
+        // 算给上级时才按课程号去重并截断，所以总学分不会重复加。
+        fun mergeCredits(into: LinkedHashMap<String, Double>, from: Map<String, Double>) {
+            from.forEach { (key, credit) ->
+                val old = into[key]
+                into[key] = if (old == null) credit else maxOf(old, credit)
+            }
+        }
+        fun finish(d: Draft): Pair<DegreeNode, Map<String, Double>> {
+            val finishedChildren = d.children.map(::finish)
+            val ownPassed = d.courses.filter { it.value.status == DegreeCourseStatus.PASSED }
+            val credits = LinkedHashMap<String, Double>()
+            ownPassed.forEach { (key, c) -> credits[key] = c.credit }
+            finishedChildren.forEach { (_, up) -> mergeCredits(credits, up) }
+            val earned = credits.values.sum()
             val counted = if (d.required > 0) minOf(earned, d.required) else earned
+            val up = LinkedHashMap<String, Double>()
+            var left = counted
+            for (key in credits.keys.sorted()) {
+                if (left <= 0.0) break
+                val credit = minOf(credits.getValue(key), left)
+                if (credit > 0.0) up[key] = credit
+                left -= credit
+            }
             val enoughCredits = d.required <= 0 || earned + 0.001 >= d.required
-            val enoughCourses = d.minCourses?.let { passed.size >= it } ?: true
-            return DegreeNode(
+            val enoughCourses = d.minCourses?.let { ownPassed.size >= it } ?: true
+            val node = DegreeNode(
                 id = d.id,
                 name = d.name,
                 required = d.required,
@@ -425,16 +442,20 @@ object DegreeBuilder {
                 requirementText = d.requirementText,
                 earned = earned,
                 counted = counted,
-                satisfied = enoughCredits && enoughCourses && children.all { it.satisfied },
+                satisfied = enoughCredits && enoughCourses && finishedChildren.all { it.first.satisfied },
                 officialTaken = d.officialTaken,
                 officialPassed = d.officialPassed,
                 courses = d.courses.values.toList(),
-                children = children,
+                children = finishedChildren.map { it.first },
                 raw = d.raw,
             )
+            return node to up
         }
-        val nodes = roots.map(::finish)
-        val earned = nodes.sumOf { it.counted }
+        val finished = roots.map(::finish)
+        val nodes = finished.map { it.first }
+        val rootCredits = LinkedHashMap<String, Double>()
+        finished.forEach { (_, up) -> mergeCredits(rootCredits, up) }
+        val earned = rootCredits.values.sum()
         val required = raw.required ?: top?.number("creditsRequired") ?: nodes.sumOf { it.required }
 
         val graded = bestGrades.values.filter { it.gpa != null && it.credit > 0 }

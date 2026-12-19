@@ -37,6 +37,7 @@ object AppChangelog {
         "6.6.7" to VersionChangelog(
             items = listOf(
                 "🛠️" to "修复旧版 Android 系统 WebView 无法打开校内内置网页的问题",
+                "📊" to "学业进度：首页卡片显示已修/要求学分（保留 .5），同一门课可同时满足多个课组、总学分只算一次",
             ),
         ),
         "6.6.6" to VersionChangelog(

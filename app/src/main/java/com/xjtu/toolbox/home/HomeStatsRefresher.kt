@@ -24,8 +24,11 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.lms.lmsTermOrder
 import com.xjtu.toolbox.library.hintText
 import com.xjtu.toolbox.lms.newestTermCourses
-import kotlin.math.roundToInt
 import kotlin.time.Clock
+
+/** 学分展示：保留 .5，整数不带 .0。 */
+internal fun formatCredits(value: Double): String =
+    if (value == kotlin.math.floor(value)) value.toLong().toString() else ((value * 10).toLong() / 10.0).toString()
 
 /** 首页后台刷新：公开源优先，站点串行静默登录；按源缓存，取到一项就更新一项。 */
 object HomeStatsRefresher {
@@ -174,8 +177,8 @@ object HomeStatsRefresher {
                 // 空格就掉回正文档，看着像一句话而不是进度
                 // 没有课程号的课按课名区分，别全并成一门（#1026）
                 val earned = raw.grades.filter { it.passed }.distinctBy { it.code.ifEmpty { "NAME:" + it.name } }.sumOf { it.credit }
-                val value = raw.required?.let { "${earned.roundToInt()}/${it.roundToInt()}" }
-                    ?: "${earned.roundToInt()}"
+                val value = raw.required?.let { "${formatCredits(earned)}/${formatCredits(it)}" }
+                    ?: formatCredits(earned)
                 HomeStat(value, "${raw.planName} · 已修学分")
             }
         },

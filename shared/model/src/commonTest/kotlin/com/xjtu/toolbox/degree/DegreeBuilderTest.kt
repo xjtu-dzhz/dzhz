@@ -111,6 +111,43 @@ class DegreeBuilderTest {
         assertEquals(2.0, p.earned)
     }
 
+    @Test fun sameCourseCanSatisfyTwoGroupsAndCountsOnceInTotal() {
+        fun progress(reversed: Boolean): DegreeProgress {
+            val groups = listOf(
+                group("ge", "-1", "通识教育类", 10.0),
+                group("read", "ge", "基础通识类修读要求", 2.0),
+                group("block", "ge", "基础通识类版块要求", 2.0),
+            )
+            val courses = listOf(
+                course("read", "CORE1", "文化传承", 2.0),
+                course("block", "CORE1", "文化传承", 2.0),
+            )
+            val report = obj("""{"fanbx":{"children":[{"courseGroupId":"ge","creditsRequired":10,"children":[
+                {"courseGroupId":"read","creditsRequired":2,"creditsTaken":2,"sftg":"1","data":[{"KCH":"CORE1","KCM":"文化传承","XF":2,"ZT":"01"}]},
+                {"courseGroupId":"block","creditsRequired":2,"creditsTaken":2,"sftg":"1","data":[{"KCH":"CORE1","KCM":"文化传承","XF":2,"ZT":"01"}]}]}]}}""")
+            return DegreeBuilder.build(raw(
+                groups = if (reversed) groups.reversed() else groups,
+                courses = if (reversed) courses.reversed() else courses,
+                grades = listOf(grade("CORE1", "文化传承", 2.0)),
+                report = report,
+            ))
+        }
+
+        listOf(false, true).forEach { reversed ->
+            val p = progress(reversed)
+            val read = p.node("read")
+            val block = p.node("block")
+            assertEquals(2.0, read.earned)
+            assertEquals(2.0, block.earned)
+            assertEquals(2.0, read.counted)
+            assertEquals(2.0, block.counted)
+            assertTrue(read.satisfied)
+            assertTrue(block.satisfied)
+            assertEquals(2.0, p.node("ge").earned)
+            assertEquals(2.0, p.earned)
+        }
+    }
+
     @Test fun renamedCodeMatchesByExactNameAndIsMarked() {
         val p = DegreeBuilder.build(raw(
             groups = listOf(group("g", "-1", "核心", 4.0)),
