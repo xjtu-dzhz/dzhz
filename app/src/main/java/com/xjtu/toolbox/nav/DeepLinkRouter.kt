@@ -115,11 +115,14 @@ object DeepLinkRouter {
     /**
      * 选中文字点「小岱」（ACTION_PROCESS_TEXT）：选中的内容里有网页链接就按「读这篇文章」准备草稿；
      * 没有链接就把选中的文字原样填进小岱输入框，等用户自己补问题。一律只填草稿、不自动发送。
+     *
+     * 链接可以是带 `http(s)://` 的，也可以是**没写协议的裸链接**（如 `mp.weixin.qq.com/s/abc`、
+     * `www.bilibili.com/video/BV1xx`）——选中文字里经常只有这种（#1056 审查）。带协议的优先。
      */
     internal fun processTextTarget(text: String?): DeepLinkTarget? {
         val raw = text?.trim().orEmpty()
         if (raw.isEmpty()) return null
-        val url = AgentArticleLink.fromText(raw)
+        val url = AgentArticleLink.fromText(raw) ?: AgentArticleLink.fromBareText(raw)
         val prompt = if (url != null) AgentArticleLink.prompt(url) else raw.take(PROCESS_TEXT_MAX_CHARS)
         return DeepLinkTarget(AppRoute.Agent, prompt, autoSend = false)
     }

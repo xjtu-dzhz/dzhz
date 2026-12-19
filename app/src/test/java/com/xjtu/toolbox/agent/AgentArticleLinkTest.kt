@@ -32,4 +32,33 @@ class AgentArticleLinkTest {
         // 无链接时仍是 null，且不会因为长串括号变慢
         assertNull(AgentArticleLink.fromText(")".repeat(100_000) + " 只是一串括号"))
     }
+
+    // ── 没写协议的裸链接（#1056 审查：选中文字里只有主机名时也要能按读文章准备草稿） ──
+
+    @Test fun bareWebLinksAreRecognizedWithoutScheme() {
+        assertEquals("https://mp.weixin.qq.com/s?__biz=abc&sn=xyz", AgentArticleLink.fromBareText("推荐看看 mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章"))
+        assertEquals("https://www.bilibili.com/video/BV1xx", AgentArticleLink.fromBareText("【标题】www.bilibili.com/video/BV1xx"))
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", AgentArticleLink.fromBareText("（jwxt.xjtu.edu.cn/cjcx?xq=1）"))
+        // 全角括号/句号包住的裸链接：只去掉多余标点（半角右括号不计入）
+        assertEquals("https://example.com/a", AgentArticleLink.fromBareText("见 example.com/a。"))
+        // 没写协议且带端口的也算
+        assertEquals("https://example.com:8443/path", AgentArticleLink.fromBareText("内网 example.com:8443/path"))
+        // 带协议的链接不走这里（由 fromText 负责）
+        assertNull(AgentArticleLink.fromBareText("看看 https://mp.weixin.qq.com/s/abc"))
+    }
+
+    @Test fun bareLinkDetectionRejectsPlainTextFilesEmailsAndNumbers() {
+        listOf(
+            "明天下午三点开组会",
+            "版本 1.2.3，占比 3.14%",
+            "README.md、main.py、report.pdf、screenshot.png、build.gradle.kts",
+            "发到 xjtu@mail.xjtu.edu.cn 或 first.last@example.com",
+            "服务器 202.117.17.144 和 127.0.0.1",
+            "时间是 10:30，编号 12345.678",
+            "节 1.2、第 3.4 条",
+            "",
+        ).forEach { text ->
+            assertNull(text, AgentArticleLink.fromBareText(text))
+        }
+    }
 }

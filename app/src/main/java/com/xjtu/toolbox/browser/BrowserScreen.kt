@@ -271,6 +271,9 @@ fun BrowserScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     // 失败的那次请求的地址：重试时优先回到它（首次导航失败后 WebView.url 可能仍是空的，reload() 不一定有东西可重载）
     var failedUrl by remember { mutableStateOf<String?>(null) }
+    // 错误页上的「重试」已发出、还在等新页面开始加载（#1056 审查）：这段时间错误页继续盖着但按钮换成加载圈，
+    // 否则错误页一撤、WebView 自己先露出空白/原生错误页，等新一页开始加载才盖上中文错误页，看起来就是「闪一下」
+    var retryPending by remember { mutableStateOf(false) }
     // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
     val allCookieClients = remember(cookieClient, extraCookieClients) {
         (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
@@ -751,6 +754,7 @@ fun BrowserScreen(
                             super.onPageStarted(view, url, favicon)
                             isLoading = true
                             loadError = null
+                            retryPending = false
                             // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
                             cancelPendingCampusOpen()
                             url?.let {
@@ -787,6 +791,7 @@ fun BrowserScreen(
                             if (current.isNotEmpty() && current != "about:blank" && failing.isNotEmpty() && failing != current) return
                             val message = browserLoadErrorMessage(isMainFrame = true, errorCode = error.errorCode) ?: return
                             isLoading = false
+                            retryPending = false
                             failedUrl = failing.takeIf { it.isNotEmpty() } ?: current.takeIf { it.isNotEmpty() }
                             loadError = message
                         }
@@ -794,6 +799,8 @@ fun BrowserScreen(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             isLoading = false
+                            // 重试后新页面加载完成：错误页可以收了（正常页面早已由 onPageStarted 收掉；走到这里多是重定向/空页等边界）
+                            retryPending = false
                             if (policy == null) view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
                             url?.let { currentUrl = it }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
@@ -1020,7 +1027,9 @@ fun BrowserScreen(
                     )
                 }
             }
-            // 主框架加载失败的错误页（#1056）：盖在 WebView 上，WebView 本身保留着，「重试」直接 reload 当前地址
+            // 主框架加载失败的错误页（#1056）：盖在 WebView 上，WebView 本身保留着。
+            // 「重试」后错误页先不撤（retrying = true，按钮转成加载圈），等新页面真的开始加载（onPageStarted）或再次失败
+            // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
             loadError?.let { message ->
                 Surface(
                     modifier = Modifier.fillMaxSize().padding(padding),
@@ -1028,19 +1037,27 @@ fun BrowserScreen(
                 ) {
                     com.xjtu.toolbox.ui.components.ErrorState(
                         message = message,
+                        retrying = retryPending,
                         onRetry = {
-                            loadError = null
-                            isLoading = true
+                            // 重试已经发出、还在等回调（onPageStarted / onReceivedError / onPageFinished）收尾时忽略重复点击
+                            if (retryPending) return@ErrorState
                             val web = webViewRef
+                            // WebView 已经没了（页面被销毁 / 渲染进程崩溃回收）：没有回调会来收尾，直接复原按钮，别卡在加载圈
+                            if (web == null) {
+                                retryPending = false
+                                return@ErrorState
+                            }
+                            retryPending = true
+                            isLoading = true
                             val failed = failedUrl
                             // 首载失败时 WebView 的当前地址可能还是空的（或 about:blank），reload() 没有可重载的，
                             // 这时明确 loadUrl 失败地址；当前地址已经是失败地址就走 reload()，保留原始请求
                             // （POST 体、referer 等）不被丢掉。
-                            val current = runCatching { web?.url }.getOrNull().orEmpty().trim()
-                            if (web != null && !failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank")) {
+                            val current = runCatching { web.url }.getOrNull().orEmpty().trim()
+                            if (!failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank")) {
                                 web.loadUrl(failed)
                             } else {
-                                web?.reload()
+                                web.reload()
                             }
                         },
                         modifier = Modifier.fillMaxSize(),

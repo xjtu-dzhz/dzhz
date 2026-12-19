@@ -66,6 +66,20 @@ class ArticleEntryTest {
         assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
     }
 
+    @Test fun selectedTextWithSchemeLessLinkAlsoBecomesDraftReadingRequest() {
+        // #1056 审查：选中文字里经常是没写 https:// 的裸链接，点小岱也要套用「读这篇文章」模板，不自动发送
+        val target = DeepLinkRouter.processTextTarget("推荐看看 mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章")!!
+        assertEquals(AppRoute.Agent, target.route)
+        assertFalse(target.autoSend)
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
+        // 带协议的优先于裸链接
+        val both = DeepLinkRouter.processTextTarget("先 www.bilibili.com/video/BV1xx 再 https://example.com/a 完")!!
+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com/a", both.prompt)
+        // 裸的是纯文字 / 文件名 / 邮箱时仍原样填入，不误判成链接
+        assertEquals("README.md 和 main.py", DeepLinkRouter.processTextTarget("README.md 和 main.py")!!.prompt)
+        assertEquals("xjtu@mail.xjtu.edu.cn", DeepLinkRouter.processTextTarget("xjtu@mail.xjtu.edu.cn")!!.prompt)
+    }
+
     @Test fun selectedTextWithoutLinkIsFilledAsDraftOnly() {
         val target = DeepLinkRouter.processTextTarget("  明天下午三点开组会  ")!!
         assertEquals(AppRoute.Agent, target.route)
