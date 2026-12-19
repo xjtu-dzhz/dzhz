@@ -337,34 +337,34 @@ class SchoolLinksTest {
         val selected = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1))
         assertEquals(SchoolLinksStatus.ACTIVE, selected.status)
         assertEquals(2, selected.approvedHosts)
-        assertFalse(selected.showOccupiedHint)
         val verified = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 2, "*.xjtu.edu.cn" to 2))
         assertEquals(SchoolLinksStatus.ACTIVE, verified.status)
     }
 
-    @Test fun partialApprovalIsReportedAsPartialWithOccupiedHint() {
+    @Test fun partialApprovalIsReportedAsPartial() {
         val partial = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0))
         assertEquals(SchoolLinksStatus.PARTIAL, partial.status)
         assertEquals(1, partial.approvedHosts)
         assertEquals(2, partial.totalHosts)
-        assertTrue(partial.showOccupiedHint)
-        assertTrue(schoolLinksCopy(partial).detail.contains(SCHOOL_LINKS_OCCUPIED_HINT))
+        // 精简后的文案不再提「被其他应用占用 / 先关闭其他应用」
+        assertFalse(schoolLinksCopy(partial).detail.contains("其他应用"))
     }
 
-    @Test fun disabledOrAllNoneIsInactiveWithExplicitOccupiedGuidance() {
+    @Test fun disabledOrAllNoneIsInactive() {
         val none = summarizeSchoolLinks(true, declared)
         assertEquals(SchoolLinksStatus.INACTIVE, none.status)
-        assertTrue(none.showOccupiedHint)
-        // 不能只显示灰开关：必须明确写出「先关闭其他应用的『打开支持的链接』，再回来启用」
         val copy = schoolLinksCopy(none)
-        assertTrue(copy.detail.contains("需先在系统设置中关闭其他应用的『打开支持的链接』，再回来启用本应用"))
+        // 状态卡只留一句状态，不再把「开关打不开」的排查写进 detail
+        assertFalse(copy.detail.contains("开关打不开"))
+        assertFalse(copy.detail.contains("其他应用"))
         assertTrue(copy.actionLabel.contains("去系统设置"))
-        assertTrue(SCHOOL_LINKS_OCCUPIED_HINT in SCHOOL_LINKS_OCCUPIED_BODY)
+        // 排查项移到折叠说明里，口径改为：其他应用选过域名不会让开关打不开，系统会自动改交
+        assertTrue(SCHOOL_LINKS_TROUBLESHOOT_BODY.contains("不会让开关打不开"))
+        assertFalse(SCHOOL_LINKS_TROUBLESHOOT_BODY.contains("关闭其他应用"))
 
         // 应用级总开关关了：即使域名记着选中也不算生效
         val off = summarizeSchoolLinks(false, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1))
         assertEquals(SchoolLinksStatus.INACTIVE, off.status)
-        assertTrue(off.showOccupiedHint)
 
         // 只统计学校主机；别的主机即使获批也不影响结论
         val otherOnly = summarizeSchoolLinks(true, mapOf("evil.example" to 2))
@@ -382,7 +382,7 @@ class SchoolLinksTest {
         assertEquals(SchoolLinksStatus.UNKNOWN, summary.status)
     }
 
-    // ── 状态分母固定为清单声明的两条学校主机（#1056 审查：ROM 只回一条时不能误报「已设为默认打开方式」） ──
+    // ── 状态分母固定为清单声明的两条学校主机（#1056 审查：ROM 只回一条时不能误报「已设为默认打开」） ──
 
     @Test fun partialSystemReportNeverClaimsFullyActive() {
         // 系统只回了根域且已选中：1/2，只能报「已部分开启」，不能 1/1 冒充全部批准
@@ -390,7 +390,7 @@ class SchoolLinksTest {
         assertEquals(SchoolLinksStatus.PARTIAL, onlyRoot.status)
         assertEquals(1, onlyRoot.approvedHosts)
         assertEquals(2, onlyRoot.totalHosts)
-        assertNotEquals("已设为默认打开方式", schoolLinksCopy(onlyRoot).title)
+        assertNotEquals("已设为默认打开", schoolLinksCopy(onlyRoot).title)
         // 只回了通配且已验证：同样 1/2
         val onlyWildcard = summarizeSchoolLinks(true, mapOf("*.xjtu.edu.cn" to 2))
         assertEquals(SchoolLinksStatus.PARTIAL, onlyWildcard.status)

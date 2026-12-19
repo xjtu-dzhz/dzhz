@@ -248,11 +248,7 @@ data class SchoolLinksSummary(
     val status: SchoolLinksStatus,
     val approvedHosts: Int = 0,
     val totalHosts: Int = 0,
-) {
-    /** 没生效或部分生效时，要明确提示「可能被其他应用占用」，不能只摆一个灰掉的开关。 */
-    val showOccupiedHint: Boolean
-        get() = status == SchoolLinksStatus.INACTIVE || status == SchoolLinksStatus.PARTIAL
-}
+)
 
 /** 清单里声明的学校主机键：根域 `xjtu.edu.cn` + 通配 `*.xjtu.edu.cn`（与 [SchoolLinkGate] 查键、AndroidManifest 的 `<data android:host>` 一致）。 */
 internal val SCHOOL_LINK_HOST_KEYS = listOf(SCHOOL_ROOT, "*.$SCHOOL_ROOT")
@@ -267,7 +263,7 @@ internal const val SCHOOL_LINK_HOST_COUNT = 2
  * 系统没返回的键也按「未获准」算（不能当作已批准）。`isLinkHandlingAllowed == false`（应用级总开关关了）
  * 时即使某个域名记着选中也不算生效。分母固定是清单声明的两条学校主机 [SCHOOL_LINK_HOST_KEYS]——
  * 个别 ROM 的 `hostToStateMap` 只返回其中一条（比如只回根域），若拿「回来的条数」作分母就会把 1/1
- * 判成全部批准、显示「已设为默认打开方式」，可另一类链接（通配子域或根域）并没有被批准（#1056 审查）。
+ * 判成全部批准、显示「已设为默认打开」，可另一类链接（通配子域或根域）并没有被批准（#1056 审查）。
  * 只统计学校主机，别的主机即使获批也不影响结论。
  */
 internal fun summarizeSchoolLinks(
@@ -290,39 +286,56 @@ internal fun summarizeSchoolLinks(
     return SchoolLinksSummary(status, approved, total)
 }
 
-/** 页面状态卡用的文案。 */
+/** 页面状态卡用的文案（#1056 文案精简：只留用户一眼要看到的状态与操作，细节收进下方折叠项）。 */
 data class SchoolLinksCopy(
     val title: String,
     val detail: String,
     val actionLabel: String,
 )
 
-/** 学校域名被别的应用占用（或开关打不开、列表里找不到本应用）时的明确指引（#1056 要求原样出现）。 */
-internal const val SCHOOL_LINKS_OCCUPIED_HINT = "需先在系统设置中关闭其他应用的『打开支持的链接』，再回来启用本应用"
-internal const val SCHOOL_LINKS_OCCUPIED_TITLE = "开关打不开，或列表里没有岱宗盒子？"
-internal const val SCHOOL_LINKS_OCCUPIED_BODY =
-    "学校域名可能被其他应用占用了（比如系统浏览器，或另一个也声明接管链接的浏览器）。$SCHOOL_LINKS_OCCUPIED_HINT。"
+/**
+ * 卡片里常显的功能说明：用户必须知道的效果、范围与未开启时的行为直接用一两句话写在状态卡里，
+ * 不再单开「开启后会怎样」卡片。http 升级、手动批准、部分开启等细节留在下方折叠项。
+ */
+internal const val SCHOOL_LINKS_EFFECT =
+    "学校链接直接用岱宗盒子打开，带着统一认证登录态，不用再输密码。" +
+        "只对 xjtu.edu.cn 及子域名生效；没开启时仍走原来的浏览器。"
+
+/**
+ * 「开关打不开，或列表里找不到岱宗盒子？」折叠项的标题与说明。
+ *
+ * 口径更正（对照 AOSP `DomainVerificationService`，Android 12 / 13 / 14 / main 行为一致）：
+ * 用户为某个应用选中域名时，`setDomainVerificationUserSelectionInternal` 会调用
+ * `revokeOtherUserSelectionsLocked`，把同一域名从其他应用（同为手动选中级别）那里撤销并改交给本应用。
+ * 所以「学校域名被其他应用占用」不会让本应用的开关灰掉或打不开，旧文案「先关闭其他应用的『打开支持的链接』」
+ * 是误导，已删除。只有持有更高审批级别（如自动验证 VERIFIED、系统级授权）的应用才会让手动选择失败，
+ * 而学校域名没有 `assetlinks.json`，普通应用不会自动验证通过。实际找不到开关/选项是灰的，多见于厂商 ROM 的差异
+ * （只给总开关、入口名称不同）或设备受管理员策略管理（工作资料、家长控制）。
+ */
+internal const val SCHOOL_LINKS_TROUBLESHOOT_TITLE = "开关打不开，或列表里找不到岱宗盒子？"
+internal const val SCHOOL_LINKS_TROUBLESHOOT_BODY =
+    "按 Android 原生规则，其他应用选过学校域名不会让开关打不开：选中岱宗盒子时，系统会自动把域名改交给岱宗盒子。" +
+        "如果确实找不到开关或选项是灰的，可能是厂商系统只提供总开关、入口在「默认应用」里，或设备被工作资料、家长控制等管理员策略锁定。"
 
 internal fun schoolLinksCopy(summary: SchoolLinksSummary): SchoolLinksCopy = when (summary.status) {
     SchoolLinksStatus.ACTIVE -> SchoolLinksCopy(
-        title = "已设为默认打开方式",
-        detail = "现在点 xjtu.edu.cn 的学校链接，系统会直接交给岱宗盒子的内置浏览器打开。",
+        title = "已设为默认打开",
+        detail = "现在点 xjtu.edu.cn 的学校链接，系统会交给岱宗盒子打开。",
         actionLabel = "查看系统设置",
     )
     SchoolLinksStatus.PARTIAL -> SchoolLinksCopy(
         title = "已部分开启（${summary.approvedHosts}/${summary.totalHosts}）",
-        detail = "部分学校链接已经交给岱宗盒子，还有一部分没有生效。如果个别链接仍跳到别的应用，$SCHOOL_LINKS_OCCUPIED_HINT。",
+        detail = "部分学校链接已经交给岱宗盒子，还有一部分没生效。",
         actionLabel = "去系统设置开启全部",
     )
     SchoolLinksStatus.INACTIVE -> SchoolLinksCopy(
-        title = "还没设为默认打开",
-        detail = "系统目前没把学校链接交给岱宗盒子，或者本应用的「打开支持的链接」是关闭的。" +
-            "如果开关打不开，或列表里找不到本应用，学校域名可能被其他应用占用了：$SCHOOL_LINKS_OCCUPIED_HINT。",
+        title = "还没开启",
+        detail = "系统目前不会把学校链接交给岱宗盒子。",
         actionLabel = "去系统设置开启",
     )
     SchoolLinksStatus.UNKNOWN -> SchoolLinksCopy(
         title = "读不到系统授权状态",
-        detail = "这台手机暂时读不到域名授权情况。可以到系统设置的「打开支持的链接」里查看，或者直接在下面粘贴学校链接打开。",
+        detail = "可以到系统设置的「打开支持的链接」里查看，或直接在下面粘贴学校链接打开。",
         actionLabel = "去系统设置查看",
     )
 }
