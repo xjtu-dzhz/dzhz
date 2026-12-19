@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>屁岱角色动画预览</title>
+<!--
+  播放 CastPreviewTest 导出的逐帧笔画（feature/agent/build/pidai-preview/frames/<角色>.json）。
+  先跑：gradlew :feature:agent:jvmTest --tests "com.xjtu.toolbox.agent.bot.cast.CastPreviewTest"
+  再在仓库根目录起一个静态服务，打开 /tools/pidai-art/preview.html?c=xiaoxi
+-->
+<style>
+  body { font-family: system-ui, sans-serif; margin: 20px; background: #fafafa; color: #222; }
+  .bar { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; font-size: 14px; }
+  select, button { font: inherit; padding: 4px 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  .cell { background: #fff; border: 1px solid #e3e3e3; border-radius: 12px; padding: 10px; text-align: center; }
+  .cell.dark { background: #1d1b20; border-color: #333; color: #ddd; }
+  .cell canvas { width: 210px; height: 210px; display: block; margin: 0 auto 6px; }
+  .cell .small { display: flex; gap: 10px; justify-content: center; align-items: center; margin-top: 4px; }
+  .cell .small canvas { margin: 0; }
+  .label { font-size: 14px; }
+</style>
+<div class="bar">
+  角色 <select id="who"></select>
+  <label><input type="checkbox" id="dark"> 深色底</label>
+  <label><input type="checkbox" id="real" checked> 同时显示真实尺寸（60 点 / 26 点）</label>
+  速度 <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+  <span id="status"></span>
+</div>
+<div class="grid" id="grid"></div>
+<script>
+const BASE = '/feature/agent/build/pidai-preview/';
+const params = new URLSearchParams(location.search);
+let cells = [];
+
+function drawFrame(ctx, ops, px) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, px, px);
+  const unit = px / 2 / 1.22 / 100;
+  ctx.setTransform(unit, 0, 0, unit, px / 2, px / 2);
+  let clips = 0;
+  for (const [tone, alpha, width, color, , , d] of ops) {
+    const path = new Path2D(d);
+    if (tone === 3) { ctx.save(); ctx.clip(path); clips++; continue; }
+    if (tone === 4) { if (clips > 0) { ctx.restore(); clips--; } continue; }
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = tone === 1 ? 'destination-out' : 'source-over';
+    const c = tone === 1 ? '#000' : color;
+    if (width > 0) {
+      ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = c; ctx.stroke(path);
+    } else {
+      ctx.fillStyle = c; ctx.fill(path);
+    }
+  }
+  while (clips-- > 0) ctx.restore();
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function canvas(cssPx) {
+  const c = document.createElement('canvas');
+  const dpr = window.devicePixelRatio || 1;
+  c.width = c.height = Math.round(cssPx * dpr);
+  c.style.width = c.style.height = cssPx + 'px';
+  return c;
+}
+
+async function load(id) {
+  status.textContent = '加载中…';
+  const data = await (await fetch(BASE + 'frames/' + id + '.json?' + Date.now())).json();
+  grid.innerHTML = '';
+  cells = [];
+  for (const [key, clip] of Object.entries(data.clips)) {
+    const cell = document.createElement('div');
+    cell.className = 'cell' + (dark.checked ? ' dark' : '');
+    const big = canvas(210);
+    cell.appendChild(big);
+    const small = document.createElement('div');
+    small.className = 'small';
+    const s60 = canvas(60), s26 = canvas(26);
+    small.append(s60, s26);
+    small.style.display = real.checked ? '' : 'none';
+    cell.appendChild(small);
+    const label = document.createElement('div');
+    label.className = 'label';
+    label.textContent = clip.label + '（' + (clip.frames.length / 30).toFixed(1) + 's）';
+    cell.appendChild(label);
+    grid.appendChild(cell);
+    cells.push({ frames: clip.frames, views: [big, s60, s26], small, cell });
+  }
+  status.textContent = data.label + '，' + cells.length + ' 个片段，30fps，循环播放';
+}
+
+let start = performance.now();
+function tick(now) {
+  const t = (now - start) / 1000 * Number(speed.value);
+  for (const c of cells) {
+    // 片段播完停半秒再从头来，看得清回到静息
+    const len = c.frames.length + 15;
+    const i = Math.min(Math.floor(t * 30) % len, c.frames.length - 1);
+    for (const v of c.views) {
+      if (v.parentElement && v.parentElement.style.display === 'none') continue;
+      drawFrame(v.getContext('2d'), c.frames[i], v.width);
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+dark.onchange = () => cells.forEach(c => c.cell.classList.toggle('dark', dark.checked));
+real.onchange = () => cells.forEach(c => c.small.style.display = real.checked ? '' : 'none');
+speed.onchange = () => { start = performance.now(); };
+who.onchange = () => load(who.value);
+
+fetch(BASE + 'cast.json?' + Date.now()).then(r => r.json()).then(list => {
+  who.innerHTML = list.map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
+  who.value = params.get('c') || list[0][0];
+  load(who.value);
+  requestAnimationFrame(tick);
+});
+</script>
+</html>

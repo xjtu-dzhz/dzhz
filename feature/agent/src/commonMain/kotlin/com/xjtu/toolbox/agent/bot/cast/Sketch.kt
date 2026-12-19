@@ -7,8 +7,11 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** 一笔的上色方式：镂空（挖掉之前画的，透出背景）或纯色。 */
-enum class Tone { HOLE, COLOR }
+/**
+ * 一笔的上色方式：镂空（挖掉之前画的，透出背景）、纯色，或裁剪。
+ * [CLIP] 这一笔的路径不画，只把之后的笔限制在它里面，直到配对的 [UNCLIP]；可以嵌套。
+ */
+enum class Tone { HOLE, COLOR, CLIP, UNCLIP }
 
 /** 一笔：命令区间 [start, end) 加样式。对象复用，每帧覆盖。描边一律圆头圆角。 */
 class SketchOp {
@@ -49,8 +52,16 @@ class Sketch {
     private var d = 1.0
     private var e = 0.0
     private var f = 0.0
-    private val stack = DoubleArray(6 * 32)
+    private val stack = DoubleArray(FRAME * 32)
     private var depth = 0
+
+    // 摆动变形（见 [sway]）：作用在传入的原始坐标上，先于仿射
+    private var swayOn = false
+    private var swayX = 0.0
+    private var swayY = 0.0
+    private var swayLen = 1.0
+    private var swayDx = 0.0
+    private var swayDy = 0.0
 
     @PublishedApi internal val pts = DoubleArray(2 * 192)
 
@@ -59,21 +70,39 @@ class Sketch {
         count = 0
         pathStart = 0
         a = 1.0; b = 0.0; c = 0.0; d = 1.0; e = 0.0; f = 0.0
+        swayOn = false
         depth = 0
     }
 
     fun save() {
-        val o = depth * 6
+        val o = depth * FRAME
         stack[o] = a; stack[o + 1] = b; stack[o + 2] = c
         stack[o + 3] = d; stack[o + 4] = e; stack[o + 5] = f
+        stack[o + 6] = if (swayOn) 1.0 else 0.0
+        stack[o + 7] = swayX; stack[o + 8] = swayY; stack[o + 9] = swayLen
+        stack[o + 10] = swayDx; stack[o + 11] = swayDy
         depth++
     }
 
     fun restore() {
         depth--
-        val o = depth * 6
+        val o = depth * FRAME
         a = stack[o]; b = stack[o + 1]; c = stack[o + 2]
         d = stack[o + 3]; e = stack[o + 4]; f = stack[o + 5]
+        swayOn = stack[o + 6] != 0.0
+        swayX = stack[o + 7]; swayY = stack[o + 8]; swayLen = stack[o + 9]
+        swayDx = stack[o + 10]; swayDy = stack[o + 11]
+    }
+
+    /**
+     * 让之后的点像挂着的头发一样摆：(x0, y0) 往下 [len] 处偏移 ([dx], [dy])，
+     * 越往下偏得越多（按离 y0 的距离平方），y0 以上不动。坐标与传给 moveTo 等的原始坐标同系。
+     * 随 [save] / [restore] 保存恢复。
+     */
+    fun sway(x0: Double, y0: Double, len: Double, dx: Double, dy: Double = 0.0) {
+        swayOn = dx != 0.0 || dy != 0.0
+        swayX = x0; swayY = y0; swayLen = len
+        swayDx = dx; swayDy = dy
     }
 
     inline fun group(block: Sketch.() -> Unit) {
@@ -109,7 +138,14 @@ class Sketch {
         cmd[size++] = v
     }
 
-    private fun pt(x: Double, y: Double) {
+    private fun pt(x0: Double, y0: Double) {
+        var x = x0
+        var y = y0
+        if (swayOn && y > swayY) {
+            val u = (y - swayY) / swayLen
+            x += swayDx * u * u
+            y += swayDy * u * u
+        }
         push((a * x + c * y + e).toFloat())
         push((b * x + d * y + f).toFloat())
     }
@@ -232,6 +268,42 @@ class Sketch {
         smoothPts(n, closed)
     }
 
+    /** 按 [PathData] 画一条路径（经过当前变换与摆动）。之后照常 fill / stroke。 */
+    fun path(p: PathData) {
+        val v = p.data
+        var k = 0
+        while (k < v.size) {
+            when (v[k]) {
+                MOVE -> { moveTo(v[k + 1].toDouble(), v[k + 2].toDouble()); k += 3 }
+                LINE -> { lineTo(v[k + 1].toDouble(), v[k + 2].toDouble()); k += 3 }
+                CUBIC -> {
+                    cubicTo(
+                        v[k + 1].toDouble(), v[k + 2].toDouble(), v[k + 3].toDouble(),
+                        v[k + 4].toDouble(), v[k + 5].toDouble(), v[k + 6].toDouble(),
+                    )
+                    k += 7
+                }
+                else -> { close(); k += 1 }
+            }
+        }
+    }
+
+    /** [shape] 画出裁剪区域，[body] 里的笔只留在区域里面。 */
+    inline fun clip(shape: Sketch.() -> Unit, body: Sketch.() -> Unit) {
+        shape()
+        clipBegin()
+        body()
+        clipEnd()
+    }
+
+    /** 把刚画的路径当裁剪区域。一般用 [clip]。 */
+    fun clipBegin() = emit(0f, Tone.CLIP, 1.0, 0L, keepEmpty = true)
+
+    fun clipEnd() {
+        pathStart = size
+        emit(0f, Tone.UNCLIP, 1.0, 0L, keepEmpty = true)
+    }
+
     fun fill(tone: Tone, alpha: Double = 1.0, color: Long = 0L) = emit(0f, tone, alpha, color)
 
     /** 纯色填充。 */
@@ -246,8 +318,8 @@ class Sketch {
 
     private fun lineWidth(width: Double) = (width * sqrt(abs(a * d - b * c))).toFloat()
 
-    private fun emit(stroke: Float, tone: Tone, alpha: Double, color: Long) {
-        if (size == pathStart || alpha <= 0.004) {
+    private fun emit(stroke: Float, tone: Tone, alpha: Double, color: Long, keepEmpty: Boolean = false) {
+        if (!keepEmpty && (size == pathStart || alpha <= 0.004)) {
             pathStart = size
             return
         }
@@ -275,6 +347,122 @@ class Sketch {
         const val CLOSE = 3f
         const val KAPPA = 0.5522847498307936
         const val TAU = PI * 2
+
+        /** 保存栈每层的长度：仿射 6 个 + 摆动 6 个。 */
+        private const val FRAME = 12
+    }
+}
+
+/**
+ * 预先解析好的一条 SVG 路径，只认绝对坐标的 M、L、C、Q、Z（Q 解析时换成三次）。
+ * 角色的静态部件用它存，每帧按当前变换重放，不再重新解析。
+ */
+class PathData(svg: String) {
+    internal val data: FloatArray = PathParser(svg).parse()
+}
+
+/** [PathData] 的解析器：一次性用，不复用。 */
+private class PathParser(private val svg: String) {
+    private val out = ArrayList<Float>()
+    private val nums = ArrayList<Float>()
+    private var cmd = ' '
+    private var cx = 0f
+    private var cy = 0f
+    private var sx = 0f
+    private var sy = 0f
+
+    fun parse(): FloatArray {
+        var i = 0
+        while (i < svg.length) {
+            val ch = svg[i]
+            i = when {
+                ch in "MLCQZ" -> command(ch, i)
+                ch == '-' || ch == '.' || ch.isDigit() -> number(i)
+                else -> i + 1
+            }
+        }
+        flush()
+        return out.toFloatArray()
+    }
+
+    private fun command(ch: Char, i: Int): Int {
+        flush()
+        cmd = ch
+        if (ch == 'Z') {
+            flush()
+        }
+        return i + 1
+    }
+
+    private fun number(i: Int): Int {
+        var j = i + 1
+        while (j < svg.length && (svg[j].isDigit() || svg[j] == '.')) j++
+        nums += svg.substring(i, j).toFloat()
+        return j
+    }
+
+    private fun flush() {
+        when (cmd) {
+            'M', 'L' -> lines()
+            'C' -> cubics()
+            'Q' -> quads()
+            'Z' -> {
+                out += Sketch.CLOSE
+                cx = sx
+                cy = sy
+            }
+        }
+        nums.clear()
+    }
+
+    /** M 后面多出来的坐标对按 L 处理。 */
+    private fun lines() {
+        var i = 0
+        while (i + 1 < nums.size) {
+            val move = cmd == 'M' && i == 0
+            out += if (move) Sketch.MOVE else Sketch.LINE
+            cx = nums[i]
+            cy = nums[i + 1]
+            out += cx
+            out += cy
+            if (move) {
+                sx = cx
+                sy = cy
+            }
+            i += 2
+        }
+    }
+
+    private fun cubics() {
+        var i = 0
+        while (i + 5 < nums.size) {
+            out += Sketch.CUBIC
+            for (j in 0..5) out += nums[i + j]
+            cx = nums[i + 4]
+            cy = nums[i + 5]
+            i += 6
+        }
+    }
+
+    /** 二次曲线升成三次：控制点各取 2/3。 */
+    private fun quads() {
+        var i = 0
+        while (i + 3 < nums.size) {
+            val qx = nums[i]
+            val qy = nums[i + 1]
+            val x = nums[i + 2]
+            val y = nums[i + 3]
+            out += Sketch.CUBIC
+            out += cx + (qx - cx) * 2 / 3
+            out += cy + (qy - cy) * 2 / 3
+            out += x + (qx - x) * 2 / 3
+            out += y + (qy - y) * 2 / 3
+            out += x
+            out += y
+            cx = x
+            cy = y
+            i += 4
+        }
     }
 }
 
