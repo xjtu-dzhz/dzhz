@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.bulletin
 
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.KeyValueStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -8,6 +12,10 @@ import kotlin.test.assertTrue
 
 /** 公告的本地状态（[BulletinStore]） */
 class BulletinStoreJvmTest {
+
+    private fun BulletinStore.cacheFeed(raw: String, version: String, code: Int? = null) = runBlocking {
+        checkNotNull(refreshFeed(version, code) { raw }).history
+    }
 
     @BeforeTest
     fun setUp() {
@@ -153,13 +161,51 @@ class BulletinStoreJvmTest {
     }
 
     @Test
-    fun malformedFeedDoesNotReplaceCacheOrHistory() {
+    fun malformedFeedDoesNotReplaceCacheOrHistory() = runBlocking {
         val store = BulletinStore()
-        store.cacheFeed(PAYLOAD, "6.0")
+        store.refreshFeed("6.0") { PAYLOAD }
         for (invalid in listOf("not json", """{"bulletins":null}""", """{"error":1}""")) {
-            assertEquals("tips", store.cacheFeed(invalid, "6.0").single().id)
+            val source = BulletinHistorySource("6.0") { invalid }
+            assertEquals(null, source.refresh())
+            assertEquals("tips", source.cached().single().id)
             assertEquals(PAYLOAD, store.cachedJson)
         }
+    }
+
+    @Test
+    fun staleReplyCannotUndoWithdrawalAcrossSources() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val store = BulletinStore()
+        store.refreshFeed("6.0") { PAYLOAD }
+        val late = async {
+            BulletinHistorySource("6.0") {
+                started.complete(Unit)
+                resume.await()
+                PAYLOAD
+            }.refresh()
+        }
+        started.await()
+        val revoked = """[{"id":"tips","active":false}]"""
+        val applied = store.refreshFeed("6.0") { revoked }
+        resume.complete(Unit)
+        assertEquals(null, late.await())
+        assertTrue(applied!!.history.isEmpty())
+        assertEquals(revoked, store.cachedJson)
+        assertTrue(store.cachedHistory("6.0", null).isEmpty())
+        assertTrue(BulletinHistorySource("6.0") { "[]" }.refresh()!!.isEmpty())
+    }
+
+    @Test
+    fun failedPersistenceStillReturnsReadableNotices() = runBlocking {
+        val prefs = keyValueStore(STORE_NAME)
+        prefs.putString("cached_json", PAYLOAD)
+        val store = BulletinStore(object : KeyValueStore by prefs {
+            override fun putString(key: String, value: String?) = error("disk full")
+        })
+        assertEquals("tips", store.cachedHistory("6.0", null).single().id)
+        val result = store.refreshFeed("6.0") { PAYLOAD.replace("夹具正文", "新正文") }
+        assertEquals("新正文", result!!.history.single().body)
     }
 
     private companion object {

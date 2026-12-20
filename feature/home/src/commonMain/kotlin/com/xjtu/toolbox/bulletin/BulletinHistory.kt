@@ -24,9 +24,13 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Instant
+
+internal fun Bulletin.supportsHistoryVersion(code: Int?) =
+    code != null || targetVersionCode == null || !targetVersion.isNullOrBlank()
 
 /** 历史列表不读首页关闭状态，允许回看已到期公告，但仍尊重撤回、发布时间与版本范围。 */
 internal fun bulletinHistory(
@@ -35,7 +39,7 @@ internal fun bulletinHistory(
     versionCode: Int? = null,
     now: Instant = Clock.System.now(),
 ): List<Bulletin> = items.asSequence()
-    .filter { !it.isPoll && !it.synthesized && BulletinRules.isActive(it.copy(endsAt = null), now, version, versionCode) }
+    .filter { it.supportsHistoryVersion(versionCode) && !it.isPoll && !it.synthesized && BulletinRules.isActive(it.copy(endsAt = null), now, version, versionCode) }
     .distinctBy { it.id }
     .sortedByDescending { it.startsAt }
     .toList()
@@ -46,13 +50,10 @@ class BulletinHistorySource(
     private val fetch: suspend () -> String?,
 ) {
     suspend fun cached(): List<Bulletin> = withContext(Dispatchers.Default) {
-        BulletinStore().updateHistory(null, version, versionCode)
+        BulletinStore().cachedHistory(version, versionCode)
     }
 
-    suspend fun refresh(): List<Bulletin>? {
-        val raw = fetch() ?: return null
-        return withContext(Dispatchers.Default) { BulletinStore().cacheFeed(raw, version, versionCode) }
-    }
+    suspend fun refresh(): List<Bulletin>? = BulletinStore().refreshFeed(version, versionCode, fetch)?.history
 }
 
 @Composable
@@ -64,9 +65,15 @@ internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> 
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
-    LaunchedEffect(attempt) {
+    LaunchedEffect(source, attempt) {
         loading = true
-        notices = source.cached()
+        try {
+            notices = source.cached()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // 仍可尝试联网读取。
+        }
         val fresh = try {
             source.refresh()
         } catch (cancel: CancellationException) {
@@ -78,7 +85,14 @@ internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> 
         failed = fresh == null
         loading = false
     }
-    val now = remember(notices) { Clock.System.now() }
+    var now by remember { mutableStateOf(Clock.System.now()) }
+    LaunchedEffect(notices, attempt) {
+        while (true) {
+            now = Clock.System.now()
+            val next = notices.mapNotNull { it.endsAt }.filter { it > now }.minOrNull() ?: break
+            delay(next - now)
+        }
+    }
     BackHandler(enabled = LocalPageVisible.current.value, onBack = onBack)
     PageScaffold(title = "历史通知", onBack = onBack, scrollBehavior = scroll) { page ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberReportedScrollState(scroll))) {

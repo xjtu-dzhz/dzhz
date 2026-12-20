@@ -1,15 +1,18 @@
 package com.xjtu.toolbox.bulletin
 
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 /** 公告本地状态：上次成功的 JSON 缓存、已关闭 / 已确认的 id。 */
-class BulletinStore {
-    private val prefs = keyValueStore(PREFS)
+class BulletinStore internal constructor(private val prefs: KeyValueStore) {
+    constructor() : this(keyValueStore(PREFS))
 
     var cachedJson: String?
         get() = prefs.getString(KEY_CACHE)
@@ -17,24 +20,38 @@ class BulletinStore {
             prefs.putString(KEY_CACHE, value)
         }
 
-    /** 仅限公共公告源。首页只看当前源，历史独立保存本机曾适用的内容。 */
-    fun cacheFeed(raw: String, version: String, versionCode: Int? = null): List<Bulletin> =
-        updateHistory(raw, version, versionCode)
+    data class Feed(val items: List<Bulletin>, val history: List<Bulletin>)
 
-    internal fun updateHistory(
-        raw: String?, version: String, versionCode: Int?, now: Instant = Clock.System.now(),
-    ): List<Bulletin> = synchronizedBlock(historyLock) {
+    /** 所有入口共用请求顺序。后发请求已应用时，晚到的旧响应不能恢复被撤回的公告。 */
+    suspend fun refreshFeed(version: String, versionCode: Int? = null, fetch: suspend () -> String?): Feed? {
+        val request = synchronizedBlock(historyLock) { ++issued }
+        val raw = fetch() ?: return null
+        return withContext(Dispatchers.Default) {
+            synchronizedBlock(historyLock) {
+                if (request <= applied) return@synchronizedBlock null
+                val result = mergeHistory(raw, version, versionCode) ?: return@synchronizedBlock null
+                applied = request
+                result
+            }
+        }
+    }
+
+    internal fun cachedHistory(version: String, versionCode: Int?): List<Bulletin> =
+        synchronizedBlock(historyLock) { mergeHistory(null, version, versionCode)?.history.orEmpty() }
+
+    private fun mergeHistory(raw: String?, version: String, versionCode: Int?): Feed? {
+        val now = Clock.System.now()
         val saved = prefs.getString(KEY_HISTORY)
         val archive = runCatching { saved?.let(BulletinRules::parsePayload) }.getOrNull()
             .orEmpty().associateByTo(linkedMapOf()) { it.id }
         // 仅迁移旧缓存时用本机关闭 / 确认记录证明先前版本适用过。
         val seen = if (saved == null) dismissedIds + ackedIds else emptySet()
 
-        fun merge(json: String, legacy: Boolean): Boolean {
-            val rows = feedRows(json) ?: return false
+        fun merge(json: String, legacy: Boolean): List<Bulletin>? {
+            val rows = feedRows(json) ?: return null
             val feed = BulletinRules.parsePayload(json)
             val excluded = feed.filter {
-                !it.active || it.isPoll || it.synthesized || it.startsAt?.let { start -> start > now } == true
+                !it.supportsHistoryVersion(versionCode) || !it.active || it.isPoll || it.synthesized || it.startsAt?.let { start -> start > now } == true
             }.mapTo(mutableSetOf()) { it.id }
             excluded += withdrawnIds(rows)
             excluded.forEach(archive::remove)
@@ -42,12 +59,13 @@ class BulletinStore {
             for (notice in bulletinHistory(feed, version, versionCode, now)) {
                 if (notice.id !in excluded) archive[notice.id] = notice
             }
-            return true
+            return feed
         }
 
         // 刷新时不将旧源里后来才到发布时间、却已不在新源的条目补进历史。
         if (saved == null || raw == null) cachedJson?.let { merge(it, legacy = true) }
-        if (raw != null && merge(raw, legacy = false)) cachedJson = raw
+        val items = if (raw == null) emptyList() else merge(raw, legacy = false) ?: return null
+        if (raw != null) persist(KEY_CACHE, raw)
         // 只存展示字段，不把过期升级动作、投票或其他收纳消息重新送进首页。
         val snapshot = buildJsonArray {
             for (item in archive.values) addJsonObject {
@@ -60,9 +78,20 @@ class BulletinStore {
                 item.endsAt?.let { put("endsAt", it.toString()) }
             }
         }.toString()
-        if (snapshot != saved) prefs.putString(KEY_HISTORY, snapshot)
-        archive.values.filter { it.startsAt?.let { start -> start <= now } != false }
+        if (snapshot != saved) persist(KEY_HISTORY, snapshot)
+        val history = archive.values.filter { it.startsAt?.let { start -> start <= now } != false }
             .sortedByDescending { it.startsAt }
+        return Feed(items, history)
+    }
+
+    private fun persist(key: String, value: String) {
+        try {
+            prefs.putString(key, value)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // 磁盘写入失败不应阻止显示已读取的公告和后续联网刷新。
+        }
     }
 
     private fun feedRows(raw: String): JsonArray? {
@@ -117,6 +146,8 @@ class BulletinStore {
     companion object {
         private const val PREFS = "bulletin_store"
         private val historyLock = Any()
+        private var issued = 0L
+        private var applied = 0L
         private const val KEY_HISTORY = "notice_history_v1"
         private const val KEY_CACHE = "cached_json"
         private const val KEY_DISMISSED = "dismissed_ids"

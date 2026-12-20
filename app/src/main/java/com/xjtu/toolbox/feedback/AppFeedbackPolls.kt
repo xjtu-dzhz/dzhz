@@ -29,8 +29,11 @@ object AppFeedbackPolls : FeedbackPolls {
     override fun cached(): List<Bulletin> = select(store.peekCached())
 
     override suspend fun refresh(): List<Bulletin>? {
-        val fetched = runCatching { BulletinApi.fetch(BuildConfig.VERSION_NAME) }.getOrNull() ?: return null
-        store.cacheFeed(fetched.rawJson, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+        val fetched = runCatching {
+            store.refreshFeed(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) {
+                BulletinApi.fetch(BuildConfig.VERSION_NAME)?.rawJson
+            }
+        }.getOrNull() ?: return null
         val selected = select(fetched.items)
         val ids = selected.map { it.id }
         val live = if (FeedbackApi.isConfigured && ids.isNotEmpty()) {

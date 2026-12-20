@@ -41,8 +41,9 @@ internal class DesktopBulletins(
     /** 冷启动那一枪：先拿本地缓存铺一遍（没网也得显示上一条真看过的），再去拉一次； 拉到了就把新 JSON 落盘并换成它，拉不到就用缓存。 */
     suspend fun check() {
         applyHero(store.peekCached())
-        val fetched = runCatching { fetch(versionName) }.getOrNull()
-        if (fetched != null) store.cacheFeed(fetched.rawJson, versionName)
+        val fetched = runCatching {
+            store.refreshFeed(versionName) { fetch(versionName)?.rawJson }
+        }.getOrNull()
         applyHero(fetched?.items ?: store.peekCached())
         BulletinRules.pickLaunchDialog(heroBulletins)?.let { picked ->
             launchBulletin = picked

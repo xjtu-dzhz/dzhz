@@ -1203,13 +1203,11 @@ private class PageEnv(
                 onBack = back,
                 onOpenUrl = { url -> if (demo != null) openPublicUrl(context, url) else router.open(AppRoute.Browser(url)) },
                 resolveBulletin = { noticeId ->
-                    val fetched = com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)
-                    if (fetched != null) {
-                        com.xjtu.toolbox.bulletin.BulletinStore().cacheFeed(fetched.rawJson, com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE)
-                        fetched.items.firstOrNull { it.id == noticeId }
-                    } else {
-                        null
-                    }
+                    com.xjtu.toolbox.bulletin.BulletinStore().refreshFeed(
+                        com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE,
+                    ) {
+                        com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)?.rawJson
+                    }?.items?.firstOrNull { it.id == noticeId }
                 },
             )
         }
