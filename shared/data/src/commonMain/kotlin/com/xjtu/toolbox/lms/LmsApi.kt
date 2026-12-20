@@ -354,7 +354,11 @@ class LmsApi(private val site: SiteSession) {
     /** 所有课程公告的汇总第 [page] 页，每条带自己的课程 id。 */
     suspend fun getAllCourseBulletins(page: Int = 1): List<LmsBulletin> =
         pageOf("$baseUrl/api/course-bulletins", "bulletins", page, "conditions" to BULLETIN_CONDITIONS)
-            .map { extractBulletin(it, it.get("course_id").safeInt(), baseUrl) }
+            .map {
+                val courseId = it.get("course_id").safeInt()
+                if (courseId <= 0) throw LmsBadResponse("课程公告缺少有效的课程编号")
+                extractBulletin(it, courseId, baseUrl)
+            }
 
     /** 未读公告的 id：[org] = 全校公告，否则课程公告。 */
     suspend fun unreadBulletinIds(org: Boolean): Set<Int> {

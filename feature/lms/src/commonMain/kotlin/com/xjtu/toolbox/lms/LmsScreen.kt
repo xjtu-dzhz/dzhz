@@ -312,6 +312,7 @@ private class LmsRetained(val cacheStore: LmsCacheStore?, initialCourseId: Int?)
     var currentPage by mutableStateOf<LmsPage>(LmsPage.CourseList)
     var entryPage by mutableStateOf<LmsPage?>(null)
     var pendingCourseId by mutableStateOf(initialCourseId)
+    var handledMessage = false
     var listPlaceholder by mutableStateOf(initialCourseId != null)
 }
 
@@ -379,10 +380,13 @@ fun LmsScreen(
     files: com.xjtu.toolbox.media.DownloadedFilesHost? = null,
     /** 视频播放槽位：`:app` 传 ExoPlayer 全屏页，桌面交给系统播放器；都不传时给一句说明页。 */
     videoPlayer: VideoPlayerHost? = null,
+    initialBulletinId: Int? = null,
+    initialMessages: Boolean = false,
 ) {
     val authExpiry = LocalAuthExpiry.current
 
-    val retained = rememberRetainedLms(cacheStore, initialCourseId)
+    val fromMessage = source.supportsMessages && (initialMessages || initialBulletinId != null)
+    val retained = rememberRetainedLms(cacheStore, initialCourseId.takeUnless { fromMessage })
     var currentPage by retained::currentPage
     val lmsScope = rememberCoroutineScope()
     // 子页面切走即销毁：列表位置由 ScrollMemory 恢复，顶栏折叠等 rememberSaveable 状态靠它一起恢复
@@ -454,7 +458,6 @@ fun LmsScreen(
         onFirstUseHintRead()
     }
 
-    // 合并成一个 BackHandler：多个同时启用时后注册的先被调用，拆成两个很容易被顺序坑到
     /** 课程与消息页共用公告入口：点开才标已读（新站同一时机），标成功才从本地未读里拿掉。 */
     fun openBulletin(b: LmsBulletin, course: LmsCourseSummary, returnPage: LmsPage? = null) {
         currentPage = LmsPage.BulletinDetail(course, b, returnPage)
@@ -463,6 +466,33 @@ fun LmsScreen(
                 cache.messages.unreadBulletins = cache.messages.unreadBulletins - if (b.courseId == 0) -b.id else b.id
             }
         }
+    }
+
+    // 系统通知可能指向已翻出首屏的公告。只消费一次，避免回到前台时重复打开。
+    LaunchedEffect(retained, fromMessage) {
+        if (!fromMessage || retained.handledMessage) return@LaunchedEffect
+        val id = initialBulletinId
+        val courseId = initialCourseId ?: 0
+        val detail = if (id != null && id > 0 && courseId >= 0) {
+            listPlaceholder = true
+            try {
+                source.bulletinDetail(id, courseId)?.takeIf { it.id == id && it.courseId == courseId }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) { null }
+        } else null
+        if (detail != null) {
+            openBulletin(detail, courseOf(courseId, if (courseId == 0) "全校公告" else "课程公告"))
+        } else {
+            if (id != null) {
+                cache.messages.tab = MessagesTab.Bulletins
+                com.xjtu.toolbox.platform.showBriefMessage("未能打开这条公告，请在公告列表中查找")
+            }
+            currentPage = LmsPage.Messages
+        }
+        entryPage = currentPage
+        listPlaceholder = false
+        retained.handledMessage = true
     }
 
     /** 系统返回与各页顶栏返回同一个去处：带了 returnPage 的回到来处。 */

@@ -25,6 +25,13 @@ class LmsCourseToolsTest {
         assertFailsWith<IOException> { toolEntries(nodes, "knowledge_nodes", 2) }
     }
 
+    @Test fun conflictingIdsAreRejected() {
+        val data = Json.parseToJsonElement("""{"1":{"course_id":2,"airChatbot":true}}""")
+        assertFailsWith<IOException> { courseCapabilities(data, 1) }
+        val node = Json.parseToJsonElement("""{"knowledge_node":{"id":2,"name":"另一节点"}}""")
+        assertFailsWith<IOException> { node.summary("knowledge_node", "id", 1, "name") }
+    }
+
     @Test fun unknownFormatDoesNotLookEmpty() {
         val data = Json.parseToJsonElement("""{"error":"not available"}""")
         assertFailsWith<IOException> { toolEntries(data, "knowledge_nodes", 1) }

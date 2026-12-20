@@ -15,22 +15,22 @@ internal class AppLmsCourseTools(private val api: suspend () -> LmsApi) : LmsCou
         courseCapabilities(read(courseId, "air-credit/user/courses/ai-ability"), courseId)
 
     override suspend fun assistant(courseId: Int) =
-        read(courseId, "air-agent/courses/$courseId/persona").summary("persona", "name", "introduction", "description")
+        read(courseId, "air-agent/courses/$courseId/persona").summary("persona", "course_id", courseId, "name", "introduction", "description")
 
     override suspend fun nodes(courseId: Int) =
         toolEntries(read(courseId, "course/$courseId/knowledge-nodes"), "knowledge_nodes", courseId)
 
     override suspend fun nodeDetail(id: Int) =
-        read(id, "knowledge-node/$id").summary("knowledge_node", "name", "description", "content")
+        read(id, "knowledge-node/$id").summary("knowledge_node", "id", id, "name", "description", "content")
 
     override suspend fun corrections(courseId: Int) =
         toolEntries(read(courseId, "courses/$courseId/correction-books"), "correction_books", courseId)
 
     override suspend fun subject(id: Int) =
-        read(id, "correction-books/$id/subject").summary("subject", "title", "stem", "content")
+        read(id, "correction-books/$id/subject").summary("subject", "correction_book_id", id, "title", "stem", "content")
 
     override suspend fun notebook(id: Int) =
-        read(id, "notebooks/$id").summary("notebook", "title", "name", "description")
+        read(id, "notebooks/$id").summary("notebook", "id", id, "title", "name", "description")
 }
 
 private fun invalidToolResponse(): Nothing = throw IOException("无法识别学堂课程数据")
@@ -38,9 +38,10 @@ private fun JsonObject.id(key: String) = (get(key) as? JsonPrimitive)?.intOrNull
 private fun JsonObject.label(key: String) =
     (get(key) as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 
-private fun JsonElement.summary(wrapper: String, vararg fields: String): String {
+internal fun JsonElement.summary(wrapper: String, idField: String, expected: Int, vararg fields: String): String {
     val root = this as? JsonObject ?: invalidToolResponse()
     val obj = root[wrapper] as? JsonObject ?: root
+    if (idField in obj && obj.id(idField) != expected) invalidToolResponse()
     return fields.mapNotNull(obj::label).distinct().joinToString("\n").ifBlank { invalidToolResponse() }
 }
 
@@ -71,6 +72,7 @@ internal fun courseCapabilities(data: JsonElement, courseId: Int): List<String> 
         entries.firstOrNull { it.id("course_id") == courseId } ?: return emptyList()
     } else root?.get(courseId.toString()) ?: root?.takeIf { it.id("course_id") == courseId }
         ?: invalidToolResponse()
+    if (row is JsonObject && "course_id" in row && row.id("course_id") != courseId) invalidToolResponse()
     val flags = (row as? JsonObject)?.get("abilities") ?: row
     if (flags is JsonArray) {
         return flags.map { capabilityLabels[(it as? JsonPrimitive)?.content] ?: invalidToolResponse() }.distinct()

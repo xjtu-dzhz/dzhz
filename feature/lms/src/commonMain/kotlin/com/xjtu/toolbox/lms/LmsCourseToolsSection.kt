@@ -34,11 +34,9 @@ internal fun LmsCourseToolsSection(source: LmsSource, courseId: Int, onOpenUrl: 
                 RecordSection("我的错题本", { tools.corrections(courseId) }) { entries ->
                     if (entries.isEmpty()) Text("暂无错题")
                     for (entry in entries) key(entry.id) {
-                        RecordSection(entry.title, { tools.subject(entry.id) }) { subject ->
-                            Text(subject)
-                            entry.notebookId?.let { id ->
-                                RecordSection("关联练习", { tools.notebook(id) }) { Text(it) }
-                            }
+                        RecordSection(entry.title, { tools.subject(entry.id) }) { Text(it) }
+                        entry.notebookId?.let { id ->
+                            RecordSection("${entry.title} · 关联练习", { tools.notebook(id) }) { Text(it) }
                         }
                     }
                 }
