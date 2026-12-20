@@ -2,6 +2,7 @@ package com.xjtu.toolbox.data
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.library.LibraryLog
 import com.xjtu.toolbox.platform.initAndroidPlatform
@@ -18,6 +19,46 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class)
 class RecordStorageTest {
     @After fun close() = uninstallRecordStorage()
+
+    @Test fun failedLegacyRemovalIsRetriedBeforeDeletingRoomCopy() {
+        val app = RuntimeEnvironment.getApplication()
+        val store = "library_log_Retry"
+        val key = "marks"
+        val old = """[{"at":7}]"""
+        val memory = app.getSharedPreferences(store, Context.MODE_PRIVATE)
+        check(memory.edit().putString(key, old).commit())
+        var disk: String? = old
+        var fail = true
+        val prefs = object : SharedPreferences by memory {
+            override fun edit(): SharedPreferences.Editor {
+                val delegate = memory.edit()
+                return object : SharedPreferences.Editor by delegate {
+                    override fun remove(key: String?) = apply { delegate.remove(key) }
+
+                    override fun commit(): Boolean {
+                        check(delegate.commit())
+                        if (fail) {
+                            fail = false
+                            return false
+                        }
+                        disk = memory.getString(key, null)
+                        return true
+                    }
+                }
+            }
+        }
+        val backend = RecordStorage(app)
+        try {
+            val records = RecordPreferences(backend, store, prefs)
+            check(runCatching { records.getString(key, null) }.exceptionOrNull() is IllegalStateException)
+            check(key in backend.keys(store))
+            check(memory.getString(key, null) == old)
+            check(records.edit().remove(key).commit())
+            check(disk == null && !records.contains(key))
+        } finally {
+            backend.close()
+        }
+    }
 
     @Test fun damagedMarksSurviveStatusUpdateAndCanBeRepaired() {
         val app = RuntimeEnvironment.getApplication()

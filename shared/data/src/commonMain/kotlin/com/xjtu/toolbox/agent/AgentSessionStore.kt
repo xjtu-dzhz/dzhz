@@ -142,7 +142,7 @@ class AgentSessionStore(
         indexFile.let { file ->
             val backend = indexBackend
             val raw = if (backend != null && backend.handles(file)) backend.read(file)
-                else file.takeIf { it.exists() }?.readText()
+                else runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
             raw?.let { runCatching { AppJson.decodeFromString<List<AgentSession>>(it) }.getOrNull() }.orEmpty()
         }
 

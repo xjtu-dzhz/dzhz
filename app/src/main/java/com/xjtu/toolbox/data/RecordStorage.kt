@@ -114,7 +114,11 @@ internal class RecordStorage(private val context: Context) : AgentSessionStore.I
     private fun migratePreference(store: String, key: String, prefs: SharedPreferences) {
         val old = prefs.getString(key, null) ?: return
         migrate(store, key, old)
-        check(prefs.edit().remove(key).commit())
+        if (!prefs.edit().remove(key).commit()) {
+            // commit 失败时内存已删、磁盘可能仍有旧值。恢复后，下次删除会先重试清理旧副本。
+            prefs.edit().putString(key, old).apply()
+            error("旧记录清理失败")
+        }
     }
 
     private fun snapshot(store: String, key: String) =
