@@ -88,6 +88,16 @@ internal fun String.foldWidth() = buildString(length) {
     for (ch in this@foldWidth) append((if (ch in '！'..'～') ch - 0xfee0 else ch).lowercaseChar())
 }
 
+// 只去掉首尾标点和空白，不能把带其他实词的查询也当作独立词。
+internal fun String.trimQueryEdges() = trim {
+    it.isWhitespace() || when (it.category) {
+        CharCategory.START_PUNCTUATION, CharCategory.END_PUNCTUATION,
+        CharCategory.INITIAL_QUOTE_PUNCTUATION, CharCategory.FINAL_QUOTE_PUNCTUATION,
+        CharCategory.OTHER_PUNCTUATION, CharCategory.DASH_PUNCTUATION -> true
+        else -> false
+    }
+}
+
 // 与全局搜索共用内置服务目录。按全名索引，不能把同一服务的所有关联词互相替换。
 private val serviceNames by lazy {
     buildMap<String, MutableSet<String>> {
@@ -127,7 +137,7 @@ internal fun queryParts(query: String, drafting: Boolean): List<List<String>> {
     val separated = mixedWords?.replace(remaining) { match ->
         " " + byAlias.getValue(match.value).first() + " "
     } ?: remaining
-    val cleaned = (filler?.replace(separated, " ") ?: separated).trim()
+    val cleaned = (filler?.replace(separated, " ") ?: separated).trimQueryEdges()
     if (tokens.isEmpty()) {
         lexicon.expandWhenAlone[cleaned]?.let { targets ->
             return listOf((equivalents(cleaned) + targets.flatMap { byAlias[it] ?: listOf(it) }).distinct())
@@ -152,7 +162,15 @@ internal fun queryParts(query: String, drafting: Boolean): List<List<String>> {
     // 长报告的故障描述可能在日志中间。优先保留全文中的已知功能名，再限制普通片段的逐条比较量。
     val limit = rules.maxFragments
     val selected = if (tokens.size <= limit) tokens else {
-        val (known, ordinary) = tokens.partition { it in byAlias || it in lexicon.phrases }
+        // 保留实际出现的目录词所产生的片段，不把服务名关联到草稿里没有的其他词。
+        val protected = buildSet {
+            for (name in serviceNames.keys) {
+                if (name.isEmpty() || name !in normalized) continue
+                add(name)
+                addAll(name.windowed(rules.fragmentSize))
+            }
+        }
+        val (known, ordinary) = tokens.partition { it in byAlias || it in lexicon.phrases || it in protected }
         known + ordinary.take(limit - limit / 2) + ordinary.takeLast(limit / 2)
     }
     return selected.map(::equivalents).distinct()

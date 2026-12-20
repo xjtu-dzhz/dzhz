@@ -5,6 +5,10 @@
     "timetable": {"question": "课程表页面打不开了", "answer": "请重新登录"},
     "card": {"question": "校园卡余额不正确", "answer": "请刷新"},
     "map": {"question": "校园地图在哪里", "answer": "从首页进入"},
+    "loadingMap": {"question": "loading 地图", "answer": ""},
+    "loading": {"question": "loading", "answer": ""},
+    "spacedMap": {"question": "地 图", "answer": ""},
+    "mixedMap": {"question": "loading 地  图", "answer": ""},
     "answerOnly": {"question": "希望恢复旧版", "answer": "旧版没有地图"},
     "library": {"question": "进入图书馆不会自动开启免打扰", "answer": "现在是需要主动刷新预约状态才会开"},
     "recharge": {"question": "校园卡充值，当前移动交大里的充值功能点进去登录后提示404", "answer": "充值可以使用支付宝或者移动交大官方应用"},
@@ -29,6 +33,7 @@
     "lms": {"question": "思源", "answer": ""},
     "floating": {"question": "小岱的悬浮球", "answer": ""},
     "campusCard": {"question": "校园卡余额", "answer": ""},
+    "downloadManager": {"question": "下载管理", "answer": ""},
     "longReport": {"question": "思源学堂录播崩溃", "answer": ""},
     "map1": {"question": "地图1", "answer": ""},
     "map2": {"question": "地图2", "answer": ""},
@@ -57,7 +62,12 @@
     "pinyin": [
       {"items": "basic", "query": "kebiao", "first": "timetable"},
       {"items": "basic", "query": "fanka", "first": "card"},
-      {"items": "basic", "query": "ditu", "first": "map", "pinyinSpan": [2, 3]}
+      {"items": "basic", "query": "ditu", "first": "map", "pinyinSpan": [2, 3]},
+      {"items": "loading", "query": "di", "mode": "both", "order": []},
+      {"items": "loadingMap", "query": "di", "mode": "both", "first": "loadingMap", "titleSpan": [8, 8], "noLiteralHighlight": true},
+      {"items": "map", "query": "dt", "first": "map", "titleSpan": [2, 3]},
+      {"items": "spacedMap", "query": "dt", "first": "spacedMap", "titleSpan": [0, 2]},
+      {"items": "mixedMap", "query": "ditu", "first": "mixedMap", "titleSpan": [8, 11]}
     ],
     "draft": [
       {"items": "basic", "query": "希望加个地图", "mode": "draft", "order": ["map", "answerOnly"]},
@@ -133,6 +143,12 @@
       {"items": "lms", "query": "课件", "order": []}
     ],
     "layers": [
+      {"items": "gpa", "query": "「成绩？」", "mode": "both", "order": ["gpa"]},
+      {"items": "gpa", "query": "小游戏成绩？", "order": []},
+      {"items": "schedule", "query": "课程？", "order": ["schedule"]},
+      {"items": "schedule", "query": "课程？", "mode": "draft", "order": []},
+      {"items": "schedule", "query": "？。", "order": []},
+      {"items": "downloadManager", "query": "下载管理", "mode": "draft", "order": ["downloadManager"], "logLines": 300, "before": "line", "after": "other"},
       {"items": "campusCard", "query": "餐卡", "order": ["campusCard"]},
       {"items": "schedule", "query": "课程", "order": ["schedule"]},
       {"items": "schedule", "query": "课程", "mode": "draft", "order": []},

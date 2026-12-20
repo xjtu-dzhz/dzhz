@@ -19,10 +19,15 @@ private fun String.indexOfTerm(term: String, start: Int = 0): Int {
 
 internal data class QaMatch(val qa: FeedbackPublicQa, val terms: List<String> = emptyList())
 
+// 调用前已排除合法的字面命中。屏蔽单词内的同形片段，避免拼音库优先返回 Literal。
+// 使用等长的非空白分隔符，保留原文下标和首字母匹配的长度限制。
+private fun String.pinyinText(term: String): String =
+    if (term in this) replace(term, "\u0000".repeat(term.length)) else this
+
 private fun String.matchesTitle(term: String): Boolean {
     if (indexOfTerm(term) >= 0) return true
     if (!term.isPinyinQuery()) return false
-    val kind = PinyinSearch.match(this, term)
+    val kind = PinyinSearch.match(pinyinText(term), term)
     return kind == PinyinSearch.Kind.Pinyin || kind == PinyinSearch.Kind.Initials
 }
 
@@ -32,7 +37,8 @@ private data class Ranked(val hit: QaMatch, val score: Double, val exact: Boolea
 internal fun searchQa(query: String, items: List<FeedbackPublicQa>, drafting: Boolean = false): List<QaMatch> {
     if (query.isBlank()) return if (drafting) emptyList() else items.map { QaMatch(it) }
     val parts = queryParts(query, drafting)
-    val phrase = query.trim().foldWidth()
+    val phrase = query.foldWidth().trimQueryEdges()
+    if (phrase.isEmpty()) return emptyList()
     val serviceTerm = isServiceTerm(phrase)
     if (parts.isEmpty() && (!serviceTerm || drafting)) return emptyList()
     val related = if (drafting) null else relatedService(phrase)
@@ -72,18 +78,22 @@ internal fun searchQa(query: String, items: List<FeedbackPublicQa>, drafting: Bo
 
 /** 拼音库只返回是否命中。在可见卡片上缩短命中窗口得到对应原文。 */
 private fun matchedPinyin(text: String, term: String): String? {
-    if (!term.isPinyinQuery() || !text.matchesTitle(term)) return null
-    val kind = PinyinSearch.match(text, term) ?: return null
+    if (!term.isPinyinQuery()) return null
+    val source = text.pinyinText(term)
+    val kind = PinyinSearch.match(source, term) ?: return null
     var low = 1
     var high = text.length
     while (low < high) {
         val mid = (low + high) / 2
-        if (PinyinSearch.match(text.take(mid), term) == kind) high = mid else low = mid + 1
+        if (PinyinSearch.match(source.take(mid), term) == kind) high = mid else low = mid + 1
     }
     val end = low
-    for (start in end - 1 downTo (end - term.length).coerceAtLeast(0)) {
-        val span = text.substring(start, end)
-        if (PinyinSearch.match(span, term) == kind) return span
+    // 拼音匹配会跳过字间空白，只有非空白字符才消耗查询长度。
+    var consumed = 0
+    for (start in end - 1 downTo 0) {
+        if (source[start].isWhitespace()) continue
+        if (++consumed > term.length) break
+        if (PinyinSearch.match(source.substring(start, end), term) == kind) return text.substring(start, end)
     }
     return null
 }
