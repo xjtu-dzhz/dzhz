@@ -53,6 +53,21 @@ object LibraryLog {
 
     private fun store(account: String?) = keyValueStore("library_log${AccountContext.suffixFor(account)}")
 
+    fun clearAccount(account: String?) = synchronizedBlock(lock) {
+        store(account).clear()
+        lastMark.remove(account.orEmpty())
+        lastCards.remove(account.orEmpty())
+        Unit
+    }
+
+    interface MarkBackend {
+        fun last(store: String): LibraryMark?
+        fun append(store: String, mark: LibraryMark, oldestExclusive: Long, limit: Int): Boolean
+    }
+
+    @kotlin.concurrent.Volatile
+    var markBackend: MarkBackend? = null
+
     fun recordCards(account: String?, cards: List<LibraryCard>, now: Long = Clock.System.now().toEpochMilliseconds()) {
         if (cards.isEmpty()) return
         val id = account.orEmpty()
@@ -80,7 +95,13 @@ object LibraryLog {
     ) {
         val id = account.orEmpty()
         synchronizedBlock(lock) {
-            val last = if (lastMark.containsKey(id)) lastMark[id] else readMarks(account).lastOrNull().also { lastMark[id] = it }
+            val backend = markBackend
+            val name = "library_log${AccountContext.suffixFor(account)}"
+            val last = if (lastMark.containsKey(id)) lastMark[id] else {
+                val previous = if (backend == null) readMarks(account).lastOrNull() else backend.last(name)
+                lastMark[id] = previous
+                previous
+            }
             val mark = if (seat.isNullOrBlank()) {
                 // 没有预约：只在上一条还是进行中时补一条「结束」
                 if (last == null || last.status == ENDED) return@synchronizedBlock
@@ -91,8 +112,10 @@ object LibraryLog {
             if (last != null && last.area == mark.area && last.seat == mark.seat && last.status == mark.status && last.desk == mark.desk) {
                 return@synchronizedBlock
             }
-            val list = (readMarks(account).filter { now - it.at < KEEP_MS } + mark).takeLast(MAX_MARKS)
-            store(account).putString(KEY_MARKS, AppJson.encodeToString(list))
+            if (backend?.append(name, mark, now - KEEP_MS, MAX_MARKS) != true) {
+                val list = (readMarks(account).filter { now - it.at < KEEP_MS } + mark).takeLast(MAX_MARKS)
+                store(account).putString(KEY_MARKS, AppJson.encodeToString(list))
+            }
             lastMark[id] = mark
         }
     }
