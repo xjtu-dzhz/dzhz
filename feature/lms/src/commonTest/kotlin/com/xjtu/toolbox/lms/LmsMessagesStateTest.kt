@@ -167,11 +167,13 @@ class LmsMessagesStateTest {
         state.refresh(source)
         state.loadMore(source, MessagesTab.Notifications)
         assertEquals(first, state.notifications)
+        assertEquals(2 * size, state.notificationOffset)
         state.loadMore(source, MessagesTab.Notifications)
         assertEquals(first + last, state.notifications)
         assertEquals(true, state.notificationsEnd)
         state.refresh(source)
         state.loadMore(source, MessagesTab.Notifications)
+        assertEquals(2 * size, state.notificationOffset)
         assertEquals(listOf(0, size, 2 * size, 0, size), offsets)
     }
 

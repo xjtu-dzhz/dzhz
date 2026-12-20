@@ -44,7 +44,8 @@ private val STALE_AFTER = kotlin.time.Duration.parse("2m")
 internal class LmsMessagesState {
     var notifications by mutableStateOf<List<LmsNotification>?>(null)
     // offset 按服务端已返回的条数推进。新消息插入会让相邻页重叠，去重后的行数不能当游标。
-    private var notificationOffset = 0
+    var notificationOffset by mutableIntStateOf(0)
+        private set
     var notificationsEnd by mutableStateOf(false)
     /** 两种公告分开记：一路没拉下来，另一路照常显示，失败那路留着旧数据。 */
     var orgBulletins by mutableStateOf<List<LmsBulletin>?>(null)
@@ -136,7 +137,8 @@ internal class LmsMessagesState {
     }
 
     /** 正在整页重拉的轮数；期间不翻页（翻页按的是马上要被归零的旧页码）。 */
-    private var refreshing = 0
+    private var refreshing by mutableIntStateOf(0)
+    val canPage get() = refreshing == 0
 
     private suspend fun refreshOnce(source: LmsSource) = coroutineScope {
         val gen = ++generation
@@ -391,7 +393,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
         val sharedKey = if (n.id == state.openedNotification) state.sharedKeyOf(n) else null
         Box(Modifier.animateItem()) { NotificationRow(n, sharedKey) { onOpen(n) } }
     }
-    if (!state.notificationsEnd) item(key = "more_n") { MoreFooter(list.size, state.loadingMore, state.moreError, onMore) }
+    if (!state.notificationsEnd && state.canPage) item(key = "more_n") {
+        MoreFooter(state.notificationOffset, state.loadingMore, state.moreError, onMore)
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
@@ -411,8 +415,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
 
 /** 列表底部：滑到这里自动翻下一页；失败了停下来，点一下重试。 */
 @Composable
-private fun MoreFooter(loaded: Int, loading: Boolean, error: String?, onLoad: () -> Unit) {
-    LaunchedEffect(loaded) { if (error == null) onLoad() }
+private fun MoreFooter(cursor: Int, loading: Boolean, error: String?, onLoad: () -> Unit) {
+    LaunchedEffect(cursor) { if (error == null) onLoad() }
     Text(
         when {
             loading -> "加载中…"
