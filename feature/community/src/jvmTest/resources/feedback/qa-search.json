@@ -144,6 +144,9 @@
     ],
     "layers": [
       {"items": "gpa", "query": "「成绩？」", "mode": "both", "order": ["gpa"]},
+      {"items": "gpa", "query": "_成绩_", "mode": "both", "order": ["gpa"]},
+      {"items": "gpa", "query": "成绩_排名", "order": []},
+      {"items": "schedule", "query": "＿课程＿", "order": ["schedule"]},
       {"items": "gpa", "query": "小游戏成绩？", "order": []},
       {"items": "schedule", "query": "课程？", "order": ["schedule"]},
       {"items": "schedule", "query": "课程？", "mode": "draft", "order": []},

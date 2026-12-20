@@ -93,7 +93,8 @@ internal fun String.trimQueryEdges() = trim {
     it.isWhitespace() || when (it.category) {
         CharCategory.START_PUNCTUATION, CharCategory.END_PUNCTUATION,
         CharCategory.INITIAL_QUOTE_PUNCTUATION, CharCategory.FINAL_QUOTE_PUNCTUATION,
-        CharCategory.OTHER_PUNCTUATION, CharCategory.DASH_PUNCTUATION -> true
+        CharCategory.OTHER_PUNCTUATION, CharCategory.DASH_PUNCTUATION,
+        CharCategory.CONNECTOR_PUNCTUATION -> true
         else -> false
     }
 }
