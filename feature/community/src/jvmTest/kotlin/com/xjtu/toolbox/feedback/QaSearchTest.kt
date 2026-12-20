@@ -117,4 +117,37 @@ class QaSearchTest {
         assertEquals(listOf(2..3), qaHighlights(map.question, hit.terms, pinyin = true))
         assertTrue(qaHighlights(map.question, hit.terms, pinyin = false).isEmpty())
     }
+
+    @Test fun serviceAliasesWorkInBothDirectionsAndHighlightOriginalText() {
+        val pairs = listOf(
+            "LMS" to "思源学堂", "schedule" to "课表", "出勤" to "考勤", "刷脸" to "人脸考勤",
+            "课本" to "教材", "真题" to "历年卷", "毕业进度" to "学业进度", "支付码" to "付款码",
+            "班车" to "校车", "校园跑" to "乐跑", "体能测试" to "体测", "VPN" to "WebVPN",
+            "学期总结" to "学期手账", "年度报告" to "年度手账", "superapp" to "一网通办",
+            "小dai" to "小岱", "todo" to "待办", "帐号" to "账号", "夜间模式" to "深色模式",
+            "pomodoro" to "番茄钟", "鸿蒙" to "HarmonyOS", "iphone" to "iOS", "安卓" to "Android",
+            "win" to "Windows", "DEV" to "开发版", "beta" to "测试版", "tips" to "小贴士",
+            "自习室" to "空闲教室", "崩溃" to "闪退", "卡死" to "崩溃", "约座" to "座位",
+        )
+        for ((query, title) in pairs + pairs.map { it.second to it.first }) {
+            val qa = FeedbackPublicQa(title, "")
+            for (drafting in listOf(true, false)) {
+                val hit = searchQa(query, listOf(qa), drafting).single()
+                assertTrue(title.indices in qaHighlights(title, hit.terms, pinyin = true), query)
+            }
+        }
+    }
+
+    @Test fun keywordsInMiddleOfLongReportSurviveAndGenericAssociationsStaySeparate() {
+        val log = (1..600).joinToString(" ") { "line$it" }
+        val report = "$log LMS 回放 闪退 ${log.replace("line", "other")} 结束"
+        val expected = FeedbackPublicQa("思源学堂录播崩溃", "")
+        assertEquals(expected, searchQa(report, listOf(expected), drafting = true).single().qa)
+        val assistant = FeedbackPublicQa("小岱的悬浮球", "")
+        assertEquals(assistant, searchQa("这个小dai", listOf(assistant)).single().qa)
+        val noise = FeedbackPublicQa("今天扫码签到，查看体育场馆预约", "busway development")
+        for (query in listOf("课表", "付款码", "图书馆", "校车", "开发版")) {
+            assertTrue(searchQa(query, listOf(noise)).isEmpty(), query)
+        }
+    }
 }
