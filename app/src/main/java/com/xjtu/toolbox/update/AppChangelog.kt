@@ -36,6 +36,7 @@ object AppChangelog {
     val ENTRIES: List<Pair<String, VersionChangelog>> = listOf(
         "6.6.7" to VersionChangelog(
             items = listOf(
+                "🌐" to "修复打开学校链接时切换网络可能跳到登录页或连接失败的问题",
                 "🛠️" to "修复旧版 Android 系统 WebView 无法打开校内内置网页的问题",
             ),
         ),
