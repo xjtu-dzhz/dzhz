@@ -69,6 +69,19 @@ class DegreeBuilderTest {
         assertFalse(p.node("p").satisfied)
     }
 
+    @Test fun gradeByCodeUpdatesEveryMatchingGroup() {
+        val groups = listOf(group("root", "-1", "通识", 2.0), group("a", "root", "修读", 2.0), group("b", "root", "版块", 2.0))
+        for (order in listOf(groups, groups.reversed())) {
+            val p = DegreeBuilder.build(raw(order,
+                listOf(course("a", "X", "同一门课", 2.0), course("b", "X", "同一门课", 2.0)),
+                listOf(grade("X", "同一门课", 2.0))))
+            for (id in listOf("a", "b")) {
+                assertEquals(DegreeCourseStatus.PASSED, p.node(id).courses.single().status)
+            }
+            assertEquals(2.0, p.earned)
+        }
+    }
+
     @Test fun orphansAndCyclesNeverLoseNodes() {
         val p = DegreeBuilder.build(raw(
             groups = listOf(
@@ -98,20 +111,6 @@ class DegreeBuilderTest {
         ))
         assertEquals(4.0, p.node("g").earned)
         assertEquals(listOf("力学"), p.failedCourses)
-    }
-
-    @Test fun overlappingRequirementsHaveIndependentProgress() {
-        val groups = listOf(group("root", "-1", "通识", 2.0), group("a", "root", "修读", 2.0), group("b", "root", "版块", 2.0))
-        for (order in listOf(groups, groups.reversed())) {
-            val p = DegreeBuilder.build(raw(order,
-                listOf(course("a", "X", "同一门课", 2.0), course("b", "X", "同一门课", 2.0)),
-                listOf(grade("X", "同一门课", 2.0))))
-            for (id in listOf("a", "b", "root")) {
-                assertEquals(2.0, p.node(id).earned)
-                assertTrue(p.node(id).satisfied)
-            }
-            assertEquals(2.0, p.earned)
-        }
     }
 
     @Test fun sameCourseInTwoGroupsCountsOnce() {

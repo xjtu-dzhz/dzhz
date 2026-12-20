@@ -82,6 +82,9 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
+private fun cappedCredits(node: DegreeNode) =
+    "本组已修 ${credits(node.earned)} · 封顶后 ${credits(node.counted)} 学分"
+
 private fun credits(value: Double): String =
     if (value == kotlin.math.floor(value)) value.toLong().toString() else ((value * 10).toLong() / 10.0).toString()
 
@@ -525,11 +528,11 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(node.name, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
                     Text(
-                        (when {
-                            node.earned > node.counted -> "本组已修 ${credits(node.earned)} · 封顶后 ${credits(node.counted)} 学分"
+                        when {
+                            node.earned > node.counted -> cappedCredits(node)
                             node.required > 0 -> "已修 ${credits(node.counted)} / 要求 ${credits(node.required)} 学分"
                             else -> "已修 ${credits(node.earned)} 学分"
-                        }) +
+                        } +
                             node.pendingCredits.takeIf { it > 0 }?.let { " · 在修 ${credits(it)}" }.orEmpty(),
                         style = MiuixTheme.textStyles.footnote1,
                         color = cs.onSurfaceVariantSummary,
@@ -599,6 +602,9 @@ private fun GroupHeader(node: DegreeNode, open: Boolean, nested: Boolean, onTogg
             Spacer(Modifier.width(8.dp))
             Amount(node)
             if (node.hasBody) Chevron(open)
+        }
+        if (node.earned > node.counted) {
+            Text(cappedCredits(node), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
         if (!nested && node.required > 0) SegmentBar(node.counted, node.pendingCredits, node.required, height = 4.dp)
     }
