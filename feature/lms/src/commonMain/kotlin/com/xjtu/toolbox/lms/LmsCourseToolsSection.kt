@@ -7,6 +7,12 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 
+/** 学堂自己按登录身份选择课程视图，客户端不拼接角色、个人标识或未确认的 AI 子路由。 */
+internal fun courseToolsUrl(siteUrl: String, courseId: Int): String {
+    require(courseId > 0)
+    return "${siteUrl.trimEnd('/')}/course/$courseId"
+}
+
 @Composable
 internal fun LmsCourseToolsSection(source: LmsSource, courseId: Int, onOpenUrl: ((String) -> Unit)?) {
     val tools = source.courseTools ?: return
@@ -40,11 +46,19 @@ internal fun LmsCourseToolsSection(source: LmsSource, courseId: Int, onOpenUrl: 
                         }
                     }
                 }
-                if (onOpenUrl != null) TextButton(
-                    text = "到思源学堂使用课程工具",
-                    onClick = { onOpenUrl("${source.siteUrl}/user/index") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (onOpenUrl != null) {
+                    Text("请在学堂课程页使用已开通的 AI 对话和答疑，字幕和章节请在对应视频中查看。")
+                    TextButton(
+                        text = "在学堂打开本课程",
+                        onClick = { onOpenUrl(courseToolsUrl(source.siteUrl, courseId)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(
+                        text = "无法直达？从学堂首页选课",
+                        onClick = { onOpenUrl("${source.siteUrl.trimEnd('/')}/user/index") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
