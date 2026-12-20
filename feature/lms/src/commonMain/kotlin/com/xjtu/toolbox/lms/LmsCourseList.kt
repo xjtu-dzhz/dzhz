@@ -172,6 +172,9 @@ internal fun CourseListPage(
                             }
                         }
                         if (messagesEntry != null) fullLineItem(key = "messages") { messagesEntry(Modifier) }
+                        if (source.supportsLearningRecords) fullLineItem(key = "recent_courses") {
+                            LmsRecentCourses(source, onCourseSelected)
+                        }
                         if (semesters.size > 1) {
                             fullLineItem(key = "semesters") {
                                 AppChipTabRow(

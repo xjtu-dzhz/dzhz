@@ -97,6 +97,17 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                 call.respondUpstreamFailure(e, "加载学堂消息")
             }
         }
+        get("$LMS_BULLETINS/detail") {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            val id = call.requireIntParam("id", "公告 id") ?: return@get
+            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, "课程 id", min = 0) ?: return@get
+            try {
+                val detail = lmsSource().bulletinDetail(id, courseId)
+                call.respond(ApiEnvelope.ok(LmsBulletinsData(listOfNotNull(detail))))
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载公告详情")
+            }
+        }
         get(LMS_BULLETINS) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val page = call.request.queryParameters["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1

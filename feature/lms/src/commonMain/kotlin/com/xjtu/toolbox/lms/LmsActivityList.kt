@@ -73,6 +73,7 @@ internal fun ActivityListPage(
     onBack: () -> Unit,
     onActivitySelected: (LmsActivity) -> Unit,
     onBulletinSelected: (LmsBulletin) -> Unit,
+    onOpenUrl: ((String) -> Unit)? = null,
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
@@ -292,7 +293,7 @@ internal fun ActivityListPage(
                 isLoading && (cache.activities[course.id] == null || cache.bulletins[course.id] == null) ->
                     LoadingIndicator("加载课程内容…")
                 errorMsg != null && activities.isEmpty() -> ErrorRetry(errorMsg!!) { loadActivities() }
-                !hasContent -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
+                !hasContent && source.classroom == null && source.studyStats == null && source.courseTools == null -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
@@ -304,6 +305,15 @@ internal fun ActivityListPage(
                     ) {
                         // 课程色带：从课程卡飞过来的那一块（一镜到底）
                         fullLineItem(key = "hero") { CourseHero(course) }
+                        if (!selecting && source.classroom != null) fullLineItem(key = "classroom") {
+                            LmsClassroomSection(source, course.id, onOpenUrl)
+                        }
+                        if (!selecting && source.studyStats != null) fullLineItem(key = "study_stats") {
+                            LmsStudyStatsSection(source, course.id)
+                        }
+                        if (!selecting && source.courseTools != null) fullLineItem(key = "course_tools") {
+                            LmsCourseToolsSection(source, course.id, onOpenUrl)
+                        }
                         val batch = batchState
                         if (batch !is LmsBatchDownload.State.Idle) fullLineItem(key = "batch") {
                             BatchProgressCard(batch, source.publicPathLabel())

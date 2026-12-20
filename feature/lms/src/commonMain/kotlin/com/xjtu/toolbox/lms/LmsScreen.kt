@@ -455,14 +455,14 @@ fun LmsScreen(
     }
 
     // 合并成一个 BackHandler：多个同时启用时后注册的先被调用，拆成两个很容易被顺序坑到
-    /** 从学堂消息打开公告（公告栏或消息里的公告通知）：点开才标已读（新站同一时机），标成功才从本地未读里拿掉。 */
-    fun openBulletin(b: LmsBulletin) {
+    /** 课程与消息页共用公告入口：点开才标已读（新站同一时机），标成功才从本地未读里拿掉。 */
+    fun openBulletin(b: LmsBulletin, course: LmsCourseSummary, returnPage: LmsPage? = null) {
+        currentPage = LmsPage.BulletinDetail(course, b, returnPage)
         lmsScope.launch {
             if (runCatching { source.markBulletinRead(b) }.getOrDefault(false)) {
                 cache.messages.unreadBulletins = cache.messages.unreadBulletins - if (b.courseId == 0) -b.id else b.id
             }
         }
-        currentPage = LmsPage.BulletinDetail(courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), b, LmsPage.Messages)
     }
 
     /** 系统返回与各页顶栏返回同一个去处：带了 returnPage 的回到来处。 */
@@ -565,7 +565,8 @@ fun LmsScreen(
                 // 标题栏返回箭头与系统返回键一致
                 onBack = { goBack() },
                 onActivitySelected = { currentPage = LmsPage.ActivityDetail(page.course, it) },
-                onBulletinSelected = { currentPage = LmsPage.BulletinDetail(page.course, it) },
+                onOpenUrl = onOpenUrl,
+                onBulletinSelected = { openBulletin(it, page.course) },
                 onAskAgent = onAskAgent,
             )
             is LmsPage.ActivityDetail -> ActivityDetailPage(
@@ -608,12 +609,13 @@ fun LmsScreen(
                 source = source,
                 state = cache.messages,
                 onBack = { currentPage = LmsPage.CourseList },
-                onOpenBulletin = ::openBulletin,
+                onOpenBulletin = { b ->
+                    openBulletin(b, courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), LmsPage.Messages)
+                },
                 onOpenNotification = { n ->
                     val course = courseOf(n.courseId, n.courseName)
-                    val bulletin = n.bulletinId?.let { id -> cache.messages.bulletins?.firstOrNull { it.id == id && it.courseId == n.courseId } }
-                    if (bulletin != null) openBulletin(bulletin) else currentPage = when {
-                        n.activityId != null -> LmsPage.ActivityDetail(
+                    currentPage = when {
+                        n.courseId > 0 && n.activityId != null -> LmsPage.ActivityDetail(
                             course,
                             LmsActivity(id = n.activityId!!, courseId = n.courseId, type = n.activityType, title = n.title),
                             LmsPage.Messages,
