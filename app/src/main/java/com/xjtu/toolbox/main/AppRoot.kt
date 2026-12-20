@@ -248,6 +248,16 @@ private fun AppSessionContent(
             // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
             tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
         )
+        // 剪贴板里的校园链接 → 小岱冒泡（开关默认关，不阻塞启动）：只在主界面露着、不在小岱页时冒。
+        // 放在导航外层：主界面被压栈页盖住时会退出组合，挂在里面就收不到「切回盒子」那一下。
+        if (demo == null) {
+            val bubbleSlotReady by remember(tabs, pidaiStage) {
+                androidx.compose.runtime.derivedStateOf {
+                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
+                }
+            }
+            ClipboardLinkWatcher(canShow = bubbleSlotReady)
+        }
         val qrLoginOverlay = remember { mutableStateOf(false) }
         MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
         // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳

@@ -96,6 +96,7 @@ import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
+import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.data.AppearanceSettings
@@ -300,6 +301,16 @@ internal fun MainScreen(
     // 在副作用里读：气泡一出一收（切 tab 也会收）不该让这一层跟着重组
     LaunchedEffect(Unit) {
         snapshotFlow { ProactiveBubbleHost.message?.id }.collect { if (demo == null && it != null) haptics.lowTick() }
+    }
+
+    // 剪贴板识别开关关掉时，已经冒出来的剪贴板气泡一并收回（别的气泡不动）。
+    // 开关的检查与冒泡在 AppRoot 的 ClipboardLinkWatcher 里；这里只管屏幕上已经有的那条。
+    if (demo == null) {
+        LaunchedEffect(ClipboardSchoolLink.enabled) {
+            if (!ClipboardSchoolLink.enabled && ProactiveBubbleHost.message?.id == ClipboardSchoolLink.MESSAGE_ID) {
+                ProactiveBubbleHost.clear()
+            }
+        }
     }
 
     // 小岱提醒气泡，底栏版和侧栏版共用这一份，各自只管定位。玻璃采样层从共享壳手里拿
@@ -844,7 +855,8 @@ private fun MainProactiveBubble(handles: ShellHandles, msg: ProactiveMessage, ma
             }
         },
         onDismiss = {
-            ProactiveRules.markDismissed(context, msg.id)
+            // 剪贴板提醒是「同一条只冒一次」，划掉也算提醒过，不按划掉次数拉长冷却
+            if (msg.id != ClipboardSchoolLink.MESSAGE_ID) ProactiveRules.markDismissed(context, msg.id)
             ProactiveBubbleHost.clear()
         },
         onTimeout = { ProactiveBubbleHost.clear() },
@@ -1438,4 +1450,3 @@ internal fun PasswordInvalidatedDialog(
         }
     }
 }
-
