@@ -24,7 +24,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.lms.lmsTermOrder
 import com.xjtu.toolbox.library.hintText
 import com.xjtu.toolbox.lms.newestTermCourses
-import kotlin.math.roundToInt
 import kotlin.time.Clock
 
 /** 首页后台刷新：公开源优先，站点串行静默登录；按源缓存，取到一项就更新一项。 */
@@ -174,9 +173,7 @@ object HomeStatsRefresher {
                 // 空格就掉回正文档，看着像一句话而不是进度
                 // 没有课程号的课按课名区分，别全并成一门（#1026）
                 val earned = raw.grades.filter { it.passed }.distinctBy { it.code.ifEmpty { "NAME:" + it.name } }.sumOf { it.credit }
-                val value = raw.required?.let { "${earned.roundToInt()}/${it.roundToInt()}" }
-                    ?: "${earned.roundToInt()}"
-                HomeStat(value, "${raw.planName} · 已修学分")
+                HomeStat(degreeCreditSummary(earned, raw.required), "${raw.planName} · 全部通过学分")
             }
         },
         Source(AppRoute.YellowPage, 7 * DAY, null) { ctx, _ ->
@@ -779,4 +776,9 @@ object HomeStatsRefresher {
             },
         )
     }
+}
+
+internal fun degreeCreditSummary(earned: Double, required: Double?): String {
+    fun credits(n: Double) = n.toString().removeSuffix(".0")
+    return required?.let { "${credits(earned)}/${credits(it)}" } ?: credits(earned)
 }

@@ -169,6 +169,7 @@ object HomeStats {
         AppRoute.Coupon,        // 待领取 / 待使用
         AppRoute.Fitness,       // 最近学年体测总分
         AppRoute.JwappScore,    // 成绩门数 / 新增门数
+        AppRoute.DegreeProgress, // 全部通过学分 / 要求学分
         AppRoute.Notification,  // 教务处最新通知
         AppRoute.EmptyRoom,     // 此刻各楼空教室
         AppRoute.Community,

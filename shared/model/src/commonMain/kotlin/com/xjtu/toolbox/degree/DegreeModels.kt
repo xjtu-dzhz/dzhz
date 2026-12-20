@@ -311,9 +311,9 @@ object DegreeBuilder {
         }
         val placedGrades = HashSet<String>()
         bestGrades.forEach { (key, g) ->
-            val byCode = allDrafts().firstOrNull { key in it.courses }
-            if (byCode != null) {
-                applyGrade(byCode, key, g, byName = false)
+            val byCode = allDrafts().filter { key in it.courses }
+            if (byCode.isNotEmpty()) {
+                byCode.forEach { applyGrade(it, key, g, byName = false) }
                 placedGrades += key
                 return@forEach
             }
@@ -408,12 +408,21 @@ object DegreeBuilder {
         }
 
         // ── 重算。教务的问题是子组学分先截断到自身要求，要求为 0 的模块就全归零（专业选修 0/11）──
-        val countedOnce = HashSet<String>()
+        // 每个课组独立达标。只在向同一上级汇总时去重，保留各层学分上限。
+        fun aggregate(groups: List<Draft>, seen: MutableSet<String>): Double =
+            groups.sortedBy { it.id }.sumOf { group ->
+                val own = group.courses.entries.sumOf { (key, course) ->
+                    if (course.status == DegreeCourseStatus.PASSED && seen.add(key)) course.credit else 0.0
+                }
+                val total = own + aggregate(group.children, seen)
+                if (group.required > 0) minOf(total, group.required) else total
+            }
+
         fun finish(d: Draft): DegreeNode {
             val children = d.children.map(::finish)
-            val passed = d.courses.filter { (key, c) -> c.status == DegreeCourseStatus.PASSED && countedOnce.add(key) }
+            val passed = d.courses.filterValues { it.status == DegreeCourseStatus.PASSED }
             val own = passed.values.sumOf { it.credit }
-            val earned = own + children.sumOf { it.counted }
+            val earned = own + aggregate(d.children, passed.keys.toMutableSet())
             val counted = if (d.required > 0) minOf(earned, d.required) else earned
             val enoughCredits = d.required <= 0 || earned + 0.001 >= d.required
             val enoughCourses = d.minCourses?.let { passed.size >= it } ?: true
@@ -434,7 +443,7 @@ object DegreeBuilder {
             )
         }
         val nodes = roots.map(::finish)
-        val earned = nodes.sumOf { it.counted }
+        val earned = aggregate(roots, mutableSetOf())
         val required = raw.required ?: top?.number("creditsRequired") ?: nodes.sumOf { it.required }
 
         val graded = bestGrades.values.filter { it.gpa != null && it.credit > 0 }
