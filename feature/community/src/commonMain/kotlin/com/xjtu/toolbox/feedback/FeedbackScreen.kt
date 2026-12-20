@@ -419,6 +419,14 @@ private fun AskForm(
     var category by rememberSaveable { mutableStateOf(CATEGORIES.first()) }
     // 报 bug 时默认附诊断信息，换了类别按新类别重置
     var attachDiagnostics by remember(category) { mutableStateOf(category == CATEGORIES.first()) }
+    // 预览和发送共用同一份内容，切换类别或关闭后丢弃快照。
+    var snapshot by remember(category, attachDiagnostics) { mutableStateOf<String?>(null) }
+    fun details(): String? {
+        if (!attachDiagnostics) return null
+        val read = diagnostics ?: return null
+        val value = snapshot ?: runCatching(read).getOrDefault("").also { snapshot = it }
+        return value.takeIf { it.isNotBlank() }
+    }
     val submitting = submission.submitting
     // 填写时的提示（太短）；发送失败记在 [submission] 上，切走再回来还看得到
     var hint by remember { mutableStateOf<String?>(null) }
@@ -456,7 +464,7 @@ private fun AskForm(
         hint = null
         submission.error = null
         // 诊断信息只进提交内容，不进本地「我的反馈」
-        val payload = diagnostics?.takeIf { attachDiagnostics }?.let { runCatching(it).getOrNull() }
+        val payload = details()
             ?.let { "$text\n\n$DIAGNOSTICS_SEPARATOR\n$it" } ?: text
         val sentCategory = category
         submitScope.launch {
@@ -489,6 +497,12 @@ private fun AskForm(
 
     // 发完不换页：写作卡原地清空，发送键亮一下「已发送」，卡下面滑出一条回执
     Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
+        if (diagnostics != null) {
+            Text(
+                "每次都会发送应用版本、厂商、机型和系统版本。详细诊断还包括系统构建号、可用的冷启动统计和近期崩溃日志。",
+                style = MiuixTheme.textStyles.footnote1,
+            )
+        }
         ComposerCard(
             category = category,
             onCategory = { category = it },
@@ -496,7 +510,7 @@ private fun AskForm(
             onEdit = ::edit,
             attachDiagnostics = attachDiagnostics.takeIf { diagnostics != null },
             onAttachDiagnostics = { attachDiagnostics = it },
-            onPreviewDiagnostics = { previewDiagnostics = diagnostics?.let { runCatching(it).getOrNull() } ?: "（这次没取到诊断信息）" },
+            onPreviewDiagnostics = { previewDiagnostics = details() ?: "（这次没取到诊断信息）" },
             submitting = submitting,
             justSent = submission.justSent,
             onSubmit = { if (!submitting) submit() },
@@ -664,7 +678,7 @@ private fun DiagnosticsToggle(on: Boolean, onChange: (Boolean) -> Unit, onPrevie
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.AttachFile, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
-            Text("诊断信息", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = fg)
+            Text("附加详细诊断", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = fg)
         }
         AnimatedVisibility(on, enter = fadeIn(), exit = fadeOut()) {
             Text(
@@ -799,7 +813,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
             Text("怎么写更容易被修好", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
             listOf(
                 "先搜「大家在问」，已有回答的问题不用再提；",
-                "一条反馈只说一件事，问题附上复现步骤（诊断信息默认附带）；",
+                "一条反馈只说一件事，问题附上复现步骤（可附加详细诊断）；",
                 "开发者是本校学生志愿者，用课余时间维护，把信息写全比催促更管用；",
                 "回复会出现在「我的反馈」，可能隔几天；",
                 "精选反馈会公开，请勿填写个人信息（发送时也会自动打码）。",

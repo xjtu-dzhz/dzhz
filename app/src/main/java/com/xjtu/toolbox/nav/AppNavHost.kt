@@ -1377,6 +1377,8 @@ private fun communityDiagnostics(context: android.content.Context): String = lis
     "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}",
     "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
     "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+    runCatching { com.xjtu.toolbox.feedback.FeedbackApi.config?.diagnostics?.invoke() }
+        .getOrNull()?.takeIf { it.isNotBlank() },
     com.xjtu.toolbox.error.CrashReporter.latestCrash(context)?.let {
         "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>"
     },
