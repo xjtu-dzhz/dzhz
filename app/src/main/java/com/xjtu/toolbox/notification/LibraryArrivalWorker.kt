@@ -23,6 +23,7 @@ import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.library.MyBookingInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -61,7 +62,7 @@ class LibraryArrivalWorker(
         }
         val waiting = when (booking) {
             is LibraryProbeResult.Got -> {
-                if (booking.needsDndRefresh) DynamicScheduleScheduler.refresh(app)
+                booking.dndRefresh?.join()
                 LibraryArrivalWatch.waiting(booking.booking)
             }
             LibraryProbeResult.Failed -> true
@@ -132,14 +133,14 @@ object LibraryArrivalWatch {
 }
 
 internal sealed interface LibraryProbeResult {
-    data class Got(val booking: MyBookingInfo?, val needsDndRefresh: Boolean) : LibraryProbeResult
+    data class Got(val booking: MyBookingInfo?, val dndRefresh: Job?) : LibraryProbeResult
     /** 没去查或结果作废：没存密码、演示中、账号换了。 */
     data object Skipped : LibraryProbeResult
     data object Failed : LibraryProbeResult
 }
 
 /**
- * 后台现查一次「我的预约」，记下是否在馆，由调用方在本轮任务内刷新勿扰。
+ * 后台现查一次「我的预约」，记下是否在馆，由调用方在本轮任务内等待勿扰刷新。
  * 只认 [owner] 这个账号、只认这一代会话：中途切了账号或进了演示，结果丢掉。
  */
 internal object LibraryBookingProbe {
@@ -158,8 +159,8 @@ internal object LibraryBookingProbe {
             val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
             DemoOptions.publishIfCurrent(generation) {
                 if (owns()) {
-                    val needsDndRefresh = LibraryStatus.recordPresence(context, booking, owner)
-                    result = LibraryProbeResult.Got(booking, needsDndRefresh)
+                    val refresh = LibraryStatus.publishPresence(context, booking, owner)
+                    result = LibraryProbeResult.Got(booking, refresh)
                 }
             }
         }
