@@ -176,6 +176,8 @@ class TelemetryTest {
         assertTrue(store.pendingEvents().isEmpty())
         val optedOut = transport.lastBatch()
         assertEquals(idA, optedOut.installId)
+        assertEquals("android", optedOut.platform)
+        assertTrue(optedOut.events.single().id.isNotBlank())
         assertEquals("6.6.8", optedOut.versionName)
         assertEquals(111, optedOut.versionCode)
         assertEquals("release", optedOut.channel)

@@ -305,7 +305,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private const val KEY_SCHEDULE_ATTENDANCE_BADGE = "schedule_attendance_badge"
         private const val KEY_SCHEDULE_OPEN_WEEK_VIEW = "schedule_open_week_view"
         private const val KEY_EULA_VERSION = "eula_accepted_version"
-        const val EULA_VERSION = 4
+        const val EULA_VERSION = 5
         private const val KEY_SCHEDULE_SOURCE = "schedule_source"
 
         const val SCHEDULE_SOURCE_JWXT = "jwxt"

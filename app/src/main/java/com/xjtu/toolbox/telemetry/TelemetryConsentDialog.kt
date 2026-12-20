@@ -40,7 +40,7 @@ internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) 
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "允许后仅上报：随机安装标识、应用版本、平台，以及每个自然日的一次活跃记录。" +
+                text = "允许后每天发送一次活跃记录，用于统计活跃设备和版本分布。" +
                     "不会收集学号、账号、成绩、课表、聊天或公告正文，也不使用广告或设备硬件标识。",
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -61,8 +61,8 @@ internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) 
                 )
             }
             Text(
-                text = "暂不开启也会生成并上报一个随机安装标识及「暂不开启」状态，仅用于统计选择人数，不会上报活跃或版本数据。" +
-                    "之后在设置中重新开启，会沿用同一标识并转入正常统计。可随时在「设置 → 数据与隐私 → 匿名使用统计」切换。",
+                text = "选择「暂不开启」或关闭统计时，仍会发送一次选择状态，不再发送活跃记录。" +
+                    "两种记录都包含随机安装标识、应用版本和构建号、渠道、平台、事件标识和时间。可在「设置 → 数据与隐私」切换，重新开启会沿用同一安装标识。",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )

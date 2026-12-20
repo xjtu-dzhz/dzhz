@@ -483,7 +483,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
         if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
             SwitchPreference(
                 title = "匿名使用统计",
-                summary = "允许时统计活跃与版本；关闭时仅上报随机标识和暂不开启状态，不计入活跃。不含学号、账号或使用内容",
+                summary = "开启后每天发送活跃记录。关闭时仍会发送一次关闭状态，包含随机安装标识、应用版本和构建号、渠道、平台、事件标识和时间",
                 checked = telemetryEnabled,
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onCheckedChange = {

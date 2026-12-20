@@ -276,9 +276,10 @@ class CredentialStore(context: Context) {
         private const val KEY_EULA_VERSION = "eula_accepted_version"
         /**
          * 用户协议版本号，更新协议内容时递增。
+         * 5：说明匿名使用统计关闭时仍会发送的字段。
          * 4：新增崩溃日志匿名上报的说明（[com.xjtu.toolbox.error.CrashReporter]）。
          */
-        const val CURRENT_EULA_VERSION = 4
+        const val CURRENT_EULA_VERSION = 5
 
         private const val KEY_UPDATE_CHANNEL = "update_channel"
         private const val KEY_UPDATE_TRACK = "update_track"
