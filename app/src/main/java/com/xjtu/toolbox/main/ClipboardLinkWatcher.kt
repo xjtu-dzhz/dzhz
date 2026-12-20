@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +15,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
+import com.xjtu.toolbox.browser.ClipboardLinkHit
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.browser.clipboardLinkMessage
 import kotlinx.coroutines.CancellationException
@@ -34,7 +36,8 @@ import kotlinx.coroutines.withContext
  * - **不在主界面**（压栈子页、小岱页、大半屏小岱开着）：不用悬浮球冒泡，改在底部显示一条可点的消息条
  *   （见 [ClipboardLinkBarHost]），点消息条直接进内置浏览器。
  *
- * 真正显示出去那一刻才标记「已提醒」：被挡下、或关掉开关的那次不算提醒过。
+ * 真正显示出去那一刻才标记「已提醒」（按剪贴板时间戳记这一次复制）：被挡下、或关掉开关的那次不算提醒过；
+ * 同一次复制不会因为来回切前后台而反复提醒，重新复制一条才再提醒。
  *
  * @param bubbleSlotReady 主界面此刻露着且不在小岱页（有小岱球头顶的气泡位）
  * @param focused 窗口此刻有焦点（默认读窗口信息；单测可直接传）
@@ -48,7 +51,7 @@ internal fun ClipboardLinkWatcher(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) { ClipboardSchoolLink.load(context) }
     val enabled = ClipboardSchoolLink.enabled
-    var pending by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<ClipboardLinkHit?>(null) }
 
     // 开关关掉：已经冒出来的气泡、正在显示的底部消息条一并收回，待显示的也作废
     LaunchedEffect(enabled) {
@@ -67,21 +70,21 @@ internal fun ClipboardLinkWatcher(
             try {
                 // 等这一帧画完再读：剪贴板检查不抢启动
                 withFrameNanos { }
-                val target = withContext(Dispatchers.IO) { ClipboardSchoolLink.findNew(context) }
-                if (target != null) pending = target
+                val hit = withContext(Dispatchers.IO) { ClipboardSchoolLink.findNew(context) }
+                if (hit != null) pending = hit
                 // 留在 RESUMED 里；下一次回前台由 repeatOnLifecycle 重新执行本块
                 awaitCancellation()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // 读剪贴板失败（厂商限制等）不影响盒子，也不记成「提醒过」
-                android.util.Log.w("ClipboardLink", "检查剪贴板失败", e)
+                Log.w("ClipboardLink", "检查剪贴板失败", e)
             }
         }
     }
 
     LaunchedEffect(pending, enabled, focused, bubbleSlotReady) {
-        val target = pending ?: return@LaunchedEffect
+        val hit = pending ?: return@LaunchedEffect
         if (!enabled) {
             pending = null
             return@LaunchedEffect
@@ -89,8 +92,8 @@ internal fun ClipboardLinkWatcher(
         if (!focused) return@LaunchedEffect
         if (!bubbleSlotReady) {
             // 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：底部消息条，不等气泡位
-            ClipboardSchoolLink.markBubbled(context, target)
-            ClipboardLinkBar.show(target)
+            ClipboardSchoolLink.markAlerted(context, hit)
+            ClipboardLinkBar.show(hit.target)
             pending = null
             return@LaunchedEffect
         }
@@ -100,8 +103,8 @@ internal fun ClipboardLinkWatcher(
             focused && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
         }.first { it }
         if (!enabled || ProactiveBubbleHost.message != null) return@LaunchedEffect
-        ClipboardSchoolLink.markBubbled(context, target)
-        ProactiveBubbleHost.message = clipboardLinkMessage(target)
+        ClipboardSchoolLink.markAlerted(context, hit)
+        ProactiveBubbleHost.message = clipboardLinkMessage(hit.target)
         pending = null
     }
 }

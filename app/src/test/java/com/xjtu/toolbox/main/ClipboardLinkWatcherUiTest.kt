@@ -15,8 +15,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveMessage
+import com.xjtu.toolbox.browser.ClipboardLinkHit
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.browser.clipboardLinkBubbleText
+import com.xjtu.toolbox.browser.readClipboardSnapshot
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
@@ -37,7 +39,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 剪贴板里的校园链接 → 提示用户（[ClipboardLinkWatcher] + [ClipboardLinkBarHost]）：
- * - 开关默认关不提示；打开后回前台读一次就提示；同一条不再提示；
+ * - 开关默认关不提示；打开后回前台读一次就提示；同一次复制回前台不再重复提示，重新复制同一条会再提示；
  * - 主界面（小岱球头顶有气泡位）：小岱冒泡，内容只露「剪贴板校园链接：域名…」，点气泡进内置浏览器；
  *   别的气泡在冒时先让位，等它冒完再冒；
  * - 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：不用悬浮球冒泡，改在底部显示可点的消息条，点它进内置浏览器。
@@ -138,7 +140,7 @@ class ClipboardLinkWatcherUiTest {
         assertEquals(AppRoute.Browser(link, external = true), msg.openRoute)
         assertEquals("点气泡直接进浏览器，不进小岱对话", "", msg.prompt)
         // 真冒上去那一刻才记「已提醒」；主界面走气泡，不走底部消息条
-        assertEquals(setOf(link), ClipboardSchoolLink.bubbled(app))
+        assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
         assertNull(ClipboardLinkBar.target)
     }
 
@@ -148,7 +150,7 @@ class ClipboardLinkWatcherUiTest {
         // 不在主界面：不冒泡（不用悬浮球冒泡），改显示底部消息条
         assertNull("不在主界面时不用悬浮球冒泡", ProactiveBubbleHost.message)
         assertEquals(link, ClipboardLinkBar.target)
-        assertEquals("消息条显示出去那一刻就记已提醒", setOf(link), ClipboardSchoolLink.bubbled(app))
+        assertEquals("消息条显示出去那一刻就记已提醒", link, ClipboardSchoolLink.lastAlerted(app)?.target)
         // 消息条文案：只露域名 + …，不露路径参数
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
@@ -211,6 +213,38 @@ class ClipboardLinkWatcherUiTest {
         assertEquals("剪贴板校园链接：ywtb.xjtu.edu.cn…", ProactiveBubbleHost.message?.text)
     }
 
+    @Test fun recopyingTheSameLinkAlertsAgain() {
+        var focused by mutableStateOf(true)
+        ClipboardSchoolLink.setEnabled(app, true)
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = focused)
+                }
+            }
+        }
+        waitForClipboardBubble()
+        compose.runOnIdle { ProactiveBubbleHost.clear() }
+        // 模拟「用户重新复制了一次同一条链接」：剪贴板里还是那条，但系统记的剪贴板时间戳变成了新的。
+        // 上一次提醒记的是旧时间戳（这里把落盘的那次调成和当前时间戳不同即可，不依赖 Robolectric 怎么给时间戳赋值）。
+        val stamp = readClipboardSnapshot(app)?.stamp ?: 0L
+        // 故意把落盘时间戳错开 1 ms：若它恰好和当前相同（极端巧合）就再错开一点
+        ClipboardSchoolLink.markAlerted(app, ClipboardLinkHit(link, if (stamp != Long.MAX_VALUE - 1) stamp + 1 else stamp - 1))
+        compose.runOnIdle { focused = false }
+        pumpFrames()
+        compose.runOnIdle { focused = true }
+        waitForClipboardBubble()
+        assertEquals(expectedText, ProactiveBubbleHost.message?.text)
+        assertEquals(AppRoute.Browser(link, external = true), ProactiveBubbleHost.message?.openRoute)
+        // 这一次提醒之后，同一次复制再回前台又安静了
+        compose.runOnIdle { ProactiveBubbleHost.clear() }
+        compose.runOnIdle { focused = false }
+        pumpFrames()
+        compose.runOnIdle { focused = true }
+        pumpFrames(rounds = 20)
+        assertNull("同一次复制回前台不再重复冒", ProactiveBubbleHost.message)
+    }
+
     @Test fun onMainPageWaitsWhileAnotherBubbleIsShowing() {
         ClipboardSchoolLink.setEnabled(app, false)
         compose.setContent {
@@ -227,13 +261,13 @@ class ClipboardLinkWatcherUiTest {
         }
         pumpFrames(rounds = 10)
         assertEquals("other", ProactiveBubbleHost.message?.id)
-        assertEquals("被挡下的那次不算提醒过", emptySet<String>(), ClipboardSchoolLink.bubbled(app))
+        assertNull("被挡下的那次不算提醒过", ClipboardSchoolLink.lastAlerted(app))
         assertNull("主界面不走底部消息条", ClipboardLinkBar.target)
         // 位置空出来：立刻冒剪贴板这条
         compose.runOnIdle { ProactiveBubbleHost.clear() }
         waitForClipboardBubble()
         assertEquals(expectedText, ProactiveBubbleHost.message?.text)
-        assertEquals(setOf(link), ClipboardSchoolLink.bubbled(app))
+        assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
     }
 
     @Test fun turningSwitchOffWithdrawsShownBubbleAndBottomBar() {

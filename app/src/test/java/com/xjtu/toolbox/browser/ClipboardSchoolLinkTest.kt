@@ -17,8 +17,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * 「自动识别剪贴板」的判定：剪贴板文本只认整条 http/https 校园链接、同一条只冒一次、
- * 开关默认关且持久化、气泡点开直接进内置浏览器（external，带登录态）。
+ * 「自动识别剪贴板」的判定：剪贴板文本只认整条校园链接（带不带协议头都行）、
+ * 同一次复制只提醒一次（重新复制同一条会再提醒）、开关默认关且持久化、
+ * 气泡点开直接进内置浏览器（external，带登录态）。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [35], application = Application::class)
@@ -90,67 +91,69 @@ class ClipboardSchoolLinkTest {
         // 省协议的登录中转页同样还原成原始校务地址
         val relay = "login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8")
         assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", clipboardSchoolLink(relay))
-        // 同一条链接带不带协议头，解析后的目标是同一条：去重不会重复提醒
+        // 同一条链接带不带协议头，解析后的目标是同一条
         assertEquals(clipboardSchoolLink("https://jwxt.xjtu.edu.cn/cjcx?xq=1"), clipboardSchoolLink("jwxt.xjtu.edu.cn/cjcx?xq=1"))
     }
 
-    // ── 同一条只冒一次 ──
+    // ── 同一次复制只提醒一次；重新复制（哪怕同一条）会再提醒 ──
 
-    @Test fun sameLinkBubblesOnlyOnceUntilClipboardChangesToAnotherCampusLink() {
+    @Test fun sameClipIsAnnouncedOnceButRecopyingTheSameLinkAnnouncesAgain() {
         val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
         val b = "https://ywtb.xjtu.edu.cn/main.html"
-        val seen = mutableSetOf<String>()
-        fun next(raw: String): String? = announceableClipboardLink(raw, seen)?.also { seen += it }
-        // 第一次遇到 A：冒
-        assertEquals(a, next(a))
-        // 还是 A（前后空白变了也一样）：不再冒
-        assertNull(next(a))
-        assertNull(next("  $a\n"))
-        // 同一条 http 写法解析后还是 A：不重复冒
-        assertNull(next("http://jwxt.xjtu.edu.cn/cjcx?xq=1"))
-        // 省了协议头的写法解析后还是 A：同样不重复冒
-        assertNull(next("jwxt.xjtu.edu.cn/cjcx?xq=1"))
-        // 换成 B：冒一次
-        assertEquals(b, next(b))
-        // 又切回 A：这一次运行里已经提醒过，不再冒
-        assertNull(next(a))
-        // 非校园链接不冒，也不占「已提醒」
-        assertNull(next("https://example.com/"))
-        // 没冒过的 C 照常冒
+        // 第 1 次复制 A：提醒
+        val first = announceableClipboardLink(a, stamp = 100L, lastTarget = null, lastStamp = 0L)
+        assertEquals(ClipboardLinkHit(a, 100L), first)
+        // 同一次复制（时间戳不变）反复回前台：不再提醒；换成 http 写法、省协议写法也一样（剪贴板里还是同一次复制）
+        assertNull(announceableClipboardLink(a, stamp = 100L, lastTarget = a, lastStamp = 100L))
+        assertNull(announceableClipboardLink("http://jwxt.xjtu.edu.cn/cjcx?xq=1", stamp = 100L, lastTarget = a, lastStamp = 100L))
+        assertNull(announceableClipboardLink("jwxt.xjtu.edu.cn/cjcx?xq=1", stamp = 100L, lastTarget = a, lastStamp = 100L))
+        // 用户重新复制了同一条 A（时间戳变了）：再提醒一次——这是上一版「永久拉黑」丢掉的场景
+        assertEquals(ClipboardLinkHit(a, 200L), announceableClipboardLink(a, stamp = 200L, lastTarget = a, lastStamp = 100L))
+        // 复制 B：提醒；同一次复制的 B 不再提醒
+        assertEquals(ClipboardLinkHit(b, 300L), announceableClipboardLink(b, stamp = 300L, lastTarget = a, lastStamp = 200L))
+        assertNull(announceableClipboardLink(b, stamp = 300L, lastTarget = b, lastStamp = 300L))
+        // 非校园链接不提醒
+        assertNull(announceableClipboardLink("https://example.com/", stamp = 400L, lastTarget = b, lastStamp = 300L))
+        // 时间戳拿不到（恒为 0）的 ROM：退化成「同一条只提醒一次」，同一次复制不会反复弹；换一条照常提醒
         val c = "https://library.xjtu.edu.cn/"
-        assertEquals(c, next(c))
+        assertEquals(ClipboardLinkHit(c, 0L), announceableClipboardLink(c, stamp = 0L, lastTarget = b, lastStamp = 300L))
+        assertNull(announceableClipboardLink(c, stamp = 0L, lastTarget = c, lastStamp = 0L))
+        assertEquals(ClipboardLinkHit(a, 0L), announceableClipboardLink(a, stamp = 0L, lastTarget = c, lastStamp = 0L))
     }
 
-    @Test fun persistedHistoryKeepsTheSameLinkQuietAcrossRestarts() {
+    @Test fun alertedClipStaysQuietAcrossRestartsAndLegacyBlacklistIsCleared() {
         val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
         val relay = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode(a, "UTF-8")
         ClipboardSchoolLink.setEnabled(app, true)
-        ClipboardSchoolLink.markBubbled(app, a)
-        // 进程重启：内存里什么都不剩，只靠落盘的历史
+        // 旧版本留下的永久黑名单：升级后读盘时清掉，不再压着新提醒
+        app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).edit()
+            .putString("bubbled_links", "$a\nhttps://ywtb.xjtu.edu.cn/main.html").commit()
         ClipboardSchoolLink.load(app)
-        assertTrue(a in ClipboardSchoolLink.bubbled(app))
-        // 剪贴板里还是同一条（或它的登录中转写法）：不冒
+        assertNull("旧黑名单已被清掉", ClipboardSchoolLink.lastAlerted(app))
+        copy(a)
+        val hit = ClipboardSchoolLink.findNew(app)
+        assertEquals(a, hit?.target)
+        // 还没标记之前再读还是它（只读不写）
+        assertEquals(hit, ClipboardSchoolLink.findNew(app))
+        ClipboardSchoolLink.markAlerted(app, hit!!)
+        // 进程重启：内存里什么都不剩，只靠落盘的那一次记录
+        ClipboardSchoolLink.load(app)
+        assertEquals(ClipboardSchoolLink.lastAlerted(app)?.target, a)
+        // 同一次复制还是那条链接（或它的登录中转写法）：不再提醒
         copy(a)
         assertNull(ClipboardSchoolLink.findNew(app))
         copy(relay)
         assertNull(ClipboardSchoolLink.findNew(app))
-        // 换一条新的校园链接：冒
+        // 换一条新的校园链接：提醒
         val b = "https://ywtb.xjtu.edu.cn/main.html"
         copy(b)
-        assertEquals(b, ClipboardSchoolLink.findNew(app))
-        // 读剪贴板只读不写：没标记之前再读还是它，标记之后才不再冒
-        assertEquals(b, ClipboardSchoolLink.findNew(app))
-        ClipboardSchoolLink.markBubbled(app, b)
+        assertEquals(b, ClipboardSchoolLink.findNew(app)?.target)
+        ClipboardSchoolLink.markAlerted(app, ClipboardSchoolLink.findNew(app)!!)
         assertNull(ClipboardSchoolLink.findNew(app))
-    }
-
-    @Test fun historyIsBoundedSoThePreferenceFileDoesNotGrowForever() {
-        val links = (1..40).map { "https://jwxt.xjtu.edu.cn/page/$it" }
-        links.forEach { ClipboardSchoolLink.markBubbled(app, it) }
-        val kept = ClipboardSchoolLink.bubbled(app)
-        assertEquals(24, kept.size)
-        assertTrue(links.last() in kept)
-        assertFalse(links.first() in kept)
+        // 只记「上一次」那一次复制：偏好文件不会无限长
+        val prefs = app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE)
+        assertFalse(prefs.contains("bubbled_links"))
+        assertEquals(b, prefs.getString("last_alerted_target", null))
     }
 
     // ── 开关默认关，关着时一次也不读剪贴板 ──
@@ -159,19 +162,19 @@ class ClipboardSchoolLinkTest {
         // 全新安装：默认关
         assertFalse(ClipboardSchoolLink.isEnabled(app))
         assertFalse(ClipboardSchoolLink.enabled)
-        // 默认关时剪贴板里就是校园链接也不冒
+        // 默认关时剪贴板里就是校园链接也不提醒
         copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
         assertNull(ClipboardSchoolLink.findNew(app))
-        assertTrue(ClipboardSchoolLink.bubbled(app).isEmpty())
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
 
         // 打开：落盘，重启后还是开的，并且立刻能识别
         ClipboardSchoolLink.setEnabled(app, true)
         assertTrue(ClipboardSchoolLink.enabled)
         ClipboardSchoolLink.load(app)
         assertTrue(ClipboardSchoolLink.enabled)
-        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.findNew(app))
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.findNew(app)?.target)
 
-        // 关掉：落盘，重启后还是关的，再读也不冒
+        // 关掉：落盘，重启后还是关的，再读也不提醒
         ClipboardSchoolLink.setEnabled(app, false)
         ClipboardSchoolLink.load(app)
         assertFalse(ClipboardSchoolLink.enabled)
@@ -180,7 +183,7 @@ class ClipboardSchoolLinkTest {
 
     @Test fun missingOrEmptyClipboardIsHarmless() {
         ClipboardSchoolLink.setEnabled(app, true)
-        // 空文本、空白文本不冒
+        // 空文本、空白文本不提醒
         copy("")
         assertNull(ClipboardSchoolLink.findNew(app))
         copy("   \n")
@@ -204,6 +207,15 @@ class ClipboardSchoolLinkTest {
     @Test fun clipboardTextIsReadFromThePrimaryClip() {
         copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
         assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", readClipboardText(app))
+        // 读出来的是文本 + 剪贴板时间戳；时间戳来自系统，重新复制一次会变（拿不到时为 0，不抛）
+        val first = readClipboardSnapshot(app)
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", first?.text)
+        // Robolectric 的时钟不走真实时间：显式把系统时钟往前拨一点，模拟用户过一会儿又复制了一次
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50))
+        copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        val second = readClipboardSnapshot(app)
+        assertTrue("系统应给出非零的剪贴板时间戳", first != null && first.stamp != 0L)
+        assertTrue("重新复制一次时间戳会变", second != null && first != null && first.stamp != second.stamp)
     }
 
     // ── 气泡点开直接进内置浏览器 ──

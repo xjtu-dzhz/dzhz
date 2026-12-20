@@ -66,11 +66,11 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 /** 「自动识别剪贴板」卡片的主说明：效果 + 不阻塞启动。 */
 internal const val CLIPBOARD_LINK_EFFECT =
     "进入盒子或切回盒子时，自动看看剪贴板里有没有校园链接，不拖慢启动。" +
-        "发现有，小岱会冒个泡，点气泡直接用内置浏览器打开，带着统一认证登录态。"
+        "发现有，主界面小岱会冒个泡、其他页面底部会弹一条消息条，点它直接用内置浏览器打开，带着统一认证登录态。"
 
 /** 开关打开时的状态说明。 */
 internal const val CLIPBOARD_LINK_EFFECT_ON =
-    "已开启 · 只在盒子处于前台时读取，同一条链接只提醒一次，内容不会上传。"
+    "已开启 · 只在盒子处于前台时读取，每次复制只提醒一次（重新复制同一条会再提醒），内容不会上传。"
 
 /** 开关关闭时的状态说明（默认关）。 */
 internal const val CLIPBOARD_LINK_EFFECT_OFF =

@@ -15,24 +15,28 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * 校园链接的「剪贴板识别」：和「默认打开」并列的另一条进浏览器的路。
  *
  * 默认打开靠系统把链接派给本应用；这里不依赖系统授权——盒子自己在前台看一眼剪贴板，
- * 发现整条内容就是一条校园链接，就让小岱冒个泡，点气泡直接用内置浏览器打开（external = true，带登录态）。
+ * 发现整条内容就是一条校园链接，就让小岱冒个泡（不在主界面时底部弹消息条），
+ * 点它直接用内置浏览器打开（external = true，带登录态）。
  *
  * 几条规矩：
  * - 开关默认关，关着时一次也不读剪贴板；
  * - 只在前台、窗口有焦点时读（Android 10+ 后台本来就读不到，也不该在后台窥探剪贴板）；
  * - 只认「整条剪贴内容就是一条校园链接」：带协议头的、省了协议的（`jwxt.xjtu.edu.cn/...`、`jwxt.xjtu.edu.cn`）
  *   都认，省协议的按 https 补全；带别的话的分享文案、没有点的主机名、普通文字都不猜；
- * - 同一条链接只冒一次：记住的是解析后的目标地址（http 升级、登录中转还原之后），
- *   点开、划掉、自动收起都算提醒过，不再为它冒泡；剪贴板换成另一条没提醒过的校园链接才重新冒泡；
- * - 剪贴板内容只在本机比对域名，不外传、不落盘。
+ * - **同一次复制只提醒一次**：记住的是「解析后的目标地址（http 升级、登录中转还原之后）+ 这次复制的时间戳」。
+ *   点开、划掉、自动收起、来回切前后台都算这一次已经提醒过，不再为它弹；
+ *   用户**重新复制一次**（哪怕还是同一条链接，剪贴板时间戳变了）才会再提醒。
+ *   以前按「提醒过的链接永久拉黑」记的，重新复制同一条永远不会再弹，看起来就像功能坏了——所以改成按次记；
+ * - 剪贴板内容只在本机比对域名，不外传、不落盘（落盘的只有提醒过的那条目标地址与时间戳）。
  */
 internal object ClipboardSchoolLink {
     private const val PREFS = "school_link_clipboard"
     private const val KEY_ENABLED = "enabled"
-    private const val KEY_BUBBLED = "bubbled_links"
+    private const val KEY_LAST_TARGET = "last_alerted_target"
+    private const val KEY_LAST_STAMP = "last_alerted_stamp"
 
-    /** 记住最近提醒过的几条链接；超过就只留最新的一条，免得偏好文件无限长。 */
-    private const val MAX_REMEMBERED = 24
+    /** 旧版本把「提醒过的链接」永久记下来的键；升级后清掉，免得旧记录继续压着新提醒。 */
+    private const val LEGACY_KEY_BUBBLED = "bubbled_links"
 
     /** 小岱气泡的 id：主界面气泡靠它认「这是剪贴板提醒」。 */
     const val MESSAGE_ID = "clipboard_link"
@@ -48,7 +52,10 @@ internal object ClipboardSchoolLink {
 
     /** 从磁盘读一次开关状态写进 [enabled]。幂等；窗口创建时调一次，之后 Compose 里读到的就是可观察状态。 */
     fun load(context: Context) {
-        enabled = prefs(context).getBoolean(KEY_ENABLED, false)
+        val p = prefs(context)
+        enabled = p.getBoolean(KEY_ENABLED, false)
+        // 旧版本的永久黑名单：只清一次，清完旧的同一条链接也能重新提醒
+        if (p.contains(LEGACY_KEY_BUBBLED)) p.edit().remove(LEGACY_KEY_BUBBLED).apply()
         loaded = true
     }
 
@@ -64,30 +71,42 @@ internal object ClipboardSchoolLink {
         prefs(context).edit().putBoolean(KEY_ENABLED, value).apply()
     }
 
-    /** 最近提醒过的链接（解析后的目标地址），按先后顺序存成一行一条。 */
-    private fun recentBubbled(context: Context): List<String> =
-        prefs(context).getString(KEY_BUBBLED, "").orEmpty().split('\n').filter { it.isNotEmpty() }
+    /** 上一次真正提醒出去的那次复制；没提醒过返回 null。 */
+    fun lastAlerted(context: Context): ClipboardLinkHit? {
+        val p = prefs(context)
+        val target = p.getString(KEY_LAST_TARGET, null) ?: return null
+        return ClipboardLinkHit(target, p.getLong(KEY_LAST_STAMP, 0L))
+    }
 
-    /** 已经冒过泡的链接（解析后的目标地址）。 */
-    fun bubbled(context: Context): Set<String> = recentBubbled(context).toSet()
-
-    fun markBubbled(context: Context, target: String) {
-        val next = (recentBubbled(context).filter { it != target } + target).takeLast(MAX_REMEMBERED)
-        prefs(context).edit().putString(KEY_BUBBLED, next.joinToString("\n")).apply()
+    /** 记下「这一次复制已经提醒过」。 */
+    fun markAlerted(context: Context, hit: ClipboardLinkHit) {
+        prefs(context).edit()
+            .putString(KEY_LAST_TARGET, hit.target)
+            .putLong(KEY_LAST_STAMP, hit.stamp)
+            .apply()
     }
 
     /**
-     * 读一次剪贴板，返回「还没冒过泡的校园链接」；开关关着、剪贴板里不是校园链接、或同一条已经冒过，都返回 null。
+     * 读一次剪贴板，返回「这次复制还没提醒过的校园链接」；开关关着、剪贴板里不是校园链接、
+     * 或这一次复制已经提醒过，都返回 null。
      *
-     * 只读不写：标记已冒泡由调用方在气泡真的挂上去时做（[markBubbled]），
-     * 免得被别的气泡挡下、或小岱页不冒泡的那次也算「提醒过了」。
+     * 只读不写：标记已提醒由调用方在气泡 / 消息条真的显示出去时做（[markAlerted]），
+     * 免得被别的气泡挡下、或关掉开关的那次也算「提醒过了」。
      * 调用方负责只在 App 处于前台、窗口有焦点时调用。
      */
-    fun findNew(context: Context): String? {
+    fun findNew(context: Context): ClipboardLinkHit? {
         if (!isEnabled(context)) return null
-        return announceableClipboardLink(readClipboardText(context), bubbled(context))
+        val snapshot = readClipboardSnapshot(context) ?: return null
+        val last = lastAlerted(context)
+        return announceableClipboardLink(snapshot.text, snapshot.stamp, last?.target, last?.stamp ?: 0L)
     }
 }
+
+/** 剪贴板里读到的一条文本，以及系统记的「这次复制是什么时候放的」（剪贴板时间戳）。 */
+internal data class ClipboardSnapshot(val text: String, val stamp: Long)
+
+/** 一条值得提醒的校园链接：解析后的目标地址 + 来源那次复制的剪贴板时间戳。 */
+internal data class ClipboardLinkHit(val target: String, val stamp: Long)
 
 /** 剪贴板提醒气泡 / 消息条的开头：后面跟「域名 + …」，让用户一眼看出是哪条链接（不露路径和参数）。 */
 internal const val CLIPBOARD_LINK_PROMPT = "剪贴板校园链接"
@@ -138,21 +157,42 @@ internal fun clipboardSchoolLink(raw: String?): String? {
 }
 
 /**
- * 这次读到的剪贴板文本该不该冒泡：是校园链接，且解析后的目标地址还没提醒过。
+ * 这次读到的剪贴板内容该不该提醒：是校园链接，且不是「上一次已经提醒过的那一次复制」。
+ *
+ * 判据是 [stamp]（系统剪贴板时间戳）：同一次复制反复回前台看，时间戳不变 → 不再提醒；
+ * 用户重新复制一次同一条链接，时间戳变了 → 再提醒。个别 ROM 时间戳拿不到（恒为 0）时，
+ * 退化成「同一条链接只提醒一次」，至少不会在同一次复制上反复弹。
  * 纯函数，时间与磁盘都不碰，单测直接对着它断言。
  */
-internal fun announceableClipboardLink(raw: String?, alreadyBubbled: Set<String>): String? =
-    clipboardSchoolLink(raw)?.takeIf { it !in alreadyBubbled }
+internal fun announceableClipboardLink(
+    raw: String?,
+    stamp: Long,
+    lastTarget: String?,
+    lastStamp: Long,
+): ClipboardLinkHit? {
+    val target = clipboardSchoolLink(raw) ?: return null
+    if (lastTarget != null && target == lastTarget && stamp == lastStamp) return null
+    return ClipboardLinkHit(target, stamp)
+}
 
 /**
- * 读剪贴板里第一条非空文本；读不到（后台无焦点、空剪贴板、厂商限制）返回 null，绝不抛。
+ * 读剪贴板里第一条非空文本，连同系统记的剪贴板时间戳；读不到（后台无焦点、空剪贴板、厂商限制）返回 null，绝不抛。
  * 密码管理器等标了敏感的内容（EXTRA_IS_SENSITIVE）一律不碰。
  */
-internal fun readClipboardText(context: Context): String? = runCatching {
+internal fun readClipboardSnapshot(context: Context): ClipboardSnapshot? = runCatching {
     val manager = context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
     val clip = manager.primaryClip ?: return null
-    if (clip.description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true) return null
-    (0 until clip.itemCount).asSequence()
-        .mapNotNull { clip.getItemAt(it).text?.toString() }
-        .firstOrNull { it.isNotBlank() }
+    // 读敏感标记单独兜底：个别 ROM 的 extras 取不到时不能把整次读取一起废掉
+    val sensitive = runCatching {
+        clip.description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
+    }.getOrDefault(false)
+    if (sensitive) return null
+    val text = (0 until clip.itemCount).asSequence()
+        .mapNotNull { runCatching { clip.getItemAt(it).text?.toString() }.getOrNull() }
+        .firstOrNull { it.isNotBlank() } ?: return null
+    val stamp = runCatching { clip.description?.timestamp ?: 0L }.getOrDefault(0L)
+    ClipboardSnapshot(text, stamp)
 }.getOrNull()
+
+/** 只要文本的便捷读法（诊断 / 单测用）。 */
+internal fun readClipboardText(context: Context): String? = readClipboardSnapshot(context)?.text
