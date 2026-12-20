@@ -150,4 +150,27 @@ class QaSearchTest {
             assertTrue(searchQa(query, listOf(noise)).isEmpty(), query)
         }
     }
+
+    @Test fun everyBuiltInServiceAliasAndFeatureIsSearchableInQuestionsAndAnswers() {
+        for (service in com.xjtu.toolbox.home.AppServices.all) {
+            val names = service.aliases + service.features.map { it.substringBefore('：') } + service.title
+            for (name in names) {
+                val question = FeedbackPublicQa(name, "")
+                val answer = FeedbackPublicQa("", name)
+                val hits = searchQa(name, listOf(answer, question))
+                assertEquals(listOf(question, answer), hits.map { it.qa }, name)
+                assertTrue(name.indices in qaHighlights(name, hits.first().terms, true), name)
+                if (name == service.title) assertEquals(question, searchQa(name, listOf(question), drafting = true).single().qa)
+            }
+        }
+    }
+
+    @Test fun relatedServiceFollowsLiteralResultsAndNeverTriggersDraftSuggestions() {
+        val category = FeedbackPublicQa("学辅资料", "")
+        val direct = FeedbackPublicQa("仲英学辅", "")
+        assertEquals(listOf(direct, category), searchQa("仲英学辅", listOf(category, direct)).map { it.qa })
+        assertTrue(searchQa("今天", listOf(FeedbackPublicQa("日程", ""))).isEmpty())
+        assertTrue(searchQa("课程", listOf(FeedbackPublicQa("日程", "")), drafting = true).isEmpty())
+        assertTrue(searchQa("课件", listOf(FeedbackPublicQa("思源", ""))).isEmpty())
+    }
 }
