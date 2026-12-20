@@ -1,14 +1,22 @@
-# 反馈问答词典
+# 反馈问答离线词典
 
-编辑 [qa.json](qa.json) 后重新构建即可。Android、桌面和 Web 共用同一份数据，运行时无需联网。构建生成的文件不需要手改。
+改词只需编辑对应的 UTF-8 JSON，再重新构建应用。下面每行对应一个独立文件。测试样例只记录预期行为，加词无需同步复制到测试数据。
 
-| 层 | 来源 | 用法 |
+| 想改什么 | 文件 | 生效方式 |
 | --- | --- | --- |
-| 功能目录 | [AppServices.all](../../../shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt) | 自动收录服务名、别名和子功能名。明确搜索唯一归属的目录词时，所属服务排在直接匹配之后。草稿不会仅凭归属推荐。 |
-| 双向同义词 | `synonyms` | 每行一组可互换的说法，例如 `["校园卡", "饭卡", "一卡通"]`。一个词只放一组，首词用纯中文或英文数字，英文用半角小写。 |
-| 单向关联 | `expandWhenAlone` | 查询只剩这个词才扩展到目标组。例如单搜“成绩”能找到绩点，搜 GPA 不会因此推荐小游戏成绩。目标写已有同义词。 |
-| 过滤 | `filters` | `stopWords` 去套话，`draftOnly` 仅在写反馈时过滤，`noServiceExpansion` 阻止通用词反推所属服务。 |
+| 按功能找入口 | [serviceKeywords.json](serviceKeywords.json) | 在服务标题下加词。例如搜「订场」可找到「场馆预订」。直接命中优先，仅凭所属服务不会触发草稿查重。 |
+| 口语问题 | [phrases.json](phrases.json) | 先识别完整短语，再去套话。「下载不了」可命中「下载失败」，反向不扩展。目标按字面匹配。 |
+| 同一个意思的不同叫法 | [synonyms.json](synonyms.json) | 每组双向互查，例如「餐卡」与「校园卡」。一个词只放一组，首词用纯中文或纯英文数字。 |
+| 仅整句关联 | [expandWhenAlone.json](expandWhenAlone.json) | 去掉套话后只剩「成绩」才关联「绩点」。目标若有同义词，自动复用整组。 |
+| 过滤干扰词 | [filters.json](filters.json) | stopWords 去套话，draftOnly 仅过滤草稿，noServiceExpansion 禁止通用词推断所属服务。 |
+| 切词和拼音 | [tokenization.json](tokenization.json) | 中文片段长度、草稿英文最短长度、拼音长度及长文本普通片段上限。 |
+| 排序和推荐数量 | [ranking.json](ranking.json) | 标题与回答权重、搜索和查重最低覆盖率、长草稿分数上限、同分排序、推荐条数。 |
+| 问答页面文案 | [labels.json](labels.json) | 搜索、类别、空状态及查重提示。保留类别占位符 `{category}`。 |
 
-分词前先去套话，之后做同义词和单向关联匹配，最后补充目录结果。不要把同一页面的所有关键词塞进同义词组。例如座位、场馆、预约应分开。
+服务标题沿用 [AppServices](../../../shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt) 的原名。服务目录已有的标题、别名和子功能名自动参与搜索，无需复制。其余检索词用半角小写英文，避免空词。短语同位置优先匹配长词。
 
-在仓库根目录运行 `./gradlew :feature:community:jvmTest --tests '*Qa*Test*'`。测试会核对嵌入内容、每个同义词、单向关联、目录覆盖和误匹配样例。
+## 验证
+
+在仓库根目录执行 `./gradlew :feature:community:jvmTest`。测试会逐项核对打包内容、功能归属、短语命中、同义词切分和参数范围。需要新增回归场景时，在 [测试数据](../src/jvmTest/resources/feedback/) 中添加问答和预期结果。
+
+构建任务 embedQaDictionary 按文件名排序，以文件名去掉扩展名作为字段，合并到各端的公共代码。现有层增删词条无需改 Kotlin 或构建脚本。新增一种规则类型时，需要为它定义数据结构和匹配逻辑。

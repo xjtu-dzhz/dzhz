@@ -26,7 +26,9 @@ private fun String.matchesTitle(term: String): Boolean {
     return kind == PinyinSearch.Kind.Pinyin || kind == PinyinSearch.Kind.Initials
 }
 
-/** 只在本地比较草稿。标题计 2 分，回答计 1 分，同一片段不叠加。 */
+private data class Ranked(val hit: QaMatch, val score: Double, val exact: Boolean)
+
+/** 只在本地比较草稿，同一片段命中标题和回答时只计一次。 */
 internal fun searchQa(query: String, items: List<FeedbackPublicQa>, drafting: Boolean = false): List<QaMatch> {
     if (query.isBlank()) return if (drafting) emptyList() else items.map { QaMatch(it) }
     val parts = queryParts(query, drafting)
@@ -34,20 +36,21 @@ internal fun searchQa(query: String, items: List<FeedbackPublicQa>, drafting: Bo
     val serviceTerm = isServiceTerm(phrase)
     if (parts.isEmpty() && (!serviceTerm || drafting)) return emptyList()
     val related = if (drafting) null else relatedService(phrase)
-    // 三段中仅命中一个标题可搜索、不可提示。长草稿常包含操作细节，不让无关描述淹没三个标题命中。
-    val threshold = if (drafting) minOf(parts.size, 6) else (parts.size * 2 + 2) / 3
+    val r = lexicon.ranking
+    val total = parts.size.coerceAtLeast(1) * r.titleWeight
+    val threshold = if (drafting) minOf(total * r.draftCoverage, r.maxDraftThreshold) else total * r.searchCoverage
     val ranked = items.mapNotNull { qa ->
         val title = qa.question.foldWidth()
         val answer = qa.answer.foldWidth()
-        var score = 0
+        var score = 0.0
         val hits = mutableListOf<String>()
         for (group in parts) {
             val titles = group.filter { title.matchesTitle(it) }
             val answers = group.filter { answer.indexOfTerm(it) >= 0 }
             score += when {
-                titles.isNotEmpty() -> 2
-                answers.isNotEmpty() -> 1
-                else -> 0
+                titles.isNotEmpty() -> r.titleWeight
+                answers.isNotEmpty() -> r.answerWeight
+                else -> 0.0
             }
             hits.addAll(titles)
             hits.addAll(answers)
@@ -56,16 +59,15 @@ internal fun searchQa(query: String, items: List<FeedbackPublicQa>, drafting: Bo
         val exact = title.indexOfTerm(phrase) >= 0
         if (serviceTerm && (exact || answer.indexOfTerm(phrase) >= 0)) {
             hits.add(phrase)
-            score = maxOf(score, parts.size.coerceAtLeast(1) * if (exact) 2 else 1)
+            score = maxOf(score, parts.size.coerceAtLeast(1) * if (exact) r.titleWeight else r.answerWeight)
         }
-        val rank = score * 2 + if (exact) 1 else 0
         when {
-            score > 0 && score >= threshold -> QaMatch(qa, hits.distinct()) to rank
-            related != null && title.indexOfTerm(related) >= 0 -> QaMatch(qa, listOf(related)) to 0
+            score > 0 && score >= threshold -> Ranked(QaMatch(qa, hits.distinct()), score, exact && r.preferExactTitle)
+            related != null && title.indexOfTerm(related) >= 0 -> Ranked(QaMatch(qa, listOf(related)), 0.0, false)
             else -> null
         }
-    }.sortedByDescending { it.second }
-    return (if (drafting) ranked.take(3) else ranked).map { it.first }
+    }.sortedWith(compareByDescending<Ranked> { it.score }.thenByDescending { it.exact })
+    return (if (drafting) ranked.take(r.suggestionLimit) else ranked).map { it.hit }
 }
 
 /** 拼音库只返回是否命中。在可见卡片上缩短命中窗口得到对应原文。 */
