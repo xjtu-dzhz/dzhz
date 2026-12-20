@@ -67,7 +67,7 @@ class BulletinStore {
 
     private fun feedRows(raw: String): JsonArray? {
         val root = runCatching { AppJson.parseToJsonElement(raw) }.getOrNull()
-        return (root as? JsonArray) ?: ((root as? JsonObject)?.get("bulletins") as? JsonArray)
+        return root as? JsonArray ?: (root as? JsonObject)?.get("bulletins") as? JsonArray
     }
 
     // 仅含 id 和 active 的撤回记录没有标题，普通公告解析器会跳过。
