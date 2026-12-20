@@ -1200,15 +1200,8 @@ private fun highlight(text: String, terms: List<String>, pinyin: Boolean = false
     return remember(text, terms, color, pinyin) {
         buildAnnotatedString {
             append(text)
-            terms.forEach { term ->
-                val t = if (pinyin && !text.contains(term, ignoreCase = true)) matchedPinyin(text, term) ?: return@forEach else term
-                var from = 0
-                while (true) {
-                    val at = text.indexOf(t, from, ignoreCase = true)
-                    if (at < 0) break
-                    addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold), at, at + t.length)
-                    from = at + t.length
-                }
+            for (range in qaHighlights(text, terms, pinyin)) {
+                addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold), range.first, range.last + 1)
             }
         }
     }
