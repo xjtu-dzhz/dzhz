@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.feedback
 
-import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -509,17 +508,17 @@ private fun AskForm(
         }
         error?.let { Text(it, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 4.dp)) }
         // 边写边查重：已经有回答的，提交前就看到；还没开始写就给几条常问的。两处用的都是「大家在问」的那张卡
-        val similar = remember(submission.content, publicQa) { similarQa(submission.content, publicQa) }
+        val similar = remember(submission.content, publicQa) { searchQa(submission.content, publicQa, drafting = true) }
         val (title, shown) = when {
             similar.isNotEmpty() -> "这些可能已经回答过" to similar
-            submission.content.isBlank() -> "先看看有没有人问过" to publicQa.take(3)
+            submission.content.isBlank() -> "先看看有没有人问过" to publicQa.take(3).map { QaMatch(it) }
             else -> null to emptyList()
         }
         AnimatedVisibility(shown.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                 SectionHeader(title.orEmpty(), action = "全部 ${publicQa.size}".takeIf { publicQa.isNotEmpty() }, onAction = onOpenAllQa)
-                shown.forEach { qa ->
-                    QuestionRow(qa.category, qa.question, qa.answer, answerLines = 1) { onOpenDetail(FeedbackDetail.Qa(qa)) }
+                shown.forEach { (qa, terms) ->
+                    QuestionRow(qa.category, qa.question, qa.answer, terms = terms, answerLines = 1) { onOpenDetail(FeedbackDetail.Qa(qa)) }
                 }
             }
         }
@@ -833,18 +832,15 @@ private fun LazyListScope.qaTab(
         return
     }
     item(key = "filters") { QaFilters(items, picked, onPick, query, onQuery) }
-    val terms = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val shown = items.filter { qa ->
-        (picked == null || FeedbackStore.normalizeCategory(qa.category) == picked) &&
-            terms.all { t -> qa.question.matchesSearch(t) || qa.answer.contains(t, ignoreCase = true) }
-    }
+    val candidates = if (picked == null) items else items.filter { FeedbackStore.normalizeCategory(it.category) == picked }
+    val shown = searchQa(query, candidates)
     if (shown.isEmpty()) {
         item(key = "none") {
             EmptyState(title = "没有对得上的", subtitle = "换个说法，或者直接去提一条", icon = Icons.Outlined.Search, modifier = Modifier.fillMaxWidth().height(240.dp))
         }
         return
     }
-    items(shown) { qa -> QuestionRow(qa.category, qa.question, qa.answer, terms = terms) { onOpen(qa) } }
+    items(shown) { (qa, terms) -> QuestionRow(qa.category, qa.question, qa.answer, terms = terms) { onOpen(qa) } }
 }
 
 /** 四块统计块就是分类筛选：点一块只看这一类，再点一次回到全部。下面是搜索。 */
@@ -1129,7 +1125,7 @@ private fun QuestionRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 header?.invoke()
                 Text(
-                    highlight(question.lineSequence().joinToString(" ").trim(), terms),
+                    highlight(question.lineSequence().joinToString(" ").trim(), terms, pinyin = true),
                     style = MiuixTheme.textStyles.body1,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
@@ -1199,12 +1195,13 @@ private fun SectionHeader(title: String, action: String? = null, onAction: () ->
 
 /** 搜索词标主色。 */
 @Composable
-private fun highlight(text: String, terms: List<String>): AnnotatedString {
+private fun highlight(text: String, terms: List<String>, pinyin: Boolean = false): AnnotatedString {
     val color = MiuixTheme.colorScheme.primary
-    return remember(text, terms, color) {
+    return remember(text, terms, color, pinyin) {
         buildAnnotatedString {
             append(text)
-            terms.forEach { t ->
+            terms.forEach { term ->
+                val t = if (pinyin && !text.contains(term, ignoreCase = true)) matchedPinyin(text, term) ?: return@forEach else term
                 var from = 0
                 while (true) {
                     val at = text.indexOf(t, from, ignoreCase = true)
@@ -1244,21 +1241,6 @@ private fun UnconfiguredPage(onOpenCommunity: () -> Unit, onOpenUrl: (String) ->
             "GitHub Issue" to { onOpenUrl(FEEDBACK_GITHUB_ISSUE_URL) },
         )
     }
-}
-
-/**
- * 正在写的内容和已有问答撞上的几条：把内容切成 2~4 字的片段，看问题里命中多少，命中够多才算。
- * 纯本地，不调接口；写得太短不查。
- */
-internal fun similarQa(content: String, qa: List<FeedbackPublicQa>, max: Int = 3): List<FeedbackPublicQa> {
-    val text = content.replace(Regex("[\\s\\p{Punct}，。！？、；：（）「」]+"), "")
-    if (text.length < 4 || qa.isEmpty()) return emptyList()
-    val grams = buildSet { for (n in 2..3) for (i in 0..text.length - n) add(text.substring(i, i + n)) }
-    return qa.map { it to grams.count { g -> it.question.contains(g, ignoreCase = true) } }
-        .filter { (_, hits) -> hits >= 3 }
-        .sortedByDescending { it.second }
-        .take(max)
-        .map { it.first }
 }
 
 private fun dateCn(epochMs: Long): String {
