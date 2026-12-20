@@ -586,7 +586,7 @@ private fun DesktopPage(
     options: DemoAccountSettings,
     demo: DemoScheduleHost?,
     route: AppRoute,
-    /** 公告宿主面（只有首页用得上：顶部那条堆叠条）。 */
+    /** 公告宿主面，供首页与小贴士历史通知使用。 */
     bulletins: DesktopBulletins,
     /** 小岱的宿主面（只有 `AppRoute.Agent` 用得上；外壳持有，切页不丢会话）。 */
     agentHost: AgentHost,
@@ -627,6 +627,12 @@ private fun DesktopPage(
             canAddAccount = demo == null,
             canManageRealAccounts = demo == null,
             onBack = back,
+        )
+        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(
+            onBack = back,
+            history = if (demo == null) bulletins.history else null,
+            onRoute = { onNavigate(DesktopTarget.App(it)) },
+            openableRouteIds = if (demo != null) demoTipRouteIds() else DESKTOP_OPENABLE_ROUTE_IDS,
         )
         else -> DesktopCampusPage(auth, demo, route, back, onNavigate)
     }
@@ -984,11 +990,6 @@ private fun DesktopMiscPage(
         )
         // 扫一扫是 Android 顶栏的相机入口，桌面端没有这一屏。
         AppRoute.QrScan -> NotPortedScreen(onNavigate)
-        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(
-            onBack = back,
-            onRoute = { onNavigate(DesktopTarget.App(it)) },
-            openableRouteIds = if (demo != null) demoTipRouteIds() else DESKTOP_OPENABLE_ROUTE_IDS,
-        )
         AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, "智慧社区") { site ->
             SsActivityScreen(
                 site = site,

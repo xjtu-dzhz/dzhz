@@ -70,6 +70,28 @@ class BulletinStoreJvmTest {
         )
     }
 
+    @Test
+    fun historyIncludesClosedNoticesWithoutResettingHomeState() {
+        val store = BulletinStore()
+        store.dismiss("old")
+        store.ack("new")
+        val now = kotlin.time.Instant.fromEpochSeconds(100)
+        val old = BulletinRules.parsePayload(PAYLOAD).single().copy(id = "old", endsAt = now)
+        val fresh = old.copy(id = "new", startsAt = now, endsAt = null)
+        val items = listOf(
+            old, fresh, fresh,
+            old.copy(id = "poll", options = listOf("yes")),
+            old.copy(id = "removed", active = false),
+            fresh.copy(id = "future", startsAt = kotlin.time.Instant.fromEpochSeconds(101)),
+            fresh.copy(id = "version", minVersion = "9.0"),
+            fresh.copy(id = "code", targetVersionCode = 10),
+            fresh.copy(id = "synthetic", synthesized = true),
+        )
+        assertEquals(listOf("new", "old"), bulletinHistory(items, "6.0", 10, now).map { it.id })
+        assertEquals(setOf("old"), store.dismissedIds)
+        assertEquals(setOf("new"), store.ackedIds)
+    }
+
     private companion object {
         /** 与 `BulletinStore.PREFS` 同名（Android 上就是那个 SharedPreferences 文件）。 */
         const val STORE_NAME = "bulletin_store"

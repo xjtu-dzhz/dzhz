@@ -1186,7 +1186,13 @@ private class PageEnv(
         // 小贴士与常见问题：首页小贴士的「更多」、我的页入口
         page<AppRoute.Tips>(transition = expand(AppRoute.Tips::class)) {
             com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { router.open(it) },
-                openableRouteIds = demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() })
+                openableRouteIds = demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() },
+                history = if (demo != null) null else com.xjtu.toolbox.bulletin.BulletinHistorySource(
+                    com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE,
+                ) {
+                    com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)?.items
+                },
+            )
         }
         // 公告详情：首页公告条「查看详情」的落点。ROM 支持金标联盟一镜到底时由
         // sharedview.SeamlessPageActivity 承载同一个屏；其余设备压这条路由，从公告卡放大进来。

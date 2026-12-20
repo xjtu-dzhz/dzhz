@@ -1,0 +1,105 @@
+package com.xjtu.toolbox.bulletin
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.BackHandler
+import com.xjtu.toolbox.ui.components.ArrowPreference
+import com.xjtu.toolbox.ui.components.CouiSettingsCard
+import com.xjtu.toolbox.ui.components.LocalPageVisible
+import com.xjtu.toolbox.ui.components.SmallTitle
+import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
+import kotlinx.coroutines.CancellationException
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/** 历史列表不读首页关闭状态，允许回看已到期公告，但仍尊重撤回、发布时间与版本范围。 */
+internal fun bulletinHistory(
+    items: List<Bulletin>,
+    version: String,
+    versionCode: Int? = null,
+    now: Instant = Clock.System.now(),
+): List<Bulletin> = items.asSequence()
+    .filter { !it.isPoll && !it.synthesized && BulletinRules.isActive(it.copy(endsAt = null), now, version, versionCode) }
+    .distinctBy { it.id }
+    .sortedByDescending { it.startsAt }
+    .toList()
+
+class BulletinHistorySource(
+    val version: String,
+    val versionCode: Int? = null,
+    val refresh: suspend () -> List<Bulletin>?,
+)
+
+@Composable
+internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> Unit, onRoute: (AppRoute) -> Unit) {
+    val scroll = rememberCouiTopAppBarScrollBehavior()
+    val store = remember { BulletinStore() }
+    val dismissed = remember { store.dismissedIds + store.ackedIds }
+    var items by remember { mutableStateOf(store.peekCached()) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(attempt) {
+        loading = true
+        val fresh = try {
+            source.refresh()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+        if (fresh != null) items = fresh
+        failed = fresh == null
+        loading = false
+    }
+    val now = remember(items) { Clock.System.now() }
+    val notices = remember(items, source.version, source.versionCode) {
+        bulletinHistory(items, source.version, source.versionCode, now)
+    }
+    BackHandler(enabled = LocalPageVisible.current.value, onBack = onBack)
+    PageScaffold(title = "历史通知", onBack = onBack, scrollBehavior = scroll) { page ->
+        Column(Modifier.fillMaxSize().verticalScroll(rememberReportedScrollState(scroll))) {
+            Spacer(Modifier.height(page.top))
+            when {
+                loading -> SmallTitle("正在更新通知…")
+                failed -> CouiSettingsCard {
+                    ArrowPreference(
+                        title = "更新失败，点击重试",
+                        summary = if (notices.isEmpty()) "暂无本地通知" else "当前显示本地缓存",
+                        onClick = { attempt++ },
+                    )
+                }
+                notices.isEmpty() -> SmallTitle("暂无可回看的通知")
+                else -> SmallTitle("包含已关闭的通知，已撤回的公告不再显示")
+            }
+            if (notices.isNotEmpty()) CouiSettingsCard {
+                notices.forEach { notice ->
+                    ArrowPreference(
+                        title = notice.title,
+                        summary = when {
+                            notice.isClosedAt(now) -> "已过期"
+                            notice.id in dismissed -> "已关闭"
+                            else -> null
+                        },
+                        onClick = { onRoute(AppRoute.NoticeDetail.of(notice)) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}

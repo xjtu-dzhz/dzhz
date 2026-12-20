@@ -25,6 +25,7 @@ internal class DesktopBulletins(
 ) {
 
     private val store = BulletinStore()
+    val history = com.xjtu.toolbox.bulletin.BulletinHistorySource(versionName) { fetch(versionName)?.items }
 
     /** 首页顶部那条堆叠条的内容（空 = 不画那条）。 */
     var heroBulletins by mutableStateOf<List<Bulletin>>(emptyList())
