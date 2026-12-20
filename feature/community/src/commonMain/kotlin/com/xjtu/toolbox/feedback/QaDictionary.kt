@@ -168,6 +168,7 @@ internal fun queryParts(query: String, drafting: Boolean): List<List<String>> {
             for (name in serviceNames.keys) {
                 if (name.isEmpty() || name !in normalized) continue
                 add(name)
+                addAll(words.findAll(name).map { it.value })
                 addAll(name.windowed(rules.fragmentSize))
             }
         }
