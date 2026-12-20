@@ -19,6 +19,35 @@ import org.robolectric.annotation.Config
 class RecordStorageTest {
     @After fun close() = uninstallRecordStorage()
 
+    @Test fun damagedMarksSurviveStatusUpdateAndCanBeRepaired() {
+        val app = RuntimeEnvironment.getApplication()
+        initAndroidPlatform(app)
+        val store = "library_log_Damaged"
+        val prefs = app.getSharedPreferences(store, Context.MODE_PRIVATE)
+        check(prefs.edit().putString("marks", "[").commit())
+        installRecordStorage(app)
+        LibraryLog.recordStatus("Damaged", "A", "12", "active", now = 1)
+        check(!prefs.contains("marks"))
+        check(keyValueStore(store).getString("marks") == "[")
+        keyValueStore(store).putStringDurably("marks", "[]")
+        LibraryLog.recordStatus("Damaged", "A", "12", "active", now = 2)
+        check(LibraryLog.readMarks("Damaged").single().at == 2L)
+        LibraryLog.clearAccount("Damaged")
+    }
+
+    @Test fun exportRoomOnlyIndexWithoutExistingDirectory() {
+        val app = RuntimeEnvironment.getApplication()
+        initAndroidPlatform(app)
+        val file = File(app.filesDir, "agent_sessions_Imported/index.json")
+        val raw = """[{"id":"session"}]"""
+        installRecordStorage(app)
+        writeSessionIndex(file, raw)
+        check(!file.parentFile!!.exists())
+        uninstallRecordStorage()
+        installRecordStorage(app, exportLegacy = true)
+        check(file.readText() == raw)
+    }
+
     @Test fun deadlineVersionsStayIndependentAcrossUpgradeAndRollback() {
         val app = RuntimeEnvironment.getApplication()
         initAndroidPlatform(app)
