@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -34,9 +35,11 @@ internal class ScheduleCalendarSync(
 ) {
     data class Review(
         val key: CalendarSyncKey,
-        val before: CalendarSyncReview,
-        val change: CalendarSyncChange?,
-        val course: CustomCourse,
+        val destination: CalendarSyncDestination?,
+        val changes: List<CalendarSyncChange>,
+        val unchanged: List<CalendarSyncFields>,
+        val course: CustomCourse?,
+        val week: Int,
         val isCurrent: () -> Boolean,
     )
 
@@ -53,17 +56,31 @@ internal class ScheduleCalendarSync(
         }.sortedBy { it.fields.startMs }
     }
 
-    fun prepare(occurrence: CalendarSyncOccurrence) {
+    fun hasTimetable() = host.systemCalendarWriter != null && !busy && !vm.isLoading && !vm.isSwitching &&
+        vm.startOfTerm != null && vm.accountId.isNotEmpty() && vm.accountId == host.login.accountId &&
+        vm.courses.any { it.isTeachingIn(vm.currentWeek) }
+
+    fun prepareTimetable() {
+        if (hasTimetable()) prepare(null)
+    }
+
+    fun prepare(occurrence: CalendarSyncOccurrence?) {
         val writer = host.systemCalendarWriter ?: return
-        val captured = host.captureSession()
+        val captured = vm.captureScheduleSession()
         val start = vm.startOfTerm ?: return
-        val course = occurrence.course
+        val account = vm.accountId
+        val term = vm.selectedTermCode
+        val week = vm.currentWeek
+        // 只取已按节假日过滤的本人教务课表，不使用含好友、考试和系统日历的展示层合并结果。
+        val courses = vm.courses
+        val course = occurrence?.course
         val current = {
-            captured() && host.login.accountId == course.accountId &&
-                vm.selectedTermCode == course.termCode && vm.startOfTerm == start
+            captured() && host.login.accountId == account && vm.accountId == account &&
+                vm.selectedTermCode == term && vm.startOfTerm == start && vm.currentWeek == week &&
+                (course != null || vm.courses === courses)
         }
-        val latest = calendarSyncOccurrence(course, host.login.accountId, vm.selectedTermCode, start, occurrence.week)
-        if (latest != occurrence || review?.isCurrent?.invoke() == true) return
+        if (course != null && calendarSyncOccurrence(course, account, term, start, week) != occurrence) return
+        if (review?.isCurrent?.invoke() == true) return
         review = null
         run(current) {
             if (!writer.authorize(readOnly = true)) {
@@ -71,12 +88,23 @@ internal class ScheduleCalendarSync(
                 return@run
             }
             requireSaved(course, current)
-            val key = withContext(host.io) { CalendarSyncIds.keyFor(occurrence, current) }
-            val before = writer.preview(key)
-            val change = reviewedChange(key, occurrence.fields, before)
+            val entries = withContext(host.io) {
+                if (occurrence == null) CalendarSyncIds.timetable(courses, account, term, start, week, current)
+                else mapOf(CalendarSyncIds.keyFor(occurrence, current) to occurrence.fields)
+            }
+            if (entries.isEmpty()) return@run
+            val previews = entries.mapValues { writer.preview(it.key) }
+            val target = previews.values.first().destination
+            check(previews.values.all { it.destination == target }) { "系统日历已变化，请重新预览" }
+            val changes = mutableListOf<CalendarSyncChange>()
+            val unchanged = mutableListOf<CalendarSyncFields>()
+            entries.forEach { (key, fields) ->
+                val change = reviewedChange(key, fields, previews.getValue(key))
+                if (change == null) unchanged += fields else changes += change
+            }
             if (!current()) return@run
-            if (change == null && !canRename) showBriefMessage("这次日程已与系统日历一致")
-            else review = Review(key, before, change, course, current)
+            if (changes.isEmpty() && !canRename) showBriefMessage("已与系统日历一致")
+            else review = Review(entries.keys.first(), target, changes, unchanged, course, week, current)
         }
     }
 
@@ -89,7 +117,7 @@ internal class ScheduleCalendarSync(
     fun rename(expected: Review, alias: String) {
         val writer = host.systemCalendarWriter ?: return
         val rename = writer.renameCalendar ?: return
-        val destination = expected.before.destination ?: return
+        val destination = expected.destination ?: return
         if (review !== expected || destination.calendarId == null || alias.isBlank()) return
         run(expected.isCurrent) {
             try {
@@ -104,7 +132,7 @@ internal class ScheduleCalendarSync(
     }
 
     fun confirm(expected: Review, alias: String = "") {
-        val change = expected.change ?: return
+        if (expected.changes.isEmpty()) return
         if (review !== expected || !expected.isCurrent()) {
             dismiss()
             return
@@ -117,20 +145,20 @@ internal class ScheduleCalendarSync(
                     return@run
                 }
                 requireSaved(expected.course, expected.isCurrent)
-                if (reviewedChange(change.key, change.fields, writer.preview(change.key)) != change) {
-                    showBriefMessage("系统日历已变化，请重新预览")
-                    return@run
+                val confirmed = expected.changes.map { change ->
+                    if (reviewedChange(change.key, change.fields, writer.preview(change.key)) != change) {
+                        showBriefMessage("系统日历已变化，请重新预览")
+                        return@run
+                    }
+                    val destination = change.destination
+                    if (destination != null && destination.calendarId == null && alias.isNotBlank()) {
+                        change.copy(destination = destination.copy(displayName = calendarSyncDisplayName(change.key, alias)))
+                    } else change
                 }
-                val destination = change.destination
-                val confirmed = if (destination != null && destination.calendarId == null && alias.isNotBlank()) {
-                    change.copy(destination = destination.copy(displayName = calendarSyncDisplayName(change.key, alias)))
-                } else change
-                val id = writer.write(confirmed, expected.isCurrent)
+                writer.write(confirmed, expected.isCurrent)
                 if (!expected.isCurrent()) return@run
-                val previous = change.previous
-                check(id > 0 && (previous == null || previous.eventId == id))
                 host.onSystemCalendarChanged()
-                showBriefMessage(if (previous == null) "已新增到系统日历" else "已更新系统日历")
+                showBriefMessage("已同步 ${confirmed.size} 条日程")
             } finally {
                 review = null
             }
@@ -140,8 +168,9 @@ internal class ScheduleCalendarSync(
     private fun reviewedChange(key: CalendarSyncKey, fields: CalendarSyncFields, preview: CalendarSyncReview) =
         calendarSyncChange(key, fields, preview.matches)?.copy(destination = preview.destination)
 
-    private suspend fun requireSaved(course: CustomCourse, current: () -> Boolean) {
+    private suspend fun requireSaved(course: CustomCourse?, current: () -> Boolean) {
         if (!current()) throw CancellationException("账号或学期已切换")
+        if (course == null) return
         val matches = withContext(host.io) { host.customCourses.getByTerm(course.accountId, course.termCode) }
         if (!current()) throw CancellationException("账号或学期已切换")
         check(matches.singleOrNull { it.id == course.id } == course) { "自建日程已变化，请重新预览" }
@@ -167,23 +196,20 @@ internal class ScheduleCalendarSync(
 @Composable
 internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
     val review = sync.review?.takeIf { it.isCurrent() } ?: return
-    val change = review.change
-    val updating = change?.previous != null
-    val target = review.before.destination
+    val changes = review.changes
+    val updating = changes.count { it.previous != null }
+    val target = review.destination
     var alias by remember(review) { mutableStateOf("") }
     val proposed = calendarSyncDisplayName(review.key, alias)
     val renaming = target?.calendarId != null && sync.canRename && alias.isNotBlank()
     BackHandler { sync.dismiss() }
     WindowDialog(
         show = true,
-        title = if (change == null) "已同步到系统日历" else if (updating) "更新系统日历" else "新增到系统日历",
+        title = if (review.course == null) "同步第${review.week}周的教务课表" else "同步自建日程",
         onDismissRequest = { sync.dismiss() },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.heightIn(max = 250.dp).verticalScroll(rememberScrollState())) {
-                change?.previous?.let {
-                    Text("原日程\n${calendarSyncSummary(it.fields)}")
-                }
                 if (target != null && (target.calendarId == null || sync.canRename)) {
                     TextField(value = alias, onValueChange = { alias = it.take(32) }, singleLine = true,
                         label = "日历备注（可选，在系统日历中可见）", enabled = !sync.busy)
@@ -192,17 +218,23 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
                     else target?.displayName ?: "岱宗盒子课表"
                 if (renaming) {
                     Text("仅将「$destination」改名为「$proposed」，不更改日程。")
-                } else if (change == null) {
-                    Text("「$destination」\n${calendarSyncSummary(review.before.matches.single().fields)}")
                 } else {
-                    Text("将写入「$destination」\n${calendarSyncSummary(change.fields)}")
+                    Text("目标日历：$destination")
+                    Text("新增 ${changes.size - updating} 条，更新 $updating 条，未变 ${review.unchanged.size} 条")
+                    if (review.course == null) Text("调课后新时段会新增日程，旧日程需自行移除。")
+                    changes.forEach { change ->
+                        change.previous?.let { Text("原日程\n${calendarSyncSummary(it.fields)}") }
+                        val action = if (change.previous == null) "新增" else "更新为"
+                        Text("$action\n${calendarSyncSummary(change.fields)}", modifier = Modifier.padding(top = 8.dp))
+                    }
+                    review.unchanged.forEach { Text("未变 · ${it.title} · ${calendarSyncDateTime(it.startMs)}") }
                 }
             }
             if (renaming) TextButton(
                 text = "确认改名", enabled = !sync.busy, onClick = { sync.rename(review, alias) },
                 modifier = Modifier.fillMaxWidth(),
-            ) else if (change != null) TextButton(
-                text = if (sync.busy) "处理中…" else if (updating) "确认更新" else "确认新增",
+            ) else if (changes.isNotEmpty()) TextButton(
+                text = if (sync.busy) "处理中…" else "确认同步",
                 enabled = !sync.busy,
                 onClick = { sync.confirm(review, alias) },
                 modifier = Modifier.fillMaxWidth(),

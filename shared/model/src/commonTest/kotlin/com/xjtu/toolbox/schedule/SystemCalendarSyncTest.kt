@@ -99,4 +99,62 @@ class SystemCalendarSyncTest {
         }
         assertNull(CalendarSyncIds.knownNamespace(owner))
     }
+
+    private val lecture = CourseItem(
+        courseName = "示例课", courseCode = "CS101", location = "A", teacher = "教师",
+        weekBits = "110", dayOfWeek = 1, startSection = 1, endSection = 2,
+    )
+
+    @Test
+    fun timetableIncludesOnlyTeachingSlotsOfSelectedWeek() {
+        val owner = "sample-" + Uuid.random()
+        try {
+            val courses = listOf(
+                lecture.copy(dayOfWeek = 3), lecture, lecture,
+                lecture.copy(weekBits = "001"), lecture.copy(courseCode = "syscal:1"),
+                lecture.copy(courseCode = "exam:1"), course.toCourseItem(),
+            )
+            val entries = CalendarSyncIds.timetable(courses, owner, term, start, 1) { true }
+            assertEquals(2, entries.size)
+            val first = entries.values.first()
+            assertEquals(LocalDateTime(2026, 9, 7, 8, 0), campusDateTimeOf(first.startMs))
+            assertEquals(LocalDateTime(2026, 9, 7, 9, 50), campusDateTimeOf(first.endMs))
+            assertTrue(entries.keys.all { it.source == CalendarSyncKey.TIMETABLE && "CS101" !in it.identifier })
+            assertEquals(2, entries.keys.map { it.uid }.distinct().size)
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
+        }
+    }
+
+    @Test
+    fun timetableEditsKeepKeysAndSeparateAccountsWeeksAndTerms() {
+        val owner = "sample-" + Uuid.random()
+        val other = "sample-" + Uuid.random()
+        fun key(item: CourseItem, account: String = owner, week: Int = 1, semester: String = term) =
+            CalendarSyncIds.timetable(listOf(item), account, semester, start, week) { true }.keys.single()
+        try {
+            val first = key(lecture)
+            assertEquals(first, key(lecture.copy(location = "B", teacher = "新教师", endSection = 3)))
+            assertNotEquals(first, key(lecture, week = 2))
+            assertNotEquals(first, key(lecture, semester = "2026-2027-2"))
+            assertNotEquals(first.accountNamespace, key(lecture, other).accountNamespace)
+            val custom = calendarSyncOccurrence(course.copy(accountId = owner), owner, term, start, 1)!!
+            assertEquals(first.accountNamespace, CalendarSyncIds.keyFor(custom) { true }.accountNamespace)
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
+            CalendarSyncIds.clearAccount(other)
+        }
+    }
+
+    @Test
+    fun ambiguousOrStaleTimetableStopsBeforeWriting() {
+        val owner = "sample-" + Uuid.random()
+        assertFailsWith<IllegalStateException> {
+            CalendarSyncIds.timetable(listOf(lecture, lecture.copy(location = "B")), owner, term, start, 1) { true }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CalendarSyncIds.timetable(listOf(lecture), owner, term, start, 1) { false }
+        }
+        assertNull(CalendarSyncIds.knownNamespace(owner))
+    }
 }

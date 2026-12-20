@@ -717,6 +717,11 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
                 if (hasCalendarPanel) {
                     option("系统日历与导入", icon = Icons.Default.Event) { s.showCalendarPanel = true }
                 }
+                if (s.calendarSync.hasTimetable()) {
+                    option("同步第${vm.currentWeek}周的教务课表", icon = Icons.Default.Event) {
+                        s.calendarSync.prepareTimetable()
+                    }
+                }
                 val syncChoices = s.calendarSync.choices()
                 if (syncChoices.isNotEmpty()) {
                     submenu("同步第${vm.currentWeek}周的自建日程", icon = Icons.Default.Event) {
