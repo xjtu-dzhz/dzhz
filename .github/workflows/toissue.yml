@@ -1,0 +1,27 @@
+name: Handle issue and PR commands
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: [Signal inline toissue]
+    types: [completed]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  convert:
+    if: >-
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/toissue')) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request_review_comment' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.display_title, 'review-comment-') &&
+       github.event.workflow_run.path == '.github/workflows/toissue-review.yml')
+    # Pin both workflow and script to the same tested automation revision.
+    uses: xjtu-dzhz/automation/.github/workflows/comment-commands.yml@59af6260459825897cadddf7b19101c40d11fca2
+    with:
+      ref: 59af6260459825897cadddf7b19101c40d11fca2
