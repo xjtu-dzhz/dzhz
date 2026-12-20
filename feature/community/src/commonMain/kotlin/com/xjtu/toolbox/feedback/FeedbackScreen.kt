@@ -361,9 +361,35 @@ fun FeedbackScreen(
 // ───────────────────────────────────────────── 提反馈
 
 /** 一次提交的状态，由页面持有：发送中、刚发出去的工单号（回执条显示它）、发送失败的提示。 */
-private class AskSubmission(val store: FeedbackStore) {
+internal class AskSubmission(val store: FeedbackStore) {
     /** 正在写的正文。放在页面级：切走再切回时表单重建，读到的仍是这一份，发出后清掉的也是这一份。 */
     var content by mutableStateOf(store.draft)
+    // 开关和预览跟随本次提交，不能随列表项回收而重置。仅从磁盘找回草稿时不推断用户已同意。
+    var category by mutableStateOf(CATEGORIES.first())
+        private set
+    var attachDiagnostics by mutableStateOf(content.isEmpty())
+        private set
+    private var snapshot: String? = null
+
+    fun chooseCategory(value: String) {
+        if (category == value) return
+        category = value
+        chooseDiagnostics(value == CATEGORIES.first())
+    }
+
+    fun chooseDiagnostics(enabled: Boolean) {
+        attachDiagnostics = enabled
+        snapshot = null
+    }
+
+    fun discardSnapshot() { snapshot = null }
+
+    fun details(read: (() -> String)?): String? {
+        if (!attachDiagnostics || read == null) return null
+        val value = snapshot ?: runCatching(read).getOrDefault("").also { snapshot = it }
+        return value.takeIf { it.isNotBlank() }
+    }
+
     var submitting by mutableStateOf(false)
     /** 刚发出去的那条；开始写下一条时清掉，回执条跟着收起。 */
     var sentTicket by mutableStateOf<String?>(null)
@@ -372,9 +398,16 @@ private class AskSubmission(val store: FeedbackStore) {
     var error by mutableStateOf<String?>(null)
 
     companion object {
-        fun saver(store: FeedbackStore) = androidx.compose.runtime.saveable.Saver<AskSubmission, String>(
-            save = { it.sentTicket },
-            restore = { AskSubmission(store).apply { sentTicket = it } },
+        // 不把崩溃日志等诊断正文写入系统保存状态。
+        fun saver(store: FeedbackStore) = androidx.compose.runtime.saveable.listSaver<AskSubmission, Any>(
+            save = { listOf(it.sentTicket.orEmpty(), it.category, it.attachDiagnostics) },
+            restore = { saved ->
+                AskSubmission(store).apply {
+                    sentTicket = (saved[0] as String).ifEmpty { null }
+                    category = saved[1] as String
+                    attachDiagnostics = saved[2] as Boolean
+                }
+            },
         )
     }
 }
@@ -416,17 +449,6 @@ private fun AskForm(
 ) {
     val store = submission.store
     val diagnostics = LocalCommunityDiagnostics.current
-    var category by rememberSaveable { mutableStateOf(CATEGORIES.first()) }
-    // 报 bug 时默认附诊断信息，换了类别按新类别重置
-    var attachDiagnostics by remember(category) { mutableStateOf(category == CATEGORIES.first()) }
-    // 预览和发送共用同一份内容，切换类别或关闭后丢弃快照。
-    var snapshot by remember(category, attachDiagnostics) { mutableStateOf<String?>(null) }
-    fun details(): String? {
-        if (!attachDiagnostics) return null
-        val read = diagnostics ?: return null
-        val value = snapshot ?: runCatching(read).getOrDefault("").also { snapshot = it }
-        return value.takeIf { it.isNotBlank() }
-    }
     val submitting = submission.submitting
     // 填写时的提示（太短）；发送失败记在 [submission] 上，切走再回来还看得到
     var hint by remember { mutableStateOf<String?>(null) }
@@ -464,9 +486,9 @@ private fun AskForm(
         hint = null
         submission.error = null
         // 诊断信息只进提交内容，不进本地「我的反馈」
-        val payload = details()
+        val payload = submission.details(diagnostics)
             ?.let { "$text\n\n$DIAGNOSTICS_SEPARATOR\n$it" } ?: text
-        val sentCategory = category
+        val sentCategory = submission.category
         submitScope.launch {
             val ticket = store.newTicket()
             val result = runCatching {
@@ -482,6 +504,7 @@ private fun AskForm(
                 if (store.draft.trim() == text) {
                     store.draft = ""
                     submission.content = ""
+                    submission.discardSnapshot()
                     submission.sentTicket = ticket
                     submission.justSent = true
                 }
@@ -504,13 +527,13 @@ private fun AskForm(
             )
         }
         ComposerCard(
-            category = category,
-            onCategory = { category = it },
+            category = submission.category,
+            onCategory = submission::chooseCategory,
             content = submission.content,
             onEdit = ::edit,
-            attachDiagnostics = attachDiagnostics.takeIf { diagnostics != null },
-            onAttachDiagnostics = { attachDiagnostics = it },
-            onPreviewDiagnostics = { previewDiagnostics = details() ?: "（这次没取到诊断信息）" },
+            attachDiagnostics = submission.attachDiagnostics.takeIf { diagnostics != null },
+            onAttachDiagnostics = submission::chooseDiagnostics,
+            onPreviewDiagnostics = { previewDiagnostics = submission.details(diagnostics) ?: "（这次没取到诊断信息）" },
             submitting = submitting,
             justSent = submission.justSent,
             onSubmit = { if (!submitting) submit() },
