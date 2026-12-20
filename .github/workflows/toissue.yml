@@ -22,6 +22,6 @@ jobs:
        startsWith(github.event.workflow_run.display_title, 'review-comment-') &&
        github.event.workflow_run.path == '.github/workflows/toissue-review.yml')
     # Pin both workflow and script to the same tested automation revision.
-    uses: xjtu-dzhz/automation/.github/workflows/comment-commands.yml@9a8c2e30bf4158d50a6ba3c8cec4801259e5943e
+    uses: xjtu-dzhz/automation/.github/workflows/comment-commands.yml@24f1761a0581b64b18ef127ea3d2e1f95a7c936f
     with:
-      ref: 9a8c2e30bf4158d50a6ba3c8cec4801259e5943e
+      ref: 24f1761a0581b64b18ef127ea3d2e1f95a7c936f
