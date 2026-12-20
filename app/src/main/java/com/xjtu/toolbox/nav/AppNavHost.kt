@@ -753,7 +753,10 @@ private class PageEnv(
             val activityId = route.activityId
             val manager = loginState.sessionManager
             if (demo != null) {
-                LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+                LmsScreen(
+                    source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId,
+                    initialBulletinId = route.bulletinId, initialMessages = route.messages, onBack = back,
+                )
             } else if (manager == null) {
                 LaunchedEffect(Unit) { back() }
             } else {
@@ -774,6 +777,8 @@ private class PageEnv(
                     onBack = back,
                     initialCourseId = courseId,
                     initialActivityId = activityId,
+                    initialBulletinId = route.bulletinId,
+                    initialMessages = route.messages,
                     cacheStore = remember(accountId) {
                         StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
                     },
