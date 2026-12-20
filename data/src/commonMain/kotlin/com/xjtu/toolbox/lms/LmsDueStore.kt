@@ -46,8 +46,8 @@ object LmsDueStore {
     private fun store(account: String): KeyValueStore =
         keyValueStore("lms_due" + AccountContext.suffixFor(account.ifEmpty { null }))
 
-    fun save(items: List<LmsDue>, account: String): Unit = synchronized(writeLock) {
-        if (items.isEmpty()) return@synchronized
+    fun save(items: List<LmsDue>, account: String): List<LmsDue> = synchronized(writeLock) {
+        if (items.isEmpty()) return@synchronized emptyList()
         runCatching {
             val kv = store(account)
             val existing = readItems(kv)
@@ -58,7 +58,11 @@ object LmsDueStore {
                 OwnInbox.lmsTodos(merged),
                 account.ifEmpty { null },
             )
-        }.onFailure { Log.w(TAG, "作业截止缓存写入失败", it) }
+            merged
+        }.getOrElse {
+            Log.w(TAG, "作业截止缓存写入失败", it)
+            emptyList()
+        }
     }
 
     fun load(account: String): List<LmsDue> = runCatching { readItems(store(account)) }.getOrDefault(emptyList())
@@ -100,16 +104,26 @@ object LmsDueStore {
     private fun mergeRecord(previous: LmsDue, incoming: LmsDue): LmsDue {
         val latest = if (incoming.fetchedAt >= previous.fetchedAt) incoming else previous
         val other = if (latest === incoming) previous else incoming
-        val latestAt = latest.deadlineNotificationAt
-        val otherAt = other.deadlineNotificationAt
-        if (latestAt == null && otherAt == null) return latest
-        val preferOther = when {
-            latestAt == null -> LmsDueCollector.parseDeadline(latest.deadline) == null
-            otherAt == null -> LmsDueCollector.parseDeadline(other.deadline) != null
-            else -> otherAt > latestAt
+        // 截止和提交状态可来自不同轮次。按真实观察时间比较，时间相同时仍以后写入为准。
+        val previousAt = previous.confirmedAt
+        val incomingAt = incoming.confirmedAt
+        val otherNotice = other.deadlineNotificationAt
+        val latestNotice = latest.deadlineNotificationAt
+        val source = when {
+            incomingAt != null && (previousAt == null || incomingAt >= previousAt) -> incoming
+            previousAt != null -> previous
+            otherNotice != null && (latestNotice == null || otherNotice > latestNotice) -> other
+            else -> latest
         }
-        return if (preferOther) latest.copy(
-            deadline = other.deadline, deadlineNotificationAt = otherAt,
-        ) else latest
+        return if (source === latest) latest else latest.copy(
+            deadline = source.deadline,
+            deadlineNotificationAt = source.deadlineNotificationAt,
+            deadlineConfirmedAt = source.confirmedAt,
+        )
     }
 }
+
+internal val LmsDue.confirmedAt: Long?
+    get() = if (deadlineNotificationAt == null && LmsDueCollector.parseDeadline(deadline) != null) {
+        deadlineConfirmedAt ?: fetchedAt
+    } else null

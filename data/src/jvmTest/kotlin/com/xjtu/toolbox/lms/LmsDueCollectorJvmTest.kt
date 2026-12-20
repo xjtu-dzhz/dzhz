@@ -188,4 +188,17 @@ class LmsDueCollectorJvmTest {
             assertEquals(null, result.single().deadlineNotificationAt)
         }
     }
+
+    @Test
+    fun onlyFreshTodoDeadlineAdvancesObservationTime() {
+        val real = "2026-12-08T02:00:00Z"
+        val old = listOf(due(7, real).copy(fetchedAt = 9))
+        for (todos in listOf(emptyList(), listOf(todo(7, null)))) {
+            val refreshed = LmsDueCollector.merge(todos, old, now).single()
+            assertEquals(now.toEpochMilli(), refreshed.fetchedAt)
+            assertEquals(9L, refreshed.confirmedAt)
+        }
+        val observed = LmsDueCollector.merge(listOf(todo(7, real)), old, now).single()
+        assertEquals(now.toEpochMilli(), observed.confirmedAt)
+    }
 }

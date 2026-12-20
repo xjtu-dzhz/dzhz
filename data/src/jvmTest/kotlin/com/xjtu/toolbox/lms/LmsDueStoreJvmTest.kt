@@ -100,9 +100,53 @@ class LmsDueStoreJvmTest {
             }
         }
         val confirmed = due(fetchedAt = 3)
-        assertEquals(confirmed.copy(fetchedAt = 4), LmsDueStore.mergeDue(listOf(confirmed), listOf(correction), now).single())
+        assertEquals(confirmed.copy(fetchedAt = 4, deadlineConfirmedAt = 3), LmsDueStore.mergeDue(listOf(confirmed), listOf(correction), now).single())
         val missing = due(fetchedAt = 6, deadline = "")
         assertEquals(correction.copy(fetchedAt = 6), LmsDueStore.mergeDue(listOf(correction), listOf(missing), now).single())
+    }
+
+    @Test
+    fun delayedConfirmationWinsOverOlderDeadlineCarriedByNewerStatus() {
+        val first = due(fetchedAt = 1)
+        val correction = due(fetchedAt = 2, deadline = "2027-01-15T00:00:00Z")
+        val notification = due(fetchedAt = 3, title = "最新状态").copy(deadlineNotificationAt = 12)
+        val saved = LmsDueStore.mergeDue(listOf(first), listOf(notification), now)
+        val cached = AppJson.decodeFromString<List<LmsDue>>(AppJson.encodeToString(saved))
+        for (snapshot in listOf(cached, listOf(notification))) {
+            for ((a, b) in listOf(snapshot to listOf(correction), listOf(correction) to snapshot)) {
+                val merged = LmsDueStore.mergeDue(a, b, now).single()
+                assertEquals("最新状态", merged.title)
+                assertEquals(3, merged.fetchedAt)
+                assertEquals(correction.deadline, merged.deadline)
+                assertEquals(2, merged.deadlineConfirmedAt)
+                assertEquals(null, merged.deadlineNotificationAt)
+            }
+        }
+    }
+
+    @Test
+    fun reminderUsesCorrectionSavedInsidePublishWindow() {
+        val priorRoot = keyValueStoreRootOverride
+        val root = kotlin.io.path.createTempDirectory("lms-publish").toFile()
+        try {
+            keyValueStoreRootOverride = root
+            val account = "race"
+            val stale = due(fetchedAt = 4, deadline = Instant.now().plusSeconds(3600).toString())
+                .copy(deadlineNotificationAt = 1)
+            val corrected = stale.copy(fetchedAt = 3, deadline = Instant.now().plusSeconds(7200).toString(), deadlineNotificationAt = 2)
+            val batch = listOf(stale, stale.copy(exam = true))
+            val result = LmsDueCollector.publishHomework(batch, account, { write ->
+                LmsDueStore.save(listOf(corrected), account)
+                write()
+            }) { true }
+            assertEquals(listOf(corrected.copy(fetchedAt = 4)), result)
+            assertEquals(LmsDueStore.load(account).filterNot { it.exam }, result)
+            assertTrue(LmsDueCollector.publishHomework(batch, account, { }) { true }.isEmpty())
+            assertTrue(LmsDueCollector.publishHomework(batch, account, { it() }) { false }.isEmpty())
+        } finally {
+            keyValueStoreRootOverride = priorRoot
+            root.deleteRecursively()
+        }
     }
 
     @Test

@@ -48,8 +48,19 @@ object LmsDueCollector {
         val items = merge(todos, LmsDueStore.load(account), now, notifications)
         Log.d(TAG, "学校待办 ${todos.size} 条，合并后 ${items.size} 条")
         if (!isCurrent()) return emptyList()
-        publish { if (isCurrent()) LmsDueStore.save(items, account) }
-        return items.filter { !it.exam }
+        return publishHomework(items, account, publish, isCurrent)
+    }
+
+    // 同步发布期间其他采集可能已写入更正，提醒和已读标识必须使用锁内合并后的截止。
+    internal fun publishHomework(
+        items: List<LmsDue>,
+        account: String,
+        publish: (() -> Unit) -> Unit,
+        isCurrent: () -> Boolean,
+    ): List<LmsDue> {
+        var saved = emptyList<LmsDue>()
+        publish { if (isCurrent()) saved = LmsDueStore.save(items, account) }
+        return saved.filter { !it.exam }
     }
 
     private data class NotificationDeadline(val timestamp: Long, val deadline: Instant)
@@ -81,8 +92,9 @@ object LmsDueCollector {
             val old = storedByKey[Triple(t.courseId, t.id, exam)]
             val oldTimestamp = old?.deadlineNotificationAt
             // 没有来源标记的旧版缓存沿用原优先级，不能凭猜测把真实截止降级成通知。
-            val confirmed = parseDeadline(t.endTime)?.toString()
-                ?: old?.deadline?.takeIf { oldTimestamp == null && parseDeadline(it) != null }
+            val observed = parseDeadline(t.endTime)?.toString()
+            val retainedAt = if (observed == null) old?.confirmedAt else null
+            val confirmed = observed ?: old?.deadline?.takeIf { retainedAt != null }
             val update = deadlines[t.courseId to t.id]?.takeIf {
                 !exam && confirmed == null && (oldTimestamp == null || it.timestamp > oldTimestamp)
             }
@@ -95,6 +107,7 @@ object LmsDueCollector {
             LmsDue(
                 courseId = t.courseId, courseName = t.courseName, activityId = t.id, title = t.title,
                 deadline = deadline,
+                deadlineConfirmedAt = retainedAt,
                 deadlineNotificationAt = if (confirmed != null) null else update?.timestamp ?: oldTimestamp,
                 fetchedAt = fetchedAt, exam = exam,
             )
@@ -103,7 +116,7 @@ object LmsDueCollector {
         val keepAfter = now.minusMillis(HISTORY_KEEP.inWholeMilliseconds)
         val history = stored.filter { it.key !in pendingKeys }.mapNotNull { d ->
             when {
-                !isPast(d, now) -> d.copy(submitted = true, fetchedAt = fetchedAt)
+                !isPast(d, now) -> d.copy(submitted = true, fetchedAt = fetchedAt, deadlineConfirmedAt = d.confirmedAt)
                 runCatching { Instant.parse(d.deadline) }.getOrNull()?.isBefore(keepAfter) == true -> null
                 else -> d
             }
