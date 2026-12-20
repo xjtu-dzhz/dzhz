@@ -88,7 +88,7 @@ class LaunchNotices(
         applyHero(bulletinStore.peekCached(), null)
 
         val fetched = runCatching { BulletinApi.fetch(BuildConfig.VERSION_NAME) }.getOrNull()
-        if (fetched != null) bulletinStore.cachedJson = fetched.rawJson
+        if (fetched != null) bulletinStore.cacheFeed(fetched.rawJson, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
         val remoteItems = fetched?.items ?: bulletinStore.peekCached()
         syncInbox(remoteItems)
 

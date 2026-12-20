@@ -278,6 +278,24 @@ class DesktopHomeJvmTest {
         assertFalse(BulletinStore().dismissedIds.contains(forcedId), "「必须升级」不该被一个 ✕ 永久消掉")
     }
 
+    @Test
+    fun historySurvivesOfflineAfterDesktopRefreshAndSourceRemoval() = withTempDataRoot {
+        val id = "history-fixture"
+        val online = DesktopBulletins(CoroutineScope(Dispatchers.Unconfined), FIXTURE_VERSION) {
+            fixtureFetch("info", id, "历史页专属")
+        }
+        runBlocking {
+            assertTrue(online.history.refresh().orEmpty().any { it.id == id })
+            assertTrue(offlineBulletins().history.cached().any { it.id == id })
+            val empty = DesktopBulletins(CoroutineScope(Dispatchers.Unconfined), FIXTURE_VERSION) {
+                BulletinApi.FetchResult(emptyList(), "[]")
+            }
+            empty.check()
+            assertTrue(empty.heroBulletins.isEmpty())
+            assertTrue(offlineBulletins().history.cached().any { it.id == id })
+        }
+    }
+
     private companion object {
         /** 公告那一枪的版本号（夹具值；桌面包的真实版本是 `DesktopBuildConfig.VERSION_NAME`）。 */
         const val FIXTURE_VERSION = "9.9.9-fixture"

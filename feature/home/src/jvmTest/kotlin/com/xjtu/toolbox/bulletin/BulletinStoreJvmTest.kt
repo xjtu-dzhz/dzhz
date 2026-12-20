@@ -92,6 +92,76 @@ class BulletinStoreJvmTest {
         assertEquals(setOf("new"), store.ackedIds)
     }
 
+    @Test
+    fun upgradeAndRemovalKeepPreviouslyEligibleContentOnly() {
+        val oldVersion = """[
+            {"id":"old","title":"旧版","maxVersion":"6.0","body":"旧正文","url":"https://example.invalid"},
+            {"id":"other","title":"其他版本","minVersion":"9.0"},
+            {"id":"code","title":"版本号限制","targetVersionCode":10},
+            {"id":"future","title":"未发布","startsAt":"2099-01-01"},
+            {"id":"poll","title":"投票","options":["yes","no"]}
+        ]"""
+        val store = BulletinStore()
+        store.cacheFeed(oldVersion, "6.0", 10)
+        store.dismiss("old")
+        val updated = """[{"id":"old","title":"仅对旧版发布的改动","maxVersion":"6.0"}]"""
+        assertEquals("旧版", store.cacheFeed(updated, "7.0", 11).single().title)
+        val notice = BulletinStore().cacheFeed("[]", "7.0", 11).single()
+        assertEquals("旧正文", notice.body)
+        assertEquals("https://example.invalid", notice.url)
+        assertEquals(setOf("old"), store.dismissedIds)
+        assertTrue(store.peekCached().isEmpty())
+    }
+
+    @Test
+    fun withdrawalOverridesDuplicateAndSurvivesAnEmptyFeed() {
+        val store = BulletinStore()
+        for (blocked in listOf(
+            """{"id":"tips","active":false}""",
+            """{"id":"tips","title":"失效","active":false}""",
+            """{"id":"tips","title":"改成投票","options":["a"]}""",
+            """{"id":"tips","title":"重新定时","startsAt":"2099-01-01"}""",
+        )) {
+            store.cacheFeed(PAYLOAD, "6.0")
+            val update = """{"bulletins":[$blocked,{"id":"tips","title":"重复记录"}]}"""
+            assertTrue(store.cacheFeed(update, "6.0").isEmpty())
+            assertTrue(BulletinStore().cacheFeed("[]", "6.0").isEmpty())
+        }
+    }
+
+    @Test
+    fun migrateOnlyAcknowledgedLegacyNoticesOutsideCurrentVersion() {
+        val store = BulletinStore()
+        store.cachedJson = """[
+            {"id":"read","title":"已确认","maxVersion":"5.0"},
+            {"id":"unseen","title":"旧版本","maxVersion":"5.0"}
+        ]"""
+        store.ack("read")
+        assertEquals("read", store.cacheFeed("[]", "6.0").single().id)
+    }
+
+    @Test
+    fun historyRefreshUpdatesContentAndPersistsAcrossOfflineReentry() = kotlinx.coroutines.runBlocking {
+        val source = BulletinHistorySource("6.0", 10) { PAYLOAD }
+        assertEquals("示例公告（假）", source.refresh()!!.single().title)
+        val changed = BulletinHistorySource("6.0", 10) { PAYLOAD.replace("夹具正文", "新正文") }
+        assertEquals("新正文", changed.refresh()!!.single().body)
+        val offline = BulletinHistorySource("7.0", 11) { null }
+        assertEquals(null, offline.refresh())
+        assertEquals("新正文", offline.cached().single().body)
+        assertEquals("新正文", BulletinStore().peekCached().single().body)
+    }
+
+    @Test
+    fun malformedFeedDoesNotReplaceCacheOrHistory() {
+        val store = BulletinStore()
+        store.cacheFeed(PAYLOAD, "6.0")
+        for (invalid in listOf("not json", """{"bulletins":null}""", """{"error":1}""")) {
+            assertEquals("tips", store.cacheFeed(invalid, "6.0").single().id)
+            assertEquals(PAYLOAD, store.cachedJson)
+        }
+    }
+
     private companion object {
         /** 与 `BulletinStore.PREFS` 同名（Android 上就是那个 SharedPreferences 文件）。 */
         const val STORE_NAME = "bulletin_store"

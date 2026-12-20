@@ -30,7 +30,7 @@ object AppFeedbackPolls : FeedbackPolls {
 
     override suspend fun refresh(): List<Bulletin>? {
         val fetched = runCatching { BulletinApi.fetch(BuildConfig.VERSION_NAME) }.getOrNull() ?: return null
-        store.cachedJson = fetched.rawJson
+        store.cacheFeed(fetched.rawJson, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
         val selected = select(fetched.items)
         val ids = selected.map { it.id }
         val live = if (FeedbackApi.isConfigured && ids.isNotEmpty()) {

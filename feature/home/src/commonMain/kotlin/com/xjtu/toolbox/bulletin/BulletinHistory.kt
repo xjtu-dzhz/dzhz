@@ -23,6 +23,8 @@ import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -41,20 +43,30 @@ internal fun bulletinHistory(
 class BulletinHistorySource(
     val version: String,
     val versionCode: Int? = null,
-    val refresh: suspend () -> List<Bulletin>?,
-)
+    private val fetch: suspend () -> String?,
+) {
+    suspend fun cached(): List<Bulletin> = withContext(Dispatchers.Default) {
+        BulletinStore().updateHistory(null, version, versionCode)
+    }
+
+    suspend fun refresh(): List<Bulletin>? {
+        val raw = fetch() ?: return null
+        return withContext(Dispatchers.Default) { BulletinStore().cacheFeed(raw, version, versionCode) }
+    }
+}
 
 @Composable
 internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> Unit, onRoute: (AppRoute) -> Unit) {
     val scroll = rememberCouiTopAppBarScrollBehavior()
     val store = remember { BulletinStore() }
     val dismissed = remember { store.dismissedIds + store.ackedIds }
-    var items by remember { mutableStateOf(store.peekCached()) }
+    var notices by remember { mutableStateOf(emptyList<Bulletin>()) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
     LaunchedEffect(attempt) {
         loading = true
+        notices = source.cached()
         val fresh = try {
             source.refresh()
         } catch (cancel: CancellationException) {
@@ -62,14 +74,11 @@ internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> 
         } catch (_: Exception) {
             null
         }
-        if (fresh != null) items = fresh
+        if (fresh != null) notices = fresh
         failed = fresh == null
         loading = false
     }
-    val now = remember(items) { Clock.System.now() }
-    val notices = remember(items, source.version, source.versionCode) {
-        bulletinHistory(items, source.version, source.versionCode, now)
-    }
+    val now = remember(notices) { Clock.System.now() }
     BackHandler(enabled = LocalPageVisible.current.value, onBack = onBack)
     PageScaffold(title = "历史通知", onBack = onBack, scrollBehavior = scroll) { page ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberReportedScrollState(scroll))) {
@@ -84,7 +93,7 @@ internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> 
                     )
                 }
                 notices.isEmpty() -> SmallTitle("暂无可回看的通知")
-                else -> SmallTitle("包含已关闭的通知，已撤回的公告不再显示")
+                else -> SmallTitle("本机收到的站内公告，含历史版本和已关闭的通知")
             }
             if (notices.isNotEmpty()) CouiSettingsCard {
                 notices.forEach { notice ->

@@ -25,7 +25,7 @@ internal class DesktopBulletins(
 ) {
 
     private val store = BulletinStore()
-    val history = com.xjtu.toolbox.bulletin.BulletinHistorySource(versionName) { fetch(versionName)?.items }
+    val history = com.xjtu.toolbox.bulletin.BulletinHistorySource(versionName) { fetch(versionName)?.rawJson }
 
     /** 首页顶部那条堆叠条的内容（空 = 不画那条）。 */
     var heroBulletins by mutableStateOf<List<Bulletin>>(emptyList())
@@ -42,7 +42,7 @@ internal class DesktopBulletins(
     suspend fun check() {
         applyHero(store.peekCached())
         val fetched = runCatching { fetch(versionName) }.getOrNull()
-        if (fetched != null) store.cachedJson = fetched.rawJson
+        if (fetched != null) store.cacheFeed(fetched.rawJson, versionName)
         applyHero(fetched?.items ?: store.peekCached())
         BulletinRules.pickLaunchDialog(heroBulletins)?.let { picked ->
             launchBulletin = picked

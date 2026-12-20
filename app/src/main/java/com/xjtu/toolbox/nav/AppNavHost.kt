@@ -1190,7 +1190,7 @@ private class PageEnv(
                 history = if (demo != null) null else com.xjtu.toolbox.bulletin.BulletinHistorySource(
                     com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE,
                 ) {
-                    com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)?.items
+                    com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)?.rawJson
                 },
             )
         }
@@ -1205,7 +1205,7 @@ private class PageEnv(
                 resolveBulletin = { noticeId ->
                     val fetched = com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)
                     if (fetched != null) {
-                        com.xjtu.toolbox.bulletin.BulletinStore().cachedJson = fetched.rawJson
+                        com.xjtu.toolbox.bulletin.BulletinStore().cacheFeed(fetched.rawJson, com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE)
                         fetched.items.firstOrNull { it.id == noticeId }
                     } else {
                         null
