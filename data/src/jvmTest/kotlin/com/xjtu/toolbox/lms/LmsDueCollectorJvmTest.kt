@@ -81,4 +81,21 @@ class LmsDueCollectorJvmTest {
         )
         assertEquals(setOf(true to false, false to true), merged.mapTo(HashSet()) { it.exam to it.submitted })
     }
+
+    @Test
+    fun homeworkNotificationOnlyFillsMissingPendingDeadline() {
+        val deadline = "2026-12-10T00:00:00Z"
+        val later = "2026-12-11T00:00:00Z"
+        val n = LmsNotification(type = "homework_expiring", courseId = 1, activityId = 7, timestamp = 2, deadline = deadline)
+        val merged = LmsDueCollector.merge(
+            listOf(todo(7, null), todo(7, null, "exam"), todo(8, later), todo(9, null)),
+            emptyList(), now,
+            listOf(
+                n, n.copy(timestamp = 1, deadline = later), n.copy(activityId = 8),
+                n.copy(activityId = 9, courseId = 2), n.copy(activityId = 9, type = "exam_expiring"),
+                n.copy(activityId = 10),
+            ),
+        )
+        assertEquals(listOf(deadline, "", later, ""), merged.map { it.deadline })
+    }
 }

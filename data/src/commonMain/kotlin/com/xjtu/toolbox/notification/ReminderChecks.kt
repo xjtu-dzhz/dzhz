@@ -215,11 +215,11 @@ class ReminderChecks(
         val api = LmsApi(site)
         fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
         if (!current()) return
-        if (messagesOn) lmsMessages(api, ::current)
+        val notifications = if (messagesOn) lmsMessages(api, ::current) else emptyList()
         if (!dueOn || !current()) return
         val due = LmsDueCollector.collect(api, account.orEmpty(), { write ->
             host.publishIfCurrent { if (current()) write() }
-        }, ::current)
+        }, notifications, ::current)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
         if (!current()) return
         val fresh = ReminderRules.lmsFresh(due, clock()) { state.hasSeen(ReminderKind.LMS, it) }
@@ -240,14 +240,20 @@ class ReminderChecks(
      * 每组发一条，[ReminderMessage.key] 是组名，各端据此分到各自的通知渠道；每条消息只报一次。
      * 作业截止提醒开着时，作业「快截止」不在这里重复报（测试不在截止提醒里，照常报）。拉不到就算了，不影响截止提醒。
      */
-    private suspend fun lmsMessages(api: LmsApi, current: () -> Boolean) {
+    private suspend fun lmsMessages(api: LmsApi, current: () -> Boolean): List<LmsNotification> {
         // 只报最近两周的：第一次开这项时不把攒了很久的未读一股脑推出来
         val since = clock().toEpochMilliseconds() - MESSAGE_WINDOW_MS
         val skip = if (state.isEnabled(ReminderKind.LMS)) DUE_NOTIFICATION_TYPES else emptySet()
-        val fresh = runCatching { recentNotifications(api, since) }.getOrNull().orEmpty()
-            .filter { it.unread && it.type !in skip && it.timestamp >= since }
+        val recent = try {
+            recentNotifications(api, since).filter { it.timestamp >= since }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        if (!current()) return emptyList()
+        val fresh = recent.filter { it.unread && it.type !in skip }
             .filter { !state.hasSeen(ReminderKind.LMS_MESSAGE, "ntf:${it.id}") }
-        if (fresh.isEmpty() || !current()) return
         fresh.groupBy { LmsNotificationGroups.of(it.type) }.forEach { (group, items) ->
             val lines = items.map { n -> listOf(n.courseName, n.title).filter { it.isNotBlank() }.joinToString("：").ifBlank { group.title } }
             val message = ReminderMessage(
@@ -259,6 +265,7 @@ class ReminderChecks(
                 if (current() && host.deliver(message)) state.markSeen(ReminderKind.LMS_MESSAGE, items.map { "ntf:${it.id}" })
             }
         }
+        return recent
     }
 
     /**

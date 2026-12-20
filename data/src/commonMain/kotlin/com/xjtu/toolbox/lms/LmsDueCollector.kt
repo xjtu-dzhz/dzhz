@@ -39,12 +39,13 @@ object LmsDueCollector {
         api: LmsApi,
         account: String,
         publish: (() -> Unit) -> Unit = { it() },
+        notifications: List<LmsNotification> = emptyList(),
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
         if (!isCurrent()) return emptyList()
         val todos = api.getTodos()
         val now = Instant.now()
-        val items = merge(todos, LmsDueStore.load(account), now)
+        val items = merge(todos, LmsDueStore.load(account), now, notifications)
         Log.d(TAG, "学校待办 ${todos.size} 条，合并后 ${items.size} 条")
         if (!isCurrent()) return emptyList()
         publish { if (isCurrent()) LmsDueStore.save(items, account) }
@@ -57,12 +58,26 @@ object LmsDueCollector {
      * 在待办里的一律算没交；截止解析不了就沿用旧记录的截止，没有旧记录就留原文（解析不了的截止各处都当「没到」）。
      * 不在待办里的旧记录：截止没到就是交了；截止已过的原样留着，[HISTORY_KEEP] 之后清掉。
      */
-    internal fun merge(todos: List<LmsTodo>, stored: List<LmsDue>, now: Instant): List<LmsDue> {
+    internal fun merge(
+        todos: List<LmsTodo>,
+        stored: List<LmsDue>,
+        now: Instant,
+        notifications: List<LmsNotification> = emptyList(),
+    ): List<LmsDue> {
+        // 只补学校待办缺失的截止。通知本身不能证明作业仍待交，也不能覆盖待办给出的有效截止。
+        val deadlines = notifications.asSequence()
+            .filter { it.courseId > 0 && (it.activityId ?: 0) > 0 && LmsNotificationGroups.of(it.type) == LmsNotificationGroups.HOMEWORK }
+            .sortedBy { it.timestamp }
+            .mapNotNull { n ->
+                val deadline = parseDeadline(n.deadline)?.takeIf { it.isAfter(now) } ?: return@mapNotNull null
+                (n.courseId to n.activityId) to deadline.toString()
+            }.toMap()
         val fetchedAt = now.toEpochMilli()
         val storedByKey = stored.associateBy { it.key }
         val pending = todos.filter { it.type == HOMEWORK || it.type == EXAM }.map { t ->
             val exam = t.type == EXAM
-            val parsed = t.endTime?.let { runCatching { ZonedDateTime.parse(it).toInstant().toString() }.getOrNull() }
+            val parsed = parseDeadline(t.endTime)?.toString()
+                ?: deadlines[t.courseId to t.id].takeUnless { exam }
             LmsDue(
                 courseId = t.courseId, courseName = t.courseName, activityId = t.id, title = t.title,
                 deadline = parsed ?: storedByKey[Triple(t.courseId, t.id, exam)]?.deadline ?: t.endTime.orEmpty(),
@@ -114,6 +129,8 @@ object LmsDueCollector {
     internal fun resetRefreshClock() {
         lastRefresh.clear()
     }
+
+    private fun parseDeadline(raw: String?) = raw?.let { runCatching { ZonedDateTime.parse(it).toInstant() }.getOrNull() }
 
     /** 截止已过（解析不了不算过）。 */
     internal fun isPast(d: LmsDue, now: Instant) =

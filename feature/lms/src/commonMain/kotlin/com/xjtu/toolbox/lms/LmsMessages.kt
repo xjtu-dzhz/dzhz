@@ -26,7 +26,9 @@ import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.tabContentPadding
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -84,6 +86,13 @@ internal class LmsMessagesState {
     val bulletins: List<LmsBulletin>? get() = mergedBulletins
 
     val bulletinsEnd: Boolean get() = orgEnd && courseEnd
+
+    /** 通知可能早于已加载的公告页。两张表的 id 会重复，必须同时核对课程。 */
+    suspend fun resolveBulletin(source: LmsSource, n: LmsNotification): LmsBulletin? {
+        val id = n.bulletinId?.takeIf { it > 0 } ?: return null
+        fun matches(b: LmsBulletin) = b.id == id && b.courseId == n.courseId
+        return bulletins?.firstOrNull(::matches) ?: source.bulletinDetail(id, n.courseId)?.takeIf(::matches)
+    }
 
     fun isUnread(b: LmsBulletin) = b.unreadKey() in unreadBulletins
 
@@ -275,6 +284,31 @@ internal fun LmsMessagesPage(
     /** 这次进页后列表拉到过最新的：没拉到之前不标已读，免得把用户还没看见的新消息标掉。 */
     var fresh by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf<Job?>(null) }
+    fun openNotification(n: LmsNotification) {
+        opening?.cancel()
+        state.openedNotification = n.id
+        if (n.bulletinId == null) {
+            if (n.courseId > 0) onOpenNotification(n)
+            else if (LmsNotificationGroups.of(n.type) == LmsNotificationGroups.BULLETIN) state.tab = MessagesTab.Bulletins
+            return
+        }
+        opening = scope.launch {
+            val detail = try {
+                state.resolveBulletin(source, n)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "load bulletin failed", e)
+                null
+            }
+            ensureActive()
+            if (detail != null) onOpenBulletin(detail) else {
+                com.xjtu.toolbox.platform.showBriefMessage("未能打开这条公告，请在公告列表中查找")
+                state.tab = MessagesTab.Bulletins
+            }
+        }
+    }
     fun load() = scope.launch {
         loading = true
         error = null
@@ -321,7 +355,10 @@ internal fun LmsMessagesPage(
                         AppChipTabRow(
                             options = MessagesTab.entries,
                             selected = tab,
-                            onSelect = { state.tab = it },
+                            onSelect = {
+                                opening?.cancel()
+                                state.tab = it
+                            },
                             label = { t ->
                                 val n = if (t == MessagesTab.Notifications) state.unreadNotifications else state.unreadBulletins.size
                                 if (n > 0) "${t.title} $n" else t.title
@@ -330,10 +367,7 @@ internal fun LmsMessagesPage(
                     }
                     val more = { scope.launch { state.loadMore(source, tab) }; Unit }
                     when (tab) {
-                        MessagesTab.Notifications -> notificationItems(state, more) { n ->
-                            state.openedNotification = n.id
-                            onOpenNotification(n)
-                        }
+                        MessagesTab.Notifications -> notificationItems(state, more, ::openNotification)
                         MessagesTab.Bulletins -> bulletinItems(state, more, onOpenBulletin)
                     }
                 }
@@ -459,6 +493,7 @@ private fun NotificationRow(n: LmsNotification, sharedKey: String?, onClick: () 
 private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
     val org = b.courseId == 0
     val meta = listOfNotNull(
+        b.classificationName,
         b.createdBy.name.ifBlank { null },
         b.createdAt.takeIf { it.isNotBlank() }?.let(::formatLmsTime),
     ).joinToString(" · ")

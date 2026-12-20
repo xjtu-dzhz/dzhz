@@ -42,6 +42,31 @@ class LmsMessagesStateTest {
         override fun publicPathLabel() = ""
     }
 
+    @Test
+    fun notificationResolvesByScopeWithoutMarkingRead() = runTest {
+        val state = LmsMessagesState()
+        val org = page(5, org = true).first()
+        val course = page(5, org = false).first()
+        state.courseBulletins = listOf(course)
+        state.unreadBulletins = setOf(-5, 5)
+        var calls = 0
+        val source = object : LmsSource by GatedSource() {
+            override suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin {
+                calls++
+                return org
+            }
+            override suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean = error("查询不能标已读")
+        }
+        val n = LmsNotification(bulletinId = 5)
+        assertEquals(course, state.resolveBulletin(source, n.copy(courseId = 7)))
+        assertEquals(0, calls)
+        assertEquals(org, state.resolveBulletin(source, n))
+        assertEquals(1, calls)
+        assertEquals(null, state.resolveBulletin(source, n.copy(courseId = 9)))
+        assertEquals(null, state.resolveBulletin(source, n.copy(bulletinId = 6)))
+        assertEquals(setOf(-5, 5), state.unreadBulletins)
+    }
+
     private fun LmsMessagesState.assertNoDuplicateKeys() {
         val keys = bulletins.orEmpty().map { if (it.courseId == 0) -it.id else it.id }
         assertEquals(keys.size, keys.toSet().size, "公告列表里有重复的条目：$keys")
