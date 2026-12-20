@@ -5,10 +5,12 @@ import android.app.Application
 import android.app.NotificationManager
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.main.acceptsLmsReminder
+import com.xjtu.toolbox.main.lmsReminderDestination
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,6 +52,51 @@ class LmsMessageNotificationTest {
             assertFalse(acceptsLmsReminder(recipient, "A", null))
             assertFalse(acceptsLmsReminder(recipient, null, "A"))
         }
+    }
+
+    @Test fun sameGroupRepostDoesNotRetargetEarlierTap() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        AppNotificationChannels.ensureChannels(app)
+        val manager = checkNotNull(app.getSystemService(NotificationManager::class.java))
+        fun post(id: Int, recipient: String): android.app.PendingIntent {
+            val route = AppRoute.Lms(bulletinId = id)
+            assertTrue(ReminderNotifier.notifyLmsMessages(app, "bulletin", "公告", listOf("提醒"), route, recipient))
+            return manager.activeNotifications.single().notification.contentIntent
+        }
+
+        val first = post(42, "account-one")
+        val next = post(43, "account-one")
+        val switched = post(44, "account-two")
+        assertNotEquals(first, next)
+        assertNotEquals(next, switched)
+        for ((pending, id, account) in listOf(
+            Triple(first, 42, "account-one"), Triple(next, 43, "account-one"), Triple(switched, 44, "account-two"),
+        )) {
+            val intent = shadowOf(pending).savedIntent
+            assertTrue(MainActivity.isInternalLaunchIntent(intent))
+            assertFalse(intent.action.orEmpty().contains(account))
+            val route = appRouteOf(checkNotNull(intent.getStringExtra(MainActivity.EXTRA_LAUNCH_ROUTE)))
+            assertEquals(AppRoute.Lms(bulletinId = id), route)
+            assertEquals(account, MainActivity.lmsRecipient(intent, route))
+        }
+    }
+
+    @Test fun staleTapOpensOnlyHomeAndSkipsAcknowledgment() {
+        val bulletin = AppRoute.Lms(7, bulletinId = 42)
+        var acknowledgments = 0
+        fun open(recipient: String?, session: String?, active: String?) =
+            lmsReminderDestination(bulletin, recipient, session, active) { acknowledgments++ }
+
+        assertEquals(AppRoute.Lms(), open("A", "B", "B"))
+        assertEquals(AppRoute.Lms(), open("A", "A", "B"))
+        assertEquals(AppRoute.Lms(), open("A", null, "A"))
+        assertEquals(AppRoute.Lms(), open("", "A", "A"))
+        val widget = AppRoute.Lms(7, 42)
+        assertEquals(widget, lmsReminderDestination(widget, null, "B", "B") { acknowledgments++ })
+        assertEquals(0, acknowledgments)
+        assertEquals(bulletin, open("A", "A", "A"))
+        assertEquals(1, acknowledgments)
     }
 
     @Test fun unboundTargetedReminderCannotAcknowledgeForAnyAccount() {

@@ -330,13 +330,18 @@ internal object ReminderNotifier {
         if (options.isActive() != demoScript || !canPost(context)) return false
         val launch = MainActivity.internalLaunchIntent(context, route.id).apply {
             extras.forEach { (k, v) -> putExtra(k, v) }
-            if (lmsRecipient != null) putExtra(MainActivity.EXTRA_LMS_RECIPIENT, lmsRecipient)
+            if (lmsRecipient != null) {
+                // 通知栏仍按组替换，点击令牌则每次投递独立。action 参与 Intent 匹配，不含账号或目标。
+                action = "com.xjtu.toolbox.LMS_REMINDER.${java.util.UUID.randomUUID()}"
+                putExtra(MainActivity.EXTRA_LMS_RECIPIENT, lmsRecipient)
+            }
         }
         val pending = PendingIntent.getActivity(
             context,
             requestCode,
             launch,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            if (lmsRecipient == null) PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            else PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(icon)
