@@ -100,6 +100,19 @@ interface ReminderHost {
 
 /** 各类提醒的判定（纯函数，单测直接喂数据）。 */
 object ReminderRules {
+    /** 同组多条进消息列表，单条优先直达公告或活动。 */
+    fun lmsMessageRoute(items: List<LmsNotification>): AppRoute.Lms {
+        val inbox = AppRoute.Lms(messages = true)
+        val item = items.singleOrNull() ?: return inbox
+        val course = item.courseId.takeIf { it > 0 }
+        if (LmsNotificationGroups.of(item.type) == LmsNotificationGroups.BULLETIN) {
+            val id = item.bulletinId?.takeIf { it > 0 } ?: return course?.let { AppRoute.Lms(it) } ?: inbox
+            if (course == null && item.courseName.isNotBlank()) return inbox
+            return AppRoute.Lms(course, bulletinId = id)
+        }
+        return if (course == null) inbox else AppRoute.Lms(course, item.activityId)
+    }
+
     /** 作业距截止还有这么久就提醒。 */
     const val LMS_AHEAD_HOURS = 48L
 
@@ -259,7 +272,7 @@ class ReminderChecks(
             val message = ReminderMessage(
                 tag = ReminderMessage.LMS_MESSAGE,
                 title = if (items.size == 1) "学堂${group.title}" else "学堂${group.title} · ${items.size} 条",
-                text = lines.first(), route = AppRoute.Lms(), lines = lines, key = group.key,
+                text = lines.first(), route = ReminderRules.lmsMessageRoute(items), lines = lines, key = group.key,
             )
             host.publishIfCurrent {
                 if (current() && host.deliver(message)) state.markSeen(ReminderKind.LMS_MESSAGE, items.map { "ntf:${it.id}" })

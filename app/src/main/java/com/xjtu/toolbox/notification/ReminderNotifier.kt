@@ -226,7 +226,7 @@ internal object ReminderNotifier {
      * 学堂新消息的一组（[groupKey] 见 [com.xjtu.toolbox.lms.LmsNotificationGroups]）：每组一条通知、走各自的系统渠道，
      * 用户能在系统设置里单独关掉某一组。
      */
-    fun notifyLmsMessages(context: Context, groupKey: String, title: String, items: List<String>): Boolean {
+    fun notifyLmsMessages(context: Context, groupKey: String, title: String, items: List<String>, route: AppRoute): Boolean {
         if (items.isEmpty()) return false
         val channel = AppNotificationChannels.lmsChannel(groupKey)
         // 用户在系统里关了这一组：不算送达，消息留着等渠道重新打开再报
@@ -237,12 +237,12 @@ internal object ReminderNotifier {
         return post(
             context = context,
             id = ID_LMS_MESSAGE_BASE + index,
-            requestCode = RequestCodes.REMINDER_LMS_MESSAGE,
+            requestCode = RequestCodes.REMINDER_LMS_MESSAGE + index,
             channel = channel,
             icon = R.drawable.ic_notification_app,
             title = title,
             text = items.first(),
-            route = AppRoute.Lms(),
+            route = route,
             style = inbox,
             alertOnce = false,
         )
