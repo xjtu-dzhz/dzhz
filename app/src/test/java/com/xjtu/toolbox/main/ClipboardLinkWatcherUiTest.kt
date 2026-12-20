@@ -9,10 +9,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveMessage
 import com.xjtu.toolbox.browser.ClipboardLinkHit
@@ -178,6 +182,61 @@ class ClipboardLinkWatcherUiTest {
         compose.waitForIdle()
         assertNull(ClipboardLinkBar.target)
         assertNull(ProactiveBubbleHost.message)
+    }
+
+    @Test fun closeButtonDismissesBottomBarWithoutOpeningTheLink() {
+        host(enabled = true, bubbleSlotReady = false)
+        waitForBottomBar()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        compose.onNodeWithText(expectedText).assertIsDisplayed()
+        // 右边有个关闭的叉：点了只收起消息条，不进浏览器
+        compose.onNodeWithContentDescription(CLIPBOARD_LINK_BAR_CLOSE_DESC).assertIsDisplayed().performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertNull("点叉后消息条收起", ClipboardLinkBar.target)
+        assertTrue("点叉不会打开链接", opened.isEmpty())
+        assertNull(ProactiveBubbleHost.message)
+        // 收起后同一次复制回前台也不再弹
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertNull(ClipboardLinkBar.target)
+        assertNull(ProactiveBubbleHost.message)
+    }
+
+    @Test fun horizontalSwipeDismissesBottomBar() {
+        host(enabled = true, bubbleSlotReady = false)
+        waitForBottomBar()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        // 往左横滑一整条：滑出屏幕并收起，不打开链接
+        compose.onNodeWithContentDescription("打开剪贴板里的校园链接：$expectedText").performTouchInput {
+            val y = centerY
+            swipe(start = Offset(right - 2f, y), end = Offset(left + 2f, y), durationMillis = 200)
+        }
+        compose.mainClock.advanceTimeBy(800)
+        compose.waitForIdle()
+        assertNull("左滑后消息条收起", ClipboardLinkBar.target)
+        assertTrue("横滑不会打开链接", opened.isEmpty())
+        assertNull(ProactiveBubbleHost.message)
+    }
+
+    @Test
+    fun shortSlowDragSpringsBackWithoutDismissing() {
+        host(enabled = true, bubbleSlotReady = false)
+        waitForBottomBar()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        // 只慢慢挪了一小段（没到阈值、也没甩起来）：弹回原位，不误关
+        compose.onNodeWithContentDescription("打开剪贴板里的校园链接：$expectedText").performTouchInput {
+            val y = centerY
+            swipe(start = Offset(right - 2f, y), end = Offset(right - 26f, y), durationMillis = 900)
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.waitForIdle()
+        assertEquals("没滑够不关掉", link, ClipboardLinkBar.target)
+        assertTrue(opened.isEmpty())
+        compose.onNodeWithText(expectedText).assertIsDisplayed()
     }
 
     @Test fun sameLinkStaysQuietOnReturningToForeground() {
