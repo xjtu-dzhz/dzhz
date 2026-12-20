@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.inbox.OwnInbox
+import com.xjtu.toolbox.notification.ReminderRules
+import com.xjtu.toolbox.util.AppJson
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -117,5 +120,72 @@ class LmsDueCollectorJvmTest {
             ),
         )
         assertEquals(listOf(stored, "", future, past), merged.map { it.deadline })
+    }
+
+    private fun notice(timestamp: Long, deadline: String) = LmsNotification(
+        type = "homework_expiring", courseId = 1, activityId = 7, timestamp = timestamp, deadline = deadline,
+    )
+
+    private fun roundTrip(items: List<LmsDue>) =
+        AppJson.decodeFromString<List<LmsDue>>(AppJson.encodeToString(items))
+
+    @Test
+    fun storedNotificationCanBeCorrectedEvenAfterExpiryAndRemindedOnceAtNewTime() {
+        val first = notice(1, "2026-12-07T09:00:00Z")
+        val corrected = notice(2, "2026-12-07T12:00:00Z")
+        val pending = listOf(todo(7, null))
+        val original = roundTrip(LmsDueCollector.merge(pending, emptyList(), now, listOf(first)))
+        assertEquals(1L, original.single().deadlineNotificationAt)
+        val seen = ReminderRules.lmsFresh(original, kotlin.time.Instant.parse(now.toString())) { false }
+            .mapTo(mutableSetOf()) { it.first }
+        assertEquals(1, seen.size)
+        // 普通首页刷新没有通知，不能把上一次补全变成已确认截止。
+        val later = now.plusSeconds(7200)
+        val cached = roundTrip(LmsDueCollector.merge(pending, original, later))
+        assertEquals(1L, cached.single().deadlineNotificationAt)
+        val incoming = LmsDueCollector.merge(listOf(todo(7, "bad")), cached, later.plusSeconds(1), listOf(corrected))
+        val saved = roundTrip(LmsDueStore.mergeDue(cached, incoming, later))
+        assertEquals(corrected.deadline, saved.single().deadline)
+        assertEquals(2L, saved.single().deadlineNotificationAt)
+        val dueAt = kotlin.time.Instant.parse(corrected.deadline!!)
+        assertEquals(dueAt.toEpochMilliseconds(), OwnInbox.lmsTodos(saved).single().expiresAt)
+        val checkTime = kotlin.time.Instant.parse(later.toString())
+        val reminder = ReminderRules.lmsFresh(saved, checkTime, seen::contains).single()
+        assertEquals("1-7-$dueAt", reminder.first)
+        seen.add(reminder.first)
+        assertTrue(ReminderRules.lmsFresh(saved, checkTime, seen::contains).isEmpty())
+    }
+
+    @Test
+    fun expiredCorrectionInvalidatesFutureFallbackAndRejectsReplayedNotifications() {
+        val pending = listOf(todo(7, null))
+        fun refresh(old: List<LmsDue>, vararg notifications: LmsNotification) =
+            roundTrip(LmsDueCollector.merge(pending, old, now, notifications.toList()))
+        val future = notice(10, "2026-12-08T00:00:00Z")
+        val fallback = refresh(emptyList(), future)
+        val expiration = notice(12, "2026-12-07T08:00:00Z")
+        val cleared = refresh(fallback, expiration)
+        assertEquals("", cleared.single().deadline)
+        assertEquals(12L, cleared.single().deadlineNotificationAt)
+        assertEquals(cleared, refresh(cleared, future, notice(13, "bad")))
+        assertTrue(ReminderRules.lmsFresh(cleared, kotlin.time.Instant.parse(now.toString())) { false }.isEmpty())
+        assertEquals(future.deadline, refresh(cleared, future.copy(timestamp = 14)).single().deadline)
+    }
+
+    @Test
+    fun realTodoReplacesFallbackAndLegacyDeadlinesKeepTheirPriority() {
+        val real = "2026-12-08T02:00:00Z"
+        val message = notice(1, "2026-12-08T01:00:00Z")
+        val fallback = LmsDueCollector.merge(listOf(todo(7, null)), emptyList(), now, listOf(message))
+        val confirmed = roundTrip(LmsDueCollector.merge(listOf(todo(7, real)), fallback, now))
+        assertEquals(null, confirmed.single().deadlineNotificationAt)
+        val legacy = AppJson.decodeFromString<List<LmsDue>>(
+            """[{"courseId":1,"activityId":7,"deadline":"$real"}]""",
+        )
+        for (old in listOf(confirmed, legacy)) {
+            val result = LmsDueCollector.merge(listOf(todo(7, null)), old, now, listOf(message.copy(timestamp = 2)))
+            assertEquals(real, result.single().deadline)
+            assertEquals(null, result.single().deadlineNotificationAt)
+        }
     }
 }

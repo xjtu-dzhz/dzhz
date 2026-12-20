@@ -16,4 +16,6 @@ data class LmsDue(
     val fetchedAt: Long = 0L,
     val exam: Boolean = false,
     val startTime: String? = null,
+    /** 通知补全截止时记录原消息时间（毫秒）。null 表示待办来源或未标来源的旧缓存。 */
+    val deadlineNotificationAt: Long? = null,
 )

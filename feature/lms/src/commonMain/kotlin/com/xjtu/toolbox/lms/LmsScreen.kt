@@ -638,6 +638,7 @@ fun LmsScreen(
             LmsPage.Messages -> LmsMessagesPage(
                 source = source,
                 state = cache.messages,
+                fromReminder = fromMessage,
                 onBack = { goBack() },
                 onOpenBulletin = { b ->
                     openBulletin(b, courseOf(b.courseId, if (b.courseId == 0) "全校公告" else ""), LmsPage.Messages)

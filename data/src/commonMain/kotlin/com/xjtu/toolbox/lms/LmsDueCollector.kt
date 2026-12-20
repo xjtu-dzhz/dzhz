@@ -52,10 +52,12 @@ object LmsDueCollector {
         return items.filter { !it.exam }
     }
 
+    private data class NotificationDeadline(val timestamp: Long, val deadline: Instant)
+
     /**
      * 学校待办与盘上旧记录合并。身份与 [LmsDueStore] 一致：（课、编号、是否测试），同一门课里作业和测试可以同号。
      *
-     * 在待办里的一律算没交；截止依次取有效待办时间、有效旧截止、最新通知中尚未过期的截止，最后保留原文。
+     * 在待办里的一律算没交。学校待办给出的有效截止优先，通知只能补缺或修正更早的通知。
      * 不在待办里的旧记录：截止没到就是交了；截止已过的原样留着，[HISTORY_KEEP] 之后清掉。
      */
     internal fun merge(
@@ -70,19 +72,30 @@ object LmsDueCollector {
             .sortedBy { it.timestamp }
             .mapNotNull { n ->
                 val deadline = parseDeadline(n.deadline) ?: return@mapNotNull null
-                (n.courseId to n.activityId) to deadline
+                (n.courseId to n.activityId) to NotificationDeadline(n.timestamp, deadline)
             }.toMap() // 先按通知时间取最后一次有效观察，再检查是否已截止，避免旧的未来时间复活。
         val fetchedAt = now.toEpochMilli()
         val storedByKey = stored.associateBy { it.key }
         val pending = todos.filter { it.type == HOMEWORK || it.type == EXAM }.map { t ->
             val exam = t.type == EXAM
-            val storedDeadline = storedByKey[Triple(t.courseId, t.id, exam)]?.deadline
-            val parsed = parseDeadline(t.endTime)?.toString()
-                ?: storedDeadline?.takeIf { parseDeadline(it) != null }
-                ?: deadlines[t.courseId to t.id]?.takeIf { !exam && it.isAfter(now) }?.toString()
+            val old = storedByKey[Triple(t.courseId, t.id, exam)]
+            val oldTimestamp = old?.deadlineNotificationAt
+            // 没有来源标记的旧版缓存沿用原优先级，不能凭猜测把真实截止降级成通知。
+            val confirmed = parseDeadline(t.endTime)?.toString()
+                ?: old?.deadline?.takeIf { oldTimestamp == null && parseDeadline(it) != null }
+            val update = deadlines[t.courseId to t.id]?.takeIf {
+                !exam && confirmed == null && (oldTimestamp == null || it.timestamp > oldTimestamp)
+            }
+            val deadline = when {
+                confirmed != null -> confirmed
+                // 更新说已经截止时清掉旧的未来时间，仍保留消息时间，防止下一轮旧通知复活。
+                update != null -> update.deadline.takeIf { it.isAfter(now) }?.toString() ?: t.endTime.orEmpty()
+                else -> old?.deadline ?: t.endTime.orEmpty()
+            }
             LmsDue(
                 courseId = t.courseId, courseName = t.courseName, activityId = t.id, title = t.title,
-                deadline = parsed ?: storedDeadline ?: t.endTime.orEmpty(),
+                deadline = deadline,
+                deadlineNotificationAt = if (confirmed != null) null else update?.timestamp ?: oldTimestamp,
                 fetchedAt = fetchedAt, exam = exam,
             )
         }

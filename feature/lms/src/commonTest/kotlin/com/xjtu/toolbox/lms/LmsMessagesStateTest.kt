@@ -43,6 +43,27 @@ class LmsMessagesStateTest {
     }
 
     @Test
+    fun reminderEntryDoesNotAcknowledgeOtherGroupsOrNewMessages() = runTest {
+        val state = LmsMessagesState()
+        var writes = 0
+        val source = object : LmsSource by GatedSource() {
+            override suspend fun markNotificationsRead(): Boolean {
+                writes++
+                return true
+            }
+        }
+        state.notifications = listOf(LmsNotification(id = "1", unread = true), LmsNotification(id = "2", unread = true))
+        state.unreadNotifications = 2
+        state.acknowledgeList(source, fresh = true, fromReminder = true)
+        state.acknowledgeList(source, fresh = false, fromReminder = false)
+        assertEquals(0, writes)
+        assertEquals(2, state.unreadNotifications)
+        state.acknowledgeList(source, fresh = true, fromReminder = false)
+        assertEquals(1, writes)
+        assertEquals(0, state.unreadNotifications)
+    }
+
+    @Test
     fun notificationResolvesByScopeWithoutMarkingRead() = runTest {
         val state = LmsMessagesState()
         val org = page(5, org = true).first()

@@ -5,7 +5,7 @@ import android.app.Application
 import android.app.NotificationManager
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.main.acceptsLmsReminder
-import com.xjtu.toolbox.main.lmsReminderDestination
+import com.xjtu.toolbox.main.openLaunchRoute
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import org.junit.Assert.assertEquals
@@ -85,18 +85,41 @@ class LmsMessageNotificationTest {
     @Test fun staleTapOpensOnlyHomeAndSkipsAcknowledgment() {
         val bulletin = AppRoute.Lms(7, bulletinId = 42)
         var acknowledgments = 0
-        fun open(recipient: String?, session: String?, active: String?) =
-            lmsReminderDestination(bulletin, recipient, session, active) { acknowledgments++ }
+        fun open(recipient: String?, session: String?, active: String?, route: AppRoute = bulletin): AppRoute {
+            val opened = mutableListOf<AppRoute>()
+            openLaunchRoute(route, recipient, session, { active }, opened::add) { acknowledgments++ }
+            return opened.single()
+        }
 
         assertEquals(AppRoute.Lms(), open("A", "B", "B"))
         assertEquals(AppRoute.Lms(), open("A", "A", "B"))
         assertEquals(AppRoute.Lms(), open("A", null, "A"))
         assertEquals(AppRoute.Lms(), open("", "A", "A"))
         val widget = AppRoute.Lms(7, 42)
-        assertEquals(widget, lmsReminderDestination(widget, null, "B", "B") { acknowledgments++ })
+        assertEquals(widget, open(null, "B", "B", widget))
         assertEquals(0, acknowledgments)
         assertEquals(bulletin, open("A", "A", "A"))
         assertEquals(1, acknowledgments)
+    }
+
+    @Test fun onlyAcknowledgesAfterSuccessfulNavigationWithSameAccount() {
+        val bulletin = AppRoute.Lms(7, bulletinId = 42)
+        val calls = mutableListOf<String>()
+        fun tap(opened: Boolean, accountAfterOpen: String) {
+            var active = "A"
+            openLaunchRoute(bulletin, "A", "A", { active }, { route ->
+                assertEquals(bulletin, route)
+                calls.add("open")
+                active = accountAfterOpen
+                opened
+            }) { calls.add("ack") }
+        }
+
+        tap(false, "A") // 路由因离线、缺少凭据等拒绝
+        tap(true, "B") // 落地时已切号
+        assertEquals(listOf("open", "open"), calls)
+        tap(true, "A")
+        assertEquals(listOf("open", "open", "open", "ack"), calls)
     }
 
     @Test fun unboundTargetedReminderCannotAcknowledgeForAnyAccount() {

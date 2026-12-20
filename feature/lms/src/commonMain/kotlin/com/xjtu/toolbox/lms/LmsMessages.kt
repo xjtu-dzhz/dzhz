@@ -215,6 +215,12 @@ internal class LmsMessagesState {
         }
     }
 
+    // 学校接口按类型批量确认，无法只标记某次通知展示的几条。通知直达时保持未读。
+    suspend fun acknowledgeList(source: LmsSource, fresh: Boolean, fromReminder: Boolean) {
+        if (fromReminder || !fresh || tab != MessagesTab.Notifications || unreadNotifications <= 0 || notifications == null) return
+        if (attempt { source.markNotificationsRead() }.getOrDefault(false)) markNotificationsReadLocally()
+    }
+
     /** 已读同步成功后，本地的未读数和每行的未读点一起清掉。 */
     fun markNotificationsReadLocally() {
         unreadNotifications = 0
@@ -267,13 +273,14 @@ internal fun MessagesEntryCard(unread: Int, onClick: () -> Unit, modifier: Modif
 internal enum class MessagesTab(val title: String) { Notifications("消息"), Bulletins("公告") }
 
 /**
- * 学堂消息与公告。消息照新站分组的类型取；看过这一页就把消息标成已读（新站也是点开消息栏即读）。
+ * 学堂消息与公告。消息照新站分组的类型取；仅在应用内主动进入消息栏时批量确认已读。
  * 公告点开时才单条标已读，后台拉取不标。
  */
 @Composable
 internal fun LmsMessagesPage(
     source: LmsSource,
     state: LmsMessagesState,
+    fromReminder: Boolean,
     onBack: () -> Unit,
     onOpenBulletin: (LmsBulletin) -> Unit,
     onOpenNotification: (LmsNotification) -> Unit,
@@ -330,12 +337,8 @@ internal fun LmsMessagesPage(
     // 或者隔得久了才拉；从公告详情退回来这种马上回来的不拉，列表停在原处。
     // 重拉期间底部不翻页、在途的翻页作废（见 LmsMessagesState.generation），不会重复
     LaunchedEffect(Unit) { if (state.needsRefresh()) load() else fresh = true }
-    // 看了消息栏就算读过；成功了本地未读数清零
-    // 未读数晚到也要触发；成功后清零，effect 重启时条件不再成立
-    LaunchedEffect(tab, state.notifications, state.unreadNotifications, fresh) {
-        if (fresh && tab == MessagesTab.Notifications && state.unreadNotifications > 0 && state.notifications != null) {
-            if (runCatching { source.markNotificationsRead() }.getOrDefault(false)) state.markNotificationsReadLocally()
-        }
+    LaunchedEffect(tab, state.notifications, state.unreadNotifications, fresh, fromReminder) {
+        state.acknowledgeList(source, fresh, fromReminder)
     }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()

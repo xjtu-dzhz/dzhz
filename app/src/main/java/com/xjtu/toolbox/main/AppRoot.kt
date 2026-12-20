@@ -424,17 +424,24 @@ internal fun acceptsLmsReminder(recipient: String, sessionAccount: String?, acti
     recipient.isNotBlank() && recipient == sessionAccount && recipient == activeAccount
 
 /** 旧通知和跨账号点击保留学堂首页入口，绝不沿用原来的公告、活动及已读动作。 */
-internal fun lmsReminderDestination(
+internal fun openLaunchRoute(
     route: AppRoute,
     recipient: String?,
     sessionAccount: String?,
-    activeAccount: String?,
+    activeAccount: () -> String?,
+    tryOpen: (AppRoute) -> Boolean,
     acknowledge: () -> Unit,
-): AppRoute {
-    if (recipient == null || route !is AppRoute.Lms) return route
-    if (!acceptsLmsReminder(recipient, sessionAccount, activeAccount)) return AppRoute.Lms()
-    acknowledge()
-    return route
+) {
+    if (route == AppRoute.Main) return
+    if (recipient == null || route !is AppRoute.Lms) {
+        tryOpen(route)
+        return
+    }
+    if (!acceptsLmsReminder(recipient, sessionAccount, activeAccount())) {
+        tryOpen(AppRoute.Lms())
+        return
+    }
+    if (tryOpen(route) && acceptsLmsReminder(recipient, sessionAccount, activeAccount())) acknowledge()
 }
 
 @Composable
@@ -457,12 +464,13 @@ private fun LaunchRouteEffect(
             }
             return@LaunchedEffect
         }
-        val destination = lmsReminderDestination(
-            initialRoute, lmsRecipient, sessionAccount, com.xjtu.toolbox.account.AccountContext.activeAccountId,
+        openLaunchRoute(
+            initialRoute, lmsRecipient, sessionAccount,
+            activeAccount = { com.xjtu.toolbox.account.AccountContext.activeAccountId },
+            tryOpen = { router.tryOpen(it) },
         ) {
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(category = com.xjtu.toolbox.inbox.InboxCategories.LMS)
         }
-        if (destination != AppRoute.Main) router.open(destination)
         onConsumed()
     }
 }
