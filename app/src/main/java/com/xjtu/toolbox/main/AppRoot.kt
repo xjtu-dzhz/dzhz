@@ -105,6 +105,7 @@ import kotlin.coroutines.resume
 @Composable
 fun AppRoot(
     initialRoute: AppRoute?,
+    initialLmsRecipient: String? = null,
     onInitialRouteConsumed: () -> Unit,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
@@ -122,7 +123,10 @@ fun AppRoot(
     }
     val session = demo ?: loginState.accountId
     AccountPageScope(session, demo != null) {
-        AppSessionContent(viewModel, demo, initialRoute, onInitialRouteConsumed, initialTab, onInitialTabConsumed, onReady)
+        AppSessionContent(
+            viewModel, demo, initialRoute, initialLmsRecipient, onInitialRouteConsumed,
+            initialTab, onInitialTabConsumed, onReady,
+        )
     }
 }
 
@@ -131,6 +135,7 @@ private fun AppSessionContent(
     viewModel: AppLoginStateViewModel,
     demo: DemoScheduleHost?,
     initialRoute: AppRoute?,
+    initialLmsRecipient: String?,
     onInitialRouteConsumed: () -> Unit,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
@@ -166,7 +171,10 @@ private fun AppSessionContent(
     val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, com.xjtu.toolbox.nav.ExpandOrigins.mainScope) { navigator.current } }
     RegisterAppWindow(mainWindow)
     SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed)
-    LaunchRouteEffect(initialRoute, restore.gateReady, router, tabs, onInitialRouteConsumed)
+    LaunchRouteEffect(
+        initialRoute, restore.gateReady, router, tabs, onInitialRouteConsumed,
+        initialLmsRecipient, loginState.accountId.takeIf { demo == null },
+    )
     if (demo == null) MainHandoffEffect(restore.gateReady, router)
 
     // 用户协议：同意前不渲染主界面
@@ -412,6 +420,9 @@ private fun SessionLaunchEffects(
     }
 }
 
+internal fun acceptsLmsReminder(recipient: String, sessionAccount: String?, activeAccount: String?) =
+    recipient.isNotBlank() && recipient == sessionAccount && recipient == activeAccount
+
 @Composable
 private fun LaunchRouteEffect(
     initialRoute: AppRoute?,
@@ -419,9 +430,11 @@ private fun LaunchRouteEffect(
     router: AppRouter,
     tabs: MainTabState,
     onConsumed: () -> Unit,
+    lmsRecipient: String?,
+    sessionAccount: String?,
 ) {
     // 登录恢复前由 Activity 保有请求，避免切号重建页面时丢掉尚未处理的跳转。
-    LaunchedEffect(initialRoute, gateReady) {
+    LaunchedEffect(initialRoute, gateReady, lmsRecipient, sessionAccount) {
         if (initialRoute == null) return@LaunchedEffect
         if (!gateReady) {
             // 日程在底栏时先切过去显示缓存，不提前消费启动请求。
@@ -429,6 +442,14 @@ private fun LaunchRouteEffect(
                 router.selectTab(BottomTab.COURSES)
             }
             return@LaunchedEffect
+        }
+        if (lmsRecipient != null) {
+            val active = com.xjtu.toolbox.account.AccountContext.activeAccountId
+            if (!acceptsLmsReminder(lmsRecipient, sessionAccount, active)) {
+                onConsumed()
+                return@LaunchedEffect
+            }
+            com.xjtu.toolbox.inbox.InboxStore.acknowledge(category = com.xjtu.toolbox.inbox.InboxCategories.LMS)
         }
         if (initialRoute != AppRoute.Main) router.open(initialRoute)
         onConsumed()

@@ -98,4 +98,24 @@ class LmsDueCollectorJvmTest {
         )
         assertEquals(listOf(deadline, "", later, ""), merged.map { it.deadline })
     }
+
+    @Test
+    fun validStoredDeadlinePrecedesNotificationAndExpiredUpdateSupersedesOlderDeadline() {
+        val stored = "2026-12-09T00:00:00Z"
+        val future = "2026-12-10T00:00:00Z"
+        val past = "2026-12-06T00:00:00Z"
+        val notification = LmsNotification(
+            type = "homework_expiring", courseId = 1, activityId = 7, timestamp = 1, deadline = future,
+        )
+        val merged = LmsDueCollector.merge(
+            listOf(todo(7, null), todo(8, null), todo(9, null), todo(10, null)),
+            listOf(due(7, stored), due(9, "bad"), due(10, past)), now,
+            listOf(
+                notification.copy(activityId = 8, timestamp = 2, deadline = past),
+                notification.copy(activityId = 8), notification, notification.copy(activityId = 9),
+                notification.copy(activityId = 10),
+            ),
+        )
+        assertEquals(listOf(stored, "", future, past), merged.map { it.deadline })
+    }
 }

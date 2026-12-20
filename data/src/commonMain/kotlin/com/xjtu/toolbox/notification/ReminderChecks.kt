@@ -54,6 +54,8 @@ data class ReminderMessage(
     val route: AppRoute,
     val lines: List<String> = emptyList(),
     val key: String = tag,
+    /** 采集开始时的账号，不能等用户点击通知再取。 */
+    val recipient: String? = null,
 ) {
     companion object {
         const val SCHEDULE = "schedule"
@@ -228,7 +230,7 @@ class ReminderChecks(
         val api = LmsApi(site)
         fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
         if (!current()) return
-        val notifications = if (messagesOn) lmsMessages(api, ::current) else emptyList()
+        val notifications = if (messagesOn) lmsMessages(api, account, ::current) else emptyList()
         if (!dueOn || !current()) return
         val due = LmsDueCollector.collect(api, account.orEmpty(), { write ->
             host.publishIfCurrent { if (current()) write() }
@@ -253,7 +255,7 @@ class ReminderChecks(
      * 每组发一条，[ReminderMessage.key] 是组名，各端据此分到各自的通知渠道；每条消息只报一次。
      * 作业截止提醒开着时，作业「快截止」不在这里重复报（测试不在截止提醒里，照常报）。拉不到就算了，不影响截止提醒。
      */
-    private suspend fun lmsMessages(api: LmsApi, current: () -> Boolean): List<LmsNotification> {
+    private suspend fun lmsMessages(api: LmsApi, account: String?, current: () -> Boolean): List<LmsNotification> {
         // 只报最近两周的：第一次开这项时不把攒了很久的未读一股脑推出来
         val since = clock().toEpochMilliseconds() - MESSAGE_WINDOW_MS
         val skip = if (state.isEnabled(ReminderKind.LMS)) DUE_NOTIFICATION_TYPES else emptySet()
@@ -270,7 +272,7 @@ class ReminderChecks(
         fresh.groupBy { LmsNotificationGroups.of(it.type) }.forEach { (group, items) ->
             val lines = items.map { n -> listOf(n.courseName, n.title).filter { it.isNotBlank() }.joinToString("：").ifBlank { group.title } }
             val message = ReminderMessage(
-                tag = ReminderMessage.LMS_MESSAGE,
+                tag = ReminderMessage.LMS_MESSAGE, recipient = account,
                 title = if (items.size == 1) "学堂${group.title}" else "学堂${group.title} · ${items.size} 条",
                 text = lines.first(), route = ReminderRules.lmsMessageRoute(items), lines = lines, key = group.key,
             )

@@ -226,8 +226,10 @@ internal object ReminderNotifier {
      * 学堂新消息的一组（[groupKey] 见 [com.xjtu.toolbox.lms.LmsNotificationGroups]）：每组一条通知、走各自的系统渠道，
      * 用户能在系统设置里单独关掉某一组。
      */
-    fun notifyLmsMessages(context: Context, groupKey: String, title: String, items: List<String>, route: AppRoute): Boolean {
-        if (items.isEmpty()) return false
+    fun notifyLmsMessages(
+        context: Context, groupKey: String, title: String, items: List<String>, route: AppRoute, recipient: String?,
+    ): Boolean {
+        if (items.isEmpty() || recipient.isNullOrBlank()) return false
         val channel = AppNotificationChannels.lmsChannel(groupKey)
         // 用户在系统里关了这一组：不算送达，消息留着等渠道重新打开再报
         if (!channelShown(context, channel)) return false
@@ -243,6 +245,7 @@ internal object ReminderNotifier {
             title = title,
             text = items.first(),
             route = route,
+            lmsRecipient = recipient,
             style = inbox,
             alertOnce = false,
         )
@@ -317,6 +320,7 @@ internal object ReminderNotifier {
         style: NotificationCompat.Style? = null,
         actions: List<NotificationCompat.Action> = emptyList(),
         extras: Map<String, Long> = emptyMap(),
+        lmsRecipient: String? = null,
         demoScript: Boolean = false,
         /** 同一件事多轮复查时只响第一次；每次都是新内容的（学堂新消息）传 false。 */
         alertOnce: Boolean = true,
@@ -326,6 +330,7 @@ internal object ReminderNotifier {
         if (options.isActive() != demoScript || !canPost(context)) return false
         val launch = MainActivity.internalLaunchIntent(context, route.id).apply {
             extras.forEach { (k, v) -> putExtra(k, v) }
+            if (lmsRecipient != null) putExtra(MainActivity.EXTRA_LMS_RECIPIENT, lmsRecipient)
         }
         val pending = PendingIntent.getActivity(
             context,

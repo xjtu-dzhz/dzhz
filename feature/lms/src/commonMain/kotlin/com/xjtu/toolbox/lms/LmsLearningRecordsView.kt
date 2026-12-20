@@ -83,7 +83,7 @@ internal fun LearningRecordCard(content: @Composable () -> Unit) {
     }
 }
 
-/** 按需展开，分别加载。未点开的小测不逐条请求提交记录，收起时取消该项请求。 */
+/** 按需展开，分别加载。未点开的小测不逐条请求提交记录，收起时取消加载协程，不再展示结果。已发出的阻塞式 HTTP 调用可能继续至返回或超时。 */
 @Composable
 internal fun <T> RecordSection(title: String, load: suspend () -> T, content: @Composable (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }

@@ -158,7 +158,7 @@ class LmsApi(private val site: SiteSession) {
      * 返回值来自 /user/index 页面中的 globalData.user
      */
     suspend fun getUserInfo(refresh: Boolean = false): LmsUserInfo {
-        if (cachedUserInfo != null && !refresh) return cachedUserInfo!!
+        if (!refresh) cachedUserInfo?.let { return it }
 
         val page = getIndexPage()
         val userBlock = extractJsBlock(page, "user", "dept")
@@ -181,12 +181,13 @@ class LmsApi(private val site: SiteSession) {
             )
         )
         // 2.0 的 /user/index 不一定还是旧版服务端页面，取不到 id 就退到 /api/profile（#826 记的 uid 来源）
-        val resolved = if (info.id == 0) {
+        val resolved = if (info.id <= 0) {
             getJson("$baseUrl/api/profile")?.let { p ->
                 info.copy(id = p.get("id").safeInt(), name = p.get("name").safeStringOrNull() ?: info.name)
             } ?: info
         } else info
-        cachedUserInfo = resolved
+        // 页面和 profile 都可能暂时缺少 uid。下次课堂或学习统计刷新要能重新取。
+        cachedUserInfo = resolved.takeIf { it.id > 0 }
         return resolved
     }
 
@@ -1340,6 +1341,7 @@ internal fun extractNotification(o: JsonObject): LmsNotification {
     val group = LmsNotificationGroups.of(type)
     fun positiveId(key: String) = p?.get(key)?.safeInt()?.takeIf { it > 0 }
     val courseName = p?.get("course_name").safeStringOrNull().orEmpty()
+    // #826 的公告路由以是否有课程名为准，不能仅凭附带的 course_id 改变公告已读接口。
     val courseId = if (group == LmsNotificationGroups.BULLETIN && courseName.isBlank()) 0 else positiveId("course_id") ?: 0
     // payload 可能同时含多种 id。按新站分组决定目标，缺少对应 id 则只打开课程。
     val (activityId, activityType, titleKey) = when (group) {

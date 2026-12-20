@@ -55,7 +55,7 @@ object LmsDueCollector {
     /**
      * 学校待办与盘上旧记录合并。身份与 [LmsDueStore] 一致：（课、编号、是否测试），同一门课里作业和测试可以同号。
      *
-     * 在待办里的一律算没交；截止解析不了就沿用旧记录的截止，没有旧记录就留原文（解析不了的截止各处都当「没到」）。
+     * 在待办里的一律算没交；截止依次取有效待办时间、有效旧截止、最新通知中尚未过期的截止，最后保留原文。
      * 不在待办里的旧记录：截止没到就是交了；截止已过的原样留着，[HISTORY_KEEP] 之后清掉。
      */
     internal fun merge(
@@ -69,18 +69,20 @@ object LmsDueCollector {
             .filter { it.courseId > 0 && (it.activityId ?: 0) > 0 && LmsNotificationGroups.of(it.type) == LmsNotificationGroups.HOMEWORK }
             .sortedBy { it.timestamp }
             .mapNotNull { n ->
-                val deadline = parseDeadline(n.deadline)?.takeIf { it.isAfter(now) } ?: return@mapNotNull null
-                (n.courseId to n.activityId) to deadline.toString()
-            }.toMap()
+                val deadline = parseDeadline(n.deadline) ?: return@mapNotNull null
+                (n.courseId to n.activityId) to deadline
+            }.toMap() // 先按通知时间取最后一次有效观察，再检查是否已截止，避免旧的未来时间复活。
         val fetchedAt = now.toEpochMilli()
         val storedByKey = stored.associateBy { it.key }
         val pending = todos.filter { it.type == HOMEWORK || it.type == EXAM }.map { t ->
             val exam = t.type == EXAM
+            val storedDeadline = storedByKey[Triple(t.courseId, t.id, exam)]?.deadline
             val parsed = parseDeadline(t.endTime)?.toString()
-                ?: deadlines[t.courseId to t.id].takeUnless { exam }
+                ?: storedDeadline?.takeIf { parseDeadline(it) != null }
+                ?: deadlines[t.courseId to t.id]?.takeIf { !exam && it.isAfter(now) }?.toString()
             LmsDue(
                 courseId = t.courseId, courseName = t.courseName, activityId = t.id, title = t.title,
-                deadline = parsed ?: storedByKey[Triple(t.courseId, t.id, exam)]?.deadline ?: t.endTime.orEmpty(),
+                deadline = parsed ?: storedDeadline ?: t.endTime.orEmpty(),
                 fetchedAt = fetchedAt, exam = exam,
             )
         }

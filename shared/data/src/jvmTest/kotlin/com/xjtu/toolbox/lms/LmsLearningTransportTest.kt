@@ -36,22 +36,7 @@ class LmsLearningTransportTest {
             "/api/correction-books/3/subject" to """{"stem":"问题"}""",
             "/api/notebooks/5" to """{"name":"练习"}""",
         )
-        FakeCampusProxy.installFakeUpstreams()
-        val site = object : SiteSession("lms-test", "思源", mustUseWebVpn = false) {
-            override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
-        }
-        site.bind(SessionBackend(
-            AccessMode.NORMAL, PersistentCookieJar("lms-test-${UUID.randomUUID()}"),
-            SiteSnapshots(MemoryStore()), webVpnInterceptor = Interceptor { chain ->
-                val request = chain.request()
-                assertEquals("GET", request.method)
-                assertEquals(LmsLogin.BASE_URL + request.url.encodedPath, request.url.toString())
-                val body = replies.remove(request.url.encodedPath) ?: fail("重复或意外请求 ${request.url}")
-                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                    .header("Content-Type", "application/json").body(body.toResponseBody()).build()
-            },
-        ))
-        val source = AppLmsSource(site)
+        val source = sourceWithReplies(replies)
         assertEquals("已到", source.classroom.rollcalls(12).single().status)
         assertTrue(source.classroom.rollcallOngoing(12))
         assertTrue(source.classroom.ongoingInteractions(12).isEmpty())
@@ -73,6 +58,50 @@ class LmsLearningTransportTest {
             assertEquals("练习", notebook(item.notebookId!!))
         }
         assertTrue(replies.isEmpty(), replies.keys.toString())
+    }
+
+    @Test fun classroomAndStatsCanRetryAfterUnresolvedProfile() = runBlocking<Unit> {
+        for (classroomFirst in listOf(true, false)) {
+            val replies = mutableMapOf("/user/index" to "<html></html>", "/api/profile" to """{"id":0}""")
+            val source = sourceWithReplies(replies)
+            assertFailsWith<IllegalStateException> {
+                if (classroomFirst) source.classroom.rollcalls(12) else source.studyStats.studentStats(12)
+            }
+            assertTrue(replies.isEmpty())
+            replies["/user/index"] = "<html></html>"
+            replies["/api/profile"] = """{"id":72}"""
+            replies["/api/course/12/student/72/rollcalls"] = """[{"status":"present"}]"""
+            replies["/api/stat/students/72/courses/12"] = """{"student_count":50}"""
+            suspend fun classroom() = assertEquals("已到", source.classroom.rollcalls(12).single().status)
+            suspend fun stats() = assertEquals(50, source.studyStats.studentStats(12).studentCount)
+            if (classroomFirst) {
+                classroom()
+                stats()
+            } else {
+                stats()
+                classroom()
+            }
+            assertTrue(replies.isEmpty())
+        }
+    }
+
+    private fun sourceWithReplies(replies: MutableMap<String, String>): AppLmsSource {
+        FakeCampusProxy.installFakeUpstreams()
+        val site = object : SiteSession("lms-test", "思源", mustUseWebVpn = false) {
+            override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
+        }
+        site.bind(SessionBackend(
+            AccessMode.NORMAL, PersistentCookieJar("lms-test-${UUID.randomUUID()}"),
+            SiteSnapshots(MemoryStore()), webVpnInterceptor = Interceptor { chain ->
+                val request = chain.request()
+                assertEquals("GET", request.method)
+                assertEquals(LmsLogin.BASE_URL + request.url.encodedPath, request.url.toString())
+                val body = replies.remove(request.url.encodedPath) ?: fail("重复或意外请求 ${request.url}")
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .header("Content-Type", "application/json").body(body.toResponseBody()).build()
+            },
+        ))
+        return AppLmsSource(site)
     }
 
     private class MemoryStore : KeyValueStore {

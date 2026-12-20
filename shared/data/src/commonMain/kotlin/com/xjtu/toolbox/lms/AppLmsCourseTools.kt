@@ -70,8 +70,22 @@ internal fun courseCapabilities(data: JsonElement, courseId: Int): List<String> 
         val entries = rows.map { it as? JsonObject ?: invalidToolResponse() }
         if (entries.any { it.id("course_id") == null }) invalidToolResponse()
         entries.firstOrNull { it.id("course_id") == courseId } ?: return emptyList()
-    } else root?.get(courseId.toString()) ?: root?.takeIf { it.id("course_id") == courseId }
-        ?: invalidToolResponse()
+    } else {
+        root ?: invalidToolResponse()
+        root[courseId.toString()] ?: root.takeIf { it.id("course_id") == courseId } ?: run {
+            // 仅在能确认其余各项都是有效课程能力时，才把缺项当作当前课程无能力。
+            if (root.isEmpty()) invalidToolResponse()
+            for ((key, value) in root) {
+                val id = key.toIntOrNull()?.takeIf { it > 0 && it.toString() == key } ?: invalidToolResponse()
+                capabilityNames(value, id)
+            }
+            return emptyList()
+        }
+    }
+    return capabilityNames(row, courseId)
+}
+
+private fun capabilityNames(row: JsonElement, courseId: Int): List<String> {
     if (row is JsonObject && "course_id" in row && row.id("course_id") != courseId) invalidToolResponse()
     val flags = (row as? JsonObject)?.get("abilities") ?: row
     if (flags is JsonArray) {

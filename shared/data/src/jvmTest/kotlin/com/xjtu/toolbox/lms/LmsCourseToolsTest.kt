@@ -15,6 +15,19 @@ class LmsCourseToolsTest {
         assertTrue(courseCapabilities(data, 3).isEmpty())
     }
 
+    @Test fun absentCourseNeedsARecognizableCourseMap() {
+        val map = Json.parseToJsonElement("""{"1":["airSolver"],"2":{"abilities":{"airChatbot":true}}}""")
+        assertTrue(courseCapabilities(map, 3).isEmpty())
+        assertEquals(listOf("AI 答疑"), courseCapabilities(map, 1))
+        for (bad in listOf(
+            """{}""", """{"1":{"course_id":2,"airSolver":true}}""",
+            """{"1":{"airSolver":0}}""", """{"1":[],"error":"invalid"}""",
+            """{"course_id":1,"airChatbot":true}""", """{"03":["airSolver"]}""",
+        )) {
+            assertFailsWith<IOException>(bad) { courseCapabilities(Json.parseToJsonElement(bad), 3) }
+        }
+    }
+
     @Test fun recordsKeepTheirOwnIdentityAndLinkOnlyProvidedNotebooks() {
         val data = Json.parseToJsonElement("""{"correction_books":[
             {"id":1,"notebook_id":4},{"id":1},{"id":3,"title":"例题"}

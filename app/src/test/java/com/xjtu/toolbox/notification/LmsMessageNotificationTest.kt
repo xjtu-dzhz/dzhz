@@ -4,9 +4,12 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import com.xjtu.toolbox.MainActivity
+import com.xjtu.toolbox.main.acceptsLmsReminder
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,7 +31,7 @@ class LmsMessageNotificationTest {
             "bulletin" to AppRoute.Lms(bulletinId = 42),
         )
         targets.forEach { (group, route) ->
-            assertTrue(ReminderNotifier.notifyLmsMessages(app, group, group, listOf("提醒"), route))
+            assertTrue(ReminderNotifier.notifyLmsMessages(app, group, group, listOf("提醒"), route, "A"))
         }
         // 全部发布后再解析，才能检测 FLAG_UPDATE_CURRENT 覆盖其他组的 extras。
         val active = checkNotNull(app.getSystemService(NotificationManager::class.java)).activeNotifications
@@ -38,6 +41,27 @@ class LmsMessageNotificationTest {
             assertTrue(MainActivity.isInternalLaunchIntent(intent))
             val id = checkNotNull(intent.getStringExtra(MainActivity.EXTRA_LAUNCH_ROUTE))
             assertEquals(route, appRouteOf(id))
+            val recipient = checkNotNull(MainActivity.lmsRecipient(intent, appRouteOf(id)))
+            assertEquals("A", recipient)
+            assertTrue(acceptsLmsReminder(recipient, "A", "A"))
+            assertFalse(acceptsLmsReminder(recipient, "B", "B"))
+            assertFalse(acceptsLmsReminder(recipient, "A", "B"))
+            assertFalse(acceptsLmsReminder(recipient, "B", "A"))
+            assertFalse(acceptsLmsReminder(recipient, "A", null))
+            assertFalse(acceptsLmsReminder(recipient, null, "A"))
+        }
+    }
+
+    @Test fun unboundTargetedReminderCannotAcknowledgeForAnyAccount() {
+        val app = RuntimeEnvironment.getApplication()
+        val bulletin = AppRoute.Lms(bulletinId = 42)
+        val legacy = MainActivity.internalLaunchIntent(app, bulletin.id)
+        val recipient = checkNotNull(MainActivity.lmsRecipient(legacy, bulletin))
+        assertFalse(acceptsLmsReminder(recipient, "B", "B"))
+        assertFalse(acceptsLmsReminder(recipient, "", ""))
+        for (route in listOf(AppRoute.Lms(), AppRoute.Lms(7), AppRoute.Lms(7, 42))) {
+            val ordinary = MainActivity.internalLaunchIntent(app, route.id)
+            assertNull(MainActivity.lmsRecipient(ordinary, route))
         }
     }
 }
