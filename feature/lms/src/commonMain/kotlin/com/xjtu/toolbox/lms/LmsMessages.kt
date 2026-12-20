@@ -41,6 +41,8 @@ private val STALE_AFTER = kotlin.time.Duration.parse("2m")
 /** 学校公告与学堂消息，跟着 [LmsPageCache] 走：切页回来不重拉。消息按条数、两种公告各按页往下翻。 */
 internal class LmsMessagesState {
     var notifications by mutableStateOf<List<LmsNotification>?>(null)
+    // offset 按服务端已返回的条数推进。新消息插入会让相邻页重叠，去重后的行数不能当游标。
+    private var notificationOffset = 0
     var notificationsEnd by mutableStateOf(false)
     /** 两种公告分开记：一路没拉下来，另一路照常显示，失败那路留着旧数据。 */
     var orgBulletins by mutableStateOf<List<LmsBulletin>?>(null)
@@ -136,6 +138,8 @@ internal class LmsMessagesState {
         // 又来了一轮重拉：这一轮作废，别拿旧结果盖新的
         if (gen != generation) return@coroutineScope
         // 消息先上屏，不等公告
+        notificationOffset = list.size
+        moreError = null
         notifications = list.distinctBy { it.id }
         notificationsEnd = list.size < LMS_MESSAGE_PAGE_SIZE
         val orgResult = org.await()
@@ -159,9 +163,9 @@ internal class LmsMessagesState {
         try {
             when (tab) {
                 MessagesTab.Notifications -> if (!notificationsEnd) {
-                    val current = notifications.orEmpty()
-                    val next = source.notifications(current.size)
+                    val next = source.notifications(notificationOffset)
                     if (gen != generation) return
+                    notificationOffset += next.size
                     notifications = (notifications.orEmpty() + next).distinctBy { it.id }
                     notificationsEnd = next.size < LMS_MESSAGE_PAGE_SIZE
                 }
@@ -176,6 +180,7 @@ internal class LmsMessagesState {
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (gen != generation) return
             Log.w(TAG, "load more messages failed", e)
             moreError = com.xjtu.toolbox.error.FriendlyError.of(e, "加载更多学堂消息")
         } finally {
