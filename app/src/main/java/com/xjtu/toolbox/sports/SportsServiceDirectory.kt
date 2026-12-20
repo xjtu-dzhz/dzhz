@@ -63,12 +63,19 @@ internal fun LazyListScope.sportsServiceDirectory(groups: List<SportsServiceGrou
 
 @Composable
 internal fun SportsStartRunButton(onStartRun: () -> Unit, busy: () -> Boolean) {
-    // 学校菜单读取期间不响应（读完的导航会换掉实时乐跑页的内容键，网页重载），但不置灰：读取很短，置灰只会闪一下
-    Button(onClick = { if (!busy()) onStartRun() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        colors = ButtonDefaults.buttonColorsPrimary()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onPrimary)
-            Text("开始实时乐跑", color = MiuixTheme.colorScheme.onPrimary)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "锁屏或切到后台可能中断定位。跑步时建议保持亮屏，留在跑步页。",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        // 学校菜单读取期间不响应（读完的导航会换掉实时乐跑页的内容键，网页重载），但不置灰：读取很短，置灰只会闪一下
+        Button(onClick = { if (!busy()) onStartRun() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            colors = ButtonDefaults.buttonColorsPrimary()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onPrimary)
+                Text("开始实时乐跑", color = MiuixTheme.colorScheme.onPrimary)
+            }
         }
     }
 }

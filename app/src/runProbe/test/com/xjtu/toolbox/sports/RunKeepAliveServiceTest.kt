@@ -78,4 +78,34 @@ class RunKeepAliveServiceTest {
         service.onStartCommand(intent, 0, 2)
         assertEquals(listOf(true, false), events)
     }
+
+    @Test fun notificationStopEndsTheCurrentLeaseAndRejectsDelayedStart() {
+        grant()
+        val events = mutableListOf<Boolean>()
+        RunLease.start(app) { events += it }
+        val start = checkNotNull(shadowOf(app).nextStartedService)
+        val service = Robolectric.buildService(RunKeepAliveService::class.java).create().get()
+        service.onStartCommand(start, 0, 1)
+        val notification = checkNotNull(shadowOf(service).lastForegroundNotification)
+        val stop = notification.actions.single().actionIntent
+        assertEquals(stop, notification.deleteIntent)
+        stop.send()
+        service.onStartCommand(checkNotNull(shadowOf(app).nextStartedService), 0, 2)
+        service.onStartCommand(start, 0, 3)
+        assertEquals(listOf(true, false), events)
+    }
+
+    @Test fun revokingPreciseLocationEndsAnActiveLease() {
+        grant()
+        val events = mutableListOf<Boolean>()
+        RunLease.start(app) { events += it }
+        val start = checkNotNull(shadowOf(app).nextStartedService)
+        val service = Robolectric.buildService(RunKeepAliveService::class.java).create().get()
+        service.onStartCommand(start, 0, 1)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(true), events)
+        shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        shadowOf(Looper.getMainLooper()).idleFor(15, TimeUnit.SECONDS)
+        assertEquals(listOf(true, false), events)
+    }
 }
