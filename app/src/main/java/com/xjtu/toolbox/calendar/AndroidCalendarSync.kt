@@ -258,7 +258,8 @@ private class AndroidCalendarWriter(
             put(Calendars.CALENDAR_TIME_ZONE, "Asia/Shanghai")
             put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER)
             put(Calendars.VISIBLE, 1)
-            put(Calendars.SYNC_EVENTS, 0)
+            // 本地日历也需要此标志，系统才会在新日期范围展开 Instances。
+            put(Calendars.SYNC_EVENTS, 1)
         }
         val id = resolver.insert(uri, values)?.let(ContentUris::parseId)
         check(id != null && ownedCalendar(key) == id) { "无法确认本应用的系统日历" }

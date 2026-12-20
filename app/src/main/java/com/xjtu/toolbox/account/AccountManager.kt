@@ -10,6 +10,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.data.SecurePrefs
 import com.xjtu.toolbox.data.AppDatabase
+import com.xjtu.toolbox.schedule.CalendarSyncIds
 import com.xjtu.toolbox.util.redactUrl
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -482,7 +483,9 @@ class AccountManager(
         }
         if ("room:custom_courses" !in keep) {
             runCatching { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
-            runCatching { com.xjtu.toolbox.schedule.CalendarSyncIds.clearAccount(accountId) }
+        }
+        if (CALENDAR_STATE !in keep) {
+            runCatching { CalendarSyncIds.clearAccount(accountId) }
         }
     }
 
@@ -503,6 +506,8 @@ class AccountManager(
                         .getOrDefault(true)) add("prefs:$name")
             }
             if (File(app.applicationInfo.dataDir, "shared_prefs/agent_config_secure$suffix.xml").exists()) add("secure")
+            // 只同步过教务课表的账号也有日历标识，与自建课程是否存在无关。
+            if (runCatching { CalendarSyncIds.hasStoredIdentity(accountId) }.getOrDefault(true)) add(CALENDAR_STATE)
             // 查不到就当有，宁可留下也不误删
             if (runCatching { AppDatabase.getInstance(app).customCourseDao().getAll(accountId).isNotEmpty() }
                     .getOrDefault(true)) add("room:custom_courses")
@@ -511,6 +516,7 @@ class AccountManager(
 
     companion object {
         private const val TAG = "AccountManager"
+        private const val CALENDAR_STATE = "prefs:calendar_sync_ids"
 
         /**
          * 加号、切号、删号之后把后台提醒重新排一遍。各 Scheduler 的 apply 只在进程启动时跑：新装后第一次登录时

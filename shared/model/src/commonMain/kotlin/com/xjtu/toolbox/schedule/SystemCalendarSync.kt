@@ -105,6 +105,9 @@ object CalendarSyncIds {
         "calendar_sync_" + base64UrlEncode(accountId.encodeToByteArray()), retainCorruptCopy = false,
     )
 
+    fun hasStoredIdentity(accountId: String): Boolean =
+        accountId.isNotEmpty() && synchronizedBlock(lock) { store(accountId).contains(NAMESPACE) }
+
     fun knownNamespace(accountId: String): String? =
         accountId.takeIf(String::isNotEmpty)?.let { store(it).getString(NAMESPACE) }
             ?.takeIf(CalendarSyncKey.uuid::matches)
