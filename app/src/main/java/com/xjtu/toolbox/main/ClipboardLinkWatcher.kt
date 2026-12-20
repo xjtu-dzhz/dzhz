@@ -23,25 +23,41 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
- * 剪贴板里的校园链接 → 小岱冒泡（开关与判定见 [ClipboardSchoolLink]）。
+ * 剪贴板里的校园链接 → 提示用户（开关与判定见 [ClipboardSchoolLink]）。
  *
- * 挂在整个会话最外层而不是主界面里：主界面被子页盖住时会退出组合，挂在里面就收不到「切回盒子」那一下。
+ * 挂在整个会话最外层而不是主界面里：主界面被压栈页盖住时会退出组合，挂在里面就收不到「切回盒子」那一下。
  * 检查永远在首帧之后、协程里做，不占启动路径；只在 App 在前台且窗口有焦点时读剪贴板。
  *
- * 气泡只在主界面露着时才有地方画（底栏小岱头顶 / 宽侧栏小岱旁边），所以：
- * - 在小岱页、大半屏开着、或有别的气泡正在冒时先记着这条链接，等位置空出来再冒；
- * - 气泡真挂上去那一刻才标记「已提醒」，被挡下、或关掉开关的那次不算提醒过。
+ * 提示分两种落点：
+ * - **主界面露着**（底栏在、不在小岱页、大半屏小岱也没开）：小岱球头顶冒泡，点气泡进内置浏览器；
+ *   别的气泡正在冒时先让位，等它冒完再冒；
+ * - **不在主界面**（压栈子页、小岱页、大半屏小岱开着）：不用悬浮球冒泡，改在底部显示一条可点的消息条
+ *   （见 [ClipboardLinkBarHost]），点消息条直接进内置浏览器。
  *
- * @param canShow 主界面此刻露着且不在小岱页（有地方画气泡）
+ * 真正显示出去那一刻才标记「已提醒」：被挡下、或关掉开关的那次不算提醒过。
+ *
+ * @param bubbleSlotReady 主界面此刻露着且不在小岱页（有小岱球头顶的气泡位）
  * @param focused 窗口此刻有焦点（默认读窗口信息；单测可直接传）
  */
 @Composable
-internal fun ClipboardLinkWatcher(canShow: Boolean, focused: Boolean = LocalWindowInfo.current.isWindowFocused) {
+internal fun ClipboardLinkWatcher(
+    bubbleSlotReady: Boolean,
+    focused: Boolean = LocalWindowInfo.current.isWindowFocused,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) { ClipboardSchoolLink.load(context) }
     val enabled = ClipboardSchoolLink.enabled
     var pending by remember { mutableStateOf<String?>(null) }
+
+    // 开关关掉：已经冒出来的气泡、正在显示的底部消息条一并收回，待显示的也作废
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            pending = null
+            if (ProactiveBubbleHost.message?.id == ClipboardSchoolLink.MESSAGE_ID) ProactiveBubbleHost.clear()
+            if (ClipboardLinkBar.target != null) ClipboardLinkBar.clear()
+        }
+    }
 
     // 每次回到前台（RESUMED）且窗口有焦点读一次；开关一打开也立刻读一次。
     // 离开前台时 repeatOnLifecycle 把里面的协程取消，下次回前台再从头执行——这期间不读剪贴板。
@@ -64,17 +80,24 @@ internal fun ClipboardLinkWatcher(canShow: Boolean, focused: Boolean = LocalWind
         }
     }
 
-    LaunchedEffect(pending, enabled, focused, canShow) {
+    LaunchedEffect(pending, enabled, focused, bubbleSlotReady) {
         val target = pending ?: return@LaunchedEffect
         if (!enabled) {
             pending = null
             return@LaunchedEffect
         }
-        if (!focused || !canShow) return@LaunchedEffect
-        // 等气泡位空出来：别的气泡冒完、小岱页 / 大半屏收起、回到主界面。
+        if (!focused) return@LaunchedEffect
+        if (!bubbleSlotReady) {
+            // 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：底部消息条，不等气泡位
+            ClipboardSchoolLink.markBubbled(context, target)
+            ClipboardLinkBar.show(target)
+            pending = null
+            return@LaunchedEffect
+        }
+        // 主界面：小岱球头顶冒泡；别的气泡在冒时先让位，等它冒完
         // 这里不盯 lifecycle 状态（读它会让本层随前后台重组）；回到前台时上面的读剪贴板协程会重新跑。
         snapshotFlow {
-            focused && canShow && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
+            focused && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
         }.first { it }
         if (!enabled || ProactiveBubbleHost.message != null) return@LaunchedEffect
         ClipboardSchoolLink.markBubbled(context, target)

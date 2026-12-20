@@ -65,14 +65,33 @@ class ClipboardSchoolLinkTest {
             "https://user@jwxt.xjtu.edu.cn/", "https://user:pass@jwxt.xjtu.edu.cn/",
             // 非 http(s) 协议
             "ftp://jwxt.xjtu.edu.cn/", "javascript:alert(1)", "file:///sdcard/a.html", "xjtu://schedule",
-            // 省了协议的裸主机名：剪贴板里随手打的主机名不是要打开的链接
-            "jwxt.xjtu.edu.cn", "jwxt.xjtu.edu.cn/cjcx", "xjtu.edu.cn",
+            // 省了协议的普通网站、没有点的词、像域名的英文词：不是校园链接
+            "example.com", "jwxt.example.com/cjcx", "notxjtu.edu.cn", "jwxt.xjtu.edu.cn.evil.com/", "jwxt.xjtu.edu.cn@evil.com",
+            "hello", "jwxt", "xjtu", "教务系统",
             // 带别的话、带空白的分享文案不猜
             "快看这个 https://jwxt.xjtu.edu.cn/cjcx", "【教务】https://jwxt.xjtu.edu.cn/", "https://jwxt.xjtu.edu.cn/cjcx 成绩",
             "https://jwxt.xjtu.edu.cn/ https://ywtb.xjtu.edu.cn/",
+            "登录 jwxt.xjtu.edu.cn 查成绩",
             // 场馆 IP 不在校园域名白名单里：剪贴板识别只认 xjtu.edu.cn
             "http://202.117.17.144:8080/web/pay/show.html?id=1",
         ).forEach { raw -> assertNull("不应识别：$raw", clipboardSchoolLink(raw)) }
+    }
+
+    // ── 省了协议头的校园链接也认（真机反馈：复制出来的常是 jwxt.xjtu.edu.cn/... 这种） ──
+
+    @Test fun schemeLessCampusLinksAreRecognizedAndCompletedWithHttps() {
+        // 裸主机名、带路径、带查询串 / 锚点、大写、前后空白
+        assertEquals("https://jwxt.xjtu.edu.cn", clipboardSchoolLink("jwxt.xjtu.edu.cn"))
+        assertEquals("https://xjtu.edu.cn", clipboardSchoolLink("xjtu.edu.cn"))
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=2025-2026-1#top", clipboardSchoolLink("jwxt.xjtu.edu.cn/cjcx?xq=2025-2026-1#top"))
+        assertEquals("https://ywtb.xjtu.edu.cn/main.html", clipboardSchoolLink("  ywtb.xjtu.edu.cn/main.html\n"))
+        assertEquals("https://a.b.xjtu.edu.cn/x", clipboardSchoolLink("a.b.xjtu.edu.cn/x"))
+        assertEquals("https://JWXT.XJTU.EDU.CN/cjcx", clipboardSchoolLink("JWXT.XJTU.EDU.CN/cjcx"))
+        // 省协议的登录中转页同样还原成原始校务地址
+        val relay = "login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8")
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", clipboardSchoolLink(relay))
+        // 同一条链接带不带协议头，解析后的目标是同一条：去重不会重复提醒
+        assertEquals(clipboardSchoolLink("https://jwxt.xjtu.edu.cn/cjcx?xq=1"), clipboardSchoolLink("jwxt.xjtu.edu.cn/cjcx?xq=1"))
     }
 
     // ── 同一条只冒一次 ──
@@ -89,6 +108,8 @@ class ClipboardSchoolLinkTest {
         assertNull(next("  $a\n"))
         // 同一条 http 写法解析后还是 A：不重复冒
         assertNull(next("http://jwxt.xjtu.edu.cn/cjcx?xq=1"))
+        // 省了协议头的写法解析后还是 A：同样不重复冒
+        assertNull(next("jwxt.xjtu.edu.cn/cjcx?xq=1"))
         // 换成 B：冒一次
         assertEquals(b, next(b))
         // 又切回 A：这一次运行里已经提醒过，不再冒
@@ -190,8 +211,12 @@ class ClipboardSchoolLinkTest {
     @Test fun bubbleOpensTheCampusLinkDirectlyInTheBuiltInBrowser() {
         val msg = clipboardLinkMessage("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do")
         assertEquals(ClipboardSchoolLink.MESSAGE_ID, msg.id)
-        assertEquals(CLIPBOARD_LINK_BUBBLE_TEXT, msg.text)
-        assertTrue("气泡文案要能单行放下", msg.text.length <= 24)
+        // 气泡内容里包含链接，但只露域名 + …：不露路径、参数、锚点
+        assertEquals("剪贴板校园链接：jwxt.xjtu.edu.cn…", msg.text)
+        assertTrue(msg.text.startsWith(CLIPBOARD_LINK_PROMPT))
+        assertFalse(msg.text.contains("jwapp"))
+        assertFalse(msg.text.contains("https://"))
+        assertTrue("域名 + … 允许两行完整显示，不截断", msg.fullReveal)
         assertFalse("点气泡不进小岱对话", msg.prompt.isNotBlank())
         assertEquals(
             AppRoute.Browser("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", external = true),
@@ -201,5 +226,17 @@ class ClipboardSchoolLinkTest {
         val route = msg.openRoute as AppRoute.Browser
         assertTrue(route.external)
         assertNull(AppRoute.Browser("https://dzpz.xjtu.edu.cn/", external = true).loginType)
+    }
+
+    @Test fun bubbleShowsOnlyTheHostFollowedByEllipsis() {
+        // 只显示域名，后面跟「…」：路径、查询串、锚点、协议都不出现
+        assertEquals("jwxt.xjtu.edu.cn…", clipboardLinkDisplay("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do?xq=1#top"))
+        assertEquals("jwxt.xjtu.edu.cn…", clipboardLinkDisplay("https://JWXT.XJTU.EDU.CN./cjcx"))
+        assertEquals("xjtu.edu.cn…", clipboardLinkDisplay("https://xjtu.edu.cn/"))
+        assertEquals("ywtb.xjtu.edu.cn…", clipboardLinkDisplay("https://ywtb.xjtu.edu.cn/main.html"))
+        // 气泡文案就是「剪贴板校园链接：域名…」
+        assertEquals("剪贴板校园链接：jwxt.xjtu.edu.cn…", clipboardLinkBubbleText("https://jwxt.xjtu.edu.cn/cjcx?xq=1"))
+        // 拿不到主机时退回整条地址，仍以 … 结尾，绝不显示空串
+        assertEquals("not a url…", clipboardLinkDisplay("not a url"))
     }
 }

@@ -169,16 +169,20 @@ class SchoolLinksScreenUiTest {
         // 功能页改名「校园链接」
         compose.onNodeWithText("校园链接").assertIsDisplayed()
         compose.onNodeWithText("默认打开校园链接").assertIsDisplayed()
-        compose.onNodeWithText("自动识别剪贴板").assertIsDisplayed()
+        // 剪贴板卡在首屏下面，要滚一下才看得到；存在与顺序都检查
+        compose.onNodeWithText("自动识别剪贴板").assertExists()
         // 旧的模糊标题与旧功能名不再出现
         compose.onAllNodesWithText("学校链接").assertCountEquals(0)
         compose.onAllNodesWithText("当前状态").assertCountEquals(0)
-        // 三张卡：默认打开、剪贴板、粘贴入口（按文档顺序，粘贴入口在最后）
-        val defaultOpen = compose.onNodeWithText("默认打开校园链接").fetchSemanticsNode().boundsInRoot
-        val clipboard = compose.onNodeWithText("自动识别剪贴板").fetchSemanticsNode().boundsInRoot
-        val paste = compose.onNodeWithText("粘贴链接，直接打开").performScrollTo().fetchSemanticsNode().boundsInRoot
-        assertTrue("默认打开卡在剪贴板卡上面", defaultOpen.top < clipboard.top)
-        assertTrue("粘贴入口在最下面", paste.top > clipboard.top)
+        // 版式：输入框在最顶端，下面两张卡依次是「默认打开校园链接」「自动识别剪贴板」
+        // 用布局位置（positionInRoot）比较先后：剪贴板卡在首屏外，bounds 会被裁剪
+        val input = compose.onNode(hasSetTextAction()).fetchSemanticsNode().positionInRoot.y
+        val defaultOpen = compose.onNodeWithText("默认打开校园链接").fetchSemanticsNode().positionInRoot.y
+        val clipboard = compose.onNodeWithText("自动识别剪贴板").fetchSemanticsNode().positionInRoot.y
+        val paste = compose.onNodeWithText("粘贴链接，直接打开").fetchSemanticsNode().positionInRoot.y
+        assertTrue("输入框在最顶端（在粘贴卡标题下面）", paste < input)
+        assertTrue("输入框在两张卡上面", input < defaultOpen)
+        assertTrue("默认打开卡在剪贴板卡上面", defaultOpen < clipboard)
     }
 
     @Test fun clipboardToggleDefaultsOffAndOnlyTogglesClipboardRecognition() {

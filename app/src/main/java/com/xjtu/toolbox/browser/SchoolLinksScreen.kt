@@ -79,10 +79,10 @@ internal const val CLIPBOARD_LINK_EFFECT_OFF =
 /**
  * 「校园链接」（#1056）独立功能页：不是设置页里的一行。
  *
- * 两件并列的事各占一张卡：
- * 1. 「默认打开校园链接」——系统「打开支持的链接」的授权状态、效果说明、去系统设置；开启步骤与厂商差异折叠在卡内；
- * 2. 「自动识别剪贴板」——回到盒子时看一眼剪贴板，有校园链接就让小岱冒泡，点气泡直接进内置浏览器；
- * 最下面是辅助入口「粘贴链接，直接打开」。
+ * 从上到下：
+ * 1. 顶部「粘贴链接，直接打开」——一个输入框，粘贴 / 输入校园链接直接交给内置浏览器（辅助入口）；
+ * 2. 「默认打开校园链接」——系统「打开支持的链接」的授权状态、效果说明、去系统设置；开启步骤与厂商差异折叠在卡内；
+ * 3. 「自动识别剪贴板」——回到盒子时看一眼剪贴板，有校园链接就让小岱冒泡，点气泡直接进内置浏览器。
  * 不做首启强引导——用户自己打开这一页才会看到这些。
  *
  * @param onOpen 把校验通过的校园网址交给导航层（会以 `Browser(url, external = true)` 打开）
@@ -145,14 +145,6 @@ fun SchoolLinksScreen(
         ) {
             Spacer(Modifier.height(page.top + 8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                DefaultOpenCard(
-                    summary = summary,
-                    onOpenSettings = { settingsOpener(context) },
-                )
-                ClipboardCard(
-                    enabled = clipboardEnabled,
-                    onEnabledChange = changeClipboard,
-                )
                 OpenLinkCard(
                     input = input,
                     onInputChange = {
@@ -165,6 +157,14 @@ fun SchoolLinksScreen(
                         error = null
                     },
                     onSubmit = { submit() },
+                )
+                DefaultOpenCard(
+                    summary = summary,
+                    onOpenSettings = { settingsOpener(context) },
+                )
+                ClipboardCard(
+                    enabled = clipboardEnabled,
+                    onEnabledChange = changeClipboard,
                 )
             }
             Spacer(Modifier.height(24.dp))
@@ -244,8 +244,6 @@ private fun DefaultOpenCard(
             ) {
                 Text(copy.actionLabel, color = MiuixTheme.colorScheme.onPrimary)
             }
-            Spacer(Modifier.height(4.dp))
-            HorizontalDivider(color = divider)
             CollapsedSection(title = "怎么开启", expanded = stepsOpen, onToggle = { stepsOpen = !stepsOpen }) {
                 StepLine("1", "点上面的按钮进入系统设置。")
                 StepLine("2", "打开「打开支持的链接」（有的系统叫「默认打开」）。")
@@ -339,7 +337,7 @@ private fun ClipboardCard(
     }
 }
 
-/** 辅助入口：粘贴 / 输入校园链接，直接打开。 */
+/** 顶部入口：粘贴 / 输入校园链接，直接打开。 */
 @Composable
 private fun OpenLinkCard(
     input: String,

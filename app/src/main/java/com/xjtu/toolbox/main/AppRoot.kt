@@ -248,7 +248,9 @@ private fun AppSessionContent(
             // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
             tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
         )
-        // 剪贴板里的校园链接 → 小岱冒泡（开关默认关，不阻塞启动）：只在主界面露着、不在小岱页时冒。
+        // 剪贴板里的校园链接（开关默认关，不阻塞启动）：
+        // - 主界面露着、不在小岱页 / 大半屏小岱：小岱球头顶冒泡；
+        // - 不在主界面（压栈子页、小岱页、大半屏小岱）：不用悬浮球冒泡，改在底部显示可点的消息条。
         // 放在导航外层：主界面被压栈页盖住时会退出组合，挂在里面就收不到「切回盒子」那一下。
         if (demo == null) {
             val bubbleSlotReady by remember(tabs, pidaiStage) {
@@ -256,7 +258,7 @@ private fun AppSessionContent(
                     topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
                 }
             }
-            ClipboardLinkWatcher(canShow = bubbleSlotReady)
+            ClipboardLinkWatcher(bubbleSlotReady = bubbleSlotReady)
         }
         val qrLoginOverlay = remember { mutableStateOf(false) }
         MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
@@ -299,6 +301,13 @@ private fun AppSessionContent(
 
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
         PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
+        // 不在主界面时，剪贴板校园链接的底部消息条：点一下直接用内置浏览器打开（与主界面小岱气泡同一去处）
+        if (demo == null) {
+            ClipboardLinkBarHost(onOpen = { link ->
+                ClipboardLinkBar.clear()
+                router.open(AppRoute.Browser(link, external = true))
+            })
+        }
         // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
         BriefMessageHost(dockVisible = topRoute == null)
         }

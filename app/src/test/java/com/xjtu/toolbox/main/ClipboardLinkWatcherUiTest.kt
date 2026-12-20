@@ -5,19 +5,24 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveMessage
-import com.xjtu.toolbox.browser.CLIPBOARD_LINK_BUBBLE_TEXT
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
+import com.xjtu.toolbox.browser.clipboardLinkBubbleText
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -31,8 +36,11 @@ import org.robolectric.annotation.LooperMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 剪贴板里的校园链接 → 小岱冒泡（[ClipboardLinkWatcher]）：
- * 开关默认关不冒；打开后回前台读一次就冒；同一条不再冒；被别的气泡挡着先记着、位置空出来才冒；小岱页 / 子页不冒。
+ * 剪贴板里的校园链接 → 提示用户（[ClipboardLinkWatcher] + [ClipboardLinkBarHost]）：
+ * - 开关默认关不提示；打开后回前台读一次就提示；同一条不再提示；
+ * - 主界面（小岱球头顶有气泡位）：小岱冒泡，内容只露「剪贴板校园链接：域名…」，点气泡进内置浏览器；
+ *   别的气泡在冒时先让位，等它冒完再冒；
+ * - 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：不用悬浮球冒泡，改在底部显示可点的消息条，点它进内置浏览器。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -43,10 +51,14 @@ class ClipboardLinkWatcherUiTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private val clipboard: ClipboardManager get() = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     private val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+    private val expectedText = "剪贴板校园链接：jwxt.xjtu.edu.cn…"
+    private var opened = mutableListOf<String>()
 
     @Before fun reset() {
+        opened = mutableListOf()
         ProactiveBubbleHost.clear()
         ProactiveBubbleHost.autoSuppressed = false
+        ClipboardLinkBar.clear()
         ClipboardSchoolLink.setEnabled(app, false)
         app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).edit().clear().commit()
         ClipboardSchoolLink.load(app)
@@ -56,14 +68,16 @@ class ClipboardLinkWatcherUiTest {
     @After fun cleanup() {
         ProactiveBubbleHost.clear()
         ProactiveBubbleHost.autoSuppressed = false
+        ClipboardLinkBar.clear()
     }
 
-    private fun host(enabled: Boolean, focused: Boolean = true, canShow: Boolean = true) {
+    private fun host(enabled: Boolean, focused: Boolean = true, bubbleSlotReady: Boolean = true) {
         ClipboardSchoolLink.setEnabled(app, enabled)
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(canShow = canShow, focused = focused)
+                    ClipboardLinkWatcher(bubbleSlotReady = bubbleSlotReady, focused = focused)
+                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                 }
             }
         }
@@ -73,6 +87,10 @@ class ClipboardLinkWatcherUiTest {
         pumpUntil {
             ProactiveBubbleHost.message?.id == ClipboardSchoolLink.MESSAGE_ID
         }
+    }
+
+    private fun waitForBottomBar() {
+        pumpUntil { ClipboardLinkBar.target != null }
     }
 
     /**
@@ -88,7 +106,16 @@ class ClipboardLinkWatcherUiTest {
             if (condition()) return
             Thread.sleep(15)
         }
-        assertTrue("等待超时：${ProactiveBubbleHost.message}", condition())
+        assertTrue("等待超时：bubble=${ProactiveBubbleHost.message} bar=${ClipboardLinkBar.target}", condition())
+    }
+
+    /** 推几帧并让真实时间走一点：给 IO 上的读剪贴板与回主线程的消息留出余地。 */
+    private fun pumpFrames(rounds: Int = 6) {
+        repeat(rounds) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            Thread.sleep(15)
+        }
     }
 
     @Test fun switchOffByDefaultNeverBubblesEvenWhenClipboardHasACampusLink() {
@@ -96,18 +123,59 @@ class ClipboardLinkWatcherUiTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         assertNull("开关关着不该冒泡", ProactiveBubbleHost.message)
+        assertNull("开关关着也不显示底部消息条", ClipboardLinkBar.target)
         assertEquals(link, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }
 
-    @Test fun enabledBubblesOnceForTheCampusLinkAndClickOpensTheBuiltInBrowser() {
-        host(enabled = true)
+    @Test fun onMainPageBubblesWithDomainOnlyAndClickOpensTheBuiltInBrowser() {
+        host(enabled = true, bubbleSlotReady = true)
         waitForClipboardBubble()
         val msg = ProactiveBubbleHost.message!!
-        assertEquals(CLIPBOARD_LINK_BUBBLE_TEXT, msg.text)
+        // 冒泡内容包含链接，但只露域名 + …
+        assertEquals(expectedText, msg.text)
+        assertEquals(clipboardLinkBubbleText(link), msg.text)
+        assertFalse(msg.text.contains("cjcx"))
         assertEquals(AppRoute.Browser(link, external = true), msg.openRoute)
         assertEquals("点气泡直接进浏览器，不进小岱对话", "", msg.prompt)
-        // 真冒上去那一刻才记「已提醒」
+        // 真冒上去那一刻才记「已提醒」；主界面走气泡，不走底部消息条
         assertEquals(setOf(link), ClipboardSchoolLink.bubbled(app))
+        assertNull(ClipboardLinkBar.target)
+    }
+
+    @Test fun offMainPageShowsBottomBarInsteadOfOrbBubbleAndClickOpensBrowser() {
+        host(enabled = true, bubbleSlotReady = false)
+        waitForBottomBar()
+        // 不在主界面：不冒泡（不用悬浮球冒泡），改显示底部消息条
+        assertNull("不在主界面时不用悬浮球冒泡", ProactiveBubbleHost.message)
+        assertEquals(link, ClipboardLinkBar.target)
+        assertEquals("消息条显示出去那一刻就记已提醒", setOf(link), ClipboardSchoolLink.bubbled(app))
+        // 消息条文案：只露域名 + …，不露路径参数
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        compose.onNodeWithText(expectedText).assertIsDisplayed()
+        // 点消息条：直接用内置浏览器打开
+        compose.onNodeWithText(expectedText).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(link), opened)
+        assertNull("点过之后消息条收起", ClipboardLinkBar.target)
+    }
+
+    @Test fun bottomBarAutoDismissesAfterAFewSecondsAndDoesNotComeBackForTheSameLink() {
+        host(enabled = true, bubbleSlotReady = false)
+        waitForBottomBar()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        compose.onNodeWithText(expectedText).assertIsDisplayed()
+        // 6 秒后自己收起
+        compose.mainClock.advanceTimeBy(CLIPBOARD_LINK_BAR_MS + 500)
+        compose.waitForIdle()
+        assertNull("到点自动收起", ClipboardLinkBar.target)
+        assertTrue(opened.isEmpty())
+        // 再回前台（重新读一次剪贴板）：同一条已经提醒过，不再显示
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertNull(ClipboardLinkBar.target)
+        assertNull(ProactiveBubbleHost.message)
     }
 
     @Test fun sameLinkStaysQuietOnReturningToForeground() {
@@ -116,7 +184,7 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(canShow = true, focused = focused)
+                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = focused)
                 }
             }
         }
@@ -130,53 +198,72 @@ class ClipboardLinkWatcherUiTest {
         pumpFrames(rounds = 20)
         assertNull("同一条链接回前台不再冒", ProactiveBubbleHost.message)
 
-        // 剪贴板换成另一条校园链接，再回前台：冒新的
-        val other = "https://ywtb.xjtu.edu.cn/main.html"
+        // 剪贴板换成另一条校园链接（省了协议头的写法），再回前台：冒新的
+        val other = "ywtb.xjtu.edu.cn/main.html"
+        val otherTarget = "https://ywtb.xjtu.edu.cn/main.html"
         clipboard.setPrimaryClip(ClipData.newPlainText("test", other))
         compose.runOnIdle { focused = false }
         pumpFrames()
         compose.runOnIdle { focused = true }
         pumpUntil {
-            ProactiveBubbleHost.message?.openRoute == AppRoute.Browser(other, external = true)
+            ProactiveBubbleHost.message?.openRoute == AppRoute.Browser(otherTarget, external = true)
         }
+        assertEquals("剪贴板校园链接：ywtb.xjtu.edu.cn…", ProactiveBubbleHost.message?.text)
     }
 
-    /** 推几帧并让真实时间走一点：给 IO 上的读剪贴板与回主线程的消息留出余地。 */
-    private fun pumpFrames(rounds: Int = 6) {
-        repeat(rounds) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            Thread.sleep(15)
-        }
-    }
-
-    @Test fun waitsWhileAnotherBubbleIsShowingAndWhilePidaiPageIsOpen() {
-        var canShow by mutableStateOf(false)
-        ClipboardSchoolLink.setEnabled(app, true)
+    @Test fun onMainPageWaitsWhileAnotherBubbleIsShowing() {
+        ClipboardSchoolLink.setEnabled(app, false)
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(canShow = canShow, focused = true)
+                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = true)
                 }
             }
         }
-        // 小岱页 / 子页 / 大半屏开着：先不冒
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.waitForIdle()
-        assertNull(ProactiveBubbleHost.message)
-        // 回到主界面，但已有别的气泡在冒：让它先冒完，不抢位置
+        // 先让别的气泡在冒，再打开开关：让它先冒完，不抢位置
         compose.runOnIdle {
             ProactiveBubbleHost.message = ProactiveMessage(id = "other", text = "别的提醒")
-            canShow = true
+            ClipboardSchoolLink.setEnabled(app, true)
         }
-        compose.mainClock.advanceTimeBy(800)
-        compose.waitForIdle()
+        pumpFrames(rounds = 10)
         assertEquals("other", ProactiveBubbleHost.message?.id)
         assertEquals("被挡下的那次不算提醒过", emptySet<String>(), ClipboardSchoolLink.bubbled(app))
+        assertNull("主界面不走底部消息条", ClipboardLinkBar.target)
         // 位置空出来：立刻冒剪贴板这条
         compose.runOnIdle { ProactiveBubbleHost.clear() }
         waitForClipboardBubble()
+        assertEquals(expectedText, ProactiveBubbleHost.message?.text)
         assertEquals(setOf(link), ClipboardSchoolLink.bubbled(app))
+    }
+
+    @Test fun turningSwitchOffWithdrawsShownBubbleAndBottomBar() {
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = true)
+                    ClipboardLinkBarHost(onOpen = {})
+                    LaunchedEffect(Unit) { ClipboardSchoolLink.enabled = true }
+                }
+            }
+        }
+        compose.waitForIdle()
+        ClipboardSchoolLink.setEnabled(app, true)
+        waitForClipboardBubble()
+        compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, false) }
+        pumpFrames(rounds = 10)
+        assertNull("关掉开关：已冒出的气泡一并收回", ProactiveBubbleHost.message)
+        // 底部消息条同理
+        compose.runOnIdle {
+            ClipboardSchoolLink.setEnabled(app, true)
+            ClipboardLinkBar.show("https://ywtb.xjtu.edu.cn/main.html")
+        }
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        assertTrue(ClipboardLinkBar.target != null)
+        compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, false) }
+        pumpFrames(rounds = 10)
+        assertNull("关掉开关：底部消息条一并收回", ClipboardLinkBar.target)
+        assertNull(ProactiveBubbleHost.message)
     }
 
     @Test fun unfocusedWindowDoesNotReadTheClipboard() {
@@ -184,5 +271,6 @@ class ClipboardLinkWatcherUiTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         assertNull("窗口没焦点时不读剪贴板、不冒泡", ProactiveBubbleHost.message)
+        assertNull("窗口没焦点时也不显示底部消息条", ClipboardLinkBar.target)
     }
 }
