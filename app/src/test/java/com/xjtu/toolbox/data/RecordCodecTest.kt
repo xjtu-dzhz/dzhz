@@ -29,6 +29,7 @@ class RecordCodecTest {
             Triple("lms_submit_log", "records", """{"123":{"title":"作业"}}""" to "123"),
             Triple("friend_timetables", "list_a_b", """[{"id":"f1","courses":[]}]""" to "f1"),
             Triple("lms_downloads", "records", """[{"uri":"content://dl/8"}]""" to "content://dl/8"),
+            Triple("lms_due_A", "lms_due_items_v2", """[{"courseId":7,"activityId":2,"deadlineNotificationAt":42}]""" to "7|2|false"),
             Triple("lms_due_A", "lms_due_items", """[{"activityId":2}]""" to "0|2|false"),
             Triple("major_history_7", "records", """[{"at":9,"profession":"新"}]""" to "9"),
         )

@@ -45,6 +45,22 @@ class RecordArchiveTest {
         assertNull(export.readStore(store)?.keys?.get("data"))
     }
 
+    @Test fun deadlineArchiveKeepsBothKeysAndDeletesOnlyTheSelectedVersion() {
+        val store = "lms_due_42"
+        val target = AppArchiveImportTarget.of(app)
+        val export = AppArchiveUx.stores(app)
+        val legacy = StoreValue.S("""[{"activityId":3}]""")
+        val current = StoreValue.S("""[{"activityId":3,"deadlineNotificationAt":42}]""")
+        target.putKey(store, "lms_due_items", legacy, null)
+        target.putKey(store, "lms_due_items_v2", current, null)
+        val snapshot = checkNotNull(export.readStore(store))
+        assertEquals(legacy, snapshot.keys["lms_due_items"])
+        assertEquals(current, snapshot.keys["lms_due_items_v2"])
+        assertTrue(target.removeKey(store, "lms_due_items"))
+        assertNull(export.readStore(store)?.keys?.get("lms_due_items"))
+        assertEquals(current, target.readStore(store)?.keys?.get("lms_due_items_v2"))
+    }
+
     @Test fun virtualIndexFollowsArchivePathsAndAccountBoundaries() {
         val target = AppArchiveImportTarget.of(app)
         val export = AndroidFileBackend(app.filesDir, app.cacheDir, ::readSessionIndex)

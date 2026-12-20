@@ -19,6 +19,35 @@ import org.robolectric.annotation.Config
 class RecordStorageTest {
     @After fun close() = uninstallRecordStorage()
 
+    @Test fun deadlineVersionsStayIndependentAcrossUpgradeAndRollback() {
+        val app = RuntimeEnvironment.getApplication()
+        initAndroidPlatform(app)
+        val store = "lms_due_A"
+        val legacy = "lms_due_items"
+        val current = "lms_due_items_v2"
+        val old = """[{"courseId":1,"activityId":3,"deadline":"2027-01-01T00:00:00Z"}]"""
+        val correction = """[{"courseId":1,"activityId":3,"deadline":"2027-01-02T00:00:00Z","deadlineNotificationAt":42}]"""
+        val prefs = app.getSharedPreferences(store, Context.MODE_PRIVATE)
+        check(prefs.edit().putString(legacy, old).putString(current, correction).commit())
+        installRecordStorage(app)
+        check(keyValueStore(store).getString(current) == correction)
+        check(!prefs.contains(current) && prefs.contains(legacy))
+        check(keyValueStore(store).getString(legacy) == old)
+        check(!prefs.contains(legacy))
+        val updated = correction.replace(":42", ":43")
+        keyValueStore(store).putStringDurably(current, updated)
+        uninstallRecordStorage()
+        installRecordStorage(app, exportLegacy = true)
+        check(prefs.getString(current, null) == updated)
+        check(prefs.getString(legacy, null) == old)
+        // 回退期间旧代码只认识原键。再升级时不能覆盖带通知时间的更正。
+        check(prefs.edit().putString(legacy, "[]").commit())
+        installRecordStorage(app)
+        check(keyValueStore(store).getString(legacy) == "[]")
+        check(keyValueStore(store).getString(current) == updated)
+        check(!prefs.contains(legacy) && !prefs.contains(current))
+    }
+
     @Test fun upgradeRestartRollbackAndUpgradeAgain() {
         val app = RuntimeEnvironment.getApplication()
         initAndroidPlatform(app)

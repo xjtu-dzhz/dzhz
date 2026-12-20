@@ -40,7 +40,7 @@ internal object RecordCodec {
         "lms_submit_log", "major_history", "lms_downloads" -> key == "records"
         "friend_timetables" -> friendList.matches(key)
         "attendance_records_pg", "attendance_records_ug" -> key.isNotBlank()
-        "lms_due" -> key == "lms_due_items"
+        "lms_due" -> key == "lms_due_items" || key == "lms_due_items_v2"
         else -> false
     }
 
