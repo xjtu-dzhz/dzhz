@@ -39,10 +39,10 @@ internal fun parseRunObservation(raw: String?): Pair<Boolean, Long>? {
     return (match.groupValues[1] == "true") to elapsed
 }
 
-internal fun runProbe(current: () -> Boolean): ((WebView) -> (() -> Unit))? = { view ->
-    val probe = RunProbe(view as GestureLockedWebView, current)
-    probe.start()
-    probe::close
+internal fun bindRunSession(current: () -> Boolean): (WebView) -> (() -> Unit) = { view ->
+    val session = RunSession(view as GestureLockedWebView, current)
+    session.start()
+    session::close
 }
 
 /** Keep a single reminder only while the same run page remains open. */
@@ -59,8 +59,8 @@ internal class RunInterruptionNotice {
     }
 }
 
-/** Experimental build only. A route match permits observation, never starts a service. */
-private class RunProbe(
+/** A route match permits observation, never starts a service. */
+private class RunSession(
     private val web: GestureLockedWebView,
     private val current: () -> Boolean,
 ) : Runnable {
@@ -104,7 +104,7 @@ private class RunProbe(
         val onRunPage = eligible()
         val foreground = visible()
         if (notice.poll(onRunPage, foreground)) {
-            showBriefMessage("锁屏定位保持已停止，请检查轨迹并保持亮屏")
+            showBriefMessage("后台定位已中断，请核对学校页面中的轨迹和里程")
         }
         if (!onRunPage || (release == null && !foreground)) {
             stop()
@@ -137,10 +137,12 @@ private class RunProbe(
         val owner = generation
         val cancel = RunLease.start(web.context) { active ->
             if (owner != generation || closed) return@start
-            if (active && visible() && eligible()) web.holdForRun(true)
-            else {
+            if (active && visible() && eligible()) {
+                web.holdForRun(true)
+                showBriefMessage("后台定位已开启，可以锁屏或切换应用")
+            } else {
                 stop()
-                if (visible() && current()) showBriefMessage("锁屏定位未开启或已停止，请保持亮屏并留在跑步页")
+                if (visible() && current()) showBriefMessage("后台定位未开启或已停止，锁屏或切换应用可能中断记录")
             }
         }
         // Missing permissions may synchronously decline before start returns.

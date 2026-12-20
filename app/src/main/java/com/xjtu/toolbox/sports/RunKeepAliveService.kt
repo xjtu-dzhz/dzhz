@@ -76,11 +76,11 @@ class RunKeepAliveService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification_app)
             .setContentTitle("实时乐跑")
-            .setContentText("允许学校页面在锁屏时继续定位，最长 3 小时")
+            .setContentText("学校跑步页正在后台定位，锁屏或切换应用后继续，最长 3 小时")
             .setOngoing(true)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .setDeleteIntent(stop)
-            .addAction(Notification.Action.Builder(null, "停止锁屏定位", stop).build())
+            .addAction(Notification.Action.Builder(null, "停止后台定位", stop).build())
             .build()
     }
 
@@ -106,7 +106,7 @@ class RunKeepAliveService : Service() {
 
     private companion object {
         const val ID = 3210
-        const val CHANNEL = "debug_sports_run"
+        const val CHANNEL = "sports_run"
         const val STOP = "stop:"
         const val LIMIT_MS = 3 * 60 * 60 * 1000L
     }

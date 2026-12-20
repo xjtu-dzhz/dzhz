@@ -8,6 +8,7 @@ import com.xjtu.toolbox.util.recoverFromRendererGone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -24,12 +25,17 @@ class BrowserSitePolicyTest {
         try {
             run.dispatchWindowVisibilityChanged(View.INVISIBLE)
             assertEquals(View.INVISIBLE, run.rendererVisibility)
+            run.setPageBusy(true)
+            assertTrue(run.keepScreenOn)
             run.holdForRun(true)
+            run.setPageBusy(true)
+            assertFalse(run.keepScreenOn)
             run.dispatchWindowVisibilityChanged(View.GONE)
             other.dispatchWindowVisibilityChanged(View.GONE)
             assertEquals(View.VISIBLE, run.rendererVisibility)
             assertEquals(View.GONE, other.rendererVisibility)
             run.holdForRun(false)
+            assertTrue(run.keepScreenOn)
             assertEquals(View.GONE, run.rendererVisibility)
             run.dispatchWindowVisibilityChanged(View.INVISIBLE)
             assertEquals(View.INVISIBLE, run.rendererVisibility)

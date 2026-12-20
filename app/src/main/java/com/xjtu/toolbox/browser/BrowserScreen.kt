@@ -561,7 +561,8 @@ fun BrowserScreen(
     }
     fun injectPage(view: WebView, url: String) {
         if (policy?.active?.invoke() == false || !isOriginAllowed(url, allowedOrigins, allowSubdomains)) return
-        view.keepScreenOn = policy?.busy?.invoke(url) == true
+        val busy = policy?.busy?.invoke(url) == true
+        if (view is GestureLockedWebView) view.setPageBusy(busy) else view.keepScreenOn = busy
         pageScript.value?.invoke(url)?.let { view.evaluateJavascript(it, null) }
     }
 

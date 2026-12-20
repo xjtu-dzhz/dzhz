@@ -65,7 +65,7 @@ internal fun LazyListScope.sportsServiceDirectory(groups: List<SportsServiceGrou
 internal fun SportsStartRunButton(onStartRun: () -> Unit, busy: () -> Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "锁屏或切到后台可能中断定位。跑步时建议保持亮屏，留在跑步页。",
+            "开跑后，看到「后台定位已开启」再锁屏或切换应用。需要精确定位和通知权限，可从通知中停止后台定位。",
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )

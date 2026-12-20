@@ -8,6 +8,13 @@ import android.webkit.WebView
 internal class GestureLockedWebView(context: Context) : WebView(context) {
     private var actualVisibility = windowVisibility
     private var holding = false
+    private var busy = false
+
+    /** 仅在后台定位尚未就绪时沿用原有亮屏保护。就绪后允许系统自动熄屏。 */
+    internal fun setPageBusy(value: Boolean) {
+        busy = value
+        keepScreenOn = busy && !holding && !disposed
+    }
     private var disposed = false
     private var ownerActive: (() -> Boolean)? = null
     private var unbind: (() -> Unit)? = null
@@ -19,6 +26,7 @@ internal class GestureLockedWebView(context: Context) : WebView(context) {
         if (enabled && !checkBinding()) return
         if (holding == enabled) return
         holding = enabled
+        setPageBusy(busy)
         super.onWindowVisibilityChanged(rendererVisibility)
     }
 
@@ -55,6 +63,7 @@ internal class GestureLockedWebView(context: Context) : WebView(context) {
     internal fun disposeBinding() {
         if (disposed) return
         disposed = true
+        setPageBusy(false)
         ownerActive = null
         val release = unbind
         unbind = null
@@ -88,7 +97,7 @@ internal class GestureLockedWebView(context: Context) : WebView(context) {
 class BrowserSitePolicy(
     /** 网页申请定位时走系统授权；只对 allowedOrigins 内的页面放行。 */
     val location: Boolean = false,
-    /** 网址处在进行中的会话（如正在跑步）时保持亮屏，离开要先确认。 */
+    /** 网址处在进行中的会话（如正在跑步）时未启用后台保持时亮屏，离开要先确认。 */
     val busy: (url: String) -> Boolean = { false },
     /** [busy] 时在页面里跑的脚本：返回 `false` 才直接离开，其余一律先弹 [leaveMessage] 确认。 */
     val leaveGuard: String? = null,

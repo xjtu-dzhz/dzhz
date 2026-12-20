@@ -9,7 +9,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
-class RunProbeTest {
+class RunSessionTest {
     @Test fun interruptionIsReportedOnceOnReturnToTheSamePage() {
         val notice = RunInterruptionNotice()
         assertFalse(notice.poll(true, true))
