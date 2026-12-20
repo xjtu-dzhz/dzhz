@@ -482,6 +482,7 @@ class AccountManager(
         }
         if ("room:custom_courses" !in keep) {
             runCatching { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
+            runCatching { com.xjtu.toolbox.schedule.CalendarSyncIds.clearAccount(accountId) }
         }
     }
 
