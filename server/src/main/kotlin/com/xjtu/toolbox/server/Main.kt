@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.feedback.FeedbackApi
+import com.xjtu.toolbox.network.CampusDirectProxySelector
 import com.xjtu.toolbox.platform.InstanceLock
 import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.dataRootDir
@@ -46,6 +47,10 @@ fun main(args: Array<String>) {
         System.err.println("   沿用盘上已有的令牌（与那一个实例同一枚）。")
     }
     // 写锁保持到进程退出，避免与其他关停钩子的写入发生竞争。
+
+    // 必须在首次创建 HttpClients 前安装：macOS OpenJDK 会自动读取系统代理（如 Clash），
+    // 导致 *.xjtu.edu.cn 被送进代理而超时；校园网强制直连，外网请求照常走系统代理。
+    CampusDirectProxySelector.install()
 
     val token = AccessToken.loadOrCreate()
     ServeFeedback.install()
