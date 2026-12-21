@@ -36,6 +36,15 @@ class MainActivity : AppWindowActivity() {
 
         /** 启动后要打开的页面，值是 [AppRoute.id]。仅通过 [INTERNAL_LAUNCH_ALIAS] 传入时生效。 */
         const val EXTRA_LAUNCH_ROUTE = "extra_launch_route"
+        internal const val EXTRA_LMS_RECIPIENT = "extra_lms_recipient"
+
+        /** 无收件人信息的旧公告通知不能代当前账号确认公告。空串表示拒绝，null 表示普通启动。 */
+        internal fun lmsRecipient(intent: Intent?, route: AppRoute?): String? {
+            if (route !is AppRoute.Lms || !isInternalLaunchIntent(intent)) return null
+            val account = intent?.getStringExtra(EXTRA_LMS_RECIPIENT)
+            // 待办组件也会用内部 Intent 打开课程和活动，这些入口没有收件人。
+            return if (route.bulletinId != null || route.messages) account.orEmpty() else account
+        }
 
         /** 启动后要切到的底栏 tab，值是 [BottomTab.name]。仅通过 [INTERNAL_LAUNCH_ALIAS] 传入时生效。 */
         const val EXTRA_LAUNCH_TAB = "extra_launch_tab"
@@ -66,6 +75,7 @@ class MainActivity : AppWindowActivity() {
     /** 登录恢复完成（首帧已画出）后为 true，SplashScreen 据此消失。 */
     private var isAppReady = false
     private val launchRoute = mutableStateOf<AppRoute?>(null)
+    private val launchRecipient = mutableStateOf<String?>(null)
     private val launchTab = mutableStateOf<BottomTab?>(null)
     private var incomingImages: Job? = null
 
@@ -90,7 +100,11 @@ class MainActivity : AppWindowActivity() {
         setWindowContent {
             AppRoot(
                 initialRoute = launchRoute.value,
-                onInitialRouteConsumed = { launchRoute.value = null },
+                initialLmsRecipient = launchRecipient.value,
+                onInitialRouteConsumed = {
+                    launchRoute.value = null
+                    launchRecipient.value = null
+                },
                 initialTab = launchTab.value,
                 onInitialTabConsumed = { launchTab.value = null },
                 onReady = {
@@ -121,6 +135,7 @@ class MainActivity : AppWindowActivity() {
     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
     private fun consumeLaunchIntent(intent: Intent?) {
         incomingImages?.cancel()
+        launchRecipient.value = null
         if (intent?.action == StackWidgetUpdater.OPEN_CARD) {
             // 集合行由启动器填充，只认这三种卡片，不读取其它内部启动参数。
             val stackCard = intent.takeIf(::isInternalLaunchIntent)?.getStringExtra(StackWidgetUpdater.EXTRA_CARD)
@@ -135,20 +150,23 @@ class MainActivity : AppWindowActivity() {
             launchTab.value = null
             return
         }
+        val target = internalRoute?.let(::appRouteOf)
+        launchRecipient.value = lmsRecipient(intent, target)
         if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
             val extras = intent?.takeIf(::isInternalLaunchIntent)
-            launchRoute.value = intent?.let(DeepLinkRouter::resolve)?.route ?: internalRoute?.let(::appRouteOf)
+            launchRoute.value = intent?.let(::resolveLaunchIntent)?.route ?: target
             launchTab.value = extras?.getStringExtra(EXTRA_LAUNCH_TAB)
                 ?.let { name -> BottomTab.entries.firstOrNull { it.name == name } }
             return
         }
         if (BuildConfig.DEBUG) consumePluginDebugIntent(intent)
-        val deepLink = intent?.let(DeepLinkRouter::resolve)
+        val deepLink = intent?.let(::resolveLaunchIntent)
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
-        launchRoute.value = deepLink?.route ?: internalRoute?.let(::appRouteOf)
+        launchRoute.value = deepLink?.route ?: target
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
-        launchRoute.value?.takeIf { extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
+        // 学堂消息等登录恢复并核实收件人后再确认收纳。
+        launchRoute.value?.takeIf { launchRecipient.value == null && extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
             val ids = (route as? com.xjtu.toolbox.nav.AppRoute.Browser)?.url?.takeIf { it.isNotBlank() }
                 ?.let { listOf("notice:$it") }.orEmpty()
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(ids, com.xjtu.toolbox.inbox.InboxCategories.ofRoute(route))
@@ -164,6 +182,24 @@ class MainActivity : AppWindowActivity() {
             deepLink.imageUris.isNotEmpty() -> importSharedImages(deepLink)
             else -> deepLink.prompt?.let { AgentPendingPrompt.set(it, draftOnly = !deepLink.autoSend) }
         }
+    }
+
+    /**
+     * 外部 Intent 的统一解析口：学校链接接管要再核对一次系统授权（#1056 审查）。
+     *
+     * `MainActivity` 是 exported，别的应用可以显式拉起它并带一个学校网址；系统「默认打开」则只把链接交给
+     * 用户批准过的应用。所以 http / https 学校链接额外问一次系统（[com.xjtu.toolbox.browser.readSchoolLinkGate]）：
+     * 明确未批准（总开关关着，或该域名的状态是未选中）就不接，读不到状态时放行。
+     * 只在解析启动意图时同步读一次，不在组合期反复问系统。
+     */
+    private fun resolveLaunchIntent(intent: Intent): DeepLinkRouter.DeepLinkTarget? {
+        val data = intent.data
+        // http 也要问：选中文字里不带协议的学校链接，系统菜单「打开」按 http:// 派发（#1056 真机反馈）
+        val isWebLink = data != null && (data.scheme.equals("https", ignoreCase = true) || data.scheme.equals("http", ignoreCase = true))
+        // 只有 ACTION_VIEW 的 http/https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定。
+        // 授权状态只读一次（快照），原始链接与登录中转还原后的目标域名共用这一份（#1056 审查）。
+        if (!isWebLink || intent.action != Intent.ACTION_VIEW) return DeepLinkRouter.resolve(intent) { com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }
+        return DeepLinkRouter.resolve(intent, com.xjtu.toolbox.browser.readSchoolLinkGateResolver(applicationContext))
     }
 
     /**
