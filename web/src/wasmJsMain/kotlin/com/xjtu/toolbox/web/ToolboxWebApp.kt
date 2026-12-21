@@ -219,7 +219,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         object : DemoAccountSettings by options {
             private fun clearScheduleAfterDemo(wasSelected: Boolean) {
                 // 演示不读真实课表，无法确认浏览器里那份课表还属于当前 Serve 账号。
-                if (wasSelected && backend != ApiMode.CAMPUS_API) clearServeScheduleCache()
+                if (wasSelected && backend != ApiMode.CAMPUS_API) clearServeAccountCaches()
             }
 
             override fun leave(): Boolean {
@@ -620,9 +620,6 @@ private fun AppPage(
             // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
             deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
             onBack = back,
-            onOpenFeedback = if (mode == ApiMode.SERVE) {
-                { onNavigate(WebTarget.App(AppRoute.Feedback)) }
-            } else null,
         )
         is AppRoute.CommunityPost -> CommunityScreen(
             session = session,
@@ -859,7 +856,7 @@ private fun WebAcademicPage(
 
 
         // ── 第二批只读域：非 serve 形态画 `WebServeOnlyScreen` ── ⚠️ 必须写 `is AppRoute.Lms`。
-        is AppRoute.Lms -> WebLmsPage(route.courseId, route.activityId, client, mode, demo, back)
+        is AppRoute.Lms -> WebLmsPage(route, client, mode, demo, back)
 
         AppRoute.Jiaocai -> if (demo != null) {
             val textbooks = remember(demo) { DemoTextbooks(demo) }
@@ -998,7 +995,10 @@ private fun WebMiscPage(
                         source = remember(client, mode) { CampusPayApi(client, API_BASE, mode) },
                         // 勾选的落盘存储：与 Android 同一个存储名、同一批键（wasm 上是 localStorage）。
                         // 上游那一份勾选走 `POST /api/pay/vouchers/select`；本机这一份就是它。
-                        selections = remember { PaymentSelectionStore(keyValueStore("payment_code")) },
+                        // 按账号分开存（#1027）：全局一份会在切号后把上一个人的勾选同步到新账号
+                        selections = remember(com.xjtu.toolbox.account.AccountContext.safeSuffix()) {
+                            PaymentSelectionStore(keyValueStore("payment_code" + com.xjtu.toolbox.account.AccountContext.safeSuffix()))
+                        },
                         // 这一屏在 `:app` 是个弹窗，"关掉"就是退出；本端的等价物是回日程（与其它屏的返回同一条）。
                         onDismiss = back,
                     )
@@ -1082,15 +1082,17 @@ private fun WebMiscPage(
 /** 思源学堂：serve 契约 `/api/lms*`。 */
 @Composable
 private fun WebLmsPage(
-    courseId: Int?,
-    activityId: Int?,
+    route: AppRoute.Lms,
     client: HttpClient,
     mode: ApiMode,
     demo: DemoScheduleHost?,
     back: () -> Unit,
 ) {
     if (demo != null) {
-        LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+        LmsScreen(
+            source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId,
+            initialBulletinId = route.bulletinId, initialMessages = route.messages, onBack = back,
+        )
     } else if (mode != ApiMode.SERVE) {
         WebServeOnlyScreen(title = "思源学堂")
     } else {
@@ -1102,8 +1104,10 @@ private fun WebLmsPage(
                     source = remember(client, mode) { CampusLmsApi(client, API_BASE, mode) },
                     onBack = back,
                     // 深链 `?route=lms?courseId=` 带的课程：一到课程列表就直接翻到那门课的活动页
-                    initialCourseId = courseId,
-                    initialActivityId = activityId,
+                    initialCourseId = route.courseId,
+                    initialActivityId = route.activityId,
+                    initialBulletinId = route.bulletinId,
+                    initialMessages = route.messages,
                     // 课表缓存那一格不传（null = 不缓存，取数照常）：浏览器里的 localStorage 与
                     // `LmsCacheStore` 的语义对不上，本端不假装有一份首屏秒开。
                     cacheStore = null,

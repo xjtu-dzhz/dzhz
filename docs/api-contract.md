@@ -37,7 +37,7 @@
 ## 通用形状
 
 - **信封**：`{ "code": 0, "data": <T|null>, "message": "…" }`。`code` 与 HTTP 状态码逐位相同，成功为 `0` + 200。失败时 `message` 是能直接给用户看的中文短句（`FriendlyError` 口径）。
-- **错误码**：`400` 参数或请求体形状不对 · `401` 无令牌、未登录、凭据被拒或学校会话过期 · `404` 端点不存在 · `409` 已有登录在进行，或上游明确拒绝一次写操作 · `502` 上游或网络故障。
+- **错误码**：`400` 参数或请求体形状不对 · `401` 无令牌、未登录、凭据被拒或学校会话过期 · `403` 明文 HTTP 上调用账号写端点（需 `--https`）· `404` 端点不存在 · `409` 已有登录在进行，或上游明确拒绝一次写操作 · `502` 上游或网络故障。
 - **不走信封的例外**（成功时；失败仍是信封，且都在闸门内）：
   - `GET /api/venue/pay`：`302` 跳到场馆支付页；
   - `GET /api/dzpz/transcript/download?ticket=`：`application/pdf`；
@@ -69,7 +69,7 @@
 |---|---|---|
 | `status` | `GET` | 探活，免令牌，裸对象 |
 | `session` | `GET` · `POST login` · `POST logout` · `GET/POST mfa` | 见下文「会话」 |
-| `calendar` | `GET school` | 校历 |
+| `calendar` | `GET school` · `GET holidays` | 校历；`holidays` 是 ISO 日期 → 节日名 |
 | `info` | `GET yellowpage` · `GET faculty` | 黄页、教师检索（`contactsAvailable` 固定 `false`） |
 | `fitness` | `GET years` · `GET score?year=` | 体测（需登录） |
 | `notification` | `GET sources` · `GET list` | 通知聚合 |
@@ -83,11 +83,10 @@
 | `card` | `GET balance` · `GET transactions` | 校园卡 |
 | `pay` | `GET code` · `GET vouchers` · `POST vouchers/select` | 付款码（借校园卡会话）；客户端本来就没有「支付」动作 |
 | `coupon` | `GET list` · `GET detail` · `POST activate` | 加餐券，金额单位为分 |
-| `dorm` | `GET rooms` · `GET reading` | 宿舍电费 |
 | `dzpz` | `GET transcript` · `POST transcript/submit` · `POST transcript/preview` · `GET transcript/download?ticket=` | 电子成绩单，两段式：先提交拿 ticket，再下载 PDF |
 | `attendance` | `GET terms` · `records` · `stats` · `streams` | 考勤 |
 | `iclassface` | `GET records?date=` | 人脸签到流水 |
-| `lms` | `GET courses` · `activities` · `outline` · `activity` · `due` · `course-match` · `notifications` · `bulletins?kind=org\|course` · `unread` · `POST notifications/read` · `POST bulletins/read` | 思源学堂；`outline` 是活动加分栏（以学校分栏接口为准）；`due` 读前按 TTL 采集学校待办；两个 `POST` 只标已读；附件、回放地址不端（需站点会话） |
+| `lms` | `GET courses` · `activities` · `outline` · `activity` · `due` · `course-match` · `notifications` · `bulletins?kind=org\|course` · `bulletins/detail?id=&courseId=` · `unread` · `POST notifications/read` · `POST bulletins/read` | 思源学堂；`outline` 是活动加分栏（以学校分栏接口为准）；`due` 读前按 TTL 采集学校待办；两个 `POST` 只标已读；公告列表和详情均返回 `data.bulletins` 数组，保留正文、分类及附件元数据，省略依赖站点会话的附件下载、预览、引用地址和回放地址 |
 | `jiaocai` | `GET search` · `GET ssno` | 教材查询 |
 | `jiaocai1` | `GET classify` · `search` · `book` · `page` · `cover` · `shelf` · `POST shelf` · `POST shelf/progress` · `DELETE shelf/{ssno}` | 教材全文库；书架存在 serve 侧 |
 | `downloads` | `GET` · `POST` · `GET progress` · `DELETE {id}` · `POST {id}/pause\|resume\|cancel` | 回放下载，队列与落盘都在 serve 那台机器 |
@@ -95,8 +94,9 @@
 | `match` | `GET dining` | 匹配交友的消费统计（只有用餐时段与常去食堂两维） |
 | `bus` | `GET runs` | 校车 |
 | `webvpn` | `POST convert` | WebVPN 网址互转，纯函数 |
-| `accounts` | `GET` · `POST switch` · `add` · `delete` · `password` | 多账号；写操作要求 HTTPS |
+| `accounts` | `GET` · `POST switch` · `add` · `delete` · `password` | 多账号；四个写端点要求 HTTPS，明文下回 `403` |
 | `agent` | `GET/POST config` · `POST models` · `GET/POST sessions` · `GET sessions/{id}` · `POST sessions/{id}/rename\|delete` · `GET memory` · `POST memory/forget\|clear` · `POST chat` · `POST stop` · `GET status` | 小岱，见下文 |
+| `demo-agent` | 同 `agent` | 演示模式的小岱：演示账号的假数据与独立的会话、记忆 |
 
 逐字段形状以 `server/src/main/kotlin/.../*Routes.kt` 和 `server/src/test` 的契约测试为准。
 
@@ -111,7 +111,7 @@
 
 - API Key 只存在 serve 侧，浏览器只拿到 `keyConfigured`。对话循环与会话落盘都在 serve 侧。
 - `POST chat` 的 SSE 事件：`delta` · `reasoning` · `tool_call` · `tool_result` · `usage` · `mfa` · `widget` · `nav` · `done` · `error`，外加保活注释帧。
-- 浏览器端只开放白名单工具（`ServeAgentTools.NAMES`）：`get_calendar`、`get_schedule`、`get_exam_schedule`、`get_empty_rooms`、`search_yellow_page`、`preference`、`find_faculty`、`app_guide`、`calculate`。
+- 浏览器端只开放白名单工具（`ServeAgentTools.NAMES`）：`get_calendar`、`get_schedule`、`get_exam_schedule`、`get_empty_rooms`、`search_yellow_page`、`preference`、`find_faculty`、`app_guide`、`search_campus_guide`、`calculate`。
 
 ## 契约测试与变更纪律
 

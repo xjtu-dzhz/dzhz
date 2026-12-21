@@ -33,7 +33,7 @@ class AndroidTermReportEnv(context: Context) : TermReportEnv {
     override fun reportsDir(account: String?): File = File(context.filesDir, "term_reports${AccountContext.suffixFor(account)}")
 
     override suspend fun customCourseCount(account: String?, termCode: String): Int =
-        AppDatabase.getInstance(context).customCourseDao().getByTerm(account.orEmpty(), termCode).size
+        AppDatabase.getInstance(context).customCourseDao().countByTerm(account.orEmpty(), termCode)
 
     override fun fitness(account: String?): HomeStat? = HomeStats.pushed(context, AppRoute.Fitness, account)
 
@@ -43,6 +43,10 @@ class AndroidTermReportEnv(context: Context) : TermReportEnv {
     }
 
     override fun installDate(): LocalDate? = installDate(context)
+
+    override fun birthday(account: String?): LocalDate? =
+        com.xjtu.toolbox.hello.HelloProfileStore.cached(context, account)?.birthdate?.take(10)
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     override fun majorHistory(account: String?): List<TermMajorRecord> =
         MajorHistory.read(account).map { TermMajorRecord(it.at, it.profession, it.department) }

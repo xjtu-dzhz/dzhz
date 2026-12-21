@@ -43,7 +43,10 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
         started = server
 
         // 令牌对、但没登录 ⇒ 401 + 中文短句指路（不是 502）
-        for (path in listOf(LMS_COURSES_PATH, "$LMS_ACTIVITIES_PATH?courseId=${LmsFakeUpstream.COURSE_ID}")) {
+        for (path in listOf(
+            LMS_COURSES_PATH, "$LMS_ACTIVITIES_PATH?courseId=${LmsFakeUpstream.COURSE_ID}",
+            "/api/lms/bulletins/detail?id=1&courseId=0",
+        )) {
             val anonymous = http.get(path)
             assertEquals(401, anonymous.statusCode(), path)
             assertEquals(ApiErrors.UNAUTHORIZED, envelopeCode(anonymous))
@@ -53,6 +56,9 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
         assertEquals(0, fake.lms.activityListCalls.get(), "未登录那一枪不该到取数层")
 
         assertEquals(200, http.postJson(SESSION_PATH + "/login", LOGIN_BODY).statusCode())
+
+        assertEquals(400, http.get("/api/lms/bulletins/detail?id=1&courseId=-1").statusCode())
+        assertEquals(400, http.get("/api/lms/bulletins/detail?courseId=0").statusCode())
 
         // ── 课程列表 ──
         val courses = http.get(LMS_COURSES_PATH)
@@ -444,12 +450,9 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
         assertEquals(-1.0, score.optString("pscj")?.toDouble() ?: Double.NaN, 1e-9)
         assertNull(score.optString("djcjmc"), "空串 ⇒ null（等级制那几格）")
 
-        // 这一条真打的是**教务**那个站点（不是 jwapp）：xscjcx.do 的表单必须带上三个分页参数
+        // 这一条真打的是**教务**那个站点（不是 jwapp；xscjcx.do 表单的口径见 `:shared:data` 的 JwappScoreSourceJvmTest）
         assertEquals(1, fake.jwxt.cjcxCalls.get(), "precise-scores 打的是教务的 xscjcx.do")
         assertEquals(0, fake.jwapp.gradeCalls.get(), "这一发不碰 jwapp 的 termScore")
-        val form = fake.jwxt.lastCjcxForm.orEmpty()
-        assertTrue(form.contains("querySetting="), "有效成绩筛（SFYX=1）要带上，实际：$form")
-        assertTrue(form.contains("pageSize=") && form.contains("pageNumber="), "分页参数一个都不能少，实际：$form")
     }
 
     // ── 人脸识别签到（iclassface）：records ────────────────────────────

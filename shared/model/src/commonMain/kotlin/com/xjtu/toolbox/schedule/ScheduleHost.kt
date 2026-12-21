@@ -131,6 +131,9 @@ interface ScheduleHost {
     /** 日历库有变化、日程页已重读：宿主据此刷新同样显示系统日历的小组件。 */
     fun onSystemCalendarChanged() {}
 
+    /** 写入用户预览并确认的本应用日程。 */
+    val systemCalendarWriter: SystemCalendarWriter? get() = null
+
     /** 课程详情里的下钻（思源学堂、本次考勤）。`null` = 这一端没接。 */
     val courseLinks: CourseLinkAccess?
 
@@ -227,8 +230,17 @@ interface CourseLinkAccess {
 /** 一学期的考勤流水按课表格子建的索引。共享层的 [SlotAttendanceMarks] 直接实现它（wasm 也能编）。 */
 interface AttendanceMarks {
 
-    /** 这一格记的是什么；查无此格（未来的课、或这门课不考勤）返回 null。 */
-    fun statusOf(week: Int, dayOfWeek: Int, startSection: Int): WaterType?
+    /**
+     * 这一格里这门课记的是什么；查无记录（未来的课、或这门课不考勤）返回 null。
+     * 同一时间可能排了几门课，给出课名 / 课程号才能认对是哪门；都不给则取这一格里最坏的一条。
+     */
+    fun statusOf(
+        week: Int,
+        dayOfWeek: Int,
+        startSection: Int,
+        courseName: String = "",
+        courseCode: String = "",
+    ): WaterType?
 
     /** 指定周次的那一次考勤。 */
     fun recordOn(course: CourseItem, week: Int): AttendanceWaterRecord?

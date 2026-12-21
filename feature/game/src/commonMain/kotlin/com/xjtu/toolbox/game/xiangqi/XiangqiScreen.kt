@@ -64,6 +64,8 @@ import com.xjtu.toolbox.game.GameResult
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.LocalGameRecord
+import com.xjtu.toolbox.game.ui.ClearGameRecordButton
 import com.xjtu.toolbox.game.net.GameKind
 import com.xjtu.toolbox.game.net.OnlineConnState
 import com.xjtu.toolbox.game.net.OnlineGameEvent
@@ -87,6 +89,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.glass.toPaddingValues
@@ -165,6 +168,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     PageScaffold(
         title = "象棋",
         navigationIcon = { LeaveButton(inProgress, leave::request) },
+        actions = { ClearGameRecordButton(if (online) LocalGameRecord.XIANGQI_ONLINE else LocalGameRecord.XIANGQI_LOCAL) },
     ) { page ->
       Column(Modifier.fillMaxSize().padding(page.toPaddingValues())) {
         // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只剩同屏双人，
@@ -272,7 +276,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberReportedScrollState())
                     .padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -291,7 +295,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             onRestart = if (online) null else ::restart,
         )
 
-        // 终局提示。按 docs/miuix.md 的 Overlay Rules，必须留在 Scaffold 内容作用域里。
+        // 终局提示。按 docs/ui-guidelines.md「页面与 MIUIX 组件」，浮层必须留在 Scaffold 内容作用域里。
         OverlayDialog(
             show = resultDialogOpen && status is XiangqiStatus.Over,
             title = "对局结束",
@@ -663,7 +667,7 @@ private fun XiangqiOnlineSection(
 
     Column(
         modifier
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberReportedScrollState())
             .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

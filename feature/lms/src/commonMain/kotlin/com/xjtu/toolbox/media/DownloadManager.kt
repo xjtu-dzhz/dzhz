@@ -136,7 +136,7 @@ class DownloadManager(
         return ids
     }
 
-    private fun newTask(
+    private suspend fun newTask(
         item: DownloadItem, key: String, courseDir: String,
         courseName: String, activityTitle: String, activityId: Int, taken: HashMap<String, String>,
     ): DownloadTask {
@@ -148,7 +148,9 @@ class DownloadManager(
         val base = "${sanitizeFileName(activityTitle)}_$cameraLabel"
         var filePath = joinPath(courseDir, "$base.mp4")
         var n = 2
-        while (taken[filePath].let { it != null && it != key }) {
+        // 除了表里有记录的路径，磁盘上已有文件的也要避开：「删除记录、保留文件」后旧视频还在，
+        // 同名的新任务落到它上面，引擎会把它当半截续传，拼出前旧后新的文件（#1028）
+        while (taken[filePath].let { it != null && it != key } || (taken[filePath] == null && fileSystem.fileSize(filePath) > 0)) {
             filePath = joinPath(courseDir, "${base}_$n.mp4")
             n++
         }
@@ -175,7 +177,7 @@ class DownloadManager(
     private suspend fun start(taskId: Long) = lock.withLock {
         val previous = workers[taskId]
         if (previous != null && previous.isActive && !previous.isCancelled) return@withLock
-        val task = store.getAll().find { it.id == taskId } ?: return@withLock
+        val task = store.getById(taskId) ?: return@withLock
         if (task.status == DownloadStatus.COMPLETED || task.status == DownloadStatus.CANCELLED) return@withLock
         if (task.status != DownloadStatus.PENDING) store.updateStatus(taskId, DownloadStatus.PENDING)
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -191,7 +193,7 @@ class DownloadManager(
 
     /** 执行实际下载（断点续传由 [engine] 自己认临时文件）—— 这里只管状态与进度。 */
     private suspend fun executeDownload(taskId: Long) {
-        val task = store.getAll().find { it.id == taskId } ?: return
+        val task = store.getById(taskId) ?: return
         // 排队期间被暂停、删掉、或者已经下完：不再开始
         if (task.status != DownloadStatus.PENDING) return
         try {
@@ -232,7 +234,7 @@ class DownloadManager(
     /** 暂停下载：先落状态再取消写入协程；不等它退出（下次开始时新协程会等）。 */
     override suspend fun pauseDownload(taskId: Long) {
         lock.withLock {
-            val task = store.getAll().find { it.id == taskId } ?: return
+            val task = store.getById(taskId) ?: return
             if (!task.isActive) return
             store.updateStatus(taskId, DownloadStatus.PAUSED)
             workers[taskId]?.cancel()
@@ -275,14 +277,14 @@ class DownloadManager(
      * 没下完的（等待、暂停、失败）半截文件一律删；下完的按 [deleteFile] 决定。
      */
     override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) {
-        val task = store.getAll().find { it.id == taskId } ?: return
+        val task = store.getById(taskId) ?: return
         if (task.status == DownloadStatus.DOWNLOADING) return
         removeTask(taskId, deleteFile = deleteFile || task.status != DownloadStatus.COMPLETED)
     }
 
     private suspend fun removeTask(taskId: Long, deleteFile: Boolean) {
         val worker = lock.withLock {
-            val task = store.getAll().find { it.id == taskId } ?: return
+            val task = store.getById(taskId) ?: return
             store.deleteById(taskId)
             workers.remove(taskId)?.also { it.cancel() }.let { it to task }
         }
@@ -292,7 +294,7 @@ class DownloadManager(
         emitProgress(taskId, -1, -1, DownloadStatus.CANCELLED)
         if (!deleteFile) return
         // 旧版本可能有几行指着同一个文件：还有别的行用着就不删
-        if (store.getAll().any { it.filePath == task.filePath }) return
+        if (store.existsByFilePath(task.filePath)) return
         engine.discardPartial(task.filePath)
         fileSystem.deleteFile(task.filePath)
     }

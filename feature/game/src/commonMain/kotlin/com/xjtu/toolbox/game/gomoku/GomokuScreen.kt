@@ -60,6 +60,8 @@ import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameResult
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.LocalGameRecord
+import com.xjtu.toolbox.game.ui.ClearGameRecordButton
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.net.GameKind
 import com.xjtu.toolbox.game.net.OnlineConnState
@@ -84,6 +86,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 
@@ -248,6 +251,15 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     PageScaffold(
         title = "五子棋",
         navigationIcon = { LeaveButton(inProgress, leave::request) },
+        actions = {
+            ClearGameRecordButton(
+                when (mode) {
+                    GomokuMode.AI -> LocalGameRecord.GOMOKU_AI
+                    GomokuMode.LOCAL -> LocalGameRecord.GOMOKU_LOCAL
+                    GomokuMode.ONLINE -> LocalGameRecord.GOMOKU_ONLINE
+                },
+            )
+        },
     ) { page ->
         Column(Modifier.fillMaxSize().padding(page.toPaddingValues())) {
             AppSegmentedTabs(
@@ -337,7 +349,7 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberReportedScrollState())
                         .padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -600,7 +612,7 @@ private fun GomokuOnlineSection(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberReportedScrollState())
             .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

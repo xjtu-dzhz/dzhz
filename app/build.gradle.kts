@@ -15,6 +15,8 @@ plugins {
     // 消费 :baselineprofile 生成的 profile，并自动建出采集/压测用的
     // nonMinifiedRelease、benchmarkRelease 两个变体
     alias(libs.plugins.baselineprofile)
+    // 构建期给 Compose UI 打补丁，修一镜到底列表的「measure is called on a deactivated node」（#1038）
+    id("toolbox.compose.lookahead-patch")
 }
 
 android {
@@ -32,8 +34,8 @@ android {
         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
         minSdk = 31
         targetSdk = 36
-        versionCode = 109
-        versionName = "6.6.6"
+        versionCode = 110
+        versionName = "6.6.7"
         // 本地 dev.local 包没有序号，检查更新拿最近一次提交的时间和远端 dev 的发布时间比
         // （见 AppUpdater.isNewerUpdate）。取提交时间而不是构建时刻：同一提交反复构建值不变，不打断构建缓存
         val commitSeconds = runCatching {
@@ -57,6 +59,13 @@ android {
                 ?: props.getProperty("baseUrl")?.trim()
                 ?: "https://api.dzhz.top/feedback"
             buildConfigField("String", "FEEDBACK_BASE_URL", "\"$fbUrl\"")
+
+            // 第一方匿名遥测（dzhz-server services/telemetry）。地址是公开的只写入口，不是密钥；
+            // 默认指向正式环境，本地联调可用环境变量 TELEMETRY_BASE_URL 覆盖。
+            // 正式版、预览版与 CI 的 Dev 预览包在用户明确同意后才上报；普通本地 debug 不上报。
+            val telemetryUrl = System.getenv("TELEMETRY_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "https://api.dzhz.top/telemetry"
+            buildConfigField("String", "TELEMETRY_BASE_URL", "\"$telemetryUrl\"")
 
             // 小游戏全服榜的服务端地址（服务端在独立仓库 Guochaoo/dzhz-server 的 services/leaderboard）。
             //
@@ -116,8 +125,20 @@ android {
     // - release 变体（发版前的真机检查，CI 勾 release_preview）：只在传了属性时补后缀，
     //   main 上的正式发布不传，版本号原样。
     val previewSuffix = providers.gradleProperty("previewSuffix").orNull?.takeIf { it.isNotBlank() }
+    // 开发版独立应用「岱宗盒子 Dev」（#926）：CI 在 dev 分支构建开发版时传 -PdevApp，debug 包换成
+    // com.xjtu.toolbox.dev，与正式版 / beta 并存、数据和登录各自独立；应用名和「打开方式」/ 分享列表里的
+    // 名字带 Dev（src/devApp/res）。客户端靠 BuildConfig.IS_DEV_APP 固定开发版轨道。
+    // 本地想装一个 Dev 应用试试：./gradlew :app:assembleDebug -PdevApp
+    val devApp = providers.gradleProperty("devApp").isPresent
+    if (devApp) {
+        sourceSets.getByName("debug").res.srcDir("src/devApp/res")
+    }
     buildTypes {
         debug {
+            buildConfigField("boolean", "IS_DEV_APP", devApp.toString())
+            if (devApp) {
+                applicationIdSuffix = ".dev"
+            }
             // CI 在 dev 分支构建开发版时传 -PpreviewSuffix=dev.N：补上版本号后缀并标记为预览包；
             // 本地普通 debug 构建不传该属性，行为保持不变。
             if (previewSuffix != null) {
@@ -125,6 +146,9 @@ android {
                 versionNameSuffix = "-$previewSuffix"
             } else {
                 buildConfigField("boolean", "IS_PREVIEW", "false")
+                // 本地 -PdevApp 没有序号：标成 -dev.local，检查更新时按提交时间和远端开发版比
+                // （AppUpdater.newerThanLocalBuild）；不带后缀的话同核心的 -dev.N 永远排在它后面，检测不到
+                if (devApp) versionNameSuffix = "-dev.local"
             }
             // 用 release 的签名给 debug 包签名。
             // 目的：签名一致才能直接覆盖安装设备上已有的 release 版，不必先卸载——
@@ -138,12 +162,13 @@ android {
             // 带 -PdebugSuffix 构建时包名加 .debug 后缀，与设备上已装的正式版共存。
             // 场景：没有 release.jks 的机器（签名必然与正式版不同，覆盖安装会被拒，
             // 又不想卸载正式版丢数据）。动态快捷方式会使用当前包名。
-            if (project.hasProperty("debugSuffix")) {
+            if (project.hasProperty("debugSuffix") && !devApp) {
                 applicationIdSuffix = ".debug"
             }
         }
         release {
             buildConfigField("boolean", "IS_PREVIEW", "false")
+            buildConfigField("boolean", "IS_DEV_APP", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -175,6 +200,7 @@ android {
             // 依赖库只有 debug/release 两种变体，preview 找不到时回落到 release。
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "IS_PREVIEW", "true")
+            buildConfigField("boolean", "IS_DEV_APP", "false")
             // CI 上由 -PpreviewSuffix=beta.N 给出；本地直接 assemblePreview 则是 6.0.1-dev.local
             versionNameSuffix = "-${previewSuffix ?: "dev.local"}"
         }

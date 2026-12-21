@@ -1,0 +1,174 @@
+package com.xjtu.toolbox.lms
+
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import com.xjtu.toolbox.util.AppJson
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.Test
+import java.time.Instant
+
+/**
+ * LmsDueStore 合并规则的契约单测：新旧覆盖按 fetchedAt，
+ * 过期（截止早于「现在减 8 天」）的条目丢弃。
+ */
+class LmsDueStoreJvmTest {
+
+    private val now = Instant.parse("2027-01-10T00:00:00Z")
+
+    private fun due(
+        courseId: Int = 1,
+        activityId: Int = 1,
+        deadline: String = "2027-01-12T16:00:00Z",
+        submitted: Boolean = false,
+        fetchedAt: Long = 0L,
+        title: String = "作业",
+    ) = LmsDue(
+        courseId = courseId, courseName = "课程$courseId",
+        activityId = activityId, title = title,
+        deadline = deadline, submitted = submitted, fetchedAt = fetchedAt,
+    )
+
+    @Test
+    fun 同一条以fetchedAt较新的为准() {
+        val old = due(fetchedAt = 1, submitted = false)
+        val fresh = due(fetchedAt = 2, submitted = true)
+        val merged = LmsDueStore.mergeDue(listOf(old), listOf(fresh), now)
+        assertEquals(1, merged.size)
+        assertTrue(merged[0].submitted)
+    }
+
+    @Test
+    fun 不同课程或活动都保留() {
+        val a = due(courseId = 1, activityId = 1)
+        val b = due(courseId = 1, activityId = 2)
+        val c = due(courseId = 2, activityId = 1)
+        val merged = LmsDueStore.mergeDue(listOf(a), listOf(b, c), now)
+        assertEquals(3, merged.size)
+    }
+
+    @Test
+    fun 测试和作业id相同也各留各的() {
+        val hw = due(courseId = 1, activityId = 7)
+        val exam = due(courseId = 1, activityId = 7, title = "期中测试").copy(exam = true)
+        val merged = LmsDueStore.mergeDue(listOf(hw), listOf(exam), now)
+        assertEquals(2, merged.size)
+        val todos = com.xjtu.toolbox.inbox.OwnInbox.lmsTodos(merged)
+        assertEquals(listOf("lms:1:7", "lms:exam:1:7"), todos.map { it.id })
+        assertEquals("测试 · 期中测试", todos[1].title)
+    }
+
+    @Test
+    fun 截止早于现在减八天的被丢弃_周报要往回看一周() {
+        val expired = due(deadline = "2027-01-01T00:00:00Z") // 早于 now-8day (01-02)
+        val stillValid = due(activityId = 2, deadline = "2027-01-03T12:00:00Z") // 晚于 cutoff：一周内截止的周报还要数
+        val merged = LmsDueStore.mergeDue(emptyList(), listOf(expired, stillValid), now)
+        assertEquals(listOf(2), merged.map { it.activityId })
+    }
+
+    @Test
+    fun 多门课的作业合并后一个都不丢() {
+        val existing = listOf(due(courseId = 1, activityId = 1), due(courseId = 2, activityId = 2))
+        val incoming = (1..11).map { due(courseId = it, activityId = 100 + it, fetchedAt = 5) }
+        val merged = LmsDueStore.mergeDue(existing, incoming, now)
+        assertEquals(13, merged.size)
+    }
+
+    @Test
+    fun 截止时间解析不了的保留_宁可多显示不漏提醒() {
+        val bad = due(deadline = "not-a-date")
+        val merged = LmsDueStore.mergeDue(emptyList(), listOf(bad), now)
+        assertEquals(1, merged.size)
+    }
+
+    @Test
+    fun equalCollectionTimeUsesIncomingRecord() {
+        val old = due(fetchedAt = 5)
+        val incoming = old.copy(title = "更正", submitted = true)
+        assertEquals(incoming, LmsDueStore.mergeDue(listOf(old), listOf(incoming), now).single())
+    }
+
+    @Test
+    fun concurrentRefreshRetainsLatestNotificationInEitherWriteOrder() {
+        val home = due(fetchedAt = 5, submitted = true).copy(deadlineNotificationAt = 1)
+        val correction = due(fetchedAt = 4, deadline = "2027-01-14T00:00:00Z").copy(deadlineNotificationAt = 2)
+        for (updated in listOf(correction, correction.copy(deadline = ""))) {
+            val expected = home.copy(deadline = updated.deadline, deadlineNotificationAt = 2)
+            for ((a, b) in listOf(home to updated, updated to home)) {
+                assertEquals(expected, LmsDueStore.mergeDue(listOf(a), listOf(b), now).single())
+            }
+        }
+        val confirmed = due(fetchedAt = 3)
+        assertEquals(confirmed.copy(fetchedAt = 4, deadlineConfirmedAt = 3), LmsDueStore.mergeDue(listOf(confirmed), listOf(correction), now).single())
+        val missing = due(fetchedAt = 6, deadline = "")
+        assertEquals(correction.copy(fetchedAt = 6), LmsDueStore.mergeDue(listOf(correction), listOf(missing), now).single())
+    }
+
+    @Test
+    fun delayedConfirmationWinsOverOlderDeadlineCarriedByNewerStatus() {
+        val first = due(fetchedAt = 1)
+        val correction = due(fetchedAt = 2, deadline = "2027-01-15T00:00:00Z")
+        val notification = due(fetchedAt = 3, title = "最新状态").copy(deadlineNotificationAt = 12)
+        val saved = LmsDueStore.mergeDue(listOf(first), listOf(notification), now)
+        val cached = AppJson.decodeFromString<List<LmsDue>>(AppJson.encodeToString(saved))
+        for (snapshot in listOf(cached, listOf(notification))) {
+            for ((a, b) in listOf(snapshot to listOf(correction), listOf(correction) to snapshot)) {
+                val merged = LmsDueStore.mergeDue(a, b, now).single()
+                assertEquals("最新状态", merged.title)
+                assertEquals(3, merged.fetchedAt)
+                assertEquals(correction.deadline, merged.deadline)
+                assertEquals(2, merged.deadlineConfirmedAt)
+                assertEquals(null, merged.deadlineNotificationAt)
+            }
+        }
+    }
+
+    @Test
+    fun reminderUsesCorrectionSavedInsidePublishWindow() {
+        val priorRoot = keyValueStoreRootOverride
+        val root = kotlin.io.path.createTempDirectory("lms-publish").toFile()
+        try {
+            keyValueStoreRootOverride = root
+            val account = "race"
+            val stale = due(fetchedAt = 4, deadline = Instant.now().plusSeconds(3600).toString())
+                .copy(deadlineNotificationAt = 1)
+            val corrected = stale.copy(fetchedAt = 3, deadline = Instant.now().plusSeconds(7200).toString(), deadlineNotificationAt = 2)
+            val batch = listOf(stale, stale.copy(exam = true))
+            val result = LmsDueCollector.publishHomework(batch, account, { write ->
+                LmsDueStore.save(listOf(corrected), account)
+                write()
+            }) { true }
+            assertEquals(listOf(corrected.copy(fetchedAt = 4)), result)
+            assertEquals(LmsDueStore.load(account).filterNot { it.exam }, result)
+            assertTrue(LmsDueCollector.publishHomework(batch, account, { }) { true }.isEmpty())
+            assertTrue(LmsDueCollector.publishHomework(batch, account, { it() }) { false }.isEmpty())
+        } finally {
+            keyValueStoreRootOverride = priorRoot
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun legacyRewriteCannotStripDeadlineSource() {
+        val priorRoot = keyValueStoreRootOverride
+        val root = kotlin.io.path.createTempDirectory("lms-due-upgrade").toFile()
+        try {
+            keyValueStoreRootOverride = root
+            val account = "upgrade"
+            val store = keyValueStore("lms_due" + AccountContext.suffixFor(account))
+            val legacy = due(deadline = "", fetchedAt = 1)
+            store.putString(LmsDueStore.KEY, AppJson.encodeToString(listOf(legacy)))
+            assertEquals(listOf(legacy), LmsDueStore.load(account))
+            val fallback = due(deadline = Instant.now().plusSeconds(3600).toString(), fetchedAt = 2)
+                .copy(deadlineNotificationAt = 42)
+            LmsDueStore.save(listOf(fallback), account)
+            val downgraded = fallback.copy(fetchedAt = 3, deadlineNotificationAt = null)
+            store.putString(LmsDueStore.KEY, AppJson.encodeToString(listOf(downgraded)))
+            assertEquals(listOf(fallback), LmsDueStore.load(account))
+        } finally {
+            keyValueStoreRootOverride = priorRoot
+            root.deleteRecursively()
+        }
+    }
+}

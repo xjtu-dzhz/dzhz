@@ -56,6 +56,8 @@ import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.GameResult
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.LocalGameRecord
+import com.xjtu.toolbox.game.ui.ClearGameRecordButton
 import com.xjtu.toolbox.game.net.GameKind
 import com.xjtu.toolbox.game.net.OnlineConnState
 import com.xjtu.toolbox.game.net.OnlineGameEvent
@@ -74,6 +76,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
@@ -113,6 +116,7 @@ fun GoScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     PageScaffold(
         title = "围棋",
         navigationIcon = { LeaveButton(inProgress, leave::request) },
+        actions = { ClearGameRecordButton(if (online) LocalGameRecord.GO_ONLINE else LocalGameRecord.GO_LOCAL) },
     ) { page ->
         Column(Modifier.fillMaxSize().padding(page.toPaddingValues())) {
             // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只剩同屏双人，
@@ -151,7 +155,7 @@ fun GoScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberReportedScrollState())
                         .padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -607,7 +611,7 @@ private fun GoOnlineSection(
 
     Column(
         modifier
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberReportedScrollState())
             .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

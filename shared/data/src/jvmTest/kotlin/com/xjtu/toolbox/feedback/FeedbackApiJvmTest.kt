@@ -20,6 +20,22 @@ import kotlinx.coroutines.runBlocking
 /** 反馈取数（[FeedbackApi]）的字段级口径：对着 `:testkit` 的 [FeedbackFakeUpstream] 逐行读。 */
 class FeedbackApiJvmTest {
 
+    @Test
+    fun manualFeedbackDoesNotCollectStartupMetricsAgain() = withFakeFeedback { fake ->
+        var reads = 0
+        FeedbackApi.config = checkNotNull(FeedbackApi.config).copy(diagnostics = { reads++; "冷启动 456ms" })
+        for (content in listOf("示例反馈", "示例反馈，冷启动 123ms")) {
+            runBlocking { FeedbackApi.submit(TICKET, "有bug", content, "", "anon01") }
+            val body = fake.feedback.lastSubmitBody.orEmpty()
+            assertTrue(DEVICE_LABEL in body && OS_LABEL in body && content in body, body)
+            assertFalse("456ms" in body, body)
+            assertEquals(0, reads)
+        }
+        runBlocking { FeedbackApi.submit(TICKET, "崩溃", "示例堆栈", "", "anon01") }
+        assertEquals(1, reads)
+        assertTrue("456ms" in fake.feedback.lastSubmitBody.orEmpty())
+    }
+
     private fun withFakeFeedback(block: (FakeCampusProxy) -> Unit) {
         val fake = FakeCampusProxy()
         FakeCampusProxy.installFakeUpstreams()
@@ -60,6 +76,7 @@ class FeedbackApiJvmTest {
         assertTrue(body.contains("\"version\":\"$VERSION_LABEL\""), body)
         assertTrue(body.contains("\"device\":\"$DEVICE_LABEL\""), body)
         assertTrue(body.contains("\"system\":\"$OS_LABEL\""), body)
+        assertFalse(body.contains("fingerprint"), "普通反馈不带指纹：$body")
 
         // 崩溃日志显式传 version 时应覆盖默认版本串
         runBlocking {
@@ -68,6 +85,15 @@ class FeedbackApiJvmTest {
         assertTrue(
             fake.feedback.lastSubmitBody.orEmpty().contains("\"version\":\"0.0.0-crash\""),
             "显式传的 version 应当覆盖注入的版本串：${fake.feedback.lastSubmitBody}",
+        )
+
+        // 崩溃上报带指纹，作为独立字段发出
+        runBlocking {
+            FeedbackApi.submit(TICKET, "崩溃", "示例堆栈", "", "anon01", fingerprint = "0123456789abcdef")
+        }
+        assertTrue(
+            fake.feedback.lastSubmitBody.orEmpty().contains("\"fingerprint\":\"0123456789abcdef\""),
+            "指纹应当作为独立字段发送：${fake.feedback.lastSubmitBody}",
         )
     }
 

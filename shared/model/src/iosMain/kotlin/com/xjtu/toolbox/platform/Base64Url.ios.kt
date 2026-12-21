@@ -11,4 +11,3 @@ actual fun base64UrlEncode(bytes: ByteArray): String =
 @OptIn(ExperimentalEncodingApi::class)
 actual fun base64UrlDecode(text: String): ByteArray? =
     runCatching { Base64.UrlSafe.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL).decode(text) }.getOrNull()
-

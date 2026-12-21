@@ -10,6 +10,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.data.SecurePrefs
 import com.xjtu.toolbox.data.AppDatabase
+import com.xjtu.toolbox.schedule.CalendarSyncIds
 import com.xjtu.toolbox.util.redactUrl
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,8 +48,7 @@ class AccountManager(
     private val webStorageCleanup: (Context) -> Unit = {
         com.xjtu.toolbox.util.WebViewAccountStorage.clear(it)
     },
-    private val refreshNotifications: (Context) -> Unit =
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler::requestRefresh,
+    private val refreshNotifications: (Context) -> Unit = ::refreshAccountReminders,
 ) : AccountsController {
 
     lateinit var sessionManager: SessionManager
@@ -76,8 +76,14 @@ class AccountManager(
             } finally {
                 identityChanging = false
                 // 切号、登出、删号后桌面小组件立刻换成新账号的（或清空），不等下一次定时刷新
-                if (changing) runCatching {
-                    com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
+                // 待办、校园卡按当前账号后缀读缓存，同样要重画；各自 runCatching，一个失败不拦其他
+                if (changing) {
+                    runCatching { com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context) }
+                    runCatching { com.xjtu.toolbox.widget.TodoWidgetUpdater.requestUpdate(context) }
+                    // 智能卡片已由课表那次带着重画
+                    runCatching {
+                        com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(context, refreshSmartWidget = false)
+                    }
                 }
             }
         }
@@ -211,6 +217,8 @@ class AccountManager(
         }
 
         val previousActiveId = AccountContext.activeAccountId
+        // 删号时可选保留缓存；重新添加失败只清这次新产生的，不能把保留下来的对话、自定义课程一起删掉
+        val retained = existingAccountData(user)
         // 构造临时 Account 用于载入身份（尚未落库）
         val tempAccount = Account(
             accountId = user,
@@ -240,7 +248,7 @@ class AccountManager(
             Log.w(TAG, "addAccount login failed: ${cause.message}")
             withContext(NonCancellable) {
                 rollbackTo(previousActiveId)
-                wipeAccountFiles(user, cookiesOnly = false)
+                wipeAccountFiles(user, cookiesOnly = false, keep = retained)
             }
             if (cause is CancellationException) throw cause
             return Result.failure(cause)
@@ -260,7 +268,7 @@ class AccountManager(
             withContext(NonCancellable) {
                 runCatching { accountStore.remove(user) }.exceptionOrNull()?.let(e::addSuppressed)
                 rollbackTo(previousActiveId)
-                wipeAccountFiles(user, cookiesOnly = false)
+                wipeAccountFiles(user, cookiesOnly = false, keep = retained)
             }
             if (e is CancellationException) throw e
             return Result.failure(e)
@@ -283,7 +291,8 @@ class AccountManager(
             accountStore.update(accountId) { it.copy(password = newPassword) }
             if (AccountContext.activeAccountId == accountId) {
                 holder.savedPassword = newPassword
-                sessionManager.setCredentials(accountId, newPassword)
+                // 用户亲手填的：哪怕和原来一样也解除密码熔断，让统一认证实际验一次
+                sessionManager.setCredentials(accountId, newPassword, userConfirmed = true)
             }
         }
     }
@@ -442,33 +451,90 @@ class AccountManager(
      * 头像、Agent 配置（含 API Key）与对话、Room 自定义课程一并清。
      * 直接按该账号的后缀清，不去临时改全局 [AccountContext]。
      */
-    private suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean) {
+    private suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String> = emptySet()) {
         val app = context.applicationContext
         val suffix = AccountContext.suffixFor(accountId)
         SessionBackend.wipe(suffix)
         if (cookiesOnly) return
 
-        runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
-        runCatching { File(app.cacheDir, "avatar$suffix.jpg").delete() }
-        runCatching { File(app.cacheDir, "avatar$suffix.url").delete() }
+        if ("cache:data_cache" !in keep) {
+            runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
+        }
+        for (name in listOf("avatar$suffix.jpg", "avatar$suffix.url")) {
+            if ("cache:$name" !in keep) runCatching { File(app.cacheDir, name).delete() }
+        }
         // Removing login/cache data does not establish the outcome of a school request.
-        for (name in listOf("agent_sessions$suffix", "agent_images$suffix", "avatar$suffix.jpg",
-            "avatar$suffix.url", "avatar_custom$suffix.jpg")) {
-            runCatching { File(app.filesDir, name).deleteRecursively() }
+        for (name in accountFileNames(suffix)) {
+            if ("files:$name" !in keep) runCatching { File(app.filesDir, name).deleteRecursively() }
         }
         for (name in ACCOUNT_PREFS) {
-            runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).edit().clear().commit() }
+            if ("prefs:$name" !in keep) {
+                runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).edit().clear().commit() }
+            }
         }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
         val secureName = "agent_config_secure$suffix"
-        if (File(app.applicationInfo.dataDir, "shared_prefs/$secureName.xml").exists()) {
+        if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/$secureName.xml").exists()) {
             runCatching { SecurePrefs.open(app, secureName).edit().clear().commit() }
         }
-        runCatching { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
+        // 加密存储打不开时旧版会退回明文的 `<名>_fallback`，里面可能有 API Key（#1027）
+        if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/${secureName}_fallback.xml").exists()) {
+            runCatching { app.getSharedPreferences("${secureName}_fallback", Context.MODE_PRIVATE).edit().clear().commit() }
+        }
+        if ("room:custom_courses" !in keep) {
+            runCatching { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
+        }
+        if (CALENDAR_STATE !in keep) {
+            runCatching { CalendarSyncIds.clearAccount(accountId) }
+        }
+    }
+
+    /** [wipeAccountFiles] 会清的各项里，此刻已有内容的那些（键与 keep 参数同一口径）。 */
+    private suspend fun existingAccountData(accountId: String): Set<String> {
+        val app = context.applicationContext
+        val suffix = AccountContext.suffixFor(accountId)
+        return buildSet {
+            if (File(app.cacheDir, "data_cache$suffix").exists()) add("cache:data_cache")
+            for (name in listOf("avatar$suffix.jpg", "avatar$suffix.url")) {
+                if (File(app.cacheDir, name).exists()) add("cache:$name")
+            }
+            for (name in accountFileNames(suffix)) {
+                if (File(app.filesDir, name).exists()) add("files:$name")
+            }
+            for (name in ACCOUNT_PREFS) {
+                if (runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).all.isNotEmpty() }
+                        .getOrDefault(true)) add("prefs:$name")
+            }
+            if (File(app.applicationInfo.dataDir, "shared_prefs/agent_config_secure$suffix.xml").exists()) add("secure")
+            // 只同步过教务课表的账号也有日历标识，与自建课程是否存在无关。
+            if (runCatching { CalendarSyncIds.hasStoredIdentity(accountId) }.getOrDefault(true)) add(CALENDAR_STATE)
+            // 查不到就当有，宁可留下也不误删
+            if (runCatching { AppDatabase.getInstance(app).customCourseDao().existsByAccount(accountId) }
+                    .getOrDefault(true)) add("room:custom_courses")
+        }
     }
 
     companion object {
         private const val TAG = "AccountManager"
+        private const val CALENDAR_STATE = "prefs:calendar_sync_ids"
+
+        /**
+         * 加号、切号、删号之后把后台提醒重新排一遍。各 Scheduler 的 apply 只在进程启动时跑：新装后第一次登录时
+         * 没有账号、全被 cancel 掉，登录后不重排的话，默认开着的新成绩提醒等要到下次冷启动才开始（#1028）。
+         */
+        fun refreshAccountReminders(context: Context) {
+            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+            runCatching {
+                com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(context)
+                com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(context)
+                com.xjtu.toolbox.notification.LmsDeadlineScheduler.apply(context)
+                com.xjtu.toolbox.notification.GradeWatchScheduler.apply(context)
+                com.xjtu.toolbox.notification.CampusCardWatchScheduler.apply(context)
+            }.onFailure { android.util.Log.w(TAG, "重排后台提醒失败", it) }
+        }
+
+        private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix",
+            "avatar$suffix.jpg", "avatar$suffix.url", "avatar_custom$suffix.jpg")
 
         /** 按账号后缀存放的普通 SharedPreferences 名。各 Store 自己拼后缀，改名要同步这里。 */
         private val ACCOUNT_PREFS = listOf(
@@ -476,6 +542,8 @@ class AccountManager(
             "empty_room_cache", "attendance_records_ug", "attendance_records_pg", "agent_config",
             "agent_memory", "schedule_source", "schedule_changes", "inbox", "dorm_power",
             "payment_code", "self_todos", "schedule_unscheduled",
+            // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认
+            "campus_card_data_cache", "agent_shares", "degree",
         )
     }
 }
