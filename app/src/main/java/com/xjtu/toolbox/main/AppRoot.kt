@@ -68,6 +68,7 @@ import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.OnboardingStore
 import com.xjtu.toolbox.pay.PaymentCodeDialog
+import com.xjtu.toolbox.settings.HomeSettingsOverlay
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.ui.LocalIsWideLayout
@@ -250,12 +251,14 @@ private fun AppSessionContent(
         )
         // 剪贴板里的校园链接（开关默认关，不阻塞启动）：
         // - 主界面露着、不在小岱页 / 大半屏小岱：小岱球头顶冒泡；
+        //   主页设置抽屉开着时气泡位被抽屉盖住，也让出来走底部消息条（见 `bubbleSlotReady`）；
         // - 不在主界面（压栈子页、小岱页、大半屏小岱）：不用悬浮球冒泡，改在底部显示可点的消息条。
         // 放在导航外层：主界面被压栈页盖住时会退出组合，挂在里面就收不到「切回盒子」那一下。
         if (demo == null) {
             val bubbleSlotReady by remember(tabs, pidaiStage) {
                 androidx.compose.runtime.derivedStateOf {
-                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
+                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover &&
+                        !HomeSettingsOverlay.open
                 }
             }
             ClipboardLinkWatcher(bubbleSlotReady = bubbleSlotReady)

@@ -261,9 +261,10 @@ internal fun MainScreen(
     val pidaiStage = LocalPidaiStage.current
     LaunchedEffect(Unit) { snapshotFlow { tabs.selectedId }.collect { pidaiStage.hover = false } }
 
-    // 在小岱页（大半屏也算）时不自动冒泡（会遮输入框）
+    // 在小岱页（大半屏也算）、或主页设置抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）
     LaunchedEffect(bar) {
-        snapshotFlow { selectedTab() == BottomTab.PIDAI || pidaiStage.hover }.collect { ProactiveBubbleHost.autoSuppressed = it }
+        snapshotFlow { selectedTab() == BottomTab.PIDAI || pidaiStage.hover || com.xjtu.toolbox.settings.HomeSettingsOverlay.open }
+            .collect { ProactiveBubbleHost.autoSuppressed = it }
     }
 
     // 只有手动点 tab 才震动，程序切 tab 不震
