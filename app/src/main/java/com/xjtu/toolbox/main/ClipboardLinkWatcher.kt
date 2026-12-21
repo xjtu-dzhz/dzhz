@@ -19,6 +19,7 @@ import com.xjtu.toolbox.browser.ClipboardLinkHit
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.browser.clipboardLinkMessage
 import com.xjtu.toolbox.ui.overlay.OpenDrawers
+import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -35,11 +36,17 @@ import kotlinx.coroutines.withContext
  * - **主界面露着**（底栏在、不在小岱页、大半屏小岱没开、也没有半屏抽屉盖着底栏）：小岱球头顶冒泡，
  *   点气泡进内置浏览器；别的气泡正在冒时先让位，等它冒完再冒；
  * - **不在主界面**（压栈子页、小岱页、大半屏小岱开着），或**主界面有半屏抽屉盖着底栏**
- *   （主页设置、通知来源、收纳设置、日程详情……见 [com.xjtu.toolbox.ui.overlay.OpenDrawers]）：
+ *   （主页设置、通知来源、收纳设置……见 [com.xjtu.toolbox.ui.overlay.OpenDrawers]）：
  *   不用悬浮球冒泡，改在底部显示一条可点的消息条（见 [ClipboardLinkBarHost]），点消息条直接进内置浏览器。
+ *   消息条画在页面的后面几层（根部覆盖层之外），MIUIX 的 OverlayBottomSheet 在页面的 Scaffold 里、在它下面，
+ *   所以抽屉开着也看得到、点得到，抽屉里其它地方照样能点。
  *
- * 主界面开着**自带独立窗口**的抽屉（`WindowBottomSheet`：「新建待办」「添加日程」）时，主窗口里的气泡和
- * 底部消息条都会被那个窗口整个挡住：提醒先留着不显示（不记「已提醒」），等抽屉关了再提醒（[OpenDrawers.anyWindowOpen]）。
+ * 有两种盖子下面什么都看不见、也点不到的情况，提醒一律先留着（不记「已提醒」），盖子掀开再出：
+ * - 主界面开着**自带独立窗口**的抽屉（`WindowBottomSheet`：「新建待办」「添加日程」）：主窗口里的气泡和
+ *   消息条都会被那个窗口整个挡住（[OpenDrawers.anyWindowOpen]）；
+ * - **根部覆盖层里有交互中的浮层**（同窗口的 `MorphSheet` 课程/考试详情、公告、更新说明，`MorphDialog` 确认框、
+ *   两步验证，各类下拉菜单……）：它们画在全部页面内容之后，会把消息条盖住，并且自己吃掉全部触摸
+ *   （`OverlayHostState.blocking`）。
  *
  * 通过系统「默认打开」把校园链接交给盒子时（`ACTION_VIEW` 的学校链接，冷启动和 `onNewIntent` 都算）：
  * 剪贴板里往往就是刚点的那条链接，这一趟不冒任何提醒（气泡、消息条都不冒），监听器把当前这条直接记为
@@ -64,6 +71,8 @@ internal fun ClipboardLinkWatcher(
     val enabled = ClipboardSchoolLink.enabled
     val loaded = ClipboardSchoolLink.loaded
     val suppressed = ClipboardSchoolLink.suppressed
+    // 根部覆盖层宿主（AppRoot 在 OverlayHost 里面时才有）：有交互中的同窗口浮层盖着时提醒先留着
+    val overlayHost = rememberOverlayHost()
     var pending by remember { mutableStateOf<ClipboardLinkHit?>(null) }
 
     // 开关关掉：已经冒出来的气泡、正在显示的底部消息条一并收回，待显示的也作废。
@@ -129,6 +138,14 @@ internal fun ClipboardLinkWatcher(
             snapshotFlow { !OpenDrawers.anyWindowOpen }.first { it }
             if (!enabled || suppressed) return@LaunchedEffect
         }
+        // 同窗口的 MorphSheet / MorphDialog / 菜单（根部覆盖层里的交互层）画在消息条和气泡之上并吃掉全部触摸：
+        // 等它们收起再出提醒，免得提醒显示在它们下面被挡住、却已经记成「已提醒」。
+        if (overlayHost != null && overlayHost.blocking) {
+            snapshotFlow { overlayHost.blocking }.first { !it }
+            // 等它收起后宿主会重组；先让出一帧再决定落点，别拿浮层还开着时的旧 bubbleSlotReady
+            withFrameNanos { }
+            if (!enabled || suppressed) return@LaunchedEffect
+        }
         // 有没有半屏抽屉盖着底栏以此刻的计数为准（不读调用方传进来的旧布尔值）
         if (!bubbleSlotReady || OpenDrawers.anyOpen) {
             // 主界面有半屏抽屉盖着底栏 / 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：底部消息条，不等气泡位
@@ -140,7 +157,8 @@ internal fun ClipboardLinkWatcher(
         // 主界面：小岱球头顶冒泡；别的气泡在冒时先让位，等它冒完
         // 这里不盯 lifecycle 状态（读它会让本层随前后台重组）；回到前台时上面的读剪贴板协程会重新跑。
         snapshotFlow {
-            focused && !suppressed && !OpenDrawers.anyWindowOpen && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
+            focused && !suppressed && !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
+                ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
         }.first { it }
         if (!enabled || suppressed || ProactiveBubbleHost.message != null) return@LaunchedEffect
         ClipboardSchoolLink.markAlerted(context, hit)

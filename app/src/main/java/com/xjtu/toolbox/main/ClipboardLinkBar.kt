@@ -57,8 +57,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.browser.CLIPBOARD_LINK_PROMPT
 import com.xjtu.toolbox.browser.clipboardLinkDisplay
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.overlay.OverlayLayer
-import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -71,8 +69,14 @@ import kotlin.math.sign
  * 剪贴板校园链接的底部消息条：**不在主界面时**（压栈子页、小岱页、大半屏小岱开着），
  * 或**主界面有半屏抽屉盖着底栏时**（见 [com.xjtu.toolbox.ui.overlay.OpenDrawers]）用它，
  * 不用子页的悬浮小岱球冒泡——球是页面的助手，不是通知位；小岱页 / 输入时底部消息条也不会压住输入框。
- * 主界面开着半屏抽屉时气泡位就在小岱球头顶、已经被抽屉盖住，所以同样换成这条消息条；
- * 消息条画在根部覆盖层里、层级高于抽屉，抽屉开着也看得到、点得到。
+ * 主界面开着半屏抽屉时气泡位就在小岱球头顶、已经被抽屉盖住，所以同样换成这条消息条。
+ * 消息条就画在 [AppRoot] 的最后几层（页面、小岱面板之后）：MIUIX 的 OverlayBottomSheet 画在页面的
+ * Scaffold 里、在它之前，所以消息条在上面，看得到也点得到，而且不拦其它位置的触摸。
+ *
+ * **别把它挪进 `OverlayHost` 的根部覆盖层**：`OverlayLayer(interactive = false)` 的穿透只对「下面的兄弟」
+ * 生效，它自己里面的可点内容拿不到点击（点击要么丢、要么落到下层页面被下层吃掉）。之前在抽屉上就是这么
+ * 翻车的：抽屉里和消息条上点哪都没反应。同窗口的 MorphSheet / MorphDialog 这类画在根部覆盖层的交互浮层
+ * 开着时，由 [com.xjtu.toolbox.main.ClipboardLinkWatcher] 把提醒留到它们关了再出，不在这里硬叠。
  *
  * 一条消息条只说一件事：左边是链接图标，中间是「剪贴板校园链接：域名…」（只露域名，不露路径和参数），
  * 右边一个箭头表示可点。点文字区直接进内置浏览器（external，带统一认证登录态），和主界面小岱气泡同一去处；
@@ -112,17 +116,7 @@ internal const val CLIPBOARD_LINK_BAR_MS = 6_000L
  */
 @Composable
 internal fun ClipboardLinkBarHost(onOpen: (String) -> Unit) {
-    if (ClipboardLinkBar.target == null) return
-    // 主窗口有根部覆盖层（OverlayHost）时，消息条画到覆盖层里、层级压在 MorphSheet / 菜单这些同窗口抽屉之上：
-    // 它们在 AppRoot 之后绘制，直接放在 AppRoot 末尾的消息条会被它们盖住。没有宿主（单测、桌面）时就地画。
-    // 这一层是非交互的（触摸穿透到页面），只有消息条自己那块可点区域收触摸。
-    if (rememberOverlayHost() != null) {
-        OverlayLayer(interactive = false, zIndex = CLIPBOARD_LINK_BAR_Z_INDEX) {
-            ClipboardLinkBarContent(onOpen)
-        }
-    } else {
-        ClipboardLinkBarContent(onOpen)
-    }
+    ClipboardLinkBarContent(onOpen)
 }
 
 /**
@@ -284,6 +278,3 @@ private const val SWIPE_FLING_VELOCITY_DP = 700f
 
 /** 关闭按钮的无障碍描述（测试也按它找）。 */
 internal const val CLIPBOARD_LINK_BAR_CLOSE_DESC = "关闭提醒"
-
-/** 消息条在根部覆盖层里的层级：高于同窗口抽屉 / 菜单 / 普通对话框（0），低于两步验证（100）。 */
-private const val CLIPBOARD_LINK_BAR_Z_INDEX = 50f
