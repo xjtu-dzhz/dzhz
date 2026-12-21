@@ -1218,6 +1218,7 @@ internal fun CardGroupBoard.gestureModifier(
     ).pinchToToggleEdit(
         enabled = !searching,
         editing = editShown,
+        currentProgress = motion.boardProgress,
         onArm = this::armEdit,
         onDisarm = this::disarmEdit,
         onProgress = this::onPinchProgress,
