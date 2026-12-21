@@ -390,6 +390,7 @@ private class PathParser(private val svg: String) {
         cmd = ch
         if (ch == 'Z') {
             flush()
+            cmd = ' '
         }
         return i + 1
     }

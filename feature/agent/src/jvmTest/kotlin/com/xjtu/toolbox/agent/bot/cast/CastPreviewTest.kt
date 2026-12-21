@@ -140,7 +140,7 @@ class CastPreviewTest {
     @Test
     fun `导出联系表与预览帧`() {
         val json = StringBuilder("{")
-        for ((ci, c) in CAST.withIndex()) {
+        for (c in CAST) {
             // 联系表：每行一个片段，每格一帧
             val cols = 10
             val cell = 120
