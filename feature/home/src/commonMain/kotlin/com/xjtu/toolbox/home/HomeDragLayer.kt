@@ -259,6 +259,32 @@ private const val PINCH_COMMIT = 0.6f
 private const val PINCH_FLING = 0.006f
 
 /**
+ * 计算松手时是否切换编辑态：向内捏（`editing = false`）看进度是否达到 [PINCH_COMMIT] 或向编辑态甩动；
+ * 向外张（`editing = true`）看退出进度或向常规态甩动。
+ */
+private fun shouldCommitPinch(editing: Boolean, progress: Float, velocity: Float): Boolean =
+    if (editing) {
+        1f - progress >= PINCH_COMMIT || -velocity >= PINCH_FLING
+    } else {
+        progress >= PINCH_COMMIT || velocity >= PINCH_FLING
+    }
+
+/**
+ * 将当前指距比例换算为编辑态进度（0 = 常规态，1 = 编辑态）。
+ * 起手时整页缩放跟指距成比例，过头后按指数曲线平滑收住，起点斜率为 1，中途没有拐点。
+ */
+private fun computePinchProgress(editing: Boolean, span: Float, start: Float): Float =
+    if (editing) {
+        val room = PINCH_MAX_SCALE - EDIT_BOARD_SCALE
+        val shown = EDIT_BOARD_SCALE + room * (1f - kotlin.math.exp(-(span / start - 1f).coerceAtLeast(0f) / room))
+        ((1f - shown) / (1f - EDIT_BOARD_SCALE)).coerceAtMost(1f)
+    } else {
+        val room = 1f - PINCH_MIN_SCALE
+        val shown = 1f - room * (1f - kotlin.math.exp(-(1f - span / start).coerceAtLeast(0f) / room))
+        ((1f - shown) / (1f - EDIT_BOARD_SCALE)).coerceAtLeast(0f)
+    }
+
+/**
  * 首页双指手势（做法同 Launcher3 7.1 的 PinchToOverviewListener）：
  * 常规态双指向内捏 = 进编辑态；编辑态双指向外张 = 保存并退出编辑态，进度跟手。
  *
@@ -307,11 +333,7 @@ internal fun Modifier.pinchToToggleEdit(
                     if (pressed.size != 2) {
                         if (started) {
                             // 抬手按进度或速度定；多出第三根手指一律弹回
-                            commit = pressed.size < 2 && if (editing) {
-                                (1f - progress) >= PINCH_COMMIT || -velocity >= PINCH_FLING
-                            } else {
-                                progress >= PINCH_COMMIT || velocity >= PINCH_FLING
-                            }
+                            commit = pressed.size < 2 && shouldCommitPinch(editing, progress, velocity)
                         } else if (pressed.isEmpty()) {
                             return@awaitEachGesture
                         } else {
@@ -337,16 +359,7 @@ internal fun Modifier.pinchToToggleEdit(
                         lastTime = pressed[0].uptimeMillis
                         event.changes.forEach { it.consume() }
                     }
-                    // 起手时整页的缩放跟指距成比例，过头后按指数曲线平滑收住，起点斜率为 1，中途没有拐点
-                    val now = if (editing) {
-                        val room = PINCH_MAX_SCALE - EDIT_BOARD_SCALE
-                        val shown = EDIT_BOARD_SCALE + room * (1f - kotlin.math.exp(-(span / start - 1f).coerceAtLeast(0f) / room))
-                        ((1f - shown) / (1f - EDIT_BOARD_SCALE)).coerceAtMost(1f)
-                    } else {
-                        val room = 1f - PINCH_MIN_SCALE
-                        val shown = 1f - room * (1f - kotlin.math.exp(-(1f - span / start).coerceAtLeast(0f) / room))
-                        ((1f - shown) / (1f - EDIT_BOARD_SCALE)).coerceAtLeast(0f)
-                    }
+                    val now = computePinchProgress(editing, span, start)
                     val time = pressed[0].uptimeMillis
                     if (time > lastTime) {
                         velocity = (now - progress) / (time - lastTime)
