@@ -68,7 +68,6 @@ import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.OnboardingStore
 import com.xjtu.toolbox.pay.PaymentCodeDialog
-import com.xjtu.toolbox.settings.HomeSettingsOverlay
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.ui.LocalIsWideLayout
@@ -251,17 +250,21 @@ private fun AppSessionContent(
         )
         // 剪贴板里的校园链接（开关默认关，不阻塞启动）：
         // - 主界面露着、不在小岱页 / 大半屏小岱：小岱球头顶冒泡；
-        //   主页设置抽屉开着时气泡位被抽屉盖住，也让出来走底部消息条（见 `bubbleSlotReady`）；
+        // - 有底部抽屉（主页设置、通知来源、收纳设置……）盖着底栏时不冒：气泡会被抽屉盖住，
+        //   先压着等抽屉收起再提醒（见 `ClipboardLinkWatcher` 的 `drawerOpen`）；
         // - 不在主界面（压栈子页、小岱页、大半屏小岱）：不用悬浮球冒泡，改在底部显示可点的消息条。
         // 放在导航外层：主界面被压栈页盖住时会退出组合，挂在里面就收不到「切回盒子」那一下。
         if (demo == null) {
             val bubbleSlotReady by remember(tabs, pidaiStage) {
                 androidx.compose.runtime.derivedStateOf {
-                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover &&
-                        !HomeSettingsOverlay.open
+                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
                 }
             }
-            ClipboardLinkWatcher(bubbleSlotReady = bubbleSlotReady)
+            // 抽屉开着时先不冒（主界面和子页都算）：抽屉有可能盖在底栏消息条上面，让它等抽屉收起
+            ClipboardLinkWatcher(
+                bubbleSlotReady = bubbleSlotReady,
+                drawerOpen = com.xjtu.toolbox.ui.overlay.OpenDrawers.anyOpen,
+            )
         }
         val qrLoginOverlay = remember { mutableStateOf(false) }
         MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
@@ -303,7 +306,11 @@ private fun AppSessionContent(
         }
 
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
-        PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
+        PidaiStageHost(
+            pidaiStage, topRoute, loginState, pageBackdrop, router::open,
+            openAgentSettings = router::openAgentSettingsPage,
+            demo = demo != null,
+        )
         // 不在主界面时，剪贴板校园链接的底部消息条：点一下直接用内置浏览器打开（与主界面小岱气泡同一去处）
         if (demo == null) {
             ClipboardLinkBarHost(onOpen = { link ->

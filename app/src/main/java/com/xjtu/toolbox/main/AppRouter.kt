@@ -18,6 +18,7 @@ import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.AgentSettingsPageRequest
 import com.xjtu.toolbox.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.maintenanceRoutes
@@ -124,6 +125,25 @@ class AppRouter(
 
     /** 从某个子页借用功能时，保留来路，哪怕该功能也在底栏。 */
     fun openAsPage(route: AppRoute) = open(route, asPage = true)
+
+    /**
+     * 从小岱里点「设置 / 推送设置」：先把小岱收掉，再整页打开设置并直达小岱那一页。
+     *
+     * 小岱有几种形态：底栏那一格（切 tab）、被移出底栏后的整页（压栈）、大半屏抽屉（不在返回栈里，
+     * 由宿主先置收起）。前两种在这里先退掉——不先收的话设置会压在小岱上面，返回时又落回小岱，
+     * 看起来就是「小岱没有自己关掉」。
+     */
+    fun openAgentSettingsPage() {
+        // 整页形态的小岱：先退掉这一页，别让设置压在它上面
+        if (navigator.current == AppRoute.Agent) navigator.popBackStack()
+        // 底栏那一格的小岱：退回切到小岱之前那一格（没有可退的格子就回首页），小岱页随即被关掉
+        if (navigator.current == AppRoute.Main && tabs.selectedId == BottomTab.PIDAI.name) {
+            if (!tabs.back(tabs.bar.map { it.id }.toSet())) tabs.jumpHome()
+        }
+        // 挂一笔「直达小岱页」的请求，再按整页压设置（即使设置被用户放到了底栏，也按页打开）
+        AgentSettingsPageRequest.request()
+        openAsPage(AppRoute.Settings)
+    }
 
     /** [open] 这一页是切到底栏那格（而不是压栈）。 */
     fun landsOnBar(route: AppRoute): Boolean = tabs.bar.any { it.route == route }

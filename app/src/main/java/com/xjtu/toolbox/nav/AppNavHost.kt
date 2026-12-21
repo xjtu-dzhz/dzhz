@@ -515,7 +515,22 @@ private class PageEnv(
             ScheduleRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
         }
         page<AppRoute.Agent>(transition = expand(AppRoute.Agent::class)) {
-            AgentRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
+            AgentRoutePage(
+                loginState,
+                onNavigate = router::open,
+                onBack = back,
+                demo = demo,
+                // 小岱整页里点设置：先退掉小岱这一页，再整页打开小岱设置（返回时不再落回小岱）。
+                // 没登录时设置页里没有小岱那一页，退回页内浮层
+                onOpenFullSettings = {
+                    if (loginState.hasCredentials || demo != null) {
+                        router.openAgentSettingsPage()
+                        true
+                    } else {
+                        false
+                    }
+                },
+            )
         }
         page<AppRoute.Zyxf>(transition = expand(AppRoute.Zyxf::class)) {
             ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) }, demo = demo != null)

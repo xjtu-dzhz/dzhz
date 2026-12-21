@@ -77,11 +77,14 @@ fun AgentScreen(
     contentTopPadding: Dp = 0.dp,
     localPromptInbox: AgentPendingPrompt.LocalInbox? = null,
     /**
-     * 宿主接了「整页打开小岱设置」这一格时（大半屏小岱），设置与推送设置不在本页里再盖一层浮层，
-     * 而是交给宿主：先收起抽屉，再整页打开设置。抽屉里的浮层会跟着面板一起收起，设置页会从抽屉后面消失。
-     * null = 照旧在本页里滑出设置二级页。
+     * 宿主接了「整页打开小岱设置」这一格时（大半屏小岱、底栏小岱页、独立小岱页、教材侧栏），
+     * 设置与推送设置不在本页里再盖一层浮层，而是交给宿主：先收起抽屉 / 小岱页，再整页打开设置。
+     * 之前设置是画在本页里的二级浮层，小岱页一直留在下面，看起来像「小岱没有自己关掉」。
+     * 回调返回 true = 宿主已经整页打开；false = 这一端整页设置用不了（例如没登录、设置页里没有小岱那一页），
+     * 本页照旧滑出设置二级页。
+     * null = 照旧在本页里滑出设置二级页（桌面 / 浏览器）。
      */
-    onOpenFullSettings: (() -> Unit)? = null,
+    onOpenFullSettings: (() -> Boolean)? = null,
 ) {
     var config by remember { mutableStateOf(host.loadConfig()) }
     // 不要 rememberSaveable：冷启动第一帧可能读到空 key，之后会把设置页钉死。
@@ -178,7 +181,7 @@ fun AgentScreen(
     LaunchedEffect(com.xjtu.toolbox.nav.AgentSettingsRequest.generation) {
         androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
         if (com.xjtu.toolbox.nav.AgentSettingsRequest.consume()) {
-            if (onOpenFullSettings != null) onOpenFullSettings() else showConfig = true
+            if (onOpenFullSettings?.invoke() != true) showConfig = true
         }
     }
 
@@ -335,10 +338,10 @@ fun AgentScreen(
                 listTopPadding = contentTopPadding,
                 scrollBehavior = effectiveScrollBehavior,
                 onNavigate = onNavigate,
-                onOpenConfig = { if (onOpenFullSettings != null) onOpenFullSettings() else showConfig = true },
+                onOpenConfig = { if (onOpenFullSettings?.invoke() != true) showConfig = true },
                 onPushPreferences = {
                     when {
-                        onOpenFullSettings != null -> onOpenFullSettings()
+                        onOpenFullSettings?.invoke() == true -> Unit
                         pushPreferences != null -> showPushPreferences = true
                         else -> showConfig = true
                     }

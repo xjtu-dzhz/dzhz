@@ -105,6 +105,16 @@ internal fun AndroidTextbookAgentLayout(
                                 onNavigate = router::open,
                                 onBack = { sidebarOpen = false },
                                 localPromptInbox = inbox,
+                                // 侧栏小岱里点设置：先收侧栏，再整页打开小岱设置
+                                onOpenFullSettings = {
+                                    if (loginState.hasCredentials) {
+                                        sidebarOpen = false
+                                        router.openAgentSettingsPage()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
                             )
                         }
                     }

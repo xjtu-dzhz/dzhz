@@ -18,6 +18,7 @@ import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.browser.ClipboardLinkHit
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.browser.clipboardLinkMessage
+import com.xjtu.toolbox.ui.overlay.OpenDrawers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -33,6 +34,8 @@ import kotlinx.coroutines.withContext
  * 提示分两种落点：
  * - **主界面露着**（底栏在、不在小岱页、大半屏小岱也没开）：小岱球头顶冒泡，点气泡进内置浏览器；
  *   别的气泡正在冒时先让位，等它冒完再冒；
+ * - **有底部抽屉盖着**（主页设置、通知来源、收纳设置这些，见 [OpenDrawers]）：气泡和底部消息条都可能
+ *   被抽屉盖住，这次提醒先压着，抽屉收起再走上面两条路；
  * - **不在主界面**（压栈子页、小岱页、大半屏小岱开着）：不用悬浮球冒泡，改在底部显示一条可点的消息条
  *   （见 [ClipboardLinkBarHost]），点消息条直接进内置浏览器。
  *
@@ -41,11 +44,13 @@ import kotlinx.coroutines.withContext
  *
  * @param bubbleSlotReady 主界面此刻露着且不在小岱页（有小岱球头顶的气泡位）
  * @param focused 窗口此刻有焦点（默认读窗口信息；单测可直接传）
+ * @param drawerOpen 此刻有底部抽屉盖着（正常由 `AppRoot` 读全局登记传进来；单测可直接传）
  */
 @Composable
 internal fun ClipboardLinkWatcher(
     bubbleSlotReady: Boolean,
     focused: Boolean = LocalWindowInfo.current.isWindowFocused,
+    drawerOpen: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -83,13 +88,15 @@ internal fun ClipboardLinkWatcher(
         }
     }
 
-    LaunchedEffect(pending, enabled, focused, bubbleSlotReady) {
+    LaunchedEffect(pending, enabled, focused, bubbleSlotReady, drawerOpen) {
         val hit = pending ?: return@LaunchedEffect
         if (!enabled) {
             pending = null
             return@LaunchedEffect
         }
         if (!focused) return@LaunchedEffect
+        // 抽屉盖着底栏：气泡会被抽屉盖住，底部消息条也可能被独立窗口的抽屉挡住。先压着，抽屉收起再提醒
+        if (drawerOpen) return@LaunchedEffect
         if (!bubbleSlotReady) {
             // 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：底部消息条，不等气泡位
             ClipboardSchoolLink.markAlerted(context, hit)

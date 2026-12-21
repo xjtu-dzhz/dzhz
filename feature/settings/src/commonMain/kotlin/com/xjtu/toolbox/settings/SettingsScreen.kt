@@ -104,7 +104,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -120,7 +119,7 @@ fun SettingsScreen(
     host: SettingsHost,
     openDeveloperPage: Boolean = false,
     onDeveloperPageOpened: () -> Unit = {},
-    /** 打开时直达「小岱」那一整页（大半屏小岱里点设置时用，见 `AgentSettingsPageRequest`）。 */
+    /** 打开时直达「小岱」那一整页（小岱里点设置时用，见 `AgentSettingsPageRequest`）。 */
     openAgentPage: Boolean = false,
     onAgentPageOpened: () -> Unit = {},
     onOpenAccounts: (() -> Unit)? = null,
