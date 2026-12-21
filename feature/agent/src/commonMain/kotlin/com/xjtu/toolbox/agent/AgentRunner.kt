@@ -366,8 +366,21 @@ class AgentRunner(
             }
 
             val partialContent = StringBuilder()
+            val pendingServerTools = mutableListOf<String>()
+            val serverToolListener = com.xjtu.toolbox.agent.AgentServerToolListener(
+                onCall = { name ->
+                    pendingServerTools += name
+                    onToolCall(name)
+                },
+                onResult = { name, success, errMsg ->
+                    pendingServerTools.remove(name)
+                    onToolResult(name, success, errMsg)
+                },
+            )
             val response = try {
-                transport.stream(config, reqBody, { fragment -> partialContent.append(fragment); onDelta(fragment) }, onReasoningDelta)
+                kotlinx.coroutines.withContext(serverToolListener) {
+                    transport.stream(config, reqBody, { fragment -> partialContent.append(fragment); onDelta(fragment) }, onReasoningDelta)
+                }
             } catch (failure: Exception) {
                 val marker = if (failure is kotlinx.coroutines.CancellationException) "[用户打断]" else "[网络中断]"
                 // 当前这一段思考尚未完成，不伪造 reasoning_content；已提交的完整轮次原样保留。
@@ -377,6 +390,8 @@ class AgentRunner(
                 })
                 throw failure
             }
+            // 流结束仍未收到结果块的服务端工具调用，兜底结算为已完成，避免转圈挂住
+            pendingServerTools.forEach { name -> onToolResult(name, true, null) }
             val sr = if (response.finishReason == "aborted") AgentStreamResult(response.content, "", emptyList(), response.finishReason, response.totalTokens) else response
             sr.totalTokens?.let(onUsage)
 

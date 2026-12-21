@@ -350,6 +350,7 @@ class SseAgentTransport : AgentTransport {
         onReasoningDelta: suspend (String) -> Unit,
     ): AgentStreamResult {
         val parser = AnthropicStreamParser()
+        val serverTools = currentCoroutineContext()[AgentServerToolListener]
         while (!parser.completed) {
             currentCoroutineContext().ensureActive()
             val line = try {
@@ -361,6 +362,12 @@ class SseAgentTransport : AgentTransport {
             val delta = parser.feed(line) ?: continue
             if (delta.text.isNotEmpty()) withContext(callbackDispatcher) { onDelta(delta.text) }
             if (delta.reasoning.isNotEmpty()) withContext(callbackDispatcher) { onReasoningDelta(delta.reasoning) }
+            delta.serverToolStart?.let { name ->
+                serverTools?.let { listener -> withContext(callbackDispatcher) { listener.onCall(name) } }
+            }
+            delta.serverToolResult?.let { result ->
+                serverTools?.let { listener -> withContext(callbackDispatcher) { listener.onResult(result.name, result.success, result.errorMessage) } }
+            }
         }
         if (!parser.completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
         return parser.result()
