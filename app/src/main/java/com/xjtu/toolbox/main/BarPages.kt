@@ -139,8 +139,6 @@ internal fun AndroidAgentScreen(
     overlays: AgentOverlays,
     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
-    /** 接了就在宿主那里整页打开小岱设置（底栏小岱页 / 大半屏 / 独立页 / 教材侧栏），见 [AgentScreen]。 */
-    onOpenFullSettings: (() -> Boolean)? = null,
 ) {
     val context = LocalContext.current
     AgentScreen(
@@ -164,7 +162,6 @@ internal fun AndroidAgentScreen(
         onNavigate = onNavigate,
         contentTopPadding = contentTopPadding,
         localPromptInbox = localPromptInbox,
-        onOpenFullSettings = onOpenFullSettings,
     )
 }
 
@@ -177,8 +174,6 @@ internal fun AgentRoutePage(
     inHoverPanel: Boolean = false,
     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
-    /** 小岱：设置 / 推送设置交给宿主收抽屉 / 退页、整页打开；返回 false 就还在页内滑出。 */
-    onOpenFullSettings: (() -> Boolean)? = null,
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
     var title by remember { mutableStateOf("") }
@@ -223,7 +218,6 @@ internal fun AgentRoutePage(
             overlays = overlays,
             demo = demo,
             localPromptInbox = localPromptInbox,
-            onOpenFullSettings = onOpenFullSettings,
         )
     }
     overlays.Content()

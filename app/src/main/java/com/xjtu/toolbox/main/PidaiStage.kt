@@ -406,8 +406,6 @@ internal fun PidaiStageHost(
     /** 导航内容那层的采样源：子页悬浮球拿它做玻璃；null 时球是实心圆盘。 */
     backdrop: CouiBackdrop?,
     open: (AppRoute) -> Unit,
-    /** 小岱里点设置 / 推送设置：先由宿主收起抽屉，再整页打开小岱设置（见 `AppRouter.openAgentSettingsPage`）。 */
-    openAgentSettings: () -> Unit = {},
     demo: Boolean = false,
 ) {
     val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -486,18 +484,6 @@ internal fun PidaiStageHost(
                     },
                     onBack = { stage.hover = false },
                     inHoverPanel = true,
-                    // 设置页原本挂在面板自己的浮层槽位里，跟着面板一起收起、在抽屉后面露出来：
-                    // 先收抽屉，再由宿主整页打开设置直达小岱那一页
-                    onOpenFullSettings = {
-                        // 没登录时设置页里没有小岱那一页：留在抽屉里滑出，别把抽屉收了却打不开同一页
-                        if (loginState.hasCredentials) {
-                            stage.hover = false
-                            openAgentSettings()
-                            true
-                        } else {
-                            false
-                        }
-                    },
                 )
             }
         }

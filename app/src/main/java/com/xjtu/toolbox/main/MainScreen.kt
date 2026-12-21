@@ -261,12 +261,9 @@ internal fun MainScreen(
     val pidaiStage = LocalPidaiStage.current
     LaunchedEffect(Unit) { snapshotFlow { tabs.selectedId }.collect { pidaiStage.hover = false } }
 
-    // 在小岱页（大半屏也算）、或任意底部抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）
+    // 在小岱页（大半屏也算）时不自动冒泡（会遮输入框）
     LaunchedEffect(bar) {
-        snapshotFlow {
-            selectedTab() == BottomTab.PIDAI || pidaiStage.hover || com.xjtu.toolbox.ui.overlay.OpenDrawers.anyOpen
-        }
-            .collect { ProactiveBubbleHost.autoSuppressed = it }
+        snapshotFlow { selectedTab() == BottomTab.PIDAI || pidaiStage.hover }.collect { ProactiveBubbleHost.autoSuppressed = it }
     }
 
     // 只有手动点 tab 才震动，程序切 tab 不震
@@ -398,8 +395,7 @@ internal fun MainScreen(
             )
         },
         barBubble = { handles ->
-            // 有抽屉盖着底栏时不画：气泡位就在小岱球头顶，已经被抽屉盖住，冒出来只会白等超时
-            val msg = if (demo == null && !com.xjtu.toolbox.ui.overlay.OpenDrawers.anyOpen) ProactiveBubbleHost.message else null
+            val msg = if (demo == null) ProactiveBubbleHost.message else null
             if (msg != null && selectedTab() != BottomTab.PIDAI) {
                 val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
                 // 气泡对准小岱球（它常驻在底栏右边），从球那一点吐出来
@@ -410,7 +406,7 @@ internal fun MainScreen(
         },
         // 宽屏侧栏小岱旁的气泡（侧栏内部会裁掉溢出内容，所以做成并列的覆盖层）
         railOverlay = { handles ->
-            if (demo == null && !com.xjtu.toolbox.ui.overlay.OpenDrawers.anyOpen) RailProactiveBubble(
+            if (demo == null) RailProactiveBubble(
                 anchor = { pidaiAnchor },
                 overlayOrigin = { overlayOrigin },
                 bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth, TransformOrigin(0.5f, 1f)) },
@@ -500,17 +496,6 @@ internal fun MainScreen(
                         onActionsChange = { headers.agentActions = it },
                         onNavIconChange = { headers.agentNavIcon = it },
                         overlays = agentOverlays,
-                        // 小岱页里点设置 / 推送设置：先退出小岱这一格、再整页打开小岱设置。
-                        // 之前设置是画在小岱页内部的二级浮层，聊天一直留在下面，看起来像「小岱没关掉」。
-                        // 没登录时设置页里没有小岱那一页，退回页内浮层（返回 false）。
-                        onOpenFullSettings = {
-                            if (loginState.hasCredentials || demo != null) {
-                                router.openAgentSettingsPage()
-                                true
-                            } else {
-                                false
-                            }
-                        },
                     )
 
                     BottomTab.COURSES.name -> CoursesTab(
@@ -1332,9 +1317,7 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
                     "libraryTodo=$libraryTodo exam=${nextExam?.exam?.courseName}/${nextExam?.daysLeft} " +
                     "-> ${msg?.text ?: "无"}",
             )
-            if (msg != null && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed &&
-                !com.xjtu.toolbox.ui.overlay.OpenDrawers.anyOpen
-            ) {
+            if (msg != null && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed) {
                 ProactiveRules.markShown(context, msg)
                 // 说过就消费掉，否则冷却一过会重推同一条
                 when (msg.id) {

@@ -329,29 +329,6 @@ class ClipboardLinkWatcherUiTest {
         assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
     }
 
-    @Test fun whileADrawerCoversTheBottomBarTheReminderWaitsUntilItCloses() {
-        var drawer by mutableStateOf(true)
-        ClipboardSchoolLink.setEnabled(app, true)
-        compose.setContent {
-            MiuixTheme {
-                CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = true, drawerOpen = drawer)
-                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
-                }
-            }
-        }
-        // 抽屉盖着底栏：气泡会被盖住、底部消息条也可能被独立窗口的抽屉挡住，这次先压着
-        pumpFrames(rounds = 20)
-        assertNull("抽屉盖着底栏时先不冒泡", ProactiveBubbleHost.message)
-        assertNull("也不显示会被抽屉挡住的消息条", ClipboardLinkBar.target)
-        assertNull("没露出去就不算提醒过", ClipboardSchoolLink.lastAlerted(app))
-        // 抽屉收起：这一笔提醒立刻按主界面的方式冒出来
-        compose.runOnIdle { drawer = false }
-        waitForClipboardBubble()
-        assertEquals(expectedText, ProactiveBubbleHost.message?.text)
-        assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
-    }
-
     @Test fun turningSwitchOffWithdrawsShownBubbleAndBottomBar() {
         compose.setContent {
             MiuixTheme {

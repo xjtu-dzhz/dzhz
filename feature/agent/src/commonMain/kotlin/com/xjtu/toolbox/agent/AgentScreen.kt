@@ -76,15 +76,6 @@ fun AgentScreen(
      */
     contentTopPadding: Dp = 0.dp,
     localPromptInbox: AgentPendingPrompt.LocalInbox? = null,
-    /**
-     * 宿主接了「整页打开小岱设置」这一格时（大半屏小岱、底栏小岱页、独立小岱页、教材侧栏），
-     * 设置与推送设置不在本页里再盖一层浮层，而是交给宿主：先收起抽屉 / 小岱页，再整页打开设置。
-     * 之前设置是画在本页里的二级浮层，小岱页一直留在下面，看起来像「小岱没有自己关掉」。
-     * 回调返回 true = 宿主已经整页打开；false = 这一端整页设置用不了（例如没登录、设置页里没有小岱那一页），
-     * 本页照旧滑出设置二级页。
-     * null = 照旧在本页里滑出设置二级页（桌面 / 浏览器）。
-     */
-    onOpenFullSettings: (() -> Boolean)? = null,
 ) {
     var config by remember { mutableStateOf(host.loadConfig()) }
     // 不要 rememberSaveable：冷启动第一帧可能读到空 key，之后会把设置页钉死。
@@ -180,9 +171,7 @@ fun AgentScreen(
     // 从小贴士「去试试」进来：直接打开设置页（同样等这一页真显示着再取）
     LaunchedEffect(com.xjtu.toolbox.nav.AgentSettingsRequest.generation) {
         androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
-        if (com.xjtu.toolbox.nav.AgentSettingsRequest.consume()) {
-            if (onOpenFullSettings?.invoke() != true) showConfig = true
-        }
+        if (com.xjtu.toolbox.nav.AgentSettingsRequest.consume()) showConfig = true
     }
 
     // 点屁岱推送的通知进来：切到「推送记录」，定位并闪一下那一条（#194）
@@ -338,14 +327,8 @@ fun AgentScreen(
                 listTopPadding = contentTopPadding,
                 scrollBehavior = effectiveScrollBehavior,
                 onNavigate = onNavigate,
-                onOpenConfig = { if (onOpenFullSettings?.invoke() != true) showConfig = true },
-                onPushPreferences = {
-                    when {
-                        onOpenFullSettings?.invoke() == true -> Unit
-                        pushPreferences != null -> showPushPreferences = true
-                        else -> showConfig = true
-                    }
-                },
+                onOpenConfig = { showConfig = true },
+                onPushPreferences = { if (pushPreferences != null) showPushPreferences = true else showConfig = true },
                 bottomReserve = extraBottomPadding,
                 modifier = contentModifier,
             )
