@@ -8,6 +8,7 @@ import com.xjtu.toolbox.library.LibraryLog
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.platform.keyValueStore
 import java.io.File
+import java.io.IOException
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,6 +75,32 @@ class RecordStorageTest {
         LibraryLog.recordStatus("Damaged", "A", "12", "active", now = 2)
         check(LibraryLog.readMarks("Damaged").single().at == 2L)
         LibraryLog.clearAccount("Damaged")
+    }
+
+    @Test fun unreadableLegacyIndexDoesNotBlockRoomAndCannotReappearAfterDeletion() {
+        val app = RuntimeEnvironment.getApplication()
+        val file = File(app.filesDir, "agent_sessions_Unreadable/index.json")
+        check(file.parentFile!!.mkdirs())
+        val legacy = """[{"id":"legacy"}]"""
+        file.writeText(legacy)
+        val stored = """[{"id":"room"}]"""
+        var readable = false
+        val backend = RecordStorage(app) { index ->
+            if (!readable) throw IOException("legacy index unavailable")
+            index.readText()
+        }
+        try {
+            check(backend.read(file) == null)
+            backend.write(file, stored)
+            check(backend.read(file) == stored)
+            check(file.readText() == legacy)
+            backend.setIndex(file, null)
+            readable = true
+            check(!file.exists())
+            check(backend.read(file) == null)
+        } finally {
+            backend.close()
+        }
     }
 
     @Test fun exportRoomOnlyIndexWithoutExistingDirectory() {

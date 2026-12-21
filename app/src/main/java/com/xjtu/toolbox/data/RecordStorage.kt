@@ -10,6 +10,7 @@ import com.xjtu.toolbox.library.LibraryMark
 import com.xjtu.toolbox.platform.androidPreferenceProvider
 import com.xjtu.toolbox.util.AppJson
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 
@@ -85,7 +86,10 @@ private fun writeFile(file: File, value: String?) {
  * 旧的同步接口需要写后即读。将导入、读写、回退串行化，避免归档和后台任务同时搬同一键。
  * 只在首次读到旧值时导入。先提交 Room，再删除旧副本；中断后以已提交的 Room 为准。
  */
-internal class RecordStorage(private val context: Context) : AgentSessionStore.IndexBackend, LibraryLog.MarkBackend {
+internal class RecordStorage(
+    private val context: Context,
+    private val readLegacyIndex: (File) -> String = { it.readText() },
+) : AgentSessionStore.IndexBackend, LibraryLog.MarkBackend {
     private val worker = Executors.newSingleThreadExecutor()
     private val database = lazy { RecordDatabase.open(context) }
     private val dao get() = database.value.records()
@@ -143,7 +147,12 @@ internal class RecordStorage(private val context: Context) : AgentSessionStore.I
 
     private fun migrateIndex(file: File) {
         if (!file.isFile) return
-        migrate(file.parentFile!!.name, INDEX, file.readText())
+        val legacy = try {
+            readLegacyIndex(file)
+        } catch (_: IOException) {
+            return
+        }
+        migrate(file.parentFile!!.name, INDEX, legacy)
         check(file.delete())
     }
 
@@ -155,7 +164,12 @@ internal class RecordStorage(private val context: Context) : AgentSessionStore.I
     override fun write(file: File, value: String) = setIndex(file, value)
 
     fun setIndex(file: File, value: String?) = serial {
-        migrateIndex(file)
+        // 显式删除时也清掉无法读取的旧索引，避免它在权限恢复后重新导入。
+        if (value == null) {
+            check(!file.exists() || file.delete())
+        } else {
+            migrateIndex(file)
+        }
         val store = file.parentFile!!.name
         dao.applyChanges(store, false, mapOf(INDEX to value?.let { RecordCodec.split(store, INDEX, it) }))
     }
