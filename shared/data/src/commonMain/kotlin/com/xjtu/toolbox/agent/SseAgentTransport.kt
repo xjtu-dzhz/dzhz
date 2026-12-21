@@ -59,12 +59,28 @@ class SseAgentTransport : AgentTransport {
         var body = reqBody
         var attempt = 0
         var downgrades = 0
+        val outerServerTools = currentCoroutineContext()[AgentServerToolListener]
+        val guardedServerTools = outerServerTools?.let { listener ->
+            AgentServerToolListener(
+                onCall = { name ->
+                    emitted = true
+                    listener.onCall(name)
+                },
+                onResult = { name, success, errMsg ->
+                    emitted = true
+                    listener.onResult(name, success, errMsg)
+                },
+            )
+        }
         while (true) {
             try {
-                return streamOnce(config, body,
-                    onDelta = { if (it.isNotEmpty()) emitted = true; onDelta(it) },
-                    onReasoningDelta = { if (it.isNotEmpty()) emitted = true; onReasoningDelta(it) },
-                )
+                val invoke: suspend () -> AgentStreamResult = {
+                    streamOnce(config, body,
+                        onDelta = { if (it.isNotEmpty()) emitted = true; onDelta(it) },
+                        onReasoningDelta = { if (it.isNotEmpty()) emitted = true; onReasoningDelta(it) },
+                    )
+                }
+                return if (guardedServerTools != null) withContext(guardedServerTools) { invoke() } else invoke()
             } catch (e: ReasoningRejected) {
                 // Responses：先只去掉 summary（组织未验证），还不行再整个去掉 reasoning；
                 // Chat：去掉 reasoning_effort 重试一次。推理参数去光了还 400 就是别的错，原样抛。
