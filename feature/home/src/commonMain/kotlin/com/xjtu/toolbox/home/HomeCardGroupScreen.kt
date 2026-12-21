@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -157,8 +159,8 @@ fun HomeCardGroupScreen(
     val settingsRevision = SettingsRevision.current
     val revision = HomeLayoutRevision.current
     val editing = remember { HomeEditState() }
-    val stored = remember(revision, host.audience, host.quickRoutes, host.extraServices) {
-        layoutStore.load(host.audience, host.quickRoutes, host.extraServices)
+    val stored = remember(revision, host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds) {
+        layoutStore.load(host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds)
     }
     val shownRoutes = remember(catalog, host.openableRouteIds) {
         val openable = host.openableRouteIds
@@ -166,7 +168,12 @@ fun HomeCardGroupScreen(
     }
     val draft = editing.draft
     // 目录里没有的块（旧版本存的、这个账号看不到的）不进布局：只是不画的话它照样占格，组里留一大片空白
-    val layout = remember(draft, stored, shownRoutes) { (draft ?: stored).onlyRoutes(shownRoutes) }
+    // 补位只作用于展示副本，命中与绘制共用它。编辑草稿和导入的布局仍使用原始尺寸。
+    val fitGroups = host.fitCardGroups && draft == null
+    val layout = remember(draft, stored, shownRoutes, fitGroups) {
+        val visible = (draft ?: stored).onlyRoutes(shownRoutes)
+        if (fitGroups) visible.fitVisibleGroups() else visible
+    }
     val grid = layoutStore.grid
     val look = rememberCardGroupLook(settings, layoutStore, settingsRevision, revision)
     // 只认第一次传进来的那个：看板、手势和顶栏都抓着它，中途换一个只会让它们各滚各的
@@ -190,7 +197,13 @@ fun HomeCardGroupScreen(
     // 数据版布局的可见组：几何表与组排序的输入。拖拽中数据不变（预览不改数据），命中区间恒定
     val visibleGroups = layout.groups.filter(::groupVisible)
 
-    val metrics = density.boardMetrics()
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    val boardColumns = if (maxWidth >= WIDE_TWO_COL_MIN_WIDTH) 2 else 1
+    val contentMaxWidth = if (boardColumns >= 2) WIDE_CONTENT_MAX_WIDTH else SINGLE_COL_MAX_WIDTH
+    val estimatedBoardWidthPx = with(density) {
+        (minOf(maxWidth, contentMaxWidth) - 32.dp).coerceAtLeast(0.dp).toPx()
+    }
+    val metrics = density.boardMetrics(boardColumns)
     val board = remember {
         CardGroupBoard(layoutStore, editing, motion, scroll, scope, layout, grid, visibleGroups, metrics, stored, shownRoutes, ::groupVisible)
     }
@@ -210,8 +223,8 @@ fun HomeCardGroupScreen(
     val collapse = rememberMastheadCollapse(scroll, masthead)
 
     val pageBackdrop = rememberCouiPageBackdrop()
-    val staging = rememberGroupStaging(visibleGroups, editShown, scroll, density)
-    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible)
+    val staging = rememberGroupStaging(visibleGroups, editShown, scroll, density, estimatedBoardWidthPx, metrics)
+    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth)
 
     anchor.noteGroups(editShown, visibleGroups)
     LaunchedEffect(editShown) { anchor.animateSwitch(editShown, visibleGroups, metrics.headerPx) }
@@ -225,7 +238,7 @@ fun HomeCardGroupScreen(
     val resetRevision = HomeLayoutResetRevision.current
     LaunchedEffect(resetRevision) {
         if (resetRevision == 0 || !editing.on) return@LaunchedEffect
-        editing.draft = layoutStore.load(host.audience, host.quickRoutes, host.extraServices)
+        editing.draft = layoutStore.load(host.audience, host.quickRoutes, host.extraServices, host.openableRouteIds)
     }
     LaunchedEffect(Unit) { board.holdReorder(haptic) }
 
@@ -238,7 +251,7 @@ fun HomeCardGroupScreen(
     val dragLayerModifier = board.gestureModifier(searching, collapsible, barBottomPx, haptic)
 
     Box(
-        modifier.pageRoot(board, dragLayerModifier, stored),
+        Modifier.pageRoot(board, dragLayerModifier, stored),
     ) {
         // ── 内容层：背景 + 滚动内容，整层录进 pageBackdrop 给顶栏渐变模糊与圆钮采样 ──
         // 只在有顶栏（需要采样）时录，见上面的 collapsible
@@ -299,6 +312,7 @@ fun HomeCardGroupScreen(
                 },
             )
         }
+    }
     }
 }
 
@@ -458,21 +472,22 @@ private fun rememberGroupStaging(
     editShown: Boolean,
     scroll: ScrollState,
     density: Density,
+    estimatedBoardWidth: Float,
+    metrics: BoardMetrics,
 ): GroupStaging {
 
     // 首帧只组合视口里看得到的组，其余先用同高空位占住，之后每帧接一组。
     // 估算把卡片区当作从屏幕顶开始（实际更靠下），宁可多组合、不会让看得见的组空着。
     val window = LocalWindowInfo.current.containerSize
-    val estimatedBoardWidth = (window.width - with(density) { 32.dp.roundToPx() }).toFloat()
-    val firstGroups = remember {
+    val firstGroups = remember(metrics.columns) {
         if (window.height <= 0) return@remember Int.MAX_VALUE
-        val boardWidth = estimatedBoardWidth.toInt()
+        val colWidth = boardColumnWidth(estimatedBoardWidth, metrics.columns, metrics.colGapPx).toInt()
         val gap = with(density) { GROUP_GAP.roundToPx() }
-        var budget = window.height + scroll.value
+        var budget = (window.height + scroll.value) * metrics.columns
         var count = 0
         for (group in visibleGroups) {
             if (budget <= 0) break
-            budget -= gap + density.groupRestHeightPx(group, if (editShown) 1f else 0f, boardWidth)
+            budget -= gap + density.groupRestHeightPx(group, if (editShown) 1f else 0f, colWidth)
             count++
         }
         count
@@ -503,6 +518,7 @@ private class CardGroupEnv(
     val faces: Map<String, HomeServiceRow>,
     val editShown: Boolean,
     val groupVisible: (HomeGroup) -> Boolean,
+    val contentMaxWidth: Dp,
 )
 
 /** 页面根 Box 的修饰符：挂手势层、量页面根坐标，常规态长按空白处进编辑态。 */
@@ -642,38 +658,41 @@ private fun CardGroupScroll(
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) { placeable.place(0, -board.anchor.scrollDebt.roundToInt()) }
-            }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(contentTopPadding))
-        // 编辑态把刊头与头卡压暗，视线落到卡片组上
-        val dim = Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }
-        HomeMastheadSection(host, env.honored, masthead, collapsible, collapse, modifier = dim)
-        HomeFrontSection(host, env.honored, masthead, modifier = dim)
+        Column(Modifier.widthIn(max = env.contentMaxWidth).fillMaxWidth()) {
+            Spacer(Modifier.height(contentTopPadding))
+            // 编辑态把刊头与头卡压暗，视线落到卡片组上
+            val dim = Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }
+            HomeMastheadSection(host, env.honored, masthead, collapsible, collapse, modifier = dim)
+            HomeFrontSection(host, env.honored, masthead, modifier = dim)
 
-        CardGroupBoardColumn(env)
+            CardGroupBoardColumn(env)
 
-        // 「新建分组」和角标、标题区走同一根装饰进度，高度连续展开。单独给它一条展开动画的话，
-        // 页面滚在最底下时它的时间线和滚动补偿对不上，会闪现一下又被顶走
-        Box(
-            Modifier
-                .clipToBounds()
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    val height = (placeable.height * motion.chromeProgress().coerceIn(0f, 1f)).roundToInt()
-                    layout(placeable.width, height) { placeable.place(0, 0) }
+            // 「新建分组」和角标、标题区走同一根装饰进度，高度连续展开。单独给它一条展开动画的话，
+            // 页面滚在最底下时它的时间线和滚动补偿对不上，会闪现一下又被顶走
+            Box(
+                Modifier
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val height = (placeable.height * motion.chromeProgress().coerceIn(0f, 1f)).roundToInt()
+                        layout(placeable.width, height) { placeable.place(0, 0) }
+                    }
+                    .graphicsLayer { alpha = motion.chromeProgress().coerceIn(0f, 1f) },
+            ) {
+                // 新组不预填名字：空标题常规态整行不画，编辑态显示「未命名分组」占位
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = GROUP_GAP)) {
+                    AddGroupRow { if (board.editing.on) board.update { it.addGroup(HomeGroup(id = newGroupId())) } }
                 }
-                .graphicsLayer { alpha = motion.chromeProgress().coerceIn(0f, 1f) },
-        ) {
-            // 新组不预填名字：空标题常规态整行不画，编辑态显示「未命名分组」占位
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = GROUP_GAP)) {
-                AddGroupRow { if (board.editing.on) board.update { it.addGroup(HomeGroup(id = newGroupId())) } }
             }
+            host.gapNote?.let { note ->
+                Spacer(Modifier.height(SECTION_GAP))
+                GapNote(note)
+            }
+            Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
         }
-        host.gapNote?.let { note ->
-            Spacer(Modifier.height(SECTION_GAP))
-            GapNote(note)
-        }
-        Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
     }
     }
 }
@@ -710,16 +729,39 @@ private fun CardGroupBoardColumn(env: CardGroupEnv) {
         // 拖动中起手时的组一个都不藏：命中和几何按起手的组算（session.baseGroups），
         // 预览把某组搬空就藏掉它的话，下面的组会顶上来，画出来的和命中的不是同一组。松手即藏（baseGroups 已清空）
         val heldGroups = session.baseGroups.mapTo(HashSet()) { it.id }
-        board.liveLayout.groups.filter { env.groupVisible(it) || it.id in heldGroups }.forEachIndexed { index, group ->
-            // key 定身份：组重排时子树连同动画状态一起平移，不销毁重建
-            key(group.id) { CardGroupItem(env, index, group) }
+        val displayGroups = board.liveLayout.groups.filter { env.groupVisible(it) || it.id in heldGroups }
+        val columns = board.metrics.columns
+        if (columns <= 1) {
+            displayGroups.forEachIndexed { index, group ->
+                // key 定身份：组重排时子树连同动画状态一起平移，不销毁重建
+                key(group.id) { CardGroupItem(env, index, group, firstInColumn = index == 0) }
+            }
+        } else {
+            val assignment = board.columnAssignment(displayGroups)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(BOARD_COLUMN_GAP),
+                verticalAlignment = Alignment.Top,
+            ) {
+                for (col in 0 until columns) {
+                    Column(Modifier.weight(1f)) {
+                        var colIndex = 0
+                        displayGroups.forEachIndexed { index, group ->
+                            if ((assignment[group.id] ?: 0) == col) {
+                                val first = colIndex++ == 0
+                                key(group.id) { CardGroupItem(env, index, group, firstInColumn = first) }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 /** 一组的外框：量出自己的顶边、离屏太远就不画，真内容由 [StagedGroup] 分帧组合。 */
 @Composable
-private fun CardGroupItem(env: CardGroupEnv, index: Int, group: HomeGroup) {
+private fun CardGroupItem(env: CardGroupEnv, index: Int, group: HomeGroup, firstInColumn: Boolean = index == 0) {
     val board = env.board
     val anchor = board.anchor
     val staging = env.staging
@@ -762,7 +804,7 @@ private fun CardGroupItem(env: CardGroupEnv, index: Int, group: HomeGroup) {
             if (!env.editShown) anchor.idleTops[group.id] = top else anchor.editTops[group.id] = top
         },
     ) {
-        Spacer(Modifier.height(if (index == 0) FIRST_GROUP_GAP else GROUP_GAP))
+        Spacer(Modifier.height(if (firstInColumn) FIRST_GROUP_GAP else GROUP_GAP))
         StagedGroup(
             index = index,
             composed = staging.composed,
@@ -834,7 +876,10 @@ private fun CardGroupSection(env: CardGroupEnv, index: Int, group: HomeGroup) {
         onRemoveTile = { tileId -> board.removeTile(tileId, env.faces) },
         // 功能卡各自错峰起跳，避免再叠加整组的上浮；按组序整组顺延，全页从上到下连成一串（#424）。
         enterIndex = index,
-        boardWidthPx = { session.boardWidth.takeIf { it > 0f } ?: env.staging.estimatedBoardWidth },
+        boardWidthPx = {
+            val total = session.boardWidth.takeIf { it > 0f } ?: env.staging.estimatedBoardWidth
+            boardColumnWidth(total, board.metrics.columns, board.metrics.colGapPx)
+        },
         modifier = Modifier,
     )
 }

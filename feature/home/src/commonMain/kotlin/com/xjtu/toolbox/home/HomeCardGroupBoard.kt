@@ -40,6 +40,18 @@ internal val GROUP_GAP = 20.dp
 /** 第一组与上方头卡之间的间距。 */
 internal val FIRST_GROUP_GAP = 20.dp
 
+/** 宽屏下卡片组并排两列时的列间距。 */
+internal val BOARD_COLUMN_GAP = 24.dp
+
+/** 内容区宽度达到这一档时，卡片组拆成两列并排（macOS 全屏 / 平板横屏）。 */
+internal val WIDE_TWO_COL_MIN_WIDTH = 760.dp
+
+/** 单列首页内容区最大宽度（超过后居中，防止半屏桌面窗口把 1×1 方块拉成巨块）。 */
+internal val SINGLE_COL_MAX_WIDTH = 520.dp
+
+/** 双列宽屏首页内容区最大宽度（两列各约 460dp，单格保持手机级比例）。 */
+internal val WIDE_CONTENT_MAX_WIDTH = 980.dp
+
 /** 自由拖拽模式的边界联动容差（格）：离邻居的边不到这个距离就吸过去。 */
 private const val EDGE_LINK_CELLS = 0.28f
 
@@ -69,15 +81,19 @@ internal data class BoardMetrics(
     val firstGapPx: Float,
     val handlePx: Float,
     val removePx: Float,
+    val columns: Int = 1,
+    val colGapPx: Float = 0f,
 )
 
-internal fun Density.boardMetrics() = BoardMetrics(
+internal fun Density.boardMetrics(columns: Int = 1) = BoardMetrics(
     tileGapPx = HomeTileGap.toPx(),
     groupGapPx = GROUP_GAP.toPx(),
     headerPx = GROUP_HEADER_HEIGHT.toPx(),
     firstGapPx = FIRST_GROUP_GAP.toPx(),
     handlePx = RESIZE_HANDLE_TOUCH.toPx(),
     removePx = REMOVE_TOUCH.toPx(),
+    columns = columns.coerceAtLeast(1),
+    colGapPx = if (columns > 1) BOARD_COLUMN_GAP.toPx() else 0f,
 )
 
 /** 标题为空的组：标题区随编辑态进度展开，几何表按进度折算它们的高度。 */
@@ -322,6 +338,8 @@ internal class ScrollAnchor(
             firstGapPx = m.firstGapPx,
             headerlessIds = blankTitled(groups),
             headerScale = scale,
+            columns = m.columns,
+            colGapPx = m.colGapPx,
         ).slot(anchor.key)?.top
         val before = topOf(beforeGroups) ?: return 0f
         val after = topOf(visibleGroups) ?: return 0f
@@ -533,7 +551,32 @@ internal class CardGroupBoard(
             // 常规态长按拿起时标题区还在展开：几何表逐帧跟着它，过渡途中落点也准
             headerlessIds = blankTitled(session.baseGroups.ifEmpty { visibleGroups }),
             headerScale = chromeProgress().coerceIn(0f, 1f),
+            columns = metrics.columns,
+            colGapPx = metrics.colGapPx,
         )
+    }
+
+    /** 各组当前分到哪一列（0 起）：拖拽期间锁死在起手快照的列上，其余时刻与 [buildBoardGeometry] 同一算法。 */
+    fun columnAssignment(groups: List<HomeGroup>): Map<String, Int> {
+        if (metrics.columns <= 1) return emptyMap()
+        if (session.active) {
+            return dragGeometry.slots.associate { it.groupId to it.column }
+        }
+        val width = session.boardWidth.takeIf { it > 0f } ?: 1000f
+        return buildBoardGeometry(
+            groups = groups,
+            left = 0f,
+            top = 0f,
+            width = width,
+            gapPx = tileGapPx,
+            headerPx = headerPx,
+            groupGapPx = groupGapPx,
+            firstGapPx = firstGapPx,
+            headerlessIds = blankTitled(groups),
+            headerScale = chromeProgress().coerceIn(0f, 1f),
+            columns = metrics.columns,
+            colGapPx = metrics.colGapPx,
+        ).slots.associate { it.groupId to it.column }
     }
 
     /**
@@ -608,22 +651,28 @@ internal class CardGroupBoard(
         )
     }
 
-    /** 组排序：目标下标（越过相邻组中线才换序，中线按快照算，所以是静止的、不抖）。 */
+    /** 组排序：目标下标（所在列内越过相邻组中线才换序，中线按快照算，所以是静止的、不抖）。 */
     private val reorderTarget by derivedStateOf {
         if (session.mode != HomeDragMode.GROUP) return@derivedStateOf -1
         val g = dragGeometry
-        val top = g.slots.getOrNull(session.groupIndex)?.top ?: return@derivedStateOf -1
-        val offset = pointerBoard.y - session.groupGrabY - top
-        HomeGridMath.reorderTargetIndex(g.heights(groupGapPx), session.groupIndex, offset)
+        val held = g.slots.getOrNull(session.groupIndex) ?: return@derivedStateOf -1
+        val colSlots = g.columnSlots(held.column)
+        val fromInCol = colSlots.indexOfFirst { it.groupId == held.groupId }
+        if (fromInCol < 0) return@derivedStateOf -1
+        val offset = pointerBoard.y - session.groupGrabY - held.top
+        HomeGridMath.reorderTargetIndex(colSlots.map { it.height + groupGapPx }, fromInCol, offset)
     }
 
-    /** 组排序：其它组各自要让位多少（px）。被拖组自己不在表里——它跟手。 */
+    /** 组排序：同列其它组各自要让位多少（px）。被拖组与其它列不在表里。 */
     val reorderShiftMap by derivedStateOf {
         if (session.mode != HomeDragMode.GROUP || reorderTarget < 0) return@derivedStateOf emptyMap<String, Float>()
         val g = dragGeometry
-        val ids = g.slots.map { it.groupId }
-        HomeGridMath.reorderShifts(g.heights(groupGapPx), session.groupIndex, reorderTarget)
-            .mapKeys { (i, _) -> ids[i] }
+        val held = g.slots.getOrNull(session.groupIndex) ?: return@derivedStateOf emptyMap<String, Float>()
+        val colSlots = g.columnSlots(held.column)
+        val fromInCol = colSlots.indexOfFirst { it.groupId == held.groupId }
+        if (fromInCol < 0) return@derivedStateOf emptyMap<String, Float>()
+        HomeGridMath.reorderShifts(colSlots.map { it.height + groupGapPx }, fromInCol, reorderTarget)
+            .mapKeys { (i, _) -> colSlots[i].groupId }
     }
 
     /**
@@ -842,6 +891,8 @@ internal class CardGroupBoard(
                 headerPx = headerPx,
                 groupGapPx = groupGapPx,
                 firstGapPx = firstGapPx,
+                columns = metrics.columns,
+                colGapPx = metrics.colGapPx,
             )
             placed?.let { (g, t) -> settled.cellOrigin(g.id, t.x, t.y) }
         } else {
@@ -933,11 +984,13 @@ internal class CardGroupBoard(
         val id = session.groupId ?: return
         // 同 cancelGroupDrop：目标下标与归位补偿都按指针板坐标算，先刷原点
         session.refreshBoardFromCoordinates()
-        val from = session.groupIndex
-        val target = reorderTarget
         val g = dragGeometry
-        val heights = g.heights(groupGapPx)
-        val groupTop = g.slots.getOrNull(from)?.top ?: 0f
+        val held = g.slots.getOrNull(session.groupIndex)
+        val colSlots = held?.let { g.columnSlots(it.column) }.orEmpty()
+        val from = colSlots.indexOfFirst { it.groupId == id }
+        val target = reorderTarget
+        val heights = colSlots.map { it.height + groupGapPx }
+        val groupTop = held?.top ?: 0f
         val liftNow = pointerBoard.y - session.groupGrabY - groupTop
         if (target < 0 || target == from || from !in heights.indices) {
             cancelGroupDrop()
@@ -948,8 +1001,8 @@ internal class CardGroupBoard(
         } else {
             -heights.subList(target, from).fold(0f) { a, b -> a + b }
         }
-        // 几何下标是「可见组序列」的；落盘要映射回全量序列（被设置关掉的组原地不动）
-        val order = g.slots.map { it.groupId }
+        // 几何下标是「所在列可见组序列」的；落盘要映射回全量序列（其余列与隐藏组原地不动）
+        val order = colSlots.map { it.groupId }
         reorderSettleId = id
         val epoch = ++reorderEpoch
         scope.launch {
@@ -1047,7 +1100,7 @@ internal class CardGroupBoard(
         val geometry = dragGeometry
         val mine = geometry.slot(groupId)
         val held = geometry.slots.getOrNull(session.groupIndex)
-        if (session.mode != HomeDragMode.GROUP || mine == null || held == null || held.groupId == groupId) return 0f
+        if (session.mode != HomeDragMode.GROUP || mine == null || held == null || held.groupId == groupId || mine.column != held.column) return 0f
         // 两组边缘之间还隔多远（已经让位的按让位后的位置算）；三个组间距以内开始推，越近越狠
         val heldCenter = pointerBoard.y - session.groupGrabY + held.height / 2f
         val myCenter = mine.top + (reorderShiftMap[groupId] ?: 0f) + mine.height / 2f
