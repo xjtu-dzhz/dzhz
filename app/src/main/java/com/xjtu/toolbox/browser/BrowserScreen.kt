@@ -434,6 +434,17 @@ fun BrowserScreen(
     // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
     // [awaitWebSsoBeforeLoad]（#1056 学校链接）时首载等它跑完或超时，避免过期 TGC 直接落到登录页。
     val deferredInitialLoad = awaitWebSsoBeforeLoad && prepareWebSso != null
+    var initialLoaded by remember(requireConfirmedStorage, site, cookieClient) {
+        mutableStateOf(initialUrl.isNotBlank() && policy == null && !deferredInitialLoad)
+    }
+    val syncWarmUpCookies by rememberUpdatedState<() -> Unit>(newValue = {
+        // 首载仍在等时由 loadCampusNow 注入，已导航时只补 Cookie，不替换当前网页。
+        if (storageReady && (!deferredInitialLoad || initialLoaded)) {
+            val domains = (cookieDomains + listOfNotNull(hostOf(currentUrl))).distinct()
+            syncCookiesToWebView(site, domains, restrictToSchool)
+            syncExtraCookies(domains)
+        }
+    })
     var ssoWarmUp by remember { mutableStateOf<Job?>(null) }
     var ssoReady by remember(awaitWebSsoBeforeLoad, prepareWebSso) {
         mutableStateOf(!awaitWebSsoBeforeLoad || prepareWebSso == null)
@@ -455,10 +466,7 @@ fun BrowserScreen(
                 // 补不上（没网、取消了短信验证）也照样能点，网页里还能自己登录
                 Log.w(TAG, "web SSO warm-up failed: ${e.message}")
             }
-            // 等待中的学校链接由 loadCampusNow 统一注入；若已经超时放行，保留迟到的补新。
-            if (!storageReady || (deferredInitialLoad && !ssoReady)) return@launch
-            syncCookiesToWebView(site, cookieDomains, restrictToSchool)
-            syncExtraCookies(cookieDomains)
+            syncWarmUpCookies()
         }
         ssoWarmUp = warmUp
         if (awaitWebSsoBeforeLoad) {
@@ -508,9 +516,6 @@ fun BrowserScreen(
     }
     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
     // （#1056：awaitWebSsoBeforeLoad 时首载统一由这里等 ssoReady，factory 里不再提前 loadUrl）
-    var initialLoaded by remember(requireConfirmedStorage, site, cookieClient) {
-        mutableStateOf(initialUrl.isNotBlank() && policy == null && !deferredInitialLoad)
-    }
     LaunchedEffect(initialUrl, webViewRef, storageReady, ssoReady, deferredInitialLoad) {
         if (!storageReady) return@LaunchedEffect
         val web = webViewRef ?: return@LaunchedEffect
@@ -689,8 +694,13 @@ fun BrowserScreen(
                                         // 这时置位会让工厂和延迟首载都跳过加载，页面永远空白；那种情况下保持延迟首载，用户首载原地址。
                                         val web = webViewRef
                                         if (web != null) {
+                                            if (web is GestureLockedWebView && !web.checkBinding()) return@option
+                                            val target = WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl))
+                                            val domains = listOfNotNull(hostOf(target))
+                                            syncCookiesToWebView(site, domains, restrictToSchool)
+                                            if (!syncExtraCookies(domains)) return@option
                                             initialLoaded = true
-                                            web.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
+                                            web.loadUrl(target)
                                         }
                                     }
                                     // 「在外部浏览器打开」：把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
