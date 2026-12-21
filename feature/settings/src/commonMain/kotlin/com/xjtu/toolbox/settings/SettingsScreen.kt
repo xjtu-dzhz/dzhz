@@ -120,6 +120,9 @@ fun SettingsScreen(
     host: SettingsHost,
     openDeveloperPage: Boolean = false,
     onDeveloperPageOpened: () -> Unit = {},
+    /** 打开时直达「小岱」那一整页（大半屏小岱里点设置时用，见 `AgentSettingsPageRequest`）。 */
+    openAgentPage: Boolean = false,
+    onAgentPageOpened: () -> Unit = {},
     onOpenAccounts: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
@@ -163,8 +166,15 @@ fun SettingsScreen(
     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
     var openWeekView by remember { mutableStateOf(store.scheduleOpenWeekView) }
     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
-    // 二级页：NO_PAGE、CREDITS_PAGE 或 groups 下标
-    var page by rememberSaveable { mutableIntStateOf(NO_PAGE) }
+    // 二级页：NO_PAGE、CREDITS_PAGE 或 groups 下标。直达小岱时第一帧就落在小岱页，不先闪一下设置首页
+    val agentPageAvailable = openAgentPage && host.agentPage != null
+    var page by rememberSaveable { mutableIntStateOf(if (agentPageAvailable) AGENT_PAGE else NO_PAGE) }
+    LaunchedEffect(openAgentPage) {
+        if (openAgentPage) {
+            if (host.agentPage != null) page = AGENT_PAGE
+            onAgentPageOpened()
+        }
+    }
     LaunchedEffect(openDeveloperPage, host.developerOptionsEnabled) {
         if (openDeveloperPage && host.developerOptionsEnabled && host.developerPage != null) {
             page = DEVELOPER_PAGE

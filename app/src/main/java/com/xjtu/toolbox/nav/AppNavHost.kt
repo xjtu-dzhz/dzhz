@@ -1144,6 +1144,8 @@ private class PageEnv(
             SettingsScreen(
                 openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
                 onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
+                openAgentPage = com.xjtu.toolbox.nav.AgentSettingsPageRequest.pending,
+                onAgentPageOpened = { com.xjtu.toolbox.nav.AgentSettingsPageRequest.consume() },
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
                 host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(options) else rememberAppSettingsHost(
                     credentialStore = credentialStore,

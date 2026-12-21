@@ -484,6 +484,12 @@ internal fun PidaiStageHost(
                     },
                     onBack = { stage.hover = false },
                     inHoverPanel = true,
+                    // 设置页挂在面板自己的浮层槽位里，跟着面板一起收起：先收抽屉，再整页打开设置直达小岱那一页
+                    onOpenFullSettings = {
+                        stage.hover = false
+                        com.xjtu.toolbox.nav.AgentSettingsPageRequest.request()
+                        open(AppRoute.Settings)
+                    },
                 )
             }
         }
