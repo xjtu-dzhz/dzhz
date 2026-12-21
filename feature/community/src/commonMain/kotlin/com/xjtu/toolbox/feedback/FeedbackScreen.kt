@@ -398,14 +398,14 @@ internal class AskSubmission(val store: FeedbackStore) {
     var error by mutableStateOf<String?>(null)
 
     companion object {
-        // 不把崩溃日志等诊断正文写入系统保存状态。
+        // 不保存诊断正文。重建后关闭附加开关，避免发送和之前预览不同的诊断。
         fun saver(store: FeedbackStore) = androidx.compose.runtime.saveable.listSaver<AskSubmission, Any>(
-            save = { listOf(it.sentTicket.orEmpty(), it.category, it.attachDiagnostics) },
+            save = { listOf(it.sentTicket.orEmpty(), it.category) },
             restore = { saved ->
                 AskSubmission(store).apply {
                     sentTicket = (saved[0] as String).ifEmpty { null }
                     category = saved[1] as String
-                    attachDiagnostics = saved[2] as Boolean
+                    attachDiagnostics = false
                 }
             },
         )

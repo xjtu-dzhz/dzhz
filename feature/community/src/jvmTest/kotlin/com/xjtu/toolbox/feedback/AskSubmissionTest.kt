@@ -23,10 +23,24 @@ class AskSubmissionTest {
         val read = { "secret ${++reads}" }
         assertEquals("secret 1", state.details(read))
         assertEquals("secret 1", state.details(read))
-        restore(state)
         state.chooseDiagnostics(false)
         assertNull(state.details(read))
         val restored = restore(state)
+        assertFalse(restored.attachDiagnostics)
+        assertNull(restored.details(read))
+        assertEquals(1, reads)
+        restored.chooseDiagnostics(true)
+        assertEquals("secret 2", restored.details(read))
+    }
+
+    @Test fun restoringAnEnabledPreviewRequiresOptingInAgain() {
+        val state = AskSubmission(store)
+        var reads = 0
+        val read = { "secret ${++reads}" }
+        assertEquals("secret 1", state.details(read))
+        store.draft = "unfinished"
+        val restored = restore(state)
+        assertEquals("unfinished", restored.content)
         assertFalse(restored.attachDiagnostics)
         assertNull(restored.details(read))
         assertEquals(1, reads)
