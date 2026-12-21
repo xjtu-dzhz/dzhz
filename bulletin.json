@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T05:40:18.241Z",
+  "updatedAt": "2026-12-21T06:21:11.048Z",
   "bulletins": [
     {
       "id": "2026-12-21-fa08",
@@ -9,6 +9,7 @@
       "mustAck": true,
       "block": false,
       "active": true,
+      "minVersion": "6.3.0",
       "publishedAt": "2026-12-21T05:40:18.241Z"
     },
     {
