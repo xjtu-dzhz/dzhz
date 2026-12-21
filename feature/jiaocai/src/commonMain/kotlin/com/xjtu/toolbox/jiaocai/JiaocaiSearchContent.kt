@@ -181,7 +181,8 @@ internal fun JiaocaiSearchContent(
                 onDismiss = { vm.selected = null },
                 // 没有全文库那一半（本端没有那条链）时 `onRead = null`：详情卡里那个
                 // 「阅读全文」按钮整个不画（见 `JiaocaiBookSheet` 的说明）。
-                onRead = if (jiaocai1 != null) { ssno -> onOpenFullText(ssno, book.title) } else null,
+                // 先收起详情抽屉再进阅读页：不然抽屉会盖在阅读页上面
+                onRead = if (jiaocai1 != null) { ssno -> vm.selected = null; onOpenFullText(ssno, book.title) } else null,
             )
         }
     }

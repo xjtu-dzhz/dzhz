@@ -129,7 +129,9 @@ fun SsActivityScreen(
     }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 网页上办完（或取消）报名回来，重拉详情与「我的报名」
-    val openWeb: (String) -> Unit = { url -> vm.markWebPending(); onOpenWeb(url) }
+    // 去网页办理前先收起详情抽屉：抽屉会一直盖在网页上面，回来时还停在旧的活动详情上。
+    // markWebPending 记的是当前 detailId，必须先记账再关；close() 只清抽屉状态，不动 webPendingId
+    val openWeb: (String) -> Unit = { url -> vm.markWebPending(); vm.close(); onOpenWeb(url) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshAfterWeb() }
     PageScaffold(
         title = "活动报名",
