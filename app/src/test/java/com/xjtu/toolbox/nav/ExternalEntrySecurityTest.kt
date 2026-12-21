@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import com.xjtu.toolbox.MainActivity
+import com.xjtu.toolbox.isSchoolLinkLaunch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -191,5 +192,36 @@ class ExternalEntrySecurityTest {
         assertEquals("明天下午三点开组会", plain.prompt)
         // 空选中内容不产生草稿
         assertNull(DeepLinkRouter.resolve(processText("   "), schoolLinksApproved = true))
+    }
+
+    @Test
+    fun `只有系统默认打开交来的外部校园链接才算校园链接启动，进来时不冒剪贴板提醒`() {
+        // 系统「默认打开」：ACTION_VIEW + 学校 http/https → 外部浏览器路由（external = true、学校域名）→ 算
+        listOf(
+            "https://jwxt.xjtu.edu.cn/cjcx?xq=1",
+            "http://ywtb.xjtu.edu.cn/main.html",
+            "https://xjtu.edu.cn/",
+        ).forEach { url ->
+            val route = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)), schoolLinksApproved = true)?.route
+            assertTrue("$url 应识别为校园链接启动", route.isSchoolLinkLaunch())
+        }
+        // 登录中转还原后也是学校域名 → 仍算
+        val relay = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8")
+        assertTrue(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(relay)), schoolLinksApproved = true)?.route.isSchoolLinkLaunch())
+        // 应用内自己打开的内置浏览器页（external = false）不算；非学校域名不算；别的路由（分享给小岱、xjtu:// 深链）不算
+        assertFalse(AppRoute.Browser("https://jwxt.xjtu.edu.cn/cjcx", external = false).isSchoolLinkLaunch())
+        assertFalse(AppRoute.Browser("https://example.com/", external = true).isSchoolLinkLaunch())
+        assertFalse(AppRoute.Agent.isSchoolLinkLaunch())
+        assertFalse(AppRoute.Schedule.isSchoolLinkLaunch())
+        assertFalse((null as AppRoute?).isSchoolLinkLaunch())
+        // 系统交来但不是学校链接的（未授权/非学校域）：路由器根本不接，null → 不算
+        assertFalse(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")), schoolLinksApproved = true)?.route.isSchoolLinkLaunch())
+        // 分享给小岱（带学校链接）走的是 Agent，不是「默认打开」→ 不算（剪贴板提醒不受影响）
+        val share = Intent(Intent.ACTION_SEND).apply {
+            component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_SHARE_ALIAS)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "https://jwxt.xjtu.edu.cn/cjcx")
+        }
+        assertFalse(DeepLinkRouter.resolve(share, schoolLinksApproved = true)?.route.isSchoolLinkLaunch())
     }
 }

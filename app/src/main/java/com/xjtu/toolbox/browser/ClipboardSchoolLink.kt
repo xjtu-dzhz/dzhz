@@ -15,8 +15,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * 校园链接的「剪贴板识别」：和「默认打开」并列的另一条进浏览器的路。
  *
  * 默认打开靠系统把链接派给本应用；这里不依赖系统授权——盒子自己在前台看一眼剪贴板，
- * 发现整条内容就是一条校园链接，就让小岱冒个泡（不在主界面时底部弹消息条），
+ * 发现整条内容就是一条校园链接，就让小岱冒个泡（不在主界面、或主界面有半屏抽屉盖着时底部弹消息条），
  * 点它直接用内置浏览器打开（external = true，带登录态）。
+ *
+ * 通过系统「默认打开」进入盒子时（剪贴板里往往就是刚点的那条链接）这一趟不冒提醒：
+ * [suppressNextAlert] 由启动入口置位，监听器把当前这条记为已提醒，免得之后切回前台又弹出来。
  *
  * 几条规矩：
  * - 开关默认关，关着时一次也不读剪贴板；
@@ -46,7 +49,18 @@ internal object ClipboardSchoolLink {
      * 打开时马上检查一次剪贴板，关掉时不再检查。
      */
     var enabled by singletonState { mutableStateOf(false) }
-    private var loaded = false
+
+    /** 开关是否已从磁盘读出来（[load] 跑过）。监听器靠它分清「还没读完」和「开关关着」。 */
+    var loaded by singletonState { mutableStateOf(false) }
+        private set
+
+    /**
+     * 通过系统「默认打开」进入盒子时置位：这一趟不冒任何剪贴板提醒（气泡、底部消息条都不冒），
+     * 并把剪贴板里现有的一条记为已提醒，避免之后切回前台再弹。
+     * 由 [com.xjtu.toolbox.main.ClipboardLinkWatcher] 消费后清掉（一次默认打开只压住这一趟）。
+     */
+    var suppressed by singletonState { mutableStateOf(false) }
+        private set
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -69,6 +83,16 @@ internal object ClipboardSchoolLink {
         enabled = value
         loaded = true
         prefs(context).edit().putBoolean(KEY_ENABLED, value).apply()
+    }
+
+    /** 标记「这一趟是系统默认打开进来的，不冒剪贴板提醒」。 */
+    fun suppressNextAlert() {
+        suppressed = true
+    }
+
+    /** 这一趟默认打开的抑制已经处理完，恢复正常检查。 */
+    internal fun clearSuppressed() {
+        suppressed = false
     }
 
     /** 上一次真正提醒出去的那次复制；没提醒过返回 null。 */

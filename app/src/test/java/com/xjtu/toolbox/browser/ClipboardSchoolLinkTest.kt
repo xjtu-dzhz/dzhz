@@ -29,6 +29,7 @@ class ClipboardSchoolLinkTest {
 
     @Before fun reset() {
         ClipboardSchoolLink.setEnabled(app, false)
+        ClipboardSchoolLink.clearSuppressed()
         app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).edit().clear().commit()
         ClipboardSchoolLink.load(app)
         clipboard.setPrimaryClip(ClipData.newPlainText("test", ""))
@@ -250,5 +251,63 @@ class ClipboardSchoolLinkTest {
         assertEquals("剪贴板校园链接：jwxt.xjtu.edu.cn…", clipboardLinkBubbleText("https://jwxt.xjtu.edu.cn/cjcx?xq=1"))
         // 拿不到主机时退回整条地址，仍以 … 结尾，绝不显示空串
         assertEquals("not a url…", clipboardLinkDisplay("not a url"))
+    }
+
+    // ── 系统「默认打开」进来时这一趟不冒提醒 ──
+
+    @Test fun suppressNextAlertFlagIsSetOnceConsumedAndNotPersisted() {
+        // 默认不抑制
+        assertFalse(ClipboardSchoolLink.suppressed)
+        // 启动入口置位
+        ClipboardSchoolLink.suppressNextAlert()
+        assertTrue("置位后监听器能看到", ClipboardSchoolLink.suppressed)
+        // 只是内存标志，不落盘、也不动开关与已提醒记录
+        assertFalse(ClipboardSchoolLink.enabled)
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+        assertFalse(app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).contains("suppressed"))
+        // 重新读盘也不会把抑制写回：它是内存里的瞬态标志
+        ClipboardSchoolLink.load(app)
+        assertTrue(ClipboardSchoolLink.suppressed)
+        // 监听器消费完就清掉：一次默认打开只压住这一趟
+        ClipboardSchoolLink.clearSuppressed()
+        assertFalse(ClipboardSchoolLink.suppressed)
+        // 清掉之后同一条剪贴板照常能提醒
+        copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        ClipboardSchoolLink.setEnabled(app, true)
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.findNew(app)?.target)
+    }
+
+    @Test fun defaultOpenSuppressionMarksTheCurrentCopyAsAlreadyReminded() {
+        // 场景：用户在别的 App 复制了校园链接，然后系统「默认打开」把它交给盒子。剪贴板里就是那条链接。
+        copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        ClipboardSchoolLink.setEnabled(app, true)
+        val hit = ClipboardSchoolLink.findNew(app)
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", hit?.target)
+        // 监听器在抑制的那一趟不冒提醒、直接记为已提醒
+        ClipboardSchoolLink.suppressNextAlert()
+        ClipboardSchoolLink.markAlerted(app, hit!!)
+        // 这一趟之后不再抑制，也再不会为同一次复制弹（回前台、重进盒子、重启进程都不会）
+        assertNull("同一次复制已记为已提醒", ClipboardSchoolLink.findNew(app))
+        ClipboardSchoolLink.load(app)
+        assertNull("落盘了：重启后也安静", ClipboardSchoolLink.findNew(app))
+        // 用户重新复制同一条：时间戳变了，恢复「复制几次提醒几次」
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50))
+        copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.findNew(app)?.target)
+        ClipboardSchoolLink.clearSuppressed()
+    }
+
+    @Test fun defaultOpenSuppressionWithSwitchOffNeverTouchesTheClipboard() {
+        // 开关关着时默认打开进来：不读剪贴板、不记已提醒；之后用户自己打开开关，那条剪贴板照常提醒
+        copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        ClipboardSchoolLink.setEnabled(app, false)
+        ClipboardSchoolLink.suppressNextAlert()
+        assertNull("开关关着 findNew 本来就返回 null", ClipboardSchoolLink.findNew(app))
+        assertNull("关着时不会记已提醒", ClipboardSchoolLink.lastAlerted(app))
+        ClipboardSchoolLink.clearSuppressed()
+        assertFalse(ClipboardSchoolLink.suppressed)
+        // 之后用户把开关打开：同一条剪贴板照样提醒（默认打开那趟没把它吃掉）
+        ClipboardSchoolLink.setEnabled(app, true)
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.findNew(app)?.target)
     }
 }

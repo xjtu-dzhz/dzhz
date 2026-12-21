@@ -26,6 +26,9 @@ import com.xjtu.toolbox.browser.readClipboardSnapshot
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import com.xjtu.toolbox.ui.overlay.OpenDrawers
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.TrackOpenDrawer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,6 +69,7 @@ class ClipboardLinkWatcherUiTest {
         ProactiveBubbleHost.autoSuppressed = false
         ClipboardLinkBar.clear()
         ClipboardSchoolLink.setEnabled(app, false)
+        ClipboardSchoolLink.clearSuppressed()
         app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).edit().clear().commit()
         ClipboardSchoolLink.load(app)
         clipboard.setPrimaryClip(ClipData.newPlainText("test", link))
@@ -75,6 +79,7 @@ class ClipboardLinkWatcherUiTest {
         ProactiveBubbleHost.clear()
         ProactiveBubbleHost.autoSuppressed = false
         ClipboardLinkBar.clear()
+        ClipboardSchoolLink.clearSuppressed()
     }
 
     private fun host(enabled: Boolean, focused: Boolean = true, bubbleSlotReady: Boolean = true) {
@@ -365,5 +370,175 @@ class ClipboardLinkWatcherUiTest {
         compose.waitForIdle()
         assertNull("窗口没焦点时不读剪贴板、不冒泡", ProactiveBubbleHost.message)
         assertNull("窗口没焦点时也不显示底部消息条", ClipboardLinkBar.target)
+    }
+
+    // ── 系统「默认打开」进来时不冒剪贴板提醒 ──
+
+    @Test fun defaultOpenLaunchShowsNoClipboardReminderAndMarksTheCopyAsAlerted() {
+        var focused by mutableStateOf(true)
+        ClipboardSchoolLink.setEnabled(app, true)
+        // 系统「默认打开」把校园链接交给盒子那一刻：启动入口（MainActivity.consumeLaunchIntent）先置位抑制，
+        // 再挂界面。剪贴板里正是刚点的那条链接。
+        ClipboardSchoolLink.suppressNextAlert()
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = focused)
+                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
+                }
+            }
+        }
+        pumpFrames(rounds = 20)
+        assertNull("默认打开进来这一趟不冒气泡", ProactiveBubbleHost.message)
+        assertNull("也不显示底部消息条", ClipboardLinkBar.target)
+        assertEquals("当前这次复制记为已提醒（落盘）", link, ClipboardSchoolLink.lastAlerted(app)?.target)
+        assertFalse("抑制已消费，恢复正常检查", ClipboardSchoolLink.suppressed)
+        // 之后切后台再回前台：同一条剪贴板不会再冒出来
+        compose.runOnIdle { focused = false }
+        pumpFrames()
+        compose.runOnIdle { focused = true }
+        pumpFrames(rounds = 20)
+        assertNull("回前台也不再为同一条弹", ProactiveBubbleHost.message)
+        assertNull(ClipboardLinkBar.target)
+    }
+
+    @Test fun defaultOpenWhileAppIsAlreadyOpenAlsoStaysQuiet() {
+        // 盒子本来在前台（已冒过一条并收起），用户又点了一条系统默认打开交给盒子的新链接：
+        // onNewIntent → consumeLaunchIntent 同样置位抑制，这一趟不冒、把新复制的这条记为已提醒。
+        host(enabled = true, focused = true, bubbleSlotReady = true)
+        waitForClipboardBubble()
+        compose.runOnIdle { ProactiveBubbleHost.clear() }
+        val other = "https://ywtb.xjtu.edu.cn/main.html"
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", other))
+        compose.runOnIdle { ClipboardSchoolLink.suppressNextAlert() }
+        pumpFrames(rounds = 20)
+        assertNull("运行中又被默认打开拉起：这一趟不冒气泡", ProactiveBubbleHost.message)
+        assertNull("也不显示底部消息条", ClipboardLinkBar.target)
+        assertEquals("新复制的这条记为已提醒", other, ClipboardSchoolLink.lastAlerted(app)?.target)
+        assertFalse(ClipboardSchoolLink.suppressed)
+        // 再切一次前后台：同一条也不会补冒
+        compose.runOnIdle { ClipboardLinkBar.clear() }
+        pumpFrames(rounds = 20)
+        assertNull(ProactiveBubbleHost.message)
+        assertNull(ClipboardLinkBar.target)
+    }
+
+    @Test fun defaultOpenOffTheMainPageShowsNoBottomBarAndLaterRecopyStillAlerts() {
+        // 剪贴板里是别的校园链接（不是刚点的那条），且不在主界面：这一趟照样不冒消息条，同时把当前这条记为已提醒
+        val other = "https://ywtb.xjtu.edu.cn/main.html"
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", other))
+        var focused by mutableStateOf(true)
+        ClipboardSchoolLink.setEnabled(app, true)
+        ClipboardSchoolLink.suppressNextAlert()
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(bubbleSlotReady = false, focused = focused)
+                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
+                }
+            }
+        }
+        pumpFrames(rounds = 20)
+        assertNull("默认打开进来这一趟不显示底部消息条", ClipboardLinkBar.target)
+        assertNull("也不冒气泡", ProactiveBubbleHost.message)
+        assertEquals(other, ClipboardSchoolLink.lastAlerted(app)?.target)
+        assertFalse(ClipboardSchoolLink.suppressed)
+        // 用户之后又复制了另一条校园链接再回前台：正常提醒，不受影响
+        val next = "https://library.xjtu.edu.cn/"
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", next))
+        compose.runOnIdle { focused = false }
+        pumpFrames()
+        compose.runOnIdle { focused = true }
+        waitForBottomBar()
+        assertEquals(next, ClipboardLinkBar.target)
+    }
+
+    // ── 半屏抽屉开着时：剪贴板提醒改走底部消息条、主动气泡先不冒 ──
+
+    @Test fun halfScreenDrawerSendsClipboardReminderToBottomBarInsteadOfBubble() {
+        var drawerOpen by mutableStateOf(false)
+        // 先关着，免得抽屉还没开就冒了气泡；抽屉开了之后再把开关打开触发读取
+        ClipboardSchoolLink.setEnabled(app, false)
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    // 抽屉状态由 OverlayBottomSheet 包装自己登记（和 22 个调用处同一个入口）；
+                    // 落点由 watcher 自己按 OpenDrawers 判定，这里只传「本来就有气泡位」（和 AppRoot 一样）
+                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = true)
+                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
+                    OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
+                        top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // 先把抽屉打开（先登记），再让它去读剪贴板：不能冒气泡
+        compose.runOnIdle { drawerOpen = true }
+        pumpFrames()
+        assertTrue("抽屉开着时 OpenDrawers 应该有计数", OpenDrawers.anyOpen)
+        // 再打开开关触发一次读取（剪贴板里就是校园链接）。抽屉此时已经登记，watcher 自己会改走底部消息条
+        compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, true) }
+        waitForBottomBar()
+        assertNull("半屏抽屉开着时不冒小岱气泡（会被抽屉盖住）", ProactiveBubbleHost.message)
+        assertEquals(link, ClipboardLinkBar.target)
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        compose.onNodeWithText(expectedText).assertIsDisplayed()
+        // 点消息条：进内置浏览器
+        compose.onNodeWithText(expectedText).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(link), opened)
+        // 关掉抽屉：计数归零，半屏小岱 / 气泡位交还给主界面
+        compose.runOnIdle { drawerOpen = false }
+        pumpFrames()
+        assertFalse("抽屉关了 OpenDrawers 应该归零", OpenDrawers.anyOpen)
+    }
+
+    @Test fun openingACampusLinkFromTheBarCollapsesTheHalfScreenPidaiFirst() {
+        var hover = true
+        val order = mutableListOf<String>()
+        openClipboardLink(
+            link,
+            collapsePidai = { hover = false; order += "collapse" },
+            open = { route -> order += "open:$route" },
+        )
+        assertEquals("先收起半屏小岱，再打开浏览器", listOf("collapse", "open:${AppRoute.Browser(link, external = true)}"), order)
+        assertFalse(hover)
+        assertNull("点过之后消息条收起", ClipboardLinkBar.target)
+    }
+
+    @Test fun separateWindowDrawerHoldsTheReminderUntilItCloses() {
+        // WindowBottomSheet（新建待办 / 添加日程）是独立窗口：主窗口里的气泡和底部消息条都会被它挡住。
+        // 有它开着时提醒先留着、不记「已提醒」；它一关就补冒出来。
+        var windowDrawerOpen by mutableStateOf(false)
+        // 先关着开关，免得抽屉还没开就先冒了；抽屉开了再打开开关触发读取
+        ClipboardSchoolLink.setEnabled(app, false)
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
+                    // 只传「不在小岱页、不在压栈页、大屏小岱没开」这一份（和 AppRoot 一样）；抽屉盖没盖由 watcher 自己看
+                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = true)
+                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
+                }
+            }
+        }
+        compose.runOnIdle { windowDrawerOpen = true }
+        pumpFrames()
+        assertTrue(OpenDrawers.anyWindowOpen)
+        compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, true) }
+        // 等一段时间：既没有气泡也没有消息条，也没有被误记成已提醒
+        pumpFrames(rounds = 20)
+        assertNull("独立窗口抽屉开着时不冒气泡", ProactiveBubbleHost.message)
+        assertNull("也不显示（会被挡住的）底部消息条", ClipboardLinkBar.target)
+        assertNull("没显示出去就不记已提醒", ClipboardSchoolLink.lastAlerted(app))
+        // 关掉抽屉：提醒补出来
+        compose.runOnIdle { windowDrawerOpen = false }
+        pumpFrames()
+        assertFalse(OpenDrawers.anyWindowOpen)
+        waitForClipboardBubble()
+        assertEquals(expectedText, ProactiveBubbleHost.message?.text)
+        assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
     }
 }

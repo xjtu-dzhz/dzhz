@@ -27,6 +27,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** 主界面窗口。窗口级的规矩（锁竖屏、换版不还原、边到边、按键防闪退、内容外壳）在 [AppWindowActivity]。 */
 class MainActivity : AppWindowActivity() {
@@ -144,6 +145,10 @@ class MainActivity : AppWindowActivity() {
         }
         if (BuildConfig.DEBUG) consumePluginDebugIntent(intent)
         val deepLink = intent?.let(::resolveLaunchIntent)
+        // 系统「默认打开」把校园链接派给本应用（ACTION_VIEW 的 http/https 学校链接 → 外部浏览器路由）：
+        // 剪贴板里往往就是刚点的那条链接，这一趟不冒剪贴板提醒（气泡、底部消息条都不冒）。
+        // 冷启动和盒子已在前台时被默认打开拉起（onNewIntent）都走这里，两处都算。
+        if (deepLink?.route.isSchoolLinkLaunch()) com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert()
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
         launchRoute.value = deepLink?.route ?: internalRoute?.let(::appRouteOf)
@@ -302,3 +307,13 @@ class MainActivity : AppWindowActivity() {
         }
     }
 }
+
+/**
+ * 这次解析出来的路由是不是「系统默认打开交来的校园链接」：外部入口的内置浏览器（`external = true`），
+ * 且地址是学校域名（http 已升级成 https）。应用内自己打开的内置浏览器页 `external = false`，不算。
+ *
+ * 独立成顶层函数是为了能单测（[com.xjtu.toolbox.MainActivity] 本身在 Robolectric 里启动代价高）；
+ * 生产只有 `consumeLaunchIntent` 一处调用。
+ */
+internal fun AppRoute?.isSchoolLinkLaunch(): Boolean =
+    this is AppRoute.Browser && external && com.xjtu.toolbox.browser.isSchoolHost(url.toHttpUrlOrNull()?.host)

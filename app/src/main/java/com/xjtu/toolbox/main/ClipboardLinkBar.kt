@@ -56,6 +56,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.browser.CLIPBOARD_LINK_PROMPT
 import com.xjtu.toolbox.browser.clipboardLinkDisplay
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.overlay.OverlayLayer
+import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -65,8 +68,11 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 /**
- * 剪贴板校园链接的底部消息条：**不在主界面时**（压栈子页、小岱页、大半屏小岱开着）用它，
+ * 剪贴板校园链接的底部消息条：**不在主界面时**（压栈子页、小岱页、大半屏小岱开着），
+ * 或**主界面有半屏抽屉盖着底栏时**（见 [com.xjtu.toolbox.ui.overlay.OpenDrawers]）用它，
  * 不用子页的悬浮小岱球冒泡——球是页面的助手，不是通知位；小岱页 / 输入时底部消息条也不会压住输入框。
+ * 主界面开着半屏抽屉时气泡位就在小岱球头顶、已经被抽屉盖住，所以同样换成这条消息条；
+ * 消息条画在根部覆盖层里、层级高于抽屉，抽屉开着也看得到、点得到。
  *
  * 一条消息条只说一件事：左边是链接图标，中间是「剪贴板校园链接：域名…」（只露域名，不露路径和参数），
  * 右边一个箭头表示可点。点文字区直接进内置浏览器（external，带统一认证登录态），和主界面小岱气泡同一去处；
@@ -106,6 +112,34 @@ internal const val CLIPBOARD_LINK_BAR_MS = 6_000L
  */
 @Composable
 internal fun ClipboardLinkBarHost(onOpen: (String) -> Unit) {
+    if (ClipboardLinkBar.target == null) return
+    // 主窗口有根部覆盖层（OverlayHost）时，消息条画到覆盖层里、层级压在 MorphSheet / 菜单这些同窗口抽屉之上：
+    // 它们在 AppRoot 之后绘制，直接放在 AppRoot 末尾的消息条会被它们盖住。没有宿主（单测、桌面）时就地画。
+    // 这一层是非交互的（触摸穿透到页面），只有消息条自己那块可点区域收触摸。
+    if (rememberOverlayHost() != null) {
+        OverlayLayer(interactive = false, zIndex = CLIPBOARD_LINK_BAR_Z_INDEX) {
+            ClipboardLinkBarContent(onOpen)
+        }
+    } else {
+        ClipboardLinkBarContent(onOpen)
+    }
+}
+
+/**
+ * 点了底部消息条（或主界面小岱气泡）里的剪贴板校园链接：
+ * 先收起半屏小岱，再进内置浏览器（external，带统一认证登录态）。
+ *
+ * 半屏小岱开着时底部消息条就画在它面板上面，不先收掉的话浏览器页会被半屏小岱压在后面；
+ * 别处（压栈子页、小岱整页）点开时半屏小岱本来就没开，置 false 也无副作用。
+ */
+internal fun openClipboardLink(link: String, collapsePidai: () -> Unit, open: (AppRoute) -> Unit) {
+    ClipboardLinkBar.clear()
+    collapsePidai()
+    open(AppRoute.Browser(link, external = true))
+}
+
+@Composable
+private fun ClipboardLinkBarContent(onOpen: (String) -> Unit) {
     val link = ClipboardLinkBar.target ?: return
     val serial = ClipboardLinkBar.serial
     var visible by remember { mutableStateOf(false) }
@@ -250,3 +284,6 @@ private const val SWIPE_FLING_VELOCITY_DP = 700f
 
 /** 关闭按钮的无障碍描述（测试也按它找）。 */
 internal const val CLIPBOARD_LINK_BAR_CLOSE_DESC = "关闭提醒"
+
+/** 消息条在根部覆盖层里的层级：高于同窗口抽屉 / 菜单 / 普通对话框（0），低于两步验证（100）。 */
+private const val CLIPBOARD_LINK_BAR_Z_INDEX = 50f

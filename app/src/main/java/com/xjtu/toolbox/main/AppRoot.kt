@@ -249,10 +249,15 @@ private fun AppSessionContent(
             tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
         )
         // 剪贴板里的校园链接（开关默认关，不阻塞启动）：
-        // - 主界面露着、不在小岱页 / 大半屏小岱：小岱球头顶冒泡；
-        // - 不在主界面（压栈子页、小岱页、大半屏小岱）：不用悬浮球冒泡，改在底部显示可点的消息条。
+        // - 主界面露着、不在小岱页 / 大半屏小岱、也没有半屏抽屉盖着底栏：小岱球头顶冒泡；
+        //   有半屏抽屉（主页设置、通知来源、收纳设置……）开着时气泡位被抽屉盖住，不用小岱气泡，
+        //   改在底部显示可点的消息条（消息条画在抽屉之上，照样看得到、点得到）；
+        // - 不在主界面（压栈子页、小岱页、大半屏小岱）：不用悬浮球冒泡，同样改在底部显示可点的消息条。
         // 放在导航外层：主界面被压栈页盖住时会退出组合，挂在里面就收不到「切回盒子」那一下。
         if (demo == null) {
+            // 气泡位本来就空着的条件（不在压栈页、不在小岱页、大半屏小岱没开）。
+            // 半屏抽屉 / 独立窗口抽屉盖着底栏的情况由 ClipboardLinkWatcher 自己读 OpenDrawers 判定：
+            // 放在这里算的话，抽屉关掉那一刻计数已归零、重组还没把新值交进来，会拿旧值误判落点。
             val bubbleSlotReady by remember(tabs, pidaiStage) {
                 androidx.compose.runtime.derivedStateOf {
                     topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
@@ -301,11 +306,12 @@ private fun AppSessionContent(
 
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
         PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
-        // 不在主界面时，剪贴板校园链接的底部消息条：点一下直接用内置浏览器打开（与主界面小岱气泡同一去处）
+        // 不在主界面（或主界面有半屏抽屉盖着底栏）时，剪贴板校园链接的底部消息条：
+        // 点一下先收起半屏小岱、再用内置浏览器打开（与主界面小岱气泡同一去处）。
+        // 半屏小岱开着时消息条就在它面板上面，不先收掉的话浏览器页会被半屏小岱压在后面。
         if (demo == null) {
             ClipboardLinkBarHost(onOpen = { link ->
-                ClipboardLinkBar.clear()
-                router.open(AppRoute.Browser(link, external = true))
+                openClipboardLink(link, collapsePidai = { pidaiStage.hover = false }) { route -> router.open(route) }
             })
         }
         // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
