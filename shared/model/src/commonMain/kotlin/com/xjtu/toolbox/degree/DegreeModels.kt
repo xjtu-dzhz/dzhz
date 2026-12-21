@@ -227,7 +227,7 @@ object DegreeBuilder {
                 while (queue.isNotEmpty() && previousNode[sink] == -1) {
                     val from = queue.removeFirst()
                     edges[from].forEachIndexed { index, edge ->
-                        if (edge.remaining > 0 && previousNode[edge.to] == -1) {
+                        if (edge.remaining > 1e-9 && previousNode[edge.to] == -1) {
                             previousNode[edge.to] = from
                             previousEdge[edge.to] = index
                             queue.addLast(edge.to)

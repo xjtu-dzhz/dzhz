@@ -26,9 +26,11 @@ import com.xjtu.toolbox.library.hintText
 import com.xjtu.toolbox.lms.newestTermCourses
 import kotlin.time.Clock
 
-/** 学分展示：保留 .5，整数不带 .0。 */
-internal fun formatCredits(value: Double): String =
-    if (value == kotlin.math.floor(value)) value.toLong().toString() else ((value * 10).toLong() / 10.0).toString()
+/** 学分展示：保留 .5，整数不带 .0；四舍五入到十分位避免浮点累加截断。 */
+internal fun formatCredits(value: Double): String {
+    val tenths = kotlin.math.round(value * 10.0).toLong()
+    return if (tenths % 10L == 0L) (tenths / 10L).toString() else (tenths / 10.0).toString()
+}
 
 /** 首页后台刷新：公开源优先，站点串行静默登录；按源缓存，取到一项就更新一项。 */
 object HomeStatsRefresher {
