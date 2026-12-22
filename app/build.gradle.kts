@@ -48,6 +48,11 @@ android {
         }.getOrNull() ?: 0L
         buildConfigField("long", "SOURCE_COMMIT_MILLIS", "${commitSeconds * 1000}L")
 
+        // PR 测试包（#1092）：默认值表示不是 PR 包，只有下面的 debug 会改写
+        buildConfigField("int", "PR_NUMBER", "0")
+        buildConfigField("String", "PR_HEAD_SHA", "\"\"")
+        buildConfigField("int", "PR_RUN_NUMBER", "0")
+
         // 插件系统的设备测试：样例 APK 作为 androidTest asset，见文件末尾的 preparePluginTestAssets
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -166,6 +171,15 @@ android {
             // 又不想卸载正式版丢数据）。动态快捷方式会使用当前包名。
             if (project.hasProperty("debugSuffix") && !devApp) {
                 applicationIdSuffix = ".debug"
+                // PR Gate 传 -PprNumber / -PprHeadSha / -PprRunNumber：更新源固定为该 PR 的最新构建
+                // （PrBuild.kt）。只对 .debug 包生效，发布的 PR 包就是这个包名
+                providers.gradleProperty("prNumber").orNull?.let { number ->
+                    val sha = providers.gradleProperty("prHeadSha").orNull.orEmpty()
+                    require(Regex("[0-9a-f]{40}").matches(sha)) { "prHeadSha 应为 40 位提交号" }
+                    buildConfigField("int", "PR_NUMBER", number.toInt().toString())
+                    buildConfigField("String", "PR_HEAD_SHA", "\"$sha\"")
+                    buildConfigField("int", "PR_RUN_NUMBER", providers.gradleProperty("prRunNumber").get().toInt().toString())
+                }
             }
         }
         release {

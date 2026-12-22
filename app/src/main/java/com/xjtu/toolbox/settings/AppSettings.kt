@@ -82,6 +82,7 @@ import com.xjtu.toolbox.update.AppChangelog
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.update.AutoUpdateDialog
+import com.xjtu.toolbox.update.PrBuild
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -639,6 +640,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     // 开发版是独立应用（#926）：Dev 应用固定开发版、只走 GitHub；主应用在正式版 / 测试版之间选，另给「安装开发版」入口
     val isDevApp = BuildConfig.IS_DEV_APP
+    val prBuild = PrBuild.current
     var confirmInstallDevApp by remember { mutableStateOf(false) }
     var devAppUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var fetchingDevApp by remember { mutableStateOf(false) }
@@ -646,7 +648,14 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     val tracks = com.xjtu.toolbox.update.UpdateTrack.selectable(isDevApp)
     SmallTitle("更新")
     SettingsCard {
-        if (!isDevApp) {
+        if (prBuild != null) {
+            ArrowPreference(
+                title = "更新来源",
+                summary = "当前为 ${prBuild.label}，只接收 PR #${prBuild.number} 的最新构建；点按查看该 PR",
+                startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+                onClick = { prBuild.openPage(context) }
+            )
+        } else if (!isDevApp) {
             com.xjtu.toolbox.ui.components.AppDropdownPreference(
                 title = "下载线路",
                 items = AppUpdater.channelLabels,
@@ -735,7 +744,10 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                             if (update != null) {
                                 pendingUpdate = update
                             } else {
-                                com.xjtu.toolbox.platform.showBriefMessage("已是最新版本 v${BuildConfig.VERSION_NAME}")
+                                com.xjtu.toolbox.platform.showBriefMessage(
+                                    if (prBuild != null) "已是 PR #${prBuild.number} 的最新构建"
+                                    else "已是最新版本 v${BuildConfig.VERSION_NAME}"
+                                )
                             }
                         },
                         onFailure = {

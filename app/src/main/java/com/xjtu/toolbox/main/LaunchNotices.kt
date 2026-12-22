@@ -33,6 +33,7 @@ import com.xjtu.toolbox.update.AppChangelog
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.update.AutoUpdateDialog
+import com.xjtu.toolbox.update.PrBuild
 import com.xjtu.toolbox.update.UpdateNoticeDialog
 import com.xjtu.toolbox.update.UpdateTrack
 import com.xjtu.toolbox.shell.ShellLaunchLayer
@@ -96,7 +97,7 @@ class LaunchNotices(
         syncInbox(remoteItems)
 
         var update: AppUpdateInfo? = null
-        if (System.currentTimeMillis() - credentialStore.lastAutoUpdateCheckAt >= AppUpdater.AUTO_CHECK_INTERVAL_MS) {
+        if (shouldAutoCheckUpdate(PrBuild.current != null, credentialStore.lastAutoUpdateCheckAt, System.currentTimeMillis())) {
             try {
                 update = AppUpdater.check(
                     channel = credentialStore.updateChannel,
@@ -113,7 +114,8 @@ class LaunchNotices(
         if (picked != null) {
             launchDialogBulletin = picked
             showBulletinDialog.value = true
-        } else if (update != null && !credentialStore.isUpdateNoticeSeen(autoSeenKey(update))) {
+        } else if (update != null && (update.prNumber > 0 || !credentialStore.isUpdateNoticeSeen(autoSeenKey(update)))) {
+            // PR 测试包推迟后下次启动仍提示：测试时需要尽快换到最新构建
             autoUpdate = update
         }
         checkFinished = true
@@ -227,6 +229,7 @@ class LaunchNotices(
     private fun applyHero(remote: List<Bulletin>, update: AppUpdateInfo?) {
         val synthetic = update?.let { info ->
             BulletinRules.syntheticUpdate(info.version, info.channel)
+                .let { if (info.prNumber > 0) it.copy(title = "发现新构建 ${info.version}") else it }
                 .takeUnless { credentialStore.isUpdateNoticeSeen(it.id) }
         }
         heroBulletins = BulletinFeed.visible(
@@ -241,6 +244,7 @@ class LaunchNotices(
     /**
      * 强制更新是公告指定要升到正式版，不能把开了预览开关的人引到预览版上。
      * Dev 应用例外：正式版是主应用的包，装上是另一个应用、修不了它自己，只能取开发版（#926）。
+     * PR 测试包同理，只能取本 PR 的最新构建。
      */
     private fun openPendingUpdate(fallbackUrl: String?) {
         pendingUpdate?.let {
@@ -249,7 +253,12 @@ class LaunchNotices(
         }
         val track = if (BuildConfig.IS_DEV_APP) UpdateTrack.DEV else UpdateTrack.STABLE
         scope.launch {
-            runCatching { AppUpdater.fetchLatest(credentialStore.updateChannel, track) }
+            runCatching {
+                when (val pr = PrBuild.current) {
+                    null -> AppUpdater.fetchLatest(credentialStore.updateChannel, track)
+                    else -> pr.toUpdateInfo(AppUpdater.fetchPrBuild(pr))
+                }
+            }
                 .onSuccess { update ->
                     pendingUpdate = update
                     autoUpdate = update
@@ -269,6 +278,10 @@ class LaunchNotices(
 
     private fun autoSeenKey(update: AppUpdateInfo) = "auto_${update.channel}_${update.version}"
 }
+
+/** 启动时要不要查更新：平时每天一次，PR 测试包每次都查（#1128）。 */
+internal fun shouldAutoCheckUpdate(isPrBuild: Boolean, lastCheckAt: Long, now: Long): Boolean =
+    isPrBuild || now - lastCheckAt >= AppUpdater.AUTO_CHECK_INTERVAL_MS
 
 @Composable
 fun rememberLaunchNotices(credentialStore: CredentialStore): LaunchNotices {

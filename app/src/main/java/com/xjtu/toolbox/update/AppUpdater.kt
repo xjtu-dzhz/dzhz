@@ -98,6 +98,8 @@ data class AppUpdateInfo(
     val versionCode: Int = 0,
     /** 清单里的备用下载地址，主地址失败时依次尝试。 */
     val mirrors: List<String> = emptyList(),
+    /** 来自哪个 PR 的测试构建；0 = 不是。 */
+    val prNumber: Int = 0,
 )
 
 /** Cloudflare R2 上的 stable.json / preview.json 结构。 */
@@ -315,11 +317,30 @@ object AppUpdater {
             response.body?.string() ?: error("服务器没有返回内容")
         }
 
-    /** 仅当远端版本比本机新时返回，给设置里「检查更新」用。 */
+    /** 该 PR 已发布的最新构建，不跟本机比。 */
+    internal suspend fun fetchPrBuild(build: PrBuild): PrBuildManifest = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(build.manifestUrl)
+            .header("Accept", "application/json")
+            .header("User-Agent", "XJTUToolBox/${BuildConfig.VERSION_NAME}")
+            .build()
+        val body = manifestClient.newCall(request).execute().use { response ->
+            // 还没发布过，或 PR 关闭后已清理
+            if (response.code == 404) error("没有找到 PR #${build.number} 的构建，该 PR 可能已关闭")
+            if (!response.isSuccessful) error("服务器响应 ${response.code}")
+            response.body?.string().orEmpty()
+        }
+        build.parseManifest(body) ?: error("PR 构建信息无效")
+    }
+
+    /** 仅当远端版本比本机新时返回，给设置里「检查更新」用。PR 测试包只看本 PR 的构建，不看两个参数。 */
     suspend fun check(
         channel: String,
         track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo? {
+        PrBuild.current?.let { pr ->
+            return fetchPrBuild(pr).takeIf(pr::isSupersededBy)?.let(pr::toUpdateInfo)
+        }
         val latest = fetchLatest(channel, track)
         return latest.takeIf {
             isNewerUpdate(BuildConfig.VERSION_NAME, it, track)

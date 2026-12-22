@@ -343,12 +343,19 @@ internal fun rememberAppHome(
         override fun onPullRefresh() = HomeSignals.requestRefresh(force = true)
         override val channelBadge: HomeChannelBadge?
             get() = if (channelBadgeNow.value) {
-                com.xjtu.toolbox.main.appChannel?.let { HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME) }
+                com.xjtu.toolbox.main.appChannel?.let {
+                    HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.update.PrBuild.current?.label)
+                }
             } else {
                 null
             }
         override val onChannelBadgeTap: () -> Unit
-            get() = { com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
+            get() = {
+                when (val pr = com.xjtu.toolbox.update.PrBuild.current) {
+                    null -> com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标")
+                    else -> pr.openPage(context)
+                }
+            }
         override val bulletins: List<Bulletin> get() = bulletinsNow.value
         override val stats: Map<String, HomeStat> get() = statsNow.value
         override val quickRoutes: List<AppRoute> get() = quickNow.value

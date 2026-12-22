@@ -279,7 +279,11 @@ fun AutoUpdateDialog(
         onDismissRequest = { show.value = false },
         onDismissed = onDismiss,
         anchor = null,
-        title = title ?: if (isPreview) "发现预览版 $version" else "发现新版本 v$version",
+        title = title ?: when {
+            updateInfo.prNumber > 0 -> "发现新构建 $version"
+            isPreview -> "发现预览版 $version"
+            else -> "发现新版本 v$version"
+        },
     ) {
         Column(Modifier.fillMaxWidth()) {
             val published = updateInfo.publishedAtMillis.takeIf { it > 0 }?.let {
