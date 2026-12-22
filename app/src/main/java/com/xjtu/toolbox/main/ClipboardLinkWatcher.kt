@@ -157,6 +157,9 @@ private fun ScanClipboardOnResume(
             try {
                 // 等这一帧画完再读：剪贴板检查不抢启动
                 withFrameNanos { }
+                // 上次「默认打开」的浏览器页已落地、只差前台补结清的抑制：这次前台有焦点的扫描先把它结清
+                // （记已提醒并解除抑制，或确定不在剪贴板里只解除）。读不成时抑制保留，下次前台再试。
+                withContext(Dispatchers.IO) { ClipboardSchoolLink.settleLandedLaunch(context) }
                 // 读到的这次复制先都放进 pending（包括正被默认打开抑制着的那条）：
                 // 是否显示由显示循环现读抑制状态决定——落地记了已提醒就作废，撤销抑制后照常提醒，
                 // 别的链接不受这次默认打开影响。
@@ -275,7 +278,7 @@ private suspend fun presentInBottomBar(
     onPendingChange: (ClipboardLinkHit?) -> Unit,
 ): PresentStep = when (val check = recheck(context, hit)) {
     is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
-    PendingRecheck.Deferred -> awaitSuppressionThenRetry()
+    PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit.target)
     PendingRecheck.Done -> replacePending(null, onPendingChange)
     PendingRecheck.Current -> publishBottomBar(hit, context, window, overlayHost, bubbleSlotReady, active, onPendingChange)
 }
@@ -296,7 +299,7 @@ private suspend fun publishBottomBar(
         !(bubbleSlotReady() && !OpenDrawers.anyOpen)
     if (!stillBottomBar) return PresentStep.Retry
     // 复核返回后抑制可能刚被置位（新一次默认打开）：现读一次，别抢在默认打开前冒出来
-    if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) return awaitSuppressionThenRetry()
+    if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) return awaitSuppressionThenRetry(hit.target)
     ClipboardSchoolLink.markAlerted(context, hit)
     // 带上本窗口的身份：消息条只在叫出它的这个窗口里画（主界面与独立页各挂一个宿主）
     ClipboardLinkBar.show(hit.target, window)
@@ -309,7 +312,7 @@ private suspend fun publishBottomBar(
  * 等的时候也盯抽屉：抽屉一开气泡位就没了，这时不再干等抽屉关，而是回到循环顶部改走底部消息条；
  * 只有气泡位仍然可用时才继续等别的气泡。
  * 这里不盯 lifecycle 状态（读它会让本层随前后台重组）；回到前台时上面的读剪贴板协程会重新跑。
- * 也盯「被默认打开抑制着」：抑制期间不占气泡位；撤销后恢复可用，落地后复核会返回 Done 不再显示。
+ * 默认打开的抑制不在这里等：下面复核（recheck）返回 Deferred 时挂起等这次抑制结束，抑制期间同样不占气泡位。
  */
 private suspend fun presentOnBubbleSlot(
     hit: ClipboardLinkHit,
@@ -321,34 +324,31 @@ private suspend fun presentOnBubbleSlot(
     active: () -> Boolean,
     onPendingChange: (ClipboardLinkHit?) -> Unit,
 ): PresentStep {
-    val toBottomBar = snapshotFlow { bubbleWaitState(hit, bubbleSlotReady, overlayHost, focused) }.first { it != null }!!
+    val toBottomBar = snapshotFlow { bubbleWaitState(bubbleSlotReady, overlayHost, focused) }.first { it != null }!!
     if (!active()) return PresentStep.Finished
     if (toBottomBar) return PresentStep.Retry
     return when (val check = recheck(context, hit)) {
         is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
-        PendingRecheck.Deferred -> awaitSuppressionThenRetry()
+        PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit.target)
         PendingRecheck.Done -> replacePending(null, onPendingChange)
         PendingRecheck.Current -> publishBubble(hit, context, overlayHost, bubbleSlotReady, active, onPendingChange)
     }
 }
 
 /**
- * 等别的气泡让位 / 气泡位被占 / 默认打开抑制着时 snapshotFlow 的判据：
+ * 等别的气泡让位 / 气泡位被占时 snapshotFlow 的判据：
  * true = 改走底部消息条；false = 气泡位空着可以冒；null = 继续等。
  */
 private fun bubbleWaitState(
-    hit: ClipboardLinkHit,
     bubbleSlotReady: () -> Boolean,
     overlayHost: OverlayHostState?,
     focused: Boolean,
 ): Boolean? {
     val barNow = !bubbleSlotReady() || OpenDrawers.anyOpen
-    val suppressedNow = ClipboardSchoolLink.isSuppressedTarget(hit.target)
     val bubbleFree = focused && !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
         ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
     return when {
         barNow -> true
-        suppressedNow -> null
         bubbleFree -> false
         else -> null
     }
@@ -367,7 +367,7 @@ private suspend fun publishBubble(
     val stillBubble = bubbleSlotReady() && !OpenDrawers.anyOpen && !OpenDrawers.anyWindowOpen &&
         overlayHost?.blocking != true && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
     if (!stillBubble) return PresentStep.Retry
-    if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) return awaitSuppressionThenRetry()
+    if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) return awaitSuppressionThenRetry(hit.target)
     ClipboardSchoolLink.markAlerted(context, hit)
     ProactiveBubbleHost.message = clipboardLinkMessage(hit.target)
     onPendingChange(null)
@@ -381,17 +381,19 @@ private fun replacePending(next: ClipboardLinkHit?, onPendingChange: (ClipboardL
 }
 
 /** 这次复制正被默认打开抑制着：挂起等抑制结束（落地记已提醒 / 撤销 / 关开关），再回到循环顶部复核。 */
-private suspend fun awaitSuppressionThenRetry(): PresentStep {
-    awaitSuppressionChanged()
+private suspend fun awaitSuppressionThenRetry(target: String): PresentStep {
+    awaitSuppressionChanged(target)
     return PresentStep.Retry
 }
 
 /**
- * 挂起直到「默认打开抑制」不再是当前这一次（导航落地记了已提醒 / 导航失败被撤销 / 开关关掉）：
+ * 挂起直到「这次复制（[target]）不再被默认打开抑制」：导航落地记了已提醒 / 导航失败被撤销 / 开关关掉，
+ * 或者抑制被换成了**别的地址**的新启动（A 的抑制已被撤销，只是单例里还留着 B 的抑制在等 B 自己结清——
+ * 不能因为 B 还没结清就压着 A 的提醒，审核 #1131 四轮）。
  * 返回后调用方回到循环顶部，按同一把锁里的复核结果决定照常显示还是作废。
  */
-private suspend fun awaitSuppressionChanged() {
-    snapshotFlow { ClipboardSchoolLink.suppressedTarget }.first { it == null }
+private suspend fun awaitSuppressionChanged(target: String) {
+    snapshotFlow { ClipboardSchoolLink.isSuppressedTarget(target) }.first { !it }
 }
 
 /** 正在冒的剪贴板气泡说的是哪条链接；不是剪贴板气泡（或没在冒）返回 null。 */

@@ -702,25 +702,38 @@ class ClipboardLinkWatcherUiTest {
         val a = link
         clipboard.setPrimaryClip(ClipData.newPlainText("test", a))
         var focused by mutableStateOf(true)
+        // 审核 #1131 四轮：用显式信号（复核已被调用）证明 IO 上的扫描确实跑完了、且显示流程已经走到「被抑制」这一步，
+        // 不只推几帧就断言安静——否则扫描晚于抑制释放时，安静断言会假通过。
+        var rechecks = 0
         ClipboardSchoolLink.setEnabled(app, true)
         ClipboardSchoolLink.suppressNextAlert(a)
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = focused)
+                    ClipboardLinkWatcher(
+                        bubbleSlotReady = { true },
+                        focused = focused,
+                        recheck = { context, hit ->
+                            rechecks++
+                            com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
+                        },
+                    )
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                 }
             }
         }
-        pumpFrames(rounds = 20)
+        // 第一次前台扫描已完成，显示流程复核过并因抑制挂起
+        pumpUntil { rechecks >= 1 }
         assertNull("导航未落地：不冒气泡", ProactiveBubbleHost.message)
         assertNull("导航未落地：不弹消息条", ClipboardLinkBar.target)
         assertNull("导航未落地：不记已提醒", ClipboardSchoolLink.lastAlerted(app))
         // 切后台再回来：抑制仍在，仍安静
         compose.runOnIdle { focused = false }
         pumpFrames()
+        val beforeRefocus = rechecks
         compose.runOnIdle { focused = true }
-        pumpFrames(rounds = 20)
+        // 第二次前台扫描也已完成并复核过
+        pumpUntil { rechecks > beforeRefocus }
         assertNull(ProactiveBubbleHost.message)
         assertNull(ClipboardSchoolLink.lastAlerted(app))
         // 导航没落地（被后来的启动替换 / 离线 / 维护）：撤销抑制 → 同一次复制照常提醒
@@ -728,5 +741,86 @@ class ClipboardLinkWatcherUiTest {
         waitForClipboardBubble()
         assertEquals(expectedText, ProactiveBubbleHost.message?.text)
         assertEquals(a, ClipboardSchoolLink.lastAlerted(app)?.target)
+    }
+
+    @Test fun landedDefaultOpenWhoseSettlementWasDeferredIsCompletedByTheNextFocusedScan() {
+        // 审核 #1131 四轮：导航已落地，但结清那一刻窗口没焦点 / 读不成 → 抑制保留、不写盘；
+        // 之后窗口回到前台有焦点，监听器这次扫描先把已打开的那次复制记为已提醒并解除抑制，
+        // 不能把同一次复制当成新的再提醒一遍。
+        val a = link
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", a))
+        var focused by mutableStateOf(true)
+        // 复核被调用且结果是 Deferred 的次数：显式证明显示流程已经走到「被抑制、先挂起」这一步
+        var deferredChecks = 0
+        // 复核结果不是 Deferred 的次数：只有补结清（IO）完成、抑制解除后，复核才会给出非 Deferred 的结论
+        var settledChecks = 0
+        ClipboardSchoolLink.setEnabled(app, true)
+        val hold = ClipboardSchoolLink.suppressNextAlert(a)!!
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(
+                        bubbleSlotReady = { true },
+                        focused = focused,
+                        recheck = { context, hit ->
+                            val result = com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
+                            if (result == com.xjtu.toolbox.browser.PendingRecheck.Deferred) deferredChecks++ else settledChecks++
+                            result
+                        },
+                    )
+                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
+                }
+            }
+        }
+        // 等扫描确实跑完、显示流程复核过并因抑制挂起（结果仍是 Deferred）
+        pumpUntil { deferredChecks >= 1 }
+        // 导航已落地；结清时窗口失焦（canRead=false）：不读剪贴板，抑制保留
+        compose.runOnIdle {
+            assertTrue(ClipboardSchoolLink.markLaunchLanded(hold))
+            assertEquals(
+                com.xjtu.toolbox.browser.LaunchSettlement.Deferred,
+                ClipboardSchoolLink.commitSuppressedLaunch(app, a, hold, canRead = { false }),
+            )
+        }
+        pumpFrames(rounds = 10)
+        assertTrue("落地但未结清：抑制还在", ClipboardSchoolLink.suppressed)
+        assertNull("还没写盘", ClipboardSchoolLink.lastAlerted(app))
+        assertNull("不冒气泡", ProactiveBubbleHost.message)
+        // 回到前台有焦点：这次扫描补结清 → 记为已提醒、解除抑制，不再提醒同一次复制
+        compose.runOnIdle { focused = false }
+        pumpFrames()
+        compose.runOnIdle { focused = true }
+        // 等补结清后的复核确实给出结论（不是 Deferred），而不只是等几个帧
+        pumpUntil { settledChecks >= 1 }
+        assertEquals("补结清后已写盘", a, ClipboardSchoolLink.lastAlerted(app)?.target)
+        assertFalse("补结清后解除抑制", ClipboardSchoolLink.suppressed)
+        pumpFrames(rounds = 10)
+        assertNull("已补记为提醒过，不再冒气泡", ProactiveBubbleHost.message)
+        assertNull(ClipboardLinkBar.target)
+    }
+
+    @Test fun copyWhoseSuppressionWasReplacedByAnUnrelatedLaunchAlertsWithoutWaitingForTheNewLaunch() {
+        // 审核 #1131 四轮：A 的抑制被无关的新启动 B 替换（A 的抑制已撤销），A 不该一直等 B 结清才提醒。
+        val a = link
+        val b = "https://ywtb.xjtu.edu.cn/main.html"
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", a))
+        ClipboardSchoolLink.setEnabled(app, true)
+        ClipboardSchoolLink.suppressNextAlert(a)
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = true)
+                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
+                }
+            }
+        }
+        pumpFrames(rounds = 10)
+        // B 的启动到来：抑制换成 B，A 的抑制已被撤销
+        compose.runOnIdle { ClipboardSchoolLink.suppressNextAlert(b) }
+        // A 的提醒不必等 B 结清：B 的抑制一直留着（尚未落地），A 仍照常冒泡
+        waitForClipboardBubble()
+        assertEquals(expectedText, ProactiveBubbleHost.message?.text)
+        assertEquals(a, ClipboardSchoolLink.lastAlerted(app)?.target)
+        assertTrue("B 的抑制还在等它自己落地", ClipboardSchoolLink.isSuppressedTarget(b))
     }
 }

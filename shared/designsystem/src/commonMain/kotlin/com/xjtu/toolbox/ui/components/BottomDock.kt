@@ -69,7 +69,16 @@ fun Modifier.reportBottomDock(active: Boolean = true): Modifier {
     }
     return onGloballyPositioned { coordinates ->
         if (!coordinates.isAttached) return@onGloballyPositioned
-        val top = coordinates.boundsInWindow().top.roundToInt()
+        // 节点被完全裁剪出窗口（例如把半屏面板的把手往下拖、输入栏整个移出窗口）时 boundsInWindow() 返回 Rect.Zero：
+        // 那不是「顶边在 0px」，不能当成有效位置报上去（否则消息条会被抬到屏幕顶）。撤销登记、忘掉旧位置，
+        // 等它重新进入窗口量到真实顶边再报。
+        val bounds = coordinates.boundsInWindow()
+        if (bounds.isEmpty) {
+            lastTop[0] = -1
+            BottomDock.clear(key)
+            return@onGloballyPositioned
+        }
+        val top = bounds.top.roundToInt()
         lastTop[0] = top
         if (visible) BottomDock.report(key, window, top)
     }

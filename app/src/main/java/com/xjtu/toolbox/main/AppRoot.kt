@@ -38,10 +38,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -49,6 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.AppLoginStateViewModel
 import com.xjtu.toolbox.auth.LocalAppLoginState
@@ -85,7 +89,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.ui.components.showReplacing
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -100,14 +106,19 @@ import kotlin.coroutines.resume
  * 应用的根：导航、启动时的登录恢复、前后台与网络变化、协议与公告。
  *
  * @param initialRoute 启动意图要打开的页面（深链、快捷方式、通知、小组件），消费后回调 [onInitialRouteConsumed]
+ * @param launchOwner 这一趟启动请求的所有权对象（Activity 的请求实例）：消费回调把它原样交回，
+ *   Activity 只认自己当前那条的对象身份才清（审核 #1131 四轮 Major：旧启动迟到的消费不能清掉新启动）
+ * @param schoolLinkHold 这条启动是校园链接「默认打开」时的剪贴板抑制凭据；不是校园链接启动为 null
  * @param initialTab 启动意图要切到的 tab
  * @param onReady 首帧画出后调用，SplashScreen 据此消失
  */
 @Composable
-fun AppRoot(
+internal fun AppRoot(
     initialRoute: AppRoute?,
     initialLmsRecipient: String? = null,
-    onInitialRouteConsumed: () -> Unit,
+    launchOwner: Any? = null,
+    schoolLinkHold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold? = null,
+    onInitialRouteConsumed: (Any?) -> Unit,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
     onReady: () -> Unit,
@@ -125,7 +136,7 @@ fun AppRoot(
     val session = demo ?: loginState.accountId
     AccountPageScope(session, demo != null) {
         AppSessionContent(
-            viewModel, demo, initialRoute, initialLmsRecipient, onInitialRouteConsumed,
+            viewModel, demo, initialRoute, initialLmsRecipient, launchOwner, schoolLinkHold, onInitialRouteConsumed,
             initialTab, onInitialTabConsumed, onReady,
         )
     }
@@ -137,7 +148,9 @@ private fun AppSessionContent(
     demo: DemoScheduleHost?,
     initialRoute: AppRoute?,
     initialLmsRecipient: String?,
-    onInitialRouteConsumed: () -> Unit,
+    launchOwner: Any?,
+    schoolLinkHold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold?,
+    onInitialRouteConsumed: (Any?) -> Unit,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
     onReady: () -> Unit,
@@ -173,7 +186,7 @@ private fun AppSessionContent(
     RegisterAppWindow(mainWindow)
     SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed)
     LaunchRouteEffect(
-        initialRoute, restore.gateReady, router, tabs, onInitialRouteConsumed,
+        initialRoute, launchOwner, schoolLinkHold, restore.gateReady, router, tabs, onInitialRouteConsumed,
         initialLmsRecipient, loginState.accountId.takeIf { demo == null },
     )
     if (demo == null) MainHandoffEffect(restore.gateReady, router)
@@ -475,16 +488,21 @@ internal fun openLaunchRoute(
 @Composable
 private fun LaunchRouteEffect(
     initialRoute: AppRoute?,
+    launchOwner: Any?,
+    schoolLinkHold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold?,
     gateReady: Boolean,
     router: AppRouter,
     tabs: MainTabState,
-    onConsumed: () -> Unit,
+    onConsumed: (Any?) -> Unit,
     lmsRecipient: String?,
     sessionAccount: String?,
 ) {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val windowInfo = LocalWindowInfo.current
     // 登录恢复前由 Activity 保有请求，避免切号重建页面时丢掉尚未处理的跳转。
-    LaunchedEffect(initialRoute, gateReady, lmsRecipient, sessionAccount) {
+    // launchOwner 也是 key：同路由的新一次启动（新对象）必须重启这一趟，旧那趟被取消时不能收尾新启动。
+    LaunchedEffect(initialRoute, launchOwner, gateReady, lmsRecipient, sessionAccount) {
         if (initialRoute == null) return@LaunchedEffect
         if (!gateReady) {
             // 日程在底栏时先切过去显示缓存，不提前消费启动请求。
@@ -502,8 +520,30 @@ private fun LaunchRouteEffect(
         }
         // 系统「默认打开」的剪贴板抑制：只有导航真的落地（router.tryOpen 返回 true）才记为已提醒并解除抑制；
         // 没落地（离线、维护、被拒绝）就撤销抑制，同一次复制之后照常提醒（审核 #1131 三轮）。
-        withContext(Dispatchers.IO) { settleSchoolLinkLaunch(context, initialRoute, opened) }
-        onConsumed()
+        // 结清只在窗口 RESUMED 且有焦点时读剪贴板：此刻不满足 / 读不成，抑制留着并记为已落地，
+        // 由前台扫描补结清（审核 #1131 四轮）。这里先记上「已落地」，免得 Activity 销毁时被当成没落地而撤销。
+        if (schoolLinkHold != null && opened) com.xjtu.toolbox.browser.ClipboardSchoolLink.markLaunchLanded(schoolLinkHold)
+        // 在真正读之前现查窗口焦点与生命周期状态（不能读进 effect 启动时的快照：挂起期间可能已经失焦）
+        val canRead = { windowInfo.isWindowFocused && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        withContext(Dispatchers.IO) { settleSchoolLinkLaunch(context, initialRoute, opened, canRead, schoolLinkHold) }
+        // 只消费自己那条启动请求：把所有权对象原样交回，Activity 按对象身份决定清不清——
+        // 结清在 IO 上挂起期间来的新启动（新对象）不能被旧启动的恢复清掉（审核 #1131 四轮 Major）。
+        onConsumed(launchOwner)
+    }
+    // 导航已落地、只差前台扫描补结清的剪贴板抑制：每次回到前台（RESUMED）且窗口有焦点时补结清一次。
+    // 抑制还没落地（导航没完成）时这里什么都不做，照常交给上面的启动结清。
+    LaunchedEffect(lifecycle, windowInfo) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                // 等这一帧画完；窗口没焦点（分屏 / 多窗口里另一个窗口有焦点）时不读，等下次回到前台有焦点再补结清
+                snapshotFlow { windowInfo.isWindowFocused }.first { it }
+                withFrameNanos { }
+                withContext(Dispatchers.IO) { com.xjtu.toolbox.browser.ClipboardSchoolLink.settleLandedLaunch(context) }
+                awaitCancellation()
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
     }
 }
 
@@ -511,15 +551,28 @@ private fun LaunchRouteEffect(
  * 启动导航结束后结清「系统默认打开」的剪贴板抑制（审核 #1131 三轮）：
  * - 不是校园链接启动：什么都不做；
  * - 导航真的落地（[opened] = true，浏览器页已打开）：把剪贴板里与闸门选定地址相同的那次复制记为已提醒并解除抑制；
+ *   只在 [canRead] 为真（窗口 RESUMED 且有焦点）时读剪贴板；此刻不满足 / 读不成时保留抑制并记为已落地待结清，
+ *   由监听器前台有焦点的扫描补上（审核 #1131 四轮）；
  * - 导航没落地（离线、维护、被拒绝）：只撤销抑制、不写盘，同一次复制之后照常提醒。
+ *
+ * @param hold 这条启动的抑制凭据（[com.xjtu.toolbox.MainActivity.LaunchRequest.hold]）；null = 不是校园链接启动或没有抑制
  */
-internal fun settleSchoolLinkLaunch(context: Context, route: AppRoute?, opened: Boolean) {
+internal fun settleSchoolLinkLaunch(
+    context: Context,
+    route: AppRoute?,
+    opened: Boolean,
+    canRead: () -> Boolean = { true },
+    hold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold? = null,
+) {
     if (route == null || !route.isSchoolLinkLaunch()) return
     val url = (route as AppRoute.Browser).url
+    // 只结清自己的凭据：给了 hold 就只认它（旧启动迟到的结清动不了新启动的抑制）；
+    // 没给（只按路由结清的调用方 / 单测）才按当前抑制的地址找回凭据。
+    val owner = hold ?: com.xjtu.toolbox.browser.ClipboardSchoolLink.pendingLaunchFor(url) ?: return
     if (opened) {
-        com.xjtu.toolbox.browser.ClipboardSchoolLink.commitSuppressedLaunch(context, url)
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.commitSuppressedLaunch(context, url, owner, canRead)
     } else {
-        com.xjtu.toolbox.browser.ClipboardSchoolLink.cancelSuppressedLaunch(url)
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.cancelSuppressedLaunch(owner)
     }
 }
 

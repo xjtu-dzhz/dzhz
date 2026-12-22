@@ -7,10 +7,18 @@ import android.content.Context
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -30,6 +38,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentScreen
@@ -42,6 +51,7 @@ import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.ui.components.BottomDock
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.PidaiPanel
+import com.xjtu.toolbox.ui.components.reportBottomDock
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -274,5 +284,36 @@ class ClipboardLinkBarDockUiTest {
         }
         assertNull("滑过阈值松手后收起", ClipboardLinkBar.target)
         assertTrue("横滑不会打开链接", opened.isEmpty())
+    }
+
+    /** 审核 #1131 四轮：输入区被完全裁剪出窗口（bounds 为空）时撤销登记，不能把 Rect.Zero 的 top=0 当成有效顶边。 */
+    @Test fun clippedOutDockIsNotReportedAtTheTopOfTheWindow() {
+        var windowToken: Any? = null
+        val topPx = with(compose.density) { 420.dp.roundToPx() }
+        val offset = mutableStateOf(0)
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    val windowInfo = LocalWindowInfo.current
+                    SideEffect { windowToken = windowInfo }
+                    // 容器把整块输入区裁在窗口之外：往下移超过窗口高度后节点完全不可见
+                    Box(Modifier.fillMaxSize().clipToBounds()) {
+                        Box(Modifier.fillMaxWidth().padding(top = 420.dp).offset { IntOffset(0, offset.value) }) {
+                            Box(Modifier.fillMaxWidth().height(80.dp).reportBottomDock())
+                        }
+                    }
+                }
+            }
+        }
+        pump()
+        assertEquals("输入区可见时登记它的顶边", topPx, BottomDock.topIn(windowToken))
+        // 把它整个移出窗口（往下移超过窗口高度）：bounds 为空 → 撤销登记，topIn 不应变成 0
+        compose.runOnIdle { offset.value = 10_000 }
+        pump()
+        assertNull("完全裁剪后不该再登记（更不能报成 0）", BottomDock.topIn(windowToken))
+        // 重新移回窗口内：重新登记真实的顶边
+        compose.runOnIdle { offset.value = 0 }
+        pump()
+        assertEquals("重新可见后按真实顶边登记", topPx, BottomDock.topIn(windowToken))
     }
 }

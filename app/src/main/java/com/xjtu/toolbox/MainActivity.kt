@@ -73,20 +73,30 @@ class MainActivity : AppWindowActivity() {
         const val EXTRA_PLUGIN_PAGE = "extra_plugin_page"
 
         /**
-         * 上一个启动请求（还在等登录恢复、尚未落地）被新启动替换时调用：它若是校园链接启动、已经置过剪贴板抑制，
-         * 这里只撤销抑制、不记已提醒，那次复制之后照常提醒（审核 #1131 三轮）。
+         * 消费回调交回它处理完的那条请求 [consumed] 后，应当保留的当前请求：
+         * 只有它正是当前这条（对象身份 `===`）才清成 null；期间来的新请求（新对象）原样保留（审核 #1131 四轮 Major）。
          */
-        internal fun cancelSupersededSchoolLinkLaunch(previous: AppRoute?) {
-            val browser = previous as? AppRoute.Browser ?: return
-            if (!browser.isSchoolLinkLaunch()) return
-            com.xjtu.toolbox.browser.ClipboardSchoolLink.cancelSuppressedLaunch(browser.url)
-        }
+        internal fun launchRequestAfterConsumed(current: LaunchRequest?, consumed: Any?): LaunchRequest? =
+            if (current === consumed) null else current
     }
+
+    /**
+     * 一次启动请求（深链 / 通知 / 小组件 / 默认打开）：路由、学堂收件人和它置下的剪贴板抑制凭据是同一次启动的，
+     * 整条替换、整条消费。每次写入都换一个新对象；消费回调只认自己那条的**对象身份**（`===`），
+     * 不能比路由相等（`AppRoute.Schedule` 这类 data object 两次启动相等）——旧启动迟到的消费 / 结清
+     * 不能动到新启动（审核 #1131 四轮 Major）。
+     */
+    internal class LaunchRequest(
+        val route: AppRoute?,
+        val recipient: String? = null,
+        /** 这次启动是校园链接「默认打开」时置下的抑制凭据；结清 / 撤销都交回它。 */
+        val hold: com.xjtu.toolbox.browser.ClipboardSchoolLink.LaunchHold? = null,
+    )
 
     /** 登录恢复完成（首帧已画出）后为 true，SplashScreen 据此消失。 */
     private var isAppReady = false
-    private val launchRoute = mutableStateOf<AppRoute?>(null)
-    private val launchRecipient = mutableStateOf<String?>(null)
+    /** 当前这一条启动请求；null = 没有待处理的启动。 */
+    private val launchRequest = mutableStateOf<LaunchRequest?>(null)
     private val launchTab = mutableStateOf<BottomTab?>(null)
     private var incomingImages: Job? = null
 
@@ -109,12 +119,15 @@ class MainActivity : AppWindowActivity() {
         PidaiAppearanceHost.load(this) // 首帧前读入，免得底栏先闪默认形象
 
         setWindowContent {
+            val request = launchRequest.value
             AppRoot(
-                initialRoute = launchRoute.value,
-                initialLmsRecipient = launchRecipient.value,
-                onInitialRouteConsumed = {
-                    launchRoute.value = null
-                    launchRecipient.value = null
+                initialRoute = request?.route,
+                initialLmsRecipient = request?.recipient,
+                launchOwner = request,
+                schoolLinkHold = request?.hold,
+                onInitialRouteConsumed = { consumed ->
+                    // 只消费自己那条：IO 上结清期间来的新启动（新对象）不能被旧启动的恢复清掉
+                    launchRequest.value = launchRequestAfterConsumed(launchRequest.value, consumed)
                 },
                 initialTab = launchTab.value,
                 onInitialTabConsumed = { launchTab.value = null },
@@ -124,6 +137,13 @@ class MainActivity : AppWindowActivity() {
                 },
             )
         }
+    }
+
+    override fun onDestroy() {
+        // 实例销毁（含进程内重建）：还没落地的校园链接抑制带不走也结不清了，交还它（撤销抑制，让同一次复制照常提醒）；
+        // 已经落地、只差前台扫描补结清的（hold.landed）留给监听器，不在这里撤销（审核 #1131 四轮）。
+        launchRequest.value?.hold?.let { com.xjtu.toolbox.browser.ClipboardSchoolLink.abandonUnlandedLaunch(it) }
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -146,29 +166,33 @@ class MainActivity : AppWindowActivity() {
     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
     private fun consumeLaunchIntent(intent: Intent?) {
         incomingImages?.cancel()
-        launchRecipient.value = null
         // 上一个还没落地的启动（等登录恢复期间）被这次新启动替换：它若置过剪贴板抑制，先撤销，
         // 不把那次复制的提醒吞掉（审核 #1131 三轮：被后来的启动替换时不得留下持久的已提醒记录）。
-        cancelSupersededSchoolLinkLaunch(launchRoute.value)
+        // 只撤销旧请求自己的凭据：新请求即便打开同一地址也各有各的抑制（审核 #1131 四轮）。
+        launchRequest.value?.hold?.let { com.xjtu.toolbox.browser.ClipboardSchoolLink.cancelSuppressedLaunch(it) }
+        launchRequest.value = null
         if (intent?.action == StackWidgetUpdater.OPEN_CARD) {
             // 集合行由启动器填充，只认这三种卡片，不读取其它内部启动参数。
             val stackCard = intent.takeIf(::isInternalLaunchIntent)?.getStringExtra(StackWidgetUpdater.EXTRA_CARD)
-            launchRoute.value = StackWidgetCard.fromKey(stackCard)?.route
+            launchRequest.value = LaunchRequest(route = StackWidgetCard.fromKey(stackCard)?.route)
             launchTab.value = null
             return
         }
         val internalRoute = intent?.takeIf(::isInternalLaunchIntent)?.getStringExtra(EXTRA_LAUNCH_ROUTE)
         if (internalRoute == com.xjtu.toolbox.dev.DemoOptions.LAUNCH_ID) {
             com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = true
-            launchRoute.value = if (com.xjtu.toolbox.dev.DemoOptions.isActive()) null else AppRoute.Settings
+            launchRequest.value = LaunchRequest(route = if (com.xjtu.toolbox.dev.DemoOptions.isActive()) null else AppRoute.Settings)
             launchTab.value = null
             return
         }
         val target = internalRoute?.let(::appRouteOf)
-        launchRecipient.value = lmsRecipient(intent, target)
+        val recipient = lmsRecipient(intent, target)
         if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
             val extras = intent?.takeIf(::isInternalLaunchIntent)
-            launchRoute.value = intent?.let(::resolveLaunchIntent)?.route ?: target
+            launchRequest.value = LaunchRequest(
+                route = intent?.let(::resolveLaunchIntent)?.route ?: target,
+                recipient = recipient,
+            )
             launchTab.value = extras?.getStringExtra(EXTRA_LAUNCH_TAB)
                 ?.let { name -> BottomTab.entries.firstOrNull { it.name == name } }
             return
@@ -186,13 +210,14 @@ class MainActivity : AppWindowActivity() {
         // 而且这里只置位、不记已提醒：要等 LaunchRouteEffect 确认浏览器页真的打开了才落盘记已提醒；
         // 导航失败或被后来的启动替换则撤销抑制，那次复制照常提醒（审核 #1131 三轮）。
         val schoolLinkLaunch = deepLink?.route.takeIf { it.isSchoolLinkLaunch() }
-        if (schoolLinkLaunch is AppRoute.Browser) com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert(schoolLinkLaunch.url)
+        val hold = (schoolLinkLaunch as? AppRoute.Browser)?.let { com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert(it.url) }
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
-        launchRoute.value = deepLink?.route ?: target
+        val route = deepLink?.route ?: target
+        launchRequest.value = LaunchRequest(route = route, recipient = recipient, hold = hold)
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
         // 学堂消息等登录恢复并核实收件人后再确认收纳。
-        launchRoute.value?.takeIf { launchRecipient.value == null && extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
+        route?.takeIf { recipient == null && extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
             val ids = (route as? com.xjtu.toolbox.nav.AppRoute.Browser)?.url?.takeIf { it.isNotBlank() }
                 ?.let { listOf("notice:$it") }.orEmpty()
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(ids, com.xjtu.toolbox.inbox.InboxCategories.ofRoute(route))
@@ -282,7 +307,9 @@ class MainActivity : AppWindowActivity() {
         com.xjtu.toolbox.inbox.InboxStore.markRead(inboxIds)
         // 和页内「问小岱」一样：只填进输入框、通知内容挂成「附带」标签，由用户自己发
         AgentPendingPrompt.set(text, snapshot = snapshot, draftOnly = true, label = "通知")
-        launchRoute.value = com.xjtu.toolbox.nav.AppRoute.Agent
+        // 点通知里的「问小岱」是这次启动的一部分：同一条 Intent 可能已置过路由 / 抑制，换成同一条请求里的问小岱
+        launchRequest.value?.hold?.let { com.xjtu.toolbox.browser.ClipboardSchoolLink.cancelSuppressedLaunch(it) }
+        launchRequest.value = LaunchRequest(route = com.xjtu.toolbox.nav.AppRoute.Agent)
     }
 
     private fun importSharedMaterial(target: DeepLinkRouter.DeepLinkTarget) {

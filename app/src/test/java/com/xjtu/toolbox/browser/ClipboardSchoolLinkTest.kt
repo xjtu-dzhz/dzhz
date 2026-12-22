@@ -533,7 +533,8 @@ class ClipboardSchoolLinkTest {
         assertFalse("目的地不是这次打开的地址，不能被抑制吞掉", ClipboardSchoolLink.isSuppressedTarget(destination))
         assertFalse("剪贴板里的目的地不属于这次抑制", ClipboardSchoolLink.isSuppressedTarget(hit!!.target))
         // 即便走到「导航落地」，也只解除中转地址的抑制，不把目的地那次复制记成已提醒
-        assertTrue(ClipboardSchoolLink.commitSuppressedLaunch(app, route.url))
+        val hold = ClipboardSchoolLink.pendingLaunchFor(route.url)!!
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.commitSuppressedLaunch(app, route.url, hold))
         assertNull("目的地没有被记为已提醒", ClipboardSchoolLink.lastAlerted(app))
         assertFalse(ClipboardSchoolLink.suppressed)
         // 监听器复核：这次复制仍可正常提醒
@@ -546,20 +547,20 @@ class ClipboardSchoolLinkTest {
         ClipboardSchoolLink.setEnabled(app, true)
         val hit = ClipboardSchoolLink.findNew(app)!!
         // 只置位抑制、导航还没落地：不记已提醒，复核说「先等着」
-        ClipboardSchoolLink.suppressNextAlert(link)
+        val first = ClipboardSchoolLink.suppressNextAlert(link)!!
         assertNull("导航落地前不写盘", ClipboardSchoolLink.lastAlerted(app))
         assertEquals(PendingRecheck.Deferred, ClipboardSchoolLink.recheckPending(app, hit))
 
         // 导航失败（离线 / 维护 / 被后来的启动替换）：撤销抑制，不写盘，复核恢复为可显示
-        ClipboardSchoolLink.cancelSuppressedLaunch(link)
+        assertTrue(ClipboardSchoolLink.cancelSuppressedLaunch(first))
         assertFalse(ClipboardSchoolLink.suppressed)
         assertNull(ClipboardSchoolLink.lastAlerted(app))
         assertEquals(PendingRecheck.Current, ClipboardSchoolLink.recheckPending(app, hit))
 
         // 再来一次并真的落地：此刻才记为已提醒并解除抑制；之后复核返回「不用再显示」
-        ClipboardSchoolLink.suppressNextAlert("http://JWXT.XJTU.EDU.CN/cjcx?xq=1")
+        val second = ClipboardSchoolLink.suppressNextAlert("http://JWXT.XJTU.EDU.CN/cjcx?xq=1")!!
         assertEquals(PendingRecheck.Deferred, ClipboardSchoolLink.recheckPending(app, hit))
-        assertTrue(ClipboardSchoolLink.commitSuppressedLaunch(app, link))
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.commitSuppressedLaunch(app, link, second))
         assertFalse(ClipboardSchoolLink.suppressed)
         assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
         assertEquals(PendingRecheck.Done, ClipboardSchoolLink.recheckPending(app, hit))
@@ -568,17 +569,17 @@ class ClipboardSchoolLinkTest {
     @Test fun committingALaunchIgnoresACopyThatIsNoLongerTheLaunchedDestination() {
         val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
         ClipboardSchoolLink.setEnabled(app, true)
-        ClipboardSchoolLink.suppressNextAlert(link)
+        val otherCopy = ClipboardSchoolLink.suppressNextAlert(link)!!
         // 剪贴板已经换成别的校园链接：落地只解除抑制，不把新的那条记成已提醒
         copy("https://ywtb.xjtu.edu.cn/main.html")
-        assertTrue(ClipboardSchoolLink.commitSuppressedLaunch(app, link))
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.commitSuppressedLaunch(app, link, otherCopy))
         assertNull(ClipboardSchoolLink.lastAlerted(app))
         assertFalse(ClipboardSchoolLink.suppressed)
         // 开关关着时落地：不读剪贴板、不写盘，只解除抑制
         ClipboardSchoolLink.setEnabled(app, false)
         copy(link)
-        ClipboardSchoolLink.suppressNextAlert(link)
-        assertTrue(ClipboardSchoolLink.commitSuppressedLaunch(app, link))
+        val disabled = ClipboardSchoolLink.suppressNextAlert(link)!!
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.commitSuppressedLaunch(app, link, disabled))
         assertNull(ClipboardSchoolLink.lastAlerted(app))
         assertFalse(ClipboardSchoolLink.suppressed)
     }
@@ -588,5 +589,141 @@ class ClipboardSchoolLinkTest {
         assertEquals("比较键不还原中转页", clipboardTargetKey(relay), clipboardTargetKey(relay).also { assertTrue(it.startsWith("https://login.xjtu.edu.cn/cas/login")) })
         assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", clipboardTargetKey("JWXT.XJTU.EDU.CN/cjcx?xq=1"))
         assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", clipboardTargetKey("http://jwxt.xjtu.edu.cn/cjcx?xq=1"))
+    }
+
+    // ── 审核 #1131 四轮：抑制按凭据对象认领；结清只在前台有焦点时读剪贴板；读不成保留抑制等补结清 ──
+
+    @Test fun settlementWaitsForForegroundFocusWithoutTouchingTheClipboard() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(link)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val hold = ClipboardSchoolLink.suppressNextAlert(link)!!
+        var probes = 0
+        // 导航已落地，但结清时窗口不在前台有焦点：一次也不读剪贴板，抑制保留并记为已落地
+        val result = ClipboardSchoolLink.commitSuppressedLaunch(app, link, hold, canRead = { false }) {
+            probes++
+            ClipboardProbe.Unreadable
+        }
+        assertEquals(LaunchSettlement.Deferred, result)
+        assertEquals("没焦点时一次也不读剪贴板", 0, probes)
+        assertTrue("抑制还在", ClipboardSchoolLink.suppressed)
+        assertNull("还没结清：不写盘", ClipboardSchoolLink.lastAlerted(app))
+        // 之后前台有焦点的扫描补结清：这次才读剪贴板，把已打开的那次复制记为已提醒并解除抑制
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.settleLandedLaunch(app))
+        assertFalse(ClipboardSchoolLink.suppressed)
+        assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
+        // 结清后不再有可补结清的抑制
+        assertNull(ClipboardSchoolLink.settleLandedLaunch(app))
+    }
+
+    @Test fun unreadableSettlementKeepsTheSuppressionUntilAFocusedScanCanRecordTheCopy() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(link)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val hold = ClipboardSchoolLink.suppressNextAlert(link)!!
+        // 读取抛异常（剪贴板服务不可用）：不能当成「剪贴板里没有那条链接」而无记录清掉抑制
+        val failed = ClipboardSchoolLink.commitSuppressedLaunch(app, link, hold) { ClipboardProbe.Unreadable }
+        assertEquals(LaunchSettlement.Deferred, failed)
+        assertTrue("读不成时抑制保留", ClipboardSchoolLink.suppressed)
+        assertNull("读不成时不写盘", ClipboardSchoolLink.lastAlerted(app))
+        // 前台扫描还是读不成：继续保留
+        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.settleLandedLaunch(app) { ClipboardProbe.Unreadable })
+        assertTrue(ClipboardSchoolLink.suppressed)
+        // 下一次前台有焦点、能读了：补记为已提醒并解除抑制，之后不会把同一次复制当成新的再提醒
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.settleLandedLaunch(app))
+        assertFalse(ClipboardSchoolLink.suppressed)
+        assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
+        assertNull("同一次复制不再提醒", ClipboardSchoolLink.findNew(app))
+    }
+
+    @Test fun definitiveAbsenceAtSettlementClearsSuppressionWithoutPersistingAnything() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(link)
+        ClipboardSchoolLink.setEnabled(app, true)
+        // 剪贴板空（确定没有可用文本）：解除抑制、不写盘，之后也没有待补结清的
+        val hold = ClipboardSchoolLink.suppressNextAlert(link)!!
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.commitSuppressedLaunch(app, link, hold) { ClipboardProbe.Absent })
+        assertFalse("确定不在剪贴板里：解除抑制", ClipboardSchoolLink.suppressed)
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+        assertNull(ClipboardSchoolLink.settleLandedLaunch(app))
+        // 敏感 / 多条目同理：确定不是那条链接，解除抑制而不是卡死
+        val secret = ClipData.newPlainText("密码", link).apply {
+            description.extras = android.os.PersistableBundle().apply {
+                putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        assertEquals(ClipboardProbe.Absent, probeClipboard(describe = { secret.description }, fetch = { secret }))
+        val multi = ClipData.newPlainText("test", link).apply { addItem(ClipData.Item("https://ywtb.xjtu.edu.cn/main.html")) }
+        assertEquals(ClipboardProbe.Absent, probeClipboard(describe = { multi.description }, fetch = { multi }))
+        val second = ClipboardSchoolLink.suppressNextAlert(link)!!
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.commitSuppressedLaunch(app, link, second) { ClipboardProbe.Absent })
+        assertFalse(ClipboardSchoolLink.suppressed)
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+    }
+
+    @Test fun probeSeparatesDefinitiveAbsenceFromReadFailure() {
+        val plain = ClipData.newPlainText("test", "https://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        // 读到了可用文本
+        val text = probeClipboard(describe = { plain.description }, fetch = { plain })
+        assertTrue(text is ClipboardProbe.Text)
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", (text as ClipboardProbe.Text).snapshot.text)
+        // 确定没有：空剪贴板 / 取回 null / 空白文本
+        assertEquals(ClipboardProbe.Absent, probeClipboard(describe = { null }, fetch = { plain }))
+        assertEquals(ClipboardProbe.Absent, probeClipboard(describe = { plain.description }, fetch = { null }))
+        assertEquals(ClipboardProbe.Absent, probeClipboard(describe = { plain.description }, fetch = { ClipData.newPlainText("test", "   ") }))
+        // 读取本身失败：描述抛 / 取内容抛，都不能当成「确定没有」
+        assertEquals(
+            ClipboardProbe.Unreadable,
+            probeClipboard(describe = { throw SecurityException("denied") }, fetch = { plain }),
+        )
+        assertEquals(
+            ClipboardProbe.Unreadable,
+            probeClipboard(describe = { plain.description }, fetch = { throw IllegalStateException("service unavailable") }),
+        )
+        // 旧读法保持兼容：读失败与确定没有都给 null
+        assertNull(readClipboardSnapshot(describe = { throw SecurityException("denied") }, fetch = { plain }))
+        assertNull(readClipboardSnapshot(describe = { null }, fetch = { plain }))
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", readClipboardSnapshot(describe = { plain.description }, fetch = { plain })?.text)
+    }
+
+    @Test fun staleHoldCanNeitherCommitNorCancelNorAbandonANewerLaunchOfTheSameUrl() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(link)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val first = ClipboardSchoolLink.suppressNextAlert(link)!!
+        val second = ClipboardSchoolLink.suppressNextAlert(link)!!
+        assertFalse("同地址两次启动是不同的凭据", first === second)
+        // 旧启动迟到的结清 / 撤销 / 交还 / 标记落地都动不了新启动的抑制
+        assertEquals(LaunchSettlement.NotOwner, ClipboardSchoolLink.commitSuppressedLaunch(app, link, first))
+        assertFalse(ClipboardSchoolLink.cancelSuppressedLaunch(first))
+        assertFalse(ClipboardSchoolLink.markLaunchLanded(first))
+        ClipboardSchoolLink.abandonUnlandedLaunch(first)
+        assertTrue("新启动的抑制还在", ClipboardSchoolLink.suppressed)
+        assertNull("旧启动的结清没有把这次复制记成已提醒", ClipboardSchoolLink.lastAlerted(app))
+        // 新启动自己结清才生效
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(second))
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.settleLandedLaunch(app))
+        assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
+    }
+
+    @Test fun landedLaunchSurvivesOwnerDestructionButUnlandedIsAbandoned() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(link)
+        ClipboardSchoolLink.setEnabled(app, true)
+        // 还没落地就销毁：撤销抑制，同一次复制照常提醒
+        val unlanded = ClipboardSchoolLink.suppressNextAlert(link)!!
+        ClipboardSchoolLink.abandonUnlandedLaunch(unlanded)
+        assertFalse("没落地的抑制随 Activity 一起交还", ClipboardSchoolLink.suppressed)
+        assertNull(ClipboardSchoolLink.settleLandedLaunch(app))
+        assertEquals(link, ClipboardSchoolLink.findNew(app)?.target)
+        // 已经落地、只差前台扫描补结清：销毁 Activity 不撤销，留给监听器补结清
+        val landed = ClipboardSchoolLink.suppressNextAlert(link)!!
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(landed))
+        assertFalse("已落地的不能按导航失败撤销", ClipboardSchoolLink.cancelSuppressedLaunch(landed))
+        ClipboardSchoolLink.abandonUnlandedLaunch(landed)
+        assertTrue("已落地的抑制留给监听器补结清", ClipboardSchoolLink.suppressed)
+        assertEquals(LaunchSettlement.Settled, ClipboardSchoolLink.settleLandedLaunch(app))
+        assertFalse(ClipboardSchoolLink.suppressed)
+        assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
     }
 }

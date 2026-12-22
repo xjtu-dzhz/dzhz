@@ -257,4 +257,22 @@ class ExternalEntrySecurityTest {
         com.xjtu.toolbox.browser.ClipboardSchoolLink.clearSuppressed()
         assertFalse(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget(clipboardTarget))
     }
+
+    @Test
+    fun `启动请求的消费只认自己那条的对象身份`() {
+        // 审核 #1131 四轮 Major：旧启动在 IO 上结清期间来了新启动，旧恢复交回的消费回调不能把新请求清掉。
+        val a = MainActivity.LaunchRequest(AppRoute.Schedule)
+        val b = MainActivity.LaunchRequest(AppRoute.Schedule)
+        // 同目的地（data object 两次启动相等）也是两条不同的请求
+        assertFalse(a === b)
+        assertEquals("路由相等不代表是同一次启动", AppRoute.Schedule, AppRoute.Schedule)
+        // 旧请求迟到：当前已是新请求，保留新请求
+        assertTrue("旧请求的消费不能清掉新启动", MainActivity.launchRequestAfterConsumed(b, a) === b)
+        // 自己消费自己：清掉
+        assertNull(MainActivity.launchRequestAfterConsumed(a, a))
+        // 没有当前请求时消费旧请求：仍为 null
+        assertNull(MainActivity.launchRequestAfterConsumed(null, a))
+        // 非 LaunchRequest 的任意令牌不能误清
+        assertTrue(MainActivity.launchRequestAfterConsumed(b, Any()) === b)
+    }
 }
