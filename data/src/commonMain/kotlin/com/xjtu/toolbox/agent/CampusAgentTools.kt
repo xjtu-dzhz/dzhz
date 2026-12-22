@@ -852,6 +852,8 @@ internal inline fun String.ifNotEmpty(block: (String) -> String): String = if (i
 fun loginFailureReply(type: LoginType, e: Throwable?): String = when (e) {
     is com.xjtu.toolbox.auth.MfaRequiredException ->
         ToolReply.loginFailed(type.label, "sms_verification_required_in_app")
+    is com.xjtu.toolbox.auth.MfaCancelledException ->
+        ToolReply.loginFailed(type.label, "sms_verification_cancelled")
     is com.xjtu.toolbox.auth.CasGate.ThrottledException ->
         ToolReply.loginFailed(type.label, "cas_throttled", e.message)
     is com.xjtu.toolbox.auth.PasswordInvalidatedException ->

@@ -20,6 +20,8 @@ class VenueAgentTools(
     /** 取一份已登录的场馆数据源；登录不成就抛，由 [loginFailure] 写成回复。 */
     private val source: suspend () -> VenueSource,
     private val loginFailure: (Exception) -> String,
+    /** 查询途中的这个异常是不是登录没成：是就结束整次查询，不再逐个场馆重试登录。 */
+    private val isLoginFailure: (Exception) -> Boolean = { false },
     private val now: () -> LocalDateTime = { nowOnCampus() },
 ) : AgentTools {
 
@@ -70,7 +72,7 @@ class VenueAgentTools(
             }
         } catch (e: Exception) {
             if (e is CancellationException || e is SessionExpiredFailure) throw e
-            ToolReply.failed(TOOL, e.message)
+            if (isLoginFailure(e)) loginFailure(e) else ToolReply.failed(TOOL, e.message)
         }
     }
 
@@ -86,8 +88,8 @@ class VenueAgentTools(
                     // 查询要花时间，是否已结束按查完那一刻算
                     describe(source.slots(venue.id, date.toString()), now(), from, to)
                 } catch (e: Exception) {
-                    // 一个场馆没查到不影响其余的；登录失效则整次交给循环处理
-                    if (e is CancellationException || e is SessionExpiredFailure) throw e
+                    // 一个场馆没查到不影响其余的；登录失效或没登录成则结束整次查询
+                    if (e is CancellationException || e is SessionExpiredFailure || isLoginFailure(e)) throw e
                     ToolReply.failed("slots", e.message)
                 }
             )

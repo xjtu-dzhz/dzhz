@@ -1,7 +1,12 @@
 package com.xjtu.toolbox.venue
 
 import com.xjtu.toolbox.agent.loginFailureReply
+import com.xjtu.toolbox.auth.CasGate
+import com.xjtu.toolbox.auth.LoginCooldownException
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.MfaCancelledException
+import com.xjtu.toolbox.auth.MfaRequiredException
+import com.xjtu.toolbox.auth.PasswordInvalidatedException
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.ensureSite
@@ -17,6 +22,10 @@ fun venueAgentTools(sessionManager: SessionManager, interactive: Boolean = false
         }
     },
     loginFailure = { loginFailureReply(LoginType.VENUE, it) },
+    isLoginFailure = {
+        it is MfaCancelledException || it is MfaRequiredException || it is PasswordInvalidatedException ||
+            it is LoginCooldownException || it is CasGate.ThrottledException
+    },
 )
 
 /** 查询途中会话失效时也静默重登，不发短信。 */

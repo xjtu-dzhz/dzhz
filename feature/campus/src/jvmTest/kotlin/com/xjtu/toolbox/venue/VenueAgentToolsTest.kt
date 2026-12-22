@@ -55,7 +55,7 @@ class VenueAgentToolsTest {
     private fun fake(slotsOf: (Int) -> List<AreaSlot> = { evening }) = Fake(listOf(badminton, tennis), slotsOf)
 
     private suspend fun ask(source: VenueSource, args: String) =
-        VenueAgentTools({ source }, { "login: ${it.message}" }, { now }).execute("get_venue_slots", args)
+        VenueAgentTools({ source }, { "login: ${it.message}" }, now = { now }).execute("get_venue_slots", args)
 
     @Test fun listsFreeAreasAndFullSlotsButNotEndedOnes() = runTest {
         val source = fake()
@@ -105,7 +105,7 @@ class VenueAgentToolsTest {
     @Test fun slotsEndingDuringTheRequestAreDropped() = runTest {
         var clock = LocalDateTime(2026, 11, 4, 19, 59)
         val source = fake { clock = LocalDateTime(2026, 11, 4, 20, 1); evening }
-        val reply = VenueAgentTools({ source }, { "login" }, { clock }).execute("get_venue_slots", """{"venue":"羽毛球"}""")
+        val reply = VenueAgentTools({ source }, { "login" }, now = { clock }).execute("get_venue_slots", """{"venue":"羽毛球"}""")
         assertFalse("19:00-20:00" in reply, reply)
         assertTrue("full: 20:00-21:00" in reply, reply)
     }
@@ -132,7 +132,7 @@ class VenueAgentToolsTest {
     }
 
     @Test fun loginFailureIsExplainedAndExpiryReachesTheLoop() = runTest {
-        val tools = VenueAgentTools({ error("要短信") }, { "login: ${it.message}" }, { now })
+        val tools = VenueAgentTools({ error("要短信") }, { "login: ${it.message}" }, now = { now })
         assertEquals("login: 要短信", tools.execute("get_venue_slots", """{"venue":"羽毛球"}"""))
         assertFailsWith<Expired> { ask(fake { throw Expired() }, """{"venue":"羽毛球"}""") }
     }

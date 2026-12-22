@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.auth.MfaCancelledException
 import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.SessionManager
@@ -30,31 +31,42 @@ class AppVenueAgentToolsJvmTest {
         assertEquals(0, fake.venue.captchaCalls.get())
     }
 
-    /** 会话总是失效、重登总要短信验证的场馆站。 */
-    private class ExpiredSite : SiteSession(VenueSession.SITE_KEY, "场馆预订") {
-        val silentLogins = mutableListOf<Boolean>()
+    /** [path] 的请求总是会话失效、重登总要短信验证的场馆站；非静默时用户取消验证。 */
+    private class ExpiredSite(private val path: String) : SiteSession(VenueSession.SITE_KEY, "场馆预订") {
+        /** 每次重登是否静默（不含夹具建立会话的首次登录）。 */
+        val reLogins = mutableListOf<Boolean>()
+        private var loggedIn = false
         override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) {
-            silentLogins += silentLogin
-            if (silentLogins.size > 1) throw MfaRequiredException(siteName)
+            if (!loggedIn) { loggedIn = true; return }
+            reLogins += silentLogin
+            throw if (silentLogin) MfaRequiredException(siteName) else MfaCancelledException(siteName)
         }
-        override fun isAuthFailureResponse(response: Response, bodyPreview: String?) = true
+        override fun isAuthFailureResponse(response: Response, bodyPreview: String?) = path in response.request.url.encodedPath
     }
 
-    private fun reLoginSilence(interactive: Boolean): Pair<Boolean, String> {
-        val site = ExpiredSite()
+    private fun askExpired(path: String, args: String, interactive: Boolean): Pair<List<Boolean>, String> {
+        val site = ExpiredSite(path)
         var reply = ""
         withSiteLogins(site) { manager, _, _ ->
-            reply = runBlocking { venueAgentTools(manager, interactive).execute("get_venue_slots", "{}") }
+            reply = runBlocking { venueAgentTools(manager, interactive).execute("get_venue_slots", args) }
         }
-        return site.silentLogins.last() to reply
+        return site.reLogins to reply
     }
 
     @Test
     fun `后台查询途中会话失效，重登不发短信并说明原因`() {
-        val (silent, reply) = reLoginSilence(interactive = false)
-        assertTrue(silent)
-        assertTrue("需要短信验证码" in reply, reply)
-        assertEquals(false, reLoginSilence(interactive = true).first)
+        for ((path, args) in listOf("" to "{}", "findOkArea" to MANY)) {
+            val (reLogins, reply) = askExpired(path, args, interactive = false)
+            assertEquals(listOf(true), reLogins, path)
+            assertTrue("sms_verification_required_in_app" in reply, reply)
+        }
+    }
+
+    @Test
+    fun `对话中取消短信验证后不再为其余场馆重登`() {
+        val (reLogins, reply) = askExpired("findOkArea", MANY, interactive = true)
+        assertEquals(listOf(false), reLogins)
+        assertTrue("sms_verification_cancelled" in reply, reply)
     }
 
     @Test
@@ -62,5 +74,10 @@ class AppVenueAgentToolsJvmTest {
         val manager = SessionManager().apply { register(VenueSession()) }
         val reply = runBlocking { venueAgentTools(manager).execute("get_venue_slots", """{"venue":"羽毛球"}""") }
         assertTrue(reply.startsWith("error: login_failed") && "no_saved_credentials" in reply, reply)
+    }
+
+    private companion object {
+        /** 匹配到多个场馆。 */
+        const val MANY = """{"venue":"示例场馆"}"""
     }
 }
