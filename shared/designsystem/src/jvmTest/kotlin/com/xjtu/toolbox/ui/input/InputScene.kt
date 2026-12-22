@@ -60,14 +60,17 @@ internal class InputScene private constructor(
     fun rightClick(at: Offset) = click(at, PointerButton.Secondary)
 
     /** 按下后立刻拖走，中间不停留。 */
-    fun drag(from: Offset, to: Offset, type: PointerType) {
-        val held = PointerButtons(isPrimaryPressed = true)
-        scene.sendPointerEvent(PointerEventType.Press, from, timeMillis = now, type = type, buttons = held, button = PointerButton.Primary)
+    fun drag(from: Offset, to: Offset, type: PointerType, button: PointerButton = PointerButton.Primary) {
+        val held = PointerButtons(
+            isPrimaryPressed = button == PointerButton.Primary,
+            isSecondaryPressed = button == PointerButton.Secondary,
+        )
+        scene.sendPointerEvent(PointerEventType.Press, from, timeMillis = now, type = type, buttons = held, button = button)
         for (step in 1..10) {
             frame()
             scene.sendPointerEvent(PointerEventType.Move, from + (to - from) * (step / 10f), timeMillis = now, type = type, buttons = held)
         }
-        scene.sendPointerEvent(PointerEventType.Release, to, timeMillis = now, type = type, buttons = PointerButtons(), button = PointerButton.Primary)
+        scene.sendPointerEvent(PointerEventType.Release, to, timeMillis = now, type = type, buttons = PointerButtons(), button = button)
         advance(800)
     }
 

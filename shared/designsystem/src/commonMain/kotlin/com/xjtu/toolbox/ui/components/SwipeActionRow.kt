@@ -70,7 +70,7 @@ class SwipeSpec(
  *
  * [swipeLeft] 是手指往左拖时执行的动作，底色从右边露出来；[swipeRight] 反之。给 null 的那一边拖不动。
  * 指针档下鼠标停在行上时右侧露出同样的动作按钮，这时行不跟鼠标拖动（触屏手指照旧能滑）；
- * 右键由行内容自己的 `appCombinedClickable` 接。
+ * 行尾已有按钮的行把 [hoverActions] 关掉，免得盖住它们。右键由行内容自己的 `appCombinedClickable` 接。
  * 横向拖动要先越过系统的触摸阈值才接管，竖着滚列表不受影响。
  */
 @Composable
@@ -78,6 +78,7 @@ fun SwipeActionRow(
     swipeLeft: SwipeSpec?,
     swipeRight: SwipeSpec?,
     modifier: Modifier = Modifier,
+    hoverActions: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     if (swipeLeft == null && swipeRight == null) {
@@ -169,7 +170,7 @@ fun SwipeActionRow(
                     onDragStopped = { velocity -> settle(velocity) },
                 ),
         ) { content() }
-        if (hovered && offset.value == 0f) {
+        if (hoverActions && hovered && offset.value == 0f) {
             Row(
                 Modifier.align(AbsoluteAlignment.CenterRight).padding(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

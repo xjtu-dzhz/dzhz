@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -207,6 +208,14 @@ class PointerInputTest {
         assertFalse("拿起" in events)
         reorder(InputProfile.Touch) { drag(Offset(50f, 50f), Offset(50f, 200f), PointerType.Touch) }
         assertFalse("拿起" in events)
+    }
+
+    @Test
+    fun rightButtonDragDoesNotPickUp() {
+        reorder(InputProfile.Pointer) {
+            drag(Offset(50f, 50f), Offset(50f, 200f), PointerType.Mouse, PointerButton.Secondary)
+        }
+        assertEquals(emptyList(), events)
     }
 
     @Test

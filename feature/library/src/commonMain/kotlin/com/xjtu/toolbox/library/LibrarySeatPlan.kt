@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -180,6 +181,8 @@ private fun Modifier.planGesturesInput(
     coroutineScope {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            // 右键归 onSecondaryClick，这里再接就成了一次点按
+            if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
             var moved = false
             var multi = false
             var longPressed = false

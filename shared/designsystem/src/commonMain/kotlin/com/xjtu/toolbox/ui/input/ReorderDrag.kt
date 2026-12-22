@@ -11,6 +11,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.dp
 
@@ -19,12 +20,13 @@ private val MouseDragSlop = 4.dp
 
 /**
  * 等鼠标从 [down] 挪出拖动阈值，返回那一刻的变更；没挪就抬起、或位移已被别人用掉时返回 null。
- * 成立之前不消费，点击照旧归控件。
+ * 成立之前不消费，点击照旧归控件。只认左键，右键和中键按住移动不算拖。
  */
 suspend fun AwaitPointerEventScope.awaitMouseDragStart(
     down: PointerInputChange,
     pass: PointerEventPass = PointerEventPass.Main,
 ): PointerInputChange? {
+    if (!currentEvent.buttons.isPrimaryPressed) return null
     val slop = MouseDragSlop.toPx()
     while (true) {
         val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id } ?: return null

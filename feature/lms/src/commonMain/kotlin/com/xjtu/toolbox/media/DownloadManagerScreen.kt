@@ -422,7 +422,8 @@ fun DownloadManagerScreen(
                                     }
                                 }
                             }
-                            DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem()) {
+                            DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem(), hoverActions = false) {
+                                // 卡片右侧是暂停 / 继续 / 播放按钮，删除走右键
                                 DownloadTaskCard(
                                     task = task,
                                     isCleanupMode = isCleanupMode,
@@ -589,6 +590,7 @@ private fun DownloadSwipeRow(
     enabled: Boolean,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    hoverActions: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     SwipeActionRow(
@@ -596,6 +598,7 @@ private fun DownloadSwipeRow(
             removesRow = false, run = onDelete) else null,
         swipeRight = null,
         modifier = modifier.clip(RoundedCornerShape(16.dp)),
+        hoverActions = hoverActions,
         content = content,
     )
 }
