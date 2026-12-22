@@ -3,6 +3,7 @@
 // 配色与几个尺寸常量。经典布局独有的版面在 HomeClassicScreen.kt。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -205,7 +206,7 @@ internal fun HeroGlanceLine(
     if (exam == null && inbox == null) return
     // 点待办那段打开收纳页：ROM 支持时从这一段一镜到底
     val origin = com.xjtu.toolbox.nav.rememberSeamlessOrigin(0.dp)
-    val small = TextStyle(fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Footnote, lineHeight = 16.sp)
+    val small = TextStyle(fontFamily = AppFontFamily, fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Footnote, lineHeight = 16.sp)
     @Composable
     fun Segment(label: String, text: String, modifier: Modifier, onClick: () -> Unit) = Row(
         modifier
@@ -292,7 +293,7 @@ internal fun HeroBriefing(
                 if (!all) {
                     Text(
                         "还有 ${routine.size - 1} 条公告",
-                        style = TextStyle(fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Footnote, lineHeight = 16.sp),
+                        style = TextStyle(fontFamily = AppFontFamily, fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Footnote, lineHeight = 16.sp),
                         color = look.muted,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -426,7 +427,7 @@ internal fun EditorialNextUpLead(
             if (!nextUp.eta.isNullOrBlank()) {
                 Text(
                     nextUp.eta,
-                    style = TextStyle(
+                    style = TextStyle(fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
@@ -485,7 +486,7 @@ internal fun EditorialNextUpLead(
                 Column(Modifier.weight(1f)) {
                     Text(
                         nextUp.title,
-                        style = TextStyle(
+                        style = TextStyle(fontFamily = AppFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Title,
                             lineHeight = 26.sp,
@@ -519,7 +520,7 @@ internal fun EditorialNextUpLead(
                 Column(Modifier.weight(1f)) {
                     Text(
                         nextUp.title,
-                        style = TextStyle(
+                        style = TextStyle(fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 16.sp,
                             lineHeight = 22.sp,

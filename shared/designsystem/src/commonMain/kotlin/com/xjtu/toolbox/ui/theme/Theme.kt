@@ -66,6 +66,7 @@ fun XJTUToolBoxTheme(
     val gatedHaptics = remember(platformHaptics) { GatedHapticFeedback(platformHaptics) }
     CompositionLocalProvider(LocalIsDarkTheme provides darkTheme, LocalInputProfile provides inputProfile, LocalHapticFeedback provides gatedHaptics) {
         MiuixTheme(controller = controller) {
+            val baseTextStyles = MiuixTheme.textStyles
             val colors = when {
                 !monet -> MiuixTheme.colorScheme
                 // 系统取色（dynamicColor）背后没有「用户挑的颜色」，照旧用 Monet 那套
@@ -74,6 +75,7 @@ fun XJTUToolBoxTheme(
             }
             MiuixTheme(
                 colors = if (darkTheme) colors else colors.copy(surface = LightPageBackground),
+                textStyles = remember(baseTextStyles) { baseTextStyles.withFontFamily(AppFontFamily) },
             ) {
                 val tint = MiuixTheme.colorScheme.onSurface
                 val indication = remember(tint, inputProfile) { com.xjtu.toolbox.ui.components.SlowPressIndication(tint, inputProfile) }
