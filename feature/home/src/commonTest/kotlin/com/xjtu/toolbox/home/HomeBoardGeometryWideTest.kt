@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Density
 import com.xjtu.toolbox.auth.AccountType
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -138,5 +140,23 @@ class HomeBoardGeometryWideTest {
         assertEquals(after.slots.map { it.top }, extended.slots.map { it.top })
         assertEquals(before.slot("d")!!.top, after.slot("d")!!.top)
         assertTrue(after.slot("c")!!.top > before.slot("c")!!.top)
+    }
+
+    @Test
+    fun headerCompensationCountsOnlyBlankGroupsAboveTheAnchorInItsColumn() {
+        val groups = listOf(
+            HomeGroup("left"), HomeGroup("right"), HomeGroup("named", title = "教务"),
+            HomeGroup("right2"), HomeGroup("anchor"), HomeGroup("below"),
+        )
+        val anchor = ScrollAnchor(ScrollState(0), HomeDragSession(), EditMotion(false))
+        val wide = Density(1f).boardMetrics(2)
+        anchor.groupTops["anchor"] = -2f
+        anchor.groupTops["right2"] = -80f
+        assertEquals(wide.headerPx, anchor.headerGrowthAboveAnchor(groups, wide))
+        assertEquals(3 * wide.headerPx, anchor.headerGrowthAboveAnchor(groups, Density(1f).boardMetrics()))
+        anchor.groupTops["right"] = 1f
+        assertEquals(0f, anchor.headerGrowthAboveAnchor(groups, wide))
+        anchor.groupTops["below"] = 0f
+        assertEquals(2 * wide.headerPx, anchor.headerGrowthAboveAnchor(groups, wide))
     }
 }

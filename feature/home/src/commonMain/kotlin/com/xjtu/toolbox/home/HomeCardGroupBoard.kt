@@ -275,9 +275,13 @@ internal class ScrollAnchor(
      * 编辑态进度每走 1，视口里最靠上那一组的顶边会被上面展开的标题区推下去多少（px）。
      * 进度一动就按它同步补滚动：那一组原地不动，它下面的卡片平滑让位。
      */
-    private fun headerGrowthAboveAnchor(groups: List<HomeGroup>, headerPx: Float): Float {
-        val anchor = groups.minByOrNull { abs(groupTops[it.id] ?: Float.MAX_VALUE) } ?: return 0f
-        return groups.takeWhile { it.id != anchor.id }.count { it.title.isBlank() } * headerPx
+    internal fun headerGrowthAboveAnchor(groups: List<HomeGroup>, metrics: BoardMetrics): Float {
+        val anchor = groups.indices.minByOrNull { abs(groupTops[groups[it].id] ?: Float.MAX_VALUE) } ?: return 0f
+        val column = boardColumn(anchor, metrics.columns)
+        // 另一列的标题展开不影响锚点所在列的高度。
+        return (0 until anchor).count {
+            boardColumn(it, metrics.columns) == column && groups[it].title.isBlank()
+        } * metrics.headerPx
     }
 
     // 滚动补偿里被滚动上限截掉的部分：页面滚在最底下时内容还没长高，上限是旧的，这一下补不满，
@@ -367,11 +371,11 @@ internal class ScrollAnchor(
     }
 
     /** 编辑态切换：装饰弹簧一边走一边按标题区的展开补滚动，整页收拢弹簧同一时刻起步。 */
-    suspend fun animateSwitch(editShown: Boolean, visibleGroups: List<HomeGroup>, headerPx: Float): Unit = coroutineScope {
+    suspend fun animateSwitch(editShown: Boolean, visibleGroups: List<HomeGroup>, metrics: BoardMetrics): Unit = coroutineScope {
         val target = if (editShown) 1f else 0f
         // 从静止出发的给一脚初速度，第一帧就在动
         fun kick(from: Float) = if (from == target) 0f else if (editShown) EDIT_KICK else -EDIT_KICK
-        headerScroll[0] = headerGrowthAboveAnchor(visibleGroups, headerPx)
+        headerScroll[0] = headerGrowthAboveAnchor(visibleGroups, metrics)
         headerScroll[1] = motion.chromeAnim.value.coerceIn(0f, 1f)
         launch {
             // 按帧步进：切换这一刻主线程要是卡了几帧，装饰原地等着、恢复后从头演，不会一步跳到快演完

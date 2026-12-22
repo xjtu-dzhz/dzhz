@@ -223,7 +223,7 @@ fun HomeCardGroupScreen(
     val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth)
 
     anchor.noteGroups(editShown, visibleGroups)
-    LaunchedEffect(editShown) { anchor.animateSwitch(editShown, visibleGroups, metrics.headerPx) }
+    LaunchedEffect(editShown) { anchor.animateSwitch(editShown, visibleGroups, metrics) }
     // remember(editShown) 的 calculation 只在编辑态切换的那一次组合里跑，且早于布局
     remember(editShown) { anchor.planFix(editShown, visibleGroups, metrics) }
     SideEffect { anchor.applyFix() }
