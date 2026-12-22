@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +48,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -54,22 +57,26 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.browser.CLIPBOARD_LINK_PROMPT
 import com.xjtu.toolbox.browser.clipboardLinkDisplay
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.components.BottomDock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
  * 剪贴板校园链接的底部消息条：**不在主界面时**（压栈子页、小岱页、大半屏小岱开着），
  * 或**主界面有半屏抽屉盖着底栏时**（见 [com.xjtu.toolbox.ui.overlay.OpenDrawers]）用它，
- * 不用子页的悬浮小岱球冒泡——球是页面的助手，不是通知位；小岱页 / 输入时底部消息条也不会压住输入框。
+ * 不用子页的悬浮小岱球冒泡——球是页面的助手，不是通知位。小岱页、半屏小岱里的输入栏会经
+ * [BottomDock] 上报自己的顶边，消息条按同一窗口里最高的那条抬到输入栏上方，不压输入框和发送键。
  * 主界面开着半屏抽屉时气泡位就在小岱球头顶、已经被抽屉盖住，所以同样换成这条消息条。
  * 消息条就画在 [AppRoot] 的最后几层（页面、小岱面板之后）：MIUIX 的 OverlayBottomSheet 画在页面的
  * Scaffold 里、在它之前，所以消息条在上面，看得到也点得到，而且不拦其它位置的触摸。
@@ -146,7 +153,8 @@ internal fun ClipboardLinkBarHost(onOpen: (String) -> Unit, window: Any? = Local
     if (snapshot.target == null) return
     if (snapshot.window != null && snapshot.window !== window) return
     // 同一条链接再次 show（哪怕目标字符串没变）也是一次新的显示：按显示序号重建内容、重新计时
-    ClipboardLinkBarContent(onOpen, snapshot.serial)
+    // 同一窗口里有贴底的输入栏（小岱页、半屏小岱的对话 / 面板输入框）时，消息条抬到它上方
+    ClipboardLinkBarContent(onOpen, snapshot.serial, dockTopPx = BottomDock.topIn(window))
 }
 
 /**
@@ -163,7 +171,7 @@ internal fun openClipboardLink(link: String, collapsePidai: () -> Unit, open: (A
 }
 
 @Composable
-private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int) {
+private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int, dockTopPx: Int?) {
     val link = ClipboardLinkBar.target ?: return
     val serial = displaySerial
     var visible by remember { mutableStateOf(false) }
@@ -171,6 +179,9 @@ private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int
     val density = LocalDensity.current
     val dismissDistance = with(density) { SWIPE_DISMISS_DP.dp.toPx() }
     val flingVelocity = with(density) { SWIPE_FLING_VELOCITY_DP.dp.toPx() }
+    val dockGapPx = with(density) { DOCK_GAP_DP.dp.toPx() }
+    // 消息条默认落点（让过输入法、导航条和自身外边距之后）的窗口底边（px），随输入法、导航条实时变化
+    var areaBottomPx by remember { mutableFloatStateOf(0f) }
 
     // 到点自动收起（只收自己这条：期间换了新链接就不动它）
     LaunchedEffect(link, serial) {
@@ -197,10 +208,26 @@ private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int
             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
+        // 铺满可摆放区域的锚点：只用来量默认落点的底边，消息条自己带着上抬的位移，不会量到被抬起后的位置
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { areaBottomPx = it.boundsInWindow().bottom },
+        ) {
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
             exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .offset {
+                    // 输入栏顶边高于消息条默认落点时往上抬，停在输入栏上方留一点缝；没有输入栏 / 输入栏在下面则原位
+                    val bottom = areaBottomPx
+                    val lift = if (dockTopPx != null && bottom > 0f) {
+                        (bottom - dockTopPx + dockGapPx).coerceAtLeast(0f)
+                    } else 0f
+                    IntOffset(0, -lift.roundToInt())
+                },
         ) {
             val shape = RoundedCornerShape(18.dp)
             val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
@@ -215,15 +242,17 @@ private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int
                     .widthIn(max = 480.dp)
                     .fillMaxWidth()
                     .onSizeChanged { barWidth = it.width }
-                    .shadow(12.dp, shape)
-                    .clip(shape)
-                    .background(if (dark) MiuixTheme.colorScheme.surfaceContainerHighest else MiuixTheme.colorScheme.surfaceContainerHigh)
+                    // 图层要在投影、裁剪、底色之前：平移和渐隐作用于整块消息条（底板和阴影一起跟手），
+                    // 排在它们后面的话只有图标和文字在动，滑出后原地剩一条空底板（审核 #1131）
                     .graphicsLayer {
                         translationX = dragX
                         // 越滑越淡，松手弹回时跟着回来
                         val fraction = abs(dragX) / barWidth.coerceAtLeast(1).toFloat()
                         alpha = 1f - fraction.coerceIn(0f, 0.6f)
                     }
+                    .shadow(12.dp, shape)
+                    .clip(shape)
+                    .background(if (dark) MiuixTheme.colorScheme.surfaceContainerHighest else MiuixTheme.colorScheme.surfaceContainerHigh)
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Horizontal,
@@ -297,6 +326,7 @@ private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int
                 }
             }
         }
+        }
     }
 }
 
@@ -305,6 +335,9 @@ private const val SWIPE_DISMISS_DP = 72f
 
 /** 横甩多快算要关掉（dp/s）：轻轻一甩即使没滑够距离也顺势关掉。 */
 private const val SWIPE_FLING_VELOCITY_DP = 700f
+
+/** 消息条抬到输入栏上方时和输入栏顶边留的缝（dp）。 */
+private const val DOCK_GAP_DP = 12f
 
 /** 关闭按钮的无障碍描述（测试也按它找）。 */
 internal const val CLIPBOARD_LINK_BAR_CLOSE_DESC = "关闭提醒"
