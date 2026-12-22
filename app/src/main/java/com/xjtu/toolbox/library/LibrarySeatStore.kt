@@ -46,36 +46,78 @@ object LibrarySeatStore {
     private const val KEY_TIMER_KIND = "timer_kind"
     private const val KEY_TIMER_DEADLINE = "timer_deadline"
     private const val KEY_TIMER_OBSERVED = "timer_observed"
+    private const val KEY_TIMER_LOCAL_AT = "timer_local_at"
 
     private fun prefs(context: Context, suffix: String = AccountContext.safeSuffix()) =
         context.getSharedPreferences("$PREFS$suffix", Context.MODE_PRIVATE)
 
-    fun save(context: Context, booking: MyBookingInfo?, now: Long = System.currentTimeMillis()) {
+    @Synchronized
+    fun save(
+        context: Context,
+        booking: MyBookingInfo?,
+        now: Long = System.currentTimeMillis(),
+        fetchedAtMs: Long = now,
+    ) {
         val seat = booking?.seatId?.takeIf { it.isNotBlank() }
         val p = prefs(context)
+        val localActionAt = p.getLong(KEY_TIMER_LOCAL_AT, 0L)
+        val superseded = fetchedAtMs < localActionAt
         if (seat == null) {
+            if (superseded) {
+                // 这份「无预约」是更早发起的后台观察，不能抹掉刚在前台建立的新锚点。
+                return
+            }
             // 没有预约（或刚签到失败被学校撤了）：整份作废，别让卡片显示一个不存在的座
             p.edit().clear().apply()
             return
         }
-        val reconciled = LibraryCountdownRules.reconcile(booking, loadTimer(context), now)
         val editor = p.edit()
             .putString("seat", seat)
             .putString("area", booking.area.orEmpty())
             .putString("status", booking.statusText.orEmpty())
             .putString("actions", booking.actionUrls.keys.joinToString("\u0001"))
             .putLong("at", now)
-        writeTimer(editor, reconciled)
+        if (!superseded) {
+            val reconciled = LibraryCountdownRules.reconcile(booking, loadTimer(context), now)
+            writeTimer(editor, reconciled)
+        }
         editor.apply()
     }
 
     /** 持久化或清除本账号的倒计时锚点，供图书馆页、首页概览与通知栏共享。 */
-    fun saveTimer(context: Context, timer: LibraryBookingTimer?, suffix: String = AccountContext.safeSuffix()) {
+    @Synchronized
+    fun saveTimer(
+        context: Context,
+        timer: LibraryBookingTimer?,
+        suffix: String = AccountContext.safeSuffix(),
+        fromLocalAction: Boolean = false,
+        actionAtMs: Long = System.currentTimeMillis(),
+    ) {
         val editor = prefs(context, suffix).edit()
         writeTimer(editor, timer)
+        if (fromLocalAction) {
+            editor.putLong(KEY_TIMER_LOCAL_AT, actionAtMs)
+        }
         editor.apply()
     }
 
+    /** 仅当后台观察时间不早于最新前台本地操作时才清除计时器；返回是否实际清除了计时器。 */
+    @Synchronized
+    fun clearTimerIfNotSuperseded(
+        context: Context,
+        suffix: String = AccountContext.safeSuffix(),
+        fetchedAtMs: Long,
+    ): Boolean {
+        val p = prefs(context, suffix)
+        val localActionAt = p.getLong(KEY_TIMER_LOCAL_AT, 0L)
+        if (fetchedAtMs < localActionAt) return false
+        val editor = p.edit()
+        writeTimer(editor, null)
+        editor.apply()
+        return true
+    }
+
+    @Synchronized
     fun loadTimer(context: Context, suffix: String = AccountContext.safeSuffix()): LibraryBookingTimer? {
         val p = prefs(context, suffix)
         val seat = p.getString(KEY_TIMER_SEAT, null)?.takeIf { it.isNotBlank() } ?: return null

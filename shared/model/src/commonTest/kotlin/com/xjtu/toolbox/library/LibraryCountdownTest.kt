@@ -47,6 +47,12 @@ class LibraryCountdownTest {
         val kept = LibraryCountdownRules.reconcile(booking, local, t1)
         assertEquals(local.deadlineEpochMs, kept?.deadlineEpochMs)
         assertEquals("北楼二层东区", kept?.area)
+        assertEquals(t1, kept?.observedAtEpochMs)
+
+        val otherAreaBooking = booking.copy(area = "南楼一层西区")
+        val replacedArea = LibraryCountdownRules.reconcile(otherAreaBooking, kept, t1 + 1000L)
+        assertNull(replacedArea?.deadlineEpochMs)
+        assertEquals(t1 + 1000L, replacedArea?.observedAtEpochMs)
 
         val external = LibraryCountdownRules.reconcile(booking, existing = null, nowEpochMs = t1)
         assertEquals(LibraryCountdownKind.CHECK_IN, external?.kind)

@@ -325,6 +325,7 @@ private class LibraryPageState(
                 title = "确认$label",
                 confirmLabel = label,
                 destructive = true,
+                leaveLabel = if (isLeave) label else null,
             ) { vm.executeAction(label, url) }
         } else {
             vm.executeAction(label, url)
@@ -358,6 +359,7 @@ private class ConfirmAction(
     val title: String = "确认操作",
     val confirmLabel: String = "确认",
     val destructive: Boolean = false,
+    val leaveLabel: String? = null,
     val action: () -> Unit,
 )
 
@@ -582,11 +584,39 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
     // 退出动画期间 cd 已经是 null：标题与键上的字沿用最后一次
     var last by remember { mutableStateOf(cd) }
     if (cd != null) last = cd
+    val leaveLabel = cd?.leaveLabel
+    var nowMs by remember(cd) { mutableStateOf(kotlin.time.Clock.System.now().toEpochMilliseconds()) }
+    var shownLeaveMinutes by remember(cd) {
+        mutableStateOf(
+            if (leaveLabel != null) LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(nowMs)) else null,
+        )
+    }
+    var reconfirmNotice by remember(cd) { mutableStateOf(false) }
+    LaunchedEffect(cd, leaveLabel) {
+        if (cd == null || leaveLabel == null) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(5_000L)
+            val tick = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            val nextMinutes = LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(tick))
+            nowMs = tick
+            if (shownLeaveMinutes != nextMinutes) {
+                shownLeaveMinutes = nextMinutes
+                reconfirmNotice = true
+            }
+        }
+    }
+    val summary = if (cd != null && leaveLabel != null && shownLeaveMinutes != null) {
+        val deadlineText = com.xjtu.toolbox.util.campusClockText(nowMs + shownLeaveMinutes!! * 60_000L)
+        val note = if (reconfirmNotice) "\n时段已切换，可离座时长已更新，请再次确认。" else ""
+        "确定要「$leaveLabel」吗？\n本次可离座约 $shownLeaveMinutes 分钟，最晚请在 $deadlineText 前回馆（以学校系统为准）。$note"
+    } else {
+        cd?.text
+    }
     BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
     OverlayDialog(
         show = cd != null,
         title = last?.title ?: "确认操作",
-        summary = cd?.text,
+        summary = summary,
         modifier = modifier,
         renderInRootScaffold = false,
         onDismissRequest = { s.confirmDialog = null }
@@ -601,9 +631,20 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
             TextButton(
                 text = last?.confirmLabel ?: "确认",
                 onClick = {
-                    val act = cd?.action
+                    val current = cd ?: return@TextButton
+                    if (current.leaveLabel != null) {
+                        val submitMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                        val submitMinutes = LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(submitMs))
+                        if (submitMinutes != shownLeaveMinutes) {
+                            nowMs = submitMs
+                            shownLeaveMinutes = submitMinutes
+                            reconfirmNotice = true
+                            return@TextButton
+                        }
+                    }
+                    val act = current.action
                     s.confirmDialog = null
-                    act?.invoke()
+                    act.invoke()
                 },
                 modifier = Modifier.weight(1f),
                 colors = if (last?.destructive == true) ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)

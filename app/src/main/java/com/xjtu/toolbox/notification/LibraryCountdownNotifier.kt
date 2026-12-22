@@ -8,6 +8,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.library.LibraryBookingTimer
 import com.xjtu.toolbox.library.LibraryCountdownKind
@@ -33,6 +34,7 @@ internal object LibraryCountdownNotifier {
     fun isEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_ENABLED, false)
 
+    @Synchronized
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
         if (enabled) syncFromStore(context) else cancel(context)
@@ -43,18 +45,34 @@ internal object LibraryCountdownNotifier {
             ?.getNotificationChannel(AppNotificationChannels.CHANNEL_LIBRARY_COUNTDOWN)
             ?.importance != NotificationManager.IMPORTANCE_NONE
 
-    fun cancel(context: Context) = NotificationManagerCompat.from(context).cancel(ID)
+    @Synchronized
+    fun cancel(context: Context) {
+        NotificationManagerCompat.from(context).cancel(ID)
+    }
 
-    fun syncFromStore(context: Context, nowMs: Long = System.currentTimeMillis()) {
-        if (DemoOptions.isActive()) {
+    @Synchronized
+    fun syncFromStore(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis(),
+        account: String? = AccountContext.activeAccountId,
+    ) {
+        if (DemoOptions.isActive() || account == null || account != AccountContext.activeAccountId) {
             cancel(context)
             return
         }
-        sync(context, LibrarySeatStore.loadTimer(context), nowMs)
+        val suffix = AccountContext.suffixFor(account)
+        sync(context, LibrarySeatStore.loadTimer(context, suffix), nowMs, account = account)
     }
 
-    fun sync(context: Context, timer: LibraryBookingTimer?, nowMs: Long = System.currentTimeMillis()) {
-        if (!isEnabled(context) || DemoOptions.isActive() || !canPost(context)) {
+    @Synchronized
+    fun sync(
+        context: Context,
+        timer: LibraryBookingTimer?,
+        nowMs: Long = System.currentTimeMillis(),
+        account: String? = AccountContext.activeAccountId,
+    ) {
+        if (account != null && account != AccountContext.activeAccountId) return
+        if (!isEnabled(context) || DemoOptions.isActive() || account == null || !canPost(context)) {
             cancel(context)
             return
         }

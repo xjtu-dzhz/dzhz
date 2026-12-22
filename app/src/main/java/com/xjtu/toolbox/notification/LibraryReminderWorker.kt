@@ -76,14 +76,15 @@ class LibraryReminderWorker(
         fun ownsCheck() = current() && generation == DemoOptions.generation && AccountContext.activeAccountId == owner
         withSessionGuard(::ownsCheck) {
             val site = HeadlessSessions.site(LoginType.LIBRARY) ?: return@withSessionGuard
+            val fetchedAtMs = System.currentTimeMillis()
             val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
             DemoOptions.publishIfCurrent(generation) {
-                if (ownsCheck()) publishBooking(booking, action, attempt, owner)
+                if (ownsCheck()) publishBooking(booking, action, attempt, owner, fetchedAtMs)
             }
         }
     }
 
-    private fun publishBooking(booking: MyBookingInfo?, action: String, attempt: Int, owner: String) {
+    private fun publishBooking(booking: MyBookingInfo?, action: String, attempt: Int, owner: String, fetchedAtMs: Long) {
         val app = applicationContext
         // 顺带告诉自动勿扰：到点一查发现已经在闸机签过到（「使用中」）就该开了，离馆了就该关
         com.xjtu.toolbox.library.LibraryStatus.publishPresence(app, booking, owner)
@@ -91,8 +92,10 @@ class LibraryReminderWorker(
         if (pending == null) {
             ReminderNotifier.cancelLibrary(app)
             if (com.xjtu.toolbox.library.LibraryCountdownRules.kindOf(booking) == null) {
-                com.xjtu.toolbox.library.LibrarySeatStore.saveTimer(app, null, AccountContext.suffixFor(owner))
-                if (owner == AccountContext.activeAccountId) {
+                val cleared = com.xjtu.toolbox.library.LibrarySeatStore.clearTimerIfNotSuperseded(
+                    app, AccountContext.suffixFor(owner), fetchedAtMs,
+                )
+                if (cleared && owner == AccountContext.activeAccountId) {
                     LibraryCountdownNotifier.cancel(app)
                     com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                 }

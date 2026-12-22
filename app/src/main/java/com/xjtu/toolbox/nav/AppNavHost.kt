@@ -622,8 +622,9 @@ private class PageEnv(
                     onBookingChanged = { booking, atDesk -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk) },
                     initialTimer = remember(libraryContext) { com.xjtu.toolbox.library.LibrarySeatStore.loadTimer(libraryContext) },
                     onTimerChanged = { timer ->
-                        com.xjtu.toolbox.library.LibrarySeatStore.saveTimer(libraryContext, timer)
-                        com.xjtu.toolbox.notification.LibraryCountdownNotifier.sync(libraryContext, timer)
+                        val activeAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
+                        com.xjtu.toolbox.library.LibrarySeatStore.saveTimer(libraryContext, timer, fromLocalAction = true)
+                        com.xjtu.toolbox.notification.LibraryCountdownNotifier.sync(libraryContext, timer, account = activeAccount)
                         com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                     },
                     reAuthenticate = {

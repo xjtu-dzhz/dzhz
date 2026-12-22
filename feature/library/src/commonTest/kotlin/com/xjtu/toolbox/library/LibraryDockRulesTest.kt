@@ -76,4 +76,17 @@ class LibraryDockRulesTest {
             LibraryDockRules.bookingActions(booking("取消预约"), expired = false, canBook = true),
         )
     }
+
+    @Test
+    fun `中途离开与中途返回共存时优先主推中途返回并保留中途离开`() {
+        val b = booking("中途离开", "中途返回", "退座")
+        assertEquals(
+            DockAction.BookingActions(
+                primary = "中途返回" to "/act/中途返回",
+                cancel = "退座" to "/act/退座",
+                extra = listOf("中途离开" to "/act/中途离开"),
+            ),
+            LibraryDockRules.bookingActions(b, expired = false, canBook = true),
+        )
+    }
 }

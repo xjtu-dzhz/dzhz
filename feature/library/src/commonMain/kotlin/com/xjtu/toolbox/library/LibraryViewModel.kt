@@ -907,7 +907,7 @@ internal class LibraryViewModel(
             try {
                 val result = source.action(url)
                 bookingResult = BookResult(result.success, "$label: ${result.message}")
-                if (result.success) {
+                if (result.success && result.verified) {
                     when {
                         label.contains("取消") || label.contains("退座") -> {
                             bookedAtDesk = false
@@ -928,6 +928,8 @@ internal class LibraryViewModel(
                             }
                         }
                     }
+                } else if (result.success && !result.verified && (label.contains("取消") || label.contains("退座"))) {
+                    bookedAtDesk = false
                 }
                 refreshAfterSeatAction()
             } catch (e: CancellationException) {

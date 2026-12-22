@@ -44,6 +44,7 @@ object LibraryStatus {
         booking: MyBookingInfo?,
         account: String? = AccountContext.activeAccountId,
         bookedAtDesk: Boolean = false,
+        fetchedAtMs: Long = System.currentTimeMillis(),
     ) {
         LibraryReminderScheduler.sync(context, booking, account)
         publishPresence(context, booking, account, bookedAtDesk)
@@ -60,9 +61,9 @@ object LibraryStatus {
         if (isCurrent) {
             val prevFact = LibrarySeatStore.load(context)
             val prevTimer = LibrarySeatStore.loadTimer(context)
-            LibrarySeatStore.save(context, booking)
+            LibrarySeatStore.save(context, booking, fetchedAtMs = fetchedAtMs)
             val nextTimer = LibrarySeatStore.loadTimer(context)
-            LibraryCountdownNotifier.sync(context, nextTimer)
+            LibraryCountdownNotifier.sync(context, nextTimer, account = account)
             if (prevTimer != nextTimer || prevFact?.seat != booking?.seatId || prevFact?.status != booking?.statusText) {
                 HomeSignals.bumpStatsVersion()
             }

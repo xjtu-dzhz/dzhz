@@ -105,8 +105,16 @@ object LibraryCountdownRules {
     ): LibraryBookingTimer? {
         val seat = booking?.seatId?.takeIf { it.isNotBlank() } ?: return null
         val kind = kindOf(booking) ?: return null
-        if (existing != null && existing.seatId == seat && existing.kind == kind) {
-            return existing.copy(area = booking.area ?: existing.area)
+        if (
+            existing != null &&
+            existing.seatId == seat &&
+            existing.kind == kind &&
+            (existing.area == null || booking.area == null || existing.area == booking.area)
+        ) {
+            return existing.copy(
+                area = booking.area ?: existing.area,
+                observedAtEpochMs = nowEpochMs,
+            )
         }
         return LibraryBookingTimer(
             seatId = seat,
@@ -121,7 +129,8 @@ object LibraryCountdownRules {
     fun formatRemainingClock(remainingMs: Long): String {
         val totalSeconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1000L
         val hours = totalSeconds / 3600L
-        val minutes = (totalSeconds % 3600L) / 60L
+        val remainingSeconds = totalSeconds % 3600L
+        val minutes = remainingSeconds / 60L
         val seconds = totalSeconds % 60L
         return if (hours > 0L) {
             "$hours:${formatTwoDigits(minutes.toInt())}:${formatTwoDigits(seconds.toInt())}"

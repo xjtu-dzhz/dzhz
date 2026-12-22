@@ -269,7 +269,7 @@ private fun DrawScope.drawPlanSeats(
             if (fade > 0f || selected || isMine) drawSeatMark(
                 if (selected) null else seat.status, tl, Size(side, side), corner,
                 density * px, pal, cross = lod != PlanLod.Overview,
-                alpha = if (selected) 1f else if (isMine && fade <= 0f) 1f else fade * (if (old != null) changeT else 1f),
+                alpha = if (selected) 1f else if (isMine && fade <= 0f) 1f else fade * if (old != null) changeT else 1f,
                 isMine = isMine,
             )
         }
