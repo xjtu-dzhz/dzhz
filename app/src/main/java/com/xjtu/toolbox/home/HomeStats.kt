@@ -9,7 +9,6 @@ import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.home.HomeLine
-import kotlinx.coroutines.flow.first
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 
@@ -160,7 +159,7 @@ object HomeStats {
      * 列的是路由对象而不是手写字符串：以前手写 "attendance"，考勤路由的 ID 却是
      * "new_attendance"，写进去的摘要首页永远读不到，后台每轮还都当作过期重拉一次。
      */
-    private val PUSHED_KEYS = listOf(
+    internal val PUSHED_KEYS = listOf(
         AppRoute.Attendance,    // 本周出勤率
         AppRoute.Iclassface,    // 最新一条刷卡记录
         AppRoute.Lms(),         // 最新作业/资料
@@ -173,6 +172,7 @@ object HomeStats {
         AppRoute.EmptyRoom,     // 此刻各楼空教室
         AppRoute.Community,
         AppRoute.SchoolCalendar,
+        AppRoute.DegreeProgress, // 已修 / 要求学分
     ).map { it.id }
 
     // ── 屁岱主动提醒用的两个游标 ────────────────────────────────────────
@@ -296,10 +296,10 @@ object HomeStats {
                 notices.take(4).map { HomeLine(it.title, it.link) })
         }
         runCatching {
-            val books = com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll().first()
-                .sortedByDescending { maxOf(it.lastReadAt, it.addedAt) }
-            out.lines(AppRoute.Jiaocai.id, "${books.size} 本", "书架",
-                books.take(4).map { b ->
+            val books = com.xjtu.toolbox.data.AppDatabase.getInstance(context).jiaocai1ShelfDao().homePreview()
+            val count = books.firstOrNull()?.bookCount ?: return@runCatching
+            out.lines(AppRoute.Jiaocai.id, "$count 本", "书架",
+                books.map { b ->
                     HomeLine(b.title + if (b.totalPages > 0 && b.lastReadIndex > 0) "  ${b.lastReadIndex + 1}/${b.totalPages} 页" else "")
                 })
         }
