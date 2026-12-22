@@ -441,8 +441,8 @@ internal class CardGroupBoard(
     // 这几个只当状态的初值：参数若与属性同名，类体里所有初始化器（包括下面那些 derivedStateOf）
     // 读到的都会是参数——也就是首页第一次组合时的那一份，之后 sync 进来的新布局一概看不见
     initialLayout: HomeLayout,
+    initialFitGroups: Boolean,
     initialGrid: Boolean,
-    initialVisibleGroups: List<HomeGroup>,
     initialMetrics: BoardMetrics,
     var stored: HomeLayout,
     private var shownRoutes: Set<String>,
@@ -451,28 +451,31 @@ internal class CardGroupBoard(
     val session = HomeDragSession()
     val anchor = ScrollAnchor(scroll, session, motion)
 
-    /** 显示用的布局（编辑态是草稿）。 */
+    /** 已过滤不可用入口的原布局（编辑态是草稿）。手势只能从这份布局起手。 */
     var layout by mutableStateOf(initialLayout)
         private set
+    private var fitGroups by mutableStateOf(initialFitGroups)
+    private val displayLayout by derivedStateOf { if (fitGroups) layout.fitVisibleGroups() else layout }
     var grid by mutableStateOf(initialGrid)
         private set
-    var visibleGroups by mutableStateOf(initialVisibleGroups)
+    var visibleGroups by mutableStateOf(displayLayout.groups.filter(groupVisible))
         private set
     var metrics by mutableStateOf(initialMetrics)
         private set
 
     fun sync(
         layout: HomeLayout,
+        fitGroups: Boolean,
         grid: Boolean,
-        visibleGroups: List<HomeGroup>,
         metrics: BoardMetrics,
         stored: HomeLayout,
         shownRoutes: Set<String>,
         groupVisible: (HomeGroup) -> Boolean,
     ) {
         this.layout = layout
+        this.fitGroups = fitGroups
         this.grid = grid
-        this.visibleGroups = visibleGroups
+        this.visibleGroups = displayLayout.groups.filter(groupVisible)
         this.metrics = metrics
         this.stored = stored
         this.shownRoutes = shownRoutes
@@ -536,8 +539,12 @@ internal class CardGroupBoard(
      * 组区几何表：命中与落点的唯一依据。拖拽中按起手快照算，空闲时按当前可见组算。
      */
     val dragGeometry by derivedStateOf {
+        geometryFor(session.baseGroups.ifEmpty { visibleGroups }, if (session.active) extraRows else emptyMap())
+    }
+
+    private fun geometryFor(groups: List<HomeGroup>, extraRows: Map<String, Float> = emptyMap()) =
         buildBoardGeometry(
-            groups = session.baseGroups.ifEmpty { visibleGroups },
+            groups = groups,
             left = 0f,
             top = 0f,
             width = session.boardWidth,
@@ -547,14 +554,13 @@ internal class CardGroupBoard(
             firstGapPx = firstGapPx,
             // 给「已经多开了行」的那几组补上高度，命中区间与渲染才继续相等。
             // 松手后这些行已落进数据、每帧维护循环也停了，再叠一次命中会整体低一行
-            extraRows = if (session.active) extraRows else emptyMap(),
+            extraRows = extraRows,
             // 常规态长按拿起时标题区还在展开：几何表逐帧跟着它，过渡途中落点也准
-            headerlessIds = blankTitled(session.baseGroups.ifEmpty { visibleGroups }),
+            headerlessIds = blankTitled(groups),
             headerScale = chromeProgress().coerceIn(0f, 1f),
             columns = metrics.columns,
             colGapPx = metrics.colGapPx,
         )
-    }
 
     /** 各组当前分到哪一列（0 起）：拖拽期间锁死在起手快照的列上，其余时刻与 [buildBoardGeometry] 同一算法。 */
     fun columnAssignment(groups: List<HomeGroup>): Map<String, Int> {
@@ -689,7 +695,7 @@ internal class CardGroupBoard(
      */
     private val candidateLayout by derivedStateOf {
         val base = session.base
-        val current = layout
+        val current = displayLayout
         when {
             base == null -> current
             session.mode == HomeDragMode.RESIZE -> {
@@ -877,24 +883,15 @@ internal class CardGroupBoard(
         // 落点留在板内坐标里（幽灵画在不滚动的覆盖层上，每帧现换到页面上，见 HomeDragGhost）
         // 拖拽中幽灵块被抬高（GhostDragLift），松手时从「抬起位」落回真实格——吸附动画
         // 的起点要跟拖拽中看到的抬起位一致，否则会瞬间下跳。
-        val destination = if (committed != null) {
-            val placed = committed.locate(id)
-            val settledGroups = committed.groups.filter(groupVisible)
-            val settled = buildBoardGeometry(
-                headerlessIds = blankTitled(settledGroups),
-                headerScale = chromeProgress().coerceIn(0f, 1f),
-                groups = settledGroups,
-                left = 0f,
-                top = 0f,
-                width = session.boardWidth,
-                gapPx = tileGapPx,
-                headerPx = headerPx,
-                groupGapPx = groupGapPx,
-                firstGapPx = firstGapPx,
-                columns = metrics.columns,
-                colGapPx = metrics.colGapPx,
-            )
-            placed?.let { (g, t) -> settled.cellOrigin(g.id, t.x, t.y) }
+        val destination = if (committed != null || fitGroups) {
+            // 只给落位动画算展示坐标，写入存档的始终是未补位的 committed。
+            val settledLayout = when {
+                committed == null -> displayLayout
+                fitGroups -> committed.fitVisibleGroups()
+                else -> committed
+            }
+            val settled = geometryFor(settledLayout.groups.filter(groupVisible))
+            settledLayout.locate(id)?.let { (g, t) -> settled.tileOrigin(g.id, t) }
         } else {
             null
         }
@@ -1043,13 +1040,16 @@ internal class CardGroupBoard(
         when (hit) {
             is HomeHit.Tile -> {
                 val tile = layout.tile(hit.tileId) ?: return
-                val tileOrigin = dragGeometry.tileOrigin(hit.groupId, tile) ?: return
+                // 常规态长按不进编辑态。起手时绘制与命中一起切回原布局，抓取偏移也按原格位算，
+                // 否则补位挪过的卡片即使只轻微移动，松手时也会被当作换了位置。
+                val origin = if (fitGroups) {
+                    geometryFor(layout.groups.filter(groupVisible)).tileOrigin(hit.groupId, tile)?.let(session::toViewport)
+                } else {
+                    tileOriginOverride ?: dragGeometry.tileOrigin(hit.groupId, tile)?.let(session::toViewport)
+                } ?: return
                 session.beginTile(
                     layout, ids, tile, hit.groupId,
-                    // 块原点是板内坐标，加 boardOrigin 换成页面坐标——grab 是两者之差，
-                    // 天然与坐标系无关。这版写法在真机上确认过拖拽正确，别再动。
-                    // 常规态长按拿起的那一下给的是卡片当时在屏幕上的位置：进编辑态版面会挪，按它算卡片才不跳
-                    origin = tileOriginOverride ?: session.toViewport(tileOrigin),
+                    origin = origin,
                     startPointer = viewport,
                 )
             }

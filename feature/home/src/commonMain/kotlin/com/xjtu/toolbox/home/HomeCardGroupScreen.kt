@@ -170,10 +170,7 @@ fun HomeCardGroupScreen(
     // 目录里没有的块（旧版本存的、这个账号看不到的）不进布局：只是不画的话它照样占格，组里留一大片空白
     // 补位只作用于展示副本，命中与绘制共用它。编辑草稿和导入的布局仍使用原始尺寸。
     val fitGroups = host.fitCardGroups && draft == null
-    val layout = remember(draft, stored, shownRoutes, fitGroups) {
-        val visible = (draft ?: stored).onlyRoutes(shownRoutes)
-        if (fitGroups) visible.fitVisibleGroups() else visible
-    }
+    val layout = remember(draft, stored, shownRoutes) { (draft ?: stored).onlyRoutes(shownRoutes) }
     val grid = layoutStore.grid
     val look = rememberCardGroupLook(settings, layoutStore, settingsRevision, revision)
     // 只认第一次传进来的那个：看板、手势和顶栏都抓着它，中途换一个只会让它们各滚各的
@@ -194,8 +191,6 @@ fun HomeCardGroupScreen(
         HomeCard.SERVICE_GRID in honored &&
             (group.id != HomeLayoutDefaults.QUICK_GROUP || quickVisible) &&
             (editShown || group.tiles.any { faces.containsKey(it.routeId) })
-    // 数据版布局的可见组：几何表与组排序的输入。拖拽中数据不变（预览不改数据），命中区间恒定
-    val visibleGroups = layout.groups.filter(::groupVisible)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
     val boardColumns = if (maxWidth >= WIDE_TWO_COL_MIN_WIDTH) 2 else 1
@@ -205,9 +200,10 @@ fun HomeCardGroupScreen(
     }
     val metrics = density.boardMetrics(boardColumns)
     val board = remember {
-        CardGroupBoard(layoutStore, editing, motion, scroll, scope, layout, grid, visibleGroups, metrics, stored, shownRoutes, ::groupVisible)
+        CardGroupBoard(layoutStore, editing, motion, scroll, scope, layout, fitGroups, grid, metrics, stored, shownRoutes, ::groupVisible)
     }
-    board.sync(layout, grid, visibleGroups, metrics, stored, shownRoutes, ::groupVisible)
+    board.sync(layout, fitGroups, grid, metrics, stored, shownRoutes, ::groupVisible)
+    val visibleGroups = board.visibleGroups
     val session = board.session
     val anchor = board.anchor
 
