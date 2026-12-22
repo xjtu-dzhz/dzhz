@@ -388,8 +388,15 @@ private const val MAX_RELEASE_SPEED = 3000f
 internal fun boardColumnWidth(boardWidthPx: Float, columns: Int, colGapPx: Float): Float =
     if (columns <= 1) boardWidthPx else ((boardWidthPx - colGapPx * (columns - 1)) / columns).coerceAtLeast(0f)
 
-/** 分列只认可见槽位。列内换序只交换本列的槽位，缩放或展开标题也不会把后续组推到另一列。 */
-internal fun boardColumn(index: Int, columns: Int): Int = index % columns.coerceAtLeast(1)
+/**
+ * 按可见顺序蛇形分列（双列时为左、右、右、左，循环）。默认布局中相隔一组的两个大组
+ * 会落在不同列。列内换序只交换本列槽位，缩放或展开标题也不会把后续组推到另一列。
+ */
+internal fun boardColumn(index: Int, columns: Int): Int {
+    if (columns <= 1) return 0
+    val offset = index % columns
+    return if ((index / columns) % 2 == 0) offset else columns - 1 - offset
+}
 
 internal class HomeBoardGeometry(
     /** 组区左边界（视口 x = 内容 x，横向不滚动）。 */
@@ -518,7 +525,7 @@ internal class HomeBoardGeometry(
 /**
  * 由**起手快照**推出组区几何表（纯函数）：每组高度 = 标题区 + 格数 × 一格边长。
  *
- * 宽屏时（[columns] > 1）把各组按可见顺序轮流排入各列，每列仍为 4×N 正方格，
+ * 宽屏时（[columns] > 1）把各组按可见顺序蛇形排入各列，每列仍为 4×N 正方格，
  * 避免卡片在宽窗口 / 全屏下被拉成巨型色块；单列（[columns] == 1）与手机版逐像素一致。
  */
 internal fun buildBoardGeometry(

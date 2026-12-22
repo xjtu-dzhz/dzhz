@@ -18,7 +18,7 @@ class HomeBoardGeometryWideTest {
     )
 
     @Test
-    fun `two-column board splits groups into alternating left and right columns with accurate hit and cell mapping`() {
+    fun `two-column board splits groups into stable left and right columns with accurate hit and cell mapping`() {
         val groups = listOf(
             group("quick", 1f),
             group("class", 4f),
@@ -62,9 +62,9 @@ class HomeBoardGeometryWideTest {
         assertEquals(expectedColWidth + colGap, cls.left, 0.01f)
         assertEquals(firstGap, cls.top, 0.01f)
 
-        // The third group goes below the first, independent of their heights.
-        assertEquals(0, study.column)
-        assertEquals(quick.top + quick.height + groupGap, study.top, 0.01f)
+        // The second row runs right to left, independent of group heights.
+        assertEquals(1, study.column)
+        assertEquals(cls.top + cls.height + groupGap, study.top, 0.01f)
 
         // Hit testing on right column tile works accurately
         val clsTile = cls.tiles.first()
@@ -138,15 +138,15 @@ class HomeBoardGeometryWideTest {
         val extended = wideBoard(groups, extraRows = mapOf("a" to 3f))
         assertEquals(before.slots.map { it.column }, after.slots.map { it.column })
         assertEquals(after.slots.map { it.top }, extended.slots.map { it.top })
-        assertEquals(before.slot("d")!!.top, after.slot("d")!!.top)
-        assertTrue(after.slot("c")!!.top > before.slot("c")!!.top)
+        assertEquals(before.slot("c")!!.top, after.slot("c")!!.top)
+        assertTrue(after.slot("d")!!.top > before.slot("d")!!.top)
     }
 
     @Test
     fun headerCompensationCountsOnlyBlankGroupsAboveTheAnchorInItsColumn() {
         val groups = listOf(
-            HomeGroup("left"), HomeGroup("right"), HomeGroup("named", title = "教务"),
-            HomeGroup("right2"), HomeGroup("anchor"), HomeGroup("below"),
+            HomeGroup("left"), HomeGroup("right"), HomeGroup("right2"),
+            HomeGroup("named", title = "教务"), HomeGroup("anchor"), HomeGroup("below"),
         )
         val anchor = ScrollAnchor(ScrollState(0), HomeDragSession(), EditMotion(false))
         val wide = Density(1f).boardMetrics(2)
