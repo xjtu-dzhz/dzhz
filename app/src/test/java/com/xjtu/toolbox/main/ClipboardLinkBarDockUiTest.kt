@@ -39,11 +39,13 @@ import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.testing.ComposeTestApplication
+import com.xjtu.toolbox.ui.components.BottomDock
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.PidaiPanel
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -144,7 +146,8 @@ class ClipboardLinkBarDockUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    SideEffect { windowToken = LocalWindowInfo.current }
+                    val windowInfo = LocalWindowInfo.current
+                    SideEffect { windowToken = windowInfo }
                     Box(Modifier.fillMaxSize()) {
                         AgentScreen(host = AgentHost.None)
                         ClipboardLinkWatcher(bubbleSlotReady = { false })
