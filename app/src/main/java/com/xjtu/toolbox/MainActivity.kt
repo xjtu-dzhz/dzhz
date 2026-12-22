@@ -165,7 +165,13 @@ class MainActivity : AppWindowActivity() {
         // 系统「默认打开」把校园链接派给本应用（ACTION_VIEW 的 http/https 学校链接 → 外部浏览器路由）：
         // 剪贴板里往往就是刚点的那条链接，这一趟不冒剪贴板提醒（气泡、底部消息条都不冒）。
         // 冷启动和盒子已在前台时被默认打开拉起（onNewIntent）都走这里，两处都算。
-        if (deepLink?.route.isSchoolLinkLaunch()) com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert()
+        // 交付到 Activity 的 Intent 里 component 已被系统填成解析结果（隐式派发也一样，见 AOSP
+        // ActivityTaskSupervisor.resolveActivity），接收方无法可靠区分「系统默认打开」与「别的应用显式拉起」；
+        // 所以抑制严格按地址收窄：只压住与这次打开的那条**同一个地址**的剪贴板复制（见
+        // ClipboardSchoolLink.suppressNextAlert / isSuppressedTarget），不吞剪贴板里别的链接，
+        // 也不收回别的链接的提醒。显式拉起即便过了域名闸门，能做的也只是「不为马上要打开的这一条重复提醒」。
+        val schoolLinkLaunch = deepLink?.route.takeIf { it.isSchoolLinkLaunch() }
+        if (schoolLinkLaunch is AppRoute.Browser) com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert(schoolLinkLaunch.url)
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
         launchRoute.value = deepLink?.route ?: target

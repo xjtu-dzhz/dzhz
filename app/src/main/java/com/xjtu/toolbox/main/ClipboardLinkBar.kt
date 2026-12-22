@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -93,13 +94,23 @@ internal object ClipboardLinkBar {
     var serial by mutableStateOf(0)
         private set
 
-    fun show(link: String) {
+    /**
+     * 这条消息条是哪个窗口叫出来的（宿主所在窗口的 `LocalWindowInfo` 令牌，见 [ClipboardLinkBarHost]）。
+     * 主界面与一镜到底的独立页是两个窗口、各挂一个宿主，却共用这一份状态：只有叫出它的那个窗口才画、才计时。
+     * null = 不限定窗口（单测直接调 [show] 时），前台窗口的宿主照常显示。
+     */
+    var shownIn: Any? = null
+        private set
+
+    fun show(link: String, window: Any? = null) {
         target = link
+        shownIn = window
         serial++
     }
 
     fun clear() {
         target = null
+        shownIn = null
     }
 }
 
@@ -110,12 +121,19 @@ internal const val CLIPBOARD_LINK_BAR_MS = 6_000L
  * 底部消息条宿主：盖在所有页面之上、底部对齐（避开系统导航条与输入法）。
  * [onOpen] 收到点按的链接，由宿主交给路由打开内置浏览器。
  *
+ * 只在当前窗口是前台窗口、且这条消息条是它自己叫出来的（[ClipboardLinkBar.shownIn]）时显示：
+ * 一镜到底的独立窗口是另一个 Activity，两个窗口的宿主都挂在整个会话外层，
+ * 不这样让位的话，它会在被压在后面的那个窗口里显示、计时、还被记成已提醒。
  * 关掉的方式有三种：到点自动收起、点右侧的 ×、左右横滑。
  * 横滑时条跟手平移并渐隐；松手时滑过阈值（[SWIPE_DISMISS_DP]）或甩得够快就顺势滑出屏幕再收起，
  * 没滑够就弹回原位、不误关。竖滑不拦，留给下面的页面滚动。
  */
 @Composable
-internal fun ClipboardLinkBarHost(onOpen: (String) -> Unit) {
+internal fun ClipboardLinkBarHost(onOpen: (String) -> Unit, window: Any? = LocalWindowInfo.current) {
+    val focused = LocalWindowInfo.current.isWindowFocused
+    if (!focused) return
+    val shownIn = ClipboardLinkBar.shownIn
+    if (shownIn != null && shownIn !== window) return
     ClipboardLinkBarContent(onOpen)
 }
 

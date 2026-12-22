@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.browser
 
+import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
@@ -19,7 +20,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * 点它直接用内置浏览器打开（external = true，带登录态）。
  *
  * 通过系统「默认打开」进入盒子时（剪贴板里往往就是刚点的那条链接）这一趟不冒提醒：
- * [suppressNextAlert] 由启动入口置位，监听器把当前这条记为已提醒，免得之后切回前台又弹出来。
+ * [suppressNextAlert] 由启动入口把刚打开的地址传进来，监听器只把剪贴板里**与它相同的那条**记为已提醒，
+ * 剪贴板里是别的链接时照常提醒，免得被一次无关的启动吞掉。
  *
  * 几条规矩：
  * - 开关默认关，关着时一次也不读剪贴板；
@@ -30,7 +32,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  *   点开、划掉、自动收起、来回切前后台都算这一次已经提醒过，不再为它弹；
  *   用户**重新复制一次**（哪怕还是同一条链接，剪贴板时间戳变了）才会再提醒。
  *   以前按「提醒过的链接永久拉黑」记的，重新复制同一条永远不会再弹，看起来就像功能坏了——所以改成按次记；
- * - 剪贴板内容只在本机比对域名，不外传、不落盘（落盘的只有提醒过的那条目标地址与时间戳）。
+ * - 剪贴板内容只在本机比对域名，不外传；落盘的只有「提醒过的目标地址 + 时间戳」，关掉开关即清掉，
+ *   该偏好文件也不参与 Android 备份与换机迁移（见 `res/xml/data_extraction_rules.xml`）。
  */
 internal object ClipboardSchoolLink {
     private const val PREFS = "school_link_clipboard"
@@ -55,12 +58,17 @@ internal object ClipboardSchoolLink {
         private set
 
     /**
-     * 通过系统「默认打开」进入盒子时置位：这一趟不冒任何剪贴板提醒（气泡、底部消息条都不冒），
-     * 并把剪贴板里现有的一条记为已提醒，避免之后切回前台再弹。
+     * 通过系统「默认打开」交给盒子的那条链接（规范化后的目标地址）；null = 没有抑制。
+     *
+     * 只压住「剪贴板里正是刚打开的这一条」：它本来就是要打开的，不必再冒提醒，直接记为已提醒；
+     * 剪贴板里若是另一条链接，不吞掉它（否则用户再也收不到那一条的提醒）。
      * 由 [com.xjtu.toolbox.main.ClipboardLinkWatcher] 消费后清掉（一次默认打开只压住这一趟）。
      */
-    var suppressed by singletonState { mutableStateOf(false) }
+    var suppressedTarget by singletonState { mutableStateOf<String?>(null) }
         private set
+
+    /** 这一趟是不是系统「默认打开」进来的（有抑制目标待处理）。 */
+    val suppressed: Boolean get() = suppressedTarget != null
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -82,18 +90,27 @@ internal object ClipboardSchoolLink {
     fun setEnabled(context: Context, value: Boolean) {
         enabled = value
         loaded = true
-        prefs(context).edit().putBoolean(KEY_ENABLED, value).apply()
+        val editor = prefs(context).edit().putBoolean(KEY_ENABLED, value)
+        // 关掉识别就把「上一次提醒过的目标」一并清掉：它可能带着路径 / 参数，用户关了就不该继续留在盘上
+        if (!value) editor.remove(KEY_LAST_TARGET).remove(KEY_LAST_STAMP)
+        editor.apply()
     }
 
-    /** 标记「这一趟是系统默认打开进来的，不冒剪贴板提醒」。 */
-    fun suppressNextAlert() {
-        suppressed = true
+    /**
+     * 系统「默认打开」把 [target] 交给盒子：这一趟不提醒剪贴板里与它相同的那条（记为已提醒）。
+     * 传原始 URL 或规范化后的地址都行，这里按剪贴板识别同一套规则归一化（http 升级、登录中转还原）。
+     */
+    fun suppressNextAlert(target: String) {
+        suppressedTarget = clipboardSchoolLink(target) ?: target.trim().takeIf { it.isNotEmpty() }
     }
 
     /** 这一趟默认打开的抑制已经处理完，恢复正常检查。 */
     internal fun clearSuppressed() {
-        suppressed = false
+        suppressedTarget = null
     }
+
+    /** 剪贴板里这条（解析后的目标）是不是就是这次「默认打开」刚打开的那条。 */
+    internal fun isSuppressedTarget(target: String): Boolean = suppressedTarget == target
 
     /** 上一次真正提醒出去的那次复制；没提醒过返回 null。 */
     fun lastAlerted(context: Context): ClipboardLinkHit? {
@@ -174,9 +191,9 @@ internal fun clipboardLinkMessage(target: String): ProactiveMessage = ProactiveM
 internal fun clipboardSchoolLink(raw: String?): String? {
     val text = raw?.trim().orEmpty()
     if (text.isEmpty() || text.any { it.isWhitespace() }) return null
-    val lower = text.lowercase()
-    // 带别的协议头（xjtu://、ftp://、javascript:…）一律不认；没有协议头的才按省略了 https:// 处理
-    if ("://" in text && !lower.startsWith("http://") && !lower.startsWith("https://")) return null
+    // 协议头只看开头：省略了协议的链接，查询串里完全可能带着 `service=https://…` 这样的 `://`，
+    // 不能因为正文中间出现 `://` 就当成已带协议头。开头是别的 scheme（xjtu://、ftp://、javascript:…）由
+    // parseSchoolLinkInput 统一拒绝（返回 Invalid → 这里得到 null）。
     return (parseSchoolLinkInput(text) as? SchoolLinkInput.Open)?.url
 }
 
@@ -201,22 +218,35 @@ internal fun announceableClipboardLink(
 
 /**
  * 读剪贴板里第一条非空文本，连同系统记的剪贴板时间戳；读不到（后台无焦点、空剪贴板、厂商限制）返回 null，绝不抛。
- * 密码管理器等标了敏感的内容（EXTRA_IS_SENSITIVE）一律不碰。
+ * 密码管理器等标了敏感的内容（EXTRA_IS_SENSITIVE）一律不碰：**先只看元数据**（[ClipDescription]，不含正文），
+ * 标了敏感就直接返回，连 `primaryClip` 都不取；取回后再核一次敏感标记——两次调用之间剪贴板可能被换掉。
  */
 internal fun readClipboardSnapshot(context: Context): ClipboardSnapshot? = runCatching {
     val manager = context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
-    val clip = manager.primaryClip ?: return null
-    // 读敏感标记单独兜底：个别 ROM 的 extras 取不到时不能把整次读取一起废掉
-    val sensitive = runCatching {
-        clip.description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
-    }.getOrDefault(false)
-    if (sensitive) return null
+    readClipboardSnapshot(describe = { manager.primaryClipDescription }, fetch = { manager.primaryClip })
+}.getOrNull()
+
+/**
+ * [readClipboardSnapshot] 的核心：先取描述（元数据）判断敏感，再取内容，并对取回的内容再核一次。
+ * 拆出来是为了单测能直接验证「敏感时根本不调 fetch」。
+ */
+internal fun readClipboardSnapshot(describe: () -> ClipDescription?, fetch: () -> ClipData?): ClipboardSnapshot? = runCatching {
+    val described = describe() ?: return null
+    if (described.isSensitiveClip()) return null
+    val clip = fetch() ?: return null
+    // 两次调用之间剪贴板可能被换成敏感内容：对真正取回来的这一份再核一次
+    if (clip.description.isSensitiveClip()) return null
     val text = (0 until clip.itemCount).asSequence()
         .mapNotNull { runCatching { clip.getItemAt(it).text?.toString() }.getOrNull() }
         .firstOrNull { it.isNotBlank() } ?: return null
     val stamp = runCatching { clip.description?.timestamp ?: 0L }.getOrDefault(0L)
     ClipboardSnapshot(text, stamp)
 }.getOrNull()
+
+/** 读敏感标记单独兜底：个别 ROM 的 extras 取不到时不能把整次读取一起废掉（取不到按不敏感处理）。 */
+private fun ClipDescription?.isSensitiveClip(): Boolean = runCatching {
+    this?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
+}.getOrDefault(false)
 
 /** 只要文本的便捷读法（诊断 / 单测用）。 */
 internal fun readClipboardText(context: Context): String? = readClipboardSnapshot(context)?.text

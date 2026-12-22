@@ -224,4 +224,37 @@ class ExternalEntrySecurityTest {
         }
         assertFalse(DeepLinkRouter.resolve(share, schoolLinksApproved = true)?.route.isSchoolLinkLaunch())
     }
+
+    @Test
+    fun `显式拉起导出的 MainActivity 只压住与启动地址相同的那次剪贴板复制`() {
+        // #1131 审核：别的应用显式拉起 MainActivity 并塞一个学校网址，过得了域名闸门（路由与系统默认打开一样），
+        // 交付到 Activity 的 Intent 里 component 也已被系统填好——接收方分不出「默认打开」和「显式拉起」。
+        // 所以抑制不靠区分入口，而是按地址收窄：只压住与这次打开地址相同的那条剪贴板复制。
+        val url = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        val clipboardTarget = url
+        val otherClipboard = "https://ywtb.xjtu.edu.cn/main.html"
+        val implicit = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val explicit = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(url)
+        }
+        assertNotNull(explicit.component)
+        // 显式拉起同样能解析出学校链接路由（因此只看路由分不出两者）
+        val implicitRoute = DeepLinkRouter.resolve(implicit, schoolLinksApproved = true)?.route
+        val explicitRoute = DeepLinkRouter.resolve(explicit, schoolLinksApproved = true)?.route
+        assertEquals(implicitRoute, explicitRoute)
+        assertTrue(implicitRoute.isSchoolLinkLaunch() && explicitRoute.isSchoolLinkLaunch())
+        // 显式拉起：剪贴板里是别的链接 → 不会被压住（不吞掉用户该收到的提醒）
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert((explicitRoute as AppRoute.Browser).url)
+        assertFalse(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget(otherClipboard))
+        // 与启动地址相同的剪贴板复制 → 认作同一条（不为马上要打开的这条重复提醒）
+        assertTrue(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget(clipboardTarget))
+        // 换成 http 写法的同一条：启动入口与剪贴板识别走同一套归一化（http 升级 https），仍是同一条
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert("http://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        assertTrue(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget(clipboardTarget))
+        // 不同路径 / 不同参数不算同一条：不压住
+        assertFalse(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget("https://jwxt.xjtu.edu.cn/cjcx?xq=2"))
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.clearSuppressed()
+        assertFalse(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget(clipboardTarget))
+    }
 }

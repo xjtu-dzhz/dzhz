@@ -258,9 +258,12 @@ class ClipboardSchoolLinkTest {
     @Test fun suppressNextAlertFlagIsSetOnceConsumedAndNotPersisted() {
         // 默认不抑制
         assertFalse(ClipboardSchoolLink.suppressed)
-        // 启动入口置位
-        ClipboardSchoolLink.suppressNextAlert()
+        // 启动入口带着刚打开的地址置位（http 会按剪贴板识别同一套规则升级成 https）
+        ClipboardSchoolLink.suppressNextAlert("http://jwxt.xjtu.edu.cn/cjcx?xq=1")
         assertTrue("置位后监听器能看到", ClipboardSchoolLink.suppressed)
+        assertEquals("抑制目标按识别规则归一化", "https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.suppressedTarget)
+        assertTrue(ClipboardSchoolLink.isSuppressedTarget("https://jwxt.xjtu.edu.cn/cjcx?xq=1"))
+        assertFalse("别的链接不算被这次默认打开压住", ClipboardSchoolLink.isSuppressedTarget("https://ywtb.xjtu.edu.cn/main.html"))
         // 只是内存标志，不落盘、也不动开关与已提醒记录
         assertFalse(ClipboardSchoolLink.enabled)
         assertNull(ClipboardSchoolLink.lastAlerted(app))
@@ -283,9 +286,10 @@ class ClipboardSchoolLinkTest {
         ClipboardSchoolLink.setEnabled(app, true)
         val hit = ClipboardSchoolLink.findNew(app)
         assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", hit?.target)
-        // 监听器在抑制的那一趟不冒提醒、直接记为已提醒
-        ClipboardSchoolLink.suppressNextAlert()
-        ClipboardSchoolLink.markAlerted(app, hit!!)
+        // 监听器在抑制的那一趟不冒提醒、直接记为已提醒（抑制的是同一条）
+        ClipboardSchoolLink.suppressNextAlert("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        assertTrue("剪贴板里正是刚打开的那条", ClipboardSchoolLink.isSuppressedTarget(hit!!.target))
+        ClipboardSchoolLink.markAlerted(app, hit)
         // 这一趟之后不再抑制，也再不会为同一次复制弹（回前台、重进盒子、重启进程都不会）
         assertNull("同一次复制已记为已提醒", ClipboardSchoolLink.findNew(app))
         ClipboardSchoolLink.load(app)
@@ -301,7 +305,7 @@ class ClipboardSchoolLinkTest {
         // 开关关着时默认打开进来：不读剪贴板、不记已提醒；之后用户自己打开开关，那条剪贴板照常提醒
         copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
         ClipboardSchoolLink.setEnabled(app, false)
-        ClipboardSchoolLink.suppressNextAlert()
+        ClipboardSchoolLink.suppressNextAlert("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
         assertNull("开关关着 findNew 本来就返回 null", ClipboardSchoolLink.findNew(app))
         assertNull("关着时不会记已提醒", ClipboardSchoolLink.lastAlerted(app))
         ClipboardSchoolLink.clearSuppressed()
@@ -309,5 +313,92 @@ class ClipboardSchoolLinkTest {
         // 之后用户把开关打开：同一条剪贴板照样提醒（默认打开那趟没把它吃掉）
         ClipboardSchoolLink.setEnabled(app, true)
         assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.findNew(app)?.target)
+    }
+
+    @Test fun unrelatedClipboardCopyIsNotSwallowedByADefaultOpenLaunch() {
+        // 系统「默认打开」交来 A；剪贴板里却是另一条校园链接 B：B 不是刚打开的那条，不该被这次启动吞掉
+        ClipboardSchoolLink.suppressNextAlert("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        val b = "https://ywtb.xjtu.edu.cn/main.html"
+        assertFalse(ClipboardSchoolLink.isSuppressedTarget(b))
+        // 登录中转写法归一化后与目标一致 → 认作同一条
+        val relay = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/cjcx?xq=1", "UTF-8")
+        ClipboardSchoolLink.suppressNextAlert(relay)
+        assertTrue(ClipboardSchoolLink.isSuppressedTarget("https://jwxt.xjtu.edu.cn/cjcx?xq=1"))
+        // 认不出的地址（非学校域名）原样存下，不会把任意链接当学校链接压掉：isSuppressedTarget 只做相等比较
+        ClipboardSchoolLink.suppressNextAlert("https://example.com/")
+        assertTrue(ClipboardSchoolLink.isSuppressedTarget("https://example.com/"))
+        assertFalse(ClipboardSchoolLink.isSuppressedTarget(b))
+    }
+
+    // ── 省略协议的链接里查询串带 service=https://… 不该被当成已带协议头 ──
+
+    @Test fun schemeLessLinkWhoseQueryCarriesAnHttpsUrlIsStillRecognized() {
+        val encoded = java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8")
+        // 查询串里出现 `://`：只有开头才算协议头
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", clipboardSchoolLink("login.xjtu.edu.cn/cas/login?service=https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"))
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", clipboardSchoolLink("login.xjtu.edu.cn/cas/login?service=$encoded"))
+        // 普通校务页面的查询串里带别的网址也不受影响
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?next=https://ywtb.xjtu.edu.cn/", clipboardSchoolLink("jwxt.xjtu.edu.cn/cjcx?next=https://ywtb.xjtu.edu.cn/"))
+        // 开头是别的 scheme 的照旧不认（不能因为正文里有 https:// 就放行）
+        assertNull(clipboardSchoolLink("ftp://jwxt.xjtu.edu.cn/cjcx?next=https://ywtb.xjtu.edu.cn/"))
+        assertNull(clipboardSchoolLink("xjtu://schedule?next=https://ywtb.xjtu.edu.cn/"))
+        assertNull(clipboardSchoolLink("javascript:location='https://jwxt.xjtu.edu.cn/'"))
+        // 「校园链接」页输入框同一套解析：省了协议的登录中转地址同样还原
+        assertEquals(
+            SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"),
+            parseSchoolLinkInput("login.xjtu.edu.cn/cas/login?service=https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"),
+        )
+    }
+
+    // ── 敏感剪贴板：先看元数据再取内容，取回后再核一次 ──
+
+    @Test fun sensitiveMetadataIsCheckedBeforeFetchingTheClipboardContent() {
+        val secret = ClipData.newPlainText("密码", "https://jwxt.xjtu.edu.cn/cjcx?token=secret")
+        secret.description.extras = android.os.PersistableBundle().apply {
+            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+        var fetchCalls = 0
+        val result = readClipboardSnapshot(
+            describe = { secret.description },
+            fetch = { fetchCalls++; secret },
+        )
+        assertNull("标了敏感的剪贴板不认", result)
+        assertEquals("描述已经标了敏感，连内容都不该去取", 0, fetchCalls)
+
+        // 描述说没问题、取回来时剪贴板已经被换成敏感内容：对取回的这一份再核一次
+        val plain = ClipData.newPlainText("test", "https://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        assertNull(
+            "取回后变成敏感内容也不认",
+            readClipboardSnapshot(describe = { plain.description }, fetch = { fetchCalls++; secret }),
+        )
+        assertEquals("非敏感时才去取内容", 1, fetchCalls)
+
+        // 正常内容照常读出
+        val ok = readClipboardSnapshot(describe = { plain.description }, fetch = { plain })
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", ok?.text)
+        // 描述为 null（空剪贴板）直接返回，不取内容
+        assertNull(readClipboardSnapshot(describe = { null }, fetch = { fetchCalls++; plain }))
+        assertEquals("空剪贴板不去取内容", 1, fetchCalls)
+    }
+
+    // ── 关掉开关清掉落盘的上次提醒目标 ──
+
+    @Test fun turningTheSwitchOffClearsThePersistedLastAlertedTarget() {
+        ClipboardSchoolLink.setEnabled(app, true)
+        copy("https://jwxt.xjtu.edu.cn/cjcx?token=abc")
+        val hit = ClipboardSchoolLink.findNew(app)!!
+        ClipboardSchoolLink.markAlerted(app, hit)
+        val prefs = app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE)
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?token=abc", prefs.getString("last_alerted_target", null))
+        ClipboardSchoolLink.setEnabled(app, false)
+        assertNull("关掉后目标地址不再留在盘上", ClipboardSchoolLink.lastAlerted(app))
+        assertNull(prefs.getString("last_alerted_target", null))
+        assertFalse(prefs.contains("last_alerted_stamp"))
+        // 开关状态照常落盘：关掉后重启还是关的
+        ClipboardSchoolLink.load(app)
+        assertFalse(ClipboardSchoolLink.enabled)
+        // 再打开：同一条链接重新复制时照常提醒（旧记录已清）
+        ClipboardSchoolLink.setEnabled(app, true)
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?token=abc", ClipboardSchoolLink.findNew(app)?.target)
     }
 }
