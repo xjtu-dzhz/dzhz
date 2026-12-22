@@ -83,7 +83,8 @@ class VenueAgentTools(
             append(
                 if (current.date.daysUntil(date) >= venue.bookableDays) "not_open_yet; bookable_days_including_today: ${venue.bookableDays}"
                 else try {
-                    describe(source.slots(venue.id, date.toString()), current, from, to)
+                    // 查询要花时间，是否已结束按查完那一刻算
+                    describe(source.slots(venue.id, date.toString()), now(), from, to)
                 } catch (e: Exception) {
                     // 一个场馆没查到不影响其余的；登录失效则整次交给循环处理
                     if (e is CancellationException || e is SessionExpiredFailure) throw e

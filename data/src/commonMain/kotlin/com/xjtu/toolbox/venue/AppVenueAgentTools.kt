@@ -3,6 +3,7 @@ package com.xjtu.toolbox.venue
 import com.xjtu.toolbox.agent.loginFailureReply
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
+import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.ensureSite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,8 +12,15 @@ import kotlinx.coroutines.withContext
 fun venueAgentTools(sessionManager: SessionManager, interactive: Boolean = false): VenueAgentTools = VenueAgentTools(
     source = {
         withContext(Dispatchers.IO) {
-            AppVenueSource(sessionManager.ensureSite(LoginType.VENUE, silent = !interactive, userInitiated = interactive))
+            val source = AppVenueSource(sessionManager.ensureSite(LoginType.VENUE, silent = !interactive, userInitiated = interactive))
+            if (interactive) source else SilentVenueSource(source)
         }
     },
     loginFailure = { loginFailureReply(LoginType.VENUE, it) },
 )
+
+/** 查询途中会话失效时也静默重登，不发短信。 */
+private class SilentVenueSource(private val source: VenueSource) : VenueSource by source {
+    override suspend fun venues() = withContext(SilentReAuth()) { source.venues() }
+    override suspend fun slots(serviceId: Int, date: String) = withContext(SilentReAuth()) { source.slots(serviceId, date) }
+}

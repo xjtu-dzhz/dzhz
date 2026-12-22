@@ -102,6 +102,14 @@ class VenueAgentToolsTest {
         assertFalse("full" in reply, reply)
     }
 
+    @Test fun slotsEndingDuringTheRequestAreDropped() = runTest {
+        var clock = LocalDateTime(2026, 11, 4, 19, 59)
+        val source = fake { clock = LocalDateTime(2026, 11, 4, 20, 1); evening }
+        val reply = VenueAgentTools({ source }, { "login" }, { clock }).execute("get_venue_slots", """{"venue":"羽毛球"}""")
+        assertFalse("19:00-20:00" in reply, reply)
+        assertTrue("full: 20:00-21:00" in reply, reply)
+    }
+
     @Test fun oneVenueFailingKeepsTheOthers() = runTest {
         val reply = ask(fake { if (it == 1) error("断网") else evening }, """{"venue":"兴庆"}""")
         assertTrue("error: failed; action: slots; reason: 断网" in reply, reply)
