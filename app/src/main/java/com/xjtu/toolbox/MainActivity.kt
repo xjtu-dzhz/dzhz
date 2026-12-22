@@ -71,6 +71,16 @@ class MainActivity : AppWindowActivity() {
         const val EXTRA_PLUGIN = "extra_plugin"
         const val EXTRA_PLUGIN_LIST = "extra_plugin_list"
         const val EXTRA_PLUGIN_PAGE = "extra_plugin_page"
+
+        /**
+         * 上一个启动请求（还在等登录恢复、尚未落地）被新启动替换时调用：它若是校园链接启动、已经置过剪贴板抑制，
+         * 这里只撤销抑制、不记已提醒，那次复制之后照常提醒（审核 #1131 三轮）。
+         */
+        internal fun cancelSupersededSchoolLinkLaunch(previous: AppRoute?) {
+            val browser = previous as? AppRoute.Browser ?: return
+            if (!browser.isSchoolLinkLaunch()) return
+            com.xjtu.toolbox.browser.ClipboardSchoolLink.cancelSuppressedLaunch(browser.url)
+        }
     }
 
     /** 登录恢复完成（首帧已画出）后为 true，SplashScreen 据此消失。 */
@@ -137,6 +147,9 @@ class MainActivity : AppWindowActivity() {
     private fun consumeLaunchIntent(intent: Intent?) {
         incomingImages?.cancel()
         launchRecipient.value = null
+        // 上一个还没落地的启动（等登录恢复期间）被这次新启动替换：它若置过剪贴板抑制，先撤销，
+        // 不把那次复制的提醒吞掉（审核 #1131 三轮：被后来的启动替换时不得留下持久的已提醒记录）。
+        cancelSupersededSchoolLinkLaunch(launchRoute.value)
         if (intent?.action == StackWidgetUpdater.OPEN_CARD) {
             // 集合行由启动器填充，只认这三种卡片，不读取其它内部启动参数。
             val stackCard = intent.takeIf(::isInternalLaunchIntent)?.getStringExtra(StackWidgetUpdater.EXTRA_CARD)
@@ -170,6 +183,8 @@ class MainActivity : AppWindowActivity() {
         // 所以抑制严格按地址收窄：只压住与这次打开的那条**同一个地址**的剪贴板复制（见
         // ClipboardSchoolLink.suppressNextAlert / isSuppressedTarget），不吞剪贴板里别的链接，
         // 也不收回别的链接的提醒。显式拉起即便过了域名闸门，能做的也只是「不为马上要打开的这一条重复提醒」。
+        // 而且这里只置位、不记已提醒：要等 LaunchRouteEffect 确认浏览器页真的打开了才落盘记已提醒；
+        // 导航失败或被后来的启动替换则撤销抑制，那次复制照常提醒（审核 #1131 三轮）。
         val schoolLinkLaunch = deepLink?.route.takeIf { it.isSchoolLinkLaunch() }
         if (schoolLinkLaunch is AppRoute.Browser) com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert(schoolLinkLaunch.url)
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()

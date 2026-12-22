@@ -20,20 +20,23 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * 点它直接用内置浏览器打开（external = true，带登录态）。
  *
  * 通过系统「默认打开」进入盒子时（剪贴板里往往就是刚点的那条链接）这一趟不冒提醒：
- * [suppressNextAlert] 由启动入口把刚打开的地址传进来，监听器只把剪贴板里**与它相同的那条**记为已提醒，
+ * [suppressNextAlert] 由启动入口把闸门选定的路由地址传进来，监听器在导航落地前只压住剪贴板里**与它相同的那条**，
+ * 导航真正打开（`router.tryOpen` 返回 true）后才由 [commitSuppressedLaunch] 记为已提醒；
+ * 被后来的启动替换、离线或维护没打开的，用 [cancelSuppressedLaunch] 撤销，不写盘、不吞掉那次提醒。
  * 剪贴板里是别的链接时照常提醒，免得被一次无关的启动吞掉。
  *
  * 几条规矩：
  * - 开关默认关，关着时一次也不读剪贴板；
  * - 只在前台、窗口有焦点时读（Android 10+ 后台本来就读不到，也不该在后台窥探剪贴板）；
  * - 只认「整条剪贴内容就是一条校园链接」：带协议头的、省了协议的（`jwxt.xjtu.edu.cn/...`、`jwxt.xjtu.edu.cn`）
- *   都认，省协议的按 https 补全；带别的话的分享文案、没有点的主机名、普通文字都不猜；
+ *   都认，省协议的按 https 补全；带别的话的分享文案、多条目剪贴内容、没有点的主机名、普通文字都不猜；
  * - **同一次复制只提醒一次**：记住的是「解析后的目标地址（http 升级、登录中转还原之后）+ 这次复制的时间戳」。
  *   点开、划掉、自动收起、来回切前后台都算这一次已经提醒过，不再为它弹；
  *   用户**重新复制一次**（哪怕还是同一条链接，剪贴板时间戳变了）才会再提醒。
  *   以前按「提醒过的链接永久拉黑」记的，重新复制同一条永远不会再弹，看起来就像功能坏了——所以改成按次记；
  * - 剪贴板内容只在本机比对域名，不外传；落盘的只有「提醒过的目标地址 + 时间戳」，关掉开关即清掉，
  *   该偏好文件也不参与 Android 备份与换机迁移（见 `res/xml/data_extraction_rules.xml`）。
+ * - 多条目剪贴内容（一个 ClipData 里不止一条）整条不认：只认唯一的文本条目就是一条校园链接（审核 #1131 三轮）。
  */
 internal object ClipboardSchoolLink {
     private const val PREFS = "school_link_clipboard"
@@ -58,11 +61,12 @@ internal object ClipboardSchoolLink {
         private set
 
     /**
-     * 通过系统「默认打开」交给盒子的那条链接（规范化后的目标地址）；null = 没有抑制。
+     * 通过系统「默认打开」交给盒子的那条链接（比较键，见 [clipboardTargetKey]）；null = 没有抑制。
      *
-     * 只压住「剪贴板里正是刚打开的这一条」：它本来就是要打开的，不必再冒提醒，直接记为已提醒；
+     * 只压住「剪贴板里正是刚打开的这一条」：它本来就是要打开的，不必再冒提醒；
+     * 但**导航落地前不记为已提醒**（[commitSuppressedLaunch] 才会写盘），失败或被替换时撤销抑制后照常提醒。
      * 剪贴板里若是另一条链接，不吞掉它（否则用户再也收不到那一条的提醒）。
-     * 由 [com.xjtu.toolbox.main.ClipboardLinkWatcher] 消费后清掉（一次默认打开只压住这一趟）。
+     * 由启动后的导航落地/撤销或监听器读盘时清掉（一次默认打开只压住这一趟）。
      */
     var suppressedTarget by singletonState { mutableStateOf<String?>(null) }
         private set
@@ -71,8 +75,11 @@ internal object ClipboardSchoolLink {
     val suppressed: Boolean get() = suppressedTarget != null
 
     /**
-     * 开关状态与「上次提醒」落盘的互斥锁：关掉识别要清掉盘上的目标，而监听器可能正在别的线程（IO）里写它。
-     * 两边在同一把锁里做「检查开关 + 改盘」，关掉之后迟到的写入不会再把它写回来（审核 #1131）。
+     * 开关状态、「上次提醒」落盘、抑制状态与剪贴板读取的互斥锁：
+     * - 关掉识别要清掉盘上的目标，而监听器可能正在别的线程（IO）里写它；两边在同一把锁里做「检查开关 + 改盘」，
+     *   关掉之后迟到的写入不会再把它写回来（审核 #1131 二轮）。
+     * - [findNew] 的「检查开关 + 读剪贴板」也在锁内：关掉识别不可能夹在这两步之间，
+     *   关掉之后不会再有一次已经在途的读取真正碰到剪贴板（审核 #1131 三轮）。
      */
     private val lock = Any()
 
@@ -107,30 +114,68 @@ internal object ClipboardSchoolLink {
     }
 
     /**
-     * 系统「默认打开」把 [target] 交给盒子：这一趟不提醒剪贴板里与它相同的那条（记为已提醒）。
-     * 传原始 URL 或规范化后的地址都行，这里按剪贴板识别同一套规则归一化（http 升级、登录中转还原）。
+     * 系统「默认打开」把 [target] 交给盒子：这一趟不提醒剪贴板里与它相同的那条。
+     *
+     * [target] 必须是闸门选定的路由地址（[com.xjtu.toolbox.browser.schoolLinkTarget] 的结果）：
+     * 这里只按 [clipboardTargetKey] 做「同一条链接」的比较键归一化（http 升级、主机名小写），
+     * **不再**走剪贴板解析器把登录中转页还原成目标地址——闸门明确拒绝改写时路由保留的是中转地址，
+     * 不能在这里越过闸门把它当成目标地址去吞掉目标的提醒（审核 #1131 三轮）。
+     * 真正的「已提醒」要等导航落地后由 [commitSuppressedLaunch] 记录。
      */
     fun suppressNextAlert(target: String) {
-        val normalized = clipboardSchoolLink(target) ?: target.trim().takeIf { it.isNotEmpty() }
-        suppressedTarget = normalized?.let(::clipboardTargetKey)
+        val key = target.trim().takeIf { it.isNotEmpty() }?.let(::clipboardTargetKey) ?: return
+        synchronized(lock) { suppressedTarget = key }
     }
 
-    /** 这一趟默认打开的抑制已经处理完，恢复正常检查。 */
+    /** 这一趟默认打开的抑制已经处理完（或开关关掉），恢复正常检查。 */
     internal fun clearSuppressed() {
+        synchronized(lock) { suppressedTarget = null }
+    }
+
+    /**
+     * 导航已落地（浏览器页真的打开了）：剪贴板里若正是与这次启动地址相同的那次复制，记为已提醒并解除抑制。
+     *
+     * 由 `LaunchRouteEffect` 在 `router.tryOpen` 返回 true 后调用；导航没落地不要调用，
+     * 免得页面没打开却把这次复制永久记成「已提醒」。开关关着时不读剪贴板、不写盘，只解除抑制。
+     * 返回是否确实消费了这次抑制（目标匹配）。
+     */
+    internal fun commitSuppressedLaunch(context: Context, launchedUrl: String): Boolean = synchronized(lock) {
+        val pending = suppressedTarget ?: return false
+        if (pending != clipboardTargetKey(launchedUrl)) return false
+        if (isEnabled(context)) {
+            val snapshot = readClipboardSnapshot(context)
+            if (snapshot != null) {
+                val last = lastAlerted(context)
+                val hit = announceableClipboardLink(snapshot.text, snapshot.stamp, last?.target, last?.stamp ?: 0L)
+                if (hit != null && clipboardTargetKey(hit.target) == pending) writeAlertedLocked(context, hit)
+            }
+        }
         suppressedTarget = null
+        true
+    }
+
+    /**
+     * 这次默认打开的导航没有落地（离线、维护、被后来的启动替换）：只撤销与 [launchedUrl] 匹配的抑制，
+     * 不记已提醒、不读剪贴板；监听器随后会把同一次复制照常提醒出来。
+     */
+    internal fun cancelSuppressedLaunch(launchedUrl: String) {
+        synchronized(lock) {
+            if (suppressedTarget == clipboardTargetKey(launchedUrl)) suppressedTarget = null
+        }
     }
 
     /**
      * 剪贴板里这条（解析后的目标）是不是就是这次「默认打开」刚打开的那条。
      * 两边都按 [clipboardTargetKey] 归一化成「同一条链接」再比：协议统一 https、主机名小写（HTTP 启动路由里的
      * 主机是小写的，剪贴板里可能是 `JWXT.XJTU.EDU.CN`），路径与查询参数原样保留、不同路径不算同一条。
+     * 传进来的应已是解析后的目标（剪贴板识别 / 路由解析的结果）；这里**不**再调用 [clipboardSchoolLink]，
+     * 免得把闸门拒绝还原、路由原样保留的登录中转地址又私自还原成目标地址（审核 #1131 三轮）。
      */
     internal fun isSuppressedTarget(target: String): Boolean {
         val want = suppressedTarget ?: return false
-        // 传进来的应已是解析后的目标（剪贴板识别 / 路由解析的结果）；再宽容一下原始写法（省协议、http、大写主机）
-        val normalized = clipboardSchoolLink(target) ?: target
-        return clipboardTargetKey(normalized) == want
+        return clipboardTargetKey(target) == want
     }
+
 
     /** 上一次真正提醒出去的那次复制；没提醒过返回 null。 */
     fun lastAlerted(context: Context): ClipboardLinkHit? {
@@ -144,11 +189,16 @@ internal object ClipboardSchoolLink {
         synchronized(lock) {
             // 锁内再看一次开关：关掉识别与这里写盘是互斥的，关掉之后迟到的写入不再落盘
             if (!enabled) return
-            prefs(context).edit()
-                .putString(KEY_LAST_TARGET, hit.target)
-                .putLong(KEY_LAST_STAMP, hit.stamp)
-                .apply()
+            writeAlertedLocked(context, hit)
         }
+    }
+
+    /** 调用方必须持有 [lock]。 */
+    private fun writeAlertedLocked(context: Context, hit: ClipboardLinkHit) {
+        prefs(context).edit()
+            .putString(KEY_LAST_TARGET, hit.target)
+            .putLong(KEY_LAST_STAMP, hit.stamp)
+            .apply()
     }
 
     /**
@@ -159,12 +209,58 @@ internal object ClipboardSchoolLink {
      * 免得被别的气泡挡下、或关掉开关的那次也算「提醒过了」。
      * 调用方负责只在 App 处于前台、窗口有焦点时调用。
      */
-    fun findNew(context: Context): ClipboardLinkHit? {
+    fun findNew(context: Context): ClipboardLinkHit? = findNew(context) { readClipboardSnapshot(context) }
+
+    /**
+     * 同 [findNew]，但剪贴板读取由调用方提供（单测用来把「开关检查」与「读剪贴板」之间的时序卡住验证互斥）。
+     * 「检查开关 + 读剪贴板」整段在 [lock] 内：关掉识别要么发生在这之前（直接返回 null、不读），
+     * 要么等这次读取结束——不会出现关掉已完成、在途读取却还在读剪贴板的情况。
+     */
+    internal fun findNew(context: Context, readSnapshot: () -> ClipboardSnapshot?): ClipboardLinkHit? = synchronized(lock) {
         if (!isEnabled(context)) return null
-        val snapshot = readClipboardSnapshot(context) ?: return null
+        val snapshot = readSnapshot() ?: return null
         val last = lastAlerted(context)
-        return announceableClipboardLink(snapshot.text, snapshot.stamp, last?.target, last?.stamp ?: 0L)
+        announceableClipboardLink(snapshot.text, snapshot.stamp, last?.target, last?.stamp ?: 0L)
     }
+
+    /**
+     * 监听器展示前复核用（[com.xjtu.toolbox.main.recheckPending]）：在 [lock] 内一次性完成
+     * 「开关还开着吗 + 这次复制还是待显示的那次吗 + 它是不是被默认打开抑制着」。
+     *
+     * 复核和导航落地/撤销可能在两个线程上先后发生：如果分开调 `findNew` 再读 `isSuppressedTarget`，
+     * 中间可能恰好落地（已经记了已提醒）或撤销（已经该提醒），读到的是过期结论。合并到同一把锁里后：
+     * - 导航已落地记了已提醒 → [PendingRecheck.Done]；
+     * - 仍被抑制着 → [PendingRecheck.Deferred]（继续等落地/撤销，不冒提醒）；
+     * - 剪贴板变了 → [PendingRecheck.Changed]；
+     * - 开关关了 → [PendingRecheck.Done]。
+     */
+    internal fun recheckPending(context: Context, hit: ClipboardLinkHit): PendingRecheck = synchronized(lock) {
+        if (!enabled) return PendingRecheck.Done
+        val snapshot = readClipboardSnapshot(context) ?: return PendingRecheck.Done
+        val last = lastAlerted(context)
+        val now = announceableClipboardLink(snapshot.text, snapshot.stamp, last?.target, last?.stamp ?: 0L)
+        when {
+            now == null -> PendingRecheck.Done
+            now != hit -> PendingRecheck.Changed(now)
+            suppressedTarget?.let { clipboardTargetKey(now.target) == it } == true -> PendingRecheck.Deferred
+            else -> PendingRecheck.Current
+        }
+    }
+}
+
+/** 展示前复核的结果（见 [ClipboardSchoolLink.recheckPending]）。 */
+internal sealed interface PendingRecheck {
+    /** 剪贴板里仍是待显示的这一次复制，可以显示。 */
+    data object Current : PendingRecheck
+
+    /** 剪贴板已经变了：[next] 是此刻该显示的那次复制；null 表示作废（不再是校园链接 / 已提醒过 / 开关关了）。 */
+    data class Changed(val next: ClipboardLinkHit?) : PendingRecheck
+
+    /** 这次复制正被系统默认打开抑制着（导航还没落地）：先不冒，等落地记已提醒或撤销后照常提醒。 */
+    data object Deferred : PendingRecheck
+
+    /** 不用再显示：开关关了，或这次复制已经提醒过（例如默认打开落地时记了已提醒）。 */
+    data object Done : PendingRecheck
 }
 
 /** 剪贴板里读到的一条文本，以及系统记的「这次复制是什么时候放的」（剪贴板时间戳）。 */
@@ -174,13 +270,22 @@ internal data class ClipboardSnapshot(val text: String, val stamp: Long)
 internal data class ClipboardLinkHit(val target: String, val stamp: Long)
 
 /**
- * #1131 二轮审核：系统默认打开派来的地址（路由解析后）与剪贴板里识别出的目标，可能只差主机名大小写
+ * #1131 审核：系统默认打开派来的地址（路由解析后）与剪贴板里识别出的目标，可能只差主机名大小写
  * （`https://jwxt.xjtu.edu.cn/…` vs `https://JWXT.XJTU.EDU.CN/…`）或 http/https 写法；
  * 这里是「同一条链接」的比较键：协议统一 https、主机名小写（HttpUrl 规范）、去掉默认端口，路径 / 查询 / 锚点原样保留。
+ * 省了协议的写法按 https 补全后再规范化（只用于比较，不用于打开）。
+ * **不做登录中转还原**：还原要经过系统域名闸门，是 `schoolLinkTarget` / `clipboardSchoolLink` 的职责，比较键只认给它的那个地址。
  * 浏览器的页面地址不经过它（仍然打开原写法），只有抑制与防重复提醒的比较用它；解析不出时退回原串，不做模糊匹配。
  */
 internal fun clipboardTargetKey(target: String): String {
-    val url = target.toHttpUrlOrNull() ?: return target
+    val text = target.trim()
+    if (text.isEmpty()) return ""
+    val candidate = if (text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true)) {
+        text
+    } else {
+        "https://$text"
+    }
+    val url = candidate.toHttpUrlOrNull() ?: return text
     return url.newBuilder().scheme("https").build().toString()
 }
 
@@ -253,7 +358,8 @@ internal fun announceableClipboardLink(
 }
 
 /**
- * 读剪贴板里第一条非空文本，连同系统记的剪贴板时间戳；读不到（后台无焦点、空剪贴板、厂商限制）返回 null，绝不抛。
+ * 读剪贴板里唯一的文本条目，连同系统记的剪贴板时间戳；读不到（后台无焦点、空剪贴板、厂商限制）返回 null，绝不抛。
+ * 只认**单条目**剪贴内容：多条目剪贴内容整条不认，不取其中第一条文本、不展示也不落盘（审核 #1131 三轮）。
  * 密码管理器等标了敏感的内容（EXTRA_IS_SENSITIVE）一律不碰：**先只看元数据**（[ClipDescription]，不含正文），
  * 标了敏感就直接返回，连 `primaryClip` 都不取；取回后再核一次敏感标记——两次调用之间剪贴板可能被换掉。
  */
@@ -272,9 +378,9 @@ internal fun readClipboardSnapshot(describe: () -> ClipDescription?, fetch: () -
     val clip = fetch() ?: return null
     // 两次调用之间剪贴板可能被换成敏感内容：对真正取回来的这一份再核一次
     if (clip.description.isSensitiveClip()) return null
-    val text = (0 until clip.itemCount).asSequence()
-        .mapNotNull { runCatching { clip.getItemAt(it).text?.toString() }.getOrNull() }
-        .firstOrNull { it.isNotBlank() } ?: return null
+    // 多条目剪贴内容不是「整条内容就是一条校园链接」：不挑第一条，也不落盘
+    if (clip.itemCount != 1) return null
+    val text = runCatching { clip.getItemAt(0).text?.toString() }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
     val stamp = runCatching { clip.description?.timestamp ?: 0L }.getOrDefault(0L)
     ClipboardSnapshot(text, stamp)
 }.getOrNull()

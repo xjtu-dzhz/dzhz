@@ -320,14 +320,22 @@ class ClipboardSchoolLinkTest {
         ClipboardSchoolLink.suppressNextAlert("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
         val b = "https://ywtb.xjtu.edu.cn/main.html"
         assertFalse(ClipboardSchoolLink.isSuppressedTarget(b))
-        // 登录中转写法归一化后与目标一致 → 认作同一条
+        // 闸门已批准还原时，路由里是还原后的目标地址（schoolLinkTarget 的结果）：抑制按这个路由地址记
         val relay = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/cjcx?xq=1", "UTF-8")
-        ClipboardSchoolLink.suppressNextAlert(relay)
+        val unwrapped = (schoolLinkTarget(relay) as AppRoute.Browser).url
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", unwrapped)
+        ClipboardSchoolLink.suppressNextAlert(unwrapped)
         assertTrue(ClipboardSchoolLink.isSuppressedTarget("https://jwxt.xjtu.edu.cn/cjcx?xq=1"))
+        // 直接给中转地址（闸门没批准还原、路由原样保留的中转页）：抑制只认这条中转地址本身，
+        // 不会私自还原成目标地址去吞掉目标地址的提醒（审核 #1131 三轮）
+        ClipboardSchoolLink.suppressNextAlert(relay)
+        assertTrue("中转地址本身仍是这次打开的地址", ClipboardSchoolLink.isSuppressedTarget(relay))
+        assertFalse("中转地址的抑制不能还原成目标地址去吞提醒", ClipboardSchoolLink.isSuppressedTarget("https://jwxt.xjtu.edu.cn/cjcx?xq=1"))
         // 认不出的地址（非学校域名）原样存下，不会把任意链接当学校链接压掉：isSuppressedTarget 只做相等比较
         ClipboardSchoolLink.suppressNextAlert("https://example.com/")
         assertTrue(ClipboardSchoolLink.isSuppressedTarget("https://example.com/"))
         assertFalse(ClipboardSchoolLink.isSuppressedTarget(b))
+        ClipboardSchoolLink.clearSuppressed()
     }
 
     // ── 省略协议的链接里查询串带 service=https://… 不该被当成已带协议头 ──
@@ -437,5 +445,148 @@ class ClipboardSchoolLinkTest {
         // 再打开：同一条链接重新复制时照常提醒（旧记录已清）
         ClipboardSchoolLink.setEnabled(app, true)
         assertEquals("https://jwxt.xjtu.edu.cn/cjcx?token=abc", ClipboardSchoolLink.findNew(app)?.target)
+    }
+
+    // ── #1131 三轮审核 ──
+
+    @Test fun disablingRecognitionIsSerializedWithAnInFlightClipboardRead() {
+        // 关掉识别不能插在 findNew 的「检查开关」与「读剪贴板」之间：关掉必须等在途读取结束，
+        // 关掉之后也不会再发起新的读取。
+        ClipboardSchoolLink.setEnabled(app, true)
+        val readStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseRead = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val found = pool.submit(java.util.concurrent.Callable<ClipboardLinkHit?> {
+                ClipboardSchoolLink.findNew(app) {
+                    readStarted.countDown()
+                    releaseRead.await()
+                    ClipboardSnapshot("https://jwxt.xjtu.edu.cn/cjcx?token=in-flight", 4242L)
+                }
+            })
+            assertTrue("后台读取应已经开始", readStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val disabled = pool.submit(java.util.concurrent.Callable {
+                ClipboardSchoolLink.setEnabled(app, false)
+            })
+            // 读取还卡在剪贴板里：关掉识别必须被同一把锁挡在外面，不能先完成
+            assertFalse(
+                "读取进行中时 setEnabled(false) 不能抢先完成",
+                runCatching { disabled.get(250, java.util.concurrent.TimeUnit.MILLISECONDS) }.isSuccess,
+            )
+            releaseRead.countDown()
+            assertEquals("https://jwxt.xjtu.edu.cn/cjcx?token=in-flight", found.get(5, java.util.concurrent.TimeUnit.SECONDS)?.target)
+            disabled.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertFalse(ClipboardSchoolLink.enabled)
+            // 关掉之后：盘上的目标已清，且 findNew 一次也不碰剪贴板
+            assertNull(ClipboardSchoolLink.lastAlerted(app))
+            var readerCalls = 0
+            val after = ClipboardSchoolLink.findNew(app) {
+                readerCalls++
+                ClipboardSnapshot("https://jwxt.xjtu.edu.cn/cjcx?token=in-flight", 4242L)
+            }
+            assertNull(after)
+            assertEquals("关掉后不再读剪贴板", 0, readerCalls)
+        } finally {
+            releaseRead.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun multiItemClipIsNotRecognizedEvenWhenOneItemIsACampusLink() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?token=private"
+        val multi = ClipData.newPlainText("first", link).apply {
+            addItem(ClipData.Item("第二条：别的内容"))
+        }
+        assertEquals(2, multi.itemCount)
+        // 读取器直接看元数据与取回的内容：多条目整条不认，不挑第一条
+        assertNull(readClipboardSnapshot(describe = { multi.description }, fetch = { multi }))
+        // 多条目里第一条是空串、第二条是链接：同样不认
+        val secondOnly = ClipData.newPlainText("first", "   ").apply { addItem(ClipData.Item(link)) }
+        assertNull(readClipboardSnapshot(describe = { secondOnly.description }, fetch = { secondOnly }))
+        // 写进系统剪贴板也一样：findNew 不提醒、不落盘
+        clipboard.setPrimaryClip(multi)
+        ClipboardSchoolLink.setEnabled(app, true)
+        assertNull(ClipboardSchoolLink.findNew(app))
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+        // 单条目照常
+        copy(link)
+        assertEquals(link, ClipboardSchoolLink.findNew(app)?.target)
+    }
+
+    @Test fun suppressedLaunchDoesNotAcknowledgeADifferentDestinationWhenTheGateKeptTheRelay() {
+        // 系统只批了 login 子域、没批根域：中转页指向根域，闸门拒绝还原 → 路由原样保留中转页地址
+        val relay = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
+        val gate = { host: String? ->
+            if (host == SCHOOL_ROOT) SchoolLinkGate.NOT_APPROVED else SchoolLinkGate.APPROVED
+        }
+        val route = schoolLinkTarget(relay, gate) as AppRoute.Browser
+        assertEquals("闸门拒绝改写时路由保留中转页", relay, route.url)
+        val destination = "https://xjtu.edu.cn/portal"
+        // 剪贴板里是目的地地址，识别会把它当成可提醒的目标
+        copy(destination)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val hit = ClipboardSchoolLink.findNew(app)
+        assertEquals(destination, hit?.target)
+        // 启动抑制按闸门选定的路由地址置位：不得还原成被拒绝的目的地
+        ClipboardSchoolLink.suppressNextAlert(route.url)
+        assertTrue("中转地址本身仍被这次启动压住", ClipboardSchoolLink.isSuppressedTarget(route.url))
+        assertFalse("目的地不是这次打开的地址，不能被抑制吞掉", ClipboardSchoolLink.isSuppressedTarget(destination))
+        assertFalse("剪贴板里的目的地不属于这次抑制", ClipboardSchoolLink.isSuppressedTarget(hit!!.target))
+        // 即便走到「导航落地」，也只解除中转地址的抑制，不把目的地那次复制记成已提醒
+        assertTrue(ClipboardSchoolLink.commitSuppressedLaunch(app, route.url))
+        assertNull("目的地没有被记为已提醒", ClipboardSchoolLink.lastAlerted(app))
+        assertFalse(ClipboardSchoolLink.suppressed)
+        // 监听器复核：这次复制仍可正常提醒
+        assertEquals(PendingRecheck.Current, ClipboardSchoolLink.recheckPending(app, hit))
+    }
+
+    @Test fun navigationLandingAcknowledgesOnlyAfterItOpensAndFailureCancelsTheSuppression() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(link)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val hit = ClipboardSchoolLink.findNew(app)!!
+        // 只置位抑制、导航还没落地：不记已提醒，复核说「先等着」
+        ClipboardSchoolLink.suppressNextAlert(link)
+        assertNull("导航落地前不写盘", ClipboardSchoolLink.lastAlerted(app))
+        assertEquals(PendingRecheck.Deferred, ClipboardSchoolLink.recheckPending(app, hit))
+
+        // 导航失败（离线 / 维护 / 被后来的启动替换）：撤销抑制，不写盘，复核恢复为可显示
+        ClipboardSchoolLink.cancelSuppressedLaunch(link)
+        assertFalse(ClipboardSchoolLink.suppressed)
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+        assertEquals(PendingRecheck.Current, ClipboardSchoolLink.recheckPending(app, hit))
+
+        // 再来一次并真的落地：此刻才记为已提醒并解除抑制；之后复核返回「不用再显示」
+        ClipboardSchoolLink.suppressNextAlert("http://JWXT.XJTU.EDU.CN/cjcx?xq=1")
+        assertEquals(PendingRecheck.Deferred, ClipboardSchoolLink.recheckPending(app, hit))
+        assertTrue(ClipboardSchoolLink.commitSuppressedLaunch(app, link))
+        assertFalse(ClipboardSchoolLink.suppressed)
+        assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
+        assertEquals(PendingRecheck.Done, ClipboardSchoolLink.recheckPending(app, hit))
+    }
+
+    @Test fun committingALaunchIgnoresACopyThatIsNoLongerTheLaunchedDestination() {
+        val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        ClipboardSchoolLink.setEnabled(app, true)
+        ClipboardSchoolLink.suppressNextAlert(link)
+        // 剪贴板已经换成别的校园链接：落地只解除抑制，不把新的那条记成已提醒
+        copy("https://ywtb.xjtu.edu.cn/main.html")
+        assertTrue(ClipboardSchoolLink.commitSuppressedLaunch(app, link))
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+        assertFalse(ClipboardSchoolLink.suppressed)
+        // 开关关着时落地：不读剪贴板、不写盘，只解除抑制
+        ClipboardSchoolLink.setEnabled(app, false)
+        copy(link)
+        ClipboardSchoolLink.suppressNextAlert(link)
+        assertTrue(ClipboardSchoolLink.commitSuppressedLaunch(app, link))
+        assertNull(ClipboardSchoolLink.lastAlerted(app))
+        assertFalse(ClipboardSchoolLink.suppressed)
+    }
+
+    @Test fun canonicalComparisonKeyNeverUnwrapsARelayAndCompletesSchemeLessInput() {
+        val relay = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/cjcx?xq=1", "UTF-8")
+        assertEquals("比较键不还原中转页", clipboardTargetKey(relay), clipboardTargetKey(relay).also { assertTrue(it.startsWith("https://login.xjtu.edu.cn/cas/login")) })
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", clipboardTargetKey("JWXT.XJTU.EDU.CN/cjcx?xq=1"))
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", clipboardTargetKey("http://jwxt.xjtu.edu.cn/cjcx?xq=1"))
     }
 }

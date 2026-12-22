@@ -90,7 +90,7 @@ internal object ClipboardLinkBar {
     var target by mutableStateOf<String?>(null)
         private set
 
-    /** 第几次显示：同一条链接再次触发时也能重新计时、重播进场动画。 */
+    /** 第几次显示：同一条链接再次触发时也能重新计时、重播进场动画；[clear] 也递增，旧内容据此认出自己已过期。 */
     var serial by mutableStateOf(0)
         private set
 
@@ -99,8 +99,17 @@ internal object ClipboardLinkBar {
      * 主界面与一镜到底的独立页是两个窗口、各挂一个宿主，却共用这一份状态：只有叫出它的那个窗口才画、才计时。
      * null = 不限定窗口（单测直接调 [show] 时），前台窗口的宿主照常显示。
      */
-    var shownIn by mutableStateOf<Any?>(null)
-        private set
+    private var shownIn by mutableStateOf<Any?>(null)
+
+    /**
+     * 消息条当前状态的只读快照：目标、所属窗口、显示序号。
+     * 宿主在组合里读整个快照（而不是只读目标）：同一条链接由另一个窗口再次叫出时目标字符串没变，
+     * 但窗口 / 序号变了也要让新窗口的宿主重组、重新显示并重新计时（审核 #1131 三轮）。
+     */
+    internal data class Snapshot(val target: String?, val window: Any?, val serial: Int)
+
+    /** 在组合里读它：任何一项变化（三项都是可观察状态）都会让读取它的宿主重组。 */
+    internal val snapshot: Snapshot get() = Snapshot(target, shownIn, serial)
 
     fun show(link: String, window: Any? = null) {
         target = link
@@ -111,6 +120,7 @@ internal object ClipboardLinkBar {
     fun clear() {
         target = null
         shownIn = null
+        serial++
     }
 }
 
@@ -121,7 +131,7 @@ internal const val CLIPBOARD_LINK_BAR_MS = 6_000L
  * 底部消息条宿主：盖在所有页面之上、底部对齐（避开系统导航条与输入法）。
  * [onOpen] 收到点按的链接，由宿主交给路由打开内置浏览器。
  *
- * 只在当前窗口是前台窗口、且这条消息条是它自己叫出来的（[ClipboardLinkBar.shownIn]）时显示：
+ * 只在当前窗口是前台窗口、且这条消息条是它自己叫出来的（[ClipboardLinkBar.snapshot] 的窗口令牌）时显示：
  * 一镜到底的独立窗口是另一个 Activity，两个窗口的宿主都挂在整个会话外层，
  * 不这样让位的话，它会在被压在后面的那个窗口里显示、计时、还被记成已提醒。
  * 关掉的方式有三种：到点自动收起、点右侧的 ×、左右横滑。
@@ -132,9 +142,11 @@ internal const val CLIPBOARD_LINK_BAR_MS = 6_000L
 internal fun ClipboardLinkBarHost(onOpen: (String) -> Unit, window: Any? = LocalWindowInfo.current) {
     val focused = LocalWindowInfo.current.isWindowFocused
     if (!focused) return
-    val shownIn = ClipboardLinkBar.shownIn
-    if (shownIn != null && shownIn !== window) return
-    ClipboardLinkBarContent(onOpen)
+    val snapshot = ClipboardLinkBar.snapshot
+    if (snapshot.target == null) return
+    if (snapshot.window != null && snapshot.window !== window) return
+    // 同一条链接再次 show（哪怕目标字符串没变）也是一次新的显示：按显示序号重建内容、重新计时
+    ClipboardLinkBarContent(onOpen, snapshot.serial)
 }
 
 /**
@@ -151,9 +163,9 @@ internal fun openClipboardLink(link: String, collapsePidai: () -> Unit, open: (A
 }
 
 @Composable
-private fun ClipboardLinkBarContent(onOpen: (String) -> Unit) {
+private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int) {
     val link = ClipboardLinkBar.target ?: return
-    val serial = ClipboardLinkBar.serial
+    val serial = displaySerial
     var visible by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current

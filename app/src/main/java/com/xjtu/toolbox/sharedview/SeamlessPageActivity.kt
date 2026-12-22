@@ -266,7 +266,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         // 只有主界面挂了监听器的话，用户在这个窗口里回到盒子不会收到提醒，要等切回主界面才补冒。
         // 这个窗口没有主界面底栏上的小岱球，气泡位永远不算就绪 → 一律走底部消息条（画在本窗口最后，抽屉之上）。
         // 两个窗口的宿主各自按窗口焦点显示（ClipboardLinkBarHost 自己判断），被压在后面的那个不会抢着画。
-        com.xjtu.toolbox.main.ClipboardLinkWatcher(bubbleSlotReady = false)
+        com.xjtu.toolbox.main.ClipboardLinkWatcher(bubbleSlotReady = { false })
         com.xjtu.toolbox.main.ClipboardLinkBarHost(onOpen = { link ->
             com.xjtu.toolbox.main.openClipboardLink(link, collapsePidai = { pidaiStage.hover = false }) { route -> router.open(route) }
         })

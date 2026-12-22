@@ -137,7 +137,7 @@ class ClipboardLinkBarTouchUiTest {
                                     }
                                 }
                             }
-                            ClipboardLinkWatcher(bubbleSlotReady = true)
+                            ClipboardLinkWatcher(bubbleSlotReady = { true })
                             ClipboardLinkBarHost(onOpen = { l -> ClipboardLinkBar.clear(); barOpened += l })
                         }
                     }
@@ -182,7 +182,7 @@ class ClipboardLinkBarTouchUiTest {
                             Scaffold(containerColor = MiuixTheme.colorScheme.surface) {
                                 Box(Modifier.fillMaxSize()) { Text("页面") }
                             }
-                            ClipboardLinkWatcher(bubbleSlotReady = true)
+                            ClipboardLinkWatcher(bubbleSlotReady = { true })
                             ClipboardLinkBarHost(onOpen = {})
                             // 根部覆盖层里的交互浮层（课程详情这类 MorphSheet 同款 OpenLayer）
                             OverlayLayer(interactive = rootOpen, onBack = { rootOpen = false }) {

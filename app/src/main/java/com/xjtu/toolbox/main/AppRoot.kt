@@ -53,6 +53,7 @@ import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.AppLoginStateViewModel
 import com.xjtu.toolbox.auth.LocalAppLoginState
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.isSchoolLinkLaunch
 import com.xjtu.toolbox.auth.MfaDialogHost
 import com.xjtu.toolbox.game.board.LeaderboardHost
 import com.xjtu.toolbox.home.HomeStatsRefresher
@@ -266,12 +267,14 @@ private fun AppSessionContent(
             // 气泡位本来就空着的条件（不在压栈页、不在小岱页、大半屏小岱没开）。
             // 半屏抽屉 / 独立窗口抽屉盖着底栏的情况由 ClipboardLinkWatcher 自己读 OpenDrawers 判定：
             // 放在这里算的话，抽屉关掉那一刻计数已归零、重组还没把新值交进来，会拿旧值误判落点。
-            val bubbleSlotReady by remember(tabs, pidaiStage) {
+            // 传读取函数：复核剪贴板要挂起，返回时必须现读此刻的气泡位，不能用启动这次 effect 时的布尔快照。
+            // 读数从 derivedStateOf 取（它本身就是 State 的读取）：读最新值，且在同一快照里读会让快照订阅失效、复核返回后重跑守卫。
+            val bubbleSlotReady = remember(tabs, pidaiStage) {
                 androidx.compose.runtime.derivedStateOf {
                     topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
                 }
             }
-            ClipboardLinkWatcher(bubbleSlotReady = bubbleSlotReady)
+            ClipboardLinkWatcher(bubbleSlotReady = { bubbleSlotReady.value })
         }
         val qrLoginOverlay = remember { mutableStateOf(false) }
         MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
@@ -456,17 +459,17 @@ internal fun openLaunchRoute(
     activeAccount: () -> String?,
     tryOpen: (AppRoute) -> Boolean,
     acknowledge: () -> Unit,
-) {
-    if (route == AppRoute.Main) return
+): Boolean {
+    if (route == AppRoute.Main) return false
     if (recipient == null || route !is AppRoute.Lms) {
-        tryOpen(route)
-        return
+        return tryOpen(route)
     }
     if (!acceptsLmsReminder(recipient, sessionAccount, activeAccount())) {
-        tryOpen(AppRoute.Lms())
-        return
+        return tryOpen(AppRoute.Lms())
     }
-    if (tryOpen(route) && acceptsLmsReminder(recipient, sessionAccount, activeAccount())) acknowledge()
+    val opened = tryOpen(route)
+    if (opened && acceptsLmsReminder(recipient, sessionAccount, activeAccount())) acknowledge()
+    return opened
 }
 
 @Composable
@@ -479,6 +482,7 @@ private fun LaunchRouteEffect(
     lmsRecipient: String?,
     sessionAccount: String?,
 ) {
+    val context = LocalContext.current
     // 登录恢复前由 Activity 保有请求，避免切号重建页面时丢掉尚未处理的跳转。
     LaunchedEffect(initialRoute, gateReady, lmsRecipient, sessionAccount) {
         if (initialRoute == null) return@LaunchedEffect
@@ -489,14 +493,33 @@ private fun LaunchRouteEffect(
             }
             return@LaunchedEffect
         }
-        openLaunchRoute(
+        val opened = openLaunchRoute(
             initialRoute, lmsRecipient, sessionAccount,
             activeAccount = { com.xjtu.toolbox.account.AccountContext.activeAccountId },
             tryOpen = { router.tryOpen(it) },
         ) {
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(category = com.xjtu.toolbox.inbox.InboxCategories.LMS)
         }
+        // 系统「默认打开」的剪贴板抑制：只有导航真的落地（router.tryOpen 返回 true）才记为已提醒并解除抑制；
+        // 没落地（离线、维护、被拒绝）就撤销抑制，同一次复制之后照常提醒（审核 #1131 三轮）。
+        withContext(Dispatchers.IO) { settleSchoolLinkLaunch(context, initialRoute, opened) }
         onConsumed()
+    }
+}
+
+/**
+ * 启动导航结束后结清「系统默认打开」的剪贴板抑制（审核 #1131 三轮）：
+ * - 不是校园链接启动：什么都不做；
+ * - 导航真的落地（[opened] = true，浏览器页已打开）：把剪贴板里与闸门选定地址相同的那次复制记为已提醒并解除抑制；
+ * - 导航没落地（离线、维护、被拒绝）：只撤销抑制、不写盘，同一次复制之后照常提醒。
+ */
+internal fun settleSchoolLinkLaunch(context: Context, route: AppRoute?, opened: Boolean) {
+    if (route == null || !route.isSchoolLinkLaunch()) return
+    val url = (route as AppRoute.Browser).url
+    if (opened) {
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.commitSuppressedLaunch(context, url)
+    } else {
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.cancelSuppressedLaunch(url)
     }
 }
 
