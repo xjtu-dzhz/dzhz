@@ -9,18 +9,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -137,9 +140,11 @@ class ClipboardLinkBarDockUiTest {
 
     /** 小岱页：真实的对话页贴底显示输入区，消息条抬到输入栏（含发送键）上方。 */
     @Test fun onPidaiTab_barLiftsAboveTheConversationComposerAndBothStayClickable() {
+        var windowToken: Any? = null
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
+                    SideEffect { windowToken = LocalWindowInfo.current }
                     Box(Modifier.fillMaxSize()) {
                         AgentScreen(host = AgentHost.None)
                         ClipboardLinkWatcher(bubbleSlotReady = { false })
@@ -150,13 +155,20 @@ class ClipboardLinkBarDockUiTest {
         }
         waitForBar()
         val bar = pixelBoundsOf(barDescription)
-        val send = boundsOf("发送")
+        // 输入栏确实登记了：消息条按它的顶边让位
+        assertNotNull("对话输入区应登记到 BottomDock", BottomDock.topIn(windowToken))
+        // 「发送」这个描述在整棵树里不止一个（欢迎页的小岱形象里也有），只取落在底部的那个输入栏按钮
+        val sends = compose.onAllNodesWithContentDescription("发送")
+        val nodes = sends.fetchSemanticsNodes()
+        val bottomIndex = nodes.indexOfFirst { it.boundsInRoot.bottom > 1400f }
+        assertTrue("底部输入栏应有一个发送键：$nodes", bottomIndex >= 0 && nodes.count { it.boundsInRoot.bottom > 1400f } == 1)
+        val send = nodes[bottomIndex].boundsInRoot
         assertTrue("消息条应抬到发送键上方：bar=$bar send=$send", bar.bottom <= send.top)
         assertTrue("消息条应仍在屏幕内：bar=$bar", bar.top >= 0)
         compose.onNodeWithText(expectedText).assertIsDisplayed()
 
         // 点发送键（输入框空着，不会发出去）不该误触上面的消息条
-        compose.onNodeWithContentDescription("发送").performTouchInput { click(center) }
+        sends[bottomIndex].performTouchInput { click(center) }
         pump()
         assertTrue("点发送键不该打开链接", opened.isEmpty())
         assertEquals(link, ClipboardLinkBar.target)
@@ -226,7 +238,7 @@ class ClipboardLinkBarDockUiTest {
             }
         }
         waitForBar()
-        val bar = boundsOf(barDescription)
+        val bar = pixelBoundsOf(barDescription)
         val root = compose.onRoot()
         val before = root.captureToImage().asAndroidBitmap()
         val page = pageColor.toArgb()
