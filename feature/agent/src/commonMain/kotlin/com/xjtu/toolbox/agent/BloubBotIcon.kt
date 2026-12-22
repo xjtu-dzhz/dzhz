@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +72,53 @@ fun BloubBotIcon(
     kickSerial: Int = 0,
     /** 倾听（[PidaiBeat.LISTEN]）时的实时音量 0..1，只在帧循环 / 绘制阶段读。 */
     voiceLevel: () -> Float = { 0f },
+) {
+    // 外部骨骼角色（默认没有）：准备好之前、以及加载失败后都画内置角色；静态缩略图始终用内置角色
+    val rig = PidaiRigHost.renderer
+    if (rig != null && frozenAt == null) {
+        val currentBeat = rememberUpdatedState(beat)
+        val currentGaze = rememberUpdatedState(gaze)
+        val currentGlance = rememberUpdatedState(glance)
+        val currentPokes = rememberUpdatedState(pokeSerial)
+        val currentKicks = rememberUpdatedState(kickSerial)
+        val currentVoice = rememberUpdatedState(voiceLevel)
+        val inputs = remember {
+            PidaiRigInputs(
+                beat = { currentBeat.value },
+                gaze = { currentGaze.value() },
+                glance = { currentGlance.value },
+                pokeSerial = { currentPokes.value },
+                kickSerial = { currentKicks.value },
+                voiceLevel = { currentVoice.value() },
+            )
+        }
+        var ready by remember(rig) { mutableStateOf(false) }
+        var failed by remember(rig) { mutableStateOf(false) }
+        Box(modifier) {
+            if (!failed) rig.Render(inputs, Modifier.matchParentSize(), onReady = { ready = true }, onFailed = { failed = true })
+            if (!ready || failed) {
+                BuiltinPidaiIcon(beat, ink, Modifier.matchParentSize(), cast, shape, null, gaze, glance, pokeSerial, kickSerial, voiceLevel)
+            }
+        }
+        return
+    }
+    BuiltinPidaiIcon(beat, ink, modifier, cast, shape, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel)
+}
+
+/** 内置角色：经典屁岱或 [CastIcon]。参数含义同 [BloubBotIcon]。 */
+@Composable
+private fun BuiltinPidaiIcon(
+    beat: PidaiBeat,
+    ink: Color,
+    modifier: Modifier,
+    cast: CastCharacter?,
+    shape: DoubleArray?,
+    frozenAt: Double?,
+    gaze: () -> Offset?,
+    glance: PidaiGlance?,
+    pokeSerial: Int,
+    kickSerial: Int,
+    voiceLevel: () -> Float,
 ) {
     if (cast != null) {
         CastIcon(cast, beat, modifier, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel)
