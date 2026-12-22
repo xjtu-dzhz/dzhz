@@ -99,7 +99,7 @@ internal object ClipboardLinkBar {
      * 主界面与一镜到底的独立页是两个窗口、各挂一个宿主，却共用这一份状态：只有叫出它的那个窗口才画、才计时。
      * null = 不限定窗口（单测直接调 [show] 时），前台窗口的宿主照常显示。
      */
-    var shownIn: Any? = null
+    var shownIn by mutableStateOf<Any?>(null)
         private set
 
     fun show(link: String, window: Any? = null) {

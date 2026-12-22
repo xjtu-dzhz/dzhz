@@ -70,15 +70,23 @@ internal object ClipboardSchoolLink {
     /** 这一趟是不是系统「默认打开」进来的（有抑制目标待处理）。 */
     val suppressed: Boolean get() = suppressedTarget != null
 
+    /**
+     * 开关状态与「上次提醒」落盘的互斥锁：关掉识别要清掉盘上的目标，而监听器可能正在别的线程（IO）里写它。
+     * 两边在同一把锁里做「检查开关 + 改盘」，关掉之后迟到的写入不会再把它写回来（审核 #1131）。
+     */
+    private val lock = Any()
+
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** 从磁盘读一次开关状态写进 [enabled]。幂等；窗口创建时调一次，之后 Compose 里读到的就是可观察状态。 */
     fun load(context: Context) {
         val p = prefs(context)
-        enabled = p.getBoolean(KEY_ENABLED, false)
-        // 旧版本的永久黑名单：只清一次，清完旧的同一条链接也能重新提醒
-        if (p.contains(LEGACY_KEY_BUBBLED)) p.edit().remove(LEGACY_KEY_BUBBLED).apply()
-        loaded = true
+        synchronized(lock) {
+            enabled = p.getBoolean(KEY_ENABLED, false)
+            // 旧版本的永久黑名单：只清一次，清完旧的同一条链接也能重新提醒
+            if (p.contains(LEGACY_KEY_BUBBLED)) p.edit().remove(LEGACY_KEY_BUBBLED).apply()
+            loaded = true
+        }
     }
 
     /** 当前开关；还没读过盘就先读一次。Compose 里读它会跟着开关重组。 */
@@ -88,12 +96,14 @@ internal object ClipboardSchoolLink {
     }
 
     fun setEnabled(context: Context, value: Boolean) {
-        enabled = value
-        loaded = true
-        val editor = prefs(context).edit().putBoolean(KEY_ENABLED, value)
-        // 关掉识别就把「上一次提醒过的目标」一并清掉：它可能带着路径 / 参数，用户关了就不该继续留在盘上
-        if (!value) editor.remove(KEY_LAST_TARGET).remove(KEY_LAST_STAMP)
-        editor.apply()
+        synchronized(lock) {
+            enabled = value
+            loaded = true
+            val editor = prefs(context).edit().putBoolean(KEY_ENABLED, value)
+            // 关掉识别就把「上一次提醒过的目标」一并清掉：它可能带着路径 / 参数，用户关了就不该继续留在盘上
+            if (!value) editor.remove(KEY_LAST_TARGET).remove(KEY_LAST_STAMP)
+            editor.apply()
+        }
     }
 
     /**
@@ -101,7 +111,8 @@ internal object ClipboardSchoolLink {
      * 传原始 URL 或规范化后的地址都行，这里按剪贴板识别同一套规则归一化（http 升级、登录中转还原）。
      */
     fun suppressNextAlert(target: String) {
-        suppressedTarget = clipboardSchoolLink(target) ?: target.trim().takeIf { it.isNotEmpty() }
+        val normalized = clipboardSchoolLink(target) ?: target.trim().takeIf { it.isNotEmpty() }
+        suppressedTarget = normalized?.let(::clipboardTargetKey)
     }
 
     /** 这一趟默认打开的抑制已经处理完，恢复正常检查。 */
@@ -109,8 +120,17 @@ internal object ClipboardSchoolLink {
         suppressedTarget = null
     }
 
-    /** 剪贴板里这条（解析后的目标）是不是就是这次「默认打开」刚打开的那条。 */
-    internal fun isSuppressedTarget(target: String): Boolean = suppressedTarget == target
+    /**
+     * 剪贴板里这条（解析后的目标）是不是就是这次「默认打开」刚打开的那条。
+     * 两边都按 [clipboardTargetKey] 归一化成「同一条链接」再比：协议统一 https、主机名小写（HTTP 启动路由里的
+     * 主机是小写的，剪贴板里可能是 `JWXT.XJTU.EDU.CN`），路径与查询参数原样保留、不同路径不算同一条。
+     */
+    internal fun isSuppressedTarget(target: String): Boolean {
+        val want = suppressedTarget ?: return false
+        // 传进来的应已是解析后的目标（剪贴板识别 / 路由解析的结果）；再宽容一下原始写法（省协议、http、大写主机）
+        val normalized = clipboardSchoolLink(target) ?: target
+        return clipboardTargetKey(normalized) == want
+    }
 
     /** 上一次真正提醒出去的那次复制；没提醒过返回 null。 */
     fun lastAlerted(context: Context): ClipboardLinkHit? {
@@ -121,10 +141,14 @@ internal object ClipboardSchoolLink {
 
     /** 记下「这一次复制已经提醒过」。 */
     fun markAlerted(context: Context, hit: ClipboardLinkHit) {
-        prefs(context).edit()
-            .putString(KEY_LAST_TARGET, hit.target)
-            .putLong(KEY_LAST_STAMP, hit.stamp)
-            .apply()
+        synchronized(lock) {
+            // 锁内再看一次开关：关掉识别与这里写盘是互斥的，关掉之后迟到的写入不再落盘
+            if (!enabled) return
+            prefs(context).edit()
+                .putString(KEY_LAST_TARGET, hit.target)
+                .putLong(KEY_LAST_STAMP, hit.stamp)
+                .apply()
+        }
     }
 
     /**
@@ -148,6 +172,17 @@ internal data class ClipboardSnapshot(val text: String, val stamp: Long)
 
 /** 一条值得提醒的校园链接：解析后的目标地址 + 来源那次复制的剪贴板时间戳。 */
 internal data class ClipboardLinkHit(val target: String, val stamp: Long)
+
+/**
+ * #1131 二轮审核：系统默认打开派来的地址（路由解析后）与剪贴板里识别出的目标，可能只差主机名大小写
+ * （`https://jwxt.xjtu.edu.cn/…` vs `https://JWXT.XJTU.EDU.CN/…`）或 http/https 写法；
+ * 这里是「同一条链接」的比较键：协议统一 https、主机名小写（HttpUrl 规范）、去掉默认端口，路径 / 查询 / 锚点原样保留。
+ * 浏览器的页面地址不经过它（仍然打开原写法），只有抑制与防重复提醒的比较用它；解析不出时退回原串，不做模糊匹配。
+ */
+internal fun clipboardTargetKey(target: String): String {
+    val url = target.toHttpUrlOrNull() ?: return target
+    return url.newBuilder().scheme("https").build().toString()
+}
 
 /** 剪贴板提醒气泡 / 消息条的开头：后面跟「域名 + …」，让用户一眼看出是哪条链接（不露路径和参数）。 */
 internal const val CLIPBOARD_LINK_PROMPT = "剪贴板校园链接"
@@ -212,7 +247,8 @@ internal fun announceableClipboardLink(
     lastStamp: Long,
 ): ClipboardLinkHit? {
     val target = clipboardSchoolLink(raw) ?: return null
-    if (lastTarget != null && target == lastTarget && stamp == lastStamp) return null
+    // 时间戳相同就是同一次复制；拿不到时间戳（恒为 0）时退化成按比较键「同一条链接只提醒一次」
+    if (lastTarget != null && stamp == lastStamp && clipboardTargetKey(target) == clipboardTargetKey(lastTarget)) return null
     return ClipboardLinkHit(target, stamp)
 }
 

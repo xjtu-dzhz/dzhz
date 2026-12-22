@@ -99,10 +99,11 @@ internal fun ClipboardLinkWatcher(
     // 已经冒出来的、正是刚打开那条的剪贴板提醒收回（盒子本来就在前台时可能刚冒出来）；别的链接的提醒不动。
     // 剪贴板里与它相同的那条由下面读剪贴板那一段记为已提醒。
     LaunchedEffect(suppressedTarget) {
-        val target = suppressedTarget ?: return@LaunchedEffect
-        if (pending?.target == target) pending = null
-        if (shownClipboardBubbleTarget() == target) ProactiveBubbleHost.clear()
-        if (ClipboardLinkBar.target == target) ClipboardLinkBar.clear()
+        if (suppressedTarget == null) return@LaunchedEffect
+        // 按「同一条链接」比：剪贴板里的大写主机名与路由里的小写主机名算同一条（见 ClipboardSchoolLink.isSuppressedTarget）
+        if (pending?.let { ClipboardSchoolLink.isSuppressedTarget(it.target) } == true) pending = null
+        if (shownClipboardBubbleTarget()?.let(ClipboardSchoolLink::isSuppressedTarget) == true) ProactiveBubbleHost.clear()
+        if (ClipboardLinkBar.target?.let(ClipboardSchoolLink::isSuppressedTarget) == true) ClipboardLinkBar.clear()
     }
 
     // 每次回到前台（RESUMED）且窗口有焦点读一次；开关一打开也立刻读一次。
@@ -156,7 +157,8 @@ internal fun ClipboardLinkWatcher(
         // 落点不是一次定死的：等的时候抽屉可能开了（气泡位被盖住 → 该走底部消息条）、浮层或独立窗口抽屉
         // 可能盖上又收起、别的气泡可能冒完又冒新的。每显示一次之前都按此刻的状态重选落点，
         // 直到真正显示出去，或复核发现这次复制已经不值得提醒。
-        while (true) {
+        display@ while (true) {
+            if (!enabled || suppressed || !focused) return@LaunchedEffect
             // 有自带独立窗口的抽屉开着（WindowBottomSheet，如「新建待办」「添加日程」）：主窗口里的气泡与底部消息条
             // 都会被它整个挡住。先留着不显示、也不记「已提醒」，等它关了再提醒——宁可晚一拍，也别让提醒没人看见。
             if (OpenDrawers.anyWindowOpen) {
@@ -180,6 +182,10 @@ internal fun ClipboardLinkWatcher(
                         return@LaunchedEffect
                     }
                     PendingRecheck.Current -> {
+                        // 复核是 IO 挂起调用：等它返回的这段时间里状态可能又变了（抽屉关了 / 浮层或独立窗口抽屉又开了 /
+                        // 焦点丢了）。发布之前按此刻的状态再核一次，别把消息条画在刚打开的浮层下面、或记成已提醒却看不见。
+                        if (!enabled || suppressed || !focused) return@LaunchedEffect
+                        if (OpenDrawers.anyWindowOpen || overlayHost?.blocking == true || (bubbleSlotReady && !OpenDrawers.anyOpen)) continue@display
                         ClipboardSchoolLink.markAlerted(context, hit)
                         // 带上本窗口的身份：消息条只在叫出它的这个窗口里画（主界面与独立页各挂一个宿主）
                         ClipboardLinkBar.show(hit.target, window)
@@ -203,13 +209,18 @@ internal fun ClipboardLinkWatcher(
                 }
             }.first { it != null }!!
             if (!enabled || suppressed) return@LaunchedEffect
-            if (toBottomBar) continue
+            if (toBottomBar) continue@display
             when (val check = recheckPending(context, hit)) {
                 is PendingRecheck.Changed -> {
                     pending = check.next
                     return@LaunchedEffect
                 }
                 PendingRecheck.Current -> {
+                    // 同上：复核返回后再按此刻的状态确认「气泡位仍然可用」才发布；变了就回到循环顶部重选落点
+                    if (!enabled || suppressed || !focused) return@LaunchedEffect
+                    val stillBubble = bubbleSlotReady && !OpenDrawers.anyOpen && !OpenDrawers.anyWindowOpen &&
+                        overlayHost?.blocking != true && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
+                    if (!stillBubble) continue@display
                     ClipboardSchoolLink.markAlerted(context, hit)
                     ProactiveBubbleHost.message = clipboardLinkMessage(hit.target)
                     pending = null

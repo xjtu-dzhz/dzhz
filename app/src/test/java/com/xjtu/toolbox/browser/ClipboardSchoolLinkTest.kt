@@ -261,7 +261,7 @@ class ClipboardSchoolLinkTest {
         // 启动入口带着刚打开的地址置位（http 会按剪贴板识别同一套规则升级成 https）
         ClipboardSchoolLink.suppressNextAlert("http://jwxt.xjtu.edu.cn/cjcx?xq=1")
         assertTrue("置位后监听器能看到", ClipboardSchoolLink.suppressed)
-        assertEquals("抑制目标按识别规则归一化", "https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.suppressedTarget)
+        assertEquals("抑制目标按比较键归一化（协议统一 https、主机小写）", "https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.suppressedTarget)
         assertTrue(ClipboardSchoolLink.isSuppressedTarget("https://jwxt.xjtu.edu.cn/cjcx?xq=1"))
         assertFalse("别的链接不算被这次默认打开压住", ClipboardSchoolLink.isSuppressedTarget("https://ywtb.xjtu.edu.cn/main.html"))
         // 只是内存标志，不落盘、也不动开关与已提醒记录
@@ -348,6 +348,43 @@ class ClipboardSchoolLinkTest {
             SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"),
             parseSchoolLinkInput("login.xjtu.edu.cn/cas/login?service=https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"),
         )
+    }
+
+    // ── #1131 二轮审核：大小写不同的主机名是同一条链接；关掉开关后迟到的写入不再落盘 ──
+
+    @Test fun suppressionComparesCanonicalTargetsSoHostCaseDoesNotMatter() {
+        // 剪贴板里是大写主机（省略协议），系统默认打开交来的是小写主机的 http 路由：同一条链接，不该重复提醒
+        val clipboardUpper = "https://JWXT.XJTU.EDU.CN/cjcx?xq=1"
+        val openLowerHttp = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        assertEquals("解析结果保留原写法（浏览器照旧打开原来的地址）", "https://JWXT.XJTU.EDU.CN/cjcx?xq=1", clipboardSchoolLink("JWXT.XJTU.EDU.CN/cjcx?xq=1"))
+        ClipboardSchoolLink.suppressNextAlert(openLowerHttp)
+        assertTrue("主机大小写不同仍是同一条", ClipboardSchoolLink.isSuppressedTarget(clipboardUpper))
+        assertTrue("省协议的原始写法也认", ClipboardSchoolLink.isSuppressedTarget("JWXT.XJTU.EDU.CN/cjcx?xq=1"))
+        assertFalse("路径不同不算同一条", ClipboardSchoolLink.isSuppressedTarget("https://jwxt.xjtu.edu.cn/cjcx2?xq=1"))
+        assertFalse("参数不同不算同一条", ClipboardSchoolLink.isSuppressedTarget("https://jwxt.xjtu.edu.cn/cjcx?xq=2"))
+        assertFalse("子域不同不算同一条", ClipboardSchoolLink.isSuppressedTarget("https://a.jwxt.xjtu.edu.cn/cjcx?xq=1"))
+        // 反过来：剪贴板大写 → 以它为抑制目标，再与 http 小写路由比
+        ClipboardSchoolLink.suppressNextAlert("https://JWXT.XJTU.EDU.CN/cjcx?xq=1")
+        assertTrue(ClipboardSchoolLink.isSuppressedTarget(openLowerHttp))
+        assertTrue(ClipboardSchoolLink.isSuppressedTarget("http://JWXT.XJTU.EDU.CN/cjcx?xq=1"))
+        ClipboardSchoolLink.clearSuppressed()
+    }
+
+    @Test fun disablingRecognitionWinsOverALateAlertWrite() {
+        // 关掉开关后，监听器在别的线程（IO）里迟到的 markAlerted 不能把目标地址写回磁盘
+        ClipboardSchoolLink.setEnabled(app, true)
+        copy("https://jwxt.xjtu.edu.cn/cjcx?token=late")
+        val hit = ClipboardSchoolLink.findNew(app)!!
+        ClipboardSchoolLink.setEnabled(app, false)
+        ClipboardSchoolLink.markAlerted(app, hit)
+        val prefs = app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE)
+        assertNull("关掉之后不再落盘", ClipboardSchoolLink.lastAlerted(app))
+        assertFalse(prefs.contains("last_alerted_target"))
+        assertFalse(prefs.contains("last_alerted_stamp"))
+        // 打开时照常写
+        ClipboardSchoolLink.setEnabled(app, true)
+        ClipboardSchoolLink.markAlerted(app, hit)
+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?token=late", ClipboardSchoolLink.lastAlerted(app)?.target)
     }
 
     // ── 敏感剪贴板：先看元数据再取内容，取回后再核一次 ──
