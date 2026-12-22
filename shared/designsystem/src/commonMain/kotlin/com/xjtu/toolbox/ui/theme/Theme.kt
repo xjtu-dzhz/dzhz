@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ui.theme
 
+import com.xjtu.toolbox.ui.input.platformInputProfile
+import com.xjtu.toolbox.ui.input.LocalInputProfile
+import com.xjtu.toolbox.ui.input.InputProfile
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +23,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
  * @param darkModeOverride "system" | "light" | "dark" — 手动覆盖系统深色模式
  * @param dynamicColor 跟随系统壁纸 / 调色盘取色（Monet）
  * @param customColorHex 浅色模式的自选主题色（`#RRGGBB`），空串表示没选
+ * @param inputProfile 触屏还是鼠标键盘的手感，默认按平台定
  * @param customDarkColorHex 深色模式的自选主题色；空串表示没单独选过，跟着 [customColorHex] 走
  */
 @Composable
@@ -30,6 +34,7 @@ fun XJTUToolBoxTheme(
     customDarkColorHex: String = "",
     applySystemBars: Boolean = true,
     useHomeWallpaperSeed: Boolean = false,
+    inputProfile: InputProfile = platformInputProfile,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -58,7 +63,7 @@ fun XJTUToolBoxTheme(
     if (applySystemBars) PlatformSystemBars(darkTheme)
     val platformHaptics = LocalHapticFeedback.current
     val gatedHaptics = remember(platformHaptics) { GatedHapticFeedback(platformHaptics) }
-    CompositionLocalProvider(LocalIsDarkTheme provides darkTheme, LocalHapticFeedback provides gatedHaptics) {
+    CompositionLocalProvider(LocalIsDarkTheme provides darkTheme, LocalInputProfile provides inputProfile, LocalHapticFeedback provides gatedHaptics) {
         MiuixTheme(controller = controller) {
             val colors = when {
                 !monet -> MiuixTheme.colorScheme
@@ -70,7 +75,7 @@ fun XJTUToolBoxTheme(
                 colors = if (darkTheme) colors else colors.copy(surface = LightPageBackground),
             ) {
                 val tint = MiuixTheme.colorScheme.onSurface
-                val indication = remember(tint) { com.xjtu.toolbox.ui.components.SlowPressIndication(tint) }
+                val indication = remember(tint, inputProfile) { com.xjtu.toolbox.ui.components.SlowPressIndication(tint, inputProfile) }
                 CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides indication, content = content)
             }
         }

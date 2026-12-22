@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.components.sharedText
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
@@ -49,7 +51,6 @@ import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.DownloadedFilesHost
@@ -715,7 +716,8 @@ internal fun UploadCard(
                 save()
             }
         },
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
     ) {
         Row(
@@ -1146,7 +1148,8 @@ private fun ReplayVideoRow(
 private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
     Card(
         onClick = onPlay,
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
     ) {
         Row(
