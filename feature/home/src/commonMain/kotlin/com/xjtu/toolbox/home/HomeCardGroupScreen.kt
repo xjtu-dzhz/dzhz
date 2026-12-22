@@ -733,7 +733,6 @@ private fun CardGroupBoardColumn(env: CardGroupEnv) {
                 key(group.id) { CardGroupItem(env, index, group, firstInColumn = index == 0) }
             }
         } else {
-            val assignment = board.columnAssignment(displayGroups)
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(BOARD_COLUMN_GAP),
@@ -741,10 +740,9 @@ private fun CardGroupBoardColumn(env: CardGroupEnv) {
             ) {
                 for (col in 0 until columns) {
                     Column(Modifier.weight(1f)) {
-                        var colIndex = 0
                         displayGroups.forEachIndexed { index, group ->
-                            if ((assignment[group.id] ?: 0) == col) {
-                                val first = colIndex++ == 0
+                            if (boardColumn(index, columns) == col) {
+                                val first = index == col
                                 key(group.id) { CardGroupItem(env, index, group, firstInColumn = first) }
                             }
                         }

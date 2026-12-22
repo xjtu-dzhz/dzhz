@@ -562,29 +562,6 @@ internal class CardGroupBoard(
             colGapPx = metrics.colGapPx,
         )
 
-    /** 各组当前分到哪一列（0 起）：拖拽期间锁死在起手快照的列上，其余时刻与 [buildBoardGeometry] 同一算法。 */
-    fun columnAssignment(groups: List<HomeGroup>): Map<String, Int> {
-        if (metrics.columns <= 1) return emptyMap()
-        if (session.active) {
-            return dragGeometry.slots.associate { it.groupId to it.column }
-        }
-        val width = session.boardWidth.takeIf { it > 0f } ?: 1000f
-        return buildBoardGeometry(
-            groups = groups,
-            left = 0f,
-            top = 0f,
-            width = width,
-            gapPx = tileGapPx,
-            headerPx = headerPx,
-            groupGapPx = groupGapPx,
-            firstGapPx = firstGapPx,
-            headerlessIds = blankTitled(groups),
-            headerScale = chromeProgress().coerceIn(0f, 1f),
-            columns = metrics.columns,
-            colGapPx = metrics.colGapPx,
-        ).slots.associate { it.groupId to it.column }
-    }
-
     /**
      * 手指的**板内坐标** = 页面根局部坐标 − 组区容器左上角。
      *

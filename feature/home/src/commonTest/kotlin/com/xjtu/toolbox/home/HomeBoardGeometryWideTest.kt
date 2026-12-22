@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.home
 
 import androidx.compose.ui.geometry.Offset
+import com.xjtu.toolbox.auth.AccountType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -15,7 +16,7 @@ class HomeBoardGeometryWideTest {
     )
 
     @Test
-    fun `two-column board splits groups into balanced left and right columns with accurate hit and cell mapping`() {
+    fun `two-column board splits groups into alternating left and right columns with accurate hit and cell mapping`() {
         val groups = listOf(
             group("quick", 1f),
             group("class", 4f),
@@ -59,7 +60,7 @@ class HomeBoardGeometryWideTest {
         assertEquals(expectedColWidth + colGap, cls.left, 0.01f)
         assertEquals(firstGap, cls.top, 0.01f)
 
-        // quick is shorter than class, so study goes to column 0 below quick
+        // The third group goes below the first, independent of their heights.
         assertEquals(0, study.column)
         assertEquals(quick.top + quick.height + groupGap, study.top, 0.01f)
 
@@ -90,5 +91,52 @@ class HomeBoardGeometryWideTest {
             columns = 1,
         )
         assertTrue(g.totalHeight(groupGap, firstGap) < singleCol.totalHeight(groupGap, firstGap))
+    }
+
+    private fun wideBoard(groups: List<HomeGroup>, extraRows: Map<String, Float> = emptyMap()) = buildBoardGeometry(
+        groups = groups, left = 0f, top = 0f, width = 788f, gapPx = 8f, extraRows = extraRows,
+        headerPx = 42f, groupGapPx = 20f, firstGapPx = 20f, columns = 2, colGapPx = 24f,
+    )
+
+    @Test
+    fun everySameColumnReorderMatchesPreviewAfterDrop() {
+        for (type in AccountType.entries) {
+            val layout = HomeLayoutDefaults.of(type)
+            val before = wideBoard(layout.groups.filter { it.tiles.isNotEmpty() })
+            for (column in 0 until before.columns) {
+                val slots = before.columnSlots(column)
+                val ids = slots.map { it.groupId }
+                val heights = slots.map { it.height + 20f }
+                for (from in ids.indices) for (to in ids.indices) {
+                    if (from == to) continue
+                    val preview = ids.toMutableList().apply { add(to, removeAt(from)) }
+                    val shifts = HomeGridMath.reorderShifts(heights, from, to)
+                    val moved = layout.moveGroupWithin(ids[from], ids, to)
+                    val after = wideBoard(moved.groups.filter { it.tiles.isNotEmpty() })
+                    assertEquals(preview, after.columnSlots(column).map { it.groupId }, "$type: $from -> $to")
+                    for (slot in before.slots) {
+                        val actual = assertNotNull(after.slot(slot.groupId))
+                        assertEquals(slot.column, actual.column)
+                        if (slot.groupId != ids[from]) {
+                            val shift = shifts[ids.indexOf(slot.groupId)] ?: 0f
+                            assertEquals(slot.top + shift, actual.top, 0.01f, slot.groupId)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun resizingAndExtendingRowsCannotMoveOtherGroupsAcrossColumns() {
+        val groups = listOf(group("a", 1f), group("b", 2f), group("c", 1f), group("d", 1f))
+        val taller = HomeLayout(groups).resizeTile("a/t0", 2f, 4f)
+        val before = wideBoard(groups)
+        val after = wideBoard(taller.groups)
+        val extended = wideBoard(groups, extraRows = mapOf("a" to 3f))
+        assertEquals(before.slots.map { it.column }, after.slots.map { it.column })
+        assertEquals(after.slots.map { it.top }, extended.slots.map { it.top })
+        assertEquals(before.slot("d")!!.top, after.slot("d")!!.top)
+        assertTrue(after.slot("c")!!.top > before.slot("c")!!.top)
     }
 }
