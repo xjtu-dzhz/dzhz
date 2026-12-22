@@ -3,10 +3,11 @@
 // 配色与几个尺寸常量。经典布局独有的版面在 HomeClassicScreen.kt。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,7 +70,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /**
  * 首页头卡的液体底：只留圆角裁切，不描边也不投影。
@@ -209,9 +209,9 @@ internal fun HeroGlanceLine(
     @Composable
     fun Segment(label: String, text: String, modifier: Modifier, onClick: () -> Unit) = Row(
         modifier
-            .combinedClickable(
+            .appCombinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = onClick,
                 onLongClick = onLongClick,
                 onLongClickLabel = "设置卡片外观",
@@ -298,7 +298,7 @@ internal fun HeroBriefing(
                             .fillMaxWidth()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = SinkFeedback(),
+                                indication = appSinkFeedback(),
                             ) { all = true }
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     )
@@ -395,9 +395,9 @@ internal fun EditorialNextUpLead(
     Column(
         Modifier
             .fillMaxWidth()
-            .combinedClickable(
+            .appCombinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = onClick,
                 onLongClick = onLongClick,
                 onLongClickLabel = "设置卡片外观",

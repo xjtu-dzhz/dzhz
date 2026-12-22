@@ -3,6 +3,7 @@ package com.xjtu.toolbox.ui.theme
 import com.xjtu.toolbox.ui.input.platformInputProfile
 import com.xjtu.toolbox.ui.input.LocalInputProfile
 import com.xjtu.toolbox.ui.input.InputProfile
+import com.xjtu.toolbox.ui.input.AppShortcutHost
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -76,7 +77,7 @@ fun XJTUToolBoxTheme(
             ) {
                 val tint = MiuixTheme.colorScheme.onSurface
                 val indication = remember(tint, inputProfile) { com.xjtu.toolbox.ui.components.SlowPressIndication(tint, inputProfile) }
-                CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides indication, content = content)
+                CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides indication) { AppShortcutHost(content) }
             }
         }
     }

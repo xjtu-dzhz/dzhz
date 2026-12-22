@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 
@@ -31,7 +33,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -55,7 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.glass.*
@@ -1030,9 +1030,9 @@ private fun SeatChip(
             .then(if (selected) Modifier.border(2.dp, MiuixTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
             .then(
                 if (!isBooking)
-                    Modifier.combinedClickable(
+                    Modifier.appCombinedClickable(
                         interactionSource = press,
-                        indication = SinkFeedback(),
+                        indication = appSinkFeedback(),
                         onClick = onClick,
                         onLongClick = onLongClick
                     )
