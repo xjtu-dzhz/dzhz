@@ -11,7 +11,9 @@ import java.util.concurrent.CountDownLatch
 import kotlin.system.exitProcess
 
 /** `./gradlew :server:run --args="--port 18234 --dist web/build/dist/wasmJs/productionExecutable"` —— serve 模式的入口（无窗口；浏览器打开它打印的那个地址即可）。 */
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = runServe(args, ::launchServer)
+
+internal fun runServe(args: Array<String>, launch: (ServeConfig) -> Unit) {
     if (args.any { it in HELP_FLAGS }) {
         println(ServeConfig.USAGE)
         return
@@ -26,6 +28,13 @@ fun main(args: Array<String>) {
         exitProcess(2)
     }
 
+    // 必须在首次创建 HttpClients 前安装：macOS OpenJDK 会自动读取系统代理（如 Clash），
+    // 导致 *.xjtu.edu.cn 被送进代理而超时；校园网强制直连，外网请求照常走系统代理。
+    CampusDirectProxySelector.install()
+    launch(config)
+}
+
+private fun launchServer(config: ServeConfig) {
     // ── 单实例闸门（B-13）──
     //
     // 键值存储是「整份读进内存、每次改动整份回写」的：桌面窗口 + 这一份 serve 同开就会互相覆盖
@@ -47,10 +56,6 @@ fun main(args: Array<String>) {
         System.err.println("   沿用盘上已有的令牌（与那一个实例同一枚）。")
     }
     // 写锁保持到进程退出，避免与其他关停钩子的写入发生竞争。
-
-    // 必须在首次创建 HttpClients 前安装：macOS OpenJDK 会自动读取系统代理（如 Clash），
-    // 导致 *.xjtu.edu.cn 被送进代理而超时；校园网强制直连，外网请求照常走系统代理。
-    CampusDirectProxySelector.install()
 
     val token = AccessToken.loadOrCreate()
     ServeFeedback.install()
