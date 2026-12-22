@@ -90,6 +90,13 @@ class LibraryReminderWorker(
         val pending = pendingAction(action, booking?.actionUrls?.keys.orEmpty())
         if (pending == null) {
             ReminderNotifier.cancelLibrary(app)
+            if (com.xjtu.toolbox.library.LibraryCountdownRules.kindOf(booking) == null) {
+                com.xjtu.toolbox.library.LibrarySeatStore.saveTimer(app, null, AccountContext.suffixFor(owner))
+                if (owner == AccountContext.activeAccountId) {
+                    LibraryCountdownNotifier.cancel(app)
+                    com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
+                }
+            }
             return
         }
         ReminderNotifier.notifyLibrary(app, owner, pending, booking?.seatId)
@@ -168,14 +175,11 @@ object LibraryReminderScheduler {
 
     internal const val RETURN_INTERVAL_MINUTES = 20L
 
-    /** 饭点窗口（校园时间），与智能卡片的饭点口径一致，别一处一个说法。 */
-    private val MEAL_WINDOWS = listOf(11 * 60 to 13 * 60 + 30, 17 * 60 to 19 * 60 + 30)
-
     /** 饭点的回馆提示推迟这么久。 */
     private const val MEAL_RETURN_EXTRA_MINUTES = 30L
 
     internal fun isMealTime(minuteOfDay: Int): Boolean =
-        MEAL_WINDOWS.any { (from, to) -> minuteOfDay in from until to }
+        com.xjtu.toolbox.library.LibraryCountdownRules.isMealTime(minuteOfDay)
 
     internal fun returnDelayMinutes(minuteOfDay: Int): Long =
         if (isMealTime(minuteOfDay)) RETURN_INTERVAL_MINUTES + MEAL_RETURN_EXTRA_MINUTES else RETURN_INTERVAL_MINUTES

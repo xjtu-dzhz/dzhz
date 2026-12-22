@@ -26,11 +26,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,10 +47,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
 import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownOption
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.appTonalButtonColors
+import com.xjtu.toolbox.util.campusClockText
+import kotlin.time.Clock
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -68,25 +70,35 @@ internal sealed interface DockAction {
     data class Swap(val seatId: String) : DockAction
     /** 预约在别的校区、选了这边的座位：不能直接换，点了说明原因。 */
     data class Foreign(val seatId: String, val where: String) : DockAction
-    /** 「我的预约」此刻该做的那件事（签到、中途返回）：标签和地址都是学校接口给的。 */
-    data class BookingStep(val label: String, val url: String) : DockAction
+    /** 「我的预约」此刻平铺在底部的动作：主动作（签到 / 中途离开 / 中途返回）与取消动作（取消预约 / 退座）。 */
+    data class BookingActions(
+        val primary: Pair<String, String>?,
+        val cancel: Pair<String, String>?,
+    ) : DockAction
     /** 没有能按的：在按钮的位置写一句提示。 */
     data class Hint(val text: String) : DockAction
-    /** 什么都不放（使用中没选别的座、本端只读）。 */
+    /** 什么都不放（本端只读、没有可用动作）。 */
     data object None : DockAction
 }
 
 internal object LibraryDockRules {
 
-    /** 学校给的预约操作，分成「正事」（签到、中途返回）和收进 ⋯ 的离开类（取消、中途离开、退座）。换座走主按钮，不在这里。 */
-    fun bookingSteps(booking: MyBookingInfo?, expired: Boolean, canBook: Boolean): Pair<Pair<String, String>?, List<Pair<String, String>>> {
-        if (booking == null || expired || !canBook) return null to emptyList()
-        val actions = booking.actionUrls.filter { (label, _) -> "换座" !in label }.toList()
-        val main = actions.firstOrNull { (label, _) -> !isLeaving(label) }
-        return main to (actions - listOfNotNull(main).toSet())
-    }
+    fun isCancelAction(label: String) = "取消" in label || "退座" in label
 
     fun isLeaving(label: String) = "取消" in label || "离开" in label || "退座" in label
+
+    /**
+     * 学校给的预约操作（排除「换座」，换座由地图/列表选空座触发）：
+     * 主动作取首个非取消/退座动作（如入馆签到、签到、中途离开、中途返回），取消动作取首个取消/退座动作。
+     */
+    fun bookingActions(booking: MyBookingInfo?, expired: Boolean, canBook: Boolean): DockAction.BookingActions? {
+        if (booking == null || expired || !canBook) return null
+        val actions = booking.actionUrls.filter { (label, _) -> "换座" !in label }.toList()
+        val primary = actions.firstOrNull { (label, _) -> !isCancelAction(label) }
+        val cancel = actions.firstOrNull { (label, _) -> isCancelAction(label) }
+        if (primary == null && cancel == null) return null
+        return DockAction.BookingActions(primary, cancel)
+    }
 
     /**
      * @param selectedFree 选中的、现在空着的座位；没选或选的不空 ⇒ null
@@ -107,10 +119,7 @@ internal object LibraryDockRules {
             active -> DockAction.Swap(selectedFree)
             else -> DockAction.Book(selectedFree)
         }
-        if (active) {
-            val main = bookingSteps(booking, expired = false, canBook = true).first ?: return DockAction.None
-            return DockAction.BookingStep(main.first, main.second)
-        }
+        if (active) return bookingActions(booking, expired = false, canBook = true) ?: DockAction.None
         return DockAction.Hint(if (planMode) "点地图上的空座选座" else "点一个空座选座")
     }
 }
@@ -127,18 +136,17 @@ internal class DockSuggestion(val label: String, val seatId: String, val free: B
 /**
  * 页面底部那一张卡加一颗主按钮，平面图和列表两种模式共用。
  *
- * 卡里从上到下：我的预约（有才有，离开类操作在 ⋯ 里）→ 当前楼层与区域 + 「切换区域」→ 已选座位或推荐。
- * 主按钮按 [LibraryDockRules.action] 定：没点别的座位时做「我的预约」的正事，点了别的座位就是换座 / 预约。
+ * 卡里从上到下：我的预约（含常驻倒计时 / 上次查到时间）→ 当前楼层与区域 + 「切换区域」→ 已选座位或推荐。
+ * 底部按钮按 [LibraryDockRules.action] 定：没点别的座位时平铺「我的预约」的主动作与取消动作，点了别的座位就是换座 / 预约。
  */
 @Composable
 internal fun LibraryDock(
     booking: MyBookingInfo?,
     bookingActive: Boolean,
+    bookingTimer: LibraryBookingTimer?,
     bookingFailed: Boolean,
     bookingLoading: Boolean,
     onRetryBooking: () -> Unit,
-    leavingActions: List<Pair<String, String>>,
-    onBookingAction: (label: String, url: String) -> Unit,
     location: String,
     freeText: String?,
     onSwitchArea: () -> Unit,
@@ -149,6 +157,7 @@ internal fun LibraryDock(
     action: DockAction,
     busy: Boolean,
     onAction: (DockAction) -> Unit,
+    onBookingAction: (label: String, url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -171,7 +180,7 @@ internal fun LibraryDock(
                 Column {
                     val shownBooking = booking ?: lastBooking.takeIf { !bookingFailed }
                     if (shownBooking != null) {
-                        BookingRow(shownBooking, bookingActive, leavingActions, busy, onBookingAction)
+                        BookingRow(shownBooking, bookingActive, bookingTimer)
                     } else {
                         Row(
                             Modifier.fillMaxWidth().clickable(onClick = onRetryBooking).padding(vertical = 12.dp),
@@ -227,7 +236,7 @@ internal fun LibraryDock(
                     androidx.compose.animation.SizeTransform(clip = false) { _, _ -> DOCK_SIZE_SPEC }
             },
             label = "dockButton",
-        ) { a -> DockButton(a, busy, onAction) }
+        ) { a -> DockButton(a, busy, onAction, onBookingAction) }
     }
 }
 
@@ -239,7 +248,7 @@ private fun dockLabelOf(a: DockAction): String = when (a) {
     is DockAction.Book -> "book:${a.seatId}"
     is DockAction.Swap -> "swap:${a.seatId}"
     is DockAction.Foreign -> "foreign:${a.where}"
-    is DockAction.BookingStep -> "step:${a.label}"
+    is DockAction.BookingActions -> "actions:${a.primary?.first.orEmpty()}|${a.cancel?.first.orEmpty()}"
     is DockAction.Hint -> "hint:${a.text}"
     DockAction.None -> "none"
 }
@@ -269,16 +278,25 @@ private fun SuggestionRow(suggestions: List<DockSuggestion>) {
     }
 }
 
-/** 我的预约：座号 · 区域 · 状态（都是学校给的原文），离开类操作在 ⋯ 里，点了先确认。 */
+/** 我的预约：座号 · 区域 · 状态（都是学校给的原文），待签/暂离期间右侧常驻倒计时或「上次查到」。 */
 @Composable
 private fun BookingRow(
     booking: MyBookingInfo,
     active: Boolean,
-    leaving: List<Pair<String, String>>,
-    busy: Boolean,
-    onBookingAction: (String, String) -> Unit,
+    timer: LibraryBookingTimer?,
 ) {
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val matchingTimer = timer?.takeIf { active && it.seatId == booking.seatId }
+    val deadline = matchingTimer?.deadlineEpochMs
+    var nowMs by remember(deadline) { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
+    LaunchedEffect(deadline) {
+        if (deadline == null) return@LaunchedEffect
+        while (true) {
+            nowMs = Clock.System.now().toEpochMilliseconds()
+            if (nowMs >= deadline) break
+            delay(1000L)
+        }
+    }
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.EventSeat, null, tint = if (active) MiuixTheme.colorScheme.primary else muted, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
@@ -292,18 +310,25 @@ private fun BookingRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (leaving.isNotEmpty()) {
-            var open by remember { mutableStateOf(false) }
-            Box {
-                IconButton(onClick = { open = true }, enabled = !busy, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.MoreHoriz, contentDescription = "预约的其他操作", tint = muted)
-                }
-                AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    leaving.forEach { (label, url) ->
-                        AppDropdownOption(text = label, selected = false, onClick = { open = false; onBookingAction(label, url) })
-                    }
-                }
+        if (matchingTimer != null) {
+            Spacer(Modifier.width(8.dp))
+            val overdue = deadline != null && nowMs >= deadline
+            val badgeText = when {
+                deadline == null -> "上次查到 ${campusClockText(matchingTimer.observedAtEpochMs)}"
+                overdue -> "可能已超时，请刷新确认"
+                else -> "剩余 ${LibraryCountdownRules.formatRemainingClock(deadline - nowMs)}"
             }
+            Text(
+                badgeText,
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = if (deadline != null) FontWeight.SemiBold else FontWeight.Normal,
+                color = when {
+                    overdue -> MiuixTheme.colorScheme.error
+                    deadline != null -> MiuixTheme.colorScheme.primary
+                    else -> muted
+                },
+                maxLines = 1,
+            )
         }
     }
 }
@@ -337,14 +362,63 @@ private fun SelectedSeatRow(seat: DockSeat, onToggleFavorite: (String) -> Unit, 
     }
 }
 
-/** 整宽的主按钮；[DockAction.Hint] 在同一位置写一句提示，[DockAction.None] 不占位。 */
+/** 整宽的主按钮；[DockAction.BookingActions] 支持双按钮水平平铺；[DockAction.Hint] 在同一位置写一句提示，[DockAction.None] 不占位。 */
 @Composable
-private fun DockButton(action: DockAction, busy: Boolean, onAction: (DockAction) -> Unit) {
+private fun DockButton(
+    action: DockAction,
+    busy: Boolean,
+    onAction: (DockAction) -> Unit,
+    onBookingAction: (label: String, url: String) -> Unit,
+) {
+    if (action is DockAction.BookingActions) {
+        val primary = action.primary
+        val cancel = action.cancel
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (primary != null) {
+                Button(
+                    onClick = { onBookingAction(primary.first, primary.second) },
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    cornerRadius = 24.dp,
+                    minHeight = 48.dp,
+                    modifier = Modifier.weight(if (cancel != null) 1.6f else 1f),
+                ) {
+                    Text(
+                        if (busy) "提交中…" else primary.first,
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.Bold,
+                        color = MiuixTheme.colorScheme.onPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (cancel != null) {
+                Button(
+                    onClick = { onBookingAction(cancel.first, cancel.second) },
+                    enabled = !busy,
+                    colors = appTonalButtonColors(),
+                    cornerRadius = 24.dp,
+                    minHeight = 48.dp,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        if (busy && primary == null) "提交中…" else cancel.first,
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        return
+    }
     val label = when (action) {
         is DockAction.Book -> "预约 ${action.seatId}"
         is DockAction.Swap -> "换到 ${action.seatId}"
         is DockAction.Foreign -> "已在${action.where}有预约"
-        is DockAction.BookingStep -> action.label
         is DockAction.Hint -> {
             Text(
                 action.text,

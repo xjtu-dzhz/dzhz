@@ -47,6 +47,10 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -82,6 +86,10 @@ fun LibraryScreen(
     onFirstUseHintRead: () -> Unit = {},
     /** 顶栏「扫一扫」：宿主打开扫码层，扫到座位码时调传进去的回调。`null` = 这一端扫不了码。 */
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)? = null,
+    /** 宿主持久化的倒计时锚点初值（跨进出页面 / 首页 / 通知栏共用）。 */
+    initialTimer: LibraryBookingTimer? = null,
+    /** 本 App 操作或刷新导致倒计时锚点变化时回调宿主落盘与同步通知。 */
+    onTimerChanged: ((LibraryBookingTimer?) -> Unit)? = null,
     demo: Boolean = false,
 ) {
     val appAuthExpiry = LocalAuthExpiry.current
@@ -89,7 +97,7 @@ fun LibraryScreen(
     val seatPlanUi = remember { SeatPlanUiState() }
     // 换会话 = 换 source ⇒ 换 ViewModel。
     val vm: LibraryViewModel = viewModel(key = "library-${source.hashCode()}") {
-        LibraryViewModel(source, demo)
+        LibraryViewModel(source, demo, initialTimer = initialTimer, onTimerChanged = onTimerChanged)
     }
     com.xjtu.toolbox.ui.components.ReportToPidai("图书馆", hint = "要我帮你找个空座多的区域吗？") {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
@@ -115,7 +123,7 @@ fun LibraryScreen(
 
     // 预约状态一变就往外发（提醒、首页信号、收纳）：预约 / 换座 / 中途离开 / 签到最后都会刷新 myBooking，盯结果比盯动作少漏。
     // 第三个参数是「这张是在座位前扫码约上的」——宿主据此决定算不算人已在馆（自动勿扰）。
-    LaunchedEffect(vm.myBookingKnown, vm.myBooking?.actionUrls?.keys, vm.myBooking?.seatId, vm.bookedAtDesk) {
+    LaunchedEffect(vm.myBookingKnown, vm.myBooking?.actionUrls?.keys, vm.myBooking?.seatId, vm.myBooking?.statusText, vm.bookedAtDesk) {
         if (vm.myBookingKnown) onBookingChanged?.invoke(vm.myBooking, vm.bookedAtDesk)
     }
     // 底栏上的图书馆页不重建 ViewModel：首页推荐等别处放进信箱的定位在这里接
@@ -231,6 +239,17 @@ private class LibraryPageState(
     /** 已有的有效预约在别的校区：不能直接换座，只能先取消。 */
     val bookingIsForeign get() = hasActiveBooking && source.isForeignArea(vm.myBooking?.area)
 
+    /** 仅当有效预约属于当前校区与当前区域时返回座号，防止跨区 / 跨校区同名座号误高亮。 */
+    val mySeatId: String? by derivedStateOf {
+        val b = vm.myBooking?.takeIf { hasActiveBooking } ?: return@derivedStateOf null
+        val seatId = b.seatId?.takeIf { it.isNotBlank() } ?: return@derivedStateOf null
+        if (bookingIsForeign) return@derivedStateOf null
+        val areaName = b.area?.takeIf { it.isNotBlank() } ?: return@derivedStateOf null
+        val matchesArea = areaName == vm.floorAreas[vm.selectedAreaCode] ||
+            areaName == source.areaNameOf(vm.selectedAreaCode)
+        if (matchesArea) seatId else null
+    }
+
     /** 刷新座位状态和我的预约（下拉刷新、图上的刷新钮、横屏侧栏都走这里）。 */
     fun refreshAll() {
         vm.reload()
@@ -285,8 +304,28 @@ private class LibraryPageState(
     /** 预约操作（底部卡、横屏侧栏）：取消、离开、退座这类先弹二级确认。 */
     fun runBookingAction(label: String, url: String) {
         if (LibraryDockRules.isLeaving(label)) {
-            val tail = if ("取消" in label) "\n取消后 30 分钟内不能再预约。" else ""
-            confirmDialog = ConfirmAction("确定要「$label」吗？$tail", confirmLabel = label, destructive = true) { vm.executeAction(label, url) }
+            val booking = vm.myBooking
+            val isCancel = LibraryDockRules.isCancelAction(label)
+            val isLeave = "离开" in label && !isCancel
+            val isUncheckedIn = booking?.statusText == "已预约" ||
+                (booking?.statusText != "使用中" && booking?.statusText != "暂离" &&
+                    booking?.actionUrls?.keys?.any { it == "入馆签到" || it == "签到" } == true)
+            val text = when {
+                isLeave -> {
+                    val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                    val minutes = LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(nowMs))
+                    val deadlineText = com.xjtu.toolbox.util.campusClockText(nowMs + minutes * 60_000L)
+                    "确定要「$label」吗？\n本次可离座约 $minutes 分钟，最晚请在 $deadlineText 前回馆（以学校系统为准）。"
+                }
+                isCancel && isUncheckedIn -> "确定要「$label」吗？\n取消后 30 分钟内不能再预约。"
+                else -> "确定要「$label」吗？"
+            }
+            confirmDialog = ConfirmAction(
+                text = text,
+                title = "确认$label",
+                confirmLabel = label,
+                destructive = true,
+            ) { vm.executeAction(label, url) }
         } else {
             vm.executeAction(label, url)
         }
@@ -298,8 +337,7 @@ private class LibraryPageState(
             is DockAction.Book -> requestBook(action.seatId)
             is DockAction.Swap -> requestBook(action.seatId)
             is DockAction.Foreign -> requestBook(action.seatId)
-            is DockAction.BookingStep -> runBookingAction(action.label, action.url)
-            is DockAction.Hint, DockAction.None -> Unit
+            is DockAction.BookingActions, is DockAction.Hint, DockAction.None -> Unit
         }
     }
 
@@ -317,6 +355,7 @@ private class LibraryPageState(
 /** 二级确认：说明 + 确认键上写清楚要做什么，危险操作标红。 */
 private class ConfirmAction(
     val text: String,
+    val title: String = "确认操作",
     val confirmLabel: String = "确认",
     val destructive: Boolean = false,
     val action: () -> Unit,
@@ -540,10 +579,13 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
 @Composable
 private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
     val cd = s.confirmDialog
+    // 退出动画期间 cd 已经是 null：标题与键上的字沿用最后一次
+    var last by remember { mutableStateOf(cd) }
+    if (cd != null) last = cd
     BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
     OverlayDialog(
         show = cd != null,
-        title = "确认操作",
+        title = last?.title ?: "确认操作",
         summary = cd?.text,
         modifier = modifier,
         renderInRootScaffold = false,
@@ -556,9 +598,6 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(20.dp))
-            // 退出动画期间 cd 已经是 null：键上的字沿用最后一次
-            var last by remember { mutableStateOf(cd) }
-            if (cd != null) last = cd
             TextButton(
                 text = last?.confirmLabel ?: "确认",
                 onClick = {
@@ -658,6 +697,7 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
         dockAside = aside,
         statusFresh = vm.planStatusFresh,
         statusVersion = vm.statusVersion,
+        mySeatId = s.mySeatId,
         dock = { ctx -> PageDock(s, plan = ctx) },
         modifier = Modifier.fillMaxSize(),
     )
@@ -721,6 +761,8 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                             isBooking = vm.isBooking,
                             isFavorite = seat.seatId in vm.favorites,
                             selected = seat.seatId == s.selectedSeat,
+                            isMine = seat.seatId == s.mySeatId,
+                            myStatusText = vm.myBooking?.statusText,
                             onClick = {
                                 if (seat.available) s.selectedSeat = if (s.selectedSeat == seat.seatId) null else seat.seatId
                             },
@@ -769,7 +811,6 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
     val vm = s.vm
     val source = s.source
     val booking = vm.myBooking
-    val (_, leaving) = LibraryDockRules.bookingSteps(booking, s.isExpiredBooking, source.canBook)
     val favorites = vm.favorites
     val selectedId = s.selectedSeat
     val selected: DockSeat? = when {
@@ -792,11 +833,10 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
     LibraryDock(
         booking = booking,
         bookingActive = s.hasActiveBooking,
+        bookingTimer = vm.bookingTimer,
         bookingFailed = !vm.myBookingKnown && vm.myBookingFailed,
         bookingLoading = vm.isLoadingBooking,
         onRetryBooking = vm::refreshMyBooking,
-        leavingActions = leaving,
-        onBookingAction = s::runBookingAction,
         location = listOfNotNull(s.campus.floorLabel(vm.selectedFloorCode), area ?: "选个区域").joinToString(" · "),
         freeText = s.freeText,
         onSwitchArea = { s.areaSheetOpen = true },
@@ -814,6 +854,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
         ),
         busy = vm.isBooking,
         onAction = s::onDockAction,
+        onBookingAction = s::runBookingAction,
         modifier = modifier,
     )
 }
@@ -1009,17 +1050,37 @@ private fun SeatChip(
     seat: SeatInfo, isBooking: Boolean, isFavorite: Boolean,
     /** 选中的座位：描一圈主色，预约看底部的按钮。 */
     selected: Boolean,
+    isMine: Boolean = false,
+    myStatusText: String? = null,
     onClick: () -> Unit, onLongClick: () -> Unit,
 ) {
+    val palette = rememberPlanPalette()
+    val mineActive = isMine && !selected
     val bgColor = when {
+        mineActive -> palette.mineFill
         isFavorite && seat.available -> MiuixTheme.colorScheme.primaryVariant.copy(alpha = 0.15f)
         seat.available -> MiuixTheme.colorScheme.primary.copy(alpha = 0.08f)
         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.08f)
     }
     val textColor = when {
+        mineActive -> palette.mineText
         isFavorite && seat.available -> MiuixTheme.colorScheme.primaryVariant
         seat.available -> MiuixTheme.colorScheme.primary
         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f)
+    }
+    val borderMod = when {
+        selected -> Modifier.border(2.dp, MiuixTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+        mineActive && myStatusText == "暂离" -> Modifier.drawBehind {
+            val strokePx = 1.5.dp.toPx()
+            val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+            drawRoundRect(
+                color = palette.booked,
+                cornerRadius = CornerRadius(10.dp.toPx()),
+                style = Stroke(width = strokePx, pathEffect = dash),
+            )
+        }
+        mineActive && myStatusText == "已预约" -> Modifier.border(1.5.dp, palette.booked, RoundedCornerShape(10.dp))
+        else -> Modifier
     }
 
     val press = remember { MutableInteractionSource() }
@@ -1027,7 +1088,7 @@ private fun SeatChip(
         modifier = Modifier
             .pressScale(press, pressed = 0.9f)   // 按下缩一点再弹回，座位格摸起来是软的
             .squircleSurface(color = bgColor, cornerRadius = 10.dp)
-            .then(if (selected) Modifier.border(2.dp, MiuixTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
+            .then(borderMod)
             .then(
                 if (!isBooking)
                     Modifier.combinedClickable(

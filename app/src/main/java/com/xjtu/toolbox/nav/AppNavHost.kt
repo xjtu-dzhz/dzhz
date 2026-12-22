@@ -620,6 +620,12 @@ private class PageEnv(
                     source = remember(site) { AppLibrarySource(site, libraryContext) },
                     onBack = back,
                     onBookingChanged = { booking, atDesk -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk) },
+                    initialTimer = remember(libraryContext) { com.xjtu.toolbox.library.LibrarySeatStore.loadTimer(libraryContext) },
+                    onTimerChanged = { timer ->
+                        com.xjtu.toolbox.library.LibrarySeatStore.saveTimer(libraryContext, timer)
+                        com.xjtu.toolbox.notification.LibraryCountdownNotifier.sync(libraryContext, timer)
+                        com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
+                    },
                     reAuthenticate = {
                         val creds = loginState.sessionManager?.credentials ?: error("未配置凭据")
                         withContext(Dispatchers.IO) {

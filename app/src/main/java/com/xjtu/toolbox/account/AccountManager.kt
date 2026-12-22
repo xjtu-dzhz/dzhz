@@ -554,6 +554,7 @@ class AccountManager(
          */
         fun refreshAccountReminders(context: Context) {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+            com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(context)
             runCatching {
                 com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(context)
                 com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(context)
