@@ -1,0 +1,131 @@
+name: PR Preview
+
+# PR Gate 成功后，把 Debug APK 发布到 R2，并在 PR 正文里维护下载徽标；PR 关闭后清理（#1128、#1092）。
+#
+# ⚠️ 本 workflow 有写权限和密钥，触发它的 PR 代码（含 fork）不可信：
+#   - 只检出默认分支，不检出、不执行 PR 的任何代码；
+#   - 产物只当数据处理，PR 编号与提交号取自 GitHub API，判断都在 pr_preview.py 里；
+#   - 事件里的分支名等文本由脚本从事件文件读取，不得拼进 run。
+# workflow_run 与 pull_request_target 都使用默认分支（main）上的本文件，合入 main 后才生效。
+# 构建时的签名是 runner 临时生成的，每次都不同，所以在这里用 PR 测试包专用密钥重签，
+# 前后两次构建才能覆盖安装。不得改用正式签名：那样 PR 里的代码就能冒充正式版。
+
+on:
+  workflow_run:
+    workflows: [PR Gate]
+    types: [completed]
+  pull_request_target:
+    types: [closed]
+  # 手动运行：补清已关闭但还留有安装包的 PR
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  preview:
+    # 按文件路径认 PR Gate：PR 里可以新建一个同名的 workflow
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.path == '.github/workflows/pr-gate.yml')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    # 同一来源分支的发布与清理依次执行。排队的旧任务可能被新任务顶掉，
+    # 所以脚本每次都按 PR 当前状态和最新构建重新决定做什么
+    concurrency:
+      group: >-
+        pr-preview-${{ github.event.workflow_run.head_repository.full_name || github.event.pull_request.head.repo.full_name || 'sweep' }}-${{
+        github.event.workflow_run.head_branch || github.event.pull_request.head.ref || '' }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: 装 boto3
+        run: python3 -m pip install --quiet --disable-pip-version-check --timeout 30 --retries 3 boto3
+
+      - name: 清理已关闭的 PR
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
+        run: python3 .github/scripts/pr_preview.py sweep
+
+      - name: 决定发布还是清理
+        id: plan
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
+        run: python3 .github/scripts/pr_preview.py plan
+
+      - name: 取 APK
+        if: steps.plan.outputs.action == 'publish'
+        env:
+          ARTIFACT: ${{ steps.plan.outputs.artifact }}
+        run: python3 .github/scripts/pr_preview.py fetch --artifact "$ARTIFACT" --out "$RUNNER_TEMP/pr.apk"
+
+      - name: 核对包名并重签
+        if: steps.plan.outputs.action == 'publish'
+        env:
+          KEYSTORE_B64: ${{ secrets.PR_PREVIEW_KEYSTORE }}
+          STORE_PASSWORD: ${{ secrets.PR_PREVIEW_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ]; then
+            echo "::error::没配 PR_PREVIEW_KEYSTORE / PR_PREVIEW_STORE_PASSWORD，不发布签名不一致的包（见 docs/release.md）"
+            exit 1
+          fi
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          package=$("$tools/aapt2" dump packagename "$RUNNER_TEMP/pr.apk")
+          if [ "$package" != "com.xjtu.toolbox.debug" ]; then
+            echo "::error::包名不是 com.xjtu.toolbox.debug，不发布"
+            exit 1
+          fi
+          (umask 077; printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pr-preview.jks")
+          trap 'rm -f "$RUNNER_TEMP/pr-preview.jks"' EXIT
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/pr-preview.jks" --ks-key-alias pr-preview \
+            --ks-pass env:STORE_PASSWORD "$RUNNER_TEMP/pr.apk"
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/pr.apk"
+
+      - name: 发布并更新 PR 正文
+        if: steps.plan.outputs.action == 'publish'
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
+          PR: ${{ steps.plan.outputs.pr }}
+          SHA: ${{ steps.plan.outputs.sha }}
+          RUN_NUMBER: ${{ steps.plan.outputs.run_number }}
+        run: >-
+          python3 .github/scripts/pr_preview.py publish
+          --pr "$PR" --sha "$SHA" --run-number "$RUN_NUMBER" --apk "$RUNNER_TEMP/pr.apk"
+
+      - name: 补正文徽标或清理
+        if: steps.plan.outputs.action == 'body' || steps.plan.outputs.action == 'cleanup'
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
+          ACTION: ${{ steps.plan.outputs.action }}
+          PR: ${{ steps.plan.outputs.pr }}
+        run: python3 .github/scripts/pr_preview.py "$ACTION" --pr "$PR"

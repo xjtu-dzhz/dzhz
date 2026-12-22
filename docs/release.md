@@ -64,3 +64,35 @@ R2 是默认渠道：正式版（`main`）或预览版的 R2 发布失败时，`
 | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | 仅授桶 `dzhz-releases` Object Read & Write 的 R2 API Token（S3 凭据） |
 | `R2_BUCKET` | 桶名，当前为 `dzhz-releases` |
 | `R2_PUBLIC_BASE` | 可选，自定义下载基址，默认 `https://dl.dzhz.top` |
+
+## PR 测试包
+
+`PR Gate` 对 PR 构建的 Debug 包（`com.xjtu.toolbox.debug`）写入 PR 编号、分支提交号和运行序号。整次 `PR Gate` 成功后，[`pr-preview.yml`](../.github/workflows/pr-preview.yml) 把它发布到 R2，并在 PR 正文末尾维护一个下载徽标（`<!-- dzhz-pr-build:start -->` 与 `<!-- dzhz-pr-build:end -->` 之间，不要手改）。草稿 PR 要贴 `ci/apk` 标签才出包。
+
+用 R2 而不是 GitHub 预发布：客户端读 Releases 列表的前 30 条找测试版和开发版，PR 包混进去会把它们挤出去；R2 直链不需要登录，也是默认的下载线路。
+
+| 对象键 | 用途 |
+|---|---|
+| `apk/pr/<编号>/<运行序号>-<提交前 7 位>/dzhz-pr-<编号>-<提交前 7 位>.apk` | 安装包，`immutable`，每个 PR 保留最近 2 个 |
+| `apk/pr/<编号>/latest.json` | 最新构建的清单（`no-cache`），App 读它检查更新 |
+
+- 客户端：PR 包只收本 PR 中提交不同且运行序号更大的构建，每次启动都检查；「下载线路」和「更新版本类型」对它不起作用。
+- 顺序：同一来源分支的发布依次执行，每次都重新取该 PR 最新的成功构建，运行序号不大于已发布的就不覆盖。
+- 清理：PR 关闭后删除该 PR 的全部对象和正文徽标。没清干净时手动运行 `PR Preview`，它会清理所有已关闭的 PR。
+- 安全：构建任务执行 PR 的代码，只有只读权限、没有密钥；发布任务只检出默认分支，把产物当数据处理，PR 编号和提交号取自 GitHub API。`workflow_run` 只认默认分支上的 workflow，改动合入 `main` 后才生效。
+- 签名：发布时用 PR 测试包专用密钥重签，前后构建可以覆盖安装。不得用正式签名，否则 PR 里的代码能冒充正式版。从 Actions 直接下载的产物和旧的 PR 包签名不同，换成徽标下载的包前要先卸载。
+
+除上面的 `R2_*` 外还需要两个仓库 secret：
+
+| Secret | 用途 |
+|---|---|
+| `PR_PREVIEW_KEYSTORE` | PR 测试包密钥库的 base64，别名 `pr-preview` |
+| `PR_PREVIEW_STORE_PASSWORD` | 密钥库口令（密钥口令与它相同） |
+
+生成密钥库（会提示输入口令）：
+
+```bash
+keytool -genkeypair -keystore pr-preview.jks -storetype PKCS12 -alias pr-preview -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=dzhz PR preview"
+```
+
+密钥库换掉后，已装的 PR 包都要卸载重装，请妥善备份。
