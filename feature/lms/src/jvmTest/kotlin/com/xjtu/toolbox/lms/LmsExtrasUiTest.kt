@@ -106,6 +106,17 @@ class LmsExtrasUiTest {
     }
 
     @Test
+    fun batchSelectionDisablesTheMenu() = screen(initialCourseId = 1) {
+        assertTrue(canClick("更多功能"))
+        click("批量下载")
+        assertShown("已选 0")
+        assertFalse(canClick("更多功能"))
+        click("退出批量下载")
+        openExtra("学习统计")
+        assertShown("82%")
+    }
+
+    @Test
     fun openingTheSchoolSiteClosesTheSheet() = screen(initialCourseId = 1) {
         openExtra("AI 助手")
         click("在学堂打开本课程")
@@ -143,7 +154,10 @@ class LmsExtrasUiTest {
 
     @Test
     fun nonVideoActivityAndPlainSourceHaveNoMenu() {
-        screen(initialCourseId = 1, initialActivityId = 11) { assertHidden("更多功能") }
+        screen(initialCourseId = 1, initialActivityId = 11) {
+            assertShown("第一章课件")
+            assertHidden("更多功能")
+        }
         screen(initialCourseId = 1, source = FixtureSource(extras = false)) {
             assertShown("第一章课件")
             assertHidden("更多功能")
@@ -205,6 +219,12 @@ class LmsExtrasUiTest {
 
         fun assertShown(label: String) = assertTrue(shown(label), "没有显示「$label」，现有 ${nodes().flatMap { it.labels() }}")
         fun assertHidden(label: String) = assertFalse(shown(label), "不该显示「$label」")
+
+        /** 禁用的按钮仍带点击语义，另有 Disabled 标记。 */
+        fun canClick(label: String) = nodes().any {
+            label in subtreeLabels(it) && it.config.getOrNull(SemanticsActions.OnClick) != null &&
+                it.config.getOrNull(SemanticsProperties.Disabled) == null
+        }
 
         fun click(label: String) {
             val action = nodes().filter { label in subtreeLabels(it) }

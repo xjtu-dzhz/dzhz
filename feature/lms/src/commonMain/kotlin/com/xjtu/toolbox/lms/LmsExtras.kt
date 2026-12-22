@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.glass.CouiIconMenu
+import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -72,10 +73,16 @@ internal fun activityExtras(source: LmsSource, activity: LmsActivity): List<LmsE
     else -> emptyList()
 }
 
-/** 顶栏的「更多功能」菜单；没有可用的功能时不出现。 */
+/** 顶栏的「更多功能」菜单；没有可用的功能时不出现，[enabled] 为 false 时按钮留在原位但不响应。 */
 @Composable
-internal fun LmsExtrasMenu(extras: List<LmsExtra>, onOpen: (LmsExtra) -> Unit) {
+internal fun LmsExtrasMenu(extras: List<LmsExtra>, enabled: Boolean = true, onOpen: (LmsExtra) -> Unit) {
     if (extras.isEmpty()) return
+    if (!enabled) {
+        CouiToolbarActionButton(enabled = false, onClick = {}) {
+            Icon(Icons.Default.MoreVert, contentDescription = "更多功能")
+        }
+        return
+    }
     var expanded by remember { mutableStateOf(false) }
     Box {
         CouiIconMenu(

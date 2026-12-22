@@ -232,7 +232,8 @@ internal fun ActivityListPage(
                         }
                     }
                 }
-                LmsExtrasMenu(courseExtras(source, course.id)) { openExtra = it }
+                // 批量选择时不给打开：去了网页再回来，勾选就没了
+                LmsExtrasMenu(courseExtras(source, course.id), enabled = !selecting) { openExtra = it }
             }
         },
         bottomContent = {
