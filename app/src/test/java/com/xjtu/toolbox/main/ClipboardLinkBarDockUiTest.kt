@@ -34,6 +34,7 @@ import com.xjtu.toolbox.agent.PidaiHoverPanel
 import com.xjtu.toolbox.agent.PidaiPanelSheet
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
+import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.PidaiPanel
@@ -75,6 +76,8 @@ class ClipboardLinkBarDockUiTest {
     private var opened = mutableListOf<String>()
 
     @Before fun reset() {
+        // 真实的 AgentScreen / 设置页会读 KeyValueStore：Robolectric 下要先接上 Application
+        initAndroidPlatform(app)
         opened = mutableListOf()
         ProactiveBubbleHost.clear()
         ProactiveBubbleHost.autoSuppressed = false
@@ -117,6 +120,12 @@ class ClipboardLinkBarDockUiTest {
         return IntRect(b.left.value.roundToInt(), b.top.value.roundToInt(), b.right.value.roundToInt(), b.bottom.value.roundToInt())
     }
 
+    /** 语义节点在根里的像素边界（渲染位图的坐标）。 */
+    private fun pixelBoundsOf(description: String): IntRect {
+        val r = compose.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot
+        return IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
+    }
+
     /** 等消息条冒出来并演完进场动画。 */
     private fun waitForBar() {
         pump()
@@ -140,7 +149,7 @@ class ClipboardLinkBarDockUiTest {
             }
         }
         waitForBar()
-        val bar = boundsOf(barDescription)
+        val bar = pixelBoundsOf(barDescription)
         val send = boundsOf("发送")
         assertTrue("消息条应抬到发送键上方：bar=$bar send=$send", bar.bottom <= send.top)
         assertTrue("消息条应仍在屏幕内：bar=$bar", bar.top >= 0)
@@ -225,7 +234,7 @@ class ClipboardLinkBarDockUiTest {
         val dragDistance = dragDistancePx.toInt()
         // 右上角内侧（圆角以内、文字与图标以外的纯底色处）是消息条底板
         val probeX = bar.right - 24
-        val probeY = bar.top + 8
+        val probeY = bar.top + 12
         val plate = before.getPixel(probeX, probeY)
         assertTrue("取样点应落在消息条底板上而不是页面背景上", plate != page)
 
@@ -236,7 +245,6 @@ class ClipboardLinkBarDockUiTest {
                 moveBy(Offset(-dragDistancePx, 0f))
             }
             compose.mainClock.advanceTimeBy(64)
-            compose.waitForIdle()
             val during = root.captureToImage().asAndroidBitmap()
             // 底板随手指左移了 160dp：原位置（消息条最右边那块）已经露出页面背景
             assertEquals("拖动中原来的位置上不该还留着消息条底板", page, during.getPixel(probeX, probeY))
