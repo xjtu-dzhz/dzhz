@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,6 +74,8 @@ import com.xjtu.toolbox.game.g2048.Gpa2048Screen
 import com.xjtu.toolbox.game.go.GoScreen
 import com.xjtu.toolbox.game.gomoku.GomokuScreen
 import com.xjtu.toolbox.game.hop.HopScreen
+import com.xjtu.toolbox.shell.ProvideBottomPadding
+import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.ss.SsActivityScreen
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.ScheduleScreen
@@ -239,6 +242,8 @@ internal fun ToolboxDesktopApp(
 
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
     val snackbar = remember { SnackbarHostState() }
+    // 提示要落在浮着的底栏上方；登录页没有底栏，页面离开时清零
+    val messageClearance = remember { mutableStateOf(0.dp) }
     DisposableEffect(snackbar) {
         BriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
         onDispose { BriefMessages.sink = null }
@@ -265,12 +270,12 @@ internal fun ToolboxDesktopApp(
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
     } else AccountPageScope(account, demo != null) {
         DesktopMainShell(auth, options, demo, audience, appearanceTick, navBarStyle, target, backTarget,
-            bulletins, agent, { appearanceTick++ }, ::navigate, { target = it })
+            bulletins, agent, messageClearance, { appearanceTick++ }, ::navigate, { target = it })
     }
 
     if (demo == null) DesktopSessionDialogs(auth, bulletins)
     }
-    SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+    SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = messageClearance.value))
     }
 }
 }
@@ -313,6 +318,7 @@ private fun DesktopMainShell(
     backTarget: DesktopTarget,
     bulletins: DesktopBulletins,
     agent: AgentHost,
+    messageClearance: MutableState<Dp>,
     onAppearanceChanged: () -> Unit,
     navigate: (DesktopTarget, DesktopTarget) -> Unit,
     setTarget: (DesktopTarget) -> Unit,
@@ -361,6 +367,10 @@ private fun DesktopMainShell(
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
             page = { opened, insets ->
+                DisposableEffect(insets.messageClearance) {
+                    messageClearance.value = insets.messageClearance
+                    onDispose { messageClearance.value = 0.dp }
+                }
                 when (val destination = opened.target.toDesktop()) {
                     is DesktopTarget.App -> DesktopPage(
                         auth = auth,
@@ -369,7 +379,7 @@ private fun DesktopMainShell(
                         route = destination.route,
                         bulletins = bulletins,
                         agentHost = agent,
-                        bottomPadding = insets.bottomBarReserve,
+                        insets = insets,
                         onAppearanceChanged = onAppearanceChanged,
                         onBack = { setTarget(backTarget) },
                         onNavigate = { navigate(it, backTarget) },
@@ -594,8 +604,8 @@ private fun DesktopPage(
     bulletins: DesktopBulletins,
     /** 小岱的宿主面（只有 `AppRoute.Agent` 用得上；外壳持有，切页不丢会话）。 */
     agentHost: AgentHost,
-    /** 底栏 / 玻璃悬浮栏占掉的高度：长列表页（学辅）的内容要留出这一段。 */
-    bottomPadding: Dp,
+    /** 悬浮的玻璃底栏占掉多少，内容、输入框、底部操作条都要让开。 */
+    insets: ShellPageInsets,
     /** 外观设置改完之后戳一下外壳（设置屏通过 `DesktopSettingsHost` 回调过来，见 `ToolboxDesktopApp`）。 */
     onAppearanceChanged: () -> Unit,
     onBack: () -> Unit,
@@ -607,13 +617,15 @@ private fun DesktopPage(
             auth = auth,
             demo = demo,
             bulletins = bulletins,
+            bottomPadding = insets.bottomBarReserve,
             onNavigate = onNavigate,
         )
 
-        AppRoute.Agent -> DesktopAgentScreen(agentHost, onNavigate)
-        AppRoute.Zyxf -> DesktopZyxfPage(auth, bottomPadding)
+        AppRoute.Agent -> DesktopAgentScreen(agentHost, insets.bottomBarReserve, onNavigate)
+        AppRoute.Zyxf -> DesktopZyxfPage(auth, insets.bottomBarReserve)
+        AppRoute.Schedule -> DesktopSchedulePage(auth, demo, insets.bottomBarReserve, back, onNavigate)
         // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
-        AppRoute.Settings -> SettingsScreen(
+        AppRoute.Settings -> insets.ProvideBottomPadding(route) { SettingsScreen(
             store = desktopSettings,
             host = remember(demo) {
                 DesktopSettingsHost(
@@ -623,17 +635,17 @@ private fun DesktopPage(
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,
-        )
-        AppRoute.Accounts -> AccountManagerScreen(
+        ) }
+        AppRoute.Accounts -> insets.ProvideBottomPadding(route) { AccountManagerScreen(
             accountManager = options.accounts(rememberDesktopAccounts(auth)),
             accountsRevision = options.added,
             activeAccountId = if (demo == null) auth.activeAccountId else com.xjtu.toolbox.account.DEMO_ACCOUNT_ID,
             canAddAccount = demo == null,
             canManageRealAccounts = demo == null,
             onBack = back,
-        )
-        AppRoute.Tips -> DesktopTipsPage(demo, bulletins, back, onNavigate)
-        else -> DesktopCampusPage(auth, demo, route, back, onNavigate)
+        ) }
+        AppRoute.Tips -> insets.ProvideBottomPadding(route) { DesktopTipsPage(demo, bulletins, back, onNavigate) }
+        else -> insets.ProvideBottomPadding(route) { DesktopCampusPage(auth, demo, route, back, onNavigate) }
     }
 }
 
@@ -732,8 +744,6 @@ private fun DesktopCampusPage(
             )
         }
         AppRoute.SchoolCourse -> DesktopSchoolCoursePage(auth, demo, back)
-
-        AppRoute.Schedule -> DesktopSchedulePage(auth, demo, back, onNavigate)
 
         AppRoute.Judge -> if (AccountContext.activeAccountType == AccountType.POSTGRADUATE) {
             val source = remember { GraduateJudgeSource(auth.sessionManager) }
@@ -1115,6 +1125,7 @@ private fun DesktopSchoolCoursePage(
 private fun DesktopSchedulePage(
     auth: DesktopAuth,
     demo: DemoScheduleHost?,
+    bottomPadding: Dp,
     back: () -> Unit,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
@@ -1122,6 +1133,7 @@ private fun DesktopSchedulePage(
             ScheduleScreen(
                 host = host,
                 onBack = back,
+                contentBottomPadding = bottomPadding,
                 onNavigate = { r ->
                     if (demo != null) onNavigate(DesktopTarget.App(r))
                     else when (r) {
@@ -1269,7 +1281,7 @@ private fun DesktopJiaocaiPage(
 
 /** 小岱在桌面的宿主壳 —— `:feature:agent` 的 [AgentScreen] 自己不带顶栏。 */
 @Composable
-private fun DesktopAgentScreen(host: AgentHost, onNavigate: (DesktopTarget) -> Unit) {
+private fun DesktopAgentScreen(host: AgentHost, bottomPadding: Dp, onNavigate: (DesktopTarget) -> Unit) {
     // 屏把这三格送上来（见 AgentScreen 的 KDoc）：标题跟着助手名走。
     var title by remember { mutableStateOf(AgentConfig.DEFAULT_ASSISTANT_NAME) }
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
@@ -1296,6 +1308,7 @@ private fun DesktopAgentScreen(host: AgentHost, onNavigate: (DesktopTarget) -> U
             // 挑图走系统文件对话框（`rememberDesktopAgentImagePicker`）；这一档由 honored 里
             // 的 IMAGE_INPUT 决定要不要给入口，两边同源。
             imagePicker = rememberDesktopAgentImagePicker(host.accountId.takeIf { it.isNotBlank() }),
+            extraBottomPadding = bottomPadding,
             onNavigate = { route -> onNavigate(DesktopTarget.App(route)) },
             onTitleChange = { title = it },
             onActionsChange = { actions = it },

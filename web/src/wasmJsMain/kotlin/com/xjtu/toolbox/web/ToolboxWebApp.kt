@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.shell.ProvideBottomPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.SnackbarHost
@@ -150,6 +151,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val navigate = WebRouteHistory(target, demo, ::canNavigate) { target = it }
     val archiveActions = remember { WebArchiveActions() }
     val snackbar = remember { SnackbarHostState() }
+    // 提示要落在浮着的底栏上方
+    var messageClearance by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
     var afterLogin by remember(demo) { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
     // 界面风格（`nav_bar_style`）：与深色模式同一条路——外壳自己读一次，设置页改完回调捅一下重读。
@@ -289,6 +292,10 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
             page = { opened, insets ->
+                DisposableEffect(insets.messageClearance) {
+                    messageClearance = insets.messageClearance
+                    onDispose { messageClearance = 0.dp }
+                }
                 when (val t = opened.target) {
                     is ShellTarget.App -> AppPage(
                         route = t.route,
@@ -308,13 +315,14 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                     )
 
                     // 这一端没有「全部页面」那一档（底栏里也不会长出那一格）—— 落到本端能力页，不白屏。
-                    ShellTarget.AllPages -> WebServicesScreen(
+                    ShellTarget.AllPages -> insets.ProvideBottomPadding(null) { WebServicesScreen(
                         serveMode = pageMode == ApiMode.SERVE,
                         visibleRouteIds = visibleRouteIds,
                         onNavigate = navigate,
-                    )
+                    ) }
 
-                    is ShellTarget.Custom -> WebCustomPage(
+                    // 「我的」这一格就是设置页，会自己让
+                    is ShellTarget.Custom -> insets.ProvideBottomPadding(AppRoute.Settings.takeIf { t.id == WebRoutes.PROFILE }) { WebCustomPage(
                         id = t.id,
                         settings = shellSettings,
                         settingsHost = settingsHost,
@@ -333,12 +341,12 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                                 },
                             )
                         },
-                    )
+                    ) }
                 }
             },
         )
         }
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = messageClearance))
       }
     }
 }
@@ -571,8 +579,8 @@ private fun AppPage(
 ) {
     val back = { onNavigate(WebTarget.App(AppRoute.Schedule)) }
     when (route) {
-        AppRoute.Accounts -> accountsPage()
-        AppRoute.Settings -> settingsPage()
+        AppRoute.Accounts -> insets.ProvideBottomPadding(route) { accountsPage() }
+        AppRoute.Settings -> insets.ProvideBottomPadding(route) { settingsPage() }
         AppRoute.Schedule -> Column(Modifier.fillMaxSize()) {
             if (demo == null) WebScheduleGapNote(mode)
             Box(Modifier.weight(1f)) {
@@ -614,22 +622,26 @@ private fun AppPage(
             )
         }
 
-        AppRoute.Community -> CommunityScreen(
-            session = session,
-            // Web 端只有「粘贴 token」这一条登录路（设备码流程在浏览器里拿不到 device code）；
-            // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
-            deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
-            onBack = back,
-        )
-        is AppRoute.CommunityPost -> CommunityScreen(
-            session = session,
-            deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
-            onBack = back,
-            discussionNumber = route.number,
-        )
-        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { onNavigate(WebTarget.App(it)) },
-            openableRouteIds = demo?.let { demoTipRouteIds().intersect(visibleRouteIds) })
-        else -> WebToolsPage(route, client, mode, demo, back, onNavigate)
+        else -> insets.ProvideBottomPadding(route) {
+            when (route) {
+                AppRoute.Community -> CommunityScreen(
+                    session = session,
+                    // Web 端只有「粘贴 token」这一条登录路（设备码流程在浏览器里拿不到 device code）；
+                    // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
+                    deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
+                    onBack = back,
+                )
+                is AppRoute.CommunityPost -> CommunityScreen(
+                    session = session,
+                    deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
+                    onBack = back,
+                    discussionNumber = route.number,
+                )
+                AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { onNavigate(WebTarget.App(it)) },
+                    openableRouteIds = demo?.let { demoTipRouteIds().intersect(visibleRouteIds) })
+                else -> WebToolsPage(route, client, mode, demo, back, onNavigate)
+            }
+        }
     }
 }
 
