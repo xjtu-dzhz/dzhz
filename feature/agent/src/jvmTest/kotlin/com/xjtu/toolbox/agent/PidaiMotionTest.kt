@@ -89,5 +89,18 @@ class PidaiMotionTest {
         }
     }
 
+    @Test
+    fun `戳左边往右歪，戳右边往左歪，最后站正`() {
+        for (side in listOf(-1f, 1f)) {
+            val motion = PidaiMotion()
+            CoroutineScope(Dispatchers.Unconfined + clock).launch { motion.shove(Offset(side, 0f)) }
+            fun tilt() = Layer(Size(100f, 100f)).also { with(motion) { it.pose(1f, 100f) } }.rotationZ
+            frames(5)
+            assertTrue("戳 $side 歪了 ${tilt()}", tilt() * side < -3f)
+            frames(400)
+            assertEquals(0f, tilt(), 0.1f)
+        }
+    }
+
     private class Layer(override val size: Size) : GraphicsLayerScope by GraphicsLayerScope()
 }
