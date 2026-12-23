@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -91,7 +93,8 @@ internal fun HomeTopBar(
     editing: Boolean = false,
     onHomeSettings: () -> Unit = {},
     onSaveEdit: () -> Unit = {},
-    alignWithGreeting: Boolean = false,
+    /** 停在顶部时左侧的问好（见 [HomeGreeting]），上滑淡出、换成头像；null = 不画。 */
+    greeting: (@Composable () -> Unit)? = null,
     /** 首页下拉刷新还在后台拉：头像露出来、外圈转一道细环（#1055）。 */
     refreshing: Boolean = false,
     /** 指针档代替下拉的刷新按钮；null = 这一端不能刷新。触屏档不显示。 */
@@ -166,7 +169,7 @@ internal fun HomeTopBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val lift = Modifier.graphicsLayer {
-                    translationY = if (alignWithGreeting) 0f else -BUTTON_LIFT.toPx() * (1f - progress())
+                    translationY = if (greeting != null) 0f else -BUTTON_LIFT.toPx() * (1f - progress())
                 }
                 // 搜索展开时头像当帧让出宽度、只做淡出：搜索组件在展开第一帧记下终点，
                 // 头像若边收窄边让位，终点会偏右一个头像宽，取消胶囊先溢出、动画结束再跳回
@@ -245,9 +248,29 @@ internal fun HomeTopBar(
                     }
                 }
             }
+
+            // 问好最后画：盖在收着的搜索组件上面，点网络状态不会被它截走
+            if (greeting != null && !editing && !searching && !collapsed) {
+                Box(
+                    Modifier
+                        .padding(top = topInset, start = 20.dp, end = GREETING_END + if (refreshButton != null) 50.dp else 0.dp)
+                        // 大字号时比一栏高：往下长，不顶进状态栏
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
+                        .heightIn(min = BAR_HEIGHT)
+                        .graphicsLayer {
+                            val f = (progress() * 2f).coerceIn(0f, 1f)
+                            alpha = 1f - f
+                            translationY = -8.dp.toPx() * f
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) { greeting() }
+            }
         }
     }
 }
+
+/** 问好右边给搜索、消息两颗圆钮让出的宽度。 */
+private val GREETING_END = 118.dp
 
 /**
  * 顶栏左侧的「交小西」头像：随上滑淡入、由 0.78 放大到 1，停在顶部时看不见。

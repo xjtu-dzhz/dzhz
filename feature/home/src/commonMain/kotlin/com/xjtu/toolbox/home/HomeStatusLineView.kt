@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
 import com.xjtu.toolbox.ui.components.MenuMorph
 import top.yukonga.miuix.kmp.basic.Icon
@@ -36,19 +37,24 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val StatusGreen = Color(0xFF2E7D32)
 private val StatusBlue = Color(0xFF1E88E5)
 
+// 深色头图上用的亮一档
+private val StatusGreenBright = Color(0xFF5BD08A)
+private val StatusBlueBright = Color(0xFF7CC0FF)
+private val StatusRedBright = Color(0xFFFF9E8F)
+
 /** 问候语下面那行网络状态：点开就地展开各子系统的连接情况。 */
 @Composable
-internal fun HeroStatusLine(status: HomeStatusLine) {
+internal fun HeroStatusLine(status: HomeStatusLine, ink: Color, modifier: Modifier = Modifier, bright: Boolean = false) {
     val colors = MiuixTheme.colorScheme
     val muted = colors.onSurfaceVariantSummary
     val tint = when (status.tone) {
-        HomeTone.ACCENT -> StatusBlue
-        HomeTone.ALERT -> colors.error
-        HomeTone.NORMAL -> StatusGreen
-        HomeTone.MUTED -> muted
+        HomeTone.ACCENT -> if (bright) StatusBlueBright else StatusBlue
+        HomeTone.ALERT -> if (bright) StatusRedBright else colors.error
+        HomeTone.NORMAL -> if (bright) StatusGreenBright else StatusGreen
+        HomeTone.MUTED -> ink
     }
     var open by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier) {
         Row(
             Modifier.clickable(
                 enabled = status.subsystems.isNotEmpty(),
@@ -62,13 +68,13 @@ internal fun HeroStatusLine(status: HomeStatusLine) {
             Spacer(Modifier.width(5.dp))
             Text(
                 status.label,
-                style = MiuixTheme.textStyles.footnote2,
-                color = muted,
+                fontSize = 12.sp,
+                color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Icon(Icons.Default.ChevronRight, contentDescription = "查看子系统连接状态", tint = muted, modifier = Modifier.size(13.dp))
+            Icon(Icons.Default.ChevronRight, contentDescription = "查看子系统连接状态", tint = ink, modifier = Modifier.size(13.dp))
         }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, morph = MenuMorph.FromRow) {
             status.subsystems.forEach { subsystem ->

@@ -1,5 +1,20 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.bulletin.BulletinLevel
+import com.xjtu.toolbox.inbox.InboxCategories
+import com.xjtu.toolbox.inbox.InboxItem
+import com.xjtu.toolbox.home.HomeExam
+import com.xjtu.toolbox.home.HomeInboxSummary
+import com.xjtu.toolbox.home.HomeSubsystem
+import com.xjtu.toolbox.util.nowOnCampus
+import com.xjtu.toolbox.util.todayOnCampus
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.plus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,8 +102,34 @@ fun main(args: Array<String>) {
     ))
 
     /** [fontScale] 是系统字号倍率：手机设置里「大」档一般 1.15~1.3，超大 1.5 以上。 */
-    data class Preview(val name: String, val width: Int, val height: Int, val dark: Boolean = false, val fontScale: Float = 1f)
+    data class Preview(
+        val name: String, val width: Int, val height: Int, val dark: Boolean = false, val fontScale: Float = 1f,
+        val density: Float = 1f,
+        /** 头图样式，取值同 `SettingsStore.heroBackground`。 */
+        val hero: String = "liquid",
+    )
+    val now = Clock.System.now()
+    fun todo(id: String, title: String, source: String, category: String, inMinutes: Int) = InboxItem(
+        id = id, category = category, source = source, title = title,
+        expiresAt = (now + inMinutes.minutes).toEpochMilliseconds(),
+    )
+    val busy = object : HomeHost by fixture {
+        override val greetingName = "小岱"
+        override val statusLine = HomeStatusLine("校园网", "12/14 就绪", HomeTone.NORMAL, listOf(HomeSubsystem("教务", true)))
+        override val nextUp = fixture.nextUp.copy(startAt = nowOnCampus(), quiet = true)
+        override val exam = HomeExam("线性代数与解析几何", LocalDateTime(todayOnCampus().plus(3, DateTimeUnit.DAY), LocalTime(9, 0)), true, "还有 3 天", "主楼B-205 · 座 37")
+        override val inbox = HomeInboxSummary(2, 0, null, todos = listOf(
+            todo("a", "程序设计 第 5 次作业", "思源学堂", InboxCategories.LMS, 1),
+            todo("b", "兴庆 → 创新港", "校车预约", InboxCategories.BOOKING, 60 * 26),
+        ))
+        override val bulletins = listOf(Bulletin("n", BulletinLevel.INFO, "插件生态建设与接入说明", "正文", mustAck = false, block = false))
+    }
+    val only = args.getOrNull(1)?.split(',')?.toSet()
     for (spec in listOf(
+        Preview("home-head-busy.png", 780, 1100, density = 2f),
+        Preview("home-head-busy-dark.png", 780, 1100, density = 2f, dark = true),
+        Preview("home-head-busy-forest.png", 780, 1100, density = 2f, hero = "forest"),
+        Preview("home-head-busy-font.png", 780, 1100, density = 2f, fontScale = 1.3f),
         Preview("home-mobile.png", 412, 915),
         // 系统字号调大后的首页：卡片该把字收进格子里，而不是切掉半行（#622）
         Preview("home-large-font.png", 412, 915, fontScale = 1.3f),
@@ -102,7 +143,9 @@ fun main(args: Array<String>) {
         Preview("home-desktop-focus.png", 1382, 1900),
         Preview("home-compact.png", 360, 915),
         Preview("home-compact-status.png", 360, 915),
-    )) {
+    ).filter { only == null || it.name in only }) {
+        SettingsStore().heroBackground = spec.hero
+        val head = spec.name.startsWith("home-head-")
         val desktop = spec.name.startsWith("home-desktop-")
         val previewHost = if (desktop) object : HomeHost by fixture {
             override val openableRouteIds = DESKTOP_OPENABLE_ROUTE_IDS
@@ -111,14 +154,14 @@ fun main(args: Array<String>) {
         } else if (spec.name == "home-compact-status.png") object : HomeHost by fixture {
             override val greetingName = "李同学"
             override val statusLine = HomeStatusLine("校内", "8/10 就绪", HomeTone.NORMAL)
-        } else fixture
+        } else if (head) busy else fixture
         lateinit var scene: ImageComposeScene
         SwingUtilities.invokeAndWait {
-            scene = ImageComposeScene(spec.width, spec.height, Density(1f, spec.fontScale)) {
+            scene = ImageComposeScene(spec.width, spec.height, Density(spec.density, spec.fontScale)) {
                 XJTUToolBoxTheme(darkModeOverride = if (spec.dark) "dark" else "light") {
                     CompositionLocalProvider(LocalIsWideLayout provides (spec.width >= 840)) {
                         Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-                            if (spec.height == 915) {
+                            if (spec.height == 915 || head) {
                                 AppShell(
                                     nav = ShellNavState(tabs, ShellTarget.App(AppRoute.Main), {}),
                                     pageHost = ShellPageHost.CURRENT_ONLY,
@@ -158,6 +201,7 @@ fun main(args: Array<String>) {
                 val screenshot = ImageIO.read(ByteArrayInputStream(png))
                 ImageIO.write(screenshot.getSubimage(0, 0, spec.width, 100), "png", File(output, "home-header.png"))
             }
+            if (head) return@invokeAndWait
             val root = scene.semanticsOwners.first().rootSemanticsNode
             val card = requireNotNull(find(root) { node ->
                 node.config.getOrNull(SemanticsActions.OnClick) != null &&

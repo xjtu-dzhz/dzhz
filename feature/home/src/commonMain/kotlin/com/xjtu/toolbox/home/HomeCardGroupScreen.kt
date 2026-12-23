@@ -80,6 +80,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -217,7 +218,8 @@ fun HomeCardGroupScreen(
     // 有宿主给的按钮才有折叠顶栏（桌面、Web 的壳有自己的顶栏）
     val collapsible = topActions != null
     val masthead = HomeCard.GREETING in honored
-    val collapse = rememberMastheadCollapse(scroll, masthead)
+    val collapse = rememberCollapseProgress(scroll)
+    val head = rememberHomeHead(host, scroll, wallpaper = look.onWallpaper, refraction = look.refractionOn)
 
     val pageBackdrop = rememberCouiPageBackdrop()
     val staging = rememberGroupStaging(visibleGroups, editShown, scroll, density, estimatedBoardWidthPx, metrics)
@@ -248,7 +250,7 @@ fun HomeCardGroupScreen(
     val dragLayerModifier = board.gestureModifier(searching, collapsible, barBottomPx, haptic)
 
     Box(
-        Modifier.pageRoot(board, dragLayerModifier, stored),
+        Modifier.pageRoot(board, dragLayerModifier, stored).then(head.stage.rootModifier),
     ) {
         // ── 内容层：背景 + 滚动内容，整层录进 pageBackdrop 给顶栏渐变模糊与圆钮采样 ──
         // 只在有顶栏（需要采样）时录，见上面的 collapsible
@@ -258,7 +260,11 @@ fun HomeCardGroupScreen(
                 .then(if (collapsible) pageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier),
         ) {
             CardGroupBackground(look)
-            CardGroupScroll(env, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible, masthead, collapse)
+            // 头图在滚动内容后面跟着走；编辑态随整页一起收拢、压暗
+            Box(Modifier.matchParentSize().editBoardScale(motion)) {
+                HeadPicture(head, alpha = { 1f - 0.6f * motion.editProgress() })
+            }
+            CardGroupScroll(env, head, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible)
             HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
         }
 
@@ -267,7 +273,7 @@ fun HomeCardGroupScreen(
         // 两套布局切换时它不该跟着换，功能区只换头卡以下。
         if (collapsible || editShown) {
             HomeTopBar(
-                progress = collapse.progress,
+                progress = collapse,
                 topInset = contentTopPadding,
                 pageBackdrop = pageBackdrop.takeIf { collapsible },
                 onTapCollapsed = { scope.launch { scroll.animateScrollTo(0) } },
@@ -279,13 +285,14 @@ fun HomeCardGroupScreen(
                 // 齿轮 = 在原地打开「主页设置」抽屉：不跳设置页、编辑态不关闭，
                 // 手上的草稿原样留着，关掉抽屉接着摆
                 onHomeSettings = { host.onOpenHomeSettings() },
-                alignWithGreeting = masthead,
+                greeting = if (masthead) { { HomeGreeting(host, head.look, Modifier.onSizeChanged { head.stage.greetingPx = it.height }) } } else null,
                 refreshing = host.pullRefreshing,
                 onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
             )
         }
 
         CardGroupGhost(env)
+        HomeHeadAppearance(host, head)
 
         LaunchedEffect(session.active) {
             if (!session.active) return@LaunchedEffect
@@ -348,6 +355,9 @@ private class CardGroupLook(
     val glass: WallpaperGlass,
     /** 背景层的主题底色（没有壁纸时顶栏与卡片透出来的就是它）。 */
     val barSurface: Color,
+    /** 页面背景是用户选的图或系统壁纸：头图默认让给它。 */
+    val onWallpaper: Boolean,
+    val refractionOn: Boolean,
 ) {
     val liquid get() = material != HomeCardMaterial.Solid
     val refraction get() = material == HomeCardMaterial.Refraction
@@ -448,6 +458,8 @@ private fun rememberCardGroupLook(
         clearBackdrop = clearBackdrop,
         glass = glass,
         barSurface = MiuixTheme.colorScheme.surface,
+        onWallpaper = hasWallpaper || backgroundMode == "system",
+        refractionOn = refractionOn,
     )
 }
 
@@ -621,33 +633,35 @@ private fun BoxScope.CardGroupBackground(look: CardGroupLook) {
     }
 }
 
-/** 滚动内容：刊头、头卡、卡片组、新建分组与页尾。编辑态整页收拢，补偿的滚动欠账垫在摆放位置上。 */
+/** 编辑态整页收拢：滚动内容和它后面的头图用同一份，缩放才对得上。 */
+private fun Modifier.editBoardScale(motion: EditMotion): Modifier = graphicsLayer {
+    val s = 1f - (1f - EDIT_BOARD_SCALE) * motion.boardProgress()
+    // 轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方
+    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.62f)
+    scaleX = s
+    scaleY = s
+}
+
+/** 滚动内容：头部、卡片组、新建分组与页尾。编辑态整页收拢，补偿的滚动欠账垫在摆放位置上。 */
 @Composable
 private fun CardGroupScroll(
     env: CardGroupEnv,
+    head: HomeHeadState,
     scrollBehavior: CouiTopBarScrollBehavior?,
     contentTopPadding: Dp,
     extraBottomPadding: Dp,
     collapsible: Boolean,
-    masthead: Boolean,
-    collapse: MastheadCollapse,
 ) {
     val board = env.board
     val host = env.host
     val motion = board.motion
     // 下拉刷新（#950），同经典布局：只包滚动这一列，圈出在顶栏下面
-    HomePullRefresh(host, contentTopPadding + if (collapsible) BAR_HEIGHT else 0.dp) {
+    HomePullRefresh(host, head, contentTopPadding + if (collapsible) BAR_HEIGHT else 0.dp) {
     Column(
         Modifier
             .fillMaxSize()
             // 编辑态整页收拢：所有卡片当一个整体往屏幕中部缩（同 HyperOS 桌面），捏合时跟手
-            .graphicsLayer {
-                val s = 1f - (1f - EDIT_BOARD_SCALE) * motion.boardProgress()
-                // 轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.62f)
-                scaleX = s
-                scaleY = s
-            }
+            .editBoardScale(motion)
             .onGloballyPositioned { board.anchor.viewportCoords[0] = it }
             .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
             .overScrollVertical()
@@ -659,13 +673,16 @@ private fun CardGroupScroll(
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // 编辑态把头部压暗，视线落到卡片组上
+        CompositionLocalProvider(LocalWallpaperGlass provides env.look.tileGlass) {
+            HeadSection(
+                host, head, contentTopPadding,
+                hasBar = collapsible,
+                contentMaxWidth = env.contentMaxWidth,
+                modifier = Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() },
+            )
+        }
         Column(Modifier.widthIn(max = env.contentMaxWidth).fillMaxWidth()) {
-            Spacer(Modifier.height(contentTopPadding))
-            // 编辑态把刊头与头卡压暗，视线落到卡片组上
-            val dim = Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }
-            HomeMastheadSection(host, env.honored, masthead, collapsible, collapse, modifier = dim)
-            HomeFrontSection(host, env.honored, masthead, modifier = dim)
-
             CardGroupBoardColumn(env)
 
             // 「新建分组」和角标、标题区走同一根装饰进度，高度连续展开。单独给它一条展开动画的话，
