@@ -128,6 +128,7 @@ import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
+import com.xjtu.toolbox.ui.glass.GlassWindow
 import com.xjtu.toolbox.ui.glass.glassNavStyle
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.library.LibraryScreen
@@ -234,6 +235,7 @@ internal fun ToolboxDesktopApp(
         customColorHex = customColorHex,
         customDarkColorHex = customDarkColorHex,
     ) {
+    GlassWindow(glass = glassNavStyle(navBarStyle, isWide = false)) {
 
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
     val snackbar = remember { SnackbarHostState() }
@@ -270,6 +272,7 @@ internal fun ToolboxDesktopApp(
     }
     SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
+}
 }
 }
 

@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
+import com.xjtu.toolbox.ui.glass.coui.clipTo
 import com.xjtu.toolbox.ui.glass.coui.couiEffectsSupported
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -55,10 +56,7 @@ class CouiMenuBlur internal constructor(
     private var recordedLayoutDirection: LayoutDirection? = null
 
     init {
-        layers.forEach {
-            it.compositingStrategy = CompositingStrategy.Offscreen
-            it.clip = true
-        }
+        layers.forEach { it.compositingStrategy = CompositingStrategy.Offscreen }
     }
 
     fun draw(scope: DrawScope, coordinates: LayoutCoordinates) = draw(scope, coordinates, 1f, Offset.Zero)
@@ -95,6 +93,7 @@ class CouiMenuBlur internal constructor(
         val blurSize = IntSize(blocksX * 2, blocksY * 2)
         updateEffects(captureSize, blurSize)
 
+        layers[0].clipTo(captureSize)
         layers[0].record(scope, scope.layoutDirection, captureSize) {
             // 补底也进入采样链, 不能在材质混色之后再补不透明背景。
             drawRect(background)
@@ -123,6 +122,7 @@ class CouiMenuBlur internal constructor(
         val recordingDensity = Density(scope.density, scope.fontScale)
         for (index in 1..9) {
             val previous = layers[index - 1]
+            layers[index].clipTo(size)
             layers[index].record(recordingDensity, scope.layoutDirection, size) {
                 drawLayer(previous)
             }

@@ -55,20 +55,7 @@ import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 页面级采样源：直接用 [AndroidCouiPageBackdrop] 包一层 `rememberCouiBackdrop()`，
- * 首页那条自定义顶栏也要 cast 回它取原始采样层，所以不能在旁边另造一个私有包装类。
- *
- * 包装对象必须记住：每次重组都新建的话，`rememberPageGlass` 里按它做键的登记会在页面重组后被撤掉，
- * 正文从此不再录进采样层，顶栏就没有模糊。
- */
-@Composable
-actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? {
-    val backdrop = rememberCouiBackdrop(parent = parent.androidBackdrop())
-    return remember(backdrop) { AndroidCouiPageBackdrop(backdrop) }
-}
-
-/**
- * Android 的 [CouiTopBarScrollBehavior]：里面就是 COUI-Kit 原版 [CouiTopAppBarScrollBehavior]。
+ * [CouiTopBarScrollBehavior] 的实现：里面就是 COUI-Kit 原版 [CouiTopAppBarScrollBehavior]。
  *
  * 折叠不是缓动曲线，也不读 MIUIX 的 `collapsedFraction`：正负滚动增量、临界阻尼
  * `SpringAnimation`（收起响应 .2s / 展开 .1s）、松手吸附、`contentPadding` 修正全部由
@@ -77,7 +64,7 @@ actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop
  * [pinned] 为真（页面顶栏钉死成收起态，二级页统一这么用）时连接不再把滚动喂给折叠状态：
  * 顶栏本来就不折叠，正文也不该先被吃掉 58dp 才开始滚。
  */
-private class AndroidCouiTopBarScrollBehavior(
+private class CouiFoldingScrollBehavior(
     val behavior: CouiTopAppBarScrollBehavior,
     private val scrolledUnderPx: Float,
     private val alignPx: Float,
@@ -217,7 +204,7 @@ private const val BounceTravel = 0.7f
  */
 @Composable
 fun CouiTopBarScrollBehavior?.backgroundAlphaState(): State<Float> {
-    val reporter = this as? AndroidCouiTopBarScrollBehavior
+    val reporter = this as? CouiFoldingScrollBehavior
     return animateFloatAsState(
         targetValue = reporter?.backgroundFraction ?: 1f,
         animationSpec = spring(dampingRatio = 1f, stiffness = if (reporter?.stepped == true) 120f else 400f),
@@ -225,8 +212,9 @@ fun CouiTopBarScrollBehavior?.backgroundAlphaState(): State<Float> {
     )
 }
 
+/** 每页（或每个 tab）一份 COUI 折叠状态；与 COUI `CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior` 等价。 */
 @Composable
-actual fun rememberCouiTopAppBarScrollBehavior(): CouiTopBarScrollBehavior =
+fun rememberCouiTopAppBarScrollBehavior(): CouiTopBarScrollBehavior =
     rememberCouiTopAppBarScrollBehavior(rememberCouiCollapsingAppBarState())
 
 /** 页面自己持有折叠状态时用这个：位置上报与其它页同一套。 */
@@ -238,7 +226,7 @@ fun rememberCouiTopAppBarScrollBehavior(state: CouiCollapsingAppBarState): CouiT
     val dead = with(density) { BackgroundDead.toPx() }
     val bounceDead = with(density) { BounceDead.toPx() }
     return remember(state, threshold, align, dead, bounceDead) {
-        AndroidCouiTopBarScrollBehavior(CouiTopAppBarScrollBehavior(state), threshold, align, dead, bounceDead)
+        CouiFoldingScrollBehavior(CouiTopAppBarScrollBehavior(state), threshold, align, dead, bounceDead)
     }
 }
 
@@ -254,12 +242,11 @@ fun Modifier.couiContentTrack(state: CouiCollapsingAppBarState?): Modifier =
     }
 
 /**
- * COUI 大标题折叠顶栏的 Android 实现。
- *
- * 就是 COUI-Kit 的组件本身，没有一行自写版式或弹簧：
- * - `pinned = true` → 原版 `TopAppBar`（52dp 小标题）；
+ * 二级页 / 主界面 tab 的 COUI 顶栏，就是 COUI-Kit 的组件本身，没有一行自写版式或弹簧：
+ * - `pinned = true` → 原版 `TopAppBar`（52dp 小标题）。二级页统一用它，标题不随上滑变小，
+ *   [scrollBehavior] 的连接也不再吃掉滚动；
  * - 否则 → 原版 `LargeTopAppBar`（110dp → 52dp、原版 `AppBarLayout` 测量 + 原版
- *   `CouiTopAppBarSurface` 底色渐隐 + `CouiCollapsingAppBarState` 弹簧）；
+ *   `CouiTopAppBarSurface` 底色渐隐 + `CouiCollapsingAppBarState` 弹簧），一级页用；
  * - 折叠进度由 [CouiTopBarScrollBehavior] 驱动，页面把它接到滚动容器祖先的 `nestedScroll`。
  *
  * 集成侧的三个包装：
@@ -268,35 +255,51 @@ fun Modifier.couiContentTrack(state: CouiCollapsingAppBarState?): Modifier =
  * - `color`：玻璃页传进来的是 Transparent（表面自己铺页面底色渐隐）；
  *   经典风格传进来的是不透明底色，正好就是它的背景色。
  *
- * [pageBackdrop] 为 null（经典风格 / 非玻璃）时保留实色底兜底：COUI 组件照原版排版，
+ * [pageBackdrop] 为 null（经典风格 / 没有显卡加速）时保留实色底兜底：COUI 组件照原版排版，
  * 但模糊层空采样（`CouiBackdrop` 未录制时本来就不画），背后垫一层实色。
  */
 @Composable
-actual fun CouiPageTopAppBar(
+fun CouiPageTopAppBar(
     title: String,
-    largeTitle: String,
-    modifier: Modifier,
-    color: Color,
-    scrollBehavior: CouiTopBarScrollBehavior?,
-    pageBackdrop: CouiPageBackdrop?,
-    subtitle: String?,
-    titleColor: Color,
-    pinned: Boolean,
-    titleModifier: Modifier,
-    navigationIcon: @Composable () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-    bottomContent: @Composable () -> Unit,
-    titleTabs: (@Composable () -> Unit)?,
-    titleSize: TextUnit?,
+    largeTitle: String = title,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    scrollBehavior: CouiTopBarScrollBehavior? = null,
+    pageBackdrop: CouiPageBackdrop? = null,
+    /** 大字下面的小字，对应 MIUIX `TopAppBar` 的 `subtitle`；刚展开时可见，收起时淡出。 */
+    subtitle: String? = null,
+    /** 覆盖标题文字色；Unspecified 时用 Miuix 主题的 onSurface。 */
+    titleColor: Color = Color.Unspecified,
+    /** 直接按收起态画（钉死的小标题），不再跟随滚动进度。二级页统一用它。 */
+    pinned: Boolean = false,
+    /**
+     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
+     * `Modifier.titleSwipeToSwitch`）。挂在标题槽上而不是 [modifier]（整条顶栏）上：
+     * 顶栏右半边是圆钮、下面是搜索框/分段控件，它们的手势不该被这一档抢走。
+     */
+    titleModifier: Modifier = Modifier,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    bottomContent: @Composable () -> Unit = {},
+    /**
+     * 标题式的页面标签（`TitleTabs`）：给了它就没有大标题，顶栏钉成一行，标签居中当标题。
+     * 顶栏因此始终只有一行，渐变模糊下面不压控件。
+     */
+    titleTabs: (@Composable () -> Unit)? = null,
+    /**
+     * 覆盖标题字号；null = 各版式自己的默认值。
+     * 钉死小标题想让字号和「大标题收起后」一致时传 `CouiTopAppBarDefaults.titleOnlyCollapsedSize`。
+     */
+    titleSize: TextUnit? = null,
 ) {
     // 标签当标题的页没有大标题：顶栏钉成一行，标签居中
     val pinned = pinned || titleTabs != null
     val dark = LocalIsDarkTheme.current
-    val backdrop = (pageBackdrop as? AndroidCouiPageBackdrop)?.backdrop
-    val behavior = (scrollBehavior as? AndroidCouiTopBarScrollBehavior)?.behavior
+    val backdrop = pageBackdrop.couiSource()
+    val behavior = (scrollBehavior as? CouiFoldingScrollBehavior)?.behavior
     // 钉死小标题：页面照旧把 behavior 的连接挂在正文滚动上，但顶栏不折叠时不该再吃那 58dp。
     // 页内顶栏要么都钉死、要么都折叠，同一份 behavior 不会被两种顶栏同时用。
-    (scrollBehavior as? AndroidCouiTopBarScrollBehavior)?.pinned = pinned
+    (scrollBehavior as? CouiFoldingScrollBehavior)?.pinned = pinned
     // 双轨滚动挂在最外层，经典与玻璃两个分支都吃到
     val trackedModifier = Modifier.couiContentTrack(behavior?.state.takeUnless { pinned }).then(modifier)
     val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }

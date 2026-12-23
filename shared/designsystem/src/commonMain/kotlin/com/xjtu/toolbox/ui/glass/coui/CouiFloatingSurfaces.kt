@@ -287,7 +287,7 @@ private fun Modifier.floatingSurfaces(
                 if (clipped.width <= 0f || clipped.height <= 0f) return
                 val bounds = Rect(floor(clipped.left), floor(clipped.top), ceil(clipped.right), ceil(clipped.bottom))
                 layer.topLeft = IntOffset(bounds.left.toInt(), bounds.top.toInt())
-                layer.clip = true
+                layer.clipTo(IntSize(bounds.width.toInt(), bounds.height.toInt()))
                 // 完整 patch 用 Src; 分离后的透明前景只使用 SrcOver。
                 layer.blendMode = blendMode
                 layer.renderEffect = effect(bounds)

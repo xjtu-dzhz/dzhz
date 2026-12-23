@@ -129,10 +129,7 @@ private class CouiGradientRenderer(
     val padding: Float = kernelRadius * BlurOffsetPx + 1f
 
     init {
-        passes.forEach {
-            it.compositingStrategy = CompositingStrategy.Offscreen
-            it.clip = true
-        }
+        passes.forEach { it.compositingStrategy = CompositingStrategy.Offscreen }
     }
 
     fun draw(scope: DrawScope, drawBackdrop: DrawScope.() -> Unit) {
@@ -142,6 +139,7 @@ private class CouiGradientRenderer(
             ceil(scope.size.height * resolution).toInt(),
         )
         updateEffects(paddedSize)
+        passes.forEach { it.clipTo(paddedSize) }
         // 新 Canvas 不继承 CouiBackdrop 的 padding 平移; 独立 Density 避免 DrawScope 循环代理。
         androidx.compose.ui.util.trace("xjtu:draw:topBarBlur") {
             passes[0].record(density, scope.layoutDirection, paddedSize) {

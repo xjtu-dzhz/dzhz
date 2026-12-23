@@ -2,7 +2,6 @@ package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -20,23 +19,21 @@ import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
- * 首页自定义顶栏（头像 + 三颗按钮）的 COUI 顶栏底。
+ * COUI 顶栏表面：背景铺渐进模糊 + 深灰叠色，把录好的表面通过 `LocalCouiToolbarBackdrop`
+ * 交给顶栏按钮采样。
  *
- * 语义和 COUI `TopAppBarSurface` 一样：把模糊 + 叠色录一层，按钮通过
- * `LocalCouiToolbarBackdrop` 采它。与 COUI 的区别只在内容槽——首页那排不是 COUI 的 AppBar
- * 版式，所以在外面单独包一层，暂时不换组件本身。
- *
- * [pageBackdrop] 为 null（非 Android / 没有采样源）时退回实色底。
+ * 首页那条自定义顶栏（头像 + 三颗按钮）不是 COUI 的 AppBar 版式，只把背景换成这一层，
+ * 所以单独开一个入口；[pageBackdrop] 为 null（经典风格、没有显卡加速）时只是实色底，内容原样画。
  */
 @Composable
-actual fun CouiHomeTopBarSurface(
+fun CouiHomeTopBarSurface(
     pageBackdrop: CouiPageBackdrop?,
-    gradientColor: Color,
-    modifier: Modifier,
-    backgroundAlpha: () -> Float,
+    modifier: Modifier = Modifier,
+    /** 背景不透明度，绘制阶段读；停在顶部时为 0。 */
+    backgroundAlpha: () -> Float = { 1f },
     content: @Composable () -> Unit,
 ) {
-    val backdrop = (pageBackdrop as? AndroidCouiPageBackdrop)?.backdrop
+    val backdrop = pageBackdrop.couiSource()
     if (backdrop == null) {
         // 经典风格：没有页面采样源。按钮仍然需要一颗 `LocalCouiToolbarBackdrop`
         // （COUI 原版 `TopAppBarButton` 会 checkNotNull），这里录一层实色当采样源：
@@ -45,7 +42,7 @@ actual fun CouiHomeTopBarSurface(
         // 经典风格 = 兜底：纯白 / 纯黑实底（不再用主题表面色，和所有兜底表面同一观感）。
         // 停在顶部时透出下面的头图，折叠时才铺实底
         val solid = if (LocalIsDarkTheme.current) Color.Black else Color.White
-        Box(modifier.fillMaxSize().couiBackdrop(solidBackdrop).drawBehind { drawRect(solid, alpha = backgroundAlpha()) }) {
+        Box(modifier.couiBackdrop(solidBackdrop).drawBehind { drawRect(solid, alpha = backgroundAlpha()) }) {
             CompositionLocalProvider(LocalCouiToolbarBackdrop provides solidBackdrop, content = content)
         }
         return
@@ -61,20 +58,19 @@ actual fun CouiHomeTopBarSurface(
 }
 
 /**
- * 各页顶栏动作按钮的 COUI 材质入口。
+ * 顶栏动作按钮的公共入口：各页顶栏右上角的图标按钮、首页编辑态的齿轮 / 对勾都用它。
  *
- * 位于 [CouiHomeTopBarSurface] / `CouiTopAppBarSurface` 作用域内时，采样源
- * `LocalCouiToolbarBackdrop` 有值，走 COUI 原版 `TopAppBarButton`：AGSL 材质、边缘光、
- * 内光晕、跟手、按压全部来自原厂，[enabled] 也照原版传下去。
+ * 在顶栏表面里（`LocalCouiToolbarBackdrop` 有值）是 COUI `TopAppBarButton` 的移植：AGSL 材质、边缘光、
+ * 内光晕、跟手、按压，40dp 视觉 + 48dp 交互尺寸。不在顶栏表面里（MIUIX 旧顶栏）时退回同尺寸的
+ * 实底圆钮（[CouiToolbarActionButtonFallback]）。
  *
- * 没有采样源时不抛错，退回半透明圆钮（[CouiToolbarActionButtonFallback]）：
- * 经典风格、仍是 MIUIX 旧顶栏的页面、以及未来漏了顶栏表面的地方都用它兜底。
+ * [content] 是按钮内容槽（一般是一颗 `Icon`），[enabled] 为 false 时点击不触发、内容变淡。
  */
 @Composable
-actual fun CouiToolbarActionButton(
+fun CouiToolbarActionButton(
     onClick: () -> Unit,
-    modifier: Modifier,
-    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (LocalCouiToolbarBackdrop.current == null) {
@@ -99,19 +95,16 @@ actual fun CouiToolbarActionButton(
 }
 
 /**
- * 顶栏「胶囊文字按钮」的 COUI 材质入口（如社区发帖页的「发布」、回复页的「提交」）。
- *
- * Android 上就是 COUI 原版 `TopAppBarButton(text = true)`：宽 ≥ 60dp、高 40dp、内容水平
- * 留 12dp，形状由宽高差自动切到胶囊，AGSL 材质 / 边缘光 / 内光晕 / 轮廓投影 / 跟手形变 /
- * 按压弹簧与圆钮完全同一套；没有采样源时退回半透明胶囊
- * （[CouiToolbarTextButtonFallback]）。
+ * 顶栏上的胶囊文字按钮（如「发布」「提交」）：[CouiToolbarActionButton] 那套 `TopAppBarButton` 的
+ * `text` 分支，宽 ≥ 60dp、高 40dp、内容水平留 12dp，宽高不等时自动用胶囊形状。
+ * 不在顶栏表面里时退回同尺寸的实底胶囊（[CouiToolbarTextButtonFallback]）。
  */
 @Composable
-actual fun CouiToolbarTextButton(
+fun CouiToolbarTextButton(
     text: String,
     onClick: () -> Unit,
-    modifier: Modifier,
-    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     if (LocalCouiToolbarBackdrop.current == null) {
         CouiToolbarTextButtonFallback(

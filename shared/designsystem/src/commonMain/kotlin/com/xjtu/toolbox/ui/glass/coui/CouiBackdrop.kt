@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toIntSize
 import kotlin.math.ceil
 
 /**
@@ -92,9 +93,7 @@ class CouiBackdrop internal constructor(
 
     init {
         layer.compositingStrategy = CompositingStrategy.Auto
-        layer.clip = true
         snapshotLayer.compositingStrategy = CompositingStrategy.Offscreen
-        snapshotLayer.clip = true
     }
 
     internal fun setIsolated(isolated: Boolean) {
@@ -223,6 +222,7 @@ class CouiBackdrop internal constructor(
         if (snapshotRecorded && snapshotSize == halfSize && snapshotDensity == density && snapshotLayoutDirection == layoutDirection) {
             return
         }
+        snapshotLayer.clipTo(halfSize)
         snapshotLayer.record(density, layoutDirection, halfSize) {
             scale(SharedSnapshotScale, SharedSnapshotScale, Offset.Zero) {
                 drawLayer(layer)
@@ -244,6 +244,7 @@ class CouiBackdrop internal constructor(
         }
         scope.apply {
             // 使用 DrawScope 的 record 重定向 Canvas, 补底和 drawContent 共用同一份录制。
+            layer.clipTo(size.toIntSize())
             layer.record { drawSource(this@apply) }
             if (!sampleOnly) drawLayer(layer)
         }

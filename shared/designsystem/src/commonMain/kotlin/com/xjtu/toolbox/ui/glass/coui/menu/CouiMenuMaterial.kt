@@ -40,6 +40,7 @@ import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.CouiTouchMotion
 import com.xjtu.toolbox.ui.glass.coui.CouiCornerWeight
 import com.xjtu.toolbox.ui.glass.coui.CouiShape
+import com.xjtu.toolbox.ui.glass.coui.clipTo
 import kotlin.math.ceil
 
 /** 材质只处理背景, 菜单文字和状态层保持清晰。 */
@@ -109,7 +110,6 @@ internal fun couiMenuMaterial(
     val edgeRadiusPx = LocalCouiMenuStyle.current.resolvedRadius.value * density.density
     val edgeWeight = (LocalCouiMenuStyle.current.shape as? CouiShape)?.cornerWeight ?: CouiCornerWeight
     val edge = rememberCouiMenuEdge(dark, edgeRadiusPx, edgeWeight, mix, blend)
-    backgroundLayer.clip = true
     val (spotlightInput, drawSpotlight) = couiMenuSpotlight(interactive, dark, inputTarget)
     var coordinates: LayoutCoordinates? by remember { mutableStateOf(null, neverEqualPolicy()) }
     val drawing = Modifier
@@ -144,6 +144,7 @@ internal fun couiMenuMaterial(
             ) {
                 backgroundLayer.renderEffect = edge.renderEffect(size, density.density)
                 // 背景录制不调用 drawContent, 使用独立 Density 避免作用域密度自引用。
+                backgroundLayer.clipTo(IntSize(size.width.toInt(), size.height.toInt()))
                 backgroundLayer.record(density, layoutDirection, IntSize(size.width.toInt(), size.height.toInt())) {
                     blurredBackdrop.draw(this, target)
                 }
