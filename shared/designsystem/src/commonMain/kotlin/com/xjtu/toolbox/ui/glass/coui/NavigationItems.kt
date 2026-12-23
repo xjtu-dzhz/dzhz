@@ -1,3 +1,9 @@
+// 移植自 COUI-Kit `navigation/NavigationBar.kt`（0.0.1-alpha10，MPL 2.0，见 THIRD_PARTY_NOTICES.md）：手势与松手提交规则。
+//
+// 和原厂不同的地方：
+//   1. selectedIndex 允许 -1（当前页不属于任何一格 → 无高亮）；原厂 require 是 in items.indices。
+//   2. 格子内容全由 [itemContent] 画（图标、文字、屁岱机器人、徽标）；原厂的「图标 + 文字」默认画法删了。
+//   3. 格子等宽、只有图标，底下一枚药丸跟着选中项滑；原厂是图标在上文字在下、只靠颜色区分选中。
 package com.xjtu.toolbox.ui.glass.coui
 
 import androidx.compose.animation.core.animateFloatAsState

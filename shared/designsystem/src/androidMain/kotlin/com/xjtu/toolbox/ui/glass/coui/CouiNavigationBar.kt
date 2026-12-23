@@ -3,17 +3,11 @@
 // 材质滤镜（两层 BlendModeColorFilter）、patch 合成、CouiShadowRenderer 网格投影、边缘光 / 内发光 /
 // 轮廓光、跟手形变与按压弹簧都走库里的 `floatingSurfaces`，单主体（`CouiFloatingRenderer.standalone()`）。
 //
-// 宿主接缝：
-//   1. selectedIndex 允许 -1（当前页不属于任何一格 → 无高亮）；原厂 require 是 in items.indices。
-//   2. 格子内容全由 [itemContent] 画（图标、文字、屁岱机器人、徽标）；原厂的「图标 + 文字」默认画法删了。
-//   3. 格子排法是本 App 的：等宽、只有图标，底下一枚药丸跟着选中项滑；原厂是图标在上文字在下、
-//      只靠颜色区分选中。
-//   4. 胶囊宽度由 [menuMaxWidth] 定、居中，左右至少各留 20dp；原厂为 16dp 侧距 + 136dp 附件预留 + maximumMenuWidth 上限。
+// 布局、手势和格子排法（连同对原厂的改动）移到了 commonMain 的 `MobileGlassNavigation.kt`、`NavigationItems.kt`。
 package com.xjtu.toolbox.ui.glass.coui
 
 import android.graphics.BlendMode
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -42,45 +36,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** 只负责底栏装配，页面状态和导航提交仍由宿主持有。 */
-@Composable
-fun NavigationBar(
-    modifier: Modifier = Modifier,
-    backdrop: CouiBackdrop = checkNotNull(LocalCouiBackdrop.current) {
-        "底栏需要显式 backdrop 或 COUI Scaffold 的独立栏位"
-    },
-    itemCount: Int,
-    selectedIndex: Int,
-    dark: Boolean = CouiTheme.isDark,
-    lightColor: Color = Color.White,
-    themeTint: Color = CouiTheme.materialTintFor(dark),
-    capsuleShape: Shape = CouiCapsuleShape,
-    menuMaxWidth: Dp = Dp.Infinity,
-    menuModifier: Modifier = Modifier,
-    itemContent: @Composable RowScope.(index: Int, selected: Boolean) -> Unit,
-    onSelection: (Int) -> Unit,
-) {
-    // 宿主接缝：允许 -1（无高亮），原厂为 selectedIndex in items.indices
-    require(itemCount > 0 && selectedIndex in -1 until itemCount)
-    AndroidBarSurface(backdrop, dark, lightColor, themeTint, capsuleShape) { paint ->
-        MobileGlassNavigation(
-            modifier = modifier,
-            insets = paint.insets,
-            itemCount = itemCount,
-            selectedIndex = selectedIndex,
-            dark = dark,
-            itemContent = itemContent,
-            onSelection = onSelection,
-            menuMaxWidth = menuMaxWidth,
-            capsuleModifier = menuModifier,
-            rowSurface = paint.row,
-            isCancelled = paint.isCancelled,
-            feedback = paint.feedback,
-            menu = paint.menu,
-        )
-    }
-}
-
+/** 安卓底栏的材质、投影和跟手形变；格子、手势和选中块在公共层的 `MobileGlassNavigation`。 */
 @Composable
 internal fun AndroidBarSurface(
     backdrop: CouiBackdrop,

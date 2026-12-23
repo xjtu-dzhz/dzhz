@@ -2,6 +2,7 @@ package com.xjtu.toolbox.ui.glass.coui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,10 +23,13 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.xjtu.toolbox.ui.glass.*
+import com.xjtu.toolbox.ui.skin.AppSkins
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
 class MobileGlassNavigationTest {
@@ -121,6 +125,33 @@ class MobileGlassNavigationTest {
             assertEquals(setOf(1), selectedTabs)
             assertEquals(Rect(80f, 16f, 320f, 72f), capsule)
         } finally { scene.close() }
+    }
+
+    @Test fun selectedPillFollowsTheTheme() {
+        val skin = AppSkins.all.first { it.perch != null }
+        fun render(themed: Boolean): androidx.compose.ui.graphics.PixelMap {
+            AppSkins.select(skin.takeIf { themed })
+            val scene = ImageComposeScene(400, 88, Density(1f)) {
+                CompositionLocalProvider(LocalSkinTone provides skin.tone(dark = false).takeIf { themed }) {
+                    Box(Modifier.fillMaxSize().background(Color.White)) {
+                        MobileGlassNavigation(Modifier, WindowInsets(0), 3, selectedIndex = 1, dark = false, itemContent = { _, _ -> }, onSelection = {}) { width, items ->
+                            Box(Modifier.width(width).fillMaxHeight()) { items() }
+                        }
+                    }
+                }
+            }
+            return try {
+                scene.render(0L).let { image -> image.toComposeImageBitmap().toPixelMap().also { image.close() } }
+            } finally { scene.close() }
+        }
+        try {
+            // 胶囊 20..380 × 16..72，中间那格的药丸居中
+            assertEquals(skin.tone(dark = false).accent, render(themed = true)[200, 44])
+            // 药丸上沿到胶囊边的那道缝里站着耳朵；没有主题时那里是空的
+            fun ears(map: androidx.compose.ui.graphics.PixelMap) = (140..260).count { map[it, 21] != Color.White }
+            assertTrue(ears(render(themed = true)) > 4)
+            assertEquals(0, ears(render(themed = false)))
+        } finally { AppSkins.select(null) }
     }
 
     @Test fun mobileMaterialUsesTheOriginalPixelRadiusAndOrderedBlends() {

@@ -1,3 +1,6 @@
+// 移植自 COUI-Kit `navigation/NavigationBar.kt`（0.0.1-alpha10，MPL 2.0，见 THIRD_PARTY_NOTICES.md）：底栏容器与材质参数。
+//
+// 和原厂不同：胶囊宽度由 [menuMaxWidth] 定、居中，左右至少各留 20dp；原厂为 16dp 侧距 + 136dp 附件预留 + maximumMenuWidth 上限。
 package com.xjtu.toolbox.ui.glass.coui
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
