@@ -25,6 +25,9 @@ sealed interface HeadItem {
 
     /** 小贴士的内容由界面自己取，这里只说「该它出场了」。 */
     data object Tip : HeadItem
+
+    /** 两周没课，也没有任何待办、公告、提示。 */
+    data object Empty : HeadItem
 }
 
 /** 最近一场考试。[hasClock] 为 false 时教务只给了日期。 */
@@ -40,6 +43,7 @@ data class HomeExam(
 
 /**
  * 头部要显示的全部内容：大卡 [lead]、它下面一行 [line]、展开后的 [rest]。
+ * [lead] 为 null 时没有带时间的事可说：[line] 自己当主角，卡片跟着变矮，不拿一张大卡讲「没有安排」。
  * [more] 是大卡和小行都没露出来的件数。
  */
 data class HomeHeadline(
@@ -70,7 +74,8 @@ object HomeHeadlines {
         val dueTodo = timedTodos.filter { it.at != null && it.at > now }.minByOrNull { requireNotNull(it.at) }
         val dueLead = HomeHero.dueLead(scheduled, dueTodo?.item, now)
         val examLead = examLead(scheduled, exam, now)
-        val lead = listOfNotNull(dueLead, examLead).minByOrNull { requireNotNull(it.startAt) } ?: scheduled
+        val lead = listOfNotNull(dueLead, examLead).minByOrNull { requireNotNull(it.startAt) }
+            ?: scheduled?.takeIf { it.title != HomeHero.NOTHING_TITLE }
 
         val leadTodo = dueTodo?.takeIf { lead === dueLead && dueLead != null }
         val leadExam = exam?.takeIf { lead === examLead && examLead != null }
@@ -86,6 +91,7 @@ object HomeHeadlines {
             ?: hint?.takeIf { it.isNotBlank() }?.let { HeadItem.Hint(it) }
             ?: rest.firstOrNull()
             ?: HeadItem.Tip.takeIf { hasTip }
+            ?: HeadItem.Empty.takeIf { lead == null && scheduled != null }
         return HomeHeadline(lead, line, rest, more = rest.count { it != line })
     }
 

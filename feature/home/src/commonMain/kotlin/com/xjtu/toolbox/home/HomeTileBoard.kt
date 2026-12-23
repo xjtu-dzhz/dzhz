@@ -88,6 +88,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -761,7 +762,8 @@ private fun GroupHeader(
     editProgress: () -> Float,
 ) {
     val dark = LocalIsDarkTheme.current
-    val ink = MiuixTheme.colorScheme.onSurface
+    // 压在头图上的那一组跟头图的字色；编辑态头图压暗、标题换成输入框，用回主题字色
+    val ink = LocalHeadOverlap.current?.ink?.takeUnless { editing } ?: MiuixTheme.colorScheme.onSurface
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     // 把手、按钮、命名胶囊共用的一层很淡的底：同一行里的可操作件读成一套
     val chip = ink.copy(alpha = if (dark) 0.12f else 0.06f)
@@ -1595,7 +1597,9 @@ private fun rememberTileGlassFrame(
 ): TileGlassFrame {
     val ink = MiuixTheme.colorScheme.onSurface
     val dark = LocalIsDarkTheme.current
-    val fill = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f)
+    val fill = (if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f))
+        // 压在头图上的那几张铺成不透明的：颜色和下面的卡一样，头图不从里面透出来
+        .let { if (LocalHeadOverlap.current != null) it.compositeOver(MiuixTheme.colorScheme.surface) else it }
     val hairline = homeCardHairline(ink, dark)
     val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
     // 液态玻璃的白要比毛玻璃更薄：折射与高光是主角，填浓了就只剩一张白卡。

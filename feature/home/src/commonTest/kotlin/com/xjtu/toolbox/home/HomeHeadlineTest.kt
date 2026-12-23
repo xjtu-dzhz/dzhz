@@ -55,7 +55,9 @@ class HomeHeadlineTest {
     fun `登录和同步提示不让，只有日期的考试不顶大卡`() {
         val missing = HomeNextUp(icon = HomeHero.MISSING_ICON, title = "课表还没同步")
         assertEquals("课表还没同步", of(missing, exam = exam(LocalDateTime(2026, 10, 12, 11, 0))).lead?.title)
-        assertEquals(HomeHero.NOTHING_TITLE, of(nothing, exam = exam(LocalDateTime(2026, 10, 13, 0, 0), clock = false)).lead?.title)
+        val dayOnly = of(nothing, exam = exam(LocalDateTime(2026, 10, 13, 0, 0), clock = false))
+        assertNull(dayOnly.lead)
+        assertIs<HeadItem.Exam>(dayOnly.line)
         assertEquals("线性代数", of(nothing, exam = exam(LocalDateTime(2026, 10, 20, 9, 0))).lead?.title)
     }
 
@@ -83,6 +85,18 @@ class HomeHeadlineTest {
         assertIs<HeadItem.Notice>(of(notices = listOf(info)).line)
         assertIs<HeadItem.Tip>(of().line)
         assertNull(of(tip = false).line)
+    }
+
+    @Test
+    fun `没有安排时不占大卡，最要紧的那件自己当主角`() {
+        val notice = of(nothing, todos = listOf(todo("没定时间")), notices = listOf(notice("重要", BulletinLevel.CRITICAL)))
+        assertNull(notice.lead)
+        assertEquals("重要", assertIs<HeadItem.Notice>(notice.line).bulletin.id)
+        assertEquals(1, notice.more)
+        assertIs<HeadItem.Todo>(of(nothing, todos = listOf(todo("没定时间"))).line)
+        assertIs<HeadItem.Tip>(of(nothing).line)
+        assertIs<HeadItem.Empty>(of(nothing, tip = false).line)
+        assertNull(of(null, tip = false).line, "这一端不画下一项")
     }
 
     @Test

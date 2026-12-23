@@ -222,7 +222,7 @@ fun HomeCardGroupScreen(
 
     val pageBackdrop = rememberCouiPageBackdrop()
     val staging = rememberGroupStaging(visibleGroups, editShown, scroll, density, estimatedBoardWidthPx, metrics)
-    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth)
+    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth, remember(head.look.ink) { HeadOverlap(head.look.ink) })
 
     anchor.noteGroups(editShown, visibleGroups)
     LaunchedEffect(editShown) { anchor.animateSwitch(editShown, visibleGroups, metrics) }
@@ -525,6 +525,8 @@ private class CardGroupEnv(
     val editShown: Boolean,
     val groupVisible: (HomeGroup) -> Boolean,
     val contentMaxWidth: Dp,
+    /** 每列第一组压在头图上，标题和卡片底照它配。 */
+    val headOverlap: HeadOverlap,
 )
 
 /** 页面根 Box 的修饰符：挂手势层、量页面根坐标，常规态长按空白处进编辑态。 */
@@ -819,7 +821,10 @@ private fun CardGroupItem(env: CardGroupEnv, index: Int, group: HomeGroup, first
             near = { group.id in staging.nearGroups },
             placeholder = { HomeGroupPlaceholder(group, board.motion.chromeProgress) },
         ) {
-            CompositionLocalProvider(LocalWallpaperGlass provides env.look.tileGlass) {
+            CompositionLocalProvider(
+                LocalWallpaperGlass provides env.look.tileGlass,
+                LocalHeadOverlap provides env.headOverlap.takeIf { firstInColumn },
+            ) {
                 CardGroupSection(env, index, group)
             }
         }

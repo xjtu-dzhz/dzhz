@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -57,7 +58,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -107,24 +107,22 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 头图比头部内容多画出来的一截，淡进页面背景。 */
-private val HEAD_BLEED = 40.dp
-
-/** 头图底部开始变淡的高度。 */
-private val HEAD_FADE = 64.dp
-
-/** 大卡（含小行）平常的高度：内容少时大卡变矮，省下的留给头图，功能区不跟着上下跳。 */
-private val HEAD_CARD_HEIGHT = 126.dp
-
 /**
- * 大卡离问好那一行多远，头图的主体就露在这一段里。按窗口高度取：手机竖屏约 70dp，
- * 横屏、小窗收窄，不把功能区挤出首屏。
+ * 头图从大卡底下继续往下铺多远：盖过第一组的标题，在第一排功能卡后面淡完。
+ * 图靠铺得远变大，不靠在内容之间留空。
  */
-@Composable
-private fun headGap(): Dp {
-    val window = LocalWindowInfo.current.containerSize.height
-    return with(LocalDensity.current) { (window * 0.08f).toDp() }.coerceIn(20.dp, 84.dp)
-}
+private val HEAD_REACH = 168.dp
+
+/** 大卡底下这一截还是完整的头图，第一组的标题落在里面，之后才开始变淡。 */
+private val HEAD_SOLID = 62.dp
+
+/** 大卡离问好多远。 */
+private val HEAD_GAP = 14.dp
+
+/** 压在头图上的那一组（每列的第一组）：标题用 [ink]，卡片底铺成不透明的，不让头图从卡片里透出来。 */
+internal class HeadOverlap(val ink: Color)
+
+internal val LocalHeadOverlap = staticCompositionLocalOf<HeadOverlap?> { null }
 
 /** 会动的头图糊多少：液体的折痕、像素的格子透过来像脏东西，要糊到只剩颜色。 */
 private val HEAD_LIVE_BLUR = 20.dp
@@ -248,7 +246,7 @@ internal fun HeadPicture(head: HomeHeadState, alpha: () -> Float = { 1f }) {
     val covered by remember(stage) { derivedStateOf { stage.scroll.value > stage.heightPx / 3 } }
     LightStatusBarIcons(look.lightInk && !covered && LocalPageVisible.current.value && LocalShellChromeHidden.current?.value != true)
     if (stage.heightPx == 0) return
-    val height = with(LocalDensity.current) { stage.heightPx.toDp() } + HEAD_BLEED
+    val height = with(LocalDensity.current) { stage.heightPx.toDp() } + HEAD_REACH
     Box(
         Modifier
             .fillMaxWidth()
@@ -267,10 +265,10 @@ internal fun HeadPicture(head: HomeHeadState, alpha: () -> Float = { 1f }) {
             .drawWithCache {
                 val fade = Brush.verticalGradient(
                     0f to Color.Black,
-                    0.35f to Color.Black.copy(alpha = 0.86f),
-                    0.7f to Color.Black.copy(alpha = 0.4f),
+                    0.3f to Color.Black.copy(alpha = 0.82f),
+                    0.65f to Color.Black.copy(alpha = 0.32f),
                     1f to Color.Transparent,
-                    startY = size.height - HEAD_FADE.toPx(),
+                    startY = size.height - (HEAD_REACH - HEAD_SOLID).toPx(),
                     endY = size.height,
                 )
                 onDrawWithContent {
@@ -364,11 +362,7 @@ internal fun HeadSection(
             }
             val head = headline.head
             if (head.lead != null || head.line != null) {
-                val gap = headGap()
-                Column(
-                    Modifier.fillMaxWidth().heightIn(min = gap + HEAD_CARD_HEIGHT).padding(start = 16.dp, end = 16.dp, top = gap),
-                    verticalArrangement = Arrangement.Bottom,
-                ) { HeadCard(host, head, headline.tip, headline.now, look, state.glass, onConfigure = { state.showAppearance = true }) }
+                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = HEAD_GAP)) { HeadCard(host, head, headline.tip, headline.now, look, state.glass, onConfigure = { state.showAppearance = true }) }
             }
         }
     }
@@ -420,8 +414,22 @@ private fun HeadCard(
             head.lead?.let { lead ->
                 HeadLead(lead, look, onLongClick = onConfigure) { lead.route?.let(host::onRoute) ?: host.onProfile() }
             }
-            head.line?.let { line ->
-                if (head.lead != null) {
+            val solo = head.line?.takeIf { head.lead == null }
+            if (solo != null) {
+                HeadSolo(
+                    solo, head.more, tip, now, look,
+                    modifier = Modifier.morphSource(anchor),
+                    onLongClick = onConfigure,
+                    onClick = when (solo) {
+                        is HeadItem.Todo -> ({ host.openTodo(solo) })
+                        is HeadItem.Notice, HeadItem.Tip -> openSheet
+                        else -> ({ host.onRoute(AppRoute.Schedule) })
+                    },
+                    onMore = openSheet,
+                )
+            }
+            head.line?.takeIf { head.lead != null }?.let { line ->
+                run {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(0.7.dp).background(look.ink.copy(alpha = 0.18f)))
                 }
                 HeadLine(
@@ -432,7 +440,7 @@ private fun HeadCard(
                         is HeadItem.Exam -> ({ host.onRoute(AppRoute.Schedule) })
                         // 公告、小贴士要看正文、要能关掉，都在弹层里做
                         is HeadItem.Notice, HeadItem.Tip -> openSheet
-                        is HeadItem.Hint -> null
+                        is HeadItem.Hint, HeadItem.Empty -> null
                     },
                     onMore = openSheet,
                 )
@@ -486,8 +494,6 @@ private val SnapshotOnly = com.kyant.backdrop.backdrops.emptyBackdrop()
 private fun HeadLead(lead: HomeNextUp, look: HeadLook, onLongClick: () -> Unit, onClick: () -> Unit) {
     val ink = look.ink
     val muted = look.muted
-    // 两周都空着：一行说完，不拿一整张卡讲「没有」
-    val nothing = lead.title == HomeHero.NOTHING_TITLE
     Row(
         Modifier
             .fillMaxWidth()
@@ -498,8 +504,8 @@ private fun HeadLead(lead: HomeNextUp, look: HeadLook, onLongClick: () -> Unit, 
                 onLongClick = onLongClick,
                 onLongClickLabel = "设置卡片外观",
             )
-            .heightIn(min = if (nothing) 48.dp else 84.dp)
-            .padding(start = 18.dp, end = HEAD_CARD_END, top = if (nothing) 11.dp else 14.dp, bottom = if (nothing) 11.dp else 14.dp)
+            .heightIn(min = if (lead.timeLabel == null) 68.dp else 84.dp)
+            .padding(start = 18.dp, end = HEAD_CARD_END, top = 13.dp, bottom = 13.dp)
             .height(IntrinsicSize.Min),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -525,12 +531,12 @@ private fun HeadLead(lead: HomeNextUp, look: HeadLook, onLongClick: () -> Unit, 
         Column(Modifier.weight(1f)) {
             Text(
                 lead.title,
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = if (nothing) FontWeight.Medium else FontWeight.SemiBold, fontSize = if (nothing) 15.sp else 17.sp, lineHeight = 23.sp),
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 23.sp),
                 color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val detail = lead.detail?.takeIf { it.isNotBlank() && !nothing }
+            val detail = lead.detail?.takeIf { it.isNotBlank() }
             val eta = lead.eta?.takeIf { it.isNotBlank() }
             if (detail != null || eta != null || lead.quiet) {
                 Spacer(Modifier.height(3.dp))
@@ -574,6 +580,82 @@ private fun HeadLead(lead: HomeNextUp, look: HeadLook, onLongClick: () -> Unit, 
     }
 }
 
+/** 没有带时间的事时，最要紧的那件自己当主角：标题加一句来源；提示、贴士、「什么都没有」只占一行。 */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun HeadSolo(
+    item: HeadItem,
+    more: Int,
+    tip: Tip?,
+    now: LocalDateTime,
+    look: HeadLook,
+    modifier: Modifier,
+    onLongClick: () -> Unit,
+    onClick: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val from = item.from(now)
+    Row(modifier.fillMaxWidth().heightIn(min = if (from != null) 68.dp else 46.dp).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .appCombinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = appSinkFeedback(),
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onLongClickLabel = "设置卡片外观",
+                )
+                .padding(start = if (item.urgentAt(now)) 9.dp else 18.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (item.urgentAt(now)) UrgentBar(look, if (from != null) 30.dp else 13.dp)
+            Column {
+                Text(
+                    if (from != null) item.title() else item.text(tip, now),
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = if (from != null) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = if (from != null) 16.sp else 14.sp,
+                        lineHeight = 22.sp,
+                    ),
+                    color = look.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (from != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(from, fontSize = 12.5.sp, lineHeight = 17.sp, color = look.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        MoreButton(more, look, onClick = if (more > 0) onMore else onClick)
+    }
+}
+
+/** 今天就到点、重要公告前面那道暖色；它站在字的左边，字仍和别处对齐。 */
+@Composable
+private fun UrgentBar(look: HeadLook, height: Dp) {
+    Box(Modifier.size(3.dp, height).clip(RoundedCornerShape(2.dp)).background(if (look.lightInk) LiquidCardAccent else MiuixTheme.colorScheme.error))
+    Spacer(Modifier.width(6.dp))
+}
+
+/** 右端的「还有 N 件 ›」；没有更多时只剩箭头。 */
+@Composable
+private fun MoreButton(more: Int, look: HeadLook, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxHeight()
+            .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick)
+            .padding(start = 6.dp, end = HEAD_CARD_END),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (more > 0) Text("还有 $more 件", fontSize = 12.5.sp, lineHeight = 18.sp, color = look.muted, maxLines = 1, softWrap = false)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = look.muted, modifier = Modifier.size(16.dp))
+    }
+}
+
 @Composable
 private fun HeadLine(
     line: HeadItem,
@@ -601,10 +683,7 @@ private fun HeadLine(
                 .padding(start = if (line.urgentAt(now)) 9.dp else 18.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (line.urgentAt(now)) {
-                Box(Modifier.size(3.dp, 13.dp).clip(RoundedCornerShape(2.dp)).background(if (look.lightInk) LiquidCardAccent else MiuixTheme.colorScheme.error))
-                Spacer(Modifier.width(6.dp))
-            }
+            if (line.urgentAt(now)) UrgentBar(look, 13.dp)
             Text(
                 line.text(tip, now),
                 fontSize = 13.sp,
@@ -614,18 +693,7 @@ private fun HeadLine(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (more > 0 || onClick != null) {
-            Row(
-                Modifier
-                    .fillMaxHeight()
-                    .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = if (more > 0) onMore else onClick ?: onMore)
-                    .padding(start = 6.dp, end = HEAD_CARD_END),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (more > 0) Text("还有 $more 件", fontSize = 12.5.sp, lineHeight = 18.sp, color = look.muted, maxLines = 1, softWrap = false)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = look.muted, modifier = Modifier.size(16.dp))
-            }
-        }
+        if (more > 0 || onClick != null) MoreButton(more, look, onClick = if (more > 0) onMore else onClick ?: onMore)
     }
 }
 
@@ -654,6 +722,31 @@ private fun HeadItem.text(tip: Tip?, now: LocalDateTime): String = when (this) {
     is HeadItem.Notice -> (if (bulletin.isPoll) "调查" else if (urgent) bulletinLevelLabel(bulletin.level) else "公告") + "：${bulletin.title}"
     is HeadItem.Hint -> text
     HeadItem.Tip -> "小贴士：${tip?.title.orEmpty()}"
+    HeadItem.Empty -> "这两周没课，也没有待办"
+}
+
+/** 自己当主角时的标题：不带「公告：」「今晚截止：」这类前缀，那些写在下一行。 */
+private fun HeadItem.title(): String = when (this) {
+    is HeadItem.Todo -> item.title
+    is HeadItem.Exam -> exam.title
+    is HeadItem.Notice -> bulletin.title
+    is HeadItem.Hint -> text
+    HeadItem.Tip, HeadItem.Empty -> ""
+}
+
+/** 自己当主角时标题下面那句：从哪来、什么时候。null = 这一条只占一行。 */
+private fun HeadItem.from(now: LocalDateTime): String? = when (this) {
+    is HeadItem.Todo -> listOfNotNull(
+        item.source.takeIf { it.isNotBlank() },
+        HomeHeadlines.whenText(at, now)?.let { if (at != null && at <= now) it else "$it 截止" } ?: "没设截止时间",
+    ).joinToString(" · ")
+    is HeadItem.Exam -> listOfNotNull("考试", HomeHeadlines.whenText(exam.startAt, now, exam.hasClock), exam.place).joinToString(" · ")
+    is HeadItem.Notice -> when {
+        bulletin.isPoll -> "调查"
+        urgent -> bulletinLevelLabel(bulletin.level) + "公告"
+        else -> "公告"
+    }
+    is HeadItem.Hint, HeadItem.Tip, HeadItem.Empty -> null
 }
 
 /** 「还有 N 件」点开的弹层：待办和考试按时间排，公告在它们后面（重要的在最前），最后进收纳。 */
