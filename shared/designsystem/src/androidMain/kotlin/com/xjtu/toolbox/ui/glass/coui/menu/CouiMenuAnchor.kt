@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui.menu
 
-import android.graphics.Rect
-import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -19,7 +17,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntRect
 import com.xjtu.toolbox.ui.overlay.ElementAnchor
 import kotlin.math.roundToInt
@@ -38,7 +35,7 @@ enum class CouiMenuPlacement { Touch, FromElement }
 
 /** 设置行与其菜单共用的触点锚点, 定位时再转换坐标以跟随滚动和布局变化。 */
 @Stable
-class CouiMenuAnchor internal constructor(private val view: View) {
+class CouiMenuAnchor internal constructor(private val window: CouiHostWindow) {
     internal var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
     internal var pendingTouchPosition: Offset? = null
     private var clickPosition: Offset? by mutableStateOf(null)
@@ -71,7 +68,7 @@ class CouiMenuAnchor internal constructor(private val view: View) {
         }
 
     internal val visibleWindowBounds: IntRect?
-        get() = view.visibleWindowFrame()
+        get() = window.visibleFrame
 
     /** 从原有 onClick 调用; 键盘和无障碍点击没有触点, 使用菜单原有锚点。 */
     fun open(onOpen: () -> Unit) {
@@ -81,28 +78,10 @@ class CouiMenuAnchor internal constructor(private val view: View) {
     }
 }
 
-/**
- * 视图所在窗口此刻的可见区域（窗口坐标）：扣掉系统栏和输入法，就是 Popup 窗口能占的那块。
- * 拿不到（视图没挂上、区域为空）时为 null。
- */
-internal fun View.visibleWindowFrame(): IntRect? {
-    if (!isAttachedToWindow) return null
-    val frame = Rect()
-    getWindowVisibleDisplayFrame(frame)
-    if (frame.isEmpty) return null
-    val screenLocation = IntArray(2)
-    val windowLocation = IntArray(2)
-    getLocationOnScreen(screenLocation)
-    getLocationInWindow(windowLocation)
-    // 可见区域包含系统栏和 IME 避让, 必须与触点使用相同的窗口坐标。
-    frame.offset(windowLocation[0] - screenLocation[0], windowLocation[1] - screenLocation[1])
-    return IntRect(frame.left, frame.top, frame.right, frame.bottom)
-}
-
 @Composable
 fun rememberCouiMenuAnchor(): CouiMenuAnchor {
-    val view = LocalView.current
-    return remember(view) { CouiMenuAnchor(view) }
+    val window = rememberCouiHostWindow()
+    return remember(window) { CouiMenuAnchor(window) }
 }
 
 /** 挂在触发行或其容器上, 仅观察触点, 不消费事件或替代 clickable。 */

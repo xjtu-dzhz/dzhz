@@ -12,7 +12,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -81,13 +80,12 @@ internal fun rememberCouiMenuShadow(
             val sy = (from.localPositionOf(target, point + Offset(0f, height)).y - origin.y) / height
             val window = target.localToWindow(point)
             drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                native.save()
-                native.translate(origin.x, origin.y)
-                renderer.draw(native, 0, size.width, height, sx, sy, window.x, window.y,
+                canvas.save()
+                canvas.translate(origin.x, origin.y)
+                renderer.draw(canvas, 0, size.width, height, sx, sy, window.x, window.y,
                     alpha, color, elevation, lightY - top, lightZ, lightRadius,
                     CouiShadowOutline.RoundRect, radius, clipping = false)
-                native.restore()
+                canvas.restore()
             }
         }
         drawContent()

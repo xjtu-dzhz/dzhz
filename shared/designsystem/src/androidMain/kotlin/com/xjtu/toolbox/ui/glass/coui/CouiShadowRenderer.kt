@@ -3,7 +3,6 @@ package com.xjtu.toolbox.ui.glass.coui
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.BlendMode
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Mesh
 import android.graphics.MeshSpecification
@@ -14,6 +13,8 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.nativeCanvas
 import java.nio.ByteBuffer
 import java.nio.FloatBuffer
 import java.nio.ShortBuffer
@@ -25,11 +26,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
 
-/** 普通投影的 caster, 与组件材质的裁剪轮廓分开。 */
-enum class CouiShadowOutline { Oval, SmoothCapsule, RoundRect }
+internal actual fun CouiShadowRenderer(surfaceCount: Int): CouiShadowRenderer = MeshShadowRenderer(surfaceCount)
 
 /** 原 Skia 网格、A8 表与厂商 inverse clip 的公开 API 承载; 每个主体仅保留当前两路资源。 */
-class CouiShadowRenderer(surfaceCount: Int = 1) {
+private class MeshShadowRenderer(surfaceCount: Int) : CouiShadowRenderer {
     private val slots = Array(surfaceCount) { arrayOfNulls<ProjectionDraw>(2) }
 
     // 胶囊裁剪挂在 Paint 上跨帧复用，uniform 是这一路自己的，不能进共享缓存；每路建一次，重建网格时只换 uniform
@@ -41,10 +41,10 @@ class CouiShadowRenderer(surfaceCount: Int = 1) {
     }
 
     /** 长度均为像素; 网格包含轴向缩放, Canvas 只承接平移, alpha 不再由外层重复相乘。 */
-    fun draw(canvas: Canvas, slot: Int, width: Float, height: Float, sx: Float, sy: Float,
+    override fun draw(canvas: Canvas, slot: Int, width: Float, height: Float, sx: Float, sy: Float,
         windowX: Float, windowY: Float, alpha: Float, color: Int, elevation: Float,
         lightY: Float, lightZ: Float, lightRadius: Float, outline: CouiShadowOutline,
-        radius: Float = min(width, height) * 0.5f, clipping: Boolean = true) {
+        radius: Float, clipping: Boolean) {
         if (!couiEffectsSupported) return
         if (alpha <= 0f || width <= 0f || height <= 0f || sx <= 0f || sy <= 0f || elevation <= 0f) return
         require(!clipping || outline != CouiShadowOutline.RoundRect) { "普通圆角投影尚未提供 inverse clip" }
@@ -52,8 +52,9 @@ class CouiShadowRenderer(surfaceCount: Int = 1) {
         val qx = quantizeScale(sx)
         val qy = quantizeScale(sy)
         val fast = isFastShadowGeometry(width, height, qx, qy, outline == CouiShadowOutline.Oval)
-        canvas.save()
-        if (qx != sx || qy != sy) canvas.scale(sx / qx, sy / qy)
+        val native = canvas.nativeCanvas
+        native.save()
+        if (qx != sx || qy != sy) native.scale(sx / qx, sy / qy)
         for (index in 0..1) {
             // override spot 不乘 renderer 的全局 spot alpha; ambient 先转原厂 JNI 字节值。
             val multiplier = if (index == 0) 9f / 255f else 1f
@@ -70,16 +71,16 @@ class CouiShadowRenderer(surfaceCount: Int = 1) {
                 slots[slot][index] = it
             }
             updateColor(draw, argb)
-            draw.node?.let { canvas.drawRenderNode(it) } ?: draw.mesh?.let {
-                canvas.save()
-                canvas.translate(draw.projection.offset.x, draw.projection.offset.y)
+            draw.node?.let { native.drawRenderNode(it) } ?: draw.mesh?.let {
+                native.save()
+                native.translate(draw.projection.offset.x, draw.projection.offset.y)
                 // 裁剪独立使用局部坐标, Mesh 返回的 LUT 坐标只交给 Paint。
-                draw.clipShader?.let { shader -> canvas.clipShader(shader) }
-                canvas.drawMesh(it, BlendMode.MODULATE, draw.paint)
-                canvas.restore()
+                draw.clipShader?.let { shader -> native.clipShader(shader) }
+                native.drawMesh(it, BlendMode.MODULATE, draw.paint)
+                native.restore()
             }
         }
-        canvas.restore()
+        native.restore()
     }
 
     private fun makeDraw(key: ShadowKey, slot: Int, index: Int): ProjectionDraw {
@@ -218,8 +219,8 @@ class CouiShadowRenderer(surfaceCount: Int = 1) {
             BitmapShader(lut, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
         val clipShaders by lazy {
-            arrayOf(CouiShaderCache.get(shadowClipShader(oval = true, image = true)),
-                CouiShaderCache.get(shadowClipShader(oval = false, image = true)))
+            arrayOf(RuntimeShader(shadowClipShader(oval = true, image = true)),
+                RuntimeShader(shadowClipShader(oval = false, image = true)))
         }
         val materialClipSource = shadowClipShader(oval = false, image = false)
 

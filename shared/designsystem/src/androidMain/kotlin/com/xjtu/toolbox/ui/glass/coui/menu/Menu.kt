@@ -1,9 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui.menu
 
-import android.animation.ArgbEvaluator
-import android.view.View
-import android.view.WindowManager
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatePriority
@@ -32,7 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.ui.glass.coui.CouiIcon as Icon
@@ -77,12 +72,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.layout.positionOnScreen
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -100,13 +92,13 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import com.xjtu.toolbox.ui.components.IconMenuMorph
 import com.xjtu.toolbox.ui.glass.coui.Checkbox
 import com.xjtu.toolbox.ui.glass.coui.CouiCornerWeight
 import com.xjtu.toolbox.ui.glass.coui.CouiShape
 import com.xjtu.toolbox.ui.glass.coui.CouiStateProgress
 import com.xjtu.toolbox.ui.glass.coui.SpotlightDiagnostic
+import com.xjtu.toolbox.ui.glass.coui.couiEvaluateArgb
 import com.xjtu.toolbox.ui.glass.coui.isCouiTouchCancelled
 import com.xjtu.toolbox.ui.glass.coui.CouiTouchMotion
 import com.xjtu.toolbox.ui.glass.coui.couiTouchMotion
@@ -301,10 +293,7 @@ internal fun <T> CouiMenuList(
     var pressedIndicatorIndex by selection.pressedIndicatorIndex
     val pressedIndicatorSession by selection.pressedIndicatorSession
     val currentOnItemClick by rememberUpdatedState(onItemClick)
-    val context = LocalContext.current
-    val accessibilityManager = remember(context) {
-        context.getSystemService(AccessibilityManager::class.java)
-    }
+    val touchExploring = rememberTouchExploration()
     val hapticFeedback = LocalHapticFeedback.current
     var measuredHeaderHeightPx by remember { mutableStateOf(0) }
     val headerHeightPx = if (headerText.isNullOrEmpty()) 0 else measuredHeaderHeightPx
@@ -325,7 +314,7 @@ internal fun <T> CouiMenuList(
     panel?.itemHeight = itemHeightPx
     Column(
         modifier = modifier.then(if (expanded && panel == null) {
-            Modifier.pointerInput(expanded, items, itemHeightPx, dividerHeightPx, itemTopsPx, headerHeightPx, contentPaddingPx, hapticFeedback, accessibilityManager) {
+            Modifier.pointerInput(expanded, items, itemHeightPx, dividerHeightPx, itemTopsPx, headerHeightPx, contentPaddingPx, hapticFeedback, touchExploring) {
                 fun itemIndexAtY(positionY: Float): Int? {
                     return itemTopsPx.indexOfFirst { top ->
                         positionY >= top && positionY < top + itemHeightPx
@@ -359,7 +348,7 @@ internal fun <T> CouiMenuList(
                                 .firstOrNull { it.pressed && !it.previousPressed && !it.isConsumed }
                                 ?: continue
                             if (scrollState.isScrollInProgress ||
-                                accessibilityManager?.isTouchExplorationEnabled == true
+                                touchExploring()
                             ) continue
                             val canSlideSelect = scrollState.maxValue == 0
                             var pendingIndex = enabledItemIndexAt(down.position)
@@ -372,7 +361,7 @@ internal fun <T> CouiMenuList(
                             while (pointerPressed) {
                                 val event = awaitPointerEvent()
                                 if (event.isCouiTouchCancelled() || event.changes.count { it.pressed } > 1 ||
-                                    accessibilityManager?.isTouchExplorationEnabled == true
+                                    touchExploring()
                                 ) {
                                     event.changes.forEach { it.consume() }
                                     pendingIndex = null
@@ -596,7 +585,7 @@ internal fun CouiMenuPopup(
     }
     val currentOnOutsideRequest by rememberUpdatedState(onOutsideRequest)
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
-    val hostView = LocalView.current
+    val hostWindow = rememberCouiHostWindow()
     val layoutDirection = LocalLayoutDirection.current
     val menuStyle = LocalCouiMenuStyle.current
     val morphWeight = (menuStyle.shape as? CouiShape)?.cornerWeight ?: CouiCornerWeight
@@ -655,7 +644,7 @@ internal fun CouiMenuPopup(
                     .then(mainTransition)
                     .then(shadow.surface)
                     .then(if (!touchInputOnRoot) Modifier.couiTouchMotion(touchMotion, expanded) else Modifier)
-                    .then(if (properties.excludeFromSystemGesture) Modifier.systemGestureExclusion() else Modifier)
+                    .menuGestureExclusion(properties)
                     .background(containerColor, shape)
                     .clip(shape)
                     .then(modifier)
@@ -691,7 +680,7 @@ internal fun CouiMenuPopup(
             onBack = if (properties.dismissOnBackPress) ({ currentOnDismissRequest() }) else null,
         ) {
             Box(
-                modifier = (if (morphInWindow) Modifier.fillMaxSize() else Modifier.couiMenuVisibleFrame(hostView, host, safeDrawing))
+                modifier = (if (morphInWindow) Modifier.fillMaxSize() else Modifier.couiMenuVisibleFrame(hostWindow, host, safeDrawing))
                     // 按钮变形只在「激活」期画：打开前（还在定位）不画，收起落定的同一帧停画——和按钮藏 / 显读同一份状态。
                     // 从触点弹出没有要交接的元素，一直画（打开前透明度弹簧还在 0）
                     .graphicsLayer { alpha = if (!morphInWindow || motion.coversElement) 1f else 0f }
@@ -713,15 +702,7 @@ internal fun CouiMenuPopup(
     ) {
         Box(
             modifier = Modifier.fillMaxSize().onGloballyPositioned { coordinates ->
-                val hostOnScreen = IntArray(2)
-                val hostInWindow = IntArray(2)
-                hostView.getLocationOnScreen(hostOnScreen)
-                hostView.getLocationInWindow(hostInWindow)
-                // 系统会移动全窗口 Popup 以避让 Insets, 不能把请求的 (0, 0) 当作实际原点。
-                positionProvider.popupOriginInHostWindow = coordinates.positionOnScreen().round() - IntOffset(
-                    hostOnScreen[0] - hostInWindow[0],
-                    hostOnScreen[1] - hostInWindow[1],
-                )
+                positionProvider.popupOriginInHostWindow = hostWindow.originOf(coordinates)
                 onPositioned(positionProvider)
             }.then(rootModifier),
             contentAlignment = AbsoluteAlignment.TopLeft,
@@ -739,7 +720,7 @@ private val IdentityAnchorTransform: () -> ElementTransform = { ElementTransform
  *
  * 可见区域是向视图查询的、不是状态：顺带读一下 [insets]（状态），输入法弹出 / 收起、系统栏变化时跟着重新量。
  */
-private fun Modifier.couiMenuVisibleFrame(view: View, host: OverlayHostState, insets: WindowInsets): Modifier =
+private fun Modifier.couiMenuVisibleFrame(window: CouiHostWindow, host: OverlayHostState, insets: WindowInsets): Modifier =
     layout { measurable, constraints ->
         insets.getTop(this)
         insets.getBottom(this)
@@ -749,7 +730,7 @@ private fun Modifier.couiMenuVisibleFrame(view: View, host: OverlayHostState, in
             val placeable = measurable.measure(constraints)
             return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         }
-        val frame = view.visibleWindowFrame()
+        val frame = window.visibleFrame
         if (frame == null) {
             val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
             return@layout layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
@@ -855,7 +836,6 @@ private fun CouiMenuPressedIndicator(
     val dark = LocalCouiMenuStyle.current.isDark
     // COUITouchRecyclerView 的共享遮罩以 hover 色作为按压终色。
     val maskColor = if (dark) 0x26FFFFFF else 0x14000000
-    val evaluator = remember { ArgbEvaluator() }
     val currentOnFadeOutFinished by rememberUpdatedState(onFadeOutFinished)
     DisposableEffect(progress) { onDispose { progress.dispose() } }
     LaunchedEffect(visible, progress, pressHandoff) {
@@ -877,38 +857,8 @@ private fun CouiMenuPressedIndicator(
             .height(CouiMenuItemHeight)
             .clip(LocalCouiMenuStyle.current.itemShape)
             .drawBehind {
-                drawRect(Color(evaluator.evaluate(progress.value.coerceIn(0f, 1f), 0, maskColor) as Int))
+                drawRect(Color(couiEvaluateArgb(progress.value.coerceIn(0f, 1f), 0, maskColor)))
             }
-    )
-}
-
-/** 展开时保留调用方的输入配置; 收起动画保留窗口, 但立即释放触摸和焦点。 */
-private fun PopupProperties.withMenuInput(expanded: Boolean): PopupProperties {
-    var flags = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-    if (!expanded || !focusable) {
-        flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-    }
-    if (!expanded) {
-        flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-    }
-    if (securePolicy == SecureFlagPolicy.SecureOn) {
-        flags = flags or WindowManager.LayoutParams.FLAG_SECURE
-    }
-    if (!clippingEnabled) {
-        flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-    }
-    return PopupProperties(
-        flags = flags,
-        inheritSecurePolicy = securePolicy == SecureFlagPolicy.Inherit,
-        dismissOnBackPress = dismissOnBackPress,
-        dismissOnClickOutside = dismissOnClickOutside,
-        // 手势排除由菜单节点提供, 不能排除全窗口的系统返回手势。
-        excludeFromSystemGesture = false,
-        usePlatformDefaultWidth = false,
-        windowType = windowType,
-        windowToken = windowToken,
-        // 本仓库的 Compose 1.12.1 的 PopupProperties 尚无 blurBehindRadius / scrimAlpha 参数;
-        // 菜单不使用窗口级背景模糊与弹窗遮罩, 因此不转发这两项, 其余字段保持一致。
     )
 }
 

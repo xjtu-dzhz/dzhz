@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui.menu
 
-import android.os.SystemClock
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatePriority
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +45,6 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -68,6 +64,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -75,6 +72,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** 停留计时用的时钟（毫秒），只拿来互相比较。 */
+private val clockStart = TimeSource.Monotonic.markNow()
+private fun now(): Long = clockStart.elapsedNow().inWholeMilliseconds
 
 internal class CouiMenuPanel<T>(scope: CoroutineScope, val scroll: ScrollState) {
     val scrollBar = CouiMenuScrollBar(scroll)
@@ -333,8 +334,7 @@ internal fun <T> CouiMenuWithSubMenu(
             mergeSource = mainMaterial.source.takeIf { compact })
     } else CouiMenuMaterial()
     val currentActivate by rememberUpdatedState(::activate)
-    val context = LocalContext.current
-    val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    val touchExploring = rememberTouchExploration()
     val haptic = LocalHapticFeedback.current
     val currentFlingBehavior by rememberUpdatedState(ScrollableDefaults.flingBehavior())
 
@@ -348,7 +348,7 @@ internal fun <T> CouiMenuWithSubMenu(
         val root = state.rootCoordinates
         if (root != null && child.contains(root, point)) child.surfaceCoordinates?.size else null
     }.then(mainMaterial.input).then(childMaterial.input)
-        .pointerInput(expanded, items, accessibility) {
+        .pointerInput(expanded, items, touchExploring) {
             if (!expanded) return@pointerInput
             try {
                 coroutineScope {
@@ -356,7 +356,7 @@ internal fun <T> CouiMenuWithSubMenu(
                     var scrollJob: Job? = null
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (currentEvent.changes.count { it.pressed } != 1 || accessibility?.isTouchExplorationEnabled == true) return@awaitEachGesture
+                        if (currentEvent.changes.count { it.pressed } != 1 || touchExploring()) return@awaitEachGesture
                         val root = state.rootCoordinates?.takeIf { it.isAttached } ?: return@awaitEachGesture
                         state.childTouchStartedDirectly = state.open && child.contains(root, down.position)
                         if (!main.contains(root, down.position) && !(state.parentIndex != null && child.contains(root, down.position))) return@awaitEachGesture
@@ -449,7 +449,7 @@ internal fun <T> CouiMenuWithSubMenu(
                             }
                             // 原厂只给刚展开后的返回标题加 slop, 不限制普通子项接续。
                             if (!anchorSlopExceeded && (position - anchorSlopOrigin).getDistance() > viewConfiguration.touchSlop) anchorSlopExceeded = true
-                            if (anchorSlopExceeded && deadline == Long.MAX_VALUE) deadline = SystemClock.uptimeMillis() + 650L
+                            if (anchorSlopExceeded && deadline == Long.MAX_VALUE) deadline = now() + 650L
                         }
 
                         if (state.open && child.contains(root, down.position)) {
@@ -463,7 +463,7 @@ internal fun <T> CouiMenuWithSubMenu(
                             while (true) {
                                 val timeout = min(deadline, mainAreaDeadline)
                                 val event = if (timeout == Long.MAX_VALUE) awaitPointerEvent(PointerEventPass.Initial) else {
-                                    withTimeoutOrNull((timeout - SystemClock.uptimeMillis()).coerceAtLeast(1L)) { awaitPointerEvent(PointerEventPass.Initial) }
+                                    withTimeoutOrNull((timeout - now()).coerceAtLeast(1L)) { awaitPointerEvent(PointerEventPass.Initial) }
                                 }
                                 if (event == null) {
                                     if (mainAreaDeadline <= deadline) {
@@ -491,7 +491,7 @@ internal fun <T> CouiMenuWithSubMenu(
                                 }
                                 event.changes.forEach { it.consume() }
                                 if (event.isCouiTouchCancelled() || event.changes.count { it.pressed } > 1 ||
-                                    accessibility?.isTouchExplorationEnabled == true
+                                    touchExploring()
                                 ) break
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 lastPosition = change.position
@@ -552,9 +552,9 @@ internal fun <T> CouiMenuWithSubMenu(
                                     val origin = mainAreaOrigin
                                     if (origin == null) {
                                         mainAreaOrigin = change.position
-                                        mainAreaDeadline = SystemClock.uptimeMillis() + 500L
+                                        mainAreaDeadline = now() + 500L
                                     } else if (mainAreaDeadline == Long.MAX_VALUE && (change.position - origin).getDistance() > viewConfiguration.touchSlop) {
-                                        mainAreaDeadline = SystemClock.uptimeMillis() + 500L
+                                        mainAreaDeadline = now() + 500L
                                     }
                                 } else {
                                     mainAreaOrigin = null
@@ -705,7 +705,7 @@ internal fun <T> CouiMenuWithSubMenu(
                                     child.surfaceCoordinates = it
                                 }
                                 .then(childShadow.surface)
-                                .then(if (properties.excludeFromSystemGesture) Modifier.systemGestureExclusion() else Modifier)
+                                .menuGestureExclusion(properties)
                                 .graphicsLayer {
                                     // 订阅 layout 与 progress，确保无玻璃材质的实色回退模式也每帧同步裁切
                                     state.layout
