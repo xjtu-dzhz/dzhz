@@ -3,14 +3,16 @@ package com.xjtu.toolbox.agent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.time.LocalDate
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 class NextHolidayTest {
 
     private fun days(name: String, from: String, to: String): Map<LocalDate, String> {
         val start = LocalDate.parse(from)
         val end = LocalDate.parse(to)
-        return generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(end) }.associateWith { name }
+        return generateSequence(start) { it.plus(1, DateTimeUnit.DAY) }.takeWhile { it <= end }.associateWith { name }
     }
 
     private val holidays = days("中秋节", "2026-09-25", "2026-09-27") + days("国庆节", "2026-10-01", "2026-10-07")

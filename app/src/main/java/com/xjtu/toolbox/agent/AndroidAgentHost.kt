@@ -576,7 +576,7 @@ private object AndroidWelcomeFactsLoader {
         val upcoming = todayCourses.filter { c -> c.clockMinutes(summer).first > nowMinute }
         val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
         WelcomeFacts(
-            chatter = ChatterFactsLoader.load(ctx, today, agenda),
+            chatter = AndroidChatterFacts.load(ctx, today.toKx(), agenda),
             nextToday = upcoming.firstOrNull(),
             todayLeft = upcoming.size,
             tomorrow = on(today.plusDays(1)),

@@ -29,11 +29,11 @@ import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.agent.AgentScreen
 import com.xjtu.toolbox.agent.AgentSessionPersistence
 import com.xjtu.toolbox.agent.LocalAgentPanel
-import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.agent.PidaiHero
 import com.xjtu.toolbox.agent.PokeWhisper
 import com.xjtu.toolbox.agent.agentToolLabel
 import com.xjtu.toolbox.agent.agentWelcomePlainHero
+import com.xjtu.toolbox.shell.ShellPidaiSettings
 import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
@@ -48,9 +48,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal class WebAgent(val session: WebAgentSession, val host: WebAgentHost)
 
 @Composable
-internal fun rememberWebAgent(client: HttpClient, demo: Boolean): WebAgent {
+internal fun rememberWebAgent(client: HttpClient, demo: Boolean, identity: Int): WebAgent {
     val scope = rememberCoroutineScope()
-    val agent = remember(client, demo) {
+    val agent = remember(client, demo, identity) {
         val session = WebAgentSession(client, scope, demo)
         WebAgent(session, WebAgentHost(session, scope, demo))
     }
@@ -124,7 +124,7 @@ internal fun WebAgentScreen(
                 hero = { t, facts, now -> if (panel != null) agentWelcomePlainHero(t, facts, now) else PidaiHero(t, facts, now) },
                 pokeWhisper = { if (panel == null) PokeWhisper(it) },
                 // 系统提示由 serve 拼，这一端改角色口吻不会生效
-                appearanceSection = if (demo) null else ({ PidaiAppearancePanel(persona = false) }),
+                appearanceSection = if (demo) null else ({ ShellPidaiSettings(persona = false) }),
                 apiKeySection = if (demo && host.canEditKey) null else ({ WebAgentKeySection(host) }),
                 memorySection = { WebAgentMemorySection(session) },
             )

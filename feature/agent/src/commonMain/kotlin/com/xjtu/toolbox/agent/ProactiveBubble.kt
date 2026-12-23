@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.agent
 
-import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -38,8 +37,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import com.xjtu.toolbox.util.toKx
-import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.formatFixed
+import com.xjtu.toolbox.util.nowOnCampus
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+import kotlin.time.Instant
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.glass.CouiGlassPanel
 import com.xjtu.toolbox.ui.glass.CouiPageBackdrop
@@ -55,9 +59,40 @@ import com.xjtu.toolbox.inbox.InboxStore
  * 主动提醒的三档：关 / 少 / 标准。
  *
  * 只决定「要不要生成气泡」「要不要闲聊」「全局冷却多长」，不碰磁盘也不碰时间，
- * 所以这几条判断都拆成了下面几个纯函数，能直接对着枚举值单测，不用假 Context。
+ * 所以这几条判断都拆成了下面几个纯函数，能直接对着枚举值单测。
  */
 enum class ProactiveLevel { OFF, LOW, STANDARD }
+
+/** 这一轮评估时各端手上有的事。拿不到的留空，对应的那条提醒就不触发。 */
+class ProactiveSignals(
+    val balance: Double? = null,
+    val nextCourseName: String? = null,
+    val minutesToClass: Long? = null,
+    val newGradeCount: Int = 0,
+    val latestNotice: String? = null,
+    val latestNoticeLink: String? = null,
+    val libraryPendingAction: String? = null,
+    val examCountdown: com.xjtu.toolbox.schedule.ExamCountdown.Next? = null,
+    /** 课表变更的一句摘要（`ScheduleDiff.pending`）。 */
+    val scheduleChange: String? = null,
+    val attendanceAlert: String? = null,
+    val couponAlert: String? = null,
+)
+
+/** 小岱从哪知道该说什么，各端给一份。 */
+interface ProactiveSource {
+    /** 读本机缓存，不联网。 */
+    suspend fun signals(): ProactiveSignals
+
+    /** 闲话用得上的真事。戳它一下就要立刻出话，在主线程调。 */
+    fun facts(): ChatterFacts
+
+    /** [id] 这件事说过了，消费掉，不然冷却一过会重推同一条。 */
+    fun consumed(id: String) = Unit
+
+    /** 说不说介绍手机 App 功能的闲话（设闹钟、桌面小组件这些，只有手机上有）。 */
+    val tellsAppFeatures: Boolean get() = false
+}
 
 object ProactiveRules {
 
@@ -98,29 +133,30 @@ object ProactiveRules {
     private const val PREFS = "pidai_proactive"
     private const val LEVEL_KEY = "level"
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val prefs get() = keyValueStore(PREFS)
+
+    private fun nowMs() = Clock.System.now().toEpochMilliseconds()
 
     /** 当前挡位，给设置面板做即时回显；`pick()` 自己每次都直接从磁盘读，不依赖这份缓存。 */
-    var proactiveLevel by singletonState { mutableStateOf(ProactiveLevel.STANDARD) }
-        private set
+    val proactiveLevel: ProactiveLevel get() = shownLevel
+    private var shownLevel by singletonState { mutableStateOf(ProactiveLevel.STANDARD) }
 
     /** 从磁盘读一次并写入上面那份缓存。设置面板打开时调一次即可。 */
-    fun loadProactiveLevel(ctx: Context) {
-        proactiveLevel = readProactiveLevel(ctx)
+    fun loadProactiveLevel() {
+        shownLevel = readProactiveLevel()
     }
 
-    /** 选择之后立即落盘 + 更新缓存；后台简报跟着这一档开关（见 [PidaiJobScheduler]）。 */
-    fun setProactiveLevel(ctx: Context, level: ProactiveLevel) {
-        proactiveLevel = level
-        prefs(ctx).edit().putString(LEVEL_KEY, level.name).apply()
-        PidaiJobScheduler.apply(ctx)
+    /** 选择之后立即落盘 + 更新缓存。安卓的后台简报也跟着这一档，由调用方重排。 */
+    fun setProactiveLevel(level: ProactiveLevel) {
+        shownLevel = level
+        prefs.putString(LEVEL_KEY, level.name)
     }
 
     /** 直接读盘（后台任务用，不依赖界面里的缓存）。 */
-    fun currentLevel(ctx: Context): ProactiveLevel = readProactiveLevel(ctx)
+    fun currentLevel(): ProactiveLevel = readProactiveLevel()
 
-    private fun readProactiveLevel(ctx: Context): ProactiveLevel =
-        prefs(ctx).getString(LEVEL_KEY, null)
+    private fun readProactiveLevel(): ProactiveLevel =
+        prefs.getString(LEVEL_KEY)
             ?.let { raw -> ProactiveLevel.entries.firstOrNull { it.name == raw } }
             ?: ProactiveLevel.STANDARD
 
@@ -134,19 +170,19 @@ object ProactiveRules {
     fun globalCooldownMs(level: ProactiveLevel): Long =
         if (level == ProactiveLevel.LOW) LOW_GLOBAL_COOLDOWN_MS else GLOBAL_COOLDOWN_MS
 
-    fun lastShownAt(ctx: Context, id: String): Long = stamp(ctx, "shown_$id")
-    fun lastAnyAt(ctx: Context): Long = stamp(ctx, "shown_any")
+    fun lastShownAt(id: String): Long = stamp("shown_$id")
+    fun lastAnyAt(): Long = stamp("shown_any")
     /** 上一个正事提醒（不含闲话）的时刻：正事之间的全局冷却只看它，闲话不把正事往后推。 */
-    private fun lastAlertAt(ctx: Context): Long = stamp(ctx, "shown_alert_at")
-    private fun lastChatterAt(ctx: Context): Long = stamp(ctx, "shown_chatter_at")
+    private fun lastAlertAt(): Long = stamp("shown_alert_at")
+    private fun lastChatterAt(): Long = stamp("shown_chatter_at")
 
     /**
      * 读一个「上次冒泡」的时间戳。比现在还晚的（手机时钟拨到未来时记下的）当作没冒过：
      * 不然「现在 − 上次」一直是负数，永远小于冷却，气泡会一直不冒，直到真的走到那个时间。
      */
-    private fun stamp(ctx: Context, key: String): Long {
-        val t = prefs(ctx).getLong(key, 0L)
-        return if (t > System.currentTimeMillis() + 60_000L) 0L else t
+    private fun stamp(key: String): Long {
+        val t = prefs.getLong(key, 0L)
+        return if (t > nowMs() + 60_000L) 0L else t
     }
 
     /**
@@ -162,12 +198,12 @@ object ProactiveRules {
     }
 
     private fun slotKey(nowMs: Long): String {
-        val t = java.time.Instant.ofEpochMilli(nowMs).atZone(com.xjtu.toolbox.util.CampusZoneId)
-        return "${t.toLocalDate()}#${chatterSlot(t.hour)}"
+        val t = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(CampusTimeZone)
+        return "${t.date}#${chatterSlot(t.hour)}"
     }
 
-    private fun isNewSlot(ctx: Context, nowMs: Long): Boolean =
-        prefs(ctx).getString("chatter_slot", null) != slotKey(nowMs)
+    private fun isNewSlot(nowMs: Long): Boolean =
+        prefs.getString("chatter_slot") != slotKey(nowMs)
 
     /**
      * 记下"自动冒过一次"。
@@ -177,19 +213,23 @@ object ProactiveRules {
      * 用户看到的就是它自顾自连着蹦。现在两条线共用同一个全局节流，
      * 「上次说话到现在」不够 15 分钟就一句都不说。
      */
-    fun markShown(ctx: Context, id: String) {
-        val now = System.currentTimeMillis()
-        val e = prefs(ctx).edit().putLong("shown_$id", now).putLong("shown_any", now)
-        if (id == CHATTER_ID) e.putLong("shown_chatter_at", now).putString("chatter_slot", slotKey(now))
-        else e.putLong("shown_alert_at", now)
-        e.apply()
+    fun markShown(id: String) {
+        val now = nowMs()
+        prefs.putLong("shown_$id", now)
+        prefs.putLong("shown_any", now)
+        if (id == CHATTER_ID) {
+            prefs.putLong("shown_chatter_at", now)
+            prefs.putString("chatter_slot", slotKey(now))
+        } else {
+            prefs.putLong("shown_alert_at", now)
+        }
     }
 
-    fun markShown(ctx: Context, message: ProactiveMessage) {
-        markShown(ctx, message.id)
-        message.chatterLineId?.let { rememberChatterLine(ctx, it) }
-        message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(ctx, it) }
-        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(ctx, it) }
+    fun markShown(message: ProactiveMessage) {
+        markShown(message.id)
+        message.chatterLineId?.let { rememberChatterLine(it) }
+        message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(it) }
+        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(it) }
     }
 
     /**
@@ -198,35 +238,33 @@ object ProactiveRules {
      * 和 [markShown] 的区别是**不写 `shown_any`**：主动逗它不该把正事气泡憋回去
      * 15 分钟。只推进闲话自己的时间戳，并记住这句话别马上重复。
      */
-    fun markTapped(ctx: Context, message: ProactiveMessage) {
-        val now = System.currentTimeMillis()
-        prefs(ctx).edit()
-            .putLong("shown_${message.id}", now)
-            .putLong("shown_chatter_at", now)
-            .apply()
-        message.chatterLineId?.let { rememberChatterLine(ctx, it) }
-        message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(ctx, it) }
-        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(ctx, it) }
+    fun markTapped(message: ProactiveMessage) {
+        val now = nowMs()
+        prefs.putLong("shown_${message.id}", now)
+        prefs.putLong("shown_chatter_at", now)
+        message.chatterLineId?.let { rememberChatterLine(it) }
+        message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(it) }
+        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(it) }
     }
 
-    private fun chatterRecent(ctx: Context): List<String> =
-        prefs(ctx).getString("chatter_recent", "")
+    private fun chatterRecent(): List<String> =
+        prefs.getString("chatter_recent")
             .orEmpty()
             .split(',')
             .filter { it.isNotBlank() }
 
-    fun rememberChatterLine(ctx: Context, lineId: String) {
-        val next = (listOf(lineId) + chatterRecent(ctx)).distinct().take(12)
-        prefs(ctx).edit().putString("chatter_recent", next.joinToString(",")).apply()
+    fun rememberChatterLine(lineId: String) {
+        val next = (listOf(lineId) + chatterRecent()).distinct().take(12)
+        prefs.putString("chatter_recent", next.joinToString(","))
     }
 
-    fun markDismissed(ctx: Context, id: String) {
-        val n = prefs(ctx).getInt("dismiss_$id", 0) + 1
-        prefs(ctx).edit().putInt("dismiss_$id", n).apply()
+    fun markDismissed(id: String) {
+        val n = prefs.getInt("dismiss_$id", 0) + 1
+        prefs.putInt("dismiss_$id", n)
     }
 
-    private fun cooldownFor(ctx: Context, id: String): Long {
-        val dismissed = prefs(ctx).getInt("dismiss_$id", 0)
+    private fun cooldownFor(id: String): Long {
+        val dismissed = prefs.getInt("dismiss_$id", 0)
         val factor = (1 shl dismissed.coerceAtMost(3)).toLong()
         if (id == CHATTER_ID) return (CHATTER_COOLDOWN_MS * factor).coerceAtMost(CHATTER_MAX_COOLDOWN_MS)
         val base = when (id) {
@@ -239,67 +277,34 @@ object ProactiveRules {
         return base * factor
     }
 
-    fun markUseful(ctx: Context, id: String) {
-        prefs(ctx).edit().putInt("dismiss_$id", 0).apply()
+    fun markUseful(id: String) {
+        prefs.putInt("dismiss_$id", 0)
     }
 
-    fun pick(
-        ctx: Context,
-        balance: Double?,
-        nextCourseName: String?,
-        minutesToClass: Long?,
-        newGradeCount: Int,
-        latestNotice: String?,
-        libraryPendingAction: String? = null,
-        examCountdown: com.xjtu.toolbox.schedule.ExamCountdown.Next? = null,
-        latestNoticeLink: String? = null,
-        accountType: AccountType? = null,
-    ): ProactiveMessage? {
-        val level = readProactiveLevel(ctx)
+    /** 此刻该不该冒一句、冒哪句。只看冷却，不管气泡位空不空。 */
+    suspend fun pick(source: ProactiveSource): ProactiveMessage? = pick(source.signals(), source)
+
+    internal fun pick(signals: ProactiveSignals, source: ProactiveSource): ProactiveMessage? {
+        val level = readProactiveLevel()
         if (!alertsAllowed(level)) return null
-        val now = System.currentTimeMillis()
+        val now = nowMs()
         val cooldown = globalCooldownMs(level)
-        val alert = pickAlert(
-            ctx, now, balance, nextCourseName, minutesToClass, newGradeCount, latestNotice,
-            libraryPendingAction, examCountdown,
-            com.xjtu.toolbox.schedule.ScheduleDiff.pending(com.xjtu.toolbox.schedule.scheduleDiffStore()),
-            com.xjtu.toolbox.home.HomeSignals.attendanceAlert,
-            com.xjtu.toolbox.home.HomeSignals.couponAlert,
-            latestNoticeLink,
-            accountType,
-            cooldown,
-        )
+        val alert = pickAlert(now, signals, cooldown)
         if (alert != null) return alert
         if (!chatterAllowed(level)) return null
         // 新时段的第一次打开必说一句：不等全局冷却，只要别紧跟着上一个气泡
-        if (isNewSlot(ctx, now)) {
-            if (now - lastAnyAt(ctx) < SLOT_GAP_MS) return null
-            return pickChatter(ctx, now, nextCourseName, minutesToClass, ignoreCooldown = true)
+        if (isNewSlot(now)) {
+            if (now - lastAnyAt() < SLOT_GAP_MS) return null
+            return pickChatter(now, signals, source, ignoreCooldown = true)
         }
-        if (now - lastAnyAt(ctx) < cooldown) return null
-        return pickChatter(ctx, now, nextCourseName, minutesToClass)
+        if (now - lastAnyAt() < cooldown) return null
+        return pickChatter(now, signals, source)
     }
 
-    private fun pickAlert(
-        ctx: Context,
-        now: Long,
-        balance: Double?,
-        nextCourseName: String?,
-        minutesToClass: Long?,
-        newGradeCount: Int,
-        latestNotice: String?,
-        libraryPendingAction: String?,
-        examCountdown: com.xjtu.toolbox.schedule.ExamCountdown.Next?,
-        scheduleChange: String?,
-        attendanceAlert: String?,
-        couponAlert: String?,
-        latestNoticeLink: String?,
-        accountType: AccountType?,
-        globalCooldownMs: Long,
-    ): ProactiveMessage? {
+    private fun pickAlert(now: Long, signals: ProactiveSignals, globalCooldownMs: Long): ProactiveMessage? = with(signals) {
         // 正事之间按全局冷却；刚冒过一句闲话只让开几分钟，别连着冒，也不把等着的待办往后推一整轮
-        if (now - lastAlertAt(ctx) < globalCooldownMs) return null
-        if (now - lastAnyAt(ctx) < SLOT_GAP_MS) return null
+        if (now - lastAlertAt() < globalCooldownMs) return null
+        if (now - lastAnyAt() < SLOT_GAP_MS) return null
         var inboxPick: com.xjtu.toolbox.inbox.InboxGroup? = null
         val candidates = buildList {
             // 课表变更排最前：调课停课换教室不知道就会白跑一趟，
@@ -354,11 +359,11 @@ object ProactiveRules {
                 add(
                     ProactiveMessage(
                         id = "balance",
-                        text = "校园卡只剩 ¥${"%.2f".format(balance)} 了，记得充",
+                        text = "校园卡只剩 ¥${formatFixed(balance, 2)} 了，记得充",
                         prompt = "我的校园卡余额还有多少？最近都花在哪了？",
                         eventSnapshot = eventFields(
                             "kind" to "campus_card",
-                            "balance" to "%.2f".format(balance),
+                            "balance" to formatFixed(balance, 2),
                             "note" to "余额来自本地缓存，流水和是否最新需查工具",
                         ),
                     )
@@ -420,8 +425,8 @@ object ProactiveRules {
                 )
             }
         }
-        return candidates.firstOrNull { m ->
-            now - lastShownAt(ctx, m.id) >= cooldownFor(ctx, m.id)
+        candidates.firstOrNull { m ->
+            now - lastShownAt(m.id) >= cooldownFor(m.id)
         }?.also { m ->
             if (m.id == INBOX_ID) inboxPick?.let { InboxStore.markBubbled(it.latest.id) }
         }?.let { it.copy(text = it.text.take(ProactiveMessage.MAX_CHARS)) }
@@ -443,20 +448,26 @@ object ProactiveRules {
      * 「关」档连点击也不回话：用户把它关了，就是不想看见任何气泡，
      * 戳一下只是想切到屁岱 tab。
      */
-    fun pickOnTap(ctx: Context): ProactiveMessage? {
-        if (readProactiveLevel(ctx) == ProactiveLevel.OFF) return null
+    fun pickOnTap(source: ProactiveSource): ProactiveMessage? {
+        if (readProactiveLevel() == ProactiveLevel.OFF) return null
         // 头一回戳它，先透露连戳有彩蛋，之后不再说
-        if (!prefs(ctx).getBoolean(COMBO_HINT_KEY, false)) {
-            prefs(ctx).edit().putBoolean(COMBO_HINT_KEY, true).apply()
+        if (!prefs.getBoolean(COMBO_HINT_KEY, false)) {
+            prefs.putBoolean(COMBO_HINT_KEY, true)
             return ProactiveMessage(id = CHATTER_ID, text = "悄悄告诉你：连戳我三下有彩蛋", prompt = "", fullReveal = true)
         }
-        val line = ChatterPool.pick(
-            java.time.LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId).toKx(),
-            chatterRecent(ctx),
-            null,
-            null,
-            ChatterFactsLoader.load(ctx),
-        ) ?: return null
+        return chatter(source, null, null)
+    }
+
+    private fun pickChatter(now: Long, signals: ProactiveSignals, source: ProactiveSource, ignoreCooldown: Boolean = false): ProactiveMessage? {
+        if (!ignoreCooldown && now - lastChatterAt() < cooldownFor(CHATTER_ID)) return null
+        return chatter(source, signals.nextCourseName, signals.minutesToClass)
+    }
+
+    private fun chatter(source: ProactiveSource, nextCourseName: String?, minutesToClass: Long?): ProactiveMessage? {
+        val facts = source.facts()
+        val line = generateSequence { ChatterPool.pick(nowOnCampus(), chatterRecent(), nextCourseName, minutesToClass, facts) }
+            .take(if (source.tellsAppFeatures) 1 else PICK_TRIES)
+            .firstOrNull { source.tellsAppFeatures || !it.id.startsWith("app_") } ?: return null
         return ProactiveMessage(
             id = CHATTER_ID,
             text = line.text,
@@ -468,31 +479,8 @@ object ProactiveRules {
         )
     }
 
-    private fun pickChatter(
-        ctx: Context,
-        nowMs: Long,
-        nextCourseName: String?,
-        minutesToClass: Long?,
-        ignoreCooldown: Boolean = false,
-    ): ProactiveMessage? {
-        if (!ignoreCooldown && nowMs - lastChatterAt(ctx) < cooldownFor(ctx, CHATTER_ID)) return null
-        val line = ChatterPool.pick(
-            java.time.LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId).toKx(),
-            chatterRecent(ctx),
-            nextCourseName,
-            minutesToClass,
-            ChatterFactsLoader.load(ctx),
-        ) ?: return null
-        return ProactiveMessage(
-            id = CHATTER_ID,
-            text = line.text,
-            prompt = "",
-            fullReveal = true,
-            chatterLineId = line.id,
-            birthdayOf = line.birthdayOf,
-            chatterOnce = line.once,
-        )
-    }
+    /** 抽到不该说的（介绍手机功能的）最多重抽几次。 */
+    private const val PICK_TRIES = 6
 
     /** 气泡事件快照：只写非空字段，给模型当「点的是哪件事」。 */
     private fun eventFields(vararg fields: Pair<String, String?>): String =

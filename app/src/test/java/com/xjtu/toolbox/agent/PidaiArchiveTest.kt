@@ -35,8 +35,25 @@ class PidaiArchiveTest {
         context.getSharedPreferences("pidai_orb", Context.MODE_PRIVATE).edit()
             .putInt("side", -1).putFloat("y", 0.42f).putStringSet("hinted", setOf("校园卡")).commit()
         val prefs = keyValueStore("pidai_orb")
-        assertEquals(0.42f, prefs.getString("y")?.toFloatOrNull())
+        assertEquals(0.42f, prefs.getFloat("y", 0f))
+        // 写回去还是浮点数，退回旧版也读得了
+        prefs.putFloat("y", 0.5f)
+        assertEquals(0.5f, context.getSharedPreferences("pidai_orb", Context.MODE_PRIVATE).getFloat("y", 0f))
         assertEquals(-1, prefs.getInt("side", 1))
         assertEquals(setOf("校园卡"), prefs.getStringSet("hinted"))
+    }
+
+    @Test
+    fun `主动提醒的档位和时间戳接着用，写回去类型不变`() {
+        val raw = context.getSharedPreferences("pidai_proactive", Context.MODE_PRIVATE)
+        val at = System.currentTimeMillis() - 10 * 60_000L
+        raw.edit().putString("level", "LOW").putLong("shown_any", at).putInt("dismiss_exam", 2)
+            .putStringSet("chatter_once", setOf("d100")).commit()
+        assertEquals(ProactiveLevel.LOW, ProactiveRules.currentLevel())
+        assertEquals(at, ProactiveRules.lastAnyAt())
+        ProactiveRules.markShown("exam")
+        assertTrue(raw.getLong("shown_exam", 0L) > at)
+        ProactiveRules.markDismissed("exam")
+        assertEquals(3, raw.getInt("dismiss_exam", 0))
     }
 }

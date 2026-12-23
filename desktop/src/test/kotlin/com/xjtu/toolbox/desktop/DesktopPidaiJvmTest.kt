@@ -3,6 +3,7 @@ package com.xjtu.toolbox.desktop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,14 +21,26 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.agent.AgentHost
+import com.xjtu.toolbox.agent.AgentScreen
+import com.xjtu.toolbox.agent.AgentViewModel
+import com.xjtu.toolbox.agent.ChatterFacts
+import com.xjtu.toolbox.agent.PidaiHideOrb
 import com.xjtu.toolbox.agent.PidaiStage
+import com.xjtu.toolbox.agent.ProactiveBubbleHost
+import com.xjtu.toolbox.agent.ProactiveSignals
+import com.xjtu.toolbox.agent.ProactiveSource
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.dataRootOverride
+import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellPidaiAccessory
+import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
+import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import com.xjtu.toolbox.ui.LocalIsWideLayout
@@ -61,11 +74,20 @@ class DesktopPidaiJvmTest {
         lateinit var stage: PidaiStage
         var target: ShellTarget by mutableStateOf(ShellTarget.App(AppRoute.Main))
         var dialog by mutableStateOf(false)
+        var opened: AppRoute? = null
+        var hide by mutableStateOf(false)
+        var chat: @Composable () -> Unit = { Text("对话") }
+        var signals = ProactiveSignals()
+        private val source = object : ProactiveSource {
+            override suspend fun signals() = this@Window.signals
+            override fun facts() = ChatterFacts()
+        }
         private val scene = ImageComposeScene(width, height, Density(1f), coroutineContext = clock) {
             XJTUToolBoxTheme {
                 CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
                     val nav = ShellNavState(tabs = desktopTabs(), target = target, onSelect = {})
-                    stage = rememberShellPidaiStage(nav)
+                    stage = rememberShellPidaiStage(nav, source)
+                    ShellProactiveLoop(stage, nav, source, null)
                     Box(Modifier.fillMaxSize()) {
                         AppShell(
                             nav = nav,
@@ -75,10 +97,15 @@ class DesktopPidaiJvmTest {
                             contentWindowInsets = WindowInsets(0),
                             barAccessory = { ShellPidaiAccessory(stage, nav, it, demo = false) {} },
                             barAnchor = stage.dockAnchor,
-                            page = { _, _ -> Text("当前页") },
+                            barBubble = { ShellPidaiBarBubble(stage, nav, it) { route -> opened = route } },
+                            railOverlay = { ShellPidaiRailBubble(stage, nav, it) { route -> opened = route } },
+                            page = { _, _ ->
+                                Text("当前页")
+                                if (hide) PidaiHideOrb()
+                            },
                         )
                         ShellPidaiHost(stage, nav, demo = false, open = {}) {
-                            Text("对话")
+                            chat()
                             OverlayDialog(show = dialog, title = "重命名对话", onDismissRequest = {}) { Text("弹窗里的字") }
                         }
                     }
@@ -119,6 +146,11 @@ class DesktopPidaiJvmTest {
             return scene.semanticsOwners.any { it.rootSemanticsNode.has() }
         }
 
+        fun textBounds(text: String): Rect? {
+            fun SemanticsNode.find(): Rect? = if (config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text }) boundsInWindow else children.firstNotNullOfOrNull { it.find() }
+            return scene.semanticsOwners.firstNotNullOfOrNull { it.rootSemanticsNode.find() }
+        }
+
         fun shot(name: String) {
             val dir = File("build/pidai-preview").apply { mkdirs() }
             last?.encodeToData(EncodedImageFormat.PNG)?.let { File(dir, "$name.png").writeBytes(it.bytes) }
@@ -129,7 +161,10 @@ class DesktopPidaiJvmTest {
 
     private fun inWindow(width: Int, height: Int, block: Window.() -> Unit) {
         val previous = dataRootOverride
+        val previousStore = keyValueStoreRootOverride
         dataRootOverride = temp.root
+        keyValueStoreRootOverride = temp.newFolder()
+        ProactiveBubbleHost.clear()
         try {
             SwingUtilities.invokeAndWait {
                 val window = Window(width, height)
@@ -142,6 +177,7 @@ class DesktopPidaiJvmTest {
             }
         } finally {
             dataRootOverride = previous
+            keyValueStoreRootOverride = previousStore
         }
     }
 
@@ -201,6 +237,65 @@ class DesktopPidaiJvmTest {
         mouse(PointerEventType.Release, from + Offset(-900f, 0f), false)
         run(2500)
         assertTrue(edge(stage).center.x > 1060f, "左边是侧栏，不该扒过去：${edge(stage)}")
+    }
+
+    /** 气泡的节流看真实时间，读写的是这个测试自己的空存储，第一轮评估就会冒。 */
+    private fun Window.bubble(text: String) {
+        signals = ProactiveSignals(scheduleChange = text)
+        run(4_000)
+        assertTrue(says(text), "该提醒的没冒出来")
+        assertEquals("schedule_change", ProactiveBubbleHost.message?.id)
+    }
+
+    @Test
+    fun `调课的气泡冒在底栏小岱头顶，点开去日程`() = inWindow(420, 860) {
+        bubble("高数换到主楼A-101")
+        shot("bubble")
+        val at = checkNotNull(textBounds("高数换到主楼A-101"))
+        assertTrue(at.bottom <= bar(stage).top + 8f && at.right <= 420f, "气泡 $at 小岱 ${bar(stage)}")
+        click(at.center)
+        run(400)
+        assertEquals(AppRoute.Schedule, opened)
+        assertEquals(null, ProactiveBubbleHost.message)
+    }
+
+    @Test
+    fun `宽窗口的气泡冒在侧栏旁边，打开别的功能就收起`() = inWindow(1100, 800) {
+        bubble("大物停课一次")
+        shot("rail-bubble")
+        val at = checkNotNull(textBounds("大物停课一次"))
+        assertTrue(at.left >= bar(stage).right - 8f && at.top < bar(stage).bottom && at.bottom > bar(stage).top, "气泡 $at 小岱 ${bar(stage)}")
+        target = ShellTarget.App(AppRoute.Library)
+        run(200)
+        assertEquals(null, ProactiveBubbleHost.message)
+    }
+
+    @Test
+    fun `页面说不要小岱就整只不出来，输入框先收起、草稿留着，离开后回到原位`() = inWindow(420, 860) {
+        val talk = AgentViewModel(AgentHost.None)
+        chat = { AgentScreen(AgentHost.None, session = talk) }
+        target = ShellTarget.App(AppRoute.Library)
+        run(1500)
+        val before = edge(stage)
+        click(before.center - Offset(20f, 0f))
+        run(1200)
+        talk.draft = "帮我看看这周"
+        run(200)
+        assertEquals(null, talk.draft, "输入框没取走")
+
+        hide = true
+        run(1500)
+        assertFalse(stage.hoverShown, "输入框没收起")
+        assertEquals("帮我看看这周", talk.draft)
+        assertFalse(shows("小岱助手"), "还在页面上")
+
+        hide = false
+        run(1500)
+        assertEquals(before, edge(stage))
+        target = ShellTarget.App(AppRoute.Main)
+        hide = true
+        run(800)
+        assertFalse(shows("小岱助手"), "栏上那只还在")
     }
 
     @Test

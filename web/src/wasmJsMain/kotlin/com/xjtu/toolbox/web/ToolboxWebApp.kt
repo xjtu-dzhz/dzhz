@@ -101,7 +101,11 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.shell.ShellPidaiAccessory
+import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
+import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellProactiveLoop
+import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import com.xjtu.toolbox.ui.LocalIsWideLayout
@@ -274,6 +278,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val wideLayout = calculateIsWideLayout()
     CompositionLocalProvider(
         LocalIsWideLayout provides wideLayout,
+        // 发给 serve 的只有用户那句话，带不上页面内容：不登记，就不会冒「要我帮你看看这页」
+        com.xjtu.toolbox.ui.components.LocalReportToPidaiEnabled provides false,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
             if (pageMode == ApiMode.SERVE) com.xjtu.toolbox.nav.AgentSettingsRequest.request()
@@ -283,12 +289,15 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
       Box(Modifier.fillMaxSize()) {
         val sessionKey = demo ?: accountsState.real?.activeAccountId
         AccountPageScope(sessionKey, demo != null) {
-        val agent = rememberWebAgent(client, demo != null)
-        val pidai = rememberShellPidaiStage(navState)
+        // 换了人就换一份会话：上一个人的对话不能留在屏上
+        val agent = rememberWebAgent(client, demo != null, serveIdentityGeneration)
+        val source = remember(client, pageMode, serveIdentityGeneration) { ShellProactiveSource(WebScheduleHost(client, pageMode), null) }
+        val pidai = rememberShellPidaiStage(navState, source)
         // 小岱的对话在 serve 上：没接 serve、还没登录、登录和自检那几页都不放它
         val hasPidai = pageMode == ApiMode.SERVE && (demo != null || serveAuthorized) &&
             (target is WebTarget.App || target == WebTarget.Services || target == WebTarget.Profile)
         val openRoute: (AppRoute) -> Unit = { navigate(WebTarget.App(it)) }
+        if (hasPidai && demo == null) ShellProactiveLoop(pidai, navState, source, serveIdentityGeneration)
         // 喂光标位置给小岱的眼睛，全窗口都算
         Box(Modifier.fillMaxSize().feedPidaiTouch(followMouse = true)) {
         AppShell(
@@ -296,6 +305,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             barAccessory = if (!hasPidai) null else ({ form ->
                 ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
             }),
+            barBubble = { if (hasPidai) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
+            railOverlay = { if (hasPidai) ShellPidaiRailBubble(pidai, navState, it, openRoute) },
             barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**（`:core` 的路由里多数不属于底栏任何一格）⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。

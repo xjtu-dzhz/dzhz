@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.xjtu.toolbox.agent.AgentConfigStore
+import com.xjtu.toolbox.agent.AndroidProactiveSource
 import com.xjtu.toolbox.agent.PidaiPageText
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.PidaiStageEnv
@@ -33,6 +34,7 @@ private class AndroidPidaiStageEnv(
     private val noScreenshot: () -> Boolean,
 ) : PidaiStageEnv {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val chatter = AndroidProactiveSource(context)
     private val shotDir = java.io.File(context.cacheDir, "pidai_page")
 
     init {
@@ -87,7 +89,7 @@ private class AndroidPidaiStageEnv(
     override fun voiceKey(): String = runCatching { AgentConfigStore().load() }.getOrNull()?.voiceKey.orEmpty()
 
     override fun pokeLine(): String? =
-        ProactiveRules.pickOnTap(context)?.also { ProactiveRules.markTapped(context, it) }?.text
+        ProactiveRules.pickOnTap(chatter)?.also(ProactiveRules::markTapped)?.text
 }
 
 internal val LocalPidaiStage = staticCompositionLocalOf<PidaiStage> { error("PidaiStage 没装") }
