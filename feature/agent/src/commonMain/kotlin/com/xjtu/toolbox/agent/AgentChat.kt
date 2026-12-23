@@ -35,11 +35,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.shape.CircleShape
@@ -826,12 +828,16 @@ private fun MessageBubble(
                                 ) else Modifier
                             ),
                     ) {
-                        Text(
-                            msg.content,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            style = MiuixTheme.textStyles.body1,
-                            color = MiuixTheme.colorScheme.onPrimary
-                        )
+                        val body = @Composable {
+                            Text(
+                                msg.content,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                style = MiuixTheme.textStyles.body1,
+                                color = MiuixTheme.colorScheme.onPrimary
+                            )
+                        }
+                        // 能改的那条长按是编辑，其余的长按选字
+                        if (canEdit) body() else SelectionContainer { body() }
                     }
                 }
             }
@@ -871,20 +877,31 @@ private fun MessageBubble(
                             )
                         }
                         if (msg.content.isNotBlank()) {
-                            MarkdownText(
-                                text = msg.content,
-                                color = MiuixTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .appCombinedClickable(
-                                        onClick = {},
-                                        onLongClick = { copyText(msg.content) },
-                                    ),
-                                images = host.images,
-                                onLink = { url ->
-                                    onNavigate(AppRoute.Browser(url))
-                                }
-                            )
+                            // 长按选字，选多少复制多少（#1144）；整条复制走下面的按钮
+                            SelectionContainer {
+                                MarkdownText(
+                                    text = msg.content,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    images = host.images,
+                                    onLink = { url ->
+                                        onNavigate(AppRoute.Browser(url))
+                                    }
+                                )
+                            }
+                            if (!streaming) {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "复制整条回复",
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { copyText(msg.content) }
+                                        .padding(8.dp)
+                                        .size(16.dp),
+                                )
+                            }
                         }
                         onPushPreferences?.let { open ->
                             Text("减少此类推送…", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary,
