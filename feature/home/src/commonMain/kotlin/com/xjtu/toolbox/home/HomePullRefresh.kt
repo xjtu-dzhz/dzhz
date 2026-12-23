@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 
@@ -12,12 +13,14 @@ import com.xjtu.toolbox.ui.components.AppPullToRefresh
  * 顶栏的折叠仍由那一列自己的 nestedScroll 接，这里不再转一份给顶栏（[AppPullToRefresh] 的 scrollBehavior 留空）。
  */
 @Composable
-internal fun HomePullRefresh(host: HomeHost, head: HomeHeadState, topPadding: Dp, content: @Composable () -> Unit) {
+internal fun HomePullRefresh(host: HomeHost, head: HomeHeadState, contentTop: Dp, bar: Dp, content: @Composable () -> Unit) {
     if (!host.canPullRefresh) return content()
+    val greeting = with(LocalDensity.current) { head.stage.greetingPx.toDp() }
     AppPullToRefresh(
         isRefreshing = host.pullRefreshing,
         onRefresh = host::onPullRefresh,
-        topPadding = topPadding,
+        // 圈从问好下面出来，不压在字上
+        topPadding = contentTop + maxOf(bar, greeting),
         modifier = Modifier.fillMaxSize(),
         // 圈转在头图上，跟头部的字色
         indicatorColor = head.look.muted,

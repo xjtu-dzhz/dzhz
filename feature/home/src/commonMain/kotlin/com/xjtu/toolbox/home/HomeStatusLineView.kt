@@ -75,6 +75,7 @@ internal fun HeroStatusLine(
     bright: Boolean = false,
     /** 首页还在后台刷新：圆点换成转圈。 */
     busy: Boolean = false,
+    touchable: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
     val muted = colors.onSurfaceVariantSummary
@@ -87,7 +88,7 @@ internal fun HeroStatusLine(
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
-            Modifier.clickable(
+            if (!touchable) Modifier else Modifier.clickable(
                 enabled = status.subsystems.isNotEmpty(),
                 interactionSource = remember { MutableInteractionSource() },
                 indication = appSinkFeedback(),

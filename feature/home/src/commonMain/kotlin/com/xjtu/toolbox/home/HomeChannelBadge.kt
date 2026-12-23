@@ -27,7 +27,8 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 fun HomeChannelBadgePill(
     badge: HomeChannelBadge,
-    onClick: () -> Unit,
+    /** null = 只看不点。 */
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     /** 只写渠道名：首页那一行还要放周次和网络，写不下版本号。 */
     compact: Boolean = false,
@@ -45,7 +46,7 @@ fun HomeChannelBadgePill(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(tint.copy(alpha = if (dark) 0.20f else 0.13f))
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 7.dp, vertical = 1.dp),
     ) {
         Text(

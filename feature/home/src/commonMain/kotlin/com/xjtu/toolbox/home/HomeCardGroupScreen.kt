@@ -80,7 +80,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -285,7 +284,7 @@ fun HomeCardGroupScreen(
                 // 齿轮 = 在原地打开「主页设置」抽屉：不跳设置页、编辑态不关闭，
                 // 手上的草稿原样留着，关掉抽屉接着摆
                 onHomeSettings = { host.onOpenHomeSettings() },
-                greeting = if (masthead) { { HomeGreeting(host, head.look, Modifier.onSizeChanged { head.stage.greetingPx = it.height }) } } else null,
+                greeting = if (masthead) { { HomeGreeting(host, head.look, touchable = false, lineEnd = GREETING_END - 20.dp) } } else null,
                 refreshing = host.pullRefreshing,
                 onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
             )
@@ -653,7 +652,7 @@ private fun CardGroupScroll(
     val host = env.host
     val motion = board.motion
     // 下拉刷新（#950），同经典布局：只包滚动这一列，圈出在顶栏下面
-    HomePullRefresh(host, head, contentTopPadding + if (collapsible) BAR_HEIGHT else 0.dp) {
+    HomePullRefresh(host, head, contentTopPadding, if (collapsible) BAR_HEIGHT else 0.dp) {
     Column(
         Modifier
             .fillMaxSize()

@@ -37,7 +37,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,7 +160,7 @@ fun HomeClassicScreen(
         )
         HeadPicture(head)
         // 下拉刷新（#950）：圈出在顶栏下面
-        HomePullRefresh(host, head, contentTopPadding + if (topActions != null) BAR_HEIGHT else 0.dp) {
+        HomePullRefresh(host, head, contentTopPadding, if (topActions != null) BAR_HEIGHT else 0.dp) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -232,7 +231,7 @@ fun HomeClassicScreen(
                 actions = topActions,
                 searchContent = topBarSearch,
                 searching = searching,
-                greeting = if (masthead) { { HomeGreeting(host, head.look, Modifier.onSizeChanged { head.stage.greetingPx = it.height }) } } else null,
+                greeting = if (masthead) { { HomeGreeting(host, head.look, touchable = false, lineEnd = GREETING_END - 20.dp) } } else null,
                 refreshing = host.pullRefreshing,
                 onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
             )

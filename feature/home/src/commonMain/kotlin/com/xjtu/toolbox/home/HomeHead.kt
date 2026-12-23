@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -57,6 +58,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,13 +117,13 @@ private val HEAD_FADE = 64.dp
 private val HEAD_CARD_HEIGHT = 126.dp
 
 /**
- * 大卡离问好那一行多远，头图的主体就露在这一段里。按窗口高度取：手机竖屏约 100dp，
+ * 大卡离问好那一行多远，头图的主体就露在这一段里。按窗口高度取：手机竖屏约 70dp，
  * 横屏、小窗收窄，不把功能区挤出首屏。
  */
 @Composable
 private fun headGap(): Dp {
     val window = LocalWindowInfo.current.containerSize.height
-    return with(LocalDensity.current) { (window * 0.11f).toDp() }.coerceIn(24.dp, 104.dp)
+    return with(LocalDensity.current) { (window * 0.08f).toDp() }.coerceIn(20.dp, 84.dp)
 }
 
 /** 会动的头图糊多少：液体的折痕、像素的格子透过来像脏东西，要糊到只剩颜色。 */
@@ -141,7 +143,7 @@ internal class HeadStage(val scroll: ScrollState) {
     /** 头部内容（含状态栏留白）的高度。 */
     var heightPx by mutableIntStateOf(0)
 
-    /** 问好那一行的高度：大字号时会超过一栏，头部跟着多让一截。 */
+    /** 问好两行的高度：下拉的刷新圈从它下面出来。 */
     var greetingPx by mutableIntStateOf(0)
 
     /** 整页内容此刻被下拉推下去多少。 */
@@ -281,21 +283,28 @@ internal fun HeadPicture(head: HomeHeadState, alpha: () -> Float = { 1f }) {
     }
 }
 
-/** 问好与下面那行周次、网络。有顶栏时它就在顶栏那一排里，下拉、按钮都不碰它。 */
+/**
+ * 周次与网络一行小字，下面是问好大字。小字和右上角按钮同一排，大字落在头图上。
+ *
+ * 有顶栏时画两份：顶栏里那份只管看（[touchable] = false），下拉时不动；滚动内容里同一位置放一份透明的，
+ * 只管摸——从问好上起手照样能下拉、能滚，左右划切页、点网络状态也由它接。
+ */
 @Composable
-internal fun HomeGreeting(host: HomeHost, look: HeadLook, modifier: Modifier = Modifier) {
+internal fun HomeGreeting(
+    host: HomeHost,
+    look: HeadLook,
+    modifier: Modifier = Modifier,
+    touchable: Boolean = true,
+    /** 小字那一排的高度，和顶栏等高才对得上按钮的中线。 */
+    lineHeight: Dp = BAR_HEIGHT,
+    /** 小字那一排右边让给按钮的宽度。 */
+    lineEnd: Dp = 0.dp,
+) {
     val name = host.greetingName
     val greeting = Greeting.of()
-    Column(modifier.tabTitleSwipe()) {
-        Text(
-            if (name.isBlank()) greeting else "$greeting，$name",
-            style = Editorial.masthead.copy(fontSize = 21.sp, lineHeight = 27.sp, letterSpacing = 0.sp),
-            color = look.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val bright = look.lightInk || LocalIsDarkTheme.current
-        Row(Modifier.heightIn(min = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    val bright = look.lightInk || LocalIsDarkTheme.current
+    Column(modifier.then(if (touchable) Modifier.tabTitleSwipe() else Modifier.clearAndSetSemantics {})) {
+        Row(Modifier.heightIn(min = lineHeight).padding(end = lineEnd), verticalAlignment = Alignment.CenterVertically) {
             val today = todayOnCampus()
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
             Text(
@@ -303,20 +312,27 @@ internal fun HomeGreeting(host: HomeHost, look: HeadLook, modifier: Modifier = M
                     if (week != null) "第 $week 周 · ${WEEKDAY_NAMES_ZH[today.dayOfWeek.ordinal]}" else host.dateLabel,
                     SolarTerms.today(),
                 ).joinToString(" · "),
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 color = look.muted,
                 maxLines = 1,
                 softWrap = false,
             )
-            host.channelBadge?.let {
-                Spacer(Modifier.width(6.dp))
-                HomeChannelBadgePill(it, host.onChannelBadgeTap, compact = true, dark = bright)
-            }
             host.statusLine?.let {
-                Spacer(Modifier.width(9.dp))
-                HeroStatusLine(it, look.muted, Modifier.weight(1f, fill = false), bright = bright, busy = host.pullRefreshing)
+                Spacer(Modifier.width(10.dp))
+                HeroStatusLine(it, look.muted, Modifier.weight(1f, fill = false), bright = bright, busy = host.pullRefreshing, touchable = touchable)
+            }
+            host.channelBadge?.let {
+                Spacer(Modifier.width(8.dp))
+                HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true, dark = bright)
             }
         }
+        Text(
+            if (name.isBlank()) greeting else "$greeting，$name",
+            style = Editorial.masthead.copy(fontSize = 30.sp, lineHeight = 38.sp),
+            color = look.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -338,12 +354,13 @@ internal fun HeadSection(
         Column(Modifier.widthIn(max = contentMaxWidth).fillMaxWidth().then(modifier)) {
             Spacer(Modifier.height(contentTopPadding))
             when {
-                hasBar -> {
-                    val greeting = with(LocalDensity.current) { stage.greetingPx.toDp() }
-                    Spacer(Modifier.height(maxOf(BAR_HEIGHT, greeting)))
-                }
-                HomeCard.GREETING in host.honoredCards ->
-                    HomeGreeting(host, look, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp))
+                HomeCard.GREETING !in host.honoredCards -> if (hasBar) Spacer(Modifier.height(BAR_HEIGHT))
+                hasBar -> HomeGreeting(
+                    host, look,
+                    Modifier.fillMaxWidth().onSizeChanged { stage.greetingPx = it.height }.padding(horizontal = 20.dp).alpha(0f),
+                    lineEnd = GREETING_END - 20.dp,
+                )
+                else -> HomeGreeting(host, look, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp), lineHeight = 26.dp)
             }
             val head = headline.head
             if (head.lead != null || head.line != null) {

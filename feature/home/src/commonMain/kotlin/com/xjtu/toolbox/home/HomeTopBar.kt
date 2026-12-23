@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -253,18 +252,17 @@ internal fun HomeTopBar(
                 }
             }
 
-            // 问好最后画：盖在收着的搜索组件上面，点网络状态不会被它截走
+            // 只画不接触摸：触摸归滚动内容里同一位置那份透明的（见 HomeGreeting）
             if (greeting != null && !editing && !searching && !collapsed) {
                 Box(
                     Modifier
-                        .padding(top = topInset, start = 20.dp, end = GREETING_END + if (refreshButton != null) 50.dp else 0.dp)
-                        // 大字号时比一栏高：往下长，不顶进状态栏
+                        .padding(top = topInset, start = 20.dp, end = 20.dp)
+                        // 比一栏高：往下长到头图上
                         .wrapContentHeight(Alignment.Top, unbounded = true)
-                        .heightIn(min = BAR_HEIGHT)
                         .graphicsLayer {
                             val f = (progress() * 2f).coerceIn(0f, 1f)
                             alpha = 1f - f
-                            translationY = -8.dp.toPx() * f
+                            translationY = -BAR_HEIGHT.toPx() * progress()
                         },
                     contentAlignment = Alignment.CenterStart,
                 ) { greeting() }
@@ -273,8 +271,8 @@ internal fun HomeTopBar(
     }
 }
 
-/** 问好右边给搜索、消息两颗圆钮让出的宽度。 */
-private val GREETING_END = 118.dp
+/** 小字那一排右边给搜索、消息两颗圆钮让出的宽度（从屏幕边算）。 */
+internal val GREETING_END = 118.dp
 
 /**
  * 顶栏左侧的「交小西」头像：随上滑淡入、由 0.78 放大到 1，停在顶部时看不见。
