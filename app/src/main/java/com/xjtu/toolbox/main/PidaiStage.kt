@@ -112,8 +112,9 @@ internal class PidaiStage(
     var hover: Boolean
         get() = hovering
         set(value) {
+            // 本来就没开着的（切底栏时也会设一次）不算收起
+            if (hovering && !value) panel.agent.closings++
             hovering = value
-            if (!value) panel.agent.closings++
             // 截图只活到这次小岱收起
             if (!value) dropShot()
         }

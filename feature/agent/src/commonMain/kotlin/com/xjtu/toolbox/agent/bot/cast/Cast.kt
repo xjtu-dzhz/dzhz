@@ -8,6 +8,7 @@ val CAST: List<CastCharacter> = listOf(Clawd)
  * 画布四边就是她的边：底边是平的，像趴在栏上。
  */
 class RigCast(id: String, label: String, val credit: String) : CastCharacter(id, label) {
+    override val pokeSec = 1.0
     override val comboSec = 2.5
     override val floor = 122.0
 
