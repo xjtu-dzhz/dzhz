@@ -95,11 +95,15 @@ import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellPageInsets
+import com.xjtu.toolbox.shell.ShellPidaiAccessory
+import com.xjtu.toolbox.shell.ShellPidaiHost
 import com.xjtu.toolbox.shell.ShellTarget
+import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.glassNavStyle
@@ -279,8 +283,20 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
       Box(Modifier.fillMaxSize()) {
         val sessionKey = demo ?: accountsState.real?.activeAccountId
         AccountPageScope(sessionKey, demo != null) {
+        val agent = rememberWebAgent(client, demo != null)
+        val pidai = rememberShellPidaiStage(navState)
+        // 小岱的对话在 serve 上：没接 serve、还没登录、登录和自检那几页都不放它
+        val hasPidai = pageMode == ApiMode.SERVE && (demo != null || serveAuthorized) &&
+            (target is WebTarget.App || target == WebTarget.Services || target == WebTarget.Profile)
+        val openRoute: (AppRoute) -> Unit = { navigate(WebTarget.App(it)) }
+        // 喂光标位置给小岱的眼睛，全窗口都算
+        Box(Modifier.fillMaxSize().feedPidaiTouch(followMouse = true)) {
         AppShell(
             nav = navState,
+            barAccessory = if (!hasPidai) null else ({ form ->
+                ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
+            }),
+            barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**（`:core` 的路由里多数不属于底栏任何一格）⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
@@ -297,6 +313,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         demo = demo,
                         visibleRouteIds = visibleRouteIds,
                         session = session,
+                        agent = agent,
                         insets = insets,
                         accountsPage = { accountsState.Content(
                             onBack = { navigate(WebTarget.Profile) },
@@ -337,6 +354,10 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                 }
             },
         )
+        if (hasPidai) ShellPidaiHost(pidai, navState, demo != null, openRoute) { open ->
+            WebAgentScreen(agent, onNavigate = { (it as? WebTarget.App)?.let { to -> open(to.route) } }, demo = demo != null)
+        }
+        }
         }
         SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
       }
@@ -563,6 +584,7 @@ private fun AppPage(
     demo: DemoScheduleHost?,
     visibleRouteIds: Set<String>,
     session: WebGithubSession,
+    agent: WebAgent,
     /** 壳算给当前页的留白（经典 / 侧栏形态下都是 0，见 `ShellPageInsets`）。 */
     insets: ShellPageInsets,
     accountsPage: @Composable () -> Unit,
@@ -607,9 +629,9 @@ private fun AppPage(
             WebServeOnlyScreen(title = "小岱")
         } else {
             WebAgentScreen(
-                client = client,
+                agent = agent,
                 demo = demo != null,
-                insets = insets,
+                bottomPadding = insets.bottomBarReserve,
                 onNavigate = onNavigate,
             )
         }
