@@ -64,7 +64,7 @@
   - 氵六青：Live2D 模型的绑定、动作与表情（[Bilibili](https://space.bilibili.com/11272072)）
 - **来源**：[A8Chann/dsh-pet-live2d](https://github.com/A8Chann/dsh-pet-live2d) 的 `ds-whale-girl` 贴图。
 - **许可**：[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh)。
-- **改动**：从贴图切出零件，重新构图成适合小尺寸的半身，用 Rive 重新绑骨骼、做动作（`tools/pidai-rive/make_whale.py`）。没有使用原来的 Live2D 模型文件和 Cubism SDK。
+- **改动**：从贴图切出零件，重新构图成趴着的半身，用 Rive 重新绑骨骼、做动作（`tools/pidai-rive/make_whale.py`）。没有使用原来的 Live2D 模型文件和 Cubism SDK。
 - **范围**：改编后的素材同样按 CC BY-NC-SA 4.0 提供，不属于本仓库 GPL-3.0 的授权范围。用于商业用途的分发要移除这两个文件。
 
 ### rive-android —— MIT

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成小岱的「大肥鱼」角色：把上游 Live2D 模型的贴图切成零件，重新摆成适合小尺寸的半身，再绑上骨骼和动作。
+"""生成小岱的「大肥鱼」角色：把上游 Live2D 模型的贴图切成零件，重新摆成趴在栏上、下巴搁着胳膊的样子，再绑上骨骼和动作。
 
 贴图来自 https://github.com/A8Chann/dsh-pet-live2d 的
 dsh-live2d-pet/pets/ds-whale-girl/textures/texture_00.png，CC BY-NC-SA 4.0。
@@ -23,8 +23,17 @@ from make_riv import NAME, OPACITY, PARENT, ROT, SX, SY, X, Y, blob, f, obj, s, 
 
 # 零件，从后到前：(名字, 在贴图里的 x y 宽 高, 中心 x, 中心 y, 横向倍数, 纵向倍数, 逆时针角度, 左右翻转)
 LAYERS = [
-    ("back", (12, 12, 580, 631), 618, 777, 2.07, 2.1, 0, 0),
-    ("tail", (15, 663, 420, 423), 792.34, 1173.34, 1.83, 1.83, -14.11, 0),
+    ("back", (12, 12, 580, 631), 618, 627, 2.07, 1.623, 0, 0),
+    ("tail", (15, 663, 420, 423), 985, 940, 1.27, 1.27, -26, 0),
+    ("body", (1108, 1787, 87, 108), 530, 958, 2.9, 3.6, 90, 0),
+    ("sleeveR", (1108, 1787, 87, 108), 753, 1016, 2.82, 2.22, -14, 0),
+    ("sleeveL", (1108, 1787, 87, 108), 307, 1016, 2.82, 2.22, 14, 1),
+    ("foreR", (1891, 1301, 90, 73), 668, 1053, 2.38, 2.28, 0, 0),
+    ("handR", (1328, 1904, 71, 80), 580, 1050, 2.38, 2.22, 0, 0),
+    ("foreL", (1891, 1301, 90, 73), 449, 1053, 3.64, 2.28, 0, 1),
+    ("handL", (1328, 1904, 71, 80), 594, 1050, 2.38, 2.22, 0, 1),
+    ("curlL", (1604, 780, 95, 208), 230, 998, 1.6, 1.55, 10, 0),
+    ("curlR", (1398, 1508, 121, 205), 802, 970, 1.6, 1.65, -4, 0),
     ("frillL", (382, 1503, 261, 111), 105.55, 777.96, 1.09, 1.09, -5.26, 0),
     ("earL", (754, 1454, 246, 146), 79.07, 686.41, 1.14, 1.14, 0.01, 0),
     ("frillR", (1580, 652, 196, 106), 1075.58, 793.29, 1.43, 1.43, -1.22, 0),
@@ -67,52 +76,66 @@ LAYERS = [
     ("bowRa", (1977, 1721, 45, 76), 955, 572, 2.05, 1.95, 0, 0),
     ("bowRb", (1978, 1633, 45, 76), 1048, 585, 1.95, 1.95, 0, 0),
     ("bowRk", (575, 795, 17, 22), 1002, 577, 1.5, 1.7, 0, 0),
-    ("handL", (1706, 1905, 75, 76), 300, 1215, 2.9, 2.9, 0, 0),
-    ("board", (1645, 333, 139, 139), 590, 1240, 4.6, 3.3, 0, 0),
-    ("clip", (185, 2008, 44, 32), 590, 1035, 3.4, 3.4, 0, 0),
-    ("handR", (1328, 1904, 71, 80), 890, 1215, 2.9, 2.9, 0, 1),
-    ("parfait", (448, 653, 118, 194), 30, 1070, 2.9, 2.9, 0, 0),
-    ("ex1", (1639, 9, 123, 144), 15, 185, 2.1, 2.1, 0, 0),
-    ("ex2", (1743, 28, 51, 99), 195, 110, 1.6, 1.6, 0, 0),
-    ("q1", (941, 1693, 117, 116), 45, 160, 2.2, 2.2, 0, 0),
-    ("q2", (1050, 1716, 45, 66), 225, 75, 2.1, 2.1, 0, 0),
+    # 举起来的胳膊画在最前面：搁着的那双在下巴底下，直接转上来会被脸挡住
+    ("upForeL", (1891, 1301, 90, 73), 262, 1053, 2.38, 2.28, 0, 1),
+    ("upHandL", (1328, 1904, 71, 80), 350, 1050, 2.38, 2.22, 0, 1),
+    ("upForeR", (1891, 1301, 90, 73), 798, 1053, 2.38, 2.28, 0, 0),
+    ("upHandR", (1328, 1904, 71, 80), 710, 1050, 2.38, 2.22, 0, 0),
+    ("ex1", (1639, 9, 123, 144), 120, 105, 1.75, 1.75, 0, 0),
+    ("ex2", (1743, 28, 51, 99), 268, 20, 1.35, 1.35, 0, 0),
+    ("q1", (941, 1693, 117, 116), 95, 70, 2.2, 2.2, 0, 0),
+    ("q2", (1050, 1716, 45, 66), 275, -25, 2.1, 2.1, 0, 0),
+    ("anger", (1942, 1498, 62, 66), 850, 250, 2.7, 2.7, 8, 0),
+    ("sweat", (1571, 1253, 102, 178), 905, 330, 0.95, 0.95, 0, 0),
+    ("spark0", (1503, 1253, 62, 60), 540, 130, 1.9, 1.9, 0, 0),
+    ("spark1", (1503, 1253, 62, 60), 540, 130, 1.5, 1.5, 12, 0),
+    ("spark2", (1503, 1253, 62, 60), 540, 130, 1.7, 1.7, -12, 0),
 ]
 
-# 取景：画板 512，对应布局坐标里以 (CX, CY) 为中心的 1390 见方
-CX, CY, SPAN = 535, 650, 1390
+# 取景：画板 512，对应布局坐标里以 (CX, CY) 为中心的 1360 见方。底边 FLOOR 就是她趴着的栏，头顶留的空给蹦跳
+CX, CY, SPAN = 612, 459, 1360
+FLOOR = CY + SPAN / 2
 K = 512 / SPAN
 # 存图的清晰度：72dp 的画布在 3.5 倍屏上是 252 像素，存到约 310 足够
 Q = 0.6
 
 HEAD = (520, 1010)
 PIVOT = {
-    "tail": (960, 1240), "back": (560, 300), "ahoge": (515, 190), "earL": (110, 650), "earR": (960, 640),
+    "tail": (760, 1040), "back": (560, 300), "ahoge": (515, 190), "earL": (110, 650), "earR": (960, 640),
     "lockL": (330, 300), "lockR": (700, 300), "eyeL": (335, 860), "eyeR": (675, 860), "mouth": (503, 946),
-    "handL": (300, 1215), "handR": (890, 1215), "spinL": (340, 800), "spinR": (672, 795),
+    "curlL": (215, 850), "curlR": (815, 815), "armL": (330, 1060), "armR": (755, 1060),
+    "upL": (205, 1060), "upR": (855, 1060), "q": (95, 200), "qq": (275, 40), "ex": (165, 230), "anger": (850, 250),
+    "sweat": (905, 250), "spark0": (540, 130), "spark1": (540, 130), "spark2": (540, 130), "spinL": (340, 800), "spinR": (672, 795),
 }
 # 零件挂在哪根骨头上；没写的挂 tilt（头）
 OWNER = {
     "tail": "tail", "back": "back", "ahoge": "ahoge", "earL": "earL", "frillL": "earL", "earR": "earR", "frillR": "earR",
-    "lockL": "lockL", "lockR": "lockR", "mouth": "mouth", "handL": "handL", "handR": "handR",
-    "board": "squash", "clip": "squash", "parfait": "squash", "dizL": "spinL", "dizR": "spinR",
+    "lockL": "lockL", "lockR": "lockR", "mouth": "mouth", "curlL": "curlL", "curlR": "curlR",
+    "body": "squash", "sleeveL": "squash", "sleeveR": "squash", "foreL": "armL", "handL": "armL", "foreR": "armR", "handR": "armR",
+    "upForeL": "upL", "upHandL": "upL", "upForeR": "upR", "upHandR": "upR", "anger": "anger", "sweat": "sweat", "dizL": "spinL", "dizR": "spinR",
     "winkArc": "wink", "tongue": "wink", "tapL": "tap", "tapR": "tap", "starL": "star", "starR": "star",
-    "ex1": "ex", "ex2": "ex", "q1": "q", "q2": "q",
+    "ex1": "ex", "ex2": "ex", "q1": "q", "q2": "qq", "spark0": "spark0", "spark1": "spark1", "spark2": "spark2",
 }
 for side in "LR":
     OWNER.update({f"iris{side}": f"iris{side}", f"shine{side}": f"iris{side}"})
     OWNER.update({part + side: "eye" + side for part in ("white", "lash", "out")})
     OWNER[f"tip{side}1"] = "eye" + side
 # 平时不显示、某个动作里才换上的表情
-SWAPS = ["wink", "tap", "star", "ex", "q"]
-HIDDEN = {*SWAPS, "spinL", "spinR"}
+SWAPS = ["wink", "tap", "star"]
+PROPS = ["ex", "q", "qq", "anger", "sweat", "spark0", "spark1", "spark2"]
+HIDDEN = {*SWAPS, *PROPS, "spinL", "spinR", "upL", "upR"}
+# 由好几块拼成、不能只留最大一块的零件
+PIECES = {"anger"}
 # 会弯的零件：网格 (列, 行)
-MESHES = {"tail": (5, 5), "ahoge": (4, 5), "lockL": (3, 7), "lockR": (3, 7)}
+MESHES = {"tail": (5, 5), "ahoge": (4, 5), "lockL": (3, 7), "lockR": (3, 7), "curlL": (3, 6), "curlR": (3, 6)}
 
 
-def cut(texture: np.ndarray, box) -> Image.Image:
-    """贴图里零件挨得近，框里会带进邻居：只留框里最大的那一块。"""
+def cut(texture: np.ndarray, box, whole=False) -> Image.Image:
+    """贴图里零件挨得近，框里会带进邻居：只留框里最大的那一块，[whole] 时全留。"""
     x, y, w, h = box
     region = texture[y:y + h, x:x + w].copy()
+    if whole:
+        return Image.fromarray(region)
     labels, n = ndimage.label(region[..., 3] > 24, structure=np.ones((3, 3)))
     sizes = np.bincount(labels.ravel())
     sizes[0] = 0
@@ -121,8 +144,8 @@ def cut(texture: np.ndarray, box) -> Image.Image:
 
 
 def baked(texture, layer, scale=1.0) -> Image.Image:
-    _, box, _, _, sx, sy, angle, flip = layer
-    im = cut(texture, box)
+    name, box, _, _, sx, sy, angle, flip = layer
+    im = cut(texture, box, name in PIECES)
     if flip:
         im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
 
@@ -154,22 +177,26 @@ class Whale:
 
     def scene(self):
         rig, at = rive.Rig(), {}
+        self.bones, self.parts = {}, []  # 只给 preview.py 用
 
         def bone(name, parent, x, y, scale=1.0):
             at[name] = (x, y)
-            px, py = at.get(parent, (CX, CY))
+            px, py = at.get(parent, (CX, CY)) if parent else (CX - SPAN / 2, CY - SPAN / 2)
+            self.bones[name] = (parent, (x - px) * K, (y - py) * K, scale)
             rig.add(name, obj(2, (NAME, s(name)), (PARENT, u(rig.pid(parent))), (X, f((x - px) * K)), (Y, f((y - py) * K)),
                               (SX, f(scale)), (SY, f(scale)), (OPACITY, f(0.0 if name in HIDDEN else 1.0))))
 
-        rig.node("ringScale", None, 256 + (520 - CX) * K, 256 + (600 - CY) * K)
-        rig.node("spin", None, 256, 256)
-        rig.node("squash", "spin")
-        at["squash"] = (CX, CY)
-        bone("bob", "squash", CX, CY)
+        rig.node("ringScale", None, (520 - CX) * K + 256, (520 - CY) * K + 256)
+        # 翻跟头绕身子中间转；蹦、压扁都从栏上发力
+        bone("spin", None, 560, 560)
+        bone("floor", "spin", CX, FLOOR)
+        bone("hop", "floor", CX, FLOOR)
+        bone("squash", "hop", CX, FLOOR)
+        bone("bob", "squash", CX, FLOOR)
         bone("tilt", "bob", *HEAD)
-        for name in ("tail", "handL", "handR"):
+        for name in ("tail", "armL", "armR", "upL", "upR"):
             bone(name, "squash", *PIVOT[name])
-        for name in ("back", "ahoge", "earL", "earR", "lockL", "lockR", "mouth", "spinL", "spinR"):
+        for name in ("back", "ahoge", "earL", "earR", "lockL", "lockR", "curlL", "curlR", "mouth", "spinL", "spinR", *PROPS):
             bone(name, "tilt", *PIVOT[name])
         for name in (*SWAPS, "alertDot", "think0", "think1", "think2"):
             bone(name, "tilt", *HEAD)
@@ -191,8 +218,12 @@ class Whale:
             im = baked(self.texture, layer, Q)
             data = io.BytesIO()
             im.save(data, "PNG", optimize=True)
-            asset = len(self.images)
-            self.images.append((name, im.size, data.getvalue()))
+            # 举着和搁着的胳膊是同一张图，只存一份
+            same = [i for i, (_, _, png) in enumerate(self.images) if png == data.getvalue()]
+            asset = same[0] if same else len(self.images)
+            if not same:
+                self.images.append((name, im.size, data.getvalue()))
+            self.parts.append((name, owner, im, (layer[2] - px) * K, (layer[3] - py) * K))
             image = rig.add(None, obj(100, (NAME, s(name)), (PARENT, u(rig.pid(owner))), (X, f((layer[2] - px) * K)), (Y, f((layer[3] - py) * K)),
                                       (SX, f(K / Q)), (SY, f(K / Q)), (206, u(asset))))
             if name in MESHES:
@@ -241,57 +272,142 @@ class Whale:
         return out
 
     def beats(self, _breathe):
-        hand = {side: tuple((PIVOT["hand" + side][i] - (CX, CY)[i]) * K for i in (0, 1)) for side in "LR"}
-        hide_eyes = {("eyeL", OPACITY): [(0, 0)], ("eyeR", OPACITY): [(0, 0)]}
         out = {}
+        blank = {("eyeL", OPACITY): [(0, 0)], ("eyeR", OPACITY): [(0, 0)]}
 
         def swing(frames, amount, cycles=1, base=0.0):
             quarter = frames / (4 * cycles)
             return [(round(quarter * i), base + amount * (0, 1, 0, -1)[i % 4]) for i in range(4 * cycles)] + [(frames, base)]
 
-        def beat(name, frames, loop, tracks, tail=0.07, ear=0.05, cycles=1):
-            moving = {
-                **self.bend("tail", frames, cycles, tail * 4.2), **self.bend("ahoge", frames, cycles, 0.42 if tail else 0),
-                **self.bend("lockL", frames, cycles, 0.12 if tail else 0, 2), **self.bend("lockR", frames, cycles, 0.12 if tail else 0, 2),
-            }
+        def show(frames, *spans):
+            """在这几段里显示，其余时间不显示。两头各用一帧硬切。"""
+            keys = [] if spans[0][0] == 0 else [(0, 0)]
+            for a, b in spans:
+                keys += ([(a - 1, 0)] if a > 1 else []) + [(a, 1)] + ([(b, 1), (b + 1, 0)] if b < frames else [])
+            return keys
+
+        def swap(frames, name, *spans, mouth=False):
+            """这几段换上另一双眼睛。[mouth] 时嘴也换掉。"""
+            on = show(frames, *spans)
+            off = [(frame, 1 - v) for frame, v in on]
+            tracks = {(name, OPACITY): on, ("eyeL", OPACITY): off, ("eyeR", OPACITY): off}
+            if mouth:
+                tracks[("mouth", OPACITY)] = off
+            return tracks
+
+        def raised(frames, side, start, end, keys):
+            """[start] 到 [end] 之间举起这只胳膊，[keys] 是举着时的角度（往上为正），两头自己接回去。"""
+            sign = -1 if side == "L" else 1
+            on = show(frames, (start, end))
+            return {("up" + side, OPACITY): on, ("arm" + side, OPACITY): [(f_, 1 - v) for f_, v in on],
+                    ("up" + side, ROT): [(0, 0)] * (start > 0) + [(start, 0)] + [(f_, sign * v) for f_, v in keys] + [(end, 0)]}
+
+        def jump(*keys):
+            """(帧, 高度, 高矮)：一个动作里连着的几下蹦和压。压扁时变宽，抻长时变窄。"""
+            return {("hop", Y): [(f_, -h) for f_, h, _ in keys], ("hop", SY): [(f_, v) for f_, _, v in keys],
+                    ("hop", SX): [(f_, 1 + (1 - v) * 0.35) for f_, _, v in keys]}
+
+        def pop(name, *keys):
+            return {(name, SX): list(keys), (name, SY): list(keys)}
+
+        def look(frames_x, frames_y):
+            return {(eye, prop): keys for eye in ("irisL", "irisR") for prop, keys in ((X, frames_x), (Y, frames_y))}
+
+        def beat(name, frames, loop, *tracks, tail=0.07, ear=0.05, cycles=1):
+            moving = {}
+            for part, amount, lag in (("tail", tail * 4.2, 1.5), ("ahoge", 0.42, 1.5), ("lockL", 0.12, 2), ("lockR", 0.12, 2),
+                                      ("curlL", 0.1 + tail * 0.6, 2), ("curlR", 0.1 + tail * 0.6, 2)):
+                moving.update(self.bend(part, frames, cycles, amount if tail else 0, lag))
             if tail:
                 moving.update({("earL", ROT): swing(frames, ear, cycles), ("earR", ROT): swing(frames, -ear, cycles),
-                               ("back", ROT): swing(frames, -0.015), ("bob", Y): [(0, 0), (frames // 2, 2.5), (frames, 0)]})
-            out[name] = (frames, loop, {**moving, **tracks})
-
-        def writing(frames, cycles):
-            return {("handL", X): swing(frames, 2.6, cycles, hand["L"][0]), ("handL", Y): swing(frames, 1.6, max(1, cycles // 2), hand["L"][1])}
+                               ("back", ROT): swing(frames, -0.015)})
+            for extra in tracks:
+                moving.update(extra)
+            out[name] = (frames, loop, moving)
 
         # 待命和探头会一直挂着：只有一个静止姿势，状态机才能停帧。活气由应用隔一阵插播的微动给
-        beat("REST", 1, 0, {}, tail=0)
-        beat("PEEK", 1, 0, {("tilt", ROT): [(0, 0.06)], ("eyeL", SY): [(0, 1.06)], ("eyeR", SY): [(0, 1.06)],
-                            ("handL", Y): [(0, hand["L"][1] - 26)], ("handR", Y): [(0, hand["R"][1] - 26)]}, tail=0)
-        beat("IDLE", 96, 0, {("eyeL", OPACITY): [(0, 0)], ("wink", OPACITY): [(0, 1)], ("mouth", OPACITY): [(0, 0)],
-                             ("tilt", ROT): [(0, 0), (18, 0.09), (76, 0.09), (96, 0)]}, tail=0.12)
-        beat("ALERT", 60, 1, {("ex", OPACITY): [(0, 1)], ("ex", SX): [(0, 1), (30, 1.07), (60, 1)], ("ex", SY): [(0, 1), (30, 1.07), (60, 1)],
-                              ("bob", Y): [(0, 0), (15, -5), (30, 0), (45, -5), (60, 0)]}, tail=0.13, ear=0.13)
-        beat("TAP", 48, 0, {**hide_eyes, ("tap", OPACITY): [(0, 1)],
-                            ("bob", Y): [(0, 0), (8, -7), (16, 0), (24, -4), (32, 0), (48, 0)]}, tail=0.16, ear=0.18, cycles=2)
-        beat("COMET", 150, 0, {**hide_eyes, ("spinL", OPACITY): [(0, 1)], ("spinR", OPACITY): [(0, 1)],
-                               ("spinL", ROT): [(0, 0), (150, -15.7)], ("spinR", ROT): [(0, 0), (150, -15.7)],
-                               ("tilt", ROT): swing(150, 0.12, 2)}, tail=0.1)
-        beat("THINKING", 120, 1, {("q", OPACITY): [(0, 1)], ("q", SY): [(0, 1), (60, 1.05), (120, 1)],
-                                  ("tilt", ROT): [(0, -0.05), (60, -0.09), (120, -0.05)]})
-        beat("LISTEN", 90, 1, {**hide_eyes, ("star", OPACITY): [(0, 1)], ("ring", OPACITY): [(0, 1)], ("tilt", ROT): [(0, 0.08)]}, ear=0.14)
-        beat("TRANSCRIBE", 60, 1, {**writing(60, 4), ("eyeL", SY): [(0, 0.72)], ("eyeR", SY): [(0, 0.72)],
-                                   ("tilt", ROT): [(0, -0.04), (30, -0.015), (60, -0.04)]})
-        # 她没有脚：一步一拱，身子左右倒，尾巴反着甩。一步 0.3 秒，两步一个循环
-        beat("WALK", 36, 1, {("bob", Y): [(0, 0), (9, -11), (18, 0), (27, -11), (36, 0)],
-                             ("tilt", ROT): [(0, 0), (9, 0.07), (18, 0), (27, -0.07), (36, 0)],
-                             ("handL", Y): [(0, hand["L"][1]), (9, hand["L"][1] - 14), (18, hand["L"][1]), (36, hand["L"][1])],
-                             ("handR", Y): [(0, hand["R"][1]), (18, hand["R"][1]), (27, hand["R"][1] - 14), (36, hand["R"][1])]},
-             tail=0.13, ear=0.12)
-        # 被拎起来：眼睛挤成一团，两手轮流扑腾，尾巴猛甩
-        beat("STRUGGLE", 30, 1, {**hide_eyes, ("tap", OPACITY): [(0, 1)], ("tilt", ROT): swing(30, 0.09),
-                                 ("handL", Y): [(0, hand["L"][1]), (8, hand["L"][1] - 46), (15, hand["L"][1]), (30, hand["L"][1])],
-                                 ("handR", Y): [(0, hand["R"][1]), (15, hand["R"][1]), (23, hand["R"][1] - 46), (30, hand["R"][1])]},
-             tail=0.2, ear=0.22)
+        beat("REST", 1, 0, tail=0)
+        beat("PEEK", 1, 0, {("tilt", ROT): [(0, 0.07)], ("eyeL", SY): [(0, 1.06)], ("eyeR", SY): [(0, 1.06)]}, tail=0)
+        # 打招呼：直起身蹦两下，挤眼吐舌，举手挥
+        beat("IDLE", 96, 0, jump((0, 0, 1), (6, 0, 0.9), (15, 30, 1.07), (24, 0, 0.9), (33, 26, 1.06), (42, 0, 0.92), (50, 0, 1), (96, 0, 1)),
+             swap(96, "wink", (8, 84), mouth=True),
+             raised(96, "R", 8, 90, [(18, 1.75), (28, 1.35), (38, 1.85), (48, 1.35), (58, 1.85), (68, 1.35), (76, 1.7)]),
+             {("tilt", ROT): [(0, 0), (18, -0.08), (50, 0.05), (76, -0.07), (96, 0)],
+              ("spark0", OPACITY): show(96, (12, 40)), ("spark1", OPACITY): show(96, (44, 74)),
+              ("spark0", X): [(0, self.near("spark0", 110)[0])], ("spark0", Y): [(0, self.near("spark0", 0, 120)[1])],
+              ("spark1", X): [(0, self.near("spark1", 200)[0])], ("spark1", Y): [(0, self.near("spark1", 0, -30)[1])]},
+             pop("spark0", (0, 0.2), (12, 0.2), (22, 1.15), (40, 0.2)), pop("spark1", (0, 0.2), (44, 0.2), (54, 1.15), (74, 0.2)),
+             tail=0.14, ear=0.14, cycles=2)
+        # 有新消息：连着蹦，感叹号跟着弹，耳朵竖起来扇
+        beat("ALERT", 60, 1, jump((0, 0, 0.9), (12, 34, 1.08), (24, 0, 0.9), (36, 22, 1.05), (48, 0, 0.92), (60, 0, 0.9)),
+             {("ex", OPACITY): [(0, 1)], ("eyeL", SY): [(0, 1.1)], ("eyeR", SY): [(0, 1.1)], ("tilt", ROT): swing(60, 0.05),
+              ("ex", ROT): swing(60, 0.12, 2)},
+             pop("ex", (0, 0.85), (12, 1.18), (24, 0.92), (36, 1.12), (60, 0.85)), tail=0.17, ear=0.24, cycles=2)
+        # 被戳：拍成饼、停一下、弹起来，落地抖，气鼓鼓
+        beat("TAP", 60, 0, jump((0, 0, 1), (4, 0, 0.6), (11, 0, 0.6), (20, 40, 1.12), (29, 0, 0.84), (37, 10, 1.04), (45, 0, 0.97), (60, 0, 1)),
+             swap(60, "tap", (1, 40)),
+             raised(60, "L", 13, 32, [(20, 1.5), (26, 1.2)]), raised(60, "R", 13, 32, [(20, 1.5), (26, 1.2)]),
+             {("anger", OPACITY): show(60, (24, 56)), ("tilt", ROT): [(0, 0), (30, 0), (34, 0.05), (38, -0.05), (42, 0.04), (46, -0.03), (52, 0), (60, 0)]},
+             pop("anger", (0, 0.2), (24, 0.2), (31, 1.25), (38, 0.95), (44, 1.1), (56, 0.8)), tail=0.18, ear=0.22, cycles=2)
+        # 彩蛋：蹲下蓄力，缩成一团翻一圈，落地压扁，再转着晕眼晃悠，星星绕着头飞
+        orbit = {}
+        for i in range(3):
+            xs, ys, size = [], [], []
+            for step in range(25):
+                a = 2 * math.pi * (step / 24 * 2.5 + i / 3)
+                x, y = self.near(f"spark{i}", 540 + 360 * math.cos(a), 120 + 80 * math.sin(a))
+                frame = 56 + round(84 * step / 24)
+                xs.append((frame, x)), ys.append((frame, y)), size.append((frame, 0.8 + 0.3 * math.sin(a)))
+            orbit.update({(f"spark{i}", X): xs, (f"spark{i}", Y): ys, (f"spark{i}", OPACITY): show(150, (56, 140)), **pop(f"spark{i}", *size)})
+        beat("COMET", 150, 0, jump((0, 0, 1), (10, 0, 0.74), (18, 30, 1.08), (30, 40, 1), (42, 30, 1.05), (50, 0, 0.7), (60, 10, 1.07), (68, 0, 0.95), (76, 0, 1), (150, 0, 1)),
+             swap(150, "tap", (3, 49)),
+             {("spin", ROT): [(0, 0), (12, 0), (46, 2 * math.pi)], **pop("spin", (0, 1), (12, 1), (20, 0.7), (38, 0.7), (48, 1)),
+              ("spinL", OPACITY): show(150, (50, 142)), ("spinR", OPACITY): show(150, (50, 142)),
+              ("eyeL", OPACITY): [(0, 1), (2, 1), (3, 0), (142, 0), (143, 1)], ("eyeR", OPACITY): [(0, 1), (2, 1), (3, 0), (142, 0), (143, 1)],
+              ("spinL", ROT): [(0, 0), (50, 0), (142, -12.6)], ("spinR", ROT): [(0, 0), (50, 0), (142, -12.6)],
+              ("tilt", ROT): [(0, 0), (60, 0), (74, 0.15), (92, -0.15), (110, 0.12), (128, -0.08), (142, 0), (150, 0)],
+              ("bob", X): [(0, 0), (60, 0), (74, 14), (92, -14), (110, 11), (128, -7), (142, 0), (150, 0)]},
+             orbit, tail=0.13, cycles=2)
+        # 想事情：头左右换着歪，眼睛往上瞟，两个问号轮流冒，尾巴慢慢摆
+        beat("THINKING", 168, 1,
+             {("tilt", ROT): [(0, 0.1), (62, 0.1), (84, -0.1), (146, -0.1), (168, 0.1)], ("bob", Y): [(0, 0), (73, -7), (84, 0), (157, -7), (168, 0)],
+              ("eyeL", SY): [(0, 0.92)], ("eyeR", SY): [(0, 0.92)],
+              ("q", OPACITY): [(0, 1), (62, 1), (72, 0), (146, 0), (156, 1), (168, 1)],
+              ("qq", OPACITY): [(0, 0), (30, 0), (40, 1), (130, 1), (140, 0), (168, 0)]},
+             look([(0, 30), (62, 30), (84, -30), (146, -30), (168, 30)], [(0, -42)]),
+             pop("q", (0, 1), (31, 1.08), (62, 1), (72, 0.3), (146, 0.3), (158, 1.15), (168, 1)),
+             pop("qq", (0, 0.3), (30, 0.3), (42, 1.2), (52, 1), (90, 1.08), (130, 1), (140, 0.3), (168, 0.3)), tail=0.1, ear=0.08)
+        # 听你说：星星眼，跟着拍子左右摇，耳朵一扇一扇
+        beat("LISTEN", 84, 1, jump((0, 0, 1), (10, 0, 0.95), (21, 8, 1.03), (42, 0, 1), (52, 0, 0.95), (63, 8, 1.03), (84, 0, 1)),
+             blank, {("star", OPACITY): [(0, 1)], ("ring", OPACITY): [(0, 1)], ("tilt", ROT): swing(84, 0.1)}, tail=0.12, ear=0.26, cycles=2)
+        # 记下来：低头盯着，两只手轮流敲栏杆，飙汗；写一段抬头看一眼
+        tap_l = [(0, 0)] + [(f_, v) for k in range(6) for f_, v in ((k * 12 + 4, -0.2), (k * 12 + 8, 0))] + [(120, 0)]
+        tap_r = [(0, 0)] + [(f_, v) for k in range(6) for f_, v in ((k * 12 + 6, 0), (k * 12 + 10, 0.22), (k * 12 + 14, 0))] + [(120, 0)]
+        beat("TRANSCRIBE", 120, 1,
+             {("armL", ROT): tap_l, ("armR", ROT): tap_r,
+              ("bob", Y): [(0, 0)] + [(k * 6 + 3, 5 if k % 2 == 0 else 1) for k in range(12)] + [(80, -8), (104, -8), (120, 0)],
+              ("eyeL", SY): [(0, 0.7), (74, 0.7), (82, 1.05), (104, 1.05), (112, 0.7), (120, 0.7)],
+              ("eyeR", SY): [(0, 0.7), (74, 0.7), (82, 1.05), (104, 1.05), (112, 0.7), (120, 0.7)],
+              ("tilt", ROT): [(0, -0.04), (36, 0.03), (74, -0.04), (84, 0.06), (104, 0.06), (120, -0.04)],
+              ("sweat", OPACITY): show(120, (10, 60)), ("sweat", Y): [(0, self.near("sweat", 0, 250)[1]), (10, self.near("sweat", 0, 250)[1]), (60, self.near("sweat", 0, 430)[1])]},
+             look([(0, 0)], [(0, 34), (74, 34), (82, 0), (104, 0), (112, 34), (120, 34)]), tail=0.09, ear=0.08, cycles=2)
+        # 走路：一拱一拱，身子左右倒，落地压一下。一步 0.3 秒，两步一个循环
+        beat("WALK", 36, 1, jump((0, 0, 0.92), (9, 24, 1.06), (18, 0, 0.92), (27, 24, 1.06), (36, 0, 0.92)),
+             {("tilt", ROT): [(0, 0), (9, 0.09), (18, 0), (27, -0.09), (36, 0)],
+              ("armL", ROT): [(0, 0), (9, -0.3), (18, 0), (36, 0)], ("armR", ROT): [(0, 0), (18, 0), (27, 0.3), (36, 0)]}, tail=0.17, ear=0.2)
+        # 被拎起来：眼睛挤成一团，两只手举过头顶乱扑，尾巴猛甩，飙汗
+        beat("STRUGGLE", 30, 1, blank, jump((0, 0, 1.04), (8, 0, 0.97), (15, 0, 1.04), (23, 0, 0.97), (30, 0, 1.04)),
+             {("tap", OPACITY): [(0, 1)], ("tilt", ROT): swing(30, 0.12), ("armL", OPACITY): [(0, 0)], ("armR", OPACITY): [(0, 0)],
+              ("upL", OPACITY): [(0, 1)], ("upR", OPACITY): [(0, 1)],
+              ("upL", ROT): [(0, -1.2), (8, -2.0), (15, -1.2), (23, -2.0), (30, -1.2)], ("upR", ROT): [(0, 2.0), (8, 1.2), (15, 2.0), (23, 1.2), (30, 2.0)],
+              ("sweat", OPACITY): show(30, (2, 26)), ("sweat", Y): [(0, self.near("sweat", 0, 220)[1]), (30, self.near("sweat", 0, 400)[1])]},
+             tail=0.26, ear=0.3)
         return out
+
+    @staticmethod
+    def near(bone, x, y=0.0):
+        """头上的东西放到布局坐标 (x, y) 时，它那根骨头的位置。"""
+        return (x - HEAD[0]) * K, (y - HEAD[1]) * K
 
     @staticmethod
     def animation(rig, name, duration, loop, tracks, ease):
@@ -313,15 +429,20 @@ class Whale:
         rive.build_scene, rive.beat_tracks, rive.animation = self.scene, self.beats, self.animation
         pose = rive.POSE
         for side in "LR":
-            for axis, prop in enumerate((X, Y)):
-                pose[("hand" + side, prop)] = (PIVOT["hand" + side][axis] - (CX, CY)[axis]) * K
-            pose[("eye" + side, OPACITY)] = 1.0
-        for name in ("tail", "back", "ahoge", "earL", "earR", "lockL", "lockR", "spinL", "spinR"):
+            del pose[("hand" + side, Y)]
+            pose[("eye" + side, OPACITY)] = pose[("arm" + side, OPACITY)] = 1.0
+            pose[("iris" + side, X)] = pose[("iris" + side, Y)] = 0.0
+        for name in ("tail", "back", "ahoge", "earL", "earR", "spinL", "spinR", "armL", "armR", "upL", "upR", "ex"):
             pose[(name, ROT)] = 0.0
         for name in HIDDEN:
             pose[(name, OPACITY)] = 0.0
         pose[("mouth", OPACITY)] = 1.0
-        for name in ("ex", "q"):
+        pose[("bob", X)] = pose[("hop", Y)] = 0.0
+        # 平时的位置取骨架里的；spark 每个动作里都另给
+        for name in PROPS:
+            pose[(name, SX)] = pose[(name, SY)] = 1.0
+            pose[(name, X)], pose[(name, Y)] = self.near(name, *PIVOT[name])
+        for name in ("hop", "spin"):
             pose[(name, SX)] = pose[(name, SY)] = 1.0
         data = rive.build(True)
         # 图片放在文件头和 backboard 之后
