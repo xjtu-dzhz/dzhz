@@ -228,11 +228,11 @@ internal fun MainScreen(
     val search = rememberHomeSearch()
     val homeSearchContent: @Composable () -> Unit = {
         MainHomeSearchBar(search.state, search.style, search.query, { search.query = it },
-            search.expanded, { search.keyboard?.hide() }, { search.expanded = false })
+            search.expanded, { search.keyboard?.hide() }, search::cancel)
     }
     val homeSearchBody: @Composable (Dp) -> Unit = { top -> HomeSearchResults(top, search, router, pageDeps, loginState) }
     // 只在首页自己在最上面时拦返回：搜索页留在下面时，返回归上面那一页
-    BackHandler(enabled = search.expanded && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) { search.expanded = false }
+    BackHandler(enabled = search.expanded && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) { search.cancel() }
     LaunchedEffect(bar) {
         snapshotFlow { selectedTab() }.collect { if (it != BottomTab.HOME) search.expanded = false }
     }
@@ -570,6 +570,7 @@ private class HeaderSlots {
 private class HomeSearch(
     expandedState: androidx.compose.runtime.MutableState<Boolean>,
     queryState: androidx.compose.runtime.MutableState<String>,
+    cancelledState: androidx.compose.runtime.MutableState<Boolean>,
     val state: CouiTopAppBarSearchState,
     val style: CouiToolbarStyle,
     val keyboard: androidx.compose.ui.platform.SoftwareKeyboardController?,
@@ -577,13 +578,19 @@ private class HomeSearch(
     var expanded by expandedState
     var query by queryState
 
-    /**
-     * 每次打开都从空白开始。不在关闭时清空：结果层淡出那一下还看得见，那时清会闪一下默认页。
-     * 点进结果再返回不经过这里，输入和结果都还在。
-     */
+    private var cancelled by cancelledState
+
+    /** 上次是主动取消的就从空白开始；点结果切去底栏那一格再回来，输入还在。 */
     fun open() {
-        query = ""
+        if (cancelled) query = ""
+        cancelled = false
         expanded = true
+    }
+
+    /** 点「取消」或按返回：放弃这次搜索。输入留到下次打开再清，结果层淡出那一下还看得见，这时清会闪一下默认页。 */
+    fun cancel() {
+        cancelled = true
+        expanded = false
     }
 }
 
@@ -591,9 +598,11 @@ private class HomeSearch(
 private fun rememberHomeSearch(): HomeSearch {
     val expandedState = rememberSaveable { mutableStateOf(false) }
     val queryState = rememberSaveable { mutableStateOf("") }
+    val cancelledState = rememberSaveable { mutableStateOf(false) }
     return HomeSearch(
         expandedState,
         queryState,
+        cancelledState,
         rememberCouiTopAppBarSearchState(expandedState.value),
         CouiTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true),
         LocalSoftwareKeyboardController.current,
@@ -756,7 +765,7 @@ private fun onMainBack(
 ) {
     when {
         qr.show -> qr.show = false
-        search.expanded -> search.expanded = false
+        search.expanded -> search.cancel()
         // 先退回上一格（当前页缩回自己的按钮）；没有历史了再回首页
         tabs.back(bar.mapTo(HashSet()) { it.id }) -> Unit
         selectedTab() != BottomTab.HOME -> tabs.jumpHome()
