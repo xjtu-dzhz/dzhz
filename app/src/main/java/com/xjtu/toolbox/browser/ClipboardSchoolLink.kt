@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -145,9 +144,10 @@ internal object ClipboardSchoolLink {
      */
     fun suppressNextAlert(target: String): LaunchHold? {
         val key = target.trim().takeIf { it.isNotEmpty() }?.let(::clipboardTargetKey) ?: return null
-        // 启动边界：剪贴板时间戳（uptimeMillis 时基）不晚于这一刻的复制才是这次默认打开时的原始复制。
-        // 推迟结清期间用户重新复制的同一条时间戳更晚，不能被补记成「已提醒」（审核 #1131 五轮）。
-        val hold = LaunchHold(key, SystemClock.uptimeMillis())
+        // 启动边界：剪贴板时间戳（ClipDescription.getTimestamp()，System.currentTimeMillis() 时基）不晚于这一刻的复制
+        // 才是这次默认打开时的原始复制。推迟结清期间用户重新复制的同一条时间戳更晚，不能被补记成「已提醒」（审核 #1131 五轮）。
+        // 必须与系统同一时基：用 uptimeMillis 会把所有真实复制都判成「晚于边界」，匹配的复制永不补记，默认打开后回前台又弹一遍。
+        val hold = LaunchHold(key, System.currentTimeMillis())
         synchronized(lock) {
             // 已落地、只差前台补结清的旧启动不随抑制被替换而丢失：进待结清队列，由前台扫描补记它那次复制
             suppression?.takeIf { it.landed }?.let { previous ->
@@ -439,7 +439,7 @@ internal object ClipboardSchoolLink {
      */
     class LaunchHold internal constructor(
         internal val targetKey: String,
-        /** 启动边界（uptimeMillis，与剪贴板时间戳同一时基）：晚于这一刻的复制是启动后重新复制的，推迟结清时不补记。 */
+        /** 启动边界（System.currentTimeMillis()，与剪贴板时间戳同一时基）：晚于这一刻的复制是启动后重新复制的，推迟结清时不补记。 */
         internal val launchStamp: Long,
     ) {
         /**

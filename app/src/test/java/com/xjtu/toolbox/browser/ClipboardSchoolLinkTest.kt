@@ -733,14 +733,18 @@ class ClipboardSchoolLinkTest {
         val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
         copy(link)
         ClipboardSchoolLink.setEnabled(app, true)
-        val original = readClipboardSnapshot(app)!!
         val hold = ClipboardSchoolLink.suppressNextAlert(link)!!
-        // 推迟结清期间用户又复制了一次同一条链接：新时间戳晚于启动边界
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50))
-        copy(link)
-        val recopied = readClipboardSnapshot(app)!!
-        assertTrue("重新复制的时间戳应晚于启动边界：$recopied vs ${hold.launchStamp}", recopied.stamp > hold.launchStamp)
-        assertTrue("剪贴板时间戳与启动边界同一时基（uptimeMillis）：${original.stamp} vs ${hold.launchStamp}", original.stamp <= hold.launchStamp)
+        // 时基守卫：剪贴板时间戳是 System.currentTimeMillis()（AOSP ClipDescription.setTimestamp），不是 uptimeMillis。
+        // 用 uptimeMillis 当边界时，真实设备上所有复制（墙钟毫秒，远大于开机毫秒）都会被判成「晚于边界」而不补记，
+        // 默认打开落地后回到前台又弹一遍提醒。Robolectric 的剪贴板时钟恰好和 uptimeMillis 同量级，单测测不出这个差异，
+        // 所以这里直接对着墙钟断言启动边界的量级。
+        val wallNow = System.currentTimeMillis()
+        assertTrue(
+            "启动边界必须是墙钟毫秒（currentTimeMillis）：hold=${hold.launchStamp} wall=$wallNow",
+            hold.launchStamp in (wallNow - 60_000L)..(wallNow + 60_000L),
+        )
+        // 推迟结清期间用户又复制了一次同一条链接：新快照的时间戳晚于启动边界
+        val recopied = ClipboardSnapshot(link, hold.launchStamp + 50L)
         assertEquals(
             "只承认启动边界内（原始那次）的复制，之后重新复制的同一条不补记",
             LaunchSettlement.Settled,
@@ -752,16 +756,16 @@ class ClipboardSchoolLinkTest {
         assertNull("启动后重新复制的那次还没提醒过，不补记为已提醒", ClipboardSchoolLink.lastAlerted(app))
         assertFalse("抑制已解除", ClipboardSchoolLink.suppressed)
         // 下一次前台扫描照常为这次新复制提醒
-        assertEquals(recopied.stamp, ClipboardSchoolLink.findNew(app)?.stamp)
+        assertEquals(recopied.stamp, ClipboardSchoolLink.findNew(app) { recopied }?.stamp)
         // 对照组：启动边界内的原始复制照常补记为已提醒
-        val current = readClipboardSnapshot(app)!!
+        val inBoundary = ClipboardSnapshot(link, hold.launchStamp - 50L)
         val second = ClipboardSchoolLink.suppressNextAlert(link)!!
         assertEquals(
             LaunchSettlement.Settled,
-            ClipboardSchoolLink.commitSuppressedLaunch(app, link, second, probe = { ClipboardProbe.Text(current) }),
+            ClipboardSchoolLink.commitSuppressedLaunch(app, link, second, probe = { ClipboardProbe.Text(inBoundary) }),
         )
-        assertEquals(current.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
-        assertNull("同一次复制不再提醒", ClipboardSchoolLink.findNew(app))
+        assertEquals(inBoundary.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        assertNull("同一次复制不再提醒", ClipboardSchoolLink.findNew(app) { inBoundary })
     }
 
     @Test fun deferredLandedLaunchIsNotLostWhenANewerCampusLaunchReplacesTheSuppression() {
