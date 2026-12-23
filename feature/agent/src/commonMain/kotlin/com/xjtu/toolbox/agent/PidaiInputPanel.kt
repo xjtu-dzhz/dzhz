@@ -166,6 +166,7 @@ class PidaiPanelState {
     /** 收完之后复位，下次打开又是一条输入栏。卡片收完就离开组合了，所以由外面调。 */
     suspend fun reset() {
         agent.focusRequested = false
+        agent.keepDraft = false
         whisper = null
         tumble.snapTo(0f)
         dip.snapTo(0f)

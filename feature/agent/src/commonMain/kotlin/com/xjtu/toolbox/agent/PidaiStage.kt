@@ -313,10 +313,16 @@ private fun smooth(x: Float): Float {
 /** 在底栏和停靠点之间是跳过去的：最高离直线这么高。 */
 private val HOP_HEIGHT = 44.dp
 
-/** 页内全屏的东西（思源里的视频播放器）开着的个数：路由没变、球却不该出来，见 [PidaiHideOrb]。 */
+/** 正声明着「这页不要小岱」的页有几个，见 [PidaiHideOrb]。 */
 private var orbHiders by mutableIntStateOf(0)
 
-/** 页内开了全屏内容（视频播放器）时调用：期间不放悬浮球，挡画面、也破坏沉浸。 */
+/** 此刻显示着的页不要小岱。 */
+val pidaiHiddenByPage: Boolean get() = orbHiders > 0
+
+/**
+ * 页面自己声明「这页不要小岱」：全屏视频、实时乐跑这类，它在就挡手。组合着的这段时间它不出来、不冒话、不接手势，
+ * 开着的输入框先收起（没发出去的话留着，下次打开还在）；离开这页，它回到原来的位置。
+ */
 @Composable
 fun PidaiHideOrb() {
     DisposableEffect(Unit) { orbHiders++; onDispose { orbHiders-- } }
@@ -371,7 +377,7 @@ fun PidaiStageHost(
     val returning = top == null && track.allowed && away && follow
     val shown by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.hoverShown } }
     // 卡片开着时边上那只还在，只是藏着（见下面的 edgeAnchor）：收起时要回到它那儿。键盘是卡片自己弹的，不算
-    val visible = (top != null && !hidesPidai(top) || returning) && (!imeShown || shown) && orbHiders == 0
+    val visible = (top != null && !hidesPidai(top) || returning) && (!imeShown || shown) && !pidaiHiddenByPage
     // 和底栏那颗交接走元素锚点（同菜单、首页卡片放大）：主界面一被盖住（深度离开 0），悬浮球整颗不透明地接手、
     // 锚点把底栏那颗整颗藏起；回到主界面落定（深度回到 0，两颗正好重合）那一帧换回去。
     // 「悬浮球在不在画」和「底栏那颗藏没藏」读的是同一个 covering，又画在同一个窗口里：只硬切一次，同一帧换手（#952）。
@@ -397,6 +403,12 @@ fun PidaiStageHost(
                 if (track.allowed) stage.barMotion.land()
             }
         }
+    }
+    val hidden = pidaiHiddenByPage
+    LaunchedEffect(stage, hidden) {
+        if (!hidden || !stage.hover) return@LaunchedEffect
+        stage.panel.agent.keepDraft = true
+        stage.hover = false
     }
     val lift: () -> Float = remember(covering) { { if (covering()) 1f else 0f } }
     AnimatedVisibility(
@@ -582,7 +594,12 @@ private fun FloatingOrb(
         val y = remember { Animatable(margin + (maxY - margin) * rest.y) }
         // 扒在哪边、扒了几成：右边 1、左边 -1、拎起来 0。带着方向连续地变，飞过屏幕中线时身子不会突然跳到另一侧
         val hang = remember { Animatable(if (onRight()) 1f else -1f) }
+        val flight = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
         // 屏幕转了、窗口变了：按记下的边和比例重新摆
+        LaunchedEffect(leftWall) {
+            // 正往左边飞时换成宽窗口，别落到侧栏上
+            if (!leftWall) flight[0]?.cancel()
+        }
         LaunchedEffect(maxX, baseMaxY, leftWall) {
             x.snapTo(if (onRight()) maxX else margin)
             y.snapTo(margin + (maxY - margin) * rest.y)
@@ -610,7 +627,6 @@ private fun FloatingOrb(
         val side: () -> Float = { if (x.value > (maxX + margin) / 2) 1f else -1f }
         // 松手后飞到边上：正在飞、腾空几成
         var flying by remember { mutableStateOf(false) }
-        val flight = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
         val leap = remember { Animatable(0f) }
         // 拎着时直接按手指摆：手指在窗口里的位置减去抓在身上的那一点。null = 没拎着
         var carried by remember { mutableStateOf<Offset?>(null) }
@@ -804,10 +820,10 @@ private class OrbRest(private val prefs: KeyValueStore = keyValueStore("pidai_or
         get() = prefs.getInt("side", 1) > 0
         set(value) = prefs.putInt("side", if (value) 1 else -1)
 
-    /** 停靠范围从上到下的比例。旧版存的是浮点数，按文本读出来是同一个值。 */
+    /** 停靠范围从上到下的比例。 */
     var y: Float
-        get() = prefs.getString("y")?.toFloatOrNull() ?: 0.78f
-        set(value) = prefs.putString("y", value.toString())
+        get() = prefs.getFloat("y", 0.78f)
+        set(value) = prefs.putFloat("y", value)
 
     var hinted: Set<String>
         get() = prefs.getStringSet("hinted").orEmpty()

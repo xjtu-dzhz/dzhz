@@ -142,6 +142,13 @@ internal fun ChatPanel(
     val visionEnabled = remember(config.provider, config.effectiveModel) {
         AgentVision.supportsVision(config) && AgentCapability.IMAGE_INPUT in host.honored
     }
+    DisposableEffect(panel) {
+        onDispose {
+            if (panel?.keepDraft != true) return@onDispose
+            if (input.isNotBlank()) vm.draft = input
+            if (attachments.isNotEmpty()) vm.draftImages += attachments
+        }
+    }
     LaunchedEffect(visionEnabled) {
         if (!visionEnabled && attachments.isNotEmpty()) {
             host.deleteImageFiles(attachments)
