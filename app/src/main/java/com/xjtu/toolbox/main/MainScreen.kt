@@ -485,7 +485,7 @@ internal fun MainScreen(
                                 // 收起时反过来长回来。
                                 searchState = search.state,
                                 searchStyle = search.style,
-                                onSearchExpand = { search.expanded = true },
+                                onSearchExpand = search::open,
                                 searching = search.expanded,
                                 showInboxBadge = demo == null,
                             )
@@ -576,6 +576,15 @@ private class HomeSearch(
 ) {
     var expanded by expandedState
     var query by queryState
+
+    /**
+     * 每次打开都从空白开始。不在关闭时清空：结果层淡出那一下还看得见，那时清会闪一下默认页。
+     * 点进结果再返回不经过这里，输入和结果都还在。
+     */
+    fun open() {
+        query = ""
+        expanded = true
+    }
 }
 
 @Composable
