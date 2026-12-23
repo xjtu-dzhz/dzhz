@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.ui.glass
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -21,7 +21,8 @@ actual fun CouiHomeTopBarSurface(
 ) {
     val glass = pageBackdrop as? SkikoPageBackdrop
     if (glass == null) {
-        Box(modifier.background(gradientColor)) { content() }
+        // 停在顶部时透出下面的头图，折叠时才铺实底（同 COUI 顶栏）
+        Box(modifier.drawBehind { drawRect(gradientColor, alpha = backgroundAlpha()) }) { content() }
         return
     }
     Box(modifier) {

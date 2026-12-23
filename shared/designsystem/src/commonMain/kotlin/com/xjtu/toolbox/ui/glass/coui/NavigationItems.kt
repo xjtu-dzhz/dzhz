@@ -46,6 +46,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.skin.AppSkins
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
+import com.xjtu.toolbox.ui.skin.drawSkinArt
 
 /** 格子离胶囊边的内距，也是选中药丸离胶囊边的距离（上下左右一样，药丸和胶囊同心）。 */
 private val ItemInset = 8.dp
@@ -75,7 +78,9 @@ internal fun NavigationItems(
                 spring(dampingRatio = 0.9f, stiffness = 460f), label = "navSelection")
         }
     }
-    val pill = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
+    val pill = LocalSkinTone.current?.accent
+        ?: if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
+    val perch = AppSkins.current?.perch
     Row(
         Modifier.fillMaxSize().selectableGroup().onGloballyPositioned { menuCoordinates = it }
             .pointerInput(itemCount) {
@@ -139,6 +144,11 @@ internal fun NavigationItems(
                 val height = size.height - 2 * inset
                 drawRoundRect(pill, Offset(left / total, inset), Size(unit, height),
                     CornerRadius(height / 2), alpha = total.coerceAtMost(1f))
+                // 主题的小装饰站在选中块上沿，跟着它一起滑；高度正好是选中块到胶囊边的那道缝
+                if (perch != null) {
+                    val w = inset * perch.aspect
+                    drawSkinArt(perch, Offset(left / total + 15.dp.toPx(), 0.5.dp.toPx()), w, alpha = total.coerceAtMost(1f))
+                }
             }.padding(horizontal = ItemInset),
         horizontalArrangement = Arrangement.spacedBy(ItemGap),
         verticalAlignment = Alignment.CenterVertically,
