@@ -107,16 +107,13 @@ internal class PidaiStage(
     val panel = PidaiPanelState()
     private var hovering by mutableStateOf(false)
 
-    /** 收起过几次：开着时按住说的话，识别完已经收起了就作废。 */
-    private var closings = 0
-
     /** 这次按住说话自己截了图，取消时才删；开着时用的是打开那一刻的，得留着。 */
     private var ownShot = false
     var hover: Boolean
         get() = hovering
         set(value) {
             hovering = value
-            if (!value) closings++
+            if (!value) panel.agent.closings++
             // 截图只活到这次小岱收起
             if (!value) dropShot()
         }
@@ -308,9 +305,9 @@ internal class PidaiStage(
         // 按下那一刻的页面：说话期间页面可能还在变，以开口时看到的为准
         ownShot = !hover
         if (ownShot) shoot(isCurrent) {}
-        val session = closings.takeIf { hover }
+        val session = panel.agent.closings.takeIf { hover }
         voice.begin(key) { text ->
-            if (!isCurrent() || session != null && session != closings) return@begin
+            if (!isCurrent() || session != null && session != panel.agent.closings) return@begin
             AgentPendingPrompt.set(text)
             open()
         }
@@ -831,12 +828,22 @@ private fun FloatingOrb(
                         swinging[0] = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { motion.grab(hold.y / size.height) }
                         scope.launch { leap.animateTo(0f, tween(120)) }
                         scope.launch { hang.animateTo(0f, tween(120)) }
-                        carry(start)
-                        val finished = drag(down.id) { change ->
-                            change.consume()
-                            carry(change)
+                        var dropped = false
+                        val finished = try {
+                            carry(start)
+                            drag(down.id) { change ->
+                                change.consume()
+                                carry(change)
+                            }.also { dropped = true }
+                        } finally {
+                            com.xjtu.toolbox.agent.PidaiTouch.orbHeld = false
+                            // 拖到一半窗口变了，这段手势作废：放手，按新的大小摆
+                            if (!dropped) {
+                                carried = null
+                                motion.release()
+                                scope.launch { hang.animateTo(if (prefs.getInt("side", 1) > 0) 1f else -1f) }
+                            }
                         }
-                        com.xjtu.toolbox.agent.PidaiTouch.orbHeld = false
                         throwTo(if (finished) tracker.calculateVelocity().let { Offset(it.x, it.y) } else Offset.Zero)
                     }
                 },

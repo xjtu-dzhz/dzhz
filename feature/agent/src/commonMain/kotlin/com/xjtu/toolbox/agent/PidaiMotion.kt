@@ -147,7 +147,9 @@ class PidaiMotion {
      */
     suspend fun grab(at: Float = HEAD) {
         held = true
-        grip = at.coerceIn(HEAD, 0.5f)
+        val gripTo = at.coerceIn(HEAD, 0.9f)
+        // 身子还歪着时换抓的地方，慢慢挪过去，不然会跳一下
+        if (sway.getDistance() < 1f) grip = gripTo
         // 上一次还没荡完的接着荡
         body -= hand
         hand = Offset.Zero
@@ -161,6 +163,7 @@ class PidaiMotion {
             val dt = if (last == 0L) 0f else ((time - last) / 1e9f).coerceAtMost(0.05f)
             last = time
             if (dt <= 0f) continue
+            grip += (gripTo - grip) * (dt / (dt + 0.05f))
             val before = handSpeed
             // 触摸点一格一格地来，速度抹平一点再用
             handSpeed += ((hand - seen) / dt - handSpeed) * (dt / (dt + 0.02f))

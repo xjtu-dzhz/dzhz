@@ -542,7 +542,10 @@ internal fun ChatPanel(
             onVoiceStart = {
                 keyboard?.hide()
                 // 松手识别完直接发出去；输入框里已经打了字的，接在后面一起发
+                val opened = panel?.closings
                 voice?.begin(config.voiceKey) { text ->
+                    // 识别完之前卡片已经收起：作废，不发也不把卡片重新打开
+                    if (panel?.closings != opened) return@begin
                     input = if (input.isBlank()) text else "${input.trimEnd()} $text"
                     if (vm.draftImages.isEmpty()) send()
                 }

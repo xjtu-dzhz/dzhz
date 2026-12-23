@@ -22,6 +22,9 @@ class AgentPanelState {
     /** 请输入框取焦点、弹出键盘。输入框取到就清掉，再次组合时不会重来一遍。 */
     var focusRequested by mutableStateOf(false)
 
+    /** 收起过几次：开着时说的话，识别完已经收起了就作废。由卡片加。 */
+    var closings = 0
+
     /** 设置页开着：卡片不能收到只剩输入栏。由对话页写。 */
     var pinned by mutableStateOf(false)
 

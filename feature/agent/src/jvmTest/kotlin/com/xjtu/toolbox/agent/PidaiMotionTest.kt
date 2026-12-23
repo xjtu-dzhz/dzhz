@@ -120,5 +120,22 @@ class PidaiMotionTest {
         motion.release()
     }
 
+    @Test
+    fun `身子还抻着时换个地方抓，画面不跳`() {
+        val motion = PidaiMotion()
+        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
+        val first = scope.launch { motion.grab(0.2f) }
+        frames(1)
+        repeat(8) { motion.drag(Offset(0f, 14f)); frames(1) }
+        fun shift() = Layer(Size(100f, 100f)).also { with(motion) { it.pose(1f, 100f) } }.translationY
+        val before = shift()
+        first.cancel()
+        scope.launch { motion.grab(0.8f) }
+        assertEquals(before, shift(), 0.01f)
+        frames(1)
+        assertEquals(before, shift(), 3f)
+        motion.release()
+    }
+
     private class Layer(override val size: Size) : GraphicsLayerScope by GraphicsLayerScope()
 }
