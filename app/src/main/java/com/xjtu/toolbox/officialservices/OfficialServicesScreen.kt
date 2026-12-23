@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.foundation.combinedClickable
@@ -71,6 +73,7 @@ import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
+import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.searchRanked
@@ -88,6 +91,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val ALL = "全部"
+
+/** 一网通办官网（superapp）首页：顶栏齿轮直开这一页，宫格里没有的入口在官网自己找。 */
+private const val SUPERAPP_HOME_URL = "https://superapp.xjtu.edu.cn"
 
 /**
  * 官方服务：学校官方服务入口的宫格页。点服务在内置浏览器里打开，**带着 App 的统一认证
@@ -180,6 +186,13 @@ fun OfficialServicesScreen(
         title = "官方服务",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        actions = {
+            // 齿轮：直接进一网通办官网（superapp）。走 openUrl 才会先等统一认证补新、再由内置浏览器
+            // 注入 TGC，登录态有效时免密进官网；宫格之外的入口（专区、临时活动）在这里自己找。
+            CouiToolbarActionButton(onClick = { openUrl(SUPERAPP_HOME_URL) }) {
+                top.yukonga.miuix.kmp.basic.Icon(Icons.Default.Settings, contentDescription = "在浏览器打开一网通办官网")
+            }
+        },
     ) { page ->
         val glassTop = page.top
         // 两个 Overlay 都放在这一层 Box 里
