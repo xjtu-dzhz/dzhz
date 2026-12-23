@@ -16,7 +16,7 @@ import kotlin.math.min
  * size 使用像素；Compose 中优先使用 rememberCouiPressMotion。
  */
 class CouiPressMotion(scope: CoroutineScope, private val density: Float) {
-    private val spring = CouiSpring(1f, 0.001f)
+    private val spring = CouiSpring(scope, 1f, 0.001f)
     private var disposed = false
     private var candy = false
     val scale: State<Float> = spring.state

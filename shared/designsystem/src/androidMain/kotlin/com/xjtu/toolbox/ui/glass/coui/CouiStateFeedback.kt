@@ -12,6 +12,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -37,6 +38,7 @@ import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.unit.toSize
 import com.xjtu.toolbox.ui.glass.coui.isCouiTouchCancelled
 import com.xjtu.toolbox.ui.glass.coui.CouiTheme
+import kotlinx.coroutines.CoroutineScope
 
 /** 导航项过滤 state_pressed, COUIMaskRippleDrawable 实际只绘 hover -> focus。 */
 @Composable
@@ -88,7 +90,8 @@ fun Modifier.couiToolbarFeedback(
 
 @Composable
 private fun rememberMaskProgress(active: Boolean): State<Float> {
-    val effect = remember { CouiStateProgress() }
+    val scope = rememberCoroutineScope()
+    val effect = remember { CouiStateProgress(scope) }
     SideEffect { effect.setActive(active) }
     DisposableEffect(effect) { onDispose { effect.dispose() } }
     return effect.progress
@@ -108,7 +111,8 @@ fun Modifier.couiButtonFeedback(dark: Boolean = CouiTheme.isDark, interactionSou
     val pressed by interactionSource.collectIsPressedAsState()
     val hover = rememberMaskProgress(enabled && (hovered || hoverLocked))
     val focus = rememberMaskProgress(enabled && focused)
-    val listPress = if (list && pressFeedback) remember { CouiListPressMask() } else null
+    val scope = rememberCoroutineScope()
+    val listPress = if (list && pressFeedback) remember { CouiListPressMask(scope) } else null
     if (listPress != null) {
         SideEffect { listPress.updateState(enabled, pressed) }
         val view = LocalView.current
@@ -184,8 +188,8 @@ internal fun Modifier.couiSwitchFocusOutline(
 }
 
 /** ListSelectedItemLayout 的容器蒙层：DOWN 立即启动，短点按/CANCEL 达到 .7 再退场。 */
-private class CouiListPressMask {
-    private val effect = CouiStateProgress()
+private class CouiListPressMask(scope: CoroutineScope) {
+    private val effect = CouiStateProgress(scope)
     val progress: Float get() = effect.value
     private var touched = false
     private var semanticPressed = false

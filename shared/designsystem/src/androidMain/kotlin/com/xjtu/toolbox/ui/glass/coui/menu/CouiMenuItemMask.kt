@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -25,8 +26,9 @@ internal fun couiMenuItemMask(
     val pressColor = if (dark) 0x33FFFFFF else 0x1F000000
     val hoverColor = if (dark) 0x26FFFFFF else 0x14000000
     val evaluator = remember { ArgbEvaluator() }
-    val pressProgress = remember(interactionSource, enabled) { CouiStateProgress() }
-    val hoverProgress = remember(interactionSource, enabled) { CouiStateProgress() }
+    val scope = rememberCoroutineScope()
+    val pressProgress = remember(interactionSource, enabled) { CouiStateProgress(scope) }
+    val hoverProgress = remember(interactionSource, enabled) { CouiStateProgress(scope) }
     DisposableEffect(pressProgress, hoverProgress) {
         onDispose { pressProgress.dispose(); hoverProgress.dispose() }
     }

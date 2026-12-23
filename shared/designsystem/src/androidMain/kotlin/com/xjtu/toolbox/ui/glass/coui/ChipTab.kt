@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.ui.glass.coui.CouiText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,10 +43,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.dynamicanimation.animation.FloatValueHolder
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
-import kotlin.math.PI
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * 受控单选分类项。重复点击仍回调，由宿主决定选中值；组件不自行取消选中。
@@ -129,7 +127,8 @@ private fun ChipSurface(
     renderer: CouiFloatingRenderer,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val alpha = remember { ChipSelectionAlpha(selected) }
+    val scope = rememberCoroutineScope()
+    val alpha = remember { ChipSelectionAlpha(scope, selected) }
     LaunchedEffect(selected) { alpha.select(selected) }
     DisposableEffect(alpha) { onDispose { alpha.dispose() } }
     val density = LocalDensity.current.density
@@ -205,19 +204,14 @@ private fun ChipSurface(
     }
 }
 
-private class ChipSelectionAlpha(selected: Boolean) {
-    private val holder = FloatValueHolder(if (selected) 1f else 0f)
-    var value by mutableFloatStateOf(holder.value)
+private class ChipSelectionAlpha(scope: CoroutineScope, selected: Boolean) {
+    var value by mutableFloatStateOf(if (selected) 1f else 0f)
         private set
-    private val animation = SpringAnimation(holder).apply {
-        spring = SpringForce().apply {
-            stiffness = ((2.0 * PI / 0.2f) * (2.0 * PI / 0.2f)).toFloat()
-            dampingRatio = 1f
-        }
-        setMinimumVisibleChange(1f / 256f)
-        addUpdateListener { _, position, _ -> value = position }
+    private val animation = CouiSpringAnimation(scope, value) { position, _ -> value = position }.apply {
+        stiffness = couiStiffness(0.2f)
+        minimumVisibleChange = 1f / 256f
     }
 
-    fun select(selected: Boolean) { animation.animateToFinalPosition(if (selected) 1f else 0f) }
+    fun select(selected: Boolean) { animation.animateTo(if (selected) 1f else 0f) }
     fun dispose() { animation.cancel() }
 }

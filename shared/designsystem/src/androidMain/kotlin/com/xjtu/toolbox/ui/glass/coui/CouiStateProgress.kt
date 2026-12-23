@@ -1,14 +1,14 @@
 package com.xjtu.toolbox.ui.glass.coui
 
 import androidx.compose.runtime.State
-import com.xjtu.toolbox.ui.glass.coui.CouiSpring
+import kotlinx.coroutines.CoroutineScope
 
 /** StateEffectAnimator 的原始进度与短按最低进度；状态选择和颜色仍由消费者持有。 */
-internal class CouiStateProgress(initial: Float = 0f) {
+internal class CouiStateProgress(scope: CoroutineScope, initial: Float = 0f) {
     private var active = initial > 0f
     private var pendingRelease = false
     private var onHidden: (() -> Unit)? = null
-    private val spring: CouiSpring = CouiSpring(initial * ProgressMax) {
+    private val spring: CouiSpring = CouiSpring(scope, initial * ProgressMax) {
         if (pendingRelease && spring.value > MinimumPress && spring.value < ProgressMax) {
             pendingRelease = false
             animate(0f)

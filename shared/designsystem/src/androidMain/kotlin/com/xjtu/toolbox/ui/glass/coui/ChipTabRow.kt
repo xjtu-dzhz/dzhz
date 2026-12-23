@@ -6,9 +6,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
-import android.view.Choreographer
 import android.view.ViewConfiguration
-import android.view.animation.AnimationUtils
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -26,10 +24,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,15 +65,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
-import androidx.dynamicanimation.animation.FloatValueHolder
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private val ChipMaskFade = 12.dp
 private val ChipShadowExpansion = 100.dp
@@ -137,9 +138,10 @@ fun ChipTabRow(
     require(itemSpacing.value.isFinite() && itemSpacing >= 0.dp) { "分类间距必须为有限非负值" }
     require(animationLevel in 1..4) { "动画等级必须在 1 到 4 之间" }
     require(renderers.size == items.size && renderers.distinct().size == renderers.size) { "每个分类项必须使用独立渲染器" }
+    val scope = rememberCoroutineScope()
     val scroll = rememberSaveable(animationLevel, saver = Saver<ChipRowScroll, Int>(
-        save = { it.position }, restore = { ChipRowScroll(animationLevel, it, true) },
-    )) { ChipRowScroll(animationLevel) }
+        save = { it.position }, restore = { ChipRowScroll(scope, animationLevel, it, true) },
+    )) { ChipRowScroll(scope, animationLevel) }
     DisposableEffect(scroll) { onDispose { scroll.dispose() } }
     val context = LocalContext.current
     val configuration = remember(context) { ViewConfiguration.get(context) }
@@ -303,7 +305,12 @@ private fun Modifier.chipMask(scroll: ChipRowScroll, padding: Dp, viewportLayer:
     }
 }
 
-private class ChipRowScroll(animationLevel: Int, initialPosition: Int = 0, private var initialized: Boolean = false) {
+private class ChipRowScroll(
+    private val scope: CoroutineScope,
+    animationLevel: Int,
+    initialPosition: Int = 0,
+    private var initialized: Boolean = false,
+) {
     var position by mutableIntStateOf(initialPosition)
         private set
     var maximum by mutableIntStateOf(0)
@@ -316,42 +323,49 @@ private class ChipRowScroll(animationLevel: Int, initialPosition: Int = 0, priva
     private var layoutRtl: Boolean? = null
     private var lastSelectedKey: Any? = null
     private var lastSelectedIndex = -1
-    private var frameTime = 0L
-    private var frameSeconds = 0.016f
     private var nominalFrameSeconds = 0.016f
-    private var animationStartMillis = 0L
     private var screenWidth = 1
     private var disposed = false
     private val physics = CouiScrollPhysics(animationLevel)
-    private val holder = FloatValueHolder()
-    private val selection = SpringAnimation(holder).apply {
-        spring = SpringForce().apply {
-            stiffness = ((2.0 * PI / 0.4f) * (2.0 * PI / 0.4f)).toFloat()
-            dampingRatio = 0.8f
-        }
-        addUpdateListener { _, value, _ -> position = value.roundToInt().coerceIn(0, maximum) }
+    private val selection = CouiSpringAnimation(scope) { value, _ -> position = value.roundToInt().coerceIn(0, maximum) }.apply {
+        stiffness = couiStiffness(0.4f)
+        dampingRatio = 0.8f
     }
-    private val choreographer = Choreographer.getInstance()
-    private val frame = object : Choreographer.FrameCallback {
-        override fun doFrame(time: Long) {
-            if (disposed || !physics.running) return
-            frameSeconds = if (frameTime == 0L) frameSeconds else (time - frameTime) / 1_000_000_000f
-            frameTime = time
-            val old = position
-            physics.update(frameSeconds, (AnimationUtils.currentAnimationTimeMillis() - animationStartMillis).toFloat())
-            var next = physics.current
-            if (next < 0 || next > maximum) {
-                val edge = if (next < 0) 0 else maximum
-                val raw = next - edge
-                val distance = screenWidth * 0.3731f
-                next = edge + ((raw * distance).toDouble() / sqrt((distance * distance + raw * raw).toDouble())).toInt()
+    private var fling: Job? = null
+
+    private fun startFling() {
+        fling?.cancel()
+        if (!physics.running) return
+        val released = TimeSource.Monotonic.markNow()
+        fling = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var lastFrame = 0L
+            var elapsedSeconds = 0f
+            while (!disposed && physics.running) withFrameNanos { time ->
+                if (disposed || !physics.running) return@withFrameNanos
+                // 第一帧没有上一帧可比，从松手那一刻算起
+                val seconds = if (lastFrame == 0L) released.elapsedNow().inWholeMicroseconds / 1_000_000f
+                    else (time - lastFrame) / 1_000_000_000f
+                lastFrame = time
+                elapsedSeconds += seconds
+                advanceFling(seconds, elapsedSeconds * 1000f)
             }
-            if ((old >= 0 && next < 0) || (old <= maximum && next > maximum)) {
-                physics.returnToBounds(next, maximum, preserveVelocity = true)
-            }
-            position = if (maximum == 0) 0 else next
-            if (physics.running) choreographer.postFrameCallback(this)
         }
+    }
+
+    private fun advanceFling(frameSeconds: Float, elapsedMillis: Float) {
+        val old = position
+        physics.update(frameSeconds, elapsedMillis)
+        var next = physics.current
+        if (next < 0 || next > maximum) {
+            val edge = if (next < 0) 0 else maximum
+            val raw = next - edge
+            val distance = screenWidth * 0.3731f
+            next = edge + ((raw * distance).toDouble() / sqrt((distance * distance + raw * raw).toDouble())).toInt()
+        }
+        if ((old >= 0 && next < 0) || (old <= maximum && next > maximum)) {
+            physics.returnToBounds(next, maximum, preserveVelocity = true)
+        }
+        position = if (maximum == 0) 0 else next
     }
 
     fun layout(viewport: Int, padding: Int, contentWidth: Int, lefts: IntArray, widths: IntArray, rtl: Boolean,
@@ -387,8 +401,8 @@ private class ChipRowScroll(animationLevel: Int, initialPosition: Int = 0, priva
 
     fun stopScroll() {
         physics.stop()
-        choreographer.removeFrameCallback(frame)
-        frameTime = 0L
+        fling?.cancel()
+        fling = null
         selection.cancel()
     }
 
@@ -413,10 +427,7 @@ private class ChipRowScroll(animationLevel: Int, initialPosition: Int = 0, priva
             position > maximum && fingerVelocity >= 1500 || position < 0 && fingerVelocity <= -1500)
         if (fling) physics.fling(position, -fingerVelocity, nominalFrameSeconds)
         else physics.returnToBounds(position, maximum, initialVelocity = if (speed > minimumVelocity) -fingerVelocity.toFloat() else null)
-        frameTime = System.nanoTime()
-        animationStartMillis = AnimationUtils.currentAnimationTimeMillis()
-        choreographer.removeFrameCallback(frame)
-        if (physics.running) choreographer.postFrameCallback(frame)
+        startFling()
     }
 
     fun reveal(index: Int) {
@@ -432,10 +443,9 @@ private class ChipRowScroll(animationLevel: Int, initialPosition: Int = 0, priva
             else -> return
         }.coerceIn(0, maximum)
         stopScroll()
-        holder.value = position.toFloat()
-        selection.setStartValue(position.toFloat())
-        selection.setStartVelocity(0f)
-        selection.animateToFinalPosition(target.toFloat())
+        selection.value = position.toFloat()
+        selection.velocity = 0f
+        selection.animateTo(target.toFloat())
     }
 
     fun scrollBy(delta: Float) {

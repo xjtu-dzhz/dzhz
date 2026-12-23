@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.ui.glass.coui.CouiIcon as Icon
 import com.xjtu.toolbox.ui.glass.coui.CouiText as Text
 import androidx.compose.runtime.Composable
@@ -118,6 +119,7 @@ import com.xjtu.toolbox.ui.overlay.ElementTransform
 import com.xjtu.toolbox.ui.overlay.OverlayHostState
 import com.xjtu.toolbox.ui.overlay.OverlayLayer
 import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
+import kotlinx.coroutines.CoroutineScope
 
 internal val CouiMenuItemHeight = 40.dp
 internal val CouiMenuMinWidth = 128.dp
@@ -211,7 +213,8 @@ private fun <T> CouiMenuContent(
         )
         return
     }
-    val selection = remember { CouiMenuSelection() }
+    val scope = rememberCoroutineScope()
+    val selection = remember { CouiMenuSelection(scope) }
     val effectivePlacement = resolveCouiMenuPlacement(placement, anchor)
     val motion = rememberCouiMenuMotion(expanded, morph = effectivePlacement == CouiMenuPlacement.FromElement)
     val touchMotion = rememberCouiTouchMotion(expanded)
@@ -250,16 +253,16 @@ private fun <T> CouiMenuContent(
     }
 }
 
-internal class CouiMenuSelection {
+internal class CouiMenuSelection(private val scope: CoroutineScope) {
     val pressedIndex = mutableStateOf<Int?>(null)
     val pressedIndicatorIndex = mutableStateOf<Int?>(null)
     val pressedIndicatorSession = mutableIntStateOf(0)
-    var pressedIndicatorProgress by mutableStateOf(CouiStateProgress())
+    var pressedIndicatorProgress by mutableStateOf(CouiStateProgress(scope))
     var pressHandoff by mutableStateOf(false)
 
     fun restartIndicator() {
         pressedIndicatorProgress.dispose()
-        pressedIndicatorProgress = CouiStateProgress()
+        pressedIndicatorProgress = CouiStateProgress(scope)
         pressHandoff = false
         pressedIndicatorSession.intValue++
     }
@@ -268,7 +271,7 @@ internal class CouiMenuSelection {
         pressedIndicatorProgress.dispose()
         pressedIndex.value = null
         pressedIndicatorIndex.value = 0
-        pressedIndicatorProgress = CouiStateProgress(progress)
+        pressedIndicatorProgress = CouiStateProgress(scope, progress)
         pressHandoff = true
         pressedIndicatorSession.intValue++
     }

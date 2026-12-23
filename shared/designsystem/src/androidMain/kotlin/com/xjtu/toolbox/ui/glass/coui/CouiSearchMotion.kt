@@ -8,14 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.dynamicanimation.animation.FloatValueHolder
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
-import kotlin.math.PI
+import kotlinx.coroutines.CoroutineScope
 
 /** 顶栏搜索与普通工具栏的连续展收, 不持有查询或 renderer。 */
 @Stable
 internal class CouiSearchMotion(
+    private val scope: CoroutineScope,
     private val enabled: Boolean,
     private val expandedState: State<Boolean>,
 ) {
@@ -33,7 +31,7 @@ internal class CouiSearchMotion(
         private set
     val actionBoundsTransform = BoundsTransform { _, _ ->
         // 收起时搜索表面先让位, 常驻操作保持工具栏的返回节奏。
-        val force = if (expanded) searchAnimation.spring else toolbarAnimation.spring
+        val force = if (expanded) searchAnimation else toolbarAnimation
         spring(
             dampingRatio = force.dampingRatio,
             stiffness = force.stiffness,
@@ -50,19 +48,19 @@ internal class CouiSearchMotion(
         if (!enabled) return
         retained = true
         animationRunning = true
-        searchAnimation.spring.apply {
+        searchAnimation.apply {
             dampingRatio = 1f - 0.2f
-            stiffness = searchStiffness(if (value) 0.55f else 0.45f)
+            stiffness = couiStiffness(if (value) 0.55f else 0.45f)
         }
-        toolbarAnimation.spring.apply {
+        toolbarAnimation.apply {
             dampingRatio = 1f - if (value) 0.3f else 0.2f
-            stiffness = searchStiffness(if (value) 0.40f else 0.50f)
+            stiffness = couiStiffness(if (value) 0.40f else 0.50f)
         }
-        if (!searchAnimation.isRunning) searchAnimation.setStartValue(progress * 1000f)
-        if (!toolbarAnimation.isRunning) toolbarAnimation.setStartValue((1f - toolbarAlpha) * 1000f)
+        if (!searchAnimation.isRunning) searchAnimation.value = progress * 1000f
+        if (!toolbarAnimation.isRunning) toolbarAnimation.value = (1f - toolbarAlpha) * 1000f
         // 运行中只改目标, 不 cancel 或清零速度。
-        searchAnimation.animateToFinalPosition(if (value) 1000f else 0f)
-        toolbarAnimation.animateToFinalPosition(if (value) 1000f else 0f)
+        searchAnimation.animateTo(if (value) 1000f else 0f)
+        toolbarAnimation.animateTo(if (value) 1000f else 0f)
     }
 
     fun finishCollapse() {
@@ -83,20 +81,20 @@ internal class CouiSearchMotion(
         toolbarAnimation.cancel()
     }
 
-    private fun newAnimation(toolbar: Boolean): SpringAnimation = SpringAnimation(FloatValueHolder()).apply {
-        spring = SpringForce().apply { dampingRatio = 0.8f; stiffness = searchStiffness(0.55f) }
-        setMinimumVisibleChange(0.001f)
-        addUpdateListener { _, value, _ ->
-            if (toolbar) toolbarAlpha = (1f - value / 1000f).coerceIn(0f, 1f) else progress = value / 1000f
-        }
-        if (!toolbar) addEndListener { _, cancelled, _, _ ->
-            if (!cancelled) {
+    private fun newAnimation(toolbar: Boolean) = CouiSpringAnimation(
+        scope,
+        onEnd = { cancelled ->
+            if (!toolbar && !cancelled) {
                 progress = if (expanded) 1f else 0f
                 retained = expanded
                 animationRunning = false
             }
-        }
+        },
+    ) { value, _ ->
+        if (toolbar) toolbarAlpha = (1f - value / 1000f).coerceIn(0f, 1f) else progress = value / 1000f
+    }.apply {
+        dampingRatio = 0.8f
+        stiffness = couiStiffness(0.55f)
+        minimumVisibleChange = 0.001f
     }
 }
-
-private fun searchStiffness(response: Float): Float = ((2.0 * PI / response) * (2.0 * PI / response)).toFloat()

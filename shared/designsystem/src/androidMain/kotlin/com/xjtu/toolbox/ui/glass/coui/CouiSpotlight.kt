@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -25,12 +26,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntSize
-import androidx.dynamicanimation.animation.FloatValueHolder
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
-import com.xjtu.toolbox.ui.glass.coui.isCouiTouchCancelled
-import kotlin.math.PI
-import kotlin.math.pow
+import kotlinx.coroutines.CoroutineScope
 
 /** 原厂跟手光预设; 半径及光源高度使用设备像素, 不随 density 换算。 */
 enum class SpotlightPreset(
@@ -121,8 +117,9 @@ private fun runtimeSpotlight(
 ): Pair<Modifier, (DrawScope.() -> Unit)?> {
     val diagnostic = rememberUpdatedState(onDiagnostic)
     val currentInputTarget by rememberUpdatedState(inputTarget)
+    val scope = rememberCoroutineScope()
     val light = remember(style.startRadius, style.endRadius) {
-        SpotlightState(style.startRadius, style.endRadius) { diagnostic.value(it) }
+        SpotlightState(scope, style.startRadius, style.endRadius) { diagnostic.value(it) }
     }
     DisposableEffect(light) {
         onDispose { light.dispose() }
@@ -230,6 +227,7 @@ private fun runtimeSpotlight(
 }
 
 private class SpotlightState(
+    private val scope: CoroutineScope,
     private val startRadius: Float,
     private val endRadius: Float,
     private val onDiagnostic: (SpotlightDiagnostic) -> Unit,
@@ -238,28 +236,14 @@ private class SpotlightState(
     private var disposed = false
     private var extinguishing = false
     private var bounds = IntSize.Zero
-    private val progressValue = FloatValueHolder()
-    private val positionXValue = FloatValueHolder()
-    private val positionYValue = FloatValueHolder()
 
     // COUI 的这条路径与 AndroidX 旧版弹簧一致: 持续重定向, 而不是每个 MOVE 重启动画。
-    private val positionXAnimation = SpringAnimation(positionXValue).apply {
-        spring = createSpring(0.35f, 0.15f)
-        setMinimumVisibleChange(0.0001f)
-        addUpdateListener { _, value, _ -> position = position.copy(x = value) }
-    }
-    private val positionYAnimation = SpringAnimation(positionYValue).apply {
-        spring = createSpring(0.35f, 0.15f)
-        setMinimumVisibleChange(0.0001f)
-        addUpdateListener { _, value, _ -> position = position.copy(y = value) }
-    }
-    private val progressSpring = createSpring(0.15f, 0f)
-    private val progressAnimation = SpringAnimation(progressValue).apply {
-        spring = progressSpring
-        // 保留厂商 0..10000 的原始进度及其终止阈值, 只在绘制时归一化。
-        setMinimumVisibleChange(1f)
-        addUpdateListener { _, value, _ -> updateProgress(value) }
-    }
+    private val positionXAnimation = positionSpring { position = position.copy(x = it) }
+    private val positionYAnimation = positionSpring { position = position.copy(y = it) }
+
+    // 保留厂商 0..10000 的原始进度及其终止阈值, 只在绘制时归一化。
+    private val progressAnimation: CouiSpringAnimation =
+        CouiSpringAnimation(scope) { value, _ -> updateProgress(value) }.apply { stiffness = couiStiffness(0.15f) }
 
     var progress by mutableFloatStateOf(0f)
         private set
@@ -274,13 +258,13 @@ private class SpotlightState(
 
     fun move(target: Offset) {
         if (disposed) return
-        if (progressValue.value == 0f) {
-            positionXValue.value = target.x
-            positionYValue.value = target.y
+        if (progressAnimation.value == 0f) {
+            positionXAnimation.value = target.x
+            positionYAnimation.value = target.y
             position = target
         } else {
-            positionXAnimation.animateToFinalPosition(target.x)
-            positionYAnimation.animateToFinalPosition(target.y)
+            positionXAnimation.animateTo(target.x)
+            positionYAnimation.animateTo(target.y)
         }
     }
 
@@ -289,16 +273,16 @@ private class SpotlightState(
         extinguishing = false
         reportNextDraw = true
         onDiagnostic(SpotlightDiagnostic.Pressed)
-        progressSpring.stiffness = responseToStiffness(0.15f)
-        progressAnimation.animateToFinalPosition(10000f)
+        progressAnimation.stiffness = couiStiffness(0.15f)
+        progressAnimation.animateTo(10000f)
     }
 
     fun release() {
         if (disposed || extinguishing) return
         extinguishing = true
         onDiagnostic(SpotlightDiagnostic.Released(progress))
-        progressSpring.stiffness = responseToStiffness(0.4f)
-        progressAnimation.animateToFinalPosition(0f)
+        progressAnimation.stiffness = couiStiffness(0.4f)
+        progressAnimation.animateTo(0f)
     }
 
     fun dispose() {
@@ -336,12 +320,11 @@ private class SpotlightState(
             y - radius > bounds.height || y + radius < 0f
     }
 
-    private fun createSpring(response: Float, bounce: Float): SpringForce = SpringForce().apply {
-        stiffness = responseToStiffness(response)
-        dampingRatio = 1f - bounce
+    private fun positionSpring(onValue: (Float) -> Unit) = CouiSpringAnimation(scope) { value, _ -> onValue(value) }.apply {
+        stiffness = couiStiffness(0.35f)
+        dampingRatio = 1f - 0.15f
+        minimumVisibleChange = 0.0001f
     }
-
-    private fun responseToStiffness(response: Float): Float = (2.0 * PI / response).pow(2.0).toFloat()
 }
 
 // COUI SpotLight.AGSL_SOURCE, 保留厂商光照和噪声计算。

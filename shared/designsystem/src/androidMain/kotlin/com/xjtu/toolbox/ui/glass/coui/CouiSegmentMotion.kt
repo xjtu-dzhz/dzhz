@@ -11,6 +11,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import kotlinx.coroutines.CoroutineScope
 
 /** 原厂先分配自然宽度，再对超出均值的项目做水位分配；宽度不足时保留短标签。 */
 internal fun segmentWidths(natural: List<Float>, available: Int): List<Int> {
@@ -89,12 +90,12 @@ internal class SegmentSelectionSession(selected: Int) {
     }
 }
 
-internal class CouiSegmentMotion {
+internal class CouiSegmentMotion(scope: CoroutineScope) {
     private var disposed = false
-    private val position = CouiSpring(0f)
-    private val width = CouiSpring(0f)
-    private val height = CouiSpring(0f)
-    private val rubber = CouiSpring(0f)
+    private val position = CouiSpring(scope, 0f)
+    private val width = CouiSpring(scope, 0f)
+    private val height = CouiSpring(scope, 0f)
+    private val rubber = CouiSpring(scope, 0f)
     private var geometry: SegmentGeometry? = null
     private var widthLimit = Float.MAX_VALUE
     private var rubberAnchor = 0f

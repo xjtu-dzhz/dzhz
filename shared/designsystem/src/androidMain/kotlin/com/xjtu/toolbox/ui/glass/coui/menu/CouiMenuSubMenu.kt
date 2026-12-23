@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -67,6 +68,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -74,9 +76,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal class CouiMenuPanel<T>(val scroll: ScrollState) {
+internal class CouiMenuPanel<T>(scope: CoroutineScope, val scroll: ScrollState) {
     val scrollBar = CouiMenuScrollBar(scroll)
-    val selection = CouiMenuSelection()
+    val selection = CouiMenuSelection(scope)
     var items = emptyList<CouiMenuItem<T>>()
     var itemTops = emptyList<Int>()
     var itemHeight = 0
@@ -172,8 +174,9 @@ internal fun <T> CouiMenuWithSubMenu(
     val state = remember { SubMenuState<T>() }
     val mainScroll = rememberScrollState()
     val childScroll = rememberScrollState()
-    val main = remember { CouiMenuPanel<T>(mainScroll) }
-    val child = remember { CouiMenuPanel<T>(childScroll) }
+    val scope = rememberCoroutineScope()
+    val main = remember { CouiMenuPanel<T>(scope, mainScroll) }
+    val child = remember { CouiMenuPanel<T>(scope, childScroll) }
     val effectivePlacement = resolveCouiMenuPlacement(placement, anchor)
     val motion = rememberCouiMenuMotion(expanded, morph = effectivePlacement == CouiMenuPlacement.FromElement)
     val mainTouch = rememberCouiTouchMotion(expanded)

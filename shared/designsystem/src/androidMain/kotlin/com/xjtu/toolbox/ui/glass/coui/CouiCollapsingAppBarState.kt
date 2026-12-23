@@ -8,6 +8,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
@@ -20,10 +21,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.dynamicanimation.animation.FloatValueHolder
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
-import kotlin.math.PI
+import kotlin.math.ceil
+import kotlinx.coroutines.CoroutineScope
 
 object CouiCollapsingAppBarDefaults {
     val titleHeight = 116.dp
@@ -44,7 +43,7 @@ object CouiCollapsingAppBarDefaults {
 
 /** 正向先折叠顶栏；反向在内容到顶后展开。与实际滚动列表共享同一个 nestedScrollConnection。 */
 @Stable
-class CouiCollapsingAppBarState internal constructor(rangePx: Float, initialFraction: Float,
+class CouiCollapsingAppBarState internal constructor(private val scope: CoroutineScope, rangePx: Float, initialFraction: Float,
     restoreFraction: Float = initialFraction, initialSearching: Boolean = false) {
     internal var rangePx by mutableFloatStateOf(rangePx)
     internal var offsetPx by mutableFloatStateOf((if (initialSearching) 1f else initialFraction).coerceIn(0f, 1f) * rangePx)
@@ -53,8 +52,8 @@ class CouiCollapsingAppBarState internal constructor(rangePx: Float, initialFrac
     private var logicalOffset = offsetPx
     internal var searchLocked = false
     internal var canScroll: () -> Boolean = { true }
-    private var snap: SpringAnimation? = null
-    private var contentSnap: SpringAnimation? = null
+    private var snap: CouiSpringAnimation? = null
+    private var contentSnap: CouiSpringAnimation? = null
     private var searching = initialSearching
     private var hasSearchBar = true
     private var expandedHeight = CouiCollapsingAppBarDefaults.titleOnlyHeight
@@ -116,31 +115,26 @@ class CouiCollapsingAppBarState internal constructor(rangePx: Float, initialFrac
         logicalOffset = target
         // CoordinatorScrollingViewAnimator：直接滚动时列表立即消费目标；吸附才单独动画。
         if (animateContent) {
-            val child = contentSnap ?: SpringAnimation(FloatValueHolder(contentOffsetPx)).apply {
-                spring = SpringForce(target).apply { dampingRatio = 1f }
-                addUpdateListener { _, value, _ -> contentOffsetPx = (-Math.round(-value)).toFloat().coerceIn(0f, rangePx) }
-            }.also { contentSnap = it }
-            child.spring.stiffness = ((2 * PI / response).let { it * it }).toFloat()
-            child.setStartValue(contentOffsetPx)
-            child.animateToFinalPosition(target)
+            val child = contentSnap ?: CouiSpringAnimation(scope) { value, _ -> contentOffsetPx = wholePixel(value) }
+                .also { contentSnap = it }
+            child.stiffness = couiStiffness(response)
+            child.value = contentOffsetPx
+            child.animateTo(target)
         } else {
             contentSnap?.cancel()
             // 内容改为直接跟随滚动后，下一次吸附不能继承旧 pending 目标或速度。
             contentSnap = null
             contentOffsetPx = target
         }
-        val animation = snap ?: SpringAnimation(FloatValueHolder(offsetPx)).apply {
-            spring = SpringForce(target).apply {
-                dampingRatio = 1f
-            }
-            setMinimumVisibleChange(1f)
-            addUpdateListener { _, value, _ -> offsetPx = (-Math.round(-value)).toFloat().coerceIn(0f, rangePx) }
-        }.also { snap = it }
-        animation.spring.stiffness = ((2 * PI / response).let { it * it }).toFloat()
+        val animation = snap ?: CouiSpringAnimation(scope) { value, _ -> offsetPx = wholePixel(value) }.also { snap = it }
+        animation.stiffness = couiStiffness(response)
         // COUIViewOffsetHelper 每次重定向都把可见的整数位置设回 start，保留运行速度。
-        animation.setStartValue(offsetPx)
-        animation.animateToFinalPosition(target)
+        animation.value = offsetPx
+        animation.animateTo(target)
     }
+
+    /** 取整到像素；正好半像素时往小的取，同原厂 `-Math.round(-value)`。 */
+    private fun wholePixel(value: Float): Float = ceil(value - 0.5f).coerceIn(0f, rangePx)
 
     /**
      * 集成侧扩展：按正文的实际位置对齐折叠状态。程序化滚动（换会话、自动滚到底、恢复位置）不经过嵌套滚动，
@@ -187,9 +181,10 @@ class CouiCollapsingAppBarState internal constructor(rangePx: Float, initialFrac
 fun rememberCouiCollapsingAppBarState(canScroll: () -> Boolean = { true }): CouiCollapsingAppBarState {
     val density = LocalDensity.current
     val range = with(density) { CouiCollapsingAppBarDefaults.titleHeight.roundToPx().toFloat() }
+    val scope = rememberCoroutineScope()
     val saver = listSaver<CouiCollapsingAppBarState, Float>(save = { it.saveState() },
-        restore = { CouiCollapsingAppBarState(range, it[0], it[1], it[2] > 0f) })
-    val state = rememberSaveable(saver = saver) { CouiCollapsingAppBarState(range, 0f) }
+        restore = { CouiCollapsingAppBarState(scope, range, it[0], it[1], it[2] > 0f) })
+    val state = rememberSaveable(saver = saver) { CouiCollapsingAppBarState(scope, range, 0f) }
     SideEffect { state.updateRange(density); state.canScroll = canScroll }
     DisposableEffect(state) { onDispose { state.dispose() } }
     return state

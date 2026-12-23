@@ -7,18 +7,20 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlin.math.pow
+import kotlinx.coroutines.CoroutineScope
 
 /** 查询和展开目标由宿主控制；各动画独立持有通道，随创建 state 的组合释放。 */
 @Stable
-class CouiSearchBarState internal constructor(expanded: Boolean) {
+class CouiSearchBarState internal constructor(scope: CoroutineScope, expanded: Boolean) {
     var expanded by mutableStateOf(expanded)
         private set
-    private val width = CouiSpring(if (expanded) 1000f else 0f, .001f)
-    private val cancel = CouiSpring(if (expanded) 1000f else 0f, .001f)
-    private val page = CouiSpring(if (expanded) 1000f else 0f, .001f)
-    private val results = CouiSpring(if (expanded) 1000f else 0f, .001f)
+    private val width = CouiSpring(scope, if (expanded) 1000f else 0f, .001f)
+    private val cancel = CouiSpring(scope, if (expanded) 1000f else 0f, .001f)
+    private val page = CouiSpring(scope, if (expanded) 1000f else 0f, .001f)
+    private val results = CouiSpring(scope, if (expanded) 1000f else 0f, .001f)
     internal val widthProgress: Float get() = width.value / 1000f
     internal val cancelProgress: Float get() = cancel.value / 1000f
     internal val pageProgress: Float get() = page.value / 1000f
@@ -57,7 +59,8 @@ class CouiSearchBarState internal constructor(expanded: Boolean) {
 
 @Composable
 fun rememberCouiSearchBarState(expanded: Boolean): CouiSearchBarState {
-    val state = remember { CouiSearchBarState(expanded) }
+    val scope = rememberCoroutineScope()
+    val state = remember { CouiSearchBarState(scope, expanded) }
     SideEffect { state.updateTarget(expanded) }
     DisposableEffect(state) { onDispose { state.dispose() } }
     return state

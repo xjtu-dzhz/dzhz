@@ -9,16 +9,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.CoroutineScope
 
 @Stable
 class CouiTopAppBarSearchState internal constructor(
+    scope: CoroutineScope,
     internal val renderer: CouiFloatingRenderer,
     expandedState: State<Boolean>,
 ) {
-    internal val motion = CouiSearchMotion(true, expandedState)
+    internal val motion = CouiSearchMotion(scope, true, expandedState)
     internal var sourceCenter by mutableStateOf<Offset?>(null)
     internal var expandedWidth by mutableFloatStateOf(0f)
     /** 0 = 收起成圆钮，1 = 展开成搜索框；取消胶囊的融球分裂用同一条进度。 */
@@ -33,7 +36,8 @@ fun rememberCouiTopAppBarSearchState(
     renderer: CouiFloatingRenderer = remember { CouiFloatingRenderer.standalone() },
 ): CouiTopAppBarSearchState {
     val expandedState = rememberUpdatedState(expanded)
-    val state = remember(renderer) { CouiTopAppBarSearchState(renderer, expandedState) }
+    val scope = rememberCoroutineScope()
+    val state = remember(renderer) { CouiTopAppBarSearchState(scope, renderer, expandedState) }
     SideEffect { state.motion.updateTarget(expanded) }
     DisposableEffect(state) { onDispose { state.motion.dispose() } }
     return state

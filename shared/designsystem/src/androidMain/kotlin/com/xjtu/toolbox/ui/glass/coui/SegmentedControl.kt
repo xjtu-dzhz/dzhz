@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -130,7 +131,8 @@ fun SegmentedControl(
     val session = remember(labels) { SegmentSelectionSession(selectedIndex) }
     var lightCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var inputCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val motion = remember { CouiSegmentMotion() }
+    val scope = rememberCoroutineScope()
+    val motion = remember { CouiSegmentMotion(scope) }
     val touch = rememberCouiTouchMotion(enabled)
     val press = rememberCouiPressMotion()
     val indicatorPress = rememberCouiPressMotion()

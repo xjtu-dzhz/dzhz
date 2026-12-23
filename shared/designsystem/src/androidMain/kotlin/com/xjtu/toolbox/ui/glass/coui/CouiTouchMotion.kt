@@ -27,10 +27,10 @@ class CouiTouchMotion(
     private val deformationEnabled: Boolean = true,
 ) {
     private var disposed = false
-    private val scaleXSpring = CouiSpring(1f, 0.0005f)
-    private val scaleYSpring = CouiSpring(1f, 0.0005f)
-    private val translationXSpring = CouiSpring(0f, 0.5f)
-    private val translationYSpring = CouiSpring(0f, 0.5f)
+    private val scaleXSpring = CouiSpring(scope, 1f, 0.0005f)
+    private val scaleYSpring = CouiSpring(scope, 1f, 0.0005f)
+    private val translationXSpring = CouiSpring(scope, 0f, 0.5f)
+    private val translationYSpring = CouiSpring(scope, 0f, 0.5f)
     private val stretchDistance = Math.rint((28f * density).toDouble()).toFloat()
     private val deformDistance = 150f * density
     private var rubberOrigin = Offset.Zero
