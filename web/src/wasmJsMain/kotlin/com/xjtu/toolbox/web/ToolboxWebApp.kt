@@ -297,7 +297,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                     onDispose { messageClearance = 0.dp }
                 }
                 when (val t = opened.target) {
-                    is ShellTarget.App -> AppPage(
+                    is ShellTarget.App -> insets.ProvideBottomPadding(t.route) { AppPage(
                         route = t.route,
                         client = client,
                         mode = pageMode,
@@ -312,7 +312,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         ) },
                         settingsPage = { SettingsScreen(shellSettings, settingsHost, onBack = { navigate(WebTarget.Profile) }) },
                         onNavigate = navigate,
-                    )
+                    ) }
 
                     // 这一端没有「全部页面」那一档（底栏里也不会长出那一格）—— 落到本端能力页，不白屏。
                     ShellTarget.AllPages -> insets.ProvideBottomPadding(null) { WebServicesScreen(
@@ -579,8 +579,8 @@ private fun AppPage(
 ) {
     val back = { onNavigate(WebTarget.App(AppRoute.Schedule)) }
     when (route) {
-        AppRoute.Accounts -> insets.ProvideBottomPadding(route) { accountsPage() }
-        AppRoute.Settings -> insets.ProvideBottomPadding(route) { settingsPage() }
+        AppRoute.Accounts -> accountsPage()
+        AppRoute.Settings -> settingsPage()
         AppRoute.Schedule -> Column(Modifier.fillMaxSize()) {
             if (demo == null) WebScheduleGapNote(mode)
             Box(Modifier.weight(1f)) {
@@ -622,26 +622,22 @@ private fun AppPage(
             )
         }
 
-        else -> insets.ProvideBottomPadding(route) {
-            when (route) {
-                AppRoute.Community -> CommunityScreen(
-                    session = session,
-                    // Web 端只有「粘贴 token」这一条登录路（设备码流程在浏览器里拿不到 device code）；
-                    // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
-                    deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
-                    onBack = back,
-                )
-                is AppRoute.CommunityPost -> CommunityScreen(
-                    session = session,
-                    deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
-                    onBack = back,
-                    discussionNumber = route.number,
-                )
-                AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { onNavigate(WebTarget.App(it)) },
-                    openableRouteIds = demo?.let { demoTipRouteIds().intersect(visibleRouteIds) })
-                else -> WebToolsPage(route, client, mode, demo, back, onNavigate)
-            }
-        }
+        AppRoute.Community -> CommunityScreen(
+            session = session,
+            // Web 端只有「粘贴 token」这一条登录路（设备码流程在浏览器里拿不到 device code）；
+            // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
+            deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
+            onBack = back,
+        )
+        is AppRoute.CommunityPost -> CommunityScreen(
+            session = session,
+            deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
+            onBack = back,
+            discussionNumber = route.number,
+        )
+        AppRoute.Tips -> com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { onNavigate(WebTarget.App(it)) },
+            openableRouteIds = demo?.let { demoTipRouteIds().intersect(visibleRouteIds) })
+        else -> WebToolsPage(route, client, mode, demo, back, onNavigate)
     }
 }
 

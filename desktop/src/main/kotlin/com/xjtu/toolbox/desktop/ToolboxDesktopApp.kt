@@ -372,7 +372,7 @@ private fun DesktopMainShell(
                     onDispose { messageClearance.value = 0.dp }
                 }
                 when (val destination = opened.target.toDesktop()) {
-                    is DesktopTarget.App -> DesktopPage(
+                    is DesktopTarget.App -> insets.ProvideBottomPadding(destination.route) { DesktopPage(
                         auth = auth,
                         options = options,
                         demo = demo,
@@ -383,7 +383,7 @@ private fun DesktopMainShell(
                         onAppearanceChanged = onAppearanceChanged,
                         onBack = { setTarget(backTarget) },
                         onNavigate = { navigate(it, backTarget) },
-                    )
+                    ) }
                     DesktopTarget.Profile -> DesktopProfileScreen(
                         auth = auth,
                         demo = demo?.student,
@@ -625,7 +625,7 @@ private fun DesktopPage(
         AppRoute.Zyxf -> DesktopZyxfPage(auth, insets.bottomBarReserve)
         AppRoute.Schedule -> DesktopSchedulePage(auth, demo, insets.bottomBarReserve, back, onNavigate)
         // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
-        AppRoute.Settings -> insets.ProvideBottomPadding(route) { SettingsScreen(
+        AppRoute.Settings -> SettingsScreen(
             store = desktopSettings,
             host = remember(demo) {
                 DesktopSettingsHost(
@@ -635,17 +635,17 @@ private fun DesktopPage(
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,
-        ) }
-        AppRoute.Accounts -> insets.ProvideBottomPadding(route) { AccountManagerScreen(
+        )
+        AppRoute.Accounts -> AccountManagerScreen(
             accountManager = options.accounts(rememberDesktopAccounts(auth)),
             accountsRevision = options.added,
             activeAccountId = if (demo == null) auth.activeAccountId else com.xjtu.toolbox.account.DEMO_ACCOUNT_ID,
             canAddAccount = demo == null,
             canManageRealAccounts = demo == null,
             onBack = back,
-        ) }
-        AppRoute.Tips -> insets.ProvideBottomPadding(route) { DesktopTipsPage(demo, bulletins, back, onNavigate) }
-        else -> insets.ProvideBottomPadding(route) { DesktopCampusPage(auth, demo, route, back, onNavigate) }
+        )
+        AppRoute.Tips -> DesktopTipsPage(demo, bulletins, back, onNavigate)
+        else -> DesktopCampusPage(auth, demo, route, back, onNavigate)
     }
 }
 
