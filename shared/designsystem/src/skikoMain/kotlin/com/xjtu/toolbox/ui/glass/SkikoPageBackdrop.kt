@@ -2,8 +2,13 @@ package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.unit.Density
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -66,5 +71,23 @@ private class SkiaBarBackdrop(private val shell: SkikoPageBackdrop) : LayerBarRe
     override fun setBase(color: Color) = shell.setBase(color)
     override fun recordInto(modifier: Modifier) =
         if (sources.needsShell) shell.recordInto(modifier) else modifier
-    override fun asPageBackdrop(): SkikoPageBackdrop = bodies.singleOrNull() ?: shell
+    /**
+     * 面板拿到的采样源，和底栏采的是同一批：画的时候才看此刻登记了哪几页（切页时会同时有两页）。
+     * 不能直接给外壳：有正文登记时外壳停录，采到的是空的。
+     */
+    private val live = SkikoPageBackdrop(shell.layer, LiveBackdrop({ layers }, { base }))
+    override fun asPageBackdrop(): SkikoPageBackdrop = live
+}
+
+/** 依次画 [layers] 此刻的每一层，底下先铺 [base]。 */
+private class LiveBackdrop(private val layers: () -> List<Backdrop>, private val base: () -> Color) : Backdrop {
+    override val isCoordinatesDependent = true
+
+    override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?) {
+        drawRect(base())
+        layers().forEach { with(it) { drawBackdrop(density, coordinates, layerBlock) } }
+    }
+
+    override fun sampleOffset(coordinates: LayoutCoordinates): Offset =
+        layers().fold(Offset.Zero) { sum, layer -> sum + layer.sampleOffset(coordinates) }
 }

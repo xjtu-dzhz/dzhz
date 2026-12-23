@@ -1,19 +1,26 @@
 package com.xjtu.toolbox.ui.glass.coui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
 import com.xjtu.toolbox.ui.glass.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,6 +53,44 @@ class MobileGlassNavigationTest {
             assertSame(page, couiPageBackdropFor(lookup))
         } finally { scene.close() }
         assertEquals(null, couiPageBackdropFor(lookup))
+    }
+
+    @Test fun panelSamplesEveryRegisteredPageWhileTabsCross() {
+        val pages = mutableStateOf(0)
+        val scene = ImageComposeScene(80, 40, Density(1f)) {
+            val shell = rememberSkikoPageBackdrop(null)
+            val bar = remember(shell) { shell.createBarBackdrop() }
+            val left = rememberSkikoPageBackdrop(null)
+            val right = rememberSkikoPageBackdrop(null)
+            LaunchedEffect(pages.value) {
+                if (pages.value > 0) bar.samplePage(left)
+                if (pages.value > 1) bar.samplePage(right)
+            }
+            Box(bar.recordInto(Modifier.fillMaxSize())) {
+                Box(left.recordInto(Modifier.size(40.dp)).background(Color.Red))
+                Box(Modifier.offset(x = 40.dp)) { Box(right.recordInto(Modifier.size(40.dp)).background(Color.Blue)) }
+            }
+            // 盖住页面本身，看到的只能是采样来的
+            Box(Modifier.fillMaxSize().background(Color.Black))
+            Box(Modifier.fillMaxSize().drawBackdrop((bar.asPageBackdrop() as SkikoPageBackdrop).source, shape = { RectangleShape }, effects = {}, shadow = null, highlight = null))
+        }
+        try {
+            fun colors(count: Int): Pair<Color, Color> {
+                pages.value = count
+                lateinit var pixels: androidx.compose.ui.graphics.PixelMap
+                repeat(4) { frame ->
+                    val image = scene.render((count * 4 + frame) * 16_000_000L)
+                    pixels = image.toComposeImageBitmap().toPixelMap()
+                    image.close()
+                }
+                return pixels[20, 20] to pixels[60, 20]
+            }
+            for (count in 0..2) {
+                val (l, r) = colors(count)
+                assertEquals(Color.Red, l, "$count 页时左边")
+                if (count != 1) assertEquals(Color.Blue, r, "$count 页时右边")
+            }
+        } finally { scene.close() }
     }
 
     @Test fun sharedBarBindsSlotsAndForwardsCapsuleBoundsAndMaxWidth() {
