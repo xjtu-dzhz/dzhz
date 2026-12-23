@@ -76,6 +76,9 @@ SKIN, EAR = 0xFFFFC94D, 0xFFF2A72E
 
 FPS = 60
 
+# 角色自己要加的区间映射：(输入下限, 上限, 输出下限, 上限)，编号从 3 起，给 Rig.bind 用
+EXTRA_RANGES = []
+
 
 class Rig:
     def __init__(self):
@@ -273,7 +276,7 @@ def build(breathe) -> bytes:
     for i, _ in enumerate(TRIGGERS):
         out += obj(501, (554, u(len(NUMBERS) + i)))
     # 区间映射：视线 -1..1 → 像素；音量 0..1 → 声圈倍率。上下限都夹住
-    for lo, hi, a, b in ((-1, 1, -30, 30), (-1, 1, -22, 22), (0, 1, 1.0, 1.35)):
+    for lo, hi, a, b in ((-1, 1, -30, 30), (-1, 1, -22, 22), (0, 1, 1.0, 1.35), *EXTRA_RANGES):
         out += obj(519, (713, u(1)), (715, u(3)), (716, f(lo)), (717, f(hi)), (718, f(a)), (719, f(b)))
 
     rig = build_scene()

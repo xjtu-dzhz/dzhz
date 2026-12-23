@@ -125,7 +125,7 @@ fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
                 }
             }
 
-            (castById(characterId) as? RigCast)?.let {
+            (castById(characterId) as? RigCast)?.takeIf { it.credit.isNotEmpty() }?.let {
                 Text(it.credit, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
 

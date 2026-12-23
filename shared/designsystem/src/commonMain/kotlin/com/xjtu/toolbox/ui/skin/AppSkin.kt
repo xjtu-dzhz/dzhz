@@ -37,6 +37,8 @@ class AppSkin(
     /** 进度条走到哪儿，它就站在哪儿。 */
     val progressTip: SkinArt? = null,
     val switchThumb: SkinThumb? = null,
+    /** 主题自带的小岱是哪个角色（`CastCharacter.id`）；null = 用户选的那个。 */
+    val pidai: String? = null,
 ) {
     fun tone(dark: Boolean, accent: Color? = null): SkinTone {
         val seed = if (dark) this.dark else light

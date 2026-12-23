@@ -1,6 +1,6 @@
 # 小岱的骨骼角色（Rive）
 
-「大肥鱼」是一条绑了骨骼的位图角色，用 [rive-android](https://github.com/rive-app/rive-android) 播放，随安装包内置。评估过程见 #1121。
+「大肥鱼」是一条绑了骨骼的位图角色，「橘猫」是一只全矢量的猫（小猫主题自带），都用 [rive-android](https://github.com/rive-app/rive-android) 播放，随安装包内置。评估过程见 #1121。
 
 **还没做的**：没有在中低端真机上量过帧率、功耗和显存，下面的开销都是模拟器数据。
 
@@ -91,4 +91,12 @@ python tools/pidai-rive/make_whale.py texture_00.png 输出目录
 - 离开栏时（拎起、掉落、扒边）换成另一套身子（`air`）：衣领、领结、爱心围裙，围裙的花边收底，整只缩小一点腾出位置。
 - 尾巴、呆毛、侧发、搭在肩上的两缕是网格：顶点绕根部转，离根越远越慢半拍。
 - `make_riv.py` 是写文件格式的底层，也能单独生成一个几何体测试角色。
+
+橘猫 `pidai_cat.riv` 由 `tools/pidai-rive/make_cat.py` 生成，图形全写在脚本里，没有第三方素材，约 150 KB。
+
+- 三套身子按动作换：趴着、侧身走路、悬空的长条。走路时朝向由 `gazeX` 的正负翻转（`EXTRA_RANGES`）。
+- 尾巴是一串点连成的粗线，每个点绕根部转，越远越慢半拍。
+- 想换一只角色，照着它改 `BONES`（骨架）、`parts()`（图形）和 `beats()`（动作）最快。
+
+看效果用 `tools/pidai-rive/preview.html`：它从 CDN 加载 Rive 官方网页运行时，把十二个动作逐帧排开，末行走真正的状态机。静态图也是用它的 `still=1` 截的。
 - Live2D 的模型文件（`.moc3`）不能给 Rive 用，动作都是重做的。

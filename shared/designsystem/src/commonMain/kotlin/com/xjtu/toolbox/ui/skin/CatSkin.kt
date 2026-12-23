@@ -98,6 +98,7 @@ private val CatWithThread = SkinArt(
 internal val CatSkin: AppSkin = AppSkin(
     id = "cat",
     name = "小猫",
+    pidai = "kitten",
     light = SkinSeed(accent = Fur, background = Color(0xFFFBF4EA)),
     dark = SkinSeed(accent = Fur, background = Color(0xFF1C1713)),
     hero = SkinHero(

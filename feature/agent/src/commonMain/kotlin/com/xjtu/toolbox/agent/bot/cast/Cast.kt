@@ -20,8 +20,11 @@ val Whale = RigCast(
     credit = "形象：上善无形、ZipZipPipe；Live2D：氵六青。CC BY-NC-SA 4.0，本应用重新构图并改绑动作",
 )
 
+/** 「小猫」主题自带的那只橘猫，和主题里的是同一只，自己画的矢量图形；不用这个主题也能单独选。 */
+val Kitten = RigCast("kitten", "橘猫", credit = "")
+
 /** 骨骼角色的名册，排在 [CAST] 后面。 */
-val RIG_CAST: List<RigCast> = listOf(Whale)
+val RIG_CAST: List<RigCast> = listOf(Whale, Kitten)
 
 private val CAST_BY_ID = (CAST + RIG_CAST).associateBy { it.id }
 

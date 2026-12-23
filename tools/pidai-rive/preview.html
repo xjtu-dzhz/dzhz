@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>小岱骨骼角色预览</title>
+<!-- 用 Rive 官方网页运行时播生成的 .riv：一行一个动作、从左到右是时间；最下面一行走真正的状态机。
+     用法：preview.html?file=pidai_cat.riv[&beats=WALK,TAP&frames=9&size=150][&still=1]，浏览器要允许读本地文件，或随便起个静态服务器 -->
+<style>
+  body { margin: 0; background: #f4efe6; font: 13px sans-serif; color: #4b3529 }
+  .row { display: flex; align-items: center; border-bottom: 1px solid #0002 }
+  .row b { width: 96px; padding-left: 8px }
+  canvas { display: block; border-bottom: 2px solid #0003; margin: 4px }
+  body.still { background: none } .still .row { border: 0 } .still canvas { border: 0; margin: 0 }
+</style>
+<script type="module">
+import load from "https://cdn.jsdelivr.net/npm/@rive-app/canvas-advanced@2.61.0/canvas_advanced.mjs";
+const ask = new URLSearchParams(location.search);
+const BEATS = ask.get("beats")?.split(",") ?? ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE", "WALK", "STRUGGLE", "PEEK", "DANGLE"];
+const rive = await load({ locateFile: () => "https://cdn.jsdelivr.net/npm/@rive-app/canvas-advanced@2.61.0/rive.wasm" });
+const file = await rive.load(new Uint8Array(await (await fetch(ask.get("file") || "pidai_cat.riv")).arrayBuffer()));
+const FRAMES = +(ask.get("frames") || 9), SIZE = +(ask.get("size") || 150);
+function row(label) {
+  const div = document.createElement("div");
+  div.className = "row";
+  if (!ask.has("still")) div.innerHTML = `<b>${label}</b>`;
+  document.body.append(div);
+  return div;
+}
+function draw(artboard, to, size) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  to.append(canvas);
+  const renderer = rive.makeRenderer(canvas);
+  renderer.clear();
+  renderer.save();
+  renderer.align(rive.Fit.contain, rive.Alignment.center, { minX: 0, minY: 0, maxX: size, maxY: size }, artboard.bounds);
+  artboard.draw(renderer);
+  renderer.restore();
+  renderer.flush?.();
+  rive.resolveAnimationFrame?.();
+}
+/** 走真正的状态机：先写属性，再推 seconds 秒。 */
+function machine() {
+  const artboard = file.defaultArtboard();
+  const state = new rive.StateMachineInstance(artboard.stateMachineByIndex(0), artboard);
+  const model = file.viewModelByName("Pidai").defaultInstance() ?? file.viewModelByName("Pidai").instance();
+  artboard.bindViewModelInstance?.(model);
+  state.bindViewModelInstance(model);
+  return { artboard, model, run(seconds) { for (let t = 0; t < seconds; t += 1 / 60) { state.advanceAndApply(1 / 60) } } };
+}
+if (ask.has("still")) {
+  document.body.className = "still";
+  const m = machine();
+  m.run(0.5);
+  draw(m.artboard, row(""), 384);
+} else {
+  for (const name of BEATS) {
+    const to = row(name);
+    const source = file.defaultArtboard();
+    const animation = source.animationByName(name);
+    for (let i = 0; i < FRAMES; i++) {
+      const artboard = file.defaultArtboard();
+      const player = new rive.LinearAnimationInstance(artboard.animationByName(name), artboard);
+      player.time = animation.duration / animation.fps * i / FRAMES;
+      player.apply(1);
+      artboard.advance(0);
+      draw(artboard, to, SIZE);
+    }
+  }
+  const to = row("状态机");
+  const cases = [
+    { gazeX: -1 }, { gazeX: 1, gazeY: -1 }, { beat: 8, gazeX: .8 }, { beat: 8, gazeX: -.8 }, { beat: 6, voice: 0 }, { beat: 6, voice: 1 }, { beat: 11 }, { fire: "blink" }, { fire: "poke" },
+  ];
+  for (const one of cases) {
+    const m = machine();
+    for (const [key, value] of Object.entries(one)) if (key !== "fire") m.model.number(key).value = value;
+    m.run(0.5);
+    if (one.fire) { m.model.trigger(one.fire).trigger(); m.run(0.1); }
+    draw(m.artboard, to, SIZE);
+  }
+}
+document.title = "ok";
+</script>
