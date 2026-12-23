@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import kotlinx.coroutines.CancellationException
@@ -22,7 +23,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * 小岱的身体：站在哪、歪多少、压扁多少，以及此刻该摆的姿势（[stance]）。规则和桌宠的通行做法一样：
@@ -146,11 +149,16 @@ class PidaiMotion {
     /** 最近一次落地的序号。 */
     private var landing = 0
 
-    /** 落地：压扁一下再弹回来。中途被取消就直接复原，不留着压扁的样子；被下一次落地接管的不管。 */
-    suspend fun land() {
+    /** 飞出去：看着去的那边（-1 左、1 右），到了传 0。 */
+    fun head(direction: Float) {
+        facing = direction
+    }
+
+    /** 落地：压扁一下再弹回来；[onWall] 是撞在侧边上，往横里压。中途被取消就直接复原，不留着压扁的样子；被下一次落地接管的不管。 */
+    suspend fun land(onWall: Boolean = false) {
         val mine = ++landing
         try {
-            flat.animateTo(0.26f, tween(70, easing = FastOutSlowInEasing))
+            flat.animateTo(if (onWall) -0.16f else 0.26f, tween(70, easing = FastOutSlowInEasing))
             flat.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 420f))
         } catch (e: CancellationException) {
             withContext(NonCancellable) { if (mine == landing) flat.snapTo(0f) }
@@ -159,13 +167,18 @@ class PidaiMotion {
     }
 
     /**
-     * 把摇晃和压扁画出来，在图层阶段读。[feet] 是脚底在画布里的高度（0..1），落地以脚底为支点，被拎着时以头顶为支点荡。
+     * 把摇晃和压扁画出来，在图层阶段读。[feet] 是脚底在画布里的高度（0..1）。支点固定在脚底，绕头顶荡的那一份
+     * 折成位移补上：换支点的话，身子还歪着时（扒在边上）每换一次就跳一下。
      * [reach] 是头到脚多长（像素）；[lean] 是额外歪多少度（扒在边上时往里探）；[air] 是腾空几成，腾空时身子抻长。
      */
     fun GraphicsLayerScope.pose(feet: Float, reach: Float, lean: Float = 0f, air: Float = 0f) {
         val swing = hand - foot.value
-        transformOrigin = TransformOrigin(0.5f, if (held || abs(swing) > 1f) 0.12f else feet)
-        rotationZ = DEGREES * atan2(swing, reach).coerceIn(-MAX_SWING, MAX_SWING) + lean
+        val angle = atan2(swing, reach).coerceIn(-MAX_SWING, MAX_SWING)
+        val drop = if (size.isSpecified) (feet - HEAD) * size.height else 0f
+        transformOrigin = TransformOrigin(0.5f, feet)
+        rotationZ = DEGREES * angle + lean
+        translationX = -drop * sin(angle)
+        translationY = -drop * (1f - cos(angle))
         val f = flat.value - 0.12f * air
         scaleX = 1f + 0.6f * f
         scaleY = 1f - f
@@ -180,7 +193,56 @@ class PidaiMotion {
         private const val MAX_SWING = 0.8f
         private const val DEGREES = 57.29578f
 
+        /** 头顶在画布里的高度，被拎着时绕它荡。 */
+        private const val HEAD = 0.12f
+
         /** 跳到 [t]（0..1）时离地几成：抛物线，两头着地。 */
         fun hopArc(t: Float): Float = (4f * t * (1f - t)).coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * 松手后飞到边上的一程（像素）：带着松手时的速度出发，不先停一下；到的时候还有余速，由扒住边的那根弹簧接着用
+ * （见 [arrival]）。甩得越慢越像跳过去，甩得快就是一条直线。
+ */
+class PidaiFlight(private val from: Offset, private val to: Offset, velocity: Offset, hop: Float) {
+    private val span = to - from
+    private val speed = velocity.getDistance()
+
+    val seconds: Float = (span.getDistance() / speed.coerceAtLeast(CRUISE)).coerceIn(MIN_SECONDS, MAX_SECONDS)
+
+    /** 起步的斜率不超过全程的 3 倍、也不往回：再大三次曲线就会冲过头再折返。 */
+    private val start = Offset(slope(velocity.x, span.x), slope(velocity.y, span.y))
+    private val rise = (hop * (1f - speed / FAST)).coerceAtLeast(0f)
+
+    /** 到边上那一刻横向还剩多快（像素每秒）。 */
+    val arrival: Float = END * span.x / seconds
+
+    /** 飞到 [t]（0..1）时在哪。 */
+    fun at(t: Float): Offset = Offset(
+        hermite(from.x, to.x, start.x, END * span.x, t),
+        hermite(from.y, to.y, start.y, 0f, t) - rise * PidaiMotion.hopArc(t),
+    )
+
+    private fun slope(velocity: Float, span: Float): Float {
+        val m = velocity * seconds
+        return if (span >= 0f) m.coerceIn(0f, 3f * span) else m.coerceIn(3f * span, 0f)
+    }
+
+    private fun hermite(a: Float, b: Float, m0: Float, m1: Float, t: Float): Float {
+        val t2 = t * t
+        val t3 = t2 * t
+        return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * b + (t3 - t2) * m1
+    }
+
+    private companion object {
+        /** 慢慢松手时按这个速度飞；快过 [FAST] 就不再往上跳。 */
+        const val CRUISE = 1_600f
+        const val FAST = 4_000f
+        const val MIN_SECONDS = 0.24f
+        const val MAX_SECONDS = 0.5f
+
+        /** 到达时的斜率：还留着平均速度的这么多。 */
+        const val END = 0.7f
     }
 }

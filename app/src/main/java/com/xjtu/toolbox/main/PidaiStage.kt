@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.AgentVoiceInput
 import com.xjtu.toolbox.agent.PERCH_BOX
+import com.xjtu.toolbox.agent.PidaiFlight
 import com.xjtu.toolbox.agent.PidaiHoverPanel
 import com.xjtu.toolbox.agent.PidaiMotion
 import com.xjtu.toolbox.agent.PidaiOrb
@@ -562,17 +563,20 @@ private fun FloatingOrb(
         // 扒在哪边、扒了几成：右边 1、左边 -1、拎起来 0。带着方向连续地变，飞过屏幕中线时身子不会突然跳到另一侧
         val hang = remember { Animatable(if (prefs.getInt("side", 1) > 0) 1f else -1f) }
         val side: () -> Float = { if (x.value > (maxX + margin) / 2) 1f else -1f }
-        // 跳到停靠点才开始探头；从底栏过来的路上还是平常的样子
+        // 松手后飞到边上：正在飞、腾空几成
+        var flying by remember { mutableStateOf(false) }
+        val flight = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+        val leap = remember { Animatable(0f) }
+        // 到了停靠点才开始探头；从底栏过来、飞在半空的时候还是平常的样子
         LaunchedEffect(maxX) {
-            androidx.compose.runtime.snapshotFlow { if (!motion.held && travel() > 0.7f) side() else 0f }.collect { motion.edge = it }
+            androidx.compose.runtime.snapshotFlow { if (!motion.held && !flying && travel() > 0.7f) side() else 0f }.collect { motion.edge = it }
         }
-        // 松手后跳到边上，跳到几成了；1 = 没在跳
-        val leap = remember { Animatable(1f) }
-        val air: () -> Float = { maxOf(PidaiMotion.hopArc(leap.value), PidaiMotion.hopArc(travel())) }
+        val air: () -> Float = { maxOf(leap.value, PidaiMotion.hopArc(travel())) }
         // 从底栏跳过来，扒住的那一下
         LaunchedEffect(Unit) {
-            androidx.compose.runtime.snapshotFlow { travel() >= 0.999f }.collectLatest { if (it) motion.land() }
+            androidx.compose.runtime.snapshotFlow { travel() >= 0.999f }.collectLatest { if (it) motion.land(onWall = true) }
         }
+        val hangOutPx = with(density) { HANG_OUT.toPx() }
         val throwTo: (Offset) -> Unit = { velocity ->
             // 按甩出去的方向和速度定落点：往哪边甩就去哪边，不是只看松手时离哪边近
             val right = x.value + velocity.x * THROW_SECONDS > (maxX + margin) / 2
@@ -583,15 +587,32 @@ private fun FloatingOrb(
                 .putFloat("y", ((toY - margin) / (maxY - margin).coerceAtLeast(1f)).coerceIn(0f, 1f))
                 .apply()
             motion.release()
-            scope.launch {
-                val far = kotlin.math.abs(toX - x.value) / maxX.coerceAtLeast(1f)
-                val flight = tween<Float>((220 + 220 * far).roundToInt(), easing = androidx.compose.animation.core.LinearEasing)
-                leap.snapTo(0f)
-                launch { x.animateTo(toX, flight) }
-                launch { y.animateTo(toY, flight) }
-                launch { hang.animateTo(if (right) 1f else -1f, flight) }
-                leap.animateTo(1f, flight)
-                motion.land()
+            val wall = if (right) 1f else -1f
+            val path = PidaiFlight(
+                Offset(x.value, y.value), Offset(toX, toY), velocity,
+                // 本来就在边上的只轻轻一跳
+                hop = minOf(hopPx, hopPx * 0.25f + kotlin.math.abs(toX - x.value) * 0.3f),
+            )
+            flight[0]?.cancel()
+            flight[0] = scope.launch {
+                flying = true
+                motion.head(wall)
+                try {
+                    androidx.compose.animation.core.animate(0f, 1f, animationSpec = tween((path.seconds * 1000).roundToInt(), easing = androidx.compose.animation.core.LinearEasing)) { t, _ ->
+                        val at = path.at(t)
+                        launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                            x.snapTo(at.x)
+                            y.snapTo(at.y)
+                            leap.snapTo(PidaiMotion.hopArc(t))
+                        }
+                    }
+                } finally {
+                    flying = false
+                    motion.head(0f)
+                }
+                launch { motion.land(onWall = true) }
+                // 余速交给扒边的弹簧：往外冲一点再探回来，中间不停
+                hang.animateTo(wall, spring(dampingRatio = 0.62f, stiffness = 240f), initialVelocity = (path.arrival / hangOutPx).coerceIn(-10f, 10f))
             }
         }
         // 拖过一点距离才算拖：没过就是点或长按，交给小岱自己；长按说话时它会吃掉移动，这里不会跟着拖
@@ -602,7 +623,7 @@ private fun FloatingOrb(
                     // 停靠时身子往屏幕外藏一截，滚动时藏得更多
                     val aside = hang.value * (HANG_OUT.toPx() + orb * 0.25f * tuck.value)
                     // 直线上走，竖直方向再叠一道抛物线
-                    val lifted = hopPx * (PidaiMotion.hopArc(t) + PidaiMotion.hopArc(leap.value))
+                    val lifted = hopPx * PidaiMotion.hopArc(t)
                     val from = dock() ?: return@offset IntOffset((x.value + aside).roundToInt(), (y.value - lifted).roundToInt())
                     val dockX = from.center.x - orb / 2 - insetLeft
                     val dockY = from.center.y - orb / 2 - insetTop
@@ -623,7 +644,8 @@ private fun FloatingOrb(
                             com.xjtu.toolbox.agent.PidaiTouch.orbHeld = true
                             tracker.resetTracking()
                             moved = Offset.Zero
-                            scope.launch { leap.snapTo(1f) }
+                            flight[0]?.cancel()
+                            scope.launch { leap.animateTo(0f, tween(120)) }
                             scope.launch { motion.grab() }
                             scope.launch { hang.animateTo(0f, tween(120)) }
                         },
