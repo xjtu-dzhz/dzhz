@@ -4,8 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.foundation.combinedClickable
@@ -46,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +73,7 @@ import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
+import com.xjtu.toolbox.R
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -190,7 +191,13 @@ fun OfficialServicesScreen(
             // 齿轮：直接进一网通办官网（superapp）。走 openUrl 才会先等统一认证补新、再由内置浏览器
             // 注入 TGC，登录态有效时免密进官网；宫格之外的入口（专区、临时活动）在这里自己找。
             CouiToolbarActionButton(onClick = { openUrl(SUPERAPP_HOME_URL) }) {
-                top.yukonga.miuix.kmp.basic.Icon(Icons.Default.Settings, contentDescription = "在浏览器打开一网通办官网")
+                // 交大齿轮（18 齿，res/drawable/ic_superapp_gear.xml）：校徽主体就是齿轮环绕铁砧铁锤链条与书籍，
+                // 顶栏这一颗只取齿轮圈，比通用 Material 齿轮更有「学校」味
+                Image(
+                    painter = painterResource(R.drawable.ic_superapp_gear),
+                    contentDescription = "在浏览器打开一网通办官网",
+                    modifier = Modifier.size(22.dp),
+                )
             }
         },
     ) { page ->
