@@ -23,7 +23,7 @@ class PidaiRigDriverTest {
 
     private val inputs = PidaiRigInputs({ beat }, { gaze }, { glance }, { pokes }, { kicks }, { voice }, { aim })
 
-    private fun driver(blinkGap: Float = 1_000f, edges: Boolean = false) = PidaiRigDriver(
+    private fun driver(blinkGap: Float = 1_000f, sided: Boolean = false) = PidaiRigDriver(
         object : PidaiRigSink {
             override fun number(name: String, value: Float) {
                 values[name] = value
@@ -35,7 +35,7 @@ class PidaiRigDriverTest {
                 writes++
             }
         },
-        edges = edges,
+        sided = sided,
         blinkGap = { blinkGap },
     )
 
@@ -55,21 +55,38 @@ class PidaiRigDriverTest {
 
     @Test
     fun `扒在哪边看它朝哪里探，被别处吸引目光时不翻面`() {
-        val d = driver(edges = true)
+        val d = driver(sided = true)
         beat = PidaiBeat.PEEK
         aim = Offset(-0.7f, 0f)
         d.run(0.5f)
-        assertEquals(1f, values["edge"])
+        assertEquals(1f, values["side"])
         gaze = Offset(1f, 0f)
         d.run(0.5f)
-        assertEquals(1f, values["edge"])
+        assertEquals(1f, values["side"])
         beat = PidaiBeat.DANGLE
         aim = Offset(-0.8f, 0f)
         d.run(0.5f)
         beat = PidaiBeat.PEEK
         aim = Offset(0.7f, 0f)
         d.run(0.5f)
-        assertEquals(-1f, values["edge"])
+        assertEquals(-1f, values["side"])
+    }
+
+    @Test
+    fun `踱步时去看手指，身子还朝着走的方向`() {
+        val d = driver(sided = true)
+        beat = PidaiBeat.WALK
+        aim = Offset(-0.8f, 0f)
+        d.run(0.5f)
+        assertEquals(-1f, values["side"])
+        gaze = Offset(1f, 0f)
+        d.run(0.5f)
+        assertEquals(1f, values["gazeX"])
+        assertEquals(-1f, values["side"])
+        // 往回走才掉头
+        aim = Offset(0.8f, 0f)
+        d.run(0.1f)
+        assertEquals(1f, values["side"])
     }
 
     @Test
@@ -77,7 +94,7 @@ class PidaiRigDriverTest {
         beat = PidaiBeat.PEEK
         aim = Offset(-0.7f, 0f)
         driver().run(0.5f)
-        assertFalse("edge" in values)
+        assertFalse("side" in values)
     }
 
     @Test

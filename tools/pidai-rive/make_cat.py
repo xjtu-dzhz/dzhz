@@ -739,9 +739,9 @@ class Cat:
         rive.STATES = [
             ("REST", 0, 260, ()), ("IDLE", 1, 200, ()), ("ALERT", 2, 160, ()), ("TAP", 3, 90, ()), ("COMET", 4, 120, ()), ("THINKING", 5, 220, ()),
             ("LISTEN", 6, 200, ()), ("TRANSCRIBE", 7, 220, ()),
-            ("WALKR", 8, 280, (rive.when_number("gazeX", 0, op=3),)), ("WALKL", 8, 280, (rive.when_number("gazeX", 0, op=4),)),
+            ("WALKR", 8, 280, (rive.when_number("side", 0, op=3),)), ("WALKL", 8, 280, (rive.when_number("side", 0, op=4),)),
             ("STRUGGLE", 9, 160, ()),
-            ("PEEKR", 10, 260, (rive.when_number("edge", 0, op=3),)), ("PEEKL", 10, 260, (rive.when_number("edge", 0, op=4),)),
+            ("PEEKR", 10, 260, (rive.when_number("side", 0, op=3),)), ("PEEKL", 10, 260, (rive.when_number("side", 0, op=4),)),
             ("DANGLE", 11, 700, ()),
         ]
         rive.FACE = ({*EYES, *MOUTHS, "eyeL", "eyeR", "dizzyL", "dizzyR"}, 70)

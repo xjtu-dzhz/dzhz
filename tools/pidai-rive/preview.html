@@ -87,16 +87,17 @@ if (ask.has("still")) {
     if (ask.has("beats") && !ask.has("moves")) break;
     const m = machine();
     m.model.number("gazeX").value = gaze;
+    m.model.number("side") && (m.model.number("side").value = edge || Math.sign(gaze));
     m.model.number("beat").value = from;
     m.run(1.2);
     m.model.number("beat").value = into;
-    m.model.number("edge") && (m.model.number("edge").value = edge);
+    m.model.number("side") && (m.model.number("side").value = edge || Math.sign(gaze));
     const to = row(`${from} → ${into}`);
     for (let i = 0; i < FRAMES; i++) { draw(m.artboard, to, SIZE, edge > 0 ? "PEEKR" : edge < 0 ? "PEEKL" : ""); m.run(seconds / (FRAMES - 1)); }
   }
   const to = row("状态机");
   const cases = [
-    { gazeX: -1 }, { gazeX: 1, gazeY: -1 }, { beat: 8, gazeX: .8 }, { beat: 8, gazeX: -.8 }, { beat: 6, voice: 0 }, { beat: 6, voice: 1 }, { beat: 11 }, { fire: "blink" }, { fire: "poke" },
+    { gazeX: -1 }, { gazeX: 1, gazeY: -1 }, { beat: 8, side: 1, gazeX: -1 }, { beat: 8, side: -1, gazeX: 1 }, { beat: 6, voice: 0 }, { beat: 6, voice: 1 }, { beat: 11 }, { fire: "blink" }, { fire: "poke" },
   ];
   for (const one of cases) {
     const m = machine();
