@@ -87,7 +87,7 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { bubbleSlotReady }, focused = focused)
+                    ClipboardLinkWatcher(bubbleSlotReady = { bubbleSlotReady }, focused = { focused })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                 }
             }
@@ -250,7 +250,7 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = focused)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { focused })
                 }
             }
         }
@@ -283,7 +283,7 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = focused)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { focused })
                 }
             }
         }
@@ -314,7 +314,7 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = true)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                 }
             }
         }
@@ -338,7 +338,7 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = true)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = {})
                     LaunchedEffect(Unit) { ClipboardSchoolLink.enabled = true }
                 }
@@ -383,7 +383,7 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = focused)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { focused })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                 }
             }
@@ -440,7 +440,7 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { false }, focused = focused)
+                    ClipboardLinkWatcher(bubbleSlotReady = { false }, focused = { focused })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                 }
             }
@@ -474,7 +474,7 @@ class ClipboardLinkWatcherUiTest {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     // 抽屉状态由 OverlayBottomSheet 包装自己登记（和 22 个调用处同一个入口）；
                     // 落点由 watcher 自己按 OpenDrawers 判定，这里只传「本来就有气泡位」（和 AppRoot 一样）
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = true)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                     OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
                         top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
@@ -529,7 +529,7 @@ class ClipboardLinkWatcherUiTest {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
                     // 只传「不在小岱页、不在压栈页、大屏小岱没开」这一份（和 AppRoot 一样）；抽屉盖没盖由 watcher 自己看
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = true)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                 }
             }
@@ -563,7 +563,7 @@ class ClipboardLinkWatcherUiTest {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = true)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = {})
                 }
             }
@@ -591,7 +591,7 @@ class ClipboardLinkWatcherUiTest {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = true)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = {})
                 }
             }
@@ -617,7 +617,7 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = true)
+                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                     OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
                         top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
@@ -665,7 +665,7 @@ class ClipboardLinkWatcherUiTest {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     ClipboardLinkWatcher(
                         bubbleSlotReady = { slot },
-                        focused = true,
+                        focused = { true },
                         recheck = { context, hit ->
                             rechecks++
                             if (rechecks == 1) {
@@ -712,7 +712,7 @@ class ClipboardLinkWatcherUiTest {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     ClipboardLinkWatcher(
                         bubbleSlotReady = { true },
-                        focused = focused,
+                        focused = { focused },
                         recheck = { context, hit ->
                             rechecks++
                             com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
@@ -761,7 +761,7 @@ class ClipboardLinkWatcherUiTest {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     ClipboardLinkWatcher(
                         bubbleSlotReady = { true },
-                        focused = focused,
+                        focused = { focused },
                         recheck = { context, hit ->
                             val result = com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
                             if (result == com.xjtu.toolbox.browser.PendingRecheck.Deferred) deferredChecks++ else settledChecks++
@@ -806,15 +806,28 @@ class ClipboardLinkWatcherUiTest {
         clipboard.setPrimaryClip(ClipData.newPlainText("test", a))
         ClipboardSchoolLink.setEnabled(app, true)
         ClipboardSchoolLink.suppressNextAlert(a)
+        // 审核 #1131 五轮：用注入的复核回调证明 A 的显示流程确实已经走到「被抑制、挂起等待」这一步（返回过 Deferred），
+        // 再替换成 B；不能只推几帧就断言——否则扫描晚于替换完成时 A 会直接显示，断言假通过。
+        var deferredChecks = 0
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = true)
+                    ClipboardLinkWatcher(
+                        bubbleSlotReady = { true },
+                        focused = { true },
+                        recheck = { context, hit ->
+                            val result = com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
+                            if (result == com.xjtu.toolbox.browser.PendingRecheck.Deferred) deferredChecks++
+                            result
+                        },
+                    )
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                 }
             }
         }
-        pumpFrames(rounds = 10)
+        pumpUntil { deferredChecks >= 1 }
+        assertNull("A 被抑制期间不冒气泡", ProactiveBubbleHost.message)
+        assertNull("A 被抑制期间不记已提醒", ClipboardSchoolLink.lastAlerted(app))
         // B 的启动到来：抑制换成 B，A 的抑制已被撤销
         compose.runOnIdle { ClipboardSchoolLink.suppressNextAlert(b) }
         // A 的提醒不必等 B 结清：B 的抑制一直留着（尚未落地），A 仍照常冒泡
@@ -822,5 +835,156 @@ class ClipboardLinkWatcherUiTest {
         assertEquals(expectedText, ProactiveBubbleHost.message?.text)
         assertEquals(a, ClipboardSchoolLink.lastAlerted(app)?.target)
         assertTrue("B 的抑制还在等它自己落地", ClipboardSchoolLink.isSuppressedTarget(b))
+    }
+
+    // ── 审核 #1131 五轮（#1145）：发布前现读焦点、同一把锁里复查已提醒、落地待结清的 A 不被后来的 B 冲掉 ──
+
+    @Test fun losingFocusWhileClipboardRecheckIsInFlightPublishesNothingAndRecordsNothing() {
+        // 复核在 IO 上挂起期间失焦：等它返回时不能再用启动这次 effect 时的 focused 快照通过守卫，
+        // 否则会记成已提醒、消息条却被失焦的宿主藏着，回前台后再带着新的 6 秒计时冒出来。
+        var focused by mutableStateOf(true)
+        var rechecks = 0
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        ClipboardSchoolLink.setEnabled(app, true)
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(
+                        bubbleSlotReady = { false },
+                        focused = { focused },
+                        recheck = { context, hit ->
+                            rechecks++
+                            if (rechecks == 1) gate.await()
+                            com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
+                        },
+                    )
+                    ClipboardLinkBarHost(onOpen = { l -> ClipboardLinkBar.clear(); opened += l })
+                }
+            }
+        }
+        pumpUntil { rechecks == 1 }
+        // 复核挂起中失焦（focused 是普通闭包读取的 state，不会重启 effect；active() 必须现读它）
+        compose.runOnIdle { focused = false }
+        compose.runOnIdle { gate.complete(Unit) }
+        pumpFrames(rounds = 20)
+        assertNull("失焦后复核返回：不显示消息条", ClipboardLinkBar.target)
+        assertNull("也不冒气泡", ProactiveBubbleHost.message)
+        assertNull("没显示出去就不记已提醒", ClipboardSchoolLink.lastAlerted(app))
+    }
+
+    @Test fun losingFocusWhileBubbleRecheckIsInFlightPublishesNothingAndRecordsNothing() {
+        // 主界面气泡这一路同理：复核返回时已失焦，不能把气泡写进宿主并记为已提醒。
+        var focused by mutableStateOf(true)
+        var rechecks = 0
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        ClipboardSchoolLink.setEnabled(app, true)
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(
+                        bubbleSlotReady = { true },
+                        focused = { focused },
+                        recheck = { context, hit ->
+                            rechecks++
+                            if (rechecks == 1) gate.await()
+                            com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
+                        },
+                    )
+                }
+            }
+        }
+        pumpUntil { rechecks == 1 }
+        compose.runOnIdle { focused = false }
+        compose.runOnIdle { gate.complete(Unit) }
+        pumpFrames(rounds = 20)
+        assertNull("失焦后复核返回：不冒气泡", ProactiveBubbleHost.message)
+        assertNull("没显示出去就不记已提醒", ClipboardSchoolLink.lastAlerted(app))
+    }
+
+    @Test fun reminderIsNotPublishedWhenAnotherComponentAcknowledgedTheSameCopyDuringRecheck() {
+        // 复核返回 Current 之后、真正发布之前，别的组件（匹配的默认打开落地）已把同一次复制记为已提醒并清掉抑制：
+        // 发布前必须在同一把锁里复查已提醒记录，不能再弹一次。
+        val a = link
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", a))
+        ClipboardSchoolLink.setEnabled(app, true)
+        var acknowledgedByOther = 0
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(
+                        bubbleSlotReady = { true },
+                        focused = { true },
+                        recheck = { context, hit ->
+                            val result = com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
+                            if (result == com.xjtu.toolbox.browser.PendingRecheck.Current) {
+                                // 模拟并发的另一个组件在这一刻把同一次复制记为已提醒
+                                ClipboardSchoolLink.markAlerted(context, hit)
+                                acknowledgedByOther++
+                            }
+                            result
+                        },
+                    )
+                    ClipboardLinkBarHost(onOpen = { l -> ClipboardLinkBar.clear(); opened += l })
+                }
+            }
+        }
+        pumpUntil { acknowledgedByOther >= 1 }
+        pumpFrames(rounds = 20)
+        assertNull("同一次复制已被别的组件记为已提醒：不再冒气泡", ProactiveBubbleHost.message)
+        assertNull("也不弹消息条", ClipboardLinkBar.target)
+        assertEquals(a, ClipboardSchoolLink.lastAlerted(app)?.target)
+    }
+
+    @Test fun landedDeferredLaunchIsStillAcknowledgedAfterALaterCampusLaunchReplacesTheSuppression() {
+        // 审核 #1131 五轮：A 已落地但结清被推迟（失焦），补结清前又来了校园启动 B。
+        // A 的待结清项不能因抑制被 B 替换而丢失：剪贴板里仍是 A 时，回前台补结清后把 A 记为已提醒，不再为 A 提醒一遍。
+        val a = link
+        val b = "https://ywtb.xjtu.edu.cn/main.html"
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", a))
+        var focused by mutableStateOf(true)
+        var deferredChecks = 0
+        var settledChecks = 0
+        ClipboardSchoolLink.setEnabled(app, true)
+        val holdA = ClipboardSchoolLink.suppressNextAlert(a)!!
+        compose.setContent {
+            MiuixTheme {
+                CompositionLocalProvider(LocalReducedEffects provides true) {
+                    ClipboardLinkWatcher(
+                        bubbleSlotReady = { true },
+                        focused = { focused },
+                        recheck = { context, hit ->
+                            val result = com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
+                            if (result == com.xjtu.toolbox.browser.PendingRecheck.Deferred) deferredChecks++ else settledChecks++
+                            result
+                        },
+                    )
+                    ClipboardLinkBarHost(onOpen = { l -> ClipboardLinkBar.clear(); opened += l })
+                }
+            }
+        }
+        pumpUntil { deferredChecks >= 1 }
+        // A 已落地，但结清时窗口失焦：不读剪贴板，A 记为已落地待补结清
+        compose.runOnIdle {
+            assertTrue(ClipboardSchoolLink.markLaunchLanded(holdA))
+            assertEquals(
+                com.xjtu.toolbox.browser.LaunchSettlement.Deferred,
+                ClipboardSchoolLink.commitSuppressedLaunch(app, a, holdA, canRead = { false }),
+            )
+        }
+        // 补结清前又来了校园启动 B（尚未落地）：抑制换成 B，A 的待结清项进队列
+        compose.runOnIdle { ClipboardSchoolLink.suppressNextAlert(b) }
+        pumpFrames(rounds = 10)
+        assertNull("A 还没补结清：不为刚打开的 A 再冒气泡", ProactiveBubbleHost.message)
+        assertNull("也不弹消息条", ClipboardLinkBar.target)
+        assertNull("A 还没补记成已提醒", ClipboardSchoolLink.lastAlerted(app))
+        // 回到前台有焦点：这次扫描先把 A 补结清（记已提醒并解除 A 的待结清），A 不会再被当成没提醒过
+        compose.runOnIdle { focused = false }
+        pumpFrames()
+        compose.runOnIdle { focused = true }
+        pumpUntil { settledChecks >= 1 }
+        assertEquals("A 补记成已提醒", a, ClipboardSchoolLink.lastAlerted(app)?.target)
+        pumpFrames(rounds = 20)
+        assertNull("A 已补记为提醒过：不再冒气泡", ProactiveBubbleHost.message)
+        assertNull("也不弹消息条", ClipboardLinkBar.target)
     }
 }

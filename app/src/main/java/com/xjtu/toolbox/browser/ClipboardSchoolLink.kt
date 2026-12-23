@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,7 +26,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * 被后来的启动替换、离线或维护没打开的，用 [cancelSuppressedLaunch] 撤销，不写盘、不吞掉那次提醒。
  * 抑制按 [LaunchHold] 的**对象身份**认领：同地址的两次启动各有各的凭据，旧启动迟到的结清 / 撤销动不了新启动的抑制；
  * 结清只在窗口 RESUMED 且有焦点时读剪贴板：此刻不满足、或读取本身失败（异常）都不算「没有」，保留抑制并记为已落地，
- * 由前台有焦点的扫描补结清（[settleLandedLaunch]）。
+ * 由前台有焦点的扫描补结清（[settleLandedLaunch]）；补结清前又来了新的校园启动，已落地的那条进待结清队列，不随抑制被替换而丢失；
+ * 只承认这次启动之前就在剪贴板里的那次复制（[LaunchHold.launchStamp] 边界），推迟结清期间用户重新复制的同一条照常提醒。
  * 剪贴板里是别的链接时照常提醒，免得被一次无关的启动吞掉。
  *
  * 几条规矩：
@@ -74,13 +76,23 @@ internal object ClipboardSchoolLink {
     private var suppression by singletonState { mutableStateOf<LaunchHold?>(null) }
 
     /**
+     * 已经落地、但当时没结清（窗口不在前台有焦点 / 剪贴板这次没读成）的启动，等前台有焦点的扫描补结清
+     * （[settleLandedLaunch]）。按对象身份先进先出，**不随新启动覆盖而丢失**（审核 #1131 五轮）：
+     * A 落地后还没补结清时又来了校园启动 B，A 的「这次复制已提醒」仍要补记，
+     * 不能因为单例里只剩 B 的抑制，就让剪贴板里仍是 A 时为刚打开的 A 再提醒一遍。
+     * 只在 [lock] 内读写（Compose 状态，前台等待抑制结束的 snapshotFlow 也能看到它的变化）。
+     */
+    private var landedPending by singletonState { mutableStateOf<List<LaunchHold>>(emptyList()) }
+
+    /**
      * 通过系统「默认打开」交给盒子的那条链接（比较键，见 [clipboardTargetKey]）；null = 没有抑制。
      * 在组合里读会跟着抑制变化重组。
      */
-    val suppressedTarget: String? get() = suppression?.targetKey
+    val suppressedTarget: String?
+        get() = suppression?.targetKey ?: landedPending.lastOrNull()?.targetKey
 
     /** 这一趟是不是系统「默认打开」进来的（有抑制目标待处理）。 */
-    val suppressed: Boolean get() = suppressedTarget != null
+    val suppressed: Boolean get() = suppression != null || landedPending.isNotEmpty()
 
     /**
      * 开关状态、「上次提醒」落盘、抑制状态与剪贴板读取的互斥锁：
@@ -133,14 +145,25 @@ internal object ClipboardSchoolLink {
      */
     fun suppressNextAlert(target: String): LaunchHold? {
         val key = target.trim().takeIf { it.isNotEmpty() }?.let(::clipboardTargetKey) ?: return null
-        val hold = LaunchHold(key)
-        synchronized(lock) { suppression = hold }
+        // 启动边界：剪贴板时间戳（uptimeMillis 时基）不晚于这一刻的复制才是这次默认打开时的原始复制。
+        // 推迟结清期间用户重新复制的同一条时间戳更晚，不能被补记成「已提醒」（审核 #1131 五轮）。
+        val hold = LaunchHold(key, SystemClock.uptimeMillis())
+        synchronized(lock) {
+            // 已落地、只差前台补结清的旧启动不随抑制被替换而丢失：进待结清队列，由前台扫描补记它那次复制
+            suppression?.takeIf { it.landed }?.let { previous ->
+                if (landedPending.none { it === previous }) landedPending = landedPending + previous
+            }
+            suppression = hold
+        }
         return hold
     }
 
     /** 这一趟默认打开的抑制已经处理完（或开关关掉），恢复正常检查。 */
     internal fun clearSuppressed() {
-        synchronized(lock) { suppression = null }
+        synchronized(lock) {
+            suppression = null
+            landedPending = emptyList()
+        }
     }
 
     /**
@@ -166,6 +189,7 @@ internal object ClipboardSchoolLink {
      * （[ClipboardProbe.Unreadable]）时返回 [LaunchSettlement.Deferred] 并**保留抑制**、记为已落地待结清，
      * 等前台有焦点的扫描补上（[settleLandedLaunch]）——读失败不等于剪贴板里没有那次复制，
      * 不能把已打开的这次复制漏记成「没提醒过」而回头再提醒一遍（审核 #1131 四轮）。
+     * 只承认启动边界内（[LaunchHold.launchStamp] 之前）的复制；推迟期间重新复制的同一条不补记，留给监听器照常提醒（五轮）。
      */
     internal fun commitSuppressedLaunch(
         context: Context,
@@ -183,15 +207,39 @@ internal object ClipboardSchoolLink {
      * 抑制还留着（[LaunchHold.landed]）。照常读一次剪贴板：还是刚打开的那条复制就记为已提醒，
      * 确定不在了（空 / 敏感 / 多条目）或换成了别的复制就只解除抑制；这次还读不成继续保留。
      *
+     * 补结清的对象包括当前抑制（若已落地）和之前被新启动挤进待结清队列的已落地启动（先进先出），
+     * 后者不会因为抑制被替换而丢掉（审核 #1131 五轮）。
+     *
+     * [canRead] 是实时谓词（窗口 RESUMED 且有焦点）：补结清挂起等待期间可能已经失焦，
+     * 不能拿启动这次调用时的快照；不满足时一次也不读剪贴板，保留待结清项。
+     *
      * 只由 [com.xjtu.toolbox.main.ClipboardLinkWatcher] 在 RESUMED 且有焦点的扫描里调用；
      * 没有待结清的抑制时什么都不做、返回 null。
      */
     internal fun settleLandedLaunch(
         context: Context,
+        canRead: () -> Boolean = { true },
         probe: (Context) -> ClipboardProbe = ::probeClipboard,
     ): LaunchSettlement? = synchronized(lock) {
-        val owner = suppression?.takeIf { it.landed } ?: return null
-        settleOwnedLocked(context, owner, canRead = { true }, probe = probe)
+        // 先进先出：先补结清被替换下来的，再处理当前仍挂着且已落地的抑制
+        val targets = landedPending.toList() + listOfNotNull(suppression?.takeIf { it.landed })
+        if (targets.isEmpty()) return null
+        var settledAny = false
+        for (owner in targets) {
+            when (settleOwnedLocked(context, owner, canRead, probe)) {
+                // 读不成 / 没焦点：剩下的也先不动，等下一次前台扫描
+                LaunchSettlement.Deferred -> return LaunchSettlement.Deferred
+                LaunchSettlement.Settled -> settledAny = true
+                LaunchSettlement.NotOwner -> Unit
+            }
+        }
+        return if (settledAny) LaunchSettlement.Settled else null
+    }
+
+    /** 调用方必须持有 [lock]。把 [owner] 从当前抑制与待结清队列里一并摘掉。 */
+    private fun removeHoldLocked(owner: LaunchHold) {
+        if (suppression === owner) suppression = null
+        if (landedPending.any { it === owner }) landedPending = landedPending.filter { it !== owner }
     }
 
     /** 调用方必须持有 [lock]。 */
@@ -203,7 +251,7 @@ internal object ClipboardSchoolLink {
     ): LaunchSettlement {
         // 开关关着：不读剪贴板、不写盘，只解除抑制
         if (!isEnabled(context)) {
-            suppression = null
+            removeHoldLocked(owner)
             return LaunchSettlement.Settled
         }
         // 只在窗口 RESUMED 且有焦点时读；此刻不满足就不碰剪贴板，保留抑制等前台扫描补结清
@@ -217,19 +265,32 @@ internal object ClipboardSchoolLink {
                 owner.landed = true
                 return LaunchSettlement.Deferred
             }
-            // 确定没有可用文本（空 / 敏感 / 多条目 / 不是文本）：那次复制已经不在剪贴板里，只解除抑制
-            ClipboardProbe.Absent -> Unit
-            is ClipboardProbe.Text -> recordLaunchedCopyLocked(context, owner.targetKey, result.snapshot)
+            // 确定没有可用文本（空 / 敏感 / 多条目 / 不是文本）：那次复制已经不在剪贴板里，只解除抑制。
+            // 但平台在应用无焦点时也返回 null：读取期间可能刚失焦，清抑制前按实时焦点再核一次，
+            // 失焦就保留待结清，免得下一次前台扫描为刚打开的链接再提醒一遍（审核 #1131 五轮）。
+            ClipboardProbe.Absent -> {
+                if (!canRead()) {
+                    owner.landed = true
+                    return LaunchSettlement.Deferred
+                }
+            }
+            is ClipboardProbe.Text -> recordLaunchedCopyLocked(context, owner, result.snapshot)
         }
-        suppression = null
+        removeHoldLocked(owner)
         return LaunchSettlement.Settled
     }
 
-    /** 调用方必须持有 [lock]。剪贴板里还是这次启动打开的那条链接时才把它记为已提醒。 */
-    private fun recordLaunchedCopyLocked(context: Context, targetKey: String, snapshot: ClipboardSnapshot) {
+    /**
+     * 调用方必须持有 [lock]。剪贴板里还是这次启动打开的那条链接、且是启动边界内的那次复制时，才把它记为已提醒。
+     * 推迟结清期间用户重新复制的同一条（时间戳晚于 [LaunchHold.launchStamp]）不补记：
+     * 那次复制还没展示过，要留给监听器照常提醒（审核 #1131 五轮）。
+     * 个别 ROM 时间戳恒为 0，分不出前后，沿用「同一条只提醒一次」的退化口径。
+     */
+    private fun recordLaunchedCopyLocked(context: Context, owner: LaunchHold, snapshot: ClipboardSnapshot) {
+        if (snapshot.stamp != 0L && snapshot.stamp > owner.launchStamp) return
         val last = lastAlerted(context)
         val hit = announceableClipboardLink(snapshot.text, snapshot.stamp, last?.target, last?.stamp ?: 0L)
-        if (hit != null && clipboardTargetKey(hit.target) == targetKey) writeAlertedLocked(context, hit)
+        if (hit != null && clipboardTargetKey(hit.target) == owner.targetKey) writeAlertedLocked(context, hit)
     }
 
     /**
@@ -272,9 +333,13 @@ internal object ClipboardSchoolLink {
      * 免得把闸门拒绝还原、路由原样保留的登录中转地址又私自还原成目标地址（审核 #1131 三轮）。
      */
     internal fun isSuppressedTarget(target: String): Boolean {
-        val want = suppression?.targetKey ?: return false
-        return clipboardTargetKey(target) == want
+        val key = clipboardTargetKey(target)
+        return isSuppressedKeyLocked(key)
     }
+
+    /** 调用方必须持有 [lock]。这个比较键是不是正被某次默认打开压着（当前抑制，或已落地待补结清）。 */
+    private fun isSuppressedKeyLocked(key: String): Boolean =
+        suppression?.targetKey == key || landedPending.any { it.targetKey == key }
 
 
     /** 上一次真正提醒出去的那次复制；没提醒过返回 null。 */
@@ -291,6 +356,26 @@ internal object ClipboardSchoolLink {
             if (!enabled) return
             writeAlertedLocked(context, hit)
         }
+    }
+
+    /**
+     * 展示前认领「这次复制由我来提醒」：在 [lock] 里一次性核对开关、已提醒记录与抑制，并写下已提醒。
+     * 复核（[recheckPending]）返回 [PendingRecheck.Current] 之后、真正发布之前，别的组件可能已经把同一次复制记为已提醒
+     * （例如匹配的默认打开落地结清）并清掉抑制；分开调 `isSuppressedTarget` 再 `markAlerted` 会漏掉这个变化，
+     * 导致同一次复制被再弹一次（审核 #1131 五轮）。合并到同一把锁里后：
+     * - 开关关了，或同一次复制已经提醒过 → [AlertClaim.AlreadyDone]；
+     * - 正被默认打开抑制着 → [AlertClaim.Suppressed]（调用方挂起等抑制结束再复核）；
+     * - 否则写下已提醒并返回 [AlertClaim.Granted]，调用方随即把气泡 / 消息条显示出去。
+     */
+    internal fun claimAlerted(context: Context, hit: ClipboardLinkHit): AlertClaim = synchronized(lock) {
+        if (!enabled) return AlertClaim.AlreadyDone
+        val last = lastAlerted(context)
+        if (last != null && last.stamp == hit.stamp && clipboardTargetKey(last.target) == clipboardTargetKey(hit.target)) {
+            return AlertClaim.AlreadyDone
+        }
+        if (isSuppressedKeyLocked(clipboardTargetKey(hit.target))) return AlertClaim.Suppressed
+        writeAlertedLocked(context, hit)
+        AlertClaim.Granted
     }
 
     /** 调用方必须持有 [lock]。 */
@@ -342,7 +427,7 @@ internal object ClipboardSchoolLink {
         when {
             now == null -> PendingRecheck.Done
             now != hit -> PendingRecheck.Changed(now)
-            isSuppressedTarget(now.target) -> PendingRecheck.Deferred
+            isSuppressedKeyLocked(clipboardTargetKey(now.target)) -> PendingRecheck.Deferred
             else -> PendingRecheck.Current
         }
     }
@@ -352,7 +437,11 @@ internal object ClipboardSchoolLink {
      * 按对象身份认领（不是 data class，也不重写 equals）：同地址的两次启动各有各的凭据，
      * 前一次的结清 / 撤销不会动到后一次的抑制（审核 #1131 四轮）。
      */
-    class LaunchHold internal constructor(internal val targetKey: String) {
+    class LaunchHold internal constructor(
+        internal val targetKey: String,
+        /** 启动边界（uptimeMillis，与剪贴板时间戳同一时基）：晚于这一刻的复制是启动后重新复制的，推迟结清时不补记。 */
+        internal val launchStamp: Long,
+    ) {
         /**
          * 导航已经落地（浏览器页打开了），只差在前台有焦点时读一次剪贴板把那次复制记为已提醒。
          * 结清时窗口不在前台有焦点 / 读取失败就置位并保留抑制，由监听器前台有焦点的扫描补结清
@@ -360,6 +449,18 @@ internal object ClipboardSchoolLink {
          */
         internal var landed: Boolean = false
     }
+}
+
+/** [ClipboardSchoolLink.claimAlerted] 的结果。 */
+internal enum class AlertClaim {
+    /** 认领成功：已写下这次复制「已提醒」，调用方随即发布气泡 / 消息条。 */
+    Granted,
+
+    /** 不用再显示：开关关了，或同一次复制已经提醒过（可能刚被默认打开落地记过）。 */
+    AlreadyDone,
+
+    /** 正被默认打开抑制着：先别显示，挂起等抑制结束后再复核。 */
+    Suppressed,
 }
 
 /** [ClipboardSchoolLink.commitSuppressedLaunch] / [ClipboardSchoolLink.settleLandedLaunch] 的结果。 */
