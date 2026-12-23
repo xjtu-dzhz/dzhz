@@ -106,10 +106,17 @@ internal class PidaiStage(
     /** 开着的那张卡片：底栏变成的输入框，往上长成回答窗。 */
     val panel = PidaiPanelState()
     private var hovering by mutableStateOf(false)
+
+    /** 收起过几次：开着时按住说的话，识别完已经收起了就作废。 */
+    private var closings = 0
+
+    /** 这次按住说话自己截了图，取消时才删；开着时用的是打开那一刻的，得留着。 */
+    private var ownShot = false
     var hover: Boolean
         get() = hovering
         set(value) {
             hovering = value
+            if (!value) closings++
             // 截图只活到这次小岱收起
             if (!value) dropShot()
         }
@@ -299,9 +306,11 @@ internal class PidaiStage(
         }
         ProactiveBubbleHost.clear()
         // 按下那一刻的页面：说话期间页面可能还在变，以开口时看到的为准
-        if (!hover) shoot(isCurrent) {}
+        ownShot = !hover
+        if (ownShot) shoot(isCurrent) {}
+        val session = closings.takeIf { hover }
         voice.begin(key) { text ->
-            if (!isCurrent()) return@begin
+            if (!isCurrent() || session != null && session != closings) return@begin
             AgentPendingPrompt.set(text)
             open()
         }
@@ -309,7 +318,7 @@ internal class PidaiStage(
 
     fun holdEnd(cancel: Boolean) {
         voice.end(cancel)
-        if (cancel) dropShot()
+        if (cancel && ownShot) dropShot()
     }
 }
 
