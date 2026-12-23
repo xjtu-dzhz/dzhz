@@ -357,7 +357,89 @@ val STATE_TRANSCRIBE = StateDef(
     },
 )
 
+/**
+ * 踱步：左一步右一步地摇，落脚时矮一点、抬脚时高一点。往哪边走由外面平移，眼睛看前面也由外面给方向。
+ * 步子是周期函数，不设 loop：走多久都连着，不用每步眨一次眼去盖接缝。
+ */
+val STATE_WALK = StateDef(
+    id = "walk",
+    duration = 1.0,
+    morph = 0.2,
+    blinkIn = false,
+    baseBody = true,
+    baseFace = false,
+    pose = { t ->
+        val step = sin(t * TAU / WALK_STRIDE)
+        val lift = kotlin.math.abs(step)
+        val sy = 0.95 + 0.08 * lift
+        base(
+            sil = circle(1.0, rot = 0.11 * step, cx = 0.03 * step, cy = (1.0 - sy) * 0.6 - 0.07 * lift, sx = 1.04 - 0.05 * lift, sy = sy),
+            gaze = HeadGaze(yaw = 0.0, pitch = 2.0 + 3.0 * lift, roll = 6.0 * step),
+            split = EXPRESSION_ATTENTIF.split,
+            eyes = EXPRESSION_ATTENTIF.eyes,
+        )
+    },
+)
+
+/** 走两步（一左一右）用多久。 */
+private const val WALK_STRIDE = 0.62
+
+/** 被拎起来：身子抻长、使劲扭，眼睛瞪大又挤成一条缝，头两边甩汗。 */
+val STATE_STRUGGLE = StateDef(
+    id = "struggle",
+    duration = 1.2,
+    morph = 0.12,
+    blinkIn = false,
+    baseBody = true,
+    baseFace = false,
+    pose = { t ->
+        val kick = sin(t * 21.0)
+        // 每 1.2 秒里有 0.45 秒挤着眼使劲
+        val u = t % 1.2
+        val squeeze = clamp01((u - 0.65) / 0.08) * clamp01((1.15 - u) / 0.05)
+        val eye = EyeCfg(w = lerp(0.24, 0.34, squeeze), h = lerp(0.47, 0.09, squeeze))
+        base(
+            sil = circle(1.0, rot = 0.13 * kick, cx = 0.03 * sin(t * 33.0), sx = 0.92 + 0.02 * kick, sy = 1.07 - 0.03 * squeeze),
+            gaze = HeadGaze(yaw = 9.0 * sin(t * 9.0), pitch = 4.0, roll = 9.0 * kick),
+            split = 16.5,
+            eyes = listOf(eye, eye),
+            dots = List(4) { i ->
+                val side = if (i % 2 == 0) -1.0 else 1.0
+                val p = (t * 1.7 + i * 0.25) % 1.0
+                DotSpec(x = side * (0.86 + 0.24 * p), y = -0.55 - 0.3 * p + 0.45 * p * p, r = 0.055 * (1.0 - 0.4 * p), opacity = sin(PI * p))
+            },
+        )
+    },
+)
+
+/**
+ * 扒在屏幕边上探头：身子由外面藏起一截、往里歪，这里只管瞪大眼睛往里瞧，隔几秒伸一下脖子左右看看。
+ * 会一直挂着，所以动得慢。
+ */
+val STATE_PEEK = StateDef(
+    id = "peek",
+    duration = 6.0,
+    morph = 0.4,
+    blinkIn = true,
+    baseBody = true,
+    baseFace = false,
+    pose = { t ->
+        val u = t % 6.0
+        val crane = Easings.easeInOutCubic(clamp01((u - 2.4) / 0.5)) * (1.0 - Easings.easeInOutCubic(clamp01((u - 4.6) / 0.5)))
+        val sy = 1.0 + 0.05 * crane
+        base(
+            sil = circle(1.0, cy = (1.0 - sy) * 0.8, sx = 1.0 - 0.02 * crane, sy = sy),
+            gaze = HeadGaze(yaw = 10.0 * crane * sin((u - 2.4) * 3.0), pitch = 2.0 + 6.0 * crane, roll = 4.0 * crane),
+            split = 16.0,
+            eyes = eyePair(0.23, 0.46 + 0.05 * crane),
+        )
+    },
+)
+
 val BOT_STATES: Map<String, StateDef> = mapOf(
+    STATE_WALK.id to STATE_WALK,
+    STATE_STRUGGLE.id to STATE_STRUGGLE,
+    STATE_PEEK.id to STATE_PEEK,
     STATE_LISTEN.id to STATE_LISTEN,
     STATE_TRANSCRIBE.id to STATE_TRANSCRIBE,
     STATE_IDLE.id to STATE_IDLE,

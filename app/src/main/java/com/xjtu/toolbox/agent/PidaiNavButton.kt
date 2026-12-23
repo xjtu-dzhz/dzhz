@@ -106,6 +106,12 @@ internal fun PidaiNavButton(
     /** 眼神：一直盯着的方向与一次性的瞟眼，见 [BloubBotIcon]。 */
     gaze: () -> Offset? = { null },
     glance: PidaiGlance? = null,
+    /** 身体给的姿势（见 [PidaiMotion.stance]）：被拎起时压过点击和思考，踱步、探头只在闲着时摆。 */
+    stance: PidaiBeat? = null,
+    /** 姿势自己看的方向，见 [PidaiMotion.aim]。 */
+    aim: () -> Offset? = { null },
+    /** 经典小岱的描边色，见 [BloubBotIcon]；null = 不描边。 */
+    outline: Color? = null,
     /** 语音输入此刻在哪一步：录音中画倾听、转写中画转写，压过其余一切节拍。 */
     voicePhase: VoicePhase = VoicePhase.IDLE,
     voiceLevel: () -> Float = { 0f },
@@ -200,11 +206,13 @@ internal fun PidaiNavButton(
     val holdMove by rememberUpdatedState(onHoldMove)
     val holdEnd by rememberUpdatedState(onHoldEnd)
     val currentTap by rememberUpdatedState(tap)
-    // 语音压过一切：录音中画倾听、转写中画转写
-    val shownBeat = when (voicePhase) {
-        VoicePhase.RECORDING -> PidaiBeat.LISTEN
-        VoicePhase.TRANSCRIBING -> PidaiBeat.TRANSCRIBE
-        VoicePhase.IDLE -> beat
+    // 语音压过一切：录音中画倾听、转写中画转写；其次是被拎着；别的姿势只在闲着时摆
+    val shownBeat = when {
+        voicePhase == VoicePhase.RECORDING -> PidaiBeat.LISTEN
+        voicePhase == VoicePhase.TRANSCRIBING -> PidaiBeat.TRANSCRIBE
+        stance == PidaiBeat.STRUGGLE -> stance
+        stance != null && (beat == PidaiBeat.REST || beat == PidaiBeat.IDLE) -> stance
+        else -> beat
     }
     // 开始录时整只「凑过来」一下：放大再落回，告诉你它在听了
     LaunchedEffect(voicePhase) {
@@ -320,6 +328,8 @@ internal fun PidaiNavButton(
                     pokeSerial = pokes.serial,
                     kickSerial = pokes.kicks,
                     voiceLevel = voiceLevel,
+                    aim = aim,
+                    outline = outline,
                     modifier = Modifier.size(diameter * 1.5f),
                 )
             }
