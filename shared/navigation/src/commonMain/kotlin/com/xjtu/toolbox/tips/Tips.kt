@@ -121,7 +121,7 @@ object Tips {
 
         // ── 梗 ──
         Tip("pidai-combo", TipKind.MEME, "连戳小岱三下",
-            "在小岱页新对话中间那只大小岱上连戳三下，它会放出自己的彩蛋：经典小岱被戳成陀螺转两圈、晕头转向，换了角色各有各的。"),
+            "输入框打开后，对着站在上面的小岱连戳三下，它会放出自己的彩蛋，还会翻到输入框后面去：经典小岱被戳成陀螺转两圈、晕头转向，换了角色各有各的。"),
         Tip("pidai-cast", TipKind.MEME, "小岱可以换角色",
             "小岱页右上角设置 → 小岱形象：除了经典小岱，还有橙色小方块 Clawd 和鲸鱼娘大肥鱼。", AppRoute.Agent, agentSettings = true),
         Tip("pidai-nickname", TipKind.MEME, "搜「屁岱」也行",
