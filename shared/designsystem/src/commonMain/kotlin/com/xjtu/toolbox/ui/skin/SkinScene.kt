@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
+import kotlin.math.pow
 
 /**
  * 首页一张功能卡的画面。作者只画一幅主体（方框里，脚踩底边），给底色和地面两个颜色；
@@ -86,11 +87,11 @@ fun sceneLayout(w: Float, h: Float, dp: Float, crowded: Boolean, bleed: Boolean 
     }
     val side = when {
         ratio <= 0.7f -> minOf(w * 0.84f, h * if (crowded) 0.32f else 0.48f)
-        else -> short * if (crowded) 0.27f else 0.47f
-    } * shrink
+        else -> short * if (crowded) 0.27f else 0.42f
+    } * if (crowded) shrink else shrink.pow(1.3f) // 没有明细时大字占的地方多，字号大了画多让一点
     // 窄条里居中，宽一些的靠右
     val right = if (bleed) w else if (w < 130f * dp) (w + side) / 2f else w - 10f * dp
-    return SceneLayout(box(side, right), endReserve = 0f, bottomReserve = (h - (floor - side) - minOf(side * 0.06f, 5f * dp) - TEXT_PADDING * dp).coerceAtLeast(0f), ground = ground)
+    return SceneLayout(box(side, right), endReserve = 0f, bottomReserve = (h - (floor - side) - 2f * dp - TEXT_PADDING * dp).coerceAtLeast(0f), ground = ground)
 }
 
 /** 卡面上的字自己带着这么多下边距，让开画面时扣掉，不重复留。 */
@@ -144,7 +145,7 @@ private fun DrawScope.drawLayer(layer: SkinLayer, line: Float, layout: SceneLayo
     val ground = layout.ground
     val (top, bottom) = if (layer.at == LayerEdge.GROUND) line to line + ground else 0f to line
     // 深色底上场所只留个轮廓，往底色里收
-    val dimBy = if (layer.night == true) 0.1f else if (layer.at == LayerEdge.GROUND) 0.72f else 0.8f
+    val dimBy = if (layer.night == true) 0.1f else if (layer.at == LayerEdge.GROUND) 0.74f else 0.86f
     clipRect(top = top, bottom = bottom) {
         var y = when (layer.at) {
             LayerEdge.FLOOR -> line - h - lift
@@ -165,7 +166,10 @@ private fun DrawScope.drawLayer(layer: SkinLayer, line: Float, layout: SceneLayo
     }
 }
 
-/** 深色档不用作者另外配：在页面底色上掺一点原色。 */
-fun SkinScene.backOn(tone: SkinTone): Color = if (tone.dark) lerp(tone.background, back, 0.2f) else back
+/** 深色档不用作者另外配：把底色提浓、压暗，再掺进页面底色。直接掺浅色只会得到一片灰，几张卡就分不出来了。 */
+fun SkinScene.backOn(tone: SkinTone): Color = if (tone.dark) {
+    val (hue, saturation, _) = back.toHsv()
+    lerp(tone.background, Color.hsv(hue, (saturation * 4f).coerceAtMost(0.55f), 0.62f), 0.32f)
+} else back
 
 private fun SkinScene.groundOn(tone: SkinTone): Color = if (tone.dark) lerp(tone.background, ground, 0.34f) else ground

@@ -33,8 +33,11 @@ class SceneLayoutTest {
     @Test
     fun `2x2 放得下标题、大字和一行说明`() {
         val (w, h) = cells(2, 2)
-        // 14 内边距 + 20 标题 + 7 + 31 大字 + 2 + 14 说明
-        assertTrue(h - sceneLayout(w, h, 1f, crowded = false).bottomReserve >= 88f)
+        // 14 上边距 + 20 标题 + 7 + 31 大字 + 2 + 14 说明 + 10 下边距；字号大了中间那些跟着长
+        for (font in listOf(1f, 1.3f)) {
+            val room = h - sceneLayout(w, h, 1f, crowded = false, fontScale = font).bottomReserve
+            assertTrue(room >= 24f + 74f * font, "字号 $font 只剩 $room")
+        }
     }
 
     @Test
@@ -58,7 +61,7 @@ class SceneLayoutTest {
                 val back = scene.backOn(tone)
                 assertTrue(contrast(tone.ink, back) >= 7f, "$key dark=$dark 正文 ${contrast(tone.ink, back)}")
                 assertTrue(contrast(tone.summaryOnScene.compositeOver(back), back) >= 4.5f, "$key dark=$dark 小字")
-                (scene.figure.shapes + scene.alert?.shapes.orEmpty()).forEach { assertTrue(PathParser().parsePathString(it.d).toNodes().size > 1, "$key ${it.d}") }
+                (scene.figure.shapes + scene.alert?.shapes.orEmpty() + scene.layers.flatMap { it.art.shapes }).forEach { assertTrue(PathParser().parsePathString(it.d).toNodes().size > 1, "$key ${it.d}") }
             }
         }
     }
