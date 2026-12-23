@@ -137,5 +137,30 @@ class PidaiMotionTest {
         motion.release()
     }
 
+    @Test
+    fun `脚一直踩地的角色匀速走，走到整步的位置`() {
+        val motion = PidaiMotion().apply { glide = true }
+        val walk = CoroutineScope(Dispatchers.Unconfined + clock).launch { motion.stroll(steps = 5, stride = 10f) }
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (motion.stance != PidaiBeat.WALK || motion.walkX == 0f) { frames(1); check(System.nanoTime() < deadline) { "没走起来" } }
+        frames(15)
+        val steps = (0 until 40).map { val before = motion.walkX; frames(1); motion.walkX - before }
+        steps.forEach { assertEquals("每帧走得一样远", -10f / 300f * 16f, it, 0.02f) }
+        frames(100)
+        walk.cancel()
+        assertEquals(-50f, motion.walkX, 1e-3f)
+    }
+
+    @Test
+    fun `拎起来放大，放下恢复`() {
+        val motion = PidaiMotion()
+        CoroutineScope(Dispatchers.Unconfined + clock).launch { motion.grab(0.5f) }
+        frames(60)
+        assertEquals(1.3f, motion.scaleY(), 0.01f)
+        motion.release()
+        frames(200)
+        assertEquals(1f, motion.scaleY(), 1e-4f)
+    }
+
     private class Layer(override val size: Size) : GraphicsLayerScope by GraphicsLayerScope()
 }

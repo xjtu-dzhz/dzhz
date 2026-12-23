@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <title>小岱骨骼角色预览</title>
 <!-- 用 Rive 官方网页运行时播生成的 .riv：一行一个动作、从左到右是时间；最下面一行走真正的状态机。
-     用法：preview.html?file=pidai_cat.riv[&beats=WALK,TAP&frames=9&size=150][&still=1]，浏览器要允许读本地文件，或随便起个静态服务器 -->
+     用法：preview.html?file=pidai_cat.riv[&beats=WALK,TAP&frames=9&size=150][&part=0.25 只看前四分之一][&moves=1 连过渡一起看][&still=1]，浏览器要允许读本地文件，或随便起个静态服务器 -->
 <style>
   body { margin: 0; background: #f4efe6; font: 13px sans-serif; color: #4b3529 }
   .row { display: flex; align-items: center; border-bottom: 1px solid #0002 }
@@ -13,7 +13,7 @@
 <script type="module">
 import load from "https://cdn.jsdelivr.net/npm/@rive-app/canvas-advanced@2.61.0/canvas_advanced.mjs";
 const ask = new URLSearchParams(location.search);
-const BEATS = ask.get("beats")?.split(",") ?? ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE", "WALK", "STRUGGLE", "PEEK", "DANGLE"];
+const BEATS = ask.get("beats")?.split(",") ?? ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE", "WALKR", "WALKL", "STRUGGLE", "PEEK", "DANGLE"];
 const rive = await load({ locateFile: () => "https://cdn.jsdelivr.net/npm/@rive-app/canvas-advanced@2.61.0/rive.wasm" });
 const file = await rive.load(new Uint8Array(await (await fetch(ask.get("file") || "pidai_cat.riv")).arrayBuffer()));
 const FRAMES = +(ask.get("frames") || 9), SIZE = +(ask.get("size") || 150);
@@ -58,12 +58,27 @@ if (ask.has("still")) {
     const animation = source.animationByName(name);
     for (let i = 0; i < FRAMES; i++) {
       const artboard = file.defaultArtboard();
-      const player = new rive.LinearAnimationInstance(artboard.animationByName(name), artboard);
-      player.time = animation.duration / animation.fps * i / FRAMES;
-      player.apply(1);
+      for (const part of [name, name + "Face"]) {
+        const found = artboard.animationByName(part);
+        if (!found) continue;
+        const player = new rive.LinearAnimationInstance(found, artboard);
+        player.time = animation.duration / animation.fps * i / FRAMES * (ask.get("part") || 1);
+        player.apply(1);
+      }
       artboard.advance(0);
       draw(artboard, to, SIZE);
     }
+  }
+  // 从一个节拍过渡到另一个：[先, 后, 视线, 看多少秒]
+  for (const [from, into, gaze, seconds] of [[0, 8, .8, .3], [8, 0, .8, .3], [0, 8, -.8, .3], [0, 9, 0, .2], [9, 11, 0, .75], [11, 0, 0, .3]]) {
+    if (ask.has("beats") && !ask.has("moves")) break;
+    const m = machine();
+    m.model.number("gazeX").value = gaze;
+    m.model.number("beat").value = from;
+    m.run(1.2);
+    m.model.number("beat").value = into;
+    const to = row(`${from} → ${into}`);
+    for (let i = 0; i < FRAMES; i++) { draw(m.artboard, to, SIZE); m.run(seconds / (FRAMES - 1)); }
   }
   const to = row("状态机");
   const cases = [

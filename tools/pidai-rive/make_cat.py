@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""生成「小猫」主题自带的小岱：一只橘猫，全部是本脚本里写的矢量路径，不含第三方素材，随仓库同一许可证。
+"""生成「小猫」主题自带的小岱：一只橘猫，全部是本脚本里写的矢量路径。
 
-长相和主题卡片里那只一样（CatScenes.kt 的 cat()）。三套身子按动作换：
-  front  趴在栏上，下巴搁着爪子
-  side   侧身，四条腿走路，朝向跟着 gazeX 翻
-  air    被拎起来或扒着边，抻成长长一条
+脸型、毛色和虎斑改自 MeltyCat（https://github.com/viztopia/meltycat，MIT），姿势、骨架和动作是自己做的。
+
+从头到尾只有一只猫：一个头、一条尾巴、一圈身子轮廓，
+每个姿势（POSES）只改这些点和骨头的位置，切换动作时 Rive 就能把它从一个姿势捏到另一个，不用换图。
 
 用法：python make_cat.py <输出目录>    只用标准库
 看效果用 preview.html（见 docs/pidai-rive.md）。
@@ -17,38 +17,62 @@ from pathlib import Path
 import make_riv as rive
 from make_riv import NAME, OPACITY, PARENT, ROT, SX, SY, X, Y, color, f, obj, s, u
 
-FUR, STRIPE, MUZZLE, PINK = 0xFFF3A85C, 0xFFDB8138, 0xFFFFF6EA, 0xFFF5A8A0
-LINE, RED, DEEP, WHITE = 0xFF4B3529, 0xFFD9685F, 0xFFB84C46, 0xFFFFFFFF
-GOLD, BLUE, STEEL, STEEL_DARK = 0xFFF2C14E, 0xFF7FA9BF, 0xFFB9C3CC, 0xFF93A0AB
+# 毛色、花纹、脸型来自 MeltyCat 的 orange-tabby（MIT，见 THIRD_PARTY_NOTICES.md）
+FUR, STRIPE, SOCK, LIGHT = 0xFFEC973F, 0xFFB35221, 0xFFFFD9A0, 0xFFF8B25D
+EDGE, CREASE, WHISKER, IRIS = 0xFFB46A30, 0xFF8F5230, 0xFFFFE7BE, 0xFFBCD972
+FAR_FUR, FAR_STRIPE, FAR_SOCK = 0xFFD3812F, 0xFF97451B, 0xFFE8BE84  # 离得远的那两条腿暗一档
+PINK, NOSE, LINE, DEEP = 0xFFE8927A, 0xFFC4604A, 0xFF3F2A1E, 0xFF9C3F38
+RED, WHITE = 0xFFD9685F, 0xFFFFFFFF
+STEEL, STEEL_DARK = 0xFFB9C3CC, 0xFF93A0AB
+GOLD, BLUE = 0xFFF2C14E, 0xFF7FA9BF
 
 FLOOR = 512  # 画布底边就是栏
 HEAD = (236, 352)
 CHIN = (236, 478)
-AIR_HEAD, AIR_SCALE = (256, 158), 0.64  # 悬空时头挪到上面、缩小，给长身子腾地方
+
+# 各姿势的身子轮廓、尾巴走向、头在哪（中心、缩放）。侧身只写朝右的，朝左由 mirror() 翻
+POSES = {
+    "front": ("M190 512C176 412 262 344 346 358C428 372 456 430 450 484Q448 512 420 512Z",
+              [(396, 486), (448, 470), (460, 408), (438, 350), (440, 286)], (HEAD, 1.0)),
+    "side": ("M246 450C206 438 176 452 138 455C92 458 68 424 72 380C76 326 118 303 174 306C222 310 262 308 306 299C360 290 404 320 404 378C404 430 374 456 330 456C296 456 276 460 246 450Z",
+             [(108, 352), (52, 334), (33, 282), (45, 226), (76, 196)], ((372, 284), 0.66)),
+    "long": ("M256 470C216 470 192 460 188 424C178 380 186 300 200 222Q256 200 312 222C326 300 334 380 324 424C320 460 296 470 256 470Z",
+             [(268, 430), (330, 456), (372, 426), (366, 374), (392, 336)], ((256, 158), 0.64)),
+    "ball": ("M256 476C176 476 120 426 120 352C120 276 180 226 256 226C332 226 392 276 392 352C392 426 336 476 256 476Z",
+             [(374, 396), (362, 450), (294, 480), (214, 476), (158, 438)], ((256, 250), 0.78)),
+}
+BODY_POINTS = 48
+TAIL_WIDTH = 36
+# App 每 0.3 秒推着它走 11dp，画布 72dp 宽：折成每帧几个单位。脚踩在地上时按这个速度往后退，才不打滑
+SPEED = 11 / 72 * 512 / 18
+SIDE_MID = 492  # 朝左时 x 变成 SIDE_MID - x
 
 # 骨头：名字 → (挂在哪, 支点, 缩放)。支点是画布坐标
 BONES = {
     "spin": (None, (246, 330), 1), "hop": ("spin", (256, FLOOR), 1), "squash": ("hop", (256, FLOOR), 1),
     "bob": ("squash", (256, FLOOR), 1),
-    "front": ("squash", (256, FLOOR), 1), "air": ("bob", (256, 200), 1), "side": ("squash", (256, FLOOR), 1),
+    "body": ("bob", (256, FLOOR), 1), "trunk": ("body", (246, 380), 1), "belly": ("trunk", (256, 340), 1),
+    "loafMarks": ("trunk", (290, 420), 1), "sideMarks": ("trunk", (246, 400), 1), "longMarks": ("trunk", (256, 400), 1),
     "neck": ("bob", HEAD, 1), "tilt": ("neck", CHIN, 1),
     "earL": ("tilt", (148, 268), 1), "earR": ("tilt", (324, 268), 1),
     # 五官跟着视线挪一点，头就像转了过去；眼睛再多挪一点
-    "faceIn": ("tilt", HEAD, 0.34), "face": ("faceIn", HEAD, 1), "faceOut": ("face", HEAD, 1 / 0.34),
-    "pawL": ("front", (172, FLOOR), 1), "pawR": ("front", (300, FLOOR), 1),
+    "turn": ("tilt", HEAD, 1), "faceIn": ("turn", HEAD, 0.34), "face": ("faceIn", HEAD, 1), "faceOut": ("face", HEAD, 1 / 0.34),
+    "pawL": ("squash", (172, FLOOR), 1), "pawR": ("squash", (300, FLOOR), 1),
     "upL": ("squash", (96, 520), 1), "upR": ("squash", (384, 520), 1),
     "laptop": ("squash", (236, FLOOR), 1),
-    "armL": ("air", (206, 262), 1), "armR": ("air", (306, 262), 1),
-    "legL": ("air", (218, 418), 1), "legR": ("air", (294, 418), 1),
-    "flip": ("side", (245, FLOOR), 1), "trot": ("flip", (245, FLOOR), 1), "nod": ("trot", (356, 330), 1),
-    "hindN": ("trot", (131, 416), 1), "foreN": ("trot", (300, 416), 1),
-    "hindF": ("trot", (165, 416), 1), "foreF": ("trot", (330, 416), 1),
+    "armL": ("body", (210, 262), 1), "armR": ("body", (302, 262), 1),
+    "legL": ("body", (222, 432), 1), "legR": ("body", (290, 432), 1),
 }
-for _side, _x in (("L", 168), ("R", 304)):
+# 走路的四条腿：胯、膝、脚三节，直着站时的位置。膝在胯下 THIGH，脚在膝下 SHIN
+THIGH, SHIN, HIP = 46, 50, 412
+WALKING = {"hindN": 122, "foreN": 318, "hindF": 146, "foreF": 342}
+for _n, _x in WALKING.items():
+    BONES.update({_n: ("body", (_x, HIP), 1), _n + "K": (_n, (_x, HIP + THIGH), 1), _n + "F": (_n + "K", (_x, HIP + THIGH + SHIN), 1)})
+for _side, _x in (("L", 172), ("R", 300)):
     BONES.update({
         "lid" + _side: ("faceOut", (_x, 348), 1), "eye" + _side: ("lid" + _side, (_x, 348), 1),
-        "gazeIn" + _side: ("eye" + _side, (_x, 348), 0.26), "gaze" + _side: ("gazeIn" + _side, (_x, 348), 1),
-        "iris" + _side: ("gaze" + _side, (_x, 348), 1 / 0.26), "dizzy" + _side: ("faceOut", (_x, 348), 1),
+        "gazeIn" + _side: ("eye" + _side, (_x, 348), 0.36), "gaze" + _side: ("gazeIn" + _side, (_x, 348), 1),
+        "iris" + _side: ("gaze" + _side, (_x, 348), 1 / 0.36), "dizzy" + _side: ("faceOut", (_x, 348), 1),
     })
 EYES = ["happy", "squint", "shiny"]
 MOUTHS = ["mouth", "grin", "grump", "wail"]
@@ -58,14 +82,11 @@ MARKS = {"ex": (70, 176), "q": (72, 170), "qq": (128, 92), "anger": (392, 214), 
          "spark0": (236, 100), "spark1": (236, 100), "spark2": (236, 100)}
 for _n, _at in MARKS.items():
     BONES[_n] = ("tilt", _at, 1)
-HIDDEN = {*EYES, "grin", "grump", "wail", *MARKS, "dizzyL", "dizzyR", "upL", "upR", "laptop", "air", "side"}
+HIDDEN = {*EYES, "grin", "grump", "wail", *MARKS, "dizzyL", "dizzyR", "upL", "upR", "laptop", "sideMarks", "longMarks"}
+# 平时缩在身子里的，用到时长出来
+TUCKED = {"belly", "armL", "armR", "legL", "legR", *WALKING}
+TUCK = (250, 400)  # 缩在哪：每个姿势里这一点都在身子里面
 
-# 尾巴：根部、伸出去的走向、粗细。画成一串点连成的粗线，动的时候从根往外一节比一节慢
-TAILS = {
-    "tailF": ("front", [(400, 486), (456, 470), (470, 408), (446, 350), (448, 286)], 36),
-    "tailA": ("air", [(268, 420), (330, 452), (372, 424), (366, 372), (392, 334)], 28),
-    "tailS": ("trot", [(104, 352), (44, 334), (22, 282), (34, 226), (66, 196)], 32),
-}
 TAIL_POINTS = 13
 
 
@@ -130,6 +151,57 @@ def parse(d):
     return out
 
 
+def sampled(d, n):
+    """闭合路径上按弧长均匀取 n 个点，从写在最前面的那个点开始。"""
+    (_, points), = parse(d)
+    dense = []
+    for k, (p, _, b) in enumerate(points):
+        q, a, _ = points[(k + 1) % len(points)]
+        c1, c2 = (p[0] + b[0], p[1] + b[1]), (q[0] + a[0], q[1] + a[1])
+        for j in range(40):
+            t = j / 40
+            dense.append(tuple((1 - t) ** 3 * p[i] + 3 * (1 - t) ** 2 * t * c1[i] + 3 * (1 - t) * t * t * c2[i] + t ** 3 * q[i] for i in (0, 1)))
+    dense.append(dense[0])
+    walked = [0.0]
+    for a, b in zip(dense, dense[1:]):
+        walked.append(walked[-1] + math.dist(a, b))
+    out, k = [], 0
+    for i in range(n):
+        want = walked[-1] * i / n
+        while walked[k + 1] < want:
+            k += 1
+        t = (want - walked[k]) / max(walked[k + 1] - walked[k], 1e-6)
+        out.append(tuple(dense[k][j] + (dense[k + 1][j] - dense[k][j]) * t for j in (0, 1)))
+    return out
+
+
+def mirror(points):
+    return [(SIDE_MID - x, y) for x, y in points]
+
+
+def body_of(pose):
+    """身子轮廓的点。都从底边中间起、顺时针数，编号对得上，捏过去时才不会拧起来。"""
+    points = sampled(POSES[pose.rstrip("LR")][0], BODY_POINTS)
+    if pose == "sideL":
+        points = mirror(points)
+        points = points[:1] + points[:0:-1]
+    # 趴着的轮廓从左下角写起，挪到底边中间
+    if pose == "front":
+        k = min(range(BODY_POINTS), key=lambda i: math.dist(points[i], (320, 512)))
+        points = points[k:] + points[:k]
+    return points
+
+
+def tail_of(pose):
+    points = curve(POSES[pose.rstrip("LR")][1], TAIL_POINTS)
+    return mirror(points) if pose == "sideL" else points
+
+
+def head_of(pose):
+    (x, y), scale = POSES[pose.rstrip("LR")][2]
+    return (SIDE_MID - x if pose == "sideL" else x, y), scale
+
+
 def oval(x, y, rx, ry=None):
     k, ry = 0.5523, rx if ry is None else ry
     return (f"M{x - rx} {y}C{x - rx} {y - ry * k} {x - rx * k} {y - ry} {x} {y - ry}C{x + rx * k} {y - ry} {x + rx} {y - ry * k} {x + rx} {y}"
@@ -158,101 +230,120 @@ def pad(x, y, k):
     return oval(x, y + 5 * k, 8 * k, 6.5 * k) + "".join(oval(x + dx * k, y + dy * k, 2.9 * k, 3.6 * k) for dx, dy in ((-9.5, -3), (-3.6, -8), (3.6, -8), (9.5, -3)))
 
 
+def wedge(x, y, angle, length, width, bend=0.2):
+    """一道虎斑：根部宽、末端尖，微微弯。[angle] 是朝哪个方向伸（弧度）。"""
+    c, s_ = math.cos(angle), math.sin(angle)
+
+    def p(a, b):
+        return f"{x + a * c - b * s_:.1f} {y + a * s_ + b * c:.1f}"
+
+    w, b = width / 2, bend * length
+    return (f"M{p(0, -w)}C{p(length * .4, -w * 1.15 + b * .1)} {p(length * .75, b * .6 - w * .5)} {p(length, b)}"
+            f"C{p(length * .62, b * .75 + w * .5)} {p(length * .3, w * 1.2 + b * .1)} {p(0, w)}Q{p(-w * .35, 0)} {p(0, -w)}Z")
+
+
 def parts():
-    """从后到前：(挂在哪, 路径, 填色, 描边色, 粗细)。"""
+    """从后到前：(挂在哪, 路径, [画笔])。画笔是 (填色,) 或 (描边色, 粗细[, "flat" 平头])，同一条路径上从下往上叠。"""
     out = []
 
-    def fill(bone, d, c):
-        out.append((bone, d, c, None, 0))
+    def fill(bone, d, c, edge=0):
+        out.append((bone, d, [(c,)] + ([(EDGE, edge)] if edge else [])))
 
     def line(bone, d, c, w):
-        out.append((bone, d, None, c, w))
+        out.append((bone, d, [(c, w)]))
 
-    def tail(name):
-        out.append((name, None, None, FUR, TAILS[name][2]))
-        out.append((name, "tip", None, STRIPE, TAILS[name][2]))
+    out.append(("tail", None, [(EDGE, TAIL_WIDTH + 6), (FUR, TAIL_WIDTH)]))
+    for i in range(3, TAIL_POINTS - 1, 2):
+        out.append(("tail", i, [(STRIPE, TAIL_WIDTH)]))
 
-    # ── 趴着 ──
-    tail("tailF")
-    fill("front", "M190 512C176 412 262 344 346 358C428 372 456 430 450 484Q448 512 420 512Z", FUR)
-    line("front", "M384 374Q392 392 384 414M414 394Q420 412 411 432M436 424Q438 440 429 454", STRIPE, 13)
-    # ── 侧身 ──
-    tail("tailS")
+    def leg(bone, far):
+        """走路的腿：先画一圈描边，再盖上毛色，节与节之间就没有缝。"""
+        fur, sock, dark = (FAR_FUR, FAR_SOCK, FAR_STRIPE) if far else (FUR, SOCK, STRIPE)
+        x, knee, foot = WALKING[bone], HIP + THIGH, HIP + THIGH + SHIN
+        thigh, shin = f"M{x} {HIP}L{x} {knee}", f"M{x} {knee}L{x} {foot - 5}"
+        paw = f"M{x - 30} {foot + 4}C{x - 32} {foot - 14} {x - 16} {foot - 20} {x + 2} {foot - 20}C{x + 20} {foot - 20} {x + 32} {foot - 12} {x + 31} {foot + 6}C{x + 30} {foot + 20} {x - 28} {foot + 20} {x - 30} {foot + 4}Z"
+        # 大腿的描边从根部往下才有、上头是平口：毛色在根部和身子连成一片
+        out.append((bone, f"M{x} {HIP + 10}L{x} {knee}", [(EDGE, 56, "flat")]))
+        line(bone + "K", shin, EDGE, 42)
+        fill(bone + "F", paw, sock, 6)
+        line(bone, thigh, fur, 50)
+        line(bone + "K", shin, fur, 36)
+        fill(bone + "K", wedge(x + 17, knee + 14, math.pi - .1, 32, 11, .1), dark)
+        line(bone + "F", f"M{x - 8} {foot + 4}L{x - 7} {foot + 13}M{x + 9} {foot + 4}L{x + 9} {foot + 13}", CREASE, 3.6)
 
-    def leg(bone, x, c, w=42, top=404, bottom=490):
-        line(bone, f"M{x} {top}L{x} {bottom}", c, w)
-        fill(bone, oval(x + 6, 496, 27, 16), c)
+    leg("hindF", True)
+    leg("foreF", True)
+    # 悬空时的后腿
+    for side, x, m in (("L", 222, -1), ("R", 290, 1)):
+        bone = "leg" + side
+        line(bone, f"M{x} 432L{x + 6 * m} 474", EDGE, 52)
+        line(bone, f"M{x} 432L{x + 6 * m} 474", FUR, 46)
+        fill(bone, oval(x + 8 * m, 486, 28, 20), SOCK, 5)
+        fill(bone, pad(x + 8 * m, 486, 1.35), PINK)
+    out.append(("trunk", None, [(FUR,), (EDGE, 6)]))
+    fill("belly", "M228 236C216 300 214 380 222 418C228 440 240 448 256 448C272 448 284 440 290 418C298 380 296 300 284 236Z", SOCK)
+    down = math.pi / 2
+    for x, y, a, l, w in ((366, 366, 1.75, 62, 24), (402, 384, 2.05, 66, 24), (432, 412, 2.4, 62, 22), (447, 452, 2.8, 52, 20)):
+        fill("loafMarks", wedge(x, y, a, l, w), STRIPE)
+    fill("sideMarks", "M92 430C130 442 190 428 236 434C290 440 340 444 372 424C356 450 330 453 306 452C270 451 262 440 236 436C200 432 160 450 128 450C112 450 100 442 92 430Z", LIGHT)
+    for x, y, l in ((104, 318, 70), (146, 306, 78), (190, 309, 72), (234, 309, 66), (276, 304, 56)):
+        fill("sideMarks", wedge(x, y, down + .28, l, 24, -.12), STRIPE)
+    for y in (300, 340, 380):
+        edge = {300: 192, 340: 187, 380: 186}[y]
+        fill("longMarks", wedge(edge + 3, y, .35, 40, 19, .1), STRIPE)
+        fill("longMarks", wedge(512 - edge - 3, y, math.pi - .35, 40, 19, -.1), STRIPE)
+    leg("hindN", False)
+    leg("foreN", False)
+    for side, x, m in (("L", 210, -1), ("R", 302, 1)):
+        bone, end = "arm" + side, x + 20 * m
+        line(bone, f"M{x} 262L{end} 322", EDGE, 48)
+        line(bone, f"M{x} 262L{end} 322", FUR, 42)
+        fill(bone, wedge(x + 26 * m, 288, (math.pi - .2) if m > 0 else .2, 36, 12, .05 * m), STRIPE)
+        fill(bone, oval(end + 3 * m, 336, 26, 22), SOCK, 5)
+        line(bone, f"M{end - 4 * m} 342L{end - 5 * m} 352M{end + 9 * m} 342L{end + 10 * m} 351", CREASE, 4)
 
-    leg("hindF", 165, STRIPE)
-    leg("foreF", 330, STRIPE)
-    fill("trot", "M76 372C76 312 140 300 246 304C340 300 402 314 402 384C402 440 352 458 246 458C130 458 76 444 76 372Z", FUR)
-    line("trot", "M150 306L150 344M200 303L200 346M250 303L250 340", STRIPE, 14)
-    leg("hindN", 131, FUR)
-    leg("foreN", 300, FUR)
-    line("hindN", "M126 500L126 508M140 500L140 508", STRIPE, 4)
-    line("foreN", "M295 500L295 508M309 500L309 508", STRIPE, 4)
-    # 侧身的头：同一张脸，五官往前挪
-    q = 2.62
-    hx, hy = 378, 282
-
-    def face(d, dx=0.0):
-        return move(d, hx + dx, hy, q)
-
-    fill("nod", face("M-36 -14L-33 -44C-32 -48 -28 -48 -25 -45L-8 -29ZM36 -14L33 -44C32 -48 28 -48 25 -45L8 -29Z"), FUR)
-    fill("nod", face("M-31 -24L-29 -39L-17 -30ZM31 -24L29 -39L17 -30Z"), PINK)
-    fill("nod", face(oval(0, 0, 42, 33)), FUR)
-    line("nod", face("M4 -31L4 -20M-7 -30L-5 -21M15 -29L13 -20M-40 -2L-31 -1M-38 8L-30 6"), STRIPE, 4 * q)
-    fill("nod", face(oval(0, 13, 17, 12), 20), MUZZLE)
-    fill("nod", face(oval(-15, -1, 5.4, 6.6) + oval(18, -1, 5.2, 6.6), 16), LINE)
-    fill("nod", face(oval(-17, -4, 2.1) + oval(16, -4, 2.1), 16), WHITE)
-    fill("nod", face("M-4 7L4 7L0 11.5Z", 20), RED)
-    line("nod", face("M0 11.5Q-4 17.5 -8 13.5M0 11.5Q4 17.5 8 13.5", 20), LINE, 2.3 * q)
-    # ── 悬空的长身子 ──
-    tail("tailA")
-    line("legL", "M218 418L212 474", FUR, 44)
-    line("legR", "M294 418L300 474", FUR, 44)
-    fill("legL", oval(210, 484, 27, 19), FUR)
-    fill("legR", oval(302, 484, 27, 19), FUR)
-    fill("legL", pad(210, 484, 1.3), PINK)
-    fill("legR", pad(302, 484, 1.3), PINK)
-    fill("air", "M194 226C182 300 180 380 190 424C196 456 220 462 256 462C292 462 316 456 322 424C332 380 330 300 318 226Z", FUR)
-    fill("air", "M224 232C214 300 212 380 220 416C226 438 240 444 256 444C272 444 286 438 292 416C300 380 298 300 288 232Z", MUZZLE)
-    line("air", "M190 304L204 306M186 342L201 343M187 380L202 379M322 304L308 306M326 342L311 343M325 380L310 379", STRIPE, 10)
-    line("armL", "M206 262L186 326", FUR, 40)
-    line("armR", "M306 262L326 326", FUR, 40)
-    fill("armL", oval(183, 338, 25, 21), FUR)
-    fill("armR", oval(329, 338, 25, 21), FUR)
-    line("armL", "M176 344L175 354M188 346L189 356", STRIPE, 4)
-    line("armR", "M324 346L323 356M336 344L337 354", STRIPE, 4)
-    # ── 头 ──
-    k = 4.0
+    # ── 头：MeltyCat 的短毛脸型，取右半边对称过来，K 是放大倍数 ──
     cx, cy = HEAD
+    K = 4.6
 
-    def at(d):
+    def at(d, k=K):
         return move(d, cx, cy, k)
 
-    for side, m in (("L", 1), ("R", -1)):
-        fill("ear" + side, at(f"M{-37 * m} -10L{-33 * m} -44C{-32 * m} -48 {-28 * m} -48 {-25 * m} -45L{-6 * m} -28Z"), FUR)
-        fill("ear" + side, at(f"M{-31 * m} -22L{-29 * m} -39L{-16 * m} -29Z"), PINK)
-    fill("tilt", at(oval(0, 0, 42, 33)), FUR)
-    line("tilt", at("M0 -31L0 -20M-11 -30L-9 -21M11 -30L9 -21M-40 -2L-31 -1M40 -2L31 -1M-38 8L-30 6M38 8L30 6"), STRIPE, 4 * k)
-    fill("faceOut", at(oval(0, 13, 17, 12)), MUZZLE)
-    for side, x in (("L", 168), ("R", 304)):
-        fill("iris" + side, oval(x, 348, 22, 27), LINE)
-        fill("iris" + side, oval(x - 8, 337, 8.5) + oval(x + 8, 359, 4), WHITE)
-        line("dizzy" + side, spiral(x, 348, 30), LINE, 7.5)
-    line("happy", at("M-23 2Q-17 -8 -11 2M11 2Q17 -8 23 2"), LINE, 14)
-    line("squint", at("M-23 -7L-12 -1L-23 5M23 -7L12 -1L23 5"), LINE, 14)
-    fill("shiny", oval(168, 348, 29, 35) + oval(304, 348, 29, 35), LINE)
-    fill("shiny", star(162, 338, 18) + star(298, 338, 18), GOLD)
-    fill("shiny", oval(178, 364, 6) + oval(314, 364, 6), WHITE)
-    fill("grin", at("M-7 13Q0 15.500 7 13Q6.500 24 0 24Q-6.500 24 -7 13Z"), DEEP)
-    fill("grin", at(oval(0, 20.8, 4, 2.6)), PINK)
-    fill("wail", at(oval(0, 18.5, 5, 6)), DEEP)
-    fill("wail", at(oval(0, 21.5, 3.4, 2.4)), PINK)
-    line("mouth", at("M0 11.500Q-4 17.500 -8 13.500M0 11.500Q4 17.500 8 13.500"), LINE, 9)
-    line("grump", at("M-6 18Q0 12 6 18"), LINE, 9)
-    fill("faceOut", at("M-4 7L4 7L0 11.5Z"), RED)
+    fill("tilt", at("M0 -23.5C4 -23.8 8 -23.4 13 -22C20 -21 28 -17 31 -12C34 -7 36 -2 36 5C36 14 31.5 21 24 24C15 27.6 8 28 0 28C-8 28 -15 27.6 -24 24C-31.5 21 -36 14 -36 5C-36 -2 -34 -7 -31 -12C-28 -17 -20 -21 -13 -22C-8 -23.4 -4 -23.8 0 -23.5Z"), FUR, 6)
+    for m in (1, -1):
+        # 额头两道、脸颊两道
+        for d in ("M1.2 -23.2C2.2 -20 3.8 -15.5 3.4 -11C5.4 -14.500 6.700 -19 7.200 -23C5 -23.6 3 -23.6 1.2 -23.2Z",
+                  "M9 -22.6C10.200 -20 10.300 -16.500 9.400 -12.500C12.500 -15 14.600 -18.500 16.200 -21.200C14 -22 11.500 -22.4 9 -22.6Z",
+                  "M35.400 0C32 -3.500 29 -3.500 25.500 -2C29 -1.500 32 .5 35.700 2.800Z", "M35.800 7.500C32 5.200 29 5.400 25 7.400C28.500 7.800 32 9.600 34.900 12.400Z"):
+            pts = re.sub(r"(-?[\d.]+) (-?[\d.]+)", lambda q: f"{float(q[1]) * m} {q[2]}", re.sub(r"(?<=[ C])\.(\d)", r"0.\1", d))
+            fill("tilt", at(pts), STRIPE)
+        side = "R" if m > 0 else "L"
+        ear = f"M{9 * m} -21C{11 * m} -27 {13.5 * m} -33 {17 * m} -38.500C{19 * m} -42 {22.5 * m} -42 {24 * m} -39C{26.5 * m} -33 {28 * m} -26 {28.8 * m} -17.5"
+        fill("ear" + side, at(ear + f"Q{20 * m} -14 {9 * m} -21Z"), FUR)
+        line("ear" + side, at(ear), EDGE, 6)
+        fill("ear" + side, at(f"M{21.5 * m} -36C{19 * m} -35 {16 * m} -29 {14 * m} -23.5C{18 * m} -23 {22 * m} -20.500 {25 * m} -17.500C{25.5 * m} -24 {24 * m} -31 {21.5 * m} -36Z"), PINK)
+    fill("faceOut", at("M0 8C5 8 13 11 13 17.500C13 22.500 6 24 0 24C-6 24 -13 22.500 -13 17.500C-13 11 -5 8 0 8Z"), SOCK)
+    for m in (1, -1):
+        for y0, lift in ((9.5, 2.2), (13, 0), (16.5, -2.2)):
+            line("faceOut", at(f"M{19 * m} {y0 + 1}Q{24 * m} {y0 - lift * .7} {31 * m} {y0 - lift}"), WHISKER, 4)
+    for side, x in (("L", 172), ("R", 300)):
+        fill("eye" + side, oval(x, 348, 42, 41), IRIS, 4)
+        fill("iris" + side, oval(x, 348, 21, 32), LINE)
+        fill("iris" + side, oval(x - 9, 333, 8.5, 9.5) + oval(x + 8, 364, 4), WHITE)
+        line("dizzy" + side, spiral(x, 348, 34), LINE, 8)
+    line("happy", at("M-23 2Q-17 -9 -11 2M11 2Q17 -9 23 2", 4), LINE, 14)
+    line("squint", at("M-24 -8L-12 -1L-24 6M24 -8L12 -1L24 6", 4), LINE, 14)
+    for x in (172, 300):
+        fill("shiny", oval(x, 348, 44, 44), IRIS, 4)
+        fill("shiny", oval(x, 348, 34, 35), LINE)
+        fill("shiny", star(x - 8, 338, 20) + oval(x + 13, 366, 6.5), WHITE)
+    fill("grin", at("M-8 15Q0 17.500 8 15Q7.500 27 0 27Q-7.500 27 -8 15Z", 4), DEEP)
+    fill("grin", at(oval(0, 23.6, 4.4, 2.8), 4), PINK)
+    fill("wail", at(oval(0, 20.5, 5.4, 6.4), 4), DEEP)
+    fill("wail", at(oval(0, 23.7, 3.6, 2.6), 4), PINK)
+    line("mouth", at("M0 13.500Q-4 19.500 -8 15.500M0 13.500Q4 19.500 8 15.500", 4), LINE, 7.5)
+    line("grump", at("M-6 21Q0 14.500 6 21", 4), LINE, 8)
+    fill("faceOut", at("M-4.200 8.600Q0 7.200 4.200 8.600Q3.600 12.400 0 14Q-3.600 12.400 -4.200 8.600Z", 4), NOSE)
     # ── 记号 ──
     fill("ex", "M54 104Q70 92 86 104L78 176Q70 184 62 176Z" + oval(70, 206, 11), RED)
     line("q", "M46 132C46 92 104 92 104 132C104 158 74 156 74 180", GOLD, 15)
@@ -272,16 +363,17 @@ def parts():
     fill("laptop", "M124 504L348 504L352 520L120 520Z", STEEL_DARK)
     fill("laptop", pad(236, 468, 1.7), WHITE)
     for side, x in (("L", 172), ("R", 300)):
-        fill("paw" + side, f"M{x - 24} 512C{x - 62} 512 {x - 52} 462 {x} 462C{x + 52} 462 {x + 62} 512 {x + 24} 512Z", FUR)
-        line("paw" + side, f"M{x - 43} 492C{x - 38} 470 {x - 20} 463 {x} 463C{x + 20} 463 {x + 38} 470 {x + 43} 492", STRIPE, 5)
-        line("paw" + side, f"M{x - 13} 494L{x - 13} 508M{x + 13} 494L{x + 13} 508", STRIPE, 6)
+        fill("paw" + side, f"M{x - 24} 512C{x - 62} 512 {x - 54} 456 {x} 456C{x + 54} 456 {x + 62} 512 {x + 24} 512Z", FUR, 6)
+        fill("paw" + side, f"M{x - 24} 510C{x - 54} 510 {x - 50} 484 {x - 40} 478C{x - 20} 486 {x + 20} 486 {x + 40} 478C{x + 50} 484 {x + 54} 510 {x + 24} 510Z", SOCK)
+        fill("paw" + side, f"M{x - 34} 466C{x - 14} 474 {x + 14} 474 {x + 34} 466C{x + 38} 470 {x + 40} 472 {x + 41} 475C{x + 18} 482 {x - 18} 482 {x - 41} 475C{x - 40} 472 {x - 38} 470 {x - 34} 466Z", STRIPE)
+        line("paw" + side, f"M{x - 13} 492L{x - 12} 506M{x + 13} 492L{x + 12} 506", CREASE, 5)
     # 举起来的爪子露出肉垫
     for side, x in (("L", 96), ("R", 384)):
-        line("up" + side, f"M{x} 540L{x} 428", STRIPE, 66)
-        line("up" + side, f"M{x} 540L{x} 428", FUR, 58)
-        fill("up" + side, oval(x, 408, 45, 40), STRIPE)
-        fill("up" + side, oval(x, 408, 41, 36), FUR)
-        fill("up" + side, pad(x, 408, 2.3), PINK)
+        line("up" + side, f"M{x} 540L{x} 428", EDGE, 68)
+        line("up" + side, f"M{x} 540L{x} 428", FUR, 62)
+        fill("up" + side, wedge(x - 30, 470, .1, 46, 15, .1) + wedge(x + 30, 494, math.pi - .1, 46, 15, -.1), STRIPE)
+        fill("up" + side, oval(x, 408, 44, 39), SOCK, 6)
+        fill("up" + side, pad(x, 408, 2.4), PINK)
     return out
 
 
@@ -296,25 +388,29 @@ class Cat:
         for name in ("gazeL", "gazeR", "face"):
             rig.bind(name, X, "gazeX", 0)
             rig.bind(name, Y, "gazeY", 1)
-        rig.bind("flip", SX, "gazeX", 3)
         # 文件里靠前的画在上面
-        for bone, d, fill, stroke, width in reversed(parts()):
-            tail = TAILS.get(bone)
-            owner = tail[0] if tail else bone
+        for bone, d, paints in reversed(parts()):
+            owner = "trunk" if bone == "tail" else bone
             px, py = BONES[owner][1]
             shape = rig.add(None, obj(3, (PARENT, u(rig.pid(owner))), (X, f(0.0)), (Y, f(0.0))))
-            if tail:
-                points = [((x - px, y - py), (0, 0), (0, 0)) for x, y in curve(tail[1], TAIL_POINTS)]
-                first = TAIL_POINTS - 4 if d == "tip" else 0
-                self.path(rig, shape, False, points[first:], [f"{bone}{'t' if d else 'b'}{i}" for i in range(first, TAIL_POINTS)])
+            if bone in ("tail", "trunk"):
+                # 尾巴、身子的每个点都有名字，姿势和动作直接挪它们；d 是第几节尾巴上的环纹
+                points = tail_of("front") if bone == "tail" else body_of("front")
+                span = range(len(points)) if d is None else range(d, min(d + 2, len(points)))
+                key = "body" if bone == "trunk" else "tail" + ("b" if d is None else f"r{d}x")
+                self.path(rig, shape, bone == "trunk", [((points[i][0] - px, points[i][1] - py), (0, 0), (0, 0)) for i in span],
+                          [f"{key}{i}" for i in span])
             else:
                 for closed, points in parse(d):
                     self.path(rig, shape, closed, [((x - px, y - py), a, b) for (x, y), a, b in points])
-            if fill is not None:
-                paint = rig.add(None, obj(20, (PARENT, u(shape))))
-            else:
-                paint = rig.add(None, obj(24, (PARENT, u(shape)), (47, f(width)), (48, u(1)), (49, u(1))))
-            rig.add(None, obj(18, (PARENT, u(paint)), (37, color(fill if fill is not None else stroke))))
+            for one in paints:
+                if len(one) == 1:
+                    paint = rig.add(None, obj(20, (PARENT, u(shape))))
+                else:
+                    # 环纹两头是平的，最后一节收圆
+                    flat = len(one) > 2 or bone == "tail" and d is not None and d < TAIL_POINTS - 2
+                    paint = rig.add(None, obj(24, (PARENT, u(shape)), (47, f(one[1])), (48, u(0 if flat else 1)), (49, u(1))))
+                rig.add(None, obj(18, (PARENT, u(paint)), (37, color(one[0]))))
         rig.shape("ring", "ringScale", "ellipse", 0, 0, 356, 356, STRIPE, stroke=9)
         ring = rig.ids["ring"] - 1
         rig.objects[ring] = rig.objects[ring][:-1] + bytes([OPACITY]) + f(0.0) + b"\0"
@@ -334,11 +430,10 @@ class Cat:
             rig.add(names[i] if names else None, data)
 
     @staticmethod
-    def wag(name, frames=1, cycles=1, amount=0.0, lag=1.6, lean=0.0):
+    def wag(pose, frames=1, cycles=1, amount=0.0, lag=1.6, lean=0.0):
         """尾巴每一节绕根部转，离根越远转得越多、慢半拍。[lean] 是整条往外歪多少。"""
-        owner, route, _ = TAILS[name]
-        px, py = BONES[owner][1]
-        points = curve(route, TAIL_POINTS)
+        px, py = BONES["trunk"][1]
+        points = tail_of(pose)
         steps = min(frames, 12 * cycles) if amount else 0
         out = {}
         for i, (x, y) in enumerate(points):
@@ -347,10 +442,103 @@ class Cat:
             for j in range(steps + 1):
                 a = (amount * math.sin(2 * math.pi * cycles * j / max(steps, 1) - lag * reach) + lean) * reach ** 1.3
                 keys.append((round(frames * j / max(steps, 1)), points[0][0] + dx * math.cos(a) - dy * math.sin(a) - px, points[0][1] + dx * math.sin(a) + dy * math.cos(a) - py))
-            for part in ["b"] + ["t"] * (i >= TAIL_POINTS - 4):
-                out[(f"{name}{part}{i}", 24)] = [(t, v) for t, v, _ in keys]
-                out[(f"{name}{part}{i}", 25)] = [(t, v) for t, _, v in keys]
+            for part in ["b", *(f"r{r}x" for r in range(3, TAIL_POINTS - 1, 2) if r <= i <= r + 1)]:
+                out[(f"tail{part}{i}", 24)] = [(t, v) for t, v, _ in keys]
+                out[(f"tail{part}{i}", 25)] = [(t, v) for t, _, v in keys]
         return out
+
+    @staticmethod
+    def stand(pose, frames=1, squish=None):
+        """摆成 [pose]：身子轮廓、头的位置、露出哪几条腿。[squish] (x, y, 相位 0..1) → (x, y) 让轮廓一直在变。"""
+        px, py = BONES["trunk"][1]
+        steps = 12 if squish else 0
+        out = {}
+        for i, (x, y) in enumerate(body_of(pose)):
+            keys = [(round(frames * j / max(steps, 1)), *(squish(x, y, j / steps) if squish else (x, y))) for j in range(steps + 1)]
+            out[(f"body{i}", 24)] = [(t, a - px) for t, a, _ in keys]
+            out[(f"body{i}", 25)] = [(t, b - py) for t, _, b in keys]
+        (hx, hy), scale = head_of(pose)
+        out.update({("neck", X): [(0, hx - 256)], ("neck", Y): [(0, hy - FLOOR)], ("neck", SX): [(0, scale)], ("neck", SY): [(0, scale)]})
+        kind = pose.rstrip("LR")
+        # 花纹从身子里长出来、收回去，变形途中不会掉在身子外面
+        for name, on in (("loafMarks", "front"), ("sideMarks", "side"), ("longMarks", "long")):
+            out[(name, OPACITY)] = [(0, float(kind == on))]
+            out[(name, SX)] = out[(name, SY)] = [(0, 1.0 if kind == on else 0.001)]
+        shown = {"side": WALKING, "long": ("belly", "armL", "armR", "legL", "legR"), "ball": ("belly", "armL", "armR", "legL", "legR")}.get(kind, ())
+        for name in TUCKED:
+            out[(name, SX)] = out[(name, SY)] = [(0, 1.0 if name in shown else 0.001)]
+            x, y = BONES[name][1] if name in shown else TUCK
+            ox, oy = BONES[BONES[name][0]][1]
+            out[(name, X)], out[(name, Y)] = [(0, x - ox)], [(0, y - oy)]
+        for name in ("pawL", "pawR"):
+            out[(name, SX)] = out[(name, SY)] = [(0, 1.0 if kind == "front" else 0.001)]
+            x, y = BONES[name][1] if kind == "front" else TUCK
+            out[(name, X)], out[(name, Y)] = [(0, x - 256)], [(0, y - FLOOR)]
+        if kind == "side":
+            toward = -1 if pose.endswith("L") else 1
+            out[("turn", X)] = [(0, 40 * toward)]
+            far = "R" if toward > 0 else "L"
+            out[("eye" + far, SX)], out[("ear" + far, SX)] = [(0, 0.72)], [(0, 0.8)]
+            out[("sideMarks", SX)] = [(0, float(toward))]
+        return out
+
+    @staticmethod
+    def steps(toward, cycles=4, period=36, duty=0.66):
+        """猫走路：后脚、同侧前脚、对侧后脚、对侧前脚依次落地，每只脚有 [duty] 的时间踩着地。
+
+        先定脚：踩地时在地面上一动不动（相对身子匀速往后退），离地后往前甩。再由胯和脚的距离反推膝盖怎么弯。
+        身子前后轮流沉一点，头慢半拍跟着点。几个循环里只有一次扭头看你、甩一下耳朵，免得像节拍器。
+        """
+        frames = cycles * period
+        reach = SPEED * duty * period / 2
+        tracks = {}
+
+        def put(node, prop, frame, value):
+            tracks.setdefault((node, prop), []).append((frame, value))
+
+        def sway(frame):
+            """身子此刻沉多少、前后倾多少：每落一对脚沉一下。"""
+            a = 4 * math.pi * frame / period
+            return 3.2 * math.sin(a + 0.6), 0.02 * math.sin(a + 2.1)
+
+        for frame in range(0, frames + 1, 2):
+            drop, pitch = sway(frame)
+            put("trunk", Y, frame, 380 - FLOOR + drop)
+            put("trunk", ROT, frame, toward * pitch)
+            late, _ = sway(frame - 4)
+            look = math.exp(-((frame - 2.45 * period) / 14) ** 2)  # 第三圈扭头看一眼
+            (hx, hy), _ = head_of("sideR" if toward > 0 else "sideL")
+            put("neck", X, frame, hx - 256 + toward * 3 * math.sin(4 * math.pi * frame / period - 0.4))
+            put("neck", Y, frame, hy - FLOOR + 1.5 * late - 5 * look)
+            put("tilt", ROT, frame, toward * (0.02 * math.sin(2 * math.pi * frame / period) - 0.05 * look))
+            put("turn", X, frame, toward * (40 - 28 * look))
+            for name, start in (("hindN", 0.0), ("foreN", 0.25), ("hindF", 0.5), ("foreF", 0.75)):
+                u_ = (frame / period - start) % 1
+                if u_ < duty:
+                    x, lift, pointed = reach - 2 * reach * u_ / duty, 0.0, 0.0
+                else:
+                    t = (u_ - duty) / (1 - duty)
+                    slope = -SPEED * (1 - duty) * period
+                    x = ((2 * t ** 3 - 3 * t * t + 1) * -reach + (t ** 3 - 2 * t * t + t) * slope + (3 * t * t - 2 * t ** 3) * reach + (t ** 3 - t * t) * slope)
+                    lift = (26 if name.startswith("fore") else 20) * math.sin(math.pi * t ** 0.8)
+                    pointed = 0.75 * math.sin(math.pi * min(t * 1.5, 1))
+                hip = (WALKING[name], HIP + drop + pitch * (WALKING[name] - 246))
+                foot = (WALKING[name] + x, HIP + 80 - lift)
+                dx, dy = foot[0] - hip[0], foot[1] - hip[1]
+                far = min(math.hypot(dx, dy), THIGH + SHIN - 0.5)
+                bend = math.acos((THIGH ** 2 + far ** 2 - SHIN ** 2) / (2 * THIGH * far))
+                # 后腿膝盖朝前，前腿肘朝后
+                thigh = math.atan2(-dx, dy) + (bend if name.startswith("fore") else -bend)
+                knee = (hip[0] - THIGH * math.sin(thigh), hip[1] + THIGH * math.cos(thigh))
+                shin = math.atan2(-(foot[0] - knee[0]), foot[1] - knee[1])
+                put(name, X, frame, (hip[0] if toward > 0 else SIDE_MID - hip[0]) - 256)
+                put(name, Y, frame, hip[1] - FLOOR)
+                put(name, ROT, frame, toward * thigh)
+                put(name + "K", ROT, frame, toward * (shin - thigh))
+                put(name + "F", ROT, frame, toward * (pointed - shin))
+        flick = [(0, 0.0), (int(3.3 * period), 0.0), (int(3.3 * period) + 4, 0.3), (int(3.3 * period) + 8, 0.0), (int(3.3 * period) + 12, 0.22), (int(3.3 * period) + 17, 0.0), (frames, 0.0)]
+        tracks[("earL" if toward > 0 else "earR", ROT)] = [(t, -toward * v) for t, v in flick]
+        return tracks
 
     def beats(self, _breathe):
         out = {}
@@ -392,13 +580,11 @@ class Cat:
                     ("up" + side, Y): [(0, y + 110)] * (start > 0) + [(start, y + 110), (start + 8, y), (end - 8, y), (end, y + 110)],
                     ("up" + side, ROT): [(t, sign * v) for t, v in keys]}
 
-        def aloft(left=((0, 0),), right=((0, 0),), legs=((0, 0),), stretch=((0, 1),)):
-            """换上长身子。[left]、[right] 是胳膊往外往上转多少，[legs] 是两条腿一前一后蹬。"""
-            return {("front", OPACITY): [(0, 0)], ("air", OPACITY): [(0, 1)],
-                    ("neck", X): [(0, AIR_HEAD[0] - 256)], ("neck", Y): [(0, AIR_HEAD[1] - FLOOR)], **pop("neck", (0, AIR_SCALE)),
+        def aloft(pose, left=((0, 0),), right=((0, 0),), legs=((0, 0),), squish=None, frames=1):
+            """悬空：[pose] 是 long 或 ball。[left]、[right] 是胳膊往外往上转多少，[legs] 是两条腿往外撇多少。"""
+            return {**self.stand(pose, frames, squish),
                     ("armL", ROT): [(t, v) for t, v in left], ("armR", ROT): [(t, -v) for t, v in right],
-                    ("legL", ROT): [(t, v) for t, v in legs], ("legR", ROT): [(t, v) for t, v in legs],
-                    ("air", SY): [(t, v) for t, v in stretch]}
+                    ("legL", ROT): [(t, v) for t, v in legs], ("legR", ROT): [(t, -v) for t, v in legs]}
 
         def beat(name, frames, loop, *tracks):
             moving = {}
@@ -408,26 +594,32 @@ class Cat:
 
         # 待命和探头会一直挂着：只有一个静止姿势，状态机才能停帧
         beat("REST", 1, 0)
-        # 被拎着：认命了，身子不动，只有腿和尾巴慢慢晃。手一松就结束，不怕它一直播
-        beat("DANGLE", 120, 1, aloft(left=swing(120, 0.05, base=0.12), right=swing(120, -0.05, base=0.12), legs=swing(120, 0.1)), ears(120, 0.03, base=-0.12),
-             {("eyeL", SY): [(0, 0.8)], ("eyeR", SY): [(0, 0.8)]}, self.wag("tailA", 120, 1, 0.3))
-        beat("PEEK", 1, 0, aloft(left=[(0, 1.9)], right=[(0, 1.9)]), {("tilt", ROT): [(0, 0.08)], ("eyeL", SY): [(0, 1.08)], ("eyeR", SY): [(0, 1.08)]})
+        # 被拎着：认命了，像一滩液体慢慢往下淌，鼓包顺着身子一路滑下去。手一松就结束，不怕它一直播
+        def drip(x, y, t):
+            depth = min(max((y - 222) / 248, 0), 1)
+            wide = 1 + 0.18 * math.sin(2 * math.pi * (t - depth * 0.8)) * depth ** 0.5 + 0.14 * depth
+            return 256 + (x - 256) * wide, y + 10 * depth * math.sin(2 * math.pi * (t - 0.2))
+
+        beat("DANGLE", 108, 1, aloft("long", left=swing(108, 0.06, base=0.1), right=swing(108, -0.06, base=0.1), legs=swing(108, 0.12, base=0.05), squish=drip, frames=108),
+             {("earL", ROT): [(0, -0.14)], ("earR", ROT): [(0, 0.14)], ("eyeL", SY): [(0, 0.72)], ("eyeR", SY): [(0, 0.72)],
+              ("legL", Y): swing(108, 8, base=432 - FLOOR + 6), ("legR", Y): swing(108, 8, base=432 - FLOOR + 6)}, self.wag("long", 108, 1, 0.3))
+        beat("PEEK", 1, 0, self.wag("long"), aloft("long", left=[(0, 1.9)], right=[(0, 1.9)]), {("tilt", ROT): [(0, 0.08)], ("eyeL", SY): [(0, 1.08)], ("eyeR", SY): [(0, 1.08)]})
         # 打招呼：直起来，眯眼笑，举着肉垫挥
         beat("IDLE", 96, 0, jump((0, 0, 1), (7, 0, 0.9), (17, 34, 1.06), (27, 0, 0.92), (37, 0, 1.02), (46, 0, 1), (96, 0, 1)),
              eyes("happy", show(96, (8, 86))), mouth("grin", show(96, (8, 86))),
              raised(96, "R", 10, 90, [(0, 0.1), (20, 0.1), (30, 0.42), (40, 0), (50, 0.42), (60, 0), (70, 0.42), (80, 0.1), (96, 0.1)]),
-             ears(96, 0.1, 2), {("tilt", ROT): [(0, 0), (22, -0.1), (50, -0.05), (76, -0.1), (96, 0)]}, self.wag("tailF", 96, 2, 0.22, lean=-0.16))
+             ears(96, 0.1, 2), {("tilt", ROT): [(0, 0), (22, -0.1), (50, -0.05), (76, -0.1), (96, 0)]}, self.wag("front", 96, 2, 0.22, lean=-0.16))
         # 有新消息：耳朵竖直，连着蹦，感叹号跟着弹
         beat("ALERT", 60, 1, jump((0, 0, 0.9), (12, 40, 1.07), (24, 0, 0.9), (36, 24, 1.04), (48, 0, 0.93), (60, 0, 0.9)),
              {("ex", OPACITY): [(0, 1)], ("eyeL", SY): [(0, 1.16)], ("eyeR", SY): [(0, 1.16)], ("tilt", ROT): swing(60, 0.05), ("ex", ROT): swing(60, 0.12, 2)},
-             pop("ex", (0, 0.85), (12, 1.15), (24, 0.92), (36, 1.08), (60, 0.85)), ears(60, 0.16, 2, 0.06), self.wag("tailF", 60, 1, 0.27, lean=-0.16))
+             pop("ex", (0, 0.85), (12, 1.15), (24, 0.92), (36, 1.08), (60, 0.85)), ears(60, 0.16, 2, 0.06), self.wag("front", 60, 1, 0.27, lean=-0.16))
         # 被戳：拍成饼，弹起来，落地撇嘴生气
         beat("TAP", 60, 0, jump((0, 0, 1), (4, 0, 0.58), (11, 0, 0.58), (20, 46, 1.1), (29, 0, 0.84), (37, 10, 1.03), (45, 0, 0.97), (60, 0, 1)),
              eyes("squint", show(60, (1, 42))), mouth("grump", show(60, (1, 56))),
              {("anger", OPACITY): show(60, (24, 56)), ("tilt", ROT): [(0, 0), (30, 0), (34, 0.05), (38, -0.05), (42, 0.04), (46, -0.03), (52, 0), (60, 0)]},
              pop("anger", (0, 0.2), (24, 0.2), (31, 1.25), (38, 0.95), (44, 1.1), (56, 0.8), (60, 0.8)),
              {("earL", ROT): [(0, 0), (5, -0.5), (30, -0.4), (52, 0), (60, 0)], ("earR", ROT): [(0, 0), (5, 0.5), (30, 0.4), (52, 0), (60, 0)]},
-             self.wag("tailF", 60, 2, 0.30, lean=-0.16))
+             self.wag("front", 60, 2, 0.30, lean=-0.16))
         # 彩蛋：缩成一团翻个跟头，落地转晕眼，小鱼和星星绕着头飞
         orbit = {}
         for i in range(3):
@@ -446,7 +638,7 @@ class Cat:
               ("dizzyL", ROT): [(0, 0), (50, 0), (142, 12.6), (150, 12.6)], ("dizzyR", ROT): [(0, 0), (50, 0), (142, 12.6), (150, 12.6)],
               ("tilt", ROT): [(0, 0), (60, 0), (74, 0.15), (92, -0.15), (110, 0.12), (128, -0.08), (142, 0), (150, 0)],
               ("bob", X): [(0, 0), (60, 0), (74, 14), (92, -14), (110, 11), (128, -7), (142, 0), (150, 0)]},
-             orbit, self.wag("tailF", 150, 3, 0.22, lean=-0.16))
+             orbit, self.wag("front", 150, 3, 0.22, lean=-0.16))
         # 想事情：一只爪子托着脸，头慢慢换边歪，眼睛往上瞟，问号轮流冒
         beat("THINKING", 168, 1,
              {("tilt", ROT): [(0, 0.1), (62, 0.1), (84, -0.07), (146, -0.07), (168, 0.1)], ("bob", Y): [(0, 0), (73, -6), (84, 0), (157, -6), (168, 0)],
@@ -455,10 +647,10 @@ class Cat:
               ("irisL", Y): [(0, -40)], ("irisR", Y): [(0, -40)], ("irisL", X): [(0, -24), (62, -24), (84, 24), (146, 24), (168, -24)], ("irisR", X): [(0, -24), (62, -24), (84, 24), (146, 24), (168, -24)],
               ("upR", OPACITY): [(0, 1)], ("pawR", OPACITY): [(0, 0)], ("upR", ROT): [(0, -0.12), (62, -0.12), (84, -0.02), (146, -0.02), (168, -0.12)], ("upR", Y): [(0, 26)]},
              pop("q", (0, 1), (31, 1.08), (62, 1), (72, 0.3), (146, 0.3), (158, 1.15), (168, 1)),
-             pop("qq", (0, 0.3), (30, 0.3), (42, 1.2), (52, 1), (90, 1.08), (130, 1), (140, 0.3), (168, 0.3)), ears(168, 0.06, 2), self.wag("tailF", 168, 2, 0.18, lean=-0.16))
+             pop("qq", (0, 0.3), (30, 0.3), (42, 1.2), (52, 1), (90, 1.08), (130, 1), (140, 0.3), (168, 0.3)), ears(168, 0.06, 2), self.wag("front", 168, 2, 0.18, lean=-0.16))
         # 听你说：眼睛发亮，耳朵一扇一扇，跟着左右摇
         beat("LISTEN", 84, 1, jump((0, 0, 1), (10, 0, 0.95), (21, 8, 1.03), (42, 0, 1), (52, 0, 0.95), (63, 8, 1.03), (84, 0, 1)),
-             eyes("shiny"), {("ring", OPACITY): [(0, 1)], ("tilt", ROT): swing(84, 0.1)}, ears(84, 0.2, 2, 0.04), self.wag("tailF", 84, 1, 0.22, lean=-0.16))
+             eyes("shiny"), {("ring", OPACITY): [(0, 1)], ("tilt", ROT): swing(84, 0.1)}, ears(84, 0.2, 2, 0.04), self.wag("front", 84, 1, 0.22, lean=-0.16))
         # 记下来：盯着小电脑，两只爪子轮流敲；写一段抬头看一眼
         y = 0.0
         beat("TRANSCRIBE", 120, 1,
@@ -470,31 +662,22 @@ class Cat:
               ("bob", Y): [(0, 0)] + [(n * 6 + 3, 5 if n % 2 == 0 else 1) for n in range(12)] + [(80, -8), (104, -8), (120, 0)],
               ("eyeL", SY): [(0, 0.76), (74, 0.76), (82, 1.05), (104, 1.05), (112, 0.76), (120, 0.76)], ("eyeR", SY): [(0, 0.76), (74, 0.76), (82, 1.05), (104, 1.05), (112, 0.76), (120, 0.76)],
               ("irisL", Y): [(0, 36), (74, 36), (82, 0), (104, 0), (112, 36), (120, 36)], ("irisR", Y): [(0, 36), (74, 36), (82, 0), (104, 0), (112, 36), (120, 36)],
-              ("tilt", ROT): [(0, -0.03), (36, 0.03), (74, -0.03), (84, 0.05), (104, 0.05), (120, -0.03)]}, ears(120, 0.06, 2), self.wag("tailF", 120, 2, 0.17, lean=-0.16))
-        # 走路：侧着身，对角的两条腿一起迈。一步 0.3 秒，两步一个循环
-        gait = {("front", OPACITY): [(0, 0)], ("neck", OPACITY): [(0, 0)], ("side", OPACITY): [(0, 1)],
-                ("trot", Y): [(0, 0), (9, -9), (18, 0), (27, -9), (36, 0)], ("nod", ROT): swing(36, 0.04, 2), ("trot", ROT): swing(36, 0.018)}
-        for bones, first in ((("foreN", "hindF"), 1), (("foreF", "hindN"), -1)):
-            for bone in bones:
-                gait[(bone, ROT)] = [(0, 0.42 * first), (18, -0.42 * first), (36, 0.42 * first)]
-                gait[(bone, SY)] = [(0, 1), (18, 1), (27, 0.78), (36, 1)] if first > 0 else [(0, 1), (9, 0.78), (18, 1), (36, 1)]
-        beat("WALK", 36, 1, gait, self.wag("tailS", 36, 1, 0.24))
-        # 刚被拎起来：一下一下使劲，缩起来、猛地举手蹬腿、撑一会儿、泄劲。两下正好 0.9 秒，左右轮着领头，第二下弱些
-        def heave(peak, late=0, low=0.5):
-            """一只胳膊举多高。[peak] 是两下各举到哪，[late] 是比领头的慢几帧。"""
-            keys = [(0, low)]
-            for start, top in zip((0, 27), peak):
-                keys += [(start + 7 + late, 0.2), (start + 12 + late, top * 1.1), (start + 15 + late, top), (start + 19, top * 0.96), (start + 27, low)]
-            return keys
+              ("tilt", ROT): [(0, -0.03), (36, 0.03), (74, -0.03), (84, 0.05), (104, 0.05), (120, -0.03)]}, ears(120, 0.06, 2), self.wag("front", 120, 2, 0.17, lean=-0.16))
+        # 走路：侧着身，四只脚轮着落地，见 steps()。朝哪边走各一套，掉头时直接从一套捏到另一套
+        for side, toward in (("R", 1), ("L", -1)):
+            beat("WALK" + side, 144, 1, self.stand("side" + side), self.steps(toward), self.wag("side" + side, 144, 2, 0.26 * toward, lag=2.4))
+        # 刚被拎起来、被使劲晃：缩成一个球，挤着眼，四只爪子轮着往外顶，顶到哪边球就往哪边鼓
+        def wriggle(x, y, t):
+            push = math.sin(2 * math.pi * t)
+            out = (x - 256) / 136
+            return x + 14 * push * abs(out) + 9 * out * math.sin(4 * math.pi * t), y - 8 * math.sin(4 * math.pi * t) * (y - 226) / 250
 
-        beat("STRUGGLE", 54, 1, eyes("squint", show(54, (1, 18), (28, 44))), mouth("wail", show(54, (8, 22), (35, 48))),
-             aloft(left=heave((1.95, 1.3)), right=heave((1.4, 1.85), late=2),
-                   legs=[(0, 0), (7, -0.12), (12, 0.5), (19, 0.42), (27, 0), (34, 0.1), (39, -0.4), (46, -0.32), (54, 0)],
-                   stretch=[(0, 1), (7, 0.9), (12, 1.07), (19, 1.04), (27, 1), (34, 0.93), (39, 1.05), (46, 1.03), (54, 1)]),
-             {("tilt", ROT): [(0, 0), (7, 0), (12, -0.13), (19, -0.1), (27, 0), (34, 0), (39, 0.1), (46, 0.08), (54, 0)],
-              ("sweat", OPACITY): show(54, (12, 32)), ("sweat", Y): [(0, self.near(0, 200)[1]), (12, self.near(0, 200)[1]), (32, self.near(0, 280)[1]), (54, self.near(0, 280)[1])]},
-             {("earL", ROT): [(0, -0.1), (8, -0.45), (20, -0.4), (27, -0.1), (35, -0.4), (47, -0.35), (54, -0.1)], ("earR", ROT): [(0, 0.1), (8, 0.45), (20, 0.4), (27, 0.1), (35, 0.4), (47, 0.35), (54, 0.1)]},
-             self.wag("tailA", 54, 2, 0.45))
+        beat("STRUGGLE", 30, 1, eyes("squint"), mouth("wail"),
+             aloft("ball", left=[(0, 0.9), (8, 0.5), (15, 0.9), (23, 1.7), (30, 0.9)], right=[(0, 0.9), (8, 1.7), (15, 0.9), (23, 0.5), (30, 0.9)],
+                   legs=[(0, 0.2), (8, 0.6), (15, 0.2), (23, 0.6), (30, 0.2)], squish=wriggle, frames=30),
+             {("neck", X): swing(30, 5), ("belly", SY): [(0, 0.8)], ("belly", SX): [(0, 1.8)], ("belly", Y): [(0, 376 - 380)], ("armL", X): [(0, 178 - 256)], ("armR", X): [(0, 334 - 256)], ("armL", Y): [(0, 320 - FLOOR)], ("armR", Y): [(0, 320 - FLOOR)],
+              ("sweat", OPACITY): show(30, (4, 26)), ("sweat", Y): [(0, self.near(0, 200)[1]), (4, self.near(0, 200)[1]), (26, self.near(0, 280)[1]), (30, self.near(0, 280)[1])],
+              ("earL", ROT): [(0, -0.4)], ("earR", ROT): [(0, 0.4)]}, self.wag("ball", 30, 1, 0.12))
         return out
 
     @staticmethod
@@ -503,7 +686,7 @@ class Cat:
 
     @staticmethod
     def animation(rig, name, duration, loop, tracks, ease):
-        """同 make_riv.animation；尾巴的点用直线插值（关键帧已经很密），转满一圈后直接归零。"""
+        """同 make_riv.animation；轮廓的点和走路的关节用直线插值（关键帧已经很密），转满一圈后直接归零。"""
         out = obj(31, (55, s(name)), (56, u(rive.FPS)), (57, u(duration)), (59, u(loop)))
         by_node = {}
         for (node, prop), keys in tracks.items():
@@ -514,15 +697,19 @@ class Cat:
                 out += obj(26, (53, u(prop)))
                 for i, (frame, value) in enumerate(keys):
                     turned = prop == ROT and i + 1 < len(keys) and abs(value - keys[i + 1][1]) > 6 and keys[i + 1][0] == frame + 1
-                    kind = [(68, u(0))] if turned else [(68, u(1))] if prop in (24, 25) else [(68, u(2)), (69, u(ease))]
+                    kind = [(68, u(0))] if turned else [(68, u(1))] if prop in (24, 25) or len(keys) > 30 else [(68, u(2)), (69, u(ease))]
                     out += obj(30, (67, u(frame)), *kind, (70, f(value)))
         return out
 
     def build(self) -> bytes:
         rive.build_scene, rive.beat_tracks, rive.animation = self.scene, self.beats, self.animation
-        # 侧身时朝哪边：视线刚偏过去就翻
-        rive.EXTRA_RANGES[:] = [(-0.06, 0.06, -1.0, 1.0)]
-        rive.TRIGGERS, rive.NUMBERS = list(rive.TRIGGERS), list(rive.NUMBERS)
+        rive.STATES = [
+            ("REST", 0, 260, ()), ("IDLE", 1, 200, ()), ("ALERT", 2, 160, ()), ("TAP", 3, 90, ()), ("COMET", 4, 120, ()), ("THINKING", 5, 220, ()),
+            ("LISTEN", 6, 200, ()), ("TRANSCRIBE", 7, 220, ()),
+            ("WALKR", 8, 280, (rive.when_number("gazeX", 0, op=3),)), ("WALKL", 8, 280, (rive.when_number("gazeX", 0, op=4),)),
+            ("STRUGGLE", 9, 160, ()), ("PEEK", 10, 260, ()), ("DANGLE", 11, 700, ()),
+        ]
+        rive.FACE = ({*EYES, *MOUTHS, "eyeL", "eyeR", "dizzyL", "dizzyR"}, 70)
         pose = rive.POSE
         pose.clear()
         moved = {}
@@ -538,8 +725,7 @@ class Cat:
             parent, (x, y), scale = BONES[name]
             px, py = BONES[parent][1] if parent else (0, 0)
             pose[(name, prop)] = {X: x - px, Y: y - py, ROT: 0.0, SX: scale, SY: scale, OPACITY: 0.0 if name in HIDDEN else 1.0}[prop]
-        for name in TAILS:
-            pose.update({key: keys[0][1] for key, keys in self.wag(name).items()})
+        pose.update({key: keys[0][1] for key, keys in {**self.stand("front"), **self.wag("front")}.items()})
         return rive.build(True)
 
 

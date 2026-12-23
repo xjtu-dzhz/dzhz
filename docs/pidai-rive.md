@@ -92,11 +92,12 @@ python tools/pidai-rive/make_whale.py texture_00.png 输出目录
 - 尾巴、呆毛、侧发、搭在肩上的两缕是网格：顶点绕根部转，离根越远越慢半拍。
 - `make_riv.py` 是写文件格式的底层，也能单独生成一个几何体测试角色。
 
-橘猫 `pidai_cat.riv` 由 `tools/pidai-rive/make_cat.py` 生成，图形全写在脚本里，没有第三方素材，约 150 KB。
+橘猫 `pidai_cat.riv` 由 `tools/pidai-rive/make_cat.py` 生成，图形全写在脚本里，约 300 KB。长相改自 MeltyCat（MIT，见 `THIRD_PARTY_NOTICES.md`），骨架和动作是自己做的。
 
-- 三套身子按动作换：趴着、侧身走路、悬空的长条。走路时朝向由 `gazeX` 的正负翻转（`EXTRA_RANGES`）。
-- 尾巴是一串点连成的粗线，每个点绕根部转，越远越慢半拍。
+- 从头到尾只有一套身子：一圈 48 点的轮廓和 13 点的尾巴。每个姿势（`POSES`：正面、侧身、长条、缩成球）给一组点，切换动作时逐点插过去，所以待命到踱步是转身，不是淡入淡出。
+- 状态机按 `STATES` 走，每个动作有自己的过渡毫秒数；表情（`FACE`）另放一层，切得快。向左、向右走是两个状态，按 `gazeX` 的正负选。
+- 走路时脚的位置是算出来的（`steps()`）：踩在地上的脚按 `SPEED` 往后退，和应用推着它走的速度一致，才不打滑。改了 `PidaiMotion` 的步速，这里要一起改。
 - 想换一只角色，照着它改 `BONES`（骨架）、`parts()`（图形）和 `beats()`（动作）最快。
 
-看效果用 `tools/pidai-rive/preview.html`：它从 CDN 加载 Rive 官方网页运行时，把十二个动作逐帧排开，末行走真正的状态机。静态图也是用它的 `still=1` 截的。
+看效果用 `tools/pidai-rive/preview.html`：它从 CDN 加载 Rive 官方网页运行时，把十二个动作逐帧排开，下面几行是动作之间的过渡和真正的状态机。静态图也是用它的 `still=1` 截的。
 - Live2D 的模型文件（`.moc3`）不能给 Rive 用，动作都是重做的。
