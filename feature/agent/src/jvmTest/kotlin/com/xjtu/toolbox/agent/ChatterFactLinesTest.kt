@@ -109,6 +109,15 @@ class ChatterFactLinesTest {
     }
 
     @Test
+    fun `不介绍手机功能的端，别的都说过了也有话说`() {
+        val now = at(12, 17, 10)
+        val said = generateSequence { ChatterPool.pick(now, emptyList(), null, null, promos = false) }.take(400).map { it.id }.toSet()
+        assertTrue(said.isNotEmpty() && said.none { it.startsWith("app_") })
+        // 平常的句子最近都说过：带宣传的端这时只剩宣传句可抽
+        repeat(20) { assertFalse(ChatterPool.pick(now, said.toList(), null, null, promos = false)!!.id.startsWith("app_")) }
+    }
+
+    @Test
     fun `初次见面、安装周年、隔一周再见优先说，说过不再说`() {
         val now = at(12, 17, 10)
         assertEquals("初次见面，我是小岱", ChatterPool.pick(now, emptyList(), null, null, ChatterFacts(firstChatter = true))?.text)

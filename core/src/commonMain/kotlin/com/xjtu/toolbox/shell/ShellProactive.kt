@@ -38,6 +38,7 @@ import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.ui.overlay.OpenDrawers
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.nowOnCampus
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.toInstant
 
@@ -51,7 +52,20 @@ class ShellProactiveSource(private val host: ScheduleHost, private val accountId
 
     override fun facts(): ChatterFacts = facts
 
-    override suspend fun signals(): ProactiveSignals = withContext(host.io) {
+    /**
+     * 气泡这会儿冒不出来就等到能冒再读：规则一挑中收纳里的消息就记成念过了，挑完才发现冒不出来，那条就再也不念了。
+     * 先读一遍是为了 [facts]，戳它随时要用。
+     */
+    override suspend fun signals(): ProactiveSignals {
+        val now = read()
+        if (canBubble()) return now
+        snapshotFlow { canBubble() }.first { it }
+        return read()
+    }
+
+    private fun canBubble() = ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
+
+    private suspend fun read(): ProactiveSignals = withContext(host.io) {
         val cache = host.cache(accountId)
         val holidays = host.holidays.peekCached(cache)
         val agenda = TermAgenda.load(cache, custom = null, accountId = accountId, holidays = holidays)

@@ -465,9 +465,9 @@ object ProactiveRules {
 
     private fun chatter(source: ProactiveSource, nextCourseName: String?, minutesToClass: Long?): ProactiveMessage? {
         val facts = source.facts()
-        val line = generateSequence { ChatterPool.pick(nowOnCampus(), chatterRecent(), nextCourseName, minutesToClass, facts) }
-            .take(if (source.tellsAppFeatures) 1 else PICK_TRIES)
-            .firstOrNull { source.tellsAppFeatures || !it.id.startsWith("app_") } ?: return null
+        val line = ChatterPool.pick(
+            nowOnCampus(), chatterRecent(), nextCourseName, minutesToClass, facts, promos = source.tellsAppFeatures,
+        ) ?: return null
         return ProactiveMessage(
             id = CHATTER_ID,
             text = line.text,
@@ -478,9 +478,6 @@ object ProactiveRules {
             chatterOnce = line.once,
         )
     }
-
-    /** 抽到不该说的（介绍手机功能的）最多重抽几次。 */
-    private const val PICK_TRIES = 6
 
     /** 气泡事件快照：只写非空字段，给模型当「点的是哪件事」。 */
     private fun eventFields(vararg fields: Pair<String, String?>): String =

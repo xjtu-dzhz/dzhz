@@ -293,9 +293,11 @@ class DesktopPidaiJvmTest {
         run(1500)
         assertEquals(before, edge(stage))
         target = ShellTarget.App(AppRoute.Main)
+        val spoken = stage.panel.agent.closings
         hide = true
         run(800)
         assertFalse(shows("小岱助手"), "栏上那只还在")
+        assertTrue(stage.panel.agent.closings > spoken, "还在识别的那句没作废，识别完会在这一页上弹开")
     }
 
     @Test

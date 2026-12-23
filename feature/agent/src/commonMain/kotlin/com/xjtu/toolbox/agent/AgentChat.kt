@@ -121,8 +121,16 @@ internal fun ChatPanel(
     LaunchedEffect(vm.draft) {
         vm.draft?.let {
             input = it
-            editingLast = false
+            // 收起前正改着上一句的，接着改；中间换了会话或来了别的草稿就不算
+            editingLast = panel?.keptEdit == vm.currentSessionId to it
+            panel?.keptEdit = null
             vm.draft = null
+        }
+    }
+    LaunchedEffect(vm.unsent) {
+        vm.unsent?.let {
+            input = if (input.isBlank()) it else "$it\n$input"
+            vm.unsent = null
         }
     }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -145,7 +153,10 @@ internal fun ChatPanel(
     DisposableEffect(panel) {
         onDispose {
             if (panel?.keepDraft != true) return@onDispose
-            if (input.isNotBlank()) vm.draft = input
+            if (input.isNotBlank()) {
+                vm.draft = input
+                panel.keptEdit = if (editingLast) vm.currentSessionId to input else null
+            }
             if (attachments.isNotEmpty()) vm.draftImages += attachments
         }
     }

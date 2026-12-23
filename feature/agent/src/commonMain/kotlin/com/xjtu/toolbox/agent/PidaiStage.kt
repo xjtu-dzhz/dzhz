@@ -406,7 +406,12 @@ fun PidaiStageHost(
     }
     val hidden = pidaiHiddenByPage
     LaunchedEffect(stage, hidden) {
-        if (!hidden || !stage.hover) return@LaunchedEffect
+        if (!hidden) return@LaunchedEffect
+        if (!stage.hover) {
+            // 还在识别的那句也作废，不然识别完会在这一页上弹开
+            stage.panel.agent.closings++
+            return@LaunchedEffect
+        }
         stage.panel.agent.keepDraft = true
         stage.hover = false
     }
@@ -596,10 +601,6 @@ private fun FloatingOrb(
         val hang = remember { Animatable(if (onRight()) 1f else -1f) }
         val flight = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
         // 屏幕转了、窗口变了：按记下的边和比例重新摆
-        LaunchedEffect(leftWall) {
-            // 正往左边飞时换成宽窗口，别落到侧栏上
-            if (!leftWall) flight[0]?.cancel()
-        }
         LaunchedEffect(maxX, baseMaxY, leftWall) {
             x.snapTo(if (onRight()) maxX else margin)
             y.snapTo(margin + (maxY - margin) * rest.y)
@@ -624,10 +625,18 @@ private fun FloatingOrb(
                 }
             }
         }
-        val side: () -> Float = { if (x.value > (maxX + margin) / 2) 1f else -1f }
-        // 松手后飞到边上：正在飞、腾空几成
-        var flying by remember { mutableStateOf(false) }
+        // 松手后飞到边上：腾空几成
         val leap = remember { Animatable(0f) }
+        LaunchedEffect(leftWall) {
+            // 正往左边飞时换成宽窗口，别落到侧栏上。飞到一半的姿势收回来，直接扒在右边
+            val flown = flight[0]?.takeIf { !leftWall && it.isActive } ?: return@LaunchedEffect
+            flown.cancel()
+            leap.snapTo(0f)
+            hang.snapTo(1f)
+        }
+        val side: () -> Float = { if (x.value > (maxX + margin) / 2) 1f else -1f }
+        // 松手后飞到边上：正在飞
+        var flying by remember { mutableStateOf(false) }
         // 拎着时直接按手指摆：手指在窗口里的位置减去抓在身上的那一点。null = 没拎着
         var carried by remember { mutableStateOf<Offset?>(null) }
         val swinging = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }

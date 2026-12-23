@@ -48,13 +48,13 @@ internal class RigAsset(private val path: String) {
     private var file: File? = null
 
     suspend fun file(): File = lock.withLock {
-        // 读到一半离开页面也读完留着，不然这一份没人收
+        // 读到一半离开页面也读完留着，不然这一份没人收。记下来也在里面做：出了这一层，取消会把结果丢掉
         file ?: withContext(NonCancellable + Dispatchers.IO) {
             // 本机没有对应的原生库（装错架构、被安全软件拦下）时在这里抛
             RiveDesktop.init()
             // 贴图都在素材里，不给加载器，免得它去网上找
-            File(readRes(path), fileAssetLoader = null)
-        }.also { file = it }
+            File(readRes(path), fileAssetLoader = null).also { file = it }
+        }
     }
 }
 
