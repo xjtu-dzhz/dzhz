@@ -3,6 +3,10 @@
 // 配色与几个尺寸常量。经典布局独有的版面在 HomeClassicScreen.kt。
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.skin.SkinHeroPicture
+import com.xjtu.toolbox.ui.skin.SkinHero
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
+import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -41,6 +45,8 @@ internal class HeroLook(
     val muted: Color,
     val accent: Color,
     val rule: Color,
+    /** 主题自带的头图；用户自己挑过头图时为 null。 */
+    val skin: SkinHero? = null,
 )
 
 @Composable
@@ -48,6 +54,15 @@ internal fun rememberHeroLook(): HeroLook {
     val store = remember { SettingsStore() }
     val dark = LocalIsDarkTheme.current
     val appearance = remember(HeroAppearanceRevision.current, dark) { HeroAppearance.read(store, dark) }
+    val skin = AppSkins.current?.hero?.takeIf { remember(HeroAppearanceRevision.current) { store.skinHero } }
+    val tone = LocalSkinTone.current
+    if (skin != null && tone != null) return HeroLook(
+        store, dark, appearance, tone.ink,
+        muted = tone.ink.copy(alpha = 0.78f),
+        accent = tone.primary,
+        rule = tone.ink.copy(alpha = 0.18f),
+        skin = skin,
+    )
     // 纯色模式没挑过色时铺的就是主题色，所以字色也得按「实际那个底」算
     val ink = appearance.contentColorOn(MiuixTheme.colorScheme.primary)
     return HeroLook(
@@ -95,9 +110,12 @@ internal fun HeroWallpaper(
     mood: com.xjtu.toolbox.ui.components.LiquidMood,
     animated: Boolean,
     modifier: Modifier = Modifier,
+    skin: SkinHero? = null,
+    /** 大卡上沿在图里的高度（px），主题的主体站在那里。 */
+    cardTop: () -> Float = { 0f },
 ) {
     Box(modifier) {
-        when (appearance.background) {
+        if (skin != null) SkinHeroPicture(skin, LocalIsDarkTheme.current, cardTop, Modifier.matchParentSize()) else when (appearance.background) {
             "solid" -> Box(Modifier.matchParentSize().background(appearance.solidColorOn(MiuixTheme.colorScheme.primary)))
             "forest" -> {
                 HeroForestBackground(Modifier.matchParentSize())

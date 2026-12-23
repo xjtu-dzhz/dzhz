@@ -1,11 +1,13 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.home.HomeChannelBadge
 import com.xjtu.toolbox.home.HomeHero
+import com.xjtu.toolbox.home.HomeLine
 import com.xjtu.toolbox.home.HomeExam
 import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeSubsystem
@@ -111,6 +113,8 @@ fun main(args: Array<String>) {
         val hero: String = "liquid",
         /** 铺一张自定义壁纸：头图要照样显示，并淡进壁纸。 */
         val wallpaper: Boolean = false,
+        /** 主题 id；空串 = 默认。 */
+        val skin: String = "",
     )
     val now = Clock.System.now()
     fun todo(id: String, title: String, source: String, category: String, inMinutes: Int) = InboxItem(
@@ -142,6 +146,14 @@ fun main(args: Array<String>) {
             Bulletin("m", BulletinLevel.INFO, "普通公告", "正文", mustAck = false, block = false),
         )
     }
+    // 几张卡带明细列表
+    val listed = object : HomeHost by busy {
+        override val stats = fixture.stats + mapOf(
+            AppRoute.Schedule.id to HomeStat("今天 3 门课", lines = listOf(HomeLine("08:00 大学物理"), HomeLine("10:10 线性代数"))),
+            AppRoute.Notification.id to HomeStat("3 条新通知", lines = listOf(HomeLine("关于期末考试安排的通知"), HomeLine("寒假图书馆开放时间"), HomeLine("校园网维护公告"))),
+            AppRoute.Library.id to HomeStat("已预约", "14:00 前签到", lines = listOf(HomeLine("三楼 A 区 128"), HomeLine("还能续约 1 次"))),
+        )
+    }
     val only = args.getOrNull(1)?.split(',')?.toSet()
     for (spec in listOf(
         Preview("home-head-busy.png", 780, 1740, density = 2f),
@@ -150,6 +162,19 @@ fun main(args: Array<String>) {
         Preview("home-head-busy-forest.png", 780, 1740, density = 2f, hero = "forest"),
         Preview("home-head-wallpaper.png", 780, 1740, density = 2f, wallpaper = true),
         Preview("home-head-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, wallpaper = true),
+        Preview("home-head-cat.png", 780, 1740, density = 2f, skin = "cat"),
+        Preview("home-head-cat-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
+        Preview("home-head-cat-quiet.png", 780, 1740, density = 2f, skin = "cat"),
+        Preview("home-head-cat-wallpaper.png", 780, 1740, density = 2f, skin = "cat", wallpaper = true),
+        Preview("skin-controls-default.png", 780, 1900, density = 2f),
+        Preview("skin-controls-cat.png", 780, 1900, density = 2f, skin = "cat"),
+        Preview("skin-controls-cat-dark.png", 780, 1900, density = 2f, dark = true, skin = "cat"),
+        Preview("skin-controls-scenes.png", 1560, 2360, density = 2f, skin = "cat"),
+        Preview("skin-controls-scenes-dark.png", 1560, 2360, density = 2f, dark = true, skin = "cat"),
+        Preview("home-head-full-cat-dark.png", 780, 3600, density = 2f, dark = true, skin = "cat"),
+        Preview("home-head-full-cat-lines.png", 780, 3600, density = 2f, skin = "cat"),
+        Preview("home-head-full-cat-font.png", 780, 3600, density = 2f, fontScale = 1.3f, skin = "cat"),
+        Preview("home-head-full-cat.png", 780, 3600, density = 2f, skin = "cat"),
         Preview("home-head-busy-font.png", 780, 1740, density = 2f, fontScale = 1.3f),
         Preview("home-mobile.png", 412, 915),
         // 系统字号调大后的首页：卡片该把字收进格子里，而不是切掉半行（#622）
@@ -168,7 +193,9 @@ fun main(args: Array<String>) {
         SettingsStore().heroBackground = spec.hero
         SettingsStore().homeWallpaperImage = if (spec.wallpaper) previewWallpaper else ""
         SettingsStore().homeBackground = if (spec.wallpaper) "image" else "solid"
-        val head = spec.name.startsWith("home-head-")
+        AppSkins.select(AppSkins.find(spec.skin))
+        val gallery = spec.name.startsWith("skin-controls-")
+        val head = spec.name.startsWith("home-head-") || gallery
         val desktop = spec.name.startsWith("home-desktop-")
         val previewHost = if (desktop) object : HomeHost by fixture {
             override val openableRouteIds = DESKTOP_OPENABLE_ROUTE_IDS
@@ -177,14 +204,14 @@ fun main(args: Array<String>) {
         } else if (spec.name == "home-compact-status.png") object : HomeHost by fixture {
             override val greetingName = "李同学"
             override val statusLine = HomeStatusLine("校内", "8/10 就绪", HomeTone.NORMAL)
-        } else if (head) (if ("quiet" in spec.name) quiet else busy) else fixture
+        } else if (head) (if ("quiet" in spec.name) quiet else if ("lines" in spec.name) listed else busy) else fixture
         lateinit var scene: ImageComposeScene
         SwingUtilities.invokeAndWait {
             scene = ImageComposeScene(spec.width, spec.height, Density(spec.density, spec.fontScale)) {
                 XJTUToolBoxTheme(darkModeOverride = if (spec.dark) "dark" else "light") {
                     CompositionLocalProvider(LocalIsWideLayout provides (spec.width >= 840)) {
                         Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-                            if (spec.height == 915 || head) {
+                            if ("scenes" in spec.name) SkinScenesGallery() else if (gallery) SkinControlsGallery() else if (spec.height == 915 || head) {
                                 AppShell(
                                     nav = ShellNavState(tabs, ShellTarget.App(AppRoute.Main), {}),
                                     pageHost = ShellPageHost.CURRENT_ONLY,

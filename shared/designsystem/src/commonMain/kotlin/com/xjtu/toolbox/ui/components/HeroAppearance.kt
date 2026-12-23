@@ -105,6 +105,8 @@ data class HeroAppearance(
         }
 
     fun save(store: SettingsStore, dark: Boolean) {
+        // 自己挑了头图，主题自带的那张就让开
+        store.skinHero = false
         store.heroBackground = background
         store.heroPalette = palette
         store.setHeroColorHex(dark, colorHex)

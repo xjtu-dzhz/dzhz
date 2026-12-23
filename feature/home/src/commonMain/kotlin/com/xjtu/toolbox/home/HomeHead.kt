@@ -2,6 +2,8 @@
 // 显示什么由 HomeHeadline.kt 的规则定，这里只管画。
 package com.xjtu.toolbox.home
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -141,6 +143,10 @@ internal class HeadStage(val scroll: ScrollState) {
     /** 头部内容（含状态栏留白）的高度。 */
     var heightPx by mutableIntStateOf(0)
 
+    /** 大卡上沿离头部顶边多远：主题头图的主体站在这条线上。 */
+    var cardTopPx by mutableIntStateOf(0)
+    internal var headCoords: LayoutCoordinates? = null
+
     /** 问好两行的高度：下拉的刷新圈从它下面出来。 */
     var greetingPx by mutableIntStateOf(0)
 
@@ -173,6 +179,9 @@ internal class HeadLook(
 ) {
     /** 字是浅色的：状态栏图标也要跟着变浅。 */
     val lightInk: Boolean get() = ink == Color.White
+
+    /** 大卡的玻璃按深色那一档配：头图上是浅色字。 */
+    val darkGlass: Boolean get() = ink.luminance() > 0.5f
 }
 
 @Composable
@@ -182,8 +191,8 @@ private fun rememberHeadLook(): HeadLook {
         hero = hero,
         ink = hero.ink,
         muted = hero.muted,
-        still = hero.appearance.background in setOf("custom", "forest"),
-        live = hero.appearance.background !in setOf("custom", "forest", "solid"),
+        still = hero.skin != null || hero.appearance.background in setOf("custom", "forest"),
+        live = hero.skin == null && hero.appearance.background !in setOf("custom", "forest", "solid"),
     )
 }
 
@@ -277,7 +286,9 @@ internal fun HeadPicture(head: HomeHeadState, alpha: () -> Float = { 1f }) {
                 }
             },
     ) {
-        HeroWallpaper(look.hero.appearance, head.mood, animated = !head.showAppearance, modifier = Modifier.matchParentSize().then(glass.capture))
+        HeroWallpaper(look.hero.appearance, head.mood, animated = !head.showAppearance, modifier = Modifier.matchParentSize().then(glass.capture),
+            skin = look.hero.skin, cardTop = { stage.cardTopPx.toFloat() },
+        )
     }
 }
 
@@ -348,7 +359,7 @@ internal fun HeadSection(
     val stage = state.stage
     val look = state.look
     val headline = rememberHeadline(host)
-    Box(Modifier.fillMaxWidth().onSizeChanged { stage.heightPx = it.height }, contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxWidth().onSizeChanged { stage.heightPx = it.height }.onGloballyPositioned { stage.headCoords = it }, contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = contentMaxWidth).fillMaxWidth().then(modifier)) {
             Spacer(Modifier.height(contentTopPadding))
             when {
@@ -362,7 +373,12 @@ internal fun HeadSection(
             }
             val head = headline.head
             if (head.lead != null || head.line != null) {
-                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = HEAD_GAP)) { HeadCard(host, head, headline.tip, headline.now, look, state.glass, onConfigure = { state.showAppearance = true }) }
+                Box(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = HEAD_GAP).onGloballyPositioned { card ->
+                        val top = stage.headCoords?.takeIf { it.isAttached }?.localPositionOf(card, Offset.Zero)?.y ?: return@onGloballyPositioned
+                        if (top.roundToInt() != stage.cardTopPx) stage.cardTopPx = top.roundToInt()
+                    },
+                ) { HeadCard(host, head, headline.tip, headline.now, look, state.glass, onConfigure = { state.showAppearance = true }) }
             }
         }
     }
@@ -471,7 +487,7 @@ private fun HomeHost.openTodo(todo: HeadItem.Todo) {
 private fun Modifier.headGlass(look: HeadLook, glass: HeadGlass): Modifier {
     val source = glass.glass
     // 头图上的字恒为浅色时玻璃按深色那一档配，不然白字压在白玻璃上
-    val dark = look.lightInk
+    val dark = look.darkGlass
     val light = rememberWallpaperGlassLight(dark)
     return if (source != null && source.ready && glass.refraction && wallpaperGlassSupported) {
         liquidGlass(source, HEAD_CARD_RADIUS, tint = liquidGlassFill(dark), rimAlpha = wallpaperGlassRimAlpha(dark))

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import androidx.compose.material.icons.filled.Style
+import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.components.coveredPage
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
@@ -244,6 +246,26 @@ fun SettingsScreen(
         val themeRows = showDarkMode || showDynamicColor || showNavStyle || showChannelBanner || transitionPreference != null
         if (themeRows) SmallTitle("主题")
         if (themeRows) SettingsCard {
+            AppDropdownPreference(
+                title = "主题",
+                items = listOf("默认") + AppSkins.all.map { it.name },
+                selectedIndex = AppSkins.all.indexOfFirst { it.id == AppSkins.current?.id } + 1,
+                startAction = { SettingsIcon(Icons.Default.Style, cPurple) },
+                onSelectedIndexChange = { idx ->
+                    AppSkins.select(AppSkins.all.getOrNull(idx - 1))
+                    // 整套换上：之前自选的主题色先收起来，想换主色再从下面挑
+                    if (customColorEnabled || dynamicColor) {
+                        customColorEnabled = false
+                        dynamicColor = false
+                        colorFromHomeWallpaper = false
+                        store.customColorEnabled = false
+                        store.dynamicColor = false
+                        store.colorFromHomeWallpaper = false
+                    }
+                    HomeLayoutRevision.bump()
+                    host.onAppearanceChanged()
+                },
+            )
             if (showDarkMode) {
                 AppDropdownPreference(
                     title = "深色模式",

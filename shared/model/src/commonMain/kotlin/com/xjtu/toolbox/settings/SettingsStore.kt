@@ -123,6 +123,16 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getString("pinned_quick_routes")?.split('\n')?.filter { it.isNotBlank() }
         set(value) = store.putString("pinned_quick_routes", value?.joinToString("\n"))
 
+    /** 选中的主题；空串 = 没选，App 原来的样子。 */
+    var skinId: String
+        get() = store.getString("skin_id").orEmpty()
+        set(value) = store.putString("skin_id", value.ifEmpty { null })
+
+    /** 首页头图用主题自带的那张；用户自己再挑头图就关掉。 */
+    var skinHero: Boolean
+        get() = store.getBoolean("skin_hero", false)
+        set(value) = store.putBoolean("skin_hero", value)
+
     /** 首页头卡外观；auto 保留随时间、主题和日程变化的默认效果。 */
     var heroBackground: String
         get() = store.getString("hero_background")?.takeIf { it in HERO_BACKGROUNDS } ?: "liquid"
