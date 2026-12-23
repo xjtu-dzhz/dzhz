@@ -502,8 +502,13 @@ internal class CardGroupBoard(
     /**
      * 落盘。拖拽和编辑都是在**显示用的布局**上算的，那一份滤掉了这一端不显示的卡片（目录里没有、
      * 这个账号打不开的）；直接存它，这些卡片的分组和尺寸就丢了，以后再看得见时只会被补成默认的一张。
+     *
+     * 没有改动就不写：存过盘的布局会当成用户自己摆的，默认布局不再随功能目录更新，也不再补位。
      */
-    fun save(next: HomeLayout) = layoutStore.save(next.keepingHidden(stored, shownRoutes))
+    fun save(next: HomeLayout) {
+        val merged = next.keepingHidden(stored, shownRoutes)
+        if (merged != stored) layoutStore.save(merged)
+    }
 
     /** 改当前布局：编辑态改草稿（点「对勾」才落盘），其余情况直接落盘。 */
     fun update(block: (HomeLayout) -> HomeLayout) {
@@ -865,12 +870,8 @@ internal class CardGroupBoard(
         // 拖拽中幽灵块被抬高（GhostDragLift），松手时从「抬起位」落回真实格——吸附动画
         // 的起点要跟拖拽中看到的抬起位一致，否则会瞬间下跳。
         val destination = if (committed != null || fitGroups) {
-            // 只给落位动画算展示坐标，写入存档的始终是未补位的 committed。
-            val settledLayout = when {
-                committed == null -> displayLayout
-                fitGroups -> committed.fitVisibleGroups()
-                else -> committed
-            }
+            // 存盘后就是用户摆过的布局，不再补位；没有改动或没落下时仍回到当前展示的位置。
+            val settledLayout = committed?.takeIf { !fitGroups || it != layout } ?: displayLayout
             val settled = geometryFor(settledLayout.groups.filter(groupVisible))
             settledLayout.locate(id)?.let { (g, t) -> settled.tileOrigin(g.id, t) }
         } else {

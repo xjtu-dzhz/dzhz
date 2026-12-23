@@ -168,8 +168,9 @@ fun HomeCardGroupScreen(
     }
     val draft = editing.draft
     // 目录里没有的块（旧版本存的、这个账号看不到的）不进布局：只是不画的话它照样占格，组里留一大片空白
-    // 补位只作用于展示副本，命中与绘制共用它。编辑草稿和导入的布局仍使用原始尺寸。
-    val fitGroups = host.fitCardGroups && draft == null
+    // 补位只作用于默认布局的展示副本，命中与绘制共用它。用户摆过或导入的布局、编辑草稿都按原样显示。
+    val customized = remember(revision) { layoutStore.saved != null }
+    val fitGroups = host.fitCardGroups && draft == null && !customized
     val layout = remember(draft, stored, shownRoutes) { (draft ?: stored).onlyRoutes(shownRoutes) }
     val grid = layoutStore.grid
     val look = rememberCardGroupLook(settings, layoutStore, settingsRevision, revision)

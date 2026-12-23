@@ -166,7 +166,7 @@ interface HomeHost {
     /** 这一端真能打开的路由 id；`null` = 不筛（每一项都能打开）。 */
     val openableRouteIds: Set<String>? get() = null
 
-    /** 在常规态按可见入口补齐每组的四列网格，编辑态仍保留原始格位。 */
+    /** 默认布局在常规态按可见入口补齐每组的四列网格；用户摆过的布局和编辑态保留原始格位。 */
     val fitCardGroups: Boolean get() = false
 
     /** 打开某个入口。 */

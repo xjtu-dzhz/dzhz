@@ -376,14 +376,6 @@ internal class HomeDragSession {
 
 private const val MAX_RELEASE_SPEED = 3000f
 
-/**
- * 组区几何表：每组多高、在哪里、每块在哪个矩形，全部由 [HomeDragSession.base] 这一份
- * **数据**推出（见 [buildBoardGeometry]）。
- *
- * 坐标一律是**板内坐标**：原点就是组区容器左上角（构造时 `left = top = 0`），
- * 所以整张表是**纯数据**、不含任何测量量，也就没有「测量时序不对导致整体偏移」的余地。
- * 手指坐标由首页用 `pointer − boardOrigin` 现算成同一套板内坐标。
- */
 /** 多列卡片组时单列宽度（px）；单列时即整板宽度。 */
 internal fun boardColumnWidth(boardWidthPx: Float, columns: Int, colGapPx: Float): Float =
     if (columns <= 1) boardWidthPx else ((boardWidthPx - colGapPx * (columns - 1)) / columns).coerceAtLeast(0f)
@@ -398,6 +390,14 @@ internal fun boardColumn(index: Int, columns: Int): Int {
     return if ((index / columns) % 2 == 0) offset else columns - 1 - offset
 }
 
+/**
+ * 组区几何表：每组多高、在哪里、每块在哪个矩形，全部由 [HomeDragSession.base] 这一份
+ * **数据**推出（见 [buildBoardGeometry]）。
+ *
+ * 坐标一律是**板内坐标**：原点就是组区容器左上角（构造时 `left = top = 0`），
+ * 所以整张表是**纯数据**、不含任何测量量，也就没有「测量时序不对导致整体偏移」的余地。
+ * 手指坐标由首页用 `pointer − boardOrigin` 现算成同一套板内坐标。
+ */
 internal class HomeBoardGeometry(
     /** 组区左边界（视口 x = 内容 x，横向不滚动）。 */
     val left: Float,
@@ -482,6 +482,10 @@ internal class HomeBoardGeometry(
     /**
      * 组区容器的总高（含组间与首组间距）：拖拽期间用它当 `heightIn(min = …)`，
      * 把页面总高钉在起手快照的那一档。
+     *
+     * 不钉会出事：拖走一块之后源组变矮、页面变短，`scrollY` 被夹回上界，而 `scrollY`
+     * 又是内容坐标的唯一来源——落点跟着跳，跳了又改布局，布局又改高度，成一个回路。
+     * 变高不钉也没关系（只放宽上界、不动当前位置），所以用 min 而不是 height。
      */
     fun totalHeight(gapPx: Float, firstGapPx: Float): Float {
         if (slots.isEmpty()) return 0f
@@ -524,6 +528,21 @@ internal class HomeBoardGeometry(
 
 /**
  * 由**起手快照**推出组区几何表（纯函数）：每组高度 = 标题区 + 格数 × 一格边长。
+ *
+ * 网格是**正方格**：一格的高等于一格的宽（`(列宽 + 缝) / 列数`），所以这里只需要组区宽。
+ * 卡片内容那一套「1×1 图标 + 名称、2×1 横条、1×2 竖条、2×2 大方块」正是按正方形拼出来的，
+ * 几何与渲染因此共用同一个边长。
+ *
+ * 拖拽期间渲染的实时布局会让某些组变高变矮，但这里始终按快照算，所以命中区间恒定，
+ * 命中与滚动、命中与落点之间都不存在反馈回路。
+ *
+ * [extraRows]（组 id → 多出来的行数）是唯一的例外，而且是**只增不减**的：卡片拖到某一组
+ * 底端之外时给那一组开新行接住。它同时喂给渲染侧的行数预算（`HomeGroupSection` 的
+ * `budgetRows`），两边一起长，所以「命中 == 画出来的」仍然成立；因为只增不减，也不会出现
+ * 「长出空行 → 手指落回组内 → 又收回去」的来回振荡。
+ *
+ * [headerlessIds] 是**标题为空**的组：它们的标题行常规态收起、进编辑态随进度展开，高度按
+ * [headerScale]（0 收起 → 1 全高，就是编辑态进度）折算，和渲染用同一个值，过渡途中命中也对得上。
  *
  * 宽屏时（[columns] > 1）把各组按可见顺序蛇形排入各列，每列仍为 4×N 正方格，
  * 避免卡片在宽窗口 / 全屏下被拉成巨型色块；单列（[columns] == 1）与手机版逐像素一致。
