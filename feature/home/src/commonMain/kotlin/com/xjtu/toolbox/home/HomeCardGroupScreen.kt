@@ -112,6 +112,8 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.ui.overlay.MorphDialog
+import com.xjtu.toolbox.ui.skin.AppSkins
+import com.xjtu.toolbox.ui.skin.SkinWallpaperPicture
 
 /**
  * 首页「卡片组」布局——**dev 那套「小组件」就是这一套的前身**，两者已合成一份。
@@ -625,8 +627,9 @@ private fun BoxScope.CardGroupBackground(look: CardGroupLook) {
                 }
             }
             // 「主题色渐变」选项已删：老存档里还是这个值时按默认底色画（不再铺渐变）。
-            // 主题底色：上面那层 surface 已经铺好了
-            else -> Unit
+            "system" -> Unit
+            // 主题底色：上面那层 surface 已经铺好了；主题带了整屏背景就铺它
+            else -> AppSkins.current?.wallpaper?.let { SkinWallpaperPicture(it, Modifier.matchParentSize()) }
         }
     }
 }

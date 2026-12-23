@@ -7,12 +7,8 @@ import com.xjtu.toolbox.nav.AppRoute
 // 「小猫」每个功能的卡片画面。画布一律 100×100，脚踩 y=100；猫头、爪子、尾巴是公用零件，
 // 每张只另画一两件道具。
 
-private val Orange = Color(0xFFF3A85C)
-private val OrangeDark = Color(0xFFDB8138)
-private val Gray = Color(0xFF868DA0)
-private val GrayDark = Color(0xFF646B80)
-private val White = Color(0xFFFFF3E2)
-private val WhiteDark = Color(0xFFE3C9A6)
+private val Orange = Coat.ORANGE.fur
+private val OrangeDark = Coat.ORANGE.stripe
 private val Pink = Color(0xFFF5A8A0)
 private val Muzzle = Color(0xFFFFF6EA)
 private val Line = Color(0xFF4B3529)
@@ -28,10 +24,6 @@ private val Green = Color(0xFF7DB89E)
 private val GreenDark = Color(0xFF4F8F75)
 private val Gold = Color(0xFFF2C14E)
 
-private enum class Coat(val fur: Color, val stripe: Color) { ORANGE(Orange, OrangeDark), GRAY(Gray, GrayDark), WHITE(White, WhiteDark) }
-
-private enum class Look { HAPPY, OPEN, ASLEEP, SAD }
-
 private fun oval(cx: Float, cy: Float, rx: Float, ry: Float = rx): String =
     "M${cx - rx} ${cy}a$rx $ry 0 1 0 ${rx * 2} 0a$rx $ry 0 1 0 ${-rx * 2} 0Z"
 
@@ -42,32 +34,13 @@ private fun rect(x: Float, y: Float, w: Float, h: Float, r: Float = 0f): String 
 private fun fill(d: String, color: Color, alpha: Float = 1f) = SkinShape(d, fill = color, alpha = alpha)
 private fun line(d: String, color: Color, width: Float, alpha: Float = 1f) = SkinShape(d, stroke = color, width = width, alpha = alpha)
 
-/** 猫头，中心 ([x], [y])，[s]=1 时宽约 88。 */
-private fun cat(x: Float, y: Float, s: Float, look: Look = Look.HAPPY, coat: Coat = Coat.ORANGE): List<SkinShape> = buildList {
-    add(fill("M-36 -14L-33 -44C-32 -48 -28 -48 -25 -45L-8 -29ZM36 -14L33 -44C32 -48 28 -48 25 -45L8 -29Z", coat.fur))
-    add(fill("M-31 -24L-29 -39L-17 -30ZM31 -24L29 -39L17 -30Z", Pink))
-    add(fill(oval(0f, 0f, 42f, 33f), coat.fur))
-    add(line("M0 -31V-20M-11 -30L-9 -21M11 -30L9 -21M-40 -2L-31 -1M40 -2L31 -1M-38 8L-30 6M38 8L30 6", coat.stripe, 4f))
-    add(fill(oval(0f, 13f, 17f, 12f), Muzzle))
-    when (look) {
-        Look.HAPPY -> add(line("M-23 0q6 -8 12 0M11 0q6 -8 12 0", Line, 3.4f))
-        Look.ASLEEP -> add(line("M-23 -2q6 6 12 0M11 -2q6 6 12 0", Line, 3.4f))
-        Look.OPEN, Look.SAD -> {
-            val r = if (look == Look.SAD) 7f else 5f
-            add(fill(oval(-17f, -1f, r, r + 1f) + oval(17f, -1f, r, r + 1f), Line))
-            add(fill(oval(-19f, -4f, 2f) + oval(15f, -4f, 2f), Color.White))
-            if (look == Look.SAD) add(line("M-28 -13l13 -3M28 -13l-13 -3", Line, 2.8f))
-        }
-    }
-    add(fill("M-4 7H4L0 11.5Z", Red))
-    add(line(if (look == Look.SAD) "M-6 18q6 -6 12 0" else "M0 11.5q-4 6 -8 2M0 11.5q4 6 8 2", Line, 2.2f))
-}.placed(x, y, s)
+/** 猫头，中心 ([x], [y])，[s]=1 时宽约 84。 */
+private fun cat(x: Float, y: Float, s: Float, look: Look = Look.HAPPY, coat: Coat = Coat.ORANGE): List<SkinShape> =
+    catHead(look, coat).placed(x, y, s)
 
 /** 搭在东西边上的两只前爪。 */
-private fun paws(x1: Float, x2: Float, y: Float, coat: Coat = Coat.ORANGE): List<SkinShape> = listOf(
-    fill(oval(x1, y, 7f, 5f) + oval(x2, y, 7f, 5f), coat.fur),
-    line("M${x1 - 2} ${y}v3M${x1 + 2} ${y}v3M${x2 - 2} ${y}v3M${x2 + 2} ${y}v3", coat.stripe, 1.4f),
-)
+private fun paws(x1: Float, x2: Float, y: Float, coat: Coat = Coat.ORANGE): List<SkinShape> =
+    catFoot(x1, y, 7f, 5f, coat) + catFoot(x2, y, 7f, 5f, coat)
 
 private fun print(x: Float, y: Float, s: Float, color: Color, alpha: Float = 1f): List<SkinShape> = listOf(
     fill(oval(0f, 4f, 6.2f, 5f) + oval(-7f, -2.5f, 2.3f, 3f) + oval(-2.7f, -6f, 2.3f, 3f) + oval(2.7f, -6f, 2.3f, 3f) + oval(7f, -2.5f, 2.3f, 3f), color, alpha),
@@ -165,8 +138,8 @@ private val LibraryScene: SkinScene = run {
             // 台灯与光
             +fill("M6 34L30 34L46 92H-8Z", Color(0xFFFFE9A8), .5f), +line("M18 98V52Q18 36 22 34", Line, 3f), +fill("M6 36Q8 20 20 20T34 36Z", Gold), +fill(rect(9f, 95f, 18f, 5f, 2f), Line),
             // 身子
-            +fill("M36 100C31 74 44 52 63 52S95 74 90 100Z", Orange), +fill("M50 100C48 84 54 74 63 74S78 84 76 100Z", Muzzle), +line("M38 84l7 -2M37 91l7 -1M88 84l-7 -2M89 91l-7 -1", OrangeDark, 2.4f),
-            +line("M88 97C102 98 100 82 95 80", Orange, 6f),
+            catTail("M88 97C102 98 100 82 95 80", "M94.500 95.500l2.500 -2M98.500 90l0 -4", Coat.ORANGE, 6f),
+            +catBody("M36 100C31 74 44 52 63 52S95 74 90 100Z"), +fill("M35.600 80C41 78 45 79 48 83C43 83 39 84 35 86ZM90.400 80C85 78 81 79 78 83C83 83 87 84 91 86Z", OrangeDark),
             cat(63f, 42f, .6f, Look.OPEN),
             // 摊开的书
             +fill("M63 84C54 77 42 76 32 79V98C42 95 54 96 63 100C72 96 84 95 94 98V79C84 76 72 77 63 84Z", Paper), +fill("M63 84C72 77 84 76 94 79V98C84 95 72 96 63 100Z", Color(0xFFF6ECDD)),
@@ -178,11 +151,10 @@ private val LibraryScene: SkinScene = run {
 /** 食堂餐桌：格子桌布，猫捧着碗等饭；余额不多时碗里只剩水。 */
 private val CanteenScene: SkinScene = run {
     fun seated(look: Look, full: Boolean) = art(
-        +fill("M20 100C16 74 30 58 50 58S84 74 80 100Z", Orange), +fill("M36 100C34 82 40 70 50 70S66 82 64 100Z", Muzzle),
+        +catBody("M20 100C16 74 30 58 50 58S84 74 80 100Z"), +fill("M20 80C26 78 30 79 33 83C28 83 24 84 19.500 86ZM80 80C74 78 70 79 67 83C72 83 76 84 80.500 86Z", OrangeDark),
         cat(50f, 40f, .78f, look),
         // 围兜
         +fill("M36 62Q50 72 64 62L60 78Q50 86 40 78Z", Paper), print(50f, 71f, .42f, Red),
-        if (full) +line("M34 70q-3 -4 0 -8t0 -8M66 70q3 -4 0 -8t0 -8", Color.White, 2.2f, .85f) else emptyList(),
         bowl(full), paws(17f, 83f, 84f),
     )
     SkinScene(
@@ -250,7 +222,7 @@ private val ScheduleScene: SkinScene = SkinScene(
         ),
     ),
     figure = art(
-        +line("M84 50C98 56 98 74 86 76", Orange, 6f),
+        catTail("M84 50C98 56 98 74 86 76", "M90 54.200l2.200 2.600M94.800 63v4M92 73.200l-3 2", Coat.ORANGE, 6f),
         +fill(rect(18f, 36f, 64f, 64f, 7f), Color(0xFFE2C48B), .55f), +fill(rect(16f, 33f, 64f, 64f, 7f), Paper), +fill("M23 33h50a7 7 0 0 1 7 7v9H16v-9a7 7 0 0 1 7 -7Z", Rose),
         +line("M22 29v8M74 29v8", Line, 3f),
         +fill((0..2).joinToString("") { row -> (0..4).joinToString("") { col -> rect(22f + col * 11f, 56f + row * 12f, 8f, 8f, 2f) } }, Color(0xFFF3E7D6)),
@@ -275,48 +247,11 @@ private fun bowl(full: Boolean): List<SkinShape> = buildList {
 // ── 猫的几种姿势 ──
 // 都以脚下正中为原点，[s]=1 时约 100 高。
 
-/** 正面坐着。 */
-private fun sit(x: Float, foot: Float, s: Float, look: Look = Look.HAPPY, coat: Coat = Coat.ORANGE): List<SkinShape> = buildList {
-    add(line("M22 -5C44 -2 46 -24 35 -28", coat.fur, 7f))
-    add(fill("M-27 0C-33 -28 -20 -46 0 -46S33 -28 27 0Z", coat.fur))
-    add(fill("M-12 0C-15 -16 -10 -28 0 -28S15 -16 12 0Z", Muzzle))
-    add(line("M-28 -17l7 -1M-28 -9l7 0M28 -17l-7 -1M28 -9l-7 0", coat.stripe, 2.6f))
-    add(fill(oval(-14f, -3.5f, 8.5f, 4.5f) + oval(14f, -3.5f, 8.5f, 4.5f), coat.fur))
-    add(line("M-16.500 -4v3M-12 -4v3M12 -4v3M16.500 -4v3", coat.stripe, 1.4f))
-    addAll(cat(0f, -62f, .74f, look, coat))
-}.placed(x, foot, s)
-
-/** 背影坐着；尾巴各画各的。 */
-private fun back(x: Float, foot: Float, s: Float, coat: Coat): List<SkinShape> = listOf(
-    fill("M-27 0C-33 -28 -20 -46 0 -46S33 -28 27 0Z", coat.fur),
-    fill("M-27 -72L-24 -95C-23 -98 -20 -98 -18 -96L-6 -84ZM27 -72L24 -95C23 -98 20 -98 18 -96L6 -84Z", coat.fur),
-    fill(oval(0f, -62f, 31f, 24f), coat.fur),
-    line("M0 -84v9M-9 -82l1.500 8M9 -82l-1.500 8M-28 -58l7 -1M28 -58l-7 -1", coat.stripe, 3f),
-    line("M-5 -32h10M-6 -23h12M-5 -14h10", coat.stripe, 3f),
-).placed(x, foot, s)
-
-/** 侧着往右走；[run] 时四腿撒开。 */
-private fun walk(x: Float, foot: Float, s: Float, look: Look = Look.HAPPY, coat: Coat = Coat.ORANGE, run: Boolean = false): List<SkinShape> = buildList {
-    add(line(if (run) "M-36 -38C-52 -40 -58 -54 -66 -50" else "M-36 -36C-52 -42 -52 -62 -42 -70", coat.fur, 7.5f))
-    add(line(if (run) "M-24 -20L-46 -8M18 -20L38 -6" else "M-22 -18V-4M22 -18V-4", coat.stripe, 9f))
-    add(fill("M-40 -32C-40 -46 -26 -48 0 -47S36 -46 36 -30S26 -13 0 -13S-40 -16 -40 -32Z", coat.fur))
-    add(line("M-22 -46v9M-10 -46v10M2 -46v9", coat.stripe, 3.4f))
-    add(line(if (run) "M-28 -20L-36 -2M26 -20L48 -16" else "M-32 -20V-4M12 -18V-4", coat.fur, 9.5f))
-    addAll(cat(34f, -50f, .56f, look, coat))
-}.placed(x, foot, s)
-
-/** 趴着，头枕在左边，尾巴绕到身前。 */
-private fun lie(x: Float, foot: Float, s: Float, look: Look = Look.ASLEEP, coat: Coat = Coat.ORANGE): List<SkinShape> = buildList {
-    add(fill("M-42 0C-48 -30 -20 -42 8 -40S50 -26 48 0Z", coat.fur))
-    add(line("M2 -40v10M14 -39v10M26 -35l-2 9", coat.stripe, 4f))
-    add(line("M44 -5C34 1 24 -2 12 -4", coat.fur, 8f))
-    add(line("M20 -7l-1 5M28 -6l-1 5", coat.stripe, 2.2f))
-    addAll(cat(-24f, -21f, .6f, look, coat))
-}.placed(x, foot, s)
-
-/** 从身上伸出来的一条胳膊，头上是爪子。 */
-private fun arm(d: String, px: Float, py: Float, coat: Coat = Coat.ORANGE, w: Float = 8f): List<SkinShape> =
-    listOf(line(d, coat.fur, w), fill(oval(px, py, w * .72f, w * .62f), coat.fur))
+private fun sit(x: Float, foot: Float, s: Float, look: Look = Look.HAPPY, coat: Coat = Coat.ORANGE) = catSit(look, coat).placed(x, foot, s)
+private fun back(x: Float, foot: Float, s: Float, coat: Coat) = catBack(coat).placed(x, foot, s)
+private fun walk(x: Float, foot: Float, s: Float, look: Look = Look.HAPPY, coat: Coat = Coat.ORANGE, run: Boolean = false) = catWalk(look, coat, run).placed(x, foot, s)
+private fun lie(x: Float, foot: Float, s: Float, look: Look = Look.ASLEEP, coat: Coat = Coat.ORANGE) = catLie(look, coat).placed(x, foot, s)
+private fun arm(d: String, px: Float, py: Float, coat: Coat = Coat.ORANGE, w: Float = 8f) = catArm(d, px, py, coat, w)
 
 // ── 场所 ──
 
@@ -440,7 +375,7 @@ private val TranscriptScene = scene(
     prop(34f, box(58f, 34f, +fill(rect(2f, 26f, 52f, 8f, 1.5f), Paper), +fill(rect(5f, 18f, 50f, 8f, 1.5f), Color(0xFFF6ECDD)), +fill(rect(1f, 10f, 52f, 8f, 1.5f), Paper), +line("M2 26h52M5 18h50", PaperEdge, 1.2f), +fill("M12 8Q10 0 16 0H30Q36 0 34 8Q34 10 32 10H14Q12 10 12 8Z", Rose), +line("M18 5h10", Color.White, 2f, .7f))),
     figure = art(
         lie(50f, 53f, .84f), +fill(rect(8f, 50f, 84f, 38f, 8f), Color(0xFFF3F1EC)), +fill("M8 66H92V80Q92 88 84 88H16Q8 88 8 80Z", Color(0xFFC3CDDA)), +fill(rect(20f, 66f, 60f, 6f, 3f), Color(0xFF6B7686)),
-        +fill("M25 69H75V100H25Z", Paper), +line("M32 77h22M32 83h34M32 89h28", PaperEdge, 2.6f), print(66f, 93f, .6f, Red, .85f), +fill(oval(80f, 58f, 2.6f), Green), +fill(oval(72f, 58f, 2.6f), Gold), paws(27f, 44f, 52f),
+        +fill("M25 69H75V100H25Z", Paper), +line("M32 77h22M32 83h34M32 89h28", PaperEdge, 2.6f), print(66f, 93f, .6f, Red, .85f), +fill(oval(80f, 58f, 2.6f), Green), +fill(oval(72f, 58f, 2.6f), Gold),
     ),
 )
 
@@ -509,7 +444,7 @@ private val FacultyScene = scene(
     SkinLayer(box(150f, 78f, +fill(rect(0f, 0f, 146f, 74f, 4f), Color(0xFFC29A6E)), +fill(rect(5f, 5f, 136f, 64f, 2f), Color(0xFF6FA08C)), +line("M52 24q8 -8 16 0t16 0M52 38h26M52 47h18M14 56h26", Color(0xFFDCEBE3), 2.4f, .85f), +line(oval(28f, 30f, 11f) + "M28 30l9 -7", Color(0xFFDCEBE3), 2.2f, .85f)), 56f, LayerEdge.TOP, repeat = false, x = .6f, lift = 14f, minSide = 130f),
     prop(50f, box(44f, 54f, +fill(oval(22f, 18f, 18f), Blue), +fill("M10 12C16 6 24 9 21 15S10 20 7 17ZM26 5C34 8 38 14 38 19C34 22 28 18 26 14ZM19 25C24 21 32 24 30 29C27 34 20 34 19 31Z", Green), +line("M8 4A22 22 0 1 0 38 33", Gold, 3f), +line("M22 40V48", WoodDark, 4f), +fill(rect(9f, 47f, 26f, 7f, 3f), WoodDark)), .12f),
     figure = art(
-        sit(46f, 100f, .98f, Look.OPEN, Coat.GRAY), +line(oval(33.6f, 38f, 9.5f) + oval(58.4f, 38f, 9.5f) + "M43 37q3 -2.500 6 0", Line, 2.4f), +fill("M46 64l-11 -5.500v11ZM46 64l11 -5.500v11Z", Red), +fill(oval(46f, 64f, 3f), Color(0xFFB84C46)),
+        sit(46f, 100f, .98f, Look.OPEN, Coat.GRAY), +line(oval(34.1f, 38.4f, 9.6f) + oval(57.9f, 38.4f, 9.6f) + "M43.700 37.500q2.300 -2 4.600 0", Line, 2.4f), +fill("M46 64l-11 -5.500v11ZM46 64l11 -5.500v11Z", Red), +fill(oval(46f, 64f, 3f), Color(0xFFB84C46)),
         arm("M66 82Q78 82 82 72", 82f, 71f, Coat.GRAY), +line("M80 76L95 28", WoodDark, 2.8f), +fill(oval(95.5f, 26f, 2.6f), Red),
     ),
 )
@@ -535,7 +470,7 @@ private val PayScene = scene(
     prop(48f, box(50f, 50f, +fill("M10 14Q10 10 14 10H36Q40 10 40 14L45 40H5Z", Color(0xFF93A0AB)), +fill(rect(14f, 14f, 22f, 10f, 2f), Color(0xFFDDF0E4)), +fill(rect(12f, 28f, 6f, 5f, 1f) + rect(22f, 28f, 6f, 5f, 1f) + rect(32f, 28f, 6f, 5f, 1f), Paper), +fill(rect(1f, 38f, 48f, 12f, 3f), Color(0xFF6B7686)), +fill(oval(25f, 44f, 2.4f), Gold), +fill(rect(16f, 0f, 16f, 12f, 1f), Paper), +line("M19 4h10M19 7.500h7", PaperEdge, 1.4f))),
     ground = Color(0xFFCFA06B),
     figure = art(
-        cat(50f, 25f, .58f, Look.OPEN), +fill(rect(22f, 28f, 56f, 72f, 8f), Line), +fill(rect(27f, 33f, 46f, 62f, 4f), Paper), +fill("M31 33H69Q73 33 73 37V44H27V37Q27 33 31 33Z", Green),
+        cat(50f, 20.5f, .58f, Look.OPEN), +fill(rect(22f, 28f, 56f, 72f, 8f), Line), +fill(rect(27f, 33f, 46f, 62f, 4f), Paper), +fill("M31 33H69Q73 33 73 37V44H27V37Q27 33 31 33Z", Green),
         +fill(rect(33f, 50f, 12f, 12f, 2f) + rect(55f, 50f, 12f, 12f, 2f) + rect(33f, 72f, 12f, 12f, 2f) + rect(48f, 51f, 4f, 4f) + rect(48f, 59f, 4f, 4f) + rect(34f, 65f, 4f, 4f) + rect(41f, 65f, 4f, 4f) + rect(63f, 65f, 4f, 4f) + rect(56f, 80f, 4f, 4f) + rect(63f, 76f, 4f, 8f), Line),
         +fill(rect(36.5f, 53.5f, 5f, 5f) + rect(58.5f, 53.5f, 5f, 5f) + rect(36.5f, 75.5f, 5f, 5f), Paper), print(53.5f, 70.5f, .8f, Orange), +line("M43 89.500h14", PaperEdge, 2.6f), paws(24f, 76f, 58f),
     ),
@@ -700,7 +635,8 @@ private val MatchScene = scene(
     ground = Color(0xFFB7CC9C),
     figure = art(
         back(23f, 98f, .7f, Coat.ORANGE), back(77f, 98f, .7f, Coat.GRAY),
-        +line("M36 94C52 96 47.500 76 47.500 58C47.500 40 27 32 29 16C31 3 46 4 49 16", Orange, 5.4f), +line("M64 94C48 96 52.500 76 52.500 58C52.500 40 73 32 71 16C69 3 54 4 51 16", Gray, 5.4f),
+        catTail("M36 94C52 96 47.500 76 47.500 58C47.500 40 27 32 29 16C31 3 46 4 49 16", "M47.500 66v-5M39 38.200l-3 -3.900M29 19l0 -4", Coat.ORANGE, 5.4f),
+        catTail("M64 94C48 96 52.500 76 52.500 58C52.500 40 73 32 71 16C69 3 54 4 51 16", "M52.500 66v-5M61 38.200l3 -3.900M71 19l0 -4", Coat.GRAY, 5.4f),
     ),
 )
 

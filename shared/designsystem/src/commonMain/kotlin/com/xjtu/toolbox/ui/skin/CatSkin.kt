@@ -9,12 +9,10 @@ import com.xjtu.toolbox.nav.AppRoute
 
 // 内置主题「小猫」：橘猫、奶油底。只有数据——颜色、路径和几个尺寸，画法都在各控件自己那里。
 
-private val Fur = Color(0xFFF3A85C)
-private val FurDark = Color(0xFFDB8138)
-private val Pink = Color(0xFFF5A8A0)
+/** 主题主色，比猫毛浅一点。 */
+private val Apricot = Color(0xFFF3A85C)
+private val ApricotDark = Color(0xFFDB8138)
 private val Cream = Color(0xFFFFF6EA)
-private val Brown = Color(0xFF4B3529)
-private val Nose = Color(0xFFD9685F)
 private val Yarn = Color(0xFFE58A7B)
 private val YarnLine = Color(0xFFC96A5C)
 
@@ -22,47 +20,30 @@ private val YarnLine = Color(0xFFC96A5C)
 private fun oval(cx: Float, cy: Float, rx: Float, ry: Float): String =
     "M${cx - rx} ${cy}a$rx $ry 0 1 0 ${rx * 2} 0a$rx $ry 0 1 0 ${-rx * 2} 0Z"
 
-private val CatEars = listOf(
-    SkinShape("M-36 -14L-33 -44C-32 -48 -28 -48 -25 -45L-8 -29ZM36 -14L33 -44C32 -48 28 -48 25 -45L8 -29Z", fill = Fur),
-    SkinShape("M-31 -24L-29 -39L-17 -30ZM31 -24L29 -39L17 -30Z", fill = Pink),
-)
-
-/** 猫头，中心在原点。[eyes] 是两只眼睛的弧线。 */
-private fun catFace(eyes: String): List<SkinShape> = CatEars + listOf(
-    SkinShape(oval(0f, 0f, 42f, 33f), fill = Fur),
-    SkinShape(
-        "M0 -31V-20M-11 -30L-9 -21M11 -30L9 -21M-40 -2L-31 -1M40 -2L31 -1M-38 8L-30 6M38 8L30 6",
-        stroke = FurDark, width = 4f,
-    ),
-    SkinShape(oval(0f, 13f, 17f, 12f), fill = Cream),
-    SkinShape(eyes, stroke = Brown, width = 3.4f),
-    SkinShape("M-4 7H4L0 11.5Z", fill = Nose),
-    SkinShape("M0 11.5q-4 6 -8 2M0 11.5q4 6 8 2", stroke = Brown, width = 2f),
-)
-
-private const val HAPPY = "M-23 0q6 -8 12 0M11 0q6 -8 12 0"
-private const val ASLEEP = "M-23 -2q6 6 12 0M11 -2q6 6 12 0"
-
 private val FaceBox = Rect(-44f, -49f, 44f, 34f)
-private val CatHappy = SkinArt(FaceBox, catFace(HAPPY))
+private val CatHappy = SkinArt(FaceBox, catHead())
 
 /** 夜里的猫闭着眼，头顶飘着 z。 */
 private val CatAsleep = SkinArt(
-    Rect(-44f, -70f, 66f, 34f),
-    catFace(ASLEEP) + listOf(
-        SkinShape("M46 -40h8l-8 10h8", stroke = Cream, width = 2.4f, alpha = 0.75f),
-        SkinShape("M55 -60h7l-7 8h7", stroke = Cream, width = 2f, alpha = 0.45f),
+    Rect(-44f, -49f, 66f, 34f),
+    catHead(Look.ASLEEP) + listOf(
+        SkinShape("M46 -32h8l-8 10h8", stroke = Cream, width = 2.4f, alpha = 0.75f),
+        SkinShape("M58 -46h6l-6 7h6", stroke = Cream, width = 2f, alpha = 0.45f),
     ),
 )
 
 /** 只有一对耳朵，底边平：贴在底栏选中块、搜索框的上沿。 */
-private val Ears = SkinArt(
-    Rect(-38f, -31f, 38f, 1f),
-    listOf(
-        SkinShape("M-37 1L-33 -27C-32 -31 -28 -31 -25 -28L-7 1ZM37 1L33 -27C32 -31 28 -31 25 -28L7 1Z", fill = Fur),
-        SkinShape("M-31 -3L-29 -20L-17 -3ZM31 -3L29 -20L17 -3Z", fill = Pink),
-    ),
-)
+private val Ears = run {
+    val outline = "M9 1C12 -8 16 -17 20 -25C22.500 -30 27.500 -30 29.500 -26C33 -17 35.500 -8 36 1M-9 1C-12 -8 -16 -17 -20 -25C-22.500 -30 -27.500 -30 -29.500 -26C-33 -17 -35.500 -8 -36 1"
+    SkinArt(
+        Rect(-38f, -31f, 38f, 1f),
+        listOf(
+            SkinShape(outline, fill = Coat.ORANGE.fur),
+            SkinShape("M25.500 -22C22 -19 17.500 -9 15.500 1H31.500C31.500 -8 29 -16 25.500 -22ZM-25.500 -22C-22 -19 -17.500 -9 -15.500 1H-31.500C-31.500 -8 -29 -16 -25.500 -22Z", fill = EarPink),
+            SkinShape(outline, stroke = Coat.ORANGE.edge, width = 1.6f),
+        ),
+    )
+}
 
 /** 爪印，中心在原点。 */
 private fun paw(color: Color, alpha: Float = 1f): List<SkinShape> = listOf(
@@ -80,38 +61,116 @@ private val YarnBall = SkinArt(
 )
 
 /** 趴着打盹的猫。 */
-private val CatLoaf = SkinArt(
-    Rect(0f, 0f, 114f, 50f),
-    listOf(
-        SkinShape("M10 48C8 24 34 14 60 16S104 28 102 48Z", fill = Fur),
-        SkinShape("M56 17v9M68 17v9M80 20l-1 8", stroke = FurDark, width = 3.5f),
-        SkinShape("M100 45c10 0 8 -14 2 -16", stroke = Fur, width = 7f),
-    ) + catFace(ASLEEP).placed(28f, 32f, 0.5f),
+private val CatLoaf = SkinArt(Rect(-51f, -52f, 51f, 2f), catLie(Look.ASLEEP, Coat.ORANGE))
+
+/** 趴着拨毛线球的猫：猫和线头不动，球单独滚，滚过来正好碰到伸出去的爪子。 */
+private val CatWithThread = SkinArt(
+    Rect(-22f, 0f, 114f, 61f),
+    catLie(Look.HAPPY, Coat.ORANGE).placed(65f, 56f, 0.98f) +
+        catArm("M36 50Q26 55 17 51", 15f, 50f, Coat.ORANGE, 8f) +
+        SkinShape("M0 57Q30 62 60 58T108 58", stroke = Yarn, width = 1.8f),
 )
 
-/** 追毛线球的猫：猫和线头不动，球单独滚。 */
-private val CatWithThread = SkinArt(
-    Rect(0f, 0f, 92f, 60f),
-    listOf(SkinShape("M52 53c-14 4 -26 0 -46 2", stroke = Yarn, width = 2f)) + catFace(HAPPY).placed(30f, 30f, 0.5f),
+// ── 整屏背景：黄昏的屋顶，两只猫背对着你坐在屋脊上 ──
+// 只用比底色深一两档的同色，字压在上面照样清楚。
+
+private val Far = Color(0xFFF9E8D2)
+private val Roof = Color(0xFFF5DDBF)
+private val RoofLine = Color(0xFFECCDA6)
+
+/** 散在背景上的线描小物：爪印、小鱼、毛线球、铃铛。 */
+private fun doodles(color: Color, alpha: Float): SkinArt {
+    fun line(d: String) = SkinShape(d, stroke = color, width = 1.5f, alpha = alpha)
+    return SkinArt(
+        Rect(0f, 0f, 150f, 150f),
+        paw(color, alpha).placed(26f, 24f, 1.05f) +
+            listOf(line("M-11 0C-6 -7 4 -7 9 0C4 7 -6 7 -11 0ZM9 0L16 -5V5ZM-6 -1.5h.1M-1 -4.500q2.500 4.500 0 9")).placed(104f, 40f) +
+            listOf(line(oval(0f, 0f, 9f, 9f) + "M-8 -4c6 -2 11 0 15 6M-8.500 2c5 -1 9 1 12 6M-1 -9c3 4 4 10 2 17M7 6q6 5 12 1")).placed(44f, 104f) +
+            listOf(line("M-8 5C-6 2 -6 -1 -6 -3A6 6 0 0 1 6 -3C6 -1 6 2 8 5ZM-2 5.500a2 2 0 0 0 4 0M0 -9v-2")).placed(118f, 118f),
+    )
+}
+
+private val Town = "M0 110V62H22V46L36 34L50 46V110ZM54 110V72L72 58L90 72V110ZM96 110V84H126V110ZM206 110V70H232V110ZM236 110V52L250 40L264 52V110Z" +
+    // 塔：一层层往上收
+    "M140 110L143 90H140L146 85H183L189 90H186L189 110ZM147 85L149 69H146L152 64H177L183 69H180L182 85ZM153 64L155 50H152L158 45H171L177 50H174L176 64ZM160 45L164.500 28L169 45Z"
+
+/** 屋脊上的两只猫，只有身子和花纹两种颜色。 */
+private fun roofCats(body: Color, marks: Color): SkinArt {
+    fun List<SkinShape>.shaded() = map {
+        val stripe = it.fill == Coat.ORANGE.stripe || it.stroke == Coat.ORANGE.stripe
+        SkinShape(it.d, it.fill?.let { if (stripe) marks else body }, it.stroke?.let { if (stripe) marks else body }, it.width, it.alpha, it.dx, it.dy, it.scale)
+    }
+    return SkinArt(
+        Rect(0f, 0f, 120f, 96f),
+        (
+            catBack(Coat.ORANGE).placed(36f, 74f, .62f) + catBack(Coat.ORANGE).placed(80f, 74f, .54f) +
+                catTail("M46 71C62 72 58 84 62 92", "M55 74l3 2M59 85l1 4", Coat.ORANGE, 5f) +
+                catTail("M90 71C104 71 108 60 102 52", "M99 70l3 -2M105.500 61l0 -4", Coat.ORANGE, 4.6f)
+        ).shaded(),
+    )
+}
+
+private val CatWallpaper = SkinWallpaper(
+    sky = listOf(Color(0xFFFFE9D3), Color(0xFFFCF3E7), Color(0xFFFBF4EA), Color(0xFFFCEFDD)),
+    skyDark = listOf(Color(0xFF2A201B), Color(0xFF1F1915), Color(0xFF1C1713), Color(0xFF261D18)),
+    pattern = SkinPattern(doodles(Color(0xFFEFC697), 0.40f), size = 150.dp, gapX = 150.dp, gapY = 150.dp),
+    patternDark = SkinPattern(doodles(Apricot, 0.08f), size = 150.dp, gapX = 150.dp, gapY = 150.dp),
+    layers = listOf(
+        // 白天飘两朵云，夜里换成月亮和星星
+        SkinLayer(
+            SkinArt(Rect(0f, 0f, 120f, 50f), listOf(SkinShape(oval(24f, 34f, 14f, 8f) + oval(38f, 28f, 14f, 11f) + oval(53f, 34f, 13f, 8f) + oval(92f, 16f, 9f, 5f) + oval(101f, 12f, 9f, 7f) + oval(110f, 16f, 8f, 5f), fill = Color.White, alpha = 0.75f))),
+            height = 50f, repeat = false, x = .08f, lift = 196f, night = false,
+        ),
+        SkinLayer(
+            SkinArt(
+                Rect(0f, 0f, 120f, 60f),
+                listOf(
+                    SkinShape("M44 8a19 19 0 1 0 17 28a16 16 0 0 1 -17 -28Z", fill = Color(0xFFF6DF9B), alpha = 0.46f),
+                    SkinShape(oval(12f, 14f, 1.4f, 1.4f) + oval(78f, 10f, 1.2f, 1.2f) + oval(96f, 34f, 1.6f, 1.6f) + oval(112f, 16f, 1f, 1f) + oval(8f, 46f, 1f, 1f), fill = Color(0xFFF6EBCB), alpha = 0.44f),
+                ),
+            ),
+            height = 60f, repeat = false, x = .08f, lift = 190f, night = true,
+        ),
+        SkinLayer(SkinArt(Rect(0f, 20f, 270f, 110f), listOf(SkinShape(Town, fill = Far))), height = 96f, lift = 78f),
+        // 夜里窗户亮着灯
+        SkinLayer(
+            SkinArt(Rect(0f, 20f, 270f, 110f), listOf(SkinShape("M8 70h5v6h-5ZM33 52h5v6h-5ZM68 74h6v6h-6ZM106 90h5v5h-5ZM216 76h5v6h-5ZM247 58h5v6h-5ZM162 73h5v6h-5Z", fill = Color(0xFFF6CF7C), alpha = 0.42f))),
+            height = 96f, lift = 78f, night = true,
+        ),
+        SkinLayer(
+            SkinArt(
+                Rect(0f, 0f, 48f, 90f),
+                listOf(
+                    SkinShape("M0 6H48V90H0Z", fill = Roof),
+                    SkinShape("M0 26a12 12 0 0 0 24 0a12 12 0 0 0 24 0M-12 46a12 12 0 0 0 24 0a12 12 0 0 0 24 0a12 12 0 0 0 24 0M0 66a12 12 0 0 0 24 0a12 12 0 0 0 24 0M-12 86a12 12 0 0 0 24 0a12 12 0 0 0 24 0a12 12 0 0 0 24 0", stroke = RoofLine, width = 1.4f),
+                    SkinShape("M0 4H48V12H0Z", fill = RoofLine),
+                ),
+            ),
+            height = 90f,
+        ),
+        SkinLayer(roofCats(Color(0xFFEBC79C), Color(0xFFDFB07C)), height = 96f, repeat = false, x = .62f, lift = 62f, night = false),
+        SkinLayer(roofCats(Color(0xFF6B513B), Color(0xFF503B2B)), height = 96f, repeat = false, x = .62f, lift = 62f, night = true),
+    ),
 )
 
 internal val CatSkin: AppSkin = AppSkin(
     id = "cat",
     name = "小猫",
     pidai = "kitten",
-    light = SkinSeed(accent = Fur, background = Color(0xFFFBF4EA)),
-    dark = SkinSeed(accent = Fur, background = Color(0xFF1C1713)),
+    light = SkinSeed(accent = Apricot, background = Color(0xFFFBF4EA)),
+    dark = SkinSeed(accent = Apricot, background = Color(0xFF1C1713)),
     hero = SkinHero(
         sky = listOf(Color(0xFFFFDDB8), Color(0xFFFFE6CC), Color(0xFFFFEAD4)),
         skyDark = listOf(Color(0xFF2A1F1A), Color(0xFF3A2A21), Color(0xFF2E221B)),
         subject = CatHappy,
         subjectDark = CatAsleep,
-        subjectWidth = 90.dp,
+        subjectWidth = 78.dp,
         subjectEnd = 76.dp,
         sink = 13.dp,
         pattern = SkinPattern(SkinArt(PawBox, paw(Color(0xFFF6C38E), alpha = 0.55f)), size = 15.dp, gapX = 58.dp, gapY = 46.dp),
-        patternDark = SkinPattern(SkinArt(PawBox, paw(Fur, alpha = 0.10f)), size = 15.dp, gapX = 58.dp, gapY = 46.dp),
+        patternDark = SkinPattern(SkinArt(PawBox, paw(Apricot, alpha = 0.10f)), size = 15.dp, gapX = 58.dp, gapY = 46.dp),
     ),
+    wallpaper = CatWallpaper,
     icons = catIcons(),
     scenes = CatScenes,
     tiles = SkinTiles(
@@ -120,10 +179,10 @@ internal val CatSkin: AppSkin = AppSkin(
     ),
     card = SkinCard(outlineWidth = 1.4.dp, chipRadius = 16.dp),
     perch = Ears,
-    loader = SkinLoader(still = CatWithThread, spin = YarnBall, center = Offset(66f, 41f), spinWidth = 27f, travel = 7f),
+    loader = SkinLoader(still = CatWithThread, spin = YarnBall, center = Offset(-1f, 44f), spinWidth = 27f, travel = 7f),
     empty = CatLoaf,
     progressTip = CatHappy,
-    switchThumb = SkinThumb(on = SkinArt(PawBox, paw(FurDark)), off = SkinArt(PawBox, paw(Color(0xFFBFAE9C)))),
+    switchThumb = SkinThumb(on = SkinArt(PawBox, paw(ApricotDark)), off = SkinArt(PawBox, paw(Color(0xFFBFAE9C)))),
 )
 
 private const val BOOK = "M12 7c-2 -1.7 -5 -2.3 -8.5 -2v13.5c3.500 -.3 6.500 .3 8.500 2 2 -1.7 5 -2.300 8.500 -2V5C17 4.700 14 5.300 12 7zM12 7v13.500"

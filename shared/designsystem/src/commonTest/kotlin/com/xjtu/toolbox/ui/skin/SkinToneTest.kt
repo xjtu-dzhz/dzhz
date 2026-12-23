@@ -44,10 +44,29 @@ class SkinToneTest {
     }
 
     @Test
+    fun `字压在整屏背景的哪一处都看得清`() {
+        for (skin in AppSkins.all) for (dark in listOf(false, true)) {
+            val tone = skin.tone(dark)
+            val wallpaper = skin.wallpaper ?: continue
+            val shapes = wallpaper.layers.filter { it.night == null || it.night == dark }.flatMap { layer ->
+                val dim = if (layer.night == true) 0.1f else 0.86f
+                layer.art.shapes.flatMap { s ->
+                    listOfNotNull(s.fill, s.stroke).map { c ->
+                        val drawn = if (dark) androidx.compose.ui.graphics.lerp(c, tone.background, dim) else c
+                        androidx.compose.ui.graphics.lerp(tone.background, drawn, s.alpha)
+                    }
+                }
+            }
+            val behind = (if (dark) wallpaper.skyDark else wallpaper.sky) + shapes
+            behind.forEach { assertTrue(contrast(tone.ink, it) >= 4.5f, "${skin.id} dark=$dark $it ${contrast(tone.ink, it)}") }
+        }
+    }
+
+    @Test
     fun `图标和小图的路径都解析得了`() {
         for (skin in AppSkins.all) {
             assertTrue(skin.icons.isNotEmpty())
-            val arts = listOfNotNull(skin.hero?.subject, skin.hero?.subjectDark, skin.hero?.pattern?.art, skin.perch, skin.loader?.still, skin.loader?.spin, skin.empty, skin.progressTip, skin.switchThumb?.on, skin.switchThumb?.off)
+            val arts = listOfNotNull(skin.hero?.subject, skin.hero?.subjectDark, skin.hero?.pattern?.art, skin.perch, skin.loader?.still, skin.loader?.spin, skin.empty, skin.progressTip, skin.switchThumb?.on, skin.switchThumb?.off, skin.wallpaper?.pattern?.art, skin.wallpaper?.patternDark?.art) + skin.wallpaper?.layers.orEmpty().map { it.art }
             arts.forEach { art -> art.shapes.forEach { assertTrue(PathParser().parsePathString(it.d).toNodes().size > 1, it.d) } }
         }
     }

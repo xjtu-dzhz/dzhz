@@ -169,6 +169,8 @@ fun main(args: Array<String>) {
         Preview("skin-controls-default.png", 780, 1900, density = 2f),
         Preview("skin-controls-cat.png", 780, 1900, density = 2f, skin = "cat"),
         Preview("skin-controls-cat-dark.png", 780, 1900, density = 2f, dark = true, skin = "cat"),
+        Preview("skin-controls-wallpaper.png", 780, 1740, density = 2f, skin = "cat"),
+        Preview("skin-controls-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
         Preview("skin-controls-samples.png", 2340, 2900, density = 2f, skin = "cat"),
         Preview("skin-controls-samples2.png", 2340, 2900, density = 2f, skin = "cat"),
         Preview("skin-controls-samples-dark.png", 2340, 2900, density = 2f, dark = true, skin = "cat"),
@@ -215,7 +217,7 @@ fun main(args: Array<String>) {
                 XJTUToolBoxTheme(darkModeOverride = if (spec.dark) "dark" else "light") {
                     CompositionLocalProvider(LocalIsWideLayout provides (spec.width >= 840)) {
                         Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-                            if ("samples" in spec.name) SkinSamplesGallery(if ("samples2" in spec.name) 1 else 0) else if ("scenes" in spec.name) SkinScenesGallery() else if (gallery) SkinControlsGallery() else if (spec.height == 915 || head) {
+                            if ("samples" in spec.name) SkinSamplesGallery(if ("samples2" in spec.name) 1 else 0) else if ("scenes" in spec.name) SkinScenesGallery() else if (gallery) com.xjtu.toolbox.ui.components.PageWallpaperHost(com.xjtu.toolbox.shell.rememberSharedPageWallpaper(), Modifier.fillMaxSize()) { if ("wallpaper" !in spec.name) SkinControlsGallery() } else if (spec.height == 915 || head) {
                                 AppShell(
                                     nav = ShellNavState(tabs, ShellTarget.App(AppRoute.Main), {}),
                                     pageHost = ShellPageHost.CURRENT_ONLY,

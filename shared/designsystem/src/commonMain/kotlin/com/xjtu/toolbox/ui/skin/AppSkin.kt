@@ -23,6 +23,8 @@ class AppSkin(
     val light: SkinSeed,
     val dark: SkinSeed,
     val hero: SkinHero? = null,
+    /** 铺在每一页底下的整屏背景；用户自己选了壁纸时让位。 */
+    val wallpaper: SkinWallpaper? = null,
     /** 功能与底栏图标，键是 `AppRoute.id`（不带参数）或底栏的 `HOME`、`PIDAI`、`PROFILE`。 */
     val icons: Map<String, ImageVector> = emptyMap(),
     /** 首页卡片上图标的颜色，按「教务、学习、生活、工具、娱乐」五类取。 */
@@ -66,8 +68,20 @@ class SkinHero(
     val sink: Dp,
     val pattern: SkinPattern? = null,
     val patternDark: SkinPattern? = pattern,
-    /** 天上的东西（月亮、太阳），位置从右上角量，只在深色档或浅色档出。 */
-    val lightInDark: SkinArt? = null,
+)
+
+/**
+ * 整屏背景：从上到下的渐变，一层散开的小图案，再加贴着屏幕上下沿的景。钉在屏幕上，不跟着内容滚。
+ * 正文直接压在它上面，所以要画得淡；[layers] 里 [LayerEdge.FLOOR] 贴屏幕底、[LayerEdge.TOP] 贴屏幕顶，
+ * 白天的云、夜里的月亮用 [SkinLayer.night] 分。深色档由 App 往底色里收，不用另画。
+ */
+@Immutable
+class SkinWallpaper(
+    val sky: List<Color>,
+    val skyDark: List<Color>,
+    val pattern: SkinPattern? = null,
+    val patternDark: SkinPattern? = pattern,
+    val layers: List<SkinLayer> = emptyList(),
 )
 
 /** 错开排列的小图案。 */

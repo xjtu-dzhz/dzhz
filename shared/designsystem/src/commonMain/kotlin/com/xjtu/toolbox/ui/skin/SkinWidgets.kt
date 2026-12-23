@@ -14,10 +14,14 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 
@@ -72,6 +76,24 @@ fun SkinHeroPicture(hero: SkinHero, dark: Boolean, cardTop: () -> Float, modifie
             clipRect(bottom = cardTop().coerceAtLeast(0f)) {
                 drawSkinArt(art, Offset(left, bottom - art.box.height * s), w)
             }
+        },
+    )
+}
+
+/** 主题的整屏背景。内容不动，录成一张纹理反复贴，滚动和切页时不重画那些路径。 */
+@Composable
+fun SkinWallpaperPicture(wallpaper: SkinWallpaper, modifier: Modifier = Modifier) {
+    val tone = LocalSkinTone.current ?: return
+    Spacer(
+        modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawBehind {
+            (if (tone.dark) wallpaper.patternDark else wallpaper.pattern)?.let {
+                drawPattern(it)
+                // 到底下那片景之前淡出去，不和云、屋顶叠在一起
+                val scene = size.height - (wallpaper.layers.filter { l -> l.at == LayerEdge.FLOOR }.maxOfOrNull { l -> l.lift + l.height } ?: 0f) * density
+                if (scene < size.height) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = scene - 70f * density, endY = scene), blendMode = BlendMode.DstIn)
+            }
+            drawRect(Brush.verticalGradient(if (tone.dark) wallpaper.skyDark else wallpaper.sky), blendMode = BlendMode.DstOver)
+            drawWallpaperLayers(wallpaper, tone)
         },
     )
 }

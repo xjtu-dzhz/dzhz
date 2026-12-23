@@ -128,6 +128,13 @@ fun DrawScope.drawSkinScene(scene: SkinScene, tone: SkinTone, layout: SceneLayou
     drawSkinArt(art, layout.figure.topLeft, layout.figure.width, dim = tone.background.takeIf { tone.dark })
 }
 
+/** 整屏背景里的景：地面线就是屏幕底。 */
+internal fun DrawScope.drawWallpaperLayers(wallpaper: SkinWallpaper, tone: SkinTone) {
+    val screen = SceneLayout(Rect.Zero, endReserve = 0f, bottomReserve = 0f, ground = 0f)
+    wallpaper.layers.filter { it.at != LayerEdge.BESIDE && (it.night == null || it.night == tone.dark) }
+        .forEach { drawLayer(it, size.height, screen, tone.background, tone) }
+}
+
 private fun DrawScope.drawLayer(layer: SkinLayer, line: Float, layout: SceneLayout, onto: Color, tone: SkinTone) {
     if (minOf(size.width, size.height) < layer.minSide * density || size.width < layer.minWidth * density) return
     val dim = onto.takeIf { tone.dark }
