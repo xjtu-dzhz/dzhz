@@ -6,8 +6,10 @@ plugins {
 
 kotlin {
     sourceSets {
-        jvmMain { kotlin.srcDir("src/skikoMain/kotlin") }
-        wasmJsMain { kotlin.srcDir("src/skikoMain/kotlin") }
+        // 桌面、Web 共用的 Skia 实现，以后 iOS、鸿蒙也接这里（同 :thirdparty:backdrop）
+        val skikoMain = create("skikoMain") { dependsOn(commonMain.get()) }
+        jvmMain.get().dependsOn(skikoMain)
+        wasmJsMain.get().dependsOn(skikoMain)
         commonMain.dependencies {
             api(project(":shared:model"))
             // PidaiInsightCard 的未配置提示要从 LocalOpenAgentSettings 读壳接的跳转口子
