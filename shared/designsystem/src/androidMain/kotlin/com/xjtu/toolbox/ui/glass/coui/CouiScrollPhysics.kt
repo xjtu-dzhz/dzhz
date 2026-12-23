@@ -3,6 +3,7 @@ package com.xjtu.toolbox.ui.glass.coui
 import kotlin.math.abs
 import kotlin.math.cosh
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.sinh
 import kotlin.math.sqrt
@@ -26,7 +27,7 @@ internal class CouiScrollPhysics(private val animationLevel: Int,
 
     var running = false
         private set
-    val current: Int get() = Math.round(position).toInt()
+    val current: Int get() = floor(position + 0.5).toInt()
     val currentVelocity: Float get() = velocity.toFloat()
 
     fun stop() { running = false; velocity = 0.0; tempPosition = position }

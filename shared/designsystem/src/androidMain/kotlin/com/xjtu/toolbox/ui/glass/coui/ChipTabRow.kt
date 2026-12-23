@@ -1,12 +1,6 @@
 package com.xjtu.toolbox.ui.glass.coui
 
 
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.Shader
-import android.view.ViewConfiguration
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -36,24 +30,30 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.scrollBy
@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.input.wheelNotches
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -78,6 +79,7 @@ import kotlinx.coroutines.launch
 
 private val ChipMaskFade = 12.dp
 private val ChipShadowExpansion = 100.dp
+private val WheelStep = 64.dp
 private const val ChipActionVisibilityDuration = 280
 
 // 原位节点只录制绘制，裁剪负责限制子项命中；阴影在整栏共享层中回放。
@@ -143,10 +145,9 @@ fun ChipTabRow(
         save = { it.position }, restore = { ChipRowScroll(scope, animationLevel, it, true) },
     )) { ChipRowScroll(scope, animationLevel) }
     DisposableEffect(scroll) { onDispose { scroll.dispose() } }
-    val context = LocalContext.current
-    val configuration = remember(context) { ViewConfiguration.get(context) }
-    val screenWidth = context.resources.displayMetrics.widthPixels
-    scroll.setRefreshRate(checkNotNull(LocalView.current.display) { "无法读取分类栏所在显示器" }.refreshRate)
+    val configuration = LocalViewConfiguration.current
+    val screenWidth = LocalWindowInfo.current.containerSize.width
+    scroll.setRefreshRate(displayRefreshRate())
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val onSelect by rememberUpdatedState(onSelectedKeyChange)
     val showLeadingAction = leadingAction != null && leadingActionVisible
@@ -173,6 +174,20 @@ fun ChipTabRow(
                 .semantics {
                     horizontalScrollAxisRange = ScrollAxisRange({ scroll.position.toFloat() }, { scroll.maximum.toFloat() }, rtl)
                     if (enabled) scrollBy { x, _ -> scroll.scrollBy(if (rtl) -x else x); true }
+                }
+                // 键鼠：Shift+滚轮、触控板横划；竖着滚的留给页面
+                .pointerInput(scroll, enabled) {
+                    if (!enabled) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type != PointerEventType.Scroll) continue
+                            val change = event.changes.first()
+                            if (change.isConsumed || change.scrollDelta.x == 0f) continue
+                            scroll.scrollBy(wheelNotches(change.scrollDelta.x) * WheelStep.toPx())
+                            change.consume()
+                        }
+                    }
                 }
                 .pointerInput(scroll, enabled, screenWidth, configuration) {
                     if (!enabled) return@pointerInput
@@ -215,12 +230,14 @@ fun ChipTabRow(
                                 change.consume()
                             }
                             if (released) {
-                                fingerVelocity = tracker.calculateVelocity().x.roundToInt().coerceIn(
-                                    -configuration.scaledMaximumFlingVelocity, configuration.scaledMaximumFlingVelocity)
+                                val limit = configuration.maximumFlingVelocity.toInt()
+                                fingerVelocity = tracker.calculateVelocity().x.roundToInt().coerceIn(-limit, limit)
                             }
                         } finally {
                             // 未超过拖动阈值的 UP/CANCEL 也必须恢复被 DOWN 中断的越界回弹。
-                            scroll.release(fingerVelocity, configuration.scaledMinimumFlingVelocity, screenWidth)
+                            // 桌面、网页不给下限，用安卓那个 50dp/s
+                            val minimum = maxOf(configuration.minimumFlingVelocity.toInt(), 50.dp.roundToPx())
+                            scroll.release(fingerVelocity, minimum, screenWidth)
                         }
                     }
                 },
@@ -273,35 +290,29 @@ private fun Modifier.chipMask(scroll: ChipRowScroll, padding: Dp, viewportLayer:
     val inset = padding.roundToPx().toFloat()
     val fade = ChipMaskFade.toPx()
     // 渐隐在停靠边界处结束，避免覆盖按内边距对齐的完整胶囊。
-    val left = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-        shader = LinearGradient(inset - fade, 0f, inset, 0f, -1, 0, Shader.TileMode.CLAMP)
-    }
-    val right = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-        shader = LinearGradient(bounds.width - inset, 0f, bounds.width - inset + fade, 0f, 0, -1, Shader.TileMode.CLAMP)
-    }
+    val left = Brush.horizontalGradient(listOf(Color.White, Color.Transparent), inset - fade, inset)
+    val right = Brush.horizontalGradient(listOf(Color.Transparent, Color.White), bounds.width - inset, bounds.width - inset + fade)
+    val layerPaint = Paint()
     val expansion = ChipShadowExpansion.toPx()
     onDrawWithContent {
         // 列表原位只录制；完整动作槽位随后回放，保留其位置、淡化与外围投影。
         actionLayer.record { this@onDrawWithContent.drawContent() }
-        val canvas = drawContext.canvas.nativeCanvas
-        val layer = canvas.saveLayer(0f, -expansion, size.width, size.height + expansion, null)
-        val viewport = canvas.save()
-        canvas.translate(bounds.left, bounds.top)
-        val clip = canvas.save()
-        val fadeLeft = scroll.position > 0
-        val fadeRight = scroll.position < scroll.maximum
-        canvas.clipRect(if (fadeLeft) inset - fade else -100f, -100f,
-            if (fadeRight) bounds.width - inset + fade else bounds.width + 100f, bounds.height + 100f)
-        drawLayer(viewportLayer)
-        canvas.restoreToCount(clip)
-        if (fadeLeft) canvas.drawRect(inset - fade, -100f, inset, bounds.height + 100f, left)
-        if (fadeRight) canvas.drawRect(bounds.width - inset, -100f, bounds.width - inset + fade, bounds.height + 100f, right)
-        canvas.restoreToCount(viewport)
+        val canvas = drawContext.canvas
+        canvas.saveLayer(Rect(0f, -expansion, size.width, size.height + expansion), layerPaint)
+        translate(bounds.left, bounds.top) {
+            val fadeLeft = scroll.position > 0
+            val fadeRight = scroll.position < scroll.maximum
+            clipRect(if (fadeLeft) inset - fade else -100f, -100f,
+                if (fadeRight) bounds.width - inset + fade else bounds.width + 100f, bounds.height + 100f) {
+                drawLayer(viewportLayer)
+            }
+            val fadeSize = Size(fade, bounds.height + 200f)
+            if (fadeLeft) drawRect(left, Offset(inset - fade, -100f), fadeSize, blendMode = BlendMode.DstOut)
+            if (fadeRight) drawRect(right, Offset(bounds.width - inset, -100f), fadeSize, blendMode = BlendMode.DstOut)
+        }
         // 原厂图标标签以正 elevation 排在列表之后，不受列表的 DST_OUT 遮罩擦除。
         drawLayer(actionLayer)
-        canvas.restoreToCount(layer)
+        canvas.restore()
     }
 }
 

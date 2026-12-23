@@ -1,28 +1,26 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.animation.ArgbEvaluator
-import android.graphics.BlendMode
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 
 /** COUIChipTab 的 TYPE_DEFAULT 材质及库内按钮阴影；模糊半径使用像素，其余尺寸按 dp 换算。 */
 object CouiChipTabDefaults {
-    private val colorEvaluator = ArgbEvaluator()
     fun contentColor(dark: Boolean, enabled: Boolean = true): Color =
         Color(if (enabled) { if (dark) 0xE6FFFFFF else 0xE6000000 }
             else { if (dark) 0x4DFFFFFF else 0x42000000 })
 
     val textStyle = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = AppFontFamily ?: FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
-        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        platformStyle = couiPlatformTextStyle(includeFontPadding = false),
     )
 
     @Composable
@@ -32,13 +30,13 @@ object CouiChipTabDefaults {
         require(checkedFraction.isFinite()) { "选中进度必须为有限值" }
         val fraction = checkedFraction.coerceIn(0f, 1f)
         fun color(start: Long, end: Long): Color = Color(
-            colorEvaluator.evaluate(fraction, Color(start).toArgb(), Color(end).toArgb()) as Int,
+            couiEvaluateArgb(fraction, Color(start).toArgb(), Color(end).toArgb()),
         )
         return CouiFloatingMaterial(
             firstColor = if (dark) color(0x33B2B2B2, 0xA6505050) else color(0x144E4E4E, 0x66A3A1A1),
-            firstBlendMode = if (dark) BlendMode.LUMINOSITY else BlendMode.COLOR_DODGE,
+            firstBlendMode = if (dark) BlendMode.Luminosity else BlendMode.ColorDodge,
             secondColor = if (dark) color(0x33303030, 0x4CA7A7A7) else color(0x14606060, 0x99F5F5F5),
-            secondBlendMode = if (dark) BlendMode.OVERLAY else BlendMode.LUMINOSITY,
+            secondBlendMode = if (dark) BlendMode.Overlay else BlendMode.Luminosity,
             blurRadius = 40f,
             strokeType = 1,
             edgeAlpha = (if (dark) 0.6f else 0.2f) * fraction,

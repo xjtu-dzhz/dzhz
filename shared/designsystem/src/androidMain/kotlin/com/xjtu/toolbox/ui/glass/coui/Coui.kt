@@ -11,20 +11,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-/** 进程级默认策略。只在 Application.onCreate 初始化一次，不持有宿主主题或 Context。 */
-object Coui {
-    @Volatile
-    private var initialized = false
-    @Volatile
-    internal var defaultStyle: CouiStyle = NativeCouiStyle
-        private set
-
-    @Synchronized
-    fun initialize(defaultStyle: CouiStyle) {
-        check(!initialized) { "Coui 已初始化，不能重复设置默认样式" }
-        this.defaultStyle = defaultStyle
-        initialized = true
-    }
+/** 组件没有外层主题时用的样式。 */
+internal object Coui {
+    val defaultStyle: CouiStyle = NativeCouiStyle
 }
 
 /** 可选适配模块仅解析主题默认值、适配内容作用域和提供最小交互尺寸。 */

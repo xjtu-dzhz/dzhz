@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.animation.ArgbEvaluator
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -8,11 +7,13 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -26,9 +27,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import android.view.ViewTreeObserver
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -36,8 +36,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.unit.toSize
-import com.xjtu.toolbox.ui.glass.coui.isCouiTouchCancelled
-import com.xjtu.toolbox.ui.glass.coui.CouiTheme
 import kotlinx.coroutines.CoroutineScope
 
 /** 导航项过滤 state_pressed, COUIMaskRippleDrawable 实际只绘 hover -> focus。 */
@@ -115,12 +113,11 @@ fun Modifier.couiButtonFeedback(dark: Boolean = CouiTheme.isDark, interactionSou
     val listPress = if (list && pressFeedback) remember { CouiListPressMask(scope) } else null
     if (listPress != null) {
         SideEffect { listPress.updateState(enabled, pressed) }
-        val view = LocalView.current
-        DisposableEffect(listPress, view) {
-            val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (!focused) listPress.release() }
-            view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
-            onDispose { if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnWindowFocusChangeListener(listener); listPress.dispose() }
+        val window = LocalWindowInfo.current
+        LaunchedEffect(listPress, window) {
+            snapshotFlow { window.isWindowFocused }.collect { focused -> if (!focused) listPress.release() }
         }
+        DisposableEffect(listPress) { onDispose { listPress.dispose() } }
     }
     val press = if (listPress == null) rememberMaskProgress(enabled && pressed && pressFeedback) else null
     val observer = if (listPress != null && enabled) Modifier.pointerInput(listPress) {
@@ -220,7 +217,5 @@ private class CouiListPressMask(scope: CoroutineScope) {
     fun dispose() { disposed = true; clear(); effect.dispose() }
 }
 
-private val MaskEvaluator = ArgbEvaluator()
-
 private fun maskColor(progress: Float, target: Int): Color =
-    Color(MaskEvaluator.evaluate(progress.coerceIn(0f, 1f), 0, target) as Int)
+    Color(couiEvaluateArgb(progress.coerceIn(0f, 1f), 0, target))

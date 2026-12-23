@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.Paint
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.horizontalScroll
@@ -41,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -49,7 +48,6 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -99,7 +97,6 @@ import kotlin.math.roundToInt
  * Modifier 可覆盖尺寸，指示器、采样和输入均使用实际约束。取消不新增提交，已即时提交的选择由宿主保留。
  * 从选中项或移动中的指示器起拖，越过横向阈值后持续持有手势；此前的纵向拖动可由页面接管。
  */
-@RequiresApi(34)
 @Composable
 fun SegmentedControl(
     modifier: Modifier = Modifier,
@@ -139,7 +136,7 @@ fun SegmentedControl(
     val labelPresses = labels.indices.map { key(it) { rememberCouiPressMotion() } }
     val contourEnabled = backdrop != null && LocalCouiContourGlowEnabled.current
     val contour = remember(contourEnabled) { if (contourEnabled && couiEffectsSupported) CouiContour(style = CouiContourStyle.Button) else null }
-    val edgePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val edgePaint = remember { Paint() }
     val indicatorShape = remember { CouiShape(999.dp, 2f) }
     val indicatorDrawing = remember(density, rtl) { SegmentIndicatorDrawing() }
     val contentLayer = if (backdrop != null) rememberGraphicsLayer() else null
@@ -298,7 +295,7 @@ fun SegmentedControl(
                             var rubberOrigin = down.position.x
                             var ownsDrag = false
                             var completed = false
-                            val tracker = CouiVelocityTracker(down.uptimeMillis)
+                            val tracker = CouiVelocityTracker()
                             try {
                                 tracker.add(down, coordinates)
                                 while (true) {
@@ -352,7 +349,6 @@ fun SegmentedControl(
                                     }
                                 }
                             } finally {
-                                tracker.recycle()
                                 if (!completed) {
                                     session.allowLight = false
                                     touch.release(Offset.Zero)
@@ -410,7 +406,6 @@ private class SegmentIndicatorDrawing {
 }
 
 /** 原厂指示器的专属径向投影；轮廓仍复用公共 Drawable 后端。 */
-@RequiresApi(33)
 private fun DrawScope.drawSegmentIndicator(rect: Rect, containerHeight: Float, shape: CouiShape,
     drawing: SegmentIndicatorDrawing, contour: CouiContour?, paint: Paint, dark: Boolean, color: Color) {
     if (rect.width <= 0f || rect.height <= 0f) return
@@ -427,7 +422,7 @@ private fun DrawScope.drawSegmentIndicator(rect: Rect, containerHeight: Float, s
             contour?.let {
                 paint.shader = it.shader(rect.size, density, rect.height / 2f, 2f, Color.Transparent,
                     0f, if (dark) .15f else .8f, 1f, 1.8f * density)
-                drawIntoCanvas { canvas -> canvas.nativeCanvas.drawRect(0f, 0f, rect.width, rect.height, paint) }
+                drawIntoCanvas { canvas -> canvas.drawRect(0f, 0f, rect.width, rect.height, paint) }
             }
         }
     }

@@ -1,14 +1,11 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.content.res.Configuration
-import android.graphics.Typeface
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -64,23 +61,17 @@ fun rememberCouiTextStyle(kind: CouiTextKind): TextStyle = rememberCouiTextStyle
 
 @Composable
 internal fun rememberCouiSystemTextStyle(kind: CouiTextKind, size: Float = kind.size): TextStyle {
-    val weight = kind.weight
-    val adjustment = LocalConfiguration.current.fontWeightAdjustment
     // Compose 的已加载字体会直接返回 Typeface，需在创建字体前应用系统字重补偿。
-    val adjustedWeight = if (adjustment == Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) weight
-        else (weight + adjustment).coerceIn(1, 1000)
-    return rememberCouiTextStyle(kind, adjustedWeight, size)
+    return rememberCouiTextStyle(kind, couiSystemFontWeight(kind.weight), size)
 }
 
 @Composable
 private fun rememberCouiTextStyle(kind: CouiTextKind, weight: Int, size: Float = kind.size): TextStyle {
-    val configuration = LocalConfiguration.current
     val density = LocalDensity.current
-    return remember(kind, weight, size, configuration, density) {
-        val typeface = Typeface.create(Typeface.create(kind.family, Typeface.NORMAL), weight, false)
+    return remember(kind, weight, size, density) {
         val pixels = if (kind == CouiTextKind.ItemValue) size * density.density
             else with(density) { size.sp.toPx().roundToInt().toFloat() }
-        couiTextStyle(typeface, weight, pixels, couiLineSpacing(kind),
+        couiTextStyle(kind.family, weight, pixels, couiLineSpacing(kind),
             includeFontPadding = kind != CouiTextKind.TopBar && kind != CouiTextKind.HomeTitle,
             density = density)
     }

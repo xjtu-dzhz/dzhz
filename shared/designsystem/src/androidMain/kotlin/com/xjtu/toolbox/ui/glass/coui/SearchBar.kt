@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +15,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import com.xjtu.toolbox.ui.glass.coui.CouiIcon as Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,7 +36,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -108,15 +107,12 @@ fun SearchBar(
     val layoutDirection = LocalLayoutDirection.current
     val rtl = layoutDirection == LayoutDirection.Rtl
     val textStyle = rememberCouiTextStyle(CouiTextKind.Search)
-    val configuration = LocalConfiguration.current
-    val cancelStyle = remember(configuration, density) {
-        val fontScale = configuration.fontScale
+    val cancelStyle = remember(density) {
+        val fontScale = density.fontScale
         val pixels = with(density) { 14.sp.toPx().roundToInt() }
         val base = (pixels / fontScale).roundToInt()
         val size = base * if (fontScale < 1.15f) 1f else 1.15f
-        val weight = 500
-        val typeface = Typeface.create(Typeface.create("sans-serif-medium", Typeface.NORMAL), weight, false)
-        couiTextStyle(typeface, weight, size, 1.2245f, includeFontPadding = true, density = density)
+        couiTextStyle("sans-serif-medium", 500, size, 1.2245f, includeFontPadding = true, density = density)
     }
     val textMeasurer = rememberTextMeasurer()
     val cancelWidth = remember(cancelText, cancelStyle, density, layoutDirection, textMeasurer) { with(density) {
@@ -288,8 +284,7 @@ fun SearchBar(
             val textAlpha = (foreground.alpha * 255f * state.cancelProgress.coerceIn(0f, 1f)).roundToInt() / 255f
             val blur = (1f - state.cancelProgress).coerceAtLeast(0f) * CouiSearchBarDefaults.cancelContentBlurRadius
             BasicText(cancelText, Modifier.graphicsLayer {
-                renderEffect = if (blur > 0f) android.graphics.RenderEffect.createBlurEffect(blur, blur,
-                    android.graphics.Shader.TileMode.DECAL).asComposeRenderEffect() else null
+                renderEffect = if (blur > 0f) BlurEffect(blur, blur, TileMode.Decal) else null
             }, style = cancelStyle.copy(color = foreground.copy(alpha = textAlpha)), maxLines = 1)
         }
     }) { children, constraints ->

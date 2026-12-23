@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import androidx.compose.animation.animateBounds
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.RenderEffect
 import com.xjtu.toolbox.ui.glass.coui.CouiIcon as Icon
 import com.xjtu.toolbox.ui.glass.coui.LocalCouiContentColor as LocalContentColor
 import com.xjtu.toolbox.ui.glass.coui.CouiText as Text
@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -129,8 +128,7 @@ fun TopAppBarSearch(
                 val blurRadius = max(0f, 1f - abs((1f - progress) - 0.5f) * 2f) * 30f
                 var expandedCenter by remember { mutableStateOf<Offset?>(null) }
                 val blur = remember(blurRadius) {
-                    if (blurRadius > 0f) RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.DECAL)
-                        .asComposeRenderEffect() else null
+                    if (blurRadius > 0f) BlurEffect(blurRadius, blurRadius, TileMode.Decal) else null
                 }
                 val outsets = remember(density) { LayerOutsets(all = (120f / density.density).dp) }
                 overlay.apply {
@@ -363,7 +361,7 @@ private fun SearchSurface(
     interactive: Boolean,
     deform: Boolean,
     onClick: ((Offset) -> Unit)? = null,
-    contentRenderEffect: androidx.compose.ui.graphics.RenderEffect? = null,
+    contentRenderEffect: RenderEffect? = null,
     content: @Composable () -> Unit,
 ) {
     val backdrop = checkNotNull(LocalCouiToolbarBackdrop.current)

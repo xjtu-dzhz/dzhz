@@ -4,8 +4,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
-import com.xjtu.toolbox.ui.glass.coui.CouiFloatingMaterial
-import com.xjtu.toolbox.ui.glass.coui.CouiFloatingShadow
 
 data class CouiToolbarStyle(
     val dark: Boolean,

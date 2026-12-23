@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -18,7 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -47,7 +47,7 @@ internal fun TopAppBarSearchPair(
     deform: Boolean,
     animating: Boolean,
     capsule: Boolean,
-    contentRenderEffect: androidx.compose.ui.graphics.RenderEffect?,
+    contentRenderEffect: RenderEffect?,
     action: @Composable () -> Unit,
     onActionClick: (() -> Unit)?,
     input: @Composable (Float) -> Unit,
@@ -73,7 +73,7 @@ internal fun TopAppBarSearchPair(
     val fraction = progress.coerceIn(0f, 1f)
     val actionBlur = remember(fraction) {
         val radius = (1f - fraction) * 30f
-        if (radius > 0f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.DECAL).asComposeRenderEffect() else null
+        if (radius > 0f) BlurEffect(radius, radius, TileMode.Decal) else null
     }
     fun inputSurface(): CouiFloatingSurface {
         val bounds = checkNotNull(geometry).inputBounds.translate(Offset(inputTouch.translationX.value, inputTouch.translationY.value))

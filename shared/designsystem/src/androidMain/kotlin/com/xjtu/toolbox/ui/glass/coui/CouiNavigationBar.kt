@@ -6,7 +6,6 @@
 // 布局、手势和格子排法（连同对原厂的改动）移到了 commonMain 的 `MobileGlassNavigation.kt`、`NavigationItems.kt`。
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.BlendMode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +23,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -36,9 +36,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** 安卓底栏的材质、投影和跟手形变；格子、手势和选中块在公共层的 `MobileGlassNavigation`。 */
+/** 底栏的材质、投影和跟手形变；格子、手势和选中块在公共层的 `MobileGlassNavigation`。 */
 @Composable
-internal fun AndroidBarSurface(
+internal fun CouiBarSurface(
     backdrop: CouiBackdrop,
     dark: Boolean,
     lightColor: Color = Color.White,
@@ -77,7 +77,7 @@ internal fun AndroidBarSurface(
 /** 底栏那块玻璃的材质。 */
 private fun navigationMaterial(dark: Boolean, lightColor: Color, themeTint: Color, density: Density) = CouiFloatingMaterial(
     firstColor = if (dark) Color(0x80666666) else Color(0xA3666666),
-    firstBlendMode = if (dark) BlendMode.OVERLAY else BlendMode.COLOR_DODGE,
+    firstBlendMode = if (dark) BlendMode.Overlay else BlendMode.ColorDodge,
     secondColor = if (dark) Color(0xB3262626) else Color(0x80F0F0F0),
     edgeAlpha = if (dark) 0.8f else 0.25f,
     innerGlowAlpha = if (dark) 0.03f else 0.1f,

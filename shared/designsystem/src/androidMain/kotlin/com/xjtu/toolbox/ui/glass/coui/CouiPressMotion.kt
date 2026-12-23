@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.view.animation.PathInterpolator
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.State
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
@@ -36,10 +36,10 @@ class CouiPressMotion(scope: CoroutineScope, private val density: Float) {
         val minArea = 20f * density * 20f * density
         val maxArea = 150f * density * 150f * density
         val areaProgress = ((width * height - minArea) / (maxArea - minArea)).coerceIn(0f, 1f)
-        val areaScale = 0.85f + 0.12f * Interpolator.getInterpolation(areaProgress)
+        val areaScale = 0.85f + 0.12f * AreaEasing.transform(areaProgress)
         val aspect = max(width, height) / min(width, height)
         candy = aspect > 2f
-        val aspectScale = 0.85f + 0.15f * Interpolator.getInterpolation(((aspect - 2f) / 13f).coerceIn(0f, 1f))
+        val aspectScale = 0.85f + 0.15f * AreaEasing.transform(((aspect - 2f) / 13f).coerceIn(0f, 1f))
         val target = (if (candy) (areaScale + aspectScale) * 0.5f else areaScale).coerceIn(0.4f, 1f)
         spring.animateTo(target, if (candy) 0.3f else 0.25f, minimumChange = 0.001f, velocity = 0f)
     }
@@ -56,6 +56,6 @@ class CouiPressMotion(scope: CoroutineScope, private val density: Float) {
     }
 
     private companion object {
-        val Interpolator = PathInterpolator(0f, 0f, 0f, 1f)
+        val AreaEasing = CubicBezierEasing(0f, 0f, 0f, 1f)
     }
 }

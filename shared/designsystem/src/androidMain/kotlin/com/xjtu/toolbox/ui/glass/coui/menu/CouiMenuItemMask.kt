@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui.menu
 
-import android.animation.ArgbEvaluator
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import com.xjtu.toolbox.ui.glass.coui.CouiStateProgress
+import com.xjtu.toolbox.ui.glass.coui.couiEvaluateArgb
 
 /** 普通菜单项沿用 COUIMaskEffectDrawable 的色值、弹簧和短按最低进度。 */
 @Composable
@@ -25,7 +25,6 @@ internal fun couiMenuItemMask(
 ): Modifier {
     val pressColor = if (dark) 0x33FFFFFF else 0x1F000000
     val hoverColor = if (dark) 0x26FFFFFF else 0x14000000
-    val evaluator = remember { ArgbEvaluator() }
     val scope = rememberCoroutineScope()
     val pressProgress = remember(interactionSource, enabled) { CouiStateProgress(scope) }
     val hoverProgress = remember(interactionSource, enabled) { CouiStateProgress(scope) }
@@ -67,8 +66,8 @@ internal fun couiMenuItemMask(
             // 共享预选框独占交互高亮; 保留状态收集, 退场后恢复当前悬停状态。
             if (!sharedMaskVisible) {
                 // StateEffectAnimator 从透明黑到目标色使用 ArgbEvaluator, 同步保留 RGB 插值。
-                drawRect(Color(evaluator.evaluate(hoverProgress.value.coerceIn(0f, 1f), 0, hoverColor) as Int))
-                drawRect(Color(evaluator.evaluate(pressProgress.value.coerceIn(0f, 1f), 0, pressColor) as Int))
+                drawRect(Color(couiEvaluateArgb(hoverProgress.value.coerceIn(0f, 1f), 0, hoverColor)))
+                drawRect(Color(couiEvaluateArgb(pressProgress.value.coerceIn(0f, 1f), 0, pressColor)))
             }
         }
 }

@@ -1,10 +1,11 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.view.animation.PathInterpolator
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.State
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
@@ -31,7 +32,7 @@ class CouiTouchMotion(
     private val scaleYSpring = CouiSpring(scope, 1f, 0.0005f)
     private val translationXSpring = CouiSpring(scope, 0f, 0.5f)
     private val translationYSpring = CouiSpring(scope, 0f, 0.5f)
-    private val stretchDistance = Math.rint((28f * density).toDouble()).toFloat()
+    private val stretchDistance = round(28f * density)
     private val deformDistance = 150f * density
     private var rubberOrigin = Offset.Zero
     private var deformOrigin = Offset.Zero
@@ -124,7 +125,7 @@ class CouiTouchMotion(
         val area = targetSize.width.toFloat() * targetSize.height
         val fraction = ((area - smallSide * smallSide) /
             (largeSide * largeSide - smallSide * smallSide)).coerceIn(0f, 1f)
-        val response = 0.42f + (0.45f - 0.42f) * HandUpAreaInterpolator.getInterpolation(fraction)
+        val response = 0.42f + (0.45f - 0.42f) * HandUpAreaEasing.transform(fraction)
         releaseAxis(translationXSpring, 0f, velocity.x, response)
         releaseAxis(translationYSpring, 0f, velocity.y, response)
         if (!deformationEnabled) return
@@ -193,6 +194,6 @@ class CouiTouchMotion(
     }
 
     private companion object {
-        val HandUpAreaInterpolator = PathInterpolator(0.55026454f, 0f, 0.8915344f, 0.18783069f)
+        val HandUpAreaEasing = CubicBezierEasing(0.55026454f, 0f, 0.8915344f, 0.18783069f)
     }
 }

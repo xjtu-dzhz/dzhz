@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.util.LruCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Outline
@@ -19,14 +18,15 @@ import kotlin.math.sqrt
 /** Oplus cornerType=4 / weight=1 的 sdCapsule 零等值线。 */
 object CouiCapsuleShape : Shape {
     // 只共享按精确像素尺寸缓存的只读采样点, Path 始终归各调用方独立持有。
-    private val quarterContours = LruCache<Size, List<Offset>>(16)
+    private val quarterContours = LinkedHashMap<Size, List<Offset>>()
 
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val path = Path()
         if (size.width <= 0f || size.height <= 0f) return Outline.Generic(path)
-        val quarter = quarterContours[size] ?: buildQuarterContour(size).also {
-            quarterContours.put(size, it)
-        }
+        // 取出再放回去，排在最前面的就总是最久没用的那份
+        val quarter = quarterContours.remove(size) ?: buildQuarterContour(size)
+        quarterContours[size] = quarter
+        if (quarterContours.size > MaxCachedContours) quarterContours.remove(quarterContours.keys.first())
         if (quarter.isEmpty()) return Outline.Generic(path)
         val halfX = size.width * 0.5
         val halfY = size.height * 0.5
@@ -43,6 +43,8 @@ object CouiCapsuleShape : Shape {
         // shortcut: Path 沿原 SDF 取样, 公开抗锯齿不等于厂商 fwidth; 有同等 GPU 裁剪时替换。
         return Outline.Generic(path)
     }
+
+    private const val MaxCachedContours = 16
 
     private fun buildQuarterContour(size: Size): List<Offset> {
         val halfX = size.width * 0.5

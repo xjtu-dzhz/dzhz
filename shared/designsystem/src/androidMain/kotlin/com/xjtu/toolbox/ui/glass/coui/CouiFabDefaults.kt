@@ -1,14 +1,10 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.BlendMode
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.coui.CouiFloatingMaterial
-import com.xjtu.toolbox.ui.glass.coui.CouiFloatingShadow
-import com.xjtu.toolbox.ui.glass.coui.CouiShape
-import com.xjtu.toolbox.ui.glass.coui.CouiColor
 
 /** 有色 FAB 的固定配色、材质与投影预设; 自定义底色仍由宿主提供。 */
 object CouiFabDefaults {
@@ -27,9 +23,9 @@ object CouiFabDefaults {
     fun material(color: Color, dark: Boolean, extension: Int = 0): CouiFloatingMaterial =
         CouiFloatingMaterial(
             firstColor = color,
-            firstBlendMode = BlendMode.SRC_OVER,
+            firstBlendMode = BlendMode.SrcOver,
             secondColor = if (dark) Color(0x19FFFFFF) else Color(0x1AFFFFFF),
-            secondBlendMode = BlendMode.OVERLAY,
+            secondBlendMode = BlendMode.Overlay,
             blurRadius = 10f,
             strokeType = 2,
             index = 2,
@@ -59,15 +55,17 @@ object CouiFabDefaults {
 
     private fun causticColor(color: Color): Color {
         val argb = color.toArgb()
-        val red = android.graphics.Color.red(argb).toFloat()
-        val green = android.graphics.Color.green(argb).toFloat()
-        val blue = android.graphics.Color.blue(argb).toFloat()
+        val red = ((argb shr 16) and 0xFF).toFloat()
+        val green = ((argb shr 8) and 0xFF).toFloat()
+        val blue = (argb and 0xFF).toFloat()
         val luma = 0.299f * red + 0.587f * green + 0.114f * blue
         val rgb = when (luma) {
             0f -> 0x828282
             255f -> 0x0B0B0B
-            else -> android.graphics.Color.rgb((red * 80f / luma).toInt().coerceIn(0, 255),
-                (green * 80f / luma).toInt().coerceIn(0, 255), (blue * 80f / luma).toInt().coerceIn(0, 255))
+            else -> {
+                fun dimmed(channel: Float): Int = (channel * 80f / luma).toInt().coerceIn(0, 255)
+                (dimmed(red) shl 16) or (dimmed(green) shl 8) or dimmed(blue)
+            }
         }
         return Color((rgb and 0x00FFFFFF) or (153 shl 24))
     }

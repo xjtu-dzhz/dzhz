@@ -13,7 +13,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import com.xjtu.toolbox.ui.glass.coui.isCouiTouchCancelled
 
 @Composable
 fun rememberCouiTouchMotion(expanded: Boolean): CouiTouchMotion {
@@ -95,7 +94,6 @@ internal fun Modifier.couiTouchMotion(
         .pointerInput(motion, expanded, cancelOnConsumedMove, consumeDrag) {
             if (!expanded) return@pointerInput
             val trackers = mutableMapOf<PointerId, CouiVelocityTracker>()
-            var downTime = 0L
             try {
                 awaitPointerEventScope {
                     var active: PointerId? = null
@@ -106,7 +104,6 @@ internal fun Modifier.couiTouchMotion(
 
                     fun cancelTouch() {
                         motion.release(Offset.Zero)
-                        trackers.values.forEach { it.recycle() }
                         trackers.clear()
                         active = null
                         velocityPointer = null
@@ -139,11 +136,10 @@ internal fun Modifier.couiTouchMotion(
                             size
                         }
                         if (active == null) {
-                            downTime = pointer.uptimeMillis
                             velocityPointer = pointer.id
                         }
                         for (change in event.changes) {
-                            trackers.getOrPut(change.id) { CouiVelocityTracker(downTime) }.add(
+                            trackers.getOrPut(change.id) { CouiVelocityTracker() }.add(
                                 change, coordinates, start = active == null && change.id == pointer.id,
                             )
                         }
@@ -178,7 +174,6 @@ internal fun Modifier.couiTouchMotion(
                             if (newPointer == null && oldPointer?.pressed == true) motion.move(position)
                         } else {
                             motion.release(trackers[velocityPointer]?.releaseVelocity() ?: Offset.Zero)
-                            trackers.values.forEach { it.recycle() }
                             trackers.clear()
                             active = null
                             velocityPointer = null
@@ -196,7 +191,6 @@ internal fun Modifier.couiTouchMotion(
                     }
                 }
             } finally {
-                trackers.values.forEach { it.recycle() }
                 motion.release(Offset.Zero)
             }
 }

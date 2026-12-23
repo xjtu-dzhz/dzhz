@@ -1,19 +1,13 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.BlendMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
-import com.xjtu.toolbox.ui.glass.coui.CouiFloatingMaterial
-import com.xjtu.toolbox.ui.glass.coui.CouiFloatingShadow
-import com.xjtu.toolbox.ui.glass.coui.LocalCouiContourGlowEnabled
-import com.xjtu.toolbox.ui.glass.coui.CouiShape
-import com.xjtu.toolbox.ui.glass.coui.CouiCapsuleShape
-import com.xjtu.toolbox.ui.glass.coui.CouiTheme
 import androidx.compose.ui.unit.dp
 
 internal val LocalCouiToolbarContentColor = staticCompositionLocalOf { Color.Unspecified }
@@ -44,9 +38,9 @@ object CouiTopAppBarButtonDefaults {
     /** ToolbarMaterialEffectResolver 的 TOP_BAR 与 CAPSULE_1/CIRCLE_1；不含项目原有加深特化。 */
     fun systemMaterial(dark: Boolean, capsule: Boolean): CouiFloatingMaterial = CouiFloatingMaterial(
         firstColor = Color(if (dark) 0xCC262626 else 0x66333333),
-        firstBlendMode = if (dark) BlendMode.SRC_OVER else BlendMode.COLOR_DODGE,
+        firstBlendMode = if (dark) BlendMode.SrcOver else BlendMode.ColorDodge,
         secondColor = Color(if (dark) 0xB37F7F7F else 0x99F5F5F5),
-        secondBlendMode = if (dark) BlendMode.OVERLAY else BlendMode.LUMINOSITY,
+        secondBlendMode = if (dark) BlendMode.Overlay else BlendMode.Luminosity,
         blurRadius = 0f, strokeType = if (capsule) 1 else 2,
         edgeAlpha = if (dark) .6f else .2f, edgeWidthDp = if (capsule) 2.2f else 1.9f,
         innerGlowAlpha = if (capsule) { if (dark) .01f else .1f } else { if (dark) .1f else .15f },
@@ -55,9 +49,9 @@ object CouiTopAppBarButtonDefaults {
 
     fun material(dark: Boolean, capsule: Boolean, search: Boolean = false): CouiFloatingMaterial = CouiFloatingMaterial(
         firstColor = Color(if (dark) 0x80666666 else 0xA3666666),
-        firstBlendMode = if (dark) BlendMode.OVERLAY else BlendMode.COLOR_DODGE,
+        firstBlendMode = if (dark) BlendMode.Overlay else BlendMode.ColorDodge,
         secondColor = Color(if (dark) 0xBF262626 else 0x99F0F0F0),
-        secondBlendMode = BlendMode.LUMINOSITY,
+        secondBlendMode = BlendMode.Luminosity,
         blurRadius = 0f,
         strokeType = if (capsule) 1 else 2,
         edgeAlpha = if (dark) 0.6f else 0.2f,

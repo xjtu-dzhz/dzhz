@@ -7,11 +7,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 
 /** 组件实际使用的色彩角色；页面染色由主题单独提供，不混入原生材质。 */
 @Immutable
@@ -45,14 +45,14 @@ object CouiPresets {
 /** 普通内容预设及可选字体族；Dialog 保留字号与行距，M3 仅适配字体族，native 保留系统字体。 */
 @Immutable
 data class CouiTypography(
-    val body: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, fontWeight = FontWeight.Normal,
-        platformStyle = PlatformTextStyle(includeFontPadding = true)),
-    val label: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 12.sp,
+    val body: TextStyle = TextStyle(fontFamily = AppFontFamily ?: FontFamily.SansSerif, fontSize = 16.sp, fontWeight = FontWeight.Normal,
+        platformStyle = couiPlatformTextStyle(includeFontPadding = true)),
+    val label: TextStyle = TextStyle(fontFamily = AppFontFamily ?: FontFamily.SansSerif, fontSize = 12.sp,
         fontWeight = FontWeight.Normal, lineHeight = 16.sp, letterSpacing = 0.4.sp,
-        platformStyle = PlatformTextStyle(includeFontPadding = true)),
-    val menuItem: TextStyle = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp,
+        platformStyle = couiPlatformTextStyle(includeFontPadding = true)),
+    val menuItem: TextStyle = TextStyle(fontFamily = AppFontFamily ?: FontFamily.SansSerif, fontSize = 14.sp,
         fontWeight = FontWeight.Medium, lineHeight = 20.sp, letterSpacing = 0.1.sp,
-        platformStyle = PlatformTextStyle(includeFontPadding = true)),
+        platformStyle = couiPlatformTextStyle(includeFontPadding = true)),
     val chipLabelFontFamily: FontFamily? = null,
     val dialogTitleFontFamily: FontFamily? = null,
     val dialogMessageFontFamily: FontFamily? = null,
