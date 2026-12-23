@@ -861,4 +861,76 @@ class ClipboardSchoolLinkTest {
         assertEquals(AlertClaim.AlreadyDone, ClipboardSchoolLink.claimAlerted(app, ClipboardLinkHit(link, newer.stamp + 1)))
         assertNull(ClipboardSchoolLink.lastAlerted(app))
     }
+
+    // ── 审核 #1147（#1145 五轮遗留）：启动边界同样管提醒抑制；已落地待结清的旧启动不能一直压着同一条链接的新复制 ──
+
+    @Test fun aRecopiedCopyIsNotSuppressedByAnEarlierLaunchWhoseSettlementWasDeferred() {
+        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        val b = "https://ywtb.xjtu.edu.cn/main.html"
+        copy(a)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val original = readClipboardSnapshot(app)!!
+        val holdA = ClipboardSchoolLink.suppressNextAlert(a)!!
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(holdA))
+        // A 落地但此刻没焦点：结清推迟，A 记为已落地待补结清
+        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, holdA, canRead = { false }) { ClipboardProbe.Unreadable })
+        // 补结清前又来了校园启动 B：A 进待结清队列，B 是当前抑制
+        ClipboardSchoolLink.suppressNextAlert(b)
+        // 剪贴板里仍是 A 启动时那份复制：按 A 的边界压着，不会被当成没提醒过再弹
+        assertTrue("启动时那份复制仍被 A 的待结清压着", ClipboardSchoolLink.isSuppressedCopy(a, original.stamp))
+        // 读不到时间戳（0）的 ROM：分不出前后，退化成按同一条压住
+        assertTrue(ClipboardSchoolLink.isSuppressedCopy(a, 0L))
+        // 用户重新复制了同一条链接（时间戳晚于 A 的启动边界）：这是新的一份复制，不属于 A 打开的那份
+        val recopied = ClipboardSnapshot(a, holdA.launchStamp + 50L)
+        val fresh = ClipboardLinkHit(a, recopied.stamp)
+        assertFalse("启动后重新复制的同一条不被旧启动按地址压着", ClipboardSchoolLink.isSuppressedCopy(a, recopied.stamp))
+        assertEquals(AlertClaim.Granted, ClipboardSchoolLink.claimAlerted(app, fresh))
+        assertEquals(recopied.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        // B 还没落地，它的抑制仍在等它自己
+        assertTrue(ClipboardSchoolLink.isSuppressedCopy(b, 0L))
+    }
+
+    @Test fun recheckingWithAFreshCopyDrainsLandedPendingWithoutWaitingForTheNextForegroundScan() {
+        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        val b = "https://ywtb.xjtu.edu.cn/main.html"
+        copy(a)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val original = readClipboardSnapshot(app)!!
+        val holdA = ClipboardSchoolLink.suppressNextAlert(a)!!
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(holdA))
+        // 扫描时探测失败（Unreadable）→ 推迟结清，A 待补结清
+        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, holdA) { ClipboardProbe.Unreadable })
+        ClipboardSchoolLink.suppressNextAlert(b)
+        assertTrue("A 待补结清", ClipboardSchoolLink.suppressed)
+        // 复核在实时焦点下读到了新复制：顺手把 A 的待结清结清（不补记这份新复制），新复制照常可显示
+        val recopied = ClipboardSnapshot(a, holdA.launchStamp + 50L)
+        val fresh = ClipboardLinkHit(a, recopied.stamp)
+        assertEquals(
+            PendingRecheck.Current,
+            ClipboardSchoolLink.recheckPending(app, fresh) { recopied },
+        )
+        assertNull("新复制没被补记成已提醒", ClipboardSchoolLink.lastAlerted(app))
+        assertFalse("A 的待结清已顺手结清：不再压着新复制", ClipboardSchoolLink.isSuppressedCopy(a, recopied.stamp))
+        assertEquals(AlertClaim.Granted, ClipboardSchoolLink.claimAlerted(app, fresh))
+        assertEquals(recopied.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+    }
+
+    @Test fun recheckingWithTheCopyFromLaunchTimeAcknowledgesTheLandedPendingLaunchInsteadOfAlertingAgain() {
+        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        copy(a)
+        ClipboardSchoolLink.setEnabled(app, true)
+        val original = readClipboardSnapshot(app)!!
+        val hold = ClipboardSchoolLink.suppressNextAlert(a)!!
+        assertTrue(ClipboardSchoolLink.markLaunchLanded(hold))
+        // 扫描时探测失败（Unreadable）→ 推迟结清，A 待补结清
+        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, hold) { ClipboardProbe.Unreadable })
+        assertTrue(ClipboardSchoolLink.suppressed)
+        // 复核在实时焦点下读到的仍是 A 启动时那份复制：顺手补记为已提醒，这次不再提醒
+        assertEquals(
+            PendingRecheck.Done,
+            ClipboardSchoolLink.recheckPending(app, ClipboardLinkHit(a, original.stamp)) { original },
+        )
+        assertEquals(original.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
+        assertFalse("待结清已顺手结清", ClipboardSchoolLink.suppressed)
+    }
 }

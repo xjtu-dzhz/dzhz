@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -307,30 +308,25 @@ class ExternalEntrySecurityTest {
     fun `已采纳的启动请求先交回所有权再结清，会话被拆时结清仍做完`() = kotlinx.coroutines.runBlocking {
         // 审核 #1131 五轮：切号会拆掉旧会话组合，已采纳的请求必须已经交回 Activity（新账号不再重放），
         // 且 IO 上的结清用 NonCancellable 包住：协程被取消时也会做完。
+        // 审核 #1147：取消必须发生在进入 IO 结清之前（onConsumed 里就地取消自己）——
+        // 若等结清已经阻塞在 IO 上再取消，去掉 NonCancellable 也会通过，测不出它保护的那种情况。
         val order = mutableListOf<String>()
-        val settleStarted = java.util.concurrent.CountDownLatch(1)
-        val finishSettle = java.util.concurrent.CountDownLatch(1)
         val settled = java.util.concurrent.atomic.AtomicBoolean(false)
         val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            val self = kotlin.coroutines.coroutineContext[Job]!!
             com.xjtu.toolbox.main.completeAdoptedLaunch(
                 markLanded = { order += "landed" },
-                onConsumed = { order += "consumed" },
+                // 会话在交回所有权之后被拆：取消发生在进入 IO 结清之前
+                onConsumed = { order += "consumed"; self.cancel() },
                 settle = {
-                    settleStarted.countDown()
-                    finishSettle.await(5, java.util.concurrent.TimeUnit.SECONDS)
                     order += "settled"
                     settled.set(true)
                 },
             )
         }
-        assertTrue("结清应已开始", settleStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
-        assertEquals("交回所有权发生在结清之前", listOf("landed", "consumed"), order)
-        // 会话被拆：取消协程，再放行结清
-        job.cancel()
-        finishSettle.countDown()
         job.join()
+        assertEquals("交回所有权发生在结清之前", listOf("landed", "consumed", "settled"), order)
         assertTrue("取消后结清仍做完", settled.get())
-        assertEquals(listOf("landed", "consumed", "settled"), order)
         // 没有挂起时：顺序同样是先落地、再交回、最后结清
         val quick = mutableListOf<String>()
         com.xjtu.toolbox.main.completeAdoptedLaunch({ quick += "landed" }, { quick += "consumed" }, { quick += "settled" })

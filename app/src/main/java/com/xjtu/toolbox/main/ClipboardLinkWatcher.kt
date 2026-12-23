@@ -300,7 +300,7 @@ private suspend fun presentInBottomBar(
     onPendingChange: (ClipboardLinkHit?) -> Unit,
 ): PresentStep = when (val check = recheck(context, hit)) {
     is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
-    PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit.target)
+    PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit)
     PendingRecheck.Done -> replacePending(null, onPendingChange)
     PendingRecheck.Current -> publishBottomBar(hit, context, window, overlayHost, bubbleSlotReady, active, onPendingChange)
 }
@@ -323,7 +323,7 @@ private suspend fun publishBottomBar(
     // 在同一把锁里认领这次复制：既看抑制（新一次默认打开可能刚置位），也看已提醒记录
     // （别的组件可能刚把同一次复制记为已提醒并清掉抑制）——别抢在默认打开前冒出来，也别重复提醒（审核 #1131 五轮）。
     return when (ClipboardSchoolLink.claimAlerted(context, hit)) {
-        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit.target)
+        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit)
         AlertClaim.AlreadyDone -> replacePending(null, onPendingChange)
         AlertClaim.Granted -> {
             // 带上本窗口的身份：消息条只在叫出它的这个窗口里画（主界面与独立页各挂一个宿主）
@@ -356,7 +356,7 @@ private suspend fun presentOnBubbleSlot(
     if (toBottomBar) return PresentStep.Retry
     return when (val check = recheck(context, hit)) {
         is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
-        PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit.target)
+        PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit)
         PendingRecheck.Done -> replacePending(null, onPendingChange)
         PendingRecheck.Current -> publishBubble(hit, context, overlayHost, bubbleSlotReady, active, onPendingChange)
     }
@@ -396,7 +396,7 @@ private suspend fun publishBubble(
     if (!stillBubble) return PresentStep.Retry
     // 同一把锁里认领这次复制：抑制与已提醒记录都要现核（审核 #1131 五轮）
     return when (ClipboardSchoolLink.claimAlerted(context, hit)) {
-        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit.target)
+        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit)
         AlertClaim.AlreadyDone -> replacePending(null, onPendingChange)
         AlertClaim.Granted -> {
             ProactiveBubbleHost.message = clipboardLinkMessage(hit.target)
@@ -412,22 +412,24 @@ private fun replacePending(next: ClipboardLinkHit?, onPendingChange: (ClipboardL
     return PresentStep.Finished
 }
 
-/** 这次复制正被默认打开抑制着：挂起等抑制结束（落地记已提醒 / 撤销 / 关开关），再回到循环顶部复核。 */
-private suspend fun awaitSuppressionThenRetry(target: String): PresentStep {
-    awaitSuppressionChanged(target)
+/** 这份复制正被默认打开抑制着：挂起等抑制结束（落地记已提醒 / 撤销 / 关开关），再回到循环顶部复核。 */
+private suspend fun awaitSuppressionThenRetry(hit: ClipboardLinkHit): PresentStep {
+    awaitSuppressionChanged(hit)
     return PresentStep.Retry
 }
 
 /**
- * 挂起直到「这次复制（[target]）不再被默认打开抑制」：导航落地记了已提醒 / 导航失败被撤销 / 开关关掉，
+ * 挂起直到「这次复制（[hit] 的地址 + 时间戳）不再被默认打开抑制」：导航落地记了已提醒 / 导航失败被撤销 / 开关关掉，
  * 或者抑制被换成了**别的地址**的新启动（A 的抑制已被撤销，只是单例里还留着 B 的抑制在等 B 自己结清——
  * 不能因为 B 还没结清就压着 A 的提醒，审核 #1131 四轮）。
- * 已落地待补结清的启动同样按地址压着（[ClipboardSchoolLink.suppressedTarget] 包含待结清队列）：
+ * 已落地待补结清的启动同样压着**它启动时的那份复制**（按启动边界，见 [ClipboardSchoolLink.isSuppressedCopy]）：
  * A 落地后还没补结清时 B 来了，剪贴板里仍是 A 时先等 A 补记完，而不是抢在补结清前把 A 再提醒一遍（审核 #1131 五轮）。
+ * 启动之后用户重新复制的同一条（时间戳晚于启动边界）不属于那次启动打开的那份复制，不在这里等：
+ * 复核读到它时已顺手把待结清项结清（[ClipboardSchoolLink.recheckPending]），它该照常提醒。
  * 返回后调用方回到循环顶部，按同一把锁里的复核结果决定照常显示还是作废。
  */
-private suspend fun awaitSuppressionChanged(target: String) {
-    snapshotFlow { ClipboardSchoolLink.isSuppressedTarget(target) }.first { !it }
+private suspend fun awaitSuppressionChanged(hit: ClipboardLinkHit) {
+    snapshotFlow { ClipboardSchoolLink.isSuppressedCopy(hit.target, hit.stamp) }.first { !it }
 }
 
 /** 正在冒的剪贴板气泡说的是哪条链接；不是剪贴板气泡（或没在冒）返回 null。 */
