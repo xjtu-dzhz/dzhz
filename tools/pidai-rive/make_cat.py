@@ -39,13 +39,26 @@ POSES = {
     "long": ("M256 470C216 470 192 460 188 424C178 380 186 300 200 222Q256 200 312 222C326 300 334 380 324 424C320 460 296 470 256 470Z",
              [(268, 430), (330, 456), (372, 426), (366, 374), (392, 336)], ((256, 158), 0.64)),
     "ball": ("M256 476C176 476 120 426 120 352C120 276 180 226 256 226C332 226 392 276 392 352C392 426 336 476 256 476Z",
-             [(374, 396), (362, 450), (294, 480), (214, 476), (158, 438)], ((256, 250), 0.78)),
+             [(374, 390), (362, 440), (294, 466), (214, 462), (158, 428)], ((256, 250), 0.78)),
+    # 扒在屏幕右边：只冒出脑袋和两只爪子，身子和尾巴都在屏幕外面（见 wall()）
+    "peek": ("M446 500C390 500 356 460 356 400C362 330 384 270 440 250C500 240 540 300 540 380C540 460 500 500 446 500Z",
+             [(450, 420), (480, 400), (495, 365), (500, 330), (498, 300)], ((264, 322), 0.9)),
 }
 BODY_POINTS = 48
 TAIL_WIDTH = 36
 # App 每 0.3 秒推着它走 11dp，画布 72dp 宽：折成每帧几个单位。脚踩在地上时按这个速度往后退，才不打滑
 SPEED = 11 / 72 * 512 / 18
-SIDE_MID = 492  # 朝左时 x 变成 SIDE_MID - x
+SIDE_MID = 502
+MIDDLE = {"sideL": SIDE_MID, "peekL": 512}  # 朝左的几个姿势是朝右的翻过来：x 变成 MIDDLE - x
+
+# 贴在屏幕边上时，App 把画布往外推、再绕底边中点往里歪 14 度，露出来的只有屏幕边这条线以内的部分
+WALL_LEAN = math.radians(14)
+
+
+def wall(y):
+    """贴右边时，画布上高 [y] 处屏幕边在哪个 x。"""
+    return 256 + (57 - (y - 512) * math.sin(WALL_LEAN)) / math.cos(WALL_LEAN)
+
 
 # 骨头：名字 → (挂在哪, 支点, 缩放)。支点是画布坐标
 BONES = {
@@ -60,6 +73,7 @@ BONES = {
     "pawL": ("squash", (172, FLOOR), 1), "pawR": ("squash", (300, FLOOR), 1),
     "upL": ("squash", (96, 520), 1), "upR": ("squash", (384, 520), 1),
     "laptop": ("squash", (236, FLOOR), 1),
+    "gripL": ("squash", (100, 400), 1), "gripR": ("squash", (400, 400), 1),
     "armL": ("body", (210, 262), 1), "armR": ("body", (302, 262), 1),
     "legL": ("body", (222, 432), 1), "legR": ("body", (290, 432), 1),
 }
@@ -84,7 +98,7 @@ for _n, _at in MARKS.items():
     BONES[_n] = ("tilt", _at, 1)
 HIDDEN = {*EYES, "grin", "grump", "wail", *MARKS, "dizzyL", "dizzyR", "upL", "upR", "laptop", "sideMarks", "longMarks"}
 # 平时缩在身子里的，用到时长出来
-TUCKED = {"belly", "armL", "armR", "legL", "legR", *WALKING}
+TUCKED = {"gripL", "gripR", "belly", "armL", "armR", "legL", "legR", *WALKING}
 TUCK = (250, 400)  # 缩在哪：每个姿势里这一点都在身子里面
 
 TAIL_POINTS = 13
@@ -175,15 +189,15 @@ def sampled(d, n):
     return out
 
 
-def mirror(points):
-    return [(SIDE_MID - x, y) for x, y in points]
+def mirror(points, pose):
+    return [(MIDDLE[pose] - x, y) for x, y in points]
 
 
 def body_of(pose):
     """身子轮廓的点。都从底边中间起、顺时针数，编号对得上，捏过去时才不会拧起来。"""
     points = sampled(POSES[pose.rstrip("LR")][0], BODY_POINTS)
-    if pose == "sideL":
-        points = mirror(points)
+    if pose in MIDDLE:
+        points = mirror(points, pose)
         points = points[:1] + points[:0:-1]
     # 趴着的轮廓从左下角写起，挪到底边中间
     if pose == "front":
@@ -194,12 +208,12 @@ def body_of(pose):
 
 def tail_of(pose):
     points = curve(POSES[pose.rstrip("LR")][1], TAIL_POINTS)
-    return mirror(points) if pose == "sideL" else points
+    return mirror(points, pose) if pose in MIDDLE else points
 
 
 def head_of(pose):
     (x, y), scale = POSES[pose.rstrip("LR")][2]
-    return (SIDE_MID - x if pose == "sideL" else x, y), scale
+    return (MIDDLE[pose] - x if pose in MIDDLE else x, y), scale
 
 
 def oval(x, y, rx, ry=None):
@@ -367,6 +381,13 @@ def parts():
         fill("paw" + side, f"M{x - 24} 510C{x - 54} 510 {x - 50} 484 {x - 40} 478C{x - 20} 486 {x + 20} 486 {x + 40} 478C{x + 50} 484 {x + 54} 510 {x + 24} 510Z", SOCK)
         fill("paw" + side, f"M{x - 34} 466C{x - 14} 474 {x + 14} 474 {x + 34} 466C{x + 38} 470 {x + 40} 472 {x + 41} 475C{x + 18} 482 {x - 18} 482 {x - 41} 475C{x - 40} 472 {x - 38} 470 {x - 34} 466Z", STRIPE)
         line("paw" + side, f"M{x - 13} 492L{x - 12} 506M{x + 13} 492L{x + 12} 506", CREASE, 5)
+    # 从屏幕外伸进来扒着边的爪子：画成竖着往上伸的，根部在支点，贴边时放倒
+    for side in "LR":
+        x, y = BONES["grip" + side][1]
+        line("grip" + side, f"M{x} {y + 40}L{x} {y - 34}", EDGE, 62)
+        line("grip" + side, f"M{x} {y + 40}L{x} {y - 34}", FUR, 56)
+        fill("grip" + side, oval(x, y - 44, 35, 27), SOCK, 6)
+        line("grip" + side, f"M{x - 11} {y - 52}L{x - 12} {y - 66}M{x + 11} {y - 52}L{x + 12} {y - 66}", CREASE, 5)
     # 举起来的爪子露出肉垫
     for side, x in (("L", 96), ("R", 384)):
         line("up" + side, f"M{x} 540L{x} 428", EDGE, 68)
@@ -411,7 +432,7 @@ class Cat:
                     flat = len(one) > 2 or bone == "tail" and d is not None and d < TAIL_POINTS - 2
                     paint = rig.add(None, obj(24, (PARENT, u(shape)), (47, f(one[1])), (48, u(0 if flat else 1)), (49, u(1))))
                 rig.add(None, obj(18, (PARENT, u(paint)), (37, color(one[0]))))
-        rig.shape("ring", "ringScale", "ellipse", 0, 0, 356, 356, STRIPE, stroke=9)
+        rig.shape("ring", "ringScale", "ellipse", 0, 0, 330, 330, STRIPE, stroke=9)
         ring = rig.ids["ring"] - 1
         rig.objects[ring] = rig.objects[ring][:-1] + bytes([OPACITY]) + f(0.0) + b"\0"
         rig.bind("ringScale", SX, "voice", 2)
@@ -474,6 +495,15 @@ class Cat:
             out[(name, SX)] = out[(name, SY)] = [(0, 1.0 if kind == "front" else 0.001)]
             x, y = BONES[name][1] if kind == "front" else TUCK
             out[(name, X)], out[(name, Y)] = [(0, x - 256)], [(0, y - FLOOR)]
+        if kind == "peek":
+            # 两只爪子一上一下扒着屏幕边，爪尖朝里
+            toward = 1 if pose.endswith("L") else -1
+            for name, y in (("gripL", 158), ("gripR", 446)):
+                x = wall(y) + 6
+                out[(name, SX)] = out[(name, SY)] = [(0, 1.0)]
+                out[(name, X)], out[(name, Y)] = [(0, (512 - x if toward > 0 else x) - 256)], [(0, y - FLOOR)]
+                out[(name, ROT)] = [(0, toward * (math.pi / 2 - WALL_LEAN))]
+            out[("tilt", ROT)], out[("turn", X)] = [(0, toward * 0.06)], [(0, toward * 16)]
         if kind == "side":
             toward = -1 if pose.endswith("L") else 1
             out[("turn", X)] = [(0, 40 * toward)]
@@ -567,7 +597,7 @@ class Cat:
         def jump(*keys):
             """(帧, 高度, 高矮)：压扁时变宽，抻长时变窄。"""
             return {("hop", Y): [(t, FLOOR - 330 - h) for t, h, _ in keys], ("hop", SY): [(t, v) for t, _, v in keys],
-                    ("hop", SX): [(t, 1 + (1 - v) * 0.4) for t, _, v in keys]}
+                    ("hop", SX): [(t, 1 + (1 - v) * 0.28) for t, _, v in keys]}
 
         def ears(frames, amount, cycles=1, base=0.0):
             return {("earL", ROT): swing(frames, amount, cycles, base), ("earR", ROT): swing(frames, -amount, cycles, -base)}
@@ -602,8 +632,10 @@ class Cat:
 
         beat("DANGLE", 108, 1, aloft("long", left=swing(108, 0.06, base=0.1), right=swing(108, -0.06, base=0.1), legs=swing(108, 0.12, base=0.05), squish=drip, frames=108),
              {("earL", ROT): [(0, -0.14)], ("earR", ROT): [(0, 0.14)], ("eyeL", SY): [(0, 0.72)], ("eyeR", SY): [(0, 0.72)],
-              ("legL", Y): swing(108, 8, base=432 - FLOOR + 6), ("legR", Y): swing(108, 8, base=432 - FLOOR + 6)}, self.wag("long", 108, 1, 0.3))
-        beat("PEEK", 1, 0, self.wag("long"), aloft("long", left=[(0, 1.9)], right=[(0, 1.9)]), {("tilt", ROT): [(0, 0.08)], ("eyeL", SY): [(0, 1.08)], ("eyeR", SY): [(0, 1.08)]})
+              # 淌到最低时脚底也要留在画布里，不然会被切平
+              ("legL", Y): swing(108, 7, base=432 - FLOOR - 7), ("legR", Y): swing(108, 7, base=432 - FLOOR - 7)}, self.wag("long", 108, 1, 0.3))
+        for side in "RL":
+            beat("PEEK" + side, 1, 0, self.wag("peek" + side), self.stand("peek" + side), {("eyeL", SY): [(0, 1.06)], ("eyeR", SY): [(0, 1.06)]})
         # 打招呼：直起来，眯眼笑，举着肉垫挥
         beat("IDLE", 96, 0, jump((0, 0, 1), (7, 0, 0.9), (17, 34, 1.06), (27, 0, 0.92), (37, 0, 1.02), (46, 0, 1), (96, 0, 1)),
              eyes("happy", show(96, (8, 86))), mouth("grin", show(96, (8, 86))),
@@ -619,7 +651,7 @@ class Cat:
              {("anger", OPACITY): show(60, (24, 56)), ("tilt", ROT): [(0, 0), (30, 0), (34, 0.05), (38, -0.05), (42, 0.04), (46, -0.03), (52, 0), (60, 0)]},
              pop("anger", (0, 0.2), (24, 0.2), (31, 1.25), (38, 0.95), (44, 1.1), (56, 0.8), (60, 0.8)),
              {("earL", ROT): [(0, 0), (5, -0.5), (30, -0.4), (52, 0), (60, 0)], ("earR", ROT): [(0, 0), (5, 0.5), (30, 0.4), (52, 0), (60, 0)]},
-             self.wag("front", 60, 2, 0.30, lean=-0.16))
+             self.wag("front", 60, 2, 0.22, lean=-0.2))
         # 彩蛋：缩成一团翻个跟头，落地转晕眼，小鱼和星星绕着头飞
         orbit = {}
         for i in range(3):
@@ -637,7 +669,7 @@ class Cat:
               ("dizzyL", OPACITY): show(150, (50, 142)), ("dizzyR", OPACITY): show(150, (50, 142)),
               ("dizzyL", ROT): [(0, 0), (50, 0), (142, 12.6), (150, 12.6)], ("dizzyR", ROT): [(0, 0), (50, 0), (142, 12.6), (150, 12.6)],
               ("tilt", ROT): [(0, 0), (60, 0), (74, 0.15), (92, -0.15), (110, 0.12), (128, -0.08), (142, 0), (150, 0)],
-              ("bob", X): [(0, 0), (60, 0), (74, 14), (92, -14), (110, 11), (128, -7), (142, 0), (150, 0)]},
+              ("bob", X): [(0, 0), (60, 0), (74, 10), (92, -8), (110, 7), (128, -5), (142, 0), (150, 0)]},
              orbit, self.wag("front", 150, 3, 0.22, lean=-0.16))
         # 想事情：一只爪子托着脸，头慢慢换边歪，眼睛往上瞟，问号轮流冒
         beat("THINKING", 168, 1,
@@ -665,7 +697,7 @@ class Cat:
               ("tilt", ROT): [(0, -0.03), (36, 0.03), (74, -0.03), (84, 0.05), (104, 0.05), (120, -0.03)]}, ears(120, 0.06, 2), self.wag("front", 120, 2, 0.17, lean=-0.16))
         # 走路：侧着身，四只脚轮着落地，见 steps()。朝哪边走各一套，掉头时直接从一套捏到另一套
         for side, toward in (("R", 1), ("L", -1)):
-            beat("WALK" + side, 144, 1, self.stand("side" + side), self.steps(toward), self.wag("side" + side, 144, 2, 0.26 * toward, lag=2.4))
+            beat("WALK" + side, 144, 1, self.stand("side" + side), self.steps(toward), self.wag("side" + side, 144, 2, 0.21 * toward, lag=2.4))
         # 刚被拎起来、被使劲晃：缩成一个球，挤着眼，四只爪子轮着往外顶，顶到哪边球就往哪边鼓
         def wriggle(x, y, t):
             push = math.sin(2 * math.pi * t)
@@ -676,6 +708,7 @@ class Cat:
              aloft("ball", left=[(0, 0.9), (8, 0.5), (15, 0.9), (23, 1.7), (30, 0.9)], right=[(0, 0.9), (8, 1.7), (15, 0.9), (23, 0.5), (30, 0.9)],
                    legs=[(0, 0.2), (8, 0.6), (15, 0.2), (23, 0.6), (30, 0.2)], squish=wriggle, frames=30),
              {("neck", X): swing(30, 5), ("belly", SY): [(0, 0.8)], ("belly", SX): [(0, 1.8)], ("belly", Y): [(0, 376 - 380)], ("armL", X): [(0, 178 - 256)], ("armR", X): [(0, 334 - 256)], ("armL", Y): [(0, 320 - FLOOR)], ("armR", Y): [(0, 320 - FLOOR)],
+              ("legL", Y): [(0, 420 - FLOOR)], ("legR", Y): [(0, 420 - FLOOR)],
               ("sweat", OPACITY): show(30, (4, 26)), ("sweat", Y): [(0, self.near(0, 200)[1]), (4, self.near(0, 200)[1]), (26, self.near(0, 280)[1]), (30, self.near(0, 280)[1])],
               ("earL", ROT): [(0, -0.4)], ("earR", ROT): [(0, 0.4)]}, self.wag("ball", 30, 1, 0.12))
         return out
@@ -707,7 +740,9 @@ class Cat:
             ("REST", 0, 260, ()), ("IDLE", 1, 200, ()), ("ALERT", 2, 160, ()), ("TAP", 3, 90, ()), ("COMET", 4, 120, ()), ("THINKING", 5, 220, ()),
             ("LISTEN", 6, 200, ()), ("TRANSCRIBE", 7, 220, ()),
             ("WALKR", 8, 280, (rive.when_number("gazeX", 0, op=3),)), ("WALKL", 8, 280, (rive.when_number("gazeX", 0, op=4),)),
-            ("STRUGGLE", 9, 160, ()), ("PEEK", 10, 260, ()), ("DANGLE", 11, 700, ()),
+            ("STRUGGLE", 9, 160, ()),
+            ("PEEKR", 10, 260, (rive.when_number("edge", 0, op=3),)), ("PEEKL", 10, 260, (rive.when_number("edge", 0, op=4),)),
+            ("DANGLE", 11, 700, ()),
         ]
         rive.FACE = ({*EYES, *MOUTHS, "eyeL", "eyeR", "dizzyL", "dizzyR"}, 70)
         pose = rive.POSE

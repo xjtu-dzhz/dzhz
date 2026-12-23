@@ -66,7 +66,7 @@ BP_NUMBER, BP_INT = 636, 686
 # ── 契约：与 PidaiRigContract.kt 一致，顺序即属性编号 ───────────────────────
 
 VM_NAME = "Pidai"
-NUMBERS = ["beat", "gazeX", "gazeY", "voice"]
+NUMBERS = ["beat", "gazeX", "gazeY", "voice", "edge"]  # edge 可以不用
 TRIGGERS = ["poke", "kick", "blink"]
 PROPS = NUMBERS + TRIGGERS
 BEATS = ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE", "WALK", "STRUGGLE", "PEEK", "DANGLE"]

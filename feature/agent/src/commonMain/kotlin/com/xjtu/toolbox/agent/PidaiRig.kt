@@ -68,6 +68,9 @@ object PidaiRigContract {
     /** 待命和探头时眨眼。由 App 定时触发，待命姿势本身应当静止，状态机才能停帧。 */
     const val BLINK = "blink"
 
+    /** 扒在哪边：右 1、左 -1。两边姿势不一样的角色才用，素材里可以没有。 */
+    const val EDGE = "edge"
+
     val properties: Map<String, Kind> = mapOf(
         BEAT to Kind.NUMBER,
         GAZE_X to Kind.NUMBER,
@@ -112,10 +115,13 @@ interface PidaiRigSink {
  */
 class PidaiRigDriver(
     private val sink: PidaiRigSink,
+    /** 素材有没有 [PidaiRigContract.EDGE]。 */
+    private val edges: Boolean = false,
     /** 离下一次眨眼多少秒。 */
     private val blinkGap: () -> Float = { 2.4f + kotlin.random.Random.nextFloat() * 3.2f },
 ) {
     private var beat: PidaiBeat? = null
+    private var edge = 0f
     private var gazeX = 0f
     private var gazeY = 0f
     private var voice = 0f
@@ -143,6 +149,12 @@ class PidaiRigDriver(
             sink.number(PidaiRigContract.GAZE_X, 0f)
             sink.number(PidaiRigContract.GAZE_Y, 0f)
             sink.number(PidaiRigContract.VOICE, 0f)
+        }
+        // 扒在边上时总是朝里看，看的反方向就是那面墙。先于节拍写，一换过去就是对的那一边；离开时留着不动，免得半路翻面
+        val lookingIn = if (edges && nowBeat == PidaiBeat.PEEK) inputs.aim()?.x ?: 0f else 0f
+        if (lookingIn != 0f && -lookingIn * edge <= 0f) {
+            edge = if (lookingIn < 0f) 1f else -1f
+            sink.number(PidaiRigContract.EDGE, edge)
         }
         if (nowBeat != beat) {
             beat = nowBeat

@@ -19,9 +19,11 @@ class PidaiRigDriverTest {
     private val fired = mutableListOf<String>()
     private var writes = 0
 
-    private val inputs = PidaiRigInputs({ beat }, { gaze }, { glance }, { pokes }, { kicks }, { voice })
+    private var aim: Offset? = null
 
-    private fun driver(blinkGap: Float = 1_000f) = PidaiRigDriver(
+    private val inputs = PidaiRigInputs({ beat }, { gaze }, { glance }, { pokes }, { kicks }, { voice }, { aim })
+
+    private fun driver(blinkGap: Float = 1_000f, edges: Boolean = false) = PidaiRigDriver(
         object : PidaiRigSink {
             override fun number(name: String, value: Float) {
                 values[name] = value
@@ -33,6 +35,7 @@ class PidaiRigDriverTest {
                 writes++
             }
         },
+        edges = edges,
         blinkGap = { blinkGap },
     )
 
@@ -48,6 +51,33 @@ class PidaiRigDriverTest {
         beat = PidaiBeat.THINKING
         driver().step(0f, inputs)
         assertEquals(mapOf("beat" to 5f, "gazeX" to 0f, "gazeY" to 0f, "voice" to 0f), values)
+    }
+
+    @Test
+    fun `扒在哪边看它朝哪里探，被别处吸引目光时不翻面`() {
+        val d = driver(edges = true)
+        beat = PidaiBeat.PEEK
+        aim = Offset(-0.7f, 0f)
+        d.run(0.5f)
+        assertEquals(1f, values["edge"])
+        gaze = Offset(1f, 0f)
+        d.run(0.5f)
+        assertEquals(1f, values["edge"])
+        beat = PidaiBeat.DANGLE
+        aim = Offset(-0.8f, 0f)
+        d.run(0.5f)
+        beat = PidaiBeat.PEEK
+        aim = Offset(0.7f, 0f)
+        d.run(0.5f)
+        assertEquals(-1f, values["edge"])
+    }
+
+    @Test
+    fun `素材没有分左右就不写`() {
+        beat = PidaiBeat.PEEK
+        aim = Offset(-0.7f, 0f)
+        driver().run(0.5f)
+        assertFalse("edge" in values)
     }
 
     @Test
