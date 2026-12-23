@@ -199,7 +199,8 @@ internal fun MainScreen(
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
     val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
-    val bar = remember(barIds) { BarTab.barOf(barIds) }
+    // 放上来的功能的图标跟着主题走
+    val bar = remember(barIds, com.xjtu.toolbox.ui.skin.AppSkins.current) { BarTab.barOf(barIds) }
     val shellTabs = remember(bar) { androidShellTabs(bar) }
     val pidaiInBar = bar.any { it.core == BottomTab.PIDAI }
     LaunchedEffect(bar) { tabs.bar = bar }

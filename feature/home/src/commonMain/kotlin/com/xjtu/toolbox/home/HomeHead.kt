@@ -42,9 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
@@ -324,11 +324,13 @@ internal fun HomeGreeting(
                 fontSize = 13.sp,
                 color = look.muted,
                 maxLines = 1,
-                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                // 字号大、放不下时先省日期：网络状态能点开看明细，不能被挤没
+                modifier = Modifier.weight(1f, fill = false),
             )
             host.statusLine?.let {
                 Spacer(Modifier.width(10.dp))
-                HeroStatusLine(it, look.muted, Modifier.weight(1f, fill = false), bright = bright, busy = host.pullRefreshing, touchable = touchable)
+                HeroStatusLine(it, look.muted, bright = bright, busy = host.pullRefreshing, touchable = touchable)
             }
             host.channelBadge?.let {
                 Spacer(Modifier.width(8.dp))
@@ -366,7 +368,9 @@ internal fun HeadSection(
                 HomeCard.GREETING !in host.honoredCards -> if (hasBar) Spacer(Modifier.height(BAR_HEIGHT))
                 hasBar -> HomeGreeting(
                     host, look,
-                    Modifier.fillMaxWidth().onSizeChanged { stage.greetingPx = it.height }.padding(horizontal = 20.dp).alpha(0f),
+                    Modifier.fillMaxWidth().onSizeChanged { stage.greetingPx = it.height }.padding(horizontal = 20.dp)
+                        // 只是不画。用透明度的话读屏会把它当成隐藏的，而画出来的那份又不给读屏，结果两份都读不到
+                        .drawWithContent { },
                     lineEnd = GREETING_END - 20.dp,
                 )
                 else -> HomeGreeting(host, look, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp), lineHeight = 26.dp)
@@ -399,7 +403,8 @@ private fun rememberHeadline(host: HomeHost): HeadContent {
     } else null
     val scheduled = host.nextUp.takeIf { HomeCard.NEXT_UP in honored }
     val todos = host.inbox.takeIf { HomeCard.INBOX in honored }?.todos.orEmpty()
-    val exam = host.exam.takeIf { HomeCard.GLANCE in honored }
+    // 冷启动先用上次存的那场，可能已经考完了
+    val exam = host.exam?.takeIf { HomeCard.GLANCE in honored && it.startAt.date >= now.date }
     val hint = host.hint
     val head = remember(scheduled, todos, exam, notices, hint, tip, now) {
         HomeHeadlines.of(scheduled, todos, exam, notices, hint, hasTip = tip != null, now = now)
@@ -750,13 +755,17 @@ private fun HeadItem.title(): String = when (this) {
     HeadItem.Tip, HeadItem.Empty -> ""
 }
 
+/** 正在考的那场还没结束，不能说「已逾期」：当天的用考试自己的说法。 */
+private fun HomeExam.whenText(now: LocalDateTime): String? =
+    if (startAt.date <= now.date) label else HomeHeadlines.whenText(startAt, now, hasClock)
+
 /** 自己当主角时标题下面那句：从哪来、什么时候。null = 这一条只占一行。 */
 private fun HeadItem.from(now: LocalDateTime): String? = when (this) {
     is HeadItem.Todo -> listOfNotNull(
         item.source.takeIf { it.isNotBlank() },
         HomeHeadlines.whenText(at, now)?.let { if (at != null && at <= now) it else "$it 截止" } ?: "没设截止时间",
     ).joinToString(" · ")
-    is HeadItem.Exam -> listOfNotNull("考试", HomeHeadlines.whenText(exam.startAt, now, exam.hasClock), exam.place).joinToString(" · ")
+    is HeadItem.Exam -> listOfNotNull("考试", exam.whenText(now), exam.place).joinToString(" · ")
     is HeadItem.Notice -> when {
         bulletin.isPoll -> "调查"
         urgent -> bulletinLevelLabel(bulletin.level) + "公告"
@@ -842,8 +851,7 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
             bar = colors.error
             title = item.exam.title
             from = listOfNotNull("考试", item.exam.place).joinToString(" · ")
-            // 正在考的那场还没结束，不能说「已逾期」
-            time = if (item.exam.startAt.date <= now.date) item.exam.label else HomeHeadlines.whenText(item.exam.startAt, now, item.exam.hasClock)
+            time = item.exam.whenText(now)
         }
         else -> return
     }

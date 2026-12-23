@@ -626,9 +626,9 @@ private fun BoxScope.CardGroupBackground(look: CardGroupLook) {
                     }
                 }
             }
-            // 「主题色渐变」选项已删：老存档里还是这个值时按默认底色画（不再铺渐变）。
             "system" -> Unit
-            // 主题底色：上面那层 surface 已经铺好了；主题带了整屏背景就铺它
+            // 主题底色：上面那层 surface 已经铺好了；主题带了整屏背景就铺它。
+            // 「主题色渐变」选项已删，老存档里还是那个值时也走这里
             else -> AppSkins.current?.wallpaper?.let { SkinWallpaperPicture(it, Modifier.matchParentSize()) }
         }
     }

@@ -486,7 +486,7 @@ class Cat:
             out[(name, OPACITY)] = [(0, float(kind == on))]
             out[(name, SX)] = out[(name, SY)] = [(0, 1.0 if kind == on else 0.001)]
         shown = {"side": WALKING, "long": ("belly", "armL", "armR", "legL", "legR"), "ball": ("belly", "armL", "armR", "legL", "legR")}.get(kind, ())
-        for name in TUCKED:
+        for name in sorted(TUCKED):  # 顺序固定，同样的脚本每次生成的文件一字不差
             out[(name, SX)] = out[(name, SY)] = [(0, 1.0 if name in shown else 0.001)]
             x, y = BONES[name][1] if name in shown else TUCK
             ox, oy = BONES[BONES[name][0]][1]

@@ -4,6 +4,8 @@ import android.app.Activity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -24,12 +26,13 @@ actual fun PlatformSystemBars(darkTheme: Boolean) {
 actual fun LightStatusBarIcons(light: Boolean) {
     val view = LocalView.current
     val dark = LocalIsDarkTheme.current
-    // 深色主题下图标本来就是浅的
-    if (view.isInEditMode || dark) return
-    DisposableEffect(view, light) {
+    if (view.isInEditMode) return
+    // 离开时按那一刻的明暗还原：停在首页时系统可能刚转了深色，写死的话图标会变黑、看不见
+    val nowDark by rememberUpdatedState(dark)
+    DisposableEffect(view, light, dark) {
         val window = (view.context as? Activity)?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         if (light) controller?.isAppearanceLightStatusBars = false
-        onDispose { if (light) controller?.isAppearanceLightStatusBars = true }
+        onDispose { if (light) controller?.isAppearanceLightStatusBars = !nowDark }
     }
 }

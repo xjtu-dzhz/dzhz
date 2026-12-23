@@ -119,7 +119,8 @@ object AppSkins {
     private fun keyOf(route: String): String =
         if (route.startsWith("browser") && "xjtu-links" in route) "xjtu_links" else route.substringBefore('?')
 
-    fun find(id: String): AppSkin? = all.firstOrNull { it.id == id }
+    /** 没选主题（空串）时不碰 [all]：不然没用主题的人启动时也要把每套主题都建出来。 */
+    fun find(id: String): AppSkin? = if (id.isEmpty()) null else all.firstOrNull { it.id == id }
 
     /** 选主题；null = 回到 App 原来的样子。头图跟着主题走，直到用户自己再挑一张。 */
     fun select(skin: AppSkin?) {

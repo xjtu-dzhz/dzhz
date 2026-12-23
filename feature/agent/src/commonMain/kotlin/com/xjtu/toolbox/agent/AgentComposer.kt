@@ -49,6 +49,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -473,9 +475,12 @@ private fun HoldToTalkMic(
         Modifier
             .size(ComposerTouchTarget)
             // 手势是自己认的，给读屏补上点按
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 role = androidx.compose.ui.semantics.Role.Button
-                onClick { tap(); true }
+                if (enabled) onClick { tap(); true } else {
+                    contentDescription = "正在识别"
+                    disabled()
+                }
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput

@@ -43,8 +43,6 @@ internal class HeroLook(
     val appearance: HeroAppearance,
     val ink: Color,
     val muted: Color,
-    val accent: Color,
-    val rule: Color,
     /** 主题自带的头图；用户自己挑过头图时为 null。 */
     val skin: SkinHero? = null,
 )
@@ -59,8 +57,6 @@ internal fun rememberHeroLook(): HeroLook {
     if (skin != null && tone != null) return HeroLook(
         store, dark, appearance, tone.ink,
         muted = tone.ink.copy(alpha = 0.78f),
-        accent = tone.primary,
-        rule = tone.ink.copy(alpha = 0.18f),
         skin = skin,
     )
     // 纯色模式没挑过色时铺的就是主题色，所以字色也得按「实际那个底」算
@@ -68,8 +64,6 @@ internal fun rememberHeroLook(): HeroLook {
     return HeroLook(
         store, dark, appearance, ink,
         muted = ink.copy(alpha = 0.78f),
-        accent = if (ink == Color.White) LiquidCardAccent else ink.copy(alpha = 0.8f),
-        rule = ink.copy(alpha = 0.18f),
     )
 }
 
