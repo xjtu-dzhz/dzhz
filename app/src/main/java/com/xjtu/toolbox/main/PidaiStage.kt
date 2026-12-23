@@ -501,6 +501,7 @@ internal fun PidaiStageHost(
             if (stage.hover && AgentPendingPrompt.waiting) stage.panel.agent.expand(false)
         }
     }
+    LaunchedEffect(shown) { if (!shown) stage.panel.reset() }
     if (!shown) return
     val figureMotion = remember { PidaiMotion() }
     // 从屏幕边跳过来的，路上带着扒边的歪和一道弧线

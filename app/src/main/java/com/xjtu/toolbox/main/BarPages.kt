@@ -313,12 +313,14 @@ internal const val ZYXF_TITLE = "仲英学辅资料站"
 @Composable
 private fun StandalonePage(
     topBar: @Composable (glass: LayerBackdrop?) -> Unit,
+    /** 非空 = 画在别的容器里：系统栏按它让，底色也由容器给。 */
     insets: WindowInsets? = null,
     content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
 ) {
     val glass = rememberPageGlass()
     AppPageScaffold(
         topBar = { topBar(glass) },
+        containerColor = if (insets != null) androidx.compose.ui.graphics.Color.Transparent else com.xjtu.toolbox.ui.components.pageBackgroundColor,
         contentWindowInsets = insets ?: WindowInsets.systemBars.union(WindowInsets.displayCutout),
     ) { padding ->
         val glassTop = padding.glassTop(glass)
@@ -327,7 +329,8 @@ private fun StandalonePage(
                 .fillMaxSize()
                 .padding(padding.withoutTop(glass))
                 .consumeWindowInsets(padding)
-                .glassSource(glass),
+                // 小岱卡片只剩输入栏时没有顶栏要采它，也不能铺页面的底色
+                .then(if (com.xjtu.toolbox.agent.LocalAgentPanel.current?.collapsed == true) Modifier else Modifier.glassSource(glass)),
         ) {
             CompositionLocalProvider(LocalTabBottomPadding provides 0.dp) {
                 content(glassTop, padding.calculateBottomPadding())

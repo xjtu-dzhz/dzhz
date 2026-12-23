@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -115,8 +117,18 @@ internal class PidaiPanelState {
     var heights = PidaiPanelHeights(0f, 0f, 0f)
     var settled = Rect.Zero
 
+    /** 长出来之前在哪（底栏或屏幕边的小岱）。 */
+    var from = Rect.Zero
+
     /** 卡片上沿（窗口像素）。 */
     var top by mutableFloatStateOf(0f)
+
+    /** 收完之后复位，下次打开又是一条输入栏。卡片收完就离开组合了，所以由外面调。 */
+    suspend fun reset() {
+        target = PidaiDetent.BAR
+        level.snapTo(0f)
+        agent.collapsed = true
+    }
 
     suspend fun moveTo(detent: PidaiDetent, velocity: Float = 0f) {
         target = detent
@@ -153,7 +165,6 @@ internal fun PidaiInputPanel(
         } else {
             keyboard?.hide()
             state.open.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f))
-            state.moveTo(PidaiDetent.BAR)
         }
     }
     val collapsed by remember(state) { derivedStateOf { state.level.value < 0.04f } }
@@ -161,6 +172,8 @@ internal fun PidaiInputPanel(
         state.agent.collapsed = collapsed
         state.agent.expand = { full ->
             val to = if (full) PidaiDetent.FULL else PidaiDetent.PEEK
+            // 展开是要看内容，键盘先让开
+            keyboard?.hide()
             if (state.target < to) scope.launch { state.moveTo(to) }
         }
     }
@@ -190,6 +203,7 @@ internal fun PidaiInputPanel(
         state.settled = end
         val p = state.open.value
         val from = origin() ?: Rect(end.left, end.bottom - minBar, end.right, end.bottom)
+        state.from = from
         val pull = state.pull.value
         return Rect(
             lerp(from.left, end.left, p), lerp(from.top, end.top, p) + pull,
@@ -210,7 +224,7 @@ internal fun PidaiInputPanel(
                 },
         )
         val paper by animateColorAsState(
-            if (collapsed) MiuixTheme.colorScheme.surfaceContainerHigh else MiuixTheme.colorScheme.surface, label = "pidaiPanelPaper",
+            if (collapsed) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface, label = "pidaiPanelPaper",
         )
         val shape = RoundedCornerShape(28.dp)
         val currentFloor by rememberUpdatedState(if (state.agent.pinned) maxOf(floor, PidaiDetent.PEEK) else floor)
@@ -239,9 +253,11 @@ internal fun PidaiInputPanel(
                 }
                 // 刚从底栏长出来的那一小段叠着渐显，之后底栏就藏起来了（见 PidaiStageHost）
                 .graphicsLayer { alpha = (state.open.value / PANEL_COVERS_DOCK).coerceIn(0f, 1f) }
-                .shadow(18.dp, shape)
+                .shadow(14.dp, shape)
                 .clip(shape)
                 .background(paper)
+                // 深色下卡片和页面都接近黑，靠这圈细边分开
+                .border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.1f), shape)
                 // 卡片上没被里面吃掉的点按别漏到后面的遮罩上
                 .pointerInput(Unit) { detectTapGestures { } }
                 .draggable(
@@ -290,19 +306,18 @@ internal fun PidaiInputPanel(
             }
         }
         // 小岱站在卡片上沿靠右；往上没地方站了就隐去
-        val room: () -> Float = { ((state.top - status.getTop(density)) / perch).coerceIn(0f, 1f) }
+        val room: () -> Float = { ((state.top - status.getTop(density)) / perch * 2f - 1f).coerceIn(0f, 1f) }
         Box(
             Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(Constraints())
                 val r = card(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
                 state.top = r.top
-                val p = state.open.value
-                val x = r.right - gap - placeable.width
-                val y = r.top - placeable.height
-                val from = figureOrigin()
-                val left = if (from == null) x else lerp(from.left, x, p)
-                val top = if (from == null) y else lerp(from.top, y, p)
-                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(left.roundToInt(), top.roundToInt()) }
+                // 一直踩着卡片上沿走；出发时和站位差的那一点路上补齐
+                val stand = Offset(r.right - gap - placeable.width, r.top - placeable.height)
+                val start = Offset(state.from.right - gap - placeable.width, state.from.top - placeable.height)
+                val off = (figureOrigin()?.topLeft ?: start) - start
+                val at = stand + off * (1f - state.open.value)
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(at.x.roundToInt(), at.y.roundToInt()) }
             },
         ) { figure(room) }
     }

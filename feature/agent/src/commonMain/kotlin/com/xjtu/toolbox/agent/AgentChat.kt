@@ -266,8 +266,8 @@ internal fun ChatPanel(
             // 只吃顶部（TopAppBar 高度）；底部由输入栏自己的 navigationBarsPadding + imePadding 处理，
             // 否则会和输入栏的 inset 双重叠加，键盘弹出时把输入框顶飞。
             .padding(top = padding.calculateTopPadding())
-            // 垫 pageBackgroundColor 而不是写死 surface：有壁纸时透明，露出全局背景（#847）
-            .background(pageBackgroundColor)
+            // 垫 pageBackgroundColor 而不是写死 surface：有壁纸时透明，露出全局背景（#847）。卡片里用卡片自己的底
+            .then(if (panel == null) Modifier.background(pageBackgroundColor) else Modifier)
     ) {
         // 内容层只录聊天列表和气泡；输入栏玻璃采样这一层，不能把自己也录进去。
         if (panel?.collapsed != true) Box(
@@ -414,7 +414,18 @@ internal fun ChatPanel(
                     composerHeightPx = it.height
                     panel?.composerHeight = it.height
                 }
-                .then(if (glass || panel != null) Modifier else Modifier.background(MiuixTheme.colorScheme.surface))
+                .then(
+                    when {
+                        // 卡片里：消息滚到输入栏后面就渐隐，不在它下面露出半行字
+                        panel?.collapsed == false -> Modifier.background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to MiuixTheme.colorScheme.surface.copy(alpha = 0f), 0.5f to MiuixTheme.colorScheme.surface,
+                            ),
+                        )
+                        glass || panel != null -> Modifier
+                        else -> Modifier.background(MiuixTheme.colorScheme.surface)
+                    },
+                )
         ) {
         // 未配置模型时的提示条。放在输入栏正上方而不是弹窗或整页表单，
         // 是因为它要解释「为什么现在发不出去」，紧挨着发送动作才说得通。
