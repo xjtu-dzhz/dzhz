@@ -102,7 +102,7 @@ Android 14 x86_64 **模拟器**，电脑显卡渲染，`benchmarkRelease` 包，
 - Rive 免费账号导出的文件带 Rive 开屏动画，去掉要付费订阅。
 - Rive 社区素材是 CC BY 4.0，要署名。
 - Live2D 的模型文件（`.moc3`）不能给 Rive 用，要拿分层图在 Rive 编辑器里重新绑定。
-- 美术是 CC BY-NC-SA 的角色（例如 [dsh-pet-live2d](https://github.com/A8Chann/dsh-pet-live2d) 的鲸鱼娘）不能和 GPLv3 的本仓库放在一起，不进仓库和主包。用它的预览图在本机试过，位图角色可以从应用外部文件目录加载并正常显示。
+- 美术是 CC BY-NC-SA 4.0 的角色可以随本应用分发，因为应用免费、非商业，例如 [dsh-pet-live2d](https://github.com/A8Chann/dsh-pet-live2d) 的鲸鱼娘。要署名作者、注明改动、改编后的素材沿用同一许可，并在 `THIRD_PARTY_NOTICES.md` 写明它不属于 GPL-3.0 的授权范围，下游商用要移除。本 PR 还没有放入这类素材，只用它的图在本机试过：位图角色能从应用外部文件目录加载并正常显示。
 
 ## 自己跑一遍
 
