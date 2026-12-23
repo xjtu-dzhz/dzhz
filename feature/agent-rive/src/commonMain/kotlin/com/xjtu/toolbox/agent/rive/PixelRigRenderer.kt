@@ -71,7 +71,7 @@ internal class PixelRigRenderer(
         val visible by rememberUpdatedState(LocalPageVisible.current.value && !LocalPageSettling.current.value)
         var size by remember { mutableStateOf(IntSize.Zero) }
         // 每帧画在同一块像素上，对象没换也要重画
-        var frame by remember { mutableStateOf<ImageBitmap?>(null, neverEqualPolicy()) }
+        var frame by remember(this) { mutableStateOf<ImageBitmap?>(null, neverEqualPolicy()) }
         LaunchedEffect(this) {
             var player: RigPlayer? = null
             try {

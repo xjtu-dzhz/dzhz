@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,12 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
 import top.yukonga.miuix.kmp.basic.Icon
@@ -250,7 +258,19 @@ fun PidaiNavButton(
                         indication = null,
                     )
                 } else {
-                    Modifier.pointerInput(Unit) {
+                    // 没有语音的端有键盘和读屏软件要照顾：能聚焦，回车、空格当作点
+                    val keys = if (onHoldStart != null) Modifier else Modifier
+                        .semantics {
+                            role = Role.Button
+                            onClick { currentTap(); true }
+                        }
+                        .onKeyEvent {
+                            val hit = it.type == KeyEventType.KeyUp && (it.key == Key.Enter || it.key == Key.Spacebar)
+                            if (hit) currentTap()
+                            hit
+                        }
+                        .focusable()
+                    keys.pointerInput(Unit) {
                         val cancelPx = 64.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)

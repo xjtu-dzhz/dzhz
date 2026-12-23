@@ -10,6 +10,7 @@ import com.xjtu.toolbox.agent.PidaiRigHost
 import com.xjtu.toolbox.agent.bot.cast.Kitten
 import com.xjtu.toolbox.agent.bot.cast.Whale
 import com.xjtu.toolbox.platform.decodeImageFull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.await
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
@@ -26,7 +27,14 @@ fun installPidaiRive() {
 
 private fun webRig(name: String) = PixelRigRenderer(
     open = {
-        val rig = openRig("pidai/$name.riv").await<JsRig>()
+        val opening = openRig("pidai/$name.riv")
+        val rig = try {
+            opening.await<JsRig>()
+        } catch (e: CancellationException) {
+            // 等下载时离开了页面：那边照样会开出一只来，开好就关掉
+            closeWhenOpened(opening)
+            throw e
+        }
         try {
             WebRigPlayer(rig)
         } catch (e: Throwable) {
@@ -133,3 +141,6 @@ private external fun fetchBytes(url: String): Promise<Int8Array>
 }""",
 )
 private external fun openRig(url: String): Promise<JsRig>
+
+@JsFun("(opening) => { opening.then((rig) => rig.close(), () => {}); }")
+private external fun closeWhenOpened(opening: Promise<JsRig>)

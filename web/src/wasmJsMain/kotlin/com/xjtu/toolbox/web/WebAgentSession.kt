@@ -30,6 +30,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -100,13 +102,20 @@ internal class WebAgentSession(
                     val first = list.firstOrNull()
                     if (first != null) switchSession(first.id) else newSession()
                 }
-                .onFailure { errorMessage = it.message }
+                .onFailure {
+                    // 会话活得比屏幕久：这次没拉到，下次打开再拉
+                    bound = false
+                    errorMessage = it.message
+                }
         }
     }
 
+    /** 正在换到哪条会话；结果是换成了没有。期间要发的等它换完，不然会发进上一条里。 */
+    private var selecting: Deferred<Boolean>? = null
+
     override fun newSession() {
         cancelTurn()
-        scope.launch {
+        selecting = scope.async {
             agentCall(AGENT_SESSIONS_PATH, "{}")
                 .onSuccess { data ->
                     currentSessionId = sessionOf(data["session"])?.id
@@ -114,6 +123,7 @@ internal class WebAgentSession(
                     refreshSessions()
                 }
                 .onFailure { errorMessage = it.message }
+                .isSuccess
         }
     }
 
@@ -121,13 +131,14 @@ internal class WebAgentSession(
         if (id == currentSessionId && messages.isNotEmpty() && !isLoading) return
         // 切走就取消（照 `AgentViewModel`：切换前停掉旧生成，避免两个会话内容串台）
         cancelTurn()
-        scope.launch {
+        selecting = scope.async {
             agentCall("$AGENT_SESSIONS_PATH/$id", null)
                 .onSuccess { data ->
                     currentSessionId = id
                     state.load(data["conversation"] as? JsonObject)
                 }
                 .onFailure { errorMessage = it.message }
+                .isSuccess
         }
     }
 
@@ -173,6 +184,14 @@ internal class WebAgentSession(
     override fun sendMessage(userText: String, config: AgentConfig, llmAnnex: String?, images: List<String>, contextLabel: String?) {
         // 与 `AgentViewModel` 同一判据：正在生成就静默忽略（同一页里撞不上；两个标签页那种并发由服务端答 409）
         if (userText.isBlank()) return
+        val switching = selecting?.takeIf { it.isActive && currentSessionId != null }
+        if (switching != null) {
+            scope.launch {
+                // 没换成就不发，把话放回输入框
+                if (switching.await()) sendMessage(userText, config, llmAnnex, images, contextLabel) else if (!disposed) draft = userText
+            }
+            return
+        }
         if (isLoading) {
             pendingInterjections.add(userText)
             if (steeringJob?.isActive == true) return

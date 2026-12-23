@@ -16,6 +16,7 @@ import dev.muazkadan.rivecmp.native.model.Alignment
 import dev.muazkadan.rivecmp.native.model.Fit
 import dev.muazkadan.rivecmp.native.model.PixelFormat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -47,7 +48,8 @@ internal class RigAsset(private val path: String) {
     private var file: File? = null
 
     suspend fun file(): File = lock.withLock {
-        file ?: withContext(Dispatchers.IO) {
+        // 读到一半离开页面也读完留着，不然这一份没人收
+        file ?: withContext(NonCancellable + Dispatchers.IO) {
             // 本机没有对应的原生库（装错架构、被安全软件拦下）时在这里抛
             RiveDesktop.init()
             // 贴图都在素材里，不给加载器，免得它去网上找
@@ -123,8 +125,10 @@ internal class DesktopRigPlayer(private val file: File) : RigPlayer {
         // 素材留着给别的几只用，自己这一份从它名下摘掉再放
         viewModel.dependencies.remove(model)
         file.dependencies.remove(artboard)
+        file.dependencies.remove(viewModel)
         artboard.release()
         model.release()
+        viewModel.release()
         bitmap?.close()
         bitmap = null
         image = null
