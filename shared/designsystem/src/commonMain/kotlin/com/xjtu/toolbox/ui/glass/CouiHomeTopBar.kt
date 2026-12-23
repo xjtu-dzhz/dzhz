@@ -42,7 +42,9 @@ fun CouiHomeTopBarSurface(
         // 经典风格 = 兜底：纯白 / 纯黑实底（不再用主题表面色，和所有兜底表面同一观感）。
         // 停在顶部时透出下面的头图，折叠时才铺实底
         val solid = if (LocalIsDarkTheme.current) Color.Black else Color.White
-        Box(modifier.couiBackdrop(solidBackdrop).drawBehind { drawRect(solid, alpha = backgroundAlpha()) }) {
+        Box(modifier) {
+            // 只录这层实底，按钮放在外面：按钮采的就是它，录在一起就成了自己画自己
+            Box(Modifier.matchParentSize().couiBackdrop(solidBackdrop).drawBehind { drawRect(solid, alpha = backgroundAlpha()) })
             CompositionLocalProvider(LocalCouiToolbarBackdrop provides solidBackdrop, content = content)
         }
         return

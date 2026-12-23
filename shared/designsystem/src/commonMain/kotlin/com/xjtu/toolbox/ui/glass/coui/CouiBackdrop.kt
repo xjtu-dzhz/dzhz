@@ -170,7 +170,11 @@ class CouiBackdrop internal constructor(
         substitutes.remove(source)
     }
 
-    /** 目标 DrawScope 原点须对应 target; 扩展采样区由调用方平移。 */
+    /**
+     * 目标 DrawScope 原点须对应 target; 扩展采样区由调用方平移。
+     *
+     * [target] 在采样源里面时这一层不画：源里录着它自己，画下去就是无限递归，整个进程直接没了。
+     */
     fun draw(scope: DrawScope, target: LayoutCoordinates) {
         // 铺满当前裁剪区：补丁按自身位置平移画布，按 scope 尺寸画的矩形盖不到右端的附件
         if (base.alpha > 0f) scope.fillClip(base)
@@ -181,7 +185,7 @@ class CouiBackdrop internal constructor(
         }
         parent?.draw(scope, target)
         val source = coordinates ?: return
-        if (!recorded || !source.isAttached || !target.isAttached) return
+        if (!recorded || !source.isAttached || !target.isAttached || source.encloses(target)) return
         // 同窗口沿用 RenderNode 依赖更新; 仅跨窗口懒开启 PreDraw 监听, 避免平时持续空转。
         if (source.findRootCoordinates() !== target.findRootCoordinates()) {
             crossWindowReader = true
@@ -316,6 +320,16 @@ private class BackdropNode(var backdrop: CouiBackdrop) : Modifier.Node(), DrawMo
     }
 
     override fun ContentDrawScope.draw() = backdrop.recordAndDraw(this)
+}
+
+/** [target] 是不是本节点的子孙；同一个节点不算。 */
+private fun LayoutCoordinates.encloses(target: LayoutCoordinates): Boolean {
+    var parent = target.parentCoordinates
+    while (parent != null) {
+        if (parent === this) return true
+        parent = parent.parentCoordinates
+    }
+    return false
 }
 
 /** 铺满当前裁剪区，不管画布平移到了哪里。 */
