@@ -33,12 +33,14 @@ import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -47,7 +49,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** 小岱在桌面窗口里的站位和手势：窄窗站底栏、宽窗站侧栏底下、栏上没有的页扒边，鼠标能点能拎。 */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class DesktopPidaiJvmTest {
     @get:Rule
     val temp = TemporaryFolder()
@@ -58,6 +60,7 @@ class DesktopPidaiJvmTest {
         private var last: Image? = null
         lateinit var stage: PidaiStage
         var target: ShellTarget by mutableStateOf(ShellTarget.App(AppRoute.Main))
+        var dialog by mutableStateOf(false)
         private val scene = ImageComposeScene(width, height, Density(1f), coroutineContext = clock) {
             XJTUToolBoxTheme {
                 CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
@@ -74,7 +77,10 @@ class DesktopPidaiJvmTest {
                             barAnchor = stage.dockAnchor,
                             page = { _, _ -> Text("当前页") },
                         )
-                        ShellPidaiHost(stage, nav, demo = false, open = {}) { Text("对话") }
+                        ShellPidaiHost(stage, nav, demo = false, open = {}) {
+                            Text("对话")
+                            OverlayDialog(show = dialog, title = "重命名对话", onDismissRequest = {}) { Text("弹窗里的字") }
+                        }
                     }
                 }
             }
@@ -105,6 +111,11 @@ class DesktopPidaiJvmTest {
 
         fun shows(label: String): Boolean {
             fun SemanticsNode.has(): Boolean = config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it == label } || children.any { it.has() }
+            return scene.semanticsOwners.any { it.rootSemanticsNode.has() }
+        }
+
+        fun says(text: String): Boolean {
+            fun SemanticsNode.has(): Boolean = config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } || children.any { it.has() }
             return scene.semanticsOwners.any { it.rootSemanticsNode.has() }
         }
 
@@ -146,6 +157,11 @@ class DesktopPidaiJvmTest {
         run(1200)
         assertTrue(stage.hover && shows("收起小岱"), "点了没打开输入框")
         shot("panel")
+        dialog = true
+        run(600)
+        assertTrue(says("弹窗里的字"), "对话里的弹窗没画出来")
+        dialog = false
+        run(600)
         click(Offset(200f, 100f))
         run(1200)
         assertFalse(stage.hoverShown, "点外面没收回")

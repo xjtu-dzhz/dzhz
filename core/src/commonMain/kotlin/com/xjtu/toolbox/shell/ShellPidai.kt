@@ -3,12 +3,14 @@ package com.xjtu.toolbox.shell
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.PidaiChatterEnv
 import com.xjtu.toolbox.agent.PidaiOrb
@@ -16,6 +18,7 @@ import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.PidaiStageHost
 import com.xjtu.toolbox.agent.hidesPidai
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.isWideLayout
 
 /**
@@ -68,7 +71,10 @@ fun ShellPidaiHost(stage: PidaiStage, nav: ShellNavState, demo: Boolean, open: (
         demo = demo,
         barClearance = if (wide) 0.dp else BAR_CLEARANCE,
         leftWall = !wide,
-    ) { onNavigate, _ -> chat(onNavigate) }
+    ) { onNavigate, _ ->
+        // 对话里的弹窗靠 Scaffold 画，卡片在 AppShell 外面，得自带一个；底色和留白由卡片给
+        AppPageScaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0)) { chat(onNavigate) }
+    }
 }
 
 private fun ShellNavState.appRoute(): AppRoute? = (target as? ShellTarget.App)?.route
