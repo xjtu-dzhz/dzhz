@@ -91,6 +91,7 @@ fun BloubBotIcon(
         val currentPokes = rememberUpdatedState(pokeSerial)
         val currentKicks = rememberUpdatedState(kickSerial)
         val currentVoice = rememberUpdatedState(voiceLevel)
+        val currentRigAim = rememberUpdatedState(aim)
         val inputs = remember {
             PidaiRigInputs(
                 beat = { currentBeat.value },
@@ -99,6 +100,7 @@ fun BloubBotIcon(
                 pokeSerial = { currentPokes.value },
                 kickSerial = { currentKicks.value },
                 voiceLevel = { currentVoice.value() },
+                aim = { currentRigAim.value() },
             )
         }
         var ready by remember(rig) { mutableStateOf(false) }
@@ -106,12 +108,12 @@ fun BloubBotIcon(
         Box(modifier) {
             if (!failed) rig.Render(inputs, Modifier.matchParentSize(), onReady = { ready = true }, onFailed = { failed = true })
             if (!ready || failed) {
-                BuiltinPidaiIcon(beat, ink, Modifier.matchParentSize(), cast, shape, null, gaze, glance, pokeSerial, kickSerial, voiceLevel)
+                BuiltinPidaiIcon(beat, ink, Modifier.matchParentSize(), cast, shape, null, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, outline)
             }
         }
         return
     }
-    BuiltinPidaiIcon(beat, ink, modifier, cast, shape, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel)
+    BuiltinPidaiIcon(beat, ink, modifier, cast, shape, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait, outline)
 }
 
 /** 内置角色：经典屁岱或 [CastIcon]。参数含义同 [BloubBotIcon]。 */
@@ -128,6 +130,9 @@ private fun BuiltinPidaiIcon(
     pokeSerial: Int,
     kickSerial: Int,
     voiceLevel: () -> Float,
+    aim: () -> Offset?,
+    gait: (() -> Float)?,
+    outline: Color?,
 ) {
     if (cast != null) {
         CastIcon(cast, beat, modifier, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait)

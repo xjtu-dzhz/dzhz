@@ -29,17 +29,17 @@
 
 ## 接入方式
 
-`BloubBotIcon` 是所有小岱图标的入口，分发放在这里，底栏、悬浮球、对话页都不用改。`PidaiRigHost.renderer` 为空时走内置角色；不为空时交给它画，就绪之前和失败之后都显示内置角色。
+`BloubBotIcon` 是所有小岱图标的入口，分发放在这里，底栏、子页、对话页都不用改。`PidaiRigHost.renderer` 为空时走内置角色；不为空时交给它画，就绪之前和失败之后都显示内置角色。
 
 素材要有名为 `Pidai` 的 ViewModel，属性如下。缺一个或类型不对就按加载失败处理，多出来的不管。
 
 | 属性 | 类型 | 来源 |
 |---|---|---|
-| `beat` | Number | `PidaiBeat`：REST 0、IDLE 1、ALERT 2、TAP 3、COMET 4、THINKING 5、LISTEN 6、TRANSCRIBE 7 |
-| `gazeX`、`gazeY` | Number，-1..1 | `gaze`；没有时用 `glance` |
+| `beat` | Number | `PidaiBeat`：REST 0、IDLE 1、ALERT 2、TAP 3、COMET 4、THINKING 5、LISTEN 6、TRANSCRIBE 7、WALK 8、STRUGGLE 9、PEEK 10 |
+| `gazeX`、`gazeY` | Number，-1..1 | `gaze`；没有时用 `glance`，再没有用 `aim`（踱步看前面、探头看里侧） |
 | `voice` | Number，0..1 | `voiceLevel`，只在聆听时写 |
 | `poke`、`kick` | Trigger | `pokeSerial`、`kickSerial` 变化 |
-| `blink` | Trigger | 应用在待命时每 2.4–5.6 秒触发一次 |
+| `blink` | Trigger | 应用在待命和探头时每 2.4–5.6 秒触发一次 |
 
 - 只在值变化时写属性，待命时状态机才能停帧。
 - 眨眼由应用触发，不要在素材里做成循环动画，否则永远不停帧。
@@ -93,7 +93,7 @@ Android 14 x86_64 **模拟器**，电脑显卡渲染，`benchmarkRelease` 包，
 | 思考、提醒 | 看得到 | 不播 |
 | 聆听、转写 | 长按说话时看得到 | 不播 |
 
-所以给底栏和悬浮球做复杂的点击动作，用户看不到。要让它有意义，得先改交互，与用不用 Rive 无关。
+所以给底栏和悬浮球做复杂的点击动作，用户看不到。要让它有意义，得先改交互，与用不用 Rive 无关。#1149 去掉了圆球，新增踱步、挣扎、探头，这三个平时就看得到；走动、摇晃、压扁由 `PidaiMotion` 做，素材只画表情和手脚。
 
 ## 素材
 

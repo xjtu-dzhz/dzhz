@@ -37,6 +37,8 @@ class PidaiRigInputs(
     val pokeSerial: () -> Int,
     val kickSerial: () -> Int,
     val voiceLevel: () -> Float,
+    /** 姿势自己看的方向，没有 [gaze] 和 [glance] 时才用。 */
+    val aim: () -> Offset? = { null },
 )
 
 /** 素材必须提供的属性。改这里要同步改 `tools/pidai-rive/make_riv.py` 和素材。 */
@@ -59,7 +61,7 @@ object PidaiRigContract {
     /** 彩蛋播放中又被戳。 */
     const val KICK = "kick"
 
-    /** 待命时眨眼。由 App 定时触发，待命姿势本身应当静止，状态机才能停帧。 */
+    /** 待命和探头时眨眼。由 App 定时触发，待命姿势本身应当静止，状态机才能停帧。 */
     const val BLINK = "blink"
 
     val properties: Map<String, Kind> = mapOf(
@@ -86,6 +88,9 @@ object PidaiRigContract {
         PidaiBeat.THINKING -> 5
         PidaiBeat.LISTEN -> 6
         PidaiBeat.TRANSCRIBE -> 7
+        PidaiBeat.WALK -> 8
+        PidaiBeat.STRUGGLE -> 9
+        PidaiBeat.PEEK -> 10
     }
 }
 
@@ -151,7 +156,7 @@ class PidaiRigDriver(
             glance = nowGlance.serial
             glanceLeft = GLANCE_SECONDS.toFloat()
         }
-        val target = inputs.gaze() ?: nowGlance?.takeIf { glanceLeft > 0f }?.let { Offset(it.dx, it.dy) }
+        val target = inputs.gaze() ?: nowGlance?.takeIf { glanceLeft > 0f }?.let { Offset(it.dx, it.dy) } ?: inputs.aim()
         glanceLeft = (glanceLeft - dt).coerceAtLeast(0f)
         val x = follow(gazeX, unit(target?.x), dt, GAZE_TAU)
         val y = follow(gazeY, unit(target?.y), dt, GAZE_TAU)
@@ -164,7 +169,7 @@ class PidaiRigDriver(
         gazeY = y
         voice = v
 
-        if (nowBeat == PidaiBeat.REST) {
+        if (nowBeat.quiet) {
             blinkIn -= dt
             if (blinkIn <= 0f) {
                 blinkIn = blinkGap()

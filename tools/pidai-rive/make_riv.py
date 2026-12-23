@@ -69,7 +69,7 @@ VM_NAME = "Pidai"
 NUMBERS = ["beat", "gazeX", "gazeY", "voice"]
 TRIGGERS = ["poke", "kick", "blink"]
 PROPS = NUMBERS + TRIGGERS
-BEATS = ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE"]
+BEATS = ["REST", "IDLE", "ALERT", "TAP", "COMET", "THINKING", "LISTEN", "TRANSCRIBE", "WALK", "STRUGGLE", "PEEK"]
 
 INK, WHITE, PINK, BLUE = 0xFF2B2F3A, 0xFFFFFFFF, 0xFFFF9DB0, 0xFF3482FF
 SKIN, EAR = 0xFFFFC94D, 0xFFF2A72E
@@ -189,6 +189,17 @@ def beat_tracks(breathe):
         "TRANSCRIBE": (60, 1, {("bob", Y): [(0, 0), (15, 8), (30, 0), (45, 8), (60, 0)],
                                ("eyeL", SY): [(0, 0.55)], ("eyeR", SY): [(0, 0.55)],
                                ("handL", Y): [(0, 92), (15, 72), (30, 92)], ("handR", Y): [(0, 92), (30, 92), (45, 72), (60, 92)]}),
+        # 走一步 0.3 秒，两步一个循环；往哪走由应用平移
+        "WALK": (36, 1, {("bob", Y): [(0, 0), (9, -14), (18, 0), (27, -14), (36, 0)],
+                         ("tilt", ROT): [(0, 0), (9, 0.1), (18, 0), (27, -0.1), (36, 0)]}),
+        # 被拎起来：手乱挥、身子扭、眼睛挤一下
+        "STRUGGLE": (24, 1, {("tilt", ROT): [(0, 0), (6, 0.14), (18, -0.14), (24, 0)],
+                             ("handL", Y): [(0, 92), (6, 40), (12, 92), (18, 40), (24, 92)],
+                             ("handR", Y): [(0, 40), (6, 92), (12, 40), (18, 92), (24, 40)],
+                             ("eyeL", SY): [(0, 1.2), (12, 0.2), (24, 1.2)], ("eyeR", SY): [(0, 1.2), (12, 0.2), (24, 1.2)],
+                             ("mouth", SY): [(0, 1.8)]}),
+        # 扒在边上会一直挂着：姿势静止，状态机才能停帧
+        "PEEK": (1, 0, {("eyeL", SY): [(0, 1.15)], ("eyeR", SY): [(0, 1.15)], ("mouth", SX): [(0, 0.6)]}),
     }
 
 

@@ -101,7 +101,7 @@ class PidaiRiveLabActivity : ComponentActivity() {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    // 真正的入口组件：悬浮球（40dp）和经典底栏那一格（38dp）
+                    // 真正的入口组件：悬浮胶囊上和经典底栏上的
                     if (orb) {
                         for (form in listOf(ShellBarAccessoryForm.FLOATING, ShellBarAccessoryForm.CLASSIC)) {
                             PidaiOrb(form, voice = null, onTap = {}, onHoldStart = {}, onHoldEnd = {}, onBoundsChange = {})
@@ -113,7 +113,7 @@ class PidaiRiveLabActivity : ComponentActivity() {
                                 beat = beat,
                                 ink = Color(0xFF2B2F3A),
                                 paper = Color.White,
-                                cast = castById("cat"),
+                                cast = castById("clawd"),
                                 gaze = { if (still != 0f) Offset(still, 0f) else null },
                                 pokeSerial = pokes,
                                 voiceLevel = { (0.5f + 0.5f * sin(System.nanoTime() / 2.0e8)).toFloat() },
