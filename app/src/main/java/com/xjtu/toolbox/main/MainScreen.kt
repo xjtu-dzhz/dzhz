@@ -847,6 +847,8 @@ private fun MainProactiveBubble(handles: ShellHandles, msg: ProactiveMessage, ma
             // 气泡说的事收纳里也有一份：点开就是看过，别让收纳的红点还挂着
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(msg.inboxIds, msg.inboxCategory)
             val route = msg.openRoute
+            // 去收纳的气泡说的是某一条消息：落到「消息」栏并打开它，不停在待办
+            if (route == AppRoute.Inbox) msg.inboxIds.firstOrNull()?.let(com.xjtu.toolbox.inbox.InboxFocus::request)
             when {
                 route != null -> router.open(route)
                 msg.prompt.isNotBlank() -> {
