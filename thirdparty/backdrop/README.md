@@ -58,6 +58,9 @@ configurations.configureEach {
    采样层——首页滚动时卡片那套 blur + 折射上游要跑 4 遍。
 3. `HighlightNode` / `ShadowNode` 只在半径真的变了时才重建 `BlurMaskFilter`（`Paint.blur` 每次都会
    new 一个原生 MaskFilter，卡片一多就是每帧一堆垃圾）。
+4. `internal/RenderEffect.kt` 的几个函数、`Paint.blur` 和 `SharedRuntimeShaders` 改成公开，另加一个
+   `OverlayEffect`（两个效果叠着画）：COUI 的材质搬到公共层后也走这一套跨端接口。
+5. Skia 端的 `setColorUniform` 不再预乘透明度，和安卓传给 `layout(color)` 的值一致。上游自己只传不透明色，不受影响。
 
 **试过又撤掉的路（别再走一遍）**：把采样层录成半分辨率、再靠画布 `scale(1/n)` 放大画回去
 （一度加过 `downsample: Float` 参数，2026-11 撤除）。想法是「模糊那层本来就没细节，像素数降到

@@ -1,9 +1,10 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect
+import com.kyant.backdrop.RuntimeShader
+import com.kyant.backdrop.internal.RuntimeShaderEffect
 import kotlin.math.max
 
 /** 背景感知描边的色彩样式, 共用深色描边几何。 */
@@ -11,16 +12,15 @@ enum class CouiEdgeStyle { Light, Dark }
 
 /** 接收原始模糊图与组件材质配色; contourGlowEnabled 同时控制描边与内光晕。 */
 class CouiEdge(
-    style: CouiEdgeStyle,
+    private val style: CouiEdgeStyle,
     private val radiusPx: Float,
     private val cornerWeight: Float,
-    mix: Color,
-    blend: Color,
+    private val mix: Color,
+    private val blend: Color,
     private val innerGlowAlpha: Float,
-    contourGlowEnabled: Boolean = true,
+    private val contourGlowEnabled: Boolean = true,
     private val lineAlpha: Float = if (style == CouiEdgeStyle.Light) 0.55f else 0.5f,
 ) {
-    private val shader by lazy { RuntimeShader(CouiEdgeShader) }
     private var lastSize = Size.Zero
     private var lastDensity = 0f
     private var cachedEffect: RenderEffect? = null
@@ -30,24 +30,24 @@ class CouiEdge(
         require(cornerWeight.isFinite() && cornerWeight >= 2f) { "圆角权重必须为有限值且不小于 2, 与裁剪 Shape 保持一致" }
         require(innerGlowAlpha.isFinite() && innerGlowAlpha in 0f..1f) { "内晕透明度必须为 0 到 1 的有限值" }
         require(lineAlpha.isFinite() && lineAlpha in 0f..1f) { "描边透明度必须为 0 到 1 的有限值" }
-        if (couiEffectsSupported) initShader(style, mix, blend, contourGlowEnabled)
     }
 
-    private fun initShader(style: CouiEdgeStyle, mix: Color, blend: Color, contourGlowEnabled: Boolean) {
-        shader.setFloatUniform("uMixColor", mix.red, mix.green, mix.blue, mix.alpha)
-        shader.setFloatUniform("uBlendColor", blend.red, blend.green, blend.blue, blend.alpha)
-        shader.setFloatUniform("uUseLightEdgeColor", if (style == CouiEdgeStyle.Light) 1f else 0f)
-        shader.setFloatUniform("uContourGlowEnabled", if (contourGlowEnabled) 1f else 0f)
-    }
-
-    fun renderEffect(size: Size, density: Float): RenderEffect {
-        cachedEffect?.let { effect ->
-            if (!couiEffectsSupported || size == lastSize && density == lastDensity) return effect
+    private val shader by lazy {
+        RuntimeShader(CouiEdgeShader).apply {
+            setFloatUniform("uMixColor", mix.red, mix.green, mix.blue, mix.alpha)
+            setFloatUniform("uBlendColor", blend.red, blend.green, blend.blue, blend.alpha)
+            setFloatUniform("uUseLightEdgeColor", if (style == CouiEdgeStyle.Light) 1f else 0f)
+            setFloatUniform("uContourGlowEnabled", if (contourGlowEnabled) 1f else 0f)
         }
-        if (!couiEffectsSupported) return RenderEffect.createOffsetEffect(0f, 0f).also { cachedEffect = it }
+    }
+
+    /** 设备跑不动着色器时为 null：不做这一步。 */
+    fun renderEffect(size: Size, density: Float): RenderEffect? {
+        if (!couiEffectsSupported) return null
+        cachedEffect?.let { if (size == lastSize && density == lastDensity) return it }
         shader.setCouiContourUniforms(size, density, radiusPx, cornerWeight, innerGlowAlpha, lineAlpha)
         // 与现有模糊层一致, uniform 更新后重建 effect, 不复用旧尺寸的 native 快照。
-        val effect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+        val effect = RuntimeShaderEffect(shader, "content")
         cachedEffect = effect
         lastSize = size
         lastDensity = density

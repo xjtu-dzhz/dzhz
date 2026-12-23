@@ -1,8 +1,10 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.RuntimeShader
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shader
+import com.kyant.backdrop.RuntimeShader
+import com.kyant.backdrop.asComposeShader
 
 /** 独立轮廓预设；Menu 保留既有菜单分布，Dialog/Button 对应原厂 ShadowEdge Drawable。 */
 enum class CouiContourStyle { Menu, Dialog, Button }
@@ -30,7 +32,7 @@ class CouiContour(private val floating: Boolean = false, private val style: Coui
         lineAlpha: Float,
         effectAlpha: Float,
         lineWidthPx: Float = 2.5f * density,
-    ): RuntimeShader {
+    ): Shader {
         require(radiusPx.isFinite() && radiusPx >= 0f) { "圆角半径必须为有限非负值" }
         require(cornerWeight.isFinite() && cornerWeight >= if (style == CouiContourStyle.Menu) 2f else 1f) { "圆角权重不符合所选轮廓预设" }
         require(innerGlowAlpha.isFinite() && innerGlowAlpha in 0f..1f) { "内晕透明度必须为 0 到 1 的有限值" }
@@ -84,7 +86,7 @@ class CouiContour(private val floating: Boolean = false, private val style: Coui
                 }
             }
         }
-        return shader
+        return shader.asComposeShader()
     }
 
     private data class NativeParameters(val size: Size, val density: Float, val radius: Float,

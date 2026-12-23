@@ -1,8 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.BlendMode
-import android.graphics.Paint
-import android.graphics.RuntimeShader
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
@@ -16,9 +13,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
@@ -26,6 +25,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntSize
+import com.kyant.backdrop.asComposeShader
 import kotlinx.coroutines.CoroutineScope
 
 /** 原厂跟手光预设; 半径及光源高度使用设备像素, 不随 density 换算。 */
@@ -33,8 +33,8 @@ enum class SpotlightPreset(
     internal val lightIntensity: Float,
     internal val darkIntensity: Float,
     internal val endRadius: Float,
-    internal val darkBlendMode: BlendMode = BlendMode.OVERLAY,
-    internal val lightBlendMode: BlendMode = BlendMode.OVERLAY,
+    internal val darkBlendMode: BlendMode = BlendMode.Overlay,
+    internal val lightBlendMode: BlendMode = BlendMode.Overlay,
     internal val ambient: Float = 0.4f,
     internal val diffuse: Float = 0.4f,
     internal val noise: Float = 0.08f,
@@ -42,9 +42,9 @@ enum class SpotlightPreset(
     TranslucentLarge1(0.6f, 0.1f, 800f),
     OpaqueSmall1(0.6f, 0.5f, 500f),
     OpaqueMedium1(0.6f, 0.8f, 500f),
-    OpaqueSmall2(1f, 0.15f, 500f, BlendMode.PLUS),
-    OpaqueMedium2(1f, 0.15f, 500f, BlendMode.PLUS),
-    ChipTab(0.2f, 0.3f, 600f, BlendMode.SRC_OVER, BlendMode.PLUS, 0.1f, 0.5f, 0f),
+    OpaqueSmall2(1f, 0.15f, 500f, BlendMode.Plus),
+    OpaqueMedium2(1f, 0.15f, 500f, BlendMode.Plus),
+    ChipTab(0.2f, 0.3f, 600f, BlendMode.SrcOver, BlendMode.Plus, 0.1f, 0.5f, 0f),
 }
 
 private data class SpotlightStyle(
@@ -54,7 +54,7 @@ private data class SpotlightStyle(
     val lightHeight: Float,
     val noise: Float,
     val dither: Float,
-    val blendMode: BlendMode = BlendMode.OVERLAY,
+    val blendMode: BlendMode = BlendMode.Overlay,
     val startRadius: Float = 100f,
     val endRadius: Float = 800f,
     val color: Color = Color.White,
@@ -129,7 +129,6 @@ private fun runtimeSpotlight(
     }
     // 每次画之前四个 uniform 全部重设、随即录制，可以全进程共用（见 CouiShaderCache）
     val shader = remember { CouiShaderCache.get(SpotlightShader) }
-    val paint = remember(style.blendMode) { Paint().apply { blendMode = style.blendMode } }
     var inputCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val touchModifier = Modifier
         .onGloballyPositioned { inputCoordinates = it }
@@ -205,11 +204,11 @@ private fun runtimeSpotlight(
         }
     val drawSpotlight: DrawScope.() -> Unit = {
         val progress = light.progress
-        val canvas = drawContext.canvas.nativeCanvas
+        val hardware = drawContext.canvas.couiRunsShaders
         if (progress > 0f && size.width > 0f && size.height > 0f) {
-            light.reportDraw(canvas.isHardwareAccelerated, IntSize(size.width.toInt(), size.height.toInt()), progress)
+            light.reportDraw(hardware, IntSize(size.width.toInt(), size.height.toInt()), progress)
         }
-        if (progress > 0f && size.width > 0f && size.height > 0f && canvas.isHardwareAccelerated) {
+        if (progress > 0f && size.width > 0f && size.height > 0f && hardware) {
             val position = light.position
             shader.setFloatUniform("resolution", size.width, size.height)
             shader.setFloatUniform(
@@ -218,9 +217,9 @@ private fun runtimeSpotlight(
             )
             shader.setFloatUniform("u_lightColorAndAmbient", style.color.red, style.color.green, style.color.blue, style.ambient)
             shader.setFloatUniform("u_lightingParams", style.diffuse, style.lightHeight, style.noise, style.dither)
-            // 与 COUISpotLightEffectDrawable 一致, 每帧把更新后的 shader 交给独立 Paint。
-            paint.shader = shader
-            canvas.drawPaint(paint)
+            // 四周多画一像素：外层按形状裁，矩形自己的边不能再抗锯齿一次。
+            drawRect(ShaderBrush(shader.asComposeShader()), Offset(-1f, -1f), Size(size.width + 2f, size.height + 2f),
+                blendMode = style.blendMode)
         }
     }
     return touchModifier to if (visible) drawSpotlight else null

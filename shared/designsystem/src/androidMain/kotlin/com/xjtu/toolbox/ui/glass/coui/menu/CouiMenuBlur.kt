@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.ui.glass.coui.menu
 
-import android.graphics.RenderEffect
+import com.kyant.backdrop.internal.RuntimeShaderEffect
 import com.xjtu.toolbox.ui.glass.coui.CouiShaderCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import com.xjtu.toolbox.ui.glass.coui.couiEffectsSupported
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.CompositingStrategy
@@ -143,15 +142,13 @@ class CouiMenuBlur internal constructor(
             return
         }
         downsampleShader.setFloatUniform("inputSize", captureSize.width.toFloat(), captureSize.height.toFloat())
-        layers[0].renderEffect = RenderEffect.createRuntimeShaderEffect(downsampleShader, "child")
-            .asComposeRenderEffect()
+        layers[0].renderEffect = RuntimeShaderEffect(downsampleShader, "child")
         val shader = blurShader
         repeat(9) { index ->
             shader.setFloatUniform("inputSize", blurSize.width.toFloat(), blurSize.height.toFloat())
             // fastKawase 的 radius 分支先减十, p=10, 再执行 i=1..9; 160 对应原菜单取样。
             shader.setFloatUniform("in_blurOffset", (index + 1) * ((radius - 10f) / (9f * 10f)) / 8f)
-            layers[index + 1].renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "child")
-                .asComposeRenderEffect()
+            layers[index + 1].renderEffect = RuntimeShaderEffect(shader, "child")
         }
     }
 }

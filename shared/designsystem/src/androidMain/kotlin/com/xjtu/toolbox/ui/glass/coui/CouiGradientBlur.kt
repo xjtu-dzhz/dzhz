@@ -1,14 +1,11 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -22,9 +19,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.CouiBackdropEffectScope
-import com.xjtu.toolbox.ui.glass.coui.DrawCouiBackdropNode
+import com.kyant.backdrop.internal.RuntimeShaderEffect
 import kotlin.math.ceil
 
 private const val BlurOffsetPx = 2f
@@ -188,8 +183,7 @@ private class CouiGradientRenderer(
             shader.setFloatUniform("gradientTop", (padding + height - gradientHeight) * resolution)
             shader.setFloatUniform("gradientHeight", gradientHeight * resolution)
             // RenderEffect 保存 uniform 快照; 仅几何改变时更新, 普通滚动复用。
-            passes[index].renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "child")
-                .asComposeRenderEffect()
+            passes[index].renderEffect = RuntimeShaderEffect(shader, "child")
         }
         lastSize = size
         lastHeight = height

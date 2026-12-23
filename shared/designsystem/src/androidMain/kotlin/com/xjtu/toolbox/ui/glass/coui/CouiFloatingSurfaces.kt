@@ -1,11 +1,5 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.graphics.BlendMode
-import android.graphics.BlendModeColorFilter
-import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
-import android.graphics.Shader
-import android.util.DisplayMetrics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,14 +11,17 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -33,17 +30,17 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
+import com.kyant.backdrop.internal.ColorFilterEffect
+import com.kyant.backdrop.internal.OverlayEffect
+import com.kyant.backdrop.internal.RuntimeShaderEffect
+import com.kyant.backdrop.internal.chain
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -62,7 +59,7 @@ data class CouiFloatingMaterial(
     val secondColor: Color,
     val edgeAlpha: Float,
     val innerGlowAlpha: Float,
-    val secondBlendMode: BlendMode = BlendMode.LUMINOSITY,
+    val secondBlendMode: BlendMode = BlendMode.Luminosity,
     val blurRadius: Float = 25f,
     val strokeType: Int = 1,
     val index: Int = 2,
@@ -98,7 +95,7 @@ data class CouiFloatingShadow(
     val smoothCorner: Boolean = false,
 )
 
-/** 创建时直接验证原生片段能否编译; 宿主负责报告失败, 不在绘制时吞没错误。 */
+/** 创建时直接验证着色器能否编译; 宿主负责报告失败, 不在绘制时吞没错误。 */
 class CouiFloatingRenderer private constructor(internal val surfaceCount: Int) {
     constructor() : this(3)
 
@@ -111,13 +108,13 @@ class CouiFloatingRenderer private constructor(internal val surfaceCount: Int) {
     internal val causticShaders by lazy { List(surfaceCount) { CouiShaderCache.get(CouiCausticShader) } }
     internal val shadowRenderer = CouiShadowRenderer(surfaceCount)
     internal val destinationEffect by lazy {
-        RenderEffect.createRuntimeShaderEffect(
+        RuntimeShaderEffect(
             CouiShaderCache.get("uniform shader image; half4 main(float2 p) { return image.eval(p); }"), "image",
         )
     }
 
     init {
-        // 创建时编译片段, 失败在宿主这一侧暴露; 低版本不跑 AGSL。
+        // 创建时编译片段, 失败在宿主这一侧暴露; 跑不动特效的设备不编译。
         if (couiEffectsSupported) { shaders; causticShaders; destinationEffect }
     }
 
@@ -234,7 +231,6 @@ private fun Modifier.floatingSurfaces(
     // 简化光效：材质与模糊照旧，光晕、焦散、投影不画
     val reduced = com.xjtu.toolbox.ui.components.LocalReducedEffects.current
     val glowOn = contourGlowEnabled && !reduced
-    val view = LocalView.current
     // 低版本底色。多数页面不提供 LocalCouiDarkTheme，要退回 App 的深浅色，否则夜间模式下也是浅底
     val fallbackColor = if (LocalCouiDarkTheme.current ?: LocalIsDarkTheme.current) Color(0xFF2B2B2B) else Color(0xFFF5F5F5)
     val shadowLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
@@ -250,18 +246,14 @@ private fun Modifier.floatingSurfaces(
     val causticEffects = remember(renderer, shadows, density, foregroundComposition) {
         Array(renderer.surfaceCount) { EffectMemo() }
     }
-    // 屏幕短边只在换屏、折叠时变，不必每次重建都问一遍系统；NaN = 还没取
-    val defaultLightZ = remember(view, density, LocalConfiguration.current) { floatArrayOf(Float.NaN) }
+    val displayShortSide = rememberDisplayShortSideDp()
     val materialInputs = remember(materials) {
         materials.map { material ->
             // 顶栏默认半径为零, 仍须保留采样及两层混色。
-            val blur = if (material.blurRadius == 0f) {
-                RenderEffect.createOffsetEffect(0f, 0f)
-            } else {
-                RenderEffect.createBlurEffect(material.blurRadius, material.blurRadius, Shader.TileMode.MIRROR)
-            }
-            val color1 = RenderEffect.createColorFilterEffect(BlendModeColorFilter(material.firstColor.toArgb(), material.firstBlendMode), blur)
-            RenderEffect.createColorFilterEffect(BlendModeColorFilter(material.secondColor.toArgb(), material.secondBlendMode), color1)
+            val blur = if (material.blurRadius == 0f) null
+                else BlurEffect(material.blurRadius, material.blurRadius, TileMode.Mirror)
+            val color1 = ColorFilterEffect(blur, ColorFilter.tint(material.firstColor, material.firstBlendMode))
+            ColorFilterEffect(color1, ColorFilter.tint(material.secondColor, material.secondBlendMode))
         }
     }
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
@@ -289,8 +281,8 @@ private fun Modifier.floatingSurfaces(
             // 已经排进去的 patch 各占哪一块：后面的 patch 只重放和自己有交叠的那些
             val patchBounds = HashMap<GraphicsLayer, Rect>()
             fun appendPatch(layer: GraphicsLayer, crop: Rect,
-                blendMode: ComposeBlendMode = ComposeBlendMode.Src,
-                includePrefix: Boolean = true, effect: (Rect) -> androidx.compose.ui.graphics.RenderEffect) {
+                blendMode: BlendMode = BlendMode.Src,
+                includePrefix: Boolean = true, effect: (Rect) -> RenderEffect) {
                 val clipped = crop.intersect(viewport)
                 if (clipped.width <= 0f || clipped.height <= 0f) return
                 val bounds = Rect(floor(clipped.left), floor(clipped.top), ceil(clipped.right), ceil(clipped.bottom))
@@ -317,14 +309,8 @@ private fun Modifier.floatingSurfaces(
                         .also { outlineCache[index] = it }
             }
             val beforeClips = if (beforeContent != null) outlines.map { it.path } else emptyList()
-            if (defaultLightZ[0].isNaN()) {
-                val metrics = DisplayMetrics()
-                @Suppress("DEPRECATION")
-                checkNotNull(view.display).getRealMetrics(metrics)
-                // PJZ110 renderer 的默认资源与显示尺寸校准; 不继承其他 OEM 的不同光照主题。
-                defaultLightZ[0] = 500f * density * (2f + min(metrics.widthPixels, metrics.heightPixels) /
-                    (450f * metrics.density)) / 3f
-            }
+            // PJZ110 renderer 的默认资源与显示尺寸校准; 不继承其他 OEM 的不同光照主题。
+            val defaultLightZ = 500f * density * (2f + displayShortSide.value / 450f) / 3f
             val windowOrigin = target.localToWindow(Offset.Zero)
             nodes.forEachIndexed { index, node ->
                 if (!node.visible) return@forEachIndexed
@@ -362,7 +348,7 @@ private fun Modifier.floatingSurfaces(
                             drawOutline(outlines[index].outline, fallbackColor, alpha = node.alpha)
                             // 只叠普通覆盖的着色；中性玻璃的 COLOR_DODGE / OVERLAY 着色按覆盖画会把整块压暗
                             val material = materials[index]
-                            if (material.firstBlendMode == android.graphics.BlendMode.SRC_OVER) {
+                            if (material.firstBlendMode == BlendMode.SrcOver) {
                                 drawOutline(outlines[index].outline, material.firstColor, alpha = node.alpha)
                             }
                         }
@@ -390,7 +376,7 @@ private fun Modifier.floatingSurfaces(
                         shadow.causticColor.blue, shadow.causticColor.alpha * node.alpha, shadow.layout.left, shadow.layout.top,
                         shadow.layout.right, shadow.layout.bottom, shadow.sdf, shadow.power, shadow.powerMix,
                         shadow.speed, 0.45f, 0.6f))
-                }.let { RenderEffect.createRuntimeShaderEffect(it, "u_originShader") }
+                }.let { RuntimeShaderEffect(it, "u_originShader") }
             }
             // 材质这一趟。patch 尺寸、自己的透明度、每个主体相对 patch 的位置与形变：所有 uniform 都由它们算出
             fun materialKey(index: Int, bounds: Rect): FloatArray {
@@ -448,15 +434,13 @@ private fun Modifier.floatingSurfaces(
                 shader.setFloatUniform("u_edgeArray", edge)
                 shader.setFloatUniform("u_shadowArray", glow)
                 shader.setFloatUniform("u_shadowShapeCtxArray", floatingShadowShapeContext(ball, glow))
-                shader.setColorUniform("u_color", Color.Transparent.toArgb())
-                shader.setColorUniform("u_themeTint", material.themeTint.toArgb())
-                val effect = RenderEffect.createChainEffect(
-                    RenderEffect.createRuntimeShaderEffect(shader, "u_originShader"), materialInputs[index],
-                )
+                shader.setColorUniform("u_color", Color.Transparent)
+                shader.setColorUniform("u_themeTint", material.themeTint)
+                val effect = materialInputs[index].chain(RuntimeShaderEffect(shader, "u_originShader"))
                 // 分开材质前景与完整背景, 不让材质 patch 外沿覆盖实际 destination。
                 // shortcut: 采样源不含兄弟前景; 需严格对齐重叠光效时应补全 destination 绘制顺序。
                 return if (foregroundComposition) effect else
-                    RenderEffect.createBlendModeEffect(renderer.destinationEffect, effect, BlendMode.SRC_OVER)
+                    OverlayEffect(renderer.destinationEffect, effect)
             }
             fun causticRect(index: Int): Rect {
                 val node = nodes[index]
@@ -482,7 +466,7 @@ private fun Modifier.floatingSurfaces(
                     if (hasCaustic(index) && !merged) {
                         // 顶栏不回填背景; 默认路径仍保留完整 destination, 不改成 PLUS 光贡献。
                         appendPatch(causticLayers[index], causticRect(index),
-                            blendMode = if (foregroundComposition) ComposeBlendMode.SrcOver else ComposeBlendMode.Src,
+                            blendMode = if (foregroundComposition) BlendMode.SrcOver else BlendMode.Src,
                             includePrefix = !foregroundComposition) { bounds ->
                             causticEffects[index].get(causticKey(index, bounds)) { makeCaustic(index, bounds) }
                         }
@@ -498,12 +482,12 @@ private fun Modifier.floatingSurfaces(
                         }
                     }
                     appendPatch(materialLayers[index], crop,
-                        blendMode = if (foregroundComposition) ComposeBlendMode.SrcOver else ComposeBlendMode.Src,
+                        blendMode = if (foregroundComposition) BlendMode.SrcOver else BlendMode.Src,
                         includePrefix = !foregroundComposition) { bounds ->
                         if (withCaustic) {
                             materialEffects[index].get(causticKey(index, bounds) + materialKey(index, bounds)) {
                                 // 光晕在下、材质在上，和分开画时的次序一样
-                                RenderEffect.createBlendModeEffect(makeCaustic(index, bounds), makeMaterial(index, bounds), BlendMode.SRC_OVER)
+                                OverlayEffect(makeCaustic(index, bounds), makeMaterial(index, bounds))
                             }
                         } else {
                             materialEffects[index].get(materialKey(index, bounds)) { makeMaterial(index, bounds) }
@@ -527,11 +511,11 @@ private fun Modifier.floatingSurfaces(
                         drawIntoCanvas { canvas ->
                             val roundedRect = node.cornerRadius != null &&
                                 node.resolvedCornerRadius < min(bounds.width, bounds.height) * 0.5f
-                            renderer.shadowRenderer.draw(canvas.nativeCanvas, index, bounds.width, bounds.height,
+                            renderer.shadowRenderer.draw(canvas, index, bounds.width, bounds.height,
                                 node.scaleX, node.scaleY, windowOrigin.x + layer.translationX,
                                 windowOrigin.y + layer.translationY, node.alpha, shadows[index].color.toArgb(),
                                 shadows[index].elevation, shadows[index].lightY,
-                                if (shadows[index].lightZ > 0f) shadows[index].lightZ else defaultLightZ[0],
+                                if (shadows[index].lightZ > 0f) shadows[index].lightZ else defaultLightZ,
                                 shadows[index].lightRadius,
                                 if (roundedRect) CouiShadowOutline.RoundRect
                                 else if (shadows[index].smoothCorner) CouiShadowOutline.SmoothCapsule else CouiShadowOutline.Oval,
@@ -569,11 +553,11 @@ private class CachedOutline(val shape: Shape, val size: Size, val direction: and
 /** 一块 patch 上一次的着色器参数和建出来的效果。RenderEffect 存的是 uniform 的快照，参数逐项相同就原样复用。 */
 private class EffectMemo {
     private var key: FloatArray? = null
-    private var effect: androidx.compose.ui.graphics.RenderEffect? = null
+    private var effect: RenderEffect? = null
 
-    fun get(key: FloatArray, make: () -> RenderEffect): androidx.compose.ui.graphics.RenderEffect {
+    fun get(key: FloatArray, make: () -> RenderEffect): RenderEffect {
         effect?.takeIf { this.key.contentEquals(key) }?.let { return it }
-        return make().asComposeRenderEffect().also {
+        return make().also {
             this.key = key
             effect = it
         }

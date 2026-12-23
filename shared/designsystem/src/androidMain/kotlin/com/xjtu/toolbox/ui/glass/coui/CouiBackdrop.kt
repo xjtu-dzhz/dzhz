@@ -1,12 +1,8 @@
 package com.xjtu.toolbox.ui.glass.coui
 
-import android.os.SystemClock
-import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
@@ -14,11 +10,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.isFinite
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -34,13 +28,11 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.node.requireView
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.ceil
-import org.json.JSONObject
 
 /**
  * 每个源只挂到一个内容节点, 该子树不得采样自身。parent 用于叠加所属窗口。
@@ -52,16 +44,14 @@ import org.json.JSONObject
 @Composable
 fun rememberCouiBackdrop(
     parent: CouiBackdrop? = null,
-    diagnosticName: String? = null,
     sampleOnly: Boolean = false,
     drawSource: ContentDrawScope.() -> Unit = { drawContent() },
 ): CouiBackdrop {
-    var diagnosticGeneration by remember { mutableIntStateOf(0) }
-    val layer = key(diagnosticGeneration) { rememberGraphicsLayer() }
-    val snapshotLayer = key(diagnosticGeneration) { rememberGraphicsLayer() }
+    val layer = rememberGraphicsLayer()
+    val snapshotLayer = rememberGraphicsLayer()
     val source = rememberUpdatedState(drawSource)
-    return remember(layer, snapshotLayer, parent, diagnosticName, sampleOnly) {
-        CouiBackdrop(layer, snapshotLayer, parent, diagnosticName, { diagnosticGeneration++ }, sampleOnly) { source.value(this) }
+    return remember(layer, snapshotLayer, parent, sampleOnly) {
+        CouiBackdrop(layer, snapshotLayer, parent, sampleOnly) { source.value(this) }
     }
 }
 
@@ -75,15 +65,9 @@ class CouiBackdrop internal constructor(
     private val layer: GraphicsLayer,
     private val snapshotLayer: GraphicsLayer,
     private val parent: CouiBackdrop?,
-    internal val diagnosticName: String?,
-    private val recreateForDiagnostics: () -> Unit,
     private val sampleOnly: Boolean,
     private val drawSource: ContentDrawScope.() -> Unit,
 ) {
-    private var drawPassCount = 0L
-    private var recordCallbackCount = 0L
-    private var sampleCount = 0L
-    private var lastRecordMs = 0L
     // 主内容默认不离屏（Auto）：正文直接全分辨率画上屏。
     // 当同一份源有 >= 2 个玻璃消费者时，自动通过 0.5x 的离屏 snapshotLayer 共享单次栅格化结果，
     // 避免整页 DisplayList 在 RenderThread 上被各处玻璃重复重放 N 遍。
@@ -189,9 +173,8 @@ class CouiBackdrop internal constructor(
 
     /** 目标 DrawScope 原点须对应 target; 扩展采样区由调用方平移。 */
     fun draw(scope: DrawScope, target: LayoutCoordinates) {
-        if (CouiRenderDiagnostics.enabled) sampleCount++
         // 铺满当前裁剪区：补丁按自身位置平移画布，按 scope 尺寸画的矩形盖不到右端的附件
-        if (base.alpha > 0f) scope.drawContext.canvas.nativeCanvas.drawColor(base.toArgb())
+        if (base.alpha > 0f) scope.fillClip(base)
         if (!substitutes.needsShell) {
             val bodies = substitutes.bodies
             for (i in bodies.indices) bodies[i].draw(scope, target)
@@ -252,9 +235,8 @@ class CouiBackdrop internal constructor(
     }
 
     internal fun recordAndDraw(scope: ContentDrawScope) {
-        if (CouiRenderDiagnostics.enabled) drawPassCount++
         // 无任何玻璃消费者时直接透传绘制，跳过离屏/图层录制（如首页无悬浮球时的 AppRoot 源）
-        if (activeConsumers == 0 && !CouiRenderDiagnostics.enabled) {
+        if (activeConsumers == 0) {
             recorded = false
             snapshotRecorded = false
             if (!sampleOnly) drawSource(scope)
@@ -262,13 +244,7 @@ class CouiBackdrop internal constructor(
         }
         scope.apply {
             // 使用 DrawScope 的 record 重定向 Canvas, 补底和 drawContent 共用同一份录制。
-            layer.record {
-                if (CouiRenderDiagnostics.enabled) {
-                    recordCallbackCount++
-                    lastRecordMs = SystemClock.uptimeMillis()
-                }
-                drawSource(this@apply)
-            }
+            layer.record { drawSource(this@apply) }
             if (!sampleOnly) drawLayer(layer)
         }
         if (!isolate && sharedSnapshot) {
@@ -292,42 +268,6 @@ class CouiBackdrop internal constructor(
         invalidate()
     }
 
-    internal fun diagnosticState(): JSONObject = JSONObject()
-        .put("name", diagnosticName ?: "unnamed")
-        .put("layerId", layer.layerId)
-        .put("ownerViewId", layer.ownerViewId)
-        .put("parentLayerId", parent?.layer?.layerId ?: JSONObject.NULL)
-        .put("recorded", recorded)
-        .put("released", layer.isReleased)
-        .put("width", layer.size.width)
-        .put("height", layer.size.height)
-        .put("alpha", layer.alpha.toDouble())
-        .put("clip", layer.clip)
-        .put("outline", layer.outline.toString())
-        .put("scaleX", layer.scaleX.toDouble())
-        .put("scaleY", layer.scaleY.toDouble())
-        .put("translationX", layer.translationX.toDouble())
-        .put("translationY", layer.translationY.toDouble())
-        .put("blendMode", layer.blendMode.toString())
-        .put("compositingStrategy", layer.compositingStrategy.toString())
-        .put("isolated", isolate)
-        .put("activeConsumers", activeConsumers)
-        .put("drawPassCount", drawPassCount)
-        .put("recordCallbackCount", recordCallbackCount)
-        .put("sampleCount", sampleCount)
-        .put("lastRecordMs", lastRecordMs)
-        .put("coordinates", diagnosticCoordinates(coordinates))
-
-    internal suspend fun diagnosticCapture(): ImageBitmap {
-        check(recorded && !layer.isReleased) { "采样层尚未就绪或已释放: $diagnosticName" }
-        return layer.toImageBitmap().also {
-            check(recorded && !layer.isReleased) { "采样层在导出期间失效: $diagnosticName" }
-        }
-    }
-
-    internal fun diagnosticRecreate() {
-        recreateForDiagnostics()
-    }
 }
 
 private data class BackdropElement(val backdrop: CouiBackdrop) : ModifierNodeElement<BackdropNode>() {
@@ -336,15 +276,11 @@ private data class BackdropElement(val backdrop: CouiBackdrop) : ModifierNodeEle
     override fun update(node: BackdropNode) {
         if (node.backdrop === backdrop) return
         val coordinates = node.backdrop.coordinates
-        CouiRenderDiagnostics.detachSource(node.backdrop)
         node.backdrop.detachHost()
         node.backdrop.detach()
         node.backdrop = backdrop
         backdrop.coordinates = coordinates
-        if (node.isAttached) {
-            node.bindHost()
-            CouiRenderDiagnostics.attachSource(backdrop) { node.invalidateDraw() }
-        }
+        if (node.isAttached) node.bindHost()
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -352,53 +288,26 @@ private data class BackdropElement(val backdrop: CouiBackdrop) : ModifierNodeEle
     }
 }
 
-private class BackdropNode(var backdrop: CouiBackdrop) : Modifier.Node(), DrawModifierNode,
-    GlobalPositionAwareModifierNode, ViewTreeObserver.OnPreDrawListener, ViewTreeObserver.OnWindowFocusChangeListener {
-    private var observer: ViewTreeObserver? = null
-    private var preDrawListening = false
+private class BackdropNode(var backdrop: CouiBackdrop) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+    private var stopPreDraw: (() -> Unit)? = null
 
     fun bindHost() {
         backdrop.attachHost(
             invalidator = { if (isAttached) invalidateDraw() },
+            // 仅在出现跨窗口采样者（菜单/弹窗）时才监听每帧绘制，平时零开销。
             enablePreDraw = {
-                if (isAttached && !preDrawListening) {
-                    val vto = observer?.takeIf { it.isAlive } ?: requireView().viewTreeObserver.also { observer = it }
-                    vto.addOnPreDrawListener(this)
-                    preDrawListening = true
-                }
+                if (isAttached && stopPreDraw == null) stopPreDraw = observePreDraw { backdrop.invalidate() }
             },
         )
     }
 
-    override fun onAttach() {
-        // 仅在出现跨窗口采样者（菜单/弹窗）时才懒注册 OnPreDrawListener，平时零帧监听开销。
-        bindHost()
-        if (CouiRenderDiagnostics.enabled) {
-            observer = requireView().viewTreeObserver.also { it.addOnWindowFocusChangeListener(this) }
-            CouiRenderDiagnostics.attachSource(backdrop) { invalidateDraw() }
-        }
-    }
+    override fun onAttach() = bindHost()
 
     override fun onDetach() {
-        val current = observer?.takeIf { it.isAlive } ?: runCatching { requireView().viewTreeObserver }.getOrNull()
-        if (preDrawListening) {
-            current?.removeOnPreDrawListener(this)
-            preDrawListening = false
-        }
-        current?.removeOnWindowFocusChangeListener(this)
-        CouiRenderDiagnostics.detachSource(backdrop)
-        observer = null
+        stopPreDraw?.invoke()
+        stopPreDraw = null
         backdrop.detachHost()
         backdrop.detach()
-    }
-
-    override fun onPreDraw(): Boolean {
-        backdrop.invalidate()
-        return true
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        CouiRenderDiagnostics.event("window.focus source=${backdrop.diagnosticName} focused=$hasFocus")
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -407,3 +316,11 @@ private class BackdropNode(var backdrop: CouiBackdrop) : Modifier.Node(), DrawMo
 
     override fun ContentDrawScope.draw() = backdrop.recordAndDraw(this)
 }
+
+/** 铺满当前裁剪区，不管画布平移到了哪里。 */
+private fun DrawScope.fillClip(color: Color) {
+    drawRect(color, Offset(-FarAway, -FarAway), Size(FarAway * 2f, FarAway * 2f))
+}
+
+/** 比任何窗口都大，又不至于让浮点丢精度。 */
+private const val FarAway = 32_768f
