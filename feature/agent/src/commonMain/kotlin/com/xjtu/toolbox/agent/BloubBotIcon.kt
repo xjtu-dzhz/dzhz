@@ -73,6 +73,8 @@ fun BloubBotIcon(
     voiceLevel: () -> Float = { 0f },
     /** 姿势自己看的方向（踱步看前面、扒在边上看里侧）：没有 [gaze] 和 [glance] 时才用，不算在盯着手指。 */
     aim: () -> Offset? = { null },
+    /** 踱步走了几步，见 [PidaiMotion.gait]；null = 按时间原地踏步。 */
+    gait: (() -> Float)? = null,
     /**
      * 经典小岱的描边与眼睛底色。直接站在页面上（身后没有圆盘）时给纸色：身体和页面分得开，
      * 眼睛也不会透出后面的文字。null = 不描边，眼睛是真的洞。
@@ -80,7 +82,7 @@ fun BloubBotIcon(
     outline: Color? = null,
 ) {
     if (cast != null) {
-        CastIcon(cast, beat, modifier, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim)
+        CastIcon(cast, beat, modifier, frozenAt, gaze, glance, pokeSerial, kickSerial, voiceLevel, aim, gait)
         return
     }
     // 经典屁岱在听：姿态见 STATE_LISTEN，音量在这里让整只一鼓一鼓
@@ -106,6 +108,7 @@ fun BloubBotIcon(
     val currentGaze by rememberUpdatedState(gaze)
     val currentGlance by rememberUpdatedState(glance)
     val currentAim by rememberUpdatedState(aim)
+    val currentGait by rememberUpdatedState(gait)
     // 最近一次瞟眼的时刻，帧循环里读，不需要是 State
     val glanceAt = remember { doubleArrayOf(-10.0) }
     LaunchedEffect(glance?.serial) {
@@ -120,6 +123,7 @@ fun BloubBotIcon(
         val target = currentGaze()
             ?: currentGlance?.takeIf { now - glanceAt[0] < GLANCE_SECONDS }?.let { Offset(it.dx, it.dy) }
         val look = target ?: currentAim()
+        engine.gait = currentGait?.invoke()?.toDouble()
         engine.lookAt(yaw = (look?.x ?: 0f) * 28.0, pitch = -(look?.y ?: 0f) * 18.0)
         return target != null
     }
@@ -138,7 +142,10 @@ fun BloubBotIcon(
         PidaiBeat.PEEK -> "peek"
     }
 
-    var frame by remember { mutableStateOf<BotFrame?>(null) }
+    // 直接站在页面上的那只要和另一只同一帧换手（#952），第一帧就得有画面，不能先画占位的素球
+    var frame by remember {
+        mutableStateOf(if (outline == null) null else engine.apply { setShape(shape, -BotEngine.SHAPE_MORPH) }.sample(0.0))
+    }
 
     if (frozenAt != null) {
         // 冻结缩略图：状态与形状都摆到 0 时刻，再按 [frozenAt] 采一帧。

@@ -46,10 +46,12 @@ internal fun CastIcon(
     kickSerial: Int,
     voiceLevel: () -> Float = { 0f },
     aim: () -> Offset? = { null },
+    gait: (() -> Float)? = null,
 ) {
     val engine = remember(cast) { CastEngine(cast) }
     val currentVoice by rememberUpdatedState(voiceLevel)
-    val sketch = remember { Sketch() }
+    // 第一帧就要有画面：底栏和子页两只同一帧换手
+    val sketch = remember(engine) { Sketch().also { engine.sample(0.0, it) } }
     val paths = remember { ArrayList<Path>() }
     val clock = remember { BotClock() }
     val drawn = remember { SketchFrame() }
@@ -66,6 +68,7 @@ internal fun CastIcon(
     val currentGaze by rememberUpdatedState(gaze)
     val currentGlance by rememberUpdatedState(glance)
     val currentAim by rememberUpdatedState(aim)
+    val currentGait by rememberUpdatedState(gait)
     val glanceAt = remember { doubleArrayOf(-10.0) }
     LaunchedEffect(glance?.serial, engine) {
         val g = glance ?: return@LaunchedEffect
@@ -78,6 +81,7 @@ internal fun CastIcon(
         val target = currentGaze()
             ?: currentGlance?.takeIf { now - glanceAt[0] < GLANCE_SECONDS }?.let { Offset(it.dx, it.dy) }
         val look = target ?: currentAim()
+        engine.gait = currentGait?.invoke()?.toDouble()
         engine.lookAt((look?.x ?: 0f).toDouble(), (look?.y ?: 0f).toDouble())
         return target != null
     }

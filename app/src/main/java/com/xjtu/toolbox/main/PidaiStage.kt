@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -107,6 +108,9 @@ internal class PidaiStage(
      * 悬浮球接手时由锚点把它整颗藏起（见 [PidaiStageHost]）。
      */
     val barAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
+
+    /** 底栏那只的身体。 */
+    val barMotion = PidaiMotion()
 
     /** 主界面此刻被上面的页盖住多少（0 = 没盖，1 = 盖满），跟着转场和返回手势逐帧变。 */
     var mainDepth: () -> Float by mutableStateOf({ 0f })
@@ -361,8 +365,8 @@ private fun smooth(x: Float): Float {
 }
 
 
-/** 球在底栏和停靠点之间走的那道弧，中途往屏幕里侧鼓出这么多。 */
-private val ORB_ARC = 22.dp
+/** 在底栏和停靠点之间是跳过去的：最高离直线这么高。 */
+private val HOP_HEIGHT = 44.dp
 
 /** 页内全屏的东西（思源里的视频播放器）开着的个数：路由没变、球却不该出来，见 [PidaiHideOrb]。 */
 private var orbHiders by mutableIntStateOf(0)
@@ -423,6 +427,10 @@ internal fun PidaiStageHost(
         { handing.value && stage.mainDepth() > 0.001f }
     }
     with(stage.barAnchor) { CoverWhile(covering) }
+    // 跳回底栏，落地
+    LaunchedEffect(stage) {
+        androidx.compose.runtime.snapshotFlow { away }.collectLatest { gone -> if (!gone && handing.value) stage.barMotion.land() }
+    }
     val lift: () -> Float = remember(covering) { { if (covering()) 1f else 0f } }
     AnimatedVisibility(
         visible = visible,
@@ -516,7 +524,7 @@ private fun FloatingOrb(
         // 底栏那只的位置换到这一层的坐标（这一层让开了系统栏）
         val insetLeft = WindowInsets.safeDrawing.getLeft(density, androidx.compose.ui.platform.LocalLayoutDirection.current)
         val insetTop = WindowInsets.safeDrawing.getTop(density)
-        val arcPx = with(density) { ORB_ARC.toPx() }
+        val hopPx = with(density) { HOP_HEIGHT.toPx() }
         val x = remember { Animatable(if (prefs.getInt("side", 1) > 0) maxX else margin) }
         val y = remember { Animatable(margin + (maxY - margin) * prefs.getFloat("y", 0.78f)) }
         // 屏幕转了、窗口变了：按记下的边和比例重新摆
@@ -546,17 +554,35 @@ private fun FloatingOrb(
         // 扒在边上几成：拎起来是 0，回到边上是 1
         val hang = remember { Animatable(1f) }
         val side: () -> Float = { if (x.value > (maxX + margin) / 2) 1f else -1f }
-        // 走到停靠点才开始探头；从底栏过来的路上还是平常的样子
+        // 跳到停靠点才开始探头；从底栏过来的路上还是平常的样子
         LaunchedEffect(maxX) {
             androidx.compose.runtime.snapshotFlow { if (!motion.held && travel() > 0.7f) side() else 0f }.collect { motion.edge = it }
         }
-        val settle: (Boolean) -> Unit = { right ->
+        // 松手后跳到边上，跳到几成了；1 = 没在跳
+        val leap = remember { Animatable(1f) }
+        val air: () -> Float = { maxOf(PidaiMotion.hopArc(leap.value), PidaiMotion.hopArc(travel())) }
+        // 从底栏跳过来，扒住的那一下
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow { travel() >= 0.999f }.collectLatest { if (it) motion.land() }
+        }
+        val throwTo: (Offset) -> Unit = { velocity ->
+            // 按甩出去的方向和速度定落点：往哪边甩就去哪边，不是只看松手时离哪边近
+            val right = x.value + velocity.x * THROW_SECONDS > (maxX + margin) / 2
+            val toX = if (right) maxX else margin
+            val toY = (y.value + velocity.y * THROW_SECONDS).coerceIn(margin, maxY)
+            prefs.edit()
+                .putInt("side", if (right) 1 else -1)
+                .putFloat("y", ((toY - margin) / (maxY - margin).coerceAtLeast(1f)).coerceIn(0f, 1f))
+                .apply()
+            motion.release()
             scope.launch {
-                motion.release()
-            }
-            scope.launch {
-                launch { hang.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)) }
-                x.animateTo(if (right) maxX else margin, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+                val far = kotlin.math.abs(toX - x.value) / maxX.coerceAtLeast(1f)
+                val flight = tween<Float>((220 + 220 * far).roundToInt(), easing = androidx.compose.animation.core.LinearEasing)
+                leap.snapTo(0f)
+                launch { x.animateTo(toX, flight) }
+                launch { y.animateTo(toY, flight) }
+                launch { hang.animateTo(1f, flight) }
+                leap.animateTo(1f, flight)
                 motion.land()
             }
         }
@@ -568,46 +594,49 @@ private fun FloatingOrb(
                     val edge = side()
                     // 停靠时身子往屏幕外藏一截，滚动时藏得更多
                     val aside = edge * (HANG_OUT.toPx() * hang.value + orb * 0.25f * tuck.value)
-                    val from = dock() ?: return@offset IntOffset((x.value + aside).roundToInt(), y.value.roundToInt())
+                    // 直线上走，竖直方向再叠一道抛物线
+                    val lifted = hopPx * (PidaiMotion.hopArc(t) + PidaiMotion.hopArc(leap.value))
+                    val from = dock() ?: return@offset IntOffset((x.value + aside).roundToInt(), (y.value - lifted).roundToInt())
                     val dockX = from.center.x - orb / 2 - insetLeft
                     val dockY = from.center.y - orb / 2 - insetTop
-                    // 直线上按 t 走，再往屏幕里侧鼓出一道弧：中途鼓得最多，两头贴回去
-                    val bulge = kotlin.math.sin(Math.PI * t.coerceIn(0f, 1f)).toFloat() * arcPx * -edge
                     IntOffset(
                         // 只在停靠点上才往外藏：从底栏走过来的路上不藏
-                        (dockX + (x.value - dockX) * t + bulge + aside * t).roundToInt(),
-                        (dockY + (y.value - dockY) * t).roundToInt(),
+                        (dockX + (x.value - dockX) * t + aside * t).roundToInt(),
+                        (dockY + (y.value - dockY) * t - lifted).roundToInt(),
                     )
                 }
                 // 贴着边，横着拎它时别触发系统的侧滑返回
                 .systemGestureExclusion()
                 .pointerInput(maxX, maxY) {
+                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                    // 这一块跟着手指走，局部坐标不变：速度按累计的位移算
+                    var moved = Offset.Zero
                     detectDragGestures(
                         onDragStart = {
                             com.xjtu.toolbox.agent.PidaiTouch.orbHeld = true
-                            motion.grab()
+                            tracker.resetTracking()
+                            moved = Offset.Zero
+                            scope.launch { leap.snapTo(1f) }
+                            scope.launch { motion.grab() }
                             scope.launch { hang.animateTo(0f, tween(120)) }
                         },
                         onDragCancel = {
                             com.xjtu.toolbox.agent.PidaiTouch.orbHeld = false
-                            settle(side() > 0f)
+                            throwTo(Offset.Zero)
                         },
                         onDrag = { change, delta ->
                             change.consume()
+                            moved += delta
+                            tracker.addPosition(change.uptimeMillis, moved)
                             scope.launch {
                                 x.snapTo((x.value + delta.x).coerceIn(margin, maxX))
                                 y.snapTo((y.value + delta.y).coerceIn(margin, maxY))
                             }
-                            scope.launch { motion.swing(delta.x.toDp().value) }
+                            scope.launch { motion.drag(delta.x) }
                         },
                         onDragEnd = {
                             com.xjtu.toolbox.agent.PidaiTouch.orbHeld = false
-                            val right = side() > 0f
-                            prefs.edit()
-                                .putInt("side", if (right) 1 else -1)
-                                .putFloat("y", ((y.value - margin) / (maxY - margin).coerceAtLeast(1f)).coerceIn(0f, 1f))
-                                .apply()
-                            settle(right)
+                            tracker.calculateVelocity().let { throwTo(Offset(it.x, it.y)) }
                         },
                     )
                 },
@@ -621,6 +650,7 @@ private fun FloatingOrb(
                 onBoundsChange = {},
                 fade = { (lift?.invoke() ?: 1f) * (1f - 0.5f * tuck.value) },
                 motion = motion,
+                air = air,
                 lean = { -side() * HANG_LEAN * hang.value * travel().coerceIn(0f, 1f) },
             )
             PageHintBubble(stage, onOpen, onRight = { side() > 0f })
@@ -629,7 +659,10 @@ private fun FloatingOrb(
 }
 
 /** 扒在边上时比平常的停靠点再往屏幕外藏多少。 */
-private val HANG_OUT = 22.dp
+private val HANG_OUT = 34.dp
+
+/** 松手时按当前速度再飞多久算落点。 */
+private const val THROW_SECONDS = 0.16f
 
 /** 扒在边上时头往里歪多少度。 */
 private const val HANG_LEAN = 14f

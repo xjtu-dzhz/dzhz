@@ -195,7 +195,7 @@ fun GlassBottomBar(
 private val COUI_BAR_TOP_PADDING = 16.dp
 
 /** 站在栏上的附件约有多高：气泡让到它头顶上面。 */
-private val PERCH_HEIGHT = 52.dp
+private val PERCH_HEIGHT = 54.dp
 
 /** 有附件站着时，气泡抬到它头顶上；[pillTop] 是栏的上沿离气泡原来落点还有多远。 */
 @Composable

@@ -358,31 +358,29 @@ val STATE_TRANSCRIBE = StateDef(
 )
 
 /**
- * 踱步：左一步右一步地摇，落脚时矮一点、抬脚时高一点。往哪边走由外面平移，眼睛看前面也由外面给方向。
- * 步子是周期函数，不设 loop：走多久都连着，不用每步眨一次眼去盖接缝。
+ * 踱步：一步一小跳，左右交替着歪，落脚压扁、腾空抻长。[t] 是走了几步（见 [BotEngine.gait]），整数时着地。
+ * 往哪边走由外面平移，看前面也由外面给方向。
  */
 val STATE_WALK = StateDef(
     id = "walk",
-    duration = 1.0,
-    morph = 0.2,
+    duration = 2.0,
+    morph = 0.15,
     blinkIn = false,
     baseBody = true,
     baseFace = false,
     pose = { t ->
-        val step = sin(t * TAU / WALK_STRIDE)
-        val lift = kotlin.math.abs(step)
-        val sy = 0.95 + 0.08 * lift
+        val phase = t - kotlin.math.floor(t)
+        val air = sin(PI * clamp01((phase - 0.18) / 0.64))
+        val side = if (kotlin.math.floor(t).toInt() % 2 == 0) 1.0 else -1.0
+        val sy = 0.93 + 0.11 * air
         base(
-            sil = circle(1.0, rot = 0.11 * step, cx = 0.03 * step, cy = (1.0 - sy) * 0.6 - 0.07 * lift, sx = 1.04 - 0.05 * lift, sy = sy),
-            gaze = HeadGaze(yaw = 0.0, pitch = 2.0 + 3.0 * lift, roll = 6.0 * step),
+            sil = circle(1.0, rot = 0.1 * side * air, cy = (1.0 - sy) * 0.8 - 0.14 * air, sx = 1.05 - 0.07 * air, sy = sy),
+            gaze = HeadGaze(yaw = 0.0, pitch = 2.0 + 3.0 * air, roll = 5.0 * side * air),
             split = EXPRESSION_ATTENTIF.split,
             eyes = EXPRESSION_ATTENTIF.eyes,
         )
     },
 )
-
-/** 走两步（一左一右）用多久。 */
-private const val WALK_STRIDE = 0.62
 
 /** 被拎起来：身子抻长、使劲扭，眼睛瞪大又挤成一条缝，头两边甩汗。 */
 val STATE_STRUGGLE = StateDef(

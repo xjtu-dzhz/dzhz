@@ -72,6 +72,9 @@ class CastPose {
         return m
     }
 
+    /** 踱步走了几步，整数时着地。迈步按它算，别自己按时间算，不然脚会打滑。 */
+    var gait = 0.0
+
     internal val level = DoubleArray(Act.entries.size)
     internal val time = DoubleArray(Act.entries.size)
 
@@ -126,6 +129,9 @@ class CastEngine(private val cast: CastCharacter) {
     private var winkAt = -10.0
 
     val pose = CastPose()
+
+    /** 见 [CastPose.gait]；null = 按时间原地踏步。 */
+    var gait: Double? = null
 
     /** 切到 [act]（null = 待命）。[replay] 为真时同一个一次性动作从头再播。 */
     fun play(act: Act?, now: Double, replay: Boolean = false) {
@@ -236,6 +242,7 @@ class CastEngine(private val cast: CastCharacter) {
             p.level[i] = level(i, now)
             p.time[i] = (now - start[i]).coerceAtLeast(0.0)
         }
+        p.gait = gait ?: (p.time[Act.WALK.ordinal] * com.xjtu.toolbox.agent.bot.BotEngine.STEPS_PER_SECOND)
         s.reset()
         s.group {
             if (squash != 0.0) {

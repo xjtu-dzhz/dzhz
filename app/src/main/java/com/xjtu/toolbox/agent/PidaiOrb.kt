@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -102,6 +103,8 @@ internal fun PidaiOrb(
     strolls: Boolean = false,
     /** 额外歪多少度，扒在边上时用。 */
     lean: () -> Float = { 0f },
+    /** 腾空几成，跳着换地方时用。 */
+    air: () -> Float = { 0f },
 ) {
     val style = pidaiNavAppearance()
     val plain = PidaiAppearanceHost.plain
@@ -119,6 +122,7 @@ internal fun PidaiOrb(
     val currentShown by rememberUpdatedState(shown)
     val currentFade by rememberUpdatedState(fade)
     val currentLean by rememberUpdatedState(lean)
+    val currentAir by rememberUpdatedState(air)
 
     // 新气泡冒出来的那一下蹦一下
     LaunchedEffect(bubble) { if (bubble != null && !plain) motion.land() }
@@ -126,22 +130,19 @@ internal fun PidaiOrb(
     val visible = LocalPageVisible.current.value && !LocalPageSettling.current.value
     val idle = strolls && visible && !plain && !excited && !thinking && voicePhase == VoicePhase.IDLE
     LaunchedEffect(idle) {
-        if (!idle) {
-            motion.comeHome()
-            return@LaunchedEffect
-        }
+        if (!idle) return@LaunchedEffect
+        val stride = with(density) { STRIDE.toPx() }
+        delay(STROLL_SETTLE_MS)
+        motion.walkHome(stride)
         while (true) {
             delay((STROLL_GAP_MIN_MS..STROLL_GAP_MAX_MS).random())
-            with(density) { motion.stroll((48..120).random().dp.toPx(), 34.dp.toPx()) }
+            motion.stroll(STROLL_STEPS.random(), stride)
         }
     }
 
-    // 脚底在画布里的高度：各角色不一样，站在栏上时按它对齐
-    val feet = when {
-        plain -> 0.5f + 0.5f / FIGURE_SCALE
-        else -> ((SKETCH_HALF + (style.cast?.floor ?: CLASSIC_FLOOR)) / (2 * SKETCH_HALF)).toFloat()
-    }
-    val feetInBox = 0.5f + (feet - 0.5f) * (FIGURE_SIZE * FIGURE_SCALE / PERCH_BOX)
+    val figure = remember(plain, style.cast, style.shape) { if (plain) PLAIN_FIGURE else figureOf(style) }
+    // 脚底在占的方块里的高度：站在栏上时按它对齐，落地以它为支点
+    val feetInBox = 0.5f + figure.feet / PERCH_BOX
     Box(
         modifier
             .offset { IntOffset(motion.walkX.roundToInt(), 0) }
@@ -163,13 +164,13 @@ internal fun PidaiOrb(
             // 声波纹画在小岱后面，滑到取消区变红
             if (phase != VoicePhase.IDLE) {
                 val hue = if (armed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-                VoiceRipples(phase, level = { voice?.level ?: 0f }, color = hue, modifier = Modifier.size(46.dp))
+                VoiceRipples(phase, level = { voice?.level ?: 0f }, color = hue, modifier = Modifier.size(FIGURE_WIDTH + 8.dp))
             }
             PidaiNavButton(
                 onClick = onTap,
                 excited = excited,
                 thinking = thinking,
-                diameter = FIGURE_SIZE,
+                diameter = figure.diameter,
                 paper = MiuixTheme.colorScheme.surface,
                 ink = style.ink,
                 cast = style.cast,
@@ -177,6 +178,7 @@ internal fun PidaiOrb(
                 gaze = gaze.look,
                 stance = motion.stance,
                 aim = { motion.aim },
+                gait = { motion.gait },
                 outline = MiuixTheme.colorScheme.surface,
                 voicePhase = phase,
                 voiceLevel = { voice?.level ?: 0f },
@@ -197,7 +199,7 @@ internal fun PidaiOrb(
                     if (voicePhase == VoicePhase.IDLE) mine = false
                 },
                 modifier = Modifier.fillMaxSize().then(gaze.track).graphicsLayer {
-                    with(motion) { pose(feetInBox, currentLean()) }
+                    with(motion) { pose(feetInBox, FIGURE_WIDTH.toPx(), currentLean(), currentAir()) }
                 },
             )
             // 这一页点开先出专属面板（不是对话）：头顶挂一颗小星标
@@ -206,7 +208,7 @@ internal fun PidaiOrb(
             if (mark > 0.01f) {
                 // 扒在右边时右半身在屏幕外，星标挂到露着的左边
                 val side = if (motion.edge > 0f) -1 else 1
-                PanelMark(Modifier.offset(x = (14 * side).dp, y = (-18).dp).graphicsLayer { scaleX = mark; scaleY = mark; alpha = mark.coerceAtMost(1f) })
+                PanelMark(Modifier.offset(x = (18 * side).dp, y = (-20).dp).graphicsLayer { scaleX = mark; scaleY = mark; alpha = mark.coerceAtMost(1f) })
             }
             if (phase != VoicePhase.IDLE) {
                 // 弹窗比胶囊大一圈：投影画在这圈留白里，不然会被弹窗边界齐齐切断
@@ -225,19 +227,40 @@ internal fun PidaiOrb(
 }
 
 /** 小岱占的方块，也是可以点的范围。 */
-internal val PERCH_BOX = 56.dp
+internal val PERCH_BOX = 60.dp
 
-/** 身体大小；画布再大 [FIGURE_SCALE] 倍，见 [PidaiNavButton]。 */
-private val FIGURE_SIZE = 40.dp
-private const val FIGURE_SCALE = 1.5f
+/** 身子看得见的宽度。 */
+private val FIGURE_WIDTH = 48.dp
+
+/** 画布画多大（[diameter]），脚底在中心下面多少（[feet]）。 */
+private class Figure(val diameter: Dp, val feet: Dp)
+
+private val PLAIN_FIGURE = Figure(40.dp, 20.dp)
+
+/** 经典小岱的形状有宽有窄，按看得见的宽度统一成 [FIGURE_WIDTH]；脚底取轮廓的最低点。 */
+private fun figureOf(style: PidaiNavStyle): Figure {
+    val cast = style.cast
+    if (cast != null) return Figure(CAST_CANVAS, CAST_CANVAS * (cast.floor / (2 * SKETCH_HALF)).toFloat())
+    val radii = style.shape
+    fun reach(axis: (Double) -> Double) =
+        radii?.indices?.maxOf { radii[it] * axis(it * 2 * Math.PI / radii.size) } ?: 1.0
+    val half = 100 * maxOf(reach { kotlin.math.cos(it) }, reach { -kotlin.math.cos(it) })
+    val unit = FIGURE_WIDTH / 2 / half.toFloat()
+    return Figure(unit * (2 * SKETCH_HALF).toFloat(), unit * (100 * reach { kotlin.math.sin(it) }).toFloat())
+}
+
+/** 角色的画布：比能点的范围大一圈，蹦跳和头顶的东西画在余量里。 */
+private val CAST_CANVAS = 72.dp
 
 /** 画布半边长（引擎单位），与 BloubBotIcon、CastIcon 的缩放一致。 */
 private const val SKETCH_HALF = 122.0
 
-/** 经典小岱是半径 100 的一团，脚底就在 100。 */
-private const val CLASSIC_FLOOR = 100.0
+/** 踱步的步幅、一趟走几步。最远一百多 dp，最窄的手机上也不会走出底栏。 */
+private val STRIDE = 11.dp
+private val STROLL_STEPS = 5..11
 
-/** 两次踱步之间隔多久。 */
+/** 刚闲下来先站一会儿；两次踱步之间隔多久。 */
+private const val STROLL_SETTLE_MS = 1_500L
 private const val STROLL_GAP_MIN_MS = 18_000L
 private const val STROLL_GAP_MAX_MS = 40_000L
 

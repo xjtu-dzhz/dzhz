@@ -69,7 +69,7 @@ object Clawd : CastCharacter("clawd", "Clawd") {
         val tc = p.t(Act.COMBO); val combo = p.amt(Act.COMBO) * (1 - ss(ramp(tc, 2.2, 2.4)))
         val listen = p.amt(Act.LISTEN); val tl = p.t(Act.LISTEN)
         val scribe = p.amt(Act.TRANSCRIBE); val ts = p.t(Act.TRANSCRIBE)
-        val walk = p.amt(Act.WALK); val tw = p.t(Act.WALK)
+        val walk = p.amt(Act.WALK)
         val fight = p.amt(Act.STRUGGLE); val tf = p.t(Act.STRUGGLE)
         val peek = p.amt(Act.PEEK); val tk = p.t(Act.PEEK) % 7.0
 
@@ -84,9 +84,12 @@ object Clawd : CastCharacter("clawd", "Clawd") {
         val daze = combo * window(tc, 0.85, 1.0, 2.0, 2.3)
 
         val hopUp = micro * air(hop) * 2.4 + alert * air(jolt) * 1.1 + flying * 1.2
-        val step = sin(tw * 14)
+        // 一步里抬脚多高：两对腿轮流，单数步抬一对、双数步抬另一对
+        val beat = p.gait.toInt()
+        val swing = bump((p.gait - beat - 0.18) / 0.64)
+        val step = if (beat % 2 == 0) swing else -swing
         val stamp = sin(tt * 22)
-        val lift = hopUp + walk * 0.25 * abs(step) + think * 0.15 * abs(stamp)
+        val lift = hopUp + walk * 0.3 * swing + think * 0.15 * abs(stamp)
         val flat = micro * 0.2 * crouch(hop) + alert * 0.16 * crouch(jolt) + 0.58 * slam -
             0.16 * poke * wobble(tp - 0.3, 18.0, 7.0) + combo * 0.35 * window(tc, 0.76, 0.84, 0.88, 1.0) +
             listen * (0.05 + 0.07 * p.voice) * abs(sin(tl * 6)) - 0.08 * fight + 0.012 * p.breath * (1 - fight)
