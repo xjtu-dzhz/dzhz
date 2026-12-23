@@ -89,7 +89,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** 三档：只有输入栏（悬浮的一条）、弹窗（铺满宽、贴着屏幕底）、铺满。 */
-internal enum class PidaiDetent { BAR, SHEET, FULL }
+enum class PidaiDetent { BAR, SHEET, FULL }
 
 /** 三档各多高（像素），从矮到高。键盘弹出、输入栏长高时整组重算，档位不变。 */
 internal class PidaiPanelHeights(composer: Float, window: Float, room: Float) {
@@ -129,7 +129,7 @@ internal class PidaiPanelHeights(composer: Float, window: Float, room: Float) {
 
 /** 这张卡片开着多少、在哪一档。每个窗口一份，挂在小岱的舞台上。 */
 @Stable
-internal class PidaiPanelState {
+class PidaiPanelState {
     val agent = AgentPanelState()
 
     /** 从底栏（或屏幕边的小岱）长成卡片走了几成：0 还是底栏，1 完全是卡片。 */
@@ -153,12 +153,12 @@ internal class PidaiPanelState {
     var whisper: String? by mutableStateOf(null)
 
     /** 布局时算出来的：各档高度、卡片长成后的位置、底下留给导航条的一截。 */
-    var heights = PidaiPanelHeights(0f, 0f, 0f)
-    var settled = Rect.Zero
-    var inset = 0f
+    internal var heights = PidaiPanelHeights(0f, 0f, 0f)
+    internal var settled = Rect.Zero
+    internal var inset = 0f
 
     /** 长出来之前在哪（底栏或屏幕边的小岱）。 */
-    var from = Rect.Zero
+    internal var from = Rect.Zero
 
     /** 卡片上沿（窗口像素）。 */
     var top by mutableFloatStateOf(0f)
@@ -207,7 +207,7 @@ internal class PidaiPanelState {
  * [floor] 是这次最矮能收到哪一档。
  */
 @Composable
-internal fun PidaiInputPanel(
+fun PidaiInputPanel(
     state: PidaiPanelState,
     visible: Boolean,
     dock: () -> Rect?,

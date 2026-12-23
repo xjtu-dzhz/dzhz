@@ -99,8 +99,8 @@ internal fun ChatPanel(
     bottomReserve: Dp = 0.dp,
     /** 玻璃顶栏的高度，放进对话列表的顶部留白（列表铺到顶栏下面）。 */
     listTopPadding: Dp = 0.dp,
-    /** 「戳一下底栏屁岱」的回应气泡（输入框正上方那颗小气泡）：`:app` 交 `AndroidPokeWhisper` （它认 `ProactiveBubbleHost` 与形象外观，都还在那一端）；没有形象的端默认什么都不画。 */
-    /** 首屏那个「屁岱形象 + 问候」：`:app` 交 `AndroidPidaiHero`；没有形象的端用 [AgentWelcome] 的默认实现（纯文字问候）。 */
+    /** 「戳一下底栏屁岱」的回应气泡（输入框正上方那颗小气泡）：宿主交 [PokeWhisper]；没有形象的端默认什么都不画。 */
+    /** 首屏那个「屁岱形象 + 问候」：宿主交 [PidaiHero]；没有形象的端用 [AgentWelcome] 的默认实现（纯文字问候）。 */
     hero: @Composable (title: String, facts: WelcomeFacts, now: kotlinx.datetime.LocalDateTime) -> Unit =
         { title, f, n -> agentWelcomePlainHero(title, f, n) },
     pokeWhisper: @Composable (Modifier) -> Unit = {},

@@ -18,19 +18,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.xjtu.toolbox.report.WeeklyReport
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -65,8 +61,13 @@ import top.yukonga.miuix.kmp.utils.SinkFeedback
  * 是外观偏好而不是某个账号的业务数据；也不做「保存」按钮，选完就该看见底栏变了。
  */
 @Composable
-fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
+fun PidaiAppearancePanel(
+    modifier: Modifier = Modifier,
+    /** 这一端拼不拼得进角色提示词；拼不进就不给改。 */
+    persona: Boolean = true,
+    /** 同一张卡片底下接着放的端上设置（安卓：主动提醒）。 */
+    footer: @Composable () -> Unit = {},
+) {
     val characterId = PidaiAppearanceHost.characterId
     val colorId = PidaiAppearanceHost.colorId
     val plain = PidaiAppearanceHost.plain
@@ -93,7 +94,7 @@ fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                Switch(checked = plain, onCheckedChange = { PidaiAppearanceHost.setPlain(context, it) })
+                Switch(checked = plain, onCheckedChange = { PidaiAppearanceHost.setPlain(it) })
             }
 
             Text(
@@ -114,7 +115,7 @@ fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
                             cast = cast,
                             shape = shape,
                             enabled = !plain,
-                            onClick = { PidaiAppearanceHost.set(context, character = id) },
+                            onClick = { PidaiAppearanceHost.set(character = id) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -129,7 +130,7 @@ fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
                 Text(it.credit, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
 
-            PersonaRow(characterId)
+            if (persona) PersonaRow(characterId)
 
             // 形状只对经典小岱生效。4 列：8 种形状刚好两行，缩略图能看出眼睛有没有被轮廓啃掉
             if (characterId == CLASSIC_ID && !plain) {
@@ -149,7 +150,7 @@ fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
                                 cast = null,
                                 shape = def.radii,
                                 kind = "形状",
-                                onClick = { PidaiAppearanceHost.set(context, shape = def.id) },
+                                onClick = { PidaiAppearanceHost.set(shape = def.id) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -175,7 +176,7 @@ fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
                             // 跟随主题没有固定色值，用底栏前景色示意
                             swatch = def.argb?.let { Color(it) } ?: MiuixTheme.colorScheme.onSurface,
                             auto = def.argb == null,
-                            onClick = { PidaiAppearanceHost.set(context, color = def.id) },
+                            onClick = { PidaiAppearanceHost.set(color = def.id) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -186,48 +187,8 @@ fun PidaiAppearancePanel(modifier: Modifier = Modifier) {
             }
             }
 
-            PidaiPushPreferences()
+            footer()
         }
-    }
-}
-
-@Composable
-fun PidaiPushPreferences() {
-    val context = LocalContext.current
-    val proactiveLevel = ProactiveRules.proactiveLevel
-    LaunchedEffect(Unit) { ProactiveRules.loadProactiveLevel(context) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                "主动提醒",
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            // 三选一，不给用户填分钟数——普通人不会去算冷却时长该设多少。
-            ProactiveLevelRow(
-                title = "关",
-                summary = "关闭点击回复、主动提醒、简报与定时任务",
-                selected = proactiveLevel == ProactiveLevel.OFF,
-                onClick = { ProactiveRules.setProactiveLevel(context, ProactiveLevel.OFF) },
-            )
-            ProactiveLevelRow(
-                title = "少",
-                summary = "只提醒考试、上课、余额这类正事，不闲聊；每天早上一份简报",
-                selected = proactiveLevel == ProactiveLevel.LOW,
-                onClick = { ProactiveRules.setProactiveLevel(context, ProactiveLevel.LOW) },
-            )
-            ProactiveLevelRow(
-                title = "标准",
-                summary = "偶尔也会闲聊几句；早上简报、晚上明日预告",
-                selected = proactiveLevel == ProactiveLevel.STANDARD,
-                onClick = { ProactiveRules.setProactiveLevel(context, ProactiveLevel.STANDARD) },
-            )
-            WeeklyReportRow(enabled = proactiveLevel != ProactiveLevel.OFF)
-            Text(
-                "后台任务使用你的 API Key，每天最多 ${PidaiJobWorker.DAILY_BUDGET} 次，仅使用已同步的数据。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
     }
 }
 
@@ -242,9 +203,8 @@ private val TILE_RADIUS = 14.dp
  */
 @Composable
 private fun PersonaRow(characterId: String) {
-    val context = LocalContext.current
     var revision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val current = remember(characterId, revision) { PidaiAppearanceHost.persona(context, characterId) }
+    val current = remember(characterId, revision) { PidaiAppearanceHost.persona(characterId) }
     var editing by remember { mutableStateOf(false) }
     // 做成一块浅底卡片 + 右侧「编辑」：只是一行字的话看不出能点
     Row(
@@ -299,7 +259,7 @@ private fun PersonaRow(characterId: String) {
                     text = "恢复默认",
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        PidaiAppearanceHost.resetPersona(context, characterId)
+                        PidaiAppearanceHost.resetPersona(characterId)
                         revision++
                         editing = false
                     },
@@ -309,7 +269,7 @@ private fun PersonaRow(characterId: String) {
                     colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        PidaiAppearanceHost.setPersona(context, characterId, draft)
+                        PidaiAppearanceHost.setPersona(characterId, draft)
                         revision++
                         editing = false
                     },
@@ -434,79 +394,6 @@ private fun ColorDot(
                         .background(swatch)
                 )
             }
-        }
-    }
-}
-
-/** 周报开关：跟着「主动提醒」走，关掉主动提醒时一并不发。 */
-@Composable
-private fun WeeklyReportRow(enabled: Boolean) {
-    val context = LocalContext.current
-    var on by rememberSaveable { mutableStateOf(WeeklyReport.isEnabled(context)) }
-    Row(
-        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("每周日晚发周报", style = MiuixTheme.textStyles.body2)
-            Text(
-                "本周作业、下周 DDL、校园卡消费，外加小岱一句点评；进消息收纳并发通知",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = on,
-            enabled = enabled,
-            onCheckedChange = {
-                on = it
-                WeeklyReport.setEnabled(context, it)
-            },
-        )
-    }
-}
-
-/** 「主动提醒」三选一里的一行：单选样式，选中态是一个实心圆点。 */
-@Composable
-private fun ProactiveLevelRow(
-    title: String,
-    summary: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
-                onClick = onClick,
-            )
-            .semantics { this.selected = selected; contentDescription = "主动提醒：$title" }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val ringColor = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.outline
-        Box(
-            Modifier
-                .size(18.dp)
-                .squircleBorder(width = { 1.5.dp }, color = { ringColor }, cornerRadius = 9.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Box(
-                    Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(MiuixTheme.colorScheme.primary)
-                )
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.body2, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-            Text(summary, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
     }
 }

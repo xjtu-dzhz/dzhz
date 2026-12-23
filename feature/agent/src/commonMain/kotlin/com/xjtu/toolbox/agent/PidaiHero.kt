@@ -1,87 +1,40 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.util.toJavaTime
-import com.xjtu.toolbox.util.toKx
-import com.xjtu.toolbox.ui.components.pressScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.BeachAccess
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Celebration
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.WbSunny
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.EditCalendar
-import androidx.compose.material.icons.outlined.EventNote
-import androidx.compose.material.icons.outlined.Functions
-import androidx.compose.material.icons.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.MeetingRoom
-import androidx.compose.material.icons.outlined.PersonSearch
-import androidx.compose.material.icons.outlined.Quiz
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.School
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.schedule.CourseItem
-import com.xjtu.toolbox.schedule.ExamCountdown
-import com.xjtu.toolbox.schedule.cachedNextExam
-import com.xjtu.toolbox.schedule.HolidayApi
-import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.schedule.TermWeeks
-import com.xjtu.toolbox.data.DataCache
-import com.xjtu.toolbox.schedule.XjtuTime
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
-import com.xjtu.toolbox.util.formatFixed
-import com.xjtu.toolbox.util.formatTwoDigits
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 首屏那个「屁岱形象 + 问候」—— `:feature:agent` 的 `AgentWelcome` 用 `hero` 槽位把它插进来。 */
 /** 挑一句闲话当问候的第二行；避开推广句和带动作的句子，也避开刚说过的那句。 */
 private fun pickLine(facts: WelcomeFacts, now: LocalDateTime, avoid: String?): String? {
     repeat(6) {
@@ -96,8 +49,9 @@ private fun pickLine(facts: WelcomeFacts, now: LocalDateTime, avoid: String?): S
     return null
 }
 
+/** 首屏那个「小岱形象 + 问候」，由宿主交给 [AgentScreen] 的 `hero`。 */
 @Composable
-internal fun AndroidPidaiHero(title: String, facts: WelcomeFacts, now: LocalDateTime) {
+fun PidaiHero(title: String, facts: WelcomeFacts, now: LocalDateTime) {
     if (PidaiAppearanceHost.plain) {
         agentWelcomePlainHero(title, facts, now)
         return

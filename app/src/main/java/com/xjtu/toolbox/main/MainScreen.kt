@@ -90,6 +90,7 @@ import com.xjtu.toolbox.agent.AgentInsightEngine
 import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.AndroidAgentHost
+import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveBubbleView
 import com.xjtu.toolbox.agent.ProactiveMessage
@@ -367,7 +368,7 @@ internal fun MainScreen(
                 shown = { shown.value },
                 // 子页上的悬浮球接手时由锚点把这颗整颗藏起（同一帧硬切，见 PidaiStageHost）
                 anchor = pidaiStage.barAnchor,
-                form = form,
+                inRail = form == com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL,
                 motion = pidaiStage.barMotion,
                 strolls = form != com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL && !search.expanded && !pidaiStage.hover,
                 voice = pidaiStage.voice,

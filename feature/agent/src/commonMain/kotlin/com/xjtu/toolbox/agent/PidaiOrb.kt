@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import com.xjtu.toolbox.shell.ShellBarAccessoryForm
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -85,14 +84,16 @@ import kotlin.math.roundToInt
  * @param shown 0..1 的在场程度（首页搜索打开时收起），只在绘制阶段读。
  */
 @Composable
-internal fun PidaiOrb(
-    form: ShellBarAccessoryForm,
+fun PidaiOrb(
+    /** null = 这一端没有语音，按多久都是点。 */
     voice: AgentVoiceInput?,
     onTap: () -> Unit,
     onHoldStart: () -> Unit,
     onHoldEnd: (cancel: Boolean) -> Unit,
     onBoundsChange: (Rect) -> Unit,
     modifier: Modifier = Modifier,
+    /** 放在侧栏最底下，不是站在栏的上沿。 */
+    inRail: Boolean = false,
     shown: () -> Float = { 1f },
     /** 整只的淡出（子页滚动时缩到边上变淡）。 */
     fade: () -> Float = { 1f },
@@ -135,7 +136,7 @@ internal fun PidaiOrb(
     val visible = LocalPageVisible.current.value && !LocalPageSettling.current.value
     val idle = strolls && visible && !plain && !excited && !thinking && voicePhase == VoicePhase.IDLE
     // 踱到一半换成侧栏（平板转屏）：侧栏里没地方走，直接站回原位
-    LaunchedEffect(form) { if (form == ShellBarAccessoryForm.RAIL) motion.resetWalk() }
+    LaunchedEffect(inRail) { if (inRail) motion.resetWalk() }
     LaunchedEffect(idle) {
         if (!idle) return@LaunchedEffect
         val stride = with(density) { STRIDE.toPx() }
@@ -155,7 +156,7 @@ internal fun PidaiOrb(
             .offset { IntOffset(motion.walkX.roundToInt(), 0) }
             .then(if (anchor != null) Modifier.elementAnchor(anchor) else Modifier)
             .onGloballyPositioned { onBoundsChange(it.boundsInRoot()) }
-            .then(if (form == ShellBarAccessoryForm.RAIL) Modifier.padding(top = 12.dp, bottom = 16.dp) else Modifier.offset(y = PERCH_BOX * (1f - feetInBox)))
+            .then(if (inRail) Modifier.padding(top = 12.dp, bottom = 16.dp) else Modifier.offset(y = PERCH_BOX * (1f - feetInBox)))
             .size(PERCH_BOX),
         contentAlignment = Alignment.Center,
     ) {
@@ -192,11 +193,13 @@ internal fun PidaiOrb(
                 outline = MiuixTheme.colorScheme.surface,
                 voicePhase = phase,
                 voiceLevel = { voice?.level ?: 0f },
-                onHoldStart = {
-                    armed = false
-                    mine = true
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onHoldStart()
+                onHoldStart = if (voice == null) null else {
+                    {
+                        armed = false
+                        mine = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onHoldStart()
+                    }
                 },
                 onHoldMove = { now ->
                     armed = now
@@ -237,7 +240,7 @@ internal fun PidaiOrb(
 }
 
 /** 小岱占的方块，也是可以点的范围。 */
-internal val PERCH_BOX = 60.dp
+val PERCH_BOX = 60.dp
 
 /** 身子看得见的宽度。 */
 private val FIGURE_WIDTH = 48.dp
@@ -253,7 +256,7 @@ private fun figureOf(style: PidaiNavStyle): Figure {
     if (cast != null) return Figure(CAST_CANVAS, CAST_CANVAS * (cast.floor / (2 * SKETCH_HALF)).toFloat())
     val radii = style.shape
     fun reach(axis: (Double) -> Double) =
-        radii?.indices?.maxOf { radii[it] * axis(it * 2 * Math.PI / radii.size) } ?: 1.0
+        radii?.indices?.maxOf { radii[it] * axis(it * 2 * kotlin.math.PI / radii.size) } ?: 1.0
     val half = 100 * maxOf(reach { kotlin.math.cos(it) }, reach { -kotlin.math.cos(it) })
     val unit = FIGURE_WIDTH / 2 / half.toFloat()
     return Figure(unit * (2 * SKETCH_HALF).toFloat(), unit * (100 * reach { kotlin.math.sin(it) }).toFloat())
@@ -323,7 +326,7 @@ private fun VoiceCapsule(phase: VoicePhase, armed: Boolean, level: () -> Float) 
         if (phase != VoicePhase.RECORDING) return@LaunchedEffect
         history.fill(0f)
         while (true) {
-            System.arraycopy(history, 1, history, 0, WAVE_BARS - 1)
+            history.copyInto(history, 0, 1, WAVE_BARS)
             history[WAVE_BARS - 1] = level()
             frame++
             delay(55)
@@ -356,7 +359,7 @@ private fun VoiceCapsule(phase: VoicePhase, armed: Boolean, level: () -> Float) 
                         val w = gap * 0.55f
                         for (i in 0 until WAVE_BARS) {
                             // 中间高两边低一点，没声音时留一条细线
-                            val shape = 0.55f + 0.45f * kotlin.math.sin(Math.PI * (i + 0.5) / WAVE_BARS).toFloat()
+                            val shape = 0.55f + 0.45f * kotlin.math.sin(kotlin.math.PI * (i + 0.5) / WAVE_BARS).toFloat()
                             val h = (size.height * (0.12f + 0.88f * history[i] * shape)).coerceAtLeast(3f)
                             drawRoundRect(
                                 color = tint.copy(alpha = 0.35f + 0.65f * (i + 1f) / WAVE_BARS),

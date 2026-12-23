@@ -42,7 +42,7 @@ import com.xjtu.toolbox.ui.components.reportBottomDock
  * 点一下就问。头部右边的「直接聊」跳过面板进空白对话。
  */
 @Composable
-internal fun PidaiPanelSheet(
+fun PidaiPanelSheet(
     panel: PidaiPanel,
     onClose: () -> Unit,
     /** 转进对话；[text] 为 null 是「直接聊」。 */

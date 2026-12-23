@@ -1,28 +1,23 @@
 package com.xjtu.toolbox.agent
 
-import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import app.rive.RiveFileSource
-import com.xjtu.toolbox.R
 import com.xjtu.toolbox.agent.bot.BOT_COLORS
 import com.xjtu.toolbox.agent.bot.DEFAULT_COLOR_ID
 import com.xjtu.toolbox.agent.bot.DEFAULT_SHAPE_ID
 import com.xjtu.toolbox.agent.bot.botColorById
 import com.xjtu.toolbox.agent.bot.botShapeById
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
-import com.xjtu.toolbox.agent.bot.cast.Kitten
-import com.xjtu.toolbox.agent.bot.cast.Whale
 import com.xjtu.toolbox.agent.bot.cast.castById
 import com.xjtu.toolbox.agent.bot.cast.defaultPersona
-import com.xjtu.toolbox.agent.rive.PidaiRiveRenderer
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.util.singletonState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.io.File
 
 /** 经典屁岱（云朵）的角色 id；其余角色见 [com.xjtu.toolbox.agent.bot.cast.CAST]。 */
 const val CLASSIC_ID = "classic"
@@ -52,29 +47,24 @@ object PidaiAppearanceHost {
      * 朴素图标：不播动画、没有装饰，只显示一个静态图标。[PidaiNavButton] 自己读这个
      * 状态（不是走参数），这样底栏、侧栏两处调用都不用改就能自动生效。
      */
-    var plain by singletonState { mutableStateOf(false) }
-        private set
+    val plain: Boolean get() = plainIcon
+    private var plainIcon by singletonState { mutableStateOf(false) }
 
     /** 当前角色；null = 经典屁岱。 */
     val cast: CastCharacter? get() = castById(characterId)
 
     /** 从磁盘读一次并写入 host。幂等。 */
-    fun load(context: Context) {
-        val saved = PidaiAppearanceStore(context).load()
+    fun load() {
+        val saved = PidaiAppearanceStore().load()
         chosenId = saved.character
         keptIn = saved.keptIn
         shapeId = saved.shape
         colorId = saved.color
-        plain = saved.plain
-        // 只是登记画法，运行时等真画到她才加载；32 位系统上没有运行时，显示静态图
-        PidaiRigHost.renderers = mapOf(
-            Whale.id to PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_whale, context.applicationContext.resources), R.drawable.pidai_whale),
-            Kitten.id to PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_cat, context.applicationContext.resources), R.drawable.pidai_cat),
-        )
+        plainIcon = saved.plain
     }
 
     /** 选择之后立即落盘 + 更新 host。 */
-    fun set(context: Context, character: String? = null, shape: String? = null, color: String? = null) {
+    fun set(character: String? = null, shape: String? = null, color: String? = null) {
         if (character != null) {
             val skin = AppSkins.current
             // 挑的就是主题自带的那只：跟着主题走，不动原来选的
@@ -85,76 +75,66 @@ object PidaiAppearanceHost {
         }
         if (shape != null) shapeId = shape
         if (color != null) colorId = color
-        PidaiAppearanceStore(context).save(chosenId, shapeId, colorId, plain, keptIn)
+        PidaiAppearanceStore().save(chosenId, shapeId, colorId, plain, keptIn)
     }
 
     /**
      * 角色提示词（#423）：[characterId] 角色的说话口吻。用户改过的按角色另存，没改过用角色的默认口吻；
      * 经典屁岱默认为空。存的是空串也算改过（用户就是不要口吻）。
      */
-    fun persona(context: Context, character: String = characterId): String =
-        PidaiAppearanceStore(context).persona(character) ?: castById(character)?.defaultPersona.orEmpty()
+    fun persona(character: String = characterId): String =
+        PidaiAppearanceStore().persona(character) ?: castById(character)?.defaultPersona.orEmpty()
 
-    fun setPersona(context: Context, character: String, text: String) =
-        PidaiAppearanceStore(context).savePersona(character, text.trim())
+    fun setPersona(character: String, text: String) =
+        PidaiAppearanceStore().savePersona(character, text.trim())
 
     /** 恢复默认：删掉另存的，回到角色默认口吻。 */
-    fun resetPersona(context: Context, character: String) = PidaiAppearanceStore(context).savePersona(character, null)
+    fun resetPersona(character: String) = PidaiAppearanceStore().savePersona(character, null)
 
     /** 「朴素图标」开关：角色仍然保留在存档里，只是暂时不画。 */
-    fun setPlain(context: Context, value: Boolean) {
-        plain = value
-        PidaiAppearanceStore(context).save(chosenId, shapeId, colorId, value, keptIn)
+    fun setPlain(value: Boolean) {
+        plainIcon = value
+        PidaiAppearanceStore().save(chosenId, shapeId, colorId, value, keptIn)
     }
 }
 
 /** 形象偏好的落盘。设备级，与账号无关。 */
-class PidaiAppearanceStore(context: Context) {
-    private val appContext = context.applicationContext
-
-    private val prefs
-        get() = appContext.getSharedPreferences("pidai_appearance", Context.MODE_PRIVATE)
+internal class PidaiAppearanceStore(private val prefs: KeyValueStore = keyValueStore("pidai_appearance")) {
 
     /**
      * 读出形象，非法/失踪的值一律回落到默认，免得旧版残留把底栏搞成空白。
-     * [plain] 旧版本存档里没有这个字段，`getBoolean` 的默认值就是 `false`，
-     * 老用户升级上来不会突然变成朴素图标。
+     * [plain] 旧版本存档里没有这个字段，默认 false，老用户升级上来不会突然变成朴素图标。
      */
     data class Saved(val character: String, val shape: String, val color: String, val plain: Boolean = false, val keptIn: String = "")
 
     fun load(): Saved {
-        purgeLegacy()
-        val character = prefs.getString("character", CLASSIC_ID)
+        // 已下线的皮肤包留下的选中记录
+        if (prefs.contains("skin")) prefs.remove("skin")
+        val character = prefs.getString("character")
             ?.takeIf { it == CLASSIC_ID || castById(it) != null }
             ?: CLASSIC_ID
-        val shape = prefs.getString("shape", DEFAULT_SHAPE_ID)
+        val shape = prefs.getString("shape")
             ?.takeIf { botShapeById(it) != null }
             ?: DEFAULT_SHAPE_ID
-        val color = prefs.getString("color", DEFAULT_COLOR_ID)
+        val color = prefs.getString("color")
             ?.takeIf { id -> BOT_COLORS.any { it.id == id } }
             ?: DEFAULT_COLOR_ID
-        return Saved(character, shape, color, prefs.getBoolean("plain", false), prefs.getString("kept_in", "").orEmpty())
+        return Saved(character, shape, color, prefs.getBoolean("plain", false), prefs.getString("kept_in").orEmpty())
     }
 
     fun save(character: String, shape: String, color: String, plain: Boolean, keptIn: String) {
-        prefs.edit().putString("character", character).putString("shape", shape).putString("color", color)
-            .putBoolean("plain", plain).putString("kept_in", keptIn).apply()
+        prefs.putString("character", character)
+        prefs.putString("shape", shape)
+        prefs.putString("color", color)
+        prefs.putBoolean("plain", plain)
+        prefs.putString("kept_in", keptIn)
     }
 
     /** 用户改过的角色提示词；没改过为 null。 */
-    fun persona(character: String): String? =
-        prefs.takeIf { it.contains("persona_$character") }?.getString("persona_$character", "")
+    fun persona(character: String): String? = prefs.getString("persona_$character")
 
     /** [text] 为 null 时删掉，回到默认。 */
-    fun savePersona(character: String, text: String?) {
-        prefs.edit().apply { if (text == null) remove("persona_$character") else putString("persona_$character", text) }.apply()
-    }
-
-    /** 清掉已下线功能的残留：外部导入的皮肤包与选中记录。 */
-    private fun purgeLegacy() {
-        if (prefs.contains("skin")) prefs.edit().remove("skin").apply()
-        File(appContext.filesDir, "pidai_skins").takeIf { it.exists() }?.deleteRecursively()
-    }
+    fun savePersona(character: String, text: String?) = prefs.putString("persona_$character", text)
 }
 
 data class PidaiNavStyle(

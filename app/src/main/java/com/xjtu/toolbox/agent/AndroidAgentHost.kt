@@ -316,7 +316,7 @@ internal class AndroidAgentHost(
             AgentTitleGen.generate(config, userMsg, assistantMsg).also { com.xjtu.toolbox.auth.checkSessionGuard() }
         }
 
-    override fun personaPrompt(): String = if (demo == null) PidaiAppearanceHost.persona(context) else ""
+    override fun personaPrompt(): String = if (demo == null) PidaiAppearanceHost.persona() else ""
 
     // ── 首屏快照 ──────────────────────────────────────────────────────────────
 

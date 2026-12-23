@@ -1,7 +1,6 @@
-package com.xjtu.toolbox.main
+package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.ui.overlay.CoverWhile
-import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -30,13 +29,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,37 +45,50 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.agent.AgentPendingPrompt
-import com.xjtu.toolbox.agent.AgentVoiceInput
-import com.xjtu.toolbox.agent.PERCH_BOX
-import com.xjtu.toolbox.agent.PidaiFlight
-import com.xjtu.toolbox.agent.PANEL_COVERS_DOCK
-import com.xjtu.toolbox.agent.PidaiDetent
-import com.xjtu.toolbox.agent.PidaiInputPanel
-import com.xjtu.toolbox.agent.PidaiPanelState
-import com.xjtu.toolbox.agent.PidaiMotion
-import com.xjtu.toolbox.agent.PidaiOrb
-import com.xjtu.toolbox.agent.PidaiPanelSheet
-import com.xjtu.toolbox.agent.ProactiveBubbleHost
-import com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput
-import com.xjtu.toolbox.auth.AppLoginState
-import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.shell.ShellBarAccessoryForm
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.ui.components.PidaiPageContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/** 没登记快照的页上看得见的文字；[password] 为真是这页有密码框，[text] 只写明没读。 */
+class PidaiPageText(val text: String, val password: Boolean = false)
+
+/** 舞台向各端要的几件事。默认都是「这一端没有」：不读界面文字、不截图、没有语音、戳了不说话。 */
+interface PidaiStageEnv {
+    /** 记下此刻的会话，返回的函数回答「还是同一个会话吗」（中途换成演示就不是了）。 */
+    fun captureSession(): () -> Boolean = { true }
+
+    /** 没登记快照的页：从界面上读一遍看得见的文字，主线程调。 */
+    fun readPage(): PidaiPageText? = null
+
+    /** 没登记快照的页此刻让不让截图（账号页这类不让）。 */
+    fun screenshotAllowed(): Boolean = false
+
+    /** 截下此刻的窗口，主线程回调本机文件路径；截不到回调 null。 */
+    fun capture(isCurrent: () -> Boolean, done: (String?) -> Unit) = done(null)
+
+    fun deleteShot(path: String) = Unit
+
+    /** 按住说话用的 Key；空 = 语音用不了。 */
+    fun voiceKey(): String = ""
+
+    /** 戳它一下回的那句话，给出去就算说过了；null 不说。 */
+    fun pokeLine(): String? = null
+}
 
 /**
  * 小岱球的全局一份（#557）：大半屏面板开没开、按住说话的语音。底栏右边的球和子页上的悬浮球共用它，
@@ -85,9 +96,10 @@ import kotlin.math.roundToInt
  * 用工具读（见 [PidaiPageContext]），这里只在点球那一刻替它留一张截图。
  */
 @Stable
-internal class PidaiStage(
-    val voice: AgentVoiceInput,
-    private val context: Context,
+class PidaiStage(
+    /** null = 这一端没有语音。 */
+    val voice: AgentVoiceInput?,
+    private val env: PidaiStageEnv,
     /** 没登记快照的子页：至少告诉小岱是哪一页。 */
     private val routeTitle: () -> String?,
     /**
@@ -95,14 +107,7 @@ internal class PidaiStage(
      * 读到的界面文字、截图都记着身份，页换了就不再拿出来——只按页名比，同名的另一页会读到上一页的内容。
      */
     private val pageKey: () -> Any?,
-    /** 截图用的窗口。 */
-    private val window: () -> android.view.Window?,
-    /** 此刻这页不许截图（账号页这类）。 */
-    private val noScreenshot: () -> Boolean,
 ) : com.xjtu.toolbox.ui.components.PidaiPageHost {
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
-    private val shotDir = java.io.File(context.cacheDir, "pidai_page")
-
     /** 开着的那张卡片：底栏变成的输入框，往上长成回答窗。 */
     val panel = PidaiPanelState()
     private var hovering by mutableStateOf(false)
@@ -166,11 +171,6 @@ internal class PidaiStage(
     /** 这页上有密码框：不读文字、不截图。 */
     private var scannedPassword = false
 
-    init {
-        // 兜底：上次进程没来得及删的截图，启动时整个清掉
-        Thread { shotDir.deleteRecursively() }.start()
-    }
-
     /** 压栈路由按对象认（同一个路由打开两次是两页），底栏格按名字认。 */
     private fun samePage(a: Any?, b: Any?): Boolean = if (a is AppRoute || b is AppRoute) a === b else a == b
 
@@ -188,9 +188,9 @@ internal class PidaiStage(
         if (PidaiPageContext.current() != null) return
         val key = pageKey()
         if (routeTitle() == null) return
-        val read = PageTextReader.read(window())
-        scannedPassword = read == PageTextReader.PASSWORD
-        scanned = PageBound(key, if (scannedPassword) "（这页有密码输入，内容没有读取）" else read ?: return)
+        val read = env.readPage()
+        scannedPassword = read?.password == true
+        scanned = PageBound(key, read?.text ?: return)
     }
 
     private fun page(): Pair<String, String>? {
@@ -200,14 +200,14 @@ internal class PidaiStage(
 
     /** 点球：只打开小岱（[open] 由调用方决定进小岱页还是弹大半屏）。 */
     fun tap(open: () -> Unit) {
-        val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
+        val isCurrent = env.captureSession()
         if (!isCurrent() || hover || capturing) return
         shoot(isCurrent, open)
     }
 
     /** 点了页面气泡里的提议：带着这一页把这句直接问出去。 */
     fun ask(text: String, open: () -> Unit) {
-        val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
+        val isCurrent = env.captureSession()
         if (!isCurrent()) return
         val here = page() ?: return
         AgentPendingPrompt.fromPage(here.first, here.second, asUserRequest(text))
@@ -223,18 +223,18 @@ internal class PidaiStage(
         scanPage()
         val entry = PidaiPageContext.current()
         val shootable = PidaiPageContext.title() != null &&
-            (entry?.screenshotAllowed() ?: (!scannedPassword && !noScreenshot()))
+            (entry?.screenshotAllowed() ?: (!scannedPassword && env.screenshotAllowed()))
         if (!shootable) {
             then()
             return
         }
         capturing = true
         val key = pageKey()
-        captureWindow(isCurrent) { path ->
+        env.capture(isCurrent) { path ->
             capturing = false
             if (!isCurrent()) {
-                path?.let { java.io.File(it).delete() }
-                return@captureWindow
+                path?.let(env::deleteShot)
+                return@capture
             }
             shot = path?.let { PageBound(key, it) }
             then()
@@ -242,7 +242,7 @@ internal class PidaiStage(
     }
 
     private fun dropShot() {
-        shot?.let { java.io.File(it.value).delete() }
+        shot?.let { env.deleteShot(it.value) }
         shot = null
     }
 
@@ -250,55 +250,24 @@ internal class PidaiStage(
     private fun asUserRequest(offer: String): String =
         Regex("""^要我帮你(.+?)吗[？?]?$""").find(offer.trim())?.groupValues?.get(1)?.let { "帮我$it" } ?: offer
 
-    /** 截当前窗口（PixelCopy，禁止截屏的窗口会失败），缩到 720 宽存 JPEG，主线程回调路径或 null。 */
-    private fun captureWindow(isCurrent: () -> Boolean, done: (String?) -> Unit) {
-        val win = window()
-        val decor = win?.decorView
-        if (win == null || decor == null || decor.width == 0 || decor.height == 0) {
-            done(null)
-            return
-        }
-        val full = android.graphics.Bitmap.createBitmap(decor.width, decor.height, android.graphics.Bitmap.Config.ARGB_8888)
-        runCatching {
-            android.view.PixelCopy.request(win, full, { result ->
-                val path = if (!isCurrent() || result != android.view.PixelCopy.SUCCESS) null else runCatching {
-                    val scale = (720f / full.width).coerceAtMost(1f)
-                    val small = android.graphics.Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true)
-                    shotDir.mkdirs()
-                    val file = java.io.File(shotDir, "page_${System.currentTimeMillis()}.jpg")
-                    file.outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }
-                    if (small !== full) small.recycle()
-                    file.absolutePath
-                }.getOrNull()
-                full.recycle()
-                done(path)
-            }, main)
-        }.onFailure {
-            full.recycle()
-            done(null)
-        }
-    }
-
     /** 被戳了回一句：从它身上冒出来；小岱页的首屏也用这一句。 */
     fun speak() {
         // 带着一句话打开的（按住说的、点了页面提议）是有正事，不插嘴
         if (AgentPendingPrompt.waiting) return
-        val line = com.xjtu.toolbox.agent.ProactiveRules.pickOnTap(context) ?: return
-        com.xjtu.toolbox.agent.ProactiveRules.markTapped(context, line)
-        ProactiveBubbleHost.heroLine = line.text
+        val line = env.pokeLine() ?: return
+        ProactiveBubbleHost.heroLine = line
         ProactiveBubbleHost.heroPokes++
-        if (hover) panel.whisper = line.text
+        if (hover) panel.whisper = line
     }
 
     /** 按住：开始听；松手转写后开新对话直接发。这一页只截图留着，不随消息带上。卡片已经开着时用打开那一刻的截图。 */
     fun holdStart(open: () -> Unit) {
-        val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
+        val isCurrent = env.captureSession()
         if (!isCurrent()) return
-        val config = runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load() }.getOrNull()
-        val key = config?.voiceKey.orEmpty()
+        val key = env.voiceKey()
         // 语音用不了（关了，或主模型不是 DeepSeek 又没另填 DeepSeek Key）：按久了也只是想打开小岱，
         // 照点按处理，不拦下来提示配 Key——那样看着像「打开小岱却要配 Key」
-        if (key.isBlank()) {
+        if (voice == null || key.isBlank()) {
             open()
             return
         }
@@ -315,83 +284,13 @@ internal class PidaiStage(
     }
 
     fun holdEnd(cancel: Boolean) {
-        voice.end(cancel)
+        voice?.end(cancel)
         if (cancel && ownShot) dropShot()
     }
 }
 
-internal val LocalPidaiStage = staticCompositionLocalOf<PidaiStage> { error("PidaiStage 没装") }
-
-/**
- * 装上这个窗口的小岱：本窗口的页面登记时记下它（[com.xjtu.toolbox.ui.components.LocalPidaiPageHost]），
- * 窗口回到前台时把它设为当前窗口，小岱读页面只读它这边的。窗口销毁时撤下，回到上一个窗口。
- */
-@Composable
-internal fun ProvidePidaiStage(stage: PidaiStage, content: @Composable () -> Unit) {
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(stage, lifecycle) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) PidaiPageContext.activate(stage)
-        }
-        // 已经在前台时 addObserver 会立刻补发 ON_RESUME
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            PidaiPageContext.deactivate(stage)
-        }
-    }
-    androidx.compose.runtime.CompositionLocalProvider(
-        LocalPidaiStage provides stage,
-        com.xjtu.toolbox.ui.components.LocalPidaiPageHost provides stage,
-        content = content,
-    )
-}
-
-@Composable
-internal fun rememberPidaiStage(top: () -> AppRoute?, tabTitle: () -> String?): PidaiStage {
-    val context = LocalContext.current
-    val voice = rememberAndroidAgentVoiceInput()
-    return remember(voice) {
-        PidaiStage(
-            voice,
-            context.applicationContext,
-            // 带参数的深链路由（思源某门课、某个活动）和目录里那条不相等：先按相等找，再按路由类型找
-            // 栈底主界面就报底栏当前那一格
-            routeTitle = {
-                val route = top()
-                if (route == null) {
-                    tabTitle()
-                } else {
-                    (AppServices.all.firstOrNull { it.route == route }
-                        ?: AppServices.all.firstOrNull { it.route::class == route::class })?.title
-                        ?: fallbackRouteTitle(route)
-                }
-            },
-            pageKey = { top() ?: tabTitle() },
-            window = {
-                var c: Context? = context
-                while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
-                (c as? android.app.Activity)?.window
-            },
-            noScreenshot = { top() is AppRoute.Accounts },
-        )
-    }
-}
-
-/** 不在 [AppServices.all] 里的压栈页，兜底页名。 */
-private fun fallbackRouteTitle(route: AppRoute): String? = when (route) {
-    AppRoute.Inbox -> "消息"
-    AppRoute.Plugins -> "插件"
-    is AppRoute.PluginDetail -> "插件详情"
-    is AppRoute.PluginWeb -> "插件网页"
-    is AppRoute.PluginTools -> "插件工具"
-    is AppRoute.Plugin -> "插件"
-    is AppRoute.NoticeDetail -> "通知详情"
-    is AppRoute.CommunityPost -> "社区帖子"
-    AppRoute.Jiaocai1 -> "教材全文"
-    is AppRoute.Jiaocai1Reader -> route.title.ifBlank { "教材阅读" }
-    else -> null
-}
+/** 正在听或转写。 */
+private val PidaiStage.speaking: Boolean get() = (voice?.phase ?: VoicePhase.IDLE) != VoicePhase.IDLE
 
 /** 栈顶路由上一次是什么：用来分辨悬浮球这次出场是不是从主界面进来的。 */
 private class OrbRouteTrack(var last: AppRoute?) {
@@ -419,12 +318,12 @@ private var orbHiders by mutableIntStateOf(0)
 
 /** 页内开了全屏内容（视频播放器）时调用：期间不放悬浮球，挡画面、也破坏沉浸。 */
 @Composable
-internal fun PidaiHideOrb() {
+fun PidaiHideOrb() {
     DisposableEffect(Unit) { orbHiders++; onDispose { orbHiders-- } }
 }
 
-/** 子页上不放悬浮球的路由：小岱页自己、整屏扫码。 */
-private fun hidesOrb(route: AppRoute): Boolean = route in NO_ORB_ROUTES
+/** [route] 这一页不放小岱。 */
+fun hidesPidai(route: AppRoute): Boolean = route in NO_ORB_ROUTES
 
 /** 不放悬浮球的页：小岱页自己、整屏扫码、设置、小游戏（全屏玩，球会挡手）、学期总结（全屏翻看，球坏沉浸感）。 */
 private val NO_ORB_ROUTES: Set<AppRoute> = setOf(
@@ -434,22 +333,27 @@ private val NO_ORB_ROUTES: Set<AppRoute> = setOf(
 )
 
 /**
- * 导航最外层的那一份：子页上的悬浮球 + 大半屏小岱。
- * [top] 是栈顶路由，栈底主界面（有底栏球）时为 null。
+ * 盖在所有页面上面的那一份：子页上的悬浮球 + 大半屏小岱。
+ * [top] 是栈顶路由，站在栏上（主界面）时为 null。
  */
 @Composable
-internal fun PidaiStageHost(
+fun PidaiStageHost(
     stage: PidaiStage,
     top: AppRoute?,
-    loginState: AppLoginState,
     open: (AppRoute) -> Unit,
     demo: Boolean = false,
+    /** 键盘弹着，或者正要弹。 */
+    imeShown: Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0,
+    /** 屏幕底下还露着底栏的端（桌面、网页的子页）：边上那只让开这么高。 */
+    barClearance: Dp = 0.dp,
+    /** 屏幕左边能不能扒；左边是侧栏的端不能。 */
+    leftWall: Boolean = true,
+    /** 挂在边上那只身上（安卓用来躲开系统的侧滑返回）。 */
+    grip: Modifier = Modifier,
+    /** 卡片里的对话页。 */
+    chat: @Composable (onNavigate: (AppRoute) -> Unit, onBack: () -> Unit) -> Unit,
 ) {
-    val context = LocalContext.current
-    // 看键盘要去哪，不看此刻多高：收起小岱时键盘还在往下走，按高度算会把边上那只藏一下再放出来
-    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-    val imeShown = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
-    val bottomClearance = PidaiPageContext.current()?.orbBottomClearance() ?: 0.dp
+    val bottomClearance = barClearance + (PidaiPageContext.current()?.orbBottomClearance() ?: 0.dp)
     // 小岱球只有一颗：主界面被子页盖住多少，悬浮球就从底栏那颗球的位置往自己的停靠点走多少，
     // 转场、返回手势都逐帧跟着；它画在导航最外层，放大 / 缩回的页面盖不住。底栏那颗这段时间不画
     val track = remember { OrbRouteTrack(top) }
@@ -457,7 +361,7 @@ internal fun PidaiStageHost(
         track.fromHome = track.last == null
         track.last = top
     }
-    if (top != null) track.allowed = !hidesOrb(top)
+    if (top != null) track.allowed = !hidesPidai(top)
     val dock: () -> Rect? = remember(stage) { { stage.barAnchor.boundsInWindow } }
     val follow by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.barAnchor.boundsInWindow != null } }
     // 球的位置由「主界面被盖住多少」直接换算，和转场同一拍、手势也跟手；换算用一条两头缓的曲线（见 orbCurve）
@@ -467,7 +371,7 @@ internal fun PidaiStageHost(
     val returning = top == null && track.allowed && away && follow
     val shown by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.hoverShown } }
     // 卡片开着时边上那只还在，只是藏着（见下面的 edgeAnchor）：收起时要回到它那儿。键盘是卡片自己弹的，不算
-    val visible = (top != null && !hidesOrb(top) || returning) && (!imeShown || shown) && orbHiders == 0
+    val visible = (top != null && !hidesPidai(top) || returning) && (!imeShown || shown) && orbHiders == 0
     // 和底栏那颗交接走元素锚点（同菜单、首页卡片放大）：主界面一被盖住（深度离开 0），悬浮球整颗不透明地接手、
     // 锚点把底栏那颗整颗藏起；回到主界面落定（深度回到 0，两颗正好重合）那一帧换回去。
     // 「悬浮球在不在画」和「底栏那颗藏没藏」读的是同一个 covering，又画在同一个窗口里：只硬切一次，同一帧换手（#952）。
@@ -501,7 +405,7 @@ internal fun PidaiStageHost(
         enter = if (track.fromHome && follow) androidx.compose.animation.EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.6f),
         exit = if (top == null && follow) androidx.compose.animation.ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.6f),
     ) {
-        FloatingOrb(stage, bottomClearance = bottomClearance, dock = dock, travel = travel, lift = lift.takeIf { follow }, allowVoice = !demo) {
+        FloatingOrb(stage, bottomClearance = bottomClearance, dock = dock, travel = travel, lift = lift.takeIf { follow }, allowVoice = !demo, leftWall = leftWall, grip = grip) {
             if (demo) open(AppRoute.Agent) else {
                 stage.hover = true
                 stage.speak()
@@ -526,8 +430,8 @@ internal fun PidaiStageHost(
         if (session.id == 0) return@LaunchedEffect
         when {
             session.panel != null -> stage.panel.moveTo(PidaiDetent.SHEET)
-            AgentPendingPrompt.waiting || com.xjtu.toolbox.agent.AgentPushFocus.pending != null ||
-                com.xjtu.toolbox.agent.AgentThinkingHost.isThinking -> stage.panel.moveTo(PidaiDetent.SHEET)
+            AgentPendingPrompt.waiting || AgentPushFocus.pending != null ||
+                AgentThinkingHost.isThinking -> stage.panel.moveTo(PidaiDetent.SHEET)
             else -> wantsKeyboard = true
         }
     }
@@ -552,7 +456,7 @@ internal fun PidaiStageHost(
     LaunchedEffect(session.id, onLeft) {
         androidx.compose.runtime.snapshotFlow { bar() == null && stage.clinging }.collect { figureMotion.edge = if (!it) 0f else if (onLeft) -1f else 1f }
     }
-    val plain = com.xjtu.toolbox.agent.PidaiAppearanceHost.plain
+    val plain = PidaiAppearanceHost.plain
     val figureScope = rememberCoroutineScope()
     val unit = with(LocalDensity.current) { 1.dp.toPx() }
     var nudge by remember(session.id) { mutableIntStateOf(0) }
@@ -564,7 +468,7 @@ internal fun PidaiStageHost(
         onLeft = onLeft,
         still = plain,
         // 吓得乱蹬着跳起来；踩住了才是挨戳的那一下，这时它已经站在输入框上，看得见
-        onTakeOff = { figureMotion.cue = com.xjtu.toolbox.agent.PidaiBeat.STRUGGLE },
+        onTakeOff = { figureMotion.cue = PidaiBeat.STRUGGLE },
         onLand = {
             figureMotion.cue = null
             nudge++
@@ -575,7 +479,6 @@ internal fun PidaiStageHost(
         onDismiss = { stage.hover = false },
         figure = { room ->
             PidaiOrb(
-                form = ShellBarAccessoryForm.FLOATING,
                 voice = stage.voice,
                 // 开着时戳它只是逗它玩：换一句话、按戳的位置歪一下，脚下跟着沉。收起靠点空白处、返回、往下拽
                 onTap = { if (plain) stage.hover = false else stage.speak() },
@@ -619,14 +522,12 @@ internal fun PidaiStageHost(
                     },
                 )
             } else {
-                AgentRoutePage(
-                    loginState = loginState,
-                    onNavigate = { route ->
+                chat(
+                    { route ->
                         stage.hover = false
                         open(route)
                     },
-                    onBack = { stage.hover = false },
-                    inHoverPanel = true,
+                    { stage.hover = false },
                 )
             }
         }
@@ -655,10 +556,12 @@ private fun FloatingOrb(
     /** 和底栏那只交接时的不透明度；null = 不交接。 */
     lift: (() -> Float)? = null,
     allowVoice: Boolean = true,
+    leftWall: Boolean = true,
+    grip: Modifier = Modifier,
     onOpen: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("pidai_orb", Context.MODE_PRIVATE) }
+    val rest = remember { OrbRest() }
+    fun onRight(): Boolean = !leftWall || rest.right
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val motion = remember { PidaiMotion() }
@@ -675,24 +578,27 @@ private fun FloatingOrb(
         val insetLeft = safe.getLeft(density, androidx.compose.ui.platform.LocalLayoutDirection.current)
         val insetTop = safe.getTop(density)
         val hopPx = with(density) { HOP_HEIGHT.toPx() }
-        val x = remember { Animatable(if (prefs.getInt("side", 1) > 0) maxX else margin) }
-        val y = remember { Animatable(margin + (maxY - margin) * prefs.getFloat("y", 0.78f)) }
+        val x = remember { Animatable(if (onRight()) maxX else margin) }
+        val y = remember { Animatable(margin + (maxY - margin) * rest.y) }
+        // 扒在哪边、扒了几成：右边 1、左边 -1、拎起来 0。带着方向连续地变，飞过屏幕中线时身子不会突然跳到另一侧
+        val hang = remember { Animatable(if (onRight()) 1f else -1f) }
         // 屏幕转了、窗口变了：按记下的边和比例重新摆
-        LaunchedEffect(maxX, baseMaxY) {
-            x.snapTo(if (prefs.getInt("side", 1) > 0) maxX else margin)
-            y.snapTo(margin + (maxY - margin) * prefs.getFloat("y", 0.78f))
+        LaunchedEffect(maxX, baseMaxY, leftWall) {
+            x.snapTo(if (onRight()) maxX else margin)
+            y.snapTo(margin + (maxY - margin) * rest.y)
+            if (hang.value * (if (onRight()) 1f else -1f) < 0f) hang.snapTo(-hang.value)
         }
         // 底部操作栏弹出/收起时柔和让位，不硬跳
         LaunchedEffect(maxY) {
             y.animateTo(
-                margin + (maxY - margin) * prefs.getFloat("y", 0.78f),
+                margin + (maxY - margin) * rest.y,
                 spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
             )
         }
         // 页面在滚：再往边里缩一截、变淡，停手后再探出来——它是浮在内容上的，滚着看的时候不该一路压着
         val tuck = remember { Animatable(0f) }
         LaunchedEffect(Unit) {
-            androidx.compose.runtime.snapshotFlow { com.xjtu.toolbox.agent.PidaiTouch.scrolling && !stage.hoverShown }.collectLatest { scrolling ->
+            androidx.compose.runtime.snapshotFlow { PidaiTouch.scrolling && !stage.hoverShown }.collectLatest { scrolling ->
                 if (scrolling) {
                     tuck.animateTo(1f, tween(180))
                 } else {
@@ -701,8 +607,6 @@ private fun FloatingOrb(
                 }
             }
         }
-        // 扒在哪边、扒了几成：右边 1、左边 -1、拎起来 0。带着方向连续地变，飞过屏幕中线时身子不会突然跳到另一侧
-        val hang = remember { Animatable(if (prefs.getInt("side", 1) > 0) 1f else -1f) }
         val side: () -> Float = { if (x.value > (maxX + margin) / 2) 1f else -1f }
         // 松手后飞到边上：正在飞、腾空几成
         var flying by remember { mutableStateOf(false) }
@@ -718,7 +622,7 @@ private fun FloatingOrb(
         // 飞在半空、从底栏跳过来的路上：脚下没东西，摆悬空的样子
         LaunchedEffect(Unit) {
             androidx.compose.runtime.snapshotFlow { flying || travel() in 0.03f..0.97f }.collect {
-                motion.cue = if (it) com.xjtu.toolbox.agent.PidaiBeat.DANGLE else null
+                motion.cue = if (it) PidaiBeat.DANGLE else null
             }
         }
         val air: () -> Float = { maxOf(leap.value, PidaiMotion.hopArc(travel())) }
@@ -743,13 +647,12 @@ private fun FloatingOrb(
             // 按甩出去的方向和速度定落点：往哪边甩就去哪边，不是只看松手时离哪边近
             // 从手里的位置出发；还没收完的那点扒边的偏移先折进去
             val from = carried?.let { Offset(it.x - hang.value * hangOutPx, it.y) } ?: Offset(x.value, y.value)
-            val right = from.x + velocity.x * THROW_SECONDS > (maxX + margin) / 2
+            val right = !leftWall || from.x + velocity.x * THROW_SECONDS > (maxX + margin) / 2
             val toX = if (right) maxX else margin
             val toY = (from.y + velocity.y * THROW_SECONDS).coerceIn(margin, maxY)
-            prefs.edit()
-                .putInt("side", if (right) 1 else -1)
-                .putFloat("y", ((toY - margin) / (maxY - margin).coerceAtLeast(1f)).coerceIn(0f, 1f))
-                .apply()
+            // 左边不能扒的时候落在右边不是用户挑的，不改他记下的那一边
+            if (leftWall) rest.right = right
+            rest.y = ((toY - margin) / (maxY - margin).coerceAtLeast(1f)).coerceIn(0f, 1f)
             // 先记下在飞再松手：中间隔一帧的话，会先摆一下扒边的姿势再换回来
             flying = true
             motion.release()
@@ -806,17 +709,16 @@ private fun FloatingOrb(
                         (dockY + (y.value - dockY) * t - lifted).roundToInt(),
                     )
                 }
-                // 贴着边，横着拎它时别触发系统的侧滑返回
-                .systemGestureExclusion()
+                .then(grip)
                 .onGloballyPositioned { seat[0] = it }
-                .pointerInput(maxX, maxY) {
+                .pointerInput(maxX, maxY, leftWall) {
                     val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                     // 手指按下时抓在身上的哪一点、上一次在窗口里的位置。按窗口坐标算，它自己挪了也不影响
                     var hold = Offset.Zero
                     var finger = Offset.Zero
                     var movedAt = 0L
                     fun inWindow(local: Offset): Offset = seat[0]?.takeIf { it.isAttached }?.localToWindow(local) ?: local
-                    fun carry(change: androidx.compose.ui.input.pointer.PointerInputChange) {
+                    fun carry(change: PointerInputChange) {
                         val now = inWindow(change.position)
                         motion.drag(now - finger)
                         finger = now
@@ -829,8 +731,8 @@ private fun FloatingOrb(
                         hold = down.position
                         finger = inWindow(down.position)
                         // 走过一小段才算拎起；拎起后身子很快滑过去，让中心对准手指
-                        val start = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
-                        com.xjtu.toolbox.agent.PidaiTouch.orbHeld = true
+                        val start = awaitPickUp(down) ?: return@awaitEachGesture
+                        PidaiTouch.orbHeld = true
                         tracker.resetTracking()
                         flight[0]?.cancel()
                         swinging[0]?.cancel()
@@ -854,12 +756,12 @@ private fun FloatingOrb(
                             }.also { dropped = true }
                         } finally {
                             centering.cancel()
-                            com.xjtu.toolbox.agent.PidaiTouch.orbHeld = false
+                            PidaiTouch.orbHeld = false
                             // 拖到一半窗口变了，这段手势作废：放手，按新的大小摆
                             if (!dropped) {
                                 carried = null
                                 motion.release()
-                                scope.launch { hang.animateTo(if (prefs.getInt("side", 1) > 0) 1f else -1f) }
+                                scope.launch { hang.animateTo(if (onRight()) 1f else -1f) }
                             }
                         }
                         // 停住了再松手：最后一次挪动已经过去一会儿，不按那时的速度甩
@@ -869,7 +771,6 @@ private fun FloatingOrb(
                 },
         ) {
             PidaiOrb(
-                form = ShellBarAccessoryForm.FLOATING,
                 voice = stage.voice,
                 onTap = { if (allowVoice) stage.tap(onOpen) else onOpen() },
                 onHoldStart = { if (allowVoice) stage.holdStart(onOpen) else onOpen() },
@@ -884,6 +785,33 @@ private fun FloatingOrb(
             PageHintBubble(stage, onOpen, onRight = { side() > 0f })
         }
     }
+}
+
+/** 走过一小段才算拎起。鼠标的系统阈值不到 1dp，点一下手稍微一抖就成了拎，单独放宽。 */
+private suspend fun AwaitPointerEventScope.awaitPickUp(down: PointerInputChange): PointerInputChange? {
+    if (down.type != PointerType.Mouse) return awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+    val slop = 4.dp.toPx()
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return null
+        if (change.isConsumed || !change.pressed) return null
+        if ((change.position - down.position).getDistance() > slop) return change.also { it.consume() }
+    }
+}
+
+/** 边上那只歇在哪、哪些页的提议冒过了，记在本机。 */
+private class OrbRest(private val prefs: KeyValueStore = keyValueStore("pidai_orb")) {
+    var right: Boolean
+        get() = prefs.getInt("side", 1) > 0
+        set(value) = prefs.putInt("side", if (value) 1 else -1)
+
+    /** 停靠范围从上到下的比例。旧版存的是浮点数，按文本读出来是同一个值。 */
+    var y: Float
+        get() = prefs.getString("y")?.toFloatOrNull() ?: 0.78f
+        set(value) = prefs.putString("y", value.toString())
+
+    var hinted: Set<String>
+        get() = prefs.getStringSet("hinted").orEmpty()
+        set(value) = prefs.putStringSet("hinted", value)
 }
 
 /** 扒在边上时比平常的停靠点再往屏幕外藏多少。 */
@@ -904,8 +832,7 @@ private val BUBBLE_SHADOW_ROOM = 16.dp
  */
 @Composable
 private fun PageHintBubble(stage: PidaiStage, onOpen: () -> Unit, onRight: () -> Boolean) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("pidai_orb", Context.MODE_PRIVATE) }
+    val rest = remember { OrbRest() }
     val entry = PidaiPageContext.current()
     val hint = entry?.hint
     val title = entry?.title
@@ -914,19 +841,19 @@ private fun PageHintBubble(stage: PidaiStage, onOpen: () -> Unit, onRight: () ->
     LaunchedEffect(title, hint) {
         state.targetState = false
         if (title == null || hint == null) return@LaunchedEffect
-        val seen = prefs.getStringSet("hinted", emptySet()).orEmpty()
+        val seen = rest.hinted
         if (title in seen) return@LaunchedEffect
         // 等页面落定、球出场完再冒
         kotlinx.coroutines.delay(900)
-        if (stage.hover || stage.voice.phase != com.xjtu.toolbox.agent.VoicePhase.IDLE) return@LaunchedEffect
-        prefs.edit().putStringSet("hinted", seen + title).apply()
+        if (stage.hover || stage.speaking) return@LaunchedEffect
+        rest.hinted = seen + title
         shown = title to hint
         state.targetState = true
         kotlinx.coroutines.delay(7000)
         state.targetState = false
     }
     // 打开小岱、开始说话、被拎起来时立刻收起
-    if (stage.hover || com.xjtu.toolbox.agent.PidaiTouch.orbHeld || stage.voice.phase != com.xjtu.toolbox.agent.VoicePhase.IDLE) state.targetState = false
+    if (stage.hover || PidaiTouch.orbHeld || stage.speaking) state.targetState = false
     val content = shown ?: return
     if (!state.currentState && !state.targetState) return
     val right = onRight()

@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.agent
 
-import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -50,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.xjtu.toolbox.agent.bot.cast.CastCharacter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.time.TimeSource
 
 /**
  * 底栏正中的小岱按钮。
@@ -76,11 +76,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * ~30fps），主动全速播动画的只有微动、提醒、被点击三种情况。
  */
 @Composable
-internal fun PidaiNavButton(
+fun PidaiNavButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 戳在身上哪儿（-1..1，右、下为正）；只有支持按住说话的那种报。 */
-    onPokeAt: (Offset) -> Unit = {},
+    /** 戳在身上哪儿（-1..1，右、下为正）；站在栏上、扒在边上的那种才报，底栏格子为空。 */
+    onPokeAt: ((Offset) -> Unit)? = null,
     /** 连戳三下放彩蛋的那一刻。 */
     onCombo: () -> Unit = {},
     /** 每加一次就当被戳了一下（没有真的点它）：从别处接手过来时把反应接着演完。 */
@@ -126,7 +126,7 @@ internal fun PidaiNavButton(
     voiceLevel: () -> Float = { 0f },
     /**
      * 非空 = 支持按住说话（小岱球）：按住超过长按时长开始录，松手结束；按住时往上滑过一段距离
-     * 就进入「松手取消」，[onHoldMove] 每次变化报一次。为空时只有点击。
+     * 就进入「松手取消」，[onHoldMove] 每次变化报一次。为空（这一端没有语音）时只有点击。
      */
     onHoldStart: (() -> Unit)? = null,
     onHoldMove: (cancelArmed: Boolean) -> Unit = {},
@@ -241,7 +241,7 @@ internal fun PidaiNavButton(
         modifier = modifier
             .semantics { contentDescription = if (onHoldStart != null) "小岱助手，长按说话" else "小岱助手" }
             .then(
-                if (onHoldStart == null) {
+                if (onHoldStart == null && onPokeAt == null) {
                     Modifier.selectable(
                         selected = false,
                         onClick = tap,
@@ -258,7 +258,8 @@ internal fun PidaiNavButton(
                             scope.launch { interactionSource.emit(press) }
                             var finished = false
                             var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
-                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            // 不支持按住说话时一直等到松手，按多久都是点
+                            withTimeoutOrNull(if (holdStart == null) Long.MAX_VALUE / 2 else viewConfiguration.longPressTimeoutMillis) {
                                 up = waitForUpOrCancellation()
                                 finished = true
                             }
@@ -266,7 +267,7 @@ internal fun PidaiNavButton(
                                 scope.launch { interactionSource.emit(androidx.compose.foundation.interaction.PressInteraction.Release(press)) }
                                 up?.let {
                                     it.consume()
-                                    currentPokeAt(Offset(2f * down.position.x / size.width - 1f, 2f * down.position.y / size.height - 1f))
+                                    currentPokeAt?.invoke(Offset(2f * down.position.x / size.width - 1f, 2f * down.position.y / size.height - 1f))
                                     currentTap()
                                 }
                                 return@awaitEachGesture
@@ -402,7 +403,8 @@ private fun PlainPidaiIcon(
 
 
 /** 连戳计数：[COMBO_TAPS] 下落在 [COMBO_WINDOW_MS] 内就放彩蛋。 */
-internal class PidaiPokes {
+class PidaiPokes {
+    private val clock = TimeSource.Monotonic.markNow()
     private val at = LongArray(COMBO_TAPS)
     private var count = 0
 
@@ -420,7 +422,7 @@ internal class PidaiPokes {
             kicks++
             return PidaiBeat.COMET
         }
-        val now = SystemClock.uptimeMillis()
+        val now = clock.elapsedNow().inWholeMilliseconds
         at[count % COMBO_TAPS] = now
         count++
         serial++
