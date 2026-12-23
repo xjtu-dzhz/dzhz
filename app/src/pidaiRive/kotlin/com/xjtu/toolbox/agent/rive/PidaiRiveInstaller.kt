@@ -12,7 +12,7 @@ import com.xjtu.toolbox.agent.PidaiRigHost
 class PidaiRiveInstaller : ContentProvider() {
     override fun onCreate(): Boolean {
         val context = context ?: return false
-        if (isEnabled(context)) PidaiRigHost.renderer = PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_rig, context.resources))
+        applySetting(context)
         return true
     }
 
@@ -28,9 +28,17 @@ class PidaiRiveInstaller : ContentProvider() {
 
         fun isEnabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
 
-        fun setEnabled(context: Context, on: Boolean) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).commit()
-            PidaiRigHost.renderer = if (on) PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_rig, context.resources)) else null
+        /** 存盘成功才切换，返回是否成功；否则当场看着关了、下次启动又开。 */
+        fun setEnabled(context: Context, on: Boolean): Boolean {
+            val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).commit()
+            if (saved) applySetting(context)
+            return saved
+        }
+
+        /** 按已保存的开关设置渲染器。 */
+        fun applySetting(context: Context) {
+            PidaiRigHost.renderer =
+                if (isEnabled(context)) PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_rig, context.resources)) else null
         }
     }
 }

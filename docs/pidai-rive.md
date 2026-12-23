@@ -81,6 +81,19 @@ Android 14 x86_64 **模拟器**，电脑显卡渲染，`benchmarkRelease` 包，
 
 没有测的：真机上的任何数据、功耗、显存（模拟器读数恒为 0）、长时间运行、列表滚动时的表现。完整应用内的底栏和对话页也没有跑，只在台架里放了真正的 `PidaiOrb` 和 72dp 的 `BloubBotIcon`。
 
+## 动作在 App 里看得到多少
+
+换渲染方式不会改变动作出现的机会。按现在的交互（读代码，未在完整应用里跑）：
+
+| 节拍 | 底栏和悬浮球 | 对话页首屏 |
+|---|---|---|
+| 被戳、连戳 | 点一下就打开对话，刚开始播就被盖住，连戳三下基本凑不齐 | 戳得到，但只有空对话才有这只小岱 |
+| 微动 | 每 25–45 秒一次 | 进页面时一次 |
+| 思考、提醒 | 看得到 | 不播 |
+| 聆听、转写 | 长按说话时看得到 | 不播 |
+
+所以给底栏和悬浮球做复杂的点击动作，用户看不到。要让它有意义，得先改交互，与用不用 Rive 无关。
+
 ## 素材
 
 仓库里的两个 `.riv` 由 `tools/pidai-rive/make_riv.py` 生成，全是脚本里写的几何体，没有第三方内容，只用于验证，不是正式角色。
@@ -96,7 +109,7 @@ Android 14 x86_64 **模拟器**，电脑显卡渲染，`benchmarkRelease` 包，
 ./gradlew :app:assembleDebug -PpidaiRive -PdebugSuffix
 ```
 
-装好后用 adb 打开台架，参数见 `PidaiRiveLabActivity`：
+装好后用 adb 打开台架（只有 adb 和系统应用能打开），参数见 `PidaiRiveLabActivity`：
 
 ```bash
 adb shell am start -n com.xjtu.toolbox.debug/com.xjtu.toolbox.agent.rive.PidaiRiveLabActivity --es renderer rive --es beat THINKING

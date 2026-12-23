@@ -34,6 +34,7 @@ import com.xjtu.toolbox.agent.bot.cast.castById
 import com.xjtu.toolbox.shell.ShellBarAccessoryForm
 import kotlinx.coroutines.delay
 import java.io.File
+import java.io.IOException
 import kotlin.math.sin
 
 /**
@@ -51,16 +52,19 @@ class PidaiRiveLabActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (intent.hasExtra("enable")) {
-            PidaiRiveInstaller.setEnabled(this, intent.getBooleanExtra("enable", false))
-            Log.i("PidaiRive", "enabled=${PidaiRiveInstaller.isEnabled(this)}")
+            val on = intent.getBooleanExtra("enable", false)
+            if (PidaiRiveInstaller.setEnabled(this, on)) Log.i(TAG, "enabled=$on") else Log.w(TAG, "开关没有存上，未改动")
             finish()
             return
         }
         val renderer = intent.getStringExtra("renderer") ?: "rive"
-        val sizes = (intent.getStringExtra("sizes") ?: "57,60,72,160").split(',').map { it.trim().toInt() }
+        val sizes = intent.getStringExtra("sizes").orEmpty().split(',')
+            .mapNotNull { it.trim().toIntOrNull()?.takeIf { size -> size in 1..1000 } }
+            .ifEmpty { listOf(57, 60, 72, 160) }
         val beatName = intent.getStringExtra("beat") ?: "REST"
         val orb = intent.getBooleanExtra("orb", false)
         val still = intent.getFloatExtra("gazeX", 0f)
+        preview = this
         PidaiRigHost.renderer = when (renderer) {
             "rive" -> PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_rig, resources))
             "rive_breathe" -> PidaiRiveRenderer(RiveFileSource.RawRes(R.raw.pidai_rig_breathe, resources))
@@ -69,7 +73,12 @@ class PidaiRiveLabActivity : ComponentActivity() {
             // 从应用外部文件目录读，用来试不能进仓库的素材：adb push x.riv /sdcard/Android/data/<包名>/files/
             "file" -> {
                 val file = File(getExternalFilesDir(null), File(intent.getStringExtra("file").orEmpty()).name)
-                if (file.isFile) PidaiRiveRenderer(RiveFileSource.Bytes(file.readBytes())) else null
+                try {
+                    PidaiRiveRenderer(RiveFileSource.Bytes(file.readBytes()))
+                } catch (e: IOException) {
+                    Log.w(TAG, "读不了 ${file.name}", e)
+                    null
+                }
             }
             else -> null
         }
@@ -115,5 +124,19 @@ class PidaiRiveLabActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        // 预览换掉的是全 App 共用的渲染器，关掉时按开关还原；已经有新的预览打开就不动
+        if (preview === this) {
+            preview = null
+            PidaiRiveInstaller.applySetting(this)
+        }
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val TAG = "PidaiRive"
+        var preview: PidaiRiveLabActivity? = null
     }
 }

@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,8 +20,11 @@ import app.rive.RiveFileSource
 import app.rive.RiveFrameRate
 import app.rive.RivePointerInputMode
 import app.rive.ViewModelInstance
+import app.rive.ViewModelSource
 import app.rive.core.RiveWorker
+import app.rive.rememberArtboardResult
 import app.rive.rememberRiveFile
+import app.rive.rememberStateMachineResult
 import app.rive.rememberViewModelInstanceResult
 import app.rive.runtime.kotlin.core.ViewModel.PropertyDataType
 import com.xjtu.toolbox.agent.PidaiRigContract
@@ -43,8 +47,7 @@ class PidaiRiveRenderer(private val source: RiveFileSource) : PidaiRigRenderer {
     override fun Render(inputs: PidaiRigInputs, modifier: Modifier, onReady: () -> Unit, onFailed: () -> Unit) {
         val context = LocalContext.current
         val fail by rememberUpdatedState(onFailed)
-        val worker = remember { SharedWorker.acquire(context) }
-        DisposableEffect(Unit) { onDispose { if (worker != null) SharedWorker.release() } }
+        val worker = remember { WorkerLease(context) }.worker
         if (worker == null) {
             LaunchedEffect(Unit) { fail() }
             return
@@ -81,7 +84,7 @@ class PidaiRiveRenderer(private val source: RiveFileSource) : PidaiRigRenderer {
             }
         }
         if (!checked) return
-        val instance = when (val result = rememberViewModelInstanceResult(file)) {
+        val instance = when (val result = rememberViewModelInstanceResult(file, INSTANCE)) {
             is Result.Loading -> return
             is Result.Error -> {
                 LaunchedEffect(result) { fail() }
@@ -90,9 +93,33 @@ class PidaiRiveRenderer(private val source: RiveFileSource) : PidaiRigRenderer {
             is Result.Success -> result.value
         }
 
+        // 自己取画板和状态机：交给 Rive() 去取，缺了它只是什么都不画，不会报失败
+        val artboard = when (val result = rememberArtboardResult(file)) {
+            is Result.Loading -> return
+            is Result.Error -> {
+                LaunchedEffect(result) { fail() }
+                return
+            }
+            is Result.Success -> result.value
+        }
+        val stateMachine = when (val result = rememberStateMachineResult(artboard)) {
+            is Result.Loading -> return
+            is Result.Error -> {
+                LaunchedEffect(result) {
+                    Log.w(TAG, "素材没有可用的状态机", result.throwable)
+                    fail()
+                }
+                return
+            }
+            is Result.Success -> result.value
+        }
+
         // 页面盖住或正在转场时停下（与内置角色同一条规则）
         val visible = LocalPageVisible.current.value && !LocalPageSettling.current.value
         val driver = remember(instance) { PidaiRigDriver(instance.asSink()) }
+        // 首帧回调是 post 出来的，可能在离开界面、instance 已关闭之后才到
+        var disposed by remember(instance) { mutableStateOf(false) }
+        DisposableEffect(instance) { onDispose { disposed = true } }
         LaunchedEffect(driver, visible) {
             if (!visible) return@LaunchedEffect
             var last = System.nanoTime()
@@ -108,19 +135,24 @@ class PidaiRiveRenderer(private val source: RiveFileSource) : PidaiRigRenderer {
             file = file,
             modifier = modifier,
             playing = visible,
+            artboard = artboard,
+            stateMachine = stateMachine,
             viewModelInstance = instance,
             pointerInputMode = RivePointerInputMode.PassThrough,
             frameRate = FRAME_RATE,
             onBitmapAvailable = {
                 onReady()
                 // 静止的角色只画一帧就停；模拟器上这一帧偶尔没正确上屏，会一直是花屏或空白，补画一帧
-                driver.repaint()
+                if (!disposed) driver.repaint()
             },
         )
     }
 
     private companion object {
         val FRAME_RATE = RiveFrameRate.Capped(60f)
+
+        /** 指明用核对过属性的那个 ViewModel，不用画板默认的，两者可能不是同一个。 */
+        val INSTANCE = ViewModelSource.Named(VIEW_MODEL).defaultInstance()
     }
 }
 
@@ -133,6 +165,22 @@ private fun PropertyDataType.toKind(): PidaiRigContract.Kind? = when (this) {
 private fun ViewModelInstance.asSink() = object : PidaiRigSink {
     override fun number(name: String, value: Float) = setNumber(name, value)
     override fun fire(name: String) = fireTrigger(name)
+}
+
+/** 占用一份 [SharedWorker]。用 [RememberObserver] 是因为组合可能中途作废，那时 DisposableEffect 不会执行。 */
+private class WorkerLease(context: Context) : RememberObserver {
+    val worker: RiveWorker? = SharedWorker.acquire(context)
+    private var released = worker == null
+
+    override fun onRemembered() = Unit
+    override fun onForgotten() = release()
+    override fun onAbandoned() = release()
+
+    private fun release() {
+        if (released) return
+        released = true
+        SharedWorker.release()
+    }
 }
 
 /**
