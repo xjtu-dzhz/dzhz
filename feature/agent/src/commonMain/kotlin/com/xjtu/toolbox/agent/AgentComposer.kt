@@ -36,7 +36,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mic
 import com.xjtu.toolbox.platform.decodeImageFull
 import androidx.compose.ui.Alignment
@@ -173,7 +172,7 @@ internal fun AgentComposer(
                 Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                    .padding(start = 4.dp + 8.dp * bareness, end = 4.dp + 8.dp * bareness, top = 8.dp * bareness, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 attachments.forEach { path ->
@@ -217,10 +216,6 @@ internal fun AgentComposer(
                 .padding(2.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            // 卡片里只剩输入栏时，从这里展开看对话
-            if (panel != null && bare) IconButton(onClick = { panel.expand(false) }, modifier = Modifier.size(ComposerTouchTarget)) {
-                Icon(Icons.Default.KeyboardArrowUp, "展开对话", modifier = Modifier.size(22.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
             onOpenShared?.takeIf { !bare }?.let { open ->
                 IconButton(onClick = open, modifier = Modifier.size(ComposerTouchTarget)) {
                     Icon(Icons.Default.Inbox, "分享材料", modifier = Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -248,7 +243,7 @@ internal fun AgentComposer(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-            } else if (!bare) {
+            } else {
                 Spacer(Modifier.width(14.dp))
             }
             Box(
@@ -289,10 +284,8 @@ internal fun AgentComposer(
                         style = MiuixTheme.textStyles.body1,
                         color = if (voicePhase == VoicePhase.RECORDING && voiceArmed) MiuixTheme.colorScheme.error
                         else if (voicePhase == VoicePhase.RECORDING) MiuixTheme.colorScheme.primary
-                        else if (panel?.whisper != null) MiuixTheme.colorScheme.onSurface
                         else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        // 小岱说的话可能长一点，推荐问法只占一行
-                        maxLines = if (panel?.whisper != null) 2 else 1,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
