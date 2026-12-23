@@ -427,9 +427,17 @@ internal fun PidaiStageHost(
         { handing.value && stage.mainDepth() > 0.001f }
     }
     with(stage.barAnchor) { CoverWhile(covering) }
-    // 跳回底栏，落地
+    // 跳回底栏，落地。不看 handing：它和 away 同一刻变，谁先谁后不一定
     LaunchedEffect(stage) {
-        androidx.compose.runtime.snapshotFlow { away }.collectLatest { gone -> if (!gone && handing.value) stage.barMotion.land() }
+        var jumped = false
+        androidx.compose.runtime.snapshotFlow { away }.collectLatest { gone ->
+            if (gone) {
+                jumped = true
+            } else if (jumped) {
+                jumped = false
+                if (track.allowed) stage.barMotion.land()
+            }
+        }
     }
     val lift: () -> Float = remember(covering) { { if (covering()) 1f else 0f } }
     AnimatedVisibility(
@@ -551,8 +559,8 @@ private fun FloatingOrb(
                 }
             }
         }
-        // 扒在边上几成：拎起来是 0，回到边上是 1
-        val hang = remember { Animatable(1f) }
+        // 扒在哪边、扒了几成：右边 1、左边 -1、拎起来 0。带着方向连续地变，飞过屏幕中线时身子不会突然跳到另一侧
+        val hang = remember { Animatable(if (prefs.getInt("side", 1) > 0) 1f else -1f) }
         val side: () -> Float = { if (x.value > (maxX + margin) / 2) 1f else -1f }
         // 跳到停靠点才开始探头；从底栏过来的路上还是平常的样子
         LaunchedEffect(maxX) {
@@ -581,7 +589,7 @@ private fun FloatingOrb(
                 leap.snapTo(0f)
                 launch { x.animateTo(toX, flight) }
                 launch { y.animateTo(toY, flight) }
-                launch { hang.animateTo(1f, flight) }
+                launch { hang.animateTo(if (right) 1f else -1f, flight) }
                 leap.animateTo(1f, flight)
                 motion.land()
             }
@@ -591,9 +599,8 @@ private fun FloatingOrb(
             Modifier
                 .offset {
                     val t = travel()
-                    val edge = side()
                     // 停靠时身子往屏幕外藏一截，滚动时藏得更多
-                    val aside = edge * (HANG_OUT.toPx() * hang.value + orb * 0.25f * tuck.value)
+                    val aside = hang.value * (HANG_OUT.toPx() + orb * 0.25f * tuck.value)
                     // 直线上走，竖直方向再叠一道抛物线
                     val lifted = hopPx * (PidaiMotion.hopArc(t) + PidaiMotion.hopArc(leap.value))
                     val from = dock() ?: return@offset IntOffset((x.value + aside).roundToInt(), (y.value - lifted).roundToInt())
@@ -651,7 +658,7 @@ private fun FloatingOrb(
                 fade = { (lift?.invoke() ?: 1f) * (1f - 0.5f * tuck.value) },
                 motion = motion,
                 air = air,
-                lean = { -side() * HANG_LEAN * hang.value * travel().coerceIn(0f, 1f) },
+                lean = { -HANG_LEAN * hang.value * travel().coerceIn(0f, 1f) },
             )
             PageHintBubble(stage, onOpen, onRight = { side() > 0f })
         }

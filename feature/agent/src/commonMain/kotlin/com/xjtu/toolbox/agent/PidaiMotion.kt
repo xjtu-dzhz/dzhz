@@ -15,8 +15,11 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.roundToInt
@@ -88,6 +91,11 @@ class PidaiMotion {
         walkTo(0f, stride)
     }
 
+    /** 直接站回原位：换到没地方走的栏（侧栏）时用。 */
+    fun resetWalk() {
+        walkX = 0f
+    }
+
     /** 上次踱步走到半路被打断的，先走回原位。 */
     suspend fun walkHome(stride: Float) = walkTo(0f, stride)
 
@@ -135,10 +143,19 @@ class PidaiMotion {
         held = false
     }
 
-    /** 落地：压扁一下再弹回来。 */
+    /** 最近一次落地的序号。 */
+    private var landing = 0
+
+    /** 落地：压扁一下再弹回来。中途被取消就直接复原，不留着压扁的样子；被下一次落地接管的不管。 */
     suspend fun land() {
-        flat.animateTo(0.26f, tween(70, easing = FastOutSlowInEasing))
-        flat.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 420f))
+        val mine = ++landing
+        try {
+            flat.animateTo(0.26f, tween(70, easing = FastOutSlowInEasing))
+            flat.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 420f))
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { if (mine == landing) flat.snapTo(0f) }
+            throw e
+        }
     }
 
     /**

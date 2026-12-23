@@ -380,6 +380,7 @@ internal fun ChatPanel(
                             toolEvents = row.tools,
                             streaming = loading && row === chatRows.last() && row.msg.content.isBlank() &&
                                 messages.lastOrNull()?.role?.let(::isToolRole) != true,
+                            generating = loading && row === chatRows.last(),
                             onAskFromWidget = ::askFromWidget,
                             onWidgetTool = { name, args -> widgetTools.await().execute(name, args) },
                             onPushPreferences = onPushPreferences.takeIf { sessionId == AgentPushFocus.SESSION_ID },
@@ -774,6 +775,8 @@ private fun MessageBubble(
     toolEvents: List<ChatMessage> = emptyList(),
     /** 这一行是正在生成、还没出正文的最后一行：思考卡上显示跳动的点。 */
     streaming: Boolean = false,
+    /** 这一行还在生成，不管出没出正文：没写完的回复不给整条复制。 */
+    generating: Boolean = false,
     /** 卡片替用户问一句（如资料卡上点"打开目录"）。 */
     onAskFromWidget: (String) -> Unit = {},
     /** 卡片上的操作（加入日程等）转给工具执行。 */
@@ -889,7 +892,7 @@ private fun MessageBubble(
                                     }
                                 )
                             }
-                            if (!streaming) {
+                            if (!generating) {
                                 Icon(
                                     Icons.Default.ContentCopy,
                                     contentDescription = "复制整条回复",

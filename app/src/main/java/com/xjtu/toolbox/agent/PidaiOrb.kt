@@ -129,6 +129,8 @@ internal fun PidaiOrb(
     val density = LocalDensity.current
     val visible = LocalPageVisible.current.value && !LocalPageSettling.current.value
     val idle = strolls && visible && !plain && !excited && !thinking && voicePhase == VoicePhase.IDLE
+    // 踱到一半换成侧栏（平板转屏）：侧栏里没地方走，直接站回原位
+    LaunchedEffect(form) { if (form == ShellBarAccessoryForm.RAIL) motion.resetWalk() }
     LaunchedEffect(idle) {
         if (!idle) return@LaunchedEffect
         val stride = with(density) { STRIDE.toPx() }
