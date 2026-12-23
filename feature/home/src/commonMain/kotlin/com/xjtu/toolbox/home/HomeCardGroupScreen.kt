@@ -219,7 +219,7 @@ fun HomeCardGroupScreen(
     val collapsible = topActions != null
     val masthead = HomeCard.GREETING in honored
     val collapse = rememberCollapseProgress(scroll)
-    val head = rememberHomeHead(host, scroll, wallpaper = look.onWallpaper, refraction = look.refractionOn)
+    val head = rememberHomeHead(host, scroll, refraction = look.refractionOn)
 
     val pageBackdrop = rememberCouiPageBackdrop()
     val staging = rememberGroupStaging(visibleGroups, editShown, scroll, density, estimatedBoardWidthPx, metrics)
@@ -355,8 +355,6 @@ private class CardGroupLook(
     val glass: WallpaperGlass,
     /** 背景层的主题底色（没有壁纸时顶栏与卡片透出来的就是它）。 */
     val barSurface: Color,
-    /** 页面背景是用户选的图或系统壁纸：头图默认让给它。 */
-    val onWallpaper: Boolean,
     val refractionOn: Boolean,
 ) {
     val liquid get() = material != HomeCardMaterial.Solid
@@ -458,7 +456,6 @@ private fun rememberCardGroupLook(
         clearBackdrop = clearBackdrop,
         glass = glass,
         barSurface = MiuixTheme.colorScheme.surface,
-        onWallpaper = hasWallpaper || backgroundMode == "system",
         refractionOn = refractionOn,
     )
 }
@@ -674,14 +671,12 @@ private fun CardGroupScroll(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // 编辑态把头部压暗，视线落到卡片组上
-        CompositionLocalProvider(LocalWallpaperGlass provides env.look.tileGlass) {
-            HeadSection(
-                host, head, contentTopPadding,
-                hasBar = collapsible,
-                contentMaxWidth = env.contentMaxWidth,
-                modifier = Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() },
-            )
-        }
+        HeadSection(
+            host, head, contentTopPadding,
+            hasBar = collapsible,
+            contentMaxWidth = env.contentMaxWidth,
+            modifier = Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() },
+        )
         Column(Modifier.widthIn(max = env.contentMaxWidth).fillMaxWidth()) {
             CardGroupBoardColumn(env)
 

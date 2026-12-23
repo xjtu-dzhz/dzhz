@@ -109,6 +109,8 @@ fun main(args: Array<String>) {
         val density: Float = 1f,
         /** 头图样式，取值同 `SettingsStore.heroBackground`。 */
         val hero: String = "liquid",
+        /** 铺一张自定义壁纸：头图要照样显示，并淡进壁纸。 */
+        val wallpaper: Boolean = false,
     )
     val now = Clock.System.now()
     fun todo(id: String, title: String, source: String, category: String, inMinutes: Int) = InboxItem(
@@ -146,6 +148,8 @@ fun main(args: Array<String>) {
         Preview("home-head-quiet-dark.png", 780, 1740, density = 2f, dark = true),
         Preview("home-head-busy-dark.png", 780, 1740, density = 2f, dark = true),
         Preview("home-head-busy-forest.png", 780, 1740, density = 2f, hero = "forest"),
+        Preview("home-head-wallpaper.png", 780, 1740, density = 2f, wallpaper = true),
+        Preview("home-head-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, wallpaper = true),
         Preview("home-head-busy-font.png", 780, 1740, density = 2f, fontScale = 1.3f),
         Preview("home-mobile.png", 412, 915),
         // 系统字号调大后的首页：卡片该把字收进格子里，而不是切掉半行（#622）
@@ -162,6 +166,8 @@ fun main(args: Array<String>) {
         Preview("home-compact-status.png", 360, 915),
     ).filter { only == null || it.name in only }) {
         SettingsStore().heroBackground = spec.hero
+        SettingsStore().homeWallpaperImage = if (spec.wallpaper) previewWallpaper else ""
+        SettingsStore().homeBackground = if (spec.wallpaper) "image" else "solid"
         val head = spec.name.startsWith("home-head-")
         val desktop = spec.name.startsWith("home-desktop-")
         val previewHost = if (desktop) object : HomeHost by fixture {
@@ -274,4 +280,20 @@ fun main(args: Array<String>) {
         println("Rendered ${File(output, spec.name).absolutePath}")
     }
     exitProcess(0)
+}
+
+/** 一张有明暗、有细节的假壁纸（斜向渐变加几个圆），编成 Base64。 */
+private val previewWallpaper: String by lazy {
+    val image = java.awt.image.BufferedImage(720, 1560, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    val g = image.createGraphics()
+    g.paint = java.awt.GradientPaint(0f, 0f, java.awt.Color(0xF6B26B), 720f, 1560f, java.awt.Color(0x3D85C6))
+    g.fillRect(0, 0, 720, 1560)
+    for (i in 0 until 14) {
+        g.color = java.awt.Color(255, 255, 255, 40 + i * 6)
+        g.fillOval(i * 97 % 640, i * 211 % 1480, 90 + i * 11, 90 + i * 11)
+    }
+    g.dispose()
+    val out = java.io.ByteArrayOutputStream()
+    ImageIO.write(image, "png", out)
+    java.util.Base64.getEncoder().encodeToString(out.toByteArray())
 }

@@ -142,9 +142,8 @@ fun HomeClassicScreen(
     val collapsible = topActions != null
     val masthead = HomeCard.GREETING in honored
     val collapse = rememberCollapseProgress(scroll)
-    val systemWallpaper = background == "system" && com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable.current
     val refraction = remember(com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().liquidRefraction }
-    val head = rememberHomeHead(host, scroll, wallpaper = wallpaper.isNotEmpty() || systemWallpaper, refraction = refraction)
+    val head = rememberHomeHead(host, scroll, refraction = refraction)
     // 顶栏的模糊带采这一页自己的滚动层：顶栏本身在壳的采样层里，采壳的层会采到自己
     val pageBackdrop = rememberCouiPageBackdrop()
     com.xjtu.toolbox.ui.glass.SampleForGlassBar(pageBackdrop.takeIf { topActions != null }, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)

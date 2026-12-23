@@ -161,11 +161,9 @@ internal class HeadStage(val scroll: ScrollState) {
     }
 }
 
-/** 头部的外观：铺不铺头图、字用什么颜色、大卡用哪种玻璃。 */
+/** 头部的外观：字用什么颜色、大卡用哪种玻璃。页面有没有壁纸都一样，头图往下淡进壁纸。 */
 internal class HeadLook(
     val hero: HeroLook,
-    /** 铺头图；false = 页面自己有壁纸，头部直接露出壁纸。 */
-    val picture: Boolean,
     val ink: Color,
     val muted: Color,
     /** 头图是静止的图片：抓一张快照给玻璃取样。 */
@@ -174,23 +172,18 @@ internal class HeadLook(
     val live: Boolean,
 ) {
     /** 字是浅色的：状态栏图标也要跟着变浅。 */
-    val lightInk: Boolean get() = picture && ink == Color.White
+    val lightInk: Boolean get() = ink == Color.White
 }
 
-/** [wallpaper]：页面铺着用户选的壁纸。头图还是默认的液体时让给壁纸，自己挑过头图的照样显示。 */
 @Composable
-private fun rememberHeadLook(wallpaper: Boolean): HeadLook {
+private fun rememberHeadLook(): HeadLook {
     val hero = rememberHeroLook()
-    val picture = !wallpaper || hero.appearance.background != "liquid"
-    val onSurface = MiuixTheme.colorScheme.onSurface
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     return HeadLook(
         hero = hero,
-        picture = picture,
-        ink = if (picture) hero.ink else onSurface,
-        muted = if (picture) hero.muted else summary,
-        still = picture && hero.appearance.background in setOf("custom", "forest"),
-        live = picture && hero.appearance.background !in setOf("custom", "forest", "solid"),
+        ink = hero.ink,
+        muted = hero.muted,
+        still = hero.appearance.background in setOf("custom", "forest"),
+        live = hero.appearance.background !in setOf("custom", "forest", "solid"),
     )
 }
 
@@ -224,11 +217,11 @@ internal class HomeHeadState(val stage: HeadStage, val look: HeadLook, val glass
     var showAppearance by appearance
 }
 
-/** [wallpaper] 见 [rememberHeadLook]；[refraction] 是用户的「液态折射」开关。 */
+/** [refraction] 是用户的「液态折射」开关。 */
 @Composable
-internal fun rememberHomeHead(host: HomeHost, scroll: ScrollState, wallpaper: Boolean, refraction: Boolean): HomeHeadState {
+internal fun rememberHomeHead(host: HomeHost, scroll: ScrollState, refraction: Boolean): HomeHeadState {
     val stage = remember(scroll) { HeadStage(scroll) }
-    val look = rememberHeadLook(wallpaper)
+    val look = rememberHeadLook()
     val glass = rememberHeadGlass(look, refraction)
     val mood = rememberLiquidMood(host.nextUp?.startAt, examSoon = host.exam != null, appearance = look.hero.appearance)
     return HomeHeadState(stage, look, glass, mood, remember { mutableStateOf(false) })
@@ -252,7 +245,7 @@ internal fun HeadPicture(head: HomeHeadState, alpha: () -> Float = { 1f }) {
     val glass = head.glass
     val covered by remember(stage) { derivedStateOf { stage.scroll.value > stage.heightPx / 3 } }
     LightStatusBarIcons(look.lightInk && !covered && LocalPageVisible.current.value && LocalShellChromeHidden.current?.value != true)
-    if (!look.picture || stage.heightPx == 0) return
+    if (stage.heightPx == 0) return
     val height = with(LocalDensity.current) { stage.heightPx.toDp() } + HEAD_BLEED
     Box(
         Modifier
@@ -403,7 +396,7 @@ private fun HeadCard(
     var sheetShown by remember { mutableStateOf(false) }
     val openSheet = { sheet = true; sheetShown = true }
     Box(Modifier.fillMaxWidth()) {
-        CompositionLocalProvider(LocalWallpaperGlass provides (if (look.picture) glass.glass else LocalWallpaperGlass.current)) {
+        CompositionLocalProvider(LocalWallpaperGlass provides glass.glass) {
             Box(Modifier.matchParentSize().headGlass(look, glass))
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HEAD_CARD_RADIUS))) {
@@ -447,13 +440,13 @@ private fun HomeHost.openTodo(todo: HeadItem.Todo) {
 
 /**
  * 大卡的玻璃，和首页卡片同一套：头图是静止图片时贴它的快照（设备支持且开了折射就带折射），
- * 头图会动时贴现糊的那一层，纯色头图只铺薄色；页面有壁纸时贴壁纸的快照。
+ * 头图会动时贴现糊的那一层，纯色头图只铺薄色。
  */
 @Composable
 private fun Modifier.headGlass(look: HeadLook, glass: HeadGlass): Modifier {
-    val source = LocalWallpaperGlass.current
+    val source = glass.glass
     // 头图上的字恒为浅色时玻璃按深色那一档配，不然白字压在白玻璃上
-    val dark = if (look.picture) look.ink == Color.White else LocalIsDarkTheme.current
+    val dark = look.lightInk
     val light = rememberWallpaperGlassLight(dark)
     return if (source != null && source.ready && glass.refraction && wallpaperGlassSupported) {
         liquidGlass(source, HEAD_CARD_RADIUS, tint = liquidGlassFill(dark), rimAlpha = wallpaperGlassRimAlpha(dark))
