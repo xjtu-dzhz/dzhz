@@ -643,7 +643,10 @@ private fun rememberPidaiActions(
     val context = LocalContext.current
     // 打开小岱：每一格都一样，底栏就地变成输入框。小岱自己那一格上已经有输入框，不再叠一个；演示里没有这张卡片
     val openPidai: () -> Unit = {
-        if (demo) router.selectTab(BottomTab.PIDAI) else if (selectedBarTab().core != BottomTab.PIDAI) pidaiStage.hover = true
+        if (demo) router.selectTab(BottomTab.PIDAI) else if (selectedBarTab().core != BottomTab.PIDAI) {
+            pidaiStage.hover = true
+            pidaiStage.speak()
+        }
     }
     // 点小岱：带上当前页打开；并让它在首屏说句闲话（闲话气泡收掉，正事气泡保留）
     val onTap: () -> Unit = tap@{
@@ -651,11 +654,8 @@ private fun rememberPidaiActions(
         haptics.tick()
         pidaiStage.tap(openPidai)
         if (ProactiveBubbleHost.message?.id == ProactiveRules.CHATTER_ID) ProactiveBubbleHost.clear()
-        ProactiveRules.pickOnTap(context)?.let { line ->
-            ProactiveRules.markTapped(context, line)
-            ProactiveBubbleHost.heroLine = line.text
-            ProactiveBubbleHost.heroPokes++
-        }
+        // 有卡片时说在输入框里（打开要等截图，所以在 openPidai 里说），没有卡片的两种情况说在小岱页首屏
+        if (demo || selectedBarTab().core == BottomTab.PIDAI) pidaiStage.speak()
     }
     // 按住小岱球：开始听；松手转写，识别出的话带着当前页直接交给小岱，打开方式同点击
     val onHoldStart: () -> Unit = { if (router.canOpen(AppRoute.Agent)) pidaiStage.holdStart(openPidai) }

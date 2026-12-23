@@ -108,10 +108,11 @@ internal fun AgentComposer(
     val focusRequester = remember { FocusRequester() }
     if (panel != null) {
         val keyboard = LocalSoftwareKeyboardController.current
-        LaunchedEffect(panel.focusRequest) {
-            if (panel.focusRequest == 0) return@LaunchedEffect
+        LaunchedEffect(panel.focusRequested) {
+            if (!panel.focusRequested) return@LaunchedEffect
             focusRequester.requestFocus()
             keyboard?.show()
+            panel.focusRequested = false
         }
     }
 
@@ -288,8 +289,10 @@ internal fun AgentComposer(
                         style = MiuixTheme.textStyles.body1,
                         color = if (voicePhase == VoicePhase.RECORDING && voiceArmed) MiuixTheme.colorScheme.error
                         else if (voicePhase == VoicePhase.RECORDING) MiuixTheme.colorScheme.primary
+                        else if (panel?.whisper != null) MiuixTheme.colorScheme.onSurface
                         else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
+                        // 小岱说的话可能长一点，推荐问法只占一行
+                        maxLines = if (panel?.whisper != null) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

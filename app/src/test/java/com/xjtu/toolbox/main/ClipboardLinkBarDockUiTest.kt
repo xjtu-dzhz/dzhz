@@ -205,9 +205,10 @@ class ClipboardLinkBarDockUiTest {
                         PidaiInputPanel(
                             state = remember { PidaiPanelState() },
                             visible = true,
-                            origin = { null },
+                            dock = { null },
                             figureOrigin = { null },
                             figure = {},
+                            still = true,
                             floor = PidaiDetent.HALF,
                             onDismiss = {},
                         ) {

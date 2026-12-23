@@ -109,7 +109,7 @@ internal class PidaiStage(
         }
 
     /** 开着，或者还没收完。 */
-    val hoverShown: Boolean get() = hovering || panel.open.value > 0f
+    val hoverShown: Boolean get() = hovering || panel.open.value > 0f || panel.fly.value > 0f
 
     private var capturing = false
 
@@ -262,7 +262,18 @@ internal class PidaiStage(
         }
     }
 
-    /** 按住：开始听；松手转写后开新对话直接发。这一页只截图留着，不随消息带上。 */
+    /** 被戳了回一句：放进输入框的占位文字；小岱页的首屏也用这一句。 */
+    fun speak() {
+        // 带着一句话打开的（按住说的、点了页面提议）是有正事，不插嘴
+        if (AgentPendingPrompt.waiting) return
+        val line = com.xjtu.toolbox.agent.ProactiveRules.pickOnTap(context) ?: return
+        com.xjtu.toolbox.agent.ProactiveRules.markTapped(context, line)
+        ProactiveBubbleHost.heroLine = line.text
+        ProactiveBubbleHost.heroPokes++
+        if (hover) panel.agent.whisper = line.text
+    }
+
+    /** 按住：开始听；松手转写后开新对话直接发。这一页只截图留着，不随消息带上。卡片已经开着时用打开那一刻的截图。 */
     fun holdStart(open: () -> Unit) {
         val isCurrent = com.xjtu.toolbox.dev.DemoOptions.captureNormalSession()
         if (!isCurrent()) return
@@ -276,7 +287,7 @@ internal class PidaiStage(
         }
         ProactiveBubbleHost.clear()
         // 按下那一刻的页面：说话期间页面可能还在变，以开口时看到的为准
-        shoot(isCurrent) {}
+        if (!hover) shoot(isCurrent) {}
         voice.begin(key) { text ->
             if (!isCurrent()) return@begin
             AgentPendingPrompt.set(text)
@@ -470,7 +481,10 @@ internal fun PidaiStageHost(
         exit = if (top == null && follow) androidx.compose.animation.ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.6f),
     ) {
         FloatingOrb(stage, bottomClearance = bottomClearance, dock = dock, travel = travel, lift = lift.takeIf { follow }, allowVoice = !demo) {
-            if (demo) open(AppRoute.Agent) else stage.hover = true
+            if (demo) open(AppRoute.Agent) else {
+                stage.hover = true
+                stage.speak()
+            }
         }
     }
     if (demo) return
@@ -485,6 +499,7 @@ internal fun PidaiStageHost(
         session.open = false
     }
     var chatting by remember(session.id) { mutableStateOf(false) }
+    var wantsKeyboard by remember(session.id) { mutableStateOf(false) }
     // 这一页的面板、有话等着发、要去看推送、正在生成：直接展开；否则只是一条输入栏，弹出键盘等着打字
     LaunchedEffect(session.id) {
         if (session.id == 0) return@LaunchedEffect
@@ -492,40 +507,74 @@ internal fun PidaiStageHost(
             session.panel != null -> stage.panel.moveTo(PidaiDetent.HALF)
             AgentPendingPrompt.waiting || com.xjtu.toolbox.agent.AgentPushFocus.pending != null ||
                 com.xjtu.toolbox.agent.AgentThinkingHost.isThinking -> stage.panel.moveTo(PidaiDetent.PEEK)
-            else -> stage.panel.agent.focusRequest++
+            else -> wantsKeyboard = true
         }
     }
     // 开着的时候又来了一句（按住小岱说的话）
-    LaunchedEffect(stage) {
+    LaunchedEffect(stage, session.id) {
         androidx.compose.runtime.snapshotFlow { AgentPendingPrompt.generation }.collect {
-            if (stage.hover && AgentPendingPrompt.waiting) stage.panel.agent.expand(false)
+            if (!stage.hover || !AgentPendingPrompt.waiting) return@collect
+            // 正开着这一页的面板：转进对话才有人取走这句话
+            chatting = true
+            stage.panel.agent.expand(false)
         }
     }
     LaunchedEffect(shown) { if (!shown) stage.panel.reset() }
     if (!shown) return
     val figureMotion = remember { PidaiMotion() }
-    // 从屏幕边跳过来的，路上带着扒边的歪和一道弧线
-    val fromEdge = top != null
-    val onRight = remember(session.id) { context.getSharedPreferences("pidai_orb", Context.MODE_PRIVATE).getInt("side", 1) > 0 }
+    // 有底栏就踩底栏；子页和侧栏没有，从边上掉下来，歪着的身子路上正过来
+    val bar: () -> Rect? = { if (top == null) stage.dockAnchor.boundsInWindow else null }
+    val home: () -> Rect? = { if (top == null) stage.barAnchor.boundsInWindow else stage.edgeAnchor.boundsInWindow }
+    val width = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    val onLeft = remember(session.id) { bar() == null && (home()?.center?.x ?: width.toFloat()) < width / 2f }
+    val plain = com.xjtu.toolbox.agent.PidaiAppearanceHost.plain
+    val figureScope = rememberCoroutineScope()
+    val unit = with(LocalDensity.current) { 1.dp.toPx() }
+    var nudge by remember(session.id) { mutableIntStateOf(0) }
     PidaiInputPanel(
         state = stage.panel,
         visible = stage.hover,
-        origin = { if (fromEdge) stage.edgeAnchor.boundsInWindow else stage.dockAnchor.boundsInWindow ?: stage.barAnchor.boundsInWindow },
-        figureOrigin = { if (fromEdge) stage.edgeAnchor.boundsInWindow else stage.barAnchor.boundsInWindow },
+        dock = bar,
+        figureOrigin = home,
+        onLeft = onLeft,
+        still = plain,
+        // 吓得乱蹬着跳起来；踩住了才是挨戳的那一下，这时它已经站在输入框上，看得见
+        onTakeOff = { figureMotion.cue = com.xjtu.toolbox.agent.PidaiBeat.STRUGGLE },
+        onLand = {
+            figureMotion.cue = null
+            nudge++
+            if (wantsKeyboard) stage.panel.agent.focusRequested = true
+            figureScope.launch { figureMotion.land(depth = 0.14f) }
+        },
         floor = if (session.panel != null && !chatting) PidaiDetent.PEEK else PidaiDetent.BAR,
         onDismiss = { stage.hover = false },
         figure = { room ->
             PidaiOrb(
                 form = ShellBarAccessoryForm.FLOATING,
                 voice = stage.voice,
-                onTap = { stage.hover = false },
+                // 开着时戳它只是逗它玩：换一句话、按戳的位置歪一下，脚下跟着沉。收起靠点空白处、返回、往下拽
+                onTap = { if (plain) stage.hover = false else stage.speak() },
+                onPokeAt = { at ->
+                    if (!plain) {
+                        figureScope.launch { figureMotion.shove(at) }
+                        figureScope.launch { stage.panel.sink(unit, force = 0.5f) }
+                    }
+                },
+                onCombo = {
+                    figureScope.launch {
+                        stage.panel.fallOver()
+                        launch { figureMotion.land() }
+                        stage.panel.sink(unit)
+                    }
+                },
+                nudge = nudge,
                 onHoldStart = { stage.holdStart { stage.panel.agent.expand(false) } },
                 onHoldEnd = stage::holdEnd,
                 onBoundsChange = {},
                 shown = room,
                 motion = figureMotion,
-                lean = { if (fromEdge) (if (onRight) -HANG_LEAN else HANG_LEAN) * (1f - stage.panel.open.value) else 0f },
-                air = { if (fromEdge) PidaiMotion.hopArc(stage.panel.open.value) else 0f },
+                lean = { if (top == null) 0f else (if (onLeft) HANG_LEAN else -HANG_LEAN) * (1f - stage.panel.fly.value) },
+                air = { PidaiMotion.hopArc(stage.panel.fly.value) },
             )
         },
     ) {

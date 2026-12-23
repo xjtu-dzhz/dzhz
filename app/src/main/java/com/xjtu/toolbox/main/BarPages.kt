@@ -154,7 +154,8 @@ internal fun AndroidAgentScreen(
         hero = { title, facts, now ->
             if (inPanel) com.xjtu.toolbox.agent.agentWelcomePlainHero(title, facts, now) else AndroidPidaiHero(title, facts, now)
         },
-        pokeWhisper = { AndroidPokeWhisper(it) },
+        // 卡片里它的话说在输入框的占位文字里，不再冒一次泡
+        pokeWhisper = { if (!inPanel) AndroidPokeWhisper(it) },
         appearanceSection = if (demo == null) ({ PidaiAppearancePanel() }) else null,
         pushPreferences = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiPushPreferences() }) else null,
         extraBottomPadding = extraBottomPadding,

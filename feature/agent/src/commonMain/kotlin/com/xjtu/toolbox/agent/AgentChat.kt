@@ -158,7 +158,10 @@ internal fun ChatPanel(
     // （按这页登记的提议换成用户的口吻），在小岱页是随机一句常用问法；聊开了之后不推荐
     val composerHint = remember { COMPOSER_HINTS.random() }
     val pageTitle = com.xjtu.toolbox.ui.components.PidaiPageContext.title()
+    val whisper = panel?.whisper
     val suggestion: String? = when {
+        // 占位文字此刻是小岱说的话，不是推荐问法
+        whisper != null -> null
         vm.messages.isNotEmpty() || vm.currentSessionId == AgentPushFocus.SESSION_ID -> null
         pageTitle != null -> pageAsk(com.xjtu.toolbox.ui.components.PidaiPageContext.current()?.hint)
         else -> composerHint
@@ -245,6 +248,7 @@ internal fun ChatPanel(
             } else {
                 vm.newSession()
                 showSharedMaterials = false
+                panel?.expand(false)
                 vm.sendMessage(material.text, config, llmAnnex = AgentAnnex.SHARED_MATERIAL, images = images, contextLabel = "分享材料")
             }
         },
@@ -505,7 +509,7 @@ internal fun ChatPanel(
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })
         } else AgentComposer(
             host = host,
-            placeholder = suggestion ?: "接着问…",
+            placeholder = whisper ?: suggestion ?: "接着问…",
             placeholderSends = suggestion != null,
             input = input,
             onInputChange = { input = it },

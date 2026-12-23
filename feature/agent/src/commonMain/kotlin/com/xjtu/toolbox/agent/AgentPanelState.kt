@@ -19,8 +19,11 @@ class AgentPanelState {
     /** 输入栏一共多高（像素，含上方的附件和提示条）：卡片收到最小时就是这么高。由对话页写。 */
     var composerHeight by mutableIntStateOf(0)
 
-    /** 每加一次，输入框就取一次焦点、弹出键盘。 */
-    var focusRequest by mutableIntStateOf(0)
+    /** 请输入框取焦点、弹出键盘。输入框取到就清掉，再次组合时不会重来一遍。 */
+    var focusRequested by mutableStateOf(false)
+
+    /** 小岱刚说的一句话，显示在占位文字的位置；这时空着点发送不会发出去。过几秒由卡片清掉。 */
+    var whisper: String? by mutableStateOf(null)
 
     /** 设置页开着：卡片不能收到只剩输入栏。由对话页写。 */
     var pinned by mutableStateOf(false)

@@ -18,8 +18,10 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -146,6 +148,15 @@ class PidaiMotion {
         held = false
     }
 
+    /** 被戳歪了多少度，顺时针为正。 */
+    private val tip = Animatable(0f)
+
+    /** 被戳在 [at]（身上的位置，-1..1，右、下为正）：戳左边往右歪、戳右边往左歪，戳中间和头顶是按扁。 */
+    suspend fun shove(at: Offset) = coroutineScope {
+        launch { land(depth = 0.24f * (1f - abs(at.x)).coerceIn(0f, 1f)) }
+        tip.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 240f), initialVelocity = -SHOVE * at.x.coerceIn(-1f, 1f))
+    }
+
     /** 最近一次落地的序号。 */
     private var landing = 0
 
@@ -155,10 +166,10 @@ class PidaiMotion {
     }
 
     /** 落地：压扁一下再弹回来；[onWall] 是撞在侧边上，往横里压。中途被取消就直接复原，不留着压扁的样子；被下一次落地接管的不管。 */
-    suspend fun land(onWall: Boolean = false) {
+    suspend fun land(onWall: Boolean = false, depth: Float = 0.26f) {
         val mine = ++landing
         try {
-            flat.animateTo(if (onWall) -0.16f else 0.26f, tween(70, easing = FastOutSlowInEasing))
+            flat.animateTo(if (onWall) -0.16f else depth, tween(70, easing = FastOutSlowInEasing))
             flat.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 420f))
         } catch (e: CancellationException) {
             withContext(NonCancellable) { if (mine == landing) flat.snapTo(0f) }
@@ -176,7 +187,7 @@ class PidaiMotion {
         val angle = atan2(swing, reach).coerceIn(-MAX_SWING, MAX_SWING)
         val drop = if (size.isSpecified) (feet - HEAD) * size.height else 0f
         transformOrigin = TransformOrigin(0.5f, feet)
-        rotationZ = DEGREES * angle + lean
+        rotationZ = DEGREES * angle + lean + tip.value
         translationX = -drop * sin(angle)
         translationY = -drop * (1f - cos(angle))
         val f = flat.value - 0.12f * air
@@ -192,6 +203,9 @@ class PidaiMotion {
         private const val PAUSE_MS = 1_100L
         private const val MAX_SWING = 0.8f
         private const val DEGREES = 57.29578f
+
+        /** 戳在最边上时歪倒的初速（度每秒），最多歪十几度。 */
+        private const val SHOVE = 330f
 
         /** 头顶在画布里的高度，被拎着时绕它荡。 */
         private const val HEAD = 0.12f
