@@ -158,10 +158,7 @@ internal fun ChatPanel(
     // （按这页登记的提议换成用户的口吻），在小岱页是随机一句常用问法；聊开了之后不推荐
     val composerHint = remember { COMPOSER_HINTS.random() }
     val pageTitle = com.xjtu.toolbox.ui.components.PidaiPageContext.title()
-    val whisper = panel?.whisper
     val suggestion: String? = when {
-        // 占位文字此刻是小岱说的话，不是推荐问法
-        whisper != null -> null
         vm.messages.isNotEmpty() || vm.currentSessionId == AgentPushFocus.SESSION_ID -> null
         pageTitle != null -> pageAsk(com.xjtu.toolbox.ui.components.PidaiPageContext.current()?.hint)
         else -> composerHint
@@ -482,6 +479,7 @@ internal fun ChatPanel(
         ) {
             ContextChip(
                 text = "附带：$shownContextLabel",
+                bare = panel?.collapsed == true,
                 closeDescription = "不附带这段内容",
                 onClose = { vm.draftContext = null },
             )
@@ -495,6 +493,7 @@ internal fun ChatPanel(
             ContextChip(
                 text = host.editLastLabel,
                 icon = Icons.Default.Edit,
+                bare = panel?.collapsed == true,
                 closeDescription = "取消修改",
                 onClose = {
                     editingLast = false
@@ -509,7 +508,7 @@ internal fun ChatPanel(
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })
         } else AgentComposer(
             host = host,
-            placeholder = whisper ?: suggestion ?: "接着问…",
+            placeholder = suggestion ?: "接着问…",
             placeholderSends = suggestion != null,
             input = input,
             onInputChange = { input = it },
@@ -560,13 +559,15 @@ private fun ContextChip(
     closeDescription: String,
     onClose: () -> Unit,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.AttachFile,
+    /** 放在收着的输入栏里：让开卡片的上沿和圆角，底色按卡片的来，不投影。 */
+    bare: Boolean = false,
 ) {
     val primary = MiuixTheme.colorScheme.primary
     // 实底：半透明会被下面的气泡透花
-    val chip = androidx.compose.ui.graphics.lerp(MiuixTheme.colorScheme.surface, primary, 0.16f)
+    val chip = androidx.compose.ui.graphics.lerp(if (bare) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface, primary, 0.16f)
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-            .shadow(6.dp, RoundedCornerShape(50), ambientColor = primary.copy(alpha = 0.25f), spotColor = primary.copy(alpha = 0.25f))
+        Modifier.padding(start = 16.dp, end = 16.dp, top = if (bare) 12.dp else 0.dp, bottom = if (bare) 2.dp else 8.dp)
+            .shadow(if (bare) 0.dp else 6.dp, RoundedCornerShape(50), ambientColor = primary.copy(alpha = 0.25f), spotColor = primary.copy(alpha = 0.25f))
             .clip(RoundedCornerShape(50))
             .background(chip)
             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),

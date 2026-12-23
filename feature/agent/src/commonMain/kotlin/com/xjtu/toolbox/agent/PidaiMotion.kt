@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -34,7 +35,7 @@ import kotlin.math.sin
  * - 以脚底为准，脚下总得有东西：底栏的上沿或屏幕的侧边；
  * - 走路时位移由步子推出来（[gait]），落脚的那一段不动，只走整步，所以脚不打滑；
  * - 被打断就停在原地，闲下来再自己走回去，不会瞬移；
- * - 被拎起时手抓着头，脚用弹簧跟在后面，荡起来就是一个摆；
+ * - 被拎起时手抓着的那一点不动，身子是挂在下面的重物，跟着手的加速度甩；
  * - 换地方一律是跳：抛物线（[hopArc]）过去，落地压扁再弹起。
  *
  * 位移、摇晃、压扁对所有角色都一样，统一在这里做；角色只画自己的表情和手脚。别的地方（如督学页）要放一只小岱，
@@ -64,15 +65,24 @@ class PidaiMotion {
     /** 外面指定的姿势，排在被拎起之后、踱步和探头之前；null = 不指定。 */
     var cue: PidaiBeat? by mutableStateOf(null)
 
-    /** 手和脚的横向位置（像素），两者的差就是荡开的幅度。 */
-    private var hand by mutableFloatStateOf(0f)
-    private val foot = Animatable(0f)
+    /** 手在哪、身子坠在哪（像素），两者的差就是荡开和抻长的幅度。松手后手停在最后的地方，身子自己荡回来。 */
+    private var hand = Offset.Zero
+    private var handSpeed = Offset.Zero
+    private var body = Offset.Zero
+    private var bodySpeed = Offset.Zero
+    private var sway by mutableStateOf(Offset.Zero)
+
+    /** 手抓在画布里的多高（0..1），荡起来绕着它转。 */
+    private var grip by mutableFloatStateOf(HEAD)
+
+    /** 正蹬着：刚被拎起来的一小会儿，和被使劲晃的时候。 */
+    private var kicking by mutableStateOf(false)
     private val flat = Animatable(0f)
 
     /** 此刻的姿势；null = 没有特别的姿势，照常待命。 */
     val stance: PidaiBeat?
         get() = when {
-            held -> PidaiBeat.STRUGGLE
+            held -> if (kicking) PidaiBeat.STRUGGLE else null
             cue != null -> cue
             walking -> PidaiBeat.WALK
             edge != 0f -> PidaiBeat.PEEK
@@ -131,21 +141,57 @@ class PidaiMotion {
         return n + u * u * (3f - 2f * u)
     }
 
-    suspend fun grab() {
+    /**
+     * 被拎起来，抓在 [at]（画布里的高度，0..1）。一直算到松手后荡停为止，下一次拎起前取消上一次的。
+     * 身子是挂在手底下的重物：手匀速走它跟着走，加速、急停才甩开，停稳了就垂着。蹬几下就不蹬了，使劲晃才又蹬。
+     */
+    suspend fun grab(at: Float = HEAD) {
         held = true
-        hand = 0f
-        foot.snapTo(0f)
+        grip = at.coerceIn(HEAD, 0.5f)
+        // 上一次还没荡完的接着荡
+        body -= hand
+        hand = Offset.Zero
+        handSpeed = Offset.Zero
+        var kick = KICK_SECONDS
+        kicking = true
+        var last = 0L
+        var seen = hand
+        while (true) {
+            val time = withFrameNanos { it }
+            val dt = if (last == 0L) 0f else ((time - last) / 1e9f).coerceAtMost(0.05f)
+            last = time
+            if (dt <= 0f) continue
+            val before = handSpeed
+            // 触摸点一格一格地来，速度抹平一点再用
+            handSpeed += ((hand - seen) / dt - handSpeed) * (dt / (dt + 0.02f))
+            val steps = (dt / 0.004f).toInt() + 1
+            val h = dt / steps
+            repeat(steps) { i ->
+                // 手在这一帧里是匀着挪过来的，不是一下跳到位
+                val at = seen + (hand - seen) * ((i + 1f) / steps)
+                bodySpeed += ((at - body) * PULL + (handSpeed - bodySpeed) * DRAG) * h
+                body += bodySpeed * h
+            }
+            seen = hand
+            sway = hand - body
+            kick = if ((handSpeed - before).getDistance() / dt > SHAKE) KICK_SECONDS else kick - dt
+            kicking = held && kick > 0f
+            if (!held && sway.getDistance() < 0.3f && bodySpeed.getDistance() < 3f) break
+        }
+        body = hand
+        bodySpeed = Offset.Zero
+        sway = Offset.Zero
     }
 
-    /** 手横着挪了 [dx] 像素：脚用弹簧追，连着调用时速度接着算。 */
-    suspend fun drag(dx: Float) {
-        hand += dx
-        foot.animateTo(hand, spring(dampingRatio = 0.35f, stiffness = 90f))
+    /** 手挪了 [delta] 像素。 */
+    fun drag(delta: Offset) {
+        hand += delta
     }
 
     /** 松手，剩下的摆动自己停。 */
     fun release() {
         held = false
+        kicking = false
     }
 
     /** 被戳歪了多少度，顺时针为正。 */
@@ -183,14 +229,16 @@ class PidaiMotion {
      * [reach] 是头到脚多长（像素）；[lean] 是额外歪多少度（扒在边上时往里探）；[air] 是腾空几成，腾空时身子抻长。
      */
     fun GraphicsLayerScope.pose(feet: Float, reach: Float, lean: Float = 0f, air: Float = 0f) {
-        val swing = hand - foot.value
-        val angle = atan2(swing, reach).coerceIn(-MAX_SWING, MAX_SWING)
-        val drop = if (size.isSpecified) (feet - HEAD) * size.height else 0f
+        val angle = atan2(sway.x, reach).coerceIn(-MAX_SWING, MAX_SWING)
+        // 竖着甩：往上提时坠着抻长，往下按时缩短
+        val stretch = (-sway.y / reach * 0.5f).coerceIn(-0.16f, 0.22f)
+        val drop = if (size.isSpecified) (feet - grip) * size.height else 0f
         transformOrigin = TransformOrigin(0.5f, feet)
         rotationZ = DEGREES * angle + lean + tip.value
-        translationX = -drop * sin(angle)
-        translationY = -drop * (1f - cos(angle))
-        val f = flat.value - 0.12f * air
+        // 抓着的那一点不动
+        translationX = -drop * (1f + stretch) * sin(angle)
+        translationY = drop * ((1f + stretch) * cos(angle) - 1f)
+        val f = flat.value - 0.12f * air - stretch
         scaleX = 1f + 0.6f * f
         scaleY = 1f - f
     }
@@ -207,7 +255,15 @@ class PidaiMotion {
         /** 戳在最边上时歪倒的初速（度每秒），最多歪十几度。 */
         private const val SHOVE = 330f
 
-        /** 头顶在画布里的高度，被拎着时绕它荡。 */
+        /** 拎着时身子往回坠的劲、和手之间的阻尼：约 0.55 秒荡一个来回，荡两三下停。 */
+        private const val PULL = 130f
+        private const val DRAG = 5.5f
+
+        /** 蹬多久；手的加速度（像素每秒方）过了多少算使劲晃。 */
+        private const val KICK_SECONDS = 0.9f
+        private const val SHAKE = 45_000f
+
+        /** 头顶在画布里的高度，拎得再高也从这里转。 */
         private const val HEAD = 0.12f
 
         /** 跳到 [t]（0..1）时离地几成：抛物线，两头着地。 */

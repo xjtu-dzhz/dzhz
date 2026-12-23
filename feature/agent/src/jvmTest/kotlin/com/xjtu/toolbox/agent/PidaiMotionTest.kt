@@ -49,8 +49,9 @@ class PidaiMotionTest {
     fun `歪着身子晃停时不跳`() = runBlocking {
         val motion = PidaiMotion()
         val scope = CoroutineScope(Dispatchers.Unconfined + clock)
-        motion.grab()
-        scope.launch { motion.drag(40f) }
+        scope.launch { motion.grab() }
+        frames(1)
+        motion.drag(Offset(20f, 0f))
         frames(2)
         motion.release()
         // 脚底中心在图层里的位置，由支点、旋转、位移算出来；头顶同理
@@ -100,6 +101,23 @@ class PidaiMotionTest {
             frames(400)
             assertEquals(0f, tilt(), 0.1f)
         }
+    }
+
+    @Test
+    fun `匀速拖着垂直，急停才甩，停稳了垂着不动也不蹬`() {
+        val motion = PidaiMotion()
+        CoroutineScope(Dispatchers.Unconfined + clock).launch { motion.grab() }
+        fun tilt() = Layer(Size(100f, 100f)).also { with(motion) { it.pose(1f, 100f) } }.rotationZ
+        frames(1)
+        assertEquals(PidaiBeat.STRUGGLE, motion.stance)
+        repeat(200) { motion.drag(Offset(8f, 0f)); frames(1) }
+        assertEquals("匀速走着", 0f, tilt(), 1f)
+        frames(6)
+        assertTrue("急停往前荡 ${tilt()}", tilt() < -5f)
+        frames(300)
+        assertEquals(0f, tilt(), 0.1f)
+        assertEquals("累了", null, motion.stance)
+        motion.release()
     }
 
     private class Layer(override val size: Size) : GraphicsLayerScope by GraphicsLayerScope()

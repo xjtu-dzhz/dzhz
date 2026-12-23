@@ -209,7 +209,7 @@ class ClipboardLinkBarDockUiTest {
                             figureOrigin = { null },
                             figure = {},
                             still = true,
-                            floor = PidaiDetent.HALF,
+                            floor = PidaiDetent.SHEET,
                             onDismiss = {},
                         ) {
                             PidaiPanelSheet(panel = panel, onClose = {}, onChat = { chatted += it })
