@@ -404,7 +404,7 @@ class Whale:
             orbit.update({(f"spark{i}", X): xs, (f"spark{i}", Y): ys, (f"spark{i}", OPACITY): show(150, (56, 140)), **pop(f"spark{i}", *size)})
         beat("COMET", 150, 0, jump((0, 0, 1), (10, 0, 0.74), (18, 30, 1.08), (30, 40, 1), (42, 30, 1.05), (50, 0, 0.7), (60, 10, 1.07), (68, 0, 0.95), (76, 0, 1), (150, 0, 1)),
              swap(150, "tap", (3, 49)),
-             {("spin", ROT): [(0, 0), (12, 0), (46, 2 * math.pi)], **pop("spin", (0, 1), (12, 1), (20, 0.7), (38, 0.7), (48, 1)),
+             {("spin", ROT): [(0, 0), (12, 0), (46, 2 * math.pi), (47, 0)], **pop("spin", (0, 1), (12, 1), (20, 0.7), (38, 0.7), (48, 1)),
               ("spinL", OPACITY): show(150, (50, 142)), ("spinR", OPACITY): show(150, (50, 142)),
               ("eyeL", OPACITY): [(0, 1), (2, 1), (3, 0), (142, 0), (143, 1)], ("eyeR", OPACITY): [(0, 1), (2, 1), (3, 0), (142, 0), (143, 1)],
               ("spinL", ROT): [(0, 0), (50, 0), (142, -12.6)], ("spinR", ROT): [(0, 0), (50, 0), (142, -12.6)],
@@ -463,8 +463,10 @@ class Whale:
             out += obj(25, (51, u(rig.ids[node])))
             for prop, keys in props:
                 out += obj(26, (53, u(prop)))
-                for frame, value in keys:
-                    kind = [(68, u(1))] if prop in (24, 25) else [(68, u(2)), (69, u(ease))]
+                for i, (frame, value) in enumerate(keys):
+                    # 转满一圈后直接归零（看起来一样），不然收尾时会倒着再转一圈
+                    whole_turn = prop == ROT and i + 1 < len(keys) and abs(value - keys[i + 1][1]) > 6
+                    kind = [(68, u(0))] if whole_turn and keys[i + 1][0] == frame + 1 else [(68, u(1))] if prop in (24, 25) else [(68, u(2)), (69, u(ease))]
                     out += obj(30, (67, u(frame)), *kind, (70, f(value)))
         return out
 
