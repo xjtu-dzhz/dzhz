@@ -357,7 +357,6 @@ internal fun rememberAppHome(
                         loaded = isScheduleReminderLoaded,
                         scheduleMissing = scheduleDataMissing,
                         loadingTitle = "正在读取今日安排…",
-                        emptyDetail = "问问小岱怎么安排",
                     )
                 }
                 // 上课勿扰开着时大卡上画个小月亮；只标真有时刻的日程，登录、加载等占位不标

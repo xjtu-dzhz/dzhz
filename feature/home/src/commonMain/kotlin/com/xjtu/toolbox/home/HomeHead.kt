@@ -43,22 +43,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.xjtu.toolbox.bulletin.BulletinNoticePanel
@@ -106,13 +111,26 @@ private val HEAD_BLEED = 40.dp
 /** 头图底部开始变淡的高度。 */
 private val HEAD_FADE = 64.dp
 
-/** 顶栏以下、大卡底边以上至少留这么高：没有小行时多出来的就是天空，功能区不跟着上下跳。 */
-private val HEAD_MIN_HEIGHT = 146.dp
+/** 大卡（含小行）平常的高度：内容少时大卡变矮，省下的留给头图，功能区不跟着上下跳。 */
+private val HEAD_CARD_HEIGHT = 126.dp
 
-/** 大卡离问好那一行至少这么远：头图的主体从这道缝里露出来。 */
-private val HEAD_GAP = 22.dp
+/**
+ * 大卡离问好那一行多远，头图的主体就露在这一段里。按窗口高度取：手机竖屏约 100dp，
+ * 横屏、小窗收窄，不把功能区挤出首屏。
+ */
+@Composable
+private fun headGap(): Dp {
+    val window = LocalWindowInfo.current.containerSize.height
+    return with(LocalDensity.current) { (window * 0.11f).toDp() }.coerceIn(24.dp, 104.dp)
+}
+
+/** 会动的头图糊多少：液体的折痕、像素的格子透过来像脏东西，要糊到只剩颜色。 */
+private val HEAD_LIVE_BLUR = 20.dp
 
 private val HEAD_CARD_RADIUS = 24.dp
+
+/** 大卡、小行右端的箭头离卡边都是这么远。 */
+private val HEAD_CARD_END = 14.dp
 
 /**
  * 头部的共享状态：头图画在滚动内容**后面**，靠这里的量跟着内容走——
@@ -150,8 +168,10 @@ internal class HeadLook(
     val picture: Boolean,
     val ink: Color,
     val muted: Color,
-    /** 头图是静止的图片：抓一张快照给玻璃取样。会动的液体、像素底本来就没有细节，只铺薄色。 */
+    /** 头图是静止的图片：抓一张快照给玻璃取样。 */
     val still: Boolean,
+    /** 头图会动（液体、像素）：快照跟不上，玻璃贴现糊的那一层。 */
+    val live: Boolean,
 ) {
     /** 字是浅色的：状态栏图标也要跟着变浅。 */
     val lightInk: Boolean get() = picture && ink == Color.White
@@ -170,22 +190,33 @@ private fun rememberHeadLook(wallpaper: Boolean): HeadLook {
         ink = if (picture) hero.ink else onSurface,
         muted = if (picture) hero.muted else summary,
         still = picture && hero.appearance.background in setOf("custom", "forest"),
+        live = picture && hero.appearance.background !in setOf("custom", "forest", "solid"),
     )
 }
 
-/** 头图的玻璃快照；头图不是静止图片时为 null。 */
-internal class HeadGlass(val glass: WallpaperGlass?, val capture: Modifier, val refraction: Boolean)
+/** 头图给玻璃的两种采样源：静止的图用快照 [glass]，会动的用糊好的那一层 [frost]；纯色都没有。 */
+internal class HeadGlass(val glass: WallpaperGlass?, val frost: Backdrop?, val capture: Modifier, val refraction: Boolean)
 
 @Composable
 private fun rememberHeadGlass(look: HeadLook, refraction: Boolean): HeadGlass {
     val layer = rememberGraphicsLayer()
     val glass = rememberWallpaperGlass(layer, enabled = look.still, frostRadius = cardFrostRadius(refraction))
     val source = rememberLayerBackdrop(layer, onDraw = glass.recordBackground).also { it.onRecorded = glass::markDirty }
-    val capture = remember(source, glass, look.still) {
-        if (look.still) Modifier.layerBackdrop(source).onGloballyPositioned { glass.coordinates = it } else Modifier
+    val frostLayer = rememberGraphicsLayer()
+    val radius = with(LocalDensity.current) { HEAD_LIVE_BLUR.toPx() }
+    remember(frostLayer, radius) { frostLayer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp) }
+    val frost = rememberLayerBackdrop(frostLayer, onDraw = RecordHead)
+    val capture = remember(source, frost, glass, look.still, look.live) {
+        when {
+            look.still -> Modifier.layerBackdrop(source).onGloballyPositioned { glass.coordinates = it }
+            look.live -> Modifier.layerBackdrop(frost)
+            else -> Modifier
+        }
     }
-    return HeadGlass(glass.takeIf { look.still }, capture, refraction)
+    return HeadGlass(glass.takeIf { look.still }, frost.takeIf { look.live }, capture, refraction)
 }
+
+private val RecordHead: ContentDrawScope.() -> Unit = { drawContent() }
 
 /** 一页首页的头部：滚动联动、外观、玻璃，以及「设置卡片外观」弹窗开没开。 */
 @Stable
@@ -270,6 +301,7 @@ internal fun HomeGreeting(host: HomeHost, look: HeadLook, modifier: Modifier = M
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        val bright = look.lightInk || LocalIsDarkTheme.current
         Row(Modifier.heightIn(min = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             val today = todayOnCampus()
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }
@@ -285,11 +317,11 @@ internal fun HomeGreeting(host: HomeHost, look: HeadLook, modifier: Modifier = M
             )
             host.channelBadge?.let {
                 Spacer(Modifier.width(6.dp))
-                HomeChannelBadgePill(it, host.onChannelBadgeTap)
+                HomeChannelBadgePill(it, host.onChannelBadgeTap, compact = true, dark = bright)
             }
             host.statusLine?.let {
                 Spacer(Modifier.width(9.dp))
-                HeroStatusLine(it, look.muted, Modifier.weight(1f, fill = false), bright = look.lightInk || LocalIsDarkTheme.current)
+                HeroStatusLine(it, look.muted, Modifier.weight(1f, fill = false), bright = bright, busy = host.pullRefreshing)
             }
         }
     }
@@ -322,8 +354,9 @@ internal fun HeadSection(
             }
             val head = headline.head
             if (head.lead != null || head.line != null) {
+                val gap = headGap()
                 Column(
-                    Modifier.fillMaxWidth().heightIn(min = HEAD_MIN_HEIGHT).padding(start = 16.dp, end = 16.dp, top = HEAD_GAP),
+                    Modifier.fillMaxWidth().heightIn(min = gap + HEAD_CARD_HEIGHT).padding(start = 16.dp, end = 16.dp, top = gap),
                     verticalArrangement = Arrangement.Bottom,
                 ) { HeadCard(host, head, headline.tip, headline.now, look, state.glass, onConfigure = { state.showAppearance = true }) }
             }
@@ -370,7 +403,7 @@ private fun HeadCard(
     var sheetShown by remember { mutableStateOf(false) }
     val openSheet = { sheet = true; sheetShown = true }
     Box(Modifier.fillMaxWidth()) {
-        CompositionLocalProvider(LocalWallpaperGlass provides (glass.glass ?: LocalWallpaperGlass.current)) {
+        CompositionLocalProvider(LocalWallpaperGlass provides (if (look.picture) glass.glass else LocalWallpaperGlass.current)) {
             Box(Modifier.matchParentSize().headGlass(look, glass))
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HEAD_CARD_RADIUS))) {
@@ -414,11 +447,11 @@ private fun HomeHost.openTodo(todo: HeadItem.Todo) {
 
 /**
  * 大卡的玻璃，和首页卡片同一套：头图是静止图片时贴它的快照（设备支持且开了折射就带折射），
- * 头图没有细节可透时只铺薄色；页面有壁纸时贴壁纸的快照。
+ * 头图会动时贴现糊的那一层，纯色头图只铺薄色；页面有壁纸时贴壁纸的快照。
  */
 @Composable
 private fun Modifier.headGlass(look: HeadLook, glass: HeadGlass): Modifier {
-    val source = glass.glass ?: LocalWallpaperGlass.current
+    val source = LocalWallpaperGlass.current
     // 头图上的字恒为浅色时玻璃按深色那一档配，不然白字压在白玻璃上
     val dark = if (look.picture) look.ink == Color.White else LocalIsDarkTheme.current
     val light = rememberWallpaperGlassLight(dark)
@@ -431,7 +464,7 @@ private fun Modifier.headGlass(look: HeadLook, glass: HeadGlass): Modifier {
             else -> Color.White.copy(alpha = 0.62f)
         }
         // 没有快照可贴时 softGlass 只画薄色、柔光和细边
-        softGlass(source?.takeIf { it.ready }?.let { SnapshotOnly }, HEAD_CARD_RADIUS, fill = fill, softLight = light, dark = dark)
+        softGlass(source?.takeIf { it.ready }?.let { SnapshotOnly } ?: glass.frost, HEAD_CARD_RADIUS, fill = fill, softLight = light, dark = dark)
     }
 }
 
@@ -443,6 +476,8 @@ private val SnapshotOnly = com.kyant.backdrop.backdrops.emptyBackdrop()
 private fun HeadLead(lead: HomeNextUp, look: HeadLook, onLongClick: () -> Unit, onClick: () -> Unit) {
     val ink = look.ink
     val muted = look.muted
+    // 两周都空着：一行说完，不拿一整张卡讲「没有」
+    val nothing = lead.title == HomeHero.NOTHING_TITLE
     Row(
         Modifier
             .fillMaxWidth()
@@ -453,8 +488,8 @@ private fun HeadLead(lead: HomeNextUp, look: HeadLook, onLongClick: () -> Unit, 
                 onLongClick = onLongClick,
                 onLongClickLabel = "设置卡片外观",
             )
-            .heightIn(min = 84.dp)
-            .padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 14.dp)
+            .heightIn(min = if (nothing) 48.dp else 84.dp)
+            .padding(start = 18.dp, end = HEAD_CARD_END, top = if (nothing) 11.dp else 14.dp, bottom = if (nothing) 11.dp else 14.dp)
             .height(IntrinsicSize.Min),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -476,19 +511,16 @@ private fun HeadLead(lead: HomeNextUp, look: HeadLook, onLongClick: () -> Unit, 
                 Modifier.padding(horizontal = 14.dp).width(0.7.dp).fillMaxHeight().padding(vertical = 5.dp)
                     .background(ink.copy(alpha = 0.2f)),
             )
-        } else {
-            Icon(lead.icon, contentDescription = null, tint = muted, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
                 lead.title,
-                style = TextStyle(fontFamily = AppFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 23.sp),
+                style = TextStyle(fontFamily = AppFontFamily, fontWeight = if (nothing) FontWeight.Medium else FontWeight.SemiBold, fontSize = if (nothing) 15.sp else 17.sp, lineHeight = 23.sp),
                 color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val detail = lead.detail?.takeIf { it.isNotBlank() }
+            val detail = lead.detail?.takeIf { it.isNotBlank() && !nothing }
             val eta = lead.eta?.takeIf { it.isNotBlank() }
             if (detail != null || eta != null || lead.quiet) {
                 Spacer(Modifier.height(3.dp))
@@ -527,7 +559,7 @@ private fun HeadLead(lead: HomeNextUp, look: HeadLook, onLongClick: () -> Unit, 
             }
         }
         if (time == null && lead.route != null) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -555,12 +587,13 @@ private fun HeadLine(
                     if (onClick == null) Modifier
                     else Modifier.clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick),
                 )
-                .padding(start = 18.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+                // 暖色条站在字的左边，字仍和上面的时间、标题对齐
+                .padding(start = if (line.urgentAt(now)) 9.dp else 18.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (line.urgentAt(now)) {
                 Box(Modifier.size(3.dp, 13.dp).clip(RoundedCornerShape(2.dp)).background(if (look.lightInk) LiquidCardAccent else MiuixTheme.colorScheme.error))
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
             }
             Text(
                 line.text(tip, now),
@@ -576,7 +609,7 @@ private fun HeadLine(
                 Modifier
                     .fillMaxHeight()
                     .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = if (more > 0) onMore else onClick ?: onMore)
-                    .padding(start = 6.dp, end = 12.dp),
+                    .padding(start = 6.dp, end = HEAD_CARD_END),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (more > 0) Text("还有 $more 件", fontSize = 12.5.sp, lineHeight = 18.sp, color = look.muted, maxLines = 1, softWrap = false)

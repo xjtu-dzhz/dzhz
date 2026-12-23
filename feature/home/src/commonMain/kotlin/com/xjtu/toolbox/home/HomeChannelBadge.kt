@@ -25,9 +25,15 @@ import top.yukonga.miuix.kmp.basic.Text
  * 高度和 12sp 的日期文字一样（16dp），放进同一行时由调用方垂直居中。
  */
 @Composable
-fun HomeChannelBadgePill(badge: HomeChannelBadge, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeChannelBadgePill(
+    badge: HomeChannelBadge,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** 只写渠道名：首页那一行还要放周次和网络，写不下版本号。 */
+    compact: Boolean = false,
+    dark: Boolean = LocalIsDarkTheme.current,
+) {
     val beta = badge.channel == "Beta"
-    val dark = LocalIsDarkTheme.current
     val tint = when {
         beta && dark -> Color(0xFFFACC15)
         beta -> Color(0xFFA16207)
@@ -45,9 +51,11 @@ fun HomeChannelBadgePill(badge: HomeChannelBadge, onClick: () -> Unit, modifier:
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(badge.channel) }
-                append(" ")
-                append(core)
-                if (build != null) append(" · $build")
+                if (!compact) {
+                    append(" ")
+                    append(core)
+                    if (build != null) append(" · $build")
+                }
             },
             fontSize = 10.sp,
             lineHeight = 14.sp,

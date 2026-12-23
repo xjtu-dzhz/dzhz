@@ -4,6 +4,8 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
+import com.xjtu.toolbox.home.HomeChannelBadge
+import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeExam
 import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeSubsystem
@@ -124,12 +126,27 @@ fun main(args: Array<String>) {
         ))
         override val bulletins = listOf(Bulletin("n", BulletinLevel.INFO, "插件生态建设与接入说明", "正文", mustAck = false, block = false))
     }
+    // 照用户截图：没有安排、挂着重要公告、带渠道角标、正在后台刷新
+    val quiet = object : HomeHost by busy {
+        override val greetingName = "同学"
+        override val statusLine = HomeStatusLine("非校园网", "12/14 就绪", HomeTone.ACCENT, listOf(HomeSubsystem("教务", true)))
+        override val channelBadge = HomeChannelBadge("Dev", "6.6.7-dev.local")
+        override val pullRefreshing = true
+        override val nextUp = HomeHero.placeholder(loaded = true, scheduleMissing = false)
+        override val exam: HomeExam? = null
+        override val inbox: HomeInboxSummary? = null
+        override val bulletins = listOf(
+            Bulletin("n", BulletinLevel.CRITICAL, "关于插件生态建设与第三方接入的说明", "正文", mustAck = false, block = false),
+            Bulletin("m", BulletinLevel.INFO, "普通公告", "正文", mustAck = false, block = false),
+        )
+    }
     val only = args.getOrNull(1)?.split(',')?.toSet()
     for (spec in listOf(
-        Preview("home-head-busy.png", 780, 1100, density = 2f),
-        Preview("home-head-busy-dark.png", 780, 1100, density = 2f, dark = true),
-        Preview("home-head-busy-forest.png", 780, 1100, density = 2f, hero = "forest"),
-        Preview("home-head-busy-font.png", 780, 1100, density = 2f, fontScale = 1.3f),
+        Preview("home-head-busy.png", 780, 1740, density = 2f),
+        Preview("home-head-quiet-dark.png", 780, 1740, density = 2f, dark = true),
+        Preview("home-head-busy-dark.png", 780, 1740, density = 2f, dark = true),
+        Preview("home-head-busy-forest.png", 780, 1740, density = 2f, hero = "forest"),
+        Preview("home-head-busy-font.png", 780, 1740, density = 2f, fontScale = 1.3f),
         Preview("home-mobile.png", 412, 915),
         // 系统字号调大后的首页：卡片该把字收进格子里，而不是切掉半行（#622）
         Preview("home-large-font.png", 412, 915, fontScale = 1.3f),
@@ -154,7 +171,7 @@ fun main(args: Array<String>) {
         } else if (spec.name == "home-compact-status.png") object : HomeHost by fixture {
             override val greetingName = "李同学"
             override val statusLine = HomeStatusLine("校内", "8/10 就绪", HomeTone.NORMAL)
-        } else if (head) busy else fixture
+        } else if (head) (if ("quiet" in spec.name) quiet else busy) else fixture
         lateinit var scene: ImageComposeScene
         SwingUtilities.invokeAndWait {
             scene = ImageComposeScene(spec.width, spec.height, Density(spec.density, spec.fontScale)) {

@@ -187,7 +187,11 @@ internal fun HomeTopBar(
                         .graphicsLayer { alpha = avatarAlpha },
                 ) {
                     AnimatedContent(editing, transitionSpec = { BarSwap }, label = "barLeading") { edit ->
-                        if (!edit) HomeBarAvatar(progress, refreshing)
+                        if (!edit) HomeBarAvatar(
+                            // 停在顶部时这里是问好：头像等它淡完（折叠过半）才出来，刷新的转圈也交给网络状态那个点
+                            progress = if (greeting == null) progress else { { ((progress() - 0.5f) * 2f).coerceIn(0f, 1f) } },
+                            refreshing = refreshing && (greeting == null || collapsed),
+                        )
                     }
                 }
                 if (!editing && searchContent != null) {
