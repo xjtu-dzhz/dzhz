@@ -5,21 +5,15 @@ name: iOS Build
 #   dzhz-ios-simulator —— 模拟器包（Debug，arm64），有 Mac 的人解压后拖进 Simulator 就能跑；
 #   dzhz-ios-ipa       —— 真机 ipa（Debug，arm64，临时签名 ad-hoc，不需要 Apple Developer 账号），
 #                         装不进真 iPhone，但能装进 iDroid 这类不验签的环境试用。
-# PR 上只在共享层、iOS 壳或构建配置变动时跑；仓库公开，macOS runner 免费。
+# PR 上只在 iOS 自己的文件变动时跑，其余靠手动触发：一次约半小时，macOS runner 又常要排队，
+# 共享层的 PR 都跑会和桌面打包抢机器。代价是共享层改坏 iOS 时，要等下一次运行才会发现。
 
 on:
   pull_request:
     paths:
       - 'ios/**'
       - 'iosApp/**'
-      - 'core/**'
-      - 'shared/**'
-      - 'feature/**'
-      - 'build-logic/**'
-      - 'gradle/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
+      - '**/src/iosMain/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
 
