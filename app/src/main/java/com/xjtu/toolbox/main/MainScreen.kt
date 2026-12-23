@@ -273,7 +273,7 @@ internal fun MainScreen(
     // 只有手动点 tab 才震动，程序切 tab 不震
     val haptics = rememberHaptics()
 
-    val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics)
+    val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics, demo != null)
     val onSelectTab = pidai.onSelectTab
 
     val titleSwipeStep = rememberTitleSwipeStep(bar, selectedBarTab().id, onSelectTab)
@@ -368,7 +368,7 @@ internal fun MainScreen(
                 anchor = pidaiStage.barAnchor,
                 form = form,
                 motion = pidaiStage.barMotion,
-                strolls = form != com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL && !search.expanded,
+                strolls = form != com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL && !search.expanded && !pidaiStage.hover,
                 voice = pidaiStage.voice,
                 onTap = pidai.onTap,
                 onHoldStart = pidai.onHoldStart,
@@ -376,6 +376,7 @@ internal fun MainScreen(
                 onBoundsChange = { pidaiAnchor = it },
             )
         },
+        barAnchor = pidaiStage.dockAnchor,
         topBar = { shellTab, handles ->
             // 顶栏留在这一端：它有 Android 的扫一扫图标（`R.drawable.ic_scan`）与每格自己的表头槽位。
             // 每页一份，按这一页自己的格子画，不看当前选中项
@@ -637,11 +638,12 @@ private fun rememberPidaiActions(
     selectedBarTab: () -> BarTab,
     pidaiStage: PidaiStage,
     haptics: com.xjtu.toolbox.ui.HapticsController,
+    demo: Boolean,
 ): PidaiActions {
     val context = LocalContext.current
-    // 打开小岱：首页进小岱子页，其余页弹出大半屏
+    // 打开小岱：每一格都一样，底栏就地变成输入框。小岱自己那一格上已经有输入框，不再叠一个；演示里没有这张卡片
     val openPidai: () -> Unit = {
-        if (selectedBarTab().core == BottomTab.HOME) router.selectTab(BottomTab.PIDAI) else pidaiStage.hover = true
+        if (demo) router.selectTab(BottomTab.PIDAI) else if (selectedBarTab().core != BottomTab.PIDAI) pidaiStage.hover = true
     }
     // 点小岱：带上当前页打开；并让它在首屏说句闲话（闲话气泡收掉，正事气泡保留）
     val onTap: () -> Unit = tap@{
@@ -662,7 +664,12 @@ private fun rememberPidaiActions(
         val item = bar.firstOrNull { it.id == tab.id } ?: return@select
         if (!router.canSelect(item)) return@select
         if (tab.id == BottomTab.PIDAI.name) {
-            onTap()
+            // 底栏上的小岱格是去那一页；已经在那儿就当戳了它一下
+            if (selectedBarTab().core == BottomTab.PIDAI) onTap() else {
+                haptics.tick()
+                ProactiveBubbleHost.clear()
+                tabs.selectedId = tab.id
+            }
         } else {
             if (tab.id != selectedBarTab().id) haptics.tick()
             ProactiveBubbleHost.clear()

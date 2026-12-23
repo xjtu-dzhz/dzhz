@@ -107,6 +107,7 @@ internal fun ChatPanel(
     modifier: Modifier = Modifier
 ) {
     var input by rememberSaveable { mutableStateOf("") }
+    val panel = LocalAgentPanel.current
     val sharedMaterials = remember(host.accountId) { host.sharedMaterials() }
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current.value
     var showSharedMaterials by remember(host.accountId) { mutableStateOf(false) }
@@ -191,6 +192,7 @@ internal fun ChatPanel(
         attachments = emptyList()
         vm.draftImages = emptyList()
         keyboard?.hide()
+        panel?.expand(false)
         if (editingLast) {
             editingLast = false
             vm.replaceLastUserAndSend(text, config)
@@ -268,7 +270,7 @@ internal fun ChatPanel(
             .background(pageBackgroundColor)
     ) {
         // 内容层只录聊天列表和气泡；输入栏玻璃采样这一层，不能把自己也录进去。
-        Box(
+        if (panel?.collapsed != true) Box(
             Modifier
                 .fillMaxSize()
                 .then(if (glass) couiChatBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
@@ -406,8 +408,13 @@ internal fun ChatPanel(
                 // 底部输入区会挡住浮在上面的提示（剪贴板校园链接的消息条）：把顶边报给 BottomDock，
                 // 消息条按同一窗口里最高的输入栏抬到它上方（审核 #1131）
                 .reportBottomDock()
-                .onSizeChanged { composerHeightPx = it.height }
-                .then(if (glass) Modifier else Modifier.background(MiuixTheme.colorScheme.surface))
+                // 卡片收到最小时高度就按这一块来，所以它自己不能反过来被卡片压矮
+                .then(if (panel != null) Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true) else Modifier)
+                .onSizeChanged {
+                    composerHeightPx = it.height
+                    panel?.composerHeight = it.height
+                }
+                .then(if (glass || panel != null) Modifier else Modifier.background(MiuixTheme.colorScheme.surface))
         ) {
         // 未配置模型时的提示条。放在输入栏正上方而不是弹窗或整页表单，
         // 是因为它要解释「为什么现在发不出去」，紧挨着发送动作才说得通。

@@ -55,7 +55,10 @@ import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.AgentVoiceInput
 import com.xjtu.toolbox.agent.PERCH_BOX
 import com.xjtu.toolbox.agent.PidaiFlight
-import com.xjtu.toolbox.agent.PidaiHoverPanel
+import com.xjtu.toolbox.agent.PANEL_COVERS_DOCK
+import com.xjtu.toolbox.agent.PidaiDetent
+import com.xjtu.toolbox.agent.PidaiInputPanel
+import com.xjtu.toolbox.agent.PidaiPanelState
 import com.xjtu.toolbox.agent.PidaiMotion
 import com.xjtu.toolbox.agent.PidaiOrb
 import com.xjtu.toolbox.agent.PidaiPanelSheet
@@ -94,14 +97,20 @@ internal class PidaiStage(
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val shotDir = java.io.File(context.cacheDir, "pidai_page")
 
-    val hoverVisibility = androidx.compose.animation.core.MutableTransitionState(false)
+    /** 开着的那张卡片：底栏变成的输入框，往上长成回答窗。 */
+    val panel = PidaiPanelState()
+    private var hovering by mutableStateOf(false)
     var hover: Boolean
-        get() = hoverVisibility.targetState
+        get() = hovering
         set(value) {
-            hoverVisibility.targetState = value
+            hovering = value
             // 截图只活到这次小岱收起
             if (!value) dropShot()
         }
+
+    /** 开着，或者还没收完。 */
+    val hoverShown: Boolean get() = hovering || panel.open.value > 0f
+
     private var capturing = false
 
     /**
@@ -109,6 +118,12 @@ internal class PidaiStage(
      * 悬浮球接手时由锚点把它整颗藏起（见 [PidaiStageHost]）。
      */
     val barAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
+
+    /** 底栏本体的位置：小岱的输入框从这里长出来。 */
+    val dockAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
+
+    /** 子页边上那只的位置，用处同 [barAnchor]。 */
+    val edgeAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
 
     /** 底栏那只的身体。 */
     val barMotion = PidaiMotion()
@@ -400,6 +415,7 @@ internal fun PidaiStageHost(
     open: (AppRoute) -> Unit,
     demo: Boolean = false,
 ) {
+    val context = LocalContext.current
     val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val bottomClearance = PidaiPageContext.current()?.orbBottomClearance() ?: 0.dp
     // 小岱球只有一颗：主界面被子页盖住多少，悬浮球就从底栏那颗球的位置往自己的停靠点走多少，
@@ -417,7 +433,9 @@ internal fun PidaiStageHost(
     val away by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.mainDepth() > 0.001f } }
     // 回主界面的路上（栈顶已经是主界面，但还没缩回完）球也留着
     val returning = top == null && track.allowed && away && follow
-    val visible = (top != null && !hidesOrb(top) || returning) && !stage.hover && !imeShown && orbHiders == 0
+    val shown by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.hoverShown } }
+    // 卡片开着时边上那只还在，只是藏着（见下面的 edgeAnchor）：收起时要回到它那儿。键盘是卡片自己弹的，不算
+    val visible = (top != null && !hidesOrb(top) || returning) && (!imeShown || shown) && orbHiders == 0
     // 和底栏那颗交接走元素锚点（同菜单、首页卡片放大）：主界面一被盖住（深度离开 0），悬浮球整颗不透明地接手、
     // 锚点把底栏那颗整颗藏起；回到主界面落定（深度回到 0，两颗正好重合）那一帧换回去。
     // 「悬浮球在不在画」和「底栏那颗藏没藏」读的是同一个 covering，又画在同一个窗口里：只硬切一次，同一帧换手（#952）。
@@ -427,7 +445,11 @@ internal fun PidaiStageHost(
     val covering: () -> Boolean = remember(stage) {
         { handing.value && stage.mainDepth() > 0.001f }
     }
-    with(stage.barAnchor) { CoverWhile(covering) }
+    val onMain = androidx.compose.runtime.rememberUpdatedState(top == null && !demo)
+    with(stage.barAnchor) { CoverWhile { covering() || onMain.value && stage.hoverShown } }
+    with(stage.edgeAnchor) { CoverWhile { !demo && stage.hoverShown } }
+    // 卡片盖严了底栏才藏，同一帧换手；没盖严的那一小段两样叠着
+    with(stage.dockAnchor) { CoverWhile { onMain.value && stage.panel.open.value > PANEL_COVERS_DOCK } }
     // 跳回底栏，落地。不看 handing：它和 away 同一刻变，谁先谁后不一定
     LaunchedEffect(stage) {
         var jumped = false
@@ -463,7 +485,49 @@ internal fun PidaiStageHost(
         session.open = false
     }
     var chatting by remember(session.id) { mutableStateOf(false) }
-    PidaiHoverPanel(visibility = stage.hoverVisibility, onDismiss = { stage.hover = false }) {
+    // 这一页的面板、有话等着发、要去看推送、正在生成：直接展开；否则只是一条输入栏，弹出键盘等着打字
+    LaunchedEffect(session.id) {
+        if (session.id == 0) return@LaunchedEffect
+        when {
+            session.panel != null -> stage.panel.moveTo(PidaiDetent.HALF)
+            AgentPendingPrompt.waiting || com.xjtu.toolbox.agent.AgentPushFocus.pending != null ||
+                com.xjtu.toolbox.agent.AgentThinkingHost.isThinking -> stage.panel.moveTo(PidaiDetent.PEEK)
+            else -> stage.panel.agent.focusRequest++
+        }
+    }
+    // 开着的时候又来了一句（按住小岱说的话）
+    LaunchedEffect(stage) {
+        androidx.compose.runtime.snapshotFlow { AgentPendingPrompt.generation }.collect {
+            if (stage.hover && AgentPendingPrompt.waiting) stage.panel.agent.expand(false)
+        }
+    }
+    if (!shown) return
+    val figureMotion = remember { PidaiMotion() }
+    // 从屏幕边跳过来的，路上带着扒边的歪和一道弧线
+    val fromEdge = top != null
+    val onRight = remember(session.id) { context.getSharedPreferences("pidai_orb", Context.MODE_PRIVATE).getInt("side", 1) > 0 }
+    PidaiInputPanel(
+        state = stage.panel,
+        visible = stage.hover,
+        origin = { if (fromEdge) stage.edgeAnchor.boundsInWindow else stage.dockAnchor.boundsInWindow ?: stage.barAnchor.boundsInWindow },
+        figureOrigin = { if (fromEdge) stage.edgeAnchor.boundsInWindow else stage.barAnchor.boundsInWindow },
+        floor = if (session.panel != null && !chatting) PidaiDetent.PEEK else PidaiDetent.BAR,
+        onDismiss = { stage.hover = false },
+        figure = { room ->
+            PidaiOrb(
+                form = ShellBarAccessoryForm.FLOATING,
+                voice = stage.voice,
+                onTap = { stage.hover = false },
+                onHoldStart = { stage.holdStart { stage.panel.agent.expand(false) } },
+                onHoldEnd = stage::holdEnd,
+                onBoundsChange = {},
+                shown = room,
+                motion = figureMotion,
+                lean = { if (fromEdge) (if (onRight) -HANG_LEAN else HANG_LEAN) * (1f - stage.panel.open.value) else 0f },
+                air = { if (fromEdge) PidaiMotion.hopArc(stage.panel.open.value) else 0f },
+            )
+        },
+    ) {
         val panel = session.panel
         androidx.compose.animation.AnimatedContent(
             targetState = panel != null && !chatting,
@@ -678,6 +742,7 @@ private fun FloatingOrb(
                 onHoldEnd = stage::holdEnd,
                 onBoundsChange = {},
                 fade = { (lift?.invoke() ?: 1f) * (1f - 0.5f * tuck.value) },
+                anchor = stage.edgeAnchor,
                 motion = motion,
                 air = air,
                 lean = { -HANG_LEAN * hang.value * travel().coerceIn(0f, 1f) },
