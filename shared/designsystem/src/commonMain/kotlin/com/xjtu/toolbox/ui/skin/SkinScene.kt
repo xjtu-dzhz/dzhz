@@ -4,8 +4,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
 
 /**
  * 首页一张功能卡的画面。作者只画一幅主体（方框里，脚踩底边），给底色和地面两个颜色；
@@ -20,7 +23,34 @@ class SkinScene(
     val alert: SkinArt? = null,
     /** 画的右边和底边是切断的（露半个身子、一段台阶）：贴着卡片边放，不留缝。 */
     val bleed: Boolean = false,
+    /** 主体后面的场所（书架、山坡、墙）和地面上的纹理，从后往前。 */
+    val layers: List<SkinLayer> = emptyList(),
 )
+
+/** 场景里的一层。只说画什么、多高、贴哪条边、要不要横着接着铺，卡片多宽都不会断。 */
+@Immutable
+class SkinLayer(
+    val art: SkinArt,
+    /** 高多少 dp；宽按画的比例。[LayerEdge.BESIDE] 的摆件按主体的大小算，主体的宽是 100。 */
+    val height: Float,
+    val at: LayerEdge = LayerEdge.FLOOR,
+    /** 横着接着铺满；false 就只画一份。都从 [x]（卡片宽度的几成）开始。 */
+    val repeat: Boolean = true,
+    val x: Float = 0f,
+    /** 往上接着摞（书架一层层），铺到顶。 */
+    val stack: Boolean = false,
+    /** 离贴着的那条边多少 dp。 */
+    val lift: Float = 0f,
+    /** 短边小于这么多 dp 的卡不画：1×1 上细节只会糊成一团。 */
+    val minSide: Float = 60f,
+    /** 卡片至少这么宽才画，给零星的云、挂画用。 */
+    val minWidth: Float = 0f,
+    /** 只在深色（true）或只在浅色（false）时画：白天的云、夜里的月亮。 */
+    val night: Boolean? = null,
+)
+
+/** 层贴着哪条边：地面线（往上长）、地面里（铺在地上）、卡片顶（往下垂）、和主体并排站在地上（摆件）。 */
+enum class LayerEdge { FLOOR, GROUND, TOP, BESIDE }
 
 /** 画和字各占哪儿，单位和传进来的宽高一致。 */
 data class SceneLayout(
@@ -70,14 +100,72 @@ private const val TEXT_PADDING = 10f
 fun DrawScope.drawSkinScene(scene: SkinScene, tone: SkinTone, layout: SceneLayout, alert: Boolean, solid: Boolean) {
     if (solid) {
         drawRect(scene.backOn(tone))
-        drawRect(scene.groundOn(tone), Offset(0f, size.height - layout.ground), Size(size.width, layout.ground))
+        val line = size.height - layout.ground
+        val back = scene.backOn(tone)
+        val ground = scene.groundOn(tone)
+        fun layers(vararg at: LayerEdge, onto: Color) = scene.layers.filter { it.at in at && (it.night == null || it.night == tone.dark) }.forEach { drawLayer(it, line, layout, onto, tone) }
+        layers(LayerEdge.FLOOR, LayerEdge.TOP, onto = back)
+        // 字在左上角：那一片的场所淡下去，字才清楚，也像有光照进来
+        if (scene.layers.isNotEmpty()) {
+            val reach = maxOf(size.width, size.height) * 0.78f
+            drawRect(Brush.radialGradient(0f to back.copy(alpha = 0.86f), 0.5f to back.copy(alpha = 0.62f), 1f to back.copy(alpha = 0f), center = Offset(size.width * 0.12f, size.height * 0.16f), radius = reach), size = Size(size.width, line))
+        }
+        drawRect(ground, Offset(0f, line), Size(size.width, layout.ground))
+        // 地面上沿一道亮边，有了厚度，不再是一条平色
+        drawRect(Color.White.copy(alpha = if (tone.dark) 0.06f else 0.34f), Offset(0f, line), Size(size.width, 1.4f * density))
+        layers(LayerEdge.GROUND, onto = ground)
+        layers(LayerEdge.BESIDE, onto = tone.background)
+        // 主体脚下的影子
+        if (!scene.bleed) drawOval(
+            Color.Black.copy(alpha = if (tone.dark) 0.28f else 0.10f),
+            topLeft = Offset(layout.figure.left + layout.figure.width * 0.08f, layout.figure.bottom - layout.figure.width * 0.045f),
+            size = Size(layout.figure.width * 0.84f, layout.figure.width * 0.09f),
+        )
     }
     val art = scene.alert?.takeIf { alert } ?: scene.figure
     // 深色档把画压暗一点，不在黑底上发亮
     drawSkinArt(art, layout.figure.topLeft, layout.figure.width, dim = tone.background.takeIf { tone.dark })
 }
 
-/** 深色档不用作者另外配：在页面底色上掺一点原色。 */
-fun SkinScene.backOn(tone: SkinTone): Color = if (tone.dark) androidx.compose.ui.graphics.lerp(tone.background, back, 0.15f) else back
+private fun DrawScope.drawLayer(layer: SkinLayer, line: Float, layout: SceneLayout, onto: Color, tone: SkinTone) {
+    if (minOf(size.width, size.height) < layer.minSide * density || size.width < layer.minWidth * density) return
+    val dim = onto.takeIf { tone.dark }
+    if (layer.at == LayerEdge.BESIDE) {
+        val h = layout.figure.width * layer.height / 100f
+        val w = h * layer.art.aspect
+        val at = Offset(size.width * layer.x, layout.figure.bottom - h)
+        drawOval(Color.Black.copy(alpha = if (tone.dark) 0.28f else 0.10f), Offset(at.x - w * 0.04f, at.y + h - w * 0.06f), Size(w * 1.08f, w * 0.12f))
+        drawSkinArt(layer.art, at, w, dim = dim)
+        return
+    }
+    val h = layer.height * density
+    val w = h * layer.art.aspect
+    val lift = layer.lift * density
+    val ground = layout.ground
+    val (top, bottom) = if (layer.at == LayerEdge.GROUND) line to line + ground else 0f to line
+    // 深色底上场所只留个轮廓，往底色里收
+    val dimBy = if (layer.night == true) 0.1f else if (layer.at == LayerEdge.GROUND) 0.72f else 0.8f
+    clipRect(top = top, bottom = bottom) {
+        var y = when (layer.at) {
+            LayerEdge.FLOOR -> line - h - lift
+            LayerEdge.GROUND -> line + (ground - h) / 2f + lift
+            LayerEdge.TOP -> lift
+        }
+        do {
+            if (layer.repeat) {
+                var x = if (layer.x > 0f) size.width * layer.x else -w * 0.3f
+                while (x < size.width) {
+                    drawSkinArt(layer.art, Offset(x, y), w, dim = dim, dimBy = dimBy)
+                    // 压半个像素，接缝不露底
+                    x += w - 0.5f
+                }
+            } else drawSkinArt(layer.art, Offset(size.width * layer.x, y), w, dim = dim, dimBy = dimBy)
+            y -= h
+        } while (layer.stack && y + h > 0f)
+    }
+}
 
-private fun SkinScene.groundOn(tone: SkinTone): Color = if (tone.dark) androidx.compose.ui.graphics.lerp(tone.background, ground, 0.34f) else ground
+/** 深色档不用作者另外配：在页面底色上掺一点原色。 */
+fun SkinScene.backOn(tone: SkinTone): Color = if (tone.dark) lerp(tone.background, back, 0.2f) else back
+
+private fun SkinScene.groundOn(tone: SkinTone): Color = if (tone.dark) lerp(tone.background, ground, 0.34f) else ground

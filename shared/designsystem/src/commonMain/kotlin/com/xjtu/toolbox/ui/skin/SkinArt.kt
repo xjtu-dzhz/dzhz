@@ -47,10 +47,10 @@ fun List<SkinShape>.placed(dx: Float, dy: Float, scale: Float = 1f): List<SkinSh
 
 /**
  * 画在以 [topLeft] 为左上角、宽 [width] 的框里，高按比例。[dim] 非空时每一笔都往这个颜色靠一点，
- * 深色档用它压暗——整体调透明的话，叠在一起的笔画会互相透出来。
+ * 深色档用它压暗——整体调透明的话，叠在一起的笔画会互相透出来。[dimBy] 是靠过去几成。
  */
-fun DrawScope.drawSkinArt(art: SkinArt, topLeft: Offset, width: Float, alpha: Float = 1f, dim: Color? = null) {
-    fun Color.shown() = if (dim == null) this else lerp(this, dim.copy(alpha = this.alpha), 0.12f)
+fun DrawScope.drawSkinArt(art: SkinArt, topLeft: Offset, width: Float, alpha: Float = 1f, dim: Color? = null, dimBy: Float = 0.12f) {
+    fun Color.shown() = if (dim == null) this else lerp(this, dim.copy(alpha = this.alpha), dimBy)
     val s = width / art.box.width
     withTransform({
         translate(topLeft.x, topLeft.y)

@@ -80,6 +80,9 @@ private operator fun SkinShape.unaryPlus() = listOf(this)
 // 底色与地面的几组搭配，同一类功能里换着用，整页不至于一个色
 private class Mat(val back: Color, val ground: Color)
 
+/** 场所层用的淡色：比底色深一点点，字压在上面照样清楚。 */
+private fun box(w: Float, h: Float, vararg parts: List<SkinShape>) = SkinArt(Rect(0f, 0f, w, h), parts.toList().flatten())
+
 private val Peach = Mat(Color(0xFFFFE8D2), Color(0xFFF2BE8C))
 private val Blush = Mat(Color(0xFFFBE0DC), Color(0xFFE98F86))
 private val Mint = Mat(Color(0xFFDCEFE6), Color(0xFF8CC2AF))
@@ -92,13 +95,11 @@ private fun on(mat: Mat, vararg parts: List<SkinShape>, bleed: Boolean = false) 
 
 internal val CatScenes: Map<String, SkinScene> by lazy {
     mapOf(
+        AppRoute.Library.id to LibraryScene,
+        AppRoute.CampusCard.id to CanteenScene,
+        AppRoute.CampusBus.id to BusScene,
+        AppRoute.Schedule.id to ScheduleScene,
         // ── 教务 ──
-        AppRoute.Schedule.id to on(
-            Butter,
-            cat(50f, 42f, .56f),
-            +fill(rect(20f, 54f, 60f, 46f, 6f), Paper), +fill("M26 54h48a6 6 0 0 1 6 6v6H20v-6a6 6 0 0 1 6 -6Z", Rose),
-            +line("M34 50v8M66 50v8", Line, 3f), print(50f, 84f, 1f, Rose, .85f), paws(29f, 71f, 55f),
-        ),
         AppRoute.Lms().id to on(
             Sky,
             cat(50f, 68f, .8f, Look.OPEN), +fill("M50 14L92 30L50 46L8 30Z", Line), +fill("M28 38v8c10 8 34 8 44 0v-8L50 46Z", Color(0xFF6A4D3C)),
@@ -155,11 +156,6 @@ internal val CatScenes: Map<String, SkinScene> by lazy {
             cat(48f, 38f, .54f, Look.ASLEEP), +fill(rect(12f, 60f, 70f, 13f, 3f), Rose), +fill(rect(18f, 73f, 70f, 13f, 3f), Green), +fill(rect(10f, 86f, 72f, 14f, 3f), Blue),
             +line("M20 66.500h30M26 79.500h30M18 93h30", Color.White, 2.4f, .7f), paws(30f, 66f, 60f),
         ),
-        AppRoute.Library.id to on(
-            Mint,
-            cat(50f, 42f, .66f, Look.OPEN), +fill("M50 72C38 62 20 60 4 64V96C20 92 38 94 50 100C62 94 80 92 96 96V64C80 60 62 62 50 72Z", Paper),
-            +line("M50 72V100M14 73q14 -2 26 4M14 82q14 -2 26 4M86 73q-14 -2 -26 4M86 82q-14 -2 -26 4", PaperEdge, 2.6f), paws(12f, 88f, 68f),
-        ),
         AppRoute.Zyxf.id to on(
             Peach,
             +fill("M58 20l22 6l-8 32l-22 -6Z", Paper), +line("M62 29l12 3M60 37l12 3", PaperEdge, 2.6f), cat(38f, 44f, .56f),
@@ -175,11 +171,6 @@ internal val CatScenes: Map<String, SkinScene> by lazy {
             Butter,
             +fill("M34 30L32 10C32 6 36 5 39 8L50 20L61 8C64 5 68 6 68 10L66 30Z", Orange), +fill("M50 18C28 18 22 36 22 54C22 72 14 78 14 84H86C86 78 78 72 78 54C78 36 72 18 50 18Z", Gold),
             +fill(oval(50f, 90f, 9f, 8f), WoodDark), +line("M35 52q6 -8 12 0M53 52q6 -8 12 0", Line, 3f), +fill("M46 60h8l-4 4.500Z", Red), +line("M50 64q-4 5 -8 1M50 64q4 5 8 1", Line, 2f),
-        ),
-        AppRoute.CampusCard.id to SkinScene(
-            Peach.back, Blush.ground,
-            figure = art(cat(50f, 50f, .92f), bowl(full = true), paws(16f, 84f, 82f)),
-            alert = art(cat(50f, 50f, .92f, Look.SAD), bowl(full = false), paws(16f, 84f, 82f)),
         ),
         AppRoute.PaymentCode.id to on(
             Mint,
@@ -208,11 +199,6 @@ internal val CatScenes: Map<String, SkinScene> by lazy {
             Butter,
             cat(50f, 40f, .66f), +fill("M18 100C18 78 30 72 50 72S82 78 82 100Z", Red), +fill(oval(50f, 88f, 10f), Paper), +line(oval(50f, 88f, 4f), Red, 2f),
             +fill("M10 74C10 58 90 58 90 74C90 80 74 80 74 74C74 68 26 68 26 74C26 80 10 80 10 74Z", Color(0xFFB84C46)), paws(16f, 84f, 68f),
-        ),
-        AppRoute.CampusBus.id to on(
-            Sky,
-            cat(32f, 46f, .44f), cat(66f, 46f, .44f, Look.OPEN, Coat.GRAY), +fill("M4 58H96L90 90H10Z", Wood), +fill("M4 58H96L95 64H5Z", WoodDark), +fill("M44 58h14l-1.500 32h-11Z", Color(0xFFEBCB9C)),
-            +fill(oval(28f, 90f, 10f) + oval(74f, 90f, 10f), Line), +fill(oval(28f, 90f, 4f) + oval(74f, 90f, 4f), Muzzle),
         ),
         // ── 工具 ──
         AppRoute.Agent.id to on(
@@ -265,13 +251,143 @@ internal val CatScenes: Map<String, SkinScene> by lazy {
     )
 }
 
+// ── 场景 ──
+// 主体仍画在 100×100 里、脚踩 y=100；场所是另外几层，由 App 横着接、往上摞。
+
+/** 图书馆：一层层书架，猫坐在台灯下看书。 */
+private val LibraryScene: SkinScene = run {
+    val shelf = Color(0xFFC3E0D3)
+    val spines = listOf(4f to 22f, 12f to 17f, 19f to 24f, 29f to 20f, 36f to 25f, 52f to 21f, 60f to 24f, 68f to 18f, 84f to 23f, 92f to 19f)
+    SkinScene(
+        back = Mint.back, ground = Color(0xFFC98F55),
+        layers = listOf(
+            SkinLayer(
+                box(
+                    104f, 34f,
+                    +fill(spines.joinToString("") { (x, h) -> rect(x, 30f - h, 6.4f, h, 1f) }, shelf),
+                    +fill("M43 30L47 9L52 10L49 30Z", shelf), +fill(rect(0f, 30f, 104f, 2.6f), Color(0xFFB2D6C6)),
+                ),
+                height = 27f, stack = true, lift = 4f,
+            ),
+            SkinLayer(box(60f, 10f, +line("M6 5h20M36 7h16", Color(0xFFB57B43), 1.4f)), height = 10f, at = LayerEdge.GROUND),
+            // 桌上一摞书和一杯热茶
+            SkinLayer(
+                box(
+                    70f, 62f,
+                    +fill(rect(2f, 48f, 62f, 14f, 3f), Rose), +fill(rect(8f, 35f, 56f, 13f, 3f), Blue), +fill(rect(4f, 24f, 50f, 11f, 3f), Gold),
+                    +fill(rect(54f, 50.5f, 10f, 9f, 1f) + rect(54f, 37f, 10f, 9f, 1f) + rect(45f, 26f, 9f, 7f, 1f), Paper), +line("M9 52v6M14 39v5M10 27.500v4", Color.White, 1.8f, .7f),
+                    +line("M40 12q7 0 6 5t-7 4", Paper, 2.6f), +fill("M20 9H41L39 22Q38 24 36 24H25Q23 24 22 22Z", Paper), print(30.5f, 16.5f, .5f, Rose), +line("M27 5q-2 -2 0 -5M34 5q2 -2 0 -5", Color.White, 1.8f, .8f),
+                ),
+                height = 46f, at = LayerEdge.BESIDE, repeat = false, x = .09f, minSide = 130f,
+            ),
+        ),
+        figure = art(
+            // 台灯与光
+            +fill("M6 34L30 34L46 92H-8Z", Color(0xFFFFE9A8), .5f), +line("M18 98V52Q18 36 22 34", Line, 3f), +fill("M6 36Q8 20 20 20T34 36Z", Gold), +fill(rect(9f, 95f, 18f, 5f, 2f), Line),
+            // 身子
+            +fill("M36 100C31 74 44 52 63 52S95 74 90 100Z", Orange), +fill("M50 100C48 84 54 74 63 74S78 84 76 100Z", Muzzle), +line("M38 84l7 -2M37 91l7 -1M88 84l-7 -2M89 91l-7 -1", OrangeDark, 2.4f),
+            +line("M88 97C102 98 100 82 95 80", Orange, 6f),
+            cat(63f, 42f, .6f, Look.OPEN),
+            // 摊开的书
+            +fill("M63 84C54 77 42 76 32 79V98C42 95 54 96 63 100C72 96 84 95 94 98V79C84 76 72 77 63 84Z", Paper), +fill("M63 84C72 77 84 76 94 79V98C84 95 72 96 63 100Z", Color(0xFFF6ECDD)),
+            +line("M63 84V100M39 84q9 -1 18 4M39 90q9 -1 18 4M87 84q-9 -1 -18 4M87 90q-9 -1 -18 4", PaperEdge, 1.6f), paws(36f, 90f, 82f),
+        ),
+    )
+}
+
+/** 食堂餐桌：格子桌布，猫捧着碗等饭；余额不多时碗里只剩水。 */
+private val CanteenScene: SkinScene = run {
+    fun seated(look: Look, full: Boolean) = art(
+        +fill("M20 100C16 74 30 58 50 58S84 74 80 100Z", Orange), +fill("M36 100C34 82 40 70 50 70S66 82 64 100Z", Muzzle),
+        cat(50f, 40f, .78f, look),
+        // 围兜
+        +fill("M36 62Q50 72 64 62L60 78Q50 86 40 78Z", Paper), print(50f, 71f, .42f, Red),
+        if (full) +line("M34 70q-3 -4 0 -8t0 -8M66 70q3 -4 0 -8t0 -8", Color.White, 2.2f, .85f) else emptyList(),
+        bowl(full), paws(17f, 83f, 84f),
+    )
+    SkinScene(
+        back = Peach.back, ground = Color(0xFFE98F86),
+        layers = listOf(
+            // 墙上一排小吊灯
+            SkinLayer(box(70f, 30f, +line("M35 0V12", Color(0xFFE8BE97), 1.6f), +fill("M26 21Q27 12 35 12T44 21Z", Color(0xFFF3CBA2)), +fill(oval(35f, 22.5f, 3f, 2.4f), Color(0xFFFFF7DC))), height = 26f, at = LayerEdge.TOP, x = .42f, minSide = 130f),
+            // 墙裙：一圈木条
+            SkinLayer(box(16f, 40f, +fill(rect(0f, 0f, 16f, 40f), Color(0xFFFBDCBE)), +fill(rect(0f, 0f, 16f, 3f), Color(0xFFF3CBA2)), +line("M8 8V40", Color(0xFFF3CBA2), 1.2f)), height = 34f),
+            SkinLayer(box(20f, 20f, +fill(rect(0f, 0f, 10f, 10f) + rect(10f, 10f, 10f, 10f), Color(0xFFF3ACA4))), height = 22f, at = LayerEdge.GROUND),
+            // 筷子筒和酱油瓶
+            SkinLayer(
+                box(
+                    62f, 64f,
+                    +line("M12 26L8 4M19 26L20 1M26 26L31 5", WoodDark, 2.8f), +fill("M4 24H34L31 62Q31 64 28 64H10Q7 64 7 62Z", Blue), +fill("M4 24H34L33.500 30H4.500Z", BlueDark), print(19f, 46f, .8f, Muzzle),
+                    +fill("M44 34V26H52V34Q58 38 58 46V61Q58 64 55 64H41Q38 64 38 61V46Q38 38 44 34Z", Color(0xFF7A4A34)), +fill(rect(43f, 20f, 10f, 7f, 2f), Red), +fill(rect(38f, 46f, 20f, 11f), Paper), +line("M43 51.500h10", Red, 2.2f),
+                ),
+                height = 50f, at = LayerEdge.BESIDE, repeat = false, x = .1f, minSide = 130f,
+            ),
+        ),
+        figure = seated(Look.HAPPY, full = true),
+        alert = seated(Look.SAD, full = false),
+    )
+}
+
+/** 山坡公路：纸箱车载着两只猫。 */
+private val BusScene: SkinScene = SkinScene(
+    back = Sky.back, ground = Color(0xFF6F9F92),
+    layers = listOf(
+        SkinLayer(box(80f, 26f, +fill(oval(22f, 16f, 11f, 6f) + oval(32f, 12f, 11f, 8f) + oval(43f, 16f, 10f, 6f), Color(0xFFF2FAFB))), height = 24f, at = LayerEdge.TOP, repeat = false, x = .62f, lift = 12f, minSide = 130f, night = false),
+        SkinLayer(box(90f, 40f, +fill("M66 4a13 13 0 1 0 12 19a11 11 0 0 1 -12 -19Z", Color(0xFFF6DF9B)), +fill(oval(12f, 14f, 1.4f) + oval(34f, 7f, 1f) + oval(44f, 24f, 1.4f) + oval(86f, 36f, 1f) + oval(24f, 32f, 1f), Color(0xFFF6EBCB))), height = 36f, at = LayerEdge.TOP, repeat = false, x = .46f, lift = 6f, minSide = 130f, night = true),
+        SkinLayer(box(150f, 40f, +fill("M0 22C20 8 40 8 62 20S118 38 150 22V40H0Z", Color(0xFFBFDFD6))), height = 36f),
+        SkinLayer(box(110f, 26f, +fill("M0 14C20 4 44 6 62 14S94 22 110 14V26H0Z", Color(0xFFA3CDBF)), +fill("M20 10l4 -9l4 9ZM30 10l3.500 -8l3.500 8Z", Color(0xFF86B9A8))), height = 22f),
+        SkinLayer(box(26f, 4f, +fill(rect(4f, 1f, 14f, 2.2f, 1f), Color(0xFFE9F3EF))), height = 4f, at = LayerEdge.GROUND, lift = 1f),
+        // 站牌
+        SkinLayer(
+            box(34f, 90f, +line("M17 88V30", Line, 3.4f), +fill(rect(9f, 85f, 16f, 5f, 2f), Line), +fill(oval(17f, 16f, 15f), Rose), +fill(oval(17f, 16f, 11.5f), Paper), print(17f, 17f, .95f, Rose), +fill(rect(5f, 38f, 24f, 22f, 3f), Paper), +line("M10 44.500h14M10 49h14M10 53.500h9", Blue, 1.8f)),
+            height = 82f, at = LayerEdge.BESIDE, repeat = false, x = .12f, minSide = 130f,
+        ),
+    ),
+    figure = art(
+        // 尾气
+        +fill(oval(4f, 86f, 4f) + oval(-4f, 82f, 3f), Color.White, .75f),
+        cat(34f, 46f, .42f), cat(66f, 47f, .42f, Look.OPEN, Coat.GRAY),
+        +fill("M8 58H94L90 90H13Z", Wood), +fill("M8 58H94L93 65H9Z", WoodDark), +fill("M46 58h13l-1.200 32h-10.600Z", Color(0xFFEBCB9C)),
+        +fill("M90 66l6 1v8l-7 -1Z", Gold), +line("M20 74h16M20 80h11", WoodDark, 2f), print(75f, 78f, .7f, WoodDark, .85f), paws(24f, 44f, 58f), paws(58f, 76f, 58f, Coat.GRAY),
+        +fill(oval(29f, 90f, 10f) + oval(73f, 90f, 10f), Line), +fill(oval(29f, 90f, 4.6f) + oval(73f, 90f, 4.6f), Muzzle), +line("M29 86v8M25 90h8M73 86v8M69 90h8", Line, 1.4f),
+    ),
+)
+
+/** 窗边的墙：猫扒着挂历荡来荡去。 */
+private val ScheduleScene: SkinScene = SkinScene(
+    back = Butter.back, ground = Butter.ground,
+    layers = listOf(
+        SkinLayer(box(64f, 14f, +line("M0 2Q32 16 64 2", Color(0xFFE9CF93), 1.4f), +fill("M10 6l8 2l-5 7ZM40 9l8 -2l-3 8Z", Color(0xFFF5C7A6)), +fill("M25 9l9 1l-5 7Z", Color(0xFFBFDCCB))), height = 18f, at = LayerEdge.TOP, x = .4f, minSide = 130f),
+        SkinLayer(box(40f, 40f, +line("M8 0V40M28 0V40", Color(0xFFF8E6B4), 3f)), height = 34f, stack = true),
+        // 一盆猫草
+        SkinLayer(
+            box(
+                50f, 64f,
+                +line("M25 44C24 30 20 22 10 16M25 44C25 26 25 16 27 6M25 44C27 32 33 24 42 20M25 44C22 36 14 32 6 32M25 44C30 36 38 34 45 35", Green, 4.4f), +line("M25 44C25 34 20 24 16 9M25 44C27 30 32 20 36 11", GreenDark, 3.6f),
+                +fill("M10 42H40L37 61Q36 64 33 64H17Q14 64 13 61Z", Rose), +fill(rect(7f, 38f, 36f, 8f, 3f), Color(0xFFD0705F)), print(25f, 55f, .7f, Muzzle),
+            ),
+            height = 56f, at = LayerEdge.BESIDE, repeat = false, x = .11f, minSide = 130f,
+        ),
+    ),
+    figure = art(
+        +line("M84 50C98 56 98 74 86 76", Orange, 6f),
+        +fill(rect(18f, 36f, 64f, 64f, 7f), Color(0xFFE2C48B), .55f), +fill(rect(16f, 33f, 64f, 64f, 7f), Paper), +fill("M23 33h50a7 7 0 0 1 7 7v9H16v-9a7 7 0 0 1 7 -7Z", Rose),
+        +line("M22 29v8M74 29v8", Line, 3f),
+        +fill((0..2).joinToString("") { row -> (0..4).joinToString("") { col -> rect(22f + col * 11f, 56f + row * 12f, 8f, 8f, 2f) } }, Color(0xFFF3E7D6)),
+        +fill(rect(44f, 68f, 8f, 8f, 2f), Rose), print(48f, 72.5f, .38f, Color.White),
+        cat(48f, 20f, .5f), paws(30f, 66f, 34f),
+    ),
+)
+
 /** 猫饭碗：有钱时两条鱼，没钱时只剩一层水。 */
 private fun bowl(full: Boolean): List<SkinShape> = buildList {
     if (full) {
-        add(fill("M26 82C34 70 52 70 60 80L68 72V88L60 84C52 90 34 92 26 82Z", BlueDark))
-        add(fill("M38 80C46 68 62 68 70 78L80 72V86L70 82C62 88 46 90 38 80Z", Blue))
-        add(fill(oval(46f, 77f, 1.8f), Line))
-    } else add(fill(oval(50f, 82f, 25f, 4f), Color(0xFFB9D9E0)))
-    add(fill("M22 82H78L72 98C71 100 70 100 68 100H32C30 100 29 100 28 98Z", Muzzle))
-    addAll(print(50f, 92f, .8f, Pink))
+        add(fill("M26 84C34 74 52 74 60 83L68 76V90L60 87C52 92 34 94 26 84Z", BlueDark))
+        add(fill("M38 83C46 72 62 72 70 81L80 75V89L70 85C62 90 46 92 38 83Z", Blue))
+        add(fill(oval(46f, 80f, 1.8f), Line))
+        add(line("M54 78q3 3 0 6", BlueDark, 1.4f))
+    } else add(fill(oval(50f, 85f, 25f, 3.4f), Color(0xFFB9D9E0)))
+    add(fill("M22 85H78L73 98C72 100 71 100 69 100H31C29 100 28 100 27 98Z", Muzzle))
+    add(fill("M22 85H78L77 88.500H23Z", Color(0xFFEFDCC4)))
+    addAll(print(50f, 94f, .62f, Pink))
 }

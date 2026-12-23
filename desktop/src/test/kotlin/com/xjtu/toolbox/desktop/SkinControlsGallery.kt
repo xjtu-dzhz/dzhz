@@ -135,3 +135,37 @@ internal fun SkinScenesGallery() {
         }
     }
 }
+
+/** 四张样板卡，各摆 1×1、2×1、1×2、2×2、3×2、带明细的 2×2。 */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun SkinSamplesGallery() {
+    val skin = com.xjtu.toolbox.ui.skin.AppSkins.current ?: return
+    val tone = com.xjtu.toolbox.ui.skin.LocalSkinTone.current ?: return
+    val rows = listOf(
+        Triple("library", "图书馆", "已预约" to "三楼 A 区 128"), Triple("campus_card", "校园卡", "¥128.60" to "今天花了 ¥18.50"),
+        Triple("campus_bus", "校车查询", "14:20" to "兴庆 → 创新港"), Triple("schedule", "日程", "3 门课" to "下一节 14:00"),
+    )
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        rows.forEach { (key, title, data) ->
+            val scene = skin.scenes.getValue(key)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((w, h, alert) in listOf(Triple(1, 1, false), Triple(2, 1, false), Triple(1, 2, false), Triple(2, 2, false), Triple(3, 2, false), Triple(2, 2, true))) {
+                    Box(
+                        Modifier.size((w * 84 + (w - 1) * 8).dp, (h * 84 + (h - 1) * 8).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).drawBehind {
+                            drawSkinScene(scene, tone, com.xjtu.toolbox.ui.skin.sceneLayout(size.width, size.height, density, false, scene.bleed), alert, solid = true)
+                        },
+                    ) {
+                        Column(Modifier.padding(if (w * h == 1) 9.dp else 13.dp)) {
+                            Text(title, style = MiuixTheme.textStyles.footnote1, color = tone.summaryOnScene)
+                            if (w * h > 1) {
+                                Text(if (alert && key == "campus_card") "¥6.20" else data.first, style = MiuixTheme.textStyles.title4)
+                                if (w > 2 || h > 1 && w > 1) Text(data.second, style = MiuixTheme.textStyles.footnote1, color = tone.summaryOnScene)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
