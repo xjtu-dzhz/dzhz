@@ -714,6 +714,12 @@ private fun FloatingOrb(
         LaunchedEffect(maxX) {
             androidx.compose.runtime.snapshotFlow { if (!motion.held && !flying && stage.clinging && travel() > 0.7f) side() else 0f }.collect { motion.edge = it }
         }
+        // 飞在半空、从底栏跳过来的路上：脚下没东西，摆悬空的样子
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow { flying || travel() in 0.03f..0.97f }.collect {
+                motion.cue = if (it) com.xjtu.toolbox.agent.PidaiBeat.DANGLE else null
+            }
+        }
         val air: () -> Float = { maxOf(leap.value, PidaiMotion.hopArc(travel())) }
         // 从底栏跳过来，扒住的那一下
         LaunchedEffect(Unit) {

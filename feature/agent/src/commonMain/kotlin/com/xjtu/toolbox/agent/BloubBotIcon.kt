@@ -185,7 +185,7 @@ private fun BuiltinPidaiIcon(
     }
 
     val stateId = when (beat) {
-        PidaiBeat.REST -> "idle"
+        PidaiBeat.REST, PidaiBeat.DANGLE -> "idle"
         PidaiBeat.IDLE -> "wink"
         PidaiBeat.THINKING -> "orbit"
         PidaiBeat.ALERT -> "notify"

@@ -32,6 +32,16 @@ LAYERS = [
     ("handR", (1328, 1904, 71, 80), 580, 1050, 2.38, 2.22, 0, 0),
     ("foreL", (1891, 1301, 90, 73), 449, 1053, 3.64, 2.28, 0, 1),
     ("handL", (1328, 1904, 71, 80), 594, 1050, 2.38, 2.22, 0, 1),
+    # 离开栏时露出来的身子
+    ("airBody", (1108, 1787, 87, 108), 530, 1150, 3.0, 3.1, 90, 0),
+    ("airApron", (1717, 776, 137, 115), 530, 1165, 2.75, 2.75, 0, 0),
+    ("airNeck", (1048, 1822, 48, 66), 539, 978, 2.71, 2.71, 0, 0),
+    ("airCollar", (550, 1927, 68, 45), 535, 943, 2.71, 2.71, 0, 0),
+    ("airRibL", (1748, 1564, 39, 42), 456, 1119, 2.51, 2.51, 0, 0),
+    ("airRibR", (1859, 1993, 33, 39), 568, 1112, 2.51, 2.51, 0, 0),
+    ("airRibbon", (1960, 1869, 78, 42), 516, 1018, 2.78, 2.78, 0, 0),
+    ("airSleeveR", (1108, 1787, 87, 108), 720, 1085, 2.4, 2.1, 18, 0),
+    ("airSleeveL", (1108, 1787, 87, 108), 340, 1085, 2.4, 2.1, -18, 1),
     ("curlL", (1604, 780, 95, 208), 230, 998, 1.6, 1.55, 10, 0),
     ("curlR", (1398, 1508, 121, 205), 802, 970, 1.6, 1.65, -4, 0),
     ("frillL", (382, 1503, 261, 111), 105.55, 777.96, 1.09, 1.09, -5.26, 0),
@@ -81,6 +91,10 @@ LAYERS = [
     ("upHandL", (1328, 1904, 71, 80), 350, 1050, 2.38, 2.22, 0, 1),
     ("upForeR", (1891, 1301, 90, 73), 798, 1053, 2.38, 2.28, 0, 0),
     ("upHandR", (1328, 1904, 71, 80), 710, 1050, 2.38, 2.22, 0, 0),
+    ("airForeR", (1891, 1301, 90, 73), 760, 1185, 2.0, 1.9, 110, 0),
+    ("airHandR", (1328, 1904, 71, 80), 791, 1268, 1.95, 1.85, 110, 0),
+    ("airForeL", (1891, 1301, 90, 73), 300, 1185, 2.0, 1.9, -110, 1),
+    ("airHandL", (1328, 1904, 71, 80), 269, 1268, 1.95, 1.85, -110, 1),
     ("ex1", (1639, 9, 123, 144), 120, 105, 1.75, 1.75, 0, 0),
     ("ex2", (1743, 28, 51, 99), 268, 20, 1.35, 1.35, 0, 0),
     ("q1", (941, 1693, 117, 116), 95, 70, 2.2, 2.2, 0, 0),
@@ -105,17 +119,20 @@ PIVOT = {
     "lockL": (330, 300), "lockR": (700, 300), "eyeL": (335, 860), "eyeR": (675, 860), "mouth": (503, 946),
     "curlL": (215, 850), "curlR": (815, 815), "armL": (330, 1060), "armR": (755, 1060),
     "upL": (205, 1060), "upR": (855, 1060), "q": (95, 200), "qq": (275, 40), "ex": (165, 230), "anger": (850, 250),
-    "sweat": (905, 250), "spark0": (540, 130), "spark1": (540, 130), "spark2": (540, 130), "spinL": (340, 800), "spinR": (672, 795),
+    "sweat": (905, 250), "spark0": (540, 130), "spark1": (540, 130), "spark2": (540, 130),
+    "airShR": (640, 1060), "airShL": (420, 1060), "airR": (735, 1115), "airL": (325, 1115), "spinL": (340, 800), "spinR": (672, 795),
 }
 # 零件挂在哪根骨头上；没写的挂 tilt（头）
 OWNER = {
     "tail": "tail", "back": "back", "ahoge": "ahoge", "earL": "earL", "frillL": "earL", "earR": "earR", "frillR": "earR",
     "lockL": "lockL", "lockR": "lockR", "mouth": "mouth", "curlL": "curlL", "curlR": "curlR",
-    "body": "squash", "sleeveL": "squash", "sleeveR": "squash", "foreL": "armL", "handL": "armL", "foreR": "armR", "handR": "armR",
+    "body": "low", "sleeveL": "low", "sleeveR": "low", "airSleeveL": "airShL", "airSleeveR": "airShR",
+    "airForeL": "airL", "airHandL": "airL", "airForeR": "airR", "airHandR": "airR", "foreL": "armL", "handL": "armL", "foreR": "armR", "handR": "armR",
     "upForeL": "upL", "upHandL": "upL", "upForeR": "upR", "upHandR": "upR", "anger": "anger", "sweat": "sweat", "dizL": "spinL", "dizR": "spinR",
     "winkArc": "wink", "tongue": "wink", "tapL": "tap", "tapR": "tap", "starL": "star", "starR": "star",
     "ex1": "ex", "ex2": "ex", "q1": "q", "q2": "qq", "spark0": "spark0", "spark1": "spark1", "spark2": "spark2",
 }
+OWNER.update({part: "air" for part in ("airBody", "airApron", "airNeck", "airCollar", "airRibL", "airRibR", "airRibbon")})
 for side in "LR":
     OWNER.update({f"iris{side}": f"iris{side}", f"shine{side}": f"iris{side}"})
     OWNER.update({part + side: "eye" + side for part in ("white", "lash", "out")})
@@ -123,9 +140,13 @@ for side in "LR":
 # 平时不显示、某个动作里才换上的表情
 SWAPS = ["wink", "tap", "star"]
 PROPS = ["ex", "q", "qq", "anger", "sweat", "spark0", "spark1", "spark2"]
-HIDDEN = {*SWAPS, *PROPS, "spinL", "spinR", "upL", "upR"}
+HIDDEN = {*SWAPS, *PROPS, "spinL", "spinR", "upL", "upR", "air"}
+# 挂在藏着的骨头下面的
+INNER = {"airShL", "airShR", "airL", "airR"}
 # 由好几块拼成、不能只留最大一块的零件
 PIECES = {"anger"}
+# 悬空时整只缩到几成，给身子腾地方
+AIR = 0.92
 # 会弯的零件：网格 (列, 行)
 MESHES = {"tail": (5, 5), "ahoge": (4, 5), "lockL": (3, 7), "lockR": (3, 7), "curlL": (3, 6), "curlR": (3, 6)}
 
@@ -160,7 +181,7 @@ def baked(texture, layer, scale=1.0) -> Image.Image:
 def still(texture) -> Image.Image:
     canvas = Image.new("RGBA", (SPAN, SPAN))
     for layer in LAYERS:
-        if OWNER.get(layer[0]) in HIDDEN:
+        if OWNER.get(layer[0]) in HIDDEN | INNER:
             continue
         im = baked(texture, layer)
         sheet = Image.new("RGBA", canvas.size)
@@ -194,8 +215,15 @@ class Whale:
         bone("squash", "hop", CX, FLOOR)
         bone("bob", "squash", CX, FLOOR)
         bone("tilt", "bob", *HEAD)
-        for name in ("tail", "armL", "armR", "upL", "upR"):
+        # 两套身子：趴着的、悬空的
+        bone("low", "squash", CX, FLOOR)
+        bone("air", "squash", CX, FLOOR)
+        for name in ("tail", "upL", "upR"):
             bone(name, "squash", *PIVOT[name])
+        for name in ("armL", "armR"):
+            bone(name, "low", *PIVOT[name])
+        for name in ("airShL", "airShR", "airL", "airR"):
+            bone(name, "air", *PIVOT[name])
         for name in ("back", "ahoge", "earL", "earR", "lockL", "lockR", "curlL", "curlR", "mouth", "spinL", "spinR", *PROPS):
             bone(name, "tilt", *PIVOT[name])
         for name in (*SWAPS, "alertDot", "think0", "think1", "think2"):
@@ -307,6 +335,20 @@ class Whale:
             return {("hop", Y): [(f_, -h) for f_, h, _ in keys], ("hop", SY): [(f_, v) for f_, _, v in keys],
                     ("hop", SX): [(f_, 1 + (1 - v) * 0.35) for f_, _, v in keys]}
 
+        def aloft(flat=(), left=(), right=()):
+            """换上悬空的身子，整只抬高一截让身子落在画布里。[flat] 是高矮的变化；[left]、[right] 是胳膊从垂着往外、往上转多少。"""
+            tracks = {("low", OPACITY): [(0, 0)], ("air", OPACITY): [(0, 1)], ("hop", Y): [(0, -172 * AIR * K)],
+                      ("hop", SX): [(0, AIR)], ("hop", SY): [(f_, AIR * v) for f_, v in flat] or [(0, AIR)], ("tail", Y): [(0, (1130 - FLOOR) * K)]}
+            for side, sign, keys in (("L", 1, left), ("R", -1, right)):
+                x, y = (PIVOT["air" + side][0] - CX) * K, (PIVOT["air" + side][1] - FLOOR) * K
+                for f_, turn in keys or [(0, 0)]:
+                    # 举起来时袖子跟着往外张，肘也跟着出去
+                    lift = turn / 2.6
+                    for key, v in ((("air" + side, ROT), sign * turn), (("airSh" + side, ROT), sign * 0.4 * lift),
+                                   (("air" + side, X), x - sign * 85 * K * lift), (("air" + side, Y), y - 45 * K * lift)):
+                        tracks.setdefault(key, []).append((f_, v))
+            return tracks
+
         def pop(name, *keys):
             return {(name, SX): list(keys), (name, SY): list(keys)}
 
@@ -327,7 +369,8 @@ class Whale:
 
         # 待命和探头会一直挂着：只有一个静止姿势，状态机才能停帧。活气由应用隔一阵插播的微动给
         beat("REST", 1, 0, tail=0)
-        beat("PEEK", 1, 0, {("tilt", ROT): [(0, 0.07)], ("eyeL", SY): [(0, 1.06)], ("eyeR", SY): [(0, 1.06)]}, tail=0)
+        beat("DANGLE", 1, 0, aloft(left=[(0, 0.12)], right=[(0, 0.12)]), {("eyeL", SY): [(0, 0.86)], ("eyeR", SY): [(0, 0.86)]}, tail=0)
+        beat("PEEK", 1, 0, aloft(left=[(0, 0.35)], right=[(0, 0.35)]), {("tilt", ROT): [(0, 0.07)], ("eyeL", SY): [(0, 1.06)], ("eyeR", SY): [(0, 1.06)]}, tail=0)
         # 打招呼：直起身蹦两下，挤眼吐舌，举手挥
         beat("IDLE", 96, 0, jump((0, 0, 1), (6, 0, 0.9), (15, 30, 1.07), (24, 0, 0.9), (33, 26, 1.06), (42, 0, 0.92), (50, 0, 1), (96, 0, 1)),
              swap(96, "wink", (8, 84), mouth=True),
@@ -396,10 +439,10 @@ class Whale:
              {("tilt", ROT): [(0, 0), (9, 0.09), (18, 0), (27, -0.09), (36, 0)],
               ("armL", ROT): [(0, 0), (9, -0.3), (18, 0), (36, 0)], ("armR", ROT): [(0, 0), (18, 0), (27, 0.3), (36, 0)]}, tail=0.17, ear=0.2)
         # 被拎起来：眼睛挤成一团，两只手举过头顶乱扑，尾巴猛甩，飙汗
-        beat("STRUGGLE", 30, 1, blank, jump((0, 0, 1.04), (8, 0, 0.97), (15, 0, 1.04), (23, 0, 0.97), (30, 0, 1.04)),
-             {("tap", OPACITY): [(0, 1)], ("tilt", ROT): swing(30, 0.12), ("armL", OPACITY): [(0, 0)], ("armR", OPACITY): [(0, 0)],
-              ("upL", OPACITY): [(0, 1)], ("upR", OPACITY): [(0, 1)],
-              ("upL", ROT): [(0, -1.2), (8, -2.0), (15, -1.2), (23, -2.0), (30, -1.2)], ("upR", ROT): [(0, 2.0), (8, 1.2), (15, 2.0), (23, 1.2), (30, 2.0)],
+        beat("STRUGGLE", 30, 1, blank,
+             aloft([(0, 1.04), (8, 0.97), (15, 1.04), (23, 0.97), (30, 1.04)],
+                   left=[(0, 2.1), (8, 2.9), (15, 2.1), (23, 2.9), (30, 2.1)], right=[(0, 2.9), (8, 2.1), (15, 2.9), (23, 2.1), (30, 2.9)]),
+             {("tap", OPACITY): [(0, 1)], ("tilt", ROT): swing(30, 0.12),
               ("sweat", OPACITY): show(30, (2, 26)), ("sweat", Y): [(0, self.near("sweat", 0, 220)[1]), (30, self.near("sweat", 0, 400)[1])]},
              tail=0.26, ear=0.3)
         return out
@@ -432,11 +475,15 @@ class Whale:
             del pose[("hand" + side, Y)]
             pose[("eye" + side, OPACITY)] = pose[("arm" + side, OPACITY)] = 1.0
             pose[("iris" + side, X)] = pose[("iris" + side, Y)] = 0.0
-        for name in ("tail", "back", "ahoge", "earL", "earR", "spinL", "spinR", "armL", "armR", "upL", "upR", "ex"):
+        for name in ("tail", "back", "ahoge", "earL", "earR", "spinL", "spinR", "armL", "armR", "upL", "upR", "airL", "airR", "airShL", "airShR", "ex"):
             pose[(name, ROT)] = 0.0
         for name in HIDDEN:
             pose[(name, OPACITY)] = 0.0
         pose[("mouth", OPACITY)] = 1.0
+        pose[("low", OPACITY)] = 1.0
+        pose[("tail", Y)] = (PIVOT["tail"][1] - FLOOR) * K
+        for side in "LR":
+            pose[("air" + side, X)], pose[("air" + side, Y)] = (PIVOT["air" + side][0] - CX) * K, (PIVOT["air" + side][1] - FLOOR) * K
         pose[("bob", X)] = pose[("hop", Y)] = 0.0
         # 平时的位置取骨架里的；spark 每个动作里都另给
         for name in PROPS:

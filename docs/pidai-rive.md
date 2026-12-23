@@ -28,7 +28,7 @@
 
 | 属性 | 类型 | 来源 |
 |---|---|---|
-| `beat` | Number | `PidaiBeat`：REST 0、IDLE 1、ALERT 2、TAP 3、COMET 4、THINKING 5、LISTEN 6、TRANSCRIBE 7、WALK 8、STRUGGLE 9、PEEK 10 |
+| `beat` | Number | `PidaiBeat`：REST 0、IDLE 1、ALERT 2、TAP 3、COMET 4、THINKING 5、LISTEN 6、TRANSCRIBE 7、WALK 8、STRUGGLE 9、PEEK 10、DANGLE 11 |
 | `gazeX`、`gazeY` | Number，-1..1 | `gaze`；没有时用 `glance`，再没有用 `aim`（踱步看前面、探头看里侧） |
 | `voice` | Number，0..1 | `voiceLevel`，只在聆听时写 |
 | `poke`、`kick` | Trigger | `pokeSerial`、`kickSerial` 变化 |
@@ -88,6 +88,7 @@ python tools/pidai-rive/make_whale.py texture_00.png 输出目录
 - 贴图来自 [dsh-pet-live2d](https://github.com/A8Chann/dsh-pet-live2d)，CC BY-NC-SA 4.0，署名和范围见 `THIRD_PARTY_NOTICES.md`。改编后的素材沿用同一许可，商业分发要移除。
 - 待命和探头必须是一个静止姿势，状态机才能停帧。走路没有脚，是一步一拱。
 - 她趴着，下巴压着胳膊，画布底边就是栏；蹦、压扁都以底边为支点（`hop`）。举起来的胳膊是另画的一份（`upL`、`upR`），画在脸前面，和搁着的那双同一帧互换。
+- 离开栏时（拎起、掉落、扒边）换成另一套身子（`air`）：衣领、领结、爱心围裙，围裙的花边收底，整只缩小一点腾出位置。
 - 尾巴、呆毛、侧发、搭在肩上的两缕是网格：顶点绕根部转，离根越远越慢半拍。
 - `make_riv.py` 是写文件格式的底层，也能单独生成一个几何体测试角色。
 - Live2D 的模型文件（`.moc3`）不能给 Rive 用，动作都是重做的。

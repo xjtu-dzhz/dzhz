@@ -95,6 +95,7 @@ object PidaiRigContract {
         PidaiBeat.WALK -> 8
         PidaiBeat.STRUGGLE -> 9
         PidaiBeat.PEEK -> 10
+        PidaiBeat.DANGLE -> 11
     }
 }
 
