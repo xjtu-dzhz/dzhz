@@ -24,7 +24,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
@@ -1516,6 +1516,9 @@ private fun ScheduleTabContent(
                     if (pagerState.currentPage != targetPage || pagerState.isScrollInProgress) {
                         pagerState.scrollToPage(targetPage)
                     }
+                }
+                com.xjtu.toolbox.ui.input.HorizontalArrowKeys { step ->
+                    (targetPage + step in 0 until pageWeeks).also { if (it) selectWeek(targetPage + step + 1) }
                 }
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                     val weekN = page + 1
