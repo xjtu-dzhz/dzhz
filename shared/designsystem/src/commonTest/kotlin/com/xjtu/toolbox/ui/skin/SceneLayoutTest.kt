@@ -31,6 +31,46 @@ class SceneLayoutTest {
     }
 
     @Test
+    fun `每张画面的字、摆件、主体两两不压，横的大卡字不踩到地面`() {
+        for (skin in AppSkins.all) for ((key, scene) in skin.scenes) {
+            assertTrue(scene.layers.count { it.at == LayerEdge.BESIDE } <= 1, "$key 摆件多于一件")
+            var shown = 0
+            // 卡片能拖着改大小，不只整格
+            var w = 84f
+            while (w <= 400f) {
+                var h = 84f
+                while (h <= 360f) {
+                    for (crowded in listOf(false, true)) for (font in listOf(1f, 1.3f, 1.6f)) {
+                        val l = sceneLayout(w, h, 1f, crowded, scene.bleed, font, scene.propSize)
+                        val name = "$key $w×$h 明细=$crowded 字号=$font"
+                        // 字自己有 10 的内边距，扣掉才是真有字的地方
+                        val textRight = w - l.endReserve - 10f
+                        val textBottom = h - l.bottomReserve - 10f
+                        if (l.bottomReserve > 0f || l.endReserve > 0f) assertTrue(textBottom <= h - l.ground + 0.5f, "$name 字踩到地面")
+                        val prop = l.prop ?: continue
+                        shown++
+                        assertTrue(prop.left >= 0f && prop.top >= 0f, "$name 摆件出界：$prop")
+                        assertTrue(prop.right <= l.figure.left, "$name 摆件压着主体：$prop ${l.figure}")
+                        assertTrue(prop.left >= textRight || prop.top >= textBottom, "$name 摆件压着字：$prop 字到 $textRight × $textBottom")
+                    }
+                    h += 23f
+                }
+                w += 23f
+            }
+            if (scene.propSize != null) assertTrue(shown > 0, "$key 的摆件在哪种尺寸都画不出来")
+        }
+    }
+
+    @Test
+    fun `一般手机上的 4x2 放得下摆件，大字还有地方`() {
+        val prop = AppSkins.all.first { it.id == "cat" }.scenes.getValue(com.xjtu.toolbox.nav.AppRoute.CampusCard.id).propSize
+        val l = sceneLayout(340f, 166f, 1f, crowded = false, prop = prop)
+        assertTrue(l.prop != null)
+        // 「¥128.60」约 116，左边距 16
+        assertTrue(340f - l.endReserve - 10f - 16f >= 116f, "只剩 ${340f - l.endReserve - 26f}")
+    }
+
+    @Test
     fun `2x2 放得下标题、大字和一行说明`() {
         val (w, h) = cells(2, 2)
         // 14 上边距 + 20 标题 + 7 + 31 大字 + 2 + 14 说明 + 10 下边距；字号大了中间那些跟着长

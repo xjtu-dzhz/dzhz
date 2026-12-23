@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.skin.propSize
 import com.xjtu.toolbox.ui.skin.sceneLayout
 import com.xjtu.toolbox.ui.skin.drawSkinScene
 import com.xjtu.toolbox.ui.skin.LocalSkinTone
@@ -1573,7 +1574,7 @@ internal fun HomeTileFaceBox(
                 .drawBehind {
                     drawSkinScene(
                         scene, tone,
-                        layout = sceneLayout(size.width, size.height, density, crowded, scene.bleed, fontScale),
+                        layout = sceneLayout(size.width, size.height, density, crowded, scene.bleed, fontScale, scene.propSize),
                         alert = face.tone == HomeTone.ALERT,
                         solid = !liquid,
                     )
@@ -1593,7 +1594,7 @@ internal fun HomeTileFaceBox(
         }
         // 字让开画面：横卡往左收，竖的、方的往上收。逐帧按实际大小算，拖着改尺寸时一起动
         val yieldToScene = if (scene == null || tone == null) Modifier else Modifier.layout { measurable, constraints ->
-            val room = sceneLayout(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), density, crowded, scene.bleed, fontScale)
+            val room = sceneLayout(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), density, crowded, scene.bleed, fontScale, scene.propSize)
             val placeable = measurable.measure(
                 Constraints.fixed(
                     (constraints.maxWidth - room.endReserve).roundToInt().coerceAtLeast(0),

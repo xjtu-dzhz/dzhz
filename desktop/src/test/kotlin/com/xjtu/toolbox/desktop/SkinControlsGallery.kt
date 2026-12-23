@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.ui.skin.propSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,7 +109,7 @@ internal fun SkinScenesGallery() {
         val scene = skin.scenes.getValue(key)
         Box(
             Modifier.size((w * 84 + (w - 1) * 8).dp, (h * 84 + (h - 1) * 8).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).drawBehind {
-                val l = com.xjtu.toolbox.ui.skin.sceneLayout(size.width, size.height, density, crowded, scene.bleed)
+                val l = com.xjtu.toolbox.ui.skin.sceneLayout(size.width, size.height, density, crowded, scene.bleed, prop = scene.propSize)
                 drawSkinScene(scene, tone, l, alert, solid = true)
                 if (frame) drawRect(
                     androidx.compose.ui.graphics.Color(0x33000000), size = androidx.compose.ui.geometry.Size(size.width - l.endReserve, size.height - l.bottomReserve),
@@ -151,7 +152,7 @@ internal fun SkinSamplesGallery(part: Int) {
                 for (row in listOf(listOf(2 to 2), listOf(1 to 1, 2 to 1))) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((w, h) in row) Box(
                         Modifier.size((w * 84 + (w - 1) * 8).dp, (h * 84 + (h - 1) * 8).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).drawBehind {
-                            drawSkinScene(scene, tone, com.xjtu.toolbox.ui.skin.sceneLayout(size.width, size.height, density, false, scene.bleed), false, solid = true)
+                            drawSkinScene(scene, tone, com.xjtu.toolbox.ui.skin.sceneLayout(size.width, size.height, density, false, scene.bleed, prop = scene.propSize), false, solid = true)
                         },
                     ) {
                         Column(Modifier.padding(if (w * h == 1) 9.dp else 13.dp)) {

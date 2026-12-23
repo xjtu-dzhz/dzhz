@@ -5,6 +5,10 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
+import com.xjtu.toolbox.home.HomeTile
+import com.xjtu.toolbox.home.HomeLayoutStore
+import com.xjtu.toolbox.home.HomeLayout
+import com.xjtu.toolbox.home.HomeGroup
 import com.xjtu.toolbox.home.HomeChannelBadge
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeLine
@@ -154,6 +158,24 @@ fun main(args: Array<String>) {
             AppRoute.Library.id to HomeStat("已预约", "14:00 前签到", lines = listOf(HomeLine("三楼 A 区 128"), HomeLine("还能续约 1 次"))),
         )
     }
+    // 大卡配大数字和说明，看主题的画压不压字
+    val figures = object : HomeHost by busy {
+        override val glances = listOf(
+            HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), "校园卡", "8.49", number = 8.49, caption = "只剩这些了，记得充值", route = AppRoute.CampusCard, tone = HomeTone.ALERT),
+        )
+        override val stats = fixture.stats + mapOf(
+            AppRoute.Library.id to HomeStat("12 本", "最近一本 3 天后到期"),
+            AppRoute.CampusBus.id to HomeStat("14:20", "兴庆 → 创新港，还有 6 个座"),
+            AppRoute.JwappScore.id to HomeStat("3.82", "GPA，已修 86 学分"),
+            AppRoute.Lms().id to HomeStat("2 项", "程序设计 第 5 次作业，今晚截止"),
+            AppRoute.Attendance.id to HomeStat("98%", "本周 12 节，缺 0 节"),
+        )
+    }
+    val bigCards = HomeLayout(listOf(HomeGroup("big", "大卡", tiles = listOf(
+        Triple(AppRoute.CampusCard, 4f to 2f, 0f to 0f), Triple(AppRoute.Library, 4f to 2f, 0f to 2f),
+        Triple(AppRoute.CampusBus, 3f to 2f, 0f to 4f), Triple(AppRoute.Lms(), 2f to 2f, 0f to 6f), Triple(AppRoute.JwappScore, 2f to 2f, 2f to 6f),
+        Triple(AppRoute.Attendance, 2f to 3f, 0f to 8f), Triple(AppRoute.Notification, 2f to 1f, 2f to 8f),
+    ).map { (route, size, at) -> HomeTile("big-${route.id}", route.id, at.first, at.second, size.first, size.second) })))
     val only = args.getOrNull(1)?.split(',')?.toSet()
     for (spec in listOf(
         Preview("home-head-busy.png", 780, 1740, density = 2f),
@@ -181,6 +203,9 @@ fun main(args: Array<String>) {
         Preview("home-head-full-cat-lines.png", 780, 3600, density = 2f, skin = "cat"),
         Preview("home-head-full-cat-font.png", 780, 3600, density = 2f, fontScale = 1.3f, skin = "cat"),
         Preview("home-head-full-cat.png", 780, 3600, density = 2f, skin = "cat"),
+        Preview("home-head-big-cat.png", 780, 2300, density = 2f, skin = "cat"),
+        Preview("home-head-big-cat-dark.png", 780, 2300, density = 2f, dark = true, skin = "cat"),
+        Preview("home-head-big-cat-font.png", 780, 2300, density = 2f, fontScale = 1.3f, skin = "cat"),
         Preview("home-head-busy-font.png", 780, 1740, density = 2f, fontScale = 1.3f),
         Preview("home-mobile.png", 412, 915),
         // 系统字号调大后的首页：卡片该把字收进格子里，而不是切掉半行（#622）
@@ -200,6 +225,7 @@ fun main(args: Array<String>) {
         SettingsStore().homeWallpaperImage = if (spec.wallpaper) previewWallpaper else ""
         SettingsStore().homeBackground = if (spec.wallpaper) "image" else "solid"
         AppSkins.select(AppSkins.find(spec.skin))
+        HomeLayoutStore().run { if ("-big-" in spec.name) importLayout(bigCards) else reset() }
         val gallery = spec.name.startsWith("skin-controls-")
         val head = spec.name.startsWith("home-head-") || gallery
         val desktop = spec.name.startsWith("home-desktop-")
@@ -210,7 +236,7 @@ fun main(args: Array<String>) {
         } else if (spec.name == "home-compact-status.png") object : HomeHost by fixture {
             override val greetingName = "李同学"
             override val statusLine = HomeStatusLine("校内", "8/10 就绪", HomeTone.NORMAL)
-        } else if (head) (if ("quiet" in spec.name) quiet else if ("lines" in spec.name) listed else busy) else fixture
+        } else if (head) (if ("quiet" in spec.name) quiet else if ("lines" in spec.name) listed else if ("-big-" in spec.name) figures else busy) else fixture
         lateinit var scene: ImageComposeScene
         SwingUtilities.invokeAndWait {
             scene = ImageComposeScene(spec.width, spec.height, Density(spec.density, spec.fontScale)) {
