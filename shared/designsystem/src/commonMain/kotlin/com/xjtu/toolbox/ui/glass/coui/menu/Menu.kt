@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
@@ -92,7 +91,6 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import com.xjtu.toolbox.ui.components.IconMenuMorph
 import com.xjtu.toolbox.ui.glass.coui.Checkbox
 import com.xjtu.toolbox.ui.glass.coui.CouiCornerWeight
 import com.xjtu.toolbox.ui.glass.coui.CouiShape
@@ -761,7 +759,7 @@ private fun CouiMenuMorphFace(motion: CouiMenuMotion, surface: GlassAnchorSurfac
 private fun Modifier.couiMenuMorphContent(motion: CouiMenuMotion): Modifier = graphicsLayer {
     val morph = motion.morphFrame
     alpha = morph?.contentAlpha ?: 1f
-    val blur = IconMenuMorph.CONTENT_BLUR.toPx() * (morph?.contentBlur ?: 0f)
+    val blur = MorphContentBlur.toPx() * (morph?.contentBlur ?: 0f)
     renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
 }
 

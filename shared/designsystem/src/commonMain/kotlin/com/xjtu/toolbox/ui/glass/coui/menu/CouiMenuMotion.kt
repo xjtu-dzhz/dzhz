@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.PopupPositionProvider
@@ -228,7 +229,7 @@ internal class CouiMenuMorphFrame(
     /** 尺寸展开的进度：圆角和投影跟着它从按钮过渡到菜单。 */
     val sizeProgress: Float,
     val contentAlpha: Float,
-    /** 内容模糊占 [IconMenuMorph.CONTENT_BLUR] 的比例。 */
+    /** 内容模糊占 [MorphContentBlur] 的比例。 */
     val contentBlur: Float,
     val iconAlpha: Float,
     /** 菜单面板（材质、内容、投影）的透明度：按钮那一端为 0，由覆盖层画的按钮外观顶着。 */
@@ -329,6 +330,9 @@ private const val MorphHandoffPx = 0.75f
  * 它和菜单面板的淡入共同决定按钮那一端的样子。
  */
 internal const val MorphAnchorFaceFade = 0.3f
+
+/** 菜单内容刚显出来时的模糊。 */
+internal val MorphContentBlur = 7.dp
 
 /** 菜单面板在按钮外观底下淡入完的尺寸进度：远早于按钮外观开始变淡，中途不透底。 */
 private const val MorphPanelFadeIn = 0.05f
