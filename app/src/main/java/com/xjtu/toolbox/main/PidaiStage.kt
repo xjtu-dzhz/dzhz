@@ -305,9 +305,9 @@ internal class PidaiStage(
         // 按下那一刻的页面：说话期间页面可能还在变，以开口时看到的为准
         ownShot = !hover
         if (ownShot) shoot(isCurrent) {}
-        val session = panel.agent.closings.takeIf { hover }
+        val session = panel.agent.closings
         voice.begin(key) { text ->
-            if (!isCurrent() || session != null && session != panel.agent.closings) return@begin
+            if (!isCurrent() || session != panel.agent.closings) return@begin
             AgentPendingPrompt.set(text)
             open()
         }
