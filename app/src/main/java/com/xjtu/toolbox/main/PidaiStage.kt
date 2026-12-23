@@ -813,11 +813,13 @@ private fun FloatingOrb(
                     // 手指按下时抓在身上的哪一点、上一次在窗口里的位置。按窗口坐标算，它自己挪了也不影响
                     var hold = Offset.Zero
                     var finger = Offset.Zero
+                    var movedAt = 0L
                     fun inWindow(local: Offset): Offset = seat[0]?.takeIf { it.isAttached }?.localToWindow(local) ?: local
                     fun carry(change: androidx.compose.ui.input.pointer.PointerInputChange) {
                         val now = inWindow(change.position)
                         motion.drag(now - finger)
                         finger = now
+                        movedAt = change.uptimeMillis
                         tracker.addPosition(change.uptimeMillis, now)
                         carried = now - hold - Offset(insetLeft.toFloat(), insetTop.toFloat())
                     }
@@ -850,7 +852,9 @@ private fun FloatingOrb(
                                 scope.launch { hang.animateTo(if (prefs.getInt("side", 1) > 0) 1f else -1f) }
                             }
                         }
-                        throwTo(if (finished) tracker.calculateVelocity().let { Offset(it.x, it.y) } else Offset.Zero)
+                        // 停住了再松手：最后一次挪动已经过去一会儿，不按那时的速度甩
+                        val still = (currentEvent.changes.firstOrNull()?.uptimeMillis ?: 0L) - movedAt > 60L
+                        throwTo(if (finished && !still) tracker.calculateVelocity().let { Offset(it.x, it.y) } else Offset.Zero)
                     }
                 },
         ) {
