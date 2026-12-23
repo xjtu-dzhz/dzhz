@@ -46,7 +46,7 @@ class CampusDirectProxySelector(
             setDefault(CampusDirectProxySelector(current))
         }
 
-        // 只匹配已知的体测和考勤地址，避免绕过其他 202.117.*.* 主机的系统代理。
+        // 只匹配已知的校园服务地址：前者是体测和场馆预订，后者是考勤。避免绕过其他 202.117.*.* 主机的系统代理。
         private val campusAddresses = setOf("202.117.17.144", "202.117.22.36")
 
         fun isCampusHost(host: String?): Boolean {
