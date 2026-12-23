@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.util.formatByteSize
 import android.graphics.BitmapFactory
@@ -112,9 +113,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
@@ -1003,7 +1003,7 @@ private fun PressCard(
         cornerRadius = PressCardCorner,
         insideMargin = insideMargin,
         colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
         showIndication = true,
         onClick = {
             // 上一张卡还在飞就不登记：两次转场抢同一份状态会互相顶掉，这次退回普通平移

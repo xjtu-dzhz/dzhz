@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -58,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
@@ -226,6 +226,7 @@ fun HomeClassicScreen(
                 searching = searching,
                 alignWithGreeting = masthead,
                 refreshing = host.pullRefreshing,
+                onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
             )
         }
     }
@@ -402,7 +403,7 @@ private fun Modifier.opensRow(
         .instantPress(press)
         .clickable(
             interactionSource = press,
-            indication = SinkFeedback(),
+            indication = appSinkFeedback(),
             onClick = {
                 openWhilePressed {
                     // 先登记 Compose 起点：KIT 走独立 Activity 时会被 KitOneTake 清掉，回落时正好用它做放大转场。
