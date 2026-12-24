@@ -63,6 +63,15 @@ private val YarnBall = SkinArt(
 /** 趴着打盹的猫。 */
 private val CatLoaf = SkinArt(Rect(-51f, -52f, 51f, 2f), catLie(Look.ASLEEP, Coat.ORANGE))
 
+/** 出错：坐着的猫被毛线缠住，一脸委屈。 */
+private val CatTangled = SkinArt(
+    Rect(-48f, -104f, 60f, 8f),
+    catSit(Look.SAD, Coat.ORANGE) + listOf(
+        "M-22.5 -86C-12 -94 10 -78 22.5 -86", "M-24.5 -33C-10 -23 12 -23 24.5 -34",
+        "M-27 -19C-10 -9 12 -29 27 -18", "M-26 -8C-10 -16 10 -4 29 -11C37 -13 40 -9 46 -4",
+    ).map { SkinShape(it, stroke = Yarn, width = 2.6f) } + YarnBall.shapes.placed(48f, -5f, .8f),
+)
+
 /** 趴着拨毛线球的猫：猫和线头不动，球单独滚，滚过来正好碰到伸出去的爪子。 */
 private val CatWithThread = SkinArt(
     Rect(-22f, 0f, 114f, 61f),
@@ -181,6 +190,7 @@ internal val CatSkin: AppSkin = AppSkin(
     perch = Ears,
     loader = SkinLoader(still = CatWithThread, spin = YarnBall, center = Offset(-1f, 44f), spinWidth = 27f, travel = 7f),
     empty = CatLoaf,
+    error = CatTangled,
     progressTip = CatHappy,
     switchThumb = SkinThumb(on = SkinArt(PawBox, paw(ApricotDark)), off = SkinArt(PawBox, paw(Color(0xFFBFAE9C)))),
 )

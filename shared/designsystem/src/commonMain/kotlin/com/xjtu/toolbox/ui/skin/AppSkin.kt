@@ -34,8 +34,14 @@ class AppSkin(
     val card: SkinCard = SkinCard(),
     /** 长在选中的底栏格子、正在输入的搜索框上沿的小东西（猫耳朵）。底边贴着上沿。 */
     val perch: SkinArt? = null,
+    /** 一块地方没有内容时的四种画面，画在哪、多大归 App（见 `StateComponents.kt`）。加载。 */
     val loader: SkinLoader? = null,
+    /** 是空的。 */
     val empty: SkinArt? = null,
+    /** 出错了；没画就用红色感叹号。 */
+    val error: SkinArt? = null,
+    /** 还没开放；没画就用 [empty] 那张。 */
+    val closed: SkinArt? = null,
     /** 进度条走到哪儿，它就站在哪儿。 */
     val progressTip: SkinArt? = null,
     val switchThumb: SkinThumb? = null,
