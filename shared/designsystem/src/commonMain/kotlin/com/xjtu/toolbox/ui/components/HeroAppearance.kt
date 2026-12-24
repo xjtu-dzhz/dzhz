@@ -47,7 +47,6 @@ import com.xjtu.toolbox.platform.decodeImageSize
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.skin.AppSkins
-import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import com.xjtu.toolbox.ui.skin.SkinHero
 import com.xjtu.toolbox.ui.skin.skinHeroSubject
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
@@ -114,7 +113,7 @@ data class HeroAppearance(
     /** 当前样式：[background]，或主题自带的 `skin`。 */
     val style: String get() = if (skin) "skin" else background
 
-    /** 设置页那一行右侧的摘要：只报样式名（主题自带 / 液体 / 森林 / 像素 / 纯色 / 自定义）。 */
+    /** 设置页那一行右侧的摘要：只报样式名（主题自带 / 液体 / 森林 / 像素 / 纯色 / 自定义 / 无）。 */
     val summary: String
         get() = when (style) {
             "skin" -> "主题自带"
@@ -122,6 +121,7 @@ data class HeroAppearance(
             "forest" -> "森林"
             "pixel" -> "像素"
             "custom" -> "自定义"
+            "none" -> "无"
             else -> "液体"
         }
 
@@ -276,7 +276,7 @@ fun HeroAppearanceDialog(
                 ) {
                     Text("样式", style = MiuixTheme.textStyles.body2)
                     val skinHero = AppSkins.current?.hero
-                    val styles = listOfNotNull(("skin" to "主题自带").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义")
+                    val styles = listOfNotNull(("skin" to "主题自带").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
                     AppSegmentedTabs(
                         tabs = styles.map { it.second },
                         selectedTabIndex = styles.indexOfFirst { it.first == draft.style }.coerceAtLeast(0),
@@ -285,24 +285,19 @@ fun HeroAppearanceDialog(
                     )
                     HeroPreview(draft, mood, skinHero.takeIf { draft.skin })
                     if (draft.style == "custom") {
-                        Text("自定义图片", style = MiuixTheme.textStyles.body2)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TextButton(
-                                text = if (draft.imageData.isEmpty()) "选择图片" else "更换图片",
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("自定义图片", style = MiuixTheme.textStyles.body2)
+                            Text(
+                                imageError.orEmpty(),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                            )
+                            TextLink(
+                                text = if (imageBusy) "处理中…" else if (draft.imageData.isEmpty()) "选择图片" else "更换图片",
                                 enabled = !imageBusy,
                                 onClick = pickImage,
                             )
-                            when {
-                                imageBusy -> Text("处理中…", style = MiuixTheme.textStyles.footnote2)
-                                imageError != null -> Text(
-                                    imageError.orEmpty(),
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    color = MiuixTheme.colorScheme.error,
-                                )
-                            }
                         }
                         if (draft.imageData.isNotEmpty()) {
                             Text("模糊程度", style = MiuixTheme.textStyles.body2)
@@ -316,7 +311,7 @@ fun HeroAppearanceDialog(
                                 Text(
                                     if (draft.imageBlur == 0) "无" else "${draft.imageBlur} dp",
                                     style = MiuixTheme.textStyles.footnote2,
-                                    modifier = Modifier.width(48.dp),
+                                    modifier = Modifier.padding(start = 8.dp).width(48.dp),
                                 )
                             }
                             Text("亮度", style = MiuixTheme.textStyles.body2)
@@ -330,7 +325,7 @@ fun HeroAppearanceDialog(
                                 Text(
                                     "${draft.imageBrightness}%",
                                     style = MiuixTheme.textStyles.footnote2,
-                                    modifier = Modifier.width(48.dp),
+                                    modifier = Modifier.padding(start = 8.dp).width(48.dp),
                                 )
                             }
                         }
@@ -418,7 +413,7 @@ fun HeroAppearanceDialog(
 private fun HeroPreview(draft: HeroAppearance, mood: LiquidMood, skin: SkinHero?) {
     val frame = HeroFrames.current
     val dark = LocalIsDarkTheme.current
-    val ink = if (skin != null) LocalSkinTone.current?.ink ?: Color.White else draft.contentColorOn(MiuixTheme.colorScheme.primary)
+    val ink = heroInk(draft, skin)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val width = minOf(maxWidth, 200.dp * frame.aspect)
         val full = LocalDensity.current
@@ -444,9 +439,12 @@ private fun HeroPreview(draft: HeroAppearance, mood: LiquidMood, skin: SkinHero?
                 }
             }
             Spacer(Modifier.matchParentSize().drawBehind { drawHeroCard(frame, ink) })
-            if (draft.style == "custom" && draft.imageData.isEmpty()) {
-                Text("还没选图片", Modifier.align(Alignment.Center), color = ink, style = MiuixTheme.textStyles.footnote1)
+            val note = when {
+                draft.style == "none" -> "不显示头图，露出整页背景"
+                draft.style == "custom" && draft.imageData.isEmpty() -> "还没选图片"
+                else -> null
             }
+            if (note != null) Text(note, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), color = ink, style = MiuixTheme.textStyles.footnote1)
         }
     }
 }

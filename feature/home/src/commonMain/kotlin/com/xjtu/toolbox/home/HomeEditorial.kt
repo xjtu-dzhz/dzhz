@@ -4,7 +4,6 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.ui.skin.SkinHero
-import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,11 +17,11 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.HeroAppearance
 import com.xjtu.toolbox.ui.components.HeroAppearanceDialog
 import com.xjtu.toolbox.ui.components.HeroAppearanceRevision
+import com.xjtu.toolbox.ui.components.heroInk
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.serviceColor
 import com.xjtu.toolbox.ui.theme.serviceColorOverride
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 头卡的外观与配色：设置页与首页各读一份，靠 revision / 深浅模式在别处改完之后重新读盘。 */
 internal class HeroLook(
@@ -33,7 +32,10 @@ internal class HeroLook(
     val muted: Color,
     /** 主题自带的头图；用户自己挑过头图时为 null。 */
     val skin: SkinHero? = null,
-)
+) {
+    /** 用户选了「无」：不画头图，整页背景铺到顶。 */
+    val none: Boolean get() = skin == null && appearance.background == "none"
+}
 
 @Composable
 internal fun rememberHeroLook(): HeroLook {
@@ -41,18 +43,8 @@ internal fun rememberHeroLook(): HeroLook {
     val dark = LocalIsDarkTheme.current
     val appearance = remember(HeroAppearanceRevision.current, dark) { HeroAppearance.read(store, dark) }
     val skin = AppSkins.current?.hero?.takeIf { remember(HeroAppearanceRevision.current) { store.skinHero } }
-    val tone = LocalSkinTone.current
-    if (skin != null && tone != null) return HeroLook(
-        store, dark, appearance, tone.ink,
-        muted = tone.ink.copy(alpha = 0.78f),
-        skin = skin,
-    )
-    // 纯色模式没挑过色时铺的就是主题色，所以字色也得按「实际那个底」算
-    val ink = appearance.contentColorOn(MiuixTheme.colorScheme.primary)
-    return HeroLook(
-        store, dark, appearance, ink,
-        muted = ink.copy(alpha = 0.78f),
-    )
+    val ink = heroInk(appearance, skin)
+    return HeroLook(store, dark, appearance, ink, muted = ink.copy(alpha = 0.78f), skin = skin)
 }
 
 /** 头卡「设置首页头图」弹窗：应用后落盘，并可转去主页设置。 */

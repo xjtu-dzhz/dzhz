@@ -7,10 +7,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import com.xjtu.toolbox.ui.skin.SkinHero
 import com.xjtu.toolbox.ui.skin.SkinHeroBackground
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 头图上的字色：主题自带的头图和「无」照主题走，其余看头图自己有多亮。 */
+@Composable
+fun heroInk(appearance: HeroAppearance, skin: SkinHero?): Color {
+    val tone = LocalSkinTone.current
+    return when {
+        skin != null && tone != null -> tone.ink
+        appearance.background == "none" -> MiuixTheme.colorScheme.onSurface
+        else -> appearance.contentColorOn(MiuixTheme.colorScheme.primary)
+    }
+}
 
 /**
  * 头图本身，连同承字的暗色罩。首页和「首页头图」里的预览都用它，两处始终同款。
@@ -31,6 +43,8 @@ fun HeroPicture(
         return@Box
     }
     val scrim = when (appearance.background) {
+        // 不要头图：整页背景直接露出来
+        "none" -> return@Box
         "solid" -> {
             Box(fill.background(appearance.solidColorOn(MiuixTheme.colorScheme.primary)))
             return@Box

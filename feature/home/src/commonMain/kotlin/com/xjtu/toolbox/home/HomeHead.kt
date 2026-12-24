@@ -147,7 +147,8 @@ private val HEAD_CARD_END = 14.dp
  */
 @Stable
 internal class HeadStage(val scroll: ScrollState) {
-    /** 头部内容（含状态栏留白）的高度。 */
+    /** 头部内容（含状态栏留白）的宽、高。 */
+    var widthPx by mutableIntStateOf(0)
     var heightPx by mutableIntStateOf(0)
 
     /** 大卡在头部里的位置；空的 = 这会儿没有大卡。裁剪头图时要标出来。 */
@@ -199,15 +200,15 @@ private fun rememberHeadLook(): HeadLook {
         ink = hero.ink,
         muted = hero.muted,
         still = hero.skin != null || hero.appearance.background in setOf("custom", "forest"),
-        live = hero.skin == null && hero.appearance.background !in setOf("custom", "forest", "solid"),
+        live = hero.skin == null && hero.appearance.background !in setOf("custom", "forest", "solid", "none"),
     )
 }
 
-/** 头图给玻璃的两种采样源：静止的图用快照 [glass]，会动的用糊好的那一层 [frost]；纯色都没有。 */
+/** 大卡玻璃的采样源：静止的头图用快照 [glass]，会动的用糊好的那一层 [frost]；没有头图时 [glass] 是整页背景的；纯色都没有。 */
 internal class HeadGlass(val glass: WallpaperGlass?, val frost: Backdrop?, val capture: Modifier, val refraction: Boolean)
 
 @Composable
-private fun rememberHeadGlass(look: HeadLook, refraction: Boolean): HeadGlass {
+private fun rememberHeadGlass(look: HeadLook, refraction: Boolean, page: WallpaperGlass?): HeadGlass {
     val layer = rememberGraphicsLayer()
     val glass = rememberWallpaperGlass(layer, enabled = look.still, frostRadius = cardFrostRadius(refraction))
     val source = rememberLayerBackdrop(layer, onDraw = glass.recordBackground).also { it.onRecorded = glass::markDirty }
@@ -222,7 +223,7 @@ private fun rememberHeadGlass(look: HeadLook, refraction: Boolean): HeadGlass {
             else -> Modifier
         }
     }
-    return HeadGlass(glass.takeIf { look.still }, frost.takeIf { look.live }, capture, refraction)
+    return HeadGlass(if (look.hero.none) page else glass.takeIf { look.still }, frost.takeIf { look.live }, capture, refraction)
 }
 
 private val RecordHead: ContentDrawScope.() -> Unit = { drawContent() }
@@ -233,12 +234,12 @@ internal class HomeHeadState(val stage: HeadStage, val look: HeadLook, val glass
     var showAppearance by appearance
 }
 
-/** [refraction] 是用户的「液态折射」开关。 */
+/** [refraction] 是用户的「液态折射」开关；[pageGlass] 是整页背景的玻璃源，没有头图时大卡用它。 */
 @Composable
-internal fun rememberHomeHead(host: HomeHost, scroll: ScrollState, refraction: Boolean): HomeHeadState {
+internal fun rememberHomeHead(host: HomeHost, scroll: ScrollState, refraction: Boolean, pageGlass: WallpaperGlass? = null): HomeHeadState {
     val stage = remember(scroll) { HeadStage(scroll) }
     val look = rememberHeadLook()
-    val glass = rememberHeadGlass(look, refraction)
+    val glass = rememberHeadGlass(look, refraction, pageGlass)
     val mood = rememberLiquidMood(host.nextUp?.startAt, examSoon = host.exam != null, appearance = look.hero.appearance)
     return HomeHeadState(stage, look, glass, mood, remember { mutableStateOf(false) })
 }
@@ -264,19 +265,19 @@ internal fun HeadPicture(head: HomeHeadState, alpha: () -> Float = { 1f }) {
     if (stage.heightPx == 0) return
     val density = LocalDensity.current
     val height = with(density) { stage.heightPx.toDp() } + HEAD_REACH
-    var widthPx by remember { mutableIntStateOf(0) }
     val frame = with(density) {
         HeroFrame.of(
-            Size(widthPx.toFloat(), height.toPx()), stage.card,
-            fade = (HEAD_REACH - HEAD_SOLID).toPx(), width = widthPx.toDp(),
+            Size(stage.widthPx.toFloat(), height.toPx()), stage.card,
+            fade = (HEAD_REACH - HEAD_SOLID).toPx(), width = stage.widthPx.toDp(),
         )
     }
+    // 没有头图时也照样报：从「无」改选图片，裁剪框要用
     LaunchedEffect(frame) { if (frame != null) HeroFrames.current = frame }
+    if (look.hero.none) return
     Box(
         Modifier
             .fillMaxWidth()
             .height(height)
-            .onSizeChanged { widthPx = it.width }
             .graphicsLayer {
                 this.alpha = alpha()
                 val pull = stage.pullPx
@@ -372,7 +373,7 @@ internal fun HeadSection(
     val stage = state.stage
     val look = state.look
     val headline = rememberHeadline(host)
-    Box(Modifier.fillMaxWidth().onSizeChanged { stage.heightPx = it.height }.onGloballyPositioned { stage.headCoords = it }, contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxWidth().onSizeChanged { stage.widthPx = it.width; stage.heightPx = it.height }.onGloballyPositioned { stage.headCoords = it }, contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = contentMaxWidth).fillMaxWidth().then(modifier)) {
             Spacer(Modifier.height(contentTopPadding))
             when {

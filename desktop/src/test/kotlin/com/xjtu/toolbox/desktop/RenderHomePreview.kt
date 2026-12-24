@@ -184,6 +184,11 @@ fun main(args: Array<String>) {
         Preview("home-head-busy-forest.png", 780, 1740, density = 2f, hero = "forest"),
         Preview("home-head-custom.png", 780, 1740, density = 2f, hero = "custom"),
         Preview("home-head-custom-dialog.png", 780, 1740, density = 2f, hero = "custom"),
+        // 不要头图：整页背景铺到顶
+        Preview("home-head-none.png", 780, 1740, density = 2f, hero = "none"),
+        Preview("home-head-none-wallpaper.png", 780, 1740, density = 2f, hero = "none", wallpaper = true),
+        Preview("home-head-none-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, hero = "none", wallpaper = true),
+        Preview("home-head-none-dialog.png", 780, 1740, density = 2f, hero = "none"),
         // 编辑态：正文收拢，头图照样铺满屏宽，四周不露底色
         Preview("home-head-custom-edit-dark.png", 780, 1740, density = 2f, dark = true, hero = "custom"),
         Preview("home-head-cat-edit-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
