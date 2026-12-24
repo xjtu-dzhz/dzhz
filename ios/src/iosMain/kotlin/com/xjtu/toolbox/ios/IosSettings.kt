@@ -20,7 +20,7 @@ internal const val IOS_VERSION_TEXT = "iOS 骨架版"
 
 /**
  * iOS 设置页宿主：只声明这一端真会照着办的行。
- * serve 模式下连接方式（直连 / WebVPN）与课表来源都由服务端决定，这两行不显示；通知 / 数据存档 / 更新第一版不接。
+ * 连接方式（直连 / WebVPN）与课表来源等直连学校做好再放出来；通知、数据存档、更新还没接。
  */
 internal class IosSettingsHost(
     private val notifyAppearanceChanged: () -> Unit,
@@ -41,7 +41,7 @@ internal class IosSettingsHost(
     )
 
     override val gapNote: String =
-        "iOS 骨架版通过开发机上的服务器取数，目前只接入首页、课表、成绩、空教室和校园卡，其余设置之后补齐。"
+        "iOS 版还不能登录学校账号，目前只有演示数据，其余设置之后补齐。"
 
     override val changelog: List<ChangelogEntry> = emptyList()
 

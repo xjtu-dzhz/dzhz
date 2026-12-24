@@ -3,89 +3,61 @@ package com.xjtu.toolbox.ios
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.demo.homeStats
+import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.home.EXAM_KEY
 import com.xjtu.toolbox.home.HomeCard
-import com.xjtu.toolbox.home.HomeCards
 import com.xjtu.toolbox.home.HomeGlanceItem
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.home.HomeIcons
-import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
-import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.home.homeDateLabel
-import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
-import kotlin.time.Clock
 
-/**
- * iOS 的首页（`AppRoute.Main`）：与其他端同一份屏（`:feature:home` 的 [HomeScreen]）。
- * 只读本机课表缓存，不发请求；没有公告条（bulletins 恒空）。读法与 `DesktopHomeScreen` 一致。
- */
+/** iOS 的首页（`AppRoute.Main`）：与其他端同一份屏（`:feature:home` 的 [HomeScreen]），读法与 `DesktopHomeScreen` 一致。 */
 @Composable
-internal fun IosHomeScreen(bottomPadding: Dp, onNavigate: (IosTarget) -> Unit) {
+internal fun IosHomeScreen(demo: DemoScheduleHost, bottomPadding: Dp, onNavigate: (IosTarget) -> Unit) {
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
-    val accountId = AccountContext.activeAccountId
-    val host = remember { IosScheduleHost() }
-    val cache: ScheduleCacheStore = remember(accountId) { host.cache(accountId) }
-    val state = remember(accountId) { IosHomeState().also { it.pinnedQuick = iosSettings.pinnedQuickRoutes } }
+    val state = remember(demo) { IosHomeState().also { it.pinnedQuick = iosSettings.pinnedQuickRoutes } }
 
-    // 只在「进这一屏」「切账号」「课表同步过」时读一次本机缓存
-    LaunchedEffect(accountId, IosHomeSignals.scheduleVersion, campusNow) {
+    val booking = demo.library.currentBooking.collectAsState(initial = demo.library.bookingInfo()).value
+    LaunchedEffect(demo, demo.scheduleRevision, campusNow, booking) {
         val data = withContext(Dispatchers.Default) {
             val today = todayOnCampus()
-            val term = ScheduleCache.readCurrentTerm(cache)
-            val schedule = ScheduleCache.readCurrentTermSchedule(cache, host.rememberCourseNames)
-            val start = schedule?.start
-            // 开学日期缺失与「接下来两周真没课」不是一件事，屏上说法不同
-            val missing = schedule == null || start == null
             IosHomeData(
-                nextUp = if (missing) null else HomeHero.find(
-                    courses = schedule.courses,
-                    startOfTerm = start,
-                    holidayDates = host.holidays.peekCached(cache).keys,
-                    route = AppRoute.Schedule,
-                ),
-                scheduleDataMissing = missing,
-                weekNumber = HomeHero.weekNumber(start, today),
-                stats = HomeScheduleStats.of(cache, term, today),
+                nextUp = demo.nextUp(campusNow),
+                weekNumber = demo.schoolCalendar.currentTerm.currentWeek(today),
+                stats = demo.homeStats(today),
             )
         }
         state.nextUp = data.nextUp
-        state.scheduleDataMissing = data.scheduleDataMissing
         state.weekNumber = data.weekNumber
         state.stats = data.stats
         state.isLoaded = true
     }
 
-    val inboxVersion = InboxStore.version
-    val inbox = remember(inboxVersion, accountId) {
-        HomeCards.inboxSummary(InboxStore.load(accountId), Clock.System.now().toEpochMilliseconds())
-            .takeUnless { it.isEmpty }
-    }
-
     HomeScreen(
         host = IosHomeHost(
+            greetingName = demo.student.name,
             state = state,
-            inboxSummary = inbox,
             // 「今天」每次重组现取：跨零点还开着，日期那一行自己就跟上了
             today = { todayOnCampus() },
             onNavigate = onNavigate,
@@ -100,7 +72,6 @@ internal fun IosHomeScreen(bottomPadding: Dp, onNavigate: (IosTarget) -> Unit) {
 internal class IosHomeState {
     var nextUp by mutableStateOf<HomeNextUp?>(null)
     var isLoaded by mutableStateOf(false)
-    var scheduleDataMissing by mutableStateOf(false)
 
     /** 教学周；0 = 算不出来。 */
     var weekNumber by mutableIntStateOf(0)
@@ -111,8 +82,8 @@ internal class IosHomeState {
 }
 
 internal class IosHomeHost(
+    override val greetingName: String,
     private val state: IosHomeState,
-    private val inboxSummary: HomeInboxSummary?,
     private val today: () -> LocalDate,
     private val onNavigate: (IosTarget) -> Unit,
     private val showQuickActions: Boolean = true,
@@ -136,30 +107,14 @@ internal class IosHomeHost(
         onPinQuick(ids)
     }
 
-    override val audience: AccountType = AccountContext.activeAccountType
-
-    override val greetingName: String = ""
+    override val audience: AccountType = AccountType.UNDERGRADUATE
 
     override val dateLabel: String get() = homeDateLabel(today())
 
     override val weekNumber: Int get() = state.weekNumber
 
     override val nextUp: HomeNextUp?
-        get() = state.nextUp ?: when {
-            !state.isLoaded -> HomeNextUp(icon = HomeHero.LOADING_ICON, title = "正在读取本机课表…")
-            state.scheduleDataMissing -> HomeNextUp(
-                icon = HomeHero.MISSING_ICON,
-                title = "课表还没同步",
-                detail = "点这里去同步",
-                route = AppRoute.Schedule,
-            )
-            else -> HomeNextUp(
-                icon = HomeHero.EMPTY_ICON,
-                title = HomeHero.NOTHING_TITLE,
-                detail = "点这里看整学期",
-                route = AppRoute.Schedule,
-            )
-        }
+        get() = state.nextUp ?: HomeHero.placeholder(loaded = state.isLoaded, scheduleMissing = false)
 
     override val glances: List<HomeGlanceItem>
         get() = buildList {
@@ -180,8 +135,6 @@ internal class IosHomeHost(
 
     override val stats: Map<String, HomeStat> get() = state.stats
 
-    override val inbox: HomeInboxSummary? get() = inboxSummary
-
     /** 这一端真能打开的路由：打不开的入口不画。 */
     override val openableRouteIds: Set<String> = IOS_OPENABLE_ROUTE_IDS
 
@@ -194,17 +147,6 @@ internal class IosHomeHost(
 
 private data class IosHomeData(
     val nextUp: HomeNextUp?,
-    val scheduleDataMissing: Boolean,
     val weekNumber: Int,
     val stats: Map<String, HomeStat>,
 )
-
-/** 「课表落地了」这条信号：首页盯着版本号重读缓存。 */
-internal object IosHomeSignals {
-    var scheduleVersion by mutableIntStateOf(0)
-        private set
-
-    fun onScheduleSynced() {
-        scheduleVersion++
-    }
-}

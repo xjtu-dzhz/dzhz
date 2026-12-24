@@ -20,15 +20,6 @@ highlights = "1.1.0"
 jetbrainsMarkdown = "0.7.9"
 coil = "3.6.3"
 jsoup = "1.23.2"
-# iOS 端的 jsoup 替身（API 与 jsoup 基本一致）；只进 :shared:http 的 iosMain
-ksoup = "0.2.6"
-# iOS 端加密（AES-CBC、RSA-PKCS1、摘要）；只进 iosMain，JVM/Android 继续用 javax.crypto
-cryptography = "0.6.0"
-# 与 Ktor 3.6.0 带的版本一致；kotlinx.io.IOException 在 JVM 上就是 java.io.IOException 的 typealias
-kotlinxIo = "0.9.1"
-atomicfu = "0.33.0"
-# 与 OkHttp 5.5.0 依赖的版本一致：迷你 OkHttp 的 BufferedSource/BufferedSink 在 iOS 上 typealias 到 okio
-okio = "3.18.1"
 jna = "5.19.1"
 # Windows DPAPI 走 JNA（JDK 没有 CryptProtectData 绑定，FFM 在 JDK 21 还是 preview）。
 flexmark = "0.64.8"
@@ -150,12 +141,6 @@ ktor-serialization-kotlinx-json = { group = "io.ktor", name = "ktor-serializatio
 ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-js = { group = "io.ktor", name = "ktor-client-js", version.ref = "ktor" }
 ktor-client-darwin = { group = "io.ktor", name = "ktor-client-darwin", version.ref = "ktor" }
-ksoup = { group = "com.fleeksoft.ksoup", name = "ksoup", version.ref = "ksoup" }
-cryptography-core = { group = "dev.whyoleg.cryptography", name = "cryptography-core", version.ref = "cryptography" }
-cryptography-provider-apple = { group = "dev.whyoleg.cryptography", name = "cryptography-provider-apple", version.ref = "cryptography" }
-kotlinx-io-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-io-core", version.ref = "kotlinxIo" }
-kotlinx-atomicfu = { group = "org.jetbrains.kotlinx", name = "atomicfu", version.ref = "atomicfu" }
-okio = { group = "com.squareup.okio", name = "okio", version.ref = "okio" }
 ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
 navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version = "1.1.0" }
 # Ktor 服务端与客户端同版本；引擎用 CIO。

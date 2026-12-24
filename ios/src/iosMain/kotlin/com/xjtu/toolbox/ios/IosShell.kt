@@ -18,20 +18,14 @@ import com.xjtu.toolbox.shell.ShellTarget
 
 private val profileTarget = ShellTarget.Custom("profile")
 
-/** 第一版 iOS 真能打开的路由。其余入口首页不画；从别处深链进来落到降级页。 */
-internal val IOS_SUPPORTED_ROUTES: List<Pair<AppRoute, String>> = listOf(
-    AppRoute.Main to "首页",
-    AppRoute.Schedule to "我的课表（含考试）",
-    AppRoute.JwappScore to "成绩",
-    AppRoute.EmptyRoom to "空闲教室",
-    AppRoute.CampusCard to "校园卡",
-    AppRoute.Settings to "设置",
-    AppRoute.Accounts to "账号管理",
-)
+/** iOS 真能打开的路由（与 [IosPage] 的分支一一对应）。其余入口首页不画，从别处跳进来落到降级页。 */
+internal val IOS_OPENABLE_ROUTE_IDS: Set<String> = listOf(
+    AppRoute.Main, AppRoute.Schedule, AppRoute.JwappScore, AppRoute.Attendance, AppRoute.SchoolCourse,
+    AppRoute.DegreeProgress, AppRoute.SchoolCalendar, AppRoute.Jiaocai, AppRoute.Lms(), AppRoute.CampusCard,
+    AppRoute.Library, AppRoute.CampusBus, AppRoute.EmptyRoom, AppRoute.Tips, AppRoute.Settings, AppRoute.Accounts,
+).map { it.id }.toSet()
 
-internal val IOS_OPENABLE_ROUTE_IDS: Set<String> = IOS_SUPPORTED_ROUTES.map { it.first.id }.toSet()
-
-/** 没有悬浮球也没有小岱格；能放进底栏的功能 = 这一端打得开的路由。 */
+/** 没有小岱格；能放进底栏的功能 = 这一端打得开的路由。 */
 internal val IOS_BAR_RULES = BottomBarRules(openableRouteIds = IOS_OPENABLE_ROUTE_IDS, agentTab = false)
 
 /** 没改过底栏时用的中间两格：默认的「学辅」iOS 还没有。 */

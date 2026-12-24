@@ -21,7 +21,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 第一版没接入的服务一律落到这里：说清楚是「iOS 暂不支持」，而不是出错。 */
+/** 没接入的功能一律落到这里：说清楚是「iOS 暂不支持」，而不是出错。 */
 @Composable
 internal fun IosUnsupportedScreen(route: AppRoute, onBackHome: () -> Unit) {
     val colors = MiuixTheme.colorScheme
@@ -41,7 +41,7 @@ internal fun IosUnsupportedScreen(route: AppRoute, onBackHome: () -> Unit) {
                 textAlign = TextAlign.Center,
             )
             Text(
-                "iOS 版正在逐步接入，目前可用：" + IOS_SUPPORTED_ROUTES.drop(1).dropLast(2).joinToString("、") { it.second } + "。",
+                "iOS 版正在逐步接入。",
                 color = colors.onSurfaceVariantSummary,
                 style = MiuixTheme.textStyles.body2,
                 textAlign = TextAlign.Center,

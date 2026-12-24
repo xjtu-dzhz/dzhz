@@ -104,8 +104,7 @@ jobs:
 
           app=$(ls -d build/xcode/Build/Products/Debug-iphoneos/*.app)
           test -d "$app/compose-resources"
-          # Info.plist 里手写的键要原样进包（ATS 放行局域网、Compose 要求的高刷新率开关、显示名）
-          plutil -extract NSAppTransportSecurity.NSAllowsLocalNetworking raw "$app/Info.plist"
+          # Info.plist 里手写的键要原样进包（Compose 要求的高刷新率开关、显示名）
           plutil -extract CADisableMinimumFrameDurationOnPhone raw "$app/Info.plist"
           [ "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = "岱宗盒子" ]
           codesign --force --sign - --timestamp=none "$app"

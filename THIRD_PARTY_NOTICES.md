@@ -921,13 +921,3 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
 ```
-
-## iOS 迷你 OkHttp（`shared/http`）
-
-| 用在哪 | 第三方来源 | 许可证 |
-| --- | --- | --- |
-| `shared/http/src/commonMain/kotlin/com/xjtu/toolbox/http/mini/`：HttpUrl、Cookie、Headers、MediaType、RequestBody/FormBody/MultipartBody、Request、Response/ResponseBody、拦截器链、跳转与 Bridge 逻辑 | Square OkHttp（tag `parent-5.5.0`）：`HttpUrl.kt`、`internal/url/-Url.kt`、`internal/-HostnamesCommon.kt`、`Cookie.kt`、`CookieJar.kt`、`MediaType.kt`、`Headers.kt`、`RequestBody.kt`、`FormBody.kt`、`MultipartBody.kt`、`Request.kt`、`Response.kt`、`ResponseBody.kt`、`Interceptor.kt`、`internal/http/RealInterceptorChain.kt`、`RetryAndFollowUpInterceptor.kt`、`BridgeInterceptor.kt`、`CallServerInterceptor.kt`、`OkHttpClient.kt` | Apache-2.0 |
-
-- **改了什么**：为了让 iOS 上沿用 OkHttp 写法的站点登录/爬取代码行为不变，按 OkHttp 的行为改写为 Kotlin 多平台代码，并非逐字复制；每个文件顶部保留 Apache-2.0 版权头并注明来源文件。
-- **与原版的主要差异**：主机名只支持 ASCII（无 IDN）；Cookie 公共后缀校验简化；无连接池、HTTP/2、缓存、代理、重试与认证；传输层换成 NSURLSession（单跳）。
-- 许可证全文：<https://www.apache.org/licenses/LICENSE-2.0>

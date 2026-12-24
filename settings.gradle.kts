@@ -81,9 +81,6 @@ include(":shared:navigation")
 include(":shared:designsystem")
 include(":shared:network")
 include(":shared:data")
-// OkHttp / jsoup 别名层（Android/JVM 上 typealias 回原库，iOS 上是迷你 OkHttp 与 Ksoup）：代码已写好、尚未编译验证，
-// 暂不纳入构建，也没有模块依赖它。iOS 要用进程内数据层时再打开，步骤见 shared/http/README.md「启用」。
-// include(":shared:http")
 include(":feature:account")
 include(":feature:agent")
 include(":feature:agent-rive")

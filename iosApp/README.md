@@ -4,34 +4,30 @@
 
 ## 现状
 
-- **后端走 serve 模式**：学校的统一认证、短信验证与取数都在开发机上运行的 `:server` 里，App 只连它，不保存校园密码。与网页版（`:web`）同一种形态，接口见 [`docs/api-contract.md`](../docs/api-contract.md)。
-- **已接入**：首页、课表（含考试）、成绩、空闲教室、校园卡、账号管理、设置、我的。其余功能显示「iOS 暂不支持」。
+- **还不能登录学校账号**，只有演示账号：打开后点「进入演示账号」，不联网也能看。
+- **已接入**：首页、课表（含考试）、成绩、考勤、全校课程、学业进度、校历、教材、思源学堂、校园卡、图书馆、校车、空闲教室、小贴士、账号管理、设置、我的。其余功能显示「iOS 暂不支持」。
 - **没接**：通知、数据存档、更新、小岱、深链；二维码与条码生成、图片裁剪返回空；版本号是占位。
-- 代码从未在 Mac 上编译、链接或运行过，第一次跑起来多半要修一轮。
+
+## 接真实数据
+
+在手机上直连学校，不经过 `:server`。登录与取数用鸿蒙端抽出来的那套公共代码（Ktor），等它合进 `dev` 后，iOS 这边补三样：
+
+- 网络引擎：Ktor 的 Darwin 引擎，`:shared:network` 里已经接好；
+- 加密和安全存储：对应的 `actual`，密码存钥匙串；
+- 登录页：放在 `IosGuest.kt`，各页在 `IosPages.kt` 里把数据源换成 `demo?.xxx ?: 真实数据源`，页面本身不用动。
 
 ## 跑起来
 
 1. 准备：Mac、Xcode、JDK 21，`brew install xcodegen`。
-2. 在电脑上启动服务器（与手机或模拟器同一局域网）：
-
-   ```bash
-   ./gradlew :server:run --args="--host 0.0.0.0"
-   ```
-
-   启动横幅里会打印访问令牌。
-3. 在本目录运行 `xcodegen` 生成 `iosApp.xcodeproj`（工程文件不入库），用 Xcode 打开并运行。预构建脚本会调用 `./gradlew :ios:embedAndSignAppleFrameworkForXcode`。
-4. App 里填服务器地址和访问令牌，再用统一认证账号登录。地址建议用 Mac 的局域网主机名，例如 `http://MacBook.local:8123`（在「系统设置 → 通用 → 共享」里能看到）：`Info.plist` 用 `NSAllowsLocalNetworking` 放行局域网明文 HTTP，它覆盖 `.local` 主机名。
-
-明文 HTTP 下 `:server` 的账号接口只读，所以 App 里能切换账号，但不能新增、删除或改密码。
+2. 在本目录运行 `xcodegen` 生成 `iosApp.xcodeproj`（工程文件不入库），用 Xcode 打开并运行。预构建脚本会调用 `./gradlew :ios:embedAndSignAppleFrameworkForXcode`。
 
 ## 代码在哪
 
 | 位置 | 内容 |
 |---|---|
-| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 壳：入口 `MainViewController`、外壳 `ToolboxIosApp`、路由表 `IosPages`、serve 连接 `IosServe`、登录页 `IosLogin`、账号 `IosAccounts`、课表宿主 `IosScheduleHost` |
+| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 壳：入口 `MainViewController`、外壳 `ToolboxIosApp`、路由表 `IosPages`、演示账号入口 `IosGuest` |
 | `shared/*/src/iosMain`、`feature/*/src/iosMain` | 共享层里平台相关的 iOS 实现（`expect` 的 `actual`），以 `.ios.kt` 结尾 |
 | `iosApp/` | XcodeGen 配置 `project.yml`、SwiftUI 入口 `iOSApp.swift`、`Info.plist` |
-| `shared/http/` | 将来「不依赖电脑独立运行」要用的别名层与迷你 OkHttp，已写好但未纳入构建，见该目录 README |
 
 ## 开发提示
 
