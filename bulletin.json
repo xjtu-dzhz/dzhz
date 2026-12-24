@@ -1,6 +1,17 @@
 {
-  "updatedAt": "2026-12-24T04:07:34.282Z",
+  "updatedAt": "2026-12-24T04:10:00.064Z",
   "bulletins": [
+    {
+      "id": "2026-12-24-cf25",
+      "level": "critical",
+      "title": "2026 年度手账，12 月 26 日揭晓📒",
+      "body": "这一年的课、成绩和食堂，都替你写进去了！\n\n先更新到最新版，到时首页搜「手账」就能翻～",
+      "mustAck": false,
+      "block": false,
+      "active": true,
+      "endsAt": "2027-01-31T16:00:00.000Z",
+      "publishedAt": "2026-12-24T04:10:00.064Z"
+    },
     {
       "id": "2026-12-24-c43d",
       "level": "force_update",
