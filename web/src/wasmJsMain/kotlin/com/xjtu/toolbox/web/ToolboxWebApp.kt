@@ -248,7 +248,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     if (demo == null && (guestRoute != null || backend == null)) {
         WebLocalPage(guestRoute, accountsState, shellSettings,
             guestSettings.withDeveloperOptions(options, forced),
-            backendState, snackbar, openGuestSettings, openGuestAccounts, closeGuest)
+            backendState, toast, openGuestSettings, openGuestAccounts, closeGuest)
         return
     }
     // Offline samples use the same sidebar and routes as a Serve-backed installation.
