@@ -1101,24 +1101,6 @@ fun BrowserScreen(
                 .consumeWindowInsets(padding)
                 .imePadding()
             )
-            storageWarning?.let { message ->
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(padding)
-                        .padding(12.dp)
-                        .clickable { storageWarning = null },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                ) {
-                    Text(
-                        text = message,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
-            }
             // 主框架加载失败的错误页（#1056）：盖在 WebView 上，WebView 本身保留着。
             // 「重试」后错误页先不撤（retrying = true，按钮转成加载圈），等新页面真的开始加载（onPageStarted）或再次失败
             // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
@@ -1154,6 +1136,25 @@ fun BrowserScreen(
                             }
                         },
                         modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            // 渲染在 loadError 之上，避免首载失败时遮住单次跨账号存储清理提示
+            storageWarning?.let { message ->
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(padding)
+                        .padding(12.dp)
+                        .clickable { storageWarning = null },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                ) {
+                    Text(
+                        text = message,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 }
             }
