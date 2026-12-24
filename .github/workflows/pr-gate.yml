@@ -255,7 +255,9 @@ jobs:
   gate:
     name: gate
     needs: [changes, app, jvm, wasm]
-    if: ${{ !cancelled() }}
+    # 推 dev 时被新提交顶掉就跳过，不留误报的红叉；PR 上被取消仍要跑完并判失败：
+    # 必过检查显示成 skipped 时 GitHub 算通过，没测完的 PR 会变成可合并。
+    if: ${{ github.event_name != 'push' || !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
