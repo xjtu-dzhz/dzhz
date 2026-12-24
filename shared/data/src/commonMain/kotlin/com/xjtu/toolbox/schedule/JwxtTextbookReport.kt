@@ -186,7 +186,17 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
 
     /** 从 div 绝对定位渲染的单元格中解析教材 */
     private fun parseDivBasedReport(cells: List<Triple<Float, Float, String>>): List<TextbookItem> {
-        // 按 Y 坐标分组（同一行的 Y 坐标接近）
+        val rows = groupDivCellsByRow(cells)
+        if (rows.size < 2) return emptyList()
+
+        val colMap = mutableMapOf<String, Int>()
+        val headerRowIndex = findDivHeaderRow(rows, colMap)
+        if (headerRowIndex == -1) return emptyList()
+
+        return rows.drop(headerRowIndex + 1).mapNotNull { textbookFromRow(it, colMap) }
+    }
+
+    private fun groupDivCellsByRow(cells: List<Triple<Float, Float, String>>): List<List<String>> {
         val sortedByY = cells.sortedBy { it.second }
         val rows = mutableListOf<MutableList<Pair<Float, String>>>() // [(x, text)]
         var currentRowY = -1f
@@ -201,44 +211,41 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
             currentRow.add(x to text)
         }
         if (currentRow.isNotEmpty()) rows.add(currentRow)
+        return rows.map { row -> row.sortedBy { it.first }.map { it.second } }
+    }
 
-        if (rows.size < 2) return emptyList()
-
-        // 每行按 X 坐标排序
-        rows.forEach { it.sortBy { cell -> cell.first } }
-
-        // 查找列头行
-        val colMap = mutableMapOf<String, Int>()
-        var headerRowIndex = -1
+    private fun findDivHeaderRow(rows: List<List<String>>, colMap: MutableMap<String, Int>): Int {
         for (ri in rows.indices) {
-            val texts = rows[ri].map { it.second }
-            if (texts.size >= 3 && texts.any { "课程" in it } && texts.any { "书名" in it || "教材" in it || "ISBN" in it.uppercase() }) {
-                headerRowIndex = ri
+            val texts = rows[ri]
+            if (isTextbookHeaderRow(texts)) {
                 texts.forEachIndexed { index, header -> mapHeaderColumn(header, index, colMap) }
-                break
+                return ri
             }
         }
+        return -1
+    }
 
-        if (headerRowIndex == -1) return emptyList()
+    private fun isTextbookHeaderRow(texts: List<String>): Boolean =
+        texts.size >= 3 &&
+            texts.any { "课程" in it } &&
+            texts.any { "书名" in it || "教材" in it || "ISBN" in it.uppercase() }
 
-        val textbooks = mutableListOf<TextbookItem>()
-        for (ri in (headerRowIndex + 1) until rows.size) {
-            val texts = rows[ri].map { it.second }
-            if (texts.isEmpty() || texts.all { it.isBlank() }) continue
-
-            fun col(key: String): String = colMap[key]?.let { texts.getOrNull(it) } ?: ""
-            val courseName = col("course")
-            val textbookName = col("textbook")
-            if (courseName.isBlank() && textbookName.isBlank()) continue
-
-            textbooks.add(
-                TextbookItem(
-                    courseName, textbookName, col("author"), col("publisher"),
-                    col("isbn"), col("price"), col("edition"), col("courseCode"),
-                )
-            )
-        }
-        return textbooks
+    private fun textbookFromRow(texts: List<String>, colMap: Map<String, Int>): TextbookItem? {
+        if (texts.isEmpty() || texts.all { it.isBlank() }) return null
+        fun col(key: String): String = colMap[key]?.let { texts.getOrNull(it) } ?: ""
+        val courseName = col("course")
+        val textbookName = col("textbook")
+        if (courseName.isBlank() && textbookName.isBlank()) return null
+        return TextbookItem(
+            courseName = courseName,
+            textbookName = textbookName,
+            author = col("author"),
+            publisher = col("publisher"),
+            isbn = col("isbn"),
+            price = col("price"),
+            edition = col("edition"),
+            courseCode = col("courseCode"),
+        )
     }
 
     /** 列头关键词映射 */
@@ -260,28 +267,9 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
     /** 从 table 的行中提取教材条目 */
     private fun extractTextbooksFromRows(rows: List<HtmlElement>, headerRowIndex: Int, colMap: Map<String, Int>): List<TextbookItem> {
         val textbooks = mutableListOf<TextbookItem>()
-        for (i in (headerRowIndex + 1) until rows.size) {
+        for (i in headerRowIndex + 1 until rows.size) {
             val cells = rows[i].tags("td", "th").map { it.text().trim() }
-            if (cells.isEmpty() || cells.all { it.isBlank() }) continue
-
-            fun col(key: String): String = colMap[key]?.let { cells.getOrNull(it) } ?: ""
-
-            val courseName = col("course")
-            val textbookName = col("textbook")
-            if (courseName.isBlank() && textbookName.isBlank()) continue
-
-            textbooks.add(
-                TextbookItem(
-                    courseName = courseName,
-                    textbookName = textbookName,
-                    author = col("author"),
-                    publisher = col("publisher"),
-                    isbn = col("isbn"),
-                    price = col("price"),
-                    edition = col("edition"),
-                    courseCode = col("courseCode"),
-                )
-            )
+            textbookFromRow(cells, colMap)?.let(textbooks::add)
         }
         return textbooks
     }

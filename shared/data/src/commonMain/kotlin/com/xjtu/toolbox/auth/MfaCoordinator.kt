@@ -80,12 +80,7 @@ class MfaCoordinator : MfaDialogSource {
             try {
                 requireHost()
                 repeat(MFA_MAX_ATTEMPTS) {
-                    _awaitingMfaInput.value = true
-                    val code = (try {
-                        kotlinx.coroutines.withTimeoutOrNull(MFA_WAIT_TIMEOUT_MS) { req.awaitCode() }
-                    } finally {
-                        _awaitingMfaInput.value = false
-                    }) ?: return@withLock false
+                    val code = awaitCodeWithTimeout(req) ?: return@withLock false
                     try {
                         withContext(Dispatchers.IO) { ctx.verifyCode(code) }
                         return@withLock true
@@ -101,6 +96,15 @@ class MfaCoordinator : MfaDialogSource {
             } finally {
                 _activeMfaRequest.value = null
             }
+        }
+    }
+
+    private suspend fun awaitCodeWithTimeout(req: MfaRequest): String? {
+        _awaitingMfaInput.value = true
+        return try {
+            kotlinx.coroutines.withTimeoutOrNull(MFA_WAIT_TIMEOUT_MS) { req.awaitCode() }
+        } finally {
+            _awaitingMfaInput.value = false
         }
     }
 

@@ -52,8 +52,9 @@ class CampusWebVpnCodec(
             if (!validHost(domain.lowercase())) return null
             // An explicit root slash is significant for exact destination allowlists.
             val suffix = parts.getOrNull(2)
-            "$protocol://$domain" + (if (port.isEmpty()) "" else ":$port") +
-                (if (suffix == null) "" else "/$suffix")
+            val portPart = if (port.isEmpty()) "" else ":$port"
+            val suffixPart = if (suffix == null) "" else "/$suffix"
+            "$protocol://$domain$portPart$suffixPart"
         } catch (_: Exception) {
             null
         }
