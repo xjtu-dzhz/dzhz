@@ -40,7 +40,7 @@ data class HeroFrame(
         fun of(size: Size, card: Rect, fade: Float, width: Dp): HeroFrame? {
             if (size.width <= 0f || size.height <= 0f) return null
             return HeroFrame(
-                aspect = (size.width / size.height).coerceIn(0.4f, 5f),
+                aspect = size.width / size.height,
                 card = if (card.isEmpty) Rect.Zero
                 else Rect(card.left / size.width, card.top / size.height, card.right / size.width, card.bottom / size.height),
                 fadeStart = (1f - fade / size.height).coerceIn(0f, 1f),

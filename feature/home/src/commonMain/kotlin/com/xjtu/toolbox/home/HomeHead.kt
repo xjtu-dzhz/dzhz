@@ -393,9 +393,8 @@ internal fun HeadSection(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = HEAD_GAP)
+                        .padding(start = 16.dp, end = 16.dp, top = HEAD_GAP)
                         .skinHeroSubject(look.hero.skin, look.hero.dark)
-                        .padding(horizontal = 16.dp)
                         .onGloballyPositioned { card ->
                             stage.headCoords?.takeIf { it.isAttached }?.let { stage.card = it.localBoundingBoxOf(card, clipBounds = false) }
                         },

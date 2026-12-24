@@ -69,7 +69,7 @@ fun SkinHeroBackground(hero: SkinHero, dark: Boolean, modifier: Modifier = Modif
 }
 
 /**
- * 主题头图的主体，站在这个元素的上沿往上探。挂在大卡的容器上，卡缩放、滚动、下拉时它自然跟着走。
+ * 主题头图的主体，站在这个元素（大卡）的上沿往上探。挂在大卡上，卡缩放、滚动、下拉时它自然跟着走。
  * 下巴埋进上沿后面 [SkinHero.sink]，埋进去的部分不画：隔着玻璃会糊成一团色块，像污渍。
  */
 fun Modifier.skinHeroSubject(hero: SkinHero?, dark: Boolean): Modifier = if (hero == null) this else drawBehind {
@@ -78,7 +78,8 @@ fun Modifier.skinHeroSubject(hero: SkinHero?, dark: Boolean): Modifier = if (her
     val s = hero.subjectWidth.toPx() / hero.subject.box.width
     val left = size.width - hero.subjectEnd.toPx() + art.box.left * s
     val top = hero.sink.toPx() - art.box.height * s
-    clipRect(top = top, bottom = 0f) { drawSkinArt(art, Offset(left, top), art.box.width * s) }
+    val width = art.box.width * s
+    clipRect(left, top, left + width, bottom = 0f) { drawSkinArt(art, Offset(left, top), width) }
 }
 
 /** 主题的整屏背景。内容不动，录成一张纹理反复贴，滚动和切页时不重画那些路径。 */

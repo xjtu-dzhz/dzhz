@@ -18,6 +18,12 @@ class HeroFrameTest {
         assertEquals(0.75f, frame.fadeStart, 1e-4f)
     }
 
+    /** 很宽的窗口也照实给，裁剪框和首页才是同一个形状。 */
+    @Test
+    fun wideWindowKeepsItsRealShape() {
+        assertEquals(6f, assertNotNull(HeroFrame.of(Size(2400f, 400f), Rect.Zero, fade = 100f, width = 2400.dp)).aspect)
+    }
+
     @Test
     fun headWithoutCardHasNoCardArea() {
         assertTrue(assertNotNull(HeroFrame.of(Size(1000f, 800f), Rect.Zero, fade = 200f, width = 400.dp)).card.isEmpty)

@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -276,7 +276,7 @@ fun HeroAppearanceDialog(
                 ) {
                     Text("样式", style = MiuixTheme.textStyles.body2)
                     val skinHero = AppSkins.current?.hero
-                    val styles = listOfNotNull(("skin" to "主题自带").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
+                    val styles = listOfNotNull(("skin" to "主题").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
                     AppSegmentedTabs(
                         tabs = styles.map { it.second },
                         selectedTabIndex = styles.indexOfFirst { it.first == draft.style }.coerceAtLeast(0),
@@ -431,12 +431,13 @@ private fun HeroPreview(draft: HeroAppearance, mood: LiquidMood, skin: SkinHero?
                             drawRect(heroFadeMask(size.height * frame.fadeStart, size.height), blendMode = BlendMode.DstIn)
                         },
                 )
-                if (!frame.card.isEmpty) {
-                    Column(Modifier.matchParentSize()) {
-                        Spacer(Modifier.fillMaxHeight(frame.card.top))
-                        Spacer(Modifier.fillMaxWidth().skinHeroSubject(skin, dark))
-                    }
-                }
+                // 缩小后的密度下，首页上的 dp 原样能用：主体站在和首页同一个位置的大卡上
+                if (skin != null && !frame.card.isEmpty) Spacer(
+                    Modifier
+                        .offset(frame.width * frame.card.left, frame.width / frame.aspect * frame.card.top)
+                        .width(frame.width * frame.card.width)
+                        .skinHeroSubject(skin, dark),
+                )
             }
             Spacer(Modifier.matchParentSize().drawBehind { drawHeroCard(frame, ink) })
             val note = when {
