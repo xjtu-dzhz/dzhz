@@ -45,6 +45,8 @@ import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
+import com.xjtu.toolbox.ui.glass.GlassWindow
+import com.xjtu.toolbox.ui.glass.coui.DesktopGraphics
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -67,7 +69,7 @@ class DesktopPidaiJvmTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    private class Window(private val width: Int, private val height: Int) {
+    private class Window(private val width: Int, private val height: Int, glass: Boolean) {
         private val clock = StandardTestDispatcher()
         private var nanos = 0L
         private var last: Image? = null
@@ -84,7 +86,7 @@ class DesktopPidaiJvmTest {
         }
         private val scene = ImageComposeScene(width, height, Density(1f), coroutineContext = clock) {
             XJTUToolBoxTheme {
-                CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
+                GlassWindow(glass) { CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
                     val nav = ShellNavState(tabs = desktopTabs(), target = target, onSelect = {})
                     stage = rememberShellPidaiStage(nav, source)
                     ShellProactiveLoop(stage, nav, source, null)
@@ -92,7 +94,7 @@ class DesktopPidaiJvmTest {
                         AppShell(
                             nav = nav,
                             pageHost = ShellPageHost.CURRENT_ONLY,
-                            glassStyle = false,
+                            glassStyle = glass,
                             bottomInset = 0.dp,
                             contentWindowInsets = WindowInsets(0),
                             barAccessory = { ShellPidaiAccessory(stage, nav, it, demo = false) {} },
@@ -109,7 +111,7 @@ class DesktopPidaiJvmTest {
                             OverlayDialog(show = dialog, title = "重命名对话", onDismissRequest = {}) { Text("弹窗里的字") }
                         }
                     }
-                }
+                } }
             }
         }
 
@@ -159,15 +161,16 @@ class DesktopPidaiJvmTest {
         fun close() = scene.close()
     }
 
-    private fun inWindow(width: Int, height: Int, block: Window.() -> Unit) {
+    private fun inWindow(width: Int, height: Int, glass: Boolean = false, block: Window.() -> Unit) {
         val previous = dataRootOverride
         val previousStore = keyValueStoreRootOverride
         dataRootOverride = temp.root
         keyValueStoreRootOverride = temp.newFolder()
         ProactiveBubbleHost.clear()
+        DesktopGraphics.accelerated = glass
         try {
             SwingUtilities.invokeAndWait {
-                val window = Window(width, height)
+                val window = Window(width, height, glass)
                 try {
                     window.run(600)
                     window.block()
@@ -176,6 +179,7 @@ class DesktopPidaiJvmTest {
                 }
             }
         } finally {
+            DesktopGraphics.accelerated = false
             dataRootOverride = previous
             keyValueStoreRootOverride = previousStore
         }
@@ -257,6 +261,27 @@ class DesktopPidaiJvmTest {
         run(400)
         assertEquals(AppRoute.Schedule, opened)
         assertEquals(null, ProactiveBubbleHost.message)
+    }
+
+    /** 截图里玻璃是空的，属正常：这里用 CPU 画，材质着色器只有显卡会算。 */
+    @Test
+    fun `有显卡加速时站在玻璃底栏上，点一下踩出输入框`() = inWindow(420, 860, glass = true) {
+        val dock = checkNotNull(stage.dockAnchor.boundsInWindow)
+        val home = bar(stage)
+        assertTrue(dock.width < 420f && home.right <= dock.right && home.bottom in dock.top - 8f..dock.top + 20f, "小岱 $home 底栏 $dock")
+        shot("glass-bar")
+        click(home.center)
+        run(1200)
+        assertTrue(stage.hover && shows("收起小岱"), "点了没打开输入框")
+        shot("glass-panel")
+    }
+
+    @Test
+    fun `玻璃底栏上的气泡冒在小岱头顶`() = inWindow(420, 860, glass = true) {
+        bubble("高数换到主楼A-101")
+        shot("glass-bubble")
+        val at = checkNotNull(textBounds("高数换到主楼A-101"))
+        assertTrue(at.bottom <= bar(stage).top + 8f && at.right <= 420f, "气泡 $at 小岱 ${bar(stage)}")
     }
 
     @Test
