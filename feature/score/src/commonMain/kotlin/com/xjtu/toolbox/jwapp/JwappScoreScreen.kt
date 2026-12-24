@@ -34,7 +34,7 @@ import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize

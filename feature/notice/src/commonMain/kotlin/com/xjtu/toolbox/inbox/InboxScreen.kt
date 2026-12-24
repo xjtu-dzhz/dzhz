@@ -105,7 +105,7 @@ import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.xjtu.toolbox.ui.overlay.ElementAnchor
 import com.xjtu.toolbox.ui.overlay.MorphDialog
@@ -995,7 +995,7 @@ private fun SettingsGroup(title: String, categories: List<InboxCategory>, data: 
     )
     com.xjtu.toolbox.ui.components.AppOptionGroup {
         categories.forEach { c ->
-            top.yukonga.miuix.kmp.preference.SwitchPreference(
+            com.xjtu.toolbox.ui.components.SwitchPreference(
                 title = c.label,
                 checked = c.key !in data.off,
                 onCheckedChange = { InboxStore.setEnabled(c.key, it) },

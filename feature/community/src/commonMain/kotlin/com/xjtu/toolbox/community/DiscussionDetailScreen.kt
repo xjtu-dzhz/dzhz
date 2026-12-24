@@ -77,7 +77,7 @@ import top.yukonga.miuix.kmp.basic.*
 import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /** 编辑页正在写什么。 */
 sealed interface EditorTarget {

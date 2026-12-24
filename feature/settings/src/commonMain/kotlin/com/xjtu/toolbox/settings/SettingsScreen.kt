@@ -41,7 +41,9 @@ import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.components.HeroAppearanceRevision
 import com.xjtu.toolbox.ui.components.HomeHeroAppearanceDialog
 import com.xjtu.toolbox.ui.components.JiaoxiaoxiAvatar
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import com.xjtu.toolbox.ui.theme.ThemeReveal
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
@@ -110,7 +112,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /**
  * 设置屏。窄屏首页只列组名，点进去是该组的二级页；宽屏左栏组名、右栏组内容。
@@ -264,18 +266,22 @@ fun SettingsScreen(
                         else -> ""
                     }
                     val colors = if (skin == null) store.colorsBeforeSkin else ""
-                    AppSkins.select(skin)
-                    customColorEnabled = colors == "custom"
-                    colorFromHomeWallpaper = colors == "wallpaper"
-                    dynamicColor = colors == "system" || colors == "wallpaper"
-                    store.customColorEnabled = customColorEnabled
-                    store.colorFromHomeWallpaper = colorFromHomeWallpaper
-                    store.dynamicColor = dynamicColor
-                    HomeLayoutRevision.bump()
-                    host.onAppearanceChanged()
+                    ThemeReveal.change {
+                        AppSkins.select(skin)
+                        customColorEnabled = colors == "custom"
+                        colorFromHomeWallpaper = colors == "wallpaper"
+                        dynamicColor = colors == "system" || colors == "wallpaper"
+                        store.customColorEnabled = customColorEnabled
+                        store.colorFromHomeWallpaper = colorFromHomeWallpaper
+                        store.dynamicColor = dynamicColor
+                        HomeLayoutRevision.bump()
+                        host.onAppearanceChanged()
+                    }
                 },
             )
             if (showDarkMode) {
+                val darkNow = LocalIsDarkTheme.current
+                val systemDark = isSystemInDarkTheme()
                 AppDropdownPreference(
                     title = "深色模式",
                     items = darkModeOptions,
@@ -283,9 +289,17 @@ fun SettingsScreen(
                     startAction = { SettingsIcon(Icons.Default.DarkMode, cPurple) },
                     onSelectedIndexChange = { idx ->
                         val v = darkModeValues[idx]
-                        darkMode = v
-                        store.darkMode = v
-                        host.onAppearanceChanged()
+                        // 例如系统正是浅色时从「浅色」改「跟随系统」：看不出变化，不演
+                        val toDark = when (v) {
+                            SettingsStore.DARK_MODE_LIGHT -> false
+                            SettingsStore.DARK_MODE_DARK -> true
+                            else -> systemDark
+                        }
+                        ThemeReveal.change(animate = toDark != darkNow) {
+                            darkMode = v
+                            store.darkMode = v
+                            host.onAppearanceChanged()
+                        }
                     }
                 )
                 if (SettingsRow.BROWSER_DARK in host.honoredRows && darkMode != SettingsStore.DARK_MODE_LIGHT) {
