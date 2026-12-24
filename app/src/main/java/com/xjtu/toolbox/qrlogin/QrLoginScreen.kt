@@ -37,7 +37,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.FullScreenOverlay
 import androidx.core.content.ContextCompat
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.library.LibrarySeatQr
 import com.xjtu.toolbox.library.parseLibrarySeatQr
@@ -64,7 +63,7 @@ private sealed class UiState {
     object PermissionDenied : UiState()
     object Scanning : UiState()
     data class Notifying(val scanned: String) : UiState()
-    data class Confirm(val scanned: CasQrLogin.Result.Scanned) : UiState()
+    data class Confirm(val scan: CasQrLogin.Result.Scanned) : UiState()
     object Authorizing : UiState()
     object Success : UiState()
     data class Error(val message: String, val canRescan: Boolean, val title: String = "无法登录") : UiState()
@@ -146,17 +145,17 @@ private fun QrLoginContent(
         }
         state = UiState.Notifying(scanned)
         scope.launch {
-            state = when (val r = CasQrLogin.markScanned(mgr.qrTransport(AccountContext.switchEpoch), scanned)) {
+            state = when (val r = CasQrLogin.markScanned(AppCasQrTransport(mgr), scanned)) {
                 is CasQrLogin.Result.Scanned -> UiState.Confirm(r)
                 else -> toError(r)
             }
         }
     }
 
-    fun runAuthorize(scanned: CasQrLogin.Result.Scanned) {
+    fun runAuthorize(scan: CasQrLogin.Result.Scanned) {
         state = UiState.Authorizing
         scope.launch {
-            state = when (val r = scanned.confirm()) {
+            state = when (val r = scan.confirm()) {
                 is CasQrLogin.Result.Success -> UiState.Success
                 else -> toError(r)
             }
@@ -269,7 +268,7 @@ private fun QrLoginContent(
                         }
                         Spacer(Modifier.height(20.dp))
                         Button(
-                            onClick = { runAuthorize(s.scanned) },
+                            onClick = { runAuthorize(s.scan) },
                             modifier = Modifier.fillMaxWidth(),
                             // 默认 buttonColors 是中性灰，配 onPrimary 的白字几乎看不清，
                             // 看着还像禁用。主操作要用活力色。

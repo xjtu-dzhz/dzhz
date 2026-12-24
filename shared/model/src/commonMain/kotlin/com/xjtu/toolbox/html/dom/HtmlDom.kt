@@ -33,7 +33,7 @@ class HtmlElement internal constructor(
     fun normalName(): String = tag
     fun hasAttr(name: String): Boolean = name.lowercase() in attributes
 
-    /** Raw script text is opt-in. Never evaluate it or include it in visible text. */
+    /** 脚本原文，只有 [HtmlDom.parseWithScriptData] 才带。只当文本读，不执行，也不算进可见文字。 */
     var scriptData: String? = null
         internal set
 

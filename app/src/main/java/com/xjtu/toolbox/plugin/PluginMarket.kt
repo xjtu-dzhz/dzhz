@@ -34,7 +34,8 @@ internal object PluginMarket {
             .build()
     }
 
-    fun cached(url: String): MarketIndex? = catalog?.cached(url)
+    /** 内存里已有的那份，进页面时先拿它垫上，不闪空态。 */
+    fun cached(): MarketIndex? = catalog?.cached(PluginCatalogSettings.url)
 
     private fun catalog(context: Context): PluginCatalog = catalog ?: synchronized(this) {
         catalog ?: run {

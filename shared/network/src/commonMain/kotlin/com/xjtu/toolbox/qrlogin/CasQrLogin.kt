@@ -3,6 +3,7 @@ package com.xjtu.toolbox.qrlogin
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.network.SUPERAPP_UA_SUFFIX
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +43,7 @@ object CasQrLogin {
     private fun authorizeUrl(ticket: String) = "$BASE/authorize/$ticket?locale=zh_CN"
     private fun confirmUrl(ticket: String) = "$BASE/auth/$ticket"
 
-    /** Validate the exact generated URL, including locale. Only confirmation takes a body. */
+    /** 是不是这里生成的请求地址（连 locale 一起比）。只有确认那一步是 POST。 */
     internal fun acceptsRequest(url: String, post: Boolean): Boolean {
         if (!url.startsWith("$BASE/")) return false
         val ticket = url.substringBefore('?').substringAfterLast('/')
@@ -59,7 +60,7 @@ object CasQrLogin {
 
     fun isXjtuQrLogin(scanned: String): Boolean = parseTicket(scanned) != null
 
-    // Only the shared workflow constructs these requests. Raw scanned URLs never reach a client.
+    // 请求只在这里拼，扫到的原始地址不会交给客户端
     class Request internal constructor(val url: String, val headers: Map<String, String>, val confirm: Boolean)
     class Response(val code: Int, val body: String = "", val loginRequired: Boolean = false)
     fun interface Transport {
@@ -92,11 +93,11 @@ object CasQrLogin {
             "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         )
         return guarded {
-            for (url in listOf(scanUrl(ticket), authorize)) {
-                currentCoroutineContext().ensureActive()
-                val response = transport.execute(Request(url, headers, false))
-                failure(response)?.let { return@guarded it }
-            }
+            currentCoroutineContext().ensureActive()
+            failure(transport.execute(Request(scanUrl(ticket), headers, false)))?.let { return@guarded it }
+            // 这一步只是照官方 App 走一遍确认页，结果不影响第 3 步：不成也继续，真有问题确认时会报
+            currentCoroutineContext().ensureActive()
+            transport.execute(Request(authorize, headers, false))
             currentCoroutineContext().ensureActive()
             Result.Scanned {
                 guarded {
@@ -116,6 +117,8 @@ object CasQrLogin {
 
     private suspend fun guarded(call: suspend () -> Result): Result = try {
         call()
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         Result.Failed(FriendlyError.of(e, "扫码登录"))
     }
