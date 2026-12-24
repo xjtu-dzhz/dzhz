@@ -38,6 +38,14 @@ internal class InputScene private constructor(
         clock.scheduler.runCurrent()
     }
 
+    /** 看图用：给环境变量 `COUI_SCENE_DIR` 时存一张当前画面。 */
+    fun shot(name: String) {
+        val dir = System.getenv("COUI_SCENE_DIR") ?: return
+        now += 16
+        clock.scheduler.advanceTimeBy(16)
+        scene.render(now * 1_000_000).use { java.io.File(dir, "$name.png").writeBytes(it.encodeToData()!!.bytes) }
+    }
+
     fun advance(ms: Long) = repeat((ms / 16).toInt() + 1) { frame() }
 
     fun hover(at: Offset) {

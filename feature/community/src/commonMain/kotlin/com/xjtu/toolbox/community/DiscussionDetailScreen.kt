@@ -474,13 +474,12 @@ private fun OriginalPost(
                 }
                 MoreMenu(menu)
             }
-            if (panelUsed) CommentActionMenu(
+            if (panelUsed) ReactionMenu(
                 expanded = panel,
                 onDismiss = { panel = false },
                 reactions = discussion.reactions,
                 canReact = discussion.canReact,
                 onReact = onReact,
-                actions = emptyList(),
             )
         }
     }
@@ -799,13 +798,12 @@ private fun ReplyComposer(
                                 onToggle = { onReact(LIKE) },
                                 onLongPress = { panelUsed = true; panel = true },
                             )
-                            if (panelUsed) CommentActionMenu(
+                            if (panelUsed) ReactionMenu(
                                 expanded = panel,
                                 onDismiss = { panel = false },
                                 reactions = discussion.reactions,
                                 canReact = discussion.canReact,
                                 onReact = onReact,
-                                actions = emptyList(),
                             )
                         }
                     }

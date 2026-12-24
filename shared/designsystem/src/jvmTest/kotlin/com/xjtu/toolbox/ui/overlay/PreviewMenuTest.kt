@@ -1,0 +1,94 @@
+package com.xjtu.toolbox.ui.overlay
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.glass.GlassWindow
+import com.xjtu.toolbox.ui.input.InputProfile
+import com.xjtu.toolbox.ui.input.InputScene
+import com.xjtu.toolbox.ui.input.appCombinedClickable
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import top.yukonga.miuix.kmp.basic.Text
+
+/** 长按预览（#1220）：长按、右键打开，手指不抬滑到选项上松手就选，点外面收起。 */
+class PreviewMenuTest {
+    private val events = mutableListOf<String>()
+    private val row = Offset(200f, 230f)
+
+    private fun page(profile: InputProfile = InputProfile.Touch, rich: Boolean = false, test: InputScene.() -> Unit) = InputScene.run(profile, {
+        GlassWindow(glass = false) {
+            Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState())) {
+                Box(Modifier.height(200.dp))
+                val menu = rememberPreviewMenu()
+                PreviewMenu(menu, containerColor = Color(0xFFEEEEEE), header = "课程资料", preview = if (rich) ({
+                    Column(Modifier.padding(20.dp)) { repeat(8) { Text("第 ${it + 1} 行内容") } }
+                }) else null) {
+                    option("下载") { events += "下载" }
+                    option("分享") { events += "分享" }
+                    divider()
+                    option("删除", iconTint = Color.Red) { events += "删除" }
+                }
+                Box(Modifier.previewMenuAnchor(menu).fillMaxWidth().height(60.dp)
+                    .appCombinedClickable(onLongClick = menu::open) { events += "点击" }) { Text("第一章课件") }
+                Box(Modifier.height(2000.dp))
+            }
+        }
+    }, test)
+
+    @Test fun tapStillTaps() = page { touchDown(row); touchUp(row); advance(300); assertEquals(listOf("点击"), events) }
+
+    @Test fun longPressOpensAndStaysAfterLifting() = page {
+        touchDown(row); advance(700)
+        val item = assertNotNull(find("分享"))
+        shot("preview-lift"); touchUp(row); advance(400)
+        assertNotNull(find("分享")); assertEquals(emptyList(), events)
+        touchDown(item); touchUp(item); advance(900)
+        assertEquals(listOf("分享"), events); assertNull(find("分享"))
+    }
+
+    @Test fun slidingOntoAnItemPicksIt() = page {
+        touchDown(row); advance(700)
+        val item = assertNotNull(find("删除"))
+        touchMove((row + item) / 2f); touchMove(item); advance(200); shot("preview-slide"); touchUp(item); advance(900)
+        assertEquals(listOf("删除"), events); assertNull(find("删除"))
+    }
+
+    @Test fun rightClickOpensAndClickingOutsideCloses() = page(InputProfile.Pointer) {
+        rightClick(row); assertNotNull(find("下载"))
+        click(Offset(20f, 20f)); advance(900)
+        assertNull(find("下载")); assertEquals(emptyList(), events)
+    }
+
+    @Test fun biggerPreviewGrowsFromTheRow() = page(rich = true) {
+        touchDown(row); advance(120); shot("preview-rich-1"); advance(700); shot("preview-rich-2"); touchUp(row)
+        assertNotNull(find("下载"))
+    }
+
+    @Test fun liftedCardLeavesRoomForTheMenu() {
+        val box = Size(400f, 800f)
+        fun lift(top: Float, size: Size) = liftedRect(Rect(Offset(16f, top), Size(368f, 60f)), size, box, 40f, 760f, 16f, 200f, 520f)
+        // 放得下：原处不动
+        assertEquals(300f, lift(300f, Size(368f, 60f)).top)
+        // 贴着下沿：往上让出菜单
+        assertEquals(760f - 200f - 60f, lift(730f, Size(368f, 60f)).top)
+        // 太高的预览等比缩小，不越过上沿
+        val tall = lift(300f, Size(368f, 1040f))
+        assertEquals(520f, tall.height); assertEquals(184f, tall.width); assertTrue(tall.top >= 40f)
+    }
+}
