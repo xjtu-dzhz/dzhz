@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.platform.Log
@@ -11,6 +12,7 @@ import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.util.stringValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonObject
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
@@ -44,8 +46,17 @@ class CjcxApiCore(private val request: CjcxRequest) {
     private suspend fun ensureSession() {
         val now = Clock.System.now().toEpochMilliseconds()
         if (now - lastSessionTime < SESSION_TTL_MS) return
-        request.request(JwxtEndpoint.SCORES_INDEX.url, form = null, headers = emptyMap())
-        lastSessionTime = now
+        // 预热失败不代表成绩查不到，照常往下查，下次再预热
+        try {
+            request.request(JwxtEndpoint.SCORES_INDEX.url, form = null, headers = emptyMap())
+            lastSessionTime = now
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AccountSwitchedException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("CjcxApi", "session init: ${e.message}")
+        }
     }
 
     internal fun invalidate() { lastSessionTime = 0L }

@@ -50,7 +50,7 @@ object AttendanceRecordStore {
     /** [accountId] 由调用方在发起拉取时定下，避免结果回来时已切账号而写错命名空间。 */
     private fun store(postgraduate: Boolean, accountId: String?) = keyValueStore(
         (if (postgraduate) "attendance_records_pg" else "attendance_records_ug") +
-            AccountContext.scheduleSuffix(accountId),
+            AccountContext.suffixFor(accountId),
     )
 
     @kotlinx.serialization.Serializable

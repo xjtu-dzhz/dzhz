@@ -11,7 +11,10 @@ class TranscriptApi(site: SiteSession, accountEpoch: Long? = null) : TranscriptS
     private val api = TranscriptApiCore(
         getUserId = { site.localToken["user_id"] ?: error("未登录") },
         exchange = { request ->
-            site.executeBusinessRequest(request, readOnly = request.form == null, accountEpoch = accountEpoch)
+            // 表单接口大多只是查询，登录失效时照常重登重放；只有建单、提交这一个接口不重放
+            site.executeBusinessRequest(
+                request, readOnly = !request.url.endsWith(TranscriptApiCore.OPERATION), accountEpoch = accountEpoch,
+            )
         },
     )
 

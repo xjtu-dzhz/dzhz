@@ -56,8 +56,7 @@ internal object KqPortalProtocol {
 
     private suspend fun openSession(send: suspend (CasRequest) -> CasResponse) {
         val plain = send(CasRequest(AttendanceLogin.LOGIN_URL)).casUse { casPlainUrl(it.casUrl) }
-        if (!plain.isHttps || plain.port != 443 || !plain.host.equals(AttendanceLogin.HOST, true))
-            throw IOException("考勤门户认证地址无效")
+        // 落地页偶尔是内网 IP；票据只会寄给下面写死的门户地址，这里不挑落地页的主机
         val requestId = plain.casParameter("loginRequestId")
         val ticket = plain.casParameter("ticket")
         if (requestId.isNullOrBlank() || ticket.isNullOrBlank()) throw IOException("考勤门户免密认证没有完成")
