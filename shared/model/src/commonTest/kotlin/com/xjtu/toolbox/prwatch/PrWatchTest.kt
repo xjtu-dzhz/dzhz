@@ -15,10 +15,10 @@ import kotlin.test.assertTrue
 class PrWatchTest {
     private val sha = "1a2b3c4" + "0".repeat(33)
     private val digest = "c".repeat(64)
-    private val pull = PullRequest(1134, "标题", "someone", PrState.OPEN, false, sha, "feat/x", "xjtu-dzhz/dzhz")
+    private val pull = PullRequest(1134, "标题", "someone", PrState.OPEN, false, sha, "feat/x", "xjtu-dzhz/dzhz", 1)
 
-    private fun artifact(id: Int, run: Int, at: String, expired: Boolean = false) =
-        """{"id":$id,"size_in_bytes":65000000,"digest":"sha256:$digest","expired":$expired,"created_at":"$at","workflow_run":{"id":$run}}"""
+    private fun artifact(id: Int, run: Int, at: String, expired: Boolean = false, repoId: Int = 1) =
+        """{"id":$id,"size_in_bytes":65000000,"digest":"sha256:$digest","expired":$expired,"created_at":"$at","workflow_run":{"id":$run,"head_repository_id":$repoId,"head_branch":"feat/x"}}"""
 
     private fun run(id: Int, branch: String = "feat/x", repo: String = "xjtu-dzhz/dzhz", path: String = ".github/workflows/pr-gate.yml", event: String = "pull_request") =
         """{"id":$id,"run_number":${id * 10},"path":"$path","event":"$event","head_branch":"$branch","head_sha":"$sha","head_repository":{"full_name":"$repo"}}"""
@@ -52,6 +52,11 @@ class PrWatchTest {
                 .latestBuild(pull),
             fake,
         )
+        // 别的 fork 传再多同名的也挡不住真的
+        val flood = (10..20).joinToString(",") { artifact(it, it, "2026-12-24T09:00:00Z", repoId = 2) }
+        assertEquals(1L, source(
+            "/actions/artifacts" to """{"artifacts":[$flood,${artifact(1, 1, "2026-12-24T01:00:00Z")}]}""", "/actions/runs/1" to run(1),
+        ).latestBuild(pull)?.artifactId)
         // 冒名的更新一些，也要往下找到真的那个
         val build = source(
             "/actions/artifacts" to """{"artifacts":[${artifact(9, 9, "2026-12-24T09:00:00Z")},${artifact(1, 1, "2026-12-24T01:00:00Z")}]}""",
@@ -81,6 +86,9 @@ class PrWatchTest {
         fun pkg(head: String, run: Int, pr: Int = 1134) = PrPackage(pr, 1, 1, run, head, 1, digest, "", false)
         val installed = InstalledPr(1134, sha.take(7), 50)
         val other = "b".repeat(40)
+        assertTrue(pkg(sha, 50).isInstalledAs(installed))
+        assertFalse(pkg(other, 49).isInstalledAs(installed))
+        assertFalse(pkg(sha, 50, pr = 1).isInstalledAs(installed))
         assertTrue(pkg(other, 51).replaces(installed))
         assertFalse(pkg(other, 49).replaces(installed))
         assertFalse(pkg(sha, 51).replaces(installed))

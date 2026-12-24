@@ -745,7 +745,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                                 pendingUpdate = update
                             } else {
                                 com.xjtu.toolbox.platform.showBriefMessage(
-                                    if (prBuild != null) "已是 PR #${prBuild.number} 最新的包"
+                                    if (prBuild != null) "PR #${prBuild.number} 没有更新的包可装"
                                     else "已是最新版本 v${BuildConfig.VERSION_NAME}"
                                 )
                             }

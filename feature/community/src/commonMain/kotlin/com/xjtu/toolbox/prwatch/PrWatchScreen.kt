@@ -14,12 +14,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.community.CommunityPage
 import com.xjtu.toolbox.community.ConfirmDialog
@@ -81,6 +83,10 @@ fun PrWatchScreen(
     var opened by remember { mutableStateOf<PullRequest?>(null) }
     var tracked by remember { mutableIntStateOf(store.tracked) }
     LaunchedEffect(login) { if (login != null) signingIn = false }
+    // 列表放在这一层：点进某个 PR 再回来不重查，不登录时一小时只有 60 次；滚动位置也留着
+    val list = remember { PullListState() }
+    LaunchedEffect(list.round, login) { list.load(source, signedIn = login != null, tracked = tracked) }
+    val pages = rememberSaveableStateHolder()
 
     // 确认框要在某个 Scaffold 底下才画得出来
     AppPageScaffold {
@@ -115,7 +121,9 @@ fun PrWatchScreen(
             }
             else -> {
                 BackHandler(onBack = onBack)
-                PullListPage(account, login, source, tracked, onOpen = { opened = it }, onSignIn = { signingIn = true }, onBack = onBack)
+                pages.SaveableStateProvider("list") {
+                    PullListPage(account, login, list, tracked, onOpen = { opened = it }, onSignIn = { signingIn = true }, onBack = onBack)
+                }
             }
         }
     }
@@ -125,23 +133,19 @@ fun PrWatchScreen(
 private const val ANONYMOUS_CHECKS = 5
 private const val SIGNED_IN_CHECKS = 20
 
-@Composable
-private fun PullListPage(
-    account: GithubAccount,
-    login: String?,
-    source: PrSource,
-    tracked: Int,
-    onOpen: (PullRequest) -> Unit,
-    onSignIn: () -> Unit,
-    onBack: () -> Unit,
-) {
-    var pulls by remember { mutableStateOf<List<PullRequest>?>(null) }
-    val checks = remember { mutableStateMapOf<String, List<CheckItem>>() }
-    var error by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var round by remember { mutableIntStateOf(0) }
-    var confirmSignOut by remember { mutableStateOf(false) }
-    LaunchedEffect(round, login) {
+private class PullListState {
+    var pulls by mutableStateOf<List<PullRequest>?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var loading by mutableStateOf(true)
+        private set
+    val checks = mutableStateMapOf<String, List<CheckItem>>()
+
+    /** 加一就重查。 */
+    var round by mutableIntStateOf(0)
+
+    suspend fun load(source: PrSource, signedIn: Boolean, tracked: Int) {
         loading = true
         loadPart("加载 PR", onError = { error = it }) {
             // 正在追踪的那个排最前
@@ -149,15 +153,29 @@ private fun PullListPage(
             pulls = list
             error = null
             coroutineScope {
-                list.take(if (login != null) SIGNED_IN_CHECKS else ANONYMOUS_CHECKS).map { pull ->
+                list.take(if (signedIn) SIGNED_IN_CHECKS else ANONYMOUS_CHECKS).map { pull ->
                     async { loadPart("加载 CI", onError = {}) { checks[pull.headSha] = source.checks(pull.headSha) } }
                 }.awaitAll()
             }
         }
         loading = false
     }
+}
 
-    WatchPage("PR 与 CI", onBack, refreshing = loading, onRefresh = { round++ }) {
+@Composable
+private fun PullListPage(
+    account: GithubAccount,
+    login: String?,
+    state: PullListState,
+    tracked: Int,
+    onOpen: (PullRequest) -> Unit,
+    onSignIn: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var confirmSignOut by remember { mutableStateOf(false) }
+    val error = state.error
+
+    WatchPage("PR 与 CI", onBack, refreshing = state.loading, onRefresh = { state.round++ }) {
         CouiSettingsCard {
             CouiPreferenceItem(
                 title = "GitHub 账号",
@@ -167,16 +185,16 @@ private fun PullListPage(
                 onClick = { if (login == null) onSignIn() else confirmSignOut = true },
             )
         }
-        val list = pulls
+        val list = state.pulls
         when {
-            list == null && error != null -> ErrorState(error.orEmpty(), onRetry = { round++ }, retrying = loading, compact = true)
+            list == null && error != null -> ErrorState(error, onRetry = { state.round++ }, retrying = state.loading, compact = true)
             list == null -> LoadingState(compact = true)
             list.isEmpty() -> EmptyState("现在没有开着的 PR", compact = true)
             else -> {
                 SmallTitle("开着的 PR")
                 CouiSettingsCard {
                     list.forEach { pull ->
-                        val items = checks[pull.headSha]
+                        val items = state.checks[pull.headSha]
                         CouiPreferenceItem(
                             title = pull.title,
                             summary = listOfNotNull(
@@ -232,7 +250,12 @@ private fun PullPage(
     LaunchedEffect(round, signedIn) {
         loading = true
         // 列表刚拉过，第一次进来不用再查一遍 PR 本身
-        if (round > 0) loadPart("加载 PR", onError = ::showBriefMessage) { pull = source.pull(first.number) }
+        if (round > 0) loadPart("加载 PR", onError = ::showBriefMessage) {
+            val fresh = source.pull(first.number)
+            // 有了新提交，旧提交的检查不能再挂在它名下
+            if (fresh.headSha != pull.headSha) checks = null
+            pull = fresh
+        }
         coroutineScope {
             val current = pull
             listOf(
@@ -327,12 +350,17 @@ private fun PackageBlock(
     onSignIn: () -> Unit,
     open: (String) -> Unit,
 ) {
-    val installed = host.installed()
+    // 从安装器装完回来要重新看一眼
+    var installed by remember { mutableStateOf(host.installed()) }
+    LifecycleResumeEffect(host) {
+        installed = host.installed()
+        onPauseOrDispose { }
+    }
     CouiSettingsCard {
         CouiPreferenceItem(
             title = pkg.headSha.take(InstalledPr.SHORT_SHA),
             summary = "第 ${pkg.runNumber} 次构建 · ${communityTime(pkg.createdAt)} · ${pkg.sizeBytes / 1_000_000} MB",
-            value = if (installed != null && !pkg.replaces(installed)) "已安装" else null,
+            value = if (pkg.isInstalledAs(installed)) "已安装" else null,
         )
     }
     if (pkg.headSha != pull.headSha) Hint("最新提交 ${pull.headSha.take(InstalledPr.SHORT_SHA)} 的包还没出来，这是之前提交的。")
@@ -356,7 +384,9 @@ private fun PackageBlock(
     }
     if (install != null && !signedIn) CouiSettingsCard {
         ArrowPreference(title = "登录 GitHub 账号", summary = "登录后可以直接在这里下载安装", onClick = onSignIn)
-    } else if (!direct) {
+    } else if (direct) CouiSettingsCard {
+        ArrowPreference(title = "去浏览器下载", summary = "这里下载不了时用，浏览器里也要登录过 GitHub", onClick = { open(pkg.browserUrl) })
+    } else {
         Hint("浏览器里要登录过 GitHub 才能下载。")
     }
     Hint("测试包是还没合并的代码，装之前先看一眼改了什么，不要在里面登录不想给它看到的账号。")

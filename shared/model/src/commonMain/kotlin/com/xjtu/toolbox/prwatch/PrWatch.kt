@@ -37,6 +37,7 @@ data class PullRequest(
     val headBranch: String,
     /** 来源仓库（`owner/name`）；fork 被删掉后为空。 */
     val headRepo: String,
+    val headRepoId: Long = 0,
 ) {
     val pageUrl: String get() = pageUrl(number)
 
@@ -83,6 +84,9 @@ data class PrPackage(
     val browserUrl: String
         get() = "https://github.com/${CommunityRepo.OWNER}/${CommunityRepo.NAME}/actions/runs/$runId/artifacts/$artifactId"
 
+    fun isInstalledAs(installed: InstalledPr?): Boolean =
+        installed != null && installed.number == prNumber && headSha.startsWith(installed.sha)
+
     /**
      * 是否该替换已装的那个包。换了 PR 就算；同一个 PR 要提交不同且运行序号更大——
      * 强制推送回旧提交也算新的，同一提交重跑不算，手动装了更新的包也不会被引回旧的。
@@ -122,7 +126,7 @@ class GithubPrSource(private val get: suspend (path: String) -> GithubHttpRespon
     private val repo = "/repos/${CommunityRepo.OWNER}/${CommunityRepo.NAME}"
 
     override suspend fun openPulls(): List<PullRequest> =
-        read("$repo/pulls?state=open&sort=updated&direction=desc&per_page=30").jsonArray.map { pullOf(it.jsonObject) }
+        read("$repo/pulls?state=open&sort=updated&direction=desc&per_page=100").jsonArray.map { pullOf(it.jsonObject) }
 
     override suspend fun pull(number: Int): PullRequest = pullOf(read("$repo/pulls/$number").jsonObject)
 
@@ -134,11 +138,17 @@ class GithubPrSource(private val get: suspend (path: String) -> GithubHttpRespon
     }
 
     override suspend fun latestBuild(pull: PullRequest): PrPackage? {
-        val artifacts = read("$repo/actions/artifacts?name=${artifactName(pull.number)}&per_page=10").jsonObject
-            .list("artifacts").map { it.jsonObject }.sortedByDescending { it.text("created_at") }
-        // 名字谁都能起（别的 PR 也能传一个同名的），所以每个都回头查它那次运行；真出现冒名的也只多查两次
-        for (artifact in artifacts.take(3)) {
-            val runId = (artifact["workflow_run"] as? JsonObject)?.long("id") ?: continue
+        val artifacts = read("$repo/actions/artifacts?name=${artifactName(pull.number)}&per_page=100").jsonObject
+            .list("artifacts").map { it.jsonObject }
+            // 名字谁都能起，别的 PR 也能传一堆同名的：先按产物自带的来源筛掉，再回头查那次运行核对
+            .mapNotNull { artifact ->
+                val origin = artifact["workflow_run"] as? JsonObject ?: return@mapNotNull null
+                if (origin.long("head_repository_id") != pull.headRepoId || origin.text("head_branch") != pull.headBranch) return@mapNotNull null
+                origin.long("id")?.let { it to artifact }
+            }
+            // 按运行先后，不按上传时间：旧的那次重跑会更晚传上来
+            .sortedByDescending { (runId, _) -> runId }
+        for ((runId, artifact) in artifacts.take(3)) {
             val run = read("$repo/actions/runs/$runId").jsonObject
             if (belongsTo(run, pull)) packageOf(artifact, run, pull.number)?.let { return it }
         }
@@ -199,6 +209,7 @@ class GithubPrSource(private val get: suspend (path: String) -> GithubHttpRespon
                 headSha = head.text("sha"),
                 headBranch = head.text("ref"),
                 headRepo = (head["repo"] as? JsonObject)?.text("full_name").orEmpty(),
+                headRepoId = (head["repo"] as? JsonObject)?.long("id") ?: 0,
             )
         }
 

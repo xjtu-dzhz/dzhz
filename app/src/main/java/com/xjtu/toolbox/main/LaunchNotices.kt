@@ -131,6 +131,8 @@ class LaunchNotices(
         val number = store.tracked.takeIf { it > 0 } ?: return null
         return try {
             val found = PrBuild.lookup(number, PrBuild.installed(context))
+            // 查的这会儿用户可能已经换了追踪对象
+            if (store.tracked != number) return null
             if (found.state != PrState.OPEN) {
                 store.tracked = 0
                 val outcome = if (found.state == PrState.MERGED) "已合并，更新开发版就能用到" else "已关闭"

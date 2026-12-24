@@ -310,8 +310,10 @@ fun AutoUpdateDialog(
             Spacer(Modifier.height(16.dp))
 
             // PR 测试包要登录 GitHub 才能直接下；没登录就交给浏览器
-            val github by com.xjtu.toolbox.community.SecureGithubSession.get().login.collectAsState()
-            if (updateInfo.prNumber > 0 && github == null) {
+            val isPr = updateInfo.prNumber > 0
+            // 只有 PR 包才去读 GitHub 登录：普通更新不碰那份加密存储
+            val github = if (isPr) com.xjtu.toolbox.community.SecureGithubSession.get().login.collectAsState().value else null
+            if (isPr && github == null) {
                 Button(
                     onClick = {
                         com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
@@ -395,6 +397,20 @@ fun AutoUpdateDialog(
                         Text(if (downloadedApk != null) "继续安装" else "下载并安装", color = MiuixTheme.colorScheme.onPrimary)
                     }
                 }
+            }
+
+            // 直接下载被 GitHub 拒掉时还有一条路
+            if (isPr && github != null && !isDownloading) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    text = "去浏览器下载",
+                    onClick = {
+                        com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
+                        show.value = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                )
             }
 
             Spacer(Modifier.height(8.dp))

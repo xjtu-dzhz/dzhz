@@ -26,8 +26,8 @@ def artifact_name(number: int) -> str:
 def upsert_section(body: str, content: str) -> str:
     """只换自己的区段，作者写的内容原样保留。区段残缺时不猜，补在末尾。"""
     section = f"{START}\n{content}\n{END}"
-    start = body.find(START)
-    end = body.find(END, start) if start >= 0 else -1
+    end = body.find(END)
+    start = body.rfind(START, 0, end) if end >= 0 else -1
     if start >= 0 and end >= 0:
         return body[:start] + section + body[end + len(END):]
     return f"{body.rstrip()}\n\n{section}\n" if body.strip() else f"{section}\n"

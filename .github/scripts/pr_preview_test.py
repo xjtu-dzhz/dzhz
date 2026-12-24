@@ -13,7 +13,10 @@ class PrPreviewTest(unittest.TestCase):
 
     def test_broken_or_empty_body(self):
         self.assertEqual(upsert_section("", "x"), f"{START}\nx\n{END}\n")
-        self.assertTrue(upsert_section(f"正文 {START} 没有结尾", "x").endswith(f"{START}\nx\n{END}\n"))
+        broken = upsert_section(f"正文 {START} 没有结尾", "x")
+        self.assertTrue(broken.endswith(f"{START}\nx\n{END}\n"))
+        # 再更新一次也不能吃掉中间那段
+        self.assertIn("没有结尾", upsert_section(broken, "y"))
 
     def test_badge_links_to_the_artifact(self):
         self.assertIn("(https://github.com/o/r/actions/runs/9/artifacts/7)", badge("o/r", 9, 7, "1a2b3c4" + "0" * 33))

@@ -1160,7 +1160,7 @@ private class PageEnv(
                 host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(
                     options,
                     forced = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) true else null,
-                    page = { com.xjtu.toolbox.dev.DeveloperOptionsScreen(it) },
+                    page = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) ({ com.xjtu.toolbox.dev.DeveloperOptionsScreen(it) }) else null,
                 ) else rememberAppSettingsHost(
                     credentialStore = credentialStore,
                     onNetworkModeChanged = { loginState.onNetworkChanged() },
