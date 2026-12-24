@@ -44,7 +44,6 @@ class SchoolLinksRulesTest {
             "https://jwxt.xjtu.edu.cn:abc/",
             "https://jwxt.xjtu.edu.cn\\evil.com/",
             "https://jwxt.xjtu.edu.cn/\u0000bad",
-            "https://jwxt.xjtu.edu.cn/a b",
             "https://notxjtu.edu.cn/",
             "https://xjtu.edu.cn.evil.com/",
             "https://example.com/?next=https://jwxt.xjtu.edu.cn/",
@@ -56,6 +55,52 @@ class SchoolLinksRulesTest {
             "",
             "   ",
         ).forEach { assertNull(schoolLinkTarget(it), it) }
+    }
+
+    @Test
+    fun malformedEscapesAndSpacesInPathOrQueryStillOpen() {
+        listOf(
+            "https://jwxt.xjtu.edu.cn/a?q=%u4e2d%u6587",
+            "https://jwxt.xjtu.edu.cn/a?rate=100%",
+            "https://jwxt.xjtu.edu.cn/a#50%",
+            "https://jwxt.xjtu.edu.cn/%zz",
+            "https://jwxt.xjtu.edu.cn/a b",
+        ).forEach { assertEquals(it, schoolLinkTarget(it)?.url, it) }
+        assertTrue(isXjtuLinksNavigation("https://xjtu-links.com/?q=%u4e2d"))
+        // 省协议时浏览器收到的仍是用户给的写法；http 升级时中文补转义、锚点原样
+        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/a?q=%u4e2d"), parseSchoolLinkInput("jwxt.xjtu.edu.cn/a?q=%u4e2d"))
+        assertEquals("https://jwxt.xjtu.edu.cn/%E4%B8%AD?q=%u4e2d#中", schoolLinkTarget("http://jwxt.xjtu.edu.cn/中?q=%u4e2d#中")?.url)
+        assertEquals(clipboardTargetKey("https://jwxt.xjtu.edu.cn/?q=%E4%B8%AD"), clipboardTargetKey("jwxt.xjtu.edu.cn/?q=中"))
+    }
+
+    @Test
+    fun textGluedToHostIsNotASchoolLink() {
+        listOf(
+            "教务系统：jwxt.xjtu.edu.cn", "https://教务：jwxt.xjtu.edu.cn/", "https://evil.com／.xjtu.edu.cn/",
+            "https://evil.com＠a.xjtu.edu.cn/", "https://evil.com？.xjtu.edu.cn/", "https://evil.com%2f.xjtu.edu.cn/",
+            "https://a..xjtu.edu.cn/", "https://.xjtu.edu.cn/",
+        ).forEach {
+            assertNull(schoolLinkTarget(it), it)
+            assertNull(clipboardSchoolLink(it), it)
+        }
+        assertEquals("https://jwxt．xjtu｡edu。cn/a", schoolLinkTarget("https://jwxt．xjtu｡edu。cn/a")?.url)
+        assertEquals("https://jwxt.xjtu.edu.cn/a", clipboardTargetKey("https://jwxt．xjtu｡edu。cn/a"))
+    }
+
+    @Test
+    fun loginRelayTargetKeepsOddEscapesAndSpaces() {
+        val login = "https://login.xjtu.edu.cn/cas/login?service="
+        fun unwrapped(service: String) = unwrapLoginRelay(login + service)
+        assertEquals("https://jwxt.xjtu.edu.cn/a?q=%u4e2d", unwrapped("https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fa%3Fq%3D%25u4e2d"))
+        assertEquals("https://jwxt.xjtu.edu.cn/a?t=2025-01-01%2008:00", unwrapped("https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fa%3Ft%3D2025-01-01+08%3A00"))
+        assertEquals("https://jwxt.xjtu.edu.cn/%E6%88%90%E7%BB%A9", unwrapped("https%3A%2F%2Fjwxt.xjtu.edu.cn%2F%E6%88%90%E7%BB%A9"))
+        assertNull(unwrapped("%zz"))
+        assertNull(unwrapped("https%3A%2F%2Fevil.com%EF%BC%8F.xjtu.edu.cn%2F"))
+        // 参数名区分大小写；空值不往下找，没有值的继续找
+        val target = "https://jwxt.xjtu.edu.cn/z"
+        assertNull(unwrapLoginRelay("https://login.xjtu.edu.cn/cas/login?SERVICE=$target"))
+        assertNull(unwrapLoginRelay("$login&redirect_uri=$target"))
+        assertEquals(target, unwrapLoginRelay("https://login.xjtu.edu.cn/cas/login?service&redirect_uri=$target"))
     }
 
     @Test

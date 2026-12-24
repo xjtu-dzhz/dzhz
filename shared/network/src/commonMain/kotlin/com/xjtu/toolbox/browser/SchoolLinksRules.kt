@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.browser
 
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.util.decodeUrlComponentOrNull
+import com.xjtu.toolbox.util.encodeUrlComponent
 import io.ktor.http.Url
-import io.ktor.http.encodedPath
 import io.ktor.http.parseUrl
 
 /** 学校根域名。子域（jwxt、ywtb、library……）都挂在它下面。 */
@@ -19,7 +20,8 @@ internal data class ParsedHttpUrl(
     val scheme: String,
     val host: String,
     val encodedPath: String,
-    val ktorUrl: Url,
+    /** 原始查询串（不含 `?`）；没有为 null。 */
+    val encodedQuery: String?,
     val canonical: String,
     val upgradedHttps: String,
 )
@@ -32,28 +34,46 @@ private val OTHER_SCHEME_PREFIX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://")
  *
  * 与 `okhttp3.HttpUrl` 对齐并显式兜住关键边界：
  * - 仅接受 `http` / `https`（大小写不敏感）；
- * - 拒绝控制字符、空白、authority 中的反斜杠 `\` 与 userinfo（含空 `@`）；
- * - 将 authority 中的全角句点 `。`（U+3002）规范化为 `.`，主机统一小写；
+ * - 拒绝控制字符、authority 中的反斜杠 `\` 与 userinfo（含空 `@`）；
+ * - 将 authority 中的 `。` `．` `｡` 规范化为 `.`，主机统一小写；
+ * - 主机只认 ASCII 域名（[isPlainHost]）：`教务：jwxt.xjtu.edu.cn`、`evil.com／.xjtu.edu.cn` 不能凭后缀混过白名单；
  * - 校验端口范围 `1..65535`（空端口按默认端口处理）；
- * - 升级 `http` → `https` 时保留原始路径、查询串与锚点编码形态，并省略默认端口。
+ * - 路径、查询串、锚点不参与合法性判断：老系统的 `%u4e2d`、`100%` 这类不完整转义照样放行；
+ * - 规范化时只给空白、引号、尖括号和非 ASCII 字符补上转义，已有的转义不动，并省略默认端口。
  */
 internal fun parseSchoolHttpUrl(raw: String): ParsedHttpUrl? {
     val (scheme, afterScheme) = splitHttpScheme(raw) ?: return null
     val (authority, tail) = splitAuthorityAndTail(afterScheme) ?: return null
-    val normalizedAuthority = authority.replace('\u3002', '.')
+    val normalizedAuthority = authority.replace(IDEOGRAPHIC_DOTS, ".")
     val (rawHost, port) = parseHostAndPort(normalizedAuthority) ?: return null
-    if (rawHost.isEmpty() || '%' in rawHost) return null
-    val ktorUrl = parseValidatedKtorUrl("$scheme://$normalizedAuthority$tail") ?: return null
-    val host = ktorUrl.host.lowercase()
+    if (!rawHost.startsWith('[') && !isPlainHost(rawHost)) return null
+    // 只把主机交给 Ktor：它遇到不完整的 % 转义会判整条链接无效
+    val host = parseValidatedKtorUrl("$scheme://$normalizedAuthority/")?.host?.lowercase() ?: return null
     if (host.isEmpty()) return null
     val formattedHost = if (rawHost.startsWith('[') && !host.startsWith('[')) "[$host]" else host
     val (canonical, upgradedHttps) = buildCanonicalUrls(scheme, formattedHost, port, tail)
-    return ParsedHttpUrl(scheme, host, ktorUrl.encodedPath, ktorUrl, canonical, upgradedHttps)
+    val beforeFragment = tail.substringBefore('#')
+    return ParsedHttpUrl(
+        scheme = scheme,
+        host = host,
+        encodedPath = beforeFragment.substringBefore('?').ifEmpty { "/" },
+        encodedQuery = beforeFragment.substringAfter('?', "").ifEmpty { null },
+        canonical = canonical,
+        upgradedHttps = upgradedHttps,
+    )
 }
 
-/** 校验不含控制字符或空白，并拆分 `http`/`https` 协议头与剩余部分。 */
+/** 浏览器会当成 `.` 的几种句点。 */
+private val IDEOGRAPHIC_DOTS = Regex("[\u3002\uFF0E\uFF61]")
+
+/** 普通 ASCII 域名：每段非空，只含字母、数字、`-`、`_`；容忍末尾一个根点。 */
+private fun isPlainHost(host: String): Boolean = host.removeSuffix(".").split('.').all { label ->
+    label.isNotEmpty() && label.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
+}
+
+/** 校验不含控制字符，并拆分 `http`/`https` 协议头与剩余部分。 */
 private fun splitHttpScheme(raw: String): Pair<String, String>? {
-    if (raw.isEmpty() || raw.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7F }) return null
+    if (raw.isEmpty() || raw.any { it.code < 0x20 || it.code == 0x7F }) return null
     val schemeEnd = raw.indexOf("://")
     if (schemeEnd <= 0) return null
     val scheme = raw.substring(0, schemeEnd).lowercase()
@@ -105,7 +125,7 @@ private fun parsePort(raw: String): Int? {
     return raw.toIntOrNull()?.takeIf { it in 1..65535 }
 }
 
-/** 组装规范化 URL 与 `https` 升级 URL，保留原始 query 与 fragment。 */
+/** 组装规范化 URL 与 `https` 升级 URL。 */
 private fun buildCanonicalUrls(scheme: String, host: String, port: Int?, tail: String): Pair<String, String> {
     val pathTail = normalizePathTail(tail)
     val canonicalPort = formatPort(port, dropHttpDefault = scheme == "http", dropHttpsDefault = scheme == "https")
@@ -113,11 +133,16 @@ private fun buildCanonicalUrls(scheme: String, host: String, port: Int?, tail: S
     return "$scheme://$host$canonicalPort$pathTail" to "https://$host$httpsPort$pathTail"
 }
 
-/** 保证 path 段至少为 `/`，同时原样保留 query 与 fragment。 */
-private fun normalizePathTail(tail: String): String = when {
-    tail.isEmpty() -> "/"
-    tail.startsWith('?') || tail.startsWith('#') -> "/$tail"
-    else -> tail
+/** 锚点之前要转义的字符：空格、引号、尖括号和所有非 ASCII。同一条链接写成中文还是 `%E4…` 要得出同一个结果。 */
+private val UNSAFE_IN_PATH_OR_QUERY = Regex("[^!#-;=?-~]+")
+
+/** 保证 path 段至少为 `/`；锚点前的空白、引号、尖括号和非 ASCII 字符补转义，已有转义与锚点原样保留。 */
+private fun normalizePathTail(tail: String): String {
+    val fragmentStart = tail.indexOf('#').let { if (it < 0) tail.length else it }
+    val head = UNSAFE_IN_PATH_OR_QUERY.replace(tail.substring(0, fragmentStart)) {
+        encodeUrlComponent(it.value).replace("+", "%20")
+    }
+    return (if (head.startsWith('/')) head else "/$head") + tail.substring(fragmentStart)
 }
 
 /** 按默认端口规则格式化端口后缀。 */
@@ -222,15 +247,23 @@ private fun isLoginRelayUrl(url: ParsedHttpUrl): Boolean {
 
 /** 中转页当前层指回的目标地址（已解码文本）；没有可用目标参数返回 null。 */
 private fun relayTarget(url: ParsedHttpUrl): String? {
-    val params = url.ktorUrl.parameters
     val target = when (url.host) {
-        "login.xjtu.edu.cn" -> params["service"] ?: params["redirect_uri"] ?: params["redirectUri"]
-        "org.xjtu.edu.cn" -> params["redirectUri"] ?: params["redirect_uri"]
-        "cas.xjtu.edu.cn" -> params["TARGET"]
+        "login.xjtu.edu.cn" -> url.queryParameter("service") ?: url.queryParameter("redirect_uri") ?: url.queryParameter("redirectUri")
+        "org.xjtu.edu.cn" -> url.queryParameter("redirectUri") ?: url.queryParameter("redirect_uri")
+        "cas.xjtu.edu.cn" -> url.queryParameter("TARGET")
         else -> null
     }
     return target?.trim()?.takeIf { it.isNotEmpty() }
 }
+
+/** 取第一个名为 [name] 的参数并解码；参数名区分大小写，没有 `=` 视为没有值，不完整的 `%` 按字面保留。 */
+private fun ParsedHttpUrl.queryParameter(name: String): String? {
+    val pair = encodedQuery?.split('&')?.firstOrNull { it.substringBefore('=') == name } ?: return null
+    if ('=' !in pair) return null
+    return decodeUrlComponentOrNull(STRAY_PERCENT.replace(pair.substringAfter('='), "%25"))
+}
+
+private val STRAY_PERCENT = Regex("%(?![0-9a-fA-F]{2})")
 
 /**
  * 场馆预订的内置浏览器流程：统一认证入口（学校域名）→ 场馆 IP 上的支付页；
