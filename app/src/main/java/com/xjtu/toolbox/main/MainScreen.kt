@@ -998,8 +998,9 @@ private fun HomeTopActions(
             Modifier
                 .layout { measurable, constraints ->
                     val width = if (searching) 0 else (actionFullWidth * (1f - searchProgress)).roundToInt().coerceAtLeast(0)
-                    val placeable = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
-                    layout(width, placeable.height) { placeable.place(0, 0) }
+                    val placeable = measurable.measure(Constraints.fixed(actionFullWidth, constraints.maxHeight))
+                    // 圆钮一直摆在动作区长满之后的那一处：它是搜索框收起的终点，宽度逐帧长回来时终点不能跟着跑
+                    layout(width, placeable.height) { placeable.placeRelative(2 * (width - actionFullWidth), 0) }
                 },
         ) {
             // 渐小、渐淡交给圆钮自己画（见 GlassHostTransform）：外面套图层透明度会把投影裁成矩形
