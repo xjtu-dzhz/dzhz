@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
@@ -429,7 +430,8 @@ private fun ReaderContent(
 }
 
 /** 画笔栏高度固定、旁边还要给颜色圆点留位置：文字按钮撑满栏高，左右只留到和原来的胶囊一样宽。 */
-private val AnnotationBarLinkPadding = PaddingValues(horizontal = 19.dp)
+private val AnnotationBarLinkPadding: PaddingValues
+    @Composable get() = with(LocalDensity.current) { PaddingValues(horizontal = 16.dp + 3.sp.toDp()) }
 
 @Composable
 private fun TextbookAnnotationBar(

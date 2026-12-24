@@ -53,40 +53,35 @@ class PlainTextButtonGuardTest {
             TextButton(text = "关闭", onClick = {}, modifier = Modifier.fillMaxWidth())
             TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {})
             CouiToolbarTextButton(text = "x", onClick = {})
+            /* TextButton(text = "块注释", onClick = {}) */
+            val sample = "TextButton(onClick = {})"
+            fun TextButton(text: String) = Unit
         """.trimIndent()
         assertEquals(listOf(3, 4), findOffenders(src))
     }
 
-    private val call = Regex("""(?<!\w)TextButton\s*\(""")
+    private val call = Regex("""(?<!\w)(?<!fun )TextButton\s*\(""")
     private val styled = Regex("""\bcolors\s*=|\bfillMaxWidth\s*\(|\bweight\s*\(""")
 
     /** 违规调用所在行号。 */
-    private fun findOffenders(src: String): List<Int> = call.findAll(src).filter { m ->
-        val linePrefix = src.substring(src.lastIndexOf('\n', m.range.first) + 1, m.range.first).trimStart()
-        !linePrefix.startsWith("//") && !linePrefix.startsWith("*") && !linePrefix.contains("fun ") &&
-            !styled.containsMatchIn(arguments(src, m.range.last + 1))
-    }.map { m -> src.substring(0, m.range.first).count { it == '\n' } + 1 }.toList()
+    private fun findOffenders(src: String): List<Int> {
+        val code = stripStringsAndComments(src)
+        return call.findAll(code)
+            .filterNot { styled.containsMatchIn(arguments(code, it.range.last + 1)) }
+            .map { m -> code.substring(0, m.range.first).count { it == '\n' } + 1 }
+            .toList()
+    }
 
-    /** 从左括号后面取到配对的右括号，字符串和行注释的内容不要。 */
-    private fun arguments(src: String, start: Int): String {
-        val out = StringBuilder()
+    /** 从左括号后面取到配对的右括号。 */
+    private fun arguments(code: String, start: Int): String {
         var depth = 1
-        var inString = false
-        var i = start
-        while (i < src.length) {
-            val c = src[i]
-            when {
-                c == '"' -> inString = !inString
-                // 字符串里只管跳过转义，别的内容丢掉
-                inString -> if (c == '\\') i++
-                src.startsWith("//", i) -> i = src.indexOf('\n', i).let { if (it < 0) src.length else it }
-                c == '(' || c == '{' || c == '[' -> { depth++; out.append(c) }
-                c == ')' || c == '}' || c == ']' -> { if (--depth == 0) return out.toString(); out.append(c) }
-                else -> out.append(c)
+        for (i in start until code.length) {
+            when (code[i]) {
+                '(', '{', '[' -> depth++
+                ')', '}', ']' -> if (--depth == 0) return code.substring(start, i)
             }
-            i++
         }
-        return out.toString()
+        return code.substring(start)
     }
 
     /** 各模块的生产源集：KMP 模块是 `src/<xxx>Main/`，安卓模块是 `src/main/`。 */

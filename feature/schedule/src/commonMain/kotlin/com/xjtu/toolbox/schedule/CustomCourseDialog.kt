@@ -329,7 +329,10 @@ fun CustomCourseDialog(
                     val selected = activeSlotIndex
                     SectionHeader("时段 ${selected + 1} / ${slots.size}")
                     // 三个平分一行，宽度由 weight 给，左右内边距收窄免得「移除这段」折行
-                    val slotActionPadding = PaddingValues(horizontal = 4.dp, vertical = 16.dp)
+                    val slotActionPadding = PaddingValues(
+                        horizontal = 4.dp,
+                        vertical = TextLinkDefaults.TouchPadding.calculateTopPadding(),
+                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextLink("上一段", onClick = { slots = allSlots(); openSlot(selected - 1) },
                             enabled = selected > 0, modifier = Modifier.weight(1f), contentPadding = slotActionPadding)

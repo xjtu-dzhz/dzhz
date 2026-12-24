@@ -16,9 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -82,7 +84,10 @@ object TextLinkDefaults {
 
     /**
      * 单独放的文字按钮。字比 TextButton 小，差的那点由内边距补回来（`TextLinkSizeTest` 量过）。
-     * 只够补四个字以内的，更长的再加 `fillMaxWidth()`。
+     * 差的是字，所以跟着字号放大。只够补四个字以内的，更长的再加 `fillMaxWidth()`。
      */
-    val TouchPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
+    val TouchPadding: PaddingValues
+        @Composable get() = with(LocalDensity.current) {
+            PaddingValues(horizontal = 16.dp + 8.sp.toDp(), vertical = 13.dp + 3.sp.toDp())
+        }
 }
