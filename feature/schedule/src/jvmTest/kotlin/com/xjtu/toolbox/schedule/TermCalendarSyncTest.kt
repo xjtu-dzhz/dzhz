@@ -158,8 +158,10 @@ class TermCalendarSyncTest {
     /** 课表按学期从缓存取；[currentTerm] 决定「当前学期」接口答什么、什么时候答。 */
     private inner class FakeSource(
         private val courses: (String) -> List<CourseItem>,
+        private val confirmed: Boolean = true,
         private val currentTerm: suspend () -> String,
     ) : JwxtScheduleSource {
+        override fun isConfirmedTerm(term: String) = confirmed
         override fun termNames() = emptyMap<String, String>()
         override fun termWeeksOf(term: String): Int? = null
         override suspend fun currentTerm() = currentTerm.invoke()
@@ -183,7 +185,7 @@ class TermCalendarSyncTest {
         lastTerm: String? = term,
     ): Pair<ScheduleHost, ScheduleViewModel> {
         val cache = KeyValueScheduleCacheStore(keyValueStore("schedule_$accountId", retainCorruptCopy = false))
-        if (currentTermKnown) ScheduleCache.writeCurrentTerm(cache, term)
+        if (currentTermKnown) ScheduleCache.writeCurrentTerm(cache, term, confirmed = true)
         lastTerm?.let { ScheduleCache.writeLastTerm(cache, it) }
         ScheduleCache.writeStartDate(cache, term, start, weeks = 4)
         ScheduleCache.writeOptimizedCourses(cache, term, courses)
@@ -521,6 +523,29 @@ class TermCalendarSyncTest {
     }
 
     @Test
+    fun dateInferredTermIsShownButNotAutoSynced() = runTest(testDispatcher) {
+        val writer = FakeWriter()
+        // 教务没给当前学期，数据层按日期推了一个
+        val source = FakeSource({ listOf(course) }, confirmed = false) { term }
+        val (host, vm) = makeHost(writer, listOf(course), source, currentTermKnown = false, lastTerm = null)
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
+            vm.bind()
+            advanceUntilIdle()
+            assertEquals(term, vm.currentTermCode)
+            assertEquals(1, vm.courses.size)
+            val cache = host.cache(accountId)
+            assertEquals(term, ScheduleCache.readCurrentTerm(cache))
+            assertNull(ScheduleCache.readConfirmedCurrentTerm(cache))
+            ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }.runAutoSyncIfNeeded()
+            assertEquals(0, writer.applyCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun partialWriteFollowedByAnotherChangeStillUpdates() = runTest(testDispatcher) {
         val writer = FakeWriter()
         var room = "A"
@@ -562,10 +587,32 @@ class TermCalendarSyncTest {
             vm.bind()
             advanceUntilIdle()
             val sync = ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }
-            writer.beforeApply = { sync.selectTargetCalendar(personal) }
+            writer.beforeApply = {
+                writer.beforeApply = {}
+                sync.selectTargetCalendar(personal)
+            }
             runCatching { sync.runAutoSyncIfNeeded() }
             assertEquals(0, writer.applyCalls)
             assertTrue(writer.eventsByCalendar.isEmpty())
+            // 旧的停下后自动补跑，写进新选的日历
+            advanceUntilIdle()
+            assertEquals(setOf(77L), writer.eventsByCalendar.keys)
+
+            // 途中改成「不设置」提醒，也会接着把课写完
+            sync.setReminders(listOf(10))
+            advanceUntilIdle()
+            writer.eventsByCalendar.clear()
+            CalendarSyncIds.clearAccount(accountId)
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true, reminderMinutes = listOf(10)) }
+            sync.refreshPreferences()
+            writer.beforeApply = {
+                writer.beforeApply = {}
+                sync.setReminders(null)
+            }
+            runCatching { sync.runAutoSyncIfNeeded() }
+            assertTrue(writer.eventsByCalendar.isEmpty())
+            advanceUntilIdle()
+            assertEquals(1, writer.eventsByCalendar.values.single().size)
         } finally {
             scope.cancel()
         }

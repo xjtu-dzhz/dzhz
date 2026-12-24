@@ -212,17 +212,22 @@ internal class AndroidCalendarWriter(
     private fun attachReminders(
         snapshots: Map<CalendarSyncKey, List<CalendarSyncSnapshot>>,
     ): Map<CalendarSyncKey, List<CalendarSyncSnapshot>> {
-        val minutes = mutableMapOf<Long, MutableSet<Int>>()
+        val rows = mutableMapOf<Long, MutableList<Pair<Int, Int>>>()
         snapshots.values.flatten().map { it.eventId }.chunked(MAX_QUERY_IDS).forEach { ids ->
             checkNotNull(resolver.query(
-                Reminders.CONTENT_URI, arrayOf(Reminders.EVENT_ID, Reminders.MINUTES),
+                Reminders.CONTENT_URI, arrayOf(Reminders.EVENT_ID, Reminders.MINUTES, Reminders.METHOD),
                 "${Reminders.EVENT_ID} IN (${ids.joinToString(",")})", null, null,
             )) { "无法读取日程提醒" }.use { c ->
-                while (c.moveToNext()) minutes.getOrPut(c.getLong(0)) { mutableSetOf() } += c.getInt(1)
+                while (c.moveToNext()) rows.getOrPut(c.getLong(0)) { mutableListOf() } += c.getInt(1) to c.getInt(2)
             }
         }
         return snapshots.mapValues { (_, events) ->
-            events.map { it.copy(reminders = minutes[it.eventId].orEmpty().sorted()) }
+            events.map { event ->
+                val found = rows[event.eventId].orEmpty()
+                val minutes = found.map { it.first }.distinct().sorted()
+                val plain = minutes.size == found.size && found.all { it.second in plainReminderMethods }
+                event.copy(reminders = minutes.takeIf { plain })
+            }
         }
     }
 
@@ -282,6 +287,7 @@ internal class AndroidCalendarWriter(
                     check(changes.all { it.previous == null }) { "日历归属无法确认" }
                     requireCurrent(isCurrent)
                     createCalendar(key.accountNamespace, destination.displayName)
+                        .also { onCommitted(it, emptyList(), emptyList()) }
                 }
                 // 所有课次在同一事务内复核并写入，避免权限变化或冲突时只改了半周。
                 val operations = arrayListOf(
@@ -347,13 +353,14 @@ internal class AndroidCalendarWriter(
                             "日历归属无法确认"
                         }
                         requireCurrent(isCurrent)
-                        createCalendar(ns, destination.displayName)
+                        createCalendar(ns, destination.displayName).also { onCommitted(it, emptyList(), emptyList()) }
                     }
                 } else {
                     val id = checkNotNull(destination.calendarId) { "目标日历无效" }
                     val verified = resolveCalendarWritable(id, ns)
                         ?: error("所选目标日历不存在或不可写")
-                    check(verified.displayName == destination.displayName && !verified.isAppOwned) {
+                    check(verified.displayName == destination.displayName &&
+                        verified.accountName == destination.accountName && !verified.isAppOwned) {
                         "目标日历已变化，请重新预览"
                     }
                     id
@@ -384,8 +391,12 @@ internal class AndroidCalendarWriter(
                     } else {
                         ContentProviderOperation.newAssertQuery(Calendars.CONTENT_URI)
                             .withSelection(
-                                "${Calendars._ID} = ? AND ${Calendars.CALENDAR_ACCESS_LEVEL} >= ?",
-                                arrayOf(calendarId.toString(), Calendars.CAL_ACCESS_CONTRIBUTOR.toString()),
+                                "${Calendars._ID} = ? AND ${Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND " +
+                                    "COALESCE(${Calendars.ACCOUNT_NAME}, '') = ?",
+                                arrayOf(
+                                    calendarId.toString(), Calendars.CAL_ACCESS_CONTRIBUTOR.toString(),
+                                    destination.accountName,
+                                ),
                             )
                             .withExpectedCount(1).build()
                     }
@@ -397,7 +408,7 @@ internal class AndroidCalendarWriter(
                                     .withSelection(ownedEvent, arrayOf(calendarId.toString(), eventMarker(change.key)))
                                     .withExpectedCount(if (change.previous == null) 0 else 1).build()
                                 ops += eventOperation(calendarId, change)
-                                change.reminders?.let { addReminderOperations(ops, change.previous?.eventId, it) }
+                                change.reminders?.let { addReminderOperations(ops, change.previous, it) }
                             }
                             is TermMutation.Remove -> {
                                 ops += deleteOperation(deleteUri, calendarId, mutation.removal)
@@ -432,10 +443,28 @@ internal class AndroidCalendarWriter(
         }
     }
 
-    /** 接在日程写入操作后面，同一批提交：先清掉旧提醒，再写新的。[eventId] 为空时引用刚插入的那条日程。 */
-    private fun addReminderOperations(ops: ArrayList<ContentProviderOperation>, eventId: Long?, minutes: List<Int>) {
+    /**
+     * 接在日程写入操作后面，同一批提交：先核对旧提醒还是读到的样子（用户刚改过就整批不写，下次重新规划），
+     * 清掉后再写新的。[previous] 为空时引用刚插入的那条日程。
+     */
+    private fun addReminderOperations(
+        ops: ArrayList<ContentProviderOperation>, previous: CalendarSyncSnapshot?, minutes: List<Int>,
+    ) {
         val eventIndex = ops.lastIndex
+        val eventId = previous?.eventId
         if (eventId != null) {
+            val before = checkNotNull(previous.reminders) { "日程提醒无法确认" }
+            val ofEvent = "${Reminders.EVENT_ID} = ?"
+            ops += ContentProviderOperation.newAssertQuery(Reminders.CONTENT_URI)
+                .withSelection(ofEvent, arrayOf(eventId.toString())).withExpectedCount(before.size).build()
+            if (before.isNotEmpty()) {
+                ops += ContentProviderOperation.newAssertQuery(Reminders.CONTENT_URI)
+                    .withSelection(
+                        "$ofEvent AND ${Reminders.MINUTES} IN (${before.joinToString(",")}) AND " +
+                            "${Reminders.METHOD} IN (${plainReminderMethods.joinToString(",")})",
+                        arrayOf(eventId.toString()),
+                    ).withExpectedCount(before.size).build()
+            }
             ops += ContentProviderOperation.newDelete(Reminders.CONTENT_URI)
                 .withSelection("${Reminders.EVENT_ID} = ?", arrayOf(eventId.toString())).build()
         }
@@ -717,6 +746,8 @@ internal class AndroidCalendarWriter(
         private val writeAccess = Mutex()
         private const val MAX_BATCH_MUTATIONS = 50
         private const val MAX_QUERY_IDS = 400
+        /** 本应用只写「通知」；有的系统读回来是「默认」。 */
+        private val plainReminderMethods = setOf(Reminders.METHOD_DEFAULT, Reminders.METHOD_ALERT)
         private const val calendarAccount = "${Calendars.ACCOUNT_TYPE} = ? AND ${Calendars.OWNER_ACCOUNT} = ?"
         private const val ownedEvent = "${Events.CALENDAR_ID} = ? AND ${Events.UID_2445} = ? AND ${Events.DELETED} = 0"
     }

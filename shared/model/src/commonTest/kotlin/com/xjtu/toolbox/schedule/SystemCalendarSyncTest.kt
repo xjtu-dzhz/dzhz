@@ -297,11 +297,9 @@ class SystemCalendarSyncTest {
         assertFalse(plan.hasMutations)
         assertEquals(3, plan.protectedCount)
 
-        // 自建日历被整个清空或重建时全部重写；别人的日历里读不到就不重复写
+        // 用户删到一条不剩也不加回；没写过的才新增
         val managed = desired.mapKeys { it.key.uid }
-        val rebuilt = buildTermSyncPlan(app, desired, emptyMap(), managed)
-        assertTrue(rebuilt.rebuilding)
-        assertEquals(2, rebuilt.insertCount)
+        assertEquals(0, buildTermSyncPlan(app, desired, emptyMap(), managed).insertCount)
         assertEquals(0, buildTermSyncPlan(external, desired, emptyMap(), managed).insertCount)
         assertEquals(2, buildTermSyncPlan(external, desired, emptyMap(), emptyMap()).insertCount)
     }
@@ -319,7 +317,15 @@ class SystemCalendarSyncTest {
 
             // 日历删掉重建，系统又给了 7 号；只写进第一条就断了（或只同步了一周）
             val missing = CalendarSyncDestination("岱宗盒子课表", null, "app", isAppOwned = true)
-            CalendarSyncStateStore.recorder(owner, missing)(7, listOf(CalendarSyncChange(first, fields)), emptyList())
+            val otherTerm = first.copy(term = "2025-2026-2")
+            CalendarSyncStateStore.recordCommitted(owner, 7, listOf(CalendarSyncChange(otherTerm, fields)))
+            CalendarSyncStateStore.recordCommitted(owner, 17, listOf(CalendarSyncChange(first, fields)))
+            val record = CalendarSyncStateStore.recorder(owner, missing)
+            record(7, emptyList(), emptyList())
+            assertTrue(CalendarSyncStateStore.readManagedSnapshots(owner, term, 7).isEmpty())
+            assertTrue(CalendarSyncStateStore.readManagedSnapshots(owner, otherTerm.term, 7).isEmpty())
+            assertEquals(1, CalendarSyncStateStore.readManagedSnapshots(owner, term, 17).size)
+            record(7, listOf(CalendarSyncChange(first, fields)), emptyList())
             val plan = buildTermSyncPlan(
                 missing.copy(calendarId = 7), desired, mapOf(first to listOf(CalendarSyncSnapshot(1, fields))),
                 CalendarSyncStateStore.readManagedSnapshots(owner, term, 7),

@@ -741,13 +741,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
      * 返回要自动切过去的学期（当前学期没课、按日期推算的学期有课时），否则 null。
      */
     private suspend fun loadOnline(source: JwxtScheduleSource, lastTerm: String, ensureSameAccount: () -> Unit): String? = supervisorScope {
-        var termConfirmed = true
+        var termLookedUp = true
         val termDeferred = async {
             try {
                 source.currentTerm()
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) throw e
-                termConfirmed = false
+                termLookedUp = false
                 Log.w(TAG, "getCurrentTerm failed, trying cache", e)
                 // 教务的「当前学期」接口偶发返回空行或超时：按日期推一个，别把整页拖成错误页
                 lastTerm.ifEmpty { XjtuTime.expectedTermCode() ?: throw RuntimeException("网络不可用且无缓存学期数据，请连网后重试") }
@@ -819,11 +819,9 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
         val termCode = termDeferred.await()
         ensureSameAccount()
-        // 没问到时 termCode 只是上次看的学期或按日期推的：不落盘，也不盖掉已知的当前学期，否则旧课会被自动写进系统日历
-        if (termConfirmed) {
-            currentTermCode = termCode
-            confirmedTermCode = termCode
-            ScheduleCache.writeCurrentTerm(cache, termCode)
+        // 没问到时 termCode 只是上次看的学期：不落盘，也不盖掉已知的当前学期，否则旧课会被自动写进系统日历
+        if (termLookedUp) {
+            settleCurrentTerm(source, cache, termCode)
         } else if (currentTermCode.isEmpty()) {
             currentTermCode = termCode
         }
@@ -901,6 +899,14 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         suggestion
     }
 
+    /** 记下问到的当前学期；教务没给、按日期推的只用来显示，不算确认过。 */
+    private fun settleCurrentTerm(source: JwxtScheduleSource, cache: ScheduleCacheStore, term: String) {
+        val confirmed = source.isConfirmedTerm(term)
+        currentTermCode = term
+        confirmedTermCode = if (confirmed || confirmedTermCode == term) term else ""
+        ScheduleCache.writeCurrentTerm(cache, term, confirmed)
+    }
+
     private suspend fun mergeTermNames(source: JwxtScheduleSource, cache: ScheduleCacheStore) {
         val names = try {
             source.termNames()
@@ -957,9 +963,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         }
                         if (!current() || gen != loadGen) return@guarded
                         if (actualCurrent.isNotEmpty()) {
-                            currentTermCode = actualCurrent
-                            confirmedTermCode = actualCurrent
-                            ScheduleCache.writeCurrentTerm(cache, actualCurrent)
+                            settleCurrentTerm(source, cache, actualCurrent)
                         }
                         mergeTermNames(source, cache)
                         checkSessionGuard()

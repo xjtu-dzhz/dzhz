@@ -119,8 +119,6 @@ data class CalendarSyncBatchPlan(
     val protectedCount: Int,
     /** 日历现有内容已与课表完全一致的键，与被保护的键区分开，供 [CalendarSyncStateStore.prepareSnapshots] 补快照。 */
     val unchangedUids: Set<String> = emptySet(),
-    /** 自建日历里已没有本学期的日程，这次是整份重写；旧快照作废。 */
-    val rebuilding: Boolean = false,
 ) {
     val insertCount: Int get() = changes.count { it.previous == null }
     val updateCount: Int get() = changes.count { it.previous != null }
@@ -257,7 +255,7 @@ data class CalendarSyncFields(
 data class CalendarSyncSnapshot(
     val eventId: Long,
     val fields: CalendarSyncFields,
-    /** 日程上现有的提醒（分钟，升序去重）；没读时为 null。 */
+    /** 日程上现有的提醒（分钟，升序）；没读，或有本应用不会写的样式（邮件、短信、重复的）时为 null，不去动它。 */
     val reminders: List<Int>? = null,
 ) {
     init { require(eventId > 0) }
@@ -337,15 +335,23 @@ object CalendarSyncStateStore {
     }
 
     /**
-     * 一次写日历用的记录回调。日历是这次新建的（[destination] 还没有编号）时，第一批先作废旧快照：
-     * 系统会复用删掉的日历编号，留着旧的会把没写到的课当成用户删过。
+     * 一次写日历用的记录回调。日历是这次新建的（[destination] 还没有编号）时，先作废这个编号下各学期的旧快照：
+     * 系统会复用删掉的日历编号，留着旧的会把没写到的课当成用户删过。平台层建好日历就先回调一次空的。
      */
     fun recorder(accountId: String, destination: CalendarSyncDestination?): CalendarSyncCommitted {
         var created = destination != null && destination.calendarId == null
         return { calendarId, changes, removals ->
-            recordCommitted(accountId, calendarId, changes, removals, newCalendar = created)
+            if (created) forgetCalendar(accountId, calendarId)
             created = false
+            recordCommitted(accountId, calendarId, changes, removals)
         }
+    }
+
+    private fun forgetCalendar(accountId: String, calendarId: Long) = synchronizedBlock(lock) {
+        val kv = store(accountId)
+        kv.keys().filter { key ->
+            (key.startsWith("snapshots:") || key.startsWith("reminders:")) && key.endsWith(":$calendarId")
+        }.forEach { kv.putStringDurably(it, null) }
     }
 
     /**
@@ -357,7 +363,6 @@ object CalendarSyncStateStore {
         calendarId: Long,
         changes: List<CalendarSyncChange>,
         removals: List<CalendarSyncRemoval> = emptyList(),
-        newCalendar: Boolean = false,
     ) {
         val written = changes.filter { it.key.source == CalendarSyncKey.TIMETABLE }
         val removed = removals.filter { it.key.source == CalendarSyncKey.TIMETABLE }
@@ -365,16 +370,15 @@ object CalendarSyncStateStore {
         val removedUids = removed.map { it.key.uid }.toSet()
         merge(accountId, key.accountNamespace, key.term, calendarId, { reminders ->
             val fresh = written.filter { it.previous == null }.map { it.key.uid }.toSet()
-            (if (newCalendar) emptyMap() else reminders) - removedUids - fresh +
+            reminders - removedUids - fresh +
                 written.mapNotNull { change -> change.reminders?.let { change.key.uid to it } }
         }) { snapshots ->
-            (if (newCalendar) emptyMap() else snapshots) - removedUids + written.associate { it.key.uid to it.fields }
+            snapshots - removedUids + written.associate { it.key.uid to it.fields }
         }
     }
 
     /**
-     * 动手写日历前先理好快照：内容已和课表一致的补上（旧版没存过、或上次写完没来得及存的，从此能识别）；
-     * 整份重写时清掉旧的，否则写到一半被打断，剩下的会被当成用户删过。
+     * 动手写日历前先理好快照：内容已和课表一致的补上（旧版没存过、或上次写完没来得及存的，从此能识别）。
      */
     fun prepareSnapshots(
         accountId: String,
@@ -384,11 +388,7 @@ object CalendarSyncStateStore {
     ) {
         val key = desired.keys.firstOrNull() ?: return
         val same = desired.filterKeys { it.uid in plan.unchangedUids }.mapKeys { it.key.uid }
-        merge(accountId, key.accountNamespace, key.term, calendarId ?: return, { reminders ->
-            if (plan.rebuilding) emptyMap() else reminders
-        }) { snapshots ->
-            if (plan.rebuilding) emptyMap() else snapshots + same
-        }
+        merge(accountId, key.accountNamespace, key.term, calendarId ?: return, { it }) { it + same }
     }
 
     private fun merge(
@@ -693,7 +693,7 @@ fun termSyncFingerprint(
 
 /**
  * 整学期同步差量规划：
- * - 新增本地有、日历无的课次；写过又被用户在日历里删掉的不再加回；
+ * - 新增本地有、日历无的课次；写过又被用户在日历里删掉的不再加回（整个日历删掉重建时记录随之作废，会全部重写）；
  * - 仅更新内容与上次写入快照一致的未改写应用日程；
  * - 仅清理本地已消失且未被用户手动改写的应用日程；
  * - 若日历中某应用日程与上次写入快照不一致、没有快照可对（旧版单周同步没存过），或在 [protectedKeys] 中，
@@ -712,8 +712,6 @@ fun buildTermSyncPlan(
     val removals = mutableListOf<CalendarSyncRemoval>()
     val unchangedUids = mutableSetOf<String>()
     var protectedCount = 0
-    // 自建日历里一条都没有：是新建或被清空后重建（系统可能复用旧编号），全部重写，不按「用户删过」处理
-    val rebuilding = destination.isAppOwned && existing.isEmpty() && protectedKeys.isEmpty()
 
     for ((key, fields) in desired.entries.sortedBy { it.value.startMs }) {
         if (key in protectedKeys) {
@@ -726,7 +724,7 @@ fun buildTermSyncPlan(
         val reminder = reminders?.changeFor(key.uid, previous)
         when {
             // 写过、现在没了：用户自己删的，不再加回来
-            previous == null && key.uid in managedSnapshots && !rebuilding -> protectedCount++
+            previous == null && key.uid in managedSnapshots -> protectedCount++
             previous == null -> changes += CalendarSyncChange(key, fields, null, destination, reminder)
             previous.fields == fields && reminder == null -> unchangedUids += key.uid
             previous.fields != fields && previous.fields != managedSnapshots[key.uid] -> protectedCount++
@@ -756,7 +754,6 @@ fun buildTermSyncPlan(
         unchangedCount = unchangedUids.size,
         protectedCount = protectedCount,
         unchangedUids = unchangedUids,
-        rebuilding = rebuilding,
     )
 }
 

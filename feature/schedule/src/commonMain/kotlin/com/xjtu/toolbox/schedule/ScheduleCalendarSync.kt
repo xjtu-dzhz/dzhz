@@ -216,6 +216,12 @@ internal class ScheduleCalendarSync(
         }
         loadedAccountId = account
         prefs = updated
+        rerunAutoSync()
+    }
+
+    /** 改了目标或提醒：正在跑的那次会自己停下，这里排一次新的接着做完。 */
+    private fun rerunAutoSync() {
+        if (prefs.autoSyncEnabled) scope.launch { runAutoSyncIfNeeded() }
     }
 
     val supportsReminders: Boolean get() = host.systemCalendarWriter?.supportsReminders == true
@@ -227,10 +233,9 @@ internal class ScheduleCalendarSync(
         val wanted = minutes?.distinct()?.sorted()?.take(MAX_CALENDAR_REMINDERS)
         if (account.isEmpty() || currentPrefs(account).reminderMinutes == wanted) return
         prefs = CalendarSyncStateStore.updatePreferences(account) { it.copy(reminderMinutes = wanted) }
-        when {
-            wanted == null -> Unit
-            prefs.autoSyncEnabled -> scope.launch { runAutoSyncIfNeeded() }
-            prefs.lastSyncAtMs != null -> showBriefMessage("重新同步整学期课表后生效")
+        rerunAutoSync()
+        if (!prefs.autoSyncEnabled && wanted != null && prefs.lastSyncAtMs != null) {
+            showBriefMessage("重新同步整学期课表后生效")
         }
     }
 

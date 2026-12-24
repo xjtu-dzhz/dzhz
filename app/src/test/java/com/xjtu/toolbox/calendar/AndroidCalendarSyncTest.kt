@@ -98,7 +98,7 @@ class AndroidCalendarSyncTest {
         val initialPlan = buildTermSyncPlan(dest, desired, emptyMap(), emptyMap())
         val committed = mutableListOf<Int>()
         writer.applyTermPlan(initialPlan, { true }) { _, changes, _ -> committed += changes.size }
-        assertEquals(listOf(50, 15), committed)
+        assertEquals(listOf(0, 50, 15), committed)
         assertEquals(2, provider.batchCalls)
         // 系统日历里显示应用名，内部标识只放在归属字段
         val created = provider.calendars.values.single()
@@ -225,8 +225,32 @@ class AndroidCalendarSyncTest {
         assertEquals(emptyList<Int>(), read().getValue(key).single().reminders)
         assertEquals(listOf(5), provider.reminders.map { it.minutes })
 
+        // 用户加的邮件提醒：读成「不去动」；读完才被改的，整批不写
+        val eventId = read().getValue(key).single().eventId
+        provider.reminders += FakeCalendarProvider.Rem(eventId, 10)
+        val stale = plan(read(), listOf(15), listOf(10), created)
+        assertEquals(1, stale.updateCount)
+        provider.reminders += FakeCalendarProvider.Rem(eventId, 10, Reminders.METHOD_EMAIL)
+        assertTrue(runCatching { writer.applyTermPlan(stale, { true }) }.isFailure)
+        assertEquals(listOf(10, 10), provider.reminders.filter { it.eventId == eventId }.map { it.minutes })
+        assertNull(read().getValue(key).single().reminders)
+        assertFalse(plan(read(), listOf(15), listOf(10), created).hasMutations)
+
         checkNotNull(writer.setCalendarColor)(ns, 0x123456)
         assertEquals(0x123456, provider.calendars.getValue(created.calendarId!!).color)
+    }
+
+    @Test fun externalCalendarReplacedByAnotherAccountIsNotWritten() = runBlocking {
+        val ns = CalendarSyncIds.ensureNamespace(accountId) { true }
+        val calId = provider.insertCalendar("课程", "me@example.com", "com.google", Calendars.CAL_ACCESS_OWNER)
+        val writer = headlessAndroidCalendarWriter(app)
+        val dest = checkNotNull(writer.resolveDestination(ns, calId))
+        val key = CalendarSyncKey(ns, "2026-2027-1", Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val fields = CalendarSyncFields("高数", "A101", "老师", 1_700_000_000_000L, 1_700_000_005_000L)
+        val plan = buildTermSyncPlan(dest, mapOf(key to fields), emptyMap(), emptyMap())
+        provider.calendars.getValue(calId).accountName = "other@example.com"
+        assertTrue(runCatching { writer.applyTermPlan(plan, { true }) }.isFailure)
+        assertTrue(provider.events.isEmpty())
     }
 
     @Test fun headlessWriterChecksPermissionWithoutPrompting() = runBlocking {
@@ -240,7 +264,7 @@ class AndroidCalendarSyncTest {
 
     private class FakeCalendarProvider : ContentProvider() {
         data class Cal(val id: Long, val name: String, var accountName: String, val accountType: String, val access: Int, val owner: String, var color: Int = 0)
-        data class Rem(val eventId: Long, val minutes: Int)
+        data class Rem(val eventId: Long, val minutes: Int, val method: Int = Reminders.METHOD_ALERT)
         data class Ev(
             val id: Long,
             val calendarId: Long,
@@ -309,8 +333,21 @@ class AndroidCalendarSyncTest {
                     })
                 }
                 Reminders.CONTENT_URI.path -> {
-                    val ids = checkNotNull(selection).substringAfter("IN (").substringBefore(")").split(",").map(String::toLong)
-                    reminders.filter { it.eventId in ids }.forEach { cursor.addRow(listOf(it.eventId, it.minutes)) }
+                    var idx = 0
+                    val clauses = checkNotNull(selection).split(" AND ").map { clause ->
+                        val column = clause.substringBefore(" ")
+                        val values = if (clause.endsWith("= ?")) listOf(checkNotNull(selectionArgs)[idx++].toLong())
+                            else clause.substringAfter("IN (").substringBefore(")").split(",").map(String::toLong)
+                        column to values
+                    }
+                    fun value(rem: Rem, column: String): Long = when (column) {
+                        Reminders.EVENT_ID -> rem.eventId
+                        Reminders.MINUTES -> rem.minutes.toLong()
+                        Reminders.METHOD -> rem.method.toLong()
+                        else -> error(column)
+                    }
+                    reminders.filter { rem -> clauses.all { (column, values) -> value(rem, column) in values } }
+                        .forEach { rem -> cursor.addRow(cols.map { value(rem, it) }) }
                 }
                 Events.CONTENT_URI.path -> filterEvents(selection, selectionArgs).forEach { ev ->
                     cursor.addRow(cols.map { col ->
@@ -419,6 +456,7 @@ class AndroidCalendarSyncTest {
                     ok = ok && when {
                         clause == "${Calendars._ID} = ?" -> cal.id == a[idx++].toLong()
                         clause == "${Calendars.ACCOUNT_NAME} = ?" -> cal.accountName == a[idx++]
+                        clause == "COALESCE(${Calendars.ACCOUNT_NAME}, '') = ?" -> cal.accountName == a[idx++]
                         clause == "${Calendars.ACCOUNT_TYPE} = ?" -> cal.accountType == a[idx++]
                         clause == "${Calendars.OWNER_ACCOUNT} = ?" -> cal.owner == a[idx++]
                         clause == "${Calendars.CALENDAR_DISPLAY_NAME} = ?" -> cal.name == a[idx++]
