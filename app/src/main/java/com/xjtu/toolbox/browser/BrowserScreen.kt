@@ -329,11 +329,21 @@ fun BrowserScreen(
         var preparationStarted = false
         try {
             // Native sessions and campus entries must not mix credentials with an unconfirmed profile.
+            var needsUnconfirmedWarning = false
             if (demoProfile) {
                 check(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
                     "当前系统 WebView 不支持独立网页会话，请更新后重试。"
                 }
             } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
+                needsUnconfirmedWarning = true
+            }
+            check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
+            if (policy != null) {
+                preparationStarted = true
+                policy.prepare()
+            }
+            check(policy?.active?.invoke() != false) { "账号已切换，请重新打开网页。" }
+            if (needsUnconfirmedWarning) {
                 val hasMultipleAccounts = runCatching {
                     com.xjtu.toolbox.account.AccountStore().list().size > 1
                 }.getOrDefault(false)
@@ -343,12 +353,6 @@ fun BrowserScreen(
                     hasMultipleAccounts = hasMultipleAccounts,
                 )
             }
-            check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
-            if (policy != null) {
-                preparationStarted = true
-                policy.prepare()
-            }
-            check(policy?.active?.invoke() != false) { "账号已切换，请重新打开网页。" }
             storageReady = true
             // Hold the lease even if the WebView has not entered composition yet.
             if (policy != null) kotlinx.coroutines.awaitCancellation()
@@ -928,7 +932,12 @@ fun BrowserScreen(
                                 return false
                             }
                             // 自定义 scheme 交给系统；真要把回退页加载进主页面时才作废等补新的那次导航
-                            openExternalScheme(context, url, view, userGesture = request.hasGesture()) {
+                            openExternalScheme(
+                                context, url, view,
+                                userGesture = request.hasGesture(),
+                                allowedOrigins = allowedOrigins,
+                                allowSubdomains = allowSubdomains,
+                            ) {
                                 cancelPendingCampusOpen()
                             }
                             return true
@@ -995,6 +1004,8 @@ fun BrowserScreen(
                                         else -> openExternalScheme(
                                             context, u, parent,
                                             userGesture = isUserGesture || req.hasGesture(),
+                                            allowedOrigins = allowedOrigins,
+                                            allowSubdomains = allowSubdomains,
                                         ) { cancelPendingCampusOpen() }
                                     }
                                     tmp.destroy()
@@ -1326,6 +1337,8 @@ private fun openExternalScheme(
     url: String,
     web: WebView?,
     userGesture: Boolean,
+    allowedOrigins: List<String> = emptyList(),
+    allowSubdomains: Boolean = false,
     /** 真要把回退地址加载进主页面之前调（用于作废等补新的那次导航）：拉起外部 App 成功时不调。 */
     onLoadFallback: () -> Unit = {},
 ) {
@@ -1340,6 +1353,7 @@ private fun openExternalScheme(
                 target.loadUrl(fallback)
             }
         },
+        isFallbackAllowed = { isOriginAllowed(it, allowedOrigins, allowSubdomains) },
         onNoApp = { com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用") },
     )
 }
@@ -1349,6 +1363,7 @@ internal fun dispatchExternalScheme(
     userGesture: Boolean,
     startActivity: (Intent) -> Unit,
     loadFallback: ((String) -> Unit)? = null,
+    isFallbackAllowed: (String) -> Boolean = { true },
     onNoApp: () -> Unit = {},
 ) {
     val intent = runCatching {
@@ -1365,7 +1380,10 @@ internal fun dispatchExternalScheme(
         startActivity(intent)
     } catch (_: android.content.ActivityNotFoundException) {
         val fallback = intent.getStringExtra("browser_fallback_url")
-        if (loadFallback != null && fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
+        if (loadFallback != null && fallback != null &&
+            (fallback.startsWith("https://", ignoreCase = true) || fallback.startsWith("http://", ignoreCase = true)) &&
+            isFallbackAllowed(fallback)
+        ) {
             loadFallback(fallback)
         } else if (userGesture) {
             onNoApp()

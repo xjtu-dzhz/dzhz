@@ -108,7 +108,9 @@ internal class WebViewStorageGuard(
             confirmedInProcess = false
             // Identity changes must complete even if persistence fails. Admission retains the failure.
             markerFailure = try {
-                check(intent.edit().putBoolean("required", true).commit()) { "无法保存网页会话清理状态" }
+                val editor = intent.edit().putBoolean("required", true)
+                if (accountSwitchedInMemory) editor.putBoolean(KEY_ACCOUNT_SWITCHED, true)
+                check(editor.commit()) { "无法保存网页会话清理状态" }
                 null
             } catch (error: Exception) { error }
         }) {

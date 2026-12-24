@@ -478,4 +478,42 @@ class SportsWebStorageTest {
         assertTrue(guard.awaitReady(requireConfirmed = true))
         assertFalse(prefs.getBoolean(WebViewStorageGuard.KEY_ACCOUNT_SWITCHED, true))
     }
+
+    @Test fun clearRetriesPersistingAccountSwitchedMarkerAfterFailedCommit() = runTest {
+        val backing = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+            "webview-retry-switched-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+        var failNextCommit = true
+        val flakyPrefs = object : android.content.SharedPreferences by backing {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val delegate = backing.edit()
+                return object : android.content.SharedPreferences.Editor by delegate {
+                    override fun putBoolean(key: String?, value: Boolean): android.content.SharedPreferences.Editor {
+                        delegate.putBoolean(key, value)
+                        return this
+                    }
+                    override fun commit(): Boolean {
+                        if (failNextCommit) {
+                            failNextCommit = false
+                            return false
+                        }
+                        return delegate.commit()
+                    }
+                }
+            }
+        }
+        val guard = WebViewStorageGuard(flakyPrefs, WebViewClearBarrier { complete ->
+            complete(Result.failure(WebViewCleanupUnsupportedException("synthetic unsupported WebView")))
+        })
+        guard.markAccountTransition()
+        assertFalse(backing.getBoolean(WebViewStorageGuard.KEY_ACCOUNT_SWITCHED, false))
+
+        guard.clear()
+        assertTrue(backing.getBoolean(WebViewStorageGuard.KEY_ACCOUNT_SWITCHED, false))
+
+        val restarted = WebViewStorageGuard(backing, WebViewClearBarrier { complete ->
+            complete(Result.failure(WebViewCleanupUnsupportedException("synthetic unsupported WebView")))
+        })
+        assertFalse(restarted.awaitReady(requireConfirmed = true))
+        assertNotNull(restarted.unconfirmedWarning(requireConfirmed = true, hasMultipleAccounts = false))
+    }
 }

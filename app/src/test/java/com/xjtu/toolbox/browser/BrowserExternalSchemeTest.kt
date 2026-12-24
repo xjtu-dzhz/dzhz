@@ -83,4 +83,46 @@ class BrowserExternalSchemeTest {
         assertFalse(warned)
         assertNull(fallback)
     }
+
+    @Test fun uppercaseHttpFallbackSchemeIsAccepted() {
+        var warned = false
+        var fallback: String? = null
+        dispatchExternalScheme(
+            url = "intent://probe#Intent;scheme=dzhztest;S.browser_fallback_url=HTTPS://example.org/fallback;end",
+            userGesture = true,
+            startActivity = { throw ActivityNotFoundException("no app") },
+            loadFallback = { fallback = it },
+            onNoApp = { warned = true },
+        )
+        assertFalse(warned)
+        assertEquals("HTTPS://example.org/fallback", fallback)
+    }
+
+    @Test fun disallowedFallbackOriginIsRejectedAndRespectsGestureGate() {
+        var silentWarned = false
+        var silentFallback: String? = null
+        dispatchExternalScheme(
+            url = "intent://probe#Intent;scheme=dzhztest;S.browser_fallback_url=https://evil.example/fallback;end",
+            userGesture = false,
+            startActivity = { throw ActivityNotFoundException("no app") },
+            loadFallback = { silentFallback = it },
+            isFallbackAllowed = { false },
+            onNoApp = { silentWarned = true },
+        )
+        assertNull(silentFallback)
+        assertFalse(silentWarned)
+
+        var gestureWarned = false
+        var gestureFallback: String? = null
+        dispatchExternalScheme(
+            url = "intent://probe#Intent;scheme=dzhztest;S.browser_fallback_url=https://evil.example/fallback;end",
+            userGesture = true,
+            startActivity = { throw ActivityNotFoundException("no app") },
+            loadFallback = { gestureFallback = it },
+            isFallbackAllowed = { false },
+            onNoApp = { gestureWarned = true },
+        )
+        assertNull(gestureFallback)
+        assertTrue(gestureWarned)
+    }
 }
