@@ -81,8 +81,8 @@ section.on .ssn-h em{transition:opacity .6s ease .5s;opacity:1}
 .ssn-fx i{position:absolute;left:var(--x);top:-6%;width:calc(12px * var(--s));height:calc(9px * var(--s));opacity:0}
 section.on .ssn-fx i{animation:ssn-fall var(--t) linear var(--d) infinite}
 @keyframes ssn-fall{0%{transform:translate(0,0) rotate(0);opacity:0}10%{opacity:.8}85%{opacity:.8}100%{transform:translate(48px,108vh) rotate(340deg);opacity:0}}
-.ssn-fx.petal i{background:#F2AFC3;border-radius:80% 0 80% 0}
-.ssn-fx.leaf i{background:#DDA03A;border-radius:0 80% 0 80%;width:calc(15px * var(--s));height:calc(10px * var(--s))}
+.ssn-fx.petal i{background:#F2AFC3;border-radius:80% 0}
+.ssn-fx.leaf i{background:#DDA03A;border-radius:0 80%;width:calc(15px * var(--s));height:calc(10px * var(--s))}
 .ssn-fx.snow i{width:calc(7px * var(--s));height:calc(7px * var(--s));border-radius:50%;background:#fff;box-shadow:0 0 5px rgba(63,111,168,.5)}
 .ssn-fx.glow i{top:auto;bottom:-4%;width:calc(6px * var(--s));height:calc(6px * var(--s));border-radius:50%;background:#C5DE6E;box-shadow:0 0 10px 3px rgba(197,222,110,.55)}
 section.on .ssn-fx.glow i{animation-name:ssn-rise}
