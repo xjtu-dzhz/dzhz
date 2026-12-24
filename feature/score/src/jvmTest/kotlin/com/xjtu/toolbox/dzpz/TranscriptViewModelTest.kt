@@ -70,6 +70,22 @@ class TranscriptViewModelTest {
     }
 
     @Test
+    fun `只差下载时断网：再点一次只下载，不重新申请`() {
+        val source = FakeTranscriptSource().apply { failDownloadWith = java.net.UnknownHostException("dzpz.xjtu.edu.cn") }
+        val vm = TranscriptViewModel(source, DzpzDocuments.TRANSCRIPT)
+        vm.start()
+        assertEquals(WorkflowState.ERROR, vm.workflowState)
+
+        source.failDownloadWith = null
+        source.calls.clear()
+        vm.start()
+        assertEquals(WorkflowState.SUCCESS, vm.workflowState)
+        assertNotNull(vm.pdfBytes)
+        assertEquals(1, source.calls.size, source.calls.toString())
+        assertTrue(source.calls.single().startsWith("downloadPdf"))
+    }
+
+    @Test
     fun `一键申请：七步按序走完，成功态拿到下载信息与字节`() {
         val source = FakeTranscriptSource()
         val vm = TranscriptViewModel(source, DzpzDocuments.TRANSCRIPT)
@@ -160,6 +176,7 @@ private class FakeTranscriptSource : TranscriptSource {
     var failLoadWith: Throwable? = null
     var failSubmitWith: Throwable? = null
     var failReloadWith: Throwable? = null
+    var failDownloadWith: Throwable? = null
     var options = listOf(TranscriptTypeOption("本科生中文成绩单（假）", 0))
 
     private val empty = JsonObject(emptyMap())
@@ -218,6 +235,7 @@ private class FakeTranscriptSource : TranscriptSource {
 
     override suspend fun downloadPdf(url: String): ByteArray {
         calls += "downloadPdf($url)"
+        failDownloadWith?.let { throw it }
         return "PDF-假".toByteArray()
     }
 }

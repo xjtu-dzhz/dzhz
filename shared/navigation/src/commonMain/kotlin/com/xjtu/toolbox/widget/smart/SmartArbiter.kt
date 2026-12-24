@@ -114,8 +114,11 @@ object SmartArbiter {
         return out.distinctBy { it.module }.map { it.copy(keys = keysOf(it, facts)) }
     }
 
-    private fun earliestTodo(facts: SmartFacts): InboxItem? =
-        facts.todos.minByOrNull { it.expiresAt.takeIf { e -> e > 0 } ?: Long.MAX_VALUE }
+    /** 最先截止的待办。已经逾期的排在没过期的后面，不然一条逾期的会一直挡着快截止的那条。 */
+    private fun earliestTodo(facts: SmartFacts): InboxItem? {
+        val (overdue, pending) = facts.todos.partition { it.expiresAt in 1..facts.nowMs }
+        return pending.ifEmpty { overdue }.minByOrNull { it.expiresAt.takeIf { e -> e > 0 } ?: Long.MAX_VALUE }
+    }
 
     private fun addUrgentBlocks(
         out: MutableList<SmartBlock>,
@@ -212,7 +215,12 @@ object SmartArbiter {
      */
     private fun classBlock(facts: SmartFacts, course: WidgetCourse, outcome: AttendanceOutcome): SmartBlock {
         val started = facts.nowMinute >= course.startMinute
-        val label = if (started) "上课中" else "${course.startMinute - facts.nowMinute} 分钟后上课"
+        // 自建日程、系统日历没有节次，不说「上课」，也不给考勤入口
+        val isClass = course.startSection > 0
+        val label = when {
+            started -> if (isClass) "上课中" else "进行中"
+            else -> "${course.startMinute - facts.nowMinute} 分钟后" + if (isClass) "上课" else "开始"
+        }
         val detail = if (started) {
             "还剩 ${(course.endMinute - facts.nowMinute).coerceAtLeast(1)} 分钟"
         } else {
@@ -227,13 +235,13 @@ object SmartArbiter {
             title = course.name,
             detail = detail,
             detail2 = detail2,
-            status = outcome.status,
+            status = outcome.status.ifBlank { null },
             statusColor = outcome.color,
             evidence = outcome.evidence,
             meta = outcome.meta,
             rank = SmartRank.P1,
             anchor = course.startMinute,
-            route = AppRoute.Attendance,
+            route = if (isClass) AppRoute.Attendance else AppRoute.Schedule,
         )
     }
 
@@ -506,6 +514,8 @@ object SmartArbiter {
      * 差一天就整体错一周（见 `SlotAttendanceMarks.recordAt`）。
      */
     fun attendanceOf(facts: SmartFacts, course: WidgetCourse): AttendanceOutcome {
+        // 自建日程、系统日历没有节次，不考勤
+        if (course.startSection <= 0) return AttendanceOutcome(status = "", color = COLOR_PENDING, evidence = SmartEvidence.RECORDED, meta = null)
         recordedOutcome(facts, course)?.let { return it }
         swipedOutcome(facts, course)?.let { return it }
         val closed = facts.nowMinute >= attendanceEndMinute(course)
@@ -599,6 +609,7 @@ object SmartArbiter {
         val now = facts.nowMinute
         val current = facts.courses.firstOrNull { now >= it.startMinute - CLASS_LEAD_MIN && now < it.endMinute }
             ?: return CheckKind.NONE
+        if (current.startSection <= 0) return CheckKind.NONE
         val dueMinutes = listOf(current.startMinute, attendanceEndMinute(current)).filter { now >= it }
         val latestDue = dueMinutes.maxOrNull()
         if (latestDue != null) {

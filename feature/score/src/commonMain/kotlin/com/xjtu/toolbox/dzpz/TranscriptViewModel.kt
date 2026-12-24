@@ -65,6 +65,9 @@ internal class TranscriptViewModel(
         }
     }
 
+    /** [downloadInfo] 是哪种成绩单的。 */
+    private var requestedType: Int? = null
+
     fun start() {
         val ctx = formContext ?: return
         val type = selectedType?.takeIf { value -> ctx.typeOptions.any { it.value == value && !it.cancelled } } ?: return
@@ -76,6 +79,16 @@ internal class TranscriptViewModel(
                     workflowProgress = label
                     return block()
                 }
+                // 申请和签章都办完了，只差下载：接着下，不再提交一张新申请
+                downloadInfo?.takeIf { pdfBytes == null && requestedType == type }?.let { info ->
+                    pdfBytes = step("正在下载成绩单…") { source.downloadPdf(info.downloadUrl) }
+                    workflowState = WorkflowState.SUCCESS
+                    workflowProgress = "成绩单已生成"
+                    return@launch
+                }
+                downloadInfo = null
+                pdfBytes = null
+                requestedType = type
                 val linkage = step("正在获取学籍信息…") { source.getLinkageData(ctx, type) }
                 val first = step("正在保存申请…") { source.submitCreate(ctx, linkage, type) }
                 step("正在生成成绩单…") { source.generatePreviewPdf(ctx.workflowId, type, first.requestId) }
@@ -92,6 +105,8 @@ internal class TranscriptViewModel(
                     workflowState = WorkflowState.IDLE
                     authExpiredChannel.send(Unit)
                 } else {
+                    // 断网可以拿着同一个地址再下；地址本身不认了就得重新申请
+                    if (com.xjtu.toolbox.platform.classifyNetworkFailure(e) == null) downloadInfo = null
                     workflowState = WorkflowState.ERROR
                     workflowProgress = FriendlyError.of(e, "提交申请")
                 }

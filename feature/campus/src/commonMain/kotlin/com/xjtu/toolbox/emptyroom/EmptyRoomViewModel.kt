@@ -87,8 +87,17 @@ internal class EmptyRoomViewModel(
     val liveEffective: Set<String>
         get() = liveSelected.filter { it in liveBuildings }.toSet().takeIf { it.isNotEmpty() && it.size < liveBuildings.size } ?: emptySet()
 
-    val availableDates: List<String> = source.availableDates()
+    var availableDates by mutableStateOf(source.availableDates()); private set
     var selectedDate by mutableStateOf(availableDates.firstOrNull().orEmpty()); private set
+
+    /** 页面开着跨过零点时把「今天」往后挪；原来选的是今天就跟着换到新的今天（同校车页 `rollToToday`）。 */
+    fun rollToToday() {
+        val fresh = source.availableDates()
+        if (fresh == availableDates) return
+        val wasToday = selectedDate == availableDates.firstOrNull()
+        availableDates = fresh
+        if (wasToday || selectedDate !in fresh) selectDate(fresh.firstOrNull().orEmpty())
+    }
 
     /** 单楼结果：key = "source|campus|building|date"，value = (缓存那天, 教室)。 */
     private val buildingCache = mutableMapOf<String, Pair<String, List<RoomInfo>>>()

@@ -140,9 +140,11 @@ object ScheduleSourceRouter {
         isCurrent: () -> Boolean = { true },
     ): List<CourseItem> {
         val result = withContext(Dispatchers.IO) { jwxt.schedule(termCode) }
+        // 这学期调过课、这次却没取到调停课记录：手上是没调过课的原样，报错让调用方留着上次的课表
+        if (result.changesMissing && changeEvents(termCode).isNotEmpty()) throw java.io.IOException("调停课记录暂时取不到")
         if (isCurrent()) {
             remember(ScheduleSource.JWXT)
-            rememberChanges(termCode, result.changes)
+            if (!result.changesMissing) rememberChanges(termCode, result.changes)
         }
         return result.courses
     }

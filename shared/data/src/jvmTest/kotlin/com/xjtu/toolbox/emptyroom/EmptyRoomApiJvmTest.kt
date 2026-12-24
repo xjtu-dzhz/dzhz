@@ -278,4 +278,37 @@ class EmptyRoomApiJvmTest {
         assertEquals("实时状态暂不可用，可以换成课表数据", e.message)
     }
 
+    private class MemoryStore : EmptyRoomStore {
+        val json = mutableMapOf<String, String>()
+        val rooms = mutableMapOf<String, List<RoomInfo>>()
+        override fun readJson(key: String, maxAgeDays: Int) = json[key]
+        override fun writeJson(key: String, json: String) { this.json[key] = json }
+        override fun readJsonAnyAge(key: String) = json[key]
+        override fun savedAt(key: String) = if (key in json || key in rooms) 1L else 0L
+        override fun readRoomList(key: String, maxAgeDays: Int) = rooms[key]
+        override fun readRoomListStale(key: String) = rooms[key]
+        override fun writeRoomList(key: String, rooms: List<RoomInfo>) { this.rooms[key] = rooms }
+        override fun readCodeMap(key: String, maxAgeDays: Int): Map<String, String>? = null
+        override fun writeCodeMap(key: String, data: Map<String, String>) = Unit
+    }
+
+    @Test
+    fun `断网兜底读得到上次存下的教室，强制刷新的结果也存下`() {
+        val store = MemoryStore()
+        val source = AppEmptyRoomSource(null, store)
+        withFakeCdn { fake ->
+            val fetched = runBlocking { source.rooms(LIVE_CAMPUS, setOf(BUILDING_A), DATE, direct = false, force = false) { _, _ -> } }
+            val stale = kotlin.test.assertNotNull(source.readStaleRooms(LIVE_CAMPUS, setOf(BUILDING_A), DATE, direct = false))
+            assertEquals(fetched, stale.first)
+
+            // 磁盘上换成旧表，再强制刷新：重新下载并盖掉旧的
+            store.json.keys.toList().forEach { store.json[it] = "{}" }
+            val calls = fake.emptyRoom.cdnCalls.get()
+            runBlocking { source.rooms(LIVE_CAMPUS, setOf(BUILDING_A), DATE, direct = false, force = true) { _, _ -> } }
+            assertEquals(calls + 1, fake.emptyRoom.cdnCalls.get())
+            assertTrue(store.json.values.any { ROOM_A101 in it })
+        }
+        store.rooms["direct_day_${LIVE_CAMPUS}_${BUILDING_A}_$DATE"] = listOf(RoomInfo("主楼A-101", 90, List(11) { 0 }))
+        assertEquals(listOf("主楼A-101"), source.readStaleRooms(LIVE_CAMPUS, setOf(BUILDING_A), DATE, direct = true)?.first?.map { it.name })
+    }
 }

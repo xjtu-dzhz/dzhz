@@ -5,7 +5,12 @@ import com.xjtu.toolbox.util.safeString
 import kotlinx.serialization.json.JsonObject
 
 /** 一个来源给出的整学期课表，加上它知道的调课/停课/补课记录。 */
-data class SourceSchedule(val courses: List<CourseItem>, val changes: List<ScheduleChangeEvent> = emptyList())
+data class SourceSchedule(
+    val courses: List<CourseItem>,
+    val changes: List<ScheduleChangeEvent> = emptyList(),
+    /** 调停课记录这次没取到：[courses] 是没调过课的原样，[changes] 为空不代表没有调课。 */
+    val changesMissing: Boolean = false,
+)
 
 /** 教务课表的一行，带教学班号：调停课记录靠它找原课，课表行里的 KBID 是空的。 */
 data class JwxtRow(val jxbid: String, val course: CourseItem)

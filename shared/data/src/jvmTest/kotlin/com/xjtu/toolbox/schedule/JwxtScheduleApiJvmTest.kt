@@ -196,4 +196,29 @@ class JwxtScheduleApiJvmTest {
 
     // ── 夹具自检：URL 漂了的话上面这些断言测的就不是真协议 ─────────
 
+    @Test
+    fun `调停课记录没取到：标出来，不当成没有调课`() {
+        withSiteLogin(JwxtSession()) { site, fake ->
+            fake.jwxt.failChanges = true
+            val result = runBlocking { apiUnder(site).schedule(JwxtFakeUpstream.TERM_NEW) }
+            assertEquals(3, result.courses.size, "课表照原样给")
+            assertTrue(result.changesMissing)
+        }
+    }
+
+    @Test
+    fun `这学期调过课而这次没取到记录：报错留着上次的课表，记下的调课也不清`() {
+        withSiteLogin(JwxtSession()) { site, fake ->
+            val term = JwxtFakeUpstream.TERM_NEW
+            val fresh = runBlocking { ScheduleSourceRouter.getSchedule(apiUnder(site), term, manager = null) }
+            assertTrue(fresh.any { it.location == JwxtFakeUpstream.CHANGE_NEW_ROOM })
+            assertEquals(1, ScheduleSourceRouter.changeEvents(term).size)
+
+            fake.jwxt.failChanges = true
+            assertFailsWith<java.io.IOException> {
+                runBlocking { ScheduleSourceRouter.getSchedule(apiUnder(site), term, manager = null) }
+            }
+            assertEquals(1, ScheduleSourceRouter.changeEvents(term).size)
+        }
+    }
 }
