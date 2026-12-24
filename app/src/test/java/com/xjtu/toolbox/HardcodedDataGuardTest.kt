@@ -97,45 +97,78 @@ class HardcodedDataGuardTest {
 
         val commentsOnly = "// \"" + "x".repeat(4000) + "\"\n/* \"\"\"" + "y".repeat(4000) + "\"\"\" */"
         assertEquals(0, measureStringLiterals(commentsOnly).totalBytes)
+
+        val nested = "val c = \"\${\"" + "x".repeat(2600) + "\"}\""
+        val nestedStats = measureStringLiterals(nested)
+        assertEquals(2600, nestedStats.maxSingleBytes)
+        assertEquals(2600, nestedStats.totalBytes)
+        assertTrue(nestedStats.maxSingleBytes >= maxSingleLiteralBytes)
+
+        val nestedRaw = "val d = \"\"\"\${\"" + "y".repeat(2600) + "\"}\"\"\""
+        val nestedRawStats = measureStringLiterals(nestedRaw)
+        assertEquals(2600, nestedRawStats.maxSingleBytes)
+        assertEquals(2600, nestedRawStats.totalBytes)
+
+        val escapedDollar = "val e = \"\\\${\\\"\" + \"" + "z".repeat(10) + "\""
+        val escapedStats = measureStringLiterals(escapedDollar)
+        assertEquals(10, escapedStats.maxSingleBytes)
+        assertEquals(15, escapedStats.totalBytes)
     }
 
     private data class LiteralStats(val maxSingleBytes: Int, val totalBytes: Int)
 
-    private fun modifiedUtf8Bytes(text: String): Int =
-        text.sumOf { ch ->
-            when {
-                ch.code in 0x0001..0x007F -> 1
-                ch.code == 0x0000 || ch.code <= 0x07FF -> 2
-                else -> 3
-            }
+    private class LiteralAccumulator {
+        var maxSingleBytes: Int = 0
+        var totalBytes: Int = 0
+
+        fun record(bytes: Int) {
+            if (bytes > maxSingleBytes) maxSingleBytes = bytes
+            totalBytes += bytes
+        }
+    }
+
+    private fun modifiedUtf8CharBytes(ch: Char): Int =
+        when {
+            ch.code in 0x0001..0x007F -> 1
+            ch.code == 0x0000 || ch.code <= 0x07FF -> 2
+            else -> 3
         }
 
     private fun measureStringLiterals(src: String): LiteralStats {
-        var maxSingle = 0
-        var total = 0
-        var i = 0
+        val acc = LiteralAccumulator()
+        scanCode(src, start = 0, stopAtClosingBrace = false, acc = acc)
+        return LiteralStats(acc.maxSingleBytes, acc.totalBytes)
+    }
+
+    private fun scanCode(
+        src: String,
+        start: Int,
+        stopAtClosingBrace: Boolean,
+        acc: LiteralAccumulator,
+    ): Int {
+        var braceDepth = if (stopAtClosingBrace) 1 else 0
+        var i = start
         val n = src.length
         while (i < n) {
             when {
                 src.startsWith("//", i) -> i = skipLineComment(src, i)
                 src.startsWith("/*", i) -> i = skipBlockComment(src, i)
-                src.startsWith("\"\"\"", i) -> {
-                    val (next, bytes) = readRawString(src, i)
-                    maxSingle = maxOf(maxSingle, bytes)
-                    total += bytes
-                    i = next
-                }
-                src[i] == '"' -> {
-                    val (next, bytes) = readQuotedString(src, i)
-                    maxSingle = maxOf(maxSingle, bytes)
-                    total += bytes
-                    i = next
-                }
+                src.startsWith("\"\"\"", i) -> i = readRawString(src, i, acc)
+                src[i] == '"' -> i = readQuotedString(src, i, acc)
                 src[i] == '\'' -> i = skipCharLiteral(src, i)
+                stopAtClosingBrace && src[i] == '{' -> {
+                    braceDepth++
+                    i++
+                }
+                stopAtClosingBrace && src[i] == '}' -> {
+                    braceDepth--
+                    if (braceDepth == 0) return i + 1
+                    i++
+                }
                 else -> i++
             }
         }
-        return LiteralStats(maxSingle, total)
+        return i
     }
 
     private fun skipLineComment(src: String, start: Int): Int {
@@ -162,27 +195,47 @@ class HardcodedDataGuardTest {
         return i
     }
 
-    private fun readRawString(src: String, start: Int): Pair<Int, Int> {
-        val contentStart = start + 3
-        var i = contentStart
+    private fun readRawString(src: String, start: Int, acc: LiteralAccumulator): Int {
+        var i = start + 3
+        var bytes = 0
         while (i < src.length) {
-            if (src.startsWith("\"\"\"", i)) {
-                while (i < src.length && src[i] == '"') i++
-                return i to modifiedUtf8Bytes(src.substring(contentStart, i - 3))
+            when {
+                src.startsWith("\"\"\"", i) -> {
+                    val quoteStart = i
+                    while (i < src.length && src[i] == '"') i++
+                    bytes += i - quoteStart - 3
+                    acc.record(bytes)
+                    return i
+                }
+                src.startsWith("\${", i) -> i = scanCode(src, i + 2, stopAtClosingBrace = true, acc = acc)
+                else -> {
+                    bytes += modifiedUtf8CharBytes(src[i])
+                    i++
+                }
             }
-            i++
         }
-        return src.length to modifiedUtf8Bytes(src.substring(contentStart))
+        acc.record(bytes)
+        return i
     }
 
-    private fun readQuotedString(src: String, start: Int): Pair<Int, Int> {
-        val contentStart = start + 1
-        var i = contentStart
+    private fun readQuotedString(src: String, start: Int, acc: LiteralAccumulator): Int {
+        var i = start + 1
+        var bytes = 0
         while (i < src.length && src[i] != '"') {
-            i += if (src[i] == '\\' && i + 1 < src.length) 2 else 1
+            when {
+                src[i] == '\\' && i + 1 < src.length -> {
+                    bytes += modifiedUtf8CharBytes(src[i]) + modifiedUtf8CharBytes(src[i + 1])
+                    i += 2
+                }
+                src.startsWith("\${", i) -> i = scanCode(src, i + 2, stopAtClosingBrace = true, acc = acc)
+                else -> {
+                    bytes += modifiedUtf8CharBytes(src[i])
+                    i++
+                }
+            }
         }
-        val bytes = modifiedUtf8Bytes(src.substring(contentStart, i))
-        return (if (i < src.length) i + 1 else i) to bytes
+        acc.record(bytes)
+        return if (i < src.length) i + 1 else i
     }
 
     private fun skipCharLiteral(src: String, start: Int): Int {
