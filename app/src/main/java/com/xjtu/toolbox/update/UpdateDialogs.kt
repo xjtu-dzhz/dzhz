@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -308,8 +309,26 @@ fun AutoUpdateDialog(
 
             Spacer(Modifier.height(16.dp))
 
-            // 下载按钮
-            if (downloadUrl.isNotEmpty()) {
+            // PR 测试包要登录 GitHub 才能直接下；没登录就交给浏览器
+            val github by com.xjtu.toolbox.community.SecureGithubSession.get().login.collectAsState()
+            if (updateInfo.prNumber > 0 && github == null) {
+                Button(
+                    onClick = {
+                        com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
+                        show.value = false
+                    },
+                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("去浏览器下载", color = MiuixTheme.colorScheme.onPrimary)
+                }
+                Text(
+                    "浏览器里要登录过 GitHub。也可以在「岱宗盒子 Dev」的开发者选项里登录，直接下载安装。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            } else if (downloadUrl.isNotEmpty()) {
                 if (isDownloading) {
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),

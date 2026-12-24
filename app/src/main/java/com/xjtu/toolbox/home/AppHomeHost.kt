@@ -332,7 +332,7 @@ internal fun rememberAppHome(
         override val channelBadge: HomeChannelBadge?
             get() = if (channelBadgeNow.value) {
                 com.xjtu.toolbox.main.appChannel?.let {
-                    HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.update.PrBuild.current?.label)
+                    HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.update.PrBuild.current?.let { pr -> "PR #${pr.number}" })
                 }
             } else {
                 null
@@ -341,7 +341,7 @@ internal fun rememberAppHome(
             get() = {
                 when (val pr = com.xjtu.toolbox.update.PrBuild.current) {
                     null -> com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标")
-                    else -> pr.openPage(context)
+                    else -> com.xjtu.toolbox.update.PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(pr.number))
                 }
             }
         override val bulletins: List<Bulletin> get() = bulletinsNow.value

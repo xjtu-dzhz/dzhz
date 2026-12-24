@@ -67,32 +67,18 @@ R2 是默认渠道：正式版（`main`）或预览版的 R2 发布失败时，`
 
 ## PR 测试包
 
-`PR Gate` 对 PR 构建的 Debug 包（`com.xjtu.toolbox.debug`）写入 PR 编号、分支提交号和运行序号。整次 `PR Gate` 成功后，[`pr-preview.yml`](../.github/workflows/pr-preview.yml) 把它发布到 R2，并在 PR 正文末尾维护一个下载徽标（`<!-- dzhz-pr-build:start -->` 与 `<!-- dzhz-pr-build:end -->` 之间，不要手改）。草稿 PR 要贴 `ci/apk` 标签才出包。
+`PR Gate` 给每个 PR 打一个独立应用「岱宗盒子 PR」，和正式版、测试版、Dev 应用同时装着，数据和登录各自独立。草稿 PR 要贴 `ci/apk` 标签、再推送一次才出包。
 
-用 R2 而不是 GitHub 预发布：客户端读 Releases 列表的前 30 条找测试版和开发版，PR 包混进去会把它们挤出去；R2 直链不需要登录，也是默认的下载线路。
+| 应用 | 包名 | 签名 | 更新来源 |
+|---|---|---|---|
+| 正式版、测试版 | `com.xjtu.toolbox` | 正式签名 | R2、GitHub Releases |
+| 岱宗盒子 Dev | `com.xjtu.toolbox.dev` | 正式签名 | GitHub Releases |
+| 岱宗盒子 PR | `com.xjtu.toolbox.pr` | 仓库里公开的测试签名 `app/pr-test.keystore` | 该 PR 的 Actions 产物 |
 
-| 对象键 | 用途 |
-|---|---|
-| `apk/pr/<编号>/<运行序号>-<提交前 7 位>/dzhz-pr-<编号>-<提交前 7 位>.apk` | 安装包，`immutable`，每个 PR 保留最近 2 个 |
-| `apk/pr/<编号>/latest.json` | 最新构建的清单（`no-cache`），App 读它检查更新 |
-
-- 客户端：PR 包只收本 PR 中提交不同且运行序号更大的构建，每次启动都检查；「下载线路」和「更新版本类型」对它不起作用。
-- 顺序：同一来源分支的发布依次执行，每次都重新取该 PR 最新的成功构建，运行序号不大于已发布的就不覆盖。
-- 清理：PR 关闭后删除该 PR 的全部对象和正文徽标。没清干净时手动运行 `PR Preview`，它会清理所有已关闭的 PR。
-- 安全：构建任务执行 PR 的代码，只有只读权限、没有密钥；发布任务只检出默认分支，把产物当数据处理，PR 编号和提交号取自 GitHub API。`workflow_run` 只认默认分支上的 workflow，改动合入 `main` 后才生效。
-- 签名：发布时用 PR 测试包专用密钥重签，前后构建可以覆盖安装。不得用正式签名，否则 PR 里的代码能冒充正式版。从 Actions 直接下载的产物和旧的 PR 包签名不同，换成徽标下载的包前要先卸载。
-
-除上面的 `R2_*` 外还需要两个仓库 secret：
-
-| Secret | 用途 |
-|---|---|
-| `PR_PREVIEW_KEYSTORE` | PR 测试包密钥库的 base64，别名 `pr-preview` |
-| `PR_PREVIEW_STORE_PASSWORD` | 密钥库口令（密钥口令与它相同） |
-
-生成密钥库（会提示输入口令）：
-
-```bash
-keytool -genkeypair -keystore pr-preview.jks -storetype PKCS12 -alias pr-preview -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=dzhz PR preview"
-```
-
-密钥库换掉后，已装的 PR 包都要卸载重装，请妥善备份。
+- 产物名是 `dzhz-pr-<编号>.apk`，不套压缩包，保留 7 天，过期要重跑 CI。所有 PR 共用这一个应用，换着测直接覆盖安装；内部版本号固定为 100000，免得从新的换到旧的被当成降级。
+- 版本名形如 `6.7.0-pr.1134.5678.1a2b3c4`（PR 编号、运行序号、提交号）。打包时三样缺一样就失败；本地打包不传这些参数，仍是 `.debug`，不冒用这个应用。
+- 怎么装：在 Dev 应用的 设置 → 开发者选项 → PR 与 CI 里选一个 PR。登录 GitHub 账号后直接下载安装，没登录就跳到浏览器（浏览器里也要登录过 GitHub）。追踪某个 PR 后，每次启动查一次，有新包就提示。PR 包自己也会查，只收本 PR 的新包。
+- 直接下载要求 GitHub 应用 `dzhz-community` 有 Actions 只读权限；查询不用登录，但每个网络地址每小时只有 60 次。
+- 正文徽标：[`pr-preview.yml`](../.github/workflows/pr-preview.yml) 在 `PR Gate` 跑完后更新 PR 正文末尾 `<!-- dzhz-pr-build:start -->` 与 `<!-- dzhz-pr-build:end -->` 之间的内容，不要手改。它由 `workflow_run` 触发，只认 `main` 上的版本。
+- 安全：测试签名是公开的，PR 也能改自己的打包流程，所以包里写的编号不能证明来源。Dev 应用下载前按 GitHub 的运行记录核对它来自本仓库的 `pr-gate.yml` 和这个 PR 的分支，下载后核对 SHA-256、包名、编号和提交号。这只说明来自哪个 PR，不说明代码没问题：外部贡献者的 PR 先看代码再装。
+- 不得把正式签名给 PR 构建用，也不得用测试签名签其他应用。

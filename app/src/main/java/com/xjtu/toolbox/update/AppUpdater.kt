@@ -98,7 +98,10 @@ data class AppUpdateInfo(
     val versionCode: Int = 0,
     /** 清单里的备用下载地址，主地址失败时依次尝试。 */
     val mirrors: List<String> = emptyList(),
-    /** 来自哪个 PR 的测试构建；0 = 不是。 */
+    /**
+     * 来自哪个 PR 的测试包；0 = 不是。测试包是 GitHub Actions 的产物：[downloadUrl] 要带 GitHub 登录，
+     * 没登录时去浏览器打开 [releaseUrl]。
+     */
     val prNumber: Int = 0,
 )
 
@@ -317,30 +320,12 @@ object AppUpdater {
             response.body?.string() ?: error("服务器没有返回内容")
         }
 
-    /** 该 PR 已发布的最新构建，不跟本机比。 */
-    internal suspend fun fetchPrBuild(build: PrBuild): PrBuildManifest = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(build.manifestUrl)
-            .header("Accept", "application/json")
-            .header("User-Agent", "XJTUToolBox/${BuildConfig.VERSION_NAME}")
-            .build()
-        val body = manifestClient.newCall(request).execute().use { response ->
-            // 还没发布过，或 PR 关闭后已清理
-            if (response.code == 404) error("没有找到 PR #${build.number} 的构建，该 PR 可能已关闭")
-            if (!response.isSuccessful) error("服务器响应 ${response.code}")
-            response.body?.string().orEmpty()
-        }
-        build.parseManifest(body) ?: error("PR 构建信息无效")
-    }
-
     /** 仅当远端版本比本机新时返回，给设置里「检查更新」用。PR 测试包只看本 PR 的构建，不看两个参数。 */
     suspend fun check(
         channel: String,
         track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo? {
-        PrBuild.current?.let { pr ->
-            return fetchPrBuild(pr).takeIf(pr::isSupersededBy)?.let(pr::toUpdateInfo)
-        }
+        PrBuild.current?.let { return PrBuild.lookup(it.number, it).update }
         val latest = fetchLatest(channel, track)
         return latest.takeIf {
             isNewerUpdate(BuildConfig.VERSION_NAME, it, track)
@@ -541,13 +526,14 @@ object AppUpdater {
             try {
                 for (url in urls) {
                     try {
-                        downloadTo(url, partial, onProgress)
+                        downloadTo(url, partial, onProgress, github = info.prNumber > 0)
                         if (partial.length() < 100_000L || partial.inputStream().use {
                                 it.read() != 0x50 || it.read() != 0x4B
                             }) {
                             error("下载内容不是有效安装包")
                         }
                         if (sha256Hex(partial) != expected) error("安装包 SHA-256 校验失败")
+                        if (info.prNumber > 0) checkPrPackage(context, partial, info)
                         lastError = null
                         break
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -569,17 +555,32 @@ object AppUpdater {
         }
     }
 
+    /**
+     * PR 测试包只能是「岱宗盒子 PR」这个应用，写着的编号和提交也要对得上：
+     * 打包流程本身在 PR 里就能改，不能让它借这条路换掉别的应用。
+     */
+    private fun checkPrPackage(context: Context, apk: File, info: AppUpdateInfo) {
+        val archive = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: error("下载内容不是有效安装包")
+        val inside = com.xjtu.toolbox.prwatch.InstalledPr.fromVersionName(archive.versionName)
+        if (archive.packageName != PrBuild.PACKAGE || inside == null || PrBuild.label(inside.number, inside.sha) != info.version) {
+            error("这个包和 ${info.version} 对不上，没有安装")
+        }
+    }
+
     /** 边下边看协程还在不在：取消时断开连接，不在后台把整个安装包下完。 */
     private suspend fun downloadTo(
         url: String,
         partial: File,
         onProgress: (Float) -> Unit,
+        github: Boolean = false,
     ) {
-        val call = client.newCall(Request.Builder().url(url).build())
+        val request = Request.Builder().url(url).build()
+        val call = client.newCall(if (github) com.xjtu.toolbox.community.SecureGithubSession.get().authorize(request) else request)
         val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
         val cancelHook = job?.invokeOnCompletion { if (job.isCancelled) call.cancel() }
         try {
             call.execute().use { response ->
+                if (github && response.code in listOf(401, 403)) error("GitHub 没让这个账号下载，可以改去浏览器下载")
                 if (!response.isSuccessful) error("下载失败（${response.code}）")
                 val body = response.body ?: error("下载内容为空")
                 val total = body.contentLength()

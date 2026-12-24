@@ -151,10 +151,10 @@ private class AppSettingsHost(
         com.xjtu.toolbox.dev.DeveloperOptionsScreen(onBack)
     }
 
-    override val onDevOptionsUnlocked: () -> Unit = {
+    override val onDevOptionsUnlocked: (() -> Unit)? = if (com.xjtu.toolbox.dev.DemoOptions.ALWAYS_ON) null else ({
         val message = if (com.xjtu.toolbox.dev.DemoOptions.unlock(context)) "开发者选项已打开" else "保存失败，请重试"
         com.xjtu.toolbox.platform.showBriefMessage(message)
-    }
+    })
 
     override val versionText: String =
         "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) "（预览版）" else ""}"
@@ -386,7 +386,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     SettingsCard {
         SwitchPreference(
             title = ReminderKind.COMMUNITY_REPLY.title,
-            summary = "自己发的帖子有新回复，需先登录社区",
+            summary = "自己发的帖子有新回复，需先登录 GitHub 账号",
             checked = reminderReply,
             startAction = { SettingsIcon(Icons.Default.Forum, SettingsColors.Purple) },
             onCheckedChange = { on -> commitReminder(ReminderKind.COMMUNITY_REPLY, on) }
@@ -651,9 +651,9 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         if (prBuild != null) {
             ArrowPreference(
                 title = "更新来源",
-                summary = "当前为 ${prBuild.label}，只接收 PR #${prBuild.number} 的最新构建；点按查看该 PR",
+                summary = "当前是 ${PrBuild.label(prBuild.number, prBuild.sha)}，只接收 PR #${prBuild.number} 的新包；点按打开这个 PR",
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
-                onClick = { prBuild.openPage(context) }
+                onClick = { PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(prBuild.number)) }
             )
         } else if (!isDevApp) {
             com.xjtu.toolbox.ui.components.AppDropdownPreference(
@@ -745,7 +745,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                                 pendingUpdate = update
                             } else {
                                 com.xjtu.toolbox.platform.showBriefMessage(
-                                    if (prBuild != null) "已是 PR #${prBuild.number} 的最新构建"
+                                    if (prBuild != null) "已是 PR #${prBuild.number} 最新的包"
                                     else "已是最新版本 v${BuildConfig.VERSION_NAME}"
                                 )
                             }
