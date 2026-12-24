@@ -37,6 +37,9 @@ private class PrefsKeyValueStore(
 
     override fun putStringDurably(key: String, value: String?) {
         val preferences = prefs
+        if (preferences is com.xjtu.toolbox.data.InMemorySharedPreferences) {
+            error("安全存储暂不可用，无法持久保存")
+        }
         val previous = preferences.getString(key, null)
         val editor = preferences.edit()
         val committed = if (value == null) editor.remove(key).commit() else editor.putString(key, value).commit()
