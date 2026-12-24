@@ -76,9 +76,9 @@ class PlainTextButtonGuardTest {
         while (i < src.length) {
             val c = src[i]
             when {
-                inString && c == '\\' -> i++
                 c == '"' -> inString = !inString
-                inString -> Unit
+                // 字符串里只管跳过转义，别的内容丢掉
+                inString -> if (c == '\\') i++
                 src.startsWith("//", i) -> i = src.indexOf('\n', i).let { if (it < 0) src.length else it }
                 c == '(' || c == '{' || c == '[' -> { depth++; out.append(c) }
                 c == ')' || c == '}' || c == ']' -> { if (--depth == 0) return out.toString(); out.append(c) }
