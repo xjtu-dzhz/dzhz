@@ -260,7 +260,7 @@ internal class WebAgentSession(
         unsent = listOfNotNull(unsent, text).joinToString("\n")
     }
 
-    override fun replaceLastUserAndSend(newText: String, config: AgentConfig) {
+    override fun replaceLastUserAndSend(newText: String, config: AgentConfig, addedImages: List<String>) {
         val text = newText.trim()
         if (text.isBlank()) return
         cancelTurn()
@@ -415,7 +415,7 @@ internal class WebAgentSession(
                 apiKey = config.apiKey.takeIf { demo && it != SAVED_KEY_MASK },
                 searchApiKey = config.searchApiKey.takeIf { demo && it != SAVED_KEY_MASK },
                 persona = config.persona.takeIf { demo },
-                apiFormat = config.apiFormat.takeIf { demo },
+                apiFormat = config.apiFormat,
             ),
         ),
     ).map { }

@@ -17,6 +17,15 @@ object ProvinceCode {
         "65" to "新疆", "71" to "台湾", "81" to "香港", "82" to "澳门"
     )
 
+    /**
+     * 本科学号里的入学年：十位数字，第 2-3 位是年份后两位。登录名可能是手机号，研究生学号的年份也不在这个位置，
+     * 算出来不像在校生（不在最近八年内）就返回 null，不猜。
+     */
+    fun enrollYear(studentId: String, thisYear: Int): Int? {
+        if (studentId.length != 10 || studentId.any { it !in '0'..'9' }) return null
+        return (2000 + studentId.substring(1, 3).toInt()).takeIf { it in thisYear - 8..thisYear }
+    }
+
     /** 学号不够长或省码不在表里时返回 null，不猜。 */
     fun of(studentId: String): String? {
         if (studentId.length < 5) return null

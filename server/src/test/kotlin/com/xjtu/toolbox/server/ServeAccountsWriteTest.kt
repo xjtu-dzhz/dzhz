@@ -311,4 +311,22 @@ class ServeAccountsWriteTest {
             assertEquals(404, missing.statusCode(), "表里没有的账号没有可改的密码")
         }
     }
+
+    /** 登录页登进来的账号只有单份凭据：切走之前要进账号表，删它也得真删掉。 */
+    @Test
+    fun `登录页登的账号：切到别的账号后还在表里，删掉时凭据一起清`() {
+        withAccountsServer { serve ->
+            // 与登录成功后落盘的样子一致：单份凭据，账号表里没有它
+            JvmCredentialStore().save(AccountsFixture.STUDENT_NO, AccountsFixture.PASSWORD)
+            serve.store.upsert(Account(accountId = "2230000009", password = "pw", accountType = AccountType.UNDERGRADUATE), setActive = false)
+
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"2230000009"}""").statusCode())
+            assertEquals(AccountsFixture.PASSWORD, serve.store.get(AccountsFixture.STUDENT_NO)?.password)
+
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"${AccountsFixture.STUDENT_NO}"}""").statusCode())
+            assertEquals(200, serve.post(ACCOUNT_DELETE, """{"id":"${AccountsFixture.STUDENT_NO}","confirm":true}""").statusCode())
+            assertNull(serve.store.get(AccountsFixture.STUDENT_NO))
+            assertNull(JvmCredentialStore().load())
+        }
+    }
 }

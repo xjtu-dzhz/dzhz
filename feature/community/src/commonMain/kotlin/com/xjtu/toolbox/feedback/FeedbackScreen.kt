@@ -98,9 +98,11 @@ import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -491,18 +493,21 @@ private fun AskForm(
         val sentCategory = submission.category
         submitScope.launch {
             val ticket = store.newTicket()
-            val result = runCatching {
-                source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = store.anonId())
+            // 请求发出去就收不回：退出页面也等它回来，把工单记下，不然回复查不到、再发就是重复的一条
+            val result = withContext(NonCancellable) {
+                runCatching {
+                    source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = store.anonId())
+                }.onSuccess {
+                    store.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
+                    if (store.draft.trim() == text) store.draft = ""
+                }
             }
             submission.submitting = false
             result.onSuccess {
-                // 后端收下了就一定记进「我的反馈」，不管这时表单还在不在：否则这条工单查不到回复，重试又是一个新工单号
-                store.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
                 onSubmitted()
                 // 只清发出去的那份草稿、只给它挂回执：发送期间又写了新内容的留着，
                 // 也不能让新内容的发送键亮「已发送」——它还没发
-                if (store.draft.trim() == text) {
-                    store.draft = ""
+                if (submission.content.trim() == text) {
                     submission.content = ""
                     submission.discardSnapshot()
                     submission.sentTicket = ticket

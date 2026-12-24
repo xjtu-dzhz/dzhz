@@ -178,6 +178,9 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             // 后者省掉 `GET https://login.xjtu.edu.cn/cas/jwt/publicKey` 那一枪。
             sessionManager.fpVisitorId = credentials.fpVisitorId
             sessionManager.cachedRsaKey = credentials.rsaPublicKey
+            // 等短信这段时间里，账号管理那头可能已经切到别的账号（见 [adoptAccount]）：之后的收尾都不能再动当前账号
+            val epoch = AccountContext.switchEpoch
+            fun replaced() = AccountContext.switchEpoch != epoch || AccountContext.activeAccountId != user
 
             return try {
                 // 用教务 + 一网通办验证凭据（与桌面、安卓同一判据）：这两个站校外也能直连。
@@ -193,6 +196,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
                         }
                 }
 
+                if (replaced()) return LoginOutcome.Failed(REPLACED_MESSAGE, retryable = true)
                 // 成功才记住（学号密码 + 设备指纹 + 公钥）
                 credentials.save(user, password)
                 sessionManager.fpVisitorId?.let { credentials.fpVisitorId = it }
@@ -202,6 +206,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (replaced()) return LoginOutcome.Failed(REPLACED_MESSAGE, retryable = true)
                 // 没登上去就别占着命名空间：否则所有按账号分目录的存储会开始写一个不存在的账号
                 AccountContext.activeAccountId = null
                 sessionManager.reconfigureForAnonymous()
@@ -327,6 +332,8 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
 
         /** 学生评教（`qms`）。`/api/jwxt/evaluations*` 进门时用它。 */
         const val QMS_SITE_KEY = QmsSession.SITE_KEY
+
+        private const val REPLACED_MESSAGE = "登录过程中切换了账号，这次登录已取消"
 
         /** 登录时用来验证账号的站点，必须成功。 */
         private val VERIFY_SITE_KEYS = listOf(JWXT_SITE_KEY, YWTB_SITE_KEY)

@@ -14,6 +14,8 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -88,8 +90,13 @@ object AgentLocation {
     }
 
     /** 当前位置 (纬度, 经度)；没授权、定位关了、15 秒内没定到返回 null。两分钟内的上次位置直接用。 */
+    suspend fun current(context: Context): Pair<Double, Double>? = lock.withLock { locate(context) }
+
+    /** 同一轮里几个工具会一起来要位置：等授权、等打开定位的回音只有一格，得一个一个来。 */
+    private val lock = Mutex()
+
     @android.annotation.SuppressLint("MissingPermission")
-    suspend fun current(context: Context): Pair<Double, Double>? {
+    private suspend fun locate(context: Context): Pair<Double, Double>? {
         if (!ensurePermission(context)) return null
         val lm = context.getSystemService(LocationManager::class.java) ?: return null
         if (!ensureEnabled(context, lm)) return null

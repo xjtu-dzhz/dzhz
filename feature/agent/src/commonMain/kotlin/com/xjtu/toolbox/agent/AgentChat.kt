@@ -118,11 +118,15 @@ internal fun ChatPanel(
         }
     }
     var editingLast by rememberSaveable { mutableStateOf(false) }
+    // 「改上一条」只对点它的那段对话有效：带着这个状态切到别的对话，一发送就会删掉那边的最后一轮
+    var editingIn by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(vm.currentSessionId) { if (editingLast && editingIn != vm.currentSessionId) editingLast = false }
     LaunchedEffect(vm.draft) {
         vm.draft?.let {
             input = it
             // 收起前正改着上一句的，接着改；中间换了会话或来了别的草稿就不算
             editingLast = panel?.keptEdit == vm.currentSessionId to it
+            editingIn = vm.currentSessionId
             panel?.keptEdit = null
             vm.draft = null
         }
@@ -211,9 +215,9 @@ internal fun ChatPanel(
         vm.draftImages = emptyList()
         keyboard?.hide()
         panel?.expand(false)
-        if (editingLast) {
+        if (editingLast && editingIn == vm.currentSessionId) {
             editingLast = false
-            vm.replaceLastUserAndSend(text, config)
+            vm.replaceLastUserAndSend(text, config, images)
         } else {
             val context = vm.draftContext
             vm.draftContext = null
@@ -387,6 +391,7 @@ internal fun ChatPanel(
                         onEdit = {
                             input = row.msg.content
                             editingLast = true
+                            editingIn = vm.currentSessionId
                         },
                     )
                     is AgentRow.Assistant -> PushFlash(

@@ -1151,7 +1151,10 @@ private fun PostWidgetView(
                             scope.launch {
                                 state = PostState.Busy
                                 editing = false
-                                state = publishPost(w, onTool, title.trim(), body.trim(), category)
+                                // 发出去的帖子收不回：卡片滑出屏幕也要等到结果记下，不然回来看到的还是「发布」
+                                state = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                                    publishPost(w, onTool, title.trim(), body.trim(), category)
+                                }
                             }
                         },
                     )

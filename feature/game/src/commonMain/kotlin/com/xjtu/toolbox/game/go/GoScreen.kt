@@ -290,7 +290,7 @@ private fun GoResultDialog(state: GoGameState, onDismiss: () -> Unit) {
             Text(
                 if (r != null) {
                     "黑 ${r.blackArea} 子，贴 3.75 子后 ${formatTwoDecimals(r.blackFinal)}\n" +
-                        "白 ${r.whiteArea} 子\n胜 ${formatTwoDecimals(r.margin)} 子"
+                        "白 ${r.whiteArea} 子，加 3.75 子后 ${formatTwoDecimals(r.whiteFinal)}\n胜 ${formatTwoDecimals(r.margin)} 子"
                 } else {
                     "对方中途认输"
                 },

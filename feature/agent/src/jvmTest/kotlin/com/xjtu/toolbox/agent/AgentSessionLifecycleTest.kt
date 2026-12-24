@@ -61,4 +61,47 @@ class AgentSessionLifecycleTest {
         }
         override fun isLocked(id: String) = metadata[id]?.locked == true
     }
+
+    /** 先出半句，再一直等着：模拟生成到一半。 */
+    private class Hanging : AgentTransport {
+        override suspend fun stream(
+            config: AgentConfig, reqBody: kotlinx.serialization.json.JsonObject,
+            onDelta: suspend (String) -> Unit, onReasoningDelta: suspend (String) -> Unit,
+        ): AgentStreamResult {
+            onDelta("已经帮你加好了")
+            kotlinx.coroutines.awaitCancellation()
+        }
+    }
+
+    private fun runningChat(store: Sessions): AgentViewModel {
+        Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+        val vm = AgentViewModel(object : AgentHost { override fun transport(): AgentTransport = Hanging() })
+        vm.bind(store)
+        vm.sendMessage("把周五实验加进日程", AgentConfig(apiKey = "k"))
+        awaitUntil { vm.messages.any { it.role == "assistant" } }
+        return vm
+    }
+
+    @Test fun leavingARunningChatKeepsWhatWasAlreadySaid() {
+        val store = Sessions()
+        val vm = runningChat(store)
+        val id = vm.currentSessionId!!
+        vm.newSession()
+        assertNull(vm.currentSessionId)
+        awaitUntil { store.load(id)?.messages.orEmpty().any { it.role == "assistant" } }
+        val saved = store.load(id)!!
+        assertTrue(saved.messages.any { it.role == "assistant" && "已经帮你加好了" in it.content })
+        assertTrue("把周五实验加进日程" in saved.llmHistory)
+    }
+
+    @Test fun deletingARunningChatDoesNotBringItBack() {
+        val store = Sessions()
+        val vm = runningChat(store)
+        val id = vm.currentSessionId!!
+        vm.deleteSession(id)
+        awaitUntil { store.load(id) == null }
+        Thread.sleep(100)
+        assertNull(store.load(id))
+        assertTrue(store.list().none { it.id == id })
+    }
 }
