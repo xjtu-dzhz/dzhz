@@ -724,7 +724,7 @@ fun buildTermSyncPlan(
         val reminder = reminders?.changeFor(key.uid, previous)
         when {
             // 写过、现在没了：用户自己删的，不再加回来
-            previous == null && key.uid in managedSnapshots -> protectedCount++
+            previous == null && destination.calendarId != null && key.uid in managedSnapshots -> protectedCount++
             previous == null -> changes += CalendarSyncChange(key, fields, null, destination, reminder)
             previous.fields == fields && reminder == null -> unchangedUids += key.uid
             previous.fields != fields && previous.fields != managedSnapshots[key.uid] -> protectedCount++
