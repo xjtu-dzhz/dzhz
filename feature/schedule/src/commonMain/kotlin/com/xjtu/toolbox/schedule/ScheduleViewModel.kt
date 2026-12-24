@@ -737,11 +737,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
      * 返回要自动切过去的学期（当前学期没课、按日期推算的学期有课时），否则 null。
      */
     private suspend fun loadOnline(source: JwxtScheduleSource, lastTerm: String, ensureSameAccount: () -> Unit): String? = supervisorScope {
+        var termConfirmed = true
         val termDeferred = async {
             try {
                 source.currentTerm()
             } catch (e: Exception) {
                 if (e is SessionExpiredFailure) throw e
+                termConfirmed = false
                 Log.w(TAG, "getCurrentTerm failed, trying cache", e)
                 // 教务的「当前学期」接口偶发返回空行或超时：按日期推一个，别把整页拖成错误页
                 lastTerm.ifEmpty { XjtuTime.expectedTermCode() ?: throw RuntimeException("网络不可用且无缓存学期数据，请连网后重试") }
@@ -813,8 +815,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
         val termCode = termDeferred.await()
         ensureSameAccount()
-        currentTermCode = termCode
-        ScheduleCache.writeCurrentTerm(cache, termCode)
+        // 没问到时 termCode 只是上次看的学期，不能盖掉已知的当前学期，否则旧课会被自动同步进系统日历
+        if (termConfirmed || currentTermCode.isEmpty()) {
+            currentTermCode = termCode
+            ScheduleCache.writeCurrentTerm(cache, termCode)
+        }
         // 用户本次主动切过学期时，不要再把视图拽回当前学期
         val keepUserTerm = userPickedTerm && lastTerm.isNotEmpty() && lastTerm != termCode
         if (!keepUserTerm) {
@@ -933,12 +938,15 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             try {
                 withContext(host.io) {
                     withSessionGuard(current) guarded@{
+                        // 没问到就留空，不拿正在看的学期顶替当前学期
+                        var fallbackTerm = ""
                         val actualCurrent = try {
                             source.currentTerm()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            viewing.ifEmpty { readCachedTerms().firstOrNull() ?: throw e }
+                            fallbackTerm = viewing.ifEmpty { readCachedTerms().firstOrNull() ?: throw e }
+                            ""
                         }
                         if (!current() || gen != loadGen) return@guarded
                         if (actualCurrent.isNotEmpty()) {
@@ -947,7 +955,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         }
                         mergeTermNames(source, cache)
                         checkSessionGuard()
-                        val termCode = viewing.ifEmpty { actualCurrent }
+                        val termCode = viewing.ifEmpty { actualCurrent.ifEmpty { fallbackTerm } }
                         if (viewing.isEmpty() && termCode.isNotEmpty()) {
                             withContext(Dispatchers.Main.immediate) {
                                 if (current() && gen == loadGen && selectedTermCode.isEmpty()) selectTerm(termCode)

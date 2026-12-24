@@ -272,17 +272,19 @@ internal class ScheduleCalendarSync(
             }
             val plan = buildTermSyncPlan(destination, desired, termRead.snapshots, managed, termRead.protectedKeys)
             if (!current()) return@run
+            // 没有变更时可能只弹出改名框、不会走到确认，所以快照在这里就补上
+            val existingCalId = destination.calendarId
+            if (!plan.hasMutations && existingCalId != null) {
+                withContext(host.io) {
+                    CalendarSyncStateStore.writeManagedSnapshots(
+                        account, term, existingCalId, updatedManagedSnapshots(managed, desired, plan),
+                    )
+                }
+                if (!current()) return@run
+            }
             if (!plan.hasMutations && !enableAutoSyncOnConfirm && !(destination.isAppOwned && canRename)) {
                 val now = nowMs()
                 val fp = termSyncFingerprint(term, destination.calendarId, desired)
-                val existingCalId = destination.calendarId
-                if (existingCalId != null) {
-                    withContext(host.io) {
-                        CalendarSyncStateStore.writeManagedSnapshots(
-                            account, term, existingCalId, updatedManagedSnapshots(managed, desired, plan),
-                        )
-                    }
-                }
                 prefs = CalendarSyncStateStore.updatePreferences(account) {
                     it.copy(
                         lastSyncTerm = term,
@@ -452,6 +454,8 @@ internal class ScheduleCalendarSync(
         val account = vm.accountId
         val term = vm.selectedTermCode
         if (account.isEmpty() || account != host.login.accountId || !CalendarSyncKey.isValidTermCode(term)) return
+        // 只自动写当前学期：翻看别的学期、或还不知道当前学期时都不碰日历
+        if (term != vm.currentTermCode) return
         val activePrefs = CalendarSyncStateStore.readPreferences(account)
         loadedAccountId = account
         prefs = activePrefs
@@ -463,7 +467,8 @@ internal class ScheduleCalendarSync(
         val totalWeeks = vm.totalWeeks.coerceAtLeast(TermWeeks.DEFAULT_TOTAL_WEEKS)
         val current = {
             captured() && host.login.accountId == account && vm.accountId == account &&
-                vm.selectedTermCode == term && vm.startOfTerm == start && vm.courses === courses &&
+                vm.selectedTermCode == term && vm.currentTermCode == term &&
+                vm.startOfTerm == start && vm.courses === courses &&
                 CalendarSyncStateStore.readPreferences(account).autoSyncEnabled
         }
         if (!writer.hasAuthorization(readOnly = false)) {

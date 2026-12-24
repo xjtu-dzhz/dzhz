@@ -182,7 +182,10 @@ fun ScheduleScreen(
         s.calendarSync.refreshPreferences()
     }
     // 课表数据更新、节假日重算或切换学期时触发自动同步（不依赖 ContentObserver，避免自触发回环）
-    LaunchedEffect(vm.teachingSyncRevision, vm.selectedTermCode, vm.accountId, host.systemCalendarWriter) {
+    // 当前学期也是 key：它常比课表晚知道，落定后要补触发一次
+    LaunchedEffect(
+        vm.teachingSyncRevision, vm.selectedTermCode, vm.currentTermCode, vm.accountId, host.systemCalendarWriter,
+    ) {
         if (host.systemCalendarWriter == null) return@LaunchedEffect
         kotlinx.coroutines.delay(600)
         s.calendarSync.runAutoSyncIfNeeded()

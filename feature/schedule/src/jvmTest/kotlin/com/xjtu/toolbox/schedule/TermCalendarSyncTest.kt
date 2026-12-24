@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.core.net.TermStartData
 import com.xjtu.toolbox.platform.keyValueStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,6 +30,8 @@ class TermCalendarSyncTest {
     private val testDispatcher = StandardTestDispatcher()
     private val term = "2026-2027-1"
     private val start = LocalDate(2026, 9, 7)
+    private val oldTerm = "2025-2026-2"
+    private val oldStart = LocalDate(2026, 3, 2)
     private lateinit var accountId: String
 
     @BeforeTest fun setUp() {
@@ -50,6 +54,10 @@ class TermCalendarSyncTest {
         val protectedByCalendar = linkedMapOf<Long, MutableSet<CalendarSyncKey>>()
         var appCalendarId: Long? = null
         var applyCalls = 0
+        var renameSupported = false
+
+        override val renameCalendar: (suspend (CalendarSyncKey, CalendarSyncDestination, String, () -> Boolean) -> Unit)?
+            get() = if (renameSupported) { _, _, _, _ -> } else null
 
         override fun hasAuthorization(readOnly: Boolean): Boolean =
             if (readOnly) readGranted else readGranted && writeGranted
@@ -121,12 +129,43 @@ class TermCalendarSyncTest {
         }
     }
 
-    private fun makeHost(writer: FakeWriter, courses: List<CourseItem>): Pair<ScheduleHost, ScheduleViewModel> {
+    /** 课表按学期从缓存取；[currentTerm] 决定「当前学期」接口答什么、什么时候答。 */
+    private inner class FakeSource(
+        private val courses: (String) -> List<CourseItem>,
+        private val currentTerm: suspend () -> String,
+    ) : JwxtScheduleSource {
+        override fun termNames() = emptyMap<String, String>()
+        override fun termWeeksOf(term: String): Int? = null
+        override suspend fun currentTerm() = currentTerm.invoke()
+        override suspend fun termList() = listOf(term, oldTerm)
+        override suspend fun schedule(term: String?) = SourceSchedule(courses(term.orEmpty()))
+        override suspend fun examSchedule(term: String?) = emptyList<ExamItem>()
+        override suspend fun changes(term: String) = emptyList<ScheduleChangeEvent>()
+        override suspend fun termStart(term: String) =
+            TermStartData(term, (if (term == oldTerm) oldStart else start).toString())
+        override suspend fun textbooks(studentId: String, term: String?) = emptyList<TextbookItem>()
+    }
+
+    private val course = CourseItem("高等数学", location = "A", weekBits = "1000", dayOfWeek = 1, startSection = 1, endSection = 2, courseCode = "MATH1")
+    private val oldCourse = course.copy(courseName = "旧学期课", courseCode = "OLD1")
+
+    private fun makeHost(
+        writer: FakeWriter,
+        courses: List<CourseItem>,
+        source: JwxtScheduleSource? = null,
+        currentTermKnown: Boolean = true,
+        lastTerm: String = term,
+    ): Pair<ScheduleHost, ScheduleViewModel> {
         val cache = KeyValueScheduleCacheStore(keyValueStore("schedule_$accountId", retainCorruptCopy = false))
-        ScheduleCache.writeCurrentTerm(cache, term)
-        ScheduleCache.writeLastTerm(cache, term)
+        // 两个都不写才是真的「不知道」：当前学期没记过时，缓存会退回上次看的学期
+        if (currentTermKnown) {
+            ScheduleCache.writeCurrentTerm(cache, term)
+            ScheduleCache.writeLastTerm(cache, lastTerm)
+        }
         ScheduleCache.writeStartDate(cache, term, start, weeks = 4)
         ScheduleCache.writeOptimizedCourses(cache, term, courses)
+        ScheduleCache.writeStartDate(cache, oldTerm, oldStart, weeks = 4)
+        ScheduleCache.writeOptimizedCourses(cache, oldTerm, listOf(oldCourse))
         val host = object : ScheduleHost {
             override val honored = emptySet<ScheduleCapability>()
             override val io = Dispatchers.Unconfined
@@ -140,12 +179,12 @@ class TermCalendarSyncTest {
                 override val hasCredentials = false
             }
             override val session = object : ScheduleSession {
-                override val source = null
-                override val isLoggedIn = false
-                override suspend fun ensureLogin(userInitiated: Boolean) = error("offline")
-                override suspend fun reAuthenticate(userInitiated: Boolean) = error("offline")
+                override val source = source
+                override val isLoggedIn = source != null
+                override suspend fun ensureLogin(userInitiated: Boolean) = source ?: error("offline")
+                override suspend fun reAuthenticate(userInitiated: Boolean) = source ?: error("offline")
                 override suspend fun fetchSchedule(source: JwxtScheduleSource, termCode: String, userInitiated: Boolean) =
-                    error("offline")
+                    ServedSchedule(source.schedule(termCode).courses, "jwxt")
             }
             override val holidays = object : HolidaySource {
                 override fun peekCached(cache: ScheduleCacheStore) = emptyMap<LocalDate, String>()
@@ -279,6 +318,149 @@ class TermCalendarSyncTest {
             advanceUntilIdle()
             assertEquals(CalendarSyncRunStatus.NO_PERMISSION, sync.prefs.lastSyncStatus)
             assertEquals(0, writer.applyCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun autoSyncWritesOnlyTheCurrentTerm() = runTest(testDispatcher) {
+        val writer = FakeWriter()
+        val (host, vm) = makeHost(writer, listOf(course))
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            vm.bind()
+            advanceUntilIdle()
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
+            val sync = ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }
+
+            vm.switchTerm(oldTerm)
+            advanceUntilIdle()
+            assertEquals(listOf("旧学期课"), vm.courses.map { it.courseName })
+            sync.runAutoSyncIfNeeded()
+            assertEquals(0, writer.applyCalls)
+
+            // 手动整学期同步仍可选别的学期
+            sync.prepareTermTimetable()
+            advanceUntilIdle()
+            assertEquals(oldTerm, assertNotNull(sync.termReview).term)
+            sync.dismiss()
+
+            vm.switchTerm(term)
+            advanceUntilIdle()
+            sync.runAutoSyncIfNeeded()
+            assertEquals(1, writer.applyCalls)
+            assertEquals(setOf(term), writer.eventsByCalendar.values.flatMap { it.keys }.map { it.term }.toSet())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun autoSyncWaitsUntilTheCurrentTermIsKnown() = runTest(testDispatcher) {
+        val writer = FakeWriter()
+        val answer = CompletableDeferred<String>()
+        val source = FakeSource({ if (it == term) listOf(course) else listOf(oldCourse) }) { answer.await() }
+        val (host, vm) = makeHost(writer, listOf(course), source, currentTermKnown = false)
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
+            vm.bind()
+            advanceUntilIdle()
+            val sync = ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }
+            vm.switchTerm(oldTerm)
+            advanceUntilIdle()
+            assertEquals("", vm.currentTermCode)
+            assertEquals(listOf("旧学期课"), vm.courses.map { it.courseName })
+            sync.runAutoSyncIfNeeded()
+            assertEquals(0, writer.applyCalls)
+
+            // 当前学期落定后，仍停在旧学期就不写，切回来才写
+            answer.complete(term)
+            vm.refreshSchedule()
+            advanceUntilIdle()
+            assertEquals(term, vm.currentTermCode)
+            sync.runAutoSyncIfNeeded()
+            assertEquals(0, writer.applyCalls)
+            vm.switchTerm(term)
+            advanceUntilIdle()
+            sync.runAutoSyncIfNeeded()
+            assertEquals(1, writer.applyCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun failedCurrentTermLookupDoesNotTurnTheViewedTermIntoTheCurrentOne() = runTest(testDispatcher) {
+        val writer = FakeWriter()
+        val source = FakeSource({ if (it == term) listOf(course) else listOf(oldCourse) }) { error("超时") }
+        // 上次停在旧学期，这次打开和下拉刷新时都问不到当前学期
+        val (host, vm) = makeHost(writer, listOf(course), source, lastTerm = oldTerm)
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
+            vm.bind()
+            advanceUntilIdle()
+            val sync = ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }
+            fun check() {
+                assertEquals(oldTerm, vm.selectedTermCode)
+                assertEquals(listOf("旧学期课"), vm.courses.map { it.courseName })
+                assertEquals(term, vm.currentTermCode)
+                // 后台自动同步读的是缓存里的当前学期
+                assertEquals(term, ScheduleCache.readCurrentTerm(host.cache(accountId)))
+            }
+            check()
+            sync.runAutoSyncIfNeeded()
+            vm.refreshSchedule()
+            advanceUntilIdle()
+            check()
+            sync.runAutoSyncIfNeeded()
+            assertEquals(0, writer.applyCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun unchangedSyncRepairsAStaleSnapshotInAutoAndManualPaths() = runTest(testDispatcher) {
+        val writer = FakeWriter().apply { renameSupported = true }
+        val (host, vm) = makeHost(writer, listOf(course))
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            vm.bind()
+            advanceUntilIdle()
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
+            val sync = ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }
+            sync.runAutoSyncIfNeeded()
+            val calendarId = assertNotNull(writer.appCalendarId)
+            val synced = CalendarSyncStateStore.readManagedSnapshots(accountId, term, calendarId)
+            assertEquals(1, synced.size)
+            fun loseSnapshot() = CalendarSyncStateStore.writeManagedSnapshots(
+                accountId, term, calendarId, synced.mapValues { it.value.copy(location = "更早的教室") },
+            )
+
+            loseSnapshot()
+            sync.runAutoSyncIfNeeded()
+            assertEquals(synced, CalendarSyncStateStore.readManagedSnapshots(accountId, term, calendarId))
+
+            // 手动同步没有变更时只弹出改名框，快照也要补上
+            loseSnapshot()
+            sync.prepareTermTimetable()
+            advanceUntilIdle()
+            assertFalse(assertNotNull(sync.termReview).plan.hasMutations)
+            assertEquals(synced, CalendarSyncStateStore.readManagedSnapshots(accountId, term, calendarId))
+            sync.dismiss()
+
+            // 确认时的保存同样生效
+            sync.setAutoSyncEnabled(true)
+            advanceUntilIdle()
+            val review = assertNotNull(sync.termReview)
+            loseSnapshot()
+            sync.confirmTermSync(review)
+            advanceUntilIdle()
+            assertEquals(synced, CalendarSyncStateStore.readManagedSnapshots(accountId, term, calendarId))
+            assertEquals(1, writer.applyCalls)
         } finally {
             scope.cancel()
         }

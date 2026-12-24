@@ -98,6 +98,8 @@ data class CalendarSyncBatchPlan(
     val removals: List<CalendarSyncRemoval>,
     val unchangedCount: Int,
     val protectedCount: Int,
+    /** 日历现有内容已与课表完全一致的键，与被保护的键区分开，供 [updatedManagedSnapshots] 刷新快照。 */
+    val unchangedUids: Set<String> = emptySet(),
 ) {
     val insertCount: Int get() = changes.count { it.previous == null }
     val updateCount: Int get() = changes.count { it.previous != null }
@@ -575,7 +577,7 @@ fun buildTermSyncPlan(
 ): CalendarSyncBatchPlan {
     val changes = mutableListOf<CalendarSyncChange>()
     val removals = mutableListOf<CalendarSyncRemoval>()
-    var unchanged = 0
+    val unchangedUids = mutableSetOf<String>()
     var protectedCount = 0
 
     for ((key, fields) in desired.entries.sortedBy { it.value.startMs }) {
@@ -588,7 +590,7 @@ fun buildTermSyncPlan(
         val previous = matches.singleOrNull()
         when {
             previous == null -> changes += CalendarSyncChange(key, fields, previous = null, destination = destination)
-            previous.fields == fields -> unchanged++
+            previous.fields == fields -> unchangedUids += key.uid
             managedSnapshots[key.uid] != null && previous.fields != managedSnapshots[key.uid] -> protectedCount++
             else -> changes += CalendarSyncChange(key, fields, previous = previous, destination = destination)
         }
@@ -613,28 +615,27 @@ fun buildTermSyncPlan(
         destination = destination,
         changes = changes,
         removals = removals,
-        unchangedCount = unchanged,
+        unchangedCount = unchangedUids.size,
         protectedCount = protectedCount,
+        unchangedUids = unchangedUids,
     )
 }
 
-/** 同步成功应用后，计算新的「上次由本应用写入」快照表（保留被保护的旧快照以便后续继续识别）。 */
+/**
+ * 同步成功应用后，计算新的「上次由本应用写入」快照表（保留被保护的旧快照以便后续继续识别）。
+ * 内容已一致的键也刷新：上次可能写进了日历却没来得及存快照，不补上，下次调课会被误认成用户手改。
+ */
 fun updatedManagedSnapshots(
     previous: Map<String, CalendarSyncFields>,
     desired: Map<CalendarSyncKey, CalendarSyncFields>,
     plan: CalendarSyncBatchPlan,
 ): Map<String, CalendarSyncFields> {
-    val protectedUids = previous.keys.toMutableSet()
     val result = previous.toMutableMap()
-    val mutatedChangeUids = plan.changes.map { it.key.uid }.toSet()
+    val syncedUids = plan.changes.mapTo(mutableSetOf()) { it.key.uid } + plan.unchangedUids
     val removedUids = plan.removals.map { it.key.uid }.toSet()
     removedUids.forEach { result.remove(it) }
     desired.forEach { (key, fields) ->
-        if (key.uid in mutatedChangeUids) {
-            result[key.uid] = fields
-        } else if (key.uid !in protectedUids) {
-            result[key.uid] = fields
-        }
+        if (key.uid in syncedUids || key.uid !in previous) result[key.uid] = fields
     }
     return result
 }

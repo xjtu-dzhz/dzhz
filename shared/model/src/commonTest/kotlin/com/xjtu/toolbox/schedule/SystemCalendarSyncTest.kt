@@ -244,6 +244,35 @@ class SystemCalendarSyncTest {
     }
 
     @Test
+    fun interruptedUpdateRecoversItsSnapshotButUserEditsStayProtected() {
+        val ns = Uuid.random().toString()
+        val dest = CalendarSyncDestination("岱宗盒子课表", 7, "app.schedule.v2.$ns", isAppOwned = true)
+        val moved = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val edited = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        fun at(room: String) = CalendarSyncFields("示例课", room, "师", 1000L, 2000L)
+        fun desired(room: String) = mapOf(moved to at(room), edited to at(room))
+        fun calendar(room: String) = mapOf(
+            moved to listOf(CalendarSyncSnapshot(1, at(room))),
+            edited to listOf(CalendarSyncSnapshot(2, at("用户手改"))),
+        )
+
+        // 上次已把 moved 改成 B，但快照没存上，仍是 A
+        val stale = mapOf(moved.uid to at("A"), edited.uid to at("A"))
+        val resync = buildTermSyncPlan(dest, desired("B"), calendar("B"), stale)
+        assertFalse(resync.hasMutations)
+        assertEquals(setOf(moved.uid), resync.unchangedUids)
+        assertEquals(1, resync.protectedCount)
+        val recovered = updatedManagedSnapshots(stale, desired("B"), resync)
+        assertEquals(mapOf(moved.uid to at("B"), edited.uid to at("A")), recovered)
+
+        // 再调到 C：moved 正常更新，用户改过的仍跳过
+        val next = buildTermSyncPlan(dest, desired("C"), calendar("B"), recovered)
+        assertEquals(listOf(moved), next.changes.map { it.key })
+        assertEquals(1, next.protectedCount)
+        assertEquals(at("A"), updatedManagedSnapshots(recovered, desired("C"), next)[edited.uid])
+    }
+
+    @Test
     fun stateStorePersistsPreferencesAndClearsWithAccount() {
         val owner = "sample-" + Uuid.random()
         try {
