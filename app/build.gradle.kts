@@ -245,6 +245,15 @@ androidComponents {
     }
 }
 
+// 大肥鱼用的 Rive 运行时（docs/pidai-rive.md）：so 只带 arm64，32 位系统上她是静态图；压缩存放，省 5 MB 多安装包
+androidComponents.onVariants { variant ->
+    variant.packaging.jniLibs.excludes.addAll(
+        "lib/armeabi-v7a/librive-android.so",
+        "lib/armeabi-v7a/libc++_shared.so",
+    )
+    variant.packaging.jniLibs.useLegacyPackaging.set(true)
+}
+
 // 插件只会把 profile 打进非 debuggable 变体（release），debug 不做 AOT、拿它没用。
 baselineProfile {
     // 每次构建都重新采集会要求构建机常驻真机——本项目的 CI 没有设备，
@@ -349,6 +358,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(libs.rive.android)
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.compose.ui:ui-test-junit4")

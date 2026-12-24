@@ -1023,7 +1023,8 @@ private fun SchedulePageHeader(
                 it,
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             )
         }
         dndPrompt?.let {
@@ -1516,6 +1517,9 @@ private fun ScheduleTabContent(
                     if (pagerState.currentPage != targetPage || pagerState.isScrollInProgress) {
                         pagerState.scrollToPage(targetPage)
                     }
+                }
+                com.xjtu.toolbox.ui.input.HorizontalArrowKeys { step ->
+                    (targetPage + step in 0 until pageWeeks).also { if (it) selectWeek(targetPage + step + 1) }
                 }
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                     val weekN = page + 1
