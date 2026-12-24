@@ -66,7 +66,7 @@
 | `image` `imageDark` | 铺满的图片，写了就不看渐变和图案。头图在手机上接近正方形，底部会淡进页面 |
 | `lightText` | 图偏暗、要配白字时写 `true`，App 会再盖一层暗色罩；不写就用深色字，图要画得淡 |
 | `subject` `subjectDark` | 站在大卡上沿的主体，不要就不写 |
-| `subjectWidth` `subjectEnd` `sink` | 主体多宽、中线离右边多远、埋进卡片多深，单位 dp |
+| `subjectWidth` `subjectEnd` `sink` | 主体多宽、中线离大卡右边多远、埋进卡片多深，单位 dp |
 | `pattern` `patternDark` | 平铺小图案：`art`、`size`、`gapX`、`gapY` |
 
 ### 整屏背景 `wallpaper`

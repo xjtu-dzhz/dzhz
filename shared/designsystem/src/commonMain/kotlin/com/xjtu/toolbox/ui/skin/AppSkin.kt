@@ -78,7 +78,7 @@ class SkinHero(
     val subject: SkinArt? = null,
     val subjectDark: SkinArt? = subject,
     val subjectWidth: Dp = 78.dp,
-    /** 主体中线离头部内容右边多远（手机上就是屏幕右边）。 */
+    /** 主体中线离大卡右边多远。 */
     val subjectEnd: Dp = 76.dp,
     val sink: Dp = 0.dp,
     val pattern: SkinPattern? = null,
