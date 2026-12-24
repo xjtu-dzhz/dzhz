@@ -36,7 +36,7 @@ class TextLinkSizeTest {
     fun annotationBarPaddingKeepsWidth() {
         for (fontScale in fontScales) for (label in listOf("笔宽", "撤销", "重做")) {
             val (old, new) = measure(label, fontScale) {
-                with(LocalDensity.current) { PaddingValues(horizontal = 16.dp + 3.sp.toDp()) }
+                with(LocalDensity.current) { PaddingValues(horizontal = 16.5.dp + 3.sp.toDp()) }
             }
             assertTrue(new.width >= old.width, "「$label」字号 $fontScale 倍：原来 $old，现在 $new")
         }

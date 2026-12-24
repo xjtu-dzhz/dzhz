@@ -429,9 +429,9 @@ private fun ReaderContent(
 
 }
 
-/** 画笔栏高度固定、旁边还要给颜色圆点留位置：文字按钮撑满栏高，左右只留到和原来的胶囊一样宽。 */
+/** 画笔栏高度固定、旁边还要给颜色圆点留位置：文字按钮撑满栏高，左右只留到和原来的胶囊差不多宽（多出的 0.5dp 是给字宽取整的余量）。 */
 private val AnnotationBarLinkPadding: PaddingValues
-    @Composable get() = with(LocalDensity.current) { PaddingValues(horizontal = 16.dp + 3.sp.toDp()) }
+    @Composable get() = with(LocalDensity.current) { PaddingValues(horizontal = 16.5.dp + 3.sp.toDp()) }
 
 @Composable
 private fun TextbookAnnotationBar(
