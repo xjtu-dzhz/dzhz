@@ -15,7 +15,8 @@ object SpeechPcm {
         val limit = SAMPLE_RATE * 2 * maxSeconds
         val segments = (bytes + limit - 1) / limit
         val frame = SAMPLE_RATE * 2 / 25
-        return ((bytes + segments * frame - 1) / (segments * frame)) * frame
+        val perSegment = (bytes + segments * frame - 1) / (segments * frame)
+        return perSegment * frame
     }
 
     fun level(samples: ByteArray, byteCount: Int, previous: Float): Float {
@@ -35,7 +36,10 @@ object SpeechPcm {
         require(size in 0..pcm.size)
         val audio = ByteArray(44 + size)
         fun write(offset: Int, value: Int, width: Int) {
-            repeat(width) { audio[offset + it] = (value ushr (8 * it)).toByte() }
+            repeat(width) {
+                val shift = 8 * it
+                audio[offset + it] = (value ushr shift).toByte()
+            }
         }
 
         "RIFF".encodeToByteArray().copyInto(audio)

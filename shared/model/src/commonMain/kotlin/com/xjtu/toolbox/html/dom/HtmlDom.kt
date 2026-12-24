@@ -151,14 +151,136 @@ object HtmlDom {
 
     fun parseWithScriptData(html: String): HtmlElement = parse(html, bodyOnly = false, keepScripts = true)
 
-    private fun parse(html: String, bodyOnly: Boolean, keepScripts: Boolean = false): HtmlElement {
-        val root = HtmlElement(if (bodyOnly) "body" else "#root")
-        val stack = ArrayList<HtmlElement>().apply { add(root) }
-        var i = 0
-        val n = html.length
-        val text = StringBuilder()
+    private fun parse(html: String, bodyOnly: Boolean, keepScripts: Boolean = false): HtmlElement =
+        HtmlDomParser(html, bodyOnly, keepScripts).parse()
 
-        fun openImplicitBody() {
+    private class HtmlDomParser(
+        private val html: String,
+        private val bodyOnly: Boolean,
+        private val keepScripts: Boolean,
+    ) {
+        private val root = HtmlElement(if (bodyOnly) "body" else "#root")
+        private val stack = ArrayList<HtmlElement>().apply { add(root) }
+        private val n = html.length
+        private val text = StringBuilder()
+        private var i = 0
+
+        fun parse(): HtmlElement {
+            while (i < n) step()
+            flushText()
+            return root
+        }
+
+        private fun step() {
+            val c = html[i]
+            if (c != '<') {
+                text.append(c)
+                i++
+                return
+            }
+            if (skipMarkup()) return
+            handleTag(c)
+        }
+
+        // 注释 / doctype / CDATA / 处理指令
+        private fun skipMarkup(): Boolean {
+            if (html.startsWith("<!--", i)) {
+                flushText()
+                val end = html.indexOf("-->", i + 4)
+                i = if (end < 0) n else end + 3
+                return true
+            }
+            if (i + 1 < n && (html[i + 1] == '!' || html[i + 1] == '?')) {
+                flushText()
+                i = skipPastAngle(i)
+                return true
+            }
+            return false
+        }
+
+        private fun handleTag(openChar: Char) {
+            val closing = i + 1 < n && html[i + 1] == '/'
+            val nameStart = if (closing) i + 2 else i + 1
+            if (nameStart >= n || !isAsciiLetter(html[nameStart])) {
+                // 不是标签（比如 "a < b"），当普通文字
+                text.append(openChar)
+                i++
+                return
+            }
+            val nameEnd = readTagNameEnd(nameStart)
+            val tag = html.substring(nameStart, nameEnd).lowercase()
+            val tagEnd = findTagEnd(html, nameEnd)
+            if (!bodyOnly && tagEnd == n) {
+                i = n
+                return
+            }
+            val attrText = html.substring(nameEnd, tagEnd.coerceAtMost(n))
+            i = if (tagEnd >= n) n else tagEnd + 1
+            flushText()
+            if (closing) handleClosingTag(tag) else handleOpeningTag(tag, attrText)
+        }
+
+        private fun readTagNameEnd(from: Int): Int {
+            var j = from
+            while (j < n && (html[j].isLetterOrDigit() || html[j] == '-' || html[j] == ':')) j++
+            return j
+        }
+
+        private fun handleClosingTag(tag: String) {
+            when {
+                bodyOnly && (tag in SHELL_TAGS || tag in SKIP_TAGS) -> Unit
+                tag == "br" -> stack.last().nodes += HtmlElement("br", parent = stack.last())
+                tag == "p" && !closeTo("p") -> stack.last().nodes += HtmlElement("p", parent = stack.last())
+                else -> closeTo(tag)
+            }
+        }
+
+        private fun handleOpeningTag(tag: String, attrText: String) {
+            if (!bodyOnly && tag !in SHELL_TAGS && tag !in HEAD_TAGS) openImplicitBody()
+            if (!bodyOnly && tag in RAW_TAGS) {
+                handleRawTag(tag, attrText)
+                return
+            }
+            if (bodyOnly && tag in SKIP_TAGS) {
+                i = skipPastAngle(html.indexOf("</$tag", i, ignoreCase = true))
+                return
+            }
+            if (bodyOnly && tag in SHELL_TAGS) return
+            closeImplicitParents(tag)
+            appendElement(tag, attrText)
+        }
+
+        private fun handleRawTag(tag: String, attrText: String) {
+            val parent = stack.last()
+            val element = HtmlElement(tag, parseAttributes(attrText), parent)
+            parent.nodes += element
+            val end = findRawTextEnd(html, tag, i)
+            if (keepScripts && tag == "script") element.scriptData = html.substring(i, end)
+            if (tag in TEXT_TAGS && end > i) {
+                val contents = if (tag == "textarea" && html.getOrNull(i) == '\n') i + 1 else i
+                element.nodes += HtmlText(decodeEntities(html.substring(contents, end)))
+            }
+            i = skipPastAngle(end)
+        }
+
+        private fun closeImplicitParents(tag: String) {
+            if (tag in CLOSES_P && stack.any { it.tag == "p" }) closeTo("p")
+            if (tag == "li") {
+                val li = stack.indexOfLast { it.tag == "li" }
+                val list = stack.indexOfLast { it.tag == "ul" || it.tag == "ol" }
+                if (li > 0 && li > list) closeTo("li")
+            }
+        }
+
+        private fun appendElement(tag: String, attrText: String) {
+            val parent = stack.last()
+            val el = HtmlElement(tag, parseAttributes(attrText), parent)
+            parent.nodes += el
+            val selfClosing = attrText.trimEnd().endsWith("/")
+            if (tag !in VOID_TAGS && !selfClosing) stack += el
+        }
+
+        private fun openImplicitBody() {
             val parent = stack.last()
             if (parent.tag == "#root" || parent.tag == "html") {
                 val body = HtmlElement("body", parent = parent)
@@ -167,7 +289,7 @@ object HtmlDom {
             }
         }
 
-        fun flushText() {
+        private fun flushText() {
             if (text.isEmpty()) return
             var raw = decodeEntities(text.toString())
             text.clear()
@@ -177,93 +299,21 @@ object HtmlDom {
             if (raw.isNotEmpty()) parent.nodes += HtmlText(raw)
         }
 
-        fun closeTo(tag: String): Boolean {
+        private fun closeTo(tag: String): Boolean {
             val idx = stack.indexOfLast { it.tag == tag }
             if (idx <= 0) return false
             while (stack.size > idx) stack.removeAt(stack.size - 1)
             return true
         }
 
-        while (i < n) {
-            val c = html[i]
-            if (c != '<') { text.append(c); i++; continue }
-
-            // 注释 / doctype / CDATA / 处理指令
-            if (html.startsWith("<!--", i)) {
-                flushText()
-                val end = html.indexOf("-->", i + 4)
-                i = if (end < 0) n else end + 3
-                continue
-            }
-            if (i + 1 < n && (html[i + 1] == '!' || html[i + 1] == '?')) {
-                flushText()
-                val end = html.indexOf('>', i)
-                i = if (end < 0) n else end + 1
-                continue
-            }
-
-            val closing = i + 1 < n && html[i + 1] == '/'
-            val nameStart = if (closing) i + 2 else i + 1
-            if (nameStart >= n || !(html[nameStart] in 'a'..'z' || html[nameStart] in 'A'..'Z')) {
-                // 不是标签（比如 "a < b"），当普通文字
-                text.append(c); i++; continue
-            }
-            var j = nameStart
-            while (j < n && (html[j].isLetterOrDigit() || html[j] == '-' || html[j] == ':')) j++
-            val tag = html.substring(nameStart, j).lowercase()
-            val tagEnd = findTagEnd(html, j)
-            if (!bodyOnly && tagEnd == n) break
-            val attrText = html.substring(j, (tagEnd).coerceAtMost(n))
-            i = if (tagEnd >= n) n else tagEnd + 1
-            flushText()
-
-            if (closing) {
-                when {
-                    bodyOnly && (tag in SHELL_TAGS || tag in SKIP_TAGS) -> Unit
-                    tag == "br" -> stack.last().nodes += HtmlElement("br", parent = stack.last())
-                    tag == "p" && !closeTo("p") -> stack.last().nodes += HtmlElement("p", parent = stack.last())
-                    else -> closeTo(tag)
-                }
-                continue
-            }
-
-            if (!bodyOnly && tag !in SHELL_TAGS && tag !in HEAD_TAGS) openImplicitBody()
-            if (!bodyOnly && tag in RAW_TAGS) {
-                val parent = stack.last()
-                val element = HtmlElement(tag, parseAttributes(attrText), parent)
-                parent.nodes += element
-                val end = findRawTextEnd(html, tag, i)
-                if (keepScripts && tag == "script") element.scriptData = html.substring(i, end)
-                if (tag in TEXT_TAGS && end > i) {
-                    val contents = if (tag == "textarea" && html.getOrNull(i) == '\n') i + 1 else i
-                    element.nodes += HtmlText(decodeEntities(html.substring(contents, end)))
-                }
-                i = if (end == n) n else html.indexOf('>', end).let { if (it < 0) n else it + 1 }
-                continue
-            }
-            if (bodyOnly && tag in SKIP_TAGS) {
-                val endIdx = html.indexOf("</$tag", i, ignoreCase = true)
-                i = if (endIdx < 0) n else (html.indexOf('>', endIdx).let { if (it < 0) n else it + 1 })
-                continue
-            }
-            if (bodyOnly && tag in SHELL_TAGS) continue
-
-            if (tag in CLOSES_P && stack.any { it.tag == "p" }) closeTo("p")
-            if (tag == "li") {
-                val li = stack.indexOfLast { it.tag == "li" }
-                val list = stack.indexOfLast { it.tag == "ul" || it.tag == "ol" }
-                if (li > 0 && li > list) closeTo("li")
-            }
-
-            val parent = stack.last()
-            val el = HtmlElement(tag, parseAttributes(attrText), parent)
-            parent.nodes += el
-            val selfClosing = attrText.trimEnd().endsWith("/")
-            if (tag !in VOID_TAGS && !selfClosing) stack += el
+        private fun skipPastAngle(pos: Int): Int {
+            if (pos < 0 || pos >= n) return n
+            val gt = html.indexOf('>', pos)
+            return if (gt < 0) n else gt + 1
         }
-        flushText()
-        return root
     }
+
+    private fun isAsciiLetter(ch: Char): Boolean = ch in 'a'..'z' || ch in 'A'..'Z'
 
     private fun findRawTextEnd(html: String, tag: String, from: Int): Int {
         val endTag = "</$tag"
@@ -299,31 +349,63 @@ object HtmlDom {
         var k = 0
         val n = src.length
         while (k < n) {
-            while (k < n && (src[k].isWhitespace() || src[k] == '/')) k++
-            if (k >= n) break
-            val start = k
-            while (k < n && !src[k].isWhitespace() && src[k] != '=' && src[k] != '/' && src[k] != '>') k++
-            val name = src.substring(start, k).lowercase()
-            while (k < n && src[k].isWhitespace()) k++
-            var value = ""
-            if (k < n && src[k] == '=') {
-                k++
-                while (k < n && src[k].isWhitespace()) k++
-                if (k < n && (src[k] == '"' || src[k] == '\'')) {
-                    val q = src[k]
-                    val end = src.indexOf(q, k + 1).let { if (it < 0) n else it }
-                    value = src.substring(k + 1, end)
-                    k = (end + 1).coerceAtMost(n)
-                } else {
-                    val vs = k
-                    while (k < n && !src[k].isWhitespace()) k++
-                    value = src.substring(vs, k)
-                }
+            val start = skipAttrSeparators(src, k)
+            if (start >= n) break
+            val nameEnd = readAttrNameEnd(src, start)
+            val name = src.substring(start, nameEnd).lowercase()
+            var next = skipWhitespace(src, nameEnd)
+            val value = if (next < n && src[next] == '=') {
+                val (parsed, after) = readAttrValue(src, next + 1)
+                next = after
+                parsed
+            } else {
+                ""
             }
             if (name.isNotEmpty() && name !in out) out[name] = decodeEntities(value)
-            if (k == start) k++ // 防御：没有前进就跳过一个字符
+            k = if (next == start) start + 1 else next // 防御：没有前进就跳过一个字符
         }
         return out
+    }
+
+    private fun skipAttrSeparators(src: String, start: Int): Int {
+        var k = start
+        while (k < src.length && (src[k].isWhitespace() || src[k] == '/')) k++
+        return k
+    }
+
+    private fun skipWhitespace(src: String, start: Int): Int {
+        var k = start
+        while (k < src.length && src[k].isWhitespace()) k++
+        return k
+    }
+
+    private fun readAttrNameEnd(src: String, start: Int): Int {
+        var k = start
+        while (k < src.length && isAttrNameChar(src[k])) k++
+        return k
+    }
+
+    private fun isAttrNameChar(ch: Char): Boolean =
+        !ch.isWhitespace() && ch != '=' && ch != '/' && ch != '>'
+
+    private fun readAttrValue(src: String, start: Int): Pair<String, Int> {
+        val k = skipWhitespace(src, start)
+        if (k >= src.length) return "" to src.length
+        val first = src[k]
+        return if (first == '"' || first == '\'') {
+            val rawEnd = src.indexOf(first, k + 1)
+            val end = if (rawEnd < 0) src.length else rawEnd
+            src.substring(k + 1, end) to (end + 1).coerceAtMost(src.length)
+        } else {
+            val end = readUnquotedValueEnd(src, k)
+            src.substring(k, end) to end
+        }
+    }
+
+    private fun readUnquotedValueEnd(src: String, start: Int): Int {
+        var k = start
+        while (k < src.length && !src[k].isWhitespace()) k++
+        return k
     }
 
     private val NAMED_ENTITIES = mapOf(
