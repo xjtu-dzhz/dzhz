@@ -16,3 +16,7 @@ actual fun PlatformSystemBars(darkTheme: Boolean) {
             if (darkTheme) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight
     }
 }
+
+/** 改窗口的明暗会连主题一起翻，单改状态栏文字要动视图控制器，先不做。 */
+@Composable
+actual fun LightStatusBarIcons(light: Boolean) = Unit

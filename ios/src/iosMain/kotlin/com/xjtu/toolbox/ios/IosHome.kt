@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.EXAM_KEY
@@ -40,7 +41,7 @@ import kotlin.time.Clock
  * 只读本机课表缓存，不发请求；没有公告条（bulletins 恒空）。读法与 `DesktopHomeScreen` 一致。
  */
 @Composable
-internal fun IosHomeScreen(onNavigate: (IosTarget) -> Unit) {
+internal fun IosHomeScreen(bottomPadding: Dp, onNavigate: (IosTarget) -> Unit) {
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val accountId = AccountContext.activeAccountId
     val host = remember { IosScheduleHost() }
@@ -91,6 +92,7 @@ internal fun IosHomeScreen(onNavigate: (IosTarget) -> Unit) {
             showQuickActions = iosSettings.showQuickActions,
             onPinQuick = { iosSettings.pinnedQuickRoutes = it },
         ),
+        extraBottomPadding = bottomPadding,
     )
 }
 

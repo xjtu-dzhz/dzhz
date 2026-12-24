@@ -2,6 +2,7 @@ package com.xjtu.toolbox.ios
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.core.net.CampusCardNetApi
 import com.xjtu.toolbox.core.net.CampusEmptyRoomApi
@@ -24,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 internal fun IosPage(
     auth: IosAuth,
     route: AppRoute,
+    /** 浮着的底栏占掉多少。只有首页和课表当参数收，其余的页由 `ProvideBottomPadding` 让开。 */
+    bottomPadding: Dp,
     onAppearanceChanged: () -> Unit,
     onBack: () -> Unit,
     onNavigate: (IosTarget) -> Unit,
@@ -31,7 +34,7 @@ internal fun IosPage(
     val backHome = { onNavigate(IosTarget.App(AppRoute.Main)) }
     val base = IosServeConfig.apiBase
     when (route) {
-        AppRoute.Main -> IosHomeScreen(onNavigate)
+        AppRoute.Main -> IosHomeScreen(bottomPadding, onNavigate)
 
         AppRoute.Settings -> SettingsScreen(
             store = iosSettings,
@@ -45,6 +48,7 @@ internal fun IosPage(
         AppRoute.Schedule -> ScheduleScreen(
             host = remember(base) { IosScheduleHost() },
             onBack = onBack,
+            contentBottomPadding = bottomPadding,
             onNavigate = { r ->
                 when (r) {
                     is AppRoute.Browser -> r.url.takeIf { it.isNotBlank() }?.let(::openInSafari)
