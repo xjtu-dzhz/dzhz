@@ -35,6 +35,19 @@ private class PrefsKeyValueStore(
         if (value == null) prefs.edit().remove(key).apply() else prefs.edit().putString(key, value).apply()
     }
 
+    override fun putStringDurably(key: String, value: String?) {
+        val preferences = prefs
+        val previous = preferences.getString(key, null)
+        val editor = preferences.edit()
+        val committed = if (value == null) editor.remove(key).commit() else editor.putString(key, value).commit()
+        if (!committed) {
+            // commit 先改进程内的值。即使回写磁盘也失败，下一轮仍应读到旧值。
+            val rollback = preferences.edit()
+            if (previous == null) rollback.remove(key).commit() else rollback.putString(key, previous).commit()
+            error("安全存储写入失败")
+        }
+    }
+
     override fun getBoolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
     override fun putBoolean(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()

@@ -22,6 +22,12 @@ internal object WebArchiveIo {
     const val MAX_ZIP_ENTRIES = 2_000
     const val MAX_ZIP_TOTAL_BYTES = 64 * 1024 * 1024
 
+    private const val EOCD_SIG = 0x06054b50L
+    private const val CD_SIG = 0x02014b50L
+    private const val EOCD_MIN_SIZE = 22
+    private const val CD_HEADER_SIZE = 46
+    private const val MAX_COMMENT_SIZE = 65535
+
     private val CRC_TABLE = IntArray(256) { i ->
         var c = i
         repeat(8) { c = if (c and 1 != 0) 0xEDB88320.toInt() xor (c ushr 1) else c ushr 1 }
@@ -59,18 +65,27 @@ internal object WebArchiveIo {
         return out.toByteArray()
     }
 
-    /** 异步有界解压（STORE 与 DEFLATE 均支持，复用浏览器 `DecompressionStream` 并校验安全路径）。 */
+    /** 异步有界解压（STORE 与 DEFLATE 均支持，复用浏览器 `DecompressionStream` 并校验安全路径、长度与 CRC32）。 */
     suspend fun unzipBytes(
         zipBytes: ByteArray,
         maxEntries: Int = MAX_ZIP_ENTRIES,
         maxTotalBytes: Int = MAX_ZIP_TOTAL_BYTES,
     ): Result<Map<String, ByteArray>> {
         if (zipBytes.isEmpty()) return Result.failure(IllegalArgumentException("压缩包是空的"))
+        val expected = runCatching { parseCentralDirectory(zipBytes, maxEntries) }.getOrElse {
+            return Result.failure(it)
+        }
         val deferred = CompletableDeferred<String>()
         unzipZipBase64Async(base64UrlEncode(zipBytes), maxEntries, maxTotalBytes) { payload ->
             if (!deferred.isCompleted) deferred.complete(payload)
         }
-        return decodeUnzipPayload(deferred.await())
+        val decoded = decodeUnzipPayload(deferred.await()).getOrElse {
+            return Result.failure(it)
+        }
+        return runCatching {
+            verifyDecodedEntries(expected, decoded)
+            decoded
+        }
     }
 
     internal fun decodeUnzipPayload(payload: String): Result<Map<String, ByteArray>> = runCatching {
@@ -84,6 +99,83 @@ internal object WebArchiveIo {
             out[name] = base64UrlDecode(b64) ?: error("条目解码失败：$name")
         }
         out
+    }
+
+    private data class CdEntry(
+        val crc32: Long,
+        val compressedSize: Long,
+        val uncompressedSize: Long,
+    )
+
+    private fun u16(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or ((b[off + 1].toInt() and 0xFF) shl 8)
+
+    private fun u32(b: ByteArray, off: Int): Long =
+        u16(b, off).toLong() or (u16(b, off + 2).toLong() shl 16)
+
+    private fun findEocd(zipBytes: ByteArray): Int {
+        val lowest = maxOf(0, zipBytes.size - EOCD_MIN_SIZE - MAX_COMMENT_SIZE)
+        for (i in zipBytes.size - EOCD_MIN_SIZE downTo lowest) {
+            if (u32(zipBytes, i) == EOCD_SIG && u16(zipBytes, i + 20) == zipBytes.size - i - EOCD_MIN_SIZE) {
+                return i
+            }
+        }
+        throw IllegalArgumentException("压缩包缺少有效的目录结尾")
+    }
+
+    private fun parseCentralDirectory(zipBytes: ByteArray, maxEntries: Int): Map<String, CdEntry> {
+        val eocd = findEocd(zipBytes)
+        val count = u16(zipBytes, eocd + 10)
+        val cdOffsetLong = u32(zipBytes, eocd + 16)
+        val cdSizeLong = u32(zipBytes, eocd + 12)
+        val cdValid = u32(zipBytes, eocd + 4) == 0L &&
+            u16(zipBytes, eocd + 8) == count &&
+            count <= maxEntries &&
+            cdOffsetLong <= eocd.toLong() &&
+            cdOffsetLong + cdSizeLong == eocd.toLong()
+        require(cdValid) { "压缩包目录超限或损坏" }
+
+        val entries = linkedMapOf<String, CdEntry>()
+        var off = cdOffsetLong.toInt()
+        repeat(count) {
+            val (name, recordLen, entry) = readCentralEntry(zipBytes, off, eocd)
+            off += recordLen
+            if (name.endsWith('/')) {
+                require(entry.compressedSize == 0L && entry.uncompressedSize == 0L) { "压缩包目录条目异常：$name" }
+                return@repeat
+            }
+            require(ArchivePaths.isSafeRelativePath(name)) { "压缩包包含非法路径：$name" }
+            require(name !in entries) { "压缩包包含重名条目：$name" }
+            entries[name] = entry
+        }
+        require(off == eocd) { "压缩包目录长度不匹配" }
+        return entries
+    }
+
+    private fun readCentralEntry(zipBytes: ByteArray, off: Int, eocd: Int): Triple<String, Int, CdEntry> {
+        require(off <= eocd - CD_HEADER_SIZE && u32(zipBytes, off) == CD_SIG) { "压缩包目录项损坏" }
+        val crc = u32(zipBytes, off + 16)
+        val compressedSize = u32(zipBytes, off + 20)
+        val uncompressedSize = u32(zipBytes, off + 24)
+        val nameLen = u16(zipBytes, off + 28)
+        val recordLen = CD_HEADER_SIZE + nameLen + u16(zipBytes, off + 30) + u16(zipBytes, off + 32)
+        require(nameLen > 0 && recordLen <= eocd - off) { "压缩包目录头不支持" }
+        val name = try {
+            zipBytes.decodeToString(off + CD_HEADER_SIZE, off + CD_HEADER_SIZE + nameLen, throwOnInvalidSequence = true)
+        } catch (e: CharacterCodingException) {
+            throw IllegalArgumentException("压缩包文件名编码无效", e)
+        }
+        return Triple(name, recordLen, CdEntry(crc, compressedSize, uncompressedSize))
+    }
+
+    private fun verifyDecodedEntries(expected: Map<String, CdEntry>, decoded: Map<String, ByteArray>) {
+        require(decoded.size == expected.size) { "压缩包条目数与目录不一致" }
+        decoded.forEach { (name, data) ->
+            val entry = expected[name] ?: throw IllegalArgumentException("压缩包目录缺少条目：$name")
+            require(data.size.toLong() == entry.uncompressedSize) { "压缩包条目长度校验失败：$name" }
+            val actualCrc = crc32(data).toLong() and 0xFFFFFFFFL
+            require(actualCrc == entry.crc32) { "压缩包条目 CRC32 校验失败：$name" }
+        }
     }
 
     private fun crc32(data: ByteArray): Int {

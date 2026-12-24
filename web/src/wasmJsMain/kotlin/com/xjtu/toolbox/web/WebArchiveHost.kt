@@ -8,6 +8,7 @@ import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveScoreReport
+import com.xjtu.toolbox.archive.ArchiveSource
 import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveInspection
 import com.xjtu.toolbox.archive.ArchiveStoreBackend
@@ -93,7 +94,7 @@ internal object WebArchiveHost {
         now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     ): ByteArray = WebArchiveIo.zipBytes(exportArchiveBinary(now))
 
-    /** 远端 ZIP 预览：异步有界解压 + 安全路径校验 + 过滤网页端无法落地的条目。 */
+    /** 远端 ZIP 预览：异步有界解压 + 安全路径校验 + 跳过网页端无法落地的条目并如实计数。 */
     suspend fun planZipBytes(
         zipBytes: ByteArray,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
@@ -102,11 +103,10 @@ internal object WebArchiveHost {
         val entries = WebArchiveIo.unzipBytes(zipBytes).getOrElse {
             return ArchivePlanOutcome.Failed("压缩包读不出来：${it.message ?: it::class.simpleName}")
         }
-        val filtered = withoutUnlandedBinaryFiles(entries)
-        val source = archiveSourceOfBytes(filtered)
+        val source = UnlandedSkippingSource(archiveSourceOfBytes(entries))
         val validated = StoreArchive.inspect(source)
         if (validated is ArchiveInspection.Failed) return ArchivePlanOutcome.Failed(validated.reason)
-        return StoreArchive.plan(source, target, mode)
+        return StoreArchive.plan(source, NoBinaryTarget(target), mode)
     }
 
     /** 远端计划落地：复用 [StoreArchive.apply]。 */
@@ -144,12 +144,20 @@ internal object WebArchiveHost {
         }
     }
 
-    private fun withoutUnlandedBinaryFiles(entries: Map<String, ByteArray>): Map<String, ByteArray> =
-        entries.filterKeys { path ->
-            val parsed = ArchivePaths.parseFilePath(path) ?: return@filterKeys true
-            !ArchiveBinaryPaths.isBinaryRelPath(parsed.first) &&
-                (ArchiveScoreReport.isFamily(parsed.first) || (parsed.second.isEmpty() && WebArchiveRows.of(parsed.first) != null))
-        }
+    private fun isLandedFilePath(path: String): Boolean {
+        val parsed = ArchivePaths.parseFilePath(path) ?: return true
+        return !ArchiveBinaryPaths.isBinaryRelPath(parsed.first) &&
+            (ArchiveScoreReport.isFamily(parsed.first) || parsed.second.isEmpty() && WebArchiveRows.of(parsed.first) != null)
+    }
+
+    private class UnlandedSkippingSource(private val delegate: ArchiveSource) : ArchiveSource by delegate {
+        override fun isBinaryFile(rel: String): Boolean =
+            delegate.isBinaryFile(rel) || !isLandedFilePath(rel)
+    }
+
+    private class NoBinaryTarget(delegate: ArchiveImportTarget) : ArchiveImportTarget by delegate {
+        override fun binaryFileRelPath(relPath: String): String? = null
+    }
 
     /**
      * 「成绩缓存」那一族：端内是店 `score_report_cache` 的 `all` 键（已无写入方，只搬旧数据），

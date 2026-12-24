@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive.remote
 
+import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
 import com.xjtu.toolbox.platform.KeyValueStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +13,8 @@ class WebDavSyncStoreTest {
     private class MemoryKeyValueStore : KeyValueStore {
         val data = mutableMapOf<String, String>()
         val durableWrites = mutableListOf<Pair<String, String?>>()
+        var failOnKey: String? = null
+        var failMessage: String = "storage write failed"
 
         override fun getString(key: String): String? = data[key]
         override fun putString(key: String, value: String?) {
@@ -19,6 +22,7 @@ class WebDavSyncStoreTest {
         }
 
         override fun putStringDurably(key: String, value: String?) {
+            if (key == failOnKey) throw IllegalStateException(failMessage)
             durableWrites += key to value
             putString(key, value)
         }
@@ -41,9 +45,10 @@ class WebDavSyncStoreTest {
     }
 
     private val samplePassword = "test-dav-pass-123"
+    private val paddedPassword = "  $samplePassword  "
 
     @Test
-    fun `saveConfig trims and splits config from credentials durably`() {
+    fun `saveConfig splits config from credentials and preserves password whitespace`() {
         val config = MemoryKeyValueStore()
         val creds = MemoryKeyValueStore()
         val store = WebDavSyncStore(config, creds)
@@ -52,7 +57,7 @@ class WebDavSyncStoreTest {
             serverUrl = "  https://dav.example.com/remote.php/webdav  ",
             remoteDir = "  my-backups  ",
             username = "  alice  ",
-            password = "  $samplePassword  ",
+            password = paddedPassword,
         )
 
         assertEquals("https://dav.example.com/remote.php/webdav", config.getString(WebDavSyncStore.KEY_SERVER_URL))
@@ -61,7 +66,7 @@ class WebDavSyncStoreTest {
         assertNull(config.getString(WebDavSyncStore.KEY_PASSWORD))
 
         assertEquals("alice", creds.getString(WebDavSyncStore.KEY_USERNAME))
-        assertEquals(samplePassword, creds.getString(WebDavSyncStore.KEY_PASSWORD))
+        assertEquals(paddedPassword, creds.getString(WebDavSyncStore.KEY_PASSWORD))
         assertNull(creds.getString(WebDavSyncStore.KEY_SERVER_URL))
 
         assertEquals(2, config.durableWrites.size)
@@ -72,24 +77,110 @@ class WebDavSyncStoreTest {
         assertEquals("https://dav.example.com/remote.php/webdav", loaded.serverUrl)
         assertEquals("my-backups", loaded.remoteDir)
         assertEquals("alice", loaded.username)
-        assertEquals(samplePassword, loaded.password)
+        assertEquals(paddedPassword, loaded.password)
 
         val davConfig = store.toWebDavConfig()
         assertEquals("https://dav.example.com/remote.php/webdav", davConfig.serverUrl)
         assertEquals("my-backups", davConfig.remoteDir)
         assertEquals("alice", davConfig.username)
-        assertEquals(samplePassword, davConfig.password)
-        assertEquals(com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy.DEFAULT_FILE_NAME, davConfig.fileName)
+        assertEquals(paddedPassword, davConfig.password)
+        assertEquals(WebDavUrlPolicy.DEFAULT_FILE_NAME, davConfig.fileName)
     }
 
     @Test
-    fun `blank remoteDir falls back to default directory`() {
+    fun `missing remoteDir defaults while explicit root empty string is preserved`() {
         val config = MemoryKeyValueStore()
         val creds = MemoryKeyValueStore()
         val store = WebDavSyncStore(config, creds)
 
-        store.saveConfig("https://dav.example.com", "   ", "bob", samplePassword)
         assertEquals(WebDavSyncRecord.DEFAULT_REMOTE_DIR, store.load().remoteDir)
+
+        store.saveConfig("https://dav.example.com", "", "bob", samplePassword)
+        assertEquals("", config.getString(WebDavSyncStore.KEY_REMOTE_DIR))
+        assertEquals("", store.load().remoteDir)
+        assertEquals("", store.toWebDavConfig().remoteDir)
+
+        val blankSaved = saveValidatedConfig(store, "https://dav.example.com", "   ", "bob", samplePassword)
+        assertEquals(WebDavSyncRecord.DEFAULT_REMOTE_DIR, blankSaved.getOrThrow().second)
+        assertEquals(WebDavSyncRecord.DEFAULT_REMOTE_DIR, store.load().remoteDir)
+
+        val rootSaved = saveValidatedConfig(store, "https://dav.example.com", "/", "bob", samplePassword)
+        assertEquals("", rootSaved.getOrThrow().second)
+        assertEquals("", store.load().remoteDir)
+        assertEquals("", store.toWebDavConfig().remoteDir)
+
+        val multiSlash = saveValidatedConfig(store, "https://dav.example.com", "///", "bob", samplePassword)
+        assertEquals("", multiSlash.getOrThrow().second)
+        assertEquals("", store.load().remoteDir)
+    }
+
+    @Test
+    fun `saveConfig clears sync metadata only when destination changes`() {
+        val config = MemoryKeyValueStore()
+        val creds = MemoryKeyValueStore()
+        val store = WebDavSyncStore(config, creds)
+
+        store.saveConfig("https://a.example.com", "dzhz-backup", "alice", "pass-1")
+        store.recordUpload(sizeBytes = 512L, etag = "e1", nowMs = 1000L)
+        store.recordDownload(nowMs = 2000L)
+
+        // 仅修改密码时保留既有同步元数据
+        store.saveConfig("https://a.example.com", "dzhz-backup", "alice", "pass-2")
+        val afterPass = store.load()
+        assertEquals(1000L, afterPass.lastUploadAtMs)
+        assertEquals(512L, afterPass.lastUploadSizeBytes)
+        assertEquals(2000L, afterPass.lastDownloadAtMs)
+        assertEquals("e1", afterPass.lastEtag)
+
+        // 修改 serverUrl 清空元数据
+        store.saveConfig("https://b.example.com", "dzhz-backup", "alice", "pass-2")
+        assertMetaCleared(store.load())
+
+        // 修改 remoteDir 清空元数据
+        store.recordUpload(sizeBytes = 1024L, etag = "e2", nowMs = 3000L)
+        store.recordDownload(nowMs = 4000L)
+        store.saveConfig("https://b.example.com", "", "alice", "pass-2")
+        assertMetaCleared(store.load())
+
+        // 修改 username 清空元数据
+        store.recordUpload(sizeBytes = 2048L, etag = "e3", nowMs = 5000L)
+        store.recordDownload(nowMs = 6000L)
+        store.saveConfig("https://b.example.com", "", "carol", "pass-2")
+        assertMetaCleared(store.load())
+    }
+
+    @Test
+    fun `saveValidatedConfig returns failure and rolls back when storage fails`() {
+        val config = MemoryKeyValueStore()
+        val creds = MemoryKeyValueStore()
+        val store = WebDavSyncStore(config, creds)
+
+        store.saveConfig("https://a.example.com", "dir-a", "alice", "old-pass")
+        store.recordUpload(sizeBytes = 256L, etag = "e1", nowMs = 1000L)
+        store.recordDownload(nowMs = 2000L)
+
+        // 凭据密码写入失败：回滚用户名且不改 configStore 与元数据
+        creds.failOnKey = WebDavSyncStore.KEY_PASSWORD
+        val credFailure = saveValidatedConfig(store, "https://b.example.com", "dir-b", "bob", "new-pass")
+        assertTrue(credFailure.isFailure)
+        assertEquals("https://a.example.com", store.load().serverUrl)
+        assertEquals("dir-a", store.load().remoteDir)
+        assertEquals("alice", store.load().username)
+        assertEquals("old-pass", store.load().password)
+        assertEquals(1000L, store.load().lastUploadAtMs)
+        assertEquals(2000L, store.load().lastDownloadAtMs)
+
+        // 非敏感配置写入失败：回滚已写凭据与 serverUrl，不清空元数据
+        creds.failOnKey = null
+        config.failOnKey = WebDavSyncStore.KEY_REMOTE_DIR
+        val cfgFailure = saveValidatedConfig(store, "https://b.example.com", "dir-b", "bob", "new-pass")
+        assertTrue(cfgFailure.isFailure)
+        assertEquals("https://a.example.com", store.load().serverUrl)
+        assertEquals("dir-a", store.load().remoteDir)
+        assertEquals("alice", store.load().username)
+        assertEquals("old-pass", store.load().password)
+        assertEquals(1000L, store.load().lastUploadAtMs)
+        assertEquals(2000L, store.load().lastDownloadAtMs)
     }
 
     @Test
@@ -144,5 +235,12 @@ class WebDavSyncStoreTest {
         assertEquals("keep", creds.getString("unrelated_cred"))
         assertEquals(setOf("unrelated_config"), config.keys())
         assertEquals(setOf("unrelated_cred"), creds.keys())
+    }
+
+    private fun assertMetaCleared(record: WebDavSyncRecord) {
+        assertEquals(0L, record.lastUploadAtMs)
+        assertEquals(0L, record.lastUploadSizeBytes)
+        assertEquals(0L, record.lastDownloadAtMs)
+        assertEquals("", record.lastEtag)
     }
 }

@@ -4,6 +4,7 @@ import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
 import com.xjtu.toolbox.platform.KeyValueStore
+import kotlinx.coroutines.CancellationException
 
 /** WebDAV 连接配置与最近同步元数据；[toString] 会隐藏密码。 */
 data class WebDavSyncRecord(
@@ -46,9 +47,7 @@ class WebDavSyncStore(
 ) {
     fun load(): WebDavSyncRecord = WebDavSyncRecord(
         serverUrl = configStore.getString(KEY_SERVER_URL).orEmpty(),
-        remoteDir = configStore.getString(KEY_REMOTE_DIR)
-            ?.takeIf { it.isNotBlank() }
-            ?: WebDavSyncRecord.DEFAULT_REMOTE_DIR,
+        remoteDir = configStore.getString(KEY_REMOTE_DIR) ?: WebDavSyncRecord.DEFAULT_REMOTE_DIR,
         username = credentialStore.getString(KEY_USERNAME).orEmpty(),
         password = credentialStore.getString(KEY_PASSWORD).orEmpty(),
         lastUploadAtMs = configStore.getString(KEY_LAST_UPLOAD_AT_MS)?.toLongOrNull() ?: 0L,
@@ -59,13 +58,63 @@ class WebDavSyncStore(
 
     fun saveConfig(serverUrl: String, remoteDir: String, username: String, password: String) {
         val cleanUrl = serverUrl.trim()
-        val cleanDir = remoteDir.trim().ifEmpty { WebDavSyncRecord.DEFAULT_REMOTE_DIR }
+        val cleanDir = remoteDir.trim()
         val cleanUser = username.trim()
-        val cleanPassword = password.trim()
-        configStore.putStringDurably(KEY_SERVER_URL, cleanUrl)
-        configStore.putStringDurably(KEY_REMOTE_DIR, cleanDir)
-        credentialStore.putStringDurably(KEY_USERNAME, cleanUser)
-        credentialStore.putStringDurably(KEY_PASSWORD, cleanPassword)
+        val previous = load()
+        val prevUser = snapshotKey(credentialStore, KEY_USERNAME)
+        val prevPass = snapshotKey(credentialStore, KEY_PASSWORD)
+        val prevUrl = snapshotKey(configStore, KEY_SERVER_URL)
+        val destinationChanged = previous.serverUrl != cleanUrl ||
+            previous.remoteDir != cleanDir ||
+            previous.username != cleanUser
+
+        // 先写凭据仓：桌面端 SecretProtectionException 或持久化失败多发生在这一步。
+        writeCredentials(cleanUser, password, prevUser)
+        try {
+            writeConfig(cleanUrl, cleanDir, prevUrl)
+        } catch (e: Throwable) {
+            restoreKey(credentialStore, KEY_PASSWORD, prevPass)
+            restoreKey(credentialStore, KEY_USERNAME, prevUser)
+            throw e
+        }
+
+        if (destinationChanged) {
+            SYNC_META_KEYS.forEach { configStore.remove(it) }
+        }
+    }
+
+    private fun writeCredentials(username: String, password: String, prevUser: Pair<Boolean, String?>) {
+        var wroteUser = false
+        try {
+            credentialStore.putStringDurably(KEY_USERNAME, username)
+            wroteUser = true
+            credentialStore.putStringDurably(KEY_PASSWORD, password)
+        } catch (e: Throwable) {
+            if (wroteUser) restoreKey(credentialStore, KEY_USERNAME, prevUser)
+            throw e
+        }
+    }
+
+    private fun writeConfig(serverUrl: String, remoteDir: String, prevUrl: Pair<Boolean, String?>) {
+        var wroteUrl = false
+        try {
+            configStore.putStringDurably(KEY_SERVER_URL, serverUrl)
+            wroteUrl = true
+            configStore.putStringDurably(KEY_REMOTE_DIR, remoteDir)
+        } catch (e: Throwable) {
+            if (wroteUrl) restoreKey(configStore, KEY_SERVER_URL, prevUrl)
+            throw e
+        }
+    }
+
+    private fun snapshotKey(store: KeyValueStore, key: String): Pair<Boolean, String?> =
+        store.contains(key) to store.getString(key)
+
+    private fun restoreKey(store: KeyValueStore, key: String, snap: Pair<Boolean, String?>) {
+        runCatching {
+            val previous = snap.second
+            if (snap.first && previous != null) store.putStringDurably(key, previous) else store.remove(key)
+        }
     }
 
     fun recordUpload(sizeBytes: Long, etag: String?, nowMs: Long) {
@@ -106,17 +155,24 @@ class WebDavSyncStore(
         internal const val KEY_USERNAME = "username"
         internal const val KEY_PASSWORD = "password"
 
-        private val CONFIG_KEYS = listOf(
-            KEY_SERVER_URL,
-            KEY_REMOTE_DIR,
+        private val SYNC_META_KEYS = listOf(
             KEY_LAST_UPLOAD_AT_MS,
             KEY_LAST_UPLOAD_SIZE_BYTES,
             KEY_LAST_DOWNLOAD_AT_MS,
             KEY_LAST_ETAG,
         )
+        private val CONFIG_KEYS = listOf(KEY_SERVER_URL, KEY_REMOTE_DIR) + SYNC_META_KEYS
         private val CREDENTIAL_KEYS = listOf(KEY_USERNAME, KEY_PASSWORD)
     }
 }
+
+internal fun isSameDestination(record: WebDavSyncRecord, target: WebDavConfig): Boolean =
+    record.serverUrl == target.serverUrl &&
+        record.remoteDir == target.remoteDir &&
+        record.username == target.username
+
+internal fun formatRemoteDirForInput(remoteDir: String): String =
+    remoteDir.ifEmpty { "/" }
 
 internal fun saveValidatedConfig(
     store: WebDavSyncStore,
@@ -133,8 +189,12 @@ internal fun saveValidatedConfig(
     }
     val rawDir = remoteDir.trim().ifEmpty { WebDavSyncRecord.DEFAULT_REMOTE_DIR }
     val cleanDir = WebDavUrlPolicy.normalizeRemoteDir(rawDir).getOrElse { return Result.failure(it) }
-    store.saveConfig(validated.baseUrl, cleanDir, username, password)
-    return Result.success(validated.baseUrl to cleanDir)
+    return runCatching {
+        store.saveConfig(validated.baseUrl, cleanDir, username, password)
+        validated.baseUrl to cleanDir
+    }.onFailure {
+        if (it is CancellationException) throw it
+    }
 }
 
 internal data class UrlPolicyState(

@@ -64,9 +64,9 @@ object StoreArchive {
 
         stores.zip(ids).forEach { (snapshot, id) ->
             val base = id.base
-            if (ArchiveRegistry.isExcluded(base)) return@forEach
+            if (ArchiveRegistry.isExcluded(base) || ArchiveRegistry.isExcluded(snapshot.rawName)) return@forEach
             val path = ArchivePaths.storePath(base, id.suffix)
-            if (ArchiveRegistry.isCredential(base)) {
+            if (ArchiveRegistry.isCredential(base) || ArchiveRegistry.isCredential(snapshot.rawName)) {
                 if (!options.includeCredentials) {
                     redacted += path
                     return@forEach
@@ -174,8 +174,8 @@ object StoreArchive {
         val fromWeb = validated.manifest.createdBy == WEB_CREATED_BY
 
         validated.records.forEach record@{ record ->
-            if (ArchiveRegistry.isExcluded(record.base)) return@record
             val snapshot = record.snapshot
+            if (ArchiveRegistry.isExcluded(record.base) || ArchiveRegistry.isExcluded(snapshot.rawName)) return@record
             val local = target.readStore(snapshot.rawName)
             snapshot.keys.forEach keyLoop@{ (key, value) ->
                 val at = snapshot.writtenAt[key]
@@ -203,7 +203,7 @@ object StoreArchive {
             if (!mirror || local == null) return@record
             val stale = local.keys.keys.filter { key -> !snapshot.keys.containsKey(key) }
             if (stale.isEmpty()) return@record
-            if (ArchiveRedLines.isProtected(record.base)) {
+            if (ArchiveRedLines.isProtected(record.base) || ArchiveRedLines.isProtected(snapshot.rawName)) {
                 diff = diff.copy(keysProtected = diff.keysProtected + stale.size)
             } else {
                 stale.forEach { key -> steps += ArchiveImportStep.RemoveKey(snapshot.rawName, key) }

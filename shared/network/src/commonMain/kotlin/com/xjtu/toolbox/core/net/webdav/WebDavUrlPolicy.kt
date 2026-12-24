@@ -41,36 +41,46 @@ object WebDavUrlPolicy {
     /** 校验并标准化 WebDAV 服务器根地址。 */
     fun validateServerUrl(raw: String): Result<ValidatedWebDavUrl> {
         val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return fail("请输入 WebDAV 服务器地址")
-        if (trimmed.any { it.isISOControl() || it == '\\' || it.isWhitespace() }) {
-            return fail("服务器地址包含非法字符")
-        }
-        if ('?' in trimmed || '#' in trimmed) return fail("服务器地址不能包含查询参数或锚点")
-        val schemeEnd = trimmed.indexOf("://")
-        if (schemeEnd <= 0) return fail("服务器地址必须以 http:// 或 https:// 开头")
-        val scheme = trimmed.substring(0, schemeEnd).lowercase()
-        if (scheme != "http" && scheme != "https") return fail("仅支持 http 或 https 协议")
+        precheckServerUrl(trimmed)?.let { return fail(it) }
+        val parsed = runCatching { URLBuilder().takeFrom(trimmed).build() }
+            .getOrElse { return fail("服务器地址格式不正确") }
+        checkParsedUrl(
+            parsed.protocol, parsed.user, parsed.password,
+            parsed.encodedQuery, parsed.encodedFragment, parsed.host, parsed.port,
+        )?.let { return fail(it) }
+        return Result.success(buildValidatedUrl(parsed.protocol, parsed.host, parsed.specifiedPort, parsed.encodedPath))
+    }
 
+    private fun precheckServerUrl(trimmed: String): String? {
+        if (trimmed.isEmpty()) return "请输入 WebDAV 服务器地址"
+        if (trimmed.any { it.isISOControl() || it == '\\' || it.isWhitespace() }) return "服务器地址包含非法字符"
+        if ('?' in trimmed || '#' in trimmed) return "服务器地址不能包含查询参数或锚点"
+        val schemeEnd = trimmed.indexOf("://")
+        if (schemeEnd <= 0) return "服务器地址必须以 http:// 或 https:// 开头"
+        val scheme = trimmed.substring(0, schemeEnd).lowercase()
+        if (scheme != "http" && scheme != "https") return "仅支持 http 或 https 协议"
         val afterScheme = trimmed.substring(schemeEnd + 3)
         val pathStart = afterScheme.indexOf('/')
         val authority = if (pathStart == -1) afterScheme else afterScheme.substring(0, pathStart)
-        validateAuthority(authority)?.let { return fail(it) }
+        return validateAuthority(authority)
+    }
 
-        val parsed = runCatching { URLBuilder().takeFrom(trimmed).build() }
-            .getOrElse { return fail("服务器地址格式不正确") }
-        val urlErr = checkParsedUrl(parsed.protocol, parsed.user, parsed.password, parsed.encodedQuery, parsed.encodedFragment, parsed.host, parsed.port)
-        if (urlErr != null) return fail(urlErr)
-
-        val host = stripTrailingDot(parsed.host.removePrefix("[").removeSuffix("]"), allow = ':' !in parsed.host).lowercase()
+    private fun buildValidatedUrl(
+        protocol: URLProtocol,
+        rawHost: String,
+        specifiedPort: Int,
+        encodedPath: String,
+    ): ValidatedWebDavUrl {
+        val host = stripTrailingDot(rawHost.removePrefix("[").removeSuffix("]"), allow = ':' !in rawHost).lowercase()
         val displayHost = if (':' in host) "[$host]" else host
-        val portPart = if (parsed.specifiedPort != 0 && parsed.specifiedPort != parsed.protocol.defaultPort) ":${parsed.specifiedPort}" else ""
-        val baseUrl = "${parsed.protocol.name}://$displayHost$portPart${parsed.encodedPath.trimEnd('/')}"
+        val portPart = if (specifiedPort != 0 && specifiedPort != protocol.defaultPort) ":$specifiedPort" else ""
+        val baseUrl = "${protocol.name}://$displayHost$portPart${encodedPath.trimEnd('/')}"
         val policy = when {
-            parsed.protocol == URLProtocol.HTTPS -> UrlTransportPolicy.HTTPS
-            isLocalOrPrivateHost(parsed.host) -> UrlTransportPolicy.LOCAL_HTTP
+            protocol == URLProtocol.HTTPS -> UrlTransportPolicy.HTTPS
+            isLocalOrPrivateHost(rawHost) -> UrlTransportPolicy.LOCAL_HTTP
             else -> UrlTransportPolicy.INSECURE_PUBLIC_HTTP
         }
-        return Result.success(ValidatedWebDavUrl(baseUrl = baseUrl, host = host, policy = policy))
+        return ValidatedWebDavUrl(baseUrl = baseUrl, host = host, policy = policy)
     }
 
     /** 规范化远端目录路径；允许为空串（根目录），拒绝路径穿越段。 */
@@ -79,10 +89,7 @@ object WebDavUrlPolicy {
         val trimmed = raw.trim().trim('/')
         if (trimmed.isEmpty()) return Result.success("")
         val segments = trimmed.split('/')
-        for (segment in segments) {
-            if (segment.isBlank()) return fail("远端目录不能包含空路径段")
-            if (segment == "." || segment == "..") return fail("远端目录不能包含 . 或 ..")
-        }
+        segments.forEach { validateDirSegment(it)?.let { msg -> return fail(msg) } }
         return Result.success(segments.joinToString("/"))
     }
 
@@ -96,15 +103,28 @@ object WebDavUrlPolicy {
 
     /** 构造集合目录 URL（以 `/` 结尾，逐段 URL 编码）。 */
     fun buildDirUrl(base: ValidatedWebDavUrl, remoteDir: String): String {
-        val normalized = normalizeRemoteDir(remoteDir).getOrThrow()
+        val dir = normalizeRemoteDir(remoteDir).getOrThrow()
+        return buildDirUrlFromSegments(base, if (dir.isEmpty()) emptyList() else dir.split('/'))
+    }
+
+    /** 按分段构造集合目录 URL（保留段内空格，逐段编码）。 */
+    fun buildDirUrlFromSegments(base: ValidatedWebDavUrl, segments: List<String>): String {
         val root = base.baseUrl.trimEnd('/')
-        if (normalized.isEmpty()) return "$root/"
-        return "$root/" + normalized.split('/').joinToString("/") { it.encodeURLPathPart() } + "/"
+        if (segments.isEmpty()) return "$root/"
+        segments.forEach { validateDirSegment(it)?.let { msg -> throw IllegalArgumentException(msg) } }
+        return "$root/" + segments.joinToString("/") { it.encodeURLPathPart() } + "/"
     }
 
     /** 构造备份文件 URL（目录段与文件名逐段编码）。 */
     fun buildFileUrl(base: ValidatedWebDavUrl, remoteDir: String, fileName: String): String =
         buildDirUrl(base, remoteDir) + normalizeFileName(fileName).getOrThrow().encodeURLPathPart()
+
+    private fun validateDirSegment(segment: String): String? = when {
+        hasControlOrBackslash(segment) || '/' in segment -> "远端目录包含非法字符"
+        segment.isBlank() -> "远端目录不能包含空路径段"
+        segment == "." || segment == ".." -> "远端目录不能包含 . 或 .."
+        else -> null
+    }
 
     private fun fail(message: String): Result<Nothing> = Result.failure(IllegalArgumentException(message))
 
@@ -175,7 +195,7 @@ object WebDavUrlPolicy {
     private fun isLocalOrPrivateIpv6(text: String): Boolean {
         val g = parseIpv6(text) ?: return false
         if ((0..6).all { g[it] == 0 } && g[7] == 1) return true
-        if ((g[0] and 0xFE00) == 0xFC00 || (g[0] and 0xFFC0) == 0xFE80) return true
+        if (g[0] and 0xFE00 == 0xFC00 || g[0] and 0xFFC0 == 0xFE80) return true
         if (!(0..4).all { g[it] == 0 } || g[5] != 0xFFFF) return false
         return isLocalOrPrivateIpv4(intArrayOf(g[6] ushr 8, g[6] and 0xFF, g[7] ushr 8, g[7] and 0xFF))
     }

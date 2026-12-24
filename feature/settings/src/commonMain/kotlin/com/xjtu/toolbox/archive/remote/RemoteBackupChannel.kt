@@ -26,28 +26,39 @@ class WebDavBackupChannel(
     override val id: String = "webdav"
     override val displayName: String = "WebDAV"
 
-    override suspend fun testConnection(): Result<RemoteBackupMeta> {
-        val config = validatedConfig().getOrElse { return Result.failure(it) }
-        return client.testConnection(config)
+    override suspend fun testConnection(): Result<RemoteBackupMeta> =
+        testConnection(store.toWebDavConfig())
+
+    suspend fun testConnection(config: WebDavConfig): Result<RemoteBackupMeta> {
+        val valid = validateConfig(config).getOrElse { return Result.failure(it) }
+        return client.testConnection(valid)
     }
 
-    override suspend fun fetchMetadata(): Result<RemoteBackupMeta> {
-        val config = validatedConfig().getOrElse { return Result.failure(it) }
-        return client.fetchMetadata(config)
+    override suspend fun fetchMetadata(): Result<RemoteBackupMeta> =
+        fetchMetadata(store.toWebDavConfig())
+
+    suspend fun fetchMetadata(config: WebDavConfig): Result<RemoteBackupMeta> {
+        val valid = validateConfig(config).getOrElse { return Result.failure(it) }
+        return client.fetchMetadata(valid)
     }
 
-    override suspend fun uploadArchive(zipBytes: ByteArray): Result<RemoteBackupMeta> {
-        val config = validatedConfig().getOrElse { return Result.failure(it) }
-        return client.upload(config, zipBytes)
+    override suspend fun uploadArchive(zipBytes: ByteArray): Result<RemoteBackupMeta> =
+        uploadArchive(zipBytes, store.toWebDavConfig())
+
+    suspend fun uploadArchive(zipBytes: ByteArray, config: WebDavConfig): Result<RemoteBackupMeta> {
+        val valid = validateConfig(config).getOrElse { return Result.failure(it) }
+        return client.upload(valid, zipBytes)
     }
 
-    override suspend fun downloadArchive(): Result<ByteArray> {
-        val config = validatedConfig().getOrElse { return Result.failure(it) }
-        return client.download(config)
+    override suspend fun downloadArchive(): Result<ByteArray> =
+        downloadArchive(store.toWebDavConfig())
+
+    suspend fun downloadArchive(config: WebDavConfig): Result<ByteArray> {
+        val valid = validateConfig(config).getOrElse { return Result.failure(it) }
+        return client.download(valid)
     }
 
-    private fun validatedConfig(): Result<WebDavConfig> {
-        val raw = store.toWebDavConfig()
+    private fun validateConfig(raw: WebDavConfig): Result<WebDavConfig> {
         if (raw.serverUrl.isBlank()) {
             return Result.failure(IllegalStateException("请先配置 WebDAV 服务器地址"))
         }
