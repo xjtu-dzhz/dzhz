@@ -278,6 +278,7 @@ class PidaiStage(
         val session = panel.agent.closings
         voice.begin(key) { text ->
             if (!isCurrent() || session != panel.agent.closings) return@begin
+            VoiceTranscript.heard(text)
             AgentPendingPrompt.set(text)
             open()
         }

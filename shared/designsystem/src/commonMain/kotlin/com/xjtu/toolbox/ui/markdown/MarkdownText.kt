@@ -45,6 +45,9 @@ import com.hrm.latex.renderer.Latex
 import com.hrm.latex.renderer.measure.rememberLatexMeasurer
 import com.hrm.latex.renderer.model.LatexConfig
 import com.hrm.latex.renderer.model.LatexTheme
+import com.xjtu.toolbox.ui.effect.BlurRevealState
+import com.xjtu.toolbox.ui.effect.blurReveal
+import com.xjtu.toolbox.ui.effect.rememberBlurReveal
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -70,6 +73,8 @@ fun MarkdownText(
     typesetMath: Boolean = true,
     /** 正文字号；标题不会比它小。思考块传小一号的，和流式阶段的纯文本一致。 */
     bodyStyle: TextStyle = MiuixTheme.textStyles.body1,
+    /** 还在生成：新到的几个字先糊后清，已经在的不动。代码块、公式和表格不加。 */
+    reveal: Boolean = false,
 ) {
     val blocks = remember(text, typesetMath) { parseBlocks(text, parseMath = typesetMath) }
     // 小字正文里标题不放大，只加粗
@@ -98,6 +103,8 @@ fun MarkdownText(
         letterSpacing = 0.01.em,
     )
     val accent = MiuixTheme.colorScheme.primary
+    // 第一次显示时已经有不少字的（滚出屏幕又滚回来、打开历史），那些直接清楚；之后新长出来的块才从头显
+    val settledBlocks = remember { if (text.length <= RevealFromStart) 0 else blocks.size }
     Column(modifier) {
         blocks.forEachIndexed { index, block ->
             // 块前留白按类型给：标题前空得多、同一列表里的项挨得紧（spacedBy 一刀切 4dp 时标题贴着上一段）
@@ -107,19 +114,19 @@ fun MarkdownText(
                     block.level, compact, body, color, accent,
                 ) { style, headingColor ->
                     MdText(
-                        mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath),
+                        mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = rememberBlurReveal(reveal, startSettled = index < settledBlocks),
                         color = headingColor, style = style, fontWeight = if (compact) FontWeight.Bold else FontWeight.Medium,
                         textAlign = if (!compact && block.level == 1) TextAlign.Center else null,
                         modifier = if (!compact && block.level == 1) Modifier.fillMaxWidth() else Modifier,
                     )
                 }
                 is MdBlock.Bullet -> ListRow(block.indent, "•", body, accent) {
-                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), color = color,
+                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = rememberBlurReveal(reveal, startSettled = index < settledBlocks), color = color,
                         style = body, modifier = Modifier.weight(1f))
                 }
                 is MdBlock.Task -> ListRow(block.indent, if (block.checked) "☑" else "☐", body, accent) {
                     MdText(
-                        mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath),
+                        mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = rememberBlurReveal(reveal, startSettled = index < settledBlocks),
                         color = if (block.checked) MiuixTheme.colorScheme.onSurfaceVariantSummary else color,
                         style = body,
                         textDecoration = if (block.checked) TextDecoration.LineThrough else null,
@@ -127,7 +134,7 @@ fun MarkdownText(
                     )
                 }
                 is MdBlock.Numbered -> ListRow(block.indent, "${block.num}.", body, accent) {
-                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), color = color,
+                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = rememberBlurReveal(reveal, startSettled = index < settledBlocks), color = color,
                         style = body, modifier = Modifier.weight(1f))
                 }
                 // 引用：大圆角浅底色块，左侧一根圆头的主题色短条，不描边
@@ -140,7 +147,7 @@ fun MarkdownText(
                     Box(Modifier.padding(vertical = 4.dp).width(4.dp).fillMaxHeight()
                         .background(accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
                     Spacer(Modifier.width(10.dp))
-                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), color = quoteColor,
+                    MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = rememberBlurReveal(reveal, startSettled = index < settledBlocks), color = quoteColor,
                         style = if (compact) MiuixTheme.textStyles.body2
                         else MiuixTheme.textStyles.body2.let { it.copy(lineHeight = it.fontSize * BODY_LINE_HEIGHT) })
                 }
@@ -185,7 +192,7 @@ fun MarkdownText(
                         }
                     }
                 }
-                is MdBlock.Para -> MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), color = color,
+                is MdBlock.Para -> MdText(mathLive, rememberInline(block.text, linkColor, codeBg, errorColor, linkHandler, parseMath = typesetMath), reveal = rememberBlurReveal(reveal, startSettled = index < settledBlocks), color = color,
                     style = body)
                 is MdBlock.Math -> MathBlock(block, color, codeBg, mathLive)
                 is MdBlock.Image -> MdImage(block.alt, block.url, images, linkColor, onClick = { linkHandler(block.url) })
@@ -204,6 +211,9 @@ private fun ListRow(indent: Int, marker: String, style: TextStyle, markerColor: 
 
 /** 正文行高倍数：中文正文行距常取字号的 0.5～1 倍（行高 1.5～2.0），手机上对话取偏紧的 1.6，一屏多放几行。 */
 private const val BODY_LINE_HEIGHT = 1.6f
+
+/** 第一次显示时不超过这么多字的算刚开始生成，从头由糊变清。 */
+private const val RevealFromStart = 24
 
 /**
  * 块前留白：标题前空得多（层级越高越多），同一列表的相邻项挨得紧，其余段落之间 8dp（约半行）。
@@ -548,6 +558,8 @@ private fun mathConfig(color: Color, fontSize: TextUnit) = LatexConfig(
 private fun MdText(
     live: Boolean,
     text: AnnotatedString,
+    /** 新字由糊变清；表格传 null。 */
+    reveal: BlurRevealState? = null,
     color: Color,
     style: TextStyle,
     modifier: Modifier = Modifier,
@@ -558,7 +570,8 @@ private fun MdText(
     val texes = remember(text) { inlineTexOf(text) }
     if (texes.isEmpty()) {
         Text(text, color = color, style = style, fontWeight = fontWeight,
-            textDecoration = textDecoration, textAlign = textAlign, modifier = modifier)
+            textDecoration = textDecoration, textAlign = textAlign, onTextLayout = { reveal?.onTextLayout(it) },
+            modifier = if (reveal == null) modifier else modifier.blurReveal(reveal))
         return
     }
     val config = remember(color, style.fontSize) { mathConfig(color, style.fontSize) }

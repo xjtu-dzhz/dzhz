@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.effect.StreamingText
 import com.xjtu.toolbox.ui.overlay.elementAnchor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -348,7 +349,7 @@ private fun VoiceCapsule(phase: VoicePhase, armed: Boolean, level: () -> Float) 
             if (transcribing) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TranscribingDots(accent)
-                    Text("正在转成文字…", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+                    StreamingText("正在转成文字…", style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium), color = MiuixTheme.colorScheme.onSurface)
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
