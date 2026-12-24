@@ -334,11 +334,14 @@ fun BrowserScreen(
                     "当前系统 WebView 不支持独立网页会话，请更新后重试。"
                 }
             } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
-                storageWarning = if (requireConfirmedStorage) {
-                    "当前系统 WebView 无法确认本地存储已清空，如遇登录状态异常请重新进入。（点击关闭）"
-                } else {
-                    "网页存储清理未确认，当前网页可能保留旧登录状态。（点击关闭）"
-                }
+                val hasMultipleAccounts = runCatching {
+                    com.xjtu.toolbox.account.AccountStore().list().size > 1
+                }.getOrDefault(false)
+                storageWarning = WebViewAccountStorage.unconfirmedWarning(
+                    context = context,
+                    requireConfirmed = requireConfirmedStorage,
+                    hasMultipleAccounts = hasMultipleAccounts,
+                )
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
             if (policy != null) {
@@ -925,7 +928,9 @@ fun BrowserScreen(
                                 return false
                             }
                             // 自定义 scheme 交给系统；真要把回退页加载进主页面时才作废等补新的那次导航
-                            openExternalScheme(context, url, view) { cancelPendingCampusOpen() }
+                            openExternalScheme(context, url, view, userGesture = request.hasGesture()) {
+                                cancelPendingCampusOpen()
+                            }
                             return true
                         }
                     }
@@ -987,7 +992,10 @@ fun BrowserScreen(
                                                 parent.loadUrl(u)
                                             }
                                         // loadUrl 不经过 shouldOverrideUrlLoading，自定义 scheme 在这里直接交给系统
-                                        else -> openExternalScheme(context, u, parent) { cancelPendingCampusOpen() }
+                                        else -> openExternalScheme(
+                                            context, u, parent,
+                                            userGesture = isUserGesture || req.hasGesture(),
+                                        ) { cancelPendingCampusOpen() }
                                     }
                                     tmp.destroy()
                                     return true
@@ -1317,26 +1325,50 @@ private fun openExternalScheme(
     context: android.content.Context,
     url: String,
     web: WebView?,
+    userGesture: Boolean,
     /** 真要把回退地址加载进主页面之前调（用于作废等补新的那次导航）：拉起外部 App 成功时不调。 */
     onLoadFallback: () -> Unit = {},
 ) {
+    dispatchExternalScheme(
+        url = url,
+        userGesture = userGesture,
+        startActivity = { context.startActivity(it) },
+        loadFallback = web?.let { target ->
+            { fallback ->
+                // 回退页要占用主页面：先作废等补新的那次校内导航，否则它跑完会把回退页盖掉
+                onLoadFallback()
+                target.loadUrl(fallback)
+            }
+        },
+        onNoApp = { com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用") },
+    )
+}
+
+internal fun dispatchExternalScheme(
+    url: String,
+    userGesture: Boolean,
+    startActivity: (Intent) -> Unit,
+    loadFallback: ((String) -> Unit)? = null,
+    onNoApp: () -> Unit = {},
+) {
     val intent = runCatching {
-        if (url.startsWith("intent:", ignoreCase = true)) android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
-        else android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+        if (url.startsWith("intent:", ignoreCase = true)) {
+            Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+        } else {
+            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        }
     }.getOrNull() ?: return
-    intent.addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+    intent.addCategory(Intent.CATEGORY_BROWSABLE)
     intent.component = null
     intent.selector = null
     try {
-        context.startActivity(intent)
+        startActivity(intent)
     } catch (_: android.content.ActivityNotFoundException) {
         val fallback = intent.getStringExtra("browser_fallback_url")
-        if (web != null && fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
-            // 回退页要占用主页面：先作废等补新的那次校内导航，否则它跑完会把回退页盖掉
-            onLoadFallback()
-            web.loadUrl(fallback)
-        } else {
-            com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用")
+        if (loadFallback != null && fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
+            loadFallback(fallback)
+        } else if (userGesture) {
+            onNoApp()
         }
     } catch (_: Exception) {
     }
