@@ -83,6 +83,14 @@ class SwipeReminderRulesTest {
     }
 
     @Test
+    fun `假期表里没有今年的就当分不清`() {
+        val old = setOf(LocalDate(2026, 1, 1), LocalDate(2026, 10, 1))
+        assertTrue(SwipeReminderRules.coversYear(old, day))
+        assertTrue(!SwipeReminderRules.coversYear(old, LocalDate(2027, 1, 1)))
+        assertTrue(!SwipeReminderRules.coversYear(emptySet(), day))
+    }
+
+    @Test
     fun `和考试撞上的不看`() {
         val math = agenda(course("MATH1", 5, 6))
         assertTrue(blocks(math, exams = listOf(exam(14 * 60 + 30, 16 * 60 + 30))).isEmpty())

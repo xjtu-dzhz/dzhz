@@ -41,13 +41,17 @@ internal object StudySeatReminders {
             if (DemoOptions.isActive()) return cancelWakeup(context)
             val account = AccountStore().activeAccountId()
             StudySeatStore.sweep(account)
-            StudySeatStore.claimReminder(account)?.let { seat ->
+            // 没有通知权限就先不领、也不排：领了发不出去，这一次就白白用掉了。给了权限后下次重排再接上
+            val canPost = ReminderNotifier.canPost(context)
+            if (canPost) StudySeatStore.claimReminder(account)?.let { seat ->
                 val (title, text) = StudySeatRules.reminderText(seat, nowOnCampus())
                 ReminderNotifier.notifyStudySeat(context, title, text)
             }
+            // 发完再读一次：发的同时可能正好换了一间
             val seat = StudySeatStore.current(account)
-            // 取消了、换了账号：已经弹出来的那条也收掉
-            if (seat == null) ReminderNotifier.cancelStudySeat(context)
+            // 取消了、换了一间、换了账号：已经弹出来的那条说的不是现在这间，收掉
+            ReminderNotifier.cancelStudySeatExcept(context, seat?.let { StudySeatRules.reminderText(it, nowOnCampus()).first })
+            if (!canPost) return cancelWakeup(context)
             val at = seat?.let { StudySeatRules.remindAt(it, nowOnCampus()) } ?: return cancelWakeup(context)
             scheduleIdleWakeup(context, at, alarmIntent(context))
             WorkManager.getInstance(context).enqueueUniqueWork(

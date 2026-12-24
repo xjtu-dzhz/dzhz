@@ -89,6 +89,9 @@ object SwipeReminderRules {
             .sortedBy { it.endMinute }
     }
 
+    /** 这份假期表管不管得到 [date]：刷新失败时会退回旧缓存，里面可能还没有新一年的，那就分不清今天放不放假。 */
+    fun coversYear(holidays: Set<LocalDate>, date: LocalDate): Boolean = holidays.any { it.year == date.year }
+
     private fun merge(courses: List<CourseItem>, date: LocalDate, summer: Boolean): List<Block> {
         val out = mutableListOf<Block>()
         courses.sortedBy { it.startSection }.forEach { course ->

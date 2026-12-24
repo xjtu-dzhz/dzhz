@@ -38,7 +38,7 @@ internal class EmptyRoomViewModel(
     /** 当天课表（CDN），按教室名对上实时状态，画节次条用；拿不到就不画。 */
     var liveSchedule by mutableStateOf<Map<String, RoomInfo>>(emptyMap()); private set
     /** [liveSchedule] 是哪一天的。 */
-    private var liveScheduleDate by mutableStateOf("")
+    var liveScheduleDate by mutableStateOf(""); private set
 
     /** 这间在 [day] 那天各节的占用；手上没有那天的课表就是 null，不拿别的日子凑。 */
     fun statusOf(room: String, day: String): List<Int>? = when {

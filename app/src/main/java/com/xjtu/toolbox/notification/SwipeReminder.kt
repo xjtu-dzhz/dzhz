@@ -71,7 +71,10 @@ internal object SwipeReminders {
     /** 重排唤醒，不联网。[fromWorker]：在自己的任务里排下一个，不能顶掉（取消）正在跑的自己。 */
     fun sync(context: Context, fromWorker: Boolean = false) {
         runCatching {
-            if (!ReminderStore.isEnabled(ReminderKind.SWIPE) || DemoOptions.isActive() || !HeadlessSessions.hasAccount()) {
+            // 没有通知权限也不排：问了学校也发不出去，还会把这节课记成提醒过。给了权限后下次重排再接上
+            if (!ReminderStore.isEnabled(ReminderKind.SWIPE) || DemoOptions.isActive() || !HeadlessSessions.hasAccount() ||
+                !ReminderNotifier.canPost(context)
+            ) {
                 context.getSystemService(AlarmManager::class.java)?.cancel(alarmIntent(context))
                 WorkManager.getInstance(context).cancelUniqueWork(UNIQUE)
                 return
@@ -124,7 +127,7 @@ internal object SwipeReminders {
 
     /** 到点的课逐门去问。没问到的记一次，下课前 5 分钟再试最后一次，还是没有就算了。 */
     suspend fun check(context: Context) = lock.withLock {
-        if (!ReminderStore.isEnabled(ReminderKind.SWIPE) || DemoOptions.isActive()) return@withLock
+        if (!ReminderStore.isEnabled(ReminderKind.SWIPE) || DemoOptions.isActive() || !ReminderNotifier.canPost(context)) return@withLock
         val now = nowOnCampus()
         val plan = withContext(Dispatchers.IO) { plan(context, now.date) } ?: return@withLock
         plan.blocks.filter {
@@ -165,9 +168,9 @@ internal object SwipeReminders {
             return@withContext Verdict.SWIPED
         }
         val today = LocalDate.parse(block.date)
-        // 假期表拿不到时分不清今天是不是调休放假
+        // 假期表拿不到、或者只有去年的，分不清今天是不是放假
         val holidays = HolidayApi.getHolidayDates(DataCache(context, account))
-        if (holidays.isEmpty()) return@withContext Verdict.UNKNOWN
+        if (!SwipeReminderRules.coversYear(holidays.keys, today)) return@withContext Verdict.UNKNOWN
         if (today in holidays) return@withContext Verdict.NOT_TRACKED
 
         // 记上这次尝试：没问到时小组件的自动补查也跟着歇五分钟，不接着再问
