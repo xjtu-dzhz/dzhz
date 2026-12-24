@@ -711,6 +711,45 @@ object ChatterPool {
      */
     private const val PROMO_CHANCE = 0.15
 
+    /** 合并重复文案时被移除或改名的旧 id -> 现用 id，兼容升级前持久化在 `chatter_recent` 里的记录。 */
+    private val LEGACY_ID_ALIASES = mapOf(
+        "app_coupon_a" to "app_coupon",
+        "app_coupon_b" to "app_coupon",
+        "app_coupon_c" to "app_coupon",
+        "app_exampaper_b" to "app_exampaper",
+        "app_judge_a" to "app_judge",
+        "app_judge_b" to "app_judge",
+        "app_judge_c" to "app_judge",
+        "app_pay2" to "app_pay",
+        "ask_review2" to "ask_review",
+        "exam_qt_a" to "exam_qt",
+        "exam_qt_b" to "exam_qt",
+        "exam_qt_c" to "exam_qt",
+        "me_exam_q2" to "me_exam_q",
+        "me_exam_q3" to "me_exam_q",
+        "me_nosleep2" to "me_nosleep",
+        "pick_add_a" to "pick_add",
+        "pick_add_b" to "pick_add",
+        "pick_fight_a" to "pick_fight",
+        "pick_fight_b" to "pick_fight",
+        "pick_mid_a" to "pick_mid",
+        "pick_mid_b" to "pick_mid",
+        "pick_pe_a" to "pick_pe",
+        "pick_pe_b" to "pick_pe",
+        "pick_slip_a" to "pick_slip",
+        "pick_slip_b" to "pick_slip",
+        "term_new_a" to "term_new",
+        "term_new_b" to "term_new",
+        "win_main_a" to "win_main",
+        "win_main_b" to "win_main",
+        "win_snow_a" to "win_snow",
+        "win_snow_b" to "win_snow",
+        "win_two_a" to "win_two",
+        "win_two_b" to "win_two",
+        "wx_dry2" to "wx_dry",
+        "wx_nice2" to "wx_nice",
+    )
+
     fun pick(
         now: LocalDateTime,
         recentIds: List<String>,
@@ -722,7 +761,7 @@ object ChatterPool {
         /** 另外掺进来的句子，见 [themed]。由外面给：这里只管挑，不读设置。 */
         extra: List<ChatterLine> = emptyList(),
     ): ChatterLine? {
-        val recent = recentIds.toSet()
+        val recent = recentIds.map { LEGACY_ID_ALIASES[it] ?: it }.toSet()
         val pool = (eligible(now) + extra + situational(now, nextCourseName, minutesToClass, facts))
             .filter { promos || !it.id.startsWith(PROMO_PREFIX) }
         // 还没祝过的生日优先：不参加分组抽签，免得被宣传组或普通闲话抽走，当天只开一次就错过。

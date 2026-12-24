@@ -63,9 +63,16 @@ internal class QrVersion(
 
         /** 版本 7..40 的版本信息码（BCH(18,6)，多项式 `0x1f25`）。 */
         private fun versionDecodeInfo(version: Int): Int {
-            var d = version shl 12
-            for (b in 5 downTo 0) if (((d ushr (b + 12)) and 1) != 0) d = d xor (0x1f25 shl b)
-            return (version shl 12) or d
+            val shifted = version shl 12
+            var d = shifted
+            for (b in 5 downTo 0) {
+                val bit = d ushr b + 12
+                if (bit and 1 != 0) {
+                    val mask = 0x1f25 shl b
+                    d = d xor mask
+                }
+            }
+            return shifted or d
         }
 
         /**

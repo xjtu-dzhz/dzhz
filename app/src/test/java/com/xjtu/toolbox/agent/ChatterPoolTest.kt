@@ -48,7 +48,7 @@ class ChatterPoolTest {
         }
         // 分段饭点时段
         for (h in 0..23) {
-            assertEquals("app_pay hour $h", h in (7..13) || h in (17..19), "付款码就在这儿" in eligibleTexts(5, h))
+            assertEquals("app_pay hour $h", h in 7..13 || h in 17..19, "付款码就在这儿" in eligibleTexts(5, h))
         }
         assertFalse("选课像打仗" in eligibleTexts(1, 10))
     }
@@ -68,5 +68,15 @@ class ChatterPoolTest {
         val now = LocalDateTime(2026, 8, 23, 19, 30)
         val line = ChatterPool.pick(now, emptyList(), null, null)
         assertTrue(line != null && line.text.length <= ChatterPool.MAX_CHARS)
+    }
+
+    @Test
+    fun legacyAliasSuppressesConsolidatedEntry() {
+        val now = LocalDateTime(2026, 8, 23, 19, 30)
+        val picked = (1..200).mapNotNull {
+            ChatterPool.pick(now, listOf("pick_fight_b"), null, null, promos = false)?.id
+        }
+        assertTrue("picked should not be empty", picked.isNotEmpty())
+        assertTrue("legacy alias pick_fight_b should suppress pick_fight", "pick_fight" !in picked)
     }
 }
