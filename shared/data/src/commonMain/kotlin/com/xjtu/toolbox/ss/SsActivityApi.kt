@@ -108,7 +108,7 @@ internal enum class SsActivityEndpoint(val path: String, val readOnly: Boolean =
     LIST("ykHdController/getActivityList.do", true),
     DETAIL("ykHdController/getActivityDetail.do", true),
     MINE(SsLogin.MY_APPLICATIONS, true),
-    CHECK("hdController/checkCurUserApply.do"),
+    CHECK("hdController/checkCurUserApply.do", true),
     APPLY("hdController/saveActivityApply.do"),
     CANCEL("ykHdController/cancelBm.do"),
     SIGN("ykHdController/saveCcQdqt.do");

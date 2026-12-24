@@ -58,6 +58,8 @@ internal object LibraryRequests {
         }, form, mode, interactive,
     )
 
+    fun isPage(path: String): Boolean = path in pages
+
     fun page(path: String, interactive: Boolean = true): LibraryRequest {
         require(path in pages)
         return build(path, interactive = interactive)

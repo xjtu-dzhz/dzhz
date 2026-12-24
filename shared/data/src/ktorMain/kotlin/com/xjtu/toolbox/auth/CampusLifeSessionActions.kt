@@ -146,23 +146,23 @@ internal suspend fun CampusSession.readSchoolInbox(
 
 /** 读取餐券系统只读接口。 */
 internal suspend fun CampusSession.readCoupon(request: CasRequest, interactive: Boolean): String {
-    require(request.url in setOf(CouponProtocol.LIST_URL, CouponProtocol.DETAIL_URL) && request.form != null)
+    require(request.url in setOf(CouponProtocol.LIST_URL, CouponProtocol.DETAIL_URL) && request.json != null)
     return readAuthenticated(LoginType.COUPON, interactive, CouponLogin::isAuthFailureBody) { site ->
         val token = (site as CouponLogin).authToken ?: throw AuthExpiredException("加餐券")
-        CasRequest(request.url, CouponProtocol.headers + (HttpHeaders.Authorization to token), form = request.form)
+        CasRequest(request.url, CouponProtocol.headers + (HttpHeaders.Authorization to token), json = request.json)
     }.casText()
 }
 
 /** 激活餐券（写操作，失败或过期时绝不自动重发）。 */
 internal suspend fun CampusSession.activateCoupon(request: CasRequest): String = inSession {
-    require(request.url == CouponProtocol.ACTIVATE_URL && request.form != null && !accessGuardActive())
+    require(request.url == CouponProtocol.ACTIVATE_URL && request.json != null && !accessGuardActive())
     val site = lock.withLock { sites[LoginType.COUPON] as? CouponLogin }
         ?: throw AuthExpiredException(LoginType.COUPON.label)
     val token = site.authToken ?: throw AuthExpiredException(LoginType.COUPON.label)
     val response = exchangeAtSite(
         LoginType.COUPON,
         site,
-        CasRequest(request.url, CouponProtocol.headers + (HttpHeaders.Authorization to token), form = request.form),
+        CasRequest(request.url, CouponProtocol.headers + (HttpHeaders.Authorization to token), json = request.json),
         followRedirects = false,
     )
     currentCoroutineContext().ensureActive()

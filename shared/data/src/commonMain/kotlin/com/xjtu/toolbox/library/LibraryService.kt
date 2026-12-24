@@ -497,14 +497,17 @@ class LibraryService private constructor(
     suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean = true): BookResult = floorSelection.withLock {
         val request = LibraryRequests.seatChange(seatId, areaCode) ?: return BookResult(false, "座位标识无效")
         val (response, html) = try {
-            executeWithReAuth(request)
+            // 预约请求只发一次，不重登也不重连。先读一遍「我的预约」（换座也先读它）：登录过期在这一步续上，闲置断开的连接也换成新的
+            executeWithReAuth(LibraryRequests.page(LibraryRequests.MY))
+            val sent = executeWithReAuth(request)
+            bookingLanding(sent.first)?.let { return verifyBookingLanding(seatId, it) }
+            sent.first to bookingReply(sent.first, sent.second)
         } catch (e: SessionExpiredException) {
             return BookResult(false, "登录状态已失效，请退出图书馆页面后重新进入")
         } catch (e: Exception) {
             e.rethrowIfInterrupted()
             return BookResult(false, com.xjtu.toolbox.error.FriendlyError.of(e, "预约"))
         }
-        bookingLanding(response)?.let { return verifyBookingLanding(seatId, it) }
         if (autoSwap && hasExistingBookingPrompt(html)) {
             Log.d(TAG, "bookSeat: existing booking detected, using /updateseat/ endpoint")
             return swapSeatLocked(seatId, areaCode)
@@ -518,10 +521,22 @@ class LibraryService private constructor(
         else -> null
     }
 
+    /** 学校把原因写在跳转后的页面上时，去那一页读；跳去登录页按会话失效处理。 */
+    private suspend fun bookingReply(response: LibraryResponse, html: String): String {
+        if (response.code !in 301..303) return html
+        val location = response.header("Location") ?: return html
+        if (isRedirectedToLogin("", location)) throw authExpired()
+        val path = location.removePrefix(BASE_URL)
+        return if (LibraryRequests.isPage(path)) executeWithReAuth(LibraryRequests.page(path)).second else html
+    }
+
     private suspend fun verifyBookingLanding(seatId: String, landing: String): BookResult {
         val booking = fetchMyBooking()
         return if (LibraryPages.sameSeat(booking.getOrNull()?.seatId.orEmpty(), seatId)) {
             BookResult(true, "✓ 座位 $seatId 预约成功！", landing)
+        } else if (booking.isFailure) {
+            // 学校已经跳到「我的预约」，只是复核没查到：按已提交处理，别让人以为没约上又去约一个
+            BookResult(true, "已提交预约，请以「我的预约」为准", landing, verified = false)
         } else {
             BookResult(false, "预约请求已发出，暂未确认座位，请以「我的预约」为准", landing)
         }

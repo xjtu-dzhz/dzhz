@@ -25,18 +25,18 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
     private val _viewer = MutableStateFlow(_login.value?.let { GithubViewer(it, generation) })
     override val viewer: StateFlow<GithubViewer?> = _viewer.asStateFlow()
 
-    // 调用方可能跨调度器切换持有仓库引用；默认访问器也必须此刻就绑定登录代次，
-    // 避免排队操作读取到新账号的令牌。
-    override val repository: GithubDiscussionsRepository get() = discussions(_viewer.value)
+    // 始终同一个对象、每次请求现取登录态：社区页拿它当 remember 的键，重新登录后旧页面也要接着能用。
+    // 要绑定某一次登录的用 [repositoryFor]。
+    override val repository: GithubDiscussionsRepository = discussions { _viewer.value }
 
-    override fun repositoryFor(viewer: GithubViewer): GithubDiscussionsRepository = discussions(viewer)
+    override fun repositoryFor(viewer: GithubViewer): GithubDiscussionsRepository = discussions { viewer }
 
-    private fun discussions(viewer: GithubViewer?) = HttpGithubDiscussionsRepository(
-        token = { tokenFor(viewer) },
+    private fun discussions(bound: () -> GithubViewer?) = HttpGithubDiscussionsRepository(
+        token = { tokenFor(bound()) },
         transport = GithubHttpTransport { url, headers, body ->
             val owner = synchronizedBlock(lock) {
                 val active = _viewer.value ?: throw GithubSignedOutException()
-                if (viewer != active) throw GithubSignedOutException()
+                if (bound() != active) throw GithubSignedOutException()
                 active
             }
             val response = githubTransport.post(url, headers, body)

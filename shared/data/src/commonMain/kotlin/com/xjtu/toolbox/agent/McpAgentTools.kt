@@ -5,10 +5,11 @@ import com.xjtu.toolbox.util.AppJson
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
-import io.ktor.client.request.post
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.client.request.url
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.HttpStatement
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -22,6 +23,7 @@ import io.ktor.utils.io.readLineStrict
 import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 import kotlinx.serialization.json.*
 import kotlin.uuid.ExperimentalUuidApi
@@ -131,11 +133,18 @@ class McpAgentTools(
         requireActive()
         com.xjtu.toolbox.auth.checkSessionGuard()
         val raw = validatedEndpoint()
-        val response = postPayload(raw, payload)
-        recordResponseStatus(response)
-        if (id == null) return null
-        val type = response.headers[HttpHeaders.ContentType].orEmpty()
-        return if (isEventStream(type)) readEventStreamReply(response, id) else readJsonReply(response, id)
+        // 边收边读：收到自己的结果就返回，不等事件流关闭；超过上限立即断开，不先把整份响应存进内存
+        return try {
+            preparePayload(raw, payload).execute { response ->
+                recordResponseStatus(response)
+                if (id == null) return@execute null
+                val type = response.headers[HttpHeaders.ContentType].orEmpty()
+                if (isEventStream(type)) readEventStreamReply(response, id) else readJsonReply(response, id)
+            }
+        } catch (_: IOException) {
+            // 底层异常里带着完整地址，地址参数可能有密钥；这句话会显示出来，也会交给模型
+            throw IOException("MCP 连接失败，请检查网络与服务地址")
+        }
     }
 
     private fun validatedEndpoint(): String {
@@ -152,7 +161,7 @@ class McpAgentTools(
         parsed.protocol == URLProtocol.HTTPS ||
             (parsed.protocol == URLProtocol.HTTP && parsed.host in LOOPBACK_HOSTS)
 
-    private suspend fun postPayload(raw: String, payload: JsonObject): HttpResponse = client.post {
+    private suspend fun preparePayload(raw: String, payload: JsonObject): HttpStatement = client.preparePost {
         url(raw)
         method = HttpMethod.Post
         header(HttpHeaders.Accept, "application/json, text/event-stream")
@@ -221,7 +230,7 @@ class McpAgentTools(
 
     private companion object {
         const val MAX_RESPONSE_BYTES = 2_097_152
-        val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1")
+        val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1", "[::1]")
     }
 }
 

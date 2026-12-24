@@ -9,8 +9,10 @@ import kotlinx.serialization.json.jsonArray
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
 import com.xjtu.toolbox.html.dom.HtmlText
+import com.xjtu.toolbox.auth.casPlainUrl
 import com.xjtu.toolbox.auth.casResolve
 import com.xjtu.toolbox.auth.casUrlOrNull
+import com.xjtu.toolbox.webvpn.WebVpnUrl
 
 /**
  * 图书馆座位系统页面 / 接口响应的纯解析。
@@ -95,7 +97,7 @@ object LibraryPages {
         //    也长得像兴庆的三位数座位号，先查座位号会把它当成一条预约。
         if (listOf("暂无预约", "没有预约", "无预约").any { it in bodyText }) return MyPage.NoBooking
         if (!SEAT_ID_REGEX.containsMatchIn(bodyText)) {
-            return MyPage.Unrecognized
+            return if ("暂无" in bodyText) MyPage.NoBooking else MyPage.Unrecognized
         }
         parseActiveBooking(doc, bodyText, finalUrl, knownAreaNames)?.let { return MyPage.Booked(it) }
         // 有座位号、有状态但全都失效了
@@ -271,7 +273,13 @@ object LibraryPages {
         val actionUrls = linkedMapOf<String, String>()
         val base = casUrlOrNull(finalUrl)
         val resolve: (String) -> String = { path ->
-            if (path.isBlank() || path.startsWith("#")) "" else base?.casResolve(path)?.toString().orEmpty()
+            when {
+                path.isBlank() || path.startsWith("#") -> ""
+                // 网关改写过的站内地址：[finalUrl] 已还原成原站，这里也要还原才对得上
+                path.startsWith("/http-") || path.startsWith("/http/") || path.startsWith("/https") ->
+                    casUrlOrNull(WebVpnUrl.GATEWAY_ORIGIN + path)?.let { casPlainUrl(it).toString() }.orEmpty()
+                else -> base?.casResolve(path)?.toString().orEmpty()
+            }
         }
         collectInteractiveActions(doc, resolve, actionUrls)
         collectFormActions(doc, resolve, actionUrls)
