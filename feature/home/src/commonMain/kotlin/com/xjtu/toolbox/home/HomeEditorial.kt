@@ -1,21 +1,15 @@
 // 两种首页（经典布局 HomeClassicScreen、卡片组 HomeCardGroupScreen）共用的部分：
-// 头图与外观（HeroWallpaper / HeroLook）、入口行（HomeServiceRow）、
+// 头图外观（HeroLook）、入口行（HomeServiceRow）、
 // 配色与几个尺寸常量。经典布局独有的版面在 HomeClassicScreen.kt。
 package com.xjtu.toolbox.home
 
-import com.xjtu.toolbox.ui.skin.SkinHeroPicture
 import com.xjtu.toolbox.ui.skin.SkinHero
 import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import com.xjtu.toolbox.ui.skin.AppSkins
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -24,13 +18,6 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.HeroAppearance
 import com.xjtu.toolbox.ui.components.HeroAppearanceDialog
 import com.xjtu.toolbox.ui.components.HeroAppearanceRevision
-import com.xjtu.toolbox.ui.components.HeroCustomBackground
-import com.xjtu.toolbox.ui.components.HeroCustomScrim
-import com.xjtu.toolbox.ui.components.HeroForestBackground
-import com.xjtu.toolbox.ui.components.HeroForestScrim
-import com.xjtu.toolbox.ui.components.HeroPixelBackground
-import com.xjtu.toolbox.ui.components.HeroPixelScrim
-import com.xjtu.toolbox.ui.components.LiquidBackground
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.serviceColor
 import com.xjtu.toolbox.ui.theme.serviceColorOverride
@@ -98,53 +85,6 @@ internal fun HeroAppearanceDialogHost(
     )
 }
 
-/** 头卡的背景（含承字的暗色罩）；小组件的玻璃壁纸也用它，两处始终同款。 */
-@Composable
-internal fun HeroWallpaper(
-    appearance: HeroAppearance,
-    mood: com.xjtu.toolbox.ui.components.LiquidMood,
-    animated: Boolean,
-    modifier: Modifier = Modifier,
-    skin: SkinHero? = null,
-    /** 大卡上沿在图里的高度（px），主题的主体站在那里。 */
-    cardTop: () -> Float = { 0f },
-    /** 大卡此刻又往下挪了多少（px），主体跟着挪。 */
-    cardShift: () -> Float = { 0f },
-) {
-    Box(modifier) {
-        if (skin != null) SkinHeroPicture(skin, LocalIsDarkTheme.current, cardTop, Modifier.matchParentSize(), cardShift) else when (appearance.background) {
-            "solid" -> Box(Modifier.matchParentSize().background(appearance.solidColorOn(MiuixTheme.colorScheme.primary)))
-            "forest" -> {
-                HeroForestBackground(Modifier.matchParentSize())
-                Box(Modifier.matchParentSize().background(HeroForestScrim))
-            }
-            "pixel" -> {
-                HeroPixelBackground(Modifier.matchParentSize(), animated = animated)
-                Box(Modifier.matchParentSize().background(HeroPixelScrim))
-            }
-            "custom" -> {
-                HeroCustomBackground(
-                    imageData = appearance.imageData,
-                    modifier = Modifier.matchParentSize(),
-                    blur = appearance.imageBlur,
-                    brightness = appearance.imageBrightness,
-                    // 头部高矮随待办行数变：矮的时候少掉的是本来就淡没了的底部
-                    alignment = Alignment.TopCenter,
-                )
-                Box(Modifier.matchParentSize().background(HeroCustomScrim))
-            }
-            else -> {
-                LiquidBackground(
-                    colors = mood.colors, seed = mood.seed, speed = mood.speed, crease = mood.crease,
-                    animated = mood.animated && animated,
-                    modifier = Modifier.matchParentSize(),
-                )
-                Box(Modifier.matchParentSize().background(LiquidCardScrim))
-            }
-        }
-    }
-}
-
 /** 首页服务条目。 */
 @androidx.compose.runtime.Immutable
 internal data class HomeServiceRow(
@@ -189,13 +129,6 @@ internal fun serviceTint(service: AppService): Color =
 
 /** 首页各卡之间统一的间距。 */
 internal val SECTION_GAP = 14.dp
-
-/** 液体卡上承托白字的暗色罩：顶部稍重、中间最透、底部再压回来。 */
-internal val LiquidCardScrim = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.34f),
-    0.45f to Color.Black.copy(alpha = 0.22f),
-    1f to Color.Black.copy(alpha = 0.38f),
-)
 
 /** 液体卡上的暖色点缀，只用在小圆点和考试图标上，不承字。 */
 internal val LiquidCardAccent = Color(0xFFFFB4A6)

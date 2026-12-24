@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
@@ -58,35 +57,28 @@ fun SkinLoading(loader: SkinLoader, modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * 主题头图。[cardTop] 是大卡上沿在图里的高度：主体站在那里，下巴埋进卡片后面 [SkinHero.sink]。
- */
+/** 主题头图的背景：渐变底加平铺小图案。主体不在这里，见 [skinHeroSubject]。 */
 @Composable
-fun SkinHeroPicture(
-    hero: SkinHero, dark: Boolean, cardTop: () -> Float, modifier: Modifier = Modifier,
-    /** 大卡此刻又往下挪了多少（px）。主体单独一层，跟着挪的时候只平移、不重画。 */
-    cardShift: () -> Float = { 0f },
-) = Box(modifier) {
+fun SkinHeroBackground(hero: SkinHero, dark: Boolean, modifier: Modifier = Modifier) {
     Spacer(
-        Modifier.matchParentSize().drawBehind {
+        modifier.drawBehind {
             drawRect(Brush.verticalGradient(if (dark) hero.skyDark else hero.sky))
             (if (dark) hero.patternDark else hero.pattern)?.let { drawPattern(it) }
         },
     )
-    Spacer(
-        Modifier.matchParentSize().graphicsLayer { translationY = cardShift() }.drawBehind {
-            val art = if (dark) hero.subjectDark else hero.subject
-            // 深浅两张画布大小不同（夜里多了 z），按同一比例画，猫头才一样大
-            val s = hero.subjectWidth.toPx() / hero.subject.box.width
-            val w = art.box.width * s
-            val left = size.width - hero.subjectEnd.toPx() + art.box.left * s
-            val bottom = cardTop() + hero.sink.toPx()
-            // 只画露在卡片上面的那截：埋进去的部分隔着玻璃会糊成一团色块，像污渍
-            clipRect(bottom = cardTop().coerceAtLeast(0f)) {
-                drawSkinArt(art, Offset(left, bottom - art.box.height * s), w)
-            }
-        },
-    )
+}
+
+/**
+ * 主题头图的主体，站在这个元素的上沿往上探。挂在大卡的容器上，卡缩放、滚动、下拉时它自然跟着走。
+ * 下巴埋进上沿后面 [SkinHero.sink]，埋进去的部分不画：隔着玻璃会糊成一团色块，像污渍。
+ */
+fun Modifier.skinHeroSubject(hero: SkinHero?, dark: Boolean): Modifier = if (hero == null) this else drawBehind {
+    val art = if (dark) hero.subjectDark else hero.subject
+    // 深浅两张画布大小不同（夜里多了 z），按同一比例画，猫头才一样大
+    val s = hero.subjectWidth.toPx() / hero.subject.box.width
+    val left = size.width - hero.subjectEnd.toPx() + art.box.left * s
+    val top = hero.sink.toPx() - art.box.height * s
+    clipRect(top = top, bottom = 0f) { drawSkinArt(art, Offset(left, top), art.box.width * s) }
 }
 
 /** 主题的整屏背景。内容不动，录成一张纹理反复贴，滚动和切页时不重画那些路径。 */

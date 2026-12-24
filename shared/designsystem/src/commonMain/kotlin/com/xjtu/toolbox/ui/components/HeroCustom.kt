@@ -130,18 +130,6 @@ fun heroBrightnessFilter(brightness: Int): ColorFilter? =
     if (brightness >= 100) null
     else (brightness / 100f).let { ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(it, it, it, 1f) }) }
 
-/**
- * 自定义背景上承托白字的暗色罩：问好和第一组的标题落在上面大半截，要压住；
- * 再往下头图自己在淡出，罩子跟着收掉，不然浅色页面上会留一片灰。
- */
-val HeroCustomScrim: Brush = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.30f),
-    0.35f to Color.Black.copy(alpha = 0.20f),
-    0.55f to Color.Black.copy(alpha = 0.26f),
-    0.72f to Color.Black.copy(alpha = 0.24f),
-    0.92f to Color.Transparent,
-)
-
 @OptIn(ExperimentalEncodingApi::class)
 @Composable
 fun HeroCustomBackground(

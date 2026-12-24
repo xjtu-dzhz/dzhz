@@ -7,6 +7,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -15,6 +16,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -32,7 +34,7 @@ class HeroCropGuideTest {
 
     @Test
     fun guideShowsTheCardAndTheFadedBottom() {
-        val frame = HeroFrame(aspect = 1f, cardTop = 0.3f, cardBottom = 0.5f, cardInset = 0.1f, fadeStart = 0.7f)
+        val frame = HeroFrame(aspect = 1f, card = Rect(0.1f, 0.3f, 0.9f, 0.5f), fadeStart = 0.7f, width = 392.dp)
         val scene = ImageComposeScene(300, 460, Density(1f)) {
             Box(Modifier.fillMaxSize().background(Color.White)) {
                 ImageCropContent(photo, busy = false, aspect = frame.aspect, guide = { drawHeroGuide(frame, Color.White) }, onCancel = {}, onCrop = {})

@@ -187,6 +187,7 @@ fun main(args: Array<String>) {
         // 编辑态：正文收拢，头图照样铺满屏宽，四周不露底色
         Preview("home-head-custom-edit-dark.png", 780, 1740, density = 2f, dark = true, hero = "custom"),
         Preview("home-head-cat-edit-dark.png", 780, 1740, density = 2f, dark = true, skin = "cat"),
+        Preview("home-head-cat-dialog.png", 780, 1740, density = 2f, skin = "cat"),
         Preview("home-head-big-cat-edit.png", 780, 2300, density = 2f, skin = "cat"),
         Preview("home-head-wallpaper.png", 780, 1740, density = 2f, wallpaper = true),
         Preview("home-head-wallpaper-dark.png", 780, 1740, density = 2f, dark = true, wallpaper = true),

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,13 +40,16 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.decodeImage
 import com.xjtu.toolbox.platform.decodeImageSize
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.skin.AppSkins
-import com.xjtu.toolbox.ui.skin.SkinHeroPicture
+import com.xjtu.toolbox.ui.skin.LocalSkinTone
+import com.xjtu.toolbox.ui.skin.SkinHero
+import com.xjtu.toolbox.ui.skin.skinHeroSubject
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.singletonState
 import kotlin.io.encoding.Base64
@@ -227,7 +232,7 @@ fun HeroAppearanceDialog(
                 busy = imageBusy,
                 aspect = frame.aspect,
                 guide = { drawHeroGuide(frame, page) },
-                hint = if (frame.hasCard) "白框是大卡的位置，主体尽量露在它上面" else "拖动调整位置，双指或滑块缩放",
+                hint = if (!frame.card.isEmpty) "白框是大卡的位置，主体尽量露在它上面" else "拖动调整位置，双指或滑块缩放",
                 onCancel = { cropSource = null },
                 onCrop = { cropped ->
                     imageBusy = true
@@ -278,54 +283,7 @@ fun HeroAppearanceDialog(
                         onTabSelected = { draft = if (styles[it].first == "skin") draft.copy(skin = true) else draft.copy(background = styles[it].first, skin = false) },
                         compact = true,
                     )
-                    if (draft.skin && skinHero != null) {
-                        val floor = with(LocalDensity.current) { 104.dp.toPx() }
-                        SkinHeroPicture(skinHero, dark, cardTop = { floor }, Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(20.dp)))
-                    } else if (draft.background == "custom" && draft.imageData.isNotEmpty()) {
-                        HeroCustomPreview(draft)
-                    } else Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(20.dp))) {
-                        when (draft.background) {
-                            "solid" -> Box(Modifier.matchParentSize().background(draft.solidColorOn(MiuixTheme.colorScheme.primary)))
-                            "forest" -> {
-                                HeroForestBackground(Modifier.matchParentSize())
-                                Box(Modifier.matchParentSize().background(HeroForestScrim))
-                            }
-                            "pixel" -> {
-                                HeroPixelBackground(Modifier.matchParentSize())
-                                Box(Modifier.matchParentSize().background(HeroPixelScrim))
-                            }
-                            "custom" -> {
-                                HeroCustomBackground(
-                                    imageData = draft.imageData,
-                                    modifier = Modifier.matchParentSize(),
-                                    blur = draft.imageBlur,
-                                    brightness = draft.imageBrightness,
-                                )
-                                Box(Modifier.matchParentSize().background(HeroCustomScrim))
-                            }
-                            else -> {
-                                LiquidBackground(
-                                    colors = mood.colors, seed = mood.seed, speed = mood.speed,
-                                    crease = mood.crease, animated = mood.animated,
-                                    modifier = Modifier.matchParentSize(),
-                                )
-                                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.18f)))
-                            }
-                        }
-                        Column(Modifier.align(Alignment.CenterStart).padding(18.dp)) {
-                            Text("今日安排", color = draft.contentColorOn(MiuixTheme.colorScheme.primary), style = MiuixTheme.textStyles.body1)
-                            Text(
-                                when (draft.background) {
-                                    "forest" -> "预览森林与暗色渐隐"
-                                    "pixel" -> "预览像素抖动"
-                                    "custom" -> "选择一张图片作为背景"
-                                    else -> "预览配色与流动效果"
-                                },
-                                color = draft.contentColorOn(MiuixTheme.colorScheme.primary).copy(alpha = 0.8f),
-                                style = MiuixTheme.textStyles.footnote1,
-                            )
-                        }
-                    }
+                    HeroPreview(draft, mood, skinHero.takeIf { draft.skin })
                     if (draft.style == "custom") {
                         Text("自定义图片", style = MiuixTheme.textStyles.body2)
                         Row(
@@ -455,37 +413,40 @@ fun HeroAppearanceDialog(
     }
 }
 
-/** 自定义图片的预览：比例、罩层、底部渐隐和大卡的位置都照首页来。 */
+/** 预览：照首页此刻的样子缩小画一遍，比例、底部渐隐、大卡的位置都一致。 */
 @Composable
-private fun HeroCustomPreview(draft: HeroAppearance) {
+private fun HeroPreview(draft: HeroAppearance, mood: LiquidMood, skin: SkinHero?) {
     val frame = HeroFrames.current
+    val dark = LocalIsDarkTheme.current
+    val ink = if (skin != null) LocalSkinTone.current?.ink ?: Color.White else draft.contentColorOn(MiuixTheme.colorScheme.primary)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .width(minOf(maxWidth, 220.dp * frame.aspect))
-                .aspectRatio(frame.aspect)
-                .clip(RoundedCornerShape(20.dp))
-                .background(MiuixTheme.colorScheme.surface),
-        ) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(heroFadeMask(size.height * frame.fadeStart, size.height), blendMode = BlendMode.DstIn)
-                    },
-            ) {
-                HeroCustomBackground(
-                    imageData = draft.imageData,
-                    modifier = Modifier.matchParentSize(),
-                    blur = draft.imageBlur,
-                    brightness = draft.imageBrightness,
-                    alignment = Alignment.TopCenter,
+        val width = minOf(maxWidth, 200.dp * frame.aspect)
+        val full = LocalDensity.current
+        // 主题的图案和主体按固定大小画，跟着预览一起缩才是首页上的样子
+        val small = remember(full, width, frame.width) { Density(full.density * (width / frame.width), full.fontScale) }
+        Box(Modifier.width(width).aspectRatio(frame.aspect).clip(RoundedCornerShape(20.dp)).background(MiuixTheme.colorScheme.surface)) {
+            CompositionLocalProvider(LocalDensity provides if (skin != null) small else full) {
+                HeroPicture(
+                    draft, mood, skin = skin,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(heroFadeMask(size.height * frame.fadeStart, size.height), blendMode = BlendMode.DstIn)
+                        },
                 )
-                Box(Modifier.matchParentSize().background(HeroCustomScrim))
+                if (!frame.card.isEmpty) {
+                    Column(Modifier.matchParentSize()) {
+                        Spacer(Modifier.fillMaxHeight(frame.card.top))
+                        Spacer(Modifier.fillMaxWidth().skinHeroSubject(skin, dark))
+                    }
+                }
             }
-            Spacer(Modifier.matchParentSize().drawBehind { drawHeroCard(frame) })
+            Spacer(Modifier.matchParentSize().drawBehind { drawHeroCard(frame, ink) })
+            if (draft.style == "custom" && draft.imageData.isEmpty()) {
+                Text("还没选图片", Modifier.align(Alignment.Center), color = ink, style = MiuixTheme.textStyles.footnote1)
+            }
         }
     }
 }

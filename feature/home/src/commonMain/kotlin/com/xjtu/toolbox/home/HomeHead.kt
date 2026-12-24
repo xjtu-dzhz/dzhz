@@ -2,7 +2,6 @@
 // 显示什么由 HomeHeadline.kt 的规则定，这里只管画。
 package com.xjtu.toolbox.home
 
-import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -30,6 +29,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -47,6 +47,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
@@ -80,6 +82,7 @@ import com.xjtu.toolbox.tips.Tip
 import com.xjtu.toolbox.ui.LocalShellChromeHidden
 import com.xjtu.toolbox.ui.components.HeroFrame
 import com.xjtu.toolbox.ui.components.HeroFrames
+import com.xjtu.toolbox.ui.components.HeroPicture
 import com.xjtu.toolbox.ui.components.LiquidMood
 import com.xjtu.toolbox.ui.components.heroFadeMask
 import com.xjtu.toolbox.ui.components.LocalPageVisible
@@ -101,6 +104,7 @@ import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.overlay.MorphSheet
 import com.xjtu.toolbox.ui.overlay.morphSource
 import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import com.xjtu.toolbox.ui.skin.skinHeroSubject
 import com.xjtu.toolbox.ui.theme.AppFontFamily
 import com.xjtu.toolbox.ui.theme.Editorial
 import com.xjtu.toolbox.ui.theme.LightStatusBarIcons
@@ -146,11 +150,8 @@ internal class HeadStage(val scroll: ScrollState) {
     /** 头部内容（含状态栏留白）的高度。 */
     var heightPx by mutableIntStateOf(0)
 
-    /** 大卡上沿离头部顶边多远：主题头图的主体站在这条线上。 */
-    var cardTopPx by mutableIntStateOf(0)
-
-    /** 大卡左边离头图左边多远。 */
-    var cardLeftPx by mutableIntStateOf(0)
+    /** 大卡在头部里的位置；空的 = 这会儿没有大卡。裁剪头图时要标出来。 */
+    var card by mutableStateOf(Rect.Zero)
     internal var headCoords: LayoutCoordinates? = null
 
     /** 问好两行的高度：下拉的刷新圈从它下面出来。 */
@@ -252,24 +253,9 @@ internal fun HomeHeadAppearance(host: HomeHost, head: HomeHeadState) {
     )
 }
 
-/**
- * 编辑态正文以 [pivotY] 为轴收到 [scale] 时，大卡上沿（[cardTop]）往下挪了多少：头图本身不缩，
- * 免得四周露出一圈底色，只让站在卡上的主体跟着挪。滚动的那份由头图按同一比例少滚来对上。
- */
-internal fun headCardShift(scale: Float, pivotY: Float, cardTop: Float): Float = (pivotY - cardTop) * (1f - scale)
-
-/**
- * 头图：铺满顶端，往下淡进页面背景。放在滚动容器后面，撑满同一块区域。
- *
- * [boardScale]、[boardPivotY] 是编辑态正文收拢的比例和轴心（见 [headCardShift]），都只在绘制阶段读。
- */
+/** 头图：铺满顶端，往下淡进页面背景。放在滚动容器后面，撑满同一块区域。 */
 @Composable
-internal fun HeadPicture(
-    head: HomeHeadState,
-    alpha: () -> Float = { 1f },
-    boardScale: () -> Float = { 1f },
-    boardPivotY: () -> Float = { 0f },
-) {
+internal fun HeadPicture(head: HomeHeadState, alpha: () -> Float = { 1f }) {
     val stage = head.stage
     val look = head.look
     val glass = head.glass
@@ -281,9 +267,8 @@ internal fun HeadPicture(
     var widthPx by remember { mutableIntStateOf(0) }
     val frame = with(density) {
         HeroFrame.of(
-            width = widthPx.toFloat(), height = height.toPx(),
-            cardLeft = stage.cardLeftPx.toFloat(), cardTop = stage.cardTopPx.toFloat(), cardBottom = stage.heightPx.toFloat(),
-            fade = (HEAD_REACH - HEAD_SOLID).toPx(),
+            Size(widthPx.toFloat(), height.toPx()), stage.card,
+            fade = (HEAD_REACH - HEAD_SOLID).toPx(), width = widthPx.toDp(),
         )
     }
     LaunchedEffect(frame) { if (frame != null) HeroFrames.current = frame }
@@ -299,7 +284,7 @@ internal fun HeadPicture(
                 val s = if (size.height > 0f) (size.height + pull) / size.height else 1f
                 scaleX = s
                 scaleY = s
-                translationY = -stage.scroll.value * boardScale()
+                translationY = -stage.scroll.value.toFloat()
                 // 底部的渐隐要把头图连同罩层一起擦淡
                 compositingStrategy = CompositingStrategy.Offscreen
             }
@@ -311,9 +296,9 @@ internal fun HeadPicture(
                 }
             },
     ) {
-        HeroWallpaper(look.hero.appearance, head.mood, animated = !head.showAppearance, modifier = Modifier.matchParentSize().then(glass.capture),
-            skin = look.hero.skin, cardTop = { stage.cardTopPx.toFloat() },
-            cardShift = { headCardShift(boardScale(), boardPivotY(), stage.cardTopPx.toFloat()) },
+        HeroPicture(
+            look.hero.appearance, head.mood, Modifier.matchParentSize().then(glass.capture),
+            animated = !head.showAppearance, skin = look.hero.skin,
         )
     }
 }
@@ -403,12 +388,16 @@ internal fun HeadSection(
             }
             val head = headline.head
             if (head.lead != null || head.line != null) {
+                DisposableEffect(stage) { onDispose { stage.card = Rect.Zero } }
                 Box(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = HEAD_GAP).onGloballyPositioned { card ->
-                        val at = stage.headCoords?.takeIf { it.isAttached }?.localPositionOf(card, Offset.Zero) ?: return@onGloballyPositioned
-                        if (at.y.roundToInt() != stage.cardTopPx) stage.cardTopPx = at.y.roundToInt()
-                        if (at.x.roundToInt() != stage.cardLeftPx) stage.cardLeftPx = at.x.roundToInt()
-                    },
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = HEAD_GAP)
+                        .skinHeroSubject(look.hero.skin, look.hero.dark)
+                        .padding(horizontal = 16.dp)
+                        .onGloballyPositioned { card ->
+                            stage.headCoords?.takeIf { it.isAttached }?.let { stage.card = it.localBoundingBoxOf(card, clipBounds = false) }
+                        },
                 ) { HeadCard(host, head, headline.tip, headline.now, look, state.glass, onConfigure = { state.showAppearance = true }) }
             }
         }

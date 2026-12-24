@@ -1,8 +1,10 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -10,25 +12,20 @@ import kotlin.test.assertTrue
 class HeroFrameTest {
     @Test
     fun measuredHeadBecomesFractions() {
-        val frame = assertNotNull(HeroFrame.of(width = 1000f, height = 800f, cardLeft = 40f, cardTop = 240f, cardBottom = 440f, fade = 200f))
+        val frame = assertNotNull(HeroFrame.of(Size(1000f, 800f), Rect(40f, 240f, 960f, 440f), fade = 200f, width = 400.dp))
         assertEquals(1.25f, frame.aspect)
-        assertEquals(0.3f, frame.cardTop, 1e-4f)
-        assertEquals(0.55f, frame.cardBottom, 1e-4f)
-        assertEquals(0.04f, frame.cardInset, 1e-4f)
+        assertEquals(Rect(0.04f, 0.3f, 0.96f, 0.55f), frame.card)
         assertEquals(0.75f, frame.fadeStart, 1e-4f)
-        assertTrue(frame.hasCard)
     }
 
-    /** 大卡收起后，记着的上沿会落到头部外面，不能画出一条反着的框。 */
     @Test
     fun headWithoutCardHasNoCardArea() {
-        assertFalse(assertNotNull(HeroFrame.of(1000f, 800f, 0f, 0f, 440f, 200f)).hasCard)
-        assertFalse(assertNotNull(HeroFrame.of(1000f, 800f, 40f, 460f, 440f, 200f)).hasCard)
+        assertTrue(assertNotNull(HeroFrame.of(Size(1000f, 800f), Rect.Zero, fade = 200f, width = 400.dp)).card.isEmpty)
     }
 
     @Test
     fun unmeasuredHeadIsIgnored() {
-        assertNull(HeroFrame.of(0f, 800f, 0f, 0f, 0f, 200f))
-        assertNull(HeroFrame.of(1000f, 0f, 0f, 0f, 0f, 200f))
+        assertNull(HeroFrame.of(Size(0f, 800f), Rect.Zero, fade = 200f, width = 0.dp))
+        assertNull(HeroFrame.of(Size(1000f, 0f), Rect.Zero, fade = 200f, width = 400.dp))
     }
 }
