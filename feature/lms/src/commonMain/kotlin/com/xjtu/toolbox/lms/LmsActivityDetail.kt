@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import com.xjtu.toolbox.ui.components.sharedText
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
@@ -49,7 +54,6 @@ import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.DownloadedFilesHost
@@ -99,6 +103,7 @@ internal fun ActivityDetailPage(
     val listState = rememberRetainedLazyListState("lms_detail_${activity.id}")
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var openExtra by remember { mutableStateOf<LmsExtra?>(null) }
 
     // 讨论区帖子列表
     val categoryId = (detail?.topicCategoryId ?: activity.topicCategoryId)
@@ -262,9 +267,18 @@ internal fun ActivityDetailPage(
                         onAskAgent(com.xjtu.toolbox.agent.AgentForward.lmsActivity(course, detail ?: activity, activity.type.displayName()))
                     }
                 }
+                LmsExtrasMenu(activityExtras(source, detail ?: activity)) { openExtra = it }
             }
         },
     ) { page ->
+        LmsExtraSheet(openExtra, onDismiss = { openExtra = null }) { extra ->
+            val current = detail ?: activity
+            when (extra) {
+                LmsExtra.QUIZZES -> LmsCoursewareQuizzes(source, current)
+                LmsExtra.UNPLAYED -> LmsUnplayedSegments(source, current)
+                else -> Unit
+            }
+        }
         Box(Modifier.fillMaxSize()) {
             when {
                 // 详情没回来时先摆出列表里就有的那张信息卡：一镜到底的落点要在第一帧就在
@@ -272,9 +286,9 @@ internal fun ActivityDetailPage(
                     Modifier.fillMaxSize().readableWidth().padding(start = 16.dp, end = 16.dp, top = page.top + 12.dp),
                 ) {
                     ActivityInfoCard(activity, course.name)
-                    Box(Modifier.fillMaxWidth().weight(1f)) { LoadingIndicator("加载活动详情…") }
+                    Box(Modifier.fillMaxWidth().weight(1f)) { LoadingState("加载活动详情…", Modifier.align(Alignment.Center)) }
                 }
-                errorMsg != null -> ErrorRetry(errorMsg!!) { loadDetail() }
+                errorMsg != null -> ErrorState(errorMsg!!, onRetry = { loadDetail() }, modifier = Modifier.align(Alignment.Center))
                 detail != null -> {
                     val d = detail
 
@@ -296,10 +310,6 @@ internal fun ActivityDetailPage(
                     ) {
                         // 基本信息卡
                         item(key = "info") { ActivityInfoCard(d, course.name) }
-
-                        if (source.supportsLearningRecords) item(key = "learning_records") {
-                            LmsVideoLearningRecords(source, d)
-                        }
 
                         // 正文（HTML 去标签后展示）
                         // 跨模块无法 smart cast（`public API property declared in different module`）：
@@ -374,9 +384,7 @@ internal fun ActivityDetailPage(
                                 if (d.submissionList == null) {
                                     // null = 这次没拉到（空列表才是真没交），不能说成「还没有提交记录」（#1008）
                                     item(key = "sub_failed") {
-                                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                            ErrorRetry("提交记录没拉到") { loadDetail(quiet = true) }
-                                        }
+                                        ErrorState("提交记录没拉到", onRetry = { loadDetail(quiet = true) }, compact = true)
                                     }
                                 } else if (submissions.isNotEmpty()) {
                                     item(key = "sub_header") { SectionHeader("提交记录 (${submissions.size})") }
@@ -460,27 +468,17 @@ internal fun ActivityDetailPage(
                             when {
                                 isForumLoading && topics == null -> {
                                     item(key = "forum_loading") {
-                                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                            LoadingIndicator("加载帖子列表中…")
-                                        }
+                                        LoadingState("加载帖子列表中…", compact = true)
                                     }
                                 }
                                 forumErrorMsg != null && topics == null -> {
                                     item(key = "forum_error") {
-                                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                            ErrorRetry(forumErrorMsg!!) { loadForumTopics() }
-                                        }
+                                        ErrorState(forumErrorMsg!!, onRetry = { loadForumTopics() }, compact = true)
                                     }
                                 }
                                 topics != null && topics.isEmpty() -> {
                                     item(key = "forum_empty") {
-                                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                            EmptyState(
-                                                Icons.Default.Forum,
-                                                "暂无帖子",
-                                                "该分区还没有发布任何帖子"
-                                            )
-                                        }
+                                        EmptyState("暂无帖子", "该分区还没有发布任何帖子", Icons.Default.Forum, compact = true)
                                     }
                                 }
                                 topics != null -> {
@@ -715,7 +713,8 @@ internal fun UploadCard(
                 save()
             }
         },
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
     ) {
         Row(
@@ -1146,7 +1145,8 @@ private fun ReplayVideoRow(
 private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
     Card(
         onClick = onPlay,
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
     ) {
         Row(

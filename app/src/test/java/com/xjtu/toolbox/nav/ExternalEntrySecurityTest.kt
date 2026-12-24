@@ -4,11 +4,14 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import com.xjtu.toolbox.MainActivity
+import com.xjtu.toolbox.isSchoolLinkLaunch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -191,5 +194,142 @@ class ExternalEntrySecurityTest {
         assertEquals("明天下午三点开组会", plain.prompt)
         // 空选中内容不产生草稿
         assertNull(DeepLinkRouter.resolve(processText("   "), schoolLinksApproved = true))
+    }
+
+    @Test
+    fun `只有系统默认打开交来的外部校园链接才算校园链接启动，进来时不冒剪贴板提醒`() {
+        // 系统「默认打开」：ACTION_VIEW + 学校 http/https → 外部浏览器路由（external = true、学校域名）→ 算
+        listOf(
+            "https://jwxt.xjtu.edu.cn/cjcx?xq=1",
+            "http://ywtb.xjtu.edu.cn/main.html",
+            "https://xjtu.edu.cn/",
+        ).forEach { url ->
+            val route = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)), schoolLinksApproved = true)?.route
+            assertTrue("$url 应识别为校园链接启动", route.isSchoolLinkLaunch())
+        }
+        // 登录中转还原后也是学校域名 → 仍算
+        val relay = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8")
+        assertTrue(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(relay)), schoolLinksApproved = true)?.route.isSchoolLinkLaunch())
+        // 应用内自己打开的内置浏览器页（external = false）不算；非学校域名不算；别的路由（分享给小岱、xjtu:// 深链）不算
+        assertFalse(AppRoute.Browser("https://jwxt.xjtu.edu.cn/cjcx", external = false).isSchoolLinkLaunch())
+        assertFalse(AppRoute.Browser("https://example.com/", external = true).isSchoolLinkLaunch())
+        assertFalse(AppRoute.Agent.isSchoolLinkLaunch())
+        assertFalse(AppRoute.Schedule.isSchoolLinkLaunch())
+        assertFalse((null as AppRoute?).isSchoolLinkLaunch())
+        // 系统交来但不是学校链接的（未授权/非学校域）：路由器根本不接，null → 不算
+        assertFalse(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")), schoolLinksApproved = true)?.route.isSchoolLinkLaunch())
+        // 分享给小岱（带学校链接）走的是 Agent，不是「默认打开」→ 不算（剪贴板提醒不受影响）
+        val share = Intent(Intent.ACTION_SEND).apply {
+            component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_SHARE_ALIAS)
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "https://jwxt.xjtu.edu.cn/cjcx")
+        }
+        assertFalse(DeepLinkRouter.resolve(share, schoolLinksApproved = true)?.route.isSchoolLinkLaunch())
+    }
+
+    @Test
+    fun `显式拉起导出的 MainActivity 只压住与启动地址相同的那次剪贴板复制`() {
+        // #1131 审核：别的应用显式拉起 MainActivity 并塞一个学校网址，过得了域名闸门（路由与系统默认打开一样），
+        // 交付到 Activity 的 Intent 里 component 也已被系统填好——接收方分不出「默认打开」和「显式拉起」。
+        // 所以抑制不靠区分入口，而是按地址收窄：只压住与这次打开地址相同的那条剪贴板复制。
+        val url = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
+        val clipboardTarget = url
+        val otherClipboard = "https://ywtb.xjtu.edu.cn/main.html"
+        val implicit = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val explicit = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(url)
+        }
+        assertNotNull(explicit.component)
+        // 显式拉起同样能解析出学校链接路由（因此只看路由分不出两者）
+        val implicitRoute = DeepLinkRouter.resolve(implicit, schoolLinksApproved = true)?.route
+        val explicitRoute = DeepLinkRouter.resolve(explicit, schoolLinksApproved = true)?.route
+        assertEquals(implicitRoute, explicitRoute)
+        assertTrue(implicitRoute.isSchoolLinkLaunch() && explicitRoute.isSchoolLinkLaunch())
+        // 显式拉起：剪贴板里是别的链接 → 不会被压住（不吞掉用户该收到的提醒）
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert((explicitRoute as AppRoute.Browser).url)
+        assertFalse(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget(otherClipboard))
+        // 与启动地址相同的剪贴板复制 → 认作同一条（不为马上要打开的这条重复提醒）
+        assertTrue(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget(clipboardTarget))
+        // 换成 http 写法的同一条：启动入口与剪贴板识别走同一套归一化（http 升级 https），仍是同一条
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.suppressNextAlert("http://jwxt.xjtu.edu.cn/cjcx?xq=1")
+        assertTrue(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget(clipboardTarget))
+        // 不同路径 / 不同参数不算同一条：不压住
+        assertFalse(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget("https://jwxt.xjtu.edu.cn/cjcx?xq=2"))
+        com.xjtu.toolbox.browser.ClipboardSchoolLink.clearSuppressed()
+        assertFalse(com.xjtu.toolbox.browser.ClipboardSchoolLink.isSuppressedTarget(clipboardTarget))
+    }
+
+    @Test
+    fun `启动请求的消费只认自己那条的对象身份`() {
+        // 审核 #1131 四轮 Major：旧启动在 IO 上结清期间来了新启动，旧恢复交回的消费回调不能把新请求清掉。
+        val a = MainActivity.LaunchRequest(AppRoute.Schedule)
+        val b = MainActivity.LaunchRequest(AppRoute.Schedule)
+        // 同目的地（data object 两次启动相等）也是两条不同的请求
+        assertFalse(a === b)
+        assertEquals("路由相等不代表是同一次启动", AppRoute.Schedule, AppRoute.Schedule)
+        // 旧请求迟到：当前已是新请求，保留新请求
+        assertTrue("旧请求的消费不能清掉新启动", MainActivity.launchRequestAfterConsumed(b, a) === b)
+        // 自己消费自己：清掉
+        assertNull(MainActivity.launchRequestAfterConsumed(a, a))
+        // 没有当前请求时消费旧请求：仍为 null
+        assertNull(MainActivity.launchRequestAfterConsumed(null, a))
+        // 非 LaunchRequest 的任意令牌不能误清
+        assertTrue(MainActivity.launchRequestAfterConsumed(b, Any()) === b)
+    }
+
+    // ── #1141：默认打开的校园链接落地后要像剪贴板一样先收起半屏小岱 ──
+
+    @Test
+    fun `默认打开的校园链接落地后收起半屏小岱，没落地或别的启动不动它`() {
+        val school = AppRoute.Browser("https://jwxt.xjtu.edu.cn/cjcx?xq=1", external = true)
+        var collapsed = 0
+        val collapse: () -> Unit = { collapsed++ }
+        // 落地（router.tryOpen 返回 true）：收起半屏小岱
+        com.xjtu.toolbox.main.collapsePidaiForSchoolLink(school, opened = true, collapse)
+        assertEquals("校园链接落地后收起半屏小岱", 1, collapsed)
+        // 导航没落地（离线 / 维护 / 被拒绝）：不动小岱
+        com.xjtu.toolbox.main.collapsePidaiForSchoolLink(school, opened = false, collapse)
+        assertEquals("没落地不收起", 1, collapsed)
+        // 其它启动（应用内浏览器、别的深链、通知）：不是校园链接默认打开，不动小岱
+        listOf<AppRoute?>(
+            AppRoute.Browser("https://jwxt.xjtu.edu.cn/cjcx?xq=1", external = false),
+            AppRoute.Browser("https://example.com/", external = true),
+            AppRoute.Schedule,
+            AppRoute.Agent,
+            null,
+        ).forEach { route ->
+            com.xjtu.toolbox.main.collapsePidaiForSchoolLink(route, opened = true, collapse)
+        }
+        assertEquals("只有校园链接默认打开落地才收起", 1, collapsed)
+    }
+
+    @Test
+    fun `已采纳的启动请求先交回所有权再结清，会话被拆时结清仍做完`() = kotlinx.coroutines.runBlocking {
+        // 审核 #1131 五轮：切号会拆掉旧会话组合，已采纳的请求必须已经交回 Activity（新账号不再重放），
+        // 且 IO 上的结清用 NonCancellable 包住：协程被取消时也会做完。
+        // 审核 #1147：取消必须发生在进入 IO 结清之前（onConsumed 里就地取消自己）——
+        // 若等结清已经阻塞在 IO 上再取消，去掉 NonCancellable 也会通过，测不出它保护的那种情况。
+        val order = mutableListOf<String>()
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            val self = kotlin.coroutines.coroutineContext[Job]!!
+            com.xjtu.toolbox.main.completeAdoptedLaunch(
+                markLanded = { order += "landed" },
+                // 会话在交回所有权之后被拆：取消发生在进入 IO 结清之前
+                onConsumed = { order += "consumed"; self.cancel() },
+                settle = {
+                    order += "settled"
+                    settled.set(true)
+                },
+            )
+        }
+        job.join()
+        assertEquals("交回所有权发生在结清之前", listOf("landed", "consumed", "settled"), order)
+        assertTrue("取消后结清仍做完", settled.get())
+        // 没有挂起时：顺序同样是先落地、再交回、最后结清
+        val quick = mutableListOf<String>()
+        com.xjtu.toolbox.main.completeAdoptedLaunch({ quick += "landed" }, { quick += "consumed" }, { quick += "settled" })
+        assertEquals(listOf("landed", "consumed", "settled"), quick)
     }
 }

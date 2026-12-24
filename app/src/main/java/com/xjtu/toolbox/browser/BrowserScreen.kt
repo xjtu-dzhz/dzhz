@@ -15,7 +15,7 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.background
@@ -264,7 +264,6 @@ fun BrowserScreen(
     demoProfile: Boolean = false,
     onBack: () -> Unit
 ) {
-    com.xjtu.toolbox.main.PidaiAvoidWebView()
     var currentUrl by remember { mutableStateOf(initialUrl) }
     var isLoading by remember { mutableStateOf(waiting || awaitWebSsoBeforeLoad) }
     var pageTitle by remember { mutableStateOf("浏览器") }
@@ -1144,7 +1143,8 @@ fun BrowserScreen(
             onDismissRequest = { confirmLeave = null }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())
-                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth())
+                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth(),
+                    colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors())
             }
         }
     }

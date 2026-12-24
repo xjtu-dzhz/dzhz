@@ -1,6 +1,11 @@
 package com.xjtu.toolbox.card
 
 
+import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentPadding
@@ -70,12 +75,9 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -130,7 +132,6 @@ fun CampusCardScreen(
     /** 「干饭人账单」海报怎么存图（Android 分享、桌面存 PNG）；null（Web）就不显示这个入口。 */
     mealReportExport: MealReportExport? = null,
 ) {
-    val snackbarHostState = remember { SnackbarHostState() }
     val authExpiry = LocalAuthExpiry.current
     val vm: CampusCardViewModel = viewModel {
         CampusCardViewModel(source, savedState(), onBalanceChanged)
@@ -158,9 +159,7 @@ fun CampusCardScreen(
                 // 会话失效：与校历/体测/成绩同一条缝（:app 注入 AppLoginState.handleAuthExpired）
                 CampusCardEvent.AuthExpired -> authExpiry.onAuthExpired(AppRoute.CampusCard, onBack)
                 CampusCardEvent.CacheUpdated -> onCacheUpdated()
-                is CampusCardEvent.Message -> snackbarHostState.showSnackbar(
-                    event.text, duration = if (event.long) SnackbarDuration.Long else SnackbarDuration.Short,
-                )
+                is CampusCardEvent.Message -> showBriefMessage(event.text)
             }
         }
     }
@@ -248,7 +247,6 @@ fun CampusCardScreen(
             }
         },
         scrollBehavior = scrollBehavior,
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
     ) { page ->
         val rangeDates = shown?.let { it.start to it.end } ?: vm.range
         CustomRangeDialog(
@@ -457,7 +455,7 @@ private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () 
         "流水没更新成功，显示的是${shown.label}（$time）的数据"
     }
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -467,7 +465,7 @@ private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () 
             maxLines = 2,
             modifier = Modifier.weight(1f),
         )
-        TextButton(text = "重试", onClick = onRetry)
+        TextLink(text = "重试", onClick = onRetry, contentPadding = TextLinkDefaults.TouchPadding)
     }
 }
 
@@ -535,7 +533,8 @@ private fun OverviewCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? =
             modifier = modifier.fillMaxWidth(),
             cornerRadius = 20.dp,
             colors = colors,
-            pressFeedbackType = top.yukonga.miuix.kmp.utils.PressFeedbackType.Sink,
+            pressFeedbackType = appPressFeedbackType(),
+            showIndication = cardShowsIndication(),
             onClick = onClick,
         ) { content() }
     }
@@ -893,15 +892,7 @@ private fun TransactionTab(
         }
         if (filtered.isEmpty() && searchQuery.isNotBlank()) {
             item {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.SearchOff, null, modifier = Modifier.size(48.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.3f))
-                        Spacer(Modifier.height(8.dp))
-                        Text("未找到匹配的交易", style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                }
+                com.xjtu.toolbox.ui.components.EmptyState("未找到匹配的交易", icon = Icons.Default.SearchOff)
             }
         }
     }

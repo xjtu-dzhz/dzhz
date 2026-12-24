@@ -81,8 +81,8 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import androidx.compose.material.icons.Icons
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Switch
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -209,12 +209,7 @@ fun MatchScreen(
         ) { page ->
             Box(Modifier.fillMaxSize()) {
                 if (loading) {
-                    Box(
-                        Modifier.fillMaxSize(),
-                        Alignment.Center,
-                    ) {
-                        LinearProgressIndicator(Modifier.width(120.dp))
-                    }
+                    com.xjtu.toolbox.ui.components.LoadingState(message = null, modifier = Modifier.fillMaxSize())
                 } else {
                     val listPadding = PaddingValues(
                         start = 16.dp, end = 16.dp,

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ss
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -85,7 +88,7 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -213,7 +216,7 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
                     if (a.id == vm.activities.last().id) LaunchedEffect(a.id) { vm.loadMore() }
                 }
                 if (!vm.endReached) item(key = "more") {
-                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(size = 24.dp) }
                 }
             }
         }
@@ -245,7 +248,8 @@ private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: 
                 itemsIndexed(mine, key = { index, _ -> keys[index] }) { _, m ->
                     Card(
                         Modifier.fillMaxWidth(),
-                        pressFeedbackType = if (m.activityId.isNotBlank()) top.yukonga.miuix.kmp.utils.PressFeedbackType.Sink else top.yukonga.miuix.kmp.utils.PressFeedbackType.None,
+                        pressFeedbackType = if (m.activityId.isNotBlank()) appPressFeedbackType() else top.yukonga.miuix.kmp.utils.PressFeedbackType.None,
+                        showIndication = m.activityId.isNotBlank() && cardShowsIndication(),
                         onClick = if (m.activityId.isNotBlank()) ({ vm.open(m.activityId) }) else null,
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -405,8 +409,8 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
     OverlayBottomSheet(show = vm.detailId != null, title = d?.base?.title ?: "活动详情", onDismissRequest = { vm.close() }) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             when {
-                vm.detailError != null -> Text(vm.detailError.orEmpty(), color = MiuixTheme.colorScheme.error)
-                d == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                vm.detailError != null -> ErrorState(vm.detailError.orEmpty(), onRetry = { vm.detailId?.let(vm::open) }, compact = true)
+                d == null -> LoadingState(message = null, compact = true)
                 else -> DetailBody(d, vm, onOpenWeb, onSign = { startSign(d) })
             }
         }

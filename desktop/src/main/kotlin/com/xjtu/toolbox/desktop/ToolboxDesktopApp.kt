@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,6 +37,11 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentScreen
+import com.xjtu.toolbox.agent.LocalAgentPanel
+import com.xjtu.toolbox.agent.PidaiHero
+import com.xjtu.toolbox.agent.PokeWhisper
+import com.xjtu.toolbox.agent.agentWelcomePlainHero
+import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAuthExpiry
@@ -73,6 +79,8 @@ import com.xjtu.toolbox.game.g2048.Gpa2048Screen
 import com.xjtu.toolbox.game.go.GoScreen
 import com.xjtu.toolbox.game.gomoku.GomokuScreen
 import com.xjtu.toolbox.game.hop.HopScreen
+import com.xjtu.toolbox.shell.ProvideBottomPadding
+import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.ss.SsActivityScreen
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.ScheduleScreen
@@ -124,10 +132,20 @@ import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
+import com.xjtu.toolbox.shell.ShellPidaiAccessory
+import com.xjtu.toolbox.shell.ShellPidaiBarBubble
+import com.xjtu.toolbox.shell.ShellPidaiHost
+import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellPidaiSettings
+import com.xjtu.toolbox.shell.ShellProactiveLoop
+import com.xjtu.toolbox.shell.ShellProactiveSource
+import com.xjtu.toolbox.shell.rememberShellPidaiStage
+import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
+import com.xjtu.toolbox.ui.glass.GlassWindow
 import com.xjtu.toolbox.ui.glass.glassNavStyle
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.library.LibraryScreen
@@ -149,9 +167,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.SnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.platform.BriefMessages
 import top.yukonga.miuix.kmp.basic.Text
@@ -234,11 +249,14 @@ internal fun ToolboxDesktopApp(
         customColorHex = customColorHex,
         customDarkColorHex = customDarkColorHex,
     ) {
+    GlassWindow(glass = glassNavStyle(navBarStyle, isWide = false)) {
 
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
-    val snackbar = remember { SnackbarHostState() }
-    DisposableEffect(snackbar) {
-        BriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
+    val toast = remember { com.xjtu.toolbox.ui.components.AppToastState() }
+    // 提示要落在浮着的底栏上方；登录页没有底栏，页面离开时清零
+    val messageClearance = remember { mutableStateOf(0.dp) }
+    DisposableEffect(toast) {
+        BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
         onDispose { BriefMessages.sink = null }
     }
     var eulaAccepted by remember { mutableStateOf(desktopSettings.eulaAccepted) }
@@ -258,18 +276,19 @@ internal fun ToolboxDesktopApp(
             eulaAccepted = true
         })
     } else if (demo == null && auth.addingAccount) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { com.xjtu.toolbox.ui.components.ThemedLoader() }
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
     } else AccountPageScope(account, demo != null) {
         DesktopMainShell(auth, options, demo, audience, appearanceTick, navBarStyle, target, backTarget,
-            bulletins, agent, { appearanceTick++ }, ::navigate, { target = it })
+            bulletins, agent, messageClearance, { appearanceTick++ }, ::navigate, { target = it })
     }
 
     if (demo == null) DesktopSessionDialogs(auth, bulletins)
     }
-    SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+    com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = messageClearance.value + 24.dp)
     }
+}
 }
 }
 
@@ -310,6 +329,7 @@ private fun DesktopMainShell(
     backTarget: DesktopTarget,
     bulletins: DesktopBulletins,
     agent: AgentHost,
+    messageClearance: MutableState<Dp>,
     onAppearanceChanged: () -> Unit,
     navigate: (DesktopTarget, DesktopTarget) -> Unit,
     setTarget: (DesktopTarget) -> Unit,
@@ -347,8 +367,21 @@ private fun DesktopMainShell(
                 navigate(DesktopTarget.App(AppRoute.Agent), backTarget)
         },
     ) {
+        val account = AccountContext.activeAccountId
+        val source = remember(auth, account) { ShellProactiveSource(DesktopScheduleHost(auth), account) }
+        val pidai = rememberShellPidaiStage(navState, source)
+        val openRoute: (AppRoute) -> Unit = { navigate(DesktopTarget.App(it), backTarget) }
+        if (demo == null) ShellProactiveLoop(pidai, navState, source, account)
+        // 喂光标位置给小岱的眼睛，全窗口都算
+        Box(Modifier.fillMaxSize().feedPidaiTouch(followMouse = true)) {
         AppShell(
             nav = navState,
+            barAccessory = { form ->
+                ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
+            },
+            barBubble = { ShellPidaiBarBubble(pidai, navState, it, openRoute) },
+            railOverlay = { ShellPidaiRailBubble(pidai, navState, it, openRoute) },
+            barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
@@ -358,19 +391,23 @@ private fun DesktopMainShell(
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
             page = { opened, insets ->
+                DisposableEffect(insets.messageClearance) {
+                    messageClearance.value = insets.messageClearance
+                    onDispose { messageClearance.value = 0.dp }
+                }
                 when (val destination = opened.target.toDesktop()) {
-                    is DesktopTarget.App -> DesktopPage(
+                    is DesktopTarget.App -> insets.ProvideBottomPadding(destination.route) { DesktopPage(
                         auth = auth,
                         options = options,
                         demo = demo,
                         route = destination.route,
                         bulletins = bulletins,
                         agentHost = agent,
-                        bottomPadding = insets.bottomBarReserve,
+                        insets = insets,
                         onAppearanceChanged = onAppearanceChanged,
                         onBack = { setTarget(backTarget) },
                         onNavigate = { navigate(it, backTarget) },
-                    )
+                    ) }
                     DesktopTarget.Profile -> DesktopProfileScreen(
                         auth = auth,
                         demo = demo?.student,
@@ -387,6 +424,10 @@ private fun DesktopMainShell(
                 }
             },
         )
+        ShellPidaiHost(pidai, navState, demo != null, open = openRoute) { open ->
+            DesktopAgentScreen(agent, demo != null, bottomPadding = 0.dp) { (it as? DesktopTarget.App)?.let { to -> open(to.route) } }
+        }
+        }
     }
 }
 
@@ -550,33 +591,10 @@ private fun DesktopSiteGate(
 
     when {
         ready && site != null -> content(site)
-        failure != null -> Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                "${siteName}登录失败",
-                color = MiuixTheme.colorScheme.onSurface,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(failure.orEmpty(), color = MiuixTheme.colorScheme.error, fontSize = 13.sp)
-            Button(onClick = { attempt++ }, colors = ButtonDefaults.buttonColorsPrimary()) {
-                Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-            }
-        }
-        else -> Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator()
-            Text(
-                "正在登录$siteName…",
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
-                fontSize = 13.sp,
-            )
-        }
+        failure != null -> com.xjtu.toolbox.ui.components.ErrorState(
+            title = "${siteName}登录失败", message = failure.orEmpty(), onRetry = { attempt++ }, modifier = Modifier.fillMaxSize(),
+        )
+        else -> com.xjtu.toolbox.ui.components.LoadingState("正在登录$siteName…", Modifier.fillMaxSize())
     }
 }
 
@@ -591,8 +609,8 @@ private fun DesktopPage(
     bulletins: DesktopBulletins,
     /** 小岱的宿主面（只有 `AppRoute.Agent` 用得上；外壳持有，切页不丢会话）。 */
     agentHost: AgentHost,
-    /** 底栏 / 玻璃悬浮栏占掉的高度：长列表页（学辅）的内容要留出这一段。 */
-    bottomPadding: Dp,
+    /** 悬浮的玻璃底栏占掉多少，内容、输入框、底部操作条都要让开。 */
+    insets: ShellPageInsets,
     /** 外观设置改完之后戳一下外壳（设置屏通过 `DesktopSettingsHost` 回调过来，见 `ToolboxDesktopApp`）。 */
     onAppearanceChanged: () -> Unit,
     onBack: () -> Unit,
@@ -604,11 +622,13 @@ private fun DesktopPage(
             auth = auth,
             demo = demo,
             bulletins = bulletins,
+            bottomPadding = insets.bottomBarReserve,
             onNavigate = onNavigate,
         )
 
-        AppRoute.Agent -> DesktopAgentScreen(agentHost, onNavigate)
-        AppRoute.Zyxf -> DesktopZyxfPage(auth, bottomPadding)
+        AppRoute.Agent -> DesktopAgentScreen(agentHost, demo != null, insets.bottomBarReserve, onNavigate)
+        AppRoute.Zyxf -> DesktopZyxfPage(auth, insets.bottomBarReserve)
+        AppRoute.Schedule -> DesktopSchedulePage(auth, demo, insets.bottomBarReserve, back, onNavigate)
         // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
         AppRoute.Settings -> SettingsScreen(
             store = desktopSettings,
@@ -616,7 +636,7 @@ private fun DesktopPage(
                 DesktopSettingsHost(
                     notifyAppearanceChanged = onAppearanceChanged,
                     notifyNetworkModeChanged = { auth.detectAccessMode() },
-                    agentPage = { close -> com.xjtu.toolbox.agent.AgentSettingsStandalone(agentHost, close) },
+                    agentPage = { close -> com.xjtu.toolbox.agent.AgentSettingsStandalone(agentHost, close, if (demo == null) ({ ShellPidaiSettings() }) else null) },
                 ).withDeveloperOptions(options).let { if (demo != null) it.withDemoCapabilities() else it }
             },
             onBack = back,
@@ -729,8 +749,6 @@ private fun DesktopCampusPage(
             )
         }
         AppRoute.SchoolCourse -> DesktopSchoolCoursePage(auth, demo, back)
-
-        AppRoute.Schedule -> DesktopSchedulePage(auth, demo, back, onNavigate)
 
         AppRoute.Judge -> if (AccountContext.activeAccountType == AccountType.POSTGRADUATE) {
             val source = remember { GraduateJudgeSource(auth.sessionManager) }
@@ -1112,6 +1130,7 @@ private fun DesktopSchoolCoursePage(
 private fun DesktopSchedulePage(
     auth: DesktopAuth,
     demo: DemoScheduleHost?,
+    bottomPadding: Dp,
     back: () -> Unit,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
@@ -1119,6 +1138,7 @@ private fun DesktopSchedulePage(
             ScheduleScreen(
                 host = host,
                 onBack = back,
+                contentBottomPadding = bottomPadding,
                 onNavigate = { r ->
                     if (demo != null) onNavigate(DesktopTarget.App(r))
                     else when (r) {
@@ -1266,15 +1286,17 @@ private fun DesktopJiaocaiPage(
 
 /** 小岱在桌面的宿主壳 —— `:feature:agent` 的 [AgentScreen] 自己不带顶栏。 */
 @Composable
-private fun DesktopAgentScreen(host: AgentHost, onNavigate: (DesktopTarget) -> Unit) {
+private fun DesktopAgentScreen(host: AgentHost, demo: Boolean, bottomPadding: Dp, onNavigate: (DesktopTarget) -> Unit) {
+    // 画在小岱踩出来的卡片里：只剩输入栏时不要标题行，卡片上已经站着一只，首屏不再画
+    val panel = LocalAgentPanel.current
     // 屏把这三格送上来（见 AgentScreen 的 KDoc）：标题跟着助手名走。
     var title by remember { mutableStateOf(AgentConfig.DEFAULT_ASSISTANT_NAME) }
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var navIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+        if (panel?.collapsed != true) Row(
+            modifier = Modifier.fillMaxWidth().padding(top = LocalContainerTopInset.current, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             navIcon?.invoke()
@@ -1293,10 +1315,14 @@ private fun DesktopAgentScreen(host: AgentHost, onNavigate: (DesktopTarget) -> U
             // 挑图走系统文件对话框（`rememberDesktopAgentImagePicker`）；这一档由 honored 里
             // 的 IMAGE_INPUT 决定要不要给入口，两边同源。
             imagePicker = rememberDesktopAgentImagePicker(host.accountId.takeIf { it.isNotBlank() }),
+            extraBottomPadding = bottomPadding,
             onNavigate = { route -> onNavigate(DesktopTarget.App(route)) },
             onTitleChange = { title = it },
             onActionsChange = { actions = it },
             onNavIconChange = { navIcon = it },
+            hero = { t, facts, now -> if (panel != null) agentWelcomePlainHero(t, facts, now) else PidaiHero(t, facts, now) },
+            pokeWhisper = { if (panel == null) PokeWhisper(it) },
+            appearanceSection = if (demo) null else ({ ShellPidaiSettings() }),
         )
     }
 }

@@ -36,8 +36,8 @@ android {
         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
         minSdk = 31
         targetSdk = 36
-        versionCode = 110
-        versionName = "6.6.7"
+        versionCode = 120
+        versionName = "6.7.0"
         // 本地 dev.local 包没有序号，检查更新拿最近一次提交的时间和远端 dev 的发布时间比
         // （见 AppUpdater.isNewerUpdate）。取提交时间而不是构建时刻：同一提交反复构建值不变，不打断构建缓存
         val commitSeconds = runCatching {
@@ -227,6 +227,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+    // 小岱骨骼角色的素材和桌面、网页共用一份
+    sourceSets.getByName("main").res.srcDir(rootProject.file("feature/agent-rive/res"))
     buildFeatures {
         compose = true
         buildConfig = true
@@ -257,6 +259,15 @@ androidComponents {
     onVariants(selector().withBuildType("preview")) { variant ->
         variant.packaging.jniLibs.excludes.addAll("lib/x86/**", "lib/x86_64/**")
     }
+}
+
+// 大肥鱼用的 Rive 运行时（docs/pidai-rive.md）：so 只带 arm64，32 位系统上她是静态图；压缩存放，省 5 MB 多安装包
+androidComponents.onVariants { variant ->
+    variant.packaging.jniLibs.excludes.addAll(
+        "lib/armeabi-v7a/librive-android.so",
+        "lib/armeabi-v7a/libc++_shared.so",
+    )
+    variant.packaging.jniLibs.useLegacyPackaging.set(true)
 }
 
 // 插件只会把 profile 打进非 debuggable 变体（release），debug 不做 AOT、拿它没用。
@@ -363,6 +374,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(project(":feature:agent-rive"))
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.compose.ui:ui-test-junit4")

@@ -65,6 +65,7 @@ plan.md
 !/tools/gen-campus-map.py
 !/tools/gen-library-plan.py
 !/tools/library-plan/
+!/tools/pidai-rive/
 
 # 示例插件的签名私钥（演示用，不进仓库）
 plugin/sample/signing/
@@ -75,3 +76,8 @@ plugin/sample/signing/
 # SearchDeadCode 的缓存（可达 170MB，只在本机用）
 /.searchdeadcode-cache.json
 
+
+# iOS：Xcode 工程由 XcodeGen 从 iosApp/project.yml 生成，不进仓库
+/iosApp/*.xcodeproj/
+xcuserdata/
+DerivedData/

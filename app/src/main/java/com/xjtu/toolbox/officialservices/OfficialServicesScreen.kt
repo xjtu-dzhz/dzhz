@@ -1,12 +1,11 @@
 package com.xjtu.toolbox.officialservices
 
-import android.widget.Toast
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +71,8 @@ import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
+import com.xjtu.toolbox.R
+import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.searchRanked
@@ -79,8 +81,9 @@ import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import kotlinx.coroutines.CancellationException
@@ -88,6 +91,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val ALL = "全部"
+
+/** 移动交大（superapp）首页：顶栏齿轮直开这一页，宫格里没有的入口在移动交大里自己找。 */
+private const val SUPERAPP_HOME_URL = "https://superapp.xjtu.edu.cn"
 
 /**
  * 官方服务：学校官方服务入口的宫格页。点服务在内置浏览器里打开，**带着 App 的统一认证
@@ -109,7 +115,7 @@ fun OfficialServicesScreen(
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
     LaunchedEffect(vm.toast) {
-        vm.toast?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); vm.toast = null }
+        vm.toast?.let { com.xjtu.toolbox.platform.showBriefMessage(it); vm.toast = null }
     }
     // 进页先把统一认证的登录态补新；补不上（没网、取消了短信验证）也照样能点，网页里还能自己登录
     val scope = rememberCoroutineScope()
@@ -180,6 +186,19 @@ fun OfficialServicesScreen(
         title = "官方服务",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        actions = {
+            // 齿轮：直接进移动交大（superapp）。走 openUrl 才会先等统一认证补新、再由内置浏览器
+            // 注入 TGC，登录态有效时免密进移动交大；宫格之外的入口（专区、临时活动）在这里自己找。
+            CouiToolbarActionButton(onClick = { openUrl(SUPERAPP_HOME_URL) }) {
+                // 交大齿轮（18 齿，res/drawable/ic_superapp_gear.xml）：校徽主体就是齿轮环绕铁砧铁锤链条与书籍，
+                // 顶栏这一颗只取齿轮圈，比通用 Material 齿轮更有「学校」味。用 Icon 才会跟主题变色，矢量里的白色只是占位
+                Icon(
+                    painter = painterResource(R.drawable.ic_superapp_gear),
+                    contentDescription = "在浏览器打开移动交大",
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        },
     ) { page ->
         val glassTop = page.top
         // 两个 Overlay 都放在这一层 Box 里
@@ -380,7 +399,7 @@ private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> U
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(onClickLabel = "打开", onLongClickLabel = "服务详情", onLongClick = onLongClick, onClick = onClick)
+            .appCombinedClickable(onClickLabel = "打开", onLongClickLabel = "服务详情", onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.util.formatByteSize
 import android.graphics.BitmapFactory
@@ -112,9 +114,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
@@ -938,24 +939,12 @@ private fun MarketTab(
             } else if (shown.isEmpty()) {
                 item(key = "empty") {
                     Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        val error = loadError
-                        EmptyState(
-                            title = when {
-                                error != null && entries.isEmpty() -> "目录没加载出来"
-                                entries.isEmpty() -> "在线市场还没有插件"
-                                else -> "没有符合条件的插件"
-                            },
-                            subtitle = when {
-                                error != null && entries.isEmpty() -> error
-                                entries.isEmpty() -> "目录里还没有内容。"
-                                else -> "换个关键词，或者放宽筛选条件。"
-                            },
-                        )
-                        if (entries.isEmpty()) {
-                            Row {
-                                if (error != null) TextLink(text = "重试", onClick = { load(force = true) })
-                                TextLink(text = "插件设置", onClick = onOpenSettings, chevron = true)
-                            }
+                        val error = loadError.takeIf { entries.isEmpty() }
+                        val settings: @Composable () -> Unit = { TextLink(text = "插件设置", onClick = onOpenSettings, chevron = true) }
+                        when {
+                            error != null -> ErrorState(title = "目录没加载出来", message = error, onRetry = { load(force = true) }, secondaryAction = settings)
+                            entries.isEmpty() -> EmptyState("在线市场还没有插件", "目录里还没有内容", action = settings)
+                            else -> EmptyState("没有符合条件的插件", "换个关键词，或者放宽筛选条件")
                         }
                     }
                 }
@@ -1003,7 +992,7 @@ private fun PressCard(
         cornerRadius = PressCardCorner,
         insideMargin = insideMargin,
         colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
         showIndication = true,
         onClick = {
             // 上一张卡还在飞就不登记：两次转场抢同一份状态会互相顶掉，这次退回普通平移
@@ -1344,7 +1333,7 @@ internal fun PluginDetailScreen(
                 if (loaded && marketLoaded) {
                     EmptyState(title = "找不到这个插件", subtitle = "可能已经卸载，或已从在线市场下架")
                 } else {
-                    InfiniteProgressIndicator()
+                    LoadingState(message = null)
                 }
             }
         }

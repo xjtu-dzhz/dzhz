@@ -91,6 +91,7 @@ internal class DesktopAgentHost(
             ),
             com.xjtu.toolbox.campusmap.CampusMapAgentTools(),
             com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.BusApi(yellowPageClient)),
+            com.xjtu.toolbox.venue.venueAgentTools(auth.sessionManager, interactive),
             config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it) },
         ),
     )
@@ -124,6 +125,8 @@ internal class DesktopAgentHost(
 
     /** 打招呼用的名字：空串（只问候，不写名字）。 */
     override val greetingName: String = ""
+
+    override fun personaPrompt(): String = if (demo == null) com.xjtu.toolbox.agent.PidaiAppearanceHost.persona() else ""
 
     /** 登录态指纹：与 `:app` 的 `isLoggedIn|activeUsername` 同义（这一端用户名就是激活账号）。 */
     override val loginKey: String get() = if (demo != null) accountId else "${auth.loggedIn}|${AccountContext.activeAccountId.orEmpty()}"

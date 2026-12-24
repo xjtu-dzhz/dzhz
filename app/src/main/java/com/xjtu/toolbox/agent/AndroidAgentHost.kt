@@ -85,6 +85,7 @@ internal class AndroidAgentHost(
                 CommunityPostAgentTools,
                 com.xjtu.toolbox.bus.BusAgentTools(com.xjtu.toolbox.bus.appBusApi),
                 loginState.sessionManager?.let { com.xjtu.toolbox.degree.DegreeAgentTools(com.xjtu.toolbox.degree.appDegreeSource(context, it)) },
+                loginState.sessionManager?.let { com.xjtu.toolbox.venue.venueAgentTools(it, interactiveLogin) },
                 config.webSearchKey.takeIf { it.isNotEmpty() }?.let { DeepSeekWebTools(it, localFetch = wechat::readArticle) },
                 wechat,
                 // 已启用且允许小岱调用的插件工具；定义来自 plugin.json，不加载 dex
@@ -315,7 +316,7 @@ internal class AndroidAgentHost(
             AgentTitleGen.generate(config, userMsg, assistantMsg).also { com.xjtu.toolbox.auth.checkSessionGuard() }
         }
 
-    override fun personaPrompt(): String = if (demo == null) PidaiAppearanceHost.persona(context) else ""
+    override fun personaPrompt(): String = if (demo == null) PidaiAppearanceHost.persona() else ""
 
     // ── 首屏快照 ──────────────────────────────────────────────────────────────
 
@@ -575,7 +576,7 @@ private object AndroidWelcomeFactsLoader {
         val upcoming = todayCourses.filter { c -> c.clockMinutes(summer).first > nowMinute }
         val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
         WelcomeFacts(
-            chatter = ChatterFactsLoader.load(ctx, today, agenda),
+            chatter = AndroidChatterFacts.load(ctx, today.toKx(), agenda),
             nextToday = upcoming.firstOrNull(),
             todayLeft = upcoming.size,
             tomorrow = on(today.plusDays(1)),

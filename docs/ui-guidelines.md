@@ -5,7 +5,7 @@
 **卡片组首页 + 悬浮底栏 + 默认五格底栏** 是主线：新功能、视觉调整、截图验收都先按这一套做。
 
 其余组合（经典首页、经典底栏、自定义底栏格数）只保证能用：功能不缺、不崩、不错位，但不为它们单独做新设计。
-两种首页共用的部分（头卡正文 `HeroBriefing`、外观弹窗）只写一份，改一处两边一起变。
+两种首页共用的部分（头部 `HomeHead.kt`：头图、问好、大卡和小行；外观弹窗）只写一份，改一处两边一起变。
 
 ## 视觉刻度
 
@@ -65,9 +65,63 @@
 - 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
 - 选色用 `AppColorPicker`。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
 
+### 按钮
+
+| 场景 | 用什么 |
+|---|---|
+| 整页唯一的主操作 | `Button` + `buttonColorsPrimary()` |
+| 和主按钮并排、同样要占一块的次要按钮 | `TextButton` + `appTonalTextButtonColors()` |
+| 标题行、列表底、卡片里的次要动作（全部、重试、显示更多、翻页） | `TextLink`，只有文字、不画底 |
+| 弹窗的确认键 | `TextButton` + `textButtonColorsPrimary()`；旁边的「取消」用默认灰 |
+| 删除、清除、放弃编辑这类做了回不去的确认键 | `TextButton` + `appDangerTextButtonColors()` |
+
+- 不单独放默认的灰 `TextButton`：没给颜色、又没撑满宽度时，它是一块孤零零的灰胶囊。`PlainTextButtonGuardTest`（`app` 的单测）会拦；整行灰按钮和弹窗配色看场景，检查不管，写的时候照上表。
+- `TextLink` 自己占一块地方时传 `contentPadding = TextLinkDefaults.TouchPadding`，点按范围才不比 `TextButton` 小；超过四个字的再加 `fillMaxWidth()`。紧挨标题的用默认值。
+- 有底色的提示条里，`TextLink` 的 `color` 跟着提示条的文字色走，不用主色。
+
+## 没有内容时
+
+一块地方没有内容可看，只有四种原因，对应 `shared/designsystem/.../ui/components/StateComponents.kt` 里的四个组件。页面不自己拼图标和文字，主题的图、颜色、字号都在这几个组件里接。
+
+| 情况 | 用什么 | 说明 |
+| --- | --- | --- |
+| 在加载 | `LoadingState`；列表首次加载用 `SkeletonList` | 按钮里、列表底部的小圈仍用 `CircularProgressIndicator`，写明 `size` |
+| 是空的 | `EmptyState` | 是筛选把结果筛没了，就在 `action` 里给「查看全部」 |
+| 出错了 | `ErrorState` | `title` 说哪一步失败，`message` 说原因；第二个操作放 `secondaryAction`，用 `TextLink` |
+| 还没开放 | `ClosedState` | 不用红色、不催重试。学校回的话像「未开放」「未到预约时间」时，`ErrorState` 会自动换成它（见 `isClosedNotice`） |
+
+- 弹层、卡片里传 `compact = true`。单独一行的「暂无××」（卡片里某个字段没有值）照常写一行小字。
+- 排版特别、放不进 `LoadingState` 的（如扫码登录）用 `ThemedLoader`，只要那段动画。
+- 短提示一律 `showBriefMessage`，各端都画成底部的小胶囊，不直接弹系统 Toast。要带「撤销」这类按钮时才用 `AppSnackbarHost` 配 `showReplacing`。
+- `PageStateGuardTest` 会拦住自己再写一套的；确有理由的例外加进它的名单，写清原因。
+
+主题的四张图是 `AppSkin` 的 `loader`、`empty`、`error`、`closed`，都可以不画：`error` 没有就用红色感叹号，`closed` 没有就用 `empty` 那张。
+
+## 触屏与键鼠
+
+手感分两档，由主题按平台放进 `LocalInputProfile`：安卓 `Touch`，桌面和 Web `Pointer`。差别都在 `:shared:designsystem` 的组件里，页面不判断平台。指针档只是多出键鼠操作，触屏手势照样能用。
+
+| 手势 | 键鼠操作 | 页面用什么 |
+| --- | --- | --- |
+| 下拉刷新 | F5、Ctrl+R、顶栏刷新按钮 | `AppPullToRefresh`，外面是 `PageScaffold` |
+| 左右滑切栏 | ← / → | `AppTabPager`；自己放翻页器的调 `HorizontalArrowKeys` |
+| 侧滑行 | 悬停出现的按钮、右键 | `SwipeActionRow`，行内用 `appCombinedClickable` |
+| 双指缩放 | Ctrl+滚轮，拖动平移 | `ZoomableBox`；自己写缩放的加 `Modifier.onWheelZoom` |
+| 长按菜单 | 右键 | `Modifier.appCombinedClickable`；自己写手势的加 `Modifier.onSecondaryClick` |
+| 长按拖动排序 | 按住直接拖 | `detectReorderDragGestures` |
+| 下滑关闭浮层 | Esc、点浮层外 | `MorphSheet` 等现有浮层 |
+
+- 不直接用 `combinedClickable`、`PressFeedbackType.Sink`、`SinkFeedback()`，换成 `appCombinedClickable`、`appPressFeedbackType()`（配 `showIndication = cardShowsIndication()`）、`appSinkFeedback()`。指针档靠底色变化做反馈，圆角元素要先 `clip`。
+- 快捷键由组件层用 `AppShortcut` 登记，页面不自己加：按键从焦点处往上冒泡，文本框先用，不会被抢走。
+- 转场时长写触屏的值，再过一遍 `LocalInputProfile.current.motionMs(...)`，指针档取一半。
+- 桌面字体由主题带上（`AppFontFamily`，只用系统自带的）；自己写 `TextStyle(...)` 时传 `fontFamily = AppFontFamily`。
+
 ## COUI 玻璃件
 
-顶栏圆钮、底栏、小岱球、浮层这些玻璃件由 COUI 浮层渲染器画（`shared/designsystem/.../ui/glass/coui/`）。它们的投影画在自身边界外 20–30dp，内部是几层分开合成的（投影、按外扩矩形裁出的 `Src` 材质贴片、焦散），背景从页面采样层取。
+顶栏、底栏、分段条、分类胶囊、菜单、浮层这些玻璃件，安卓、桌面、网页用同一份 COUI 实现（`shared/designsystem` 的 `commonMain/.../ui/glass/coui/`），由 COUI 浮层渲染器画。
+设备跑不动着色器时（安卓 14 及以下、桌面软件渲染、浏览器没有硬件加速，见 `couiEffectsSupported`）自动退成简化版，页面不用判断。
+
+桌面、网页的入口要在主题里面包一层 `GlassWindow`：菜单、抽屉画在它的覆盖层里，菜单的毛玻璃也从它取背景。它们的投影画在自身边界外 20–30dp，内部是几层分开合成的（投影、按外扩矩形裁出的 `Src` 材质贴片、焦散），背景从页面采样层取。
 
 ### 外层不做整体效果
 
@@ -82,7 +136,7 @@
 
 整页大小的离屏不受限制：导航转场让底下整页变淡时投影本来就在屏幕内，裁不到。
 
-没有渲染器的兜底件（经典风格、桌面、网页）没有画在边界外的投影，用 `Modifier.glassHostLayer(...)` 读同一份宿主变换、整体套图层即可。
+没有渲染器的兜底件（`…Fallback`）没有画在边界外的投影，用 `Modifier.glassHostLayer(...)` 读同一份宿主变换、整体套图层即可。
 
 自己画投影的普通控件同理：透明度、缩放和投影放在同一个 `graphicsLayer` 里（`shadowElevation` + `alpha`），阴影由父层画在这层外面、跟着一起淡；拆成「外层设透明度 + 里层出投影」两层就会被裁。
 
@@ -90,4 +144,4 @@
 
 ### 采样补底色
 
-页面底色常画在采样层外面、正文自己又不透底时，玻璃件采到透明像素：圆钮发灰、模糊散不开、材质补丁把采样区刷黑（#878、#980）。补法统一是采样源的 `setBase(color)`：只进采样、不上屏。页面采样层（`CouiPageBackdrop`）和底栏采样源（`CouiGlassBarBackdrop`）各自写自己那层采样的底色。安卓上页面和底栏默认是两个采样层（各自 `rememberCouiBackdrop()`），要分别调 `setBase`；只有底栏 `asPageBackdrop()` 给出的页面视图和底栏共用一层。
+页面底色常画在采样层外面、正文自己又不透底时，玻璃件采到透明像素：圆钮发灰、模糊散不开、材质补丁把采样区刷黑（#878、#980）。补法统一是采样源的 `setBase(color)`：只进采样、不上屏。页面采样层（`CouiPageBackdrop`）和底栏采样源（`CouiGlassBarBackdrop`）各自写自己那层采样的底色。页面和底栏默认是两个采样层（各自 `rememberCouiBackdrop()`），要分别调 `setBase`；只有底栏 `asPageBackdrop()` 给出的页面视图和底栏共用一层。

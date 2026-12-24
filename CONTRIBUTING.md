@@ -214,12 +214,22 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 - 涉及 UI 的改动应当附截图或录屏；涉及更新与发版的改动应当说明版本号与升级路径。
 - 不得在提交、Issue、PR 或截图中包含账号、密码、Cookie、API Key、签名口令或其他凭据。
 
+合并前真机检验：
+
+- 涉及 Android 应用运行或界面的 PR，**应当**在最终确认合并前安装本 PR 最新且 `gate` 通过的 CI 构建包，在真机上完整走一遍改动涉及的流程；确有困难（如缺少特定系统环境或校内网络环境）时，至少安装检查相关界面与基础功能可正常打开不崩溃，并在 PR 中注明未覆盖项与原因。
+- 获取包时使用本 PR 最新 CI 构建包（如 Actions 运行产物或后续直链 / PR 更新渠道）。当前 PR Gate 仅产出带 `-PdebugSuffix` 的 Android Debug 包（包名 `com.xjtu.toolbox.debug`，默认 debug 签名，与正式版 / beta / Dev 数据隔离，未开 R8；R8 混淆与资源收缩问题仍由 §1.6 发版前 release 方式测试版兜底），不为每个 PR 全平台打包。草稿 PR 默认不出包，需贴 `ci/apk` 标签。
+- 无安卓真机兜底：PR 作者没有安卓真机时，可先使用 **Android 模拟器**安装本 PR 最新 CI 构建包自验改动涉及的界面与流程（在「机型 / 系统」处注明为模拟器及系统版本），同时在 PR 中 `@xjtu-dzhz/dzhz-dev` 或请合并人 / 有真机的协作者下载该 PR 最新 CI 包完成真机代验。
+- 豁免范围与非 Android 端：纯文档（`*.md`、`docs/**`，不含打进包的 `resources/content/`）、Issue / Discussion 模板、非构建类脚本与非构建 workflow、仅 `server/` / `desktop/` / `web/` 改动、仅单元测试（`*Test.kt`）、纯注释、仅改 `pr-gate.yml` / `build.yml` 且不影响应用代码，以及公共层中仅限 `jvmMain` / `wasmJsMain`（不影响 Android）的改动可豁免 Android 真机检验；依赖升级与影响打包的 Gradle 构建脚本改动仍需真机启动检查。涉及桌面端、Web 等非 Android 平台特有代码时，按需由对应环境的开发者拉取分支或本地构建验证即可。
+- 仅在 CI 排队、故障或下载受阻时允许例外改用本地构建包替代，并在 PR 中注明原因。
+- 证据要求：勾选 PR 模板并填写「机型 / 系统」（使用模拟器自验时注明模拟器及系统版本）；涉及 UI 改动所附的截图 / 录屏尽量来自该 CI 构建包。
+- 责任人与复测：合并前原则上由 PR 作者自验（无安卓真机时可按上述兜底由模拟器自验 + 协作者/合并人真机代验），且合并人需确认已有一方在真机上验过；合并前修 review 意见推新 commit 后，若影响运行逻辑应当基于新 CI 包复测。
+
 Review 与合并：
 
 - 第一轮 review 意见都要回应：要么修改，要么说明为什么不改。
 - 第二轮起只修真问题：会导致行为出错、崩溃、丢数据或有安全隐患的才改；Minor、Trivial、架构建议、代码风格这类回一句「这个 PR 不处理」即可，觉得值得做就另开 Issue 记录。
 - 代码风格检查不作为合并门槛：复杂度、多余括号之类，CodeFactor 标红也不挡合并。
-- 满足两个条件即可合并：编译和测试通过，review 走完一轮。
+- 满足三个条件即可合并：编译和测试通过，review 走完一轮，以及适用 PR 已完成合并前真机检验（豁免项除外）。
 - CodeRabbit 仅在开 PR 时自动审一次（配置见根目录 `.coderabbit.yaml`），后续推送不再自动重审，也不把 PR 标为「要求修改」；需要重审时评论 `@coderabbitai review` 手动触发。回应首轮意见后，PR 作者也可以尝试新建一条仅含 `@coderabbitai approve` 的顶层评论关闭其评审讨论（是否允许触发与提交审批取决于仓库配置，不会自动合并 PR，也不会绕过 GitHub 的其他合并要求）。
 
 ## 4. 构建、测试与模块边界
@@ -233,15 +243,28 @@ Review 与合并：
 
 - CI 会运行 `pr-gate`：`:app` 必须能编译，`:core` 与 `:web` 必须能编译到 wasmJs，所有 KMP 模块的 `jvmTest` 以及 `:server`、`:desktop` 的测试都要通过。不要把 Android/JVM 专属依赖带进 `:core` 的 `commonMain`。
 - `String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO` 在 JVM 上能编译、在 wasmJs 上不能，只看 import 查不出来。改共享层后应当真编一次 wasmJs，例如 `./gradlew :shared:model:compileKotlinWasmJs :feature:home:compileKotlinWasmJs`。
+- 共享层（`:shared:{model,navigation,designsystem,network}`、`:feature:*`、`:core`）同时有 iOS 目标（`iosArm64`、`iosSimulatorArm64`）。新增 `expect` 时要在 `iosMain` 补 `actual`，暂时做不了的可以先 `TODO()` 或返回空值并写明原因。iOS 的 klib 在 Windows、Linux 上也能编，例如 `./gradlew :shared:model:compileKotlinIosArm64`；链接与运行要在 Mac 上，见 [`iosApp/README.md`](iosApp/README.md)。`pr-gate` 不检查 iOS 编译；`iOS Build` 只在 iOS 自己的文件变动或手动触发时运行。
+- 只做 Android 的开发者可以在用户级 `~/.gradle/gradle.properties`（不进仓库）写 `toolbox.ios=false` 关掉 iOS 目标，省去 Kotlin/Native 工具链下载与同步时间；不得在仓库根的 `gradle.properties` 或 CI 里关掉它。
 - 修改桌面端时运行 `./gradlew :desktop:test`；涉及安装包时确认 `desktopPackageVersion` 已同步。
+
+新功能写在哪：
+
+- 新功能**必须**写在公共层（`commonMain`），包括页面、ViewModel、取数和解析、文案、各种判断规则。写在 `app` 里的功能只有 Android 能用，桌面、Web、鸿蒙和 iOS 都要等人再搬一遍；
+- 只有必须调各端私有接口的部分才写在 `app` 或 `androidMain`：弹通知、定时唤醒、后台任务，读写系统日历、定位、蓝牙、相机、录音，桌面小组件，以及应用内更新、一镜到底、自动勿扰这类 Android 才有的功能；
+- 用到这些接口时，也只把调系统的部分留在 Android。什么时候提醒、提醒什么这类规则写在公共层，留接口给各端实现；
+- 需要直连学校的功能代码照旧放 `:data`（见下方模块说明）；
+- 公共层不加没有鸿蒙（`ohosArm64`）版本的库，也不用 Compose 1.13 才有的接口：鸿蒙端直接编译公共层源码，目前是 Compose 1.12；
+- PR 往 `app` 加了新文件的，必须在描述里说明为什么不能放公共层。
 
 模块依赖方向：
 
-- `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖；
-- 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 用 `web/`）；
+- `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖。例外是 `:feature:agent-rive`：它是 `:feature:agent` 里骨骼角色的画法，依赖后者，只由 `:app`、`:desktop`、`:web` 引用，`:core` 和 `:server` 不引用（免得把原生库带进去）；
+- 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 用 `:shared:network` 的 serve 客户端，iOS 目前只有演示数据）；
+- 大段文字和静态数据放成单独的文件，不写成 Kotlin 字符串，见 [`docs/bundled-content.md`](docs/bundled-content.md)；
 - 搜索框做本地过滤时用 `String.matchesSearch`（`io.github.xjtudzhz.pinyin`，拼音、首字母都能搜），不再各写 `contains(query, ignoreCase = true)`；只用在名称、标题这类短字段上，正文、描述仍用 `contains`（长文里拼音前缀几乎处处命中）。要按匹配程度排序的列表用 `:shared:model` 的 `searchRanked`（原文 < 全拼 < 首字母）。注意空查询两者都算搜不到，空查询显示什么由调用方先判断。它来自另开的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)，暂时 vendor 在 `:thirdparty:pinyin`、经 `:shared:model` 的 `api` 带给各模块；要改匹配规则先改上游再同步过来（见 `thirdparty/pinyin/README.md`）；
 - `:core` 只放三端共用的应用壳（`shell/`）与演示模式（`demo/`），不放功能代码；
 - `:data` 放 Android、桌面与 serve 服务端共用、需要直连学校（经 `:shared:data` 的 OkHttp）的功能代码，例如学期手账、后台提醒检查、小岱工具、学辅资料。它只有 jvm 与 android 两个目标，网页端用不到；能做成纯 common 的代码仍应放进 `:feature:*` 或 `:shared:*`；
+- `:ios` 是 iOS 壳，只依赖 `:core`；`:shared:data` 与 `:data` 没有 iOS 目标。iOS 不连 `:server`，要在手机上直连学校，登录与取数复用鸿蒙端抽出来的公共代码（Ktor），没合进来之前只有演示账号；
 - `:thirdparty:backdrop` 是 vendor 的 kyant backdrop（加了 `sampling` 开关），根 `build.gradle.kts` 用 `dependencySubstitution` 顶替 Maven 坐标。
 - 不得提交构建产物、APK/AAB、`build/` 目录、签名文件或本地配置。
 
@@ -269,8 +292,12 @@ Review 与合并：
 | [`docs/api-contract.md`](docs/api-contract.md) | serve 模式运行方式与 `/api/*` 契约 |
 | [`docs/archive-format.md`](docs/archive-format.md) | 三端通用的存档格式 |
 | [`docs/pidai.md`](docs/pidai.md) | 小岱：中断、结果卡、读文档、语音输入、MCP |
+| [`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱 Rive 角色原型：结论、素材属性、体积与开销 |
 | [`docs/plugins.md`](docs/plugins.md) | Android 插件：包格式、API、构建与安装、限制 |
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 首页卡片「一镜到底」转场 |
+| [`docs/themes.md`](docs/themes.md) | 主题包：格式、能换什么、怎么出图看效果 |
 | [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 界面约定：刻度、颜色、页面骨架与 MIUIX 组件、COUI 玻璃件 |
 | [`docs/campus-sports.md`](docs/campus-sports.md) | Android 校园体育的接口、缓存和办理边界 |
 | [`docs/library-plan.md`](docs/library-plan.md) | 图书馆座位图：标注数据、工具、画法 |
+| [`docs/bundled-content.md`](docs/bundled-content.md) | 随包带的文本（校园指南等）：放哪、怎么读、各端怎么带 |
+| [`iosApp/README.md`](iosApp/README.md) | iOS 骨架：运行方式、代码位置、开发提示 |

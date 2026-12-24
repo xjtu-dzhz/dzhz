@@ -43,7 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -240,15 +240,10 @@ fun OnlineLobbyContent(
             }
 
             LobbyStage.FAILED -> {
-                Text("没能连上", style = MiuixTheme.textStyles.title3, color = MiuixTheme.colorScheme.error)
-                Spacer12()
-                Text(state.failReason, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
-                Spacer12()
-                Button(onClick = { state.reset() }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-                }
-                Spacer(8.dp)
-                com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = cancel)
+                com.xjtu.toolbox.ui.components.ErrorState(
+                    title = "没能连上", message = state.failReason, onRetry = { state.reset() }, compact = true,
+                    secondaryAction = { com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = cancel) },
+                )
             }
         }
     }

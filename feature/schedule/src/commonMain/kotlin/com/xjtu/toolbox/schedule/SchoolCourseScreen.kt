@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -41,10 +43,9 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -240,7 +241,7 @@ fun SchoolCourseScreen(
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
-                                                indication = SinkFeedback()
+                                                indication = appSinkFeedback()
                                             ) { clearFilters() }
                                             .padding(horizontal = 4.dp, vertical = 6.dp)
                                     )
@@ -251,7 +252,7 @@ fun SchoolCourseScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
-                                        indication = SinkFeedback()
+                                        indication = appSinkFeedback()
                                     ) { showAdvancedFilter = !showAdvancedFilter }
                                     .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -484,32 +485,7 @@ fun SchoolCourseScreen(
             vm.result?.let { r ->
                 if (r.courses.isEmpty() && !vm.isSearching) {
                     fullLineItem(key = "empty") {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    Icons.Default.SearchOff,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(48.dp),
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Text(
-                                    "没有找到匹配的课程",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                                Text(
-                                    "试试放宽搜索条件？",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
-                        }
+                        EmptyState("没有找到匹配的课程", "试试放宽搜索条件", Icons.Default.SearchOff)
                     }
                 }
 
@@ -559,7 +535,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
             .clip(RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback()
+                indication = appSinkFeedback()
             ) { onClick() },
         cornerRadius = 16.dp
     ) {

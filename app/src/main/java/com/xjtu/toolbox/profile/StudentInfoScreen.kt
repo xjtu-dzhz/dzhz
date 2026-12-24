@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -12,7 +15,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -138,10 +140,9 @@ fun StudentInfoScreen(
                     }
                     if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce(4))
                 }
-                ss.loading -> InfoCard(null) { StatusText("正在读取学工档案…") }
+                ss.loading -> InfoCard(null) { LoadingState("正在读取学工档案…", compact = true) }
                 ss.error != null -> InfoCard(null) {
-                    StatusText(ss.error.orEmpty())
-                    TextButton(text = "重试", onClick = ss::load, colors = ButtonDefaults.textButtonColorsPrimary())
+                    ErrorState(ss.error.orEmpty(), onRetry = ss::load, compact = true)
                 }
             }
         }
@@ -364,7 +365,7 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(cs.primary.copy(alpha = 0.12f))
-                        .combinedClickable(
+                        .appCombinedClickable(
                             onClickLabel = if (numbers.size == 1) "拨打 ${numbers[0]}" else "选择号码拨打",
                             onLongClickLabel = "复制号码",
                             onLongClick = { copy(shownPhone) },

@@ -27,10 +27,17 @@ import top.yukonga.miuix.kmp.basic.Text
  * 高度和 12sp 的日期文字一样（16dp），放进同一行时由调用方垂直居中。
  */
 @Composable
-fun HomeChannelBadgePill(badge: HomeChannelBadge, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeChannelBadgePill(
+    badge: HomeChannelBadge,
+    /** null = 只看不点。 */
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    /** 只写渠道名：首页那一行还要放周次和网络，写不下版本号。 */
+    compact: Boolean = false,
+    dark: Boolean = LocalIsDarkTheme.current,
+) {
     val beta = badge.channel == "Beta"
     val pr = badge.channel == "PR"
-    val dark = LocalIsDarkTheme.current
     val tint = when {
         pr && dark -> Color(0xFF93C5FD)
         pr -> Color(0xFF1D4ED8)
@@ -44,15 +51,17 @@ fun HomeChannelBadgePill(badge: HomeChannelBadge, onClick: () -> Unit, modifier:
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(if (pr && !dark) Color(0xFFDBEAFE) else tint.copy(alpha = if (dark) 0.20f else 0.13f))
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 7.dp, vertical = 1.dp),
     ) {
         Text(
             if (badge.label != null) AnnotatedString(badge.label) else buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(badge.channel) }
-                append(" ")
-                append(core)
-                if (build != null) append(" · $build")
+                if (!compact) {
+                    append(" ")
+                    append(core)
+                    if (build != null) append(" · $build")
+                }
             },
             fontSize = 10.sp,
             lineHeight = 14.sp,

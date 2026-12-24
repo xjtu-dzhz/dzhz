@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.hop
 
+import com.xjtu.toolbox.ui.theme.AppFontFamily
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
@@ -68,6 +69,7 @@ import com.xjtu.toolbox.game.ui.RestartConfirmMenu
 import com.xjtu.toolbox.game.ui.leaveIcon
 import com.xjtu.toolbox.ui.rememberHaptics
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -354,7 +356,7 @@ fun HopScreen(
                 }
                 drawPad(pad, iso, pressOf(pad), if (pad === game.current) crumbleShake else 0f, fx.time, night, if (pad === game.current) stay else -1f)
                 if (pad.bonus > 0 && !pad.fading) {
-                    val label = measurer.measure("+$FORK_BONUS", TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Black, color = Color(0xFFE09A00)))
+                    val label = measurer.measure("+$FORK_BONUS", TextStyle(fontFamily = AppFontFamily, fontSize = 15.sp, fontWeight = FontWeight.Black, color = Color(0xFFE09A00)))
                     val at = iso.p(pad.x, pad.z, 0.42f + 0.04f * sin(fx.time * 4f))
                     drawText(label, topLeft = at - Offset(label.size.width / 2f, label.size.height / 2f))
                 }
@@ -365,7 +367,7 @@ fun HopScreen(
             drawMotes(fx.motes, iso)
             drawMotes(fx.gathered, iso)
             for (p in fx.popups) {
-                val layout = measurer.measure(p.text, TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Black, color = p.color))
+                val layout = measurer.measure(p.text, TextStyle(fontFamily = AppFontFamily, fontSize = 22.sp, fontWeight = FontWeight.Black, color = p.color))
                 val at = iso.p(p.x, p.z, p.y + p.t * 0.5f)
                 drawText(layout, topLeft = at - Offset(layout.size.width / 2f, layout.size.height / 2f), alpha = 1f - p.t * p.t)
             }
@@ -396,7 +398,7 @@ fun HopScreen(
                     }
                 }
             }
-            // 窄屏时让普通操作换行，分数和清除按钮各占固定的布局空间。
+            // 窄屏时让操作按钮换行，给分数留出空间。
             FlowRow(
                 Modifier.weight(1f).padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
@@ -449,6 +451,31 @@ fun HopScreen(
                         .padding(8.dp)
                         .size(20.dp),
                 )
+                ClearBestScoreButton(
+                    LocalGameRecord.HOP,
+                    bestScoreReset,
+                    enabled = !inProgress,
+                    button = { enabled, onClick ->
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = "清除最高分",
+                            tint = if (enabled) ink else ink.copy(alpha = 0.38f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(ink.copy(alpha = 0.08f))
+                                .clickable(
+                                    remember { MutableInteractionSource() },
+                                    SinkFeedback(),
+                                    enabled = enabled,
+                                    onClick = onClick,
+                                )
+                                .padding(8.dp)
+                                .size(20.dp),
+                        )
+                    },
+                ) {
+                    best = GameStore.bestScore(GameIds.HOP)
+                }
                 Text(
                     skin.title,
                     fontSize = 14.sp,
@@ -463,9 +490,6 @@ fun HopScreen(
                         }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 )
-            }
-            ClearBestScoreButton(LocalGameRecord.HOP, bestScoreReset, enabled = !inProgress) {
-                best = GameStore.bestScore(GameIds.HOP)
             }
         }
 

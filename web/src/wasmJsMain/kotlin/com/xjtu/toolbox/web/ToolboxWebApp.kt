@@ -4,17 +4,14 @@ import com.xjtu.toolbox.demo.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.shell.ProvideBottomPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.SnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -95,11 +92,19 @@ import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellPageInsets
+import com.xjtu.toolbox.shell.ShellPidaiAccessory
+import com.xjtu.toolbox.shell.ShellPidaiBarBubble
+import com.xjtu.toolbox.shell.ShellPidaiHost
+import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellProactiveLoop
+import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.shell.ShellTarget
+import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.glass.glassNavStyle
@@ -149,7 +154,9 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     val navigate = WebRouteHistory(target, demo, ::canNavigate) { target = it }
     val archiveActions = remember { WebArchiveActions() }
-    val snackbar = remember { SnackbarHostState() }
+    val toast = remember { com.xjtu.toolbox.ui.components.AppToastState() }
+    // 提示要落在浮着的底栏上方
+    var messageClearance by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
     var afterLogin by remember(demo) { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
     // 界面风格（`nav_bar_style`）：与深色模式同一条路——外壳自己读一次，设置页改完回调捅一下重读。
@@ -162,7 +169,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         onAppearanceChanged()
     }
     DisposableEffect(Unit) {
-        BriefMessages.sink = { message -> scope.launch { snackbar.showSnackbar(message) } }
+        BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
         onDispose { BriefMessages.sink = null }
     }
     DisposableEffect(mode, demo) {
@@ -241,7 +248,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     if (demo == null && (guestRoute != null || backend == null)) {
         WebLocalPage(guestRoute, accountsState, shellSettings,
             guestSettings.withDeveloperOptions(options, forced),
-            backendState, snackbar, openGuestSettings, openGuestAccounts, closeGuest)
+            backendState, toast, openGuestSettings, openGuestAccounts, closeGuest)
         return
     }
     // Offline samples use the same sidebar and routes as a Serve-backed installation.
@@ -270,6 +277,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     val wideLayout = calculateIsWideLayout()
     CompositionLocalProvider(
         LocalIsWideLayout provides wideLayout,
+        // 发给 serve 的只有用户那句话，带不上页面内容：不登记，就不会冒「要我帮你看看这页」
+        com.xjtu.toolbox.ui.components.LocalReportToPidaiEnabled provides false,
         com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
             // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再切到小岱格
             if (pageMode == ApiMode.SERVE) com.xjtu.toolbox.nav.AgentSettingsRequest.request()
@@ -279,8 +288,25 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
       Box(Modifier.fillMaxSize()) {
         val sessionKey = demo ?: accountsState.real?.activeAccountId
         AccountPageScope(sessionKey, demo != null) {
+        // 换了人就换一份会话：上一个人的对话不能留在屏上
+        val agent = rememberWebAgent(client, demo != null, serveIdentityGeneration)
+        val source = remember(client, pageMode, serveIdentityGeneration) { ShellProactiveSource(WebScheduleHost(client, pageMode), null) }
+        val pidai = rememberShellPidaiStage(navState, source)
+        // 小岱的对话在 serve 上：没接 serve、还没登录、登录和自检那几页都不放它
+        val hasPidai = pageMode == ApiMode.SERVE && (demo != null || serveAuthorized) &&
+            (target is WebTarget.App || target == WebTarget.Services || target == WebTarget.Profile)
+        val openRoute: (AppRoute) -> Unit = { navigate(WebTarget.App(it)) }
+        if (hasPidai && demo == null) ShellProactiveLoop(pidai, navState, source, serveIdentityGeneration)
+        // 喂光标位置给小岱的眼睛，全窗口都算
+        Box(Modifier.fillMaxSize().feedPidaiTouch(followMouse = true)) {
         AppShell(
             nav = navState,
+            barAccessory = if (!hasPidai) null else ({ form ->
+                ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
+            }),
+            barBubble = { if (hasPidai) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
+            railOverlay = { if (hasPidai) ShellPidaiRailBubble(pidai, navState, it, openRoute) },
+            barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**（`:core` 的路由里多数不属于底栏任何一格）⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
@@ -289,14 +315,19 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
             page = { opened, insets ->
+                DisposableEffect(insets.messageClearance) {
+                    messageClearance = insets.messageClearance
+                    onDispose { messageClearance = 0.dp }
+                }
                 when (val t = opened.target) {
-                    is ShellTarget.App -> AppPage(
+                    is ShellTarget.App -> insets.ProvideBottomPadding(t.route) { AppPage(
                         route = t.route,
                         client = client,
                         mode = pageMode,
                         demo = demo,
                         visibleRouteIds = visibleRouteIds,
                         session = session,
+                        agent = agent,
                         insets = insets,
                         accountsPage = { accountsState.Content(
                             onBack = { navigate(WebTarget.Profile) },
@@ -305,16 +336,17 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                         ) },
                         settingsPage = { SettingsScreen(shellSettings, settingsHost, onBack = { navigate(WebTarget.Profile) }) },
                         onNavigate = navigate,
-                    )
+                    ) }
 
                     // 这一端没有「全部页面」那一档（底栏里也不会长出那一格）—— 落到本端能力页，不白屏。
-                    ShellTarget.AllPages -> WebServicesScreen(
+                    ShellTarget.AllPages -> insets.ProvideBottomPadding(null) { WebServicesScreen(
                         serveMode = pageMode == ApiMode.SERVE,
                         visibleRouteIds = visibleRouteIds,
                         onNavigate = navigate,
-                    )
+                    ) }
 
-                    is ShellTarget.Custom -> WebCustomPage(
+                    // 「我的」这一格就是设置页，会自己让
+                    is ShellTarget.Custom -> insets.ProvideBottomPadding(AppRoute.Settings.takeIf { t.id == WebRoutes.PROFILE }) { WebCustomPage(
                         id = t.id,
                         settings = shellSettings,
                         settingsHost = settingsHost,
@@ -333,12 +365,16 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                                 },
                             )
                         },
-                    )
+                    ) }
                 }
             },
         )
+        if (hasPidai) ShellPidaiHost(pidai, navState, demo != null, openRoute) { open ->
+            WebAgentScreen(agent, onNavigate = { (it as? WebTarget.App)?.let { to -> open(to.route) } }, demo = demo != null)
         }
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+        }
+        }
+        com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = messageClearance + 24.dp)
       }
     }
 }
@@ -481,7 +517,7 @@ private fun rememberWebBackend(client: HttpClient, session: WebServeSession): We
 private fun WebLocalPage(
     route: AppRoute?, accounts: WebAccountPages,
     settings: SettingsStore, settingsHost: com.xjtu.toolbox.settings.SettingsHost,
-    backend: WebBackendState, snackbar: SnackbarHostState,
+    backend: WebBackendState, toast: com.xjtu.toolbox.ui.components.AppToastState,
     onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit, onBack: () -> Unit,
 ) {
     CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
@@ -491,7 +527,7 @@ private fun WebLocalPage(
                 route == AppRoute.Accounts -> accounts.Content(onBack, onOpenSettings)
                 else -> WebConnectionScreen(backend.failed, onRetry = { backend.attempt++ }, onOpenSettings, onOpenAccounts)
             }
-            SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+            com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = 24.dp)
         }
     }
 }
@@ -563,6 +599,7 @@ private fun AppPage(
     demo: DemoScheduleHost?,
     visibleRouteIds: Set<String>,
     session: WebGithubSession,
+    agent: WebAgent,
     /** 壳算给当前页的留白（经典 / 侧栏形态下都是 0，见 `ShellPageInsets`）。 */
     insets: ShellPageInsets,
     accountsPage: @Composable () -> Unit,
@@ -607,9 +644,9 @@ private fun AppPage(
             WebServeOnlyScreen(title = "小岱")
         } else {
             WebAgentScreen(
-                client = client,
+                agent = agent,
                 demo = demo != null,
-                insets = insets,
+                bottomPadding = insets.bottomBarReserve,
                 onNavigate = onNavigate,
             )
         }

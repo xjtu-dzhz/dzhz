@@ -6,6 +6,16 @@ plugins {
 
 kotlin {
     sourceSets {
+        // 桌面、Web、iOS 共用的 Skia 实现，鸿蒙也接这里（同 :thirdparty:backdrop）
+        val skikoMain = create("skikoMain") { dependsOn(commonMain.get()) }
+        jvmMain.get().dependsOn(skikoMain)
+        wasmJsMain.get().dependsOn(skikoMain)
+        // 手写了 dependsOn，默认层级模板不再套用，iosMain 要自己建（写法和开关同 :thirdparty:backdrop）
+        if ((findProperty("toolbox.ios") as? String)?.trim()?.lowercase() != "false") {
+            val iosMain = create("iosMain") { dependsOn(skikoMain) }
+            getByName("iosArm64Main").dependsOn(iosMain)
+            getByName("iosSimulatorArm64Main").dependsOn(iosMain)
+        }
         commonMain.dependencies {
             api(project(":shared:model"))
             // PidaiInsightCard 的未配置提示要从 LocalOpenAgentSettings 读壳接的跳转口子
@@ -26,8 +36,6 @@ kotlin {
             implementation(libs.androidx.graphics.shapes)
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.activity.compose)
-            // COUI 底栏（ui.glass.coui）的弹簧与附件收放动画
-            implementation(libs.androidx.dynamicanimation)
         }
         jvmTest.dependencies {
             // 下拉刷新的手势测试：离屏渲染 + 虚拟时钟推进刷新圈停留时长

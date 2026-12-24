@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.ui.input.onSecondaryClick
+import com.xjtu.toolbox.ui.input.cardShowsIndication
+import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -13,7 +17,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.ui.components.showReplacing
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.SnackbarResult
@@ -241,7 +245,7 @@ private fun NoticeBlockWordHost(
             val addition = vm.blockWords(notice.source, words)
             scope.launch {
                 if (addition == null) {
-                    snackbar.showReplacing("这些词已在屏蔽列表中", duration = SnackbarDuration.Short)
+                    showBriefMessage("这些词已在屏蔽列表中")
                 } else {
                     val result = snackbar.showReplacing(
                         "已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词",
@@ -573,10 +577,12 @@ private fun NotificationCardBody(
 ) {
     top.yukonga.miuix.kmp.basic.Card(
         modifier = Modifier
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .onSecondaryClick(enabled = onLongPress != null) { onLongPress?.invoke() },
         onClick = onClick,
         onLongPress = onLongPress,
-        pressFeedbackType = top.yukonga.miuix.kmp.utils.PressFeedbackType.Sink,
+        pressFeedbackType = appPressFeedbackType(),
+        showIndication = cardShowsIndication(),
         colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant
         )
     ) {
