@@ -139,13 +139,15 @@ class WebRemoteBackupTest {
             val zip = WebArchiveIo.zipBytes(archiveBytes)
 
             var avatarWritten = false
-            val recordingTarget = object : ArchiveImportTarget by WebArchiveImportTarget() {
+            val baseTarget = WebArchiveImportTarget()
+            val recordingTarget = object : ArchiveImportTarget by baseTarget {
                 override fun binaryFileRelPath(relPath: String): String = relPath
                 override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) {
                     avatarWritten = true
                 }
                 override fun putFile(suffix: String, relPath: String, content: String) {
                     if (relPath == ArchiveBinaryPaths.CUSTOM_AVATAR_REL) avatarWritten = true
+                    else baseTarget.putFile(suffix, relPath, content)
                 }
             }
 
