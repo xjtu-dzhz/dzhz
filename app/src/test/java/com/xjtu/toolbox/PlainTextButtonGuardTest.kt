@@ -19,8 +19,6 @@ class PlainTextButtonGuardTest {
     /** 查过、可以保留的文件 → 为什么。 */
     private val reviewed = mapOf(
         "app/src/main/java/com/xjtu/toolbox/plugin/PluginUiRenderer.kt" to "按插件给的描述画按钮，宽度由传进来的 modifier 决定",
-        "shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/HeroAppearance.kt" to
-            "「更换图片」在 #1181 里改，合入后删掉这一条",
     )
 
     @Test
