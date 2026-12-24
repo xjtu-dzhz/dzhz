@@ -19,3 +19,6 @@ actual fun wipeSecureStore(name: String): Unit =
 @OptIn(ExperimentalForeignApi::class)
 actual fun elapsedRealtimeMs(): Long =
     (clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW.toUInt()) / 1_000_000uL).toLong()
+
+/** iOS 设备指纹兜底种子字段。 */
+actual fun stableDeviceFingerprintFields(): List<String> = listOf("iOS")
