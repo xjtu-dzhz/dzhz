@@ -5,6 +5,8 @@
 | 文件 | 内容 | 谁在用 |
 |---|---|---|
 | `campus-guide.md` | 校园指南，格式写在文件开头 | 小岱的 `search_campus_guide` |
+| `changelog.json` | 更新日志 | Android `AppChangelog`、Desktop `BundledChangelog` 及 CI 发版脚本 |
+| `library-plans.json` | 图书馆座位平面图（由 `tools/gen-library-plan.py build` 生成） | 图书馆座位图 `PlanMap.kt` |
 
 改内容直接改文件，格式由 `CampusGuideTest` 检查。
 

@@ -4,12 +4,14 @@
 #       从学校底图提取房间轮廓与木色桌子（兴庆那批木纹底图），写 tools/library-plan/<区域码>.json 初稿；
 #       已有文件只覆盖 rooms / tables，人工标的 pois / objects / walls 等保留。需要 opencv-python、numpy。
 #   python tools/gen-library-plan.py build
-#       把 tools/library-plan/*.json 打包成 feature/library/.../PlanMapsGenerated.kt。
+#       把 tools/library-plan/*.json 打包成 shared/model/src/commonMain/resources/content/library-plans.json，
+#       并在 feature/library/.../PlanMapsGenerated.kt 生成区域名单 PLAN_MAP_AREAS。
 import json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, 'tools', 'library-plan')
-OUT = os.path.join(ROOT, 'feature', 'library', 'src', 'commonMain', 'kotlin', 'com', 'xjtu', 'toolbox', 'library', 'PlanMapsGenerated.kt')
+OUT_JSON = os.path.join(ROOT, 'shared', 'model', 'src', 'commonMain', 'resources', 'content', 'library-plans.json')
+OUT_KT = os.path.join(ROOT, 'feature', 'library', 'src', 'commonMain', 'kotlin', 'com', 'xjtu', 'toolbox', 'library', 'PlanMapsGenerated.kt')
 
 
 def seats_of(dump, area):
@@ -91,19 +93,24 @@ def write_doc(path, doc):
 
 def build():
     files = sorted(f for f in os.listdir(DATA) if f.endswith('.json'))
-    out = ['// 由 tools/gen-library-plan.py build 生成，别手改；改 tools/library-plan/*.json 后重新生成。',
-           'package com.xjtu.toolbox.library', '',
-           'internal val PLAN_MAP_SOURCES: Map<String, String> = mapOf(']
+    docs = {}
     for f in files:
         doc = json.load(open(os.path.join(DATA, f), encoding='utf8'))
-        text = json.dumps(doc, ensure_ascii=False, separators=(',', ':'))
-        if '$' in text or '"""' in text:
-            sys.exit(f'{f}: 不能含 $ 或三引号（会破坏 Kotlin 原始字符串）')
-        out.append(f'    "{doc["area"]}" to """{text}""",')
+        docs[doc['area']] = doc
+    areas = sorted(docs.keys())
+    os.makedirs(os.path.dirname(OUT_JSON), exist_ok=True)
+    with open(OUT_JSON, 'w', encoding='utf8', newline='\n') as fh:
+        fh.write(json.dumps({a: docs[a] for a in areas}, ensure_ascii=False, separators=(',', ':')) + '\n')
+    out = ['// 由 tools/gen-library-plan.py build 生成，别手改；改 tools/library-plan/*.json 后重新生成。',
+           'package com.xjtu.toolbox.library', '',
+           'internal val PLAN_MAP_AREAS: Set<String> = setOf(']
+    for area in areas:
+        out.append(f'    "{area}",')
     out.append(')')
-    with open(OUT, 'w', encoding='utf8', newline='\n') as fh:
+    os.makedirs(os.path.dirname(OUT_KT), exist_ok=True)
+    with open(OUT_KT, 'w', encoding='utf8', newline='\n') as fh:
         fh.write('\n'.join(out) + '\n')
-    print('wrote', len(files), 'areas ->', os.path.relpath(OUT, ROOT))
+    print('wrote', len(areas), 'areas ->', os.path.relpath(OUT_JSON, ROOT), 'and', os.path.relpath(OUT_KT, ROOT))
 
 
 if __name__ == '__main__':
