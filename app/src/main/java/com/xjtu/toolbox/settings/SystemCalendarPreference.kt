@@ -129,9 +129,9 @@ internal fun SystemCalendarPreference() {
     }
 }
 
-/** 日程页「更多 → 系统日历」中嵌入的 Android 特有部分（叠加显示与 ICS 导入）。[onIcs] 收选中的 ICS 正文。 */
+/** 日程页「更多 → 系统日历」中嵌入的 Android 特有部分（叠加显示与 ICS 导入导出）。[onIcs] 收选中的 ICS 正文。 */
 @Composable
-internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -156,7 +156,7 @@ internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onDismiss: () 
     }
     Column(Modifier.fillMaxWidth()) {
         SystemCalendarPreference()
-        SmallTitle("导入")
+        SmallTitle("导入和导出")
         CouiSettingsCard {
             ArrowPreference(
                 title = "导入日历文件 (ICS)",
@@ -164,6 +164,7 @@ internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onDismiss: () 
                 startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
                 onClick = { picker.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain")) },
             )
+            onExport?.let { com.xjtu.toolbox.schedule.ExportIcsPreference(it) }
         }
     }
 }
@@ -181,7 +182,7 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
         anchor = null,
         title = "系统日历",
     ) {
-        SystemCalendarAndroidExtras(onIcs = onIcs, onDismiss = { visible = false })
+        SystemCalendarAndroidExtras(onIcs = onIcs, onExport = null, onDismiss = { visible = false })
     }
 }
 

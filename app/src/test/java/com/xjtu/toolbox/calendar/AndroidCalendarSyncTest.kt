@@ -94,8 +94,14 @@ class AndroidCalendarSyncTest {
             key to CalendarSyncFields("课程$i", "教室$i", "教师$i", 1_700_000_000_000L + i * 10_000L, 1_700_000_005_000L + i * 10_000L)
         }
         val initialPlan = buildTermSyncPlan(dest, desired, emptyMap(), emptyMap())
-        writer.applyTermPlan(initialPlan) { true }
+        val committed = mutableListOf<Int>()
+        writer.applyTermPlan(initialPlan, { true }) { _, changes, _ -> committed += changes.size }
+        assertEquals(listOf(50, 15), committed)
         assertEquals(2, provider.batchCalls)
+        // 系统日历里显示应用名，内部标识只放在归属字段
+        val created = provider.calendars.values.single()
+        assertEquals(app.applicationInfo.loadLabel(app.packageManager).toString(), created.accountName)
+        assertEquals("${app.packageName}.schedule.v2.$ns", created.owner)
         assertEquals(65, provider.events.size)
 
         val createdDest = checkNotNull(writer.resolveDestination(ns, null))
@@ -125,7 +131,7 @@ class AndroidCalendarSyncTest {
         assertEquals(1, diffPlan.removeCount)
         assertEquals(1, diffPlan.protectedCount)
 
-        writer.applyTermPlan(diffPlan) { true }
+        writer.applyTermPlan(diffPlan, { true })
         // 应用专属本地日历删除必须带 CALLER_IS_SYNCADAPTER=true
         assertTrue(provider.deleteUris.single().getBooleanQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, false))
         // 个人事件完好无损，重复事件被保护，第 1 条已删除，第 2 条已更新
@@ -160,8 +166,35 @@ class AndroidCalendarSyncTest {
             unchangedCount = 0,
             protectedCount = 0,
         )
-        writer.applyTermPlan(plan) { true }
+        writer.applyTermPlan(plan, { true })
         assertFalse(provider.deleteUris.single().getBooleanQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, false))
+        assertTrue(provider.events.isEmpty())
+    }
+
+    @Test fun oldCalendarKeepsItsEventsAndGetsAReadableAccountName() = runBlocking {
+        val ns = CalendarSyncIds.ensureNamespace(accountId) { true }
+        val term = "2026-2027-1"
+        val oldName = "${app.packageName}.schedule.v2.$ns"
+        val calId = provider.insertCalendar("岱宗盒子课表", oldName, CalendarContract.ACCOUNT_TYPE_LOCAL, Calendars.CAL_ACCESS_OWNER)
+        val writer = headlessAndroidCalendarWriter(app)
+        val dest = checkNotNull(writer.resolveDestination(ns, null))
+        assertEquals(calId, dest.calendarId)
+        val key = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val fields = CalendarSyncFields("高数", "A101", "老师", 1_700_000_000_000L, 1_700_000_005_000L)
+        writer.applyTermPlan(buildTermSyncPlan(dest, mapOf(key to fields), emptyMap(), emptyMap()), { true })
+
+        val label = app.applicationInfo.loadLabel(app.packageManager).toString()
+        val calendar = provider.calendars.values.single()
+        assertEquals(calId, calendar.id)
+        assertEquals(label, calendar.accountName)
+        assertEquals(oldName, calendar.owner)
+
+        // 改名后仍认得出是自己的日历，删除带的账户参数也跟着变
+        val renamed = checkNotNull(writer.resolveDestination(ns, null))
+        assertEquals(calId, renamed.calendarId)
+        val existing = writer.readTermDetailed(ns, term, CalendarSyncKey.TIMETABLE, renamed)
+        writer.applyTermPlan(buildTermSyncPlan(renamed, emptyMap(), existing.snapshots, mapOf(key.uid to fields)), { true })
+        assertEquals(label, provider.deleteUris.single().getQueryParameter(Calendars.ACCOUNT_NAME))
         assertTrue(provider.events.isEmpty())
     }
 
@@ -175,7 +208,7 @@ class AndroidCalendarSyncTest {
     }
 
     private class FakeCalendarProvider : ContentProvider() {
-        data class Cal(val id: Long, val name: String, val accountName: String, val accountType: String, val access: Int)
+        data class Cal(val id: Long, val name: String, var accountName: String, val accountType: String, val access: Int, val owner: String)
         data class Ev(
             val id: Long,
             val calendarId: Long,
@@ -199,9 +232,9 @@ class AndroidCalendarSyncTest {
         var batchCalls = 0
         val deleteUris = mutableListOf<Uri>()
 
-        fun insertCalendar(name: String, accName: String, accType: String, access: Int): Long {
+        fun insertCalendar(name: String, accName: String, accType: String, access: Int, owner: String = accName): Long {
             val id = nextCalId++
-            calendars[id] = Cal(id, name, accName, accType, access)
+            calendars[id] = Cal(id, name, accName, accType, access, owner)
             return id
         }
 
@@ -237,7 +270,7 @@ class AndroidCalendarSyncTest {
                             Calendars.ACCOUNT_NAME -> cal.accountName
                             Calendars.ACCOUNT_TYPE -> cal.accountType
                             Calendars.CALENDAR_ACCESS_LEVEL -> cal.access
-                            Calendars.OWNER_ACCOUNT -> cal.accountName
+                            Calendars.OWNER_ACCOUNT -> cal.owner
                             else -> null
                         }
                     })
@@ -275,6 +308,7 @@ class AndroidCalendarSyncTest {
                         v.getAsString(Calendars.ACCOUNT_NAME).orEmpty(),
                         v.getAsString(Calendars.ACCOUNT_TYPE).orEmpty(),
                         v.getAsInteger(Calendars.CALENDAR_ACCESS_LEVEL) ?: Calendars.CAL_ACCESS_OWNER,
+                        v.getAsString(Calendars.OWNER_ACCOUNT).orEmpty(),
                     )
                     ContentUris.withAppendedId(Calendars.CONTENT_URI, id)
                 }
@@ -297,6 +331,11 @@ class AndroidCalendarSyncTest {
 
         override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int {
             val v = values ?: return 0
+            if (uri.path == Calendars.CONTENT_URI.path) {
+                val matched = filterCalendars(selection, selectionArgs)
+                matched.forEach { cal -> v.getAsString(Calendars.ACCOUNT_NAME)?.let { cal.accountName = it } }
+                return matched.size
+            }
             if (uri.path != Events.CONTENT_URI.path) return 0
             val matched = filterEvents(selection, selectionArgs)
             matched.forEach { ev ->
@@ -333,7 +372,7 @@ class AndroidCalendarSyncTest {
                         clause == "${Calendars._ID} = ?" -> cal.id == a[idx++].toLong()
                         clause == "${Calendars.ACCOUNT_NAME} = ?" -> cal.accountName == a[idx++]
                         clause == "${Calendars.ACCOUNT_TYPE} = ?" -> cal.accountType == a[idx++]
-                        clause == "${Calendars.OWNER_ACCOUNT} = ?" -> cal.accountName == a[idx++]
+                        clause == "${Calendars.OWNER_ACCOUNT} = ?" -> cal.owner == a[idx++]
                         clause == "${Calendars.CALENDAR_DISPLAY_NAME} = ?" -> cal.name == a[idx++]
                         clause == "${Calendars.CALENDAR_ACCESS_LEVEL} >= ?" -> cal.access >= a[idx++].toInt()
                         clause == "${Calendars.DELETED} = 0" -> true

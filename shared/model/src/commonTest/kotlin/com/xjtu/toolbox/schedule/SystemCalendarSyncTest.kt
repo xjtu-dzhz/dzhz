@@ -78,16 +78,16 @@ class SystemCalendarSyncTest {
     }
 
     @Test
-    fun displayNameDistinguishesEqualAliasesAndBoundsTheSystemLabel() {
+    fun displayNameUsesTheAliasAloneAndBoundsTheSystemLabel() {
         val first = CalendarSyncKey(
             "232b97d7-94ee-49a6-bfc4-6666cfa382b4", term, Uuid.random().toString(), CalendarSyncKey.SOURCE,
         )
         val other = first.copy(accountNamespace = "c9629b03-9ba3-46d8-acb8-3cca8383a684")
-        assertEquals("岱宗盒子课表（样例 · 232b97d7）", calendarSyncDisplayName(first, " 样例\n "))
-        assertNotEquals(calendarSyncDisplayName(first, "样例"), calendarSyncDisplayName(other, "样例"))
+        assertEquals("岱宗盒子课表（样例）", calendarSyncDisplayName(first, " 样例\n "))
+        assertNotEquals(calendarSyncDisplayName(first, null), calendarSyncDisplayName(other, null))
         assertEquals("岱宗盒子课表（232b97d7）", calendarSyncDisplayName(first, " \u0000"))
         val truncated = calendarSyncDisplayName(first, "甲".repeat(31) + "😀")
-        assertEquals("岱宗盒子课表（" + "甲".repeat(31) + " · 232b97d7）", truncated)
+        assertEquals("岱宗盒子课表（" + "甲".repeat(31) + "）", truncated)
     }
 
     @Test
@@ -234,42 +234,76 @@ class SystemCalendarSyncTest {
         assertEquals(3, plan.protectedCount)
         assertEquals(listOf(kAdd, kUpdate), plan.changes.map { it.key })
         assertEquals(listOf(kRemove), plan.removals.map { it.key })
-
-        val updatedSnapshots = updatedManagedSnapshots(managed, desired, plan)
-        assertEquals(f("新课", "A1", 0), updatedSnapshots[kAdd.uid])
-        assertEquals(f("调教室", "新教室", 20), updatedSnapshots[kUpdate.uid])
-        assertEquals(f("被改过", "原教室", 30), updatedSnapshots[kEditedKeep.uid])
-        assertNull(updatedSnapshots[kRemove.uid])
-        assertEquals(f("停课但被改", "B2", 60), updatedSnapshots[kEditedRemove.uid])
     }
 
     @Test
     fun interruptedUpdateRecoversItsSnapshotButUserEditsStayProtected() {
+        val owner = "sample-" + Uuid.random()
+        try {
+            val ns = CalendarSyncIds.ensureNamespace(owner) { true }
+            val dest = CalendarSyncDestination("岱宗盒子课表", 7, "app", isAppOwned = true)
+            val moved = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+            val edited = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+            fun at(room: String) = CalendarSyncFields("示例课", room, "师", 1000L, 2000L)
+            fun desired(room: String) = mapOf(moved to at(room), edited to at(room))
+            fun managed() = CalendarSyncStateStore.readManagedSnapshots(owner, term, 7)
+            val calendar = mapOf(
+                moved to listOf(CalendarSyncSnapshot(1, at("B"))),
+                edited to listOf(CalendarSyncSnapshot(2, at("用户手改"))),
+            )
+
+            // 上次已把 moved 改成 B，但快照没存上，仍是 A
+            CalendarSyncStateStore.recordCommitted(owner, 7, desired("A").map { CalendarSyncChange(it.key, it.value) })
+            val resync = buildTermSyncPlan(dest, desired("B"), calendar, managed())
+            assertFalse(resync.hasMutations)
+            assertEquals(1, resync.protectedCount)
+            CalendarSyncStateStore.prepareSnapshots(owner, 7, desired("B"), resync)
+            assertEquals(mapOf(moved.uid to at("B"), edited.uid to at("A")), managed())
+
+            // 再调到 C：moved 正常更新，用户改过的仍跳过
+            val next = buildTermSyncPlan(dest, desired("C"), calendar, managed())
+            assertEquals(listOf(moved), next.changes.map { it.key })
+            assertEquals(1, next.protectedCount)
+            CalendarSyncStateStore.recordCommitted(owner, 7, next.changes)
+            assertEquals(mapOf(moved.uid to at("C"), edited.uid to at("A")), managed())
+
+            // 账号数据清掉后，迟到的回写不再复活
+            CalendarSyncIds.clearAccount(owner)
+            CalendarSyncStateStore.recordCommitted(owner, 7, next.changes)
+            assertTrue(managed().isEmpty())
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
+        }
+    }
+
+    @Test
+    fun eventsWithoutSnapshotOrDeletedByUserAreLeftAlone() {
         val ns = Uuid.random().toString()
-        val dest = CalendarSyncDestination("岱宗盒子课表", 7, "app.schedule.v2.$ns", isAppOwned = true)
-        val moved = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
-        val edited = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val app = CalendarSyncDestination("岱宗盒子课表", 7, "app", isAppOwned = true)
+        val external = app.copy(calendarId = 8, isAppOwned = false)
+        fun key() = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
         fun at(room: String) = CalendarSyncFields("示例课", room, "师", 1000L, 2000L)
-        fun desired(room: String) = mapOf(moved to at(room), edited to at(room))
-        fun calendar(room: String) = mapOf(
-            moved to listOf(CalendarSyncSnapshot(1, at(room))),
-            edited to listOf(CalendarSyncSnapshot(2, at("用户手改"))),
+        val legacyEdited = key()
+        val legacyGone = key()
+        val deleted = key()
+        val desired = mapOf(legacyEdited to at("A"), deleted to at("A"))
+
+        // 旧版单周同步没存过快照：内容对不上就当用户改过，不覆盖也不删
+        val existing = mapOf(
+            legacyEdited to listOf(CalendarSyncSnapshot(1, at("用户手改"))),
+            legacyGone to listOf(CalendarSyncSnapshot(2, at("停课"))),
         )
+        val plan = buildTermSyncPlan(app, desired, existing, mapOf(deleted.uid to at("A")))
+        assertFalse(plan.hasMutations)
+        assertEquals(3, plan.protectedCount)
 
-        // 上次已把 moved 改成 B，但快照没存上，仍是 A
-        val stale = mapOf(moved.uid to at("A"), edited.uid to at("A"))
-        val resync = buildTermSyncPlan(dest, desired("B"), calendar("B"), stale)
-        assertFalse(resync.hasMutations)
-        assertEquals(setOf(moved.uid), resync.unchangedUids)
-        assertEquals(1, resync.protectedCount)
-        val recovered = updatedManagedSnapshots(stale, desired("B"), resync)
-        assertEquals(mapOf(moved.uid to at("B"), edited.uid to at("A")), recovered)
-
-        // 再调到 C：moved 正常更新，用户改过的仍跳过
-        val next = buildTermSyncPlan(dest, desired("C"), calendar("B"), recovered)
-        assertEquals(listOf(moved), next.changes.map { it.key })
-        assertEquals(1, next.protectedCount)
-        assertEquals(at("A"), updatedManagedSnapshots(recovered, desired("C"), next)[edited.uid])
+        // 自建日历被整个清空或重建时全部重写；别人的日历里读不到就不重复写
+        val managed = desired.mapKeys { it.key.uid }
+        val rebuilt = buildTermSyncPlan(app, desired, emptyMap(), managed)
+        assertTrue(rebuilt.rebuilding)
+        assertEquals(2, rebuilt.insertCount)
+        assertEquals(0, buildTermSyncPlan(external, desired, emptyMap(), managed).insertCount)
+        assertEquals(2, buildTermSyncPlan(external, desired, emptyMap(), emptyMap()).insertCount)
     }
 
     @Test
@@ -287,8 +321,10 @@ class SystemCalendarSyncTest {
             }
             assertEquals(saved, CalendarSyncStateStore.readPreferences(owner))
             val fields = CalendarSyncFields("高数", "中二", "教师", 1000L, 2000L)
-            CalendarSyncStateStore.writeManagedSnapshots(owner, term, 9, mapOf("u1" to fields))
-            assertEquals(mapOf("u1" to fields), CalendarSyncStateStore.readManagedSnapshots(owner, term, 9))
+            val ns = CalendarSyncIds.ensureNamespace(owner) { true }
+            val key = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+            CalendarSyncStateStore.recordCommitted(owner, 9, listOf(CalendarSyncChange(key, fields)))
+            assertEquals(mapOf(key.uid to fields), CalendarSyncStateStore.readManagedSnapshots(owner, term, 9))
             CalendarSyncIds.clearAccount(owner)
             assertFalse(CalendarSyncStateStore.readPreferences(owner).autoSyncEnabled)
             assertTrue(CalendarSyncStateStore.readManagedSnapshots(owner, term, 9).isEmpty())

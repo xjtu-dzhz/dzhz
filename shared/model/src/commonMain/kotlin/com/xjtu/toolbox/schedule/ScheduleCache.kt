@@ -49,9 +49,13 @@ object ScheduleCache {
 
     /** 老版本升级上来还没打开过日程页时这个键是空的，依次退回上次看的学期、学期列表第一个。 */
     fun readCurrentTerm(cache: ScheduleCacheStore): String? =
-        cache.read<String>(CURRENT_TERM_KEY, FOREVER)?.takeIf { it.isNotBlank() }
+        readConfirmedCurrentTerm(cache)
             ?: readLastTerm(cache)
             ?: readTermList(cache).firstOrNull()
+
+    /** 教务确认过的当前学期，没有就是 null，不拿上次看的学期顶替。会改用户数据的地方（写系统日历）用这个。 */
+    fun readConfirmedCurrentTerm(cache: ScheduleCacheStore): String? =
+        cache.read<String>(CURRENT_TERM_KEY, FOREVER)?.takeIf { it.isNotBlank() }
 
     fun readLastTerm(cache: ScheduleCacheStore): String? = cache.read<String>(LAST_TERM_KEY, FOREVER)?.takeIf { it.isNotBlank() }
     fun writeLastTerm(cache: ScheduleCacheStore, termCode: String) { runCatching { cache.write(LAST_TERM_KEY, termCode) } }

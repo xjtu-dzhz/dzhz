@@ -113,6 +113,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     var selectedTermCode by mutableStateOf(""); private set
     /** 教务的当前学期，用来判断是不是在看历史学期。 */
     var currentTermCode by mutableStateOf(""); private set
+    /** 教务确认过的当前学期；[currentTermCode] 在问不到时可能只是推测，自动写系统日历只认这一个。 */
+    var confirmedTermCode by mutableStateOf(""); private set
     /** 本次会话里用户主动切过学期：之后的加载不再把视图拽回当前学期。 */
     private var userPickedTerm = false
 
@@ -380,6 +382,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         selectedTermCode = ""
         termWeeks = 0
         currentTermCode = ""
+        confirmedTermCode = ""
         userPickedTerm = false
         startOfTerm = null
         currentWeek = 1
@@ -684,6 +687,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         if (cachedTerms.isNotEmpty()) termList = cachedTerms
                         val lastTerm = ScheduleCache.readLastTerm(cache) ?: cachedTerms.firstOrNull().orEmpty()
                         currentTermCode = ScheduleCache.readCurrentTerm(cache).orEmpty()
+                        confirmedTermCode = ScheduleCache.readConfirmedCurrentTerm(cache).orEmpty()
                         val hasCachedCourses = paintCache(lastTerm)
                         // 先画缓存、再联网：这时还不知道网络行不行，「仅展示缓存」等真失败了再标（见 fallBackToCache）
                         if (hasCachedCourses) {
@@ -815,10 +819,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
         val termCode = termDeferred.await()
         ensureSameAccount()
-        // 没问到时 termCode 只是上次看的学期，不能盖掉已知的当前学期，否则旧课会被自动同步进系统日历
-        if (termConfirmed || currentTermCode.isEmpty()) {
+        // 没问到时 termCode 只是上次看的学期或按日期推的：不落盘，也不盖掉已知的当前学期，否则旧课会被自动写进系统日历
+        if (termConfirmed) {
             currentTermCode = termCode
+            confirmedTermCode = termCode
             ScheduleCache.writeCurrentTerm(cache, termCode)
+        } else if (currentTermCode.isEmpty()) {
+            currentTermCode = termCode
         }
         // 用户本次主动切过学期时，不要再把视图拽回当前学期
         val keepUserTerm = userPickedTerm && lastTerm.isNotEmpty() && lastTerm != termCode
@@ -951,6 +958,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                         if (!current() || gen != loadGen) return@guarded
                         if (actualCurrent.isNotEmpty()) {
                             currentTermCode = actualCurrent
+                            confirmedTermCode = actualCurrent
                             ScheduleCache.writeCurrentTerm(cache, actualCurrent)
                         }
                         mergeTermNames(source, cache)

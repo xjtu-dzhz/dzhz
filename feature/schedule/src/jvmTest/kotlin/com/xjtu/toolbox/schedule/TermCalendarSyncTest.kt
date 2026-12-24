@@ -70,7 +70,15 @@ class TermCalendarSyncTest {
             return listOfNotNull(eventsByCalendar[id]?.get(key))
         }
 
-        override suspend fun write(changes: List<CalendarSyncChange>, isCurrent: () -> Boolean) {
+        /** 非空时只写进这么多条就断掉，模拟分批写到一半失败。 */
+        var failAfterChanges: Int? = null
+        var beforeApply: () -> Unit = {}
+
+        override suspend fun write(
+            changes: List<CalendarSyncChange>,
+            isCurrent: () -> Boolean,
+            onCommitted: CalendarSyncCommitted,
+        ) {
             error("use applyTermPlan")
         }
 
@@ -108,8 +116,13 @@ class TermCalendarSyncTest {
             return CalendarSyncTermRead(map, protected)
         }
 
-        override suspend fun applyTermPlan(plan: CalendarSyncBatchPlan, isCurrent: () -> Boolean) {
-            assertTrue(isCurrent())
+        override suspend fun applyTermPlan(
+            plan: CalendarSyncBatchPlan,
+            isCurrent: () -> Boolean,
+            onCommitted: CalendarSyncCommitted,
+        ) {
+            beforeApply()
+            if (!isCurrent()) throw kotlinx.coroutines.CancellationException("已切换")
             applyCalls++
             val calId = plan.destination.calendarId ?: run {
                 val createdId = nextCalendarId++
@@ -119,13 +132,19 @@ class TermCalendarSyncTest {
                 createdId
             }
             val bucket = eventsByCalendar.getOrPut(calId) { linkedMapOf() }
-            plan.changes.forEach { change ->
+            val written = plan.changes.take(failAfterChanges ?: plan.changes.size)
+            written.forEach { change ->
                 val id = change.previous?.eventId ?: nextEventId++
                 bucket[change.key] = CalendarSyncSnapshot(id, change.fields)
+            }
+            if (failAfterChanges != null) {
+                onCommitted(calId, written, emptyList())
+                error("写到一半断了")
             }
             plan.removals.forEach { removal ->
                 bucket.remove(removal.key)
             }
+            onCommitted(calId, plan.changes, plan.removals)
         }
     }
 
@@ -154,14 +173,11 @@ class TermCalendarSyncTest {
         courses: List<CourseItem>,
         source: JwxtScheduleSource? = null,
         currentTermKnown: Boolean = true,
-        lastTerm: String = term,
+        lastTerm: String? = term,
     ): Pair<ScheduleHost, ScheduleViewModel> {
         val cache = KeyValueScheduleCacheStore(keyValueStore("schedule_$accountId", retainCorruptCopy = false))
-        // 两个都不写才是真的「不知道」：当前学期没记过时，缓存会退回上次看的学期
-        if (currentTermKnown) {
-            ScheduleCache.writeCurrentTerm(cache, term)
-            ScheduleCache.writeLastTerm(cache, lastTerm)
-        }
+        if (currentTermKnown) ScheduleCache.writeCurrentTerm(cache, term)
+        lastTerm?.let { ScheduleCache.writeLastTerm(cache, it) }
         ScheduleCache.writeStartDate(cache, term, start, weeks = 4)
         ScheduleCache.writeOptimizedCourses(cache, term, courses)
         ScheduleCache.writeStartDate(cache, oldTerm, oldStart, weeks = 4)
@@ -361,7 +377,7 @@ class TermCalendarSyncTest {
         val writer = FakeWriter()
         val answer = CompletableDeferred<String>()
         val source = FakeSource({ if (it == term) listOf(course) else listOf(oldCourse) }) { answer.await() }
-        val (host, vm) = makeHost(writer, listOf(course), source, currentTermKnown = false)
+        val (host, vm) = makeHost(writer, listOf(course), source, currentTermKnown = false, lastTerm = null)
         val scope = CoroutineScope(SupervisorJob() + testDispatcher)
         try {
             CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
@@ -436,8 +452,11 @@ class TermCalendarSyncTest {
             val calendarId = assertNotNull(writer.appCalendarId)
             val synced = CalendarSyncStateStore.readManagedSnapshots(accountId, term, calendarId)
             assertEquals(1, synced.size)
-            fun loseSnapshot() = CalendarSyncStateStore.writeManagedSnapshots(
-                accountId, term, calendarId, synced.mapValues { it.value.copy(location = "更早的教室") },
+            fun loseSnapshot() = CalendarSyncStateStore.recordCommitted(
+                accountId, calendarId,
+                writer.eventsByCalendar.getValue(calendarId).map { (key, event) ->
+                    CalendarSyncChange(key, event.fields.copy(location = "更早的教室"))
+                },
             )
 
             loseSnapshot()
@@ -464,5 +483,98 @@ class TermCalendarSyncTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun unconfirmedTermNeverQualifiesForAutoSync() = runTest(testDispatcher) {
+        val writer = FakeWriter()
+        val source = FakeSource({ if (it == term) listOf(course) else listOf(oldCourse) }) { error("超时") }
+        // 从没问到过当前学期，只知道上次看的是旧学期
+        val (host, vm) = makeHost(writer, listOf(course), source, currentTermKnown = false, lastTerm = oldTerm)
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
+            vm.bind()
+            advanceUntilIdle()
+            assertEquals(listOf("旧学期课"), vm.courses.map { it.courseName })
+            assertNull(ScheduleCache.readConfirmedCurrentTerm(host.cache(accountId)))
+            ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }.runAutoSyncIfNeeded()
+            assertEquals(0, writer.applyCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun partialWriteFollowedByAnotherChangeStillUpdates() = runTest(testDispatcher) {
+        val writer = FakeWriter()
+        var room = "A"
+        val source = FakeSource({ listOf(course.copy(weekBits = "1100", location = room)) }) { term }
+        val (host, vm) = makeHost(writer, listOf(course.copy(weekBits = "1100")), source)
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
+            vm.bind()
+            advanceUntilIdle()
+            val sync = ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }
+            suspend fun rooms(next: String): List<String> {
+                room = next
+                vm.refreshSchedule()
+                advanceUntilIdle()
+                sync.runAutoSyncIfNeeded()
+                return writer.eventsByCalendar.values.single().values.map { it.fields.location }
+            }
+            assertEquals(listOf("A", "A"), rooms("A"))
+            writer.failAfterChanges = 1
+            assertEquals(listOf("B", "A"), rooms("B"))
+            assertEquals(CalendarSyncRunStatus.FAILED, sync.prefs.lastSyncStatus)
+            writer.failAfterChanges = null
+            assertEquals(listOf("C", "C"), rooms("C"))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun changingTheTargetStopsAnAutoSyncAlreadyRunning() = runTest(testDispatcher) {
+        val writer = FakeWriter()
+        val personal = CalendarSyncDestination("个人日历", 77, "me@example.com", isAppOwned = false)
+        writer.calendars[77] = personal
+        val (host, vm) = makeHost(writer, listOf(course))
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true) }
+            vm.bind()
+            advanceUntilIdle()
+            val sync = ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }
+            writer.beforeApply = { sync.selectTargetCalendar(personal) }
+            runCatching { sync.runAutoSyncIfNeeded() }
+            assertEquals(0, writer.applyCalls)
+            assertTrue(writer.eventsByCalendar.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun previewRowsMergeTheSameCourseByAction() {
+        val dest = CalendarSyncDestination("岱宗盒子课表", 7, "app", isAppOwned = true)
+        fun key() = CalendarSyncKey(Uuid.random().toString(), term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        fun at(title: String, startMs: Long) = CalendarSyncFields(title, "A", "", startMs, startMs + 1)
+        val old = CalendarSyncSnapshot(1, at("数学", 5))
+        val plan = CalendarSyncBatchPlan(
+            dest,
+            changes = listOf(
+                CalendarSyncChange(key(), at("数学", 30)), CalendarSyncChange(key(), at("体育", 20)),
+                CalendarSyncChange(key(), at("数学", 10)), CalendarSyncChange(key(), at("数学", 6), old),
+            ),
+            removals = listOf(CalendarSyncRemoval(key(), old, dest)),
+            unchangedCount = 0,
+            protectedCount = 0,
+        )
+        assertEquals(
+            listOf("新增 数学 2 10", "新增 体育 1 20", "更新 数学 1 6", "清理 数学 1 5"),
+            termPlanRows(plan).map { "${it.action} ${it.first.title} ${it.count} ${it.first.startMs}" },
+        )
     }
 }

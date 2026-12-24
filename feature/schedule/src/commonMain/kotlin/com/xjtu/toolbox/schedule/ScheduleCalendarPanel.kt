@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.runtime.Composable
@@ -28,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
+import com.xjtu.toolbox.ui.components.CouiSettingsIcon
 import com.xjtu.toolbox.ui.components.SmallTitle
 import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.overlay.MorphSheet
@@ -44,12 +47,14 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 /**
  * 「系统日历」管理面板（公共层）：
  * - 整学期课表同步、自动同步开关、目标日历选择与同步状态/最近结果；
- * - 通过 [platformContent] 嵌入各端特有的日历读取叠加与 ICS 导入项。
+ * - 通过 [platformContent] 嵌入各端特有的日历读取叠加与 ICS 导入项，导出 [onExport] 和导入放在一起；
+ *   没有平台内容的端由这里单独画导出。
  */
 @Composable
 internal fun ScheduleCalendarSheet(
     sync: ScheduleCalendarSync,
     onDismiss: () -> Unit,
+    onExport: (() -> Unit)? = null,
     platformContent: (@Composable (onDismissSheet: () -> Unit) -> Unit)? = null,
 ) {
     var visible by remember { mutableStateOf(true) }
@@ -63,6 +68,8 @@ internal fun ScheduleCalendarSheet(
         onDismissed = onDismiss,
         anchor = null,
         title = "系统日历",
+        // 设置卡片自带左右边距，弹层不再叠一层，否则内容被挤窄
+        contentPadding = PaddingValues(top = 14.dp, bottom = 16.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
             if (sync.hasWriter) {
@@ -89,11 +96,7 @@ internal fun ScheduleCalendarSheet(
                         checked = p.autoSyncEnabled,
                         enabled = !sync.busy,
                         startAction = {
-                            Icon(
-                                Icons.Default.Sync,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.primary,
-                            )
+                            CouiSettingsIcon(Icons.Default.Sync, MiuixTheme.colorScheme.primary)
                         },
                         onCheckedChange = { on -> sync.setAutoSyncEnabled(on) },
                     )
@@ -102,11 +105,7 @@ internal fun ScheduleCalendarSheet(
                         summary = sync.targetDisplayLabel(),
                         enabled = !sync.busy,
                         startAction = {
-                            Icon(
-                                Icons.Default.CalendarMonth,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.primary,
-                            )
+                            CouiSettingsIcon(Icons.Default.CalendarMonth, MiuixTheme.colorScheme.primary)
                         },
                         onClick = {
                             sync.loadWritableCalendars(requestPermission = false)
@@ -121,11 +120,7 @@ internal fun ScheduleCalendarSheet(
                         },
                         enabled = sync.hasTermTimetable(),
                         startAction = {
-                            Icon(
-                                Icons.Default.Event,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.primary,
-                            )
+                            CouiSettingsIcon(Icons.Default.Event, MiuixTheme.colorScheme.primary)
                         },
                         onClick = { sync.prepareTermTimetable(enableAutoSyncOnConfirm = false) },
                     )
@@ -158,7 +153,8 @@ internal fun ScheduleCalendarSheet(
                         }
                         val detail = p.lastSyncError?.takeIf(String::isNotBlank)
                             ?: if (p.lastSyncSummary.isNotBlank()) {
-                                val target = p.lastSyncTargetName?.takeIf(String::isNotBlank)?.let { " → $it" }.orEmpty()
+                                // 日历名单独一行，备注长也不会从中间断开
+                                val target = p.lastSyncTargetName?.takeIf(String::isNotBlank)?.let { "\n写入「$it」" }.orEmpty()
                                 "${p.lastSyncSummary}$target"
                             } else {
                                 "仅管理本应用创建的课表日程，不会修改你手动创建或编辑的日历事件。"
@@ -171,7 +167,12 @@ internal fun ScheduleCalendarSheet(
                     }
                 }
             }
-            platformContent?.invoke { visible = false }
+            if (platformContent != null) {
+                platformContent { visible = false }
+            } else if (onExport != null) {
+                SmallTitle("导出")
+                CouiSettingsCard { ExportIcsPreference(onExport) }
+            }
         }
     }
 
@@ -181,6 +182,17 @@ internal fun ScheduleCalendarSheet(
             onDismiss = { showTargetPicker = false },
         )
     }
+}
+
+/** 「导出日历 (ICS)」一行，和导入并排放在日历面板里。 */
+@Composable
+fun ExportIcsPreference(onClick: () -> Unit) {
+    ArrowPreference(
+        title = "导出日历文件 (ICS)",
+        summary = "把正在看的学期存成文件，可导入其他日历应用",
+        startAction = { CouiSettingsIcon(Icons.Default.Download, MiuixTheme.colorScheme.primary) },
+        onClick = onClick,
+    )
 }
 
 @Composable
