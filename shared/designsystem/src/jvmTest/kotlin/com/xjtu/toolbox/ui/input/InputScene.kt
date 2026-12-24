@@ -74,6 +74,17 @@ internal class InputScene private constructor(
         advance(800)
     }
 
+    /** 一根手指：按下、挪动、抬起分开送，中间可以停下来看状态。 */
+    fun touchDown(at: Offset) = touch(PointerEventType.Press, at, pressed = true)
+    fun touchMove(at: Offset) = touch(PointerEventType.Move, at, pressed = true)
+    fun touchUp(at: Offset) = touch(PointerEventType.Release, at, pressed = false)
+
+    private fun touch(event: PointerEventType, at: Offset, pressed: Boolean) {
+        scene.sendPointerEvent(event, at, timeMillis = now, type = PointerType.Touch,
+            buttons = PointerButtons(isPrimaryPressed = pressed), button = PointerButton.Primary)
+        frame()
+    }
+
     fun wheel(at: Offset, deltaY: Float, ctrl: Boolean) {
         scene.sendPointerEvent(
             PointerEventType.Scroll, at, scrollDelta = Offset(0f, deltaY), timeMillis = now, type = PointerType.Mouse,
