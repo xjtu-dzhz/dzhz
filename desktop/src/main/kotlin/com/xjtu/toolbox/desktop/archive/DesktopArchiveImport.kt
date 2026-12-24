@@ -72,8 +72,9 @@ class DesktopArchiveImportTarget(
             is StoreValue.F -> store.putString(key, value.v.toString())
             is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
         }
-        // `at` 落在旁挂键上（档案里那份时间戳就是从这里来的）
-        if (at != null) store.putString(key + ArchiveCodec.WRITTEN_AT_SUFFIX, at.toString())
+        // `at` 落在旁挂键上（档案里那份时间戳就是从这里来的）；缺省时移除旧旁挂键避免回滚残留。
+        val atKey = key + ArchiveCodec.WRITTEN_AT_SUFFIX
+        if (at != null) store.putString(atKey, at.toString()) else store.remove(atKey)
     }
 
     override fun readFile(suffix: String, relPath: String): String? {

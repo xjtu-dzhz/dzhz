@@ -36,6 +36,8 @@
         <!-- WebDAV 云端备份配置与凭据仅留在本机，不随系统云备份迁移 -->
         <exclude domain="sharedpref" path="webdav_credentials.xml"/>
         <exclude domain="sharedpref" path="webdav_sync.xml"/>
+        <!-- 写入时间戳旁挂表仅用于本机多端增量同步比对，不随系统云备份迁移 -->
+        <exclude domain="sharedpref" path="archive_written_at.xml"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="database" path="."/>
@@ -67,5 +69,6 @@
         <exclude domain="sharedpref" path="school_link_clipboard.xml"/>
         <exclude domain="sharedpref" path="webdav_credentials.xml"/>
         <exclude domain="sharedpref" path="webdav_sync.xml"/>
+        <exclude domain="sharedpref" path="archive_written_at.xml"/>
     </device-transfer>
 </data-extraction-rules>

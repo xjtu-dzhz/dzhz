@@ -70,21 +70,62 @@ class AppArchiveImportTest {
     }
 
     @Test
-    fun `Android 侧已有的键一律本端胜（端内没有 writtenAt）`() {
-        val local = Prefs()
-        local.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
-        val entries = archiveOf(
+    fun `Android 侧有 writtenAt 时较新者胜 任一侧缺 writtenAt 时本端胜`() {
+        // 1) 本端 writtenAt 更旧 → 档案覆盖并更新 writtenAt
+        val olderLocal = Prefs()
+        olderLocal.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
+        olderLocal.recordAt("schedule_cache_2253415556", "schedule_current_term", FIXED_NOW - 10)
+        val entriesNewer = archiveOf(
             StoreSnapshot(
                 "schedule_cache_2253415556",
                 mapOf("schedule_current_term" to StoreValue.S("2027-2028-1")),
-                mapOf("schedule_current_term" to FIXED_NOW + 1),
+                mapOf("schedule_current_term" to FIXED_NOW + 10),
             ),
         )
+        val winArchive = importInto(olderLocal, entriesNewer)
+        assertEquals(ImportResult.Ok(keysWritten = 1, keysKept = 0, filesWritten = 0), (winArchive as ArchiveImportOutcome.Imported).result)
+        assertEquals("2027-2028-1", olderLocal.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+        assertEquals(FIXED_NOW + 10, olderLocal.writtenAtOf("schedule_cache_2253415556")["schedule_current_term"])
 
-        val outcome = importInto(local, entries)
+        // 2) 本端 writtenAt 更新 → 本端胜
+        val newerLocal = Prefs()
+        newerLocal.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
+        newerLocal.recordAt("schedule_cache_2253415556", "schedule_current_term", FIXED_NOW + 100)
+        val winLocal = importInto(newerLocal, entriesNewer)
+        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 1, filesWritten = 0), (winLocal as ArchiveImportOutcome.Imported).result)
+        assertEquals("2026-2027-1", newerLocal.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+        assertEquals(FIXED_NOW + 100, newerLocal.writtenAtOf("schedule_cache_2253415556")["schedule_current_term"])
 
-        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 1, filesWritten = 0), (outcome as ArchiveImportOutcome.Imported).result)
-        assertEquals("2026-2027-1", local.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+        // 3) 本端缺 writtenAt → 本端胜（即使档案带较新 at）
+        val missingLocalAt = Prefs()
+        missingLocalAt.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
+        val keepLocal = importInto(missingLocalAt, entriesNewer)
+        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 1, filesWritten = 0), (keepLocal as ArchiveImportOutcome.Imported).result)
+        assertEquals("2026-2027-1", missingLocalAt.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+
+        // 4) 档案缺 writtenAt → 本端胜（即使本端带 writtenAt）
+        val missingArchiveAt = Prefs()
+        missingArchiveAt.of("schedule_cache_2253415556").edit().putString("schedule_current_term", "2026-2027-1").commit()
+        missingArchiveAt.recordAt("schedule_cache_2253415556", "schedule_current_term", FIXED_NOW - 10)
+        val entriesNoAt = archiveOf(
+            StoreSnapshot("schedule_cache_2253415556", mapOf("schedule_current_term" to StoreValue.S("2027-2028-1"))),
+        )
+        val keepLocalNoAt = importInto(missingArchiveAt, entriesNoAt)
+        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 1, filesWritten = 0), (keepLocalNoAt as ArchiveImportOutcome.Imported).result)
+        assertEquals("2026-2027-1", missingArchiveAt.of("schedule_cache_2253415556").getString("schedule_current_term", null))
+
+        // 5) putKey(..., at = null) 会清除旧 writtenAt，避免回滚残留
+        val target = AppArchiveImportTarget(
+            prefsOf = { olderLocal.of(it) },
+            storeBackend = olderLocal.backend,
+            files = null,
+            recordWrittenAt = { s, k, at -> olderLocal.recordAt(s, k, at) },
+            removeWrittenAt = { s, k -> olderLocal.removeAt(s, k) },
+        )
+        target.putKey("schedule_cache_2253415556", "schedule_current_term", StoreValue.S("restored"), null)
+        assertNull(olderLocal.writtenAtOf("schedule_cache_2253415556")["schedule_current_term"])
+        assertTrue(target.removeKey("schedule_cache_2253415556", "schedule_current_term"))
+        assertNull(olderLocal.of("schedule_cache_2253415556").getString("schedule_current_term", null))
     }
 
 
@@ -328,7 +369,14 @@ class AppArchiveImportTest {
         rows: RoomRowWriter? = null,
     ): ArchiveImportOutcome =
         AppArchiveImport.run(archive, entries, ledgerOf(archive)) {
-            AppArchiveImportTarget(prefsOf = { name -> prefs.of(name) }, storeBackend = prefs.backend, files = files, rows = rows)
+            AppArchiveImportTarget(
+                prefsOf = { name -> prefs.of(name) },
+                storeBackend = prefs.backend,
+                files = files,
+                rows = rows,
+                recordWrittenAt = { storeName, key, atMs -> prefs.recordAt(storeName, key, atMs) },
+                removeWrittenAt = { storeName, key -> prefs.removeAt(storeName, key) },
+            )
         }
 
     /** 测试用的已导入清单：跟着档案走，同一份档案两次导入共用一份。 */
@@ -364,12 +412,27 @@ class AppArchiveImportTest {
 private class Prefs {
 
     private val stores = mutableMapOf<String, InMemorySharedPreferences>()
+    private val writtenAt = mutableMapOf<String, MutableMap<String, Long>>()
 
     fun of(name: String): InMemorySharedPreferences = stores.getOrPut(name) { InMemorySharedPreferences() }
 
-    /** 读侧现状：与宿主同一个 [AndroidPrefsBackend]（`prefs.all` ⇒ 带类型的键值）。 */
+    fun recordAt(storeName: String, key: String, atMs: Long) {
+        writtenAt.getOrPut(storeName) { mutableMapOf() }[key] = atMs
+    }
+
+    fun removeAt(storeName: String, key: String) {
+        writtenAt[storeName]?.remove(key)
+    }
+
+    fun writtenAtOf(storeName: String): Map<String, Long> = writtenAt[storeName]?.toMap().orEmpty()
+
+    /** 读侧现状：与宿主同一个 [AndroidPrefsBackend]（`prefs.all` ⇒ 带类型的键值，旁挂时间戳）。 */
     val backend: ArchiveStoreBackend
-        get() = AndroidPrefsBackend(prefsOf = ::of, namesOf = { stores.keys.sorted() })
+        get() = AndroidPrefsBackend(
+            prefsOf = ::of,
+            namesOf = { stores.keys.sorted() },
+            writtenAtOf = ::writtenAtOf,
+        )
 
     /** 端内现状的快照。 */
     fun snapshot(): Map<String, Map<String, Any?>> =

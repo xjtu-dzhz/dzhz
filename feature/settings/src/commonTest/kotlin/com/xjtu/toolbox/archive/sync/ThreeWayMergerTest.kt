@@ -1,0 +1,255 @@
+package com.xjtu.toolbox.archive.sync
+
+import com.xjtu.toolbox.archive.ArchiveAccount
+import com.xjtu.toolbox.archive.ArchiveFile
+import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.StoreSnapshot
+import com.xjtu.toolbox.archive.StoreValue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ThreeWayMergerTest {
+
+    private val accountA = ArchiveAccount("2210000001", "_2210000001", "UNDERGRADUATE", 1_000L)
+    private val accountB = ArchiveAccount("2210000002", "_2210000002", "UNDERGRADUATE", 1_000L)
+    private val defaultConfig = MergeConfig(DeviceFormFactor.MOBILE_COMPACT)
+
+    private fun baselineOf(
+        local: SyncBundle,
+        syncMedia: Boolean = true,
+        syncProfile: Boolean = true,
+    ): SyncBaseline {
+        val ok = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(null, local, SyncBundle(accounts = local.accounts, accountIds = local.accountIds),
+                MergeConfig(DeviceFormFactor.MOBILE_COMPACT, syncMedia = syncMedia, syncProfile = syncProfile)),
+        )
+        return ok.nextBaseline
+    }
+
+    @Test
+    fun `本地未变且远端新增或修改时，即使缺 at 也采纳远端`() {
+        val baseBundle = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("light")))),
+        )
+        val base = baselineOf(baseBundle)
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(
+                StoreSnapshot(
+                    "app_settings",
+                    mapOf(
+                        "dark_mode" to StoreValue.S("dark"),
+                        "skin_id" to StoreValue.S("mint"),
+                    ),
+                ),
+            ),
+        )
+        val result = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, baseBundle, remote, defaultConfig))
+        assertEquals(StoreValue.S("dark"), result.localKeyMutations.first { it.key == "dark_mode" }.value)
+        assertEquals(StoreValue.S("mint"), result.localKeyMutations.first { it.key == "skin_id" }.value)
+        assertFalse(result.remoteChanged)
+    }
+
+    @Test
+    fun `删除墓碑双向生效且不复活`() {
+        val v1 = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(
+                StoreSnapshot(
+                    "app_settings",
+                    mapOf(
+                        "dark_mode" to StoreValue.S("light"),
+                        "skin_id" to StoreValue.S("ocean"),
+                        "hero_motion" to StoreValue.S("auto"),
+                    ),
+                ),
+            ),
+        )
+        val base = baselineOf(v1)
+        val local = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(
+                StoreSnapshot(
+                    "app_settings",
+                    mapOf(
+                        "dark_mode" to StoreValue.S("light"),
+                        "hero_motion" to StoreValue.S("auto"),
+                    ),
+                ),
+            ),
+        )
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(
+                StoreSnapshot(
+                    "app_settings",
+                    mapOf(
+                        "dark_mode" to StoreValue.S("light"),
+                        "skin_id" to StoreValue.S("ocean"),
+                    ),
+                ),
+            ),
+        )
+        val result = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, local, remote, defaultConfig))
+        val mergedApp = result.mergedSharedStores.first { it.rawName == "app_settings" }
+        assertEquals(setOf("dark_mode"), mergedApp.keys.keys)
+        assertNull(result.localKeyMutations.first { it.key == "hero_motion" }.value)
+        assertTrue(result.remoteChanged)
+    }
+
+    @Test
+    fun `双方并发修改同一键时按 at LWW，平局或缺 at 时本地胜`() {
+        val baseBundle = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(
+                StoreSnapshot(
+                    "app_settings",
+                    mapOf(
+                        "dark_mode" to StoreValue.S("system"),
+                        "skin_id" to StoreValue.S("base"),
+                        "hero_motion" to StoreValue.S("auto"),
+                    ),
+                ),
+            ),
+        )
+        val base = baselineOf(baseBundle)
+        val local = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(
+                StoreSnapshot(
+                    "app_settings",
+                    mapOf(
+                        "dark_mode" to StoreValue.S("light"),
+                        "skin_id" to StoreValue.S("local-tie"),
+                        "hero_motion" to StoreValue.S("local-no-at"),
+                    ),
+                    writtenAt = mapOf("dark_mode" to 100L, "skin_id" to 200L),
+                ),
+            ),
+        )
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(
+                StoreSnapshot(
+                    "app_settings",
+                    mapOf(
+                        "dark_mode" to StoreValue.S("dark"),
+                        "skin_id" to StoreValue.S("remote-tie"),
+                        "hero_motion" to StoreValue.S("remote-no-at"),
+                    ),
+                    writtenAt = mapOf("dark_mode" to 200L, "skin_id" to 200L),
+                ),
+            ),
+        )
+        val result = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, local, remote, defaultConfig))
+        val merged = result.mergedSharedStores.first { it.rawName == "app_settings" }.keys
+        assertEquals(StoreValue.S("dark"), merged["dark_mode"])
+        assertEquals(StoreValue.S("local-tie"), merged["skin_id"])
+        assertEquals(StoreValue.S("local-no-at"), merged["hero_motion"])
+    }
+
+    @Test
+    fun `红线与凭据、设备本地、可重建店不被合并或删除`() {
+        val local = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(
+                StoreSnapshot("xjtu_credentials", mapOf("password" to StoreValue.S("pw"))),
+                StoreSnapshot("cookies_normal_2210000001", mapOf("c" to StoreValue.S("v"))),
+                StoreSnapshot("home_usage", mapOf("count" to StoreValue.I(5))),
+                StoreSnapshot("schedule_cache_2210000001", mapOf("term" to StoreValue.S("2026"))),
+                StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"), "dynamic_color" to StoreValue.B(true))),
+            ),
+        )
+        val result = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, local, SyncBundle(accounts = listOf(accountA)), defaultConfig))
+        assertEquals(listOf("app_settings"), result.mergedSharedStores.map { it.rawName })
+        assertEquals(setOf("dark_mode"), result.mergedSharedStores.first().keys.keys)
+        assertTrue(result.localKeyMutations.isEmpty())
+    }
+
+    @Test
+    fun `Profile 槽位与共享快照隔离，不混入 sharedStores`() {
+        val local = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark")))),
+            profileKeys = mapOf("home_layout" to (StoreValue.S("cards") to 100L)),
+        )
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark")))),
+            profileKeys = mapOf("bottom_bar_tabs" to (StoreValue.S("schedule,mine") to 200L)),
+        )
+        val result = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, local, remote, defaultConfig))
+        assertEquals(setOf("dark_mode"), result.mergedSharedStores.first().keys.keys)
+        assertEquals(setOf("home_layout", "bottom_bar_tabs"), result.mergedProfile.keys)
+    }
+
+    @Test
+    fun `超过 30% 删除与账号集合不匹配时触发 NeedsConfirmation`() {
+        val keys10 = (1..10).associate { "custom_color_k$it" to StoreValue.S("v$it") }
+        val baseBundle = SyncBundle(accounts = listOf(accountA), stores = listOf(StoreSnapshot("app_settings", keys10)))
+        val base = baselineOf(baseBundle)
+        val remoteDropped4 = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(StoreSnapshot("app_settings", keys10.filterKeys { !it.endsWith("1") && !it.endsWith("2") && !it.endsWith("3") && !it.endsWith("4") })),
+        )
+        val massDelete = ThreeWayMerger.merge(base, baseBundle, remoteDropped4, defaultConfig)
+        val confirm = assertIs<MergeOutcome.NeedsConfirmation>(massDelete)
+        assertEquals(4, confirm.deletedKeysCount)
+        assertEquals(10, confirm.localTotalKeys)
+
+        val forced = ThreeWayMerger.merge(base, baseBundle, remoteDropped4, defaultConfig.copy(force = true))
+        assertIs<MergeOutcome.Ok>(forced)
+
+        val mismatch = ThreeWayMerger.merge(
+            base = null,
+            local = SyncBundle(accounts = listOf(accountA)),
+            remote = SyncBundle(accounts = listOf(accountB)),
+            config = defaultConfig,
+        )
+        assertIs<MergeOutcome.NeedsConfirmation>(mismatch)
+    }
+
+    @Test
+    fun `agent_sessions 按会话文件合并并重建索引，不复活已删会话`() {
+        val idxBase = """[{"id":"a","title":"A","createdAt":1,"updatedAt":10},{"id":"b","title":"B","createdAt":1,"updatedAt":20}]"""
+        val baseBundle = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(
+                ArchiveFile("_2210000001", "agent_sessions/index.json", idxBase),
+                ArchiveFile("_2210000001", "agent_sessions/convo_a.json", """{"messages":["a1"]}"""),
+                ArchiveFile("_2210000001", "agent_sessions/convo_b.json", """{"messages":["b1"]}"""),
+            ),
+        )
+        val base = baselineOf(baseBundle)
+        val local = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(
+                ArchiveFile("_2210000001", "agent_sessions/index.json", """[{"id":"b","title":"B","createdAt":1,"updatedAt":20}]"""),
+                ArchiveFile("_2210000001", "agent_sessions/convo_b.json", """{"messages":["b1"]}"""),
+            ),
+        )
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(
+                ArchiveFile("_2210000001", "agent_sessions/index.json", """[{"id":"c","title":"C","createdAt":3,"updatedAt":30},{"id":"a","title":"A","createdAt":1,"updatedAt":10},{"id":"b","title":"B","createdAt":1,"updatedAt":20}]"""),
+                ArchiveFile("_2210000001", "agent_sessions/convo_a.json", """{"messages":["a1"]}"""),
+                ArchiveFile("_2210000001", "agent_sessions/convo_b.json", """{"messages":["b1"]}"""),
+                ArchiveFile("_2210000001", "agent_sessions/convo_c.json", """{"messages":["c1"]}"""),
+            ),
+        )
+        val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, local, remote, defaultConfig))
+        val paths = ok.mergedSharedFiles.map { it.relPath }.toSet()
+        assertFalse("agent_sessions/convo_a.json" in paths)
+        assertTrue("agent_sessions/convo_b.json" in paths)
+        assertTrue("agent_sessions/convo_c.json" in paths)
+        val idx = ok.mergedSharedFiles.first { it.relPath == "agent_sessions/index.json" }.content
+        assertFalse(""""id":"a"""" in idx)
+        assertTrue(""""id":"b"""" in idx)
+        assertTrue(""""id":"c"""" in idx)
+    }
+}

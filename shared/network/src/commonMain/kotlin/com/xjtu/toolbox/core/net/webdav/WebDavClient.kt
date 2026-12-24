@@ -151,7 +151,7 @@ class WebDavClient internal constructor(
         }
     }
 
-    private suspend fun <T> withClient(config: WebDavConfig, block: suspend (HttpClient, WebDavTarget) -> T): Result<T> {
+    internal suspend fun <T> withClient(config: WebDavConfig, block: suspend (HttpClient, WebDavTarget) -> T): Result<T> {
         val t = WebDavClientSupport.validateConfig(config).getOrElse { return Result.failure(it) }
         return try {
             val owned = ownedClientProvider()
@@ -163,6 +163,10 @@ class WebDavClient internal constructor(
             Result.success(value)
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (failure: WebDavPreconditionFailedException) {
+            Result.failure(WebDavPreconditionFailedException(WebDavClientSupport.errorMessage(failure, t)))
+        } catch (failure: WebDavNotFoundException) {
+            Result.failure(WebDavNotFoundException(WebDavClientSupport.errorMessage(failure, t)))
         } catch (failure: Throwable) {
             Result.failure(IllegalStateException(WebDavClientSupport.errorMessage(failure, t)))
         }

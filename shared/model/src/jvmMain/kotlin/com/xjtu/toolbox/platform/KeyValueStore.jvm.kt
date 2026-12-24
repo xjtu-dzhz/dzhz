@@ -11,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
 
 @Volatile
 var keyValueStoreRootOverride: File? = null
@@ -24,6 +25,27 @@ fun keyValueStoreRoot(): File =
 private val stores = ConcurrentHashMap<File, JvmFileKeyValueStore>()
 
 private const val REPLACE_ATTEMPTS = 5
+private const val WRITTEN_AT_SUFFIX = "#written_at"
+private val WRITTEN_AT_EXCLUDED_STORES = setOf(
+    "webdav_credentials",
+    "webdav_sync",
+    "data_cache_meta",
+    "serve",
+    "agent_config_fallback",
+    "archive_written_at",
+    "xjtu_credentials",
+    "xjtu_accounts",
+    "xjtu_cookies",
+    "github_community",
+)
+private val WRITTEN_AT_EXCLUDED_PREFIXES = listOf(
+    "agent_config_secure",
+    "cookies_",
+    "sites_",
+)
+
+private fun isWrittenAtExcludedStore(name: String): Boolean =
+    name in WRITTEN_AT_EXCLUDED_STORES || WRITTEN_AT_EXCLUDED_PREFIXES.any { name.startsWith(it) }
 
 /** 普通和安全存储工厂共用同一个文件实例；以实际路径为键，而非工厂名。 */
 fun jvmFileKeyValueStore(file: File): KeyValueStore = storeFor(file)
@@ -53,9 +75,13 @@ internal class JvmFileKeyValueStore(
     private val retainCorruptCopy: Boolean = true,
 ) : KeyValueStore {
     private val lock = Any()
+    private val storeName = file.name.removeSuffix(".properties")
     /** 原件读不出来又没能留底时为 false：宁可不写，也不拿空表盖掉原件。 */
     private var writable = true
     private var props = load()
+
+    private fun shouldStamp(key: String): Boolean =
+        !isWrittenAtExcludedStore(storeName) && !key.endsWith(WRITTEN_AT_SUFFIX)
 
     /** 坏文件不让整个应用起不来：挪成 `.corrupt` 留底，从空表开始。 */
     private fun load(): Properties {
@@ -134,7 +160,15 @@ internal class JvmFileKeyValueStore(
     override fun getString(key: String): String? = synchronized(lock) { props.getProperty(key) }
 
     override fun putString(key: String, value: String?) = mutate {
-        if (value == null) it.remove(key) else it.setProperty(key, value)
+        if (value == null) {
+            it.remove(key)
+            if (shouldStamp(key)) it.remove(key + WRITTEN_AT_SUFFIX)
+        } else {
+            it.setProperty(key, value)
+            if (shouldStamp(key)) {
+                it.setProperty(key + WRITTEN_AT_SUFFIX, Clock.System.now().toEpochMilliseconds().toString())
+            }
+        }
     }
 
     override fun putStringDurably(key: String, value: String?) = synchronized(lock) {
@@ -158,7 +192,10 @@ internal class JvmFileKeyValueStore(
     override fun putStringSet(key: String, value: Set<String>) =
         putString(key, value.joinToString("\u0000"))
 
-    override fun remove(key: String) = mutate { it.remove(key) }
+    override fun remove(key: String) = mutate {
+        it.remove(key)
+        if (shouldStamp(key)) it.remove(key + WRITTEN_AT_SUFFIX)
+    }
 
     override fun contains(key: String): Boolean = synchronized(lock) { props.containsKey(key) }
 
@@ -168,7 +205,7 @@ internal class JvmFileKeyValueStore(
             props = load()
         }
         check(retainCorruptCopy || writable) { "无法读取或清除损坏的缓存" }
-        props.stringPropertyNames().toSet()
+        props.stringPropertyNames().filterNot { it.endsWith(WRITTEN_AT_SUFFIX) }.toSet()
     }
 
     override fun clear() = mutate { it.clear() }

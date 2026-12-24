@@ -155,7 +155,8 @@ class AppArchiveAvatarAndWebDavRulesTest {
             }
             assertTrue("$section 缺 webdav_credentials.xml", "webdav_credentials.xml" in paths)
             assertTrue("$section 缺 webdav_sync.xml", "webdav_sync.xml" in paths)
-            paths.filter { it.startsWith("webdav_") }.forEach { p ->
+            assertTrue("$section 缺 archive_written_at.xml", "archive_written_at.xml" in paths)
+            paths.filter { it.startsWith("webdav_") || it == "archive_written_at.xml" }.forEach { p ->
                 assertFalse("$section 禁止通配符：$p", '*' in p || '?' in p)
             }
         }

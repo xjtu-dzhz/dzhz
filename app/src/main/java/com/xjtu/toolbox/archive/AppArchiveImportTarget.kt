@@ -34,6 +34,10 @@ class AppArchiveImportTarget(
      * 键名归一要用它把端内原名拼回来（[ArchiveScoreReport]）。
      */
     private val studentIdOf: (String, String?) -> String? = { suffix, accountId -> defaultStudentIdOf(suffix, accountId) },
+    /** 写侧：记录某个键的写入时间戳（[com.xjtu.toolbox.platform.AndroidWrittenAtStore.record]）。 */
+    private val recordWrittenAt: (String, String, Long) -> Unit = { _, _, _ -> },
+    /** 写侧：移除某个键的写入时间戳（[com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove]）。 */
+    private val removeWrittenAt: (String, String) -> Unit = { _, _ -> },
 ) : ArchiveImportTarget {
 
     override fun readStore(rawName: String): StoreSnapshot? = storeBackend.readStore(rawName)
@@ -50,7 +54,8 @@ class AppArchiveImportTarget(
             is StoreValue.SetValue -> editor.putStringSet(key, LinkedHashSet(value.v))
         }
         check(editor.commit()) { "$rawName 的 $key 没写进磁盘" }
-        // `at` 不落地（见类 KDoc）：Android 的 prefs 没有旁挂时间戳这一档。
+        // `at` 落在旁挂时间戳表；回滚或源端缺 `at` 时移除，避免残留伪造的时间戳。
+        if (at != null) recordWrittenAt(rawName, key, at) else removeWrittenAt(rawName, key)
     }
 
     override fun readFile(suffix: String, relPath: String): String? = files?.read(suffix, relPath)
@@ -98,8 +103,11 @@ class AppArchiveImportTarget(
      *
      * 红线清单（[ArchiveRedLines]）上的店在共享层就被挡下了，走不到这里。
      */
-    override fun removeKey(rawName: String, key: String): Boolean =
-        runCatching { prefsOf(rawName).edit().remove(key).commit() }.getOrDefault(false)
+    override fun removeKey(rawName: String, key: String): Boolean {
+        val removed = runCatching { prefsOf(rawName).edit().remove(key).commit() }.getOrDefault(false)
+        if (removed) runCatching { removeWrittenAt(rawName, key) }
+        return removed
+    }
 
     /** 镜像档：枚举真文件族（`agent_sessions/`、`schedule/`、`profile/`），Room 三族保守不枚举。 */
     override fun listFiles(suffix: String, family: String): List<String> =
@@ -119,6 +127,12 @@ class AppArchiveImportTarget(
                 storeBackend = AppArchiveUx.stores(context),
                 files = AndroidArchiveFileWriter(filesRoot = context.filesDir, cacheRoot = context.cacheDir, room = room, roomIndex = true),
                 rows = room,
+                recordWrittenAt = { storeName, key, atMs ->
+                    com.xjtu.toolbox.platform.AndroidWrittenAtStore.record(context, storeName, key, atMs)
+                },
+                removeWrittenAt = { storeName, key ->
+                    com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(context, storeName, key)
+                },
             )
         }
 

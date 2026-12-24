@@ -37,6 +37,7 @@ fun WebDavBackupSheet(
     var busy by remember(host) { mutableStateOf(false) }
     var busyLabel by remember(host) { mutableStateOf("") }
     var status by remember(host) { mutableStateOf<BackupStatus?>(null) }
+    var autoSyncTick by remember(host) { mutableIntStateOf(0) }
 
     LaunchedEffect(show, host) {
         if (!show) return@LaunchedEffect
@@ -53,6 +54,7 @@ fun WebDavBackupSheet(
         status = null
         busy = false
         busyLabel = ""
+        autoSyncTick++
     }
 
     val isBusy = busy || activeJob?.isActive == true
@@ -61,11 +63,36 @@ fun WebDavBackupSheet(
     val canOperate = !isBusy && serverUrl.isNotBlank() && urlPolicy.valid && !blockedPublicHttp
     val hasDraft = serverUrl.isNotBlank() || username.isNotBlank() || password.isNotBlank()
     val canClear = !isBusy && (hasDraft || host.store.isConfigured())
+    val autoSyncState = remember(host, autoSyncTick) { host.store.loadAutoSyncState() }
+    val destinationTested = remember(host, autoSyncTick) { host.store.isCurrentDestinationTested() }
+    val canUndo = remember(host, autoSyncTick) { host.syncEngine?.canUndoLastSync() == true }
 
     val applySaved: (Pair<String, String>) -> Unit = { (url, dir) ->
         serverUrl = url
         remoteDir = formatRemoteDirForInput(dir)
+        autoSyncTick++
         onConfigChanged()
+    }
+    val launchTask: (String, suspend () -> BackupStatus?) -> Unit = { label, block ->
+        busy = true
+        busyLabel = label
+        status = null
+        var job: Job? = null
+        job = scope.launch {
+            try {
+                status = block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                status = BackupStatus(errorTextOf(e), BackupStatusTone.DANGER)
+            } finally {
+                busy = false
+                busyLabel = ""
+                autoSyncTick++
+                if (activeJob === job) activeJob = null
+            }
+        }
+        if (job.isActive) activeJob = job
     }
     val runAction: (String, suspend (RemoteBackupChannel, WebDavConfig) -> BackupStatus?) -> Unit = { label, block ->
         if (!isBusy) {
@@ -73,24 +100,7 @@ fun WebDavBackupSheet(
                 applySaved(saved)
                 val snapshot = host.store.toWebDavConfig()
                 val channel = host.channel
-                busy = true
-                busyLabel = label
-                status = null
-                var job: Job? = null
-                job = scope.launch {
-                    try {
-                        status = block(channel, snapshot)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        status = BackupStatus(errorTextOf(e), BackupStatusTone.DANGER)
-                    } finally {
-                        busy = false
-                        busyLabel = ""
-                        if (activeJob === job) activeJob = null
-                    }
-                }
-                if (job.isActive) activeJob = job
+                launchTask(label) { block(channel, snapshot) }
             }.onFailure { status = BackupStatus(errorTextOf(it), BackupStatusTone.DANGER) }
         }
     }
@@ -116,6 +126,37 @@ fun WebDavBackupSheet(
             )
             TransportPolicyNotice(urlPolicy, serverUrl, remoteDir)
             WebDavNotices(host.platformNotice, host.persistCredentialsSupported)
+            if (host.syncEngine != null) {
+                WebDavAutoSyncSection(
+                    state = autoSyncState,
+                    destinationTested = destinationTested,
+                    formFactor = host.formFactor,
+                    supportsWifiOnly = host.supportsWifiOnlyConstraint,
+                    canOperate = canOperate,
+                    isBusy = isBusy,
+                    canUndo = canUndo,
+                    onOptionsChange = { next ->
+                        host.store.saveAutoSyncOptions(next)
+                        autoSyncTick++
+                        host.onAutoSyncConfigChanged(next)
+                    },
+                    onSyncNow = { force ->
+                        runAction(if (force) "正在确认并继续同步…" else "正在同步…") { _, _ ->
+                            performSyncNow(host, force = force) { autoSyncTick++ }
+                        }
+                    },
+                    onUndoLastSync = {
+                        if (!isBusy) launchTask("正在撤销上次自动同步…") {
+                            performUndoSync(host) { autoSyncTick++ }
+                        }
+                    },
+                    onCopyProfileFrom = { slot ->
+                        runAction("正在从${formFactorLabel(slot)}复制布局…") { _, _ ->
+                            performCopyProfile(host, slot) { autoSyncTick++ }
+                        }
+                    },
+                )
+            }
             WebDavStatusRow(isBusy, busyLabel, status)
             WebDavActions(
                 canOperate = canOperate,
@@ -132,7 +173,7 @@ fun WebDavBackupSheet(
                 },
                 onTest = {
                     runAction("正在测试连接…") { channel, snapshot ->
-                        performConnectionTest(channel, snapshot)
+                        performConnectionTest(channel, snapshot, host.store)
                     }
                 },
                 onUpload = {
@@ -142,7 +183,7 @@ fun WebDavBackupSheet(
                 },
                 onPull = {
                     runAction("正在拉取远端备份…") { channel, snapshot ->
-                        performPull(channel, onArchiveDownloaded, { busyLabel = it }, snapshot)
+                        performPull(channel, onArchiveDownloaded, { busyLabel = it }, snapshot, host.syncEngine)
                     }
                 },
                 onClear = {
@@ -152,6 +193,7 @@ fun WebDavBackupSheet(
                         remoteDir = WebDavSyncRecord.DEFAULT_REMOTE_DIR
                         username = ""
                         password = ""
+                        autoSyncTick++
                         onConfigChanged()
                         status = BackupStatus("已清除 WebDAV 配置", BackupStatusTone.INFO)
                     }

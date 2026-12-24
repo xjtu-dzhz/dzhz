@@ -24,12 +24,21 @@ import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveSourceOf
 import com.xjtu.toolbox.archive.archiveSourceOfBytes
 import com.xjtu.toolbox.archive.archiveStoreBackend
+import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
 import com.xjtu.toolbox.archive.remote.RemoteBackupHost
 import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
+import com.xjtu.toolbox.archive.sync.SyncBaseline
+import com.xjtu.toolbox.archive.sync.SyncBaselineStorage
+import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
+import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
+import com.xjtu.toolbox.archive.sync.SyncZipCodec
+import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
+import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppJson
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
@@ -115,16 +124,34 @@ internal object WebArchiveHost {
         target: ArchiveImportTarget = WebArchiveImportTarget(),
     ): ImportResult = StoreArchive.apply(plan, target)
 
-    /** 构建网页端 WebDAV 远端备份宿主（凭据仅存内存，绝不落 `localStorage`）。 */
+    /** 构建网页端 WebDAV 远端备份宿主（凭据与同步基线仅存内存，绝不落 `localStorage`）。 */
     fun createWebRemoteBackupHost(
         configStore: KeyValueStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
         credentialStore: KeyValueStore = InMemoryKeyValueStore(),
     ): RemoteBackupHost {
         val syncStore = WebDavSyncStore(configStore = configStore, credentialStore = credentialStore)
         val backupChannel = WebDavBackupChannel(syncStore)
+        val baselineMem = InMemoryKeyValueStore()
+        val rollbackMem = InMemoryKeyValueStore()
+        val engine = UnifiedSyncEngine(
+            formFactor = DeviceFormFactor.DESKTOP_WEB,
+            deviceId = "web-browser",
+            client = WebDavClient(),
+            loadConfig = { syncStore.toWebDavConfig() },
+            loadOptions = { syncStore.loadAutoSyncState().options },
+            provider = WebSyncSnapshotProvider,
+            zipCodec = WebSyncZipCodec,
+            baselineStorage = InMemoryBaselineStorage(baselineMem),
+            rollbackStorage = InMemoryRollbackStorage(rollbackMem),
+            // WebDavSyncOperations.performSyncNow 会统一写回结果，避免失败计数翻倍。
+            onOutcome = {},
+        )
         return object : RemoteBackupHost {
             override val store: WebDavSyncStore = syncStore
             override val channel: RemoteBackupChannel = backupChannel
+            override val syncEngine: UnifiedSyncEngine = engine
+            override val formFactor: DeviceFormFactor = DeviceFormFactor.DESKTOP_WEB
+            override val supportsWifiOnlyConstraint: Boolean = false
             override val platformNotice: String =
                 "网页版直连 WebDAV 受浏览器 CORS、HTTPS/localhost 与 Mixed Content 限制（需服务端放行跨域头），密码仅本次会话有效；小岱对话记录保存在 serve 后端，不随网页版本地存档导出。"
             override val persistCredentialsSupported: Boolean = false
@@ -142,6 +169,37 @@ internal object WebArchiveHost {
 
             override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult = applyPlan(plan)
         }
+    }
+
+    private object WebSyncSnapshotProvider : SyncSnapshotProvider {
+        override val createdBy: String = CREATED_BY
+        override val appVersion: String = APP_VERSION
+        override fun accounts() = emptyList<com.xjtu.toolbox.archive.ArchiveAccount>()
+        override fun readStores(): List<StoreSnapshot> =
+            readStores(archiveStoreBackend()).filterNot { it.rawName == ArchiveScoreReport.WEB_STORE }
+        override fun readFiles(): List<ArchiveFile> =
+            WebArchiveRows.filesOf() + listOfNotNull(scoreFileOf(readStores(archiveStoreBackend())))
+        override fun readBinaryFiles() = emptyList<com.xjtu.toolbox.archive.ArchiveBinaryFile>()
+        override fun importTarget(): ArchiveImportTarget = WebArchiveImportTarget()
+    }
+
+    private object WebSyncZipCodec : SyncZipCodec {
+        override fun encode(entries: Map<String, ByteArray>): ByteArray = WebArchiveIo.zipBytes(entries)
+        override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = WebArchiveIo.unzipBytes(bytes)
+    }
+
+    private class InMemoryBaselineStorage(private val store: KeyValueStore) : SyncBaselineStorage {
+        override fun load(destinationKey: String): SyncBaseline? =
+            store.getString(destinationKey)?.let { runCatching { AppJson.decodeFromString<SyncBaseline>(it) }.getOrNull() }
+        override fun save(destinationKey: String, baseline: SyncBaseline) {
+            store.putString(destinationKey, AppJson.encodeToString(baseline))
+        }
+        override fun clear(destinationKey: String) { store.remove(destinationKey) }
+    }
+
+    private class InMemoryRollbackStorage(private val store: KeyValueStore) : SyncRollbackStorage {
+        override fun loadAll(): String? = store.getString("patches")
+        override fun saveAll(json: String) { store.putString("patches", json) }
     }
 
     private fun isLandedFilePath(path: String): Boolean {

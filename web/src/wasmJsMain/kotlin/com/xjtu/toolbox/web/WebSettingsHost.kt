@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.remote.WebDavBackupPreference
+import io.ktor.client.HttpClient
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.SettingsColors
@@ -43,6 +45,7 @@ internal class WebSettingsHost(
     private val archive: WebArchiveActions,
     /** serve 形态下日程有考勤角标（取数在 serve），那一行才有意义。 */
     private val serveMode: Boolean = false,
+    private val apiClient: HttpClient? = null,
 ) : SettingsHost {
 
     override val versionText: String = "Web 构建（wasm）"
@@ -68,7 +71,7 @@ internal class WebSettingsHost(
     override val noticeSection: (@Composable () -> Unit)? = null
 
     /** 「数据与隐私」整组：两行归档动作（导出 / 导入数据存档）与 WebDAV 云端备份。 */
-    override val dataPrivacySection: (@Composable () -> Unit)? = { WebDataPrivacySection(archive) }
+    override val dataPrivacySection: (@Composable () -> Unit)? = { WebDataPrivacySection(archive, serveMode, apiClient) }
 
     /** 「更新」整组：本端的更新就是服务端换一份 dist（刷新一次页面） ⇒ 整组不画。 */
     override val updateSection: (@Composable () -> Unit)? = null
@@ -86,9 +89,19 @@ internal class WebSettingsHost(
 
 /** 「数据与隐私」组（接上）：两行归档动作 + WebDAV 云端备份 + 一行结果文本。 */
 @Composable
-private fun WebDataPrivacySection(archive: WebArchiveActions) {
+private fun WebDataPrivacySection(
+    archive: WebArchiveActions,
+    serveMode: Boolean,
+    apiClient: HttpClient?,
+) {
     val scope = rememberCoroutineScope()
-    val remoteHost = remember { WebArchiveHost.createWebRemoteBackupHost() }
+    val remoteHost = remember(serveMode, apiClient, scope) {
+        if (serveMode && apiClient != null) createServeRemoteBackupHost(apiClient, scope = scope)
+        else WebArchiveHost.createWebRemoteBackupHost()
+    }
+    LaunchedEffect(remoteHost) {
+        if (remoteHost is ServeRemoteBackupHost) remoteHost.refreshConfig()
+    }
     SmallTitle("数据与隐私")
     WebSettingsCard {
         ArrowPreference(

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.archive.remote
 
+import com.xjtu.toolbox.archive.sync.SyncOptions
+import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
@@ -67,6 +69,7 @@ class WebDavSyncStore(
         val destinationChanged = previous.serverUrl != cleanUrl ||
             previous.remoteDir != cleanDir ||
             previous.username != cleanUser
+        val passwordChanged = previous.password != password
 
         // 先写凭据仓：桌面端 SecretProtectionException 或持久化失败多发生在这一步。
         writeCredentials(cleanUser, password, prevUser)
@@ -80,6 +83,9 @@ class WebDavSyncStore(
 
         if (destinationChanged) {
             SYNC_META_KEYS.forEach { configStore.remove(it) }
+            AUTO_SYNC_RESET_ON_DEST_CHANGE_KEYS.forEach { configStore.remove(it) }
+        } else if (passwordChanged) {
+            clearAutoSyncPauseIn(configStore)
         }
     }
 
@@ -127,6 +133,28 @@ class WebDavSyncStore(
         configStore.putStringDurably(KEY_LAST_DOWNLOAD_AT_MS, nowMs.coerceAtLeast(0L).toString())
     }
 
+    fun loadAutoSyncState(): AutoSyncState = loadAutoSyncStateFrom(configStore)
+
+    fun saveAutoSyncOptions(options: SyncOptions) = saveAutoSyncOptionsTo(configStore, options)
+
+    fun markConnectionTested(config: WebDavConfig) {
+        val key = destinationKey(config.serverUrl, config.remoteDir, config.username)
+        configStore.putStringDurably(KEY_AUTO_SYNC_TESTED_DEST, key)
+        clearAutoSyncPauseIn(configStore)
+    }
+
+    fun isCurrentDestinationTested(): Boolean {
+        val record = load()
+        if (record.serverUrl.isBlank()) return false
+        val tested = configStore.getString(KEY_AUTO_SYNC_TESTED_DEST).orEmpty()
+        return tested.isNotEmpty() && tested == destinationKey(record.serverUrl, record.remoteDir, record.username)
+    }
+
+    fun recordAutoSyncOutcome(outcome: SyncOutcome, nowMs: Long) =
+        recordAutoSyncOutcomeTo(configStore, outcome, nowMs)
+
+    fun clearAutoSyncPause() = clearAutoSyncPauseIn(configStore)
+
     fun clear() {
         CONFIG_KEYS.forEach { configStore.remove(it) }
         CREDENTIAL_KEYS.forEach { credentialStore.remove(it) }
@@ -155,13 +183,16 @@ class WebDavSyncStore(
         internal const val KEY_USERNAME = "username"
         internal const val KEY_PASSWORD = "password"
 
+        fun destinationKey(serverUrl: String, remoteDir: String, username: String): String =
+            "${serverUrl.trim()}\n${remoteDir.trim()}\n${username.trim()}"
+
         private val SYNC_META_KEYS = listOf(
             KEY_LAST_UPLOAD_AT_MS,
             KEY_LAST_UPLOAD_SIZE_BYTES,
             KEY_LAST_DOWNLOAD_AT_MS,
             KEY_LAST_ETAG,
         )
-        private val CONFIG_KEYS = listOf(KEY_SERVER_URL, KEY_REMOTE_DIR) + SYNC_META_KEYS
+        private val CONFIG_KEYS = listOf(KEY_SERVER_URL, KEY_REMOTE_DIR) + SYNC_META_KEYS + AUTO_SYNC_ALL_KEYS
         private val CREDENTIAL_KEYS = listOf(KEY_USERNAME, KEY_PASSWORD)
     }
 }

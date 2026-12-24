@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.awt.ComposeWindow
@@ -14,6 +15,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.xjtu.toolbox.desktop.archive.DesktopAutoSyncService
 import com.xjtu.toolbox.desktop.media.openWithSystemProgram
 import com.xjtu.toolbox.desktop.notify.DesktopReminderService
 import com.xjtu.toolbox.nav.AppRoute
@@ -36,6 +38,7 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.net.URI
 import java.util.concurrent.Executors
@@ -80,7 +83,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     // 写者实例才接激活命令、才跑提醒：只读实例去写会话文件正是单实例锁要防的事。
     val quitRequested = mutableStateOf(false)
     var pendingRoute by mutableStateOf(deepLink)
-    if (lock.isOwner) {
+    val autoSync: DesktopAutoSyncService? = if (lock.isOwner) {
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         DesktopActivation.serve(
             appScope,
@@ -89,6 +92,9 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             onOpen = { pendingRoute = it },
         )
         DesktopReminderService(auth, appScope).start()
+        DesktopAutoSyncService(appScope).also { it.start() }
+    } else {
+        null
     }
     // macOS 的 `xjtu://` 不走命令行参数，而是 Apple Event 送进已在运行的那个进程（见 DesktopOpenUri）。
     // 写者直接跳；只读实例（`open -n` 之类多开出来的）把它转给写者，自己不碰存储。
@@ -122,8 +128,23 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     val initialSize = initialWindowSize()
 
     application {
-        // 安装器 / 托盘请这一端退出：先把窗口关掉再退
-        LaunchedEffect(quitRequested.value) { if (quitRequested.value) exitApplication() }
+        val coroutineScope = rememberCoroutineScope()
+        val shuttingDown = remember { mutableStateOf(false) }
+        val shutdownAndExit: () -> Unit = {
+            if (!shuttingDown.value) {
+                shuttingDown.value = true
+                if (autoSync == null) {
+                    exitApplication()
+                } else {
+                    coroutineScope.launch {
+                        autoSync.flushOnShutdown()
+                        exitApplication()
+                    }
+                }
+            }
+        }
+        // 安装器 / 托盘请这一端退出：先有界补刷脏同步，再把窗口关掉退出
+        LaunchedEffect(quitRequested.value) { if (quitRequested.value) shutdownAndExit() }
         val owner = remember {
             object : ViewModelStoreOwner {
                 override val viewModelStore = ViewModelStore()
@@ -138,7 +159,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             isMinimized = startInBackground && deepLink == null,
         )
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = shutdownAndExit,
             // 只读那一档在窗口标题上也要看得出来（横幅可能被滚走，标题栏一直在）
             title = "岱宗盒子" + if (readOnlyReason == null) "" else "（只读）",
             state = windowState,

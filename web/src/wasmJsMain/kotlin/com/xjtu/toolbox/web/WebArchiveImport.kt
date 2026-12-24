@@ -35,7 +35,8 @@ internal class WebArchiveImportTarget(
             is StoreValue.F -> store.putString(key, value.v.toString())
             is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
         }
-        if (at != null) store.putString(key + ArchiveCodec.WRITTEN_AT_SUFFIX, at.toString())
+        val writtenAtKey = key + ArchiveCodec.WRITTEN_AT_SUFFIX
+        if (at != null) store.putString(writtenAtKey, at.toString()) else store.remove(writtenAtKey)
     }
 
     /**

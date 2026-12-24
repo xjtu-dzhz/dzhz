@@ -16,9 +16,14 @@ import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPlan
 import com.xjtu.toolbox.archive.ArchivePlanOutcome
 import com.xjtu.toolbox.archive.ArchiveRegistry
+import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.ArchiveImportTarget
+import com.xjtu.toolbox.archive.ArchiveBinaryFile
 import com.xjtu.toolbox.archive.ExportOptions
 import com.xjtu.toolbox.archive.ImportResult
+import com.xjtu.toolbox.archive.RowsUndo
 import com.xjtu.toolbox.archive.StoreArchive
+import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.archiveSourceOf
 import com.xjtu.toolbox.archive.archiveDataRoot
 import com.xjtu.toolbox.archive.archiveFileBackend
@@ -27,21 +32,36 @@ import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
 import com.xjtu.toolbox.archive.remote.RemoteBackupHost
 import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
+import com.xjtu.toolbox.archive.sync.SyncBaseline
+import com.xjtu.toolbox.archive.sync.SyncBaselineStorage
+import com.xjtu.toolbox.archive.sync.SyncOptions
+import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
+import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
+import com.xjtu.toolbox.archive.sync.SyncZipCodec
+import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
+import com.xjtu.toolbox.archive.sync.WebDavSyncTransport
+import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.desktop.DesktopBuildConfig
 import com.xjtu.toolbox.desktop.DesktopScheduleHost
 import com.xjtu.toolbox.desktop.accountScopedStoreName
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
+import com.xjtu.toolbox.platform.AnonymousId
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRoot
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.util.AppJson
 import java.io.File
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
 
 /** 桌面端的档案宿主装配：数据根扫描 + 一次性导入的闸门 + 导出到目录/zip。 */
 object DesktopArchiveHost {
@@ -59,6 +79,11 @@ object DesktopArchiveHost {
     const val EXPORT_DIR = "export"
 
     private const val TAG = "DesktopArchive"
+    private const val BASELINE_FILE = "sync_baseline.json"
+    private const val ROLLBACK_PATH = "sync_rollback/patches.json"
+
+    @Volatile
+    private var cachedSyncEngine: UnifiedSyncEngine? = null
 
     /** 两个匿名档：未登录 / 登出中间态在档案里也占目录。 */
     private val ANONYMOUS_SUFFIXES = listOf("default", "_")
@@ -186,19 +211,50 @@ object DesktopArchiveHost {
         exportArchiveBinary(now = now, storeOf = storeOf, accountId = accountId),
     )
 
+    /** 创建与非导出配置仓/加密凭据仓绑定的桌面 [WebDavSyncStore]。 */
+    internal fun createDesktopSyncStore(): WebDavSyncStore = WebDavSyncStore(
+        configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
+        credentialStore = secureKeyValueStore(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE),
+    )
+
+    /** 进程内共享的桌面统一同步引擎，保证后台服务与手动操作共用同一把 Mutex。 */
+    internal fun sharedDesktopSyncEngine(syncStore: WebDavSyncStore = createDesktopSyncStore()): UnifiedSyncEngine {
+        cachedSyncEngine?.let { return it }
+        return synchronized(this) {
+            cachedSyncEngine ?: createDesktopSyncEngine(syncStore).also { cachedSyncEngine = it }
+        }
+    }
+
+    /** 构建桌面端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
+    fun createDesktopSyncEngine(syncStore: WebDavSyncStore): UnifiedSyncEngine {
+        val root = dataRoot()
+        return UnifiedSyncEngine(
+            formFactor = DeviceFormFactor.DESKTOP_WEB,
+            deviceId = AnonymousId.get(),
+            transport = WebDavSyncTransport(WebDavClient()),
+            loadConfig = { syncStore.toWebDavConfig() },
+            loadOptions = { syncStore.loadAutoSyncState().options },
+            provider = desktopSnapshotProvider(),
+            zipCodec = ArchiveSyncZipCodec,
+            baselineStorage = FileSyncBaselineStorage(File(root, BASELINE_FILE)),
+            rollbackStorage = FileSyncRollbackStorage(File(root, ROLLBACK_PATH)),
+        )
+    }
+
     /** 构建桌面端 WebDAV 远端备份宿主。 */
     fun createDesktopRemoteBackupHost(): RemoteBackupHost {
-        val syncStore = WebDavSyncStore(
-            configStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
-            credentialStore = secureKeyValueStore(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE),
-        )
+        val syncStore = createDesktopSyncStore()
         val backupChannel = WebDavBackupChannel(syncStore)
+        val engine = sharedDesktopSyncEngine(syncStore)
         return object : RemoteBackupHost {
             override val store: WebDavSyncStore = syncStore
             override val channel: RemoteBackupChannel = backupChannel
             override val platformNotice: String =
                 "桌面端默认要求公网地址使用 HTTPS；仅局域网/本机可信内网允许明文 HTTP。"
             override val persistCredentialsSupported: Boolean = true
+            override val syncEngine: UnifiedSyncEngine = engine
+            override val formFactor: DeviceFormFactor = DeviceFormFactor.DESKTOP_WEB
+            override val supportsWifiOnlyConstraint: Boolean = false
 
             override suspend fun exportArchiveZip(): Result<ByteArray> = withContext(Dispatchers.IO) {
                 try {
@@ -219,6 +275,95 @@ object DesktopArchiveHost {
                 withContext(Dispatchers.IO) {
                     DesktopArchiveImport.applyPlan(plan)
                 }
+
+            override fun onAutoSyncConfigChanged(options: SyncOptions) {
+                DesktopAutoSyncService.refreshActive()
+            }
+        }
+    }
+
+    private fun desktopSnapshotProvider(): SyncSnapshotProvider = object : SyncSnapshotProvider {
+        override val createdBy: String = DesktopArchiveHost.createdBy
+        override val appVersion: String = DesktopArchiveHost.appVersion
+
+        private fun snapshot(): ExportSnapshot = collectExportSnapshot(
+            now = { Clock.System.now().toEpochMilliseconds() },
+            storeOf = { secureKeyValueStore(it) },
+            accountId = AccountContext.activeAccountId,
+        )
+
+        override fun accounts(): List<ArchiveAccount> = snapshot().accounts
+
+        override fun readStores(): List<StoreSnapshot> = snapshot().stores
+
+        override fun readFiles(): List<ArchiveFile> = snapshot().files
+
+        override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
+
+        override fun importTarget(): ArchiveImportTarget {
+            val delegate = DesktopArchiveImportTarget()
+            return if (StoreWriteGate.allowsWrites) delegate else ReadOnlyArchiveImportTarget(delegate)
+        }
+    }
+
+    private class ReadOnlyArchiveImportTarget(private val delegate: ArchiveImportTarget) : ArchiveImportTarget {
+        override fun readStore(rawName: String): StoreSnapshot? = delegate.readStore(rawName)
+        override fun readFile(suffix: String, relPath: String): String? = delegate.readFile(suffix, relPath)
+        override fun binaryFileRelPath(relPath: String): String? = delegate.binaryFileRelPath(relPath)
+        override fun readBinaryFile(suffix: String, relPath: String): ByteArray? = delegate.readBinaryFile(suffix, relPath)
+        override fun fileRelPath(suffix: String, accountId: String?, relPath: String): String? =
+            delegate.fileRelPath(suffix, accountId, relPath)
+        override fun fileContent(suffix: String, accountId: String?, relPath: String, content: String): String? =
+            delegate.fileContent(suffix, accountId, relPath, content)
+        override fun listFiles(suffix: String, family: String): List<String> = delegate.listFiles(suffix, family)
+        override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) =
+            error("当前为只读模式，已禁止写入")
+        override fun putFile(suffix: String, relPath: String, content: String) =
+            error("当前为只读模式，已禁止写入")
+        override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) =
+            error("当前为只读模式，已禁止写入")
+        override fun removeKey(rawName: String, key: String): Boolean = false
+        override fun removeFile(suffix: String, relPath: String): Boolean = false
+        override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo =
+            error("当前为只读模式，已禁止写入")
+        override fun undoRows(relPath: String, undo: RowsUndo): Boolean = false
+    }
+
+    private object ArchiveSyncZipCodec : SyncZipCodec {
+        override fun encode(entries: Map<String, ByteArray>): ByteArray = ArchiveIo.zipBytes(entries)
+        override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = ArchiveIo.unzipBytes(bytes)
+    }
+
+    private class FileSyncBaselineStorage(private val file: File) : SyncBaselineStorage {
+        private val lock = Any()
+
+        override fun load(destinationKey: String): SyncBaseline? = synchronized(lock) { readAll()[destinationKey] }
+
+        override fun save(destinationKey: String, baseline: SyncBaseline) = synchronized(lock) {
+            if (!StoreWriteGate.allowsWrites) return@synchronized
+            val next = readAll().toMutableMap().apply { put(destinationKey, baseline) }
+            ArchiveIo.writeFile(file, AppJson.encodeToString(next).toByteArray(Charsets.UTF_8))
+        }
+
+        override fun clear(destinationKey: String) = synchronized(lock) {
+            if (!StoreWriteGate.allowsWrites) return@synchronized
+            val current = readAll()
+            if (destinationKey !in current) return@synchronized
+            ArchiveIo.writeFile(file, AppJson.encodeToString(current - destinationKey).toByteArray(Charsets.UTF_8))
+        }
+
+        private fun readAll(): Map<String, SyncBaseline> = runCatching {
+            if (!file.isFile) return emptyMap()
+            AppJson.decodeFromString<Map<String, SyncBaseline>>(file.readText(Charsets.UTF_8))
+        }.getOrDefault(emptyMap())
+    }
+
+    private class FileSyncRollbackStorage(private val file: File) : SyncRollbackStorage {
+        override fun loadAll(): String? = runCatching { file.takeIf { it.isFile }?.readText(Charsets.UTF_8) }.getOrNull()
+
+        override fun saveAll(json: String) {
+            if (!StoreWriteGate.allowsWrites) return
+            ArchiveIo.writeFile(file, json.toByteArray(Charsets.UTF_8))
         }
     }
 

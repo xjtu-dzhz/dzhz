@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive.remote
 
+import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -38,6 +39,7 @@ internal class PreviewGuard {
 internal suspend fun performConnectionTest(
     channel: RemoteBackupChannel,
     configSnapshot: WebDavConfig? = null,
+    store: WebDavSyncStore? = null,
 ): BackupStatus {
     val result = if (channel is WebDavBackupChannel && configSnapshot != null) {
         channel.testConnection(configSnapshot)
@@ -45,7 +47,12 @@ internal suspend fun performConnectionTest(
         channel.testConnection()
     }
     return result.fold(
-        onSuccess = { BackupStatus(formatRemoteMeta(it), BackupStatusTone.SUCCESS) },
+        onSuccess = { meta ->
+            if (store != null && (configSnapshot == null || isSameDestination(store.load(), configSnapshot))) {
+                store.markConnectionTested(configSnapshot ?: store.toWebDavConfig())
+            }
+            BackupStatus(formatRemoteMeta(meta), BackupStatusTone.SUCCESS)
+        },
         onFailure = { BackupStatus("连接未成功：${errorTextOf(it)}", BackupStatusTone.DANGER) },
     )
 }
@@ -57,6 +64,23 @@ internal suspend fun performUpload(
     configSnapshot: WebDavConfig = host.store.toWebDavConfig(),
     channel: RemoteBackupChannel = host.channel,
 ): BackupStatus {
+    val engine = host.syncEngine
+    if (engine != null) {
+        onProgress("正在同步并上传备份…")
+        return engine.uploadManualSnapshot().fold(
+            onSuccess = { meta ->
+                val recordedSize = meta.sizeBytes?.takeIf { it > 0L } ?: 0L
+                if (isSameDestination(host.store.load(), configSnapshot)) {
+                    host.store.recordUpload(recordedSize, meta.etag, Clock.System.now().toEpochMilliseconds())
+                    onConfigChanged()
+                }
+                val detail = meta.lastModified?.takeIf { it.isNotBlank() }
+                    ?: if (recordedSize > 0L) formatByteSize(recordedSize) else "已是最新"
+                BackupStatus("上传完成：$detail", BackupStatusTone.SUCCESS)
+            },
+            onFailure = { BackupStatus("上传未完成：${errorTextOf(it)}", BackupStatusTone.DANGER) },
+        )
+    }
     val bytes = host.exportArchiveZip().getOrElse {
         return BackupStatus("导出存档未完成：${errorTextOf(it)}", BackupStatusTone.DANGER)
     }
@@ -90,11 +114,12 @@ internal suspend fun performPull(
     onArchiveDownloaded: suspend (ByteArray) -> String?,
     onProgress: (String) -> Unit,
     configSnapshot: WebDavConfig? = null,
+    syncEngine: UnifiedSyncEngine? = null,
 ): BackupStatus? {
-    val result = if (channel is WebDavBackupChannel && configSnapshot != null) {
-        channel.downloadArchive(configSnapshot)
-    } else {
-        channel.downloadArchive()
+    val result = when {
+        syncEngine != null -> syncEngine.downloadForPreview()
+        channel is WebDavBackupChannel && configSnapshot != null -> channel.downloadArchive(configSnapshot)
+        else -> channel.downloadArchive()
     }
     val bytes = result.getOrElse {
         return BackupStatus("拉取未完成：${errorTextOf(it)}", BackupStatusTone.DANGER)

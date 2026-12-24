@@ -479,7 +479,10 @@ class AccountManager(
         if ("files:agent_sessions$suffix" !in keep) {
             writeSessionIndex(File(app.filesDir, "agent_sessions$suffix/index.json"), null)
         }
-        if ("prefs:library_log" !in keep) LibraryLog.clearAccount(accountId)
+        if ("prefs:library_log" !in keep) {
+            LibraryLog.clearAccount(accountId)
+            runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, "library_log$suffix") }
+        }
         // 好友课表由所有账号共用一个 store，只能移除对应的两个键。
         val friends = recordPreferences(app, "friend_timetables").edit()
         for (key in friendKeys(suffix)) if ("friend:$key" !in keep) friends.remove(key)
@@ -493,6 +496,7 @@ class AccountManager(
                 val prefs = recordPreferences(app, name + suffix)
                 if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
                 else runCatching { prefs.edit().clear().commit() }
+                runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, name + suffix) }
             }
         }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
