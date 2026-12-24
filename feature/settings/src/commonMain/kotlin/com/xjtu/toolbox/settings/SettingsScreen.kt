@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import androidx.compose.material.icons.filled.VisibilityOff
+import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
 import androidx.compose.material.icons.filled.Style
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.components.coveredPage
@@ -470,42 +472,46 @@ fun SettingsScreen(
         }
     }
 
-    val generalRows = showHaptics || showNetworkMode || launcherShortcuts != null
     // 通用一页：全局开关在前，只对某一个功能生效的按功能分小节
     val generalGroup: @Composable () -> Unit = {
-        if (generalRows) {
-            SmallTitle("通用")
-            SettingsCard {
-                // 触感开关自带偏好存储，不经 SettingsStore
-                if (showHaptics) HapticsSettingItem()
-                if (showNetworkMode) {
-                    AppDropdownPreference(
-                        title = "连接模式",
-                        items = networkOptions,
-                        selectedIndex = networkValues.indexOf(networkMode).coerceAtLeast(0),
-                        startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
-                        onSelectedIndexChange = { idx ->
-                            val v = networkValues[idx]
-                            networkMode = v
-                            store.networkMode = v
-                            host.onNetworkModeChanged?.invoke()
-                        }
-                    )
-                    SwitchPreference(
-                        title = "校外全部经 WebVPN（实验）",
-                        summary = "教务、校园卡、学堂等原本直连的服务在校外也经 WebVPN，只登一次网关；" +
-                            "网关出问题时这些服务也会一起用不了",
-                        checked = allSitesViaWebVpn,
-                        startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
-                        onCheckedChange = {
-                            allSitesViaWebVpn = it
-                            store.allSitesViaWebVpn = it
-                            host.onNetworkModeChanged?.invoke()
-                        }
-                    )
-                }
-                launcherShortcuts?.invoke()
+        SmallTitle("通用")
+        SettingsCard {
+            // 触感和隐藏敏感数字的开关自带偏好存储，不经 SettingsStore
+            if (showHaptics) HapticsSettingItem()
+            SwitchPreference(
+                title = "隐藏敏感数字",
+                summary = "遮住校园卡余额、成绩、手机号和证件号，点按后显示；首页和小组件除外",
+                checked = PrivacyVeilPrefs.enabled,
+                startAction = { SettingsIcon(Icons.Default.VisibilityOff, cGreen) },
+                onCheckedChange = { PrivacyVeilPrefs.enabled = it }
+            )
+            if (showNetworkMode) {
+                AppDropdownPreference(
+                    title = "连接模式",
+                    items = networkOptions,
+                    selectedIndex = networkValues.indexOf(networkMode).coerceAtLeast(0),
+                    startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
+                    onSelectedIndexChange = { idx ->
+                        val v = networkValues[idx]
+                        networkMode = v
+                        store.networkMode = v
+                        host.onNetworkModeChanged?.invoke()
+                    }
+                )
+                SwitchPreference(
+                    title = "校外全部经 WebVPN（实验）",
+                    summary = "教务、校园卡、学堂等原本直连的服务在校外也经 WebVPN，只登一次网关；" +
+                        "网关出问题时这些服务也会一起用不了",
+                    checked = allSitesViaWebVpn,
+                    startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
+                    onCheckedChange = {
+                        allSitesViaWebVpn = it
+                        store.allSitesViaWebVpn = it
+                        host.onNetworkModeChanged?.invoke()
+                    }
+                )
             }
+            launcherShortcuts?.invoke()
         }
         SmallTitle("日程")
         SettingsCard {
