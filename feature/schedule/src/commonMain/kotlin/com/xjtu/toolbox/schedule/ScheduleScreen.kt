@@ -178,6 +178,15 @@ fun ScheduleScreen(
     LaunchedEffect(vm, lifecycleOwner, s.calendarWatch) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.watchSystemCalendar() }
     }
+    LaunchedEffect(vm.accountId, host.systemCalendarWriter) {
+        s.calendarSync.refreshPreferences()
+    }
+    // 课表数据更新、节假日重算或切换学期时触发自动同步（不依赖 ContentObserver，避免自触发回环）
+    LaunchedEffect(vm.teachingSyncRevision, vm.selectedTermCode, vm.accountId, host.systemCalendarWriter) {
+        if (host.systemCalendarWriter == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(600)
+        s.calendarSync.runAutoSyncIfNeeded()
+    }
 
     LaunchedEffect(s.firstTab) { if (s.selectedTab < s.firstTab) s.selectedTab = s.firstTab }
     val d = rememberScheduleData(s, campusNow)
@@ -193,7 +202,12 @@ fun ScheduleScreen(
 
     // 注入 TopAppBar actions：[+] [⋮] 两个独立按钮
     val headerActionsContent: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit) = {
-        ScheduleHeaderActions(s, d, hasWallpaper = wallpaperEditor != null, hasCalendarPanel = systemCalendarPanel != null)
+        ScheduleHeaderActions(
+            s,
+            d,
+            hasWallpaper = wallpaperEditor != null,
+            hasCalendarPanel = host.systemCalendarWriter != null || systemCalendarPanel != null,
+        )
     }
     // 今日 / 周 / 学期三格分段条，挂在可折叠大标题顶栏下方
     val headerBottomContent: (@Composable () -> Unit) = {
@@ -455,13 +469,22 @@ private fun ScheduleDialogs(
             )
         }
     }
-    if (s.showCalendarPanel) systemCalendarPanel?.invoke(vm::previewIcs) {
-        s.showCalendarPanel = false
-        // 面板里可能刚打开开关、换了要显示的日历：重读，并重新挂上监听
-        vm.refreshSystemCalendar(today)
-        s.calendarWatch++
+    if (s.showCalendarPanel) {
+        ScheduleCalendarSheet(
+            sync = s.calendarSync,
+            onDismiss = {
+                s.showCalendarPanel = false
+                // 面板里可能刚打开开关、换了要显示的日历：重读，并重新挂上监听
+                vm.refreshSystemCalendar(today)
+                s.calendarWatch++
+            },
+            platformContent = systemCalendarPanel?.let { panel ->
+                { closeSheet -> panel(vm::previewIcs, closeSheet) }
+            },
+        )
     }
     IcsPreviewDialog(vm)
+    ScheduleTermCalendarSyncDialog(s.calendarSync)
     ScheduleCalendarSyncDialog(s.calendarSync)
 
     // 自定义日程弹窗
@@ -700,12 +723,7 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
                     }
                 }
                 if (hasCalendarPanel) {
-                    option("系统日历与导入", icon = Icons.Default.Event) { s.showCalendarPanel = true }
-                }
-                if (s.calendarSync.hasTimetable()) {
-                    option("同步第${vm.currentWeek}周的教务课表", icon = Icons.Default.Event) {
-                        s.calendarSync.prepareTimetable()
-                    }
+                    option("系统日历", icon = Icons.Default.Event) { s.showCalendarPanel = true }
                 }
                 val syncChoices = s.calendarSync.choices()
                 if (syncChoices.isNotEmpty()) {

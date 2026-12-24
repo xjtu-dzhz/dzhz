@@ -157,4 +157,126 @@ class SystemCalendarSyncTest {
         }
         assertNull(CalendarSyncIds.knownNamespace(owner))
     }
+
+    @Test
+    fun termTimetableExpandsAllWeeksAndReusesLegacySingleWeekUuids() {
+        val owner = "sample-" + Uuid.random()
+        try {
+            val singleWeek = CalendarSyncIds.timetable(listOf(lecture), owner, term, start, 1) { true }
+            val multiWeekCourse = lecture.copy(weekBits = "1101")
+            val summary = CalendarSyncIds.summarizeTermTimetable(
+                listOf(multiWeekCourse, lecture.copy(courseCode = "syscal:1"), lecture.copy(courseCode = "exam:1"), course.toCourseItem()),
+                term = term,
+                totalWeeks = 10,
+            )
+            assertEquals(1, summary.startWeek)
+            assertEquals(4, summary.endWeek)
+            assertEquals(1, summary.courseCount)
+            assertEquals(3, summary.sessionCount)
+
+            val entries = CalendarSyncIds.termTimetable(
+                listOf(multiWeekCourse, lecture.copy(courseCode = "syscal:1"), course.toCourseItem()),
+                owner, term, start, totalWeeks = 10,
+            ) { true }
+            assertEquals(3, entries.size)
+            val week1Key = singleWeek.keys.single()
+            assertTrue(week1Key in entries.keys, "Term timetable must reuse legacy single-week UUID")
+            val repeated = CalendarSyncIds.termTimetable(
+                listOf(multiWeekCourse), owner, term, start, totalWeeks = 10,
+            ) { true }
+            assertEquals(entries.keys, repeated.keys)
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
+        }
+    }
+
+    @Test
+    fun buildTermSyncPlanHandlesAddUpdateRemoveAndProtectsUserEdits() {
+        val ns = Uuid.random().toString()
+        val dest = CalendarSyncDestination("岱宗盒子课表", 7, "app.schedule.v2.$ns", isAppOwned = true)
+        val kAdd = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val kKeep = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val kUpdate = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val kEditedKeep = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val kRemove = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val kEditedRemove = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val kProtected = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+
+        fun f(title: String, loc: String, offset: Long) = CalendarSyncFields(title, loc, "师", 1000L + offset, 2000L + offset)
+
+        val desired = mapOf(
+            kAdd to f("新课", "A1", 0),
+            kKeep to f("不变", "A2", 10),
+            kUpdate to f("调教室", "新教室", 20),
+            kEditedKeep to f("被改过", "课表教室", 30),
+            kProtected to f("重复日程", "A4", 40),
+        )
+        val managed = mapOf(
+            kKeep.uid to f("不变", "A2", 10),
+            kUpdate.uid to f("调教室", "旧教室", 20),
+            kEditedKeep.uid to f("被改过", "原教室", 30),
+            kRemove.uid to f("已停课", "B1", 50),
+            kEditedRemove.uid to f("停课但被改", "B2", 60),
+        )
+        val existing = mapOf(
+            kKeep to listOf(CalendarSyncSnapshot(1, f("不变", "A2", 10))),
+            kUpdate to listOf(CalendarSyncSnapshot(2, f("调教室", "旧教室", 20))),
+            kEditedKeep to listOf(CalendarSyncSnapshot(3, f("被改过", "用户手改备注", 30))),
+            kRemove to listOf(CalendarSyncSnapshot(4, f("已停课", "B1", 50))),
+            kEditedRemove to listOf(CalendarSyncSnapshot(5, f("停课但被改", "用户手改", 60))),
+        )
+
+        val plan = buildTermSyncPlan(dest, desired, existing, managed, protectedKeys = setOf(kProtected))
+        assertEquals(1, plan.insertCount)
+        assertEquals(1, plan.updateCount)
+        assertEquals(1, plan.removeCount)
+        assertEquals(1, plan.unchangedCount)
+        assertEquals(3, plan.protectedCount)
+        assertEquals(listOf(kAdd, kUpdate), plan.changes.map { it.key })
+        assertEquals(listOf(kRemove), plan.removals.map { it.key })
+
+        val updatedSnapshots = updatedManagedSnapshots(managed, desired, plan)
+        assertEquals(f("新课", "A1", 0), updatedSnapshots[kAdd.uid])
+        assertEquals(f("调教室", "新教室", 20), updatedSnapshots[kUpdate.uid])
+        assertEquals(f("被改过", "原教室", 30), updatedSnapshots[kEditedKeep.uid])
+        assertNull(updatedSnapshots[kRemove.uid])
+        assertEquals(f("停课但被改", "B2", 60), updatedSnapshots[kEditedRemove.uid])
+    }
+
+    @Test
+    fun stateStorePersistsPreferencesAndClearsWithAccount() {
+        val owner = "sample-" + Uuid.random()
+        try {
+            val saved = CalendarSyncStateStore.updatePreferences(owner) {
+                it.copy(
+                    autoSyncEnabled = true,
+                    targetCalendarId = 9,
+                    targetCalendarName = "个人日历",
+                    lastSyncStatus = CalendarSyncRunStatus.SUCCESS,
+                    lastSyncSummary = "新增 10 条",
+                )
+            }
+            assertEquals(saved, CalendarSyncStateStore.readPreferences(owner))
+            val fields = CalendarSyncFields("高数", "中二", "教师", 1000L, 2000L)
+            CalendarSyncStateStore.writeManagedSnapshots(owner, term, 9, mapOf("u1" to fields))
+            assertEquals(mapOf("u1" to fields), CalendarSyncStateStore.readManagedSnapshots(owner, term, 9))
+            CalendarSyncIds.clearAccount(owner)
+            assertFalse(CalendarSyncStateStore.readPreferences(owner).autoSyncEnabled)
+            assertTrue(CalendarSyncStateStore.readManagedSnapshots(owner, term, 9).isEmpty())
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
+        }
+    }
+
+    @Test
+    fun parseIdentifierStrictlyValidatesPrefixNamespaceTermAndSource() {
+        val ns = Uuid.random().toString()
+        val uid = Uuid.random().toString()
+        val key = CalendarSyncKey(ns, term, uid, CalendarSyncKey.TIMETABLE)
+        assertEquals(key, CalendarSyncKey.parseIdentifier(key.identifier, ns, term, CalendarSyncKey.TIMETABLE))
+        assertNull(CalendarSyncKey.parseIdentifier(key.identifier, Uuid.random().toString(), term, CalendarSyncKey.TIMETABLE))
+        assertNull(CalendarSyncKey.parseIdentifier(key.identifier, ns, "2026-2027-2", CalendarSyncKey.TIMETABLE))
+        assertNull(CalendarSyncKey.parseIdentifier(key.identifier, ns, term, CalendarSyncKey.SOURCE))
+        assertNull(CalendarSyncKey.parseIdentifier("not-dzhz/$ns/$term/$uid"))
+    }
 }

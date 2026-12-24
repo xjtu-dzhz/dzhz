@@ -118,6 +118,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
 
     var startOfTerm by mutableStateOf<LocalDate?>(null); private set
     var holidayDates by mutableStateOf<Map<LocalDate, String>>(emptyMap()); private set
+    /** 仅在教务课表/节假日/开学日期/学期切换落稳时递增；绝不因系统日历变动递增，避免监听回环。 */
+    var teachingSyncRevision by mutableIntStateOf(0); private set
 
     var customCourses by mutableStateOf<List<CustomCourse>>(emptyList()); private set
     var addScheduleDraft by mutableStateOf(CustomCourseDraft())
@@ -346,6 +348,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             withContext(Dispatchers.Main.immediate) {
                 if (!ownsSchedule() || updated.isEmpty()) return@withContext
                 updated[selectedTermCode]?.let { courses = it }
+                teachingSyncRevision++
                 host.onScheduleSynced()
             }
         }
@@ -715,7 +718,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 if (gen == loadGen) {
                     isLoading = false
                     isRefreshingFromNetwork = false
-                    if (current()) host.onScheduleSynced()
+                    if (current()) {
+                        teachingSyncRevision++
+                        host.onScheduleSynced()
+                    }
                 }
             }
             if (!current()) return@launch
@@ -788,6 +794,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             ScheduleCache.storeFreshCourses(cache, termCode, freshCourses, holidays, startDate)
             // 开学日期先落盘再叫醒首页：Hero 缺它就显示「课表还没同步」
             if (startDate != null) saveTermStart(source, termCode, startDate)
+            teachingSyncRevision++
             host.onScheduleSynced()
             if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message("日程有更新"))
             // 用未过滤节假日的课表比，否则放假会被误判成「课被取消了」
@@ -851,6 +858,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                     if (!persistFilteredCourses(cache, viewTerm, optimized)) return@withLock
                     courses = optimized
                     applyTermStart(startDate)
+                    teachingSyncRevision++
                     host.onScheduleSynced()
                 }
             }
@@ -971,6 +979,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                                     courses = optimized
                                     scheduleShown = true
                                     showingStaleData = false
+                                    teachingSyncRevision++
                                     host.onScheduleSynced()
                                 }
                             }
@@ -1145,7 +1154,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } finally {
                 if (gen == loadGen) {
                     isSwitching = false
-                    if (current()) host.onScheduleSynced()
+                    if (current()) {
+                        teachingSyncRevision++
+                        host.onScheduleSynced()
+                    }
                 }
             }
         }

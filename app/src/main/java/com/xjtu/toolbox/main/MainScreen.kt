@@ -1316,7 +1316,7 @@ internal fun CoursesTab(
                 com.xjtu.toolbox.schedule.ScheduleWallpaperEditor(courses, week, onDismiss)
             } else null,
             systemCalendarPanel = if (demo == null) { onIcs, onDismiss ->
-                com.xjtu.toolbox.settings.SystemCalendarPanel(onIcs, onDismiss)
+                com.xjtu.toolbox.settings.SystemCalendarAndroidExtras(onIcs, onDismiss)
             } else null,
         )
     }

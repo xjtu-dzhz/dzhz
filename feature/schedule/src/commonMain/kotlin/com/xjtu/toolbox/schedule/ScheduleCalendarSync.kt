@@ -8,30 +8,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.ui.theme.AppFontSize
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import kotlin.time.Clock
 
 internal class ScheduleCalendarSync(
     private val host: ScheduleHost,
     private val vm: ScheduleViewModel,
     private val scope: CoroutineScope,
+    private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     data class Review(
         val key: CalendarSyncKey,
@@ -43,10 +51,56 @@ internal class ScheduleCalendarSync(
         val isCurrent: () -> Boolean,
     )
 
+    data class TermReview(
+        val accountId: String,
+        val accountNamespace: String,
+        val term: String,
+        val termLabel: String,
+        val summary: TermTimetableSummary,
+        val plan: CalendarSyncBatchPlan,
+        val desired: Map<CalendarSyncKey, CalendarSyncFields>,
+        val managedSnapshots: Map<String, CalendarSyncFields>,
+        val enableAutoSyncOnConfirm: Boolean,
+        val totalWeeks: Int,
+        val isCurrent: () -> Boolean,
+    )
+
     var review by mutableStateOf<Review?>(null)
+        private set
+    var termReview by mutableStateOf<TermReview?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
+    var autoSyncRunning by mutableStateOf(false)
+        private set
+    var prefs by mutableStateOf(CalendarSyncPreferences())
+        private set
+    var writableCalendars by mutableStateOf<List<CalendarSyncDestination>>(emptyList())
+        private set
+    var loadingCalendars by mutableStateOf(false)
+        private set
+    var calendarsNeedPermission by mutableStateOf(false)
+        private set
+
+    private val autoSyncMutex = Mutex()
+    private var loadedAccountId: String = ""
+
+    val hasWriter: Boolean get() = host.systemCalendarWriter != null
+    val canRename: Boolean get() = host.systemCalendarWriter?.renameCalendar != null
+
+    fun refreshPreferences() {
+        val account = vm.accountId.ifEmpty { host.login.accountId }
+        loadedAccountId = account
+        prefs = if (account.isEmpty()) CalendarSyncPreferences() else CalendarSyncStateStore.readPreferences(account)
+    }
+
+    private fun currentPrefs(account: String): CalendarSyncPreferences {
+        if (loadedAccountId != account) {
+            loadedAccountId = account
+            prefs = CalendarSyncStateStore.readPreferences(account)
+        }
+        return prefs
+    }
 
     fun choices(): List<CalendarSyncOccurrence> {
         if (host.systemCalendarWriter == null || busy) return emptyList()
@@ -59,6 +113,448 @@ internal class ScheduleCalendarSync(
     fun hasTimetable() = host.systemCalendarWriter != null && !busy && !vm.isLoading && !vm.isSwitching &&
         vm.startOfTerm != null && vm.accountId.isNotEmpty() && vm.accountId == host.login.accountId &&
         vm.courses.any { it.isTeachingIn(vm.currentWeek) }
+
+    fun hasTermTimetable() = host.systemCalendarWriter != null && !busy && !vm.isLoading && !vm.isSwitching &&
+        vm.startOfTerm != null && vm.accountId.isNotEmpty() && vm.accountId == host.login.accountId &&
+        CalendarSyncKey.isValidTermCode(vm.selectedTermCode) &&
+        vm.courses.any { !it.isUserCreated && !it.isExam && !it.isSystemCalendar }
+
+    fun currentTermSummary(): TermTimetableSummary? {
+        if (vm.startOfTerm == null || !CalendarSyncKey.isValidTermCode(vm.selectedTermCode)) return null
+        val weeks = vm.totalWeeks.coerceAtLeast(TermWeeks.DEFAULT_TOTAL_WEEKS)
+        return CalendarSyncIds.summarizeTermTimetable(vm.courses, vm.selectedTermCode, weeks)
+            .takeIf { it.sessionCount > 0 }
+    }
+
+    fun targetDisplayLabel(): String {
+        val p = currentPrefs(vm.accountId.ifEmpty { host.login.accountId })
+        return if (p.targetCalendarId == null) {
+            "岱宗盒子课表（默认 · 应用专属）"
+        } else {
+            val name = p.targetCalendarName?.takeIf(String::isNotBlank) ?: "已选系统日历"
+            val account = p.targetCalendarAccount?.takeIf(String::isNotBlank)
+            if (account != null) "$name（$account）" else name
+        }
+    }
+
+    fun loadWritableCalendars(requestPermission: Boolean = false) {
+        val writer = host.systemCalendarWriter ?: return
+        val account = vm.accountId.ifEmpty { host.login.accountId }
+        val captured = vm.captureScheduleSession()
+        val current = { captured() && (account.isEmpty() || vm.accountId.ifEmpty { host.login.accountId } == account) }
+        loadingCalendars = true
+        calendarsNeedPermission = false
+        scope.launch {
+            try {
+                val allowed = if (requestPermission) writer.authorize(readOnly = true)
+                else writer.hasAuthorization(readOnly = true)
+                if (!current()) return@launch
+                if (!allowed) {
+                    calendarsNeedPermission = true
+                    writableCalendars = emptyList()
+                    return@launch
+                }
+                val namespace = if (account.isNotEmpty()) CalendarSyncIds.knownNamespace(account) else null
+                writableCalendars = writer.listWritableCalendars(namespace)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                if (current()) showBriefMessage(FriendlyError.of(error, "读取系统日历列表"))
+            } finally {
+                loadingCalendars = false
+            }
+        }
+    }
+
+    fun selectTargetCalendar(destination: CalendarSyncDestination?) {
+        val account = vm.accountId.ifEmpty { host.login.accountId }
+        if (account.isEmpty()) return
+        val updated = CalendarSyncStateStore.updatePreferences(account) { current ->
+            if (destination == null || destination.isAppOwned) {
+                current.copy(
+                    targetCalendarId = null,
+                    targetCalendarName = null,
+                    targetCalendarAccount = null,
+                    lastSyncedFingerprint = null,
+                    lastSyncError = null,
+                    lastSyncStatus = if (current.lastSyncStatus == CalendarSyncRunStatus.TARGET_MISSING) {
+                        CalendarSyncRunStatus.IDLE
+                    } else current.lastSyncStatus,
+                )
+            } else {
+                current.copy(
+                    targetCalendarId = destination.calendarId,
+                    targetCalendarName = destination.displayName,
+                    targetCalendarAccount = destination.accountName,
+                    lastSyncedFingerprint = null,
+                    lastSyncError = null,
+                    lastSyncStatus = if (current.lastSyncStatus == CalendarSyncRunStatus.TARGET_MISSING) {
+                        CalendarSyncRunStatus.IDLE
+                    } else current.lastSyncStatus,
+                )
+            }
+        }
+        loadedAccountId = account
+        prefs = updated
+    }
+
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        val account = vm.accountId.ifEmpty { host.login.accountId }
+        if (account.isEmpty()) return
+        if (!enabled) {
+            prefs = CalendarSyncStateStore.updatePreferences(account) { it.copy(autoSyncEnabled = false) }
+            loadedAccountId = account
+            showBriefMessage("已关闭自动同步课表")
+            return
+        }
+        // 首次开启自动同步前先预览并请求读写权限；用户确认后才真正打开开关。
+        prepareTermTimetable(enableAutoSyncOnConfirm = true)
+    }
+
+    fun prepareTermTimetable(enableAutoSyncOnConfirm: Boolean = false) {
+        val writer = host.systemCalendarWriter ?: return
+        val captured = vm.captureScheduleSession()
+        val start = vm.startOfTerm ?: run {
+            showBriefMessage("还没拿到开学日期，请刷新课表后再同步")
+            return
+        }
+        val account = vm.accountId
+        val term = vm.selectedTermCode
+        if (account.isEmpty() || account != host.login.accountId || !CalendarSyncKey.isValidTermCode(term)) return
+        // 只取已按节假日过滤的本人教务课表，不含好友、考试与系统日历叠加。
+        val courses = vm.courses
+        val totalWeeks = vm.totalWeeks.coerceAtLeast(TermWeeks.DEFAULT_TOTAL_WEEKS)
+        val summary = CalendarSyncIds.summarizeTermTimetable(courses, term, totalWeeks)
+        if (summary.sessionCount == 0) {
+            showBriefMessage("当前学期暂无可同步的教务课程")
+            return
+        }
+        val termLabel = vm.termLabel(term)
+        val current = {
+            captured() && host.login.accountId == account && vm.accountId == account &&
+                vm.selectedTermCode == term && vm.startOfTerm == start && vm.courses === courses
+        }
+        if (termReview?.isCurrent?.invoke() == true || review?.isCurrent?.invoke() == true) return
+        review = null
+        termReview = null
+        run(current) {
+            val needWriteUpfront = enableAutoSyncOnConfirm
+            if (!writer.authorize(readOnly = !needWriteUpfront)) {
+                val msg = if (needWriteUpfront) "需要日历读写权限才能开启自动同步，可改用 ICS 文件"
+                else "日历读取权限未授予，可改用 ICS 文件"
+                prefs = CalendarSyncStateStore.updatePreferences(account) {
+                    it.copy(lastSyncStatus = CalendarSyncRunStatus.NO_PERMISSION, lastSyncError = msg)
+                }
+                loadedAccountId = account
+                showBriefMessage(msg)
+                return@run
+            }
+            val activePrefs = CalendarSyncStateStore.readPreferences(account)
+            val namespace = withContext(host.io) { CalendarSyncIds.ensureNamespace(account, current) }
+            val destination = writer.resolveDestination(namespace, activePrefs.targetCalendarId)
+            if (destination == null) {
+                val msg = "所选目标日历不存在或不可写，请重新选择目标日历"
+                prefs = CalendarSyncStateStore.updatePreferences(account) {
+                    it.copy(lastSyncStatus = CalendarSyncRunStatus.TARGET_MISSING, lastSyncError = msg)
+                }
+                loadedAccountId = account
+                showBriefMessage(msg)
+                return@run
+            }
+            val desired = withContext(host.io) {
+                CalendarSyncIds.termTimetable(courses, account, term, start, totalWeeks, current)
+            }
+            val termRead = writer.readTermDetailed(namespace, term, CalendarSyncKey.TIMETABLE, destination)
+            val managed = withContext(host.io) {
+                destination.calendarId?.let {
+                    CalendarSyncStateStore.readManagedSnapshots(account, term, it)
+                }.orEmpty()
+            }
+            val plan = buildTermSyncPlan(destination, desired, termRead.snapshots, managed, termRead.protectedKeys)
+            if (!current()) return@run
+            if (!plan.hasMutations && !enableAutoSyncOnConfirm && !(destination.isAppOwned && canRename)) {
+                val now = nowMs()
+                val fp = termSyncFingerprint(term, destination.calendarId, desired)
+                val existingCalId = destination.calendarId
+                if (existingCalId != null) {
+                    withContext(host.io) {
+                        CalendarSyncStateStore.writeManagedSnapshots(
+                            account, term, existingCalId, updatedManagedSnapshots(managed, desired, plan),
+                        )
+                    }
+                }
+                prefs = CalendarSyncStateStore.updatePreferences(account) {
+                    it.copy(
+                        lastSyncTerm = term,
+                        lastSyncAtMs = now,
+                        lastSyncTargetName = destination.displayName,
+                        lastSyncTargetId = destination.calendarId,
+                        lastSyncStatus = CalendarSyncRunStatus.SUCCESS,
+                        lastSyncSummary = upToDateSummary(plan, summary.sessionCount),
+                        lastSyncError = null,
+                        lastSyncedFingerprint = fp,
+                    )
+                }
+                loadedAccountId = account
+                showBriefMessage(upToDateSummary(plan, summary.sessionCount))
+            } else {
+                termReview = TermReview(
+                    accountId = account,
+                    accountNamespace = namespace,
+                    term = term,
+                    termLabel = termLabel,
+                    summary = summary,
+                    plan = plan,
+                    desired = desired,
+                    managedSnapshots = managed,
+                    enableAutoSyncOnConfirm = enableAutoSyncOnConfirm,
+                    totalWeeks = totalWeeks,
+                    isCurrent = current,
+                )
+            }
+        }
+    }
+
+    fun confirmTermSync(expected: TermReview, alias: String = "") {
+        if (termReview !== expected || !expected.isCurrent()) {
+            dismiss()
+            return
+        }
+        val writer = host.systemCalendarWriter ?: return
+        run(expected.isCurrent) {
+            try {
+                if (!writer.authorize(readOnly = false)) {
+                    val msg = "日历写入权限未授予，可改用 ICS 文件"
+                    prefs = CalendarSyncStateStore.updatePreferences(expected.accountId) {
+                        it.copy(lastSyncStatus = CalendarSyncRunStatus.NO_PERMISSION, lastSyncError = msg)
+                    }
+                    loadedAccountId = expected.accountId
+                    showBriefMessage(msg)
+                    return@run
+                }
+                val activePrefs = CalendarSyncStateStore.readPreferences(expected.accountId)
+                val resolvedDest = writer.resolveDestination(expected.accountNamespace, activePrefs.targetCalendarId)
+                if (resolvedDest == null) {
+                    val msg = "所选目标日历不存在或不可写，请重新选择"
+                    prefs = CalendarSyncStateStore.updatePreferences(expected.accountId) {
+                        it.copy(lastSyncStatus = CalendarSyncRunStatus.TARGET_MISSING, lastSyncError = msg)
+                    }
+                    loadedAccountId = expected.accountId
+                    showBriefMessage(msg)
+                    return@run
+                }
+                val targetDest = if (resolvedDest.isAppOwned && resolvedDest.calendarId == null && alias.isNotBlank()) {
+                    val sampleKey = expected.desired.keys.first()
+                    resolvedDest.copy(displayName = calendarSyncDisplayName(sampleKey, alias))
+                } else resolvedDest
+
+                // 写入前再复核一次系统日历，防止预览后用户手动修改了某条日程被覆盖。
+                val latestRead = writer.readTermDetailed(
+                    expected.accountNamespace, expected.term, CalendarSyncKey.TIMETABLE, targetDest,
+                )
+                val latestManaged = withContext(host.io) {
+                    targetDest.calendarId?.let {
+                        CalendarSyncStateStore.readManagedSnapshots(expected.accountId, expected.term, it)
+                    }.orEmpty()
+                }
+                val latestPlan = buildTermSyncPlan(
+                    targetDest, expected.desired, latestRead.snapshots, latestManaged, latestRead.protectedKeys,
+                )
+                if (latestPlan.hasMutations) {
+                    writer.applyTermPlan(latestPlan, expected.isCurrent)
+                }
+                if (!expected.isCurrent()) return@run
+
+                val finalDest = writer.resolveDestination(expected.accountNamespace, activePrefs.targetCalendarId) ?: targetDest
+                val finalCalendarId = finalDest.calendarId
+                if (finalCalendarId != null) {
+                    withContext(host.io) {
+                        CalendarSyncStateStore.writeManagedSnapshots(
+                            expected.accountId, expected.term, finalCalendarId,
+                            updatedManagedSnapshots(latestManaged, expected.desired, latestPlan),
+                        )
+                    }
+                }
+                val now = nowMs()
+                val summaryText = if (latestPlan.hasMutations) {
+                    formatPlanSummary(latestPlan)
+                } else {
+                    upToDateSummary(latestPlan, expected.summary.sessionCount)
+                }
+                val fp = termSyncFingerprint(expected.term, finalCalendarId, expected.desired)
+                prefs = CalendarSyncStateStore.updatePreferences(expected.accountId) {
+                    it.copy(
+                        autoSyncEnabled = it.autoSyncEnabled || expected.enableAutoSyncOnConfirm,
+                        lastSyncTerm = expected.term,
+                        lastSyncAtMs = now,
+                        lastSyncTargetName = finalDest.displayName,
+                        lastSyncTargetId = finalCalendarId,
+                        lastSyncStatus = CalendarSyncRunStatus.SUCCESS,
+                        lastSyncSummary = summaryText,
+                        lastSyncError = null,
+                        lastSyncedFingerprint = fp,
+                    )
+                }
+                loadedAccountId = expected.accountId
+                if (latestPlan.hasMutations) host.onSystemCalendarChanged()
+                val toast = if (expected.enableAutoSyncOnConfirm) {
+                    if (latestPlan.hasMutations) "已开启自动同步 · $summaryText" else "已开启自动同步，当前课表已是最新"
+                } else {
+                    if (latestPlan.hasMutations) "已同步整学期课表 · $summaryText" else summaryText
+                }
+                showBriefMessage(toast)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                if (expected.isCurrent()) {
+                    val message = FriendlyError.of(error, "同步整学期课表")
+                    prefs = CalendarSyncStateStore.updatePreferences(expected.accountId) {
+                        it.copy(lastSyncStatus = CalendarSyncRunStatus.FAILED, lastSyncError = message)
+                    }
+                    loadedAccountId = expected.accountId
+                    showBriefMessage(message)
+                }
+            } finally {
+                termReview = null
+            }
+        }
+    }
+
+    fun renameTermCalendar(expected: TermReview, alias: String) {
+        val writer = host.systemCalendarWriter ?: return
+        val rename = writer.renameCalendar ?: return
+        val destination = expected.plan.destination
+        if (termReview !== expected || !destination.isAppOwned || destination.calendarId == null || alias.isBlank()) return
+        val sampleKey = expected.desired.keys.firstOrNull() ?: return
+        run(expected.isCurrent) {
+            try {
+                check(writer.authorize(readOnly = false)) { "日历写入权限未授予" }
+                rename(sampleKey, destination, alias, expected.isCurrent)
+                if (expected.isCurrent()) {
+                    val renamed = calendarSyncDisplayName(sampleKey, alias)
+                    prefs = CalendarSyncStateStore.updatePreferences(expected.accountId) {
+                        if (it.lastSyncTargetId == destination.calendarId) it.copy(lastSyncTargetName = renamed) else it
+                    }
+                    loadedAccountId = expected.accountId
+                    showBriefMessage("已修改日历名称，日程未变")
+                }
+            } finally {
+                termReview = null
+            }
+        }
+    }
+
+    /** 由课表数据/节假日/学期变更触发（绝不监听系统日历 ContentObserver，避免自触发回环）。 */
+    suspend fun runAutoSyncIfNeeded() {
+        val writer = host.systemCalendarWriter ?: return
+        if (busy || vm.isLoading || vm.isSwitching) return
+        val start = vm.startOfTerm ?: return
+        val account = vm.accountId
+        val term = vm.selectedTermCode
+        if (account.isEmpty() || account != host.login.accountId || !CalendarSyncKey.isValidTermCode(term)) return
+        val activePrefs = CalendarSyncStateStore.readPreferences(account)
+        loadedAccountId = account
+        prefs = activePrefs
+        if (!activePrefs.autoSyncEnabled) return
+        val courses = vm.courses
+        if (courses.none { !it.isUserCreated && !it.isExam && !it.isSystemCalendar }) return
+
+        val captured = vm.captureScheduleSession()
+        val totalWeeks = vm.totalWeeks.coerceAtLeast(TermWeeks.DEFAULT_TOTAL_WEEKS)
+        val current = {
+            captured() && host.login.accountId == account && vm.accountId == account &&
+                vm.selectedTermCode == term && vm.startOfTerm == start && vm.courses === courses &&
+                CalendarSyncStateStore.readPreferences(account).autoSyncEnabled
+        }
+        if (!writer.hasAuthorization(readOnly = false)) {
+            prefs = CalendarSyncStateStore.updatePreferences(account) {
+                it.copy(
+                    lastSyncStatus = CalendarSyncRunStatus.NO_PERMISSION,
+                    lastSyncError = "日历读写权限未授予，请打开「系统日历」重新授权",
+                )
+            }
+            return
+        }
+        autoSyncMutex.withLock {
+            if (!current()) return
+            autoSyncRunning = true
+            try {
+                val namespace = withContext(host.io) { CalendarSyncIds.ensureNamespace(account, current) }
+                val destination = writer.resolveDestination(namespace, activePrefs.targetCalendarId)
+                    ?: run {
+                        prefs = CalendarSyncStateStore.updatePreferences(account) {
+                            it.copy(
+                                lastSyncStatus = CalendarSyncRunStatus.TARGET_MISSING,
+                                lastSyncError = "所选目标日历不存在或不可写，请重新选择",
+                            )
+                        }
+                        return
+                    }
+                val summary = CalendarSyncIds.summarizeTermTimetable(courses, term, totalWeeks)
+                val desired = withContext(host.io) {
+                    CalendarSyncIds.termTimetable(courses, account, term, start, totalWeeks, current)
+                }
+                val termRead = writer.readTermDetailed(namespace, term, CalendarSyncKey.TIMETABLE, destination)
+                val managed = withContext(host.io) {
+                    destination.calendarId?.let {
+                        CalendarSyncStateStore.readManagedSnapshots(account, term, it)
+                    }.orEmpty()
+                }
+                val plan = buildTermSyncPlan(destination, desired, termRead.snapshots, managed, termRead.protectedKeys)
+                if (!current()) return
+                if (plan.hasMutations) {
+                    writer.applyTermPlan(plan, current)
+                    if (!current()) return
+                }
+                val finalDest = writer.resolveDestination(namespace, activePrefs.targetCalendarId) ?: destination
+                val finalCalendarId = finalDest.calendarId
+                if (finalCalendarId != null) {
+                    withContext(host.io) {
+                        CalendarSyncStateStore.writeManagedSnapshots(
+                            account, term, finalCalendarId,
+                            updatedManagedSnapshots(managed, desired, plan),
+                        )
+                    }
+                }
+                val fp = termSyncFingerprint(term, finalCalendarId, desired)
+                val summaryText = if (plan.hasMutations) formatPlanSummary(plan)
+                else upToDateSummary(plan, summary.sessionCount)
+                val now = nowMs()
+                if (plan.hasMutations ||
+                    activePrefs.lastSyncedFingerprint != fp ||
+                    activePrefs.lastSyncTerm != term ||
+                    activePrefs.lastSyncStatus != CalendarSyncRunStatus.SUCCESS
+                ) {
+                    prefs = CalendarSyncStateStore.updatePreferences(account) {
+                        it.copy(
+                            lastSyncTerm = term,
+                            lastSyncAtMs = now,
+                            lastSyncTargetName = finalDest.displayName,
+                            lastSyncTargetId = finalCalendarId,
+                            lastSyncStatus = CalendarSyncRunStatus.SUCCESS,
+                            lastSyncSummary = summaryText,
+                            lastSyncError = null,
+                            lastSyncedFingerprint = fp,
+                        )
+                    }
+                }
+                if (plan.hasMutations) host.onSystemCalendarChanged()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                if (current()) {
+                    prefs = CalendarSyncStateStore.updatePreferences(account) {
+                        it.copy(
+                            lastSyncStatus = CalendarSyncRunStatus.FAILED,
+                            lastSyncError = FriendlyError.of(error, "自动同步课表"),
+                        )
+                    }
+                }
+            } finally {
+                autoSyncRunning = false
+            }
+        }
+    }
 
     fun prepareTimetable() {
         if (hasTimetable()) prepare(null)
@@ -80,8 +576,9 @@ internal class ScheduleCalendarSync(
                 (course != null || vm.courses === courses)
         }
         if (course != null && calendarSyncOccurrence(course, account, term, start, week) != occurrence) return
-        if (review?.isCurrent?.invoke() == true) return
+        if (review?.isCurrent?.invoke() == true || termReview?.isCurrent?.invoke() == true) return
         review = null
+        termReview = null
         run(current) {
             if (!writer.authorize(readOnly = true)) {
                 showBriefMessage("日历读取权限未授予，可改用 ICS 文件")
@@ -109,10 +606,11 @@ internal class ScheduleCalendarSync(
     }
 
     fun dismiss() {
-        if (!busy) review = null
+        if (!busy) {
+            review = null
+            termReview = null
+        }
     }
-
-    val canRename get() = host.systemCalendarWriter?.renameCalendar != null
 
     fun rename(expected: Review, alias: String) {
         val writer = host.systemCalendarWriter ?: return
@@ -185,10 +683,139 @@ internal class ScheduleCalendarSync(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                if (isCurrent()) showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(error, "同步系统日历"))
+                if (isCurrent()) showBriefMessage(FriendlyError.of(error, "同步系统日历"))
             } finally {
                 busy = false
             }
+        }
+    }
+
+    companion object {
+        internal fun formatPlanSummary(plan: CalendarSyncBatchPlan): String = buildList {
+            if (plan.insertCount > 0) add("新增 ${plan.insertCount} 条")
+            if (plan.updateCount > 0) add("更新 ${plan.updateCount} 条")
+            if (plan.removeCount > 0) add("清理 ${plan.removeCount} 条")
+            if (plan.protectedCount > 0) add("保留手动修改 ${plan.protectedCount} 条")
+        }.joinToString("，").ifEmpty { "已是最新" }
+
+        private fun upToDateSummary(plan: CalendarSyncBatchPlan, sessionCount: Int): String =
+            if (plan.protectedCount > 0) "已是最新（保留 ${plan.protectedCount} 条手动修改）"
+            else "已是最新（共 $sessionCount 节）"
+    }
+}
+
+@Composable
+internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
+    val review = sync.termReview?.takeIf { it.isCurrent() } ?: return
+    val plan = review.plan
+    val target = plan.destination
+    val sampleKey = review.desired.keys.firstOrNull()
+    var alias by remember(review) { mutableStateOf("") }
+    val proposed = sampleKey?.let { calendarSyncDisplayName(it, alias) } ?: target.displayName
+    val renaming = target.isAppOwned && target.calendarId != null && sync.canRename && alias.isNotBlank()
+    BackHandler { sync.dismiss() }
+    WindowDialog(
+        show = true,
+        title = if (review.enableAutoSyncOnConfirm) "开启自动同步并同步整学期课表" else "同步整学期课表",
+        onDismissRequest = { sync.dismiss() },
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (target.isAppOwned && (target.calendarId == null || sync.canRename) && sampleKey != null) {
+                    TextField(
+                        value = alias,
+                        onValueChange = { alias = it.take(32) },
+                        singleLine = true,
+                        label = "日历备注（可选，在系统日历中可见）",
+                        enabled = !sync.busy,
+                    )
+                }
+                val destinationName = if (target.isAppOwned && target.calendarId == null && alias.isNotBlank()) {
+                    proposed
+                } else {
+                    target.displayName
+                }
+                if (renaming) {
+                    Text("仅将「${target.displayName}」改名为「$proposed」，不更改日程。")
+                } else {
+                    val s = review.summary
+                    Text("学期范围：${review.termLabel}（第 ${s.startWeek}–${s.endWeek} 周）")
+                    Text("课程数量：${s.courseCount} 门课程 · 共 ${s.sessionCount} 节日程")
+                    val accountSuffix = target.accountName.takeIf { !target.isAppOwned && it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+                    Text("目标日历：$destinationName$accountSuffix")
+                    Text(
+                        buildString {
+                            append("新增 ${plan.insertCount} 条，更新 ${plan.updateCount} 条，清理 ${plan.removeCount} 条，未变 ${plan.unchangedCount} 条")
+                            if (plan.protectedCount > 0) append("，跳过手动修改 ${plan.protectedCount} 条")
+                        },
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        fontSize = AppFontSize.Footnote,
+                    )
+                    Text(
+                        "仅更新和清理本应用创建的课表日程，不会修改你手动创建或编辑的日历事件。",
+                        color = SemanticColors.current.info.foreground,
+                        fontSize = AppFontSize.Footnote,
+                    )
+                    val previewChanges = plan.changes.take(MAX_PREVIEW_ITEMS)
+                    previewChanges.forEach { change ->
+                        val tag = if (change.previous == null) "新增" else "更新"
+                        Text(
+                            "$tag · ${change.fields.title} · ${calendarSyncDateTime(change.fields.startMs)}" +
+                                change.fields.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
+                            fontSize = AppFontSize.Footnote,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    val remainingChanges = (plan.changes.size - previewChanges.size).coerceAtLeast(0)
+                    val previewRemovals = plan.removals.take((MAX_PREVIEW_ITEMS - previewChanges.size).coerceAtLeast(0))
+                    previewRemovals.forEach { removal ->
+                        Text(
+                            "清理 · ${removal.previous.fields.title} · ${calendarSyncDateTime(removal.previous.fields.startMs)}",
+                            fontSize = AppFontSize.Footnote,
+                            color = SemanticColors.current.warning.foreground,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    val remainingRemovals = (plan.removals.size - previewRemovals.size).coerceAtLeast(0)
+                    if (remainingChanges + remainingRemovals > 0) {
+                        Text(
+                            "其余 ${remainingChanges + remainingRemovals} 条变更已省略预览…",
+                            fontSize = AppFontSize.Footnote,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
+            if (renaming) {
+                TextButton(
+                    text = "确认改名",
+                    enabled = !sync.busy,
+                    onClick = { sync.renameTermCalendar(review, alias) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            } else if (plan.hasMutations || review.enableAutoSyncOnConfirm) {
+                TextButton(
+                    text = when {
+                        sync.busy -> "同步中…"
+                        review.enableAutoSyncOnConfirm -> "确认开启并同步"
+                        else -> "确认同步"
+                    },
+                    enabled = !sync.busy,
+                    onClick = { sync.confirmTermSync(review, alias) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            TextButton(
+                text = "取消",
+                enabled = !sync.busy,
+                onClick = { sync.dismiss() },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -248,6 +875,8 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
         }
     }
 }
+
+private const val MAX_PREVIEW_ITEMS = 40
 
 private fun calendarSyncSummary(fields: CalendarSyncFields): String = listOf(
     fields.title,
