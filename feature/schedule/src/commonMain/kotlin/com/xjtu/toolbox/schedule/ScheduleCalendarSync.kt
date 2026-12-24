@@ -1,22 +1,40 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.ui.theme.AppCorner
 import com.xjtu.toolbox.ui.theme.AppFontSize
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -28,11 +46,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import kotlin.math.roundToInt
 import kotlin.time.Clock
 
 internal class ScheduleCalendarSync(
@@ -781,8 +801,9 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
         onDismissRequest = { sync.dismiss() },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val scroll = rememberScrollState()
             Column(
-                Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = 280.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (target.isAppOwned && (target.calendarId == null || sync.canRename) && sampleKey != null) {
@@ -820,7 +841,7 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                         color = SemanticColors.current.info.foreground,
                         fontSize = AppFontSize.Footnote,
                     )
-                    TermPlanDetails(plan)
+                    TermPlanDetails(plan, scroll)
                 }
             }
             if (renaming) {
@@ -923,17 +944,41 @@ internal fun termPlanRows(plan: CalendarSyncBatchPlan): List<TermPlanRow> {
         rows(REMOVE_ACTION, plan.removals.map { it.previous.fields })
 }
 
-/** 逐门课的明细，默认收起；点一下展开。 */
+/** 逐门课的明细，默认收起；点一下展开，并把这一行滚到顶部。必须直接放在 [scroll] 滚动的那个 Column 里。 */
 @Composable
-internal fun TermPlanDetails(plan: CalendarSyncBatchPlan) {
+internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
     val rows = remember(plan) { termPlanRows(plan) }
     if (rows.isEmpty()) return
     var expanded by remember(plan) { mutableStateOf(false) }
-    TextButton(
-        text = if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）",
-        onClick = { expanded = !expanded },
-        modifier = Modifier.fillMaxWidth(),
-    )
+    var top by remember { mutableIntStateOf(0) }
+    val arrow by animateFloatAsState(if (expanded) 90f else 0f, label = "detailsArrow")
+    LaunchedEffect(expanded) {
+        if (!expanded) return@LaunchedEffect
+        // 明细排好版后可滚动的范围才变大
+        repeat(2) { withFrameNanos { } }
+        scroll.animateScrollTo(top)
+    }
+    Row(
+        Modifier
+            .onPlaced { top = it.positionInParent().y.roundToInt() }
+            .clip(RoundedCornerShape(AppCorner.Inset))
+            .clickable(role = Role.Button) { expanded = !expanded }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MiuixTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp).rotate(arrow),
+        )
+        Text(
+            if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）",
+            fontSize = AppFontSize.Footnote,
+            color = MiuixTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 2.dp, end = 8.dp),
+        )
+    }
     if (!expanded) return
     rows.forEach { row ->
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
