@@ -312,6 +312,14 @@ class TermCalendarSyncTest {
             assertEquals(2, writer.eventsByCalendar[77]?.size)
             assertNull(writer.appCalendarId)
 
+            // 编号被另一个日历占用时，不能写进去
+            writer.calendars[77] = personalCal.copy(displayName = "共享日历")
+            sync.prepareTermTimetable()
+            advanceUntilIdle()
+            assertNull(sync.termReview)
+            assertEquals(CalendarSyncRunStatus.TARGET_MISSING, sync.prefs.lastSyncStatus)
+            writer.calendars[77] = personalCal
+
             // 目标日历被用户删除后，预览应报 TARGET_MISSING 而非静默覆盖默认日历
             writer.calendars.remove(77)
             sync.prepareTermTimetable()

@@ -42,6 +42,7 @@ import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.schedule.DEFAULT_SYNC_CALENDAR_COLOR
 import com.xjtu.toolbox.schedule.buildTermSyncPlan
 import com.xjtu.toolbox.schedule.colorNewCalendar
+import com.xjtu.toolbox.schedule.resolveTarget
 import com.xjtu.toolbox.schedule.calendarSyncDisplayName
 import com.xjtu.toolbox.schedule.defaultCalendarDisplayName
 import com.xjtu.toolbox.schedule.isSystemCalendar
@@ -732,13 +733,12 @@ internal object AndroidAutoCalendarSync {
 
     fun requestSync(context: Context) {
         val app = context.applicationContext
-        val generation = DemoOptions.generation
         scope.launch {
             pending = true
             while (pending && mutex.tryLock()) {
                 try {
                     pending = false
-                    syncOnce(app, generation)
+                    syncOnce(app, DemoOptions.generation)
                 } finally {
                     mutex.unlock()
                 }
@@ -782,7 +782,7 @@ internal object AndroidAutoCalendarSync {
             }
             if (!isCurrent()) return
             val namespace = CalendarSyncIds.ensureNamespace(accountId, isCurrent)
-            val destination = writer.resolveDestination(namespace, prefs.targetCalendarId) ?: run {
+            val destination = writer.resolveTarget(namespace, prefs) ?: run {
                 CalendarSyncStateStore.updatePreferences(accountId) {
                     it.copy(
                         lastSyncStatus = CalendarSyncRunStatus.TARGET_MISSING,
@@ -805,13 +805,11 @@ internal object AndroidAutoCalendarSync {
             if (!isCurrent()) return
             CalendarSyncStateStore.prepareSnapshots(accountId, destination.calendarId, desired, plan)
             if (plan.hasMutations) {
-                writer.applyTermPlan(plan, isCurrent) { calendarId, changes, removals ->
-                    CalendarSyncStateStore.recordCommitted(accountId, calendarId, changes, removals)
-                }
+                writer.applyTermPlan(plan, isCurrent, CalendarSyncStateStore.recorder(accountId, destination))
                 writer.colorNewCalendar(accountId, destination)
                 if (!isCurrent()) return
             }
-            val finalDest = writer.resolveDestination(namespace, prefs.targetCalendarId) ?: destination
+            val finalDest = writer.resolveTarget(namespace, prefs) ?: destination
             val finalCalendarId = finalDest.calendarId
             val fp = termSyncFingerprint(term, finalCalendarId, desired)
             val summary = if (plan.hasMutations) {
@@ -838,8 +836,9 @@ internal object AndroidAutoCalendarSync {
                 )
             }
             if (plan.hasMutations) SystemCalendar.refreshSurfaces(app)
-        } catch (cancel: CancellationException) {
-            throw cancel
+        } catch (_: CancellationException) {
+            // 换了账号、学期或设置时这一轮自己停下，不能连排队的那次也带走；真被取消时照常抛出
+            currentCoroutineContext().ensureActive()
         } catch (e: Exception) {
             Log.w(TAG, "background auto calendar sync failed: ${e.message}")
         }

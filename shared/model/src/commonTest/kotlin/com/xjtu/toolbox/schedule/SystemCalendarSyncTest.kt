@@ -307,6 +307,30 @@ class SystemCalendarSyncTest {
     }
 
     @Test
+    fun recreatedCalendarWithAReusedIdForgetsOldSnapshots() {
+        val owner = "sample-" + Uuid.random()
+        try {
+            val ns = CalendarSyncIds.ensureNamespace(owner) { true }
+            val first = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+            val rest = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+            val fields = CalendarSyncFields("示例课", "A", "师", 1000L, 2000L)
+            val desired = mapOf(first to fields, rest to fields)
+            CalendarSyncStateStore.recordCommitted(owner, 7, desired.map { CalendarSyncChange(it.key, it.value) })
+
+            // 日历删掉重建，系统又给了 7 号；只写进第一条就断了（或只同步了一周）
+            val missing = CalendarSyncDestination("岱宗盒子课表", null, "app", isAppOwned = true)
+            CalendarSyncStateStore.recorder(owner, missing)(7, listOf(CalendarSyncChange(first, fields)), emptyList())
+            val plan = buildTermSyncPlan(
+                missing.copy(calendarId = 7), desired, mapOf(first to listOf(CalendarSyncSnapshot(1, fields))),
+                CalendarSyncStateStore.readManagedSnapshots(owner, term, 7),
+            )
+            assertEquals(listOf(rest), plan.changes.map { it.key })
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
+        }
+    }
+
+    @Test
     fun remindersFollowTheSettingButKeepWhatTheUserChanged() {
         val owner = "sample-" + Uuid.random()
         try {

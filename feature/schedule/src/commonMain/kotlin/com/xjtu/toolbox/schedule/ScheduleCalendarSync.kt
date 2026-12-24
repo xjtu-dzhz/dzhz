@@ -288,7 +288,7 @@ internal class ScheduleCalendarSync(
             }
             val activePrefs = CalendarSyncStateStore.readPreferences(account)
             val namespace = withContext(host.io) { CalendarSyncIds.ensureNamespace(account, current) }
-            val destination = writer.resolveDestination(namespace, activePrefs.targetCalendarId)
+            val destination = writer.resolveTarget(namespace, activePrefs)
             if (destination == null) {
                 val msg = "所选目标日历不存在或不可写，请重新选择目标日历"
                 prefs = CalendarSyncStateStore.updatePreferences(account) {
@@ -374,7 +374,7 @@ internal class ScheduleCalendarSync(
                     return@run
                 }
                 val activePrefs = CalendarSyncStateStore.readPreferences(expected.accountId)
-                val resolvedDest = writer.resolveDestination(expected.accountNamespace, activePrefs.targetCalendarId)
+                val resolvedDest = writer.resolveTarget(expected.accountNamespace, activePrefs)
                 if (resolvedDest == null) {
                     val msg = "所选目标日历不存在或不可写，请重新选择"
                     prefs = CalendarSyncStateStore.updatePreferences(expected.accountId) {
@@ -418,14 +418,12 @@ internal class ScheduleCalendarSync(
                     )
                 }
                 if (latestPlan.hasMutations) {
-                    writer.applyTermPlan(latestPlan, expected.isCurrent) { calendarId, changes, removals ->
-                        CalendarSyncStateStore.recordCommitted(expected.accountId, calendarId, changes, removals)
-                    }
+                    writer.applyTermPlan(latestPlan, expected.isCurrent, CalendarSyncStateStore.recorder(expected.accountId, targetDest))
                     writer.colorNewCalendar(expected.accountId, targetDest)
                 }
                 if (!expected.isCurrent()) return@run
 
-                val finalDest = writer.resolveDestination(expected.accountNamespace, activePrefs.targetCalendarId) ?: targetDest
+                val finalDest = writer.resolveTarget(expected.accountNamespace, activePrefs) ?: targetDest
                 val finalCalendarId = finalDest.calendarId
                 val now = nowMs()
                 val summaryText = if (latestPlan.hasMutations) {
@@ -538,7 +536,7 @@ internal class ScheduleCalendarSync(
             autoSyncRunning = true
             try {
                 val namespace = withContext(host.io) { CalendarSyncIds.ensureNamespace(account, current) }
-                val destination = writer.resolveDestination(namespace, activePrefs.targetCalendarId)
+                val destination = writer.resolveTarget(namespace, activePrefs)
                     ?: run {
                         prefs = CalendarSyncStateStore.updatePreferences(account) {
                             it.copy(
@@ -571,13 +569,11 @@ internal class ScheduleCalendarSync(
                     CalendarSyncStateStore.prepareSnapshots(account, destination.calendarId, desired, plan)
                 }
                 if (plan.hasMutations) {
-                    writer.applyTermPlan(plan, current) { calendarId, changes, removals ->
-                        CalendarSyncStateStore.recordCommitted(account, calendarId, changes, removals)
-                    }
+                    writer.applyTermPlan(plan, current, CalendarSyncStateStore.recorder(account, destination))
                     writer.colorNewCalendar(account, destination)
                     if (!current()) return
                 }
-                val finalDest = writer.resolveDestination(namespace, activePrefs.targetCalendarId) ?: destination
+                val finalDest = writer.resolveTarget(namespace, activePrefs) ?: destination
                 val finalCalendarId = finalDest.calendarId
                 val fp = termSyncFingerprint(term, finalCalendarId, desired)
                 val summaryText = if (plan.hasMutations) formatPlanSummary(plan)
@@ -717,9 +713,7 @@ internal class ScheduleCalendarSync(
                     } else change
                 }
                 val account = host.login.accountId
-                writer.write(confirmed, expected.isCurrent) { calendarId, changes, removals ->
-                    CalendarSyncStateStore.recordCommitted(account, calendarId, changes, removals)
-                }
+                writer.write(confirmed, expected.isCurrent, CalendarSyncStateStore.recorder(account, confirmed.first().destination))
                 confirmed.first().destination?.let { writer.colorNewCalendar(account, it) }
                 if (!expected.isCurrent()) return@run
                 host.onSystemCalendarChanged()

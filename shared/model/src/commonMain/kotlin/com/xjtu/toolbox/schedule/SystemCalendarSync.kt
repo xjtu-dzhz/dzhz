@@ -337,6 +337,18 @@ object CalendarSyncStateStore {
     }
 
     /**
+     * 一次写日历用的记录回调。日历是这次新建的（[destination] 还没有编号）时，第一批先作废旧快照：
+     * 系统会复用删掉的日历编号，留着旧的会把没写到的课当成用户删过。
+     */
+    fun recorder(accountId: String, destination: CalendarSyncDestination?): CalendarSyncCommitted {
+        var created = destination != null && destination.calendarId == null
+        return { calendarId, changes, removals ->
+            recordCommitted(accountId, calendarId, changes, removals, newCalendar = created)
+            created = false
+        }
+    }
+
+    /**
      * 记下刚写进日历的一批课表日程。在锁内与已有快照合并，前台和后台同时同步也不会互相盖掉。
      * 账号数据已被清除时不再写回。
      */
@@ -345,6 +357,7 @@ object CalendarSyncStateStore {
         calendarId: Long,
         changes: List<CalendarSyncChange>,
         removals: List<CalendarSyncRemoval> = emptyList(),
+        newCalendar: Boolean = false,
     ) {
         val written = changes.filter { it.key.source == CalendarSyncKey.TIMETABLE }
         val removed = removals.filter { it.key.source == CalendarSyncKey.TIMETABLE }
@@ -352,10 +365,10 @@ object CalendarSyncStateStore {
         val removedUids = removed.map { it.key.uid }.toSet()
         merge(accountId, key.accountNamespace, key.term, calendarId, { reminders ->
             val fresh = written.filter { it.previous == null }.map { it.key.uid }.toSet()
-            reminders - removedUids - fresh +
+            (if (newCalendar) emptyMap() else reminders) - removedUids - fresh +
                 written.mapNotNull { change -> change.reminders?.let { change.key.uid to it } }
         }) { snapshots ->
-            snapshots - removedUids + written.associate { it.key.uid to it.fields }
+            (if (newCalendar) emptyMap() else snapshots) - removedUids + written.associate { it.key.uid to it.fields }
         }
     }
 
@@ -745,6 +758,18 @@ fun buildTermSyncPlan(
         unchangedUids = unchangedUids,
         rebuilding = rebuilding,
     )
+}
+
+/**
+ * 按用户的选择找目标日历。选的是别的日历时名字和账户也要对得上：系统会复用删掉的日历编号，
+ * 只认编号可能写进另一个日历。对不上返回 null，让用户重新选。
+ */
+suspend fun SystemCalendarWriter.resolveTarget(
+    accountNamespace: String,
+    preferences: CalendarSyncPreferences,
+): CalendarSyncDestination? = resolveDestination(accountNamespace, preferences.targetCalendarId)?.takeIf {
+    preferences.targetCalendarId == null ||
+        (it.displayName == preferences.targetCalendarName && it.accountName == preferences.targetCalendarAccount)
 }
 
 /** 刚新建的自建日历涂上用户选的颜色；涂不上不影响同步。 */
