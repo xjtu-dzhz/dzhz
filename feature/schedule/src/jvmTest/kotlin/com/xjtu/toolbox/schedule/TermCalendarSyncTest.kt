@@ -55,6 +55,10 @@ class TermCalendarSyncTest {
         var appCalendarId: Long? = null
         var applyCalls = 0
         var renameSupported = false
+        val colors = mutableListOf<Int>()
+
+        override val supportsReminders = true
+        override val setCalendarColor: suspend (String, Int) -> Unit = { _, color -> colors += color }
 
         override val renameCalendar: (suspend (CalendarSyncKey, CalendarSyncDestination, String, () -> Boolean) -> Unit)?
             get() = if (renameSupported) { _, _, _, _ -> } else null
@@ -105,11 +109,12 @@ class TermCalendarSyncTest {
             term: String,
             source: String,
             destination: CalendarSyncDestination,
+            withReminders: Boolean,
         ): CalendarSyncTermRead {
             val id = destination.calendarId ?: return CalendarSyncTermRead(emptyMap())
             val map = eventsByCalendar[id].orEmpty()
                 .filterKeys { it.accountNamespace == accountNamespace && it.term == term && it.source == source }
-                .mapValues { listOf(it.value) }
+                .mapValues { listOf(if (withReminders) it.value else it.value.copy(reminders = null)) }
             val protected = protectedByCalendar[id].orEmpty()
                 .filter { it.accountNamespace == accountNamespace && it.term == term && it.source == source }
                 .toSet()
@@ -135,7 +140,9 @@ class TermCalendarSyncTest {
             val written = plan.changes.take(failAfterChanges ?: plan.changes.size)
             written.forEach { change ->
                 val id = change.previous?.eventId ?: nextEventId++
-                bucket[change.key] = CalendarSyncSnapshot(id, change.fields)
+                bucket[change.key] = CalendarSyncSnapshot(
+                    id, change.fields, change.reminders ?: change.previous?.reminders ?: emptyList(),
+                )
             }
             if (failAfterChanges != null) {
                 onCommitted(calId, written, emptyList())
@@ -551,6 +558,34 @@ class TermCalendarSyncTest {
             runCatching { sync.runAutoSyncIfNeeded() }
             assertEquals(0, writer.applyCalls)
             assertTrue(writer.eventsByCalendar.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun reminderAndColorSettingsReachTheCalendar() = runTest(testDispatcher) {
+        val writer = FakeWriter()
+        val (host, vm) = makeHost(writer, listOf(course))
+        val scope = CoroutineScope(SupervisorJob() + testDispatcher)
+        try {
+            CalendarSyncStateStore.updatePreferences(accountId) { it.copy(autoSyncEnabled = true, calendarColor = 0x123456) }
+            vm.bind()
+            advanceUntilIdle()
+            val sync = ScheduleCalendarSync(host, vm, scope) { 1_700_000_000_000L }
+            sync.runAutoSyncIfNeeded()
+            fun reminders() = writer.eventsByCalendar.values.single().values.single().reminders
+            assertEquals(emptyList(), reminders())
+            assertEquals(listOf(0x123456), writer.colors)
+
+            // 自动同步开着：改完提醒马上写到已有日程；颜色只在新建和用户改时写
+            sync.setReminders(listOf(20, 10, 10))
+            advanceUntilIdle()
+            assertEquals(listOf(10, 20), reminders())
+            assertEquals(1, writer.colors.size)
+            sync.setCalendarColor(null)
+            advanceUntilIdle()
+            assertEquals(DEFAULT_SYNC_CALENDAR_COLOR, writer.colors.last())
         } finally {
             scope.cancel()
         }

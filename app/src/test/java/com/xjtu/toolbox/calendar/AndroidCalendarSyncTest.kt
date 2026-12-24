@@ -13,9 +13,11 @@ import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
+import android.provider.CalendarContract.Reminders
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.platform.initAndroidPlatform
+import com.xjtu.toolbox.schedule.CalendarReminderPolicy
 import com.xjtu.toolbox.schedule.CalendarSyncDestination
 import com.xjtu.toolbox.schedule.CalendarSyncFields
 import com.xjtu.toolbox.schedule.CalendarSyncIds
@@ -198,6 +200,35 @@ class AndroidCalendarSyncTest {
         assertTrue(provider.events.isEmpty())
     }
 
+    @Test fun remindersAndColorAreWrittenWithoutTouchingOtherEvents() = runBlocking {
+        val ns = CalendarSyncIds.ensureNamespace(accountId) { true }
+        val term = "2026-2027-1"
+        val writer = headlessAndroidCalendarWriter(app)
+        val key = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+        val fields = CalendarSyncFields("高数", "A101", "老师", 1_700_000_000_000L, 1_700_000_005_000L)
+        val dest = checkNotNull(writer.resolveDestination(ns, null))
+        fun plan(existing: Map<CalendarSyncKey, List<CalendarSyncSnapshot>>, to: List<Int>, written: List<Int>, at: CalendarSyncDestination) =
+            buildTermSyncPlan(
+                at, mapOf(key to fields), existing, mapOf(key.uid to fields),
+                reminders = CalendarReminderPolicy(to, mapOf(key.uid to written)),
+            )
+        writer.applyTermPlan(plan(emptyMap(), listOf(10, 30), emptyList(), dest), { true })
+        val created = checkNotNull(writer.resolveDestination(ns, null))
+        val other = provider.insertRawEvent(checkNotNull(created.calendarId), "用户自建", "u", "com.other")
+        provider.reminders += FakeCalendarProvider.Rem(other, 5)
+
+        suspend fun read() = writer.readTermDetailed(ns, term, CalendarSyncKey.TIMETABLE, created, withReminders = true).snapshots
+        assertEquals(listOf(10, 30), read().getValue(key).single().reminders)
+        writer.applyTermPlan(plan(read(), listOf(15), listOf(10, 30), created), { true })
+        assertEquals(listOf(15), read().getValue(key).single().reminders)
+        writer.applyTermPlan(plan(read(), emptyList(), listOf(15), created), { true })
+        assertEquals(emptyList<Int>(), read().getValue(key).single().reminders)
+        assertEquals(listOf(5), provider.reminders.map { it.minutes })
+
+        checkNotNull(writer.setCalendarColor)(ns, 0x123456)
+        assertEquals(0x123456, provider.calendars.getValue(created.calendarId!!).color)
+    }
+
     @Test fun headlessWriterChecksPermissionWithoutPrompting() = runBlocking {
         val writer = headlessAndroidCalendarWriter(app)
         assertTrue(writer.hasAuthorization(readOnly = false))
@@ -208,7 +239,8 @@ class AndroidCalendarSyncTest {
     }
 
     private class FakeCalendarProvider : ContentProvider() {
-        data class Cal(val id: Long, val name: String, var accountName: String, val accountType: String, val access: Int, val owner: String)
+        data class Cal(val id: Long, val name: String, var accountName: String, val accountType: String, val access: Int, val owner: String, var color: Int = 0)
+        data class Rem(val eventId: Long, val minutes: Int)
         data class Ev(
             val id: Long,
             val calendarId: Long,
@@ -229,6 +261,7 @@ class AndroidCalendarSyncTest {
         private var nextEventId = 1L
         val calendars = linkedMapOf<Long, Cal>()
         val events = linkedMapOf<Long, Ev>()
+        val reminders = mutableListOf<Rem>()
         var batchCalls = 0
         val deleteUris = mutableListOf<Uri>()
 
@@ -274,6 +307,10 @@ class AndroidCalendarSyncTest {
                             else -> null
                         }
                     })
+                }
+                Reminders.CONTENT_URI.path -> {
+                    val ids = checkNotNull(selection).substringAfter("IN (").substringBefore(")").split(",").map(String::toLong)
+                    reminders.filter { it.eventId in ids }.forEach { cursor.addRow(listOf(it.eventId, it.minutes)) }
                 }
                 Events.CONTENT_URI.path -> filterEvents(selection, selectionArgs).forEach { ev ->
                     cursor.addRow(cols.map { col ->
@@ -325,6 +362,10 @@ class AndroidCalendarSyncTest {
                     )
                     ContentUris.withAppendedId(Events.CONTENT_URI, id)
                 }
+                Reminders.CONTENT_URI.path -> {
+                    reminders += Rem(v.getAsLong(Reminders.EVENT_ID), v.getAsInteger(Reminders.MINUTES))
+                    ContentUris.withAppendedId(Reminders.CONTENT_URI, reminders.size.toLong())
+                }
                 else -> null
             }
         }
@@ -333,7 +374,8 @@ class AndroidCalendarSyncTest {
             val v = values ?: return 0
             if (uri.path == Calendars.CONTENT_URI.path) {
                 val matched = filterCalendars(selection, selectionArgs)
-                matched.forEach { cal -> v.getAsString(Calendars.ACCOUNT_NAME)?.let { cal.accountName = it } }
+                matched.forEach { cal -> v.getAsString(Calendars.ACCOUNT_NAME)?.let { cal.accountName = it }
+                    v.getAsInteger(Calendars.CALENDAR_COLOR)?.let { cal.color = it } }
                 return matched.size
             }
             if (uri.path != Events.CONTENT_URI.path) return 0
@@ -349,6 +391,12 @@ class AndroidCalendarSyncTest {
         }
 
         override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int {
+            if (uri.path == Reminders.CONTENT_URI.path) {
+                val id = checkNotNull(selectionArgs).single().toLong()
+                val before = reminders.size
+                reminders.removeAll { it.eventId == id }
+                return before - reminders.size
+            }
             deleteUris += uri
             if (uri.path != Events.CONTENT_URI.path) return 0
             val matched = filterEvents(selection, selectionArgs)

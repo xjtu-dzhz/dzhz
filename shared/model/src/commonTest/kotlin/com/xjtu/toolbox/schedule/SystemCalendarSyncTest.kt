@@ -307,6 +307,49 @@ class SystemCalendarSyncTest {
     }
 
     @Test
+    fun remindersFollowTheSettingButKeepWhatTheUserChanged() {
+        val owner = "sample-" + Uuid.random()
+        try {
+            val ns = CalendarSyncIds.ensureNamespace(owner) { true }
+            val dest = CalendarSyncDestination("岱宗盒子课表", 7, "app", isAppOwned = true)
+            val plain = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+            val touched = CalendarSyncKey(ns, term, Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+            fun at(room: String) = CalendarSyncFields("示例课", room, "师", 1000L, 2000L)
+            fun desired(room: String) = mapOf(plain to at(room), touched to at(room))
+            fun plan(room: String, now: Map<CalendarSyncKey, List<CalendarSyncSnapshot>>, minutes: List<Int>?) =
+                buildTermSyncPlan(
+                    dest, desired(room), now, CalendarSyncStateStore.readManagedSnapshots(owner, term, 7),
+                    reminders = CalendarSyncStateStore.reminderPolicy(
+                        owner, term, 7, CalendarSyncPreferences(reminderMinutes = minutes),
+                    ),
+                )
+
+            // 新建时带提醒；没设置过时不带
+            assertTrue(plan("A", emptyMap(), null).changes.all { it.reminders == null })
+            val created = plan("A", emptyMap(), listOf(15))
+            assertTrue(created.changes.all { it.reminders == listOf(15) })
+            CalendarSyncStateStore.recordCommitted(owner, 7, created.changes)
+
+            // 用户把其中一条的提醒改成 30：换设置、调教室都不动它的提醒，但教室照常更新
+            fun calendar(room: String, plainReminder: Int) = mapOf(
+                plain to listOf(CalendarSyncSnapshot(1, at(room), listOf(plainReminder))),
+                touched to listOf(CalendarSyncSnapshot(2, at(room), listOf(30))),
+            )
+            val switched = plan("A", calendar("A", 15), listOf(10, 20))
+            assertEquals(listOf(plain to listOf(10, 20)), switched.changes.map { it.key to it.reminders })
+            assertEquals(0, switched.protectedCount)
+            val moved = plan("B", calendar("A", 15), listOf(15)).changes.associate { it.key to it.reminders }
+            assertEquals(mapOf(plain to null, touched to null), moved)
+
+            // 改成不提醒：清掉自己写的，留下用户的
+            val off = plan("A", calendar("A", 15), emptyList())
+            assertEquals(listOf(plain to emptyList()), off.changes.map { it.key to it.reminders })
+        } finally {
+            CalendarSyncIds.clearAccount(owner)
+        }
+    }
+
+    @Test
     fun stateStorePersistsPreferencesAndClearsWithAccount() {
         val owner = "sample-" + Uuid.random()
         try {

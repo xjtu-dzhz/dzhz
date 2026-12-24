@@ -198,6 +198,43 @@ internal class ScheduleCalendarSync(
         prefs = updated
     }
 
+    val supportsReminders: Boolean get() = host.systemCalendarWriter?.supportsReminders == true
+    val supportsColor: Boolean get() = host.systemCalendarWriter?.setCalendarColor != null
+
+    /** 改课前提醒：自动同步开着就马上更新已有日程，否则等下次同步。 */
+    fun setReminders(minutes: List<Int>?) {
+        val account = vm.accountId.ifEmpty { host.login.accountId }
+        val wanted = minutes?.distinct()?.sorted()?.take(MAX_CALENDAR_REMINDERS)
+        if (account.isEmpty() || currentPrefs(account).reminderMinutes == wanted) return
+        prefs = CalendarSyncStateStore.updatePreferences(account) { it.copy(reminderMinutes = wanted) }
+        when {
+            wanted == null -> Unit
+            prefs.autoSyncEnabled -> scope.launch { runAutoSyncIfNeeded() }
+            prefs.lastSyncAtMs != null -> showBriefMessage("重新同步整学期课表后生效")
+        }
+    }
+
+    /** 改自建日历的颜色；日历还没建时先记下，建的时候用。 */
+    fun setCalendarColor(color: Int?) {
+        val writer = host.systemCalendarWriter ?: return
+        val apply = writer.setCalendarColor ?: return
+        val account = vm.accountId.ifEmpty { host.login.accountId }
+        if (account.isEmpty()) return
+        prefs = CalendarSyncStateStore.updatePreferences(account) { it.copy(calendarColor = color) }
+        loadedAccountId = account
+        val namespace = CalendarSyncIds.knownNamespace(account) ?: return
+        scope.launch {
+            try {
+                if (writer.authorize(readOnly = false)) apply(namespace, color ?: DEFAULT_SYNC_CALENDAR_COLOR)
+                else showBriefMessage("需要日历读写权限才能改颜色")
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                showBriefMessage(FriendlyError.of(error, "修改日历颜色"))
+            }
+        }
+    }
+
     fun setAutoSyncEnabled(enabled: Boolean) {
         val account = vm.accountId.ifEmpty { host.login.accountId }
         if (account.isEmpty()) return
@@ -264,13 +301,20 @@ internal class ScheduleCalendarSync(
             val desired = withContext(host.io) {
                 CalendarSyncIds.termTimetable(courses, account, term, start, totalWeeks, current)
             }
-            val termRead = writer.readTermDetailed(namespace, term, CalendarSyncKey.TIMETABLE, destination)
+            val termRead = writer.readTermDetailed(
+                namespace, term, CalendarSyncKey.TIMETABLE, destination, activePrefs.reminderMinutes != null,
+            )
+            val reminders = withContext(host.io) {
+                CalendarSyncStateStore.reminderPolicy(account, term, destination.calendarId, activePrefs)
+            }
             val managed = withContext(host.io) {
                 destination.calendarId?.let {
                     CalendarSyncStateStore.readManagedSnapshots(account, term, it)
                 }.orEmpty()
             }
-            val plan = buildTermSyncPlan(destination, desired, termRead.snapshots, managed, termRead.protectedKeys)
+            val plan = buildTermSyncPlan(
+                destination, desired, termRead.snapshots, managed, termRead.protectedKeys, reminders,
+            )
             if (!current()) return@run
             // 没有变更时可能只弹出改名框、不会走到确认，所以快照在这里就补上
             withContext(host.io) {
@@ -348,14 +392,20 @@ internal class ScheduleCalendarSync(
                 // 写入前再复核一次系统日历，防止预览后用户手动修改了某条日程被覆盖。
                 val latestRead = writer.readTermDetailed(
                     expected.accountNamespace, expected.term, CalendarSyncKey.TIMETABLE, targetDest,
+                    activePrefs.reminderMinutes != null,
                 )
+                val reminders = withContext(host.io) {
+                    CalendarSyncStateStore.reminderPolicy(
+                        expected.accountId, expected.term, targetDest.calendarId, activePrefs,
+                    )
+                }
                 val latestManaged = withContext(host.io) {
                     targetDest.calendarId?.let {
                         CalendarSyncStateStore.readManagedSnapshots(expected.accountId, expected.term, it)
                     }.orEmpty()
                 }
                 val latestPlan = buildTermSyncPlan(
-                    targetDest, expected.desired, latestRead.snapshots, latestManaged, latestRead.protectedKeys,
+                    targetDest, expected.desired, latestRead.snapshots, latestManaged, latestRead.protectedKeys, reminders,
                 )
                 // 预览里没列出过的删除不直接执行，让用户重新看一遍
                 if (latestPlan.removals.any { now -> expected.plan.removals.none { it.key == now.key && it.previous == now.previous } }) {
@@ -371,6 +421,7 @@ internal class ScheduleCalendarSync(
                     writer.applyTermPlan(latestPlan, expected.isCurrent) { calendarId, changes, removals ->
                         CalendarSyncStateStore.recordCommitted(expected.accountId, calendarId, changes, removals)
                     }
+                    writer.colorNewCalendar(expected.accountId, targetDest)
                 }
                 if (!expected.isCurrent()) return@run
 
@@ -469,7 +520,8 @@ internal class ScheduleCalendarSync(
                 vm.selectedTermCode == term && vm.confirmedTermCode == term &&
                 vm.startOfTerm == start && vm.courses === courses &&
                 CalendarSyncStateStore.readPreferences(account).let {
-                    it.autoSyncEnabled && it.targetCalendarId == activePrefs.targetCalendarId
+                    it.autoSyncEnabled && it.targetCalendarId == activePrefs.targetCalendarId &&
+                        it.reminderMinutes == activePrefs.reminderMinutes
                 }
         }
         if (!writer.hasAuthorization(readOnly = false)) {
@@ -500,13 +552,20 @@ internal class ScheduleCalendarSync(
                 val desired = withContext(host.io) {
                     CalendarSyncIds.termTimetable(courses, account, term, start, totalWeeks, current)
                 }
-                val termRead = writer.readTermDetailed(namespace, term, CalendarSyncKey.TIMETABLE, destination)
+                val termRead = writer.readTermDetailed(
+                    namespace, term, CalendarSyncKey.TIMETABLE, destination, activePrefs.reminderMinutes != null,
+                )
+                val reminders = withContext(host.io) {
+                    CalendarSyncStateStore.reminderPolicy(account, term, destination.calendarId, activePrefs)
+                }
                 val managed = withContext(host.io) {
                     destination.calendarId?.let {
                         CalendarSyncStateStore.readManagedSnapshots(account, term, it)
                     }.orEmpty()
                 }
-                val plan = buildTermSyncPlan(destination, desired, termRead.snapshots, managed, termRead.protectedKeys)
+                val plan = buildTermSyncPlan(
+                    destination, desired, termRead.snapshots, managed, termRead.protectedKeys, reminders,
+                )
                 if (!current()) return
                 withContext(host.io) {
                     CalendarSyncStateStore.prepareSnapshots(account, destination.calendarId, desired, plan)
@@ -515,6 +574,7 @@ internal class ScheduleCalendarSync(
                     writer.applyTermPlan(plan, current) { calendarId, changes, removals ->
                         CalendarSyncStateStore.recordCommitted(account, calendarId, changes, removals)
                     }
+                    writer.colorNewCalendar(account, destination)
                     if (!current()) return
                 }
                 val finalDest = writer.resolveDestination(namespace, activePrefs.targetCalendarId) ?: destination
@@ -660,6 +720,7 @@ internal class ScheduleCalendarSync(
                 writer.write(confirmed, expected.isCurrent) { calendarId, changes, removals ->
                     CalendarSyncStateStore.recordCommitted(account, calendarId, changes, removals)
                 }
+                confirmed.first().destination?.let { writer.colorNewCalendar(account, it) }
                 if (!expected.isCurrent()) return@run
                 host.onSystemCalendarChanged()
                 showBriefMessage("已同步 ${confirmed.size} 条日程")

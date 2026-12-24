@@ -10,6 +10,7 @@ import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
+import android.provider.CalendarContract.Reminders
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,7 +39,9 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.SystemCalendarWriter
 import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.schedule.DEFAULT_SYNC_CALENDAR_COLOR
 import com.xjtu.toolbox.schedule.buildTermSyncPlan
+import com.xjtu.toolbox.schedule.colorNewCalendar
 import com.xjtu.toolbox.schedule.calendarSyncDisplayName
 import com.xjtu.toolbox.schedule.defaultCalendarDisplayName
 import com.xjtu.toolbox.schedule.isSystemCalendar
@@ -197,10 +200,46 @@ internal class AndroidCalendarWriter(
         term: String,
         source: String,
         destination: CalendarSyncDestination,
+        withReminders: Boolean,
     ): CalendarSyncTermRead = withContext(Dispatchers.IO) {
         check(granted(Manifest.permission.READ_CALENDAR)) { "日历读取权限未授予" }
         val calendarId = destination.calendarId ?: return@withContext CalendarSyncTermRead(emptyMap())
-        queryTermEvents(calendarId, accountNamespace, term, source)
+        val read = queryTermEvents(calendarId, accountNamespace, term, source)
+        if (withReminders) read.copy(snapshots = attachReminders(read.snapshots)) else read
+    }
+
+    private fun attachReminders(
+        snapshots: Map<CalendarSyncKey, List<CalendarSyncSnapshot>>,
+    ): Map<CalendarSyncKey, List<CalendarSyncSnapshot>> {
+        val minutes = mutableMapOf<Long, MutableSet<Int>>()
+        snapshots.values.flatten().map { it.eventId }.chunked(MAX_QUERY_IDS).forEach { ids ->
+            checkNotNull(resolver.query(
+                Reminders.CONTENT_URI, arrayOf(Reminders.EVENT_ID, Reminders.MINUTES),
+                "${Reminders.EVENT_ID} IN (${ids.joinToString(",")})", null, null,
+            )) { "无法读取日程提醒" }.use { c ->
+                while (c.moveToNext()) minutes.getOrPut(c.getLong(0)) { mutableSetOf() } += c.getInt(1)
+            }
+        }
+        return snapshots.mapValues { (_, events) ->
+            events.map { it.copy(reminders = minutes[it.eventId].orEmpty().sorted()) }
+        }
+    }
+
+    override val supportsReminders: Boolean get() = true
+
+    override val setCalendarColor: suspend (String, Int) -> Unit = { accountNamespace, color ->
+        withContext(Dispatchers.IO) {
+            writeAccess.withLock {
+                ownedDestination(accountNamespace)?.let { calendar ->
+                    check(resolver.update(
+                        syncAdapterUri(Calendars.CONTENT_URI, calendar.accountName),
+                        ContentValues().apply { put(Calendars.CALENDAR_COLOR, color) },
+                        "${Calendars._ID} = ? AND $calendarAccount",
+                        calendarArgs(accountNamespace, checkNotNull(calendar.calendarId)),
+                    ) == 1) { "日历已变化，颜色没有改成" }
+                }
+            }
+        }
     }
 
     override val renameCalendar: suspend (CalendarSyncKey, CalendarSyncDestination, String, () -> Boolean) -> Unit =
@@ -357,6 +396,7 @@ internal class AndroidCalendarWriter(
                                     .withSelection(ownedEvent, arrayOf(calendarId.toString(), eventMarker(change.key)))
                                     .withExpectedCount(if (change.previous == null) 0 else 1).build()
                                 ops += eventOperation(calendarId, change)
+                                change.reminders?.let { addReminderOperations(ops, change.previous?.eventId, it) }
                             }
                             is TermMutation.Remove -> {
                                 ops += deleteOperation(deleteUri, calendarId, mutation.removal)
@@ -388,6 +428,22 @@ internal class AndroidCalendarWriter(
                     }
                 }
             }
+        }
+    }
+
+    /** 接在日程写入操作后面，同一批提交：先清掉旧提醒，再写新的。[eventId] 为空时引用刚插入的那条日程。 */
+    private fun addReminderOperations(ops: ArrayList<ContentProviderOperation>, eventId: Long?, minutes: List<Int>) {
+        val eventIndex = ops.lastIndex
+        if (eventId != null) {
+            ops += ContentProviderOperation.newDelete(Reminders.CONTENT_URI)
+                .withSelection("${Reminders.EVENT_ID} = ?", arrayOf(eventId.toString())).build()
+        }
+        minutes.forEach { minute ->
+            val insert = ContentProviderOperation.newInsert(Reminders.CONTENT_URI)
+                .withValue(Reminders.MINUTES, minute)
+                .withValue(Reminders.METHOD, Reminders.METHOD_ALERT)
+            ops += (if (eventId != null) insert.withValue(Reminders.EVENT_ID, eventId)
+                else insert.withValueBackReference(Reminders.EVENT_ID, eventIndex)).build()
         }
     }
 
@@ -610,6 +666,7 @@ internal class AndroidCalendarWriter(
             put(Calendars.CALENDAR_TIME_ZONE, "Asia/Shanghai")
             put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER)
             put(Calendars.VISIBLE, 1)
+            put(Calendars.CALENDAR_COLOR, DEFAULT_SYNC_CALENDAR_COLOR)
             // 本地日历也需要此标志，系统才会在新日期范围展开 Instances。
             put(Calendars.SYNC_EVENTS, 1)
         }
@@ -658,6 +715,7 @@ internal class AndroidCalendarWriter(
     companion object {
         private val writeAccess = Mutex()
         private const val MAX_BATCH_MUTATIONS = 50
+        private const val MAX_QUERY_IDS = 400
         private const val calendarAccount = "${Calendars.ACCOUNT_TYPE} = ? AND ${Calendars.OWNER_ACCOUNT} = ?"
         private const val ownedEvent = "${Events.CALENDAR_ID} = ? AND ${Events.UID_2445} = ? AND ${Events.DELETED} = 0"
     }
@@ -718,7 +776,8 @@ internal object AndroidAutoCalendarSync {
                     AccountStore().activeAccountId() == accountId &&
                     ScheduleCache.readConfirmedCurrentTerm(cache) == term &&
                     CalendarSyncStateStore.readPreferences(accountId).let {
-                        it.autoSyncEnabled && it.targetCalendarId == prefs.targetCalendarId
+                        it.autoSyncEnabled && it.targetCalendarId == prefs.targetCalendarId &&
+                            it.reminderMinutes == prefs.reminderMinutes
                     }
             }
             if (!isCurrent()) return
@@ -733,17 +792,23 @@ internal object AndroidAutoCalendarSync {
                 return
             }
             val desired = CalendarSyncIds.termTimetable(courses, accountId, term, start, totalWeeks, isCurrent)
-            val termRead = writer.readTermDetailed(namespace, term, CalendarSyncKey.TIMETABLE, destination)
+            val termRead = writer.readTermDetailed(
+                namespace, term, CalendarSyncKey.TIMETABLE, destination, prefs.reminderMinutes != null,
+            )
+            val reminders = CalendarSyncStateStore.reminderPolicy(accountId, term, destination.calendarId, prefs)
             val managed = destination.calendarId?.let {
                 CalendarSyncStateStore.readManagedSnapshots(accountId, term, it)
             }.orEmpty()
-            val plan = buildTermSyncPlan(destination, desired, termRead.snapshots, managed, termRead.protectedKeys)
+            val plan = buildTermSyncPlan(
+                destination, desired, termRead.snapshots, managed, termRead.protectedKeys, reminders,
+            )
             if (!isCurrent()) return
             CalendarSyncStateStore.prepareSnapshots(accountId, destination.calendarId, desired, plan)
             if (plan.hasMutations) {
                 writer.applyTermPlan(plan, isCurrent) { calendarId, changes, removals ->
                     CalendarSyncStateStore.recordCommitted(accountId, calendarId, changes, removals)
                 }
+                writer.colorNewCalendar(accountId, destination)
                 if (!isCurrent()) return
             }
             val finalDest = writer.resolveDestination(namespace, prefs.targetCalendarId) ?: destination

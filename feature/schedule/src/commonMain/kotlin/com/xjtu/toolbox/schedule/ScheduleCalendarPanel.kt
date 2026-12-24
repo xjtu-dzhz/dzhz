@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.AppCheckRow
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.CouiSettingsIcon
@@ -59,6 +64,8 @@ internal fun ScheduleCalendarSheet(
 ) {
     var visible by remember { mutableStateOf(true) }
     var showTargetPicker by remember { mutableStateOf(false) }
+    var showReminders by remember { mutableStateOf(false) }
+    var showColor by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { sync.refreshPreferences() }
 
@@ -89,7 +96,7 @@ internal fun ScheduleCalendarSheet(
                     SwitchPreference(
                         title = "自动同步课表",
                         summary = if (p.autoSyncEnabled) {
-                            "课表更新或切换学期后自动同步到所选日历"
+                            "本学期课表有变化时，自动同步到所选日历"
                         } else {
                             "首次开启会先预览并请求日历权限"
                         },
@@ -111,6 +118,25 @@ internal fun ScheduleCalendarSheet(
                             sync.loadWritableCalendars(requestPermission = false)
                             showTargetPicker = true
                         },
+                    )
+                    if (sync.supportsReminders) ArrowPreference(
+                        title = "课前提醒",
+                        summary = reminderSummary(p.reminderMinutes),
+                        enabled = !sync.busy,
+                        startAction = {
+                            CouiSettingsIcon(Icons.Default.Notifications, MiuixTheme.colorScheme.primary)
+                        },
+                        onClick = { showReminders = true },
+                    )
+                    // 只给应用自建的日历改色，不动用户自己的日历
+                    if (sync.supportsColor && p.targetCalendarId == null) ArrowPreference(
+                        title = "日历颜色",
+                        summary = p.calendarColor?.let { CourseColors.toHex(Color(it)) } ?: "默认",
+                        enabled = !sync.busy,
+                        startAction = {
+                            CouiSettingsIcon(Icons.Default.Palette, Color(p.calendarColor ?: DEFAULT_SYNC_CALENDAR_COLOR))
+                        },
+                        onClick = { showColor = true },
                     )
                     ArrowPreference(
                         title = if (p.lastSyncAtMs != null) "重新同步整学期课表" else "同步整学期课表",
@@ -181,6 +207,66 @@ internal fun ScheduleCalendarSheet(
             sync = sync,
             onDismiss = { showTargetPicker = false },
         )
+    }
+    if (showReminders) {
+        ReminderPickerDialog(
+            initial = sync.prefs.reminderMinutes,
+            onDismiss = { showReminders = false },
+            onConfirm = { showReminders = false; sync.setReminders(it) },
+        )
+    }
+    if (showColor) {
+        CourseColorPickerDialog(
+            title = "日历颜色",
+            summary = "系统日历里课表日程的颜色",
+            initial = Color(sync.prefs.calendarColor ?: DEFAULT_SYNC_CALENDAR_COLOR),
+            onDismiss = { showColor = false },
+            onConfirm = { picked -> showColor = false; sync.setCalendarColor(picked?.toArgb()) },
+        )
+    }
+}
+
+internal fun reminderSummary(minutes: List<Int>?): String = when {
+    minutes == null -> "不设置，保留日程上已有的提醒"
+    minutes.isEmpty() -> "不提醒"
+    else -> "提前 ${minutes.joinToString("、")} 分钟"
+}
+
+private val reminderChoices = listOf(5, 10, 15, 20, 30, 60)
+
+@Composable
+private fun ReminderPickerDialog(initial: List<Int>?, onDismiss: () -> Unit, onConfirm: (List<Int>?) -> Unit) {
+    var picked by remember { mutableStateOf(initial) }
+    WindowDialog(
+        show = true,
+        title = "课前提醒",
+        summary = "最多选 $MAX_CALENDAR_REMINDERS 个；你在系统日历里单独改过提醒的课不受影响",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                AppCheckRow("不设置", picked == null) { picked = null }
+                AppCheckRow("不提醒", picked?.isEmpty() == true) { picked = emptyList() }
+                reminderChoices.forEach { minutes ->
+                    val selected = picked.orEmpty().contains(minutes)
+                    AppCheckRow("提前 $minutes 分钟", selected) {
+                        val now = picked.orEmpty()
+                        picked = when {
+                            selected -> now - minutes
+                            now.size < MAX_CALENDAR_REMINDERS -> (now + minutes).sorted()
+                            else -> now
+                        }
+                    }
+                }
+            }
+            TextButton(
+                text = "确定",
+                onClick = { onConfirm(picked) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 

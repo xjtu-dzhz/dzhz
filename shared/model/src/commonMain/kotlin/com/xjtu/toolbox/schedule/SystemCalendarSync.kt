@@ -5,6 +5,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusTimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.Serializable
@@ -21,6 +22,11 @@ interface SystemCalendarWriter {
     /** 仅支持就地改名的平台开放，保留原日历及其所有事件。 */
     val renameCalendar: (suspend (CalendarSyncKey, CalendarSyncDestination, String, () -> Boolean) -> Unit)?
         get() = null
+    /** 改应用自建日历的颜色（ARGB）；日历还没建时什么都不做。不支持的平台为空，界面不显示这一项。 */
+    val setCalendarColor: (suspend (accountNamespace: String, color: Int) -> Unit)?
+        get() = null
+    /** 能不能给课表日程设课前提醒。 */
+    val supportsReminders: Boolean get() = false
     suspend fun authorize(readOnly: Boolean): Boolean
     /** 非交互式权限检查（供自动同步使用，不得弹权限框）。 */
     fun hasAuthorization(readOnly: Boolean): Boolean = false
@@ -50,12 +56,13 @@ interface SystemCalendarWriter {
         destination: CalendarSyncDestination,
     ): Map<CalendarSyncKey, List<CalendarSyncSnapshot>> = emptyMap()
 
-    /** 批量读取并同时标记用户改成全天/重复等受保护的应用日程。 */
+    /** 批量读取并同时标记用户改成全天/重复等受保护的应用日程；[withReminders] 时连提醒一起读。 */
     suspend fun readTermDetailed(
         accountNamespace: String,
         term: String,
         source: String,
         destination: CalendarSyncDestination,
+        withReminders: Boolean = false,
     ): CalendarSyncTermRead = CalendarSyncTermRead(readTerm(accountNamespace, term, source, destination))
 
     /** 批量应用整学期变更计划（新增、更新、清理）。 */
@@ -154,7 +161,27 @@ data class CalendarSyncPreferences(
     val lastSyncSummary: String = "",
     val lastSyncError: String? = null,
     val lastSyncedFingerprint: String? = null,
+    /** 课前几分钟提醒，可多个；空列表是不提醒，null 是不管（不动日程上已有的提醒）。 */
+    val reminderMinutes: List<Int>? = null,
+    /** 自建日历的颜色（ARGB）；null 是默认色。 */
+    val calendarColor: Int? = null,
 )
+
+/** 没选过颜色时，新建的自建日历用这个颜色。 */
+const val DEFAULT_SYNC_CALENDAR_COLOR: Int = 0xFF3482FF.toInt()
+
+/** 一节课最多设几个提醒。 */
+const val MAX_CALENDAR_REMINDERS = 3
+
+/** 提醒规则：[desired] 是要设成的提醒，[written] 是本应用上次写的（按 uid，没记过就是没写过提醒）。 */
+class CalendarReminderPolicy(val desired: List<Int>, val written: Map<String, List<Int>>) {
+    /** 这条日程的提醒要改成什么；null 表示不用动：已经一致，或用户自己改过。 */
+    internal fun changeFor(uid: String, previous: CalendarSyncSnapshot?): List<Int>? {
+        if (previous == null) return desired.takeIf { it.isNotEmpty() }
+        val actual = previous.reminders ?: return null
+        return desired.takeIf { actual != it && actual == written[uid].orEmpty() }
+    }
+}
 
 fun calendarSyncDisplayName(key: CalendarSyncKey, alias: String?): String {
     val label = alias.orEmpty().filterNot(Char::isISOControl).trim().take(32)
@@ -227,7 +254,12 @@ data class CalendarSyncFields(
 
 /** Each host returns these fields only after checking the exact account, source, term and UID marker. */
 @Serializable
-data class CalendarSyncSnapshot(val eventId: Long, val fields: CalendarSyncFields) {
+data class CalendarSyncSnapshot(
+    val eventId: Long,
+    val fields: CalendarSyncFields,
+    /** 日程上现有的提醒（分钟，升序去重）；没读时为 null。 */
+    val reminders: List<Int>? = null,
+) {
     init { require(eventId > 0) }
 }
 
@@ -237,6 +269,8 @@ data class CalendarSyncChange(
     val fields: CalendarSyncFields,
     val previous: CalendarSyncSnapshot? = null,
     val destination: CalendarSyncDestination? = null,
+    /** 要写成的提醒；null 表示不动。 */
+    val reminders: List<Int>? = null,
 )
 
 data class CalendarSyncOccurrence(val course: CustomCourse, val week: Int, val fields: CalendarSyncFields)
@@ -252,6 +286,21 @@ object CalendarSyncStateStore {
     )
 
     private fun snapshotKey(term: String, calendarId: Long) = "snapshots:$term:$calendarId"
+    private fun reminderKey(term: String, calendarId: Long) = "reminders:$term:$calendarId"
+
+    /** 当前设置对应的提醒规则；没设置过提醒时为 null。 */
+    fun reminderPolicy(
+        accountId: String, term: String, calendarId: Long?, preferences: CalendarSyncPreferences,
+    ): CalendarReminderPolicy? = preferences.reminderMinutes?.let { minutes ->
+        CalendarReminderPolicy(minutes, calendarId?.let { readReminders(accountId, term, it) }.orEmpty())
+    }
+
+    private fun readReminders(accountId: String, term: String, calendarId: Long): Map<String, List<Int>> =
+        synchronizedBlock(lock) {
+            store(accountId).getString(reminderKey(term, calendarId))
+                ?.let { raw -> runCatching { AppJson.decodeFromString<Map<String, List<Int>>>(raw) }.getOrNull() }
+                .orEmpty()
+        }
 
     fun readPreferences(accountId: String): CalendarSyncPreferences {
         if (accountId.isEmpty()) return CalendarSyncPreferences()
@@ -300,8 +349,13 @@ object CalendarSyncStateStore {
         val written = changes.filter { it.key.source == CalendarSyncKey.TIMETABLE }
         val removed = removals.filter { it.key.source == CalendarSyncKey.TIMETABLE }
         val key = (written.firstOrNull()?.key ?: removed.firstOrNull()?.key) ?: return
-        merge(accountId, key.accountNamespace, key.term, calendarId) { snapshots ->
-            snapshots - removed.map { it.key.uid }.toSet() + written.associate { it.key.uid to it.fields }
+        val removedUids = removed.map { it.key.uid }.toSet()
+        merge(accountId, key.accountNamespace, key.term, calendarId, { reminders ->
+            val fresh = written.filter { it.previous == null }.map { it.key.uid }.toSet()
+            reminders - removedUids - fresh +
+                written.mapNotNull { change -> change.reminders?.let { change.key.uid to it } }
+        }) { snapshots ->
+            snapshots - removedUids + written.associate { it.key.uid to it.fields }
         }
     }
 
@@ -317,7 +371,9 @@ object CalendarSyncStateStore {
     ) {
         val key = desired.keys.firstOrNull() ?: return
         val same = desired.filterKeys { it.uid in plan.unchangedUids }.mapKeys { it.key.uid }
-        merge(accountId, key.accountNamespace, key.term, calendarId ?: return) { snapshots ->
+        merge(accountId, key.accountNamespace, key.term, calendarId ?: return, { reminders ->
+            if (plan.rebuilding) emptyMap() else reminders
+        }) { snapshots ->
             if (plan.rebuilding) emptyMap() else snapshots + same
         }
     }
@@ -327,6 +383,7 @@ object CalendarSyncStateStore {
         accountNamespace: String,
         term: String,
         calendarId: Long,
+        reminders: (Map<String, List<Int>>) -> Map<String, List<Int>>,
         transform: (Map<String, CalendarSyncFields>) -> Map<String, CalendarSyncFields>,
     ) {
         require(accountId.isNotEmpty() && calendarId > 0)
@@ -336,6 +393,11 @@ object CalendarSyncStateStore {
             val updated = transform(previous)
             if (updated != previous) {
                 store(accountId).putStringDurably(snapshotKey(term, calendarId), AppJson.encodeToString(updated))
+            }
+            val previousReminders = readReminders(accountId, term, calendarId)
+            val updatedReminders = reminders(previousReminders)
+            if (updatedReminders != previousReminders) {
+                store(accountId).putStringDurably(reminderKey(term, calendarId), AppJson.encodeToString(updatedReminders))
             }
         }
     }
@@ -622,7 +684,8 @@ fun termSyncFingerprint(
  * - 仅更新内容与上次写入快照一致的未改写应用日程；
  * - 仅清理本地已消失且未被用户手动改写的应用日程；
  * - 若日历中某应用日程与上次写入快照不一致、没有快照可对（旧版单周同步没存过），或在 [protectedKeys] 中，
- *   则视为用户手动修改，跳过更新和删除。
+ *   则视为用户手动修改，跳过更新和删除；
+ * - 只改过提醒的不算改过内容：课表照常更新，提醒保持用户改的（见 [CalendarReminderPolicy]）。
  */
 fun buildTermSyncPlan(
     destination: CalendarSyncDestination,
@@ -630,6 +693,7 @@ fun buildTermSyncPlan(
     existing: Map<CalendarSyncKey, List<CalendarSyncSnapshot>>,
     managedSnapshots: Map<String, CalendarSyncFields>,
     protectedKeys: Set<CalendarSyncKey> = emptySet(),
+    reminders: CalendarReminderPolicy? = null,
 ): CalendarSyncBatchPlan {
     val changes = mutableListOf<CalendarSyncChange>()
     val removals = mutableListOf<CalendarSyncRemoval>()
@@ -646,13 +710,14 @@ fun buildTermSyncPlan(
         val matches = existing[key].orEmpty()
         check(matches.size <= 1) { "系统日历中有重复记录，无法确认归属" }
         val previous = matches.singleOrNull()
+        val reminder = reminders?.changeFor(key.uid, previous)
         when {
             // 写过、现在没了：用户自己删的，不再加回来
             previous == null && key.uid in managedSnapshots && !rebuilding -> protectedCount++
-            previous == null -> changes += CalendarSyncChange(key, fields, previous = null, destination = destination)
-            previous.fields == fields -> unchangedUids += key.uid
-            previous.fields != managedSnapshots[key.uid] -> protectedCount++
-            else -> changes += CalendarSyncChange(key, fields, previous = previous, destination = destination)
+            previous == null -> changes += CalendarSyncChange(key, fields, null, destination, reminder)
+            previous.fields == fields && reminder == null -> unchangedUids += key.uid
+            previous.fields != fields && previous.fields != managedSnapshots[key.uid] -> protectedCount++
+            else -> changes += CalendarSyncChange(key, fields, previous, destination, reminder)
         }
     }
 
@@ -680,4 +745,17 @@ fun buildTermSyncPlan(
         unchangedUids = unchangedUids,
         rebuilding = rebuilding,
     )
+}
+
+/** 刚新建的自建日历涂上用户选的颜色；涂不上不影响同步。 */
+suspend fun SystemCalendarWriter.colorNewCalendar(accountId: String, destination: CalendarSyncDestination) {
+    if (!destination.isAppOwned || destination.calendarId != null) return
+    val color = CalendarSyncStateStore.readPreferences(accountId).calendarColor ?: return
+    val namespace = CalendarSyncIds.knownNamespace(accountId) ?: return
+    try {
+        setCalendarColor?.invoke(namespace, color)
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+    }
 }
