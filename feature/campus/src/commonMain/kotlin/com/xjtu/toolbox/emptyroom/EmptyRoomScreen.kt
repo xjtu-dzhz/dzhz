@@ -196,7 +196,8 @@ fun EmptyRoomScreen(
         now = campusNow,
         requestReminder = requestSeatReminder,
     )
-    LaunchedEffect(vm.liveSchedule, rooms, seatUi.seat?.room, today) {
+    // 两天的课表可能一模一样，光看内容认不出换了日期或数据源
+    LaunchedEffect(vm.liveSchedule, vm.liveScheduleDate, rooms, vm.roomsDate, isLive, seatUi.seat?.room, today) {
         seatUi.refreshFrom { vm.statusOf(it, today) }
     }
     val combinedActive = isLive && vm.combined

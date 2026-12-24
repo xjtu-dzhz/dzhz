@@ -350,7 +350,7 @@ class AgentToolRegistry(
                     // 工具表里没画这个参数的地方（插件、演示）传过来也不写：那边没有确认弹窗
                     if (AgentCapability.STUDY_SEAT !in host.honored) ToolReply.failed("study_seat", "not_supported")
                     else writeStudySeat(seat, request.room, args.argStr("campus"))
-                } else if (request.room != null) roomStayReply(request.room!!, args.argStr("campus"))
+                } else if (request.room != null) roomStayReply(request.room!!, args.argStr("campus"), request.until)
                 else getEmptyRooms(
                     campus = args.argStr("campus"), building = args.argStr("building"),
                     section = args.argInt("section"), date = args.argStr("date"),

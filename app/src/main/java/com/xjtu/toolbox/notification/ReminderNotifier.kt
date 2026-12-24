@@ -93,7 +93,14 @@ internal object ReminderNotifier {
         alertOnce = false,
     )
 
-    fun cancelStudySeat(context: Context) = NotificationManagerCompat.from(context).cancel(TAG_PERSONAL, ID_STUDY_SEAT)
+    /** 收掉「我坐这儿」的提醒，标题还是 [title] 的那条留着（null = 都收）。 */
+    fun cancelStudySeatExcept(context: Context, title: String?) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter {
+            it.tag == TAG_PERSONAL && it.id == ID_STUDY_SEAT &&
+                it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() != title
+        }.forEach { manager.cancel(it.tag, it.id) }
+    }
 
     fun clearForDemo(context: Context) {
         val manager = context.getSystemService(android.app.NotificationManager::class.java)
