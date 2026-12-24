@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.emptyroom.LiveRoomQuery
+import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.emptyroom.parseLiveSnapshot
 import com.xjtu.toolbox.jiaocai.JiaocaiLogin
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ApiCore
@@ -55,29 +56,39 @@ internal interface CampusSiteExtension {
 
     fun isSiteLoginEntry(site: XJTULogin, url: Url): Boolean = false
     fun isSiteAuthFailure(type: LoginType, site: XJTULogin, code: Int, text: String): Boolean = false
+    fun prepareRequest(site: XJTULogin, original: CasRequest, sameOriginOnly: Boolean): CasRequest = original
 }
 
 /** 单个已提交账号的 Ktor 会话容器，统一管理 WebVPN 票据、CAS/MFA 登录、课表、实时教室与学术域访问。 */
 internal class CampusSession(
     val account: Account,
-    private val mfa: MfaCoordinator,
-    private val client: CasClient,
+    internal val mfa: MfaCoordinator,
+    internal val client: CasClient,
     private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
+    private val venueClientFactory: (() -> CasClient)? = null,
     private val classroomClientFactory: ((Boolean) -> CasClient)? = null,
-    private val gatewayCodec: WebVpnCodec? = null,
+    internal val gatewayCodec: WebVpnCodec? = null,
     private val gatewayFactory: ((RestrictedCasOrigins) -> CasClient)? = null,
-    private val academicHooks: AcademicSiteHooks? = AcademicDomainsSiteHooks,
-    private val siteExtension: CampusSiteExtension? = AcademicDomainsExtension,
-    private val allSitesViaWebVpn: Boolean = false,
+    private val academicHooks: AcademicSiteHooks? = CampusLifeSiteHooks,
+    private val siteExtension: CampusSiteExtension? = CampusLifeDomainsExtension,
+    internal val allSitesViaWebVpn: Boolean = false,
     private val validationClock: TimeSource = TimeSource.Monotonic,
     private val networkMode: () -> String = { SettingsStore().networkMode },
 ) {
     internal val lock = Mutex()
     private val identityType = MutableStateFlow(account.accountType)
-    private val sites = mutableMapOf<LoginType, XJTULogin>()
+    internal val sites = mutableMapOf<LoginType, XJTULogin>()
     private val validatedAt = mutableMapOf<XJTULogin, TimeMark>()
-    private val visitor = account.fpVisitorId ?: ByteArray(16) { secureRandomInt(256).toByte() }.toHex()
-    private var key = account.freshRsaPublicKey(Clock.System.now().toEpochMilliseconds())
+    internal val visitor = account.fpVisitorId ?: ByteArray(16) { secureRandomInt(256).toByte() }.toHex()
+    internal var key = account.freshRsaPublicKey(Clock.System.now().toEpochMilliseconds())
+    internal val hello = MutableStateFlow<HelloProfile?>(null)
+    val cachedHello = hello.asStateFlow()
+    internal val venueClient by lazy {
+        checkNotNull(venueClientFactory).invoke().also { isolated ->
+            check(isolated.isolatedOrigins is VenueOrigins)
+            lifetime.invokeOnCompletion { isolated.close() }
+        }
+    }
     internal val lifetime = Job()
     private val gatewayTickets = AccountGatewayTickets().also { tickets ->
         lifetime.invokeOnCompletion { tickets.close() }
@@ -300,6 +311,11 @@ internal class CampusSession(
                 visitor,
                 key,
             )
+            LoginType.VENUE -> {
+                ensureGateway(venueClient, interactive)
+                VenueLogin(venueClient, visitor, key, requireHttpsCredentials = true)
+            }
+            LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
             else -> siteExtension?.createLogin(type, transport, visitor, key, identity)
                 ?: error("${type.label}暂未接入")
         }
@@ -564,11 +580,12 @@ internal class CampusSession(
         val target = Url(original.url)
         val site = ensure(type, interactive)
         val isGet = original.form == null && original.json == null
+        val request = siteExtension?.prepareRequest(site, original, sameOriginOnly) ?: original
         lifetime.ensureActive()
         val response = exchangeAtSite(
             type,
             site,
-            original,
+            request,
             followRedirects = isGet || (!sameOriginOnly && site.client.isolatedOrigins == null),
             sameOriginOnly = sameOriginOnly,
             streamHook = streamHook,
@@ -700,6 +717,11 @@ internal class CampusSession(
     }
 
     companion object {
+        internal const val WEBVPN_HOST = WebVpnUrl.INSTITUTION
+        // HTTP 图书馆服务的 HTTPS 网关入口。
+        const val LIBRARY_GATEWAY =
+            "https://$WEBVPN_HOST/http-8086/77726476706e69737468656265737421e2f00f902e322648741c9ce29d51367bae38"
+
         private fun needsWebVpnLogin(url: Url): Boolean =
             WebVpnUrl.isLoginLanding(url) || XJTULogin.casPath(url) != null
     }

@@ -205,7 +205,7 @@ internal suspend fun CampusSession.markLmsRead(receipt: LmsMessageApi.Receipt): 
 }
 
 // 仅已知只读请求允许在确认会话失效后重登重试一次，每次重试均重建身份请求头。
-private suspend fun CampusSession.readAuthenticated(
+internal suspend fun CampusSession.readAuthenticated(
     type: LoginType,
     interactive: Boolean,
     expired: (String) -> Boolean,
@@ -226,7 +226,7 @@ private suspend fun CampusSession.readAuthenticated(
     throw AuthExpiredException(type.label)
 }
 
-private suspend fun CampusSession.sessionApi(
+internal suspend fun CampusSession.sessionApi(
     type: LoginType,
     interactive: Boolean,
     read: Boolean,
