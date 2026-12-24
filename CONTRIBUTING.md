@@ -237,6 +237,15 @@ Review 与合并：
 - 共享层（`:shared:{model,navigation,designsystem,network}`、`:feature:*`、`:core`）同时有 iOS 目标（`iosArm64`、`iosSimulatorArm64`）。新增 `expect` 时要在 `iosMain` 补 `actual`，暂时做不了的可以先 `TODO()` 或返回空值并写明原因。iOS 的 klib 在 Windows、Linux 上也能编，例如 `./gradlew :shared:model:compileKotlinIosArm64`；链接与运行要在 Mac 上，见 [`iosApp/README.md`](iosApp/README.md)。`pr-gate` 不检查 iOS 编译；`iOS Build` 只在 iOS 自己的文件变动或手动触发时运行。
 - 只做 Android 的开发者可以在用户级 `~/.gradle/gradle.properties`（不进仓库）写 `toolbox.ios=false` 关掉 iOS 目标，省去 Kotlin/Native 工具链下载与同步时间；不得在仓库根的 `gradle.properties` 或 CI 里关掉它。
 
+新功能写在哪：
+
+- 新功能**必须**写在公共层（`commonMain`），包括页面、ViewModel、取数和解析、文案、各种判断规则。写在 `app` 里的功能只有 Android 能用，桌面、Web、鸿蒙和 iOS 都要等人再搬一遍；
+- 只有必须调各端私有接口的部分才写在 `app` 或 `androidMain`：弹通知、定时唤醒、后台任务，读写系统日历、定位、蓝牙、相机、录音，桌面小组件，以及应用内更新、一镜到底、自动勿扰这类 Android 才有的功能；
+- 用到这些接口时，也只把调系统的部分留在 Android。什么时候提醒、提醒什么这类规则写在公共层，留接口给各端实现；
+- 需要直连学校的功能代码照旧放 `:data`（见下方模块说明）；
+- 公共层不加没有鸿蒙（`ohosArm64`）版本的库，也不用 Compose 1.13 才有的接口：鸿蒙端直接编译公共层源码，目前是 Compose 1.12；
+- PR 往 `app` 加了新文件的，必须在描述里说明为什么不能放公共层。
+
 模块依赖方向：
 
 - `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖；
@@ -272,6 +281,7 @@ Review 与合并：
 | [`docs/api-contract.md`](docs/api-contract.md) | serve 模式运行方式与 `/api/*` 契约 |
 | [`docs/archive-format.md`](docs/archive-format.md) | 三端通用的存档格式 |
 | [`docs/pidai.md`](docs/pidai.md) | 小岱：中断、结果卡、读文档、语音输入、MCP |
+| [`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱 Rive 角色原型：结论、素材属性、体积与开销 |
 | [`docs/plugins.md`](docs/plugins.md) | Android 插件：包格式、API、构建与安装、限制 |
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 首页卡片「一镜到底」转场 |
 | [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 界面约定：刻度、颜色、页面骨架与 MIUIX 组件、COUI 玻璃件 |

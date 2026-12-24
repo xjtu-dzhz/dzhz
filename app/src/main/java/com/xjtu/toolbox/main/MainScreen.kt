@@ -199,7 +199,8 @@ internal fun MainScreen(
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
     val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
-    val bar = remember(barIds) { BarTab.barOf(barIds) }
+    // 放上来的功能的图标跟着主题走
+    val bar = remember(barIds, com.xjtu.toolbox.ui.skin.AppSkins.current) { BarTab.barOf(barIds) }
     val shellTabs = remember(bar) { androidShellTabs(bar) }
     val pidaiInBar = bar.any { it.core == BottomTab.PIDAI }
     LaunchedEffect(bar) { tabs.bar = bar }
@@ -227,11 +228,11 @@ internal fun MainScreen(
     val search = rememberHomeSearch()
     val homeSearchContent: @Composable () -> Unit = {
         MainHomeSearchBar(search.state, search.style, search.query, { search.query = it },
-            search.expanded, { search.keyboard?.hide() }, { search.expanded = false })
+            search.expanded, { search.keyboard?.hide() }, search::cancel)
     }
     val homeSearchBody: @Composable (Dp) -> Unit = { top -> HomeSearchResults(top, search, router, pageDeps, loginState) }
     // 只在首页自己在最上面时拦返回：搜索页留在下面时，返回归上面那一页
-    BackHandler(enabled = search.expanded && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) { search.expanded = false }
+    BackHandler(enabled = search.expanded && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) { search.cancel() }
     LaunchedEffect(bar) {
         snapshotFlow { selectedTab() }.collect { if (it != BottomTab.HOME) search.expanded = false }
     }
@@ -273,7 +274,7 @@ internal fun MainScreen(
     // 只有手动点 tab 才震动，程序切 tab 不震
     val haptics = rememberHaptics()
 
-    val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics)
+    val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics, demo != null)
     val onSelectTab = pidai.onSelectTab
 
     val titleSwipeStep = rememberTitleSwipeStep(bar, selectedBarTab().id, onSelectTab)
@@ -355,9 +356,9 @@ internal fun MainScreen(
                 .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         },
         tabArt = tabArt,
-        // 小岱球：玻璃胶囊右边一块玻璃、悬浮胶囊右边一颗圆盘，经典栏最右一格，侧栏最底下（#557）
+        // 小岱：站在底栏上沿靠右，宽屏放在侧栏最底下（#557）
         barAccessory = { form ->
-            // 搜索打开时收起：占位留着，免得底栏胶囊跟着变宽
+            // 搜索打开时收起
             val shown = androidx.compose.animation.core.animateFloatAsState(if (search.expanded) 0f else 1f, label = "orbShown")
             com.xjtu.toolbox.agent.PidaiOrb(
                 modifier = if (search.expanded) Modifier.pointerInput(Unit) {
@@ -367,6 +368,8 @@ internal fun MainScreen(
                 // 子页上的悬浮球接手时由锚点把这颗整颗藏起（同一帧硬切，见 PidaiStageHost）
                 anchor = pidaiStage.barAnchor,
                 form = form,
+                motion = pidaiStage.barMotion,
+                strolls = form != com.xjtu.toolbox.shell.ShellBarAccessoryForm.RAIL && !search.expanded && !pidaiStage.hover,
                 voice = pidaiStage.voice,
                 onTap = pidai.onTap,
                 onHoldStart = pidai.onHoldStart,
@@ -374,6 +377,7 @@ internal fun MainScreen(
                 onBoundsChange = { pidaiAnchor = it },
             )
         },
+        barAnchor = pidaiStage.dockAnchor,
         topBar = { shellTab, handles ->
             // 顶栏留在这一端：它有 Android 的扫一扫图标（`R.drawable.ic_scan`）与每格自己的表头槽位。
             // 每页一份，按这一页自己的格子画，不看当前选中项
@@ -481,7 +485,7 @@ internal fun MainScreen(
                                 // 收起时反过来长回来。
                                 searchState = search.state,
                                 searchStyle = search.style,
-                                onSearchExpand = { search.expanded = true },
+                                onSearchExpand = search::open,
                                 searching = search.expanded,
                                 showInboxBadge = demo == null,
                             )
@@ -566,21 +570,39 @@ private class HeaderSlots {
 private class HomeSearch(
     expandedState: androidx.compose.runtime.MutableState<Boolean>,
     queryState: androidx.compose.runtime.MutableState<String>,
+    cancelledState: androidx.compose.runtime.MutableState<Boolean>,
     val state: CouiTopAppBarSearchState,
     val style: CouiToolbarStyle,
     val keyboard: androidx.compose.ui.platform.SoftwareKeyboardController?,
 ) {
     var expanded by expandedState
     var query by queryState
+
+    private var cancelled by cancelledState
+
+    /** 上次是主动取消的就从空白开始；点结果切去底栏那一格再回来，输入还在。 */
+    fun open() {
+        if (cancelled) query = ""
+        cancelled = false
+        expanded = true
+    }
+
+    /** 点「取消」或按返回：放弃这次搜索。输入留到下次打开再清，结果层淡出那一下还看得见，这时清会闪一下默认页。 */
+    fun cancel() {
+        cancelled = true
+        expanded = false
+    }
 }
 
 @Composable
 private fun rememberHomeSearch(): HomeSearch {
     val expandedState = rememberSaveable { mutableStateOf(false) }
     val queryState = rememberSaveable { mutableStateOf("") }
+    val cancelledState = rememberSaveable { mutableStateOf(false) }
     return HomeSearch(
         expandedState,
         queryState,
+        cancelledState,
         rememberCouiTopAppBarSearchState(expandedState.value),
         CouiTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true),
         LocalSoftwareKeyboardController.current,
@@ -635,11 +657,15 @@ private fun rememberPidaiActions(
     selectedBarTab: () -> BarTab,
     pidaiStage: PidaiStage,
     haptics: com.xjtu.toolbox.ui.HapticsController,
+    demo: Boolean,
 ): PidaiActions {
     val context = LocalContext.current
-    // 打开小岱：首页进小岱子页，其余页弹出大半屏
+    // 打开小岱：每一格都一样，底栏就地变成输入框。小岱自己那一格上已经有输入框，不再叠一个；演示里没有这张卡片
     val openPidai: () -> Unit = {
-        if (selectedBarTab().core == BottomTab.HOME) router.selectTab(BottomTab.PIDAI) else pidaiStage.hover = true
+        if (demo) router.selectTab(BottomTab.PIDAI) else if (selectedBarTab().core != BottomTab.PIDAI) {
+            pidaiStage.hover = true
+            pidaiStage.speak()
+        }
     }
     // 点小岱：带上当前页打开；并让它在首屏说句闲话（闲话气泡收掉，正事气泡保留）
     val onTap: () -> Unit = tap@{
@@ -647,11 +673,8 @@ private fun rememberPidaiActions(
         haptics.tick()
         pidaiStage.tap(openPidai)
         if (ProactiveBubbleHost.message?.id == ProactiveRules.CHATTER_ID) ProactiveBubbleHost.clear()
-        ProactiveRules.pickOnTap(context)?.let { line ->
-            ProactiveRules.markTapped(context, line)
-            ProactiveBubbleHost.heroLine = line.text
-            ProactiveBubbleHost.heroPokes++
-        }
+        // 有卡片时说在输入框里（打开要等截图，所以在 openPidai 里说），没有卡片的两种情况说在小岱页首屏
+        if (demo || selectedBarTab().core == BottomTab.PIDAI) pidaiStage.speak()
     }
     // 按住小岱球：开始听；松手转写，识别出的话带着当前页直接交给小岱，打开方式同点击
     val onHoldStart: () -> Unit = { if (router.canOpen(AppRoute.Agent)) pidaiStage.holdStart(openPidai) }
@@ -660,7 +683,12 @@ private fun rememberPidaiActions(
         val item = bar.firstOrNull { it.id == tab.id } ?: return@select
         if (!router.canSelect(item)) return@select
         if (tab.id == BottomTab.PIDAI.name) {
-            onTap()
+            // 底栏上的小岱格是去那一页；已经在那儿就当戳了它一下
+            if (selectedBarTab().core == BottomTab.PIDAI) onTap() else {
+                haptics.tick()
+                ProactiveBubbleHost.clear()
+                tabs.selectedId = tab.id
+            }
         } else {
             if (tab.id != selectedBarTab().id) haptics.tick()
             ProactiveBubbleHost.clear()
@@ -737,7 +765,7 @@ private fun onMainBack(
 ) {
     when {
         qr.show -> qr.show = false
-        search.expanded -> search.expanded = false
+        search.expanded -> search.cancel()
         // 先退回上一格（当前页缩回自己的按钮）；没有历史了再回首页
         tabs.back(bar.mapTo(HashSet()) { it.id }) -> Unit
         selectedTab() != BottomTab.HOME -> tabs.jumpHome()
@@ -838,6 +866,8 @@ private fun MainProactiveBubble(handles: ShellHandles, msg: ProactiveMessage, ma
             // 气泡说的事收纳里也有一份：点开就是看过，别让收纳的红点还挂着
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(msg.inboxIds, msg.inboxCategory)
             val route = msg.openRoute
+            // 去收纳的气泡说的是某一条消息：落到「消息」栏并打开它，不停在待办
+            if (route == AppRoute.Inbox) msg.inboxIds.firstOrNull()?.let(com.xjtu.toolbox.inbox.InboxFocus::request)
             when {
                 route != null -> router.open(route)
                 msg.prompt.isNotBlank() -> {

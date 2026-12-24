@@ -15,7 +15,7 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.background
@@ -264,7 +264,6 @@ fun BrowserScreen(
     demoProfile: Boolean = false,
     onBack: () -> Unit
 ) {
-    com.xjtu.toolbox.main.PidaiAvoidWebView()
     var currentUrl by remember { mutableStateOf(initialUrl) }
     var isLoading by remember { mutableStateOf(waiting || awaitWebSsoBeforeLoad) }
     var pageTitle by remember { mutableStateOf("浏览器") }

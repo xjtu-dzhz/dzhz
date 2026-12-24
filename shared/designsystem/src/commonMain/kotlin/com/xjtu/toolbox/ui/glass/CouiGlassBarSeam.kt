@@ -1,12 +1,16 @@
 package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import com.xjtu.toolbox.ui.glass.coui.MobileBarRenderer
+import com.xjtu.toolbox.ui.glass.coui.MobileGlassNavigation
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
- * 页面内容的采样源。Android 由 COUI 的 `CouiBackdrop` 实现（GraphicsLayer 录制 + 逐帧重绘），
- * 其它平台没有实现，[rememberCouiGlassBarBackdrop] 返回 null。
+ * 页面内容的采样源，由 COUI 的 `CouiBackdrop` 实现（GraphicsLayer 录制 + 逐帧重绘）。画不出玻璃时 [rememberCouiGlassBarBackdrop] 返回 null。
  */
 interface CouiGlassBarBackdrop {
     /** 把采样层挂到页面内容节点上。同一子树只能挂一次。 */
@@ -14,7 +18,7 @@ interface CouiGlassBarBackdrop {
 
     /**
      * 把这层采样源当普通面板采样用（[CouiGlassPanel] 的 `pageBackdrop`）。
-     * Android 上就是同一个 `CouiBackdrop`；其它平台没有实现。
+     * 平台后端可以返回同一采样层，或当前登记的正文层。
      */
     fun asPageBackdrop(): CouiPageBackdrop?
 
@@ -48,42 +52,59 @@ fun SampleForGlassBar(page: CouiPageBackdrop?, active: Boolean = true) {
 }
 
 /**
- * 当前平台能不能跑 COUI 的 AGSL 浮层材质（只有 Android）。
- *
- * AGSL 管线整包移植在 androidMain/coui：COUI-Kit 0.0.1-alpha10 的浮层材质、边缘光、内发光、
- * 轮廓光、阴影与焦散、融球、弹簧与跟手光，外加 `NavigationBar` 本体（三主体底栏）。
- * 页面采样层由 [rememberCouiGlassBarBackdrop] 挂在内容节点上，底栏按 `CouiFloatingSurface` 的
- * bounds 采样。非 Android 平台时玻璃底栏不画（宿主应改走经典底栏，见 `glassNavStyle`）。
+ * 这台设备画不画得出玻璃底栏和玻璃顶栏。安卓恒为 true（15 以下是简化材质），
+ * 桌面、网页看有没有显卡加速。为 false 时宿主走经典底栏（见 `glassNavStyle`）、顶栏是实底。
  */
 val couiGlassBarSupported: Boolean get() = couiGlassBarPlatformSupported()
 
 expect fun couiGlassBarPlatformSupported(): Boolean
 
-/** 页面背后的采样源；非 Android 平台返回 null。 */
+/** 页面背后的采样源；画不出玻璃时返回 null。 */
 @Composable
-expect fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop?
+fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
+    if (!couiGlassBarSupported) return null
+    val shell = rememberCouiPageBackdrop() ?: return null
+    return remember(shell) { shell.createBarBackdrop() }
+}
 
 /**
- * 整条 COUI 底栏：Android 的 actual 是 COUI-Kit `NavigationBar` 的移植——`CouiFloatingRenderer`
- * 材质与融球、Skia 材质滤镜、网格投影、`CouiTouchMotion` 拖动形变与 `CouiPressMotion` 按压，
- * 手势规则照原厂；格子排法是本 App 的（选中格展开出文字，底下一枚药丸跟着滑）。
- *
- * 只在 [couiGlassBarSupported] 为真且 [backdrop] 非 null 时由 `GlassBottomTabs` 调用；
- * 其它平台的 actual 是空实现，永远不会到达。
+ * 共享玻璃底栏入口：渲染器只提供材质表面和触摸反馈，标签绑定、布局与药丸滑移由共享底栏负责。
  *
  * @param tabs 底栏各格
+ * @param maxWidth 胶囊最多多宽，居中
+ * @param capsuleModifier 挂在胶囊本体上（不含四周的边距），用来报告它的位置
  * @param selectedIndex 选中格序号，-1 = 一格都不高亮（移植时放宽的宿主接缝，原厂不允许 -1）
- * @param accessory 胶囊右边的圆形附件，见 [GlassBarAccessory]
  */
 @Composable
-expect fun CouiGlassBottomBar(
+fun CouiGlassBottomBar(
     backdrop: CouiGlassBarBackdrop,
     tabs: List<GlassTab>,
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    accessory: (@Composable () -> Unit)? = null,
-)
+    maxWidth: Dp = Dp.Infinity,
+    capsuleModifier: Modifier = Modifier,
+) {
+    val renderer = backdrop as? MobileBarRenderer ?: return
+    val dark = LocalIsDarkTheme.current
+    renderer.Surface(dark) { surface ->
+        MobileGlassNavigation(
+            modifier = modifier,
+            insets = surface.insets,
+            itemCount = tabs.size,
+            selectedIndex = selectedIndex,
+            dark = dark,
+            itemContent = { index, selected -> tabs[index].content(this, selected) },
+            onSelection = onTabSelected,
+            menuMaxWidth = maxWidth,
+            capsuleModifier = capsuleModifier,
+            rowSurface = surface.row,
+            isCancelled = surface.isCancelled,
+            feedback = surface.feedback,
+            menu = surface.menu,
+        )
+    }
+}
 
 /** 供宿主把采样源一路传到底栏；null 时玻璃底栏不画。 */
 val LocalCouiGlassBarBackdrop = staticCompositionLocalOf<CouiGlassBarBackdrop?> { null }
