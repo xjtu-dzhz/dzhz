@@ -9,6 +9,7 @@ import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.booleanValue
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.safeParseJsonObject
+import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.auth.CasForm.extractAccountChoices
 import com.xjtu.toolbox.auth.CasForm.extractAlertMessage
 import com.xjtu.toolbox.auth.CasForm.extractExecutionValue
@@ -377,6 +378,9 @@ open class XJTULogin(
         serviceUrl = runCatching { casService(loginUrl) }.getOrDefault("")
 
         Log.d(TAG, "init: responseBodyLen=${responseBody.length}")
+        if (response.code >= 400) {
+            response.logErrorChain(TAG, loginUrl.redactUrl())
+        }
 
         // 提取 execution value（如果页面是登录表单）
         executionInput = extractExecutionValue(responseBody)

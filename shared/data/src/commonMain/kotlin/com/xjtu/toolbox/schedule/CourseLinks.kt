@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-/** Android and desktop session bindings. Course matching and refresh rules live in CourseLinkCache. */
+/** Android 与桌面端会话绑定；课程匹配与刷新规则位于 CourseLinkCache。 */
 object CourseLinks {
     private val sealedTerms: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile private var storageAttached = false
@@ -54,7 +54,7 @@ object CourseLinks {
     ): SlotAttendanceMarks? {
         val cache = caches()
         return withContext(Dispatchers.IO) {
-            cache.attendance(accountType == AccountType.POSTGRADUATE, termCode, termCode in sealedTerms, storageAttached) {
+            cache.attendance(accountType == AccountType.POSTGRADUATE, termCode, termCode in sealedTerms, { storageAttached }) {
                 manager?.ensureSite(LoginType.ATTENDANCE, userInitiated = userInitiated, silent = true)
                     ?.let(::AppAttendanceSource)
             }

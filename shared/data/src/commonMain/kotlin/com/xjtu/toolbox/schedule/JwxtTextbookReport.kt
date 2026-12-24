@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.CasLoginPages
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.auth.JwxtSite
@@ -33,7 +34,7 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
             check(hidden.isNotEmpty()) { "教材报表表单缺少参数" }
             html = transport.send(url, hidden, headers)
         }
-        checkPage(html)
+        checkInitPage(html)
         val inline = parseTextbookTable(html)
         if (inline.isNotEmpty()) return inline
         val id = extractFrSessionId(html) ?: error("教材报表初始化失败（未获取到会话ID），请重试")
@@ -48,11 +49,21 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
         val now = Clock.System.now().toEpochMilliseconds()
         val url = "$report?_=$now&__boxModel__=true&op=page_content&sessionID=$id&pn=$number"
         return transport.send(url, null, mapOf(CasRequest.AJAX_HEADER, "Referer" to report))
-            .also(::checkPage)
+            .also(::checkContentPage)
     }
 
-    private fun checkPage(html: String) {
+    private fun checkInitPage(html: String) {
         if ("openplatform" in html || "login" in html && "SessionMgr" !in html) throw AuthExpiredException("教材报表")
+        checkFrError(html)
+    }
+
+    private fun checkContentPage(html: String) {
+        // 分页内容可能包含名为 login 的教材标题，只用登录页特征判定会话失效。
+        if ("openplatform" in html || CasLoginPages.isAuthFailureResponse(html)) throw AuthExpiredException("教材报表")
+        checkFrError(html)
+    }
+
+    private fun checkFrError(html: String) {
         if ("FR-Engine_Error" in html || "error_iframe" in html || "出错页面" in html) {
             throw RuntimeException("教务服务器报表异常：${extractFrErrorMessage(html)}")
         }

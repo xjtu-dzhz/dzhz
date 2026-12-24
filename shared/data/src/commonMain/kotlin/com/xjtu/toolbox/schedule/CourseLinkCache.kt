@@ -15,7 +15,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.minus
 import kotlin.time.Clock
 
-/** One account session. Keep LMS and attendance independent so neither blocks the other. */
+/** 单账号会话内的课程关联缓存；思源学堂与考勤互不阻塞。 */
 internal class CourseLinkCache(
     private val accountId: String?,
     private val current: () -> Boolean,
@@ -50,13 +50,13 @@ internal class CourseLinkCache(
         postgraduate: Boolean,
         term: String,
         sealedTerm: Boolean,
-        storage: Boolean,
+        storageEnabled: () -> Boolean,
         source: suspend () -> AttendanceSource?,
     ): SlotAttendanceMarks? = attendanceLock.withLock {
         optional {
             val key = postgraduate to term
             marks?.takeIf { it.first == key }?.let { return@optional it.second }
-            val shard = if (storage) Store.load(postgraduate, term, accountId) else null
+            val shard = if (storageEnabled()) Store.load(postgraduate, term, accountId) else null
             val plan = Store.planFor(shard, sealedTerm, force = false)
             if (plan == Store.Plan.NONE && shard != null) return@optional attendanceMarksOf(shard.records)
             val api = source() ?: return@optional null
@@ -68,7 +68,8 @@ internal class CourseLinkCache(
             val index = attendanceMarksOf(records)
             currentCoroutineContext().ensureActive()
             publishIfCurrent {
-                if (storage && matched != null) {
+                // 回写时刻再次核对当前落盘开关，避免刷新途中关闭持久化后仍写入分片。
+                if (storageEnabled() && matched != null) {
                     saveAttendanceShard(postgraduate, term, records, incremental, sealedTerm, shard)
                 }
                 marks = key to index
@@ -101,9 +102,9 @@ internal class CourseLinkCache(
         incremental: Boolean,
         shard: Store.Shard?,
     ): List<AttendanceWaterRecord> {
-        // Without a matching semester ID, only explicitly labelled rows are trustworthy (#1025).
+        // 没有匹配到学期编号时，仅信任显式带有学期标记的记录（#1025）。
         val fresh = all.filter {
-            term.isBlank() || it.termString == term || (matched != null && it.termString.isBlank())
+            term.isBlank() || it.termString == term || matched != null && it.termString.isBlank()
         }
         return if (incremental && shard != null) Store.merge(fresh, shard.records) else fresh
     }

@@ -7,7 +7,7 @@ import kotlinx.coroutines.CancellationException
 /** 「登录态失效」这一类失败。 */
 interface SessionExpiredFailure
 
-/** The operation belongs to a campus account that is no longer active. */
+/** 当前操作归属于已失效的校园账号。 */
 interface AccountSwitchedFailure
 
 /** 统一认证拒绝本轮请求，其他站点也不能继续尝试。 */

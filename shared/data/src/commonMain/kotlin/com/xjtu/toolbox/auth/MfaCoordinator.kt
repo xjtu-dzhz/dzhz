@@ -33,7 +33,7 @@ class MfaRequest(
     internal fun reject() { _rejections.value++ }
 }
 
-/** One prompt queue per session, kept across screen navigation. */
+/** 每个会话维护一个 MFA 询问队列，跨页面切换保持不丢。 */
 class MfaCoordinator : MfaDialogSource {
     private val _activeMfaRequest = MutableStateFlow<MfaRequest?>(null)
     override val activeMfaRequest: StateFlow<MfaRequest?> = _activeMfaRequest
@@ -57,7 +57,6 @@ class MfaCoordinator : MfaDialogSource {
         return {
             if (detached.compareAndSet(false, true)) {
                 mfaHosts.update { it - 1 }
-                if (mfaHosts.value == 0) _activeMfaRequest.value?.cancel()
             }
         }
     }

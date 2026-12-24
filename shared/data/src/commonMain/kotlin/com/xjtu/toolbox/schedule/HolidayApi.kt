@@ -5,7 +5,7 @@ import kotlinx.datetime.LocalDate
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-/** JVM transport for the shared mobile holiday calendar. */
+/** 移动端共享节假日日历的 JVM 传输实现。 */
 object HolidayApi {
     private val client = HttpClients.base.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)

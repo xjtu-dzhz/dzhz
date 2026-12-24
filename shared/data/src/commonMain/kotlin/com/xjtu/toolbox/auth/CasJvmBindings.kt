@@ -12,7 +12,7 @@ import okio.BufferedSink
 import java.net.CookieManager
 import java.net.CookiePolicy
 
-// JVM/Android retain their existing OkHttp API and interceptors. Only I/O changes on Native.
+// JVM 与 Android 保留既有 OkHttp 接口和拦截器；仅 Native 端替换底层 IO。
 typealias CasClient = OkHttpClient
 typealias CasAuthRequest = Request
 typealias CasCookieJar = CookieJar
@@ -195,6 +195,26 @@ internal fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
 
 internal fun CasResponse.casRoute(): List<CasUrl> =
     generateSequence(this) { it.priorResponse }.map { it.request.url }.toList().reversed()
+private fun String.redactTicket(): String = replace(Regex("""(ticket=)[^&#\s]+"""), "$1…")
+
+internal fun CasResponse.logErrorChain(tag: String, loginUrl: String) {
+    val chain = generateSequence(this) { it.priorResponse }.toList().reversed()
+    com.xjtu.toolbox.platform.Log.w(tag, "init: HTTP $code for loginUrl=$loginUrl")
+    chain.forEachIndexed { i, r ->
+        val raw = r.request.url.toString()
+        val plain = com.xjtu.toolbox.webvpn.WebVpnUtil.getOriginalUrl(raw) ?: raw
+        com.xjtu.toolbox.platform.Log.w(tag, "  hop$i ${r.code} $plain")
+        r.header("Location")?.let {
+            com.xjtu.toolbox.platform.Log.w(tag, "  hop$i Location: ${it.redactTicket()}")
+        }
+        r.headers("Set-Cookie").takeIf { it.isNotEmpty() }?.let { list ->
+            com.xjtu.toolbox.platform.Log.w(tag, "  hop$i Set-Cookie names: ${list.joinToString { it.substringBefore('=') }}")
+        }
+        if (i == chain.lastIndex) {
+            com.xjtu.toolbox.platform.Log.w(tag, "  hop$i rawUrl: ${raw.redactTicket()}")
+        }
+    }
+}
 internal fun CasUrl.casResolve(location: String) = resolve(location)
 internal fun CasUrl.casHttpsHost(host: String) = newBuilder().scheme("https").host(host).port(443).build()
 internal fun CasUrl.casSetParameter(key: String, value: String) = newBuilder().setQueryParameter(key, value).build()
