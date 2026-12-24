@@ -265,7 +265,7 @@ class BoundedZipTest {
         private val CRC_TABLE = UIntArray(256) { index ->
             var c = index.toUInt()
             repeat(8) {
-                c = if ((c and 1u) != 0u) (c shr 1) xor 0xEDB88320u else c shr 1
+                c = if (c and 1u != 0u) (c shr 1) xor 0xEDB88320u else c shr 1
             }
             c
         }
