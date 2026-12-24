@@ -43,3 +43,12 @@ interface KeyValueStore {
 
 /** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */
 expect fun keyValueStore(name: String, retainCorruptCopy: Boolean = true): KeyValueStore
+
+/** 可选接口：供私有快照可能被其他进程替换的后端实现。 */
+interface ProcessSnapshotStore : KeyValueStore {
+    /** 简短的同步读/改/写操作；切勿在其中执行网络请求或用户交互。 */
+    fun <T> withFreshSnapshot(block: () -> T): T
+}
+
+fun <T> KeyValueStore.withFreshSnapshot(block: () -> T): T =
+    if (this is ProcessSnapshotStore) withFreshSnapshot(block) else block()
