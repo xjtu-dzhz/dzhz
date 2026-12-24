@@ -626,7 +626,7 @@ fun agentWelcomePlainHero(title: String, facts: WelcomeFacts, now: LocalDateTime
 
 /** 问候头第二行那句闲话：`:app` 那份 `pickLine` 的简化版（没有「避开刚说过的那句」那一层）。 */
 private fun plainHeroLine(facts: WelcomeFacts, now: LocalDateTime): String =
-    ChatterPool.pick(now, emptyList(), facts.nextToday?.courseName, null, facts = facts.chatter)
+    ChatterPool.pick(now, emptyList(), facts.nextToday?.courseName, null, facts = facts.chatter, extra = ChatterPool.themed())
         ?.takeIf { !it.id.startsWith("app_") }
         ?.also(ChatterPool::reportShown)
         ?.text
