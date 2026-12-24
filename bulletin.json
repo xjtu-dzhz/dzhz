@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-24T02:24:31.821Z",
+  "updatedAt": "2026-12-24T02:28:18.832Z",
   "bulletins": [
     {
       "id": "2026-12-24-c43d",
@@ -9,10 +9,9 @@
       "mustAck": true,
       "block": true,
       "active": true,
-      "maxVersion": "6.5.0",
+      "maxVersion": "6.6.7",
       "targetVersion": "6.6.7",
       "targetVersionCode": 110,
-      "forceBelow": "6.6.7",
       "publishedAt": "2026-12-24T02:24:31.821Z"
     },
     {
