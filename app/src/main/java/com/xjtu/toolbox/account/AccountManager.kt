@@ -573,7 +573,7 @@ class AccountManager(
 
         private fun friendKeys(suffix: String) = listOf("list$suffix", "overlay$suffix")
 
-        private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix",
+        private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix", "term_reports$suffix",
             "avatar$suffix.jpg", "avatar$suffix.url", "avatar_custom$suffix.jpg")
 
         private val RECORD_PREFS = setOf(
@@ -581,15 +581,9 @@ class AccountManager(
             "attendance_records_ug", "attendance_records_pg", "inbox", "self_todos",
         )
 
-        /** 按账号后缀存放的 store 名。各 Store 自己拼后缀，改名要同步这里。 */
-        private val ACCOUNT_PREFS = listOf(
-            "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
-            "empty_room_cache", "study_seat", "agent_config", "library_seat_fact",
-            "agent_memory", "schedule_source", "schedule_changes", "dorm_power",
-            "payment_code", "schedule_unscheduled",
-            // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认
-            "campus_card_data_cache", "agent_shares", "degree",
-        ) + RECORD_PREFS
+        /** 按账号后缀存放的 store 名：各端共用的在 [AccountPreferences.names]，这里只补安卓自己的。各 Store 自己拼后缀，改名要同步。 */
+        private val ACCOUNT_PREFS =
+            (AccountPreferences.names + listOf("library_seat_fact", "course_colors_seen") + RECORD_PREFS).distinct()
     }
 }
 

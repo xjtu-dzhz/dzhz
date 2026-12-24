@@ -15,6 +15,19 @@
         <exclude domain="sharedpref" path="sites_*"/>
         <exclude domain="sharedpref" path="agent_config*"/>
         <exclude domain="sharedpref" path="agent_memory*"/>
+        <exclude domain="sharedpref" path="agent_shares*"/>
+        <exclude domain="sharedpref" path="agent_insight*"/>
+        <exclude domain="sharedpref" path="agent_usage*"/>
+        <exclude domain="sharedpref" path="agent_plan_added*"/>
+        <exclude domain="sharedpref" path="agent_post_published*"/>
+        <exclude domain="sharedpref" path="agent_activity_confirm*"/>
+        <exclude domain="sharedpref" path="agent_page_sessions*"/>
+        <exclude domain="sharedpref" path="pidai_tasks*"/>
+        <exclude domain="sharedpref" path="widget_balance*"/>
+        <exclude domain="sharedpref" path="library_seat_fact*"/>
+        <exclude domain="sharedpref" path="study_seat*"/>
+        <exclude domain="sharedpref" path="degree*"/>
+        <exclude domain="sharedpref" path="schedule_diff*"/>
         <exclude domain="sharedpref" path="campus_probe*"/>
         <exclude domain="sharedpref" path="github_community*"/>
         <exclude domain="sharedpref" path="campus_card*"/>
@@ -49,6 +62,19 @@
         <exclude domain="sharedpref" path="sites_*"/>
         <exclude domain="sharedpref" path="agent_config*"/>
         <exclude domain="sharedpref" path="agent_memory*"/>
+        <exclude domain="sharedpref" path="agent_shares*"/>
+        <exclude domain="sharedpref" path="agent_insight*"/>
+        <exclude domain="sharedpref" path="agent_usage*"/>
+        <exclude domain="sharedpref" path="agent_plan_added*"/>
+        <exclude domain="sharedpref" path="agent_post_published*"/>
+        <exclude domain="sharedpref" path="agent_activity_confirm*"/>
+        <exclude domain="sharedpref" path="agent_page_sessions*"/>
+        <exclude domain="sharedpref" path="pidai_tasks*"/>
+        <exclude domain="sharedpref" path="widget_balance*"/>
+        <exclude domain="sharedpref" path="library_seat_fact*"/>
+        <exclude domain="sharedpref" path="study_seat*"/>
+        <exclude domain="sharedpref" path="degree*"/>
+        <exclude domain="sharedpref" path="schedule_diff*"/>
         <exclude domain="sharedpref" path="campus_probe*"/>
         <exclude domain="sharedpref" path="github_community*"/>
         <exclude domain="sharedpref" path="campus_card*"/>

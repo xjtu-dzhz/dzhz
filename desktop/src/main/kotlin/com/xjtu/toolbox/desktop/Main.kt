@@ -109,6 +109,8 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
 
     // 启动时只跑一次的事放在组合之外：写在 application {} 里每次重组都会再跑
     // 只读实例不导入：键值写入会被写闸静默丢掉，导入标记却照样记下，之后这份存档就再也不导了（#1014）
+    // 档案里下载记录、教材书架按当前账号落盘：先把账号恢复出来，不然会写进「没有账号」的那一份，登录后看不到
+    if (lock.isOwner) runCatching { auth.restore() }.onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前恢复账号失败", it) }
     val archiveError = if (lock.isOwner) {
         runCatching { DesktopArchiveHost.maybeImportPendingArchive() }.exceptionOrNull()
     } else {
