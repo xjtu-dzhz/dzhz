@@ -23,6 +23,8 @@ import com.xjtu.toolbox.auth.VenueLogin
 import com.xjtu.toolbox.auth.VenueEndpoint
 import com.xjtu.toolbox.auth.VenueBrowserLinks
 import com.xjtu.toolbox.auth.XJTULogin
+import com.xjtu.toolbox.error.UserFacingFailure
+import com.xjtu.toolbox.error.isClosedNotice
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.util.encodeUrlComponent
 import kotlinx.coroutines.CancellationException
@@ -30,6 +32,8 @@ import kotlin.time.Clock
 
 internal data class VenueResponse(val code: Int, val body: String, val contentType: String = "")
 
+/** 还没到能预订的时间、当天不开放：学校给了原因就带出来，不当成「没有时段」。 */
+internal class VenueClosedFailure(message: String) : RuntimeException(message), UserFacingFailure
 
 /**
  * 体育场馆预约 API（202.117.17.144:8080，接口都在 `/web/` 下）。
@@ -51,6 +55,7 @@ internal class VenueApiCore(
     private val loginEpoch: () -> Long,
     private val decodeGbk: (ByteArray) -> String,
     private val noticeError: (String) -> RuntimeException = ::RuntimeException,
+    private val closedError: (String) -> RuntimeException = ::VenueClosedFailure,
 ) {
 
     companion object {
@@ -163,9 +168,12 @@ internal class VenueApiCore(
         val url = "${endpoint.url}?s_date=$date&serviceid=$serviceid"
         val body = fetchJson(ajaxRequest(url, "$BASE/product/show.html?id=$serviceid"))
         val root = runCatching { AppJson.parseToJsonElement(body) }.getOrNull() ?: return emptyList()
-        val items = root.takeIf { it.isObject }?.jsonObject
-            ?.get("object")?.takeIf { it.isArray }?.jsonArray
-            ?: return emptyList()
+        val reply = root.takeIf { it.isObject }?.jsonObject ?: return emptyList()
+        val items = reply["object"]?.takeIf { it.isArray }?.jsonArray?.takeIf { it.isNotEmpty() }
+        if (items == null) {
+            readString(reply, "message", "msg")?.fixGbk()?.takeIf(::isClosedNotice)?.let { throw closedError(it) }
+            return emptyList()
+        }
 
         return items.mapNotNull { element ->
             val item = element.takeIf { it.isObject }?.jsonObject ?: return@mapNotNull null
