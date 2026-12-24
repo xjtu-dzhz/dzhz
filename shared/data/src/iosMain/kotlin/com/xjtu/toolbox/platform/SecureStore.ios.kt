@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.platform
 
-import platform.Foundation.NSProcessInfo
+import kotlinx.cinterop.ExperimentalForeignApi
+import platform.posix.CLOCK_MONOTONIC_RAW
+import platform.posix.clock_gettime_nsec_np
 
 /**
  * iOS 侧安全存储占位实现。
@@ -13,9 +15,7 @@ actual fun secureKeyValueStore(name: String, legacyFallbackName: String?): KeyVa
 actual fun wipeSecureStore(name: String): Unit =
     throw NotImplementedError("iOS 侧钥匙串由 #1184 @yibinlin6 接入")
 
-/** iOS 单调时钟（毫秒），取系统运行时长。 */
+/** iOS 单调时钟（毫秒）。`systemUptime` 在手机休眠时会停，会话有效期会被算长，所以取休眠时照走的那一个。 */
+@OptIn(ExperimentalForeignApi::class)
 actual fun elapsedRealtimeMs(): Long =
-    (NSProcessInfo.processInfo.systemUptime * 1000.0).toLong()
-
-/** iOS 设备指纹兜底种子字段。 */
-actual fun stableDeviceFingerprintFields(): List<String> = listOf("iOS")
+    (clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW.toUInt()) / 1_000_000uL).toLong()

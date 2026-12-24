@@ -271,7 +271,7 @@ internal class CampusSession(
                 key,
             )
             else -> siteExtension?.createLogin(type, transport, visitor, key, identity)
-                ?: error("PR #4 暂未接入站点 ${type.label}，将在后续 PR 中通过 CampusSiteExtension 挂载")
+                ?: error("${type.label}暂未接入")
         }
     }
 
