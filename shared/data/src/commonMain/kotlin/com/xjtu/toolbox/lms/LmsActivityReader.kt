@@ -20,9 +20,8 @@ internal class LmsActivityReader(
         }
     }
 
-    suspend fun submitCount(id: Int): Int =
-        activity(id)["user_submit_count"].safeIntOrNull()?.takeIf { it >= 0 }
-            ?: error("无法确认该作业的提交次数")
+    /** 从没交过的作业可能没有这个字段或为 null，都是 0 次。 */
+    suspend fun submitCount(id: Int): Int = activity(id)["user_submit_count"].safeInt()
 
     suspend fun detail(id: Int, brief: LmsActivity?): LmsActivity {
         if (brief?.type == LmsActivityType.EXAM) {

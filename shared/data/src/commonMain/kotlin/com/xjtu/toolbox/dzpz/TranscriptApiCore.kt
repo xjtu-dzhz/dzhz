@@ -46,7 +46,7 @@ internal class TranscriptApiCore(
         private const val LOAD_FORM = "/api/workflow/reqform/loadForm"
         private const val LINKAGE = "/api/workflow/linkage/reqDataInputResult"
         private const val GENERATE = "/api/xjtuapi/procfiles"
-        private const val OPERATION = "/api/workflow/reqform/requestOperation"
+        internal const val OPERATION = "/api/workflow/reqform/requestOperation"
         private const val CHECK = "/api/xjtuapi/checksubmit"
         val formPaths = setOf(LOAD_FORM, LINKAGE, GENERATE, OPERATION, CHECK)
         private const val FORM_PAGE = DzpzDocuments.FORM_PAGE
@@ -594,9 +594,11 @@ internal class TranscriptApiCore(
 
     override suspend fun downloadPdf(url: String): ByteArray {
         Log.d(TAG, "downloadPdf: url=${url.redactUrl()}")
-        require(url.startsWith("$BASE/")) { "下载链接无效" }
+        // 学校返回的绝对地址可能写成 http，同一台主机统一走 https
+        val target = if (url.startsWith("http://${DzpzDocuments.HOST}/")) "https" + url.removePrefix("http") else url
+        require(target.startsWith("$BASE/")) { "下载链接无效" }
         val request = CasRequest(
-            url, headers = mapOf("Referer" to "$BASE$FORM_PAGE"), transcriptPdf = true,
+            target, headers = mapOf("Referer" to "$BASE$FORM_PAGE"), transcriptPdf = true,
         )
         return exchange(request).casUse { response ->
             if (response.code != 200) error("下载失败：HTTP ${response.code}")
