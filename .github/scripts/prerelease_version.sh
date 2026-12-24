@@ -24,8 +24,21 @@ fi
 
 # 防呆：AppChangelog 启动时 require 当前版本（预发布版按 X.Y.Z 匹配）有条目，
 # 缺了的话构建照样成功，但每个装上的人一打开就崩。
-if ! grep -qE "\"${BASE//./\\.}\"[[:space:]]*to[[:space:]]*VersionChangelog" app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt; then
-  echo "::error::AppChangelog.kt 缺少 \"$BASE\" 条目，${LABEL}会启动即崩。升版本号时请同时在 ENTRIES 顶部加一个条目（可先占位）"
+if ! BASE="$BASE" python3 - <<'PY'
+import json, os, sys
+base = os.environ["BASE"]
+entries = json.load(open("shared/model/src/commonMain/resources/content/changelog.json", encoding="utf-8"))
+ok = isinstance(entries, list) and any(
+    isinstance(e, dict)
+    and e.get("version") == base
+    and isinstance(e.get("items"), list)
+    and len(e["items"]) > 0
+    for e in entries
+)
+sys.exit(0 if ok else 1)
+PY
+then
+  echo "::error::shared/model/src/commonMain/resources/content/changelog.json 缺少 \"$BASE\" 条目（或 items 为空），${LABEL}会启动即崩。升版本号时请同时在数组顶部加一个条目（可先占位）"
   exit 1
 fi
 
