@@ -104,12 +104,28 @@ internal suspend fun performPull(
 }
 
 internal fun formatRemoteMeta(meta: RemoteBackupMeta): String {
+    if (!meta.exists && !meta.dirExists) return "连接成功，主目录可用；首次上传时将自动创建备份目录"
     if (!meta.exists) return "连接成功，远端目录尚未存在备份文件"
     val sizeText = meta.sizeBytes?.takeIf { it >= 0L }?.let(::formatByteSize)
     val modified = meta.lastModified.orEmpty().trim()
     val detail = listOfNotNull(sizeText, modified.takeIf { it.isNotEmpty() }?.let { "更新于 $it" })
         .joinToString(" · ")
     return if (detail.isEmpty()) "连接成功，远端已有备份" else "连接成功，远端已有备份（$detail）"
+}
+
+internal fun previewBackupFileUrl(serverUrl: String, remoteDir: String): Result<String> {
+    val base = com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy.validateServerUrl(serverUrl.trim())
+        .getOrElse { return Result.failure(it) }
+    val rawDir = remoteDir.trim().ifEmpty { WebDavSyncRecord.DEFAULT_REMOTE_DIR }
+    val cleanDir = com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy.normalizeRemoteDir(rawDir)
+        .getOrElse { return Result.failure(it) }
+    return Result.success(
+        com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy.buildFileUrl(
+            base,
+            cleanDir,
+            WebDavSyncRecord.DEFAULT_FILE_NAME,
+        ),
+    )
 }
 
 internal fun errorTextOf(error: Throwable): String =

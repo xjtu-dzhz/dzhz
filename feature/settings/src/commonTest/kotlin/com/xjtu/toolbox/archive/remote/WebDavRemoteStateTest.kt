@@ -62,4 +62,28 @@ class WebDavRemoteStateTest {
         assertFalse(isSameDestination(record, same.copy(remoteDir = "dzhz-backup")))
         assertFalse(isSameDestination(record, same.copy(username = "bob")))
     }
+
+    @Test
+    fun `formatRemoteMeta distinguishes auto-created backup dir`() {
+        val missingRootDir = com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta(
+            exists = false,
+            fileName = "dzhz-archive.zip",
+            dirExists = false,
+        )
+        assertEquals("连接成功，主目录可用；首次上传时将自动创建备份目录", formatRemoteMeta(missingRootDir))
+        assertEquals("连接成功，远端目录尚未存在备份文件", formatRemoteMeta(missingRootDir.copy(dirExists = true)))
+    }
+
+    @Test
+    fun `previewBackupFileUrl resolves default subdir and explicit root`() {
+        assertEquals(
+            "https://dav.jianguoyun.com/dav/dzhz-backup/dzhz-archive.zip",
+            previewBackupFileUrl("https://dav.jianguoyun.com/dav/", "").getOrThrow(),
+        )
+        assertEquals(
+            "https://dav.jianguoyun.com/dav/dzhz-archive.zip",
+            previewBackupFileUrl("https://dav.jianguoyun.com/dav", "/").getOrThrow(),
+        )
+        assertTrue(previewBackupFileUrl("https://dav.jianguoyun.com/dav", "../bad").isFailure)
+    }
 }

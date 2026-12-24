@@ -40,7 +40,7 @@ internal fun WebDavFormFields(
         TextField(
             value = serverUrl,
             onValueChange = onServerUrl,
-            label = "服务器地址（https://...）",
+            label = "WebDAV 主目录地址（如 https://dav.jianguoyun.com/dav/）",
             singleLine = true,
             enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
@@ -49,7 +49,7 @@ internal fun WebDavFormFields(
         TextField(
             value = remoteDir,
             onValueChange = onRemoteDir,
-            label = "远端目录（/ 表示根目录，留空默认 dzhz-backup）",
+            label = "备份子目录（默认 dzhz-backup，首次上传自动创建）",
             singleLine = true,
             enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
@@ -78,7 +78,7 @@ internal fun WebDavFormFields(
 }
 
 @Composable
-internal fun TransportPolicyNotice(state: UrlPolicyState) {
+internal fun TransportPolicyNotice(state: UrlPolicyState, serverUrl: String, remoteDir: String) {
     if (state.blank) return
     val colors = SemanticColors.current
     val (text, color) = when {
@@ -88,13 +88,22 @@ internal fun TransportPolicyNotice(state: UrlPolicyState) {
             "局域网明文 HTTP：仅在可信内网使用，Android/浏览器默认可能拦截" to colors.warning
         else -> "非局域网地址必须使用 HTTPS，已禁止明文上传/下载" to colors.danger
     }
-    NoticeBanner(text, color)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        NoticeBanner(text, color)
+        if (state.valid && state.policy != UrlTransportPolicy.INSECURE_PUBLIC_HTTP) {
+            previewBackupFileUrl(serverUrl, remoteDir).fold(
+                onSuccess = { NoticeBanner("备份位置：$it", colors.info) },
+                onFailure = { NoticeBanner("备份目录不正确：${errorTextOf(it)}", colors.danger) },
+            )
+        }
+    }
 }
 
 @Composable
 internal fun WebDavNotices(platformNotice: String?, persistCredentialsSupported: Boolean) {
     val colors = SemanticColors.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        NoticeBanner("直接填网盘 WebDAV 主目录地址即可，无需手动建文件夹，首次上传自动创建备份目录", colors.info)
         if (!platformNotice.isNullOrBlank()) NoticeBanner(platformNotice, colors.info)
         if (!persistCredentialsSupported) {
             NoticeBanner("当前平台密码仅本次会话有效，刷新后需重新输入", colors.warning)

@@ -38,6 +38,7 @@ data class RemoteBackupMeta(
     val sizeBytes: Long? = null,
     val lastModified: String? = null,
     val etag: String? = null,
+    val dirExists: Boolean = true,
 )
 
 /** 构造关闭重定向且带统一超时的 WebDAV 专用 Ktor 客户端。 */
@@ -79,24 +80,30 @@ class WebDavClient internal constructor(
         fun createHttpClient(engine: HttpClientEngine = toolboxEngine()): HttpClient = createWebDavHttpClient(engine)
     }
 
-    /** 探测目录可达性与鉴权状态，并读取目标备份文件元数据。 */
+    /** 探测目录可达性与鉴权状态；子目录返回 404 时补探主目录，区分「待自动创建」与「地址无效」。 */
     suspend fun testConnection(config: WebDavConfig): Result<RemoteBackupMeta> =
         withClient(config) { client, t ->
             val url = WebDavUrlPolicy.buildDirUrl(t.base, t.remoteDir)
-            val checkFile = client.prepareRequest(url) {
+            val status = client.prepareRequest(url) {
                 method = WebDavClientSupport.PROPFIND
                 header(HttpHeaders.Depth, "0")
                 applyAuth(t)
             }.execute { resp ->
                 WebDavClientSupport.guardStatus(resp.status)
-                when (resp.status) {
-                    HttpStatusCode.NotFound -> false
-                    HttpStatusCode.MethodNotAllowed, HttpStatusCode.NotImplemented -> true
-                    else -> if (resp.status.isSuccess()) true else error("WebDAV 连接失败（HTTP ${resp.status.value}）")
-                }
+                resp.status
             }
-            if (checkFile) fetchMeta(client, t) else RemoteBackupMeta(exists = false, fileName = t.fileName)
+            when {
+                status == HttpStatusCode.NotFound -> handleMissingTargetDir(client, t)
+                WebDavClientSupport.isProbeOk(status) -> fetchMeta(client, t)
+                else -> error("WebDAV 连接失败（HTTP ${status.value}）")
+            }
         }
+
+    private suspend fun handleMissingTargetDir(client: HttpClient, t: WebDavTarget): RemoteBackupMeta {
+        if (t.remoteDir.isEmpty()) error("WebDAV 主目录不存在（HTTP 404），请检查服务器地址")
+        WebDavClientSupport.verifyRootDir(client, t)
+        return RemoteBackupMeta(exists = false, fileName = t.fileName, dirExists = false)
+    }
 
     /** 发送 HEAD 读取目标备份文件元数据；404 返回 `exists = false`。 */
     suspend fun fetchMetadata(config: WebDavConfig): Result<RemoteBackupMeta> =

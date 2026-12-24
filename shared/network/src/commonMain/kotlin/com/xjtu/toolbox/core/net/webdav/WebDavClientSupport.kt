@@ -9,6 +9,7 @@ import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.basicAuth
+import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -74,21 +75,65 @@ internal object WebDavClientSupport {
         return Result.success(WebDavTarget(base, dir, file, c.username, c.password))
     }
 
+    fun isProbeOk(status: HttpStatusCode): Boolean =
+        status.isSuccess() || status == HttpStatusCode.MethodNotAllowed || status == HttpStatusCode.NotImplemented
+
+    suspend fun verifyRootDir(client: HttpClient, t: WebDavTarget) {
+        val rootUrl = WebDavUrlPolicy.buildDirUrl(t.base, "")
+        val status = client.prepareRequest(rootUrl) {
+            method = PROPFIND
+            header(HttpHeaders.Depth, "0")
+            applyAuth(t)
+        }.execute { resp ->
+            guardStatus(resp.status)
+            resp.status
+        }
+        when {
+            status == HttpStatusCode.NotFound -> error("WebDAV 主目录不存在（HTTP 404），请检查服务器地址")
+            isProbeOk(status) -> Unit
+            else -> error("WebDAV 主目录连接失败（HTTP ${status.value}）")
+        }
+    }
+
     suspend fun ensureDir(client: HttpClient, t: WebDavTarget) {
         if (t.remoteDir.isEmpty()) return
         val segments = t.remoteDir.split('/')
+        if (targetDirExists(client, t, segments)) return
         for (index in segments.indices) {
-            val url = WebDavUrlPolicy.buildDirUrlFromSegments(t.base, segments.subList(0, index + 1))
-            client.prepareRequest(url) {
-                method = MKCOL
-                applyAuth(t)
-            }.execute { resp ->
-                guardStatus(resp.status)
-                when {
-                    resp.status.isSuccess() || resp.status == HttpStatusCode.MethodNotAllowed -> Unit
-                    resp.status == HttpStatusCode.Conflict -> error("创建远端目录失败：上级目录不存在（HTTP 409）")
-                    else -> error("创建远端目录失败（HTTP ${resp.status.value}）")
-                }
+            createDirSegment(client, t, segments.subList(0, index + 1))
+        }
+    }
+
+    private suspend fun targetDirExists(client: HttpClient, t: WebDavTarget, segments: List<String>): Boolean {
+        val url = WebDavUrlPolicy.buildDirUrlFromSegments(t.base, segments)
+        val status = client.prepareRequest(url) {
+            method = PROPFIND
+            header(HttpHeaders.Depth, "0")
+            applyAuth(t)
+        }.execute { resp ->
+            guardStatus(resp.status)
+            resp.status
+        }
+        return when {
+            status.isSuccess() -> true
+            status == HttpStatusCode.NotFound ||
+                status == HttpStatusCode.MethodNotAllowed ||
+                status == HttpStatusCode.NotImplemented -> false
+            else -> error("检查远端目录失败（HTTP ${status.value}）")
+        }
+    }
+
+    private suspend fun createDirSegment(client: HttpClient, t: WebDavTarget, segments: List<String>) {
+        val url = WebDavUrlPolicy.buildDirUrlFromSegments(t.base, segments)
+        client.prepareRequest(url) {
+            method = MKCOL
+            applyAuth(t)
+        }.execute { resp ->
+            guardStatus(resp.status)
+            when {
+                resp.status.isSuccess() || resp.status == HttpStatusCode.MethodNotAllowed -> Unit
+                resp.status == HttpStatusCode.Conflict -> error("创建远端目录失败：上级目录不存在（HTTP 409）")
+                else -> error("创建远端目录失败（HTTP ${resp.status.value}）")
             }
         }
     }

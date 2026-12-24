@@ -113,10 +113,13 @@ class WebDavClientTest {
         assertEquals("Wed, 24 Dec 2026 10:00:00 GMT", meta.lastModified)
         assertEquals("\"etag-1\"", meta.etag)
 
-        val missingDirClient = clientOf(MockEngine {
-            respond("", HttpStatusCode.NotFound)
+        val missingDirClient = clientOf(MockEngine { request ->
+            if (request.url.encodedPath == "/dav/") respond("", HttpStatusCode.MultiStatus)
+            else respond("", HttpStatusCode.NotFound)
         })
-        assertFalse(missingDirClient.testConnection(httpsConfig).getOrThrow().exists)
+        val missingMeta = missingDirClient.testConnection(httpsConfig).getOrThrow()
+        assertFalse(missingMeta.exists)
+        assertFalse(missingMeta.dirExists)
 
         val methods = mutableListOf<String>()
         val fallbackClient = clientOf(MockEngine { request ->
@@ -180,6 +183,7 @@ class WebDavClientTest {
         val client = clientOf(MockEngine { request ->
             calls += request.method.value to request.url.encodedPath
             when (request.method.value) {
+                "PROPFIND" -> respond("", HttpStatusCode.NotFound)
                 "MKCOL" -> {
                     val code = if (request.url.encodedPath.endsWith("/a/")) {
                         HttpStatusCode.MethodNotAllowed
@@ -200,6 +204,7 @@ class WebDavClientTest {
         val meta = client.upload(config, payload).getOrThrow()
         assertEquals(
             listOf(
+                "PROPFIND" to "/dav/a/%E6%88%91%E7%9A%84%20%E5%A4%87%E4%BB%BD/",
                 "MKCOL" to "/dav/a/",
                 "MKCOL" to "/dav/a/%E6%88%91%E7%9A%84%20%E5%A4%87%E4%BB%BD/",
                 "PUT" to "/dav/a/%E6%88%91%E7%9A%84%20%E5%A4%87%E4%BB%BD/bak.zip",
@@ -222,8 +227,9 @@ class WebDavClientTest {
         assertTrue(rootClient.upload(httpsConfig.copy(remoteDir = ""), payload).isSuccess)
         assertEquals(1, rootCalls)
 
-        val conflictClient = clientOf(MockEngine {
-            respond("", HttpStatusCode.Conflict)
+        val conflictClient = clientOf(MockEngine { request ->
+            if (request.method.value == "PROPFIND") respond("", HttpStatusCode.NotFound)
+            else respond("", HttpStatusCode.Conflict)
         })
         assertTrue(conflictClient.upload(httpsConfig, payload).isFailure)
     }

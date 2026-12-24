@@ -114,7 +114,7 @@ fun WebDavBackupSheet(
                 onUsername = { username = it; status = null },
                 onPassword = { password = it; status = null },
             )
-            TransportPolicyNotice(urlPolicy)
+            TransportPolicyNotice(urlPolicy, serverUrl, remoteDir)
             WebDavNotices(host.platformNotice, host.persistCredentialsSupported)
             WebDavStatusRow(isBusy, busyLabel, status)
             WebDavActions(

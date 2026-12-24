@@ -82,12 +82,14 @@ class WebDavClientEdgeTest {
         val calls = mutableListOf<Pair<String, String>>()
         val client = unownedClientOf(MockEngine { request ->
             calls += request.method.value to request.url.encodedPath
-            respond("", HttpStatusCode.Created)
+            if (request.method.value == "PROPFIND") respond("", HttpStatusCode.NotFound)
+            else respond("", HttpStatusCode.Created)
         })
         val config = httpsConfig.copy(remoteDir = "a /b")
         assertTrue(client.upload(config, byteArrayOf(1, 2, 3)).isSuccess)
         assertEquals(
             listOf(
+                "PROPFIND" to "/dav/a%20/b/",
                 "MKCOL" to "/dav/a%20/",
                 "MKCOL" to "/dav/a%20/b/",
                 "PUT" to "/dav/a%20/b/dzhz-archive.zip",
@@ -169,5 +171,34 @@ class WebDavClientEdgeTest {
         assertTrue(engine.isActive)
         http.close()
         engine.close()
+    }
+
+    @Test
+    fun testConnectionFailsWhenRootUrlReturns404() = runTest {
+        val client = unownedClientOf(MockEngine {
+            respond("", HttpStatusCode.NotFound)
+        })
+        val subFail = client.testConnection(httpsConfig)
+        assertTrue(subFail.isFailure)
+        assertTrue(subFail.exceptionOrNull()?.message?.contains("主目录不存在") == true)
+
+        val rootFail = client.testConnection(httpsConfig.copy(remoteDir = ""))
+        assertTrue(rootFail.isFailure)
+        assertTrue(rootFail.exceptionOrNull()?.message?.contains("主目录不存在") == true)
+    }
+
+    @Test
+    fun ensureDirSkipsMkcolWhenTargetDirAlreadyExists() = runTest {
+        val methods = mutableListOf<String>()
+        val client = unownedClientOf(MockEngine { request ->
+            methods += request.method.value
+            when (request.method.value) {
+                "PROPFIND" -> respond("", HttpStatusCode.MultiStatus)
+                "PUT" -> respond("", HttpStatusCode.Created)
+                else -> error("unexpected method: ${request.method.value}")
+            }
+        })
+        assertTrue(client.upload(httpsConfig, byteArrayOf(1, 2, 3)).isSuccess)
+        assertEquals(listOf("PROPFIND", "PUT"), methods)
     }
 }

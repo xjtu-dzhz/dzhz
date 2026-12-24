@@ -149,6 +149,7 @@ class WebDavLoopbackJvmTest {
 
             val initial = client.testConnection(config).getOrThrow()
             assertFalse(initial.exists)
+            assertFalse(initial.dirExists)
 
             val uploaded = client.upload(config, payload).getOrThrow()
             assertTrue(uploaded.exists)
@@ -162,16 +163,20 @@ class WebDavLoopbackJvmTest {
 
             val probed = client.testConnection(config).getOrThrow()
             assertTrue(probed.exists)
+            assertTrue(probed.dirExists)
             assertEquals(payload.size.toLong(), probed.sizeBytes)
 
             val downloaded = client.download(config).getOrThrow()
             assertContentEquals(payload, downloaded)
 
+            val mkcolBeforeSecond = requests.count { it.startsWith("MKCOL ") }
             val overwritten = byteArrayOf(0x50, 0x4B, 0x05, 0x06)
             assertTrue(client.upload(config, overwritten).isSuccess)
+            assertEquals(mkcolBeforeSecond, requests.count { it.startsWith("MKCOL ") })
             assertContentEquals(overwritten, client.download(config).getOrThrow())
 
             assertTrue("PROPFIND /dav/dzhz/nested/" in requests)
+            assertTrue("PROPFIND /dav/" in requests)
             assertTrue("MKCOL /dav/dzhz/" in requests)
             assertTrue("MKCOL /dav/dzhz/nested/" in requests)
             assertTrue("PUT /dav/dzhz/nested/dzhz-archive.zip" in requests)
