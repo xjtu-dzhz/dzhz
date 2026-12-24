@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.foundation.border
 import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -97,6 +98,8 @@ fun AppToastHost(state: AppToastState, modifier: Modifier = Modifier, bottomPadd
                     .widthIn(max = 420.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .background(if (dark) MiuixTheme.colorScheme.surfaceContainerHighest else tone?.ink?.copy(alpha = 0.92f) ?: Color(0xE61C1C1E))
+                    // 深色页面上胶囊和底色很近，描一圈细边才看得出轮廓
+                    .then(if (dark) Modifier.border(0.7.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.14f), RoundedCornerShape(22.dp)) else Modifier)
                     .padding(horizontal = 18.dp, vertical = 11.dp),
                 color = if (dark) MiuixTheme.colorScheme.onSurface else Color.White,
                 fontSize = 14.sp,

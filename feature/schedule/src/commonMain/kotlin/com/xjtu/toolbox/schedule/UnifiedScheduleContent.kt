@@ -297,7 +297,7 @@ fun TodayTimeline(
         Column(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding)) {
           header?.invoke()
           Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-            EmptyState("今天一节课都没有", icon = Icons.Outlined.EventAvailable)
+            EmptyState("今天一节课都没有", com.xjtu.toolbox.ui.skin.AppSkins.current?.copy?.freeDay.orEmpty(), icon = Icons.Outlined.EventAvailable)
           }
         }
         return

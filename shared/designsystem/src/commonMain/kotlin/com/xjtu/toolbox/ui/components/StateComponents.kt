@@ -60,7 +60,7 @@ fun FullPageState(
  */
 @Composable
 fun LoadingState(
-    message: String? = "正在加载…",
+    message: String? = DEFAULT_LOADING,
     modifier: Modifier = Modifier,
     /** 弹层、卡片里用：上下留白收紧。 */
     compact: Boolean = false,
@@ -82,7 +82,8 @@ fun LoadingState(
             if (message != null) {
                 Spacer(Modifier.height(if (compact) 10.dp else 16.dp))
                 Text(
-                    message,
+                    // 没说在加载什么时，主题可以换一句自己的；说了具体内容的不换
+                    AppSkins.current?.copy?.loading?.takeIf { message == DEFAULT_LOADING } ?: message,
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     textAlign = TextAlign.Center,
@@ -257,6 +258,8 @@ private fun StateSubtitle(text: String) {
 
 @Composable
 private fun quietTint(): Color = MiuixTheme.colorScheme.onSurfaceVariantSummary.let { it.copy(alpha = it.alpha * 0.6f) }
+
+private const val DEFAULT_LOADING = "正在加载…"
 
 private fun statePadding(compact: Boolean): Dp = if (compact) 20.dp else 48.dp
 

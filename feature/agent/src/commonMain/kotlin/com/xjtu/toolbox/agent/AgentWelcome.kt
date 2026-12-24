@@ -152,7 +152,7 @@ internal fun AgentWelcome(
     val facts by produceState(WelcomeFacts(), host) {
         value = withContext(host.io) { host.welcomeFacts(now) }
     }
-    val greeting = com.xjtu.toolbox.home.Greeting.of(now.time)
+    val greeting = com.xjtu.toolbox.ui.skin.AppSkins.greeting(now.time)
 
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)) {
         hero(
