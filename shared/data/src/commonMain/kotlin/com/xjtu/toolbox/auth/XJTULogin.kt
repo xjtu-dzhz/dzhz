@@ -248,7 +248,7 @@ class MFAContext(
                 "submit" to safetySubmitValue,
             )
 
-            if (casUrlOrNull(triggerUrl)?.let(XJTULogin::casPath) == null) {
+            if (!isCampusTriggerUrl(triggerUrl)) {
                 throw IOException("二次认证地址无效")
             }
             val secRequest = CasRequest(triggerUrl, headers = mapOf("Referer" to triggerUrl), form = formBody)
@@ -257,6 +257,13 @@ class MFAContext(
             // 缓存最终响应，供 XJTULogin.consumeSafetyVerifyFinalResponse() 读取
             login.lastSafetyVerifyResponse = secResponse
         }
+    }
+
+    private fun isCampusTriggerUrl(raw: String): Boolean {
+        val target = casUrlOrNull(raw)?.let(::casPlainUrl) ?: return false
+        if (!target.isHttps) return false
+        return target.host.equals("xjtu.edu.cn", ignoreCase = true) ||
+            target.host.endsWith(".xjtu.edu.cn", ignoreCase = true)
     }
 }
 
