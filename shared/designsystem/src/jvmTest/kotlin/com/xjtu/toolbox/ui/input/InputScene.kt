@@ -7,6 +7,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -44,6 +45,13 @@ internal class InputScene private constructor(
         now += 16
         clock.scheduler.advanceTimeBy(16)
         scene.render(now * 1_000_000).use { java.io.File(dir, "$name.png").writeBytes(it.encodeToData()!!.bytes) }
+    }
+
+    /** 当前画面上一点的亮度，0 黑 1 白。 */
+    fun luminance(x: Int, y: Int): Float {
+        now += 16
+        clock.scheduler.advanceTimeBy(16)
+        return scene.render(now * 1_000_000).use { androidx.compose.ui.graphics.Color(org.jetbrains.skia.Bitmap.makeFromImage(it).getColor(x, y)).luminance() }
     }
 
     fun advance(ms: Long) = repeat((ms / 16).toInt() + 1) { frame() }
