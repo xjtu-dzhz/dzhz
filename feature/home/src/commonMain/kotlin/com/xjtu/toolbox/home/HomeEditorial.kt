@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -67,7 +68,7 @@ internal fun rememberHeroLook(): HeroLook {
     )
 }
 
-/** 头卡「设置卡片外观」弹窗：应用后落盘，并可转去主页设置。 */
+/** 头卡「设置首页头图」弹窗：应用后落盘，并可转去主页设置。 */
 @Composable
 internal fun HeroAppearanceDialogHost(
     host: HomeHost,
@@ -107,9 +108,11 @@ internal fun HeroWallpaper(
     skin: SkinHero? = null,
     /** 大卡上沿在图里的高度（px），主题的主体站在那里。 */
     cardTop: () -> Float = { 0f },
+    /** 大卡此刻又往下挪了多少（px），主体跟着挪。 */
+    cardShift: () -> Float = { 0f },
 ) {
     Box(modifier) {
-        if (skin != null) SkinHeroPicture(skin, LocalIsDarkTheme.current, cardTop, Modifier.matchParentSize()) else when (appearance.background) {
+        if (skin != null) SkinHeroPicture(skin, LocalIsDarkTheme.current, cardTop, Modifier.matchParentSize(), cardShift) else when (appearance.background) {
             "solid" -> Box(Modifier.matchParentSize().background(appearance.solidColorOn(MiuixTheme.colorScheme.primary)))
             "forest" -> {
                 HeroForestBackground(Modifier.matchParentSize())
@@ -125,6 +128,8 @@ internal fun HeroWallpaper(
                     modifier = Modifier.matchParentSize(),
                     blur = appearance.imageBlur,
                     brightness = appearance.imageBrightness,
+                    // 头部高矮随待办行数变：矮的时候少掉的是本来就淡没了的底部
+                    alignment = Alignment.TopCenter,
                 )
                 Box(Modifier.matchParentSize().background(HeroCustomScrim))
             }

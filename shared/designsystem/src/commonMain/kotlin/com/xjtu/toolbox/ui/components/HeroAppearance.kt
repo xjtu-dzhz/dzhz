@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,8 +29,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -207,14 +214,20 @@ fun HeroAppearanceDialog(
     }
     WindowDialog(
         show = true,
-        title = if (cropSource != null) "截取背景" else "首页卡片外观",
+        title = if (cropSource != null) "截取头图" else "首页头图",
         onDismissRequest = onDismiss,
     ) {
         val source = cropSource
         if (source != null) {
+            // 裁的过程中框不能变，否则手上的位置会跳
+            val frame = remember(source) { HeroFrames.current }
+            val page = MiuixTheme.colorScheme.surface
             ImageCropContent(
                 image = source,
                 busy = imageBusy,
+                aspect = frame.aspect,
+                guide = { drawHeroGuide(frame, page) },
+                hint = if (frame.hasCard) "白框是大卡的位置，主体尽量露在它上面" else "拖动调整位置，双指或滑块缩放",
                 onCancel = { cropSource = null },
                 onCrop = { cropped ->
                     imageBusy = true
@@ -268,6 +281,8 @@ fun HeroAppearanceDialog(
                     if (draft.skin && skinHero != null) {
                         val floor = with(LocalDensity.current) { 104.dp.toPx() }
                         SkinHeroPicture(skinHero, dark, cardTop = { floor }, Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(20.dp)))
+                    } else if (draft.background == "custom" && draft.imageData.isNotEmpty()) {
+                        HeroCustomPreview(draft)
                     } else Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(20.dp))) {
                         when (draft.background) {
                             "solid" -> Box(Modifier.matchParentSize().background(draft.solidColorOn(MiuixTheme.colorScheme.primary)))
@@ -303,7 +318,7 @@ fun HeroAppearanceDialog(
                                 when (draft.background) {
                                     "forest" -> "预览森林与暗色渐隐"
                                     "pixel" -> "预览像素抖动"
-                                    "custom" -> if (draft.imageData.isEmpty()) "选择一张图片作为背景" else "预览自定义图片"
+                                    "custom" -> "选择一张图片作为背景"
                                     else -> "预览配色与流动效果"
                                 },
                                 color = draft.contentColorOn(MiuixTheme.colorScheme.primary).copy(alpha = 0.8f),
@@ -436,6 +451,41 @@ fun HeroAppearanceDialog(
                     )
                 }
             }
+        }
+    }
+}
+
+/** 自定义图片的预览：比例、罩层、底部渐隐和大卡的位置都照首页来。 */
+@Composable
+private fun HeroCustomPreview(draft: HeroAppearance) {
+    val frame = HeroFrames.current
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .width(minOf(maxWidth, 220.dp * frame.aspect))
+                .aspectRatio(frame.aspect)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MiuixTheme.colorScheme.surface),
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(heroFadeMask(size.height * frame.fadeStart, size.height), blendMode = BlendMode.DstIn)
+                    },
+            ) {
+                HeroCustomBackground(
+                    imageData = draft.imageData,
+                    modifier = Modifier.matchParentSize(),
+                    blur = draft.imageBlur,
+                    brightness = draft.imageBrightness,
+                    alignment = Alignment.TopCenter,
+                )
+                Box(Modifier.matchParentSize().background(HeroCustomScrim))
+            }
+            Spacer(Modifier.matchParentSize().drawBehind { drawHeroCard(frame) })
         }
     }
 }

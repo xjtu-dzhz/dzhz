@@ -261,9 +261,14 @@ fun HomeCardGroupScreen(
                 .then(if (collapsible) pageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier),
         ) {
             CardGroupBackground(look)
-            // 头图在滚动内容后面跟着走；编辑态随整页一起收拢、压暗
-            Box(Modifier.matchParentSize().editBoardScale(motion)) {
-                HeadPicture(head, alpha = { 1f - 0.6f * motion.editProgress() })
+            // 头图在滚动内容后面跟着走；编辑态压暗，但不跟着正文缩，否则四周会露出一圈页面底色
+            Box(Modifier.matchParentSize().clipToBounds()) {
+                HeadPicture(
+                    head,
+                    alpha = { 1f - 0.6f * motion.editProgress() },
+                    boardScale = { motion.boardScale() },
+                    boardPivotY = { board.pageSize.y * EDIT_BOARD_PIVOT_Y },
+                )
             }
             CardGroupScroll(env, head, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible)
             HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
@@ -634,11 +639,15 @@ private fun BoxScope.CardGroupBackground(look: CardGroupLook) {
     }
 }
 
-/** 编辑态整页收拢：滚动内容和它后面的头图用同一份，缩放才对得上。 */
+/** 收拢的轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方。 */
+private const val EDIT_BOARD_PIVOT_Y = 0.62f
+
+private fun EditMotion.boardScale(): Float = 1f - (1f - EDIT_BOARD_SCALE) * boardProgress()
+
+/** 编辑态整页收拢，只缩滚动内容；后面的头图照同一份比例换算（见 [headCardShift]）。 */
 private fun Modifier.editBoardScale(motion: EditMotion): Modifier = graphicsLayer {
-    val s = 1f - (1f - EDIT_BOARD_SCALE) * motion.boardProgress()
-    // 轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方
-    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.62f)
+    val s = motion.boardScale()
+    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, EDIT_BOARD_PIVOT_Y)
     scaleX = s
     scaleY = s
 }
