@@ -839,26 +839,31 @@ abstract class CampusAgentTools(
         val (roomCampus, building) = places.firstOrNull { it.second == exact }
             ?: places.filter { wanted.startsWith(key(it.second)) }.maxByOrNull { it.second.length }
             ?: return RoomLookup(reply = ToolReply.notFound("building", exact))
+        val day = nowOnCampus().date
         val rooms = try {
-            roomTimetable(roomCampus, setOf(building), nowOnCampus().date.toString()).rooms
+            roomTimetable(roomCampus, setOf(building), day.toString()).rooms
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             return RoomLookup(reply = ToolReply.failed("get_empty_rooms", "课表查询失败：${e.message}"))
         }
+        // 查的时候正好过了零点：手上是昨天的课表，不能拿来算今天
+        if (nowOnCampus().date != day) return RoomLookup(reply = ToolReply.failed("get_empty_rooms", "date_changed"))
         val room = rooms.firstOrNull { key(it.name) == wanted }
             ?: return RoomLookup(reply = ToolReply.notFound("room", name, rooms.map { it.name }.take(20)))
         return RoomLookup(room)
     }
 
     /** 只问一间：今天能坐到几点。正在上课的也照实说。 */
-    protected suspend fun roomStayReply(name: String, campus: String?): String {
+    protected suspend fun roomStayReply(name: String, campus: String?, until: Int? = null): String {
         val found = lookUpRoom(name, campus)
         val room = found.room ?: return mySeatLine() + found.reply
         val now = nowOnCampus()
         pendingWidgets.emitWidget(RoomWidget("${room.name} ${now.date}", listOf(room), currentPeriodIndex(), display = WidgetDisplay(view = "slots")))
         val free = room.status.mapIndexedNotNull { i, s -> if (s == 0) i + 1 else null }
-        return mySeatLine() + "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${stayText(RoomStay.of(room.status, now))}"
+        val stay = RoomStay.of(room.status, now)
+        val asked = until?.let { "｜${if (stay.lastsUntil(it)) "能" else "不能"}一直坐到 ${minuteOfDayText(it)}" }.orEmpty()
+        return mySeatLine() + "${room.name}｜${room.size} 座｜今天空闲节次 ${free.joinToString(",").ifEmpty { "无" }}｜${stayText(stay)}$asked"
     }
 
     /** 记下 / 取消「我坐这儿」。要用户先点头，见 [AgentTools.approvalFor]。 */
