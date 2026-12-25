@@ -475,7 +475,6 @@ object CalendarSyncIds {
     ): Map<CalendarSyncKey, CalendarSyncFields> {
         require(week in 1..53)
         val entries = timetableSlotsForWeek(courses, term, startOfTerm, week)
-        check(entries.distinctBy { it.first }.size == entries.size) { "本周有课次无法区分，请核对课表" }
         return persistSlots(accountId, term, CalendarSyncKey.TIMETABLE, entries, isCurrent)
     }
 
@@ -525,19 +524,12 @@ object CalendarSyncIds {
         isCurrent: () -> Boolean,
     ): Map<CalendarSyncKey, CalendarSyncFields> {
         val upperWeek = totalWeeks.coerceIn(1, 53)
-        val entries = buildList {
-            for (week in 1..upperWeek) {
-                val weekEntries = timetableSlotsForWeek(courses, term, startOfTerm, week)
-                check(weekEntries.distinctBy { it.first }.size == weekEntries.size) {
-                    "第 $week 周有课次无法区分，请核对课表"
-                }
-                addAll(weekEntries)
-            }
-        }.sortedBy { it.second.startMs }
-        check(entries.distinctBy { it.first }.size == entries.size) { "本学期有课次无法区分，请核对课表" }
+        val entries = (1..upperWeek).flatMap { timetableSlotsForWeek(courses, term, startOfTerm, it) }
+            .sortedBy { it.second.startMs }
         return persistSlots(accountId, term, CalendarSyncKey.TIMETABLE, entries, isCurrent)
     }
 
+    /** 这一周的课次。同一门课同一时段分在几间教室、几位老师名下的（分组实验），合成一次，地点和老师都写上。 */
     private fun timetableSlotsForWeek(
         courses: List<CourseItem>,
         term: String,
@@ -559,7 +551,15 @@ object CalendarSyncIds {
         val slot = "class:$term:$week:${course.dayOfWeek}:${course.startSection}:" +
             base64UrlEncode(code.encodeToByteArray())
         slot to fields
-    }.sortedBy { it.second.startMs }
+    }.groupBy({ it.first }, { it.second }).map { (slot, rows) -> slot to rows.reduce(::mergeSlot) }.sortedBy { it.second.startMs }
+
+    private fun mergeSlot(a: CalendarSyncFields, b: CalendarSyncFields): CalendarSyncFields {
+        fun join(x: String, y: String) = (x.split("；") + y.split("；")).filter { it.isNotBlank() }.distinct().joinToString("；")
+        return a.copy(
+            location = join(a.location, b.location), description = join(a.description, b.description),
+            startMs = minOf(a.startMs, b.startMs), endMs = maxOf(a.endMs, b.endMs),
+        )
+    }
 
     private fun persistSlots(
         accountId: String,
