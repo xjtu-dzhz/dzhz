@@ -7,26 +7,36 @@ import kotlinx.datetime.LocalDate
 /**
  * 学校通知的短标题：首页卡片、小组件、推送这类只放得下半行的地方用（#1204）。通知列表和详情仍用原标题。
  *
- * 去掉的：开头的「关于公布 / 做好 / 开展…」，结尾的「的通知」「工作」，校名，本学期、本学年、今年。
- * 留着的：学院、年级、「公示」「名单」「报名」「截止」这类词，以及「统计」「提交」「申报」这种说明要做什么的动词。
+ * 去掉的：开头的「关于公布 / 做好 / 开展 / 统计…」，结尾的「的通知」「工作」，校名，本学期、本学年、今年，研究生院标题前的【栏目名】。
+ * 留着的：学院、年级、「公示」「名单」「报名」「截止」这类词，以及「申报」「征集」、要交材料的「提交」这种说明要做什么的动词。
  * 不是本学期的写成「下学期」「上学期」，隔得更远的保留原来的写法。书名号和引号里的字不动。
  * 拿不准就原样返回：认不出格式、去完太短、丢了要留的词、括号不成对。
  *
  * 「下学期」「今年」都相对 [today] 而言，显示时现算，不要把结果存下来。
  *
  * @param currentTerm 当前学期代码（`2026-2027-1`）。暑假按日期分不清学期时为 null，这时只认得出「下学期」。
+ * @param source 通知来源。研究生院习惯在标题前加【C3创新型项目】这种栏目名，知道来源才去掉；别的来源的【】留着。
  */
 fun noticeShortTitle(
     title: String,
     today: LocalDate = todayOnCampus(),
     currentTerm: String? = XjtuTime.expectedTermCode(today),
+    source: NotificationSource? = null,
 ): String {
     val original = title.replace(INVISIBLE, "").replace(SPACES, " ").trim()
+    val untagged = if (source == NotificationSource.GS) original.dropGraduateSchoolTags() else original
     // 「【竞赛通知】关于…」「军训通知（二）丨关于…」：前面的栏目名留着，只处理后面那段。
-    val head = COLUMN.find(original)?.value.orEmpty()
-    val body = original.substring(head.length)
+    val head = COLUMN.find(untagged)?.value.orEmpty()
+    val body = untagged.substring(head.length)
     val short = (head + shortenBody(body, NoticeClock(today, currentTerm))).trim()
     return if (short != original && isTrustworthy(original, short)) short else title
+}
+
+/** 去掉「【C3创新型项目】丨」「【一流学者】丨G5:」；【名单】【截止】这种带要紧词的留着。 */
+private fun String.dropGraduateSchoolTags(): String {
+    val tags = GRADUATE_SCHOOL_TAGS.find(this)?.value ?: return this
+    val kept = TAG.findAll(tags).map { it.value }.filter { MUST_KEEP.containsMatchIn(it) }.joinToString("")
+    return kept + substring(tags.length)
 }
 
 private fun shortenBody(body: String, clock: NoticeClock): String {
@@ -168,6 +178,9 @@ private val EDGE = charArrayOf(' ', '，', ',', '、', '：', ':', '-', '—')
 /** 栏目名：一串【…】，或「军训通知（二）丨」这种竖线前的短语；后面要跟着「关于」或「通知：」才算。 */
 private val COLUMN = Regex("""^(?:(?:【[^】]*】\s*)+[|｜丨]?\s*|[^|｜丨]{2,16}[|｜丨]\s*)(?=\S*?(?:关于|通知))""")
 
+private val TAG = Regex("""【[^】]*】""")
+private val GRADUATE_SCHOOL_TAGS = Regex("""^(?:【[^】]*】\s*)+(?:[|｜丨]\s*)?(?:[A-Z]\d+[：:]\s*)?""")
+
 private val LABEL = Regex("""^[^：:—\s]{1,8}(?:[：:]|——)\s*(?=关于)|^通知[：:]\s*""")
 
 private val TRAILING_NOTE = Regex("""\s*[（(][^（）()]*[）)]$""")
@@ -181,13 +194,20 @@ private val ABOUT =
     Regex("""^((?:[一-龥、]{0,16}?(?:学院|书院|学部|部|处|中心|医院|工会|研究院|科研院|研究生院|委员会|协会|学会|联盟|司|厅|基金会|基金委|办公室|学科办|馆|大学|中学|小学)(?:（[^（）]*）)?)?)\s*关于\s*""")
 private val PUBLICIZE_HEAD = Regex("""^公示\s*(?!栏|期)""")
 
-/** 只起连接作用的动词；「统计」「提交」「申报」「征集」说的是要做的事，不在内。 */
+/**
+ * 只起连接作用的动词；「申报」「征集」说的是要做的事，不在内。
+ * 「提交」后面是要交的东西时留着，去掉就看不出要交材料了。
+ */
+private const val SUBMISSIONS =
+    "材料|报告|资料|文件|申请|论文|作品|成果|总结|方案|计划|教案|课件|表|书|证明|证书|清单|名单|信息|数据|照片|凭证|单据|意见|反馈"
 private val VERB = Regex(
     """(?:继续|进一步)?(?:""" +
         """组织(?!部|工作|机构|关系|生活|委员|架构|、|和|与|及)(?:实施|开展|参加|做好)?""" +
         """|(?:常态化)?开展(?!情况|、|和|与|及)|做好|公布(?!栏|、|和|与|及)|发布(?!会|、|和|与|及)""" +
         """|启动(?!仪式|会|、|和|与|及)|举办(?!地|方|单位|、|和|与|及)|举行|召开""" +
-        """|实施(?!方案|细则|办法|意见|情况|、|和|与|及))\s*""",
+        """|实施(?!方案|细则|办法|意见|情况|、|和|与|及)""" +
+        """|统计(?!学|建模|年鉴|数据|报表|局|处|工作|、|和|与|及|并)""" +
+        """|提交(?!、|和|与|及|并|.*(?:$SUBMISSIONS)))\s*""",
 )
 private val FORWARDED = Regex("""^(?:关于)?转发\s*《([^《》]*(?:《[^《》]*》[^《》]*)*)》(?:的通知)?$""")
 
